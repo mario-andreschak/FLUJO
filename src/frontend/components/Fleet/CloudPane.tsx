@@ -27,7 +27,7 @@ import { PowerOptions, SizeOptions } from './MachineDialogs';
 import {
   applyCreationView, applyStepEvent, defaultSize, FALLBACK_SIZES, NO_PROGRESS, sameSize, stepStatuses, type CreationProgress, type StepStatus,
 } from './cloudSteps';
-import { PROVIDER_NAMES } from './fleetText';
+import { formatSize, PROVIDER_NAMES } from './fleetText';
 import { PROVIDER_INFO } from './providers';
 import { CREATION_STEPS, type CreateMachineAnswer, type CreationStep } from './routeShapes';
 import { useMachinesInfo } from './useMachinesInfo';
@@ -101,7 +101,7 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
   const [copyOpen, setCopyOpen] = useState(false);
   const [copyItems, setCopyItems] = useState<FleetCopyItem[]>([]);
   const [withSecrets, setWithSecrets] = useState(true);
-  const [creation, setCreation] = useState<{ creationId: string; name: string; withCopy: boolean } | null>(null);
+  const [creation, setCreation] = useState<{ creationId: string; name: string; withCopy: boolean; provider: FleetProvider; size: FleetMachineSize } | null>(null);
   const [progress, setProgress] = useState<CreationProgress>(NO_PROGRESS);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const following = Boolean(creation) && !progress.done && !progress.failed;
@@ -163,8 +163,36 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
       setProblem(result.problem);
       return;
     }
-    if (result.data?.creationId) setCreation({ creationId: result.data.creationId, name: machineName, withCopy: copyItems.length > 0 });
+    if (result.data?.creationId) {
+      setCreation({ creationId: result.data.creationId, name: machineName, withCopy: copyItems.length > 0, provider, size: chosenSize });
+    }
   };
+
+  if (creation) {
+    return (
+      <Stack spacing={2.25} data-testid="fleet-cloud-pane">
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+          <KindLogo kind={creation.provider} size={44} />
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="h6" component="h3" sx={{ fontWeight: 780, lineHeight: 1.25, overflowWrap: 'anywhere' }}>
+              {t('fleet.cloud.making', { name: creation.name, provider: PROVIDER_NAMES[creation.provider] })}
+            </Typography>
+            <Typography variant="body2" color="text.secondary">{formatSize(creation.size, t)}</Typography>
+          </Box>
+        </Stack>
+        <Box sx={{ border: 1, borderColor: alpha(theme.palette.primary.main, 0.4), borderRadius: 3, px: 2, py: 1 }}>
+          <StepList progress={shown} withCopy={creation.withCopy} />
+          {following && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', pb: 1 }}>{t('fleet.cloud.canClose')}</Typography>}
+        </Box>
+        {shown.problem && <FleetProblemAlert problem={shown.problem} onRetry={() => { void start(); }} retrying={sending} />}
+        {shown.failed && (
+          <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
+            <Button onClick={() => { setCreation(null); setProgress(NO_PROGRESS); }} sx={{ fontWeight: 700 }}>{t('fleet.cloud.changeSettings')}</Button>
+          </Stack>
+        )}
+      </Stack>
+    );
+  }
 
   return (
     <Stack spacing={2.25} data-testid="fleet-cloud-pane">
@@ -178,6 +206,7 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
         {FLEET_PROVIDERS.map((entry) => {
           const selected = provider === entry;
           const linked = accounts.some((item) => item.provider === entry && item.status === 'linked');
+          const broken = !linked && accounts.some((item) => item.provider === entry && item.status === 'invalid');
           const color = GROUP_COLORS[entry];
           return (
             <ButtonBase
@@ -206,8 +235,8 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
               <KindLogo kind={entry} size={40} />
               <Typography variant="subtitle1" sx={{ fontWeight: 780, lineHeight: 1.2 }}>{PROVIDER_NAMES[entry]}</Typography>
               <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.35 }}>{t(PROVIDER_INFO[entry].blurb)}</Typography>
-              <Typography variant="caption" sx={{ fontWeight: 700, color: linked ? 'success.main' : 'text.secondary' }}>
-                {linked ? t('fleet.cloud.accountReady') : t('fleet.cloud.noAccount')}
+              <Typography variant="caption" sx={{ fontWeight: 700, color: linked ? 'success.main' : broken ? 'warning.main' : 'text.secondary' }}>
+                {linked ? t('fleet.cloud.accountReady') : broken ? t('fleet.cloud.accountBroken') : t('fleet.cloud.noAccount')}
               </Typography>
             </ButtonBase>
           );
@@ -289,14 +318,6 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
             </AccordionDetails>
           </Accordion>
 
-          {creation && (
-            <Box sx={{ border: 1, borderColor: alpha(theme.palette.primary.main, 0.4), borderRadius: 3, px: 2, py: 1 }}>
-              <Typography variant="subtitle2" sx={{ fontWeight: 760, mt: 0.5 }}>{t('fleet.cloud.progress')}</Typography>
-              <StepList progress={shown} withCopy={creation.withCopy} />
-              {following && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', pb: 1 }}>{t('fleet.cloud.canClose')}</Typography>}
-            </Box>
-          )}
-          {shown.problem && <FleetProblemAlert problem={shown.problem} onRetry={() => { void start(); }} retrying={sending} />}
           {problem && <FleetProblemAlert problem={problem} onRetry={() => { void start(); }} retrying={sending} />}
 
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>

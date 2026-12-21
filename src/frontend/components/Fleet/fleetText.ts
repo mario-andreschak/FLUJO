@@ -93,6 +93,30 @@ export const SWARM_KIND_KEYS: Record<FleetSwarmKind, TranslationKey> = {
   'factory-fleet': 'fleet.swarm.kind.factory',
 };
 
+export type SwarmStateTone = 'success' | 'warning' | 'error' | 'default';
+
+/**
+ * A swarm's status word (a team's `working`…`failed`, a FACTORY fleet's `working`…`unavailable`) as a translated
+ * label and a colour. Unknown words are shown as they are.
+ */
+export function swarmState(status: string, t: T): { label: string; tone: SwarmStateTone; paused: boolean; over: boolean } {
+  const word = status.toLowerCase();
+  const known: Array<[RegExp, TranslationKey, SwarmStateTone]> = [
+    [/^(working|running|active)$/, 'fleet.swarm.state.working', 'success'],
+    [/^starting$/, 'fleet.swarm.state.starting', 'success'],
+    [/^(resting|idle)$/, 'fleet.swarm.state.resting', 'default'],
+    [/^paused$/, 'fleet.swarm.state.paused', 'warning'],
+    [/^(finished|done|retired|ended)$/, 'fleet.swarm.state.finished', 'default'],
+    [/^(stopped|cancel+ed)$/, 'fleet.swarm.state.stopped', 'default'],
+    [/^(failed|error)$/, 'fleet.swarm.state.failed', 'error'],
+    [/^(not-reporting|unavailable)$/, 'fleet.swarm.state.silent', 'warning'],
+  ];
+  const match = known.find(([pattern]) => pattern.test(word));
+  const paused = word === 'paused';
+  const over = /^(finished|done|retired|ended|stopped|cancel+ed|failed|error)$/.test(word);
+  return { label: match ? t(match[1]) : status, tone: match ? match[2] : 'default', paused, over };
+}
+
 export const CONTROL_KEYS: Record<FleetMachineControl, TranslationKey> = {
   open: 'fleet.control.open',
   wake: 'fleet.control.wake',

@@ -3,7 +3,7 @@ import {
   applyCreationView, applyStepEvent, defaultSize, FALLBACK_SIZES, NO_PROGRESS, sameSize, stepStatuses,
 } from '@/frontend/components/Fleet/cloudSteps';
 import { fingerprintWords } from '@/frontend/components/Fleet/FingerprintWords';
-import { formatCost, formatSize, kindName, machineSubtitle, powerText, PROVIDER_NAMES, relativeTime } from '@/frontend/components/Fleet/fleetText';
+import { formatCost, formatSize, kindName, machineSubtitle, powerText, PROVIDER_NAMES, relativeTime, swarmState } from '@/frontend/components/Fleet/fleetText';
 import { countdownText } from '@/frontend/components/Fleet/InvitePane';
 import { mergeEvents, parseFleetEvent, reconnectDelayMs } from '@/frontend/components/Fleet/useFleetOverview';
 import { translate, type Translator } from '@/frontend/i18n/core';
@@ -140,6 +140,17 @@ describe('words on the page', () => {
     const runpod = fixture.overview.machines.find((machine) => machine.machineId === 'm-runpod');
     expect(runpod && machineSubtitle(runpod, t)).toBe(runpod?.problem?.message);
     expect(machineSubtitle(fixture.overview.thisMachine, t)).toBe(t('fleet.map.thisFlujo'));
+  });
+
+  it('says what a team or FACTORY swarm is doing in plain words', () => {
+    expect(swarmState('working', t)).toEqual({ label: 'Working', tone: 'success', paused: false, over: false });
+    expect(swarmState('paused', t)).toMatchObject({ label: 'Paused', tone: 'warning', paused: true });
+    expect(swarmState('finished', t)).toMatchObject({ label: 'Finished', over: true });
+    expect(swarmState('retired', t)).toMatchObject({ label: 'Finished', over: true });
+    expect(swarmState('failed', t)).toMatchObject({ label: t('fleet.swarm.state.failed'), tone: 'error', over: true });
+    expect(swarmState('not-reporting', t)).toMatchObject({ label: 'Not answering', tone: 'warning', over: false });
+    expect(swarmState('resting', t)).toMatchObject({ label: 'Resting', over: false });
+    expect(swarmState('Mystery', t)).toEqual({ label: 'Mystery', tone: 'default', paused: false, over: false });
   });
 });
 

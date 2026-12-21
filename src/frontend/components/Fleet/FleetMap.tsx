@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Button, IconButton, Stack, Tooltip, useTheme } from '@mui/material';
 import { alpha } from '@mui/material/styles';
+import { visuallyHidden } from '@mui/utils';
 import AddRounded from '@mui/icons-material/AddRounded';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import FitScreenRounded from '@mui/icons-material/FitScreenRounded';
@@ -515,7 +516,7 @@ export default function FleetMap({
       />
       {!backdrop && (
         <>
-          <Box id="fleet-map-help" sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+          <Box id="fleet-map-help" sx={visuallyHidden}>
             {t('fleet.map.keyboardHelp')}
           </Box>
           {focusMachineId && focusedName?.kind === 'machine' && (

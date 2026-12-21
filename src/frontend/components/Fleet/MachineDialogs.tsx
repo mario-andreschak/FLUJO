@@ -54,7 +54,7 @@ export function SizeOptions({ sizes, value, onChange, name }: { sizes: SizePrese
                     {preset.id === 'medium' && <Box component="span" sx={{ ml: 0.75, color: 'primary.main', fontSize: '0.72rem', fontWeight: 750 }}>{t('fleet.size.recommended')}</Box>}
                   </Typography>
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{formatSize(preset.size, t)}</Typography>
-                  {preset.providerType && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontFamily: 'var(--font-geist-mono, monospace)', fontSize: '0.68rem' }}>{preset.providerType}</Typography>}
+                  {preset.providerType && !formatSize(preset.size, t).includes(preset.providerType) && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontFamily: 'var(--font-geist-mono, monospace)', fontSize: '0.68rem' }}>{preset.providerType}</Typography>}
                   {formatCost(preset.cost, t, money).map((line) => (
                     <Typography key={line} variant="caption" sx={{ display: 'block', color: 'success.main', fontWeight: 650 }}>{line}</Typography>
                   ))}

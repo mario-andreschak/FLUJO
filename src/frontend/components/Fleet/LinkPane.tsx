@@ -104,7 +104,7 @@ export default function LinkPane({ actions, onLinked }: LinkPaneProps) {
           multiline
           minRows={2}
           maxRows={4}
-          slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: 'var(--font-geist-mono, monospace)', fontSize: '0.85rem' } } }}
+          slotProps={{ htmlInput: { spellCheck: false, style: { fontFamily: 'var(--font-geist-mono, monospace)', fontSize: '0.85rem', wordBreak: 'break-all' } } }}
         />
         {typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.readText === 'function' && (
           <Button variant="outlined" startIcon={<ContentPasteRounded />} onClick={() => { void paste(); }} sx={{ flexShrink: 0, mt: { sm: 1 } }}>

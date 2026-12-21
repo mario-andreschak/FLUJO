@@ -35,7 +35,7 @@ export default function FleetProblemAlert({ problem, onRetry, retrying = false, 
       severity={tone}
       variant="outlined"
       data-problem-code={problem.code}
-      sx={{ borderRadius: 2.5, alignItems: 'flex-start', py: dense ? 0.25 : 0.75, '& .MuiAlert-message': { minWidth: 0, flex: 1 } }}
+      sx={{ borderRadius: 2.5, alignItems: 'flex-start', py: dense ? 0.25 : 0.75, bgcolor: 'background.paper', '& .MuiAlert-message': { minWidth: 0, flex: 1 } }}
       action={onRetry ? (
         <Button color="inherit" size="small" onClick={onRetry} disabled={retrying} startIcon={<ActionIcon.Retry fontSize="small" />} sx={{ whiteSpace: 'nowrap' }}>
           {t('fleet.problem.retry')}

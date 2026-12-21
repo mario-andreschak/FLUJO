@@ -117,7 +117,7 @@ export default function FleetPage() {
   );
 
   const staleBanner = overview && fleet.problem ? (
-    <Box sx={{ px: { xs: 1, sm: 1.5, lg: 2 }, pt: 1 }}>
+    <Box sx={{ px: { xs: 1, sm: 1.5, lg: 2 }, pt: 1, flexShrink: 0 }}>
       <FleetProblemAlert
         dense
         severity="warning"
@@ -179,7 +179,7 @@ export default function FleetPage() {
         display: 'grid',
         placeItems: 'center',
         overflow: 'auto',
-        background: `radial-gradient(ellipse at 50% 55%, ${alpha('#04060f', 0.15)}, ${alpha('#04060f', 0.55)} 80%)`,
+        background: `radial-gradient(ellipse 62% 48% at 50% 52%, ${alpha('#04060f', 0.82)}, ${alpha('#04060f', 0.5)} 62%, ${alpha('#04060f', 0.12)} 100%)`,
       }}
     >
       <FleetEmptyState onChoose={setAddMode} />
@@ -187,11 +187,11 @@ export default function FleetPage() {
   );
 
   return (
-    <Box sx={{ height: PAGE_HEIGHT, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: { xs: 'auto', md: 'hidden' } }} data-testid="fleet-page">
+    <Box sx={{ height: PAGE_HEIGHT, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: { xs: 'auto', md: 'hidden' }, '& > [data-page-header]': { flexShrink: 0 } }} data-testid="fleet-page">
       <PageHeader compact icon={SatelliteAltRounded} eyebrowKey="fleet.page.eyebrow" titleKey="fleet.page.title" descriptionKey="fleet.page.description" actions={headerActions} />
       {staleBanner}
       {phone ? (
-        <Stack spacing={1.5} sx={{ px: 1, py: 1 }}>
+        <Stack spacing={1.5} sx={{ px: 1, py: 1, flexShrink: 0 }}>
           <Box
             sx={{
               position: 'relative',

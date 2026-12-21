@@ -2,6 +2,7 @@
 
 import React, { useId } from 'react';
 import { Box, Button, CircularProgress, Tooltip, type ButtonProps } from '@mui/material';
+import { visuallyHidden } from '@mui/utils';
 import type { FleetControlState } from '@/shared/types/fleet';
 
 export interface ControlButtonProps extends Omit<ButtonProps, 'disabled'> {
@@ -34,7 +35,7 @@ export default function ControlButton({ control, busy = false, label, startIcon,
     <Tooltip title={why} arrow>
       <Box component="span" sx={{ display: 'inline-flex', '& > .MuiButton-root': { flex: 1 } }}>
         {button}
-        <Box component="span" id={whyId} sx={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>
+        <Box component="span" id={whyId} sx={visuallyHidden}>
           {why}
         </Box>
       </Box>

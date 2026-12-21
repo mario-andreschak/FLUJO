@@ -18,7 +18,7 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
 import { FLEET_API } from './api';
 import FleetProblemAlert from './FleetProblemAlert';
-import { MEMBER_STATE_KEYS, SWARM_KIND_KEYS } from './fleetText';
+import { MEMBER_STATE_KEYS, SWARM_KIND_KEYS, swarmState } from './fleetText';
 import { loadTeamView, type TeamViewProps } from './teamView';
 import { MEMBER_COLORS, memberTone } from './visuals';
 import type { FleetActionRunner } from './useFleetAction';
@@ -36,9 +36,6 @@ export interface SwarmPanelProps {
   onSelectMember: (name: string) => void;
   openWindow?: (url: string, popup: Window | null) => void;
 }
-
-const isPaused = (status: string) => /paus/i.test(status);
-const isOver = (status: string) => /(stopp|finish|done|retired|ended|cancel)/i.test(status);
 
 function defaultOpenWindow(url: string, popup: Window | null): void {
   if (popup && !popup.closed) {
@@ -64,8 +61,8 @@ export default function SwarmPanel({
   const local = host.isThis && swarm.kind === 'ultrateam';
   const key = (name: string) => `swarm:${swarm.machineId}:${swarm.swarmId}:${name}`;
   const total = swarm.tasks.open + swarm.tasks.working + swarm.tasks.review + swarm.tasks.done;
-  const paused = isPaused(swarm.status);
-  const over = isOver(swarm.status);
+  const state = swarmState(swarm.status, t);
+  const { paused, over } = state;
 
   const control = async (action: FleetSwarmAction) => {
     setProblem(null);
@@ -118,7 +115,7 @@ export default function SwarmPanel({
             <Typography variant="h6" component="h2" sx={{ fontWeight: 780, lineHeight: 1.2, overflowWrap: 'anywhere' }}>{swarm.title}</Typography>
             <Stack direction="row" spacing={0.75} useFlexGap sx={{ mt: 0.75, flexWrap: 'wrap', alignItems: 'center' }}>
               <Chip size="small" variant="outlined" label={t(SWARM_KIND_KEYS[swarm.kind])} />
-              <Chip size="small" color={paused ? 'warning' : over ? 'default' : 'success'} label={swarm.status} />
+              <Chip size="small" color={state.tone} label={state.label} />
               <Button size="small" onClick={() => onSelectMachine(host.machineId)} sx={{ textTransform: 'none', minWidth: 0, px: 0.75 }}>
                 {t('fleet.swarm.onMachine', { name: host.name })}
               </Button>
