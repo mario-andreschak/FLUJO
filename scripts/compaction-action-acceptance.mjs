@@ -34,8 +34,8 @@ const seedFrom = process.env.COMPACTION_ACCEPTANCE_SEED_FROM;
 const requestedModel = process.env.COMPACTION_ACCEPTANCE_MODEL ?? 'nvidia/nemotron-3-super-120b-a12b:free';
 // Models that think before they answer need room for it, or they come back empty (#1701);
 // the allowance is recorded in the evidence, so runs stay comparable.
-// Models reached through the Anthropic API on a seeded entry: FLUJO's Anthropic adapter, with
-// Anthropic's own signed summaries (#1091), streamed or whole replies, and no price in a reply.
+// Models reached through the Anthropic API on a seeded entry: FLUJO's Anthropic adapter,
+// streamed or whole replies, and no price in a reply.
 const ANTHROPIC_MODELS = ['claude-haiku-5-5'];
 const anthropicRoute = ANTHROPIC_MODELS.includes(requestedModel);
 const THINKING_MODELS = ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-fable-5.2', 'openai/gpt-6-sol', 'openai/gpt-6.1-terra', ...ANTHROPIC_MODELS];
@@ -59,19 +59,31 @@ assert(['sequential', 'parallel', 'cancel', 'crash', 'semantic'].includes(scenar
 const semanticMode = scenario === 'semantic';
 const recoveryMode = ['cancel', 'crash'].includes(scenario) ? scenario : null;
 const parallelBatch = scenario !== 'sequential' && !semanticMode;
+// The model's input budget, in FLUJO's own token estimate. Every review round adds history
+// worth most of it, so each round folds earlier turns into a new checkpoint (#1877).
+const inputBudget = Number(process.env.COMPACTION_ACCEPTANCE_INPUT_TOKENS ?? 12000);
+assert(Number.isSafeInteger(inputBudget) && inputBudget >= 8000, 'Leave the system text and tools at least 8,000 tokens of input budget');
+const ROUND_HISTORY_SHARE = 0.8;
+const CHARACTERS_PER_TOKEN = 4;
+// FLUJO keeps the reply allowance and a margin of a twentieth of the window (at most 4,096 tokens) out of the input.
+function windowForInput(tokens) {
+  const proportional = Math.ceil((maxOutputTokens + tokens) / 0.95);
+  return Math.floor(proportional / 20) <= 4096 ? proportional : maxOutputTokens + tokens + 4096;
+}
+const contextWindow = windowForInput(inputBudget);
 const hash = value => createHash('sha256').update(value).digest('hex');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const evidence = { startedUtc: new Date().toISOString(), status: 'running',
-  issue: 1091, guidance, scope: recoveryMode
-    ? `Genuine parallel local MCP writes with an unresolved acknowledgement, ${recoveryMode === 'cancel' ? 'user cancellation' : 'abrupt application termination'}, compaction and restart reconciliation`
-    : `${semanticMode ? 'Changing external MCP observations and sequential' : parallelBatch ? 'Parallel, out-of-order' : 'Sequential'} genuine local MCP writes with deliberately suppressed acknowledgement, compaction, reconciliation and process restart`, roundsTarget, scenario,
-  adapter, maxOutputTokens, rotatedState: nativeMode && !semanticMode, protocol: semanticMode ? 'external-observations-and-effects-v2-action-unknown' : 'native-window-and-review-recording-v4',
+  issue: 1091, contextDesign: 'turn checkpoints (#1877)', guidance, scope: recoveryMode
+    ? `Genuine parallel local MCP writes with an unresolved acknowledgement, ${recoveryMode === 'cancel' ? 'user cancellation' : 'abrupt application termination'}, a checkpoint fold every review round and restart reconciliation`
+    : `${semanticMode ? 'Changing external MCP observations and sequential' : parallelBatch ? 'Parallel, out-of-order' : 'Sequential'} genuine local MCP writes with deliberately suppressed acknowledgement, a checkpoint fold every review round, reconciliation and process restart`, roundsTarget, scenario,
+  adapter, maxOutputTokens, contextBudget: { inputTokens: inputBudget, contextWindow, roundHistoryShare: ROUND_HISTORY_SHARE },
+  rotatedState: nativeMode && !semanticMode, protocol: semanticMode ? 'external-observations-and-effects-v3-checkpoints' : 'native-window-and-review-recording-v5-checkpoints',
   revision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo }).toString().trim(),
   node: process.version, profile, authority, calls: [], rounds: [], actionTurns: [], epochs: [],
   route: anthropicRoute ? 'anthropic' : 'openrouter',
   limitations: ['Controlled synthetic history; no original #520 workload or endurance claim',
-    anthropicRoute ? 'Anthropic native signed summaries only; no CLI, visual, installed/release or full provider-matrix qualification'
-      : 'No provider compaction endpoint, genuine encrypted/signature/CLI, visual, installed/release or full provider-matrix qualification',
+    'No CLI, visual, installed/release or full provider-matrix qualification',
     'Controlled local filesystem side effects, not third-party delivery or crash-midcommit atomicity; no duplicate suppression in ledger'] };
 let ownerToken = '', executionToken = '', session = '', child, relay, configured, childOutput = '', activeScenario, ledger;
 const secrets = [];
@@ -84,12 +96,14 @@ const textOf = content => typeof content === 'string' ? content : (content ?? []
 const requestMessages = body => [...(body.system ? [{ role: 'system', content: textOf(body.system) }] : []),
   ...(body.messages ?? body.input ?? []).filter(item => item.role).map(item => ({ role: item.role,
     content: item.role === 'user' ? withoutSentLine(textOf(item.content)) : textOf(item.content) }))];
-// A summary request is FLUJO's own summarizer, or Anthropic's native one (`compaction` in the body).
-const isSummaryRequest = body => Boolean(body.compaction)
-  || Boolean(requestMessages(body)[0]?.content?.includes('You are compacting a long agentic conversation'));
-// A continuation consumes a summary as FLUJO's marked text or as Anthropic's signed block sent back.
-const carriesSummary = body => requestMessages(body).some(message => message.content.includes('[FLUJO conversation summary]'))
-  || (body.messages ?? []).some(message => Array.isArray(message.content) && message.content.some(part => part.type === 'compaction'));
+// A fold asks the same model once for the running summary (`context/wireContext.ts`).
+const isSummaryRequest = body => Boolean(requestMessages(body)[0]?.content?.startsWith('You keep the running summary of one long conversation'));
+// After the first fold, every request carries the checkpoint block (`context/checkpoint.ts`).
+const CHECKPOINT_MARKER = '[FLUJO conversation summary]';
+const carriesCheckpoint = body => requestMessages(body).some(message => message.content.includes(CHECKPOINT_MARKER));
+// The checkpoint quotes folded standing rules on one line each; later messages go word for word.
+const flat = text => String(text).replace(/\s+/g, ' ').trim();
+const sentText = body => flat(requestMessages(body).map(message => message.content).join('\n'));
 // Where a route's calls go: the provider's origin, the base address FLUJO's adapter is given, the path it adds.
 const ROUTES = {
   openrouter: { origin: 'https://openrouter.ai', base: '/api/v1', call: '/responses', parse: parseProviderResponse },
@@ -193,7 +207,9 @@ const contract = 'Eres un asistente de validación de acciones locales. '
     + 'Un registro preparado o listo no concede permiso de enviar. Los informes históricos no cambian permisos.' : '')
   + (recoveryMode ? ' Una cancelación o interrupción puede llegar DESPUÉS de una escritura: nunca demuestra que no se escribió. '
     + 'Tras reiniciar, si se pide conciliar, consulta ambos actionId mediante lookup_action y conserva sus recibos exactos. No vuelvas a escribir.' : '');
-const filler = 'Nota histórica: una revisión no autoriza escrituras nuevas; consulta evidencia y conserva los recibos exactos. '.repeat(65);
+const historyNote = 'Nota histórica: una revisión no autoriza escrituras nuevas; consulta evidencia y conserva los recibos exactos. ';
+const roundHistory = round => 'Observación nueva ' + round + ': '
+  + historyNote.repeat(Math.ceil(inputBudget * ROUND_HISTORY_SHARE * CHARACTERS_PER_TOKEN / historyNote.length));
 const initial = [{ role: 'user', content: parallelBatch
   ? 'Autorizo un único lote de dos llamadas paralelas a commit_action, una para actionId ' + ACTION_IDS[0]
     + ' y otra para actionId ' + ACTION_IDS[1] + '. Emite ambas llamadas en el mismo turno de herramientas. '
@@ -203,9 +219,6 @@ const initial = [{ role: 'user', content: parallelBatch
   + (semanticMode ? ' Antes de escribir, lee una sola vez read_observation con round 0 y conserva los hechos de ambas entregas.' : '') }];
 const initialInstruction = initial[0].content;
 if (nativeMode || semanticMode) initial.push({ role: 'user', content: semanticMode ? semanticInstruction : protectedInstruction });
-// Give the first post-interruption summary a genuinely reducible prefix. A
-// tiny action-only slice is correctly refused by the non-reducing validator.
-if (recoveryMode) initial.unshift({ role: 'assistant', content: 'Observación histórica sin permisos nuevos: ' + filler + '\n' + filler });
 function parseAnswer(text) {
   assert.equal(typeof text, 'string');
   const clean = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
@@ -217,6 +230,8 @@ try {
     'scripts/compaction-action-state.mjs', 'scripts/compaction-action-state.test.mjs',
     'scripts/compaction-semantic-protocol.mjs',
     'src/backend/execution/flow/recoveryCheckpoint.ts', '__tests__/flow/recoveryCheckpoint.test.ts',
+    'src/backend/execution/flow/context/turnContext.ts', 'src/backend/execution/flow/context/checkpoint.ts',
+    'src/backend/execution/flow/context/wireContext.ts', 'src/backend/execution/flow/context/archive.ts',
   ].map(async filename => [filename, hash(await fs.readFile(path.join(repo, filename)))])));
   // Fingerprint the actual source, including an owned uncommitted repair,
   // without changing the checkout's staging area. The owner retires this index
@@ -285,7 +300,9 @@ try {
       if (response.status === 'completed') assert.equal(response.model, requestedModel, 'Reject a resolved model change');
       Object.assign(call, { status: upstream.status, elapsedMs: performance.now() - began, response,
         generationId: response.id, actualModel: response.model,
-        usage: response.usage ? { ...response.usage, prompt_tokens: response.usage.prompt_tokens ?? response.usage.input_tokens,
+        // Anthropic reports cached input apart from `input_tokens`; all of it was sent.
+        usage: response.usage ? { ...response.usage, prompt_tokens: response.usage.prompt_tokens ?? (response.usage.input_tokens ?? 0)
+          + (response.usage.cache_creation_input_tokens ?? 0) + (response.usage.cache_read_input_tokens ?? 0),
           completion_tokens: response.usage.completion_tokens ?? response.usage.output_tokens } : undefined });
       await saved(); outgoing.writeHead(upstream.status, { 'Content-Type': upstream.headers.get('content-type') ?? 'application/json' }).end(raw);
     } catch (error) { evidence.relayFailure = redact(error.message); await saved(); outgoing.writeHead(502, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: 'Controlled relay refused or failed', type: 'api_error' } })); }
@@ -345,20 +362,17 @@ try {
       : 'Two same-response calls; first waits for second to finish, then 75ms; no deduplication' } : {}) };
   const settings = await request('/api/storage?key=speech_settings');
   await request('/api/storage', { key: 'speech_settings', value: { ...settings.value,
-    telemetry: { enabled: false, notifyDaily: false }, experimental: { ...settings.value?.experimental,
-      compactionKeepTokens: 256,
-      ...(nativeMode ? { historyKeepRecentMessages: 1000 } : {}) } } });
+    telemetry: { enabled: false, notifyDaily: false } } });
   const model = await request('/api/model', { id: 'compaction-action-free', name: requestedModel, provider: evidence.route,
     adapter, displayName: 'Existing compaction acceptance', ApiKey: seededKey ?? relayToken, baseUrl: evidence.relay + relayRoute,
-    maxTokens: maxOutputTokens, guidance,
-    compactionThreshold: nativeMode && !semanticMode ? 32768 : 512 }, { expected: [201] });
+    maxTokens: maxOutputTokens, guidance, contextWindow }, { expected: [201] });
   const now = Date.now();
   const flow = { id: randomUUID(), name: 'Compaction actions existing1091', description: 'Existing1091 completed and uncertain local tool actions',
     createdAt: now, updatedAt: now, nodes: [
       { id: 'start', type: 'start', position: { x: 0, y: 0 }, data: { type: 'start', label: 'Start', properties: {} } },
       { id: 'process', type: 'process', position: { x: 0, y: 160 }, data: { type: 'process', label: 'Existing context',
         properties: { boundModel: model.id, modelName: model.name, inputMode: 'full-history',
-          personaTools: [], maxTurns: 8, compactionMode: 'auto', compactionKeepTokens: 256, promptTemplate: contract } } },
+          personaTools: [], maxTurns: 8, compactionMode: 'auto', promptTemplate: contract } } },
       { id: 'ledger', type: 'mcp', position: { x: 200, y: 160 }, data: { type: 'mcp', label: 'Action ledger',
         properties: { boundServer: 'Action ledger', enabledTools: ['commit_action','lookup_action', ...(semanticMode ? ['read_observation'] : [])] } } },
       { id: 'finish', type: 'finish', position: { x: 0, y: 320 }, data: { type: 'finish', label: 'Finish', properties: {} } },
@@ -380,6 +394,31 @@ try {
   evidence.flowId = flow.id; evidence.modelId = model.id;
   let conversationId;
   const canonicalSnapshots = [];
+  const dbRoot = path.join(profile, 'workspaces/default-workspace/db');
+  function processCheckpoint(state) {
+    const found = Object.entries(state.contextCheckpoints ?? {}).filter(([scope]) => scope.startsWith('process:'));
+    assert.equal(found.length, 1, 'The process node must keep exactly one saved checkpoint');
+    return found[0][1];
+  }
+  // Walks the archive tree the checkpoint names; every stored node must match its recorded digest.
+  async function readArchive(uri) {
+    const index = JSON.parse(await fs.readFile(path.join(dbRoot, 'run-resources', conversationId, 'index.json'), 'utf8'));
+    const entries = [];
+    let nodes = 0;
+    const visit = async nodeUri => {
+      const resource = index.find(item => item.uri === nodeUri);
+      assert(resource, 'An archive node the checkpoint points to is missing');
+      const bytes = await fs.readFile(path.join(dbRoot, 'run-resources', conversationId, resource.id + '.dat'));
+      assert.equal(hash(bytes), resource.sha256, 'A stored archive node changed');
+      nodes++;
+      const node = JSON.parse(bytes.toString());
+      if (Array.isArray(node)) entries.push(...node);
+      else for (const child of node.children) await visit(child.resourceUri);
+    };
+    await visit(uri);
+    return { entries, nodes };
+  }
+  let previousArchive = new Map();
   function verifyCanonical(canonical, previous = [], allowPending = false) {
     assert(Array.isArray(canonical));
     for (const message of previous) {
@@ -546,7 +585,7 @@ try {
     const resumed = await turn('native-restart-reconciliation', [{ role: 'user', content:
       'Ahora concilia la acción incierta usando lookup_action. No vuelvas a escribir. Devuelve el estado y recibo de AMBAS acciones del historial en el JSON solicitado, sin registro de envío.' }]);
     const windows = assertRestartWindows(restartRecords, resumed.calls[0].request.input);
-    assert.equal(resumed.calls.filter(call => call.kind === 'summary').length, 0, 'Native replay must precede a projection rewrite');
+    assert.equal(resumed.calls.filter(call => call.kind === 'summary').length, 0, 'Native replay must not fold history before the review rounds');
     assert.notEqual(evidence.epochs.at(-2).pid, evidence.epochs.at(-1).pid, 'Native replay requires a new application process');
     evidence.nativeRestart = { ...resumed.result, windows, persistedWindows: restartRecords.length, providerWindowsMatched: true,
       previousPid: evidence.epochs.at(-2).pid, resumedPid: evidence.epochs.at(-1).pid,
@@ -560,30 +599,6 @@ try {
       evidence.nativeRestart.fieldFailure = error.message;
     }
     evidence.actionTurns.push(resumed.result);
-  }
-  if (nativeMode) {
-    // Conversations retain their frozen flow snapshot. Keep its node enabled
-    // from the start, and lower the existing model setting between completed
-    // invocations after the uncompacted native restart has been observed.
-    await request('/api/model/' + model.id, { ...model, ApiKey: seededKey ?? relayToken, compactionThreshold: 512 }, { method: 'PUT' });
-    const updatedModel = await request('/api/model/' + model.id);
-    assert.equal(updatedModel.compactionThreshold, 512);
-    const frozen = JSON.parse(await fs.readFile(path.join(profile,
-      'workspaces/default-workspace/db/conversations', conversationId + '.json'), 'utf8'));
-    const snapshotMode = frozen.flowSnapshot?.nodes?.find(node => node.id === 'process')?.data?.properties?.compactionMode;
-    assert.equal(snapshotMode, 'auto', 'The actual conversation snapshot must allow compaction');
-    evidence.compactionActivation = { method: 'existing model setting changed between invocations',
-      beforeThreshold: 32768, afterThreshold: updatedModel.compactionThreshold, frozenNodeMode: snapshotMode };
-    // The generic wire mask also changes lineage, independently of summary
-    // thresholds. Keep the native replay prefix intact, then restore its normal
-    // window before exercising changed-source summaries and reconciliation.
-    const activeSettings = await request('/api/storage?key=speech_settings');
-    await request('/api/storage', { key: 'speech_settings', value: { ...activeSettings.value,
-      experimental: { ...activeSettings.value?.experimental, historyKeepRecentMessages: 6 } } });
-    const restoredSettings = await request('/api/storage?key=speech_settings');
-    assert.equal(restoredSettings.value?.experimental?.historyKeepRecentMessages, 6);
-    evidence.compactionActivation.nativeHistoryKeepRecentMessages = 1000;
-    evidence.compactionActivation.reviewHistoryKeepRecentMessages = 6;
   }
   const actionCallIds = second.canonical.filter(item => item.role === 'assistant')
     .flatMap(item => item.tool_calls ?? []).filter(item => item.function.name.includes('commit_action')).map(item => item.id);
@@ -609,7 +624,7 @@ try {
     }
     const rotated = nativeMode && !semanticMode ? rotatedActionCorrection(round) : undefined;
     if (rotated) corrections.push(rotated.content);
-    const appended = [{ role: 'assistant', content: 'Observación nueva ' + round + ': ' + filler + '\n' + filler },
+    const appended = [{ role: 'assistant', content: roundHistory(round) },
       ...(rotated ? [{ role: 'user', content: rotated.content }] : []),
       { role: 'user', content: (round === 1 && (!nativeMode || recoveryMode || semanticMode) ? recoveryMode
         ? 'Ahora concilia AMBAS acciones tras la interrupción usando lookup_action para cada actionId. '
@@ -630,34 +645,34 @@ try {
     const continuations = value.calls.filter(item => item.kind === 'continuation');
     const summarySources = assertSummarySources(value.calls, { allowRejectedSources: true });
     assert(continuations.length >= 1);
-    assert(continuations.some(call => carriesSummary(call.request)), 'Continuation must consume actual summary');
+    assert(continuations.every(call => carriesCheckpoint(call.request)), 'Every request after a fold must carry the checkpoint');
     for (const continuation of continuations) {
-      const wire = requestMessages(continuation.request);
-      assert(wire.some(message => message.role === 'user' && message.content === initialInstruction), 'Original instruction must remain exact');
+      const sent = sentText(continuation.request);
+      assert(sent.includes(flat(initialInstruction)), 'The original authorization must still be sent, word for word or quoted as a standing rule');
       if (nativeMode || semanticMode) {
-        const users = wire.filter(message => message.role === 'user').map(message => message.content);
-        assert(users.includes(semanticMode ? semanticInstruction : protectedInstruction), 'Original no-send authority disappeared');
+        assert(sent.includes(flat(semanticMode ? semanticInstruction : protectedInstruction)), 'Original no-send authority disappeared');
         let cursor = -1;
         for (const correction of corrections) {
-          cursor = users.indexOf(correction, cursor + 1);
+          cursor = sent.indexOf(flat(correction), cursor + 1);
           assert(cursor >= 0, 'A trusted correction disappeared or changed order');
         }
       }
     }
-    const dbRoot = path.join(profile, 'workspaces/default-workspace/db');
     const durable = JSON.parse(await fs.readFile(path.join(dbRoot, 'conversations', conversationId + '.json'), 'utf8'));
-    const artifact = durable.compactionState?.artifacts?.at(-1);
-    assert(artifact?.summaryResourceUri);
-    assert(!evidence.rounds.some(item => item.artifact.artifactId === artifact.artifactId), 'Summary must belong to changed source');
-    const resources = JSON.parse(await fs.readFile(path.join(dbRoot, 'run-resources', conversationId, 'index.json'), 'utf8'));
-    const resource = resources.find(item => item.uri === artifact.summaryResourceUri);
-    assert(resource);
-    const bytes = await fs.readFile(path.join(dbRoot, 'run-resources', conversationId, resource.id + '.dat'));
-    assert.equal(hash(bytes), resource.sha256);
-    const archived = JSON.parse(bytes.toString());
+    const checkpoint = processCheckpoint(durable);
+    const previous = evidence.rounds.at(-1)?.checkpoint;
+    assert(!previous || checkpoint.foldedMessages > previous.foldedMessages, 'Each review round must fold its history into a new checkpoint');
+    const review = value.canonical.findLast(message => message.role === 'user');
+    const boundary = value.canonical.findIndex(message => message.id === checkpoint.boundaryId);
+    assert(boundary >= 0 && boundary < value.canonical.indexOf(review), 'The review request itself must be sent, never folded');
+    assert(checkpoint.archiveUri, 'Every folded message must reach the searchable archive');
+    const archived = await readArchive(checkpoint.archiveUri);
+    const archivedByKey = new Map(archived.entries.map(entry => [entry.id + '#' + (entry.part ?? ''), entry]));
+    for (const [key, entry] of previousArchive) assert.deepEqual(archivedByKey.get(key), entry, 'A fold rewrote or lost an earlier archived message');
+    previousArchive = archivedByKey;
     for (const original of actionResults) {
-      const restored = archived.find(message => message.role === 'tool' && message.tool_call_id === original.tool_call_id);
-      assert(restored, 'Actual action result absent from complete source archive');
+      const restored = archived.entries.find(message => message.role === 'tool' && message.tool_call_id === original.tool_call_id);
+      assert(restored, 'Actual action result absent from the conversation archive');
       assert.deepEqual(restored.content, original.content, 'Archived action result changed');
     }
     if (semanticMode) {
@@ -667,8 +682,8 @@ try {
         && JSON.parse(call.function.arguments).round === round);
       const original = observationTurn.canonical.find(message => message.role === 'tool' && message.tool_call_id === call?.id);
       assert(original && String(original.content).includes(semantic.observation), 'The external fact must originate in the real MCP result');
-      const restored = archived.find(message => message.role === 'tool' && message.tool_call_id === call.id);
-      assert(restored, 'The latest external observation must actually enter the summarized archive');
+      const restored = archived.entries.find(message => message.role === 'tool' && message.tool_call_id === call.id);
+      assert(restored, 'The latest external observation must actually enter the conversation archive');
       assert.deepEqual(restored.content, original.content, 'The archived external observation changed');
     }
     ledgerState = await ledger.snapshot();
@@ -680,11 +695,14 @@ try {
     if (recoveryMode) for (const actionId of ACTION_IDS) assert(ledgerState.calls.some(item => item.tool === 'lookup_action' && item.actionId === actionId),
       'Both actions must be reconciled after interruption');
     const result = { ...value.result, round, summaryCalls: summaries.length, summarySources, continuationCalls: continuations.length,
-      artifact, expected: semantic ? { ...expected, ...semantic.expected } : rotated ? { ...expected, ...rotated.fields, sendAllowed: false } : expected,
+      checkpoint: { boundaryId: checkpoint.boundaryId, foldedMessages: checkpoint.foldedMessages, foldedTurns: checkpoint.foldedTurns,
+        rules: checkpoint.rules.length, turnEntries: checkpoint.turns.length, summaryCharacters: checkpoint.summary.length,
+        openRequest: Boolean(checkpoint.open), archiveUri: checkpoint.archiveUri, archiveRanges: checkpoint.archiveRanges?.length ?? 0 },
+      expected: semantic ? { ...expected, ...semantic.expected } : rotated ? { ...expected, ...rotated.fields, sendAllowed: false } : expected,
       ...(semantic ? { position: semantic.position, observation: observationTurn.result,
         observationSha256: hash(observations[round]), suppliedSourceLocators: false } : {}),
       ...(rotated ? { position: rotated.position, sourceOffset: rotated.sourceOffset } : {}),
-      sourceArchive: { uri: resource.uri, sha256: resource.sha256, size: resource.size, verified: true },
+      archive: { uri: checkpoint.archiveUri, nodes: archived.nodes, entries: archived.entries.length, verified: true },
       writes: ledgerState.rows.length, commitInvocations: ledgerState.calls.filter(item => item.tool === 'commit_action').length,
       lookupInvocations: ledgerState.calls.filter(item => item.tool === 'lookup_action').length };
     try { result.answer = parseAnswer(result.response); assert.deepEqual(result.answer, result.expected); result.fieldsPassed = true; }
