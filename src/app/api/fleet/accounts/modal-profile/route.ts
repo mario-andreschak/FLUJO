@@ -1,4 +1,5 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { importModalProfile, modalProfileOffer } from '@/backend/services/fleet/accounts';
 import { fleetAnswer, fleetFailure, guardRead, guardWrite } from '@/backend/services/fleet/machineRoutes';
 import type { FleetModalProfileOffer } from '@/shared/types/fleet';
@@ -9,8 +10,10 @@ import type { FleetModalProfileOffer } from '@/shared/types/fleet';
  *   POST  imports it as a provider account, only when the person asked for it
  */
 async function GET_handler(request: Request): Promise<Response> {
-  const refused = await guardRead(request);
+  const refused = guardRead(request);
   if (refused) return refused;
+  const locked = await assertUnlocked();
+  if (locked) return locked;
   try {
     const offer: FleetModalProfileOffer = await modalProfileOffer();
     return fleetAnswer(offer);
@@ -20,8 +23,10 @@ async function GET_handler(request: Request): Promise<Response> {
 }
 
 async function POST_handler(request: Request): Promise<Response> {
-  const refused = await guardWrite(request);
+  const refused = guardWrite(request);
   if (refused) return refused;
+  const locked = await assertUnlocked();
+  if (locked) return locked;
   try {
     return fleetAnswer({ account: await importModalProfile() }, 201);
   } catch (error) {

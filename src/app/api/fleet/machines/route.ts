@@ -1,4 +1,5 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { createCloudMachine, machinesInfo } from '@/backend/services/fleet/machines';
 import { fleetAnswer, fleetFailure, guardRead, guardWrite, readBody } from '@/backend/services/fleet/machineRoutes';
 import type { FleetCreateMachineRequest, FleetCreateMachineResult } from '@/shared/types/fleet';
@@ -10,8 +11,10 @@ import type { FleetCreateMachineRequest, FleetCreateMachineResult } from '@/shar
  *         202 { creationId } at once; progress arrives as `machine.step` fleet events
  */
 async function GET_handler(request: Request): Promise<Response> {
-  const refused = await guardRead(request);
+  const refused = guardRead(request);
   if (refused) return refused;
+  const locked = await assertUnlocked();
+  if (locked) return locked;
   try {
     return fleetAnswer(await machinesInfo());
   } catch (error) {
@@ -20,8 +23,10 @@ async function GET_handler(request: Request): Promise<Response> {
 }
 
 async function POST_handler(request: Request): Promise<Response> {
-  const refused = await guardWrite(request);
+  const refused = guardWrite(request);
   if (refused) return refused;
+  const locked = await assertUnlocked();
+  if (locked) return locked;
   const body = await readBody(request);
   if (!body.ok) return body.response;
   try {

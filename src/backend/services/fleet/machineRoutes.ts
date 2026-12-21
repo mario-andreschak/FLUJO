@@ -1,4 +1,3 @@
-import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { assertLocalRequest, assertOwnerWriteRequest } from '@/utils/http/localRequest';
 import { fleetStatus, problemFrom } from './errors';
@@ -18,22 +17,18 @@ export function fleetFailure(error: unknown): Response {
   return fleetAnswer({ error: problemFrom(error) }, fleetStatus(error));
 }
 
-/** Reading: this machine, or the owner's sign-in gate. Returns a refusal or null. */
-export async function guardRead(request: Request): Promise<Response | null> {
+/** Reading: this machine, or the owner's sign-in gate. Returns a refusal or null; the route checks the lock next. */
+export function guardRead(request: Request): Response | null {
   const notLocal = assertLocalRequest(request, { strictLoopback: true, ownerGate: true });
   if (notLocal) return notLocal;
-  const locked = await assertUnlocked();
-  if (locked) return locked;
   startFleetPower();
   return null;
 }
 
-/** Changing: the owner's own page (same origin, JSON, `X-Flujo-Owner-Action: 1`). Returns a refusal or null. */
-export async function guardWrite(request: Request): Promise<Response | null> {
+/** Changing: the owner's own page (same origin, JSON, `X-Flujo-Owner-Action: 1`). Returns a refusal or null; the route checks the lock next. */
+export function guardWrite(request: Request): Response | null {
   const denied = assertOwnerWriteRequest(request);
   if (denied) return denied;
-  const locked = await assertUnlocked();
-  if (locked) return locked;
   startFleetPower();
   return null;
 }
