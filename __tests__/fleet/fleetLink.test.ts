@@ -16,7 +16,7 @@ import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { getThisMachine, thisMachineId } from '@/backend/services/fleet/identity';
 import { hasOpenInbox } from '@/backend/services/fleet/inbox';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
-import { createInvite, getLink, linkWithInvite, setPairingTransportForTests, unlink, updateLink } from '@/backend/services/fleet/links';
+import { createInvite, getLink, linkWithInvite, previewInvite, setPairingTransportForTests, unlink, updateLink } from '@/backend/services/fleet/links';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
 import { handleCard, handleInbox, handlePair, handleReply, handleRpc, handleUnlink } from '@/backend/services/fleet/protocol';
@@ -184,11 +184,12 @@ describe('pairing', () => {
     const nowhere = await b.run(() => createInvite());
     expect(invite.address).toBe(ADDRESS.b);
     expect(nowhere.address).toBeUndefined();
-    const refusal = await a.run(() => linkWithInvite({ invite: nowhere.inviteLink })).catch((caught: unknown) => caught);
-    expect((refusal as FleetError).problem).toMatchObject({
-      code: 'PEER_UNREACHABLE', action: expect.stringContaining('"Let FLUJOs on my network reach this one"'),
-    });
-    expect((refusal as FleetError).problem.action).toContain('make a new invite');
+    for (const refused of [a.run(() => linkWithInvite({ invite: nowhere.inviteLink })), a.run(() => previewInvite(nowhere.inviteLink))]) {
+      const problem = await refused.then(() => null, (error: FleetError) => error.problem);
+      expect(problem).toMatchObject({ code: 'PEER_UNREACHABLE', action: expect.stringContaining('"Let FLUJOs on my network reach this one"') });
+      expect(problem?.action).toContain('make a new invite');
+      expect(problem?.action).not.toContain('anyway');
+    }
     expect(await codeOf(a.run(() => linkWithInvite({ invite: 'not an invite' })))).toBe('INVITE_INVALID');
     await r.run(() => unlink(ids.b));
   });

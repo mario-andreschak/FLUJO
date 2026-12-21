@@ -1,5 +1,5 @@
 import type {
-  FleetCostHint, FleetMachineSize, FleetMachineState, FleetMachineStorage, FleetPowerMode, FleetProblem, FleetProviderMachineRef, FleetSizePreset,
+  FleetCostHint, FleetCostNote, FleetMachineSize, FleetMachineState, FleetMachineStorage, FleetPowerMode, FleetProblem, FleetProviderMachineRef, FleetSizePreset,
 } from '@/shared/types/fleet';
 import { FleetError, isFleetError } from '../errors';
 import { HOURS_PER_MONTH, type FleetProviderAdapter, type ProviderAccount, type ProviderCallOptions, type ProviderChange, type ProviderCreateSpec, type ProviderMachine, type ProviderRuntime, type ProviderStatus } from './types';
@@ -98,7 +98,14 @@ function costOf(size: FleetMachineSize, power: FleetPowerMode, storage: FleetMac
   const asleep = storage === 'machine-disk'
     ? `While asleep only its ${VOLUME_GB} GB disk is billed (RunPod charges a stopped machine's disk double).`
     : `While asleep only the ${VOLUME_GB} GB data volume is billed.`;
-  if (size.gpu) return { sleepingPerMonthUsd: sleepingPerMonth(storage), note: `GPU ${size.gpu}: RunPod shows the hourly price when the machine is made. ${asleep}` };
+  const asleepNote: FleetCostNote = { code: storage === 'machine-disk' ? 'asleep-disk-double' : 'asleep-volume', gb: VOLUME_GB };
+  if (size.gpu) {
+    return {
+      sleepingPerMonthUsd: sleepingPerMonth(storage),
+      note: `GPU ${size.gpu}: RunPod shows the hourly price when the machine is made. ${asleep}`,
+      notes: [{ code: 'gpu-price-later', gpu: size.gpu }, asleepNote],
+    };
+  }
   const [choice] = runpodCpuChoices(size);
   const perHour = Math.round(choice.flavor.usdPerVcpuHour * choice.vcpuCount * 1000) / 1000;
   return {
@@ -107,6 +114,10 @@ function costOf(size: FleetMachineSize, power: FleetPowerMode, storage: FleetMac
     note: power === 'always-on'
       ? `About $${(perHour * HOURS_PER_MONTH).toFixed(0)} a month while always on. RunPod shows the exact rate once the machine exists.`
       : `${asleep} RunPod shows the exact rate once the machine exists.`,
+    notes: [
+      power === 'always-on' ? { code: 'month-always-on', usd: Math.round(perHour * HOURS_PER_MONTH) } : asleepNote,
+      { code: 'exact-rate-later' },
+    ],
   };
 }
 

@@ -57,6 +57,8 @@ interface RouteState {
 const shared = (): RouteState => installState<RouteState>('routes', () => ({
   checks: new Map(), running: new Map(), rereadAt: new Map(), mismatchEventAt: new Map(),
 }));
+/** When a signed call last went through on each address. */
+const answered = (): Map<string, number> => installState<Map<string, number>>('route-answers', () => new Map());
 const keyOf = (machineId: string, address: string) => `${machineId} ${address}`;
 /** Set while this machine asks its other links where a machine went, so those calls never ask again in turn. */
 const rereading = new AsyncLocalStorage<boolean>();
@@ -196,6 +198,9 @@ export function forgetRoutes(machineId: string, keep: readonly string[] = []): v
     if (!key.startsWith(`${machineId} `)) continue;
     if (!keep.includes(key.slice(machineId.length + 1))) state.checks.delete(key);
   }
+  for (const key of [...answered().keys()]) {
+    if (key.startsWith(`${machineId} `) && !keep.includes(key.slice(machineId.length + 1))) answered().delete(key);
+  }
 }
 
 export interface RouteView {
@@ -203,6 +208,8 @@ export interface RouteView {
   kind: FleetAddressKind;
   state: RouteCheck['state'] | 'unchecked';
   ms?: number;
+  checkedAt?: number;
+  answeredAt?: number;
   problem?: FleetProblem;
 }
 
@@ -211,9 +218,11 @@ export function routeViews(link: FleetLinkRecord): RouteView[] {
   const state = shared();
   return linkAddresses(link).map((address): RouteView => {
     const check = state.checks.get(keyOf(link.machineId, address));
+    const answeredAt = answered().get(keyOf(link.machineId, address));
     return {
       address, kind: fleetAddressKind(address), state: check?.state ?? 'unchecked',
-      ...(check?.ms !== undefined ? { ms: check.ms } : {}), ...(check?.problem ? { problem: check.problem } : {}),
+      ...(check?.ms !== undefined ? { ms: check.ms } : {}), ...(check ? { checkedAt: check.checkedAt } : {}),
+      ...(answeredAt !== undefined ? { answeredAt } : {}), ...(check?.problem ? { problem: check.problem } : {}),
     };
   }).sort((a, b) => Number(a.state !== 'verified') - Number(b.state !== 'verified') || (a.ms ?? Infinity) - (b.ms ?? Infinity));
 }
@@ -350,7 +359,9 @@ export async function sendDirect(link: FleetLinkRecord, call: RouteCall, options
   const attempt = async (target: FleetLinkRecord): Promise<DirectDelivery | null> => {
     for await (const address of candidates(target, call, options.fetcher, options.notes, options.tried, options.stage)) {
       try {
-        return { response: await options.post(address), address };
+        const response = await options.post(address);
+        answered().set(keyOf(target.machineId, address), Date.now());
+        return { response, address };
       } catch (error) {
         if (!options.notDelivered(error)) throw error;
         options.notes.failures.push(error.message);
@@ -372,6 +383,7 @@ export async function sendDirect(link: FleetLinkRecord, call: RouteCall, options
 export function forgetRouteChecks(): void {
   const state = shared();
   state.checks.clear();
+  answered().clear();
   state.running.clear();
   state.rereadAt.clear();
   state.mismatchEventAt.clear();

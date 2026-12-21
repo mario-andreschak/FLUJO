@@ -1,5 +1,8 @@
 import type {
+  FleetControlReason,
+  FleetControlState,
   FleetCostHint,
+  FleetCostNoteCode,
   FleetEvent,
   FleetMachineControl,
   FleetMachineKind,
@@ -8,6 +11,7 @@ import type {
   FleetMachineView,
   FleetProvider,
   FleetRoute,
+  FleetRouteView,
   FleetScope,
   FleetSwarmKind,
   FleetSwarmMemberState,
@@ -80,6 +84,57 @@ export const SCOPE_KEYS: Record<FleetScope, TranslationKey> = {
   impersonate: 'fleet.scope.impersonate',
 };
 
+/** What each scope lets the other machine do here, in a sentence. */
+export const SCOPE_HELP_KEYS: Record<FleetScope, TranslationKey> = {
+  read: 'fleet.scope.help.read',
+  chat: 'fleet.scope.help.chat',
+  models: 'fleet.scope.help.models',
+  tools: 'fleet.scope.help.tools',
+  manage: 'fleet.scope.help.manage',
+  operate: 'fleet.scope.help.operate',
+  logins: 'fleet.scope.help.logins',
+  impersonate: 'fleet.scope.help.impersonate',
+};
+
+export const ADDRESS_STATE_KEYS: Record<FleetRouteView['state'], TranslationKey> = {
+  verified: 'fleet.address.verified',
+  mismatch: 'fleet.address.mismatch',
+  failed: 'fleet.address.failed',
+  unchecked: 'fleet.address.unchecked',
+};
+
+export const ADDRESS_KIND_KEYS: Record<FleetRouteView['kind'], TranslationKey> = {
+  public: 'fleet.reach.kind.public',
+  tailnet: 'fleet.reach.kind.tailnet',
+  network: 'fleet.reach.kind.network',
+  loopback: 'fleet.reach.kind.loopback',
+};
+
+/** The address a signed call last went through on, if any did. */
+export function lastUsedAddress(routes: readonly FleetRouteView[]): string | null {
+  let best: FleetRouteView | null = null;
+  for (const route of routes) {
+    if (route.answeredAt && (!best?.answeredAt || route.answeredAt > best.answeredAt)) best = route;
+  }
+  return best?.address ?? null;
+}
+
+function versionParts(version: string): number[] | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version.trim());
+  return match ? match.slice(1).map(Number) : null;
+}
+
+/** True when `version` is an older release than `than` (both like 3.50.3); unreadable versions are never older. */
+export function isOlderVersion(version: string | undefined, than: string | undefined): boolean {
+  const mine = version ? versionParts(version) : null;
+  const theirs = than ? versionParts(than) : null;
+  if (!mine || !theirs) return false;
+  for (let index = 0; index < 3; index += 1) {
+    if (mine[index] !== theirs[index]) return mine[index] < theirs[index];
+  }
+  return false;
+}
+
 export const MEMBER_STATE_KEYS: Record<FleetSwarmMemberState, TranslationKey> = {
   working: 'fleet.member.working',
   waiting: 'fleet.member.waiting',
@@ -134,6 +189,45 @@ export const CONTROL_KEYS: Record<FleetMachineControl, TranslationKey> = {
   delete: 'fleet.control.delete',
 };
 
+export const CONTROL_REASON_KEYS: Record<FleetControlReason, TranslationKey> = {
+  'not-managed': 'fleet.control.why.notManaged',
+  'no-impersonate': 'fleet.control.why.noImpersonate',
+  unreachable: 'fleet.control.why.unreachable',
+  awake: 'fleet.control.why.awake',
+  'not-running': 'fleet.control.why.notRunning',
+  'no-copy-scope': 'fleet.control.why.noCopyScope',
+  'this-flujo': 'fleet.control.why.thisFlujo',
+  'fixed-disk': 'fleet.control.why.fixedDisk',
+};
+
+/** Why a control is off: in the person's language when the server named the reason, else in the server's words. */
+export function controlWhy(control: FleetControlState | undefined, t: T): string | undefined {
+  if (!control || control.available) return undefined;
+  const key = control.reason ? CONTROL_REASON_KEYS[control.reason] : undefined;
+  return key ? t(key) : control.why;
+}
+
+/** A team member's role in the person's language; roles this page does not know are shown as they are. */
+export function roleName(role: string, t: T): string {
+  const known: Record<string, TranslationKey> = { lead: 'ultrateam.role.lead', builder: 'ultrateam.role.builder', reviewer: 'ultrateam.role.reviewer' };
+  return Object.hasOwn(known, role) ? t(known[role]) : role;
+}
+
+const COST_NOTE_KEYS: Record<FleetCostNoteCode, TranslationKey> = {
+  'runs-here': 'fleet.cost.note.runsHere',
+  'plus-gpu': 'fleet.cost.note.plusGpu',
+  'busy-up-to': 'fleet.cost.note.busyUpTo',
+  'month-mostly-idle': 'fleet.cost.note.monthMostlyIdle',
+  'month-always-on': 'fleet.cost.note.monthAlwaysOn',
+  'plus-volume': 'fleet.cost.note.plusVolume',
+  'asleep-free': 'fleet.cost.note.asleepFree',
+  'sleeps-itself': 'fleet.cost.note.sleepsItself',
+  'asleep-volume': 'fleet.cost.note.asleepVolume',
+  'asleep-disk-double': 'fleet.cost.note.asleepDiskDouble',
+  'gpu-price-later': 'fleet.cost.note.gpuPriceLater',
+  'exact-rate-later': 'fleet.cost.note.exactRateLater',
+};
+
 /** "5 minutes ago", "just now", in the person's language. */
 export function relativeTime(iso: string | undefined, languageTag: string, t: T, now = Date.now()): string {
   if (!iso) return t('fleet.time.never');
@@ -167,7 +261,14 @@ export function formatCost(cost: FleetCostHint | undefined, t: T, formatMoney: (
   const lines: string[] = [];
   if (typeof cost.perHourUsd === 'number') lines.push(t('fleet.cost.perHour', { amount: formatMoney(cost.perHourUsd) }));
   if (typeof cost.sleepingPerMonthUsd === 'number') lines.push(t('fleet.cost.sleepingPerMonth', { amount: formatMoney(cost.sleepingPerMonthUsd) }));
-  if (cost.note) lines.push(cost.note);
+  const notes = cost.notes ?? [];
+  if (notes.length > 0 && notes.every((note) => Object.hasOwn(COST_NOTE_KEYS, note.code))) {
+    lines.push(notes.map((note) => t(COST_NOTE_KEYS[note.code], {
+      amount: note.usd === undefined ? '' : formatMoney(note.usd), gb: note.gb ?? '', gpu: note.gpu ?? '',
+    })).join(' '));
+  } else if (cost.note) {
+    lines.push(cost.note);
+  }
   return lines;
 }
 

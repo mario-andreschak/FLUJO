@@ -5,7 +5,7 @@ import {
   Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControlLabel, Radio, RadioGroup,
   Stack, TextField, Typography,
 } from '@mui/material';
-import type { FleetMachineSize, FleetMachineView, FleetPowerMode } from '@/shared/types/fleet';
+import type { FleetMachineSize, FleetMachineView, FleetPowerMode, FleetProvider } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -67,21 +67,53 @@ export function SizeOptions({ sizes, value, onChange, name }: { sizes: SizeChoic
   );
 }
 
-export function PowerOptions({ power, idleMinutes, onChange }: { power: FleetPowerMode; idleMinutes: number; onChange: (power: FleetPowerMode, idleMinutes: number) => void }) {
+const MIN_IDLE_MINUTES = 1;
+const MAX_IDLE_MINUTES = 1440;
+
+/** The minutes a person typed, when they are a usable number; empty or out-of-range text waits until the field is left. */
+export function typedIdleMinutes(text: string): number | null {
+  if (!/^\d+$/.test(text.trim())) return null;
+  const minutes = Number(text);
+  return minutes >= MIN_IDLE_MINUTES && minutes <= MAX_IDLE_MINUTES ? minutes : null;
+}
+
+export function clampIdleMinutes(text: string, fallback: number): number {
+  const minutes = Math.round(Number(text));
+  if (!text.trim() || !Number.isFinite(minutes)) return fallback;
+  return Math.max(MIN_IDLE_MINUTES, Math.min(MAX_IDLE_MINUTES, minutes));
+}
+
+/** What each power mode means at each provider, including what changes while this computer is off. */
+export const POWER_HELP: Record<FleetProvider, Record<FleetPowerMode, TranslationKey>> = {
+  docker: { 'sleep-when-idle': 'fleet.power.help.sleep.docker', 'always-on': 'fleet.power.help.always.docker' },
+  modal: { 'sleep-when-idle': 'fleet.power.help.sleep.modal', 'always-on': 'fleet.power.help.always.modal' },
+  runpod: { 'sleep-when-idle': 'fleet.power.help.sleep.runpod', 'always-on': 'fleet.power.help.always.paid' },
+  fly: { 'sleep-when-idle': 'fleet.power.help.sleep.fly', 'always-on': 'fleet.power.help.always.paid' },
+};
+
+export interface PowerOptionsProps {
+  provider: FleetProvider;
+  power: FleetPowerMode;
+  idleMinutes: number;
+  onChange: (power: FleetPowerMode, idleMinutes: number) => void;
+}
+
+export function PowerOptions({ provider, power, idleMinutes, onChange }: PowerOptionsProps) {
   const { t } = useI18n();
+  const [typed, setTyped] = useState<string | null>(null);
   return (
     <Stack spacing={1}>
       <RadioGroup aria-label={t('fleet.power.title')} value={power} onChange={(event) => onChange(event.target.value === 'always-on' ? 'always-on' : 'sleep-when-idle', idleMinutes)}>
         <FormControlLabel
           value="sleep-when-idle"
           control={<Radio size="small" />}
-          label={<Box><Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.power.sleepWhenIdle')}</Typography><Typography variant="caption" color="text.secondary">{t('fleet.power.sleepWhenIdleHelp')}</Typography></Box>}
+          label={<Box><Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.power.sleepWhenIdle')}</Typography><Typography variant="caption" color="text.secondary">{t(POWER_HELP[provider]['sleep-when-idle'])}</Typography></Box>}
           sx={{ alignItems: 'flex-start', '& .MuiRadio-root': { mt: -0.5 } }}
         />
         <FormControlLabel
           value="always-on"
           control={<Radio size="small" />}
-          label={<Box><Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.power.alwaysOn')}</Typography><Typography variant="caption" color="text.secondary">{t('fleet.power.alwaysOnHelp')}</Typography></Box>}
+          label={<Box><Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.power.alwaysOn')}</Typography><Typography variant="caption" color="text.secondary">{t(POWER_HELP[provider]['always-on'])}</Typography></Box>}
           sx={{ alignItems: 'flex-start', mt: 1, '& .MuiRadio-root': { mt: -0.5 } }}
         />
       </RadioGroup>
@@ -90,9 +122,18 @@ export function PowerOptions({ power, idleMinutes, onChange }: { power: FleetPow
           type="number"
           size="small"
           label={t('fleet.power.idleMinutes')}
-          value={idleMinutes}
-          onChange={(event) => onChange(power, Math.max(1, Math.min(1440, Math.round(Number(event.target.value) || 1))))}
-          slotProps={{ htmlInput: { min: 1, max: 1440 } }}
+          value={typed ?? String(idleMinutes)}
+          onChange={(event) => {
+            setTyped(event.target.value);
+            const minutes = typedIdleMinutes(event.target.value);
+            if (minutes !== null) onChange(power, minutes);
+          }}
+          onBlur={() => {
+            if (typed === null) return;
+            onChange(power, clampIdleMinutes(typed, idleMinutes));
+            setTyped(null);
+          }}
+          slotProps={{ htmlInput: { min: MIN_IDLE_MINUTES, max: MAX_IDLE_MINUTES } }}
           sx={{ maxWidth: 220 }}
         />
       )}
@@ -159,7 +200,14 @@ export function PowerDialog({ machine, busy, onClose, onSave }: PowerDialogProps
     <Dialog open={Boolean(machine)} onClose={busy ? undefined : close} fullWidth maxWidth="xs" aria-labelledby="fleet-power-title">
       <DialogTitle id="fleet-power-title" sx={{ fontWeight: 750 }}>{machine ? t('fleet.power.dialogTitle', { name: machine.name }) : ''}</DialogTitle>
       <DialogContent dividers>
-        <PowerOptions power={power} idleMinutes={idleMinutes} onChange={(nextPower, nextMinutes) => setDraft({ power: nextPower, idleMinutes: nextMinutes })} />
+        {machine?.managed && (
+          <PowerOptions
+            provider={machine.managed.provider}
+            power={power}
+            idleMinutes={idleMinutes}
+            onChange={(nextPower, nextMinutes) => setDraft({ power: nextPower, idleMinutes: nextMinutes })}
+          />
+        )}
       </DialogContent>
       <DialogActions sx={{ px: 3 }}>
         <Button onClick={close} disabled={busy}>{t('fleet.common.cancel')}</Button>
@@ -222,6 +270,43 @@ export function ConfirmMachineDialog({ machine, mode, busy, onCancel, onConfirm 
           startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
         >
           {mode === 'delete' ? t('fleet.delete.confirm', { name }) : t('fleet.unlink.confirm')}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+export interface UpdateMachineDialogProps {
+  machine: FleetMachineView | null;
+  version: string;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+/** Asks before a machine this FLUJO made restarts on this FLUJO's own version. */
+export function UpdateMachineDialog({ machine, version, busy, onCancel, onConfirm }: UpdateMachineDialogProps) {
+  const { t } = useI18n();
+  const titleId = useId();
+  const name = machine?.name ?? '';
+  return (
+    <Dialog open={Boolean(machine)} onClose={busy ? undefined : onCancel} maxWidth="xs" fullWidth aria-labelledby={titleId}>
+      <DialogTitle id={titleId} sx={{ fontWeight: 750 }}>{t('fleet.update.title', { name, version })}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={1}>
+          <DialogContentText>{t('fleet.update.body', { name, from: machine?.flujoVersion ?? '', version })}</DialogContentText>
+          <DialogContentText>{t('fleet.update.restarts')}</DialogContentText>
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onCancel} autoFocus disabled={busy}>{t('fleet.common.cancel')}</Button>
+        <Button
+          variant="contained"
+          disabled={busy}
+          onClick={(event) => { if (!isRepeatClick(event)) onConfirm(); }}
+          startIcon={busy ? <CircularProgress size={16} color="inherit" /> : undefined}
+        >
+          {t('fleet.update.confirm')}
         </Button>
       </DialogActions>
     </Dialog>

@@ -20,6 +20,7 @@ export const PROBLEM_KEYS: Record<FleetErrorCode, { message: TranslationKey; act
   VERSION_MISMATCH: { message: 'fleet.problemCode.VERSION_MISMATCH', action: 'fleet.problemCode.VERSION_MISMATCH.action' },
   SELF_LINK: { message: 'fleet.problemCode.SELF_LINK', action: 'fleet.problemCode.SELF_LINK.action' },
   ACCOUNT_NOT_LINKED: { message: 'fleet.problemCode.ACCOUNT_NOT_LINKED', action: 'fleet.problemCode.ACCOUNT_NOT_LINKED.action' },
+  ACCOUNT_IN_USE: { message: 'fleet.problemCode.ACCOUNT_IN_USE', action: 'fleet.problemCode.ACCOUNT_IN_USE.action' },
   PROVIDER_AUTH_REJECTED: { message: 'fleet.problemCode.PROVIDER_AUTH_REJECTED', action: 'fleet.problemCode.PROVIDER_AUTH_REJECTED.action' },
   PROVIDER_PERMISSION: { message: 'fleet.problemCode.PROVIDER_PERMISSION', action: 'fleet.problemCode.PROVIDER_PERMISSION.action' },
   PROVIDER_QUOTA: { message: 'fleet.problemCode.PROVIDER_QUOTA', action: 'fleet.problemCode.PROVIDER_QUOTA.action' },

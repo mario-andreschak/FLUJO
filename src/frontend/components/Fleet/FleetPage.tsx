@@ -8,6 +8,7 @@ import { alpha, keyframes, useTheme } from '@mui/material/styles';
 import AddRounded from '@mui/icons-material/AddRounded';
 import KeyRounded from '@mui/icons-material/KeyRounded';
 import SatelliteAltRounded from '@mui/icons-material/SatelliteAltRounded';
+import type { FleetTeamStartResult } from '@/shared/types/fleet';
 import PageHeader from '@/frontend/components/shared/PageHeader';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import AccountsDialog from './AccountsDialog';
@@ -53,6 +54,7 @@ export default function FleetPage() {
   const [addMode, setAddMode] = useState<AddMachineMode | null>(null);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [reachShown, setReachShown] = useState(false);
   const { overview: reported, refresh } = fleet;
 
   const knownIds = useMemo(() => new Set(reported?.machines.map((machine) => machine.machineId) ?? []), [reported]);
@@ -75,17 +77,21 @@ export default function FleetPage() {
   const selectedSwarm = selection && selection.kind !== 'machine' && selectedMachine && overview
     ? swarmsOf(selectedMachine, overview.swarms).find((swarm) => swarm.swarmId === selection.swarmId) ?? null
     : null;
-  const panelOpen = Boolean(selectedMachine && (selection?.kind === 'machine' || selectedSwarm));
+  const panelOpen = Boolean(selectedMachine && (selection?.kind !== 'agent' || selectedSwarm));
   const panelInset = !phone && panelOpen;
   const insets: Insets = useMemo(() => (panelInset ? { ...NO_INSETS, right: PANEL_WIDTH + PANEL_GAP } : NO_INSETS), [panelInset]);
 
   const changed = useCallback(() => { void refresh(); }, [refresh]);
-  const select = useCallback((next: FleetSelection | null) => setSelection(next), []);
-  const onMapSelect = useCallback((node: MapNode | null) => setSelection(node ? selectionOf(node) : null), []);
+  const select = useCallback((next: FleetSelection | null) => { setReachShown(false); setSelection(next); }, []);
+  const onMapSelect = useCallback((node: MapNode | null) => { setReachShown(false); setSelection(node ? selectionOf(node) : null); }, []);
   const joined = (machineId: string) => {
     void refresh();
     setSelection({ kind: 'machine', machineId });
   };
+  const teamStarted = useCallback((started: FleetTeamStartResult) => {
+    setSelection({ kind: 'swarm', machineId: started.machineId, swarmId: started.teamId });
+    void refresh({ fresh: true });
+  }, [refresh]);
 
   const panel = (() => {
     if (!selection || !selectedMachine) return null;
@@ -93,7 +99,7 @@ export default function FleetPage() {
       const creation = creations.find((entry) => entry.creationId === selectedMachine.creation.creationId);
       return creation ? <BuildingPanel key={selectedMachine.machineId} creation={creation} events={fleet.events} onClose={() => setSelection(null)} /> : null;
     }
-    if (selection.kind === 'machine') {
+    if (selection.kind === 'machine' || (selection.kind === 'swarm' && !selectedSwarm)) {
       return (
         <MachinePanel
           key={selectedMachine.machineId}
@@ -104,6 +110,9 @@ export default function FleetPage() {
           onNotice={setNotice}
           onRemoved={() => { setSelection(null); changed(); }}
           onFlyInto={() => setFocusMachineId(selectedMachine.machineId)}
+          showReach={reachShown}
+          thisVersion={overview?.thisMachine.flujoVersion}
+          onTeamStarted={teamStarted}
         />
       );
     }
@@ -156,6 +165,12 @@ export default function FleetPage() {
     </Box>
   ) : null;
 
+  const buildingBanner = overview && machinesInfo.problem ? (
+    <Box sx={{ px: { xs: 1, sm: 1.5, lg: 2 }, pt: 1, flexShrink: 0 }}>
+      <FleetProblemAlert dense severity="warning" problem={machinesInfo.problem} heading={t('fleet.page.buildingUnreadable')} onRetry={machinesInfo.reload} />
+    </Box>
+  ) : null;
+
   const sidebar = overview ? (
     <Stack spacing={2} divider={<Divider flexItem />}>
       <Box>
@@ -200,9 +215,10 @@ export default function FleetPage() {
 
   const hero = empty && (
     <Box
+      data-testid="fleet-empty-backdrop"
       sx={{
         position: { xs: 'relative', md: 'absolute' },
-        inset: { md: 0 },
+        inset: { md: `0 ${insets.right}px 0 0` },
         zIndex: 1,
         display: 'grid',
         placeItems: 'center',
@@ -210,7 +226,7 @@ export default function FleetPage() {
         background: `radial-gradient(ellipse 62% 48% at 50% 52%, ${alpha('#04060f', 0.82)}, ${alpha('#04060f', 0.5)} 62%, ${alpha('#04060f', 0.12)} 100%)`,
       }}
     >
-      <FleetEmptyState onChoose={setAddMode} />
+      <FleetEmptyState onChoose={setAddMode} narrow={panelInset} />
     </Box>
   );
 
@@ -218,6 +234,7 @@ export default function FleetPage() {
     <Box sx={{ height: PAGE_HEIGHT, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: { xs: 'auto', md: 'hidden' }, '& > [data-page-header]': { flexShrink: 0 } }} data-testid="fleet-page">
       <PageHeader compact icon={SatelliteAltRounded} eyebrowKey="fleet.page.eyebrow" titleKey="fleet.page.title" descriptionKey="fleet.page.description" actions={headerActions} />
       {staleBanner}
+      {buildingBanner}
       {phone ? (
         <Stack spacing={1.5} sx={{ px: 1, py: 1, flexShrink: 0 }}>
           <Box
@@ -306,6 +323,11 @@ export default function FleetPage() {
         onAccountsChanged={changed}
         onNotice={setNotice}
         onJoined={joined}
+        onOpenReach={() => {
+          if (!overview) return;
+          setReachShown(true);
+          setSelection({ kind: 'machine', machineId: overview.thisMachine.machineId });
+        }}
       />
       <AccountsDialog
         open={accountsOpen}
@@ -320,7 +342,8 @@ export default function FleetPage() {
         message={notice ?? ''}
         autoHideDuration={4_000}
         onClose={() => setNotice(null)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        sx={{ top: { xs: 'calc(var(--app-bar-height, 56px) + 72px)', sm: 'calc(var(--app-bar-height, 64px) + 76px)' } }}
       />
     </Box>
   );

@@ -307,6 +307,60 @@ const SCENES = [
     },
   },
   {
+    name: '24-invite-no-address',
+    options: { noAddress: true },
+    run: async (page) => {
+      await page.getByRole('button', { name: 'Add a machine' }).click();
+      await page.getByTestId('fleet-invite-no-address').waitFor({ timeout: WAIT });
+      await shortly(page);
+    },
+  },
+  {
+    name: '25-scopes-and-addresses',
+    run: async (page) => {
+      await openMachine(page, 'Home server');
+      const editor = page.getByTestId('fleet-scope-editor');
+      await editor.getByRole('button', { name: 'Change' }).click();
+      await page.getByTestId('fleet-machine-addresses').waitFor({ timeout: WAIT });
+      await editor.scrollIntoViewIfNeeded();
+      await shortly(page);
+    },
+  },
+  {
+    name: '26-start-team',
+    run: async (page) => {
+      await openMachine(page, 'Home server');
+      await page.getByRole('button', { name: 'Start a team' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Start a team on Home server' });
+      await dialog.getByRole('textbox', { name: 'What should the team achieve?' }).fill('Tidy the docs folder');
+      await dialog.getByRole('textbox', { name: 'Name of member 2' }).fill('lead');
+      await dialog.getByTestId('fleet-team-rules').waitFor({ timeout: WAIT });
+      await shortly(page);
+    },
+  },
+  {
+    name: '27-update-machine',
+    run: async (page) => {
+      await openMachine(page, 'Fly backup');
+      await page.getByRole('button', { name: 'Update to 3.51.0' }).click();
+      await page.getByRole('dialog', { name: 'Update Fly backup to 3.51.0?' }).waitFor({ timeout: WAIT });
+      await shortly(page);
+    },
+  },
+  {
+    name: '28-runpod-storage',
+    options: { runpodLinked: true },
+    run: async (page) => {
+      await page.getByRole('button', { name: 'Add a machine' }).click();
+      await page.getByRole('tab', { name: 'Start a cloud FLUJO' }).click();
+      await page.getByRole('radio', { name: 'RunPod' }).click();
+      const storage = page.getByTestId('fleet-cloud-storage');
+      await storage.waitFor({ timeout: WAIT });
+      await storage.scrollIntoViewIfNeeded();
+      await shortly(page);
+    },
+  },
+  {
     name: '15-accounts',
     run: async (page) => {
       await page.getByRole('button', { name: 'Cloud accounts' }).click();

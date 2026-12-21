@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert, Box, Button, Chip, CircularProgress, FormControlLabel, Radio, RadioGroup, Stack, Switch, TextField, Typography,
 } from '@mui/material';
@@ -9,10 +9,10 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { TranslationKey } from '@/frontend/i18n/messages';
-import { fleetRequest, type FleetResult } from './api';
+import { FLEET_API, fleetRequest, type FleetResult } from './api';
 import FleetProblemAlert from './FleetProblemAlert';
+import { pageHidden } from './visibility';
 
-const REACH_URL = '/api/fleet/reach';
 const REFRESH_MS = 5_000;
 const SAVE_TIMEOUT_MS = 90_000;
 
@@ -70,7 +70,7 @@ function ReachPart({ label, help, checked, busy, state, problem, onToggle, child
 }
 
 async function readReach(translate: Parameters<typeof fleetRequest>[2]): Promise<FleetResult<FleetReachView>> {
-  return fleetRequest<FleetReachView>(REACH_URL, { timeoutMs: 20_000 }, translate);
+  return fleetRequest<FleetReachView>(FLEET_API.reach, { timeoutMs: 20_000 }, translate);
 }
 
 /** "How other FLUJOs reach this one": the home-network listener, Tailscale and a Cloudflare tunnel, with their live state. */
@@ -78,41 +78,54 @@ export default function ReachSettings() {
   const { t, tp } = useI18n();
   const translate = useLatest(t);
   const [view, setView] = useState<FleetReachView | null>(null);
-  const [problem, setProblem] = useState<FleetProblem | null>(null);
+  const [readProblem, setReadProblem] = useState<FleetProblem | null>(null);
+  const [saveProblem, setSaveProblem] = useState<FleetProblem | null>(null);
   const [busy, setBusy] = useState(false);
+  const reading = useRef(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [hostname, setHostname] = useState<string | null>(null);
   const [token, setToken] = useState('');
   const [program, setProgram] = useState<string | null>(null);
 
-  const apply = (result: FleetResult<FleetReachView>) => {
-    if (result.ok) {
-      setView(result.data);
-      setProblem(null);
-    } else {
-      setProblem(result.problem);
+  const read = useCallback(async (isCurrent: () => boolean = () => true) => {
+    reading.current += 1;
+    try {
+      const result = await readReach(translate.current);
+      if (!isCurrent()) return;
+      if (result.ok) {
+        setView(result.data);
+        setReadProblem(null);
+      } else {
+        setReadProblem(result.problem);
+      }
+    } finally {
+      reading.current -= 1;
     }
-  };
-  const applyLatest = useLatest(apply);
+  }, [translate]);
 
   useEffect(() => {
     let current = true;
-    void (async () => readReach(translate.current))().then((result) => { if (current) applyLatest.current(result); });
+    void read(() => current);
     return () => { current = false; };
-  }, [translate, applyLatest]);
+  }, [read]);
 
   useInterval(() => {
-    if (busy) return;
-    void readReach(translate.current).then((result) => applyLatest.current(result));
+    if (busy || pageHidden() || reading.current > 0) return;
+    void read();
   }, REFRESH_MS);
 
   const save = async (patch: FleetReachPatch, savedNotice = false) => {
     setBusy(true);
     setNotice(null);
-    const result = await fleetRequest<FleetReachView>(REACH_URL, { method: 'PATCH', body: patch, timeoutMs: SAVE_TIMEOUT_MS }, t);
+    setSaveProblem(null);
+    const result = await fleetRequest<FleetReachView>(FLEET_API.reach, { method: 'PATCH', body: patch, timeoutMs: SAVE_TIMEOUT_MS }, t);
     setBusy(false);
-    apply(result);
-    if (result.ok && savedNotice) {
+    if (!result.ok) {
+      setSaveProblem(result.problem);
+      return;
+    }
+    setView(result.data);
+    if (savedNotice) {
       setNotice(t('fleet.reach.saved'));
       setToken('');
     }
@@ -122,8 +135,8 @@ export default function ReachSettings() {
     return (
       <Box data-testid="fleet-reach">
         <Typography variant="subtitle2" sx={{ fontWeight: 760, mb: 0.5 }}>{t('fleet.reach.title')}</Typography>
-        {problem
-          ? <FleetProblemAlert problem={problem} dense onRetry={() => { void readReach(t).then(apply); }} />
+        {readProblem
+          ? <FleetProblemAlert problem={readProblem} dense onRetry={() => { void read(); }} />
           : <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}><CircularProgress size={16} /><Typography variant="body2" color="text.secondary">{t('fleet.reach.loading')}</Typography></Stack>}
       </Box>
     );
@@ -140,7 +153,8 @@ export default function ReachSettings() {
       <Typography variant="subtitle2" sx={{ fontWeight: 760 }}>{t('fleet.reach.title')}</Typography>
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{t('fleet.reach.intro')}</Typography>
       <Stack spacing={1}>
-        {problem && <FleetProblemAlert problem={problem} dense />}
+        {saveProblem && <FleetProblemAlert problem={saveProblem} dense heading={t('fleet.reach.notSaved')} />}
+        {readProblem && <FleetProblemAlert problem={readProblem} dense severity="warning" onRetry={() => { void read(); }} />}
         <ReachPart
           testId="fleet-reach-network"
           label={t('fleet.reach.network.label')}

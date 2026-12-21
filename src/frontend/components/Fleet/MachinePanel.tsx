@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Box, Button, Chip, Divider, IconButton, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import AddLinkRounded from '@mui/icons-material/AddLinkRounded';
 import BedtimeRounded from '@mui/icons-material/BedtimeRounded';
+import GroupsRounded from '@mui/icons-material/GroupsRounded';
+import SystemUpdateAltRounded from '@mui/icons-material/SystemUpdateAltRounded';
 import CloseRounded from '@mui/icons-material/CloseRounded';
 import LinkOffRounded from '@mui/icons-material/LinkOffRounded';
 import OpenInNewRounded from '@mui/icons-material/OpenInNewRounded';
@@ -14,8 +16,8 @@ import SystemUpdateAltRounded from '@mui/icons-material/SystemUpdateAltRounded';
 import WbSunnyRounded from '@mui/icons-material/WbSunnyRounded';
 import ZoomInRounded from '@mui/icons-material/ZoomInRounded';
 import type {
-  FleetMachineAction, FleetMachineActionResult, FleetMachineControl, FleetMachineSize, FleetMachineView, FleetPowerMode, FleetProblem,
-  FleetScope, FleetUnlinkResult,
+  FleetControlState, FleetMachineAction, FleetMachineActionResult, FleetMachineControl, FleetMachineSize, FleetMachineView, FleetPowerMode,
+  FleetProblem, FleetScope, FleetTeamStartResult, FleetUnlinkResult,
 } from '@/shared/types/fleet';
 import { FLEET_SCOPES, fleetActionLimitMs } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -29,9 +31,12 @@ import MachineResources from './MachineResources';
 import { defaultOpenWindow, openMachine, reserveWindow, type OpenWindow } from './openMachine';
 import UseHereDialog from './UseHereDialog';
 import ReachSettings from './ReachSettings';
-import { ConfirmMachineDialog, PowerDialog, ResizeDialog } from './MachineDialogs';
+import MachineAddresses from './MachineAddresses';
+import ScopeEditor from './ScopeEditor';
+import StartTeamDialog from './StartTeamDialog';
+import { ConfirmMachineDialog, PowerDialog, ResizeDialog, UpdateMachineDialog } from './MachineDialogs';
 import {
-  CONTROL_KEYS, ROUTE_HELP_KEYS, ROUTE_KEYS, SCOPE_KEYS, STATE_KEYS, formatCost, formatSize, kindName, powerText, relativeTime,
+  CONTROL_KEYS, ROUTE_HELP_KEYS, ROUTE_KEYS, SCOPE_KEYS, STATE_KEYS, formatCost, formatSize, isOlderVersion, kindName, powerText, relativeTime,
 } from './fleetText';
 import { STATE_COLORS, stateTone } from './visuals';
 import type { FleetActionRunner } from './useFleetAction';
@@ -46,6 +51,12 @@ export interface MachinePanelProps {
   onFlyInto: () => void;
   /** Opens a URL from the machine's own window, after the button press that asked for it. */
   openWindow?: OpenWindow;
+  /** Brings "How other FLUJOs reach this one" into view (this FLUJO only). */
+  showReach?: boolean;
+  /** The FLUJO version running here, offered to machines this FLUJO made that run an older one. */
+  thisVersion?: string;
+  /** A team started on this machine: the page shows it. */
+  onTeamStarted?: (started: FleetTeamStartResult) => void;
 }
 
 const ANSWER_MARGIN_MS = 60_000;
@@ -66,15 +77,23 @@ function scopeText(scopes: FleetScope[], t: ReturnType<typeof useI18n>['t']): st
 }
 
 /** The selected machine: what it is, how it is reached, what it costs, its problem, and every control it offers. */
-export default function MachinePanel({ machine, actions, onClose, onChanged, onNotice, onRemoved, onFlyInto, openWindow = defaultOpenWindow }: MachinePanelProps) {
+export default function MachinePanel({
+  machine, actions, onClose, onChanged, onNotice, onRemoved, onFlyInto, openWindow = defaultOpenWindow, showReach = false, thisVersion,
+  onTeamStarted,
+}: MachinePanelProps) {
   const { t, localeInfo, formatNumber } = useI18n();
   const theme = useTheme();
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<'resize' | 'power' | 'copy' | 'use' | 'unlink' | 'delete' | null>(null);
+  const [dialog, setDialog] = useState<'resize' | 'power' | 'copy' | 'use' | 'unlink' | 'delete' | 'team' | 'update' | null>(null);
   const money = (amount: number) => formatNumber(amount, { style: 'currency', currency: 'USD', maximumFractionDigits: amount < 1 ? 3 : 2 });
   const control = (name: FleetMachineControl) => machine.controls?.[name];
   const key = (name: string) => `${machine.machineId}:${name}`;
+  const reachRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (showReach) reachRef.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [showReach]);
 
   const act = async (name: string, action: FleetMachineAction, done: string) => {
     setProblem(null);
@@ -140,11 +159,26 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
     if (await act('set-power', { action: 'set-power', power, idleMinutes }, t('fleet.panel.powerSaved', { name: machine.name }))) setDialog(null);
   };
 
+  const update = async () => {
+    await act('update', { action: 'update' }, t('fleet.update.done', { name: machine.name, version: thisVersion ?? '' }));
+    setDialog(null);
+  };
+
+  const teamStarted = (started: FleetTeamStartResult) => {
+    setDialog(null);
+    onNotice(t('fleet.team.started', { name: machine.name }));
+    onTeamStarted?.(started);
+  };
+
   const managed = machine.managed;
   const costLines = formatCost(machine.cost, t, money);
   const asleep = machine.state === 'sleeping' || machine.state === 'offline';
   const showWake = asleep || machine.state === 'waking' || Boolean(control('wake')?.available);
   const counts = machine.resources;
+  const teamControl: FleetControlState = machine.scopesHeld.includes('operate')
+    ? { available: true }
+    : { available: false, why: t('fleet.team.needOperate', { name: machine.name }) };
+  const updatable = Boolean(managed && thisVersion && isOlderVersion(machine.flujoVersion, thisVersion));
 
   return (
     <Box component="section" aria-label={t('fleet.panel.machineLabel', { name: machine.name })} data-testid="fleet-machine-panel" sx={{ display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%' }}>
@@ -180,7 +214,7 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
                   label={t('fleet.panel.newName')}
                   value={renaming}
                   onChange={(event) => setRenaming(event.target.value)}
-                  slotProps={{ htmlInput: { maxLength: 80 } }}
+                  slotProps={{ htmlInput: { maxLength: 64 } }}
                   sx={{ flex: 1 }}
                 />
                 <Button type="submit" size="small" variant="contained" disabled={actions.isPending(key('rename'))}>{t('fleet.common.save')}</Button>
@@ -235,7 +269,20 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
                 <ControlButton control={control('copy')} label={t(CONTROL_KEYS.copy)} variant="outlined" startIcon={<ActionIcon.Copy />} onClick={() => setDialog('copy')} />
                 <ControlButton control={control('resize')} busy={actions.isPending(key('resize'))} label={t(CONTROL_KEYS.resize)} variant="outlined" startIcon={<SpeedRounded />} onClick={() => setDialog('resize')} />
                 <ControlButton control={control('set-power')} busy={actions.isPending(key('set-power'))} label={t(CONTROL_KEYS['set-power'])} variant="outlined" startIcon={<PowerSettingsNewRounded />} onClick={() => setDialog('power')} />
+                <ControlButton control={teamControl} busy={actions.isPending(key('team'))} label={t('fleet.team.button')} variant="outlined" startIcon={<GroupsRounded />} onClick={() => setDialog('team')} />
               </Box>
+            )}
+            {updatable && thisVersion && (
+              <ControlButton
+                control={control('update')}
+                busy={actions.isPending(key('update'))}
+                label={t('fleet.update.button', { version: thisVersion })}
+                variant="outlined"
+                color="secondary"
+                startIcon={<SystemUpdateAltRounded />}
+                onClick={() => setDialog('update')}
+                sx={{ width: '100%' }}
+              />
             )}
             <Button size="small" startIcon={<ZoomInRounded />} onClick={onFlyInto} sx={{ alignSelf: 'flex-start', textTransform: 'none', fontWeight: 650 }}>
               {t('fleet.panel.flyInto')}
@@ -254,7 +301,6 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
                 {costLines.map((line) => <Box component="span" key={line} sx={{ display: 'block' }}>{line}</Box>)}
               </Fact>
             )}
-            {!machine.isThis && <Fact label={t('fleet.panel.itMay')}>{scopeText(machine.scopesGranted, t)}</Fact>}
             {!machine.isThis && <Fact label={t('fleet.panel.youMay')}>{scopeText(machine.scopesHeld, t)}</Fact>}
             {machine.fingerprint && !machine.isThis && <Fact label={t('fleet.panel.words')}>{machine.fingerprint}</Fact>}
           </Box>
@@ -277,7 +323,11 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
             </Box>
           )}
 
-          {machine.isThis && <ReachSettings />}
+          {machine.isThis && <Box ref={reachRef}><ReachSettings /></Box>}
+
+          {!machine.isThis && <ScopeEditor key={machine.scopesGranted.join(',')} machine={machine} actions={actions} onSaved={(text) => { onNotice(text); onChanged(); }} />}
+
+          {!machine.isThis && machine.routes && machine.routes.length > 0 && <MachineAddresses routes={machine.routes} />}
 
           {!machine.isThis && (
             <Box>
@@ -312,6 +362,10 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
       <CopyDialog machine={dialog === 'copy' ? machine : null} actions={actions} onClose={() => setDialog(null)} onCopied={onNotice} openWindow={openWindow} />
       {dialog === 'use' && <UseHereDialog machine={machine} actions={actions} onClose={() => setDialog(null)} onNotice={onNotice} />}
       <ResizeDialog machine={dialog === 'resize' ? machine : null} busy={actions.isPending(key('resize'))} onClose={() => setDialog(null)} onResize={(size) => { void resize(size); }} />
+      {dialog === 'team' && <StartTeamDialog machine={machine} actions={actions} onClose={() => setDialog(null)} onStarted={teamStarted} />}
+      {thisVersion && (
+        <UpdateMachineDialog machine={dialog === 'update' ? machine : null} version={thisVersion} busy={actions.isPending(key('update'))} onCancel={() => setDialog(null)} onConfirm={() => { void update(); }} />
+      )}
       <PowerDialog machine={dialog === 'power' ? machine : null} busy={actions.isPending(key('set-power'))} onClose={() => setDialog(null)} onSave={(power, minutes) => { void setPower(power, minutes); }} />
       <ConfirmMachineDialog
         machine={dialog === 'unlink' || dialog === 'delete' ? machine : null}

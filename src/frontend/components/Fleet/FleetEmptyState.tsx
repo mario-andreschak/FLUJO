@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useId } from 'react';
 import { Box, ButtonBase, Stack, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import AddLinkRounded from '@mui/icons-material/AddLinkRounded';
@@ -12,6 +12,8 @@ import type { AddMachineMode } from './AddMachineDialog';
 
 export interface FleetEmptyStateProps {
   onChoose: (mode: AddMachineMode) => void;
+  /** A panel takes the right side of the map: the choices stack in one column. */
+  narrow?: boolean;
 }
 
 const CHOICES: Array<{ mode: AddMachineMode; title: TranslationKey; body: TranslationKey; icon: React.ReactNode; color: string }> = [
@@ -21,15 +23,18 @@ const CHOICES: Array<{ mode: AddMachineMode; title: TranslationKey; body: Transl
 ];
 
 /** Shown over the starry map while this FLUJO is alone: two sentences and the three ways to add a machine. */
-export default function FleetEmptyState({ onChoose }: FleetEmptyStateProps) {
+export default function FleetEmptyState({ onChoose, narrow = false }: FleetEmptyStateProps) {
   const { t } = useI18n();
+  const choiceId = useId();
+  const sized = <T,>(small: T, large: T) => (narrow ? small : { xs: small, md: large });
   return (
     <Stack
       component="section"
       aria-labelledby="fleet-empty-title"
       data-testid="fleet-empty"
-      spacing={{ xs: 2.5, sm: 3.5 }}
-      sx={{ alignItems: 'center', textAlign: 'center', px: { xs: 2, sm: 4 }, py: { xs: 3, sm: 5 }, maxWidth: 980, mx: 'auto', color: '#eef0ff' }}
+      data-layout={narrow ? 'narrow' : 'wide'}
+      spacing={narrow ? 2.5 : { xs: 2.5, sm: 3.5 }}
+      sx={{ alignItems: 'center', textAlign: 'center', px: { xs: 2, sm: 4 }, py: narrow ? 3 : { xs: 3, sm: 5 }, maxWidth: 980, mx: 'auto', color: '#eef0ff' }}
     >
       <Box>
         <Typography
@@ -39,7 +44,7 @@ export default function FleetEmptyState({ onChoose }: FleetEmptyStateProps) {
           sx={{
             fontWeight: 850,
             letterSpacing: '-0.02em',
-            fontSize: { xs: '1.9rem', sm: '2.6rem', md: '3rem' },
+            fontSize: narrow ? { xs: '1.9rem', lg: '2.2rem' } : { xs: '1.9rem', sm: '2.6rem', md: '3rem' },
             background: 'linear-gradient(120deg, #ffffff 10%, #c4b5fd 55%, #67e8f9 95%)',
             backgroundClip: 'text',
             WebkitBackgroundClip: 'text',
@@ -53,19 +58,20 @@ export default function FleetEmptyState({ onChoose }: FleetEmptyStateProps) {
           {t('fleet.empty.body')}
         </Typography>
       </Box>
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: { xs: 1.25, sm: 2 }, width: '100%' }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : { xs: '1fr', md: 'repeat(3, 1fr)' }, gap: { xs: 1.25, sm: 2 }, width: '100%' }}>
         {CHOICES.map((choice) => (
           <ButtonBase
             key={choice.mode}
             onClick={() => onChoose(choice.mode)}
-            aria-label={t(choice.title)}
+            aria-labelledby={`${choiceId}-${choice.mode}-title`}
+            aria-describedby={`${choiceId}-${choice.mode}-body`}
             sx={{
               display: 'flex',
-              flexDirection: { xs: 'row', md: 'column' },
-              alignItems: { xs: 'center', md: 'flex-start' },
+              flexDirection: sized('row', 'column'),
+              alignItems: sized('center', 'flex-start'),
               textAlign: 'left',
-              gap: { xs: 1.5, md: 1.25 },
-              p: { xs: 1.75, md: 2.5 },
+              gap: sized(1.5, 1.25),
+              p: sized(1.75, 2.5),
               borderRadius: 4,
               color: '#eef0ff',
               border: `1px solid ${alpha(choice.color, 0.4)}`,
@@ -84,8 +90,8 @@ export default function FleetEmptyState({ onChoose }: FleetEmptyStateProps) {
             <Box
               aria-hidden="true"
               sx={{
-                width: { xs: 44, md: 52 },
-                height: { xs: 44, md: 52 },
+                width: sized(44, 52),
+                height: sized(44, 52),
                 flexShrink: 0,
                 borderRadius: '16px',
                 display: 'grid',
@@ -93,14 +99,14 @@ export default function FleetEmptyState({ onChoose }: FleetEmptyStateProps) {
                 color: '#0b1030',
                 background: `radial-gradient(circle at 30% 25%, #ffffff, ${choice.color} 75%)`,
                 boxShadow: `0 0 24px ${alpha(choice.color, 0.6)}`,
-                '& svg': { fontSize: { xs: 24, md: 28 } },
+                '& svg': { fontSize: sized(24, 28) },
               }}
             >
               {choice.icon}
             </Box>
             <Box sx={{ minWidth: 0 }}>
-              <Typography sx={{ fontWeight: 800, fontSize: { xs: '1.02rem', md: '1.15rem' } }}>{t(choice.title)}</Typography>
-              <Typography sx={{ color: alpha('#eef0ff', 0.72), fontSize: '0.88rem', lineHeight: 1.5, mt: 0.25 }}>{t(choice.body)}</Typography>
+              <Typography id={`${choiceId}-${choice.mode}-title`} sx={{ fontWeight: 800, fontSize: sized('1.02rem', '1.15rem') }}>{t(choice.title)}</Typography>
+              <Typography id={`${choiceId}-${choice.mode}-body`} sx={{ color: alpha('#eef0ff', 0.72), fontSize: '0.88rem', lineHeight: 1.5, mt: 0.25 }}>{t(choice.body)}</Typography>
             </Box>
           </ButtonBase>
         ))}

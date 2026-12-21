@@ -98,7 +98,7 @@ test('an account that still runs machines cannot be removed, and the machines ar
     scopesGranted: [], scopesHeld: [], pairedAt: 'x',
     managed: { provider: 'fly', accountId: view.accountId, providerMachineId: 'f1', resources: {}, size: { cpus: 1, memoryGb: 2, diskGb: 10 }, power: 'always-on', idleMinutes: 30, image: 'i', createdAt: 'x' },
   });
-  await expect(deleteAccount(view.accountId)).rejects.toMatchObject({ problem: { code: 'MACHINE_BUSY', message: expect.stringContaining('Night shift') } });
+  await expect(deleteAccount(view.accountId)).rejects.toMatchObject({ problem: { code: 'ACCOUNT_IN_USE', message: expect.stringContaining('Night shift') } });
   mockLinks.length = 0;
   await deleteAccount(view.accountId);
   expect(await listAccountViews()).toEqual([]);

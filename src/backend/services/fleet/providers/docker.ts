@@ -254,7 +254,9 @@ export const dockerAdapter: FleetProviderAdapter = {
   },
 
   costHint() {
-    return { perHourUsd: 0, sleepingPerMonthUsd: 0, note: 'Runs on this computer and costs nothing extra; it uses this computer\'s memory while awake.' };
+    return {
+      perHourUsd: 0, sleepingPerMonthUsd: 0, note: 'Runs on this computer and costs nothing extra; it uses this computer\'s memory while awake.', notes: [{ code: 'runs-here' }],
+    };
   },
 
   async create(account, spec, options = {}) {

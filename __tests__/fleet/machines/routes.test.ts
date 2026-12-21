@@ -92,7 +92,7 @@ test('making a machine answers 202 with the creation id at once', async () => {
 });
 
 test('deleting an account that still runs machines answers 409 with their names', async () => {
-  mockDeleteAccount.mockRejectedValue(FleetError.of('MACHINE_BUSY', 'This account still runs a machine: Night shift.'));
+  mockDeleteAccount.mockRejectedValue(FleetError.of('ACCOUNT_IN_USE', 'This account still runs a machine: Night shift.'));
   const answer = await accountRoute.DELETE(send('/api/fleet/accounts/acct_1', 'DELETE', own), params({ accountId: 'acct_1' }));
   expect(answer.status).toBe(409);
   expect((await answer.json()).error.message).toContain('Night shift');

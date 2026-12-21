@@ -3,7 +3,13 @@ import {
   applyCreationView, applyStepEvent, defaultSize, FALLBACK_SIZES, NO_PROGRESS, sameSize, stepStatuses,
 } from '@/frontend/components/Fleet/cloudSteps';
 import { fingerprintWords } from '@/frontend/components/Fleet/FingerprintWords';
-import { formatCost, formatSize, kindName, machineSubtitle, powerText, PROVIDER_NAMES, relativeTime, swarmState } from '@/frontend/components/Fleet/fleetText';
+import {
+  controlWhy, formatCost, formatSize, isOlderVersion, kindName, lastUsedAddress, machineSubtitle, powerText, PROVIDER_NAMES, relativeTime, roleName,
+  swarmState,
+} from '@/frontend/components/Fleet/fleetText';
+import { defaultTeam, teamFormProblems, teamStartRequest } from '@/frontend/components/Fleet/teamForm';
+import { clampIdleMinutes, typedIdleMinutes } from '@/frontend/components/Fleet/MachineDialogs';
+import { runpodStorage } from '@/frontend/components/Fleet/CloudPane';
 import { countdownText } from '@/frontend/components/Fleet/InvitePane';
 import { mergeEvents, parseFleetEvent, reconnectDelayMs } from '@/frontend/components/Fleet/useFleetOverview';
 import { translate, type Translator } from '@/frontend/i18n/core';
@@ -17,6 +23,59 @@ const NOW = Date.parse('2026-12-20T12:00:00.000Z');
 function event(id: string, at: string, extra: Partial<FleetEvent> = {}): FleetEvent {
   return { id, at, kind: 'rpc', text: id, ...extra };
 }
+
+describe('machine panel words', () => {
+  it('knows when a machine runs an older FLUJO than this one', () => {
+    expect(isOlderVersion('3.50.3', '3.51.0')).toBe(true);
+    expect(isOlderVersion('3.51.0', '3.51.0')).toBe(false);
+    expect(isOlderVersion('3.52.0', '3.51.9')).toBe(false);
+    expect(isOlderVersion('3.9.0', '3.10.0')).toBe(true);
+    expect(isOlderVersion('dev', '3.51.0')).toBe(false);
+    expect(isOlderVersion(undefined, '3.51.0')).toBe(false);
+  });
+
+  it('names the address a call went through last', () => {
+    expect(lastUsedAddress([
+      { address: 'a', kind: 'public', state: 'verified', answeredAt: '2026-12-20T10:00:00.000Z' },
+      { address: 'b', kind: 'network', state: 'verified', answeredAt: '2026-12-20T11:00:00.000Z' },
+      { address: 'c', kind: 'tailnet', state: 'unchecked' },
+    ])).toBe('b');
+    expect(lastUsedAddress([{ address: 'c', kind: 'tailnet', state: 'unchecked' }])).toBeNull();
+  });
+
+  it('checks a team the way the team\'s machine does', () => {
+    expect(teamFormProblems(defaultTeam())).toEqual([]);
+    const [lead, builder, reviewer] = defaultTeam();
+    expect(teamFormProblems([{ ...lead, name: 'Lead' }, builder, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.boardName']);
+    expect(teamFormProblems([lead, { ...builder, name: 'Ada' }, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.sameName']);
+    expect(teamFormProblems([lead, { ...builder, name: 'two words' }, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.badName']);
+    expect(teamFormProblems([lead, { ...builder, name: ' ' }, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.noName']);
+    expect(teamFormProblems([lead, { ...builder, role: 'reviewer' }, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.oneBuilder', 'fleet.team.oneReviewer']);
+    expect(teamFormProblems([builder, reviewer]).map((entry) => entry.key)).toEqual(['fleet.team.oneLead']);
+    expect(teamStartRequest('  Ship it ', [{ ...lead, name: ' Ada ', model: 'mdl-opus' }, builder])).toEqual({
+      goal: 'Ship it', members: [{ name: 'Ada', role: 'lead', model: 'mdl-opus' }, { name: 'Linus', role: 'builder' }],
+    });
+  });
+
+  it('keeps idle minutes as typed and settles them when the field is left', () => {
+    expect(typedIdleMinutes('')).toBeNull();
+    expect(typedIdleMinutes('3')).toBe(3);
+    expect(typedIdleMinutes('0')).toBeNull();
+    expect(typedIdleMinutes('5000')).toBeNull();
+    expect(clampIdleMinutes('', 15)).toBe(15);
+    expect(clampIdleMinutes('0', 15)).toBe(1);
+    expect(clampIdleMinutes('5000', 15)).toBe(1440);
+  });
+
+  it('keeps RunPod data on a network volume unless a GPU size keeps it on its own disk', () => {
+    const cpu = { cpus: 4, memoryGb: 16, diskGb: 40 };
+    const gpu = { ...cpu, gpu: 'NVIDIA RTX A5000' };
+    expect(runpodStorage(cpu, null)).toBe('network-volume');
+    expect(runpodStorage(cpu, 'machine-disk')).toBe('network-volume');
+    expect(runpodStorage(gpu, null)).toBe('machine-disk');
+    expect(runpodStorage(gpu, 'network-volume')).toBe('network-volume');
+  });
+});
 
 describe('invite links', () => {
   it('reads a link the way core writes it', () => {
@@ -128,6 +187,19 @@ describe('words on the page', () => {
       t('fleet.cost.perHour', { amount: '$0.19' }), t('fleet.cost.sleepingPerMonth', { amount: '$0.40' }), 'Storage is billed.',
     ]);
     expect(formatCost(undefined, t, money)).toEqual([]);
+    const coded = { perHourUsd: 0.4, note: 'Up to $0.4 an hour.', notes: [{ code: 'busy-up-to' as const, usd: 0.4 }, { code: 'asleep-free' as const }] };
+    expect(formatCost(coded, t, money)).toEqual([
+      t('fleet.cost.perHour', { amount: '$0.40' }), `${t('fleet.cost.note.busyUpTo', { amount: '$0.40' })} ${t('fleet.cost.note.asleepFree')}`,
+    ]);
+    const de: typeof t = (key, values) => translate('de', key, values);
+    expect(formatCost(coded, de, money)[1]).not.toContain('Up to');
+    const newer = { note: 'Server words.', notes: [{ code: 'from-a-newer-server' as never }] };
+    expect(formatCost(newer, t, money)).toEqual(['Server words.']);
+    expect(roleName('builder', de)).toBe(de('ultrateam.role.builder'));
+    expect(roleName('operator', de)).toBe('operator');
+    expect(controlWhy({ available: false, why: 'English words', reason: 'fixed-disk' }, de)).toBe(de('fleet.control.why.fixedDisk'));
+    expect(controlWhy({ available: false, why: 'English words' }, de)).toBe('English words');
+    expect(controlWhy({ available: true }, de)).toBeUndefined();
     const modal = fixture.overview.machines.find((machine) => machine.machineId === IDS.modal);
     expect(modal && powerText(modal, t)).toBe(t('fleet.power.sleepsAfter', { minutes: 15 }));
     expect(powerText({ managed: undefined }, t)).toBeNull();
@@ -184,6 +256,14 @@ describe('calling the fleet routes', () => {
     installFetch(answer(401, { problem: fixture.runpodRefusal }));
     const result = await fleetRequest(FLEET_API.accounts, { method: 'POST', body: {} }, t);
     expect(result).toEqual({ ok: false, status: 401, problem: fixture.runpodRefusal });
+  });
+
+  it('keeps every problem code the server sends, also the newer ones', () => {
+    for (const code of ['ROUTE_MISMATCH', 'SWARM_NOT_FOUND', 'PROGRAM_MISSING', 'IMAGE_NOT_PUBLISHED', 'ACCOUNT_IN_USE'] as const) {
+      expect(problemFromAnswer(409, { error: { code, message: 'words', at: 'x' } }, '', t).code).toBe(code);
+    }
+    expect(problemFromAnswer(409, { error: { code: 'NOT_A_CODE', message: 'words', at: 'x' } }, '', t).code).toBe('INTERNAL');
+    expect(problemFromAnswer(409, { error: { code: 'toString', message: 'words', at: 'x' } }, '', t).code).toBe('INTERNAL');
   });
 
   it('keeps the server words as detail when it sent no problem', async () => {

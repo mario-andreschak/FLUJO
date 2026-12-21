@@ -8,7 +8,7 @@ import type { FleetLinkPreview, FleetLinkResult, FleetProblem } from '@/shared/t
 import { parseFleetInviteLink } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedValue } from '@/frontend/hooks/timing';
-import { FLEET_API } from './api';
+import { FLEET_API, made } from './api';
 import FingerprintWords from './FingerprintWords';
 import FleetProblemAlert from './FleetProblemAlert';
 import KindLogo from './KindLogo';
@@ -35,10 +35,13 @@ export default function LinkPane({ actions, onLinked }: LinkPaneProps) {
   const [name, setName] = useState('');
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const [pasteDenied, setPasteDenied] = useState(false);
-  const [preview, setPreview] = useState<{ invite: string; state: PreviewState }>({ invite: '', state: { kind: 'none' } });
+  const [preview, setPreview] = useState<{ invite: string; round: number; state: PreviewState }>({ invite: '', round: 0, state: { kind: 'none' } });
+  const [round, setRound] = useState(0);
   const settled = useDebouncedValue(text.trim(), 350);
   const parsed = parseFleetInviteLink(text);
-  const settledValid = Boolean(parseFleetInviteLink(settled));
+  const settledInvite = parseFleetInviteLink(settled);
+  const settledValid = Boolean(settledInvite?.address);
+  const noAddress = Boolean(parsed && !parsed.address);
   const run = actions.run;
 
   useEffect(() => {
@@ -46,22 +49,24 @@ export default function LinkPane({ actions, onLinked }: LinkPaneProps) {
     let current = true;
     void run<FleetLinkPreview>('preview', FLEET_API.linkPreview, { method: 'POST', body: { invite: settled }, timeoutMs: 45_000 }).then((result) => {
       if (!current) return;
-      if (result.ok && result.data?.fingerprint) setPreview({ invite: settled, state: { kind: 'ready', preview: result.data } });
-      else if (!result.ok && (result.status === 404 || result.status === 405)) setPreview({ invite: settled, state: { kind: 'unavailable' } });
-      else if (!result.ok) setPreview({ invite: settled, state: { kind: 'failed', problem: result.problem } });
+      if (result.ok && result.data?.fingerprint) setPreview({ invite: settled, round, state: { kind: 'ready', preview: result.data } });
+      else if (!result.ok && (result.status === 404 || result.status === 405)) setPreview({ invite: settled, round, state: { kind: 'unavailable' } });
+      else if (!result.ok) setPreview({ invite: settled, round, state: { kind: 'failed', problem: result.problem } });
     });
     return () => { current = false; };
-  }, [settled, settledValid, run]);
+  }, [settled, settledValid, run, round]);
 
-  const state: PreviewState = parsed && preview.invite === text.trim() ? preview.state : { kind: 'none' };
-  const checking = Boolean(parsed) && state.kind === 'none';
+  const state: PreviewState = parsed && preview.invite === text.trim() && preview.round === round ? preview.state : { kind: 'none' };
+  const checking = Boolean(parsed) && !noAddress && state.kind === 'none';
+  const checkAgain = () => setRound((value) => value + 1);
   const linking = actions.isPending('link');
 
   const paste = async () => {
     try {
       const clip = await navigator.clipboard.readText();
       setPasteDenied(false);
-      if (clip) setText(clip.trim());
+      if (clip && clip.trim() === text.trim()) checkAgain();
+      else if (clip) setText(clip.trim());
     } catch {
       setPasteDenied(true);
     }
@@ -89,7 +94,7 @@ export default function LinkPane({ actions, onLinked }: LinkPaneProps) {
   const ready = state.kind === 'ready' ? state.preview : null;
 
   return (
-    <Stack spacing={2.25} data-testid="fleet-link-pane" component="form" onSubmit={(event) => { event.preventDefault(); if (parsed && !linking) void link(); }}>
+    <Stack spacing={2.25} data-testid="fleet-link-pane" component="form" onSubmit={(event) => { event.preventDefault(); if (parsed && !noAddress && !linking) void link(); }}>
       <Typography variant="body1" color="text.secondary">{t('fleet.link.intro')}</Typography>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'flex-start' } }}>
         <TextField
@@ -132,7 +137,13 @@ export default function LinkPane({ actions, onLinked }: LinkPaneProps) {
         </Box>
       )}
       {state.kind === 'unavailable' && <Alert severity="info" variant="outlined">{t('fleet.link.wordsAfter')}</Alert>}
-      {state.kind === 'failed' && <FleetProblemAlert problem={state.problem} />}
+      {state.kind === 'failed' && <FleetProblemAlert problem={state.problem} onRetry={checkAgain} retrying={actions.isPending('preview')} />}
+      {noAddress && (
+        <FleetProblemAlert
+          severity="warning"
+          problem={made('PEER_UNREACHABLE', t('fleet.link.noAddress'), { action: t('fleet.link.noAddressAction') })}
+        />
+      )}
 
       {parsed && (
         <TextField
@@ -142,7 +153,7 @@ export default function LinkPane({ actions, onLinked }: LinkPaneProps) {
           onChange={(event) => setName(event.target.value)}
           placeholder={ready?.name}
           size="small"
-          slotProps={{ htmlInput: { maxLength: 80 } }}
+          slotProps={{ htmlInput: { maxLength: 64 } }}
         />
       )}
       {problem && <FleetProblemAlert problem={problem} onRetry={() => { void link(); }} retrying={linking} />}
@@ -151,7 +162,7 @@ export default function LinkPane({ actions, onLinked }: LinkPaneProps) {
           type="submit"
           variant="contained"
           size="large"
-          disabled={!parsed || linking || state.kind === 'failed'}
+          disabled={!parsed || noAddress || linking || state.kind === 'failed'}
           startIcon={linking ? <CircularProgress size={18} color="inherit" /> : <LinkRounded />}
           sx={{ fontWeight: 750, borderRadius: 2.5 }}
         >

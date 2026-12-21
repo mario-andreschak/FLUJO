@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FLEET_PROVIDERS, type FleetMachineCreationView, type FleetMachinesInfo, type FleetProblem, type FleetSizePreset } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { FLEET_API, fleetRequest } from './api';
+import { pageHidden } from './visibility';
 
 export interface MachinesInfoState {
   info: FleetMachinesInfo | null;
@@ -35,21 +36,31 @@ export function useMachinesInfo(enabled = true, pollMs: MachinesInfoPoll = null)
   const translate = useLatest(t);
   const [state, setState] = useState<{ info: FleetMachinesInfo | null; loading: boolean; problem: FleetProblem | null }>({ info: null, loading: true, problem: null });
   const [round, setRound] = useState(0);
+  const reading = useRef(false);
 
   useEffect(() => {
     if (!enabled) return undefined;
     let current = true;
+    reading.current = true;
     void fleetRequest<FleetMachinesInfo>(FLEET_API.machines, {}, translate.current).then((result) => {
       if (!current) return;
       setState((previous) => (result.ok
         ? { info: readInfo(result.data), loading: false, problem: null }
         : { info: previous.info, loading: false, problem: result.problem }));
+    }).finally(() => {
+      if (current) reading.current = false;
     });
-    return () => { current = false; };
+    return () => {
+      current = false;
+      reading.current = false;
+    };
   }, [enabled, round, translate]);
 
   const every = typeof pollMs === 'function' ? pollMs(state.info) : pollMs;
-  useInterval(() => setRound((value) => value + 1), enabled ? every : null);
+  useInterval(() => {
+    if (reading.current || pageHidden()) return;
+    setRound((value) => value + 1);
+  }, enabled ? every : null);
   const reload = useCallback(() => setRound((value) => value + 1), []);
   return { ...state, reload };
 }

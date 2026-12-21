@@ -12,14 +12,17 @@ import type {
   FleetLinkResult,
   FleetMachineControl,
   FleetMachineCreationView,
+  FleetMachineSize,
   FleetMachinesInfo,
   FleetMachineView,
   FleetModalProfileOffer,
   FleetOverview,
   FleetProblem,
   FleetProviderAccountView,
+  FleetReachView,
   FleetRemoteResources,
   FleetScope,
+  FleetSizePreset,
   FleetSwarmSummary,
 } from '@/shared/types/fleet';
 
@@ -49,7 +52,7 @@ function controls(overrides: Partial<Record<FleetMachineControl, FleetControlSta
   return { ...all, ...overrides };
 }
 
-const notManaged = { available: false, why: 'This machine was started by hand, so FLUJO can’t change its size or power.' };
+const notManaged: FleetControlState = { available: false, why: 'This machine was started by hand, so FLUJO can’t change its size or power.', reason: 'not-managed' };
 
 function base64Url(text: string): string {
   return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -57,12 +60,39 @@ function base64Url(text: string): string {
 
 export const FIXTURE_INVITE_PAYLOAD = { address: 'https://studio.example.test:4200', machineId: IDS.studio, code: 'k7Qm2xPz9vLr' };
 export const FIXTURE_INVITE_LINK = `flujo-fleet:1:${base64Url(JSON.stringify(FIXTURE_INVITE_PAYLOAD))}`;
+/** An invite made while none of the ways in (home network, Tailscale, tunnel) is on: it carries no address. */
+export const FIXTURE_INVITE_LINK_NO_ADDRESS = `flujo-fleet:1:${base64Url(JSON.stringify({ machineId: IDS.studio, code: 'n0Addr3ssYet' }))}`;
+/** The same invite once the home network is switched on: it carries this computer's home-network address. */
+export const FIXTURE_NETWORK_ADDRESS = 'http://192.168.1.20:4210';
+export const FIXTURE_INVITE_LINK_NETWORK = `flujo-fleet:1:${base64Url(JSON.stringify({ address: FIXTURE_NETWORK_ADDRESS, machineId: IDS.studio, code: 'h0meNetw0rk1' }))}`;
+
+const RUNPOD_ASLEEP = 'While asleep only the 10 GB data volume is billed. RunPod shows the exact rate once the machine exists.';
+const runpodCpu = (id: FleetSizePreset['id'], size: FleetMachineSize, providerType: string, perHourUsd: number): FleetSizePreset => ({
+  id, size, providerType,
+  cost: { perHourUsd, sleepingPerMonthUsd: 0.9, note: RUNPOD_ASLEEP, notes: [{ code: 'asleep-volume', gb: 10 }, { code: 'exact-rate-later' }] },
+});
+/** What RunPod offers, as `runpodAdapter.sizes()` answers (checked by `__tests__/fleet/pageFixtureSizes.test.ts`): CPU sizes only. */
+export const RUNPOD_SIZES: FleetSizePreset[] = [
+  runpodCpu('small', { cpus: 2, memoryGb: 4, diskGb: 20 }, 'cpu3c × 2 vCPU', 0.06),
+  runpodCpu('medium', { cpus: 2, memoryGb: 8, diskGb: 20 }, 'cpu3g × 2 vCPU', 0.08),
+  runpodCpu('large', { cpus: 4, memoryGb: 16, diskGb: 40 }, 'cpu3g × 4 vCPU', 0.16),
+];
+const RUNPOD_GPU_SIZE: FleetSizePreset = {
+  id: 'large', size: { cpus: 8, memoryGb: 32, diskGb: 80, gpu: 'NVIDIA RTX A5000' }, providerType: 'RTX A5000',
+  cost: {
+    sleepingPerMonthUsd: 2,
+    note: 'GPU NVIDIA RTX A5000: RunPod shows the hourly price when the machine is made. While asleep only its 10 GB disk is billed (RunPod charges a stopped machine\'s disk double).',
+    notes: [{ code: 'gpu-price-later', gpu: 'NVIDIA RTX A5000' }, { code: 'asleep-disk-double', gb: 10 }],
+  },
+};
 
 export interface FleetFixture {
   overview: FleetOverview;
   emptyOverview: FleetOverview;
   accounts: FleetProviderAccountView[];
   machinesInfo: FleetMachinesInfo;
+  /** A GPU size RunPod does not offer yet, for the page's storage choice once it does. */
+  runpodGpuSize: FleetSizePreset;
   /** A Modal machine being made, as `GET /api/fleet/machines` lists it while it runs. */
   building: FleetMachineCreationView;
   resources: FleetRemoteResources;
@@ -71,6 +101,12 @@ export interface FleetFixture {
   /** `POST /api/fleet/machines/[id]/copy` with one refused Antigravity sign-in (answered with 207). */
   copyResult: FleetCopyResult;
   invite: FleetInvite;
+  /** The same invite before this FLUJO has an address. */
+  inviteNoAddress: FleetInvite;
+  /** The same invite with the home-network address. */
+  inviteNetwork: FleetInvite;
+  /** `GET /api/fleet/reach` with the home network off and nothing else on. */
+  reach: FleetReachView;
   linkPreview: FleetLinkPreview;
   linkAnswer: FleetLinkResult;
   modalProfile: FleetModalProfileOffer;
@@ -132,6 +168,11 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     resources: { models: 3, agents: 4, tools: 5, chats: 12, runningChats: 0, personas: 0, swarms: 1 }, swarms: [],
     controls: controls({ resize: notManaged, 'set-power': notManaged, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.' } }),
     fingerprint: 'harbor pepper willow comet',
+    routes: [
+      { address: 'https://home.example.test', kind: 'public', state: 'verified', ms: 84, checkedAt: ago(3), answeredAt: ago(1) },
+      { address: 'http://192.168.1.20:4210', kind: 'network', state: 'mismatch', checkedAt: ago(5), problem: { code: 'PEER_REFUSED', message: 'Another machine answers at http://192.168.1.20:4210.', at: ago(5) } },
+      { address: 'http://home-server.tail1234.ts.net:4210', kind: 'tailnet', state: 'unchecked' },
+    ],
   };
   const docker: FleetMachineView = {
     machineId: IDS.docker, name: 'Docker sandbox', kind: 'docker', isThis: false, state: 'online', route: 'direct',
@@ -172,7 +213,12 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     flujoVersion: '3.50.3', platform: 'Linux (Fly Machine)', lastSeenAt: ago(60 * 26), scopesGranted: ['read', 'chat'], scopesHeld: ALL_SCOPES,
     managed: { provider: 'fly', accountId: 'acc-fly', providerMachineId: '9185e7b', region: 'ams', size: { cpus: 1, memoryGb: 1, diskGb: 5 }, power: 'sleep-when-idle', idleMinutes: 10, image: IMAGE, createdAt: ago(60 * 24 * 3) },
     cost: { perHourUsd: 0.008, sleepingPerMonthUsd: 0.75 },
-    swarms: [], controls: controls({ sleep: { available: false, why: 'It is already asleep.' } }), fingerprint: 'nectar summit falcon tidal',
+    swarms: [],
+    controls: controls({
+      sleep: { available: false, why: 'It is not running right now.', reason: 'not-running' },
+      restart: { available: false, why: 'It is not running right now.', reason: 'not-running' },
+    }),
+    fingerprint: 'nectar summit falcon tidal',
   };
 
   const swarms: FleetSwarmSummary[] = [
@@ -246,10 +292,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
         { id: 'medium', size: { cpus: 4, memoryGb: 8, diskGb: 40 }, providerType: 'cpu 4 / 8 GiB', cost: { perHourUsd: 0.19, sleepingPerMonthUsd: 0.4 } },
         { id: 'large', size: { cpus: 8, memoryGb: 32, diskGb: 80, gpu: 'L4' }, providerType: 'L4', cost: { perHourUsd: 0.98, sleepingPerMonthUsd: 0.8 } },
       ],
-      runpod: [
-        { id: 'small', size: { cpus: 4, memoryGb: 16, diskGb: 40 }, providerType: 'cpu3c-4-8', cost: { perHourUsd: 0.12, sleepingPerMonthUsd: 2.8 } },
-        { id: 'medium', size: { cpus: 8, memoryGb: 32, diskGb: 80, gpu: 'NVIDIA RTX A5000' }, providerType: 'RTX A5000', cost: { perHourUsd: 0.79, sleepingPerMonthUsd: 5.6 } },
-      ],
+      runpod: RUNPOD_SIZES,
       fly: [
         { id: 'small', size: { cpus: 1, memoryGb: 1, diskGb: 5 }, providerType: 'shared-cpu-1x', cost: { perHourUsd: 0.008, sleepingPerMonthUsd: 0.75 } },
         { id: 'medium', size: { cpus: 2, memoryGb: 2, diskGb: 10 }, providerType: 'shared-cpu-2x', cost: { perHourUsd: 0.016, sleepingPerMonthUsd: 1.5 } },
@@ -332,11 +375,22 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     emptyOverview,
     accounts,
     machinesInfo,
+    runpodGpuSize: RUNPOD_GPU_SIZE,
     building,
     resources,
     directory,
     copyResult,
     invite: { code: FIXTURE_INVITE_PAYLOAD.code, inviteLink: FIXTURE_INVITE_LINK, fingerprint: 'cedar lantern quartz river', expiresAt: later(10) },
+    inviteNoAddress: { code: 'n0Addr3ssYet', inviteLink: FIXTURE_INVITE_LINK_NO_ADDRESS, fingerprint: 'cedar lantern quartz river', expiresAt: later(10) },
+    inviteNetwork: { code: 'h0meNetw0rk1', inviteLink: FIXTURE_INVITE_LINK_NETWORK, fingerprint: 'cedar lantern quartz river', expiresAt: later(10) },
+    reach: {
+      settings: { network: false, tailscale: false, cloudflare: { enabled: false, mode: 'quick', tokenSaved: false } },
+      listener: { state: 'off', port: 4210, reach: 'loopback' },
+      tailscale: { state: 'off' },
+      cloudflare: { state: 'off', mode: 'quick', buffered: false, restarts: 0 },
+      addresses: [],
+      pendingNotices: 0,
+    },
     linkPreview: { machineId: IDS.office, fingerprint: 'cedar lantern quartz river', name: 'Office desktop', kind: 'desktop', flujoVersion: '3.51.0' },
     linkAnswer: {
       link: {
