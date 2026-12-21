@@ -1,7 +1,8 @@
-// Answers FLUJO's fleet routes from the fixture, for page tests (mocked fetch) and the screenshot script
-// (Playwright page.route). Only erasable TypeScript, so plain Node can load it.
-import type { FleetCopyRequest, FleetMachineView, FleetOverview, FleetProvider } from '@/shared/types/fleet';
-import type { CreationStep, CreationView } from '@/frontend/components/Fleet/routeShapes';
+// Answers FLUJO's fleet routes from the fixture the way the real routes answer, for page tests (mocked fetch) and
+// the screenshot script (Playwright page.route). Only erasable TypeScript, so plain Node can load it.
+import type {
+  FleetCopyRequest, FleetCreationStep, FleetMachineCreationView, FleetMachineView, FleetOverview, FleetProblem, FleetProvider, FleetUseResult,
+} from '@/shared/types/fleet';
 import type { FleetFixture } from './fleetFixture';
 
 export interface FleetMockCall {
@@ -22,9 +23,11 @@ export interface FleetMockOptions {
   failRefresh?: boolean;
   /** POST /api/fleet/links/preview is not there (the words show after linking instead). */
   noPreview?: boolean;
+  /** A Modal machine is being made when the page opens (GET /api/fleet/machines lists it). */
+  building?: boolean;
 }
 
-const CREATION_ORDER: CreationStep[] = ['prepare', 'create', 'boot', 'link', 'copy', 'done'];
+const CREATION_ORDER: FleetCreationStep[] = ['prepare', 'create', 'boot', 'link', 'copy', 'done'];
 
 export interface FleetMock {
   calls: FleetMockCall[];
@@ -33,16 +36,24 @@ export interface FleetMock {
 }
 
 const LOCAL_MODELS = [
-  { id: 'mdl-opus', name: 'claude-opus', displayName: 'Claude Opus', provider: 'claude-subscription' },
-  { id: 'mdl-gpt', name: 'gpt-6.1', displayName: 'GPT 6.1', provider: 'codex' },
+  { id: 'mdl-opus', name: 'claude-opus', displayName: 'Claude Opus', provider: 'claude-subscription', adapter: 'claude-cli' },
+  { id: 'mdl-gpt', name: 'gpt-6.1', displayName: 'GPT 6.1', provider: 'codex', adapter: 'codex-cli' },
   { id: 'mdl-qwen', name: 'qwen3.5-coder', displayName: 'Qwen 3.5 Coder', provider: 'ollama' },
   { id: 'mdl-agy', name: 'gemini', displayName: 'Gemini (Antigravity)', provider: 'antigravity-cli' },
 ];
 const LOCAL_FLOWS = [{ id: 'flow-research', name: 'Research assistant' }, { id: 'flow-review', name: 'Code reviewer' }];
 const LOCAL_SERVERS = [{ name: 'github' }, { name: 'filesystem' }, { name: 'browser' }];
 
-function problemAnswer(status: number, problem: unknown): FleetMockAnswer {
-  return { status, body: { problem } };
+const now = () => new Date().toISOString();
+
+/** Most fleet routes: `{ error, problem }` (answers.ts `fleetFailure`, wire.ts `fleetProblemResponse`). */
+function fleetFailure(status: number, problem: FleetProblem): FleetMockAnswer {
+  return { status, body: { error: problem.message, problem } };
+}
+
+/** The machine and account routes: `{ error: problem }` (machineRoutes.ts `fleetFailure`). */
+function machineFailure(status: number, problem: FleetProblem): FleetMockAnswer {
+  return { status, body: { error: problem } };
 }
 
 export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions = {}): FleetMock {
@@ -51,18 +62,18 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
   let overviewReads = 0;
   const allMachines = (): FleetMachineView[] => [overview.thisMachine, ...overview.machines];
   const machine = (id: string) => allMachines().find((entry) => entry.machineId === id) ?? null;
-  let creations: CreationView[] = [];
+  let creations: FleetMachineCreationView[] = options.building ? [fixture.building] : [];
   const join = (joined: FleetMachineView) => {
     overview = { ...overview, machines: [...overview.machines.filter((entry) => entry.machineId !== joined.machineId), joined] };
   };
-  /** Every read of the creations moves a running one a step further, so progress shows without the live stream. */
+  /** Every read of the creations moves a page-started one a step further, so progress shows without the live stream. */
   const advanceCreations = () => {
     creations = creations.map((entry) => {
-      if (entry.state !== 'running') return entry;
+      if (entry.state !== 'running' || entry.creationId === fixture.building.creationId) return entry;
       const next = CREATION_ORDER[Math.min(CREATION_ORDER.indexOf(entry.step) + 1, CREATION_ORDER.length - 1)];
-      if (next !== 'done') return { ...entry, step: next };
-      join({ ...fixture.linkedMachine, machineId: entry.machineId ?? 'm-cloud', name: entry.name ?? 'Cloud FLUJO', kind: entry.provider ?? 'modal' });
-      return { ...entry, step: next, state: 'done' };
+      if (next !== 'done') return { ...entry, step: next, updatedAt: now() };
+      join({ ...fixture.linkedMachine, machineId: entry.machineId ?? fixture.linkedMachine.machineId, name: entry.name, kind: entry.provider });
+      return { ...entry, step: next, state: 'done', updatedAt: now() };
     });
   };
 
@@ -75,24 +86,28 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     if (path === '/api/model' && method === 'GET') return { status: 200, body: LOCAL_MODELS };
     if (path === '/api/flow' && method === 'GET') return { status: 200, body: LOCAL_FLOWS };
     if (path === '/api/mcp/servers' && method === 'GET') return { status: 200, body: LOCAL_SERVERS };
-    if (parts[0] === 'api' && parts[1] === 'ultrateam' && method === 'PATCH') return { status: 200, body: { ok: true } };
+    if (parts[0] === 'api' && parts[1] === 'ultrateam' && method === 'PATCH') return { status: 200, body: { team: { teamId: parts[2], status: record.action === 'pause' ? 'paused' : 'running' } } };
+    if (path === '/api/factory-observatory/fleets' && method === 'POST') {
+      return { status: 202, body: { fleet: record.fleet, request: { id: 'req-1', status: 'waiting', text: 'Filed; the operator takes requests about once a minute.' } } };
+    }
     if (parts[0] !== 'api' || parts[1] !== 'fleet') return null;
 
     if (path === '/api/fleet' && method === 'GET') {
       overviewReads += 1;
       if (options.failRefresh && overviewReads > 1) {
-        return problemAnswer(502, { code: 'PEER_UNREACHABLE', message: 'FLUJO couldn’t reach Home server.', detail: 'connect ETIMEDOUT 192.168.1.20:4200', action: 'Check that Home server is on.', at: new Date().toISOString() });
+        return fleetFailure(502, { code: 'PEER_UNREACHABLE', message: 'FLUJO couldn’t reach Home server.', detail: 'connect ETIMEDOUT 192.168.1.20:4200', action: 'Check that Home server is on.', at: now() });
       }
       return { status: 200, body: overview };
     }
     if (path === '/api/fleet/invites' && method === 'POST') return { status: 201, body: fixture.invite };
+    if (path === '/api/fleet/directory' && method === 'GET') return { status: 200, body: { machines: fixture.directory } };
     if (path === '/api/fleet/this' && method === 'PATCH') {
       const name = typeof record.name === 'string' ? record.name : overview.thisMachine.name;
       overview = { ...overview, thisMachine: { ...overview.thisMachine, name } };
-      return { status: 200, body: { card: { machineId: overview.thisMachine.machineId, name }, fingerprint: overview.thisMachine.fingerprint } };
+      return { status: 200, body: { card: { ...fixture.linkAnswer.link.card, machineId: overview.thisMachine.machineId, name }, signature: 'sig', fingerprint: overview.thisMachine.fingerprint } };
     }
     if (path === '/api/fleet/links/preview' && method === 'POST') {
-      return options.noPreview ? { status: 404, body: { error: 'Not found' } } : { status: 200, body: fixture.linkPreview };
+      return options.noPreview ? { status: 404, body: '<!DOCTYPE html><title>404</title>' } : { status: 200, body: fixture.linkPreview };
     }
     if (path === '/api/fleet/links' && method === 'POST') {
       const name = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : undefined;
@@ -101,7 +116,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     }
     if (parts[2] === 'links' && parts[3]) {
       const target = machine(parts[3]);
-      if (!target) return problemAnswer(404, { code: 'NOT_LINKED', message: 'That machine isn’t linked.', at: new Date().toISOString() });
+      if (!target) return fleetFailure(404, { code: 'NOT_LINKED', message: 'That machine isn’t linked.', at: now() });
       if (method === 'DELETE') {
         overview = { ...overview, machines: overview.machines.filter((entry) => entry.machineId !== parts[3]) };
         return { status: 200, body: { peerTold: target.state === 'online' } };
@@ -109,46 +124,72 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       if (method === 'PATCH') {
         const name = typeof record.name === 'string' ? record.name : target.name;
         overview = { ...overview, machines: overview.machines.map((entry) => (entry.machineId === target.machineId ? { ...entry, name } : entry)) };
-        return { status: 200, body: { link: { machineId: target.machineId, localName: name } } };
+        return { status: 200, body: { link: { ...fixture.linkAnswer.link, machineId: target.machineId, localName: name } } };
       }
     }
     if (path === '/api/fleet/machines' && method === 'GET') {
-      const answer = { status: 200, body: { ...fixture.machinesInfo, creations } };
+      const answered = { status: 200, body: { ...fixture.machinesInfo, creations } };
       advanceCreations();
-      return answer;
+      return answered;
     }
     if (path === '/api/fleet/machines' && method === 'POST') {
       const creationId = `cr-${creations.length + 1}`;
-      const at = new Date().toISOString();
       creations = [...creations, {
         creationId,
         provider: record.provider as FleetProvider,
+        accountId: String(record.accountId ?? ''),
         name: String(record.name ?? 'Cloud FLUJO'),
         state: 'running',
         step: 'prepare',
-        machineId: `m-cloud-${creations.length + 1}`,
-        startedAt: at,
-        updatedAt: at,
-      } as CreationView];
+        machineId: fixture.linkedMachine.machineId,
+        startedAt: now(),
+        updatedAt: now(),
+      }];
       return { status: 202, body: { creationId } };
     }
     if (parts[2] === 'machines' && parts[3]) {
       const target = machine(parts[3]);
-      if (!target) return problemAnswer(404, { code: 'MACHINE_NOT_FOUND', message: 'That machine is gone.', at: new Date().toISOString() });
+      if (!target) return machineFailure(404, { code: 'MACHINE_NOT_FOUND', message: 'That machine is gone.', at: now() });
       if (parts[4] === 'open' && method === 'POST') return { status: 200, body: { url: `http://127.0.0.1:1/fleet-open/${target.machineId}`, expiresAt: new Date(Date.now() + 60_000).toISOString() } };
       if (parts[4] === 'resources' && method === 'GET') return { status: 200, body: fixture.resources };
+      if (parts[4] === 'teams' && parts[5] && method === 'PATCH') return { status: 200, body: { team: { teamId: parts[5], status: record.action === 'pause' ? 'paused' : 'running' } } };
       if (parts[4] === 'use' && method === 'POST') {
-        const name = String(record.id ?? 'item');
-        return { status: 200, body: { kind: record.kind, machineId: target.machineId, localId: `local-${name}`, name: `${name} (${target.name})`, updated: false } };
+        const offers = fixture.directory.find((entry) => entry.machineId === target.machineId)?.offers;
+        const id = String(record.id ?? '');
+        const offered = record.kind === 'tool-server'
+          ? offers?.tools.find((tool) => tool.name === id)?.name
+          : [...(offers?.models ?? []), ...(offers?.agents ?? [])].find((entry) => entry.id === id || entry.callAs === id || entry.name === id)?.name;
+        if (!offered) return fleetFailure(400, { code: 'INVALID_REQUEST', message: `${target.name} does not offer "${id}".`, action: 'Pick one of the things it offers.', at: now() });
+        const result: FleetUseResult = {
+          kind: record.kind as FleetUseResult['kind'],
+          machineId: target.machineId,
+          localId: record.kind === 'tool-server' ? `${offered}-on-${target.name}` : `fleet:${target.machineId}:a1b2c3`,
+          name: record.kind === 'tool-server' ? `${offered}-on-${target.name}` : `${offered} on ${target.name}`,
+          updated: false,
+        };
+        return { status: 201, body: result };
       }
       if (parts[4] === 'copy' && method === 'POST') {
         const items: FleetCopyRequest['items'] = Array.isArray(record.items) ? record.items : [];
+        const results = items.map((item) => {
+          if (item.kind === 'login' && /^antigravity/.test(item.id)) return fixture.copyResult.results[2];
+          if (item.kind === 'login' && item.id === 'codex') {
+            return {
+              item, ok: false, name: 'Codex (ChatGPT)',
+              problem: { code: 'LOGIN_NOT_COPYABLE', message: 'This machine is already the home of its own Codex login and sends it to other machines.', action: 'Sign in to Codex on one machine only and copy from there.', at: now() },
+            };
+          }
+          if (item.kind === 'mcp-server' && item.id === 'browser') {
+            return { item, ok: false, name: 'browser', problem: { code: 'INVALID_REQUEST', message: 'browser needs Chrome, which isn’t installed there.', detail: 'spawn chromium ENOENT', action: 'Install Chrome on that machine, then copy browser again.', at: now() } };
+          }
+          return { item, ok: true, name: item.id };
+        });
+        const failed = results.filter((entry) => !entry.ok).length;
         return {
-          status: 200,
+          status: failed ? 207 : 200,
           body: {
-            results: items.map((item) => (item.kind === 'mcp-server' && item.id === 'browser'
-              ? { item, ok: false, problem: { code: 'COPY_PARTIAL', message: 'browser needs Chrome, which isn’t installed there.', detail: 'spawn chromium ENOENT', action: 'Install Chrome on that machine, then copy browser again.', at: new Date().toISOString() } }
-              : { item, ok: true })),
+            results,
+            ...(failed ? { problem: { code: 'COPY_PARTIAL', message: `${failed} of ${results.length} items could not be copied.`, action: 'Each item below says why and what to do.', at: now() } } : {}),
           },
         };
       }
@@ -157,34 +198,33 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
           overview = { ...overview, machines: overview.machines.filter((entry) => entry.machineId !== target.machineId) };
           return { status: 200, body: { machineId: target.machineId, state: 'deleting' } };
         }
-        if (record.action === 'wake' && target.machineId === 'm-runpod') return problemAnswer(402, target.problem);
+        if (record.action === 'wake' && target.problem) return machineFailure(402, target.problem);
         const state = record.action === 'sleep' ? 'sleeping' : 'online';
         return { status: 200, body: { machineId: target.machineId, state } };
       }
     }
     if (path === '/api/fleet/accounts' && method === 'GET') return { status: 200, body: { accounts: overview.accounts } };
     if (path === '/api/fleet/accounts' && method === 'POST') {
-      if (record.provider === 'runpod') return problemAnswer(401, fixture.runpodRefusal);
-      const account = { accountId: `acc-new-${String(record.provider)}`, provider: record.provider, label: String(record.label ?? record.provider), status: 'linked', identity: 'you@example.test', checkedAt: new Date().toISOString() };
+      if (record.provider === 'runpod') return machineFailure(401, fixture.runpodRefusal);
+      const account = { accountId: `acc-new-${String(record.provider)}`, provider: record.provider, label: String(record.label ?? record.provider), status: 'linked', identity: 'you@example.test', checkedAt: now() };
       overview = { ...overview, accounts: [...overview.accounts, account as FleetOverview['accounts'][number]] };
       return { status: 201, body: { account } };
     }
     if (path === '/api/fleet/accounts/modal-profile') {
       if (method === 'GET') return { status: 200, body: fixture.modalProfile };
-      const account = { accountId: 'acc-modal-profile', provider: 'modal', label: 'Modal (studio-lab)', status: 'linked', identity: 'workspace studio-lab', balanceUsd: 23.4, checkedAt: new Date().toISOString() };
+      const account = { accountId: 'acc-modal-profile', provider: 'modal', label: 'Modal (studio-lab)', status: 'linked', identity: 'workspace studio-lab', balanceUsd: 23.4, checkedAt: now() };
       overview = { ...overview, accounts: [...overview.accounts, account as FleetOverview['accounts'][number]] };
       return { status: 201, body: { account } };
     }
     if (parts[2] === 'accounts' && parts[3]) {
       const account = overview.accounts.find((entry) => entry.accountId === parts[3]);
-      if (!account) return problemAnswer(404, { code: 'ACCOUNT_NOT_LINKED', message: 'That account is not linked.', at: new Date().toISOString() });
+      if (!account) return machineFailure(404, { code: 'ACCOUNT_NOT_LINKED', message: 'That account is not linked.', at: now() });
       if (parts[4] === 'check' && method === 'POST') return { status: 200, body: { account } };
       if (method === 'DELETE') {
         overview = { ...overview, accounts: overview.accounts.filter((entry) => entry.accountId !== account.accountId) };
         return { status: 200, body: { ok: true } };
       }
     }
-    if (parts[2] === 'swarms' && parts[4] === 'action' && method === 'POST') return { status: 200, body: { ok: true } };
     return { status: 404, body: { error: `No fixture for ${method} ${path}` } };
   };
 

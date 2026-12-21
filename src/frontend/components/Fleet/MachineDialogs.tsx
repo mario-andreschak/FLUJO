@@ -9,15 +9,14 @@ import type { FleetMachineSize, FleetMachineView, FleetPowerMode } from '@/share
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
 import type { TranslationKey } from '@/frontend/i18n/messages';
-import { sameSize } from './cloudSteps';
+import { sameSize, type SizeChoice } from './cloudSteps';
 import FleetProblemAlert from './FleetProblemAlert';
 import { formatCost, formatSize } from './fleetText';
-import type { SizePreset } from './routeShapes';
 import { useMachinesInfo } from './useMachinesInfo';
 
 const SIZE_LABELS: Record<string, TranslationKey> = { small: 'fleet.size.small', medium: 'fleet.size.medium', large: 'fleet.size.large' };
 
-export function SizeOptions({ sizes, value, onChange, name }: { sizes: SizePreset[]; value: FleetMachineSize | null; onChange: (size: FleetMachineSize) => void; name: string }) {
+export function SizeOptions({ sizes, value, onChange, name }: { sizes: SizeChoice[]; value: FleetMachineSize | null; onChange: (size: FleetMachineSize) => void; name: string }) {
   const { t, formatNumber } = useI18n();
   const money = (amount: number) => formatNumber(amount, { style: 'currency', currency: 'USD', maximumFractionDigits: amount < 1 ? 3 : 2 });
   return (

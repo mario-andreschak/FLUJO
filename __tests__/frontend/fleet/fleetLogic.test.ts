@@ -9,7 +9,7 @@ import { mergeEvents, parseFleetEvent, reconnectDelayMs } from '@/frontend/compo
 import { translate, type Translator } from '@/frontend/i18n/core';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { FLEET_INVITE_PREFIX, parseFleetInviteLink, type FleetEvent } from '@/shared/types/fleet';
-import { FIXTURE_INVITE_LINK, FIXTURE_INVITE_PAYLOAD, fleetFixture } from '../../fixtures/fleet/fleetFixture';
+import { FIXTURE_INVITE_LINK, FIXTURE_INVITE_PAYLOAD, IDS, fleetFixture } from '../../fixtures/fleet/fleetFixture';
 
 const t: Translator = (key, values) => translate('en', key, values);
 const NOW = Date.parse('2026-12-20T12:00:00.000Z');
@@ -91,10 +91,10 @@ describe('cloud machine progress', () => {
 
   it('takes the server view when it is further along', () => {
     const behind = applyStepEvent(NO_PROGRESS, fixture.createSteps('cr-1', 'prepare')[0], 'cr-1');
-    const view = { creationId: 'cr-1', state: 'running' as const, step: 'link' as const };
+    const view = { ...fixture.building, creationId: 'cr-1', state: 'running' as const, step: 'link' as const };
     expect(applyCreationView(behind, view).step).toBe('link');
     expect(applyCreationView(behind, { ...view, step: 'prepare', state: 'failed' }).failed).toBe(true);
-    expect(applyCreationView(behind, { ...view, step: 'done', state: 'done', machineId: 'm-x' })).toMatchObject({ done: true, machineId: 'm-x' });
+    expect(applyCreationView(behind, { ...view, step: 'done', state: 'done', machineId: IDS.modal })).toMatchObject({ done: true, machineId: IDS.modal });
     expect(applyCreationView(behind, undefined)).toBe(behind);
   });
 
@@ -128,7 +128,7 @@ describe('words on the page', () => {
       t('fleet.cost.perHour', { amount: '$0.19' }), t('fleet.cost.sleepingPerMonth', { amount: '$0.40' }), 'Storage is billed.',
     ]);
     expect(formatCost(undefined, t, money)).toEqual([]);
-    const modal = fixture.overview.machines.find((machine) => machine.machineId === 'm-modal');
+    const modal = fixture.overview.machines.find((machine) => machine.machineId === IDS.modal);
     expect(modal && powerText(modal, t)).toBe(t('fleet.power.sleepsAfter', { minutes: 15 }));
     expect(powerText({ managed: undefined }, t)).toBeNull();
   });
@@ -137,7 +137,7 @@ describe('words on the page', () => {
     expect(PROVIDER_NAMES).toEqual({ docker: 'Docker', modal: 'Modal', runpod: 'RunPod', fly: 'Fly.io' });
     expect(kindName('runpod', t)).toBe('RunPod');
     expect(kindName('desktop', t)).toBe(t('fleet.kind.desktop'));
-    const runpod = fixture.overview.machines.find((machine) => machine.machineId === 'm-runpod');
+    const runpod = fixture.overview.machines.find((machine) => machine.machineId === IDS.runpod);
     expect(runpod && machineSubtitle(runpod, t)).toBe(runpod?.problem?.message);
     expect(machineSubtitle(fixture.overview.thisMachine, t)).toBe(t('fleet.map.thisFlujo'));
   });

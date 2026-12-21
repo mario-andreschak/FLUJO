@@ -5,7 +5,7 @@ import type { FleetEvent, FleetOverview, FleetProblem } from '@/shared/types/fle
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback, useInterval, useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
-import { FLEET_API, fleetRequest } from './api';
+import { FLEET_API, fleetRequest, made } from './api';
 
 export type FleetLiveState = 'connecting' | 'live' | 'reconnecting';
 export type FleetEventListener = (event: FleetEvent) => void;
@@ -104,7 +104,7 @@ export function useFleetOverview(): FleetOverviewState {
         setRefreshedAt(Date.now());
       } else {
         setProblem(result.ok
-          ? { code: 'INTERNAL', message: translate.current('fleet.problem.unreadable'), action: translate.current('fleet.problem.tryAgainAction'), at: new Date().toISOString() }
+          ? made('INTERNAL', translate.current('fleet.problem.unreadable'), { action: translate.current('fleet.problem.tryAgainAction') })
           : result.problem);
       }
     }).finally(() => {

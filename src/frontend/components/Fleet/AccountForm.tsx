@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, CircularProgress, Link, Stack, TextField, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material';
 import OpenInNewRounded from '@mui/icons-material/OpenInNewRounded';
-import type { FleetAccountAnswer, FleetProblem, FleetProvider, FleetProviderAccountView } from '@/shared/types/fleet';
+import type { FleetAccountAnswer, FleetModalProfileOffer, FleetProblem, FleetProvider, FleetProviderAccountView } from '@/shared/types/fleet';
 import { FLEET_PROVIDERS } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
@@ -12,7 +12,6 @@ import FleetProblemAlert from './FleetProblemAlert';
 import KindLogo from './KindLogo';
 import { PROVIDER_NAMES } from './fleetText';
 import { PROVIDER_INFO } from './providers';
-import type { ModalProfileOffer } from './routeShapes';
 import type { FleetActionRunner } from './useFleetAction';
 
 export interface AccountFormProps {
@@ -48,13 +47,13 @@ export default function AccountForm({ provider: fixed, actions, onSaved, onCance
   const [label, setLabel] = useState('');
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const [saved, setSaved] = useState<FleetProviderAccountView | null>(null);
-  const [offer, setOffer] = useState<ModalProfileOffer | null>(null);
+  const [offer, setOffer] = useState<FleetModalProfileOffer | null>(null);
   const busy = actions.isPending(`account:${provider}`) || actions.isPending('account:modal-profile');
 
   useEffect(() => {
     if (provider !== 'modal') return undefined;
     let current = true;
-    void fleetRequest<ModalProfileOffer>(FLEET_API.modalProfile, {}, translate.current).then((result) => {
+    void fleetRequest<FleetModalProfileOffer>(FLEET_API.modalProfile, {}, translate.current).then((result) => {
       if (current) setOffer(result.ok && result.data?.available ? result.data : null);
     });
     return () => { current = false; };
