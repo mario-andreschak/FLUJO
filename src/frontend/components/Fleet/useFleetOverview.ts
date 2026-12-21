@@ -20,7 +20,10 @@ export interface FleetOverviewState {
   live: FleetLiveState;
   /** Recent events, oldest first. */
   events: FleetEvent[];
-  /** Reads the overview again; `fresh` asks every linked machine again instead of using descriptions up to 30 s old. */
+  /**
+   * Reads the overview again; `fresh` asks every linked machine again instead of using descriptions up to 30 s old.
+   * Asked while a read is on its way, it reads once more after that one, so a change just saved always shows.
+   */
   refresh: (options?: { fresh?: boolean }) => Promise<void>;
   /** Live events as they arrive (for pulses on the map). */
   subscribe: (listener: FleetEventListener) => () => void;
@@ -95,16 +98,14 @@ export function useFleetOverview(): FleetOverviewState {
   const [connection, setConnection] = useState(0);
   const attempts = useRef(0);
   const listeners = useRef(new Set<FleetEventListener>());
-  const inFlight = useRef<{ promise: Promise<void>; fresh: boolean } | null>(null);
+  const inFlight = useRef<Promise<void> | null>(null);
+  const next = useRef<{ promise: Promise<void>; fresh: boolean } | null>(null);
   const lastEventId = useRef<string | null>(null);
   const freshWanted = useRef(false);
 
-  const refresh = useCallback(({ fresh = false }: { fresh?: boolean } = {}): Promise<void> => {
-    const running = inFlight.current;
-    if (running && (running.fresh || !fresh)) return running.promise;
+  const read = useCallback((fresh: boolean): Promise<void> => {
     const url = fresh ? `${FLEET_API.overview}?refresh=1` : FLEET_API.overview;
-    const read = () => fleetRequest<FleetOverview>(url, { timeoutMs: OVERVIEW_TIMEOUT_MS }, translate.current);
-    const run: Promise<void> = (running ? running.promise.then(read) : read()).then((result) => {
+    const run: Promise<void> = fleetRequest<FleetOverview>(url, { timeoutMs: OVERVIEW_TIMEOUT_MS }, translate.current).then((result) => {
       if (result.ok && isOverview(result.data)) {
         setOverview(withDefaults(result.data));
         setProblem(null);
@@ -115,12 +116,30 @@ export function useFleetOverview(): FleetOverviewState {
           : result.problem);
       }
     }).finally(() => {
-      if (inFlight.current?.promise === run) inFlight.current = null;
+      if (inFlight.current === run) inFlight.current = null;
       setLoading(false);
     });
-    inFlight.current = { promise: run, fresh };
+    inFlight.current = run;
     return run;
   }, [translate]);
+
+  const refresh = useCallback(({ fresh = false }: { fresh?: boolean } = {}): Promise<void> => {
+    const queued = next.current;
+    if (queued) {
+      queued.fresh ||= fresh;
+      return queued.promise;
+    }
+    const running = inFlight.current;
+    if (!running) return read(fresh);
+    const following = { fresh, promise: Promise.resolve() };
+    const readAfter = () => {
+      next.current = null;
+      return read(following.fresh);
+    };
+    following.promise = running.then(readAfter, readAfter);
+    next.current = following;
+    return following.promise;
+  }, [read]);
 
   const refreshSoon = useDebouncedCallback(() => {
     const fresh = freshWanted.current;
