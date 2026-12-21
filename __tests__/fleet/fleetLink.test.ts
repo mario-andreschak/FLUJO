@@ -34,7 +34,7 @@ function notFound(origin: string): never {
 
 async function protocolRoute(request: Request): Promise<Response> {
   switch (new URL(request.url).pathname) {
-    case CARD_PATH: return handleCard();
+    case CARD_PATH: return handleCard(request);
     case PAIR_PATH: return handlePair(request);
     case RPC_PATH: return handleRpc(request);
     case INBOX_PATH: return handleInbox(request);
@@ -51,7 +51,7 @@ async function ownRoutes(incoming: Request): Promise<Response> {
   headers.set('host', url.host);
   const body = incoming.method === 'GET' || incoming.method === 'HEAD' ? undefined : await incoming.text();
   const request = new Request(incoming.url, { method: incoming.method, headers, body });
-  if (url.pathname === CARD_PATH) return handleCard();
+  if (url.pathname === CARD_PATH) return handleCard(request);
   const me = await thisMachineId();
   const principal = await readFleetPrincipal(request);
   loopbackCalls.push({ path: `${url.pathname}${url.search}`, principal, machine: me });

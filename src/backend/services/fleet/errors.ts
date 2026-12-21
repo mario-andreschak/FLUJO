@@ -32,6 +32,8 @@ const STATUS: Record<FleetErrorCode, number> = {
   LOGIN_NOT_COPYABLE: 409,
   INVALID_REQUEST: 400,
   INTERNAL: 500,
+  ROUTE_MISMATCH: 502,
+  PROGRAM_MISSING: 424,
 };
 
 export function fleetProblem(

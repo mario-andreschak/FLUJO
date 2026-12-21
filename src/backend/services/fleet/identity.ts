@@ -7,6 +7,8 @@ import { createLogger } from '@/utils/logger';
 import {
   FLEET_PROTOCOL_VERSION, type FleetMachineCard, type FleetMachineKind, type SignedFleetMachineCard,
 } from '@/shared/types/fleet';
+import { byAddressKind, isLoopbackHost, isPrivateNetworkHost } from './addressKinds';
+import { advertisedAddresses } from './advertised';
 import { FleetError, isFleetError } from './errors';
 import { base32, canonicalJson, fromBase64Url, sha256 } from './encoding';
 import { openFleetSecret, sealFleetSecret } from './sealing';
@@ -195,17 +197,13 @@ export function thisMachineKind(env: NodeJS.ProcessEnv = process.env): FleetMach
   return 'desktop';
 }
 
-function isLoopbackHost(hostname: string): boolean {
-  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  return host === 'localhost' || host === '::1' || host.startsWith('127.');
-}
-
-/** An https origin, or an http origin on this computer; anything else is not a fleet address. */
+/** An https origin, or an http origin on this computer or the home network; anything else is not a fleet address. */
 export function fleetAddress(value: string): string | null {
   try {
     const url = new URL(value.trim());
     if (url.username || url.password) return null;
-    if (url.protocol === 'https:' || (url.protocol === 'http:' && isLoopbackHost(url.hostname))) return url.origin;
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    if (url.protocol === 'https:' || (url.protocol === 'http:' && (isLoopbackHost(host) || isPrivateNetworkHost(host)))) return url.origin;
     return null;
   } catch {
     return null;
@@ -218,7 +216,7 @@ export function thisMachineAddresses(env: NodeJS.ProcessEnv = process.env): stri
   for (const entry of (env.FLUJO_FLEET_PUBLIC_URL ?? '').split(',').map(item => item.trim()).filter(Boolean)) {
     const address = fleetAddress(entry);
     if (address) addresses.push(address);
-    else warnOnce(`address:${entry}`, `FLUJO_FLEET_PUBLIC_URL entry "${entry}" is not an https address (or http on this computer); it is not offered to other machines.`);
+    else warnOnce(`address:${entry}`, `FLUJO_FLEET_PUBLIC_URL entry "${entry}" is not an https address (or http on this computer or the home network); it is not offered to other machines.`);
   }
   const pod = env.RUNPOD_POD_ID?.trim();
   if (pod) {
@@ -237,7 +235,7 @@ function cardFields(identity: LoadedIdentity): Omit<FleetMachineCard, 'issuedAt'
     kind: thisMachineKind(),
     flujoVersion: packageJson.version,
     platform: `${process.platform}-${process.arch}`,
-    addresses: thisMachineAddresses(),
+    addresses: byAddressKind([...new Set([...thisMachineAddresses(), ...advertisedAddresses()])]),
   };
 }
 

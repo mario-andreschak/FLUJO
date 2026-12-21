@@ -76,7 +76,9 @@ export type FleetErrorCode =
   | 'COPY_PARTIAL'
   | 'LOGIN_NOT_COPYABLE'
   | 'INVALID_REQUEST'
-  | 'INTERNAL';
+  | 'INTERNAL'
+  | 'ROUTE_MISMATCH'
+  | 'PROGRAM_MISSING';
 
 /** Every fleet failure. `message` is for the person; `detail` keeps the provider's or peer's own words. */
 export interface FleetProblem {
@@ -108,6 +110,115 @@ export interface SignedFleetMachineCard {
   card: FleetMachineCard;
   /** Ed25519 signature over the canonical JSON of `card`, base64url. */
   signature: string;
+}
+
+/** What `GET /api/fleet/protocol/card?challenge=<nonce>&address=<origin>` adds: proof the machine holds its key. */
+export interface FleetRouteChallengeAnswer {
+  nonce: string;
+  /** The origin the caller said it used. */
+  address: string;
+  /** Ed25519 over `flujo-fleet-route:v1\n<nonce>\n<address>` by the card's key, base64url. */
+  signature: string;
+}
+
+export interface FleetChallengedCard extends SignedFleetMachineCard {
+  challenge?: FleetRouteChallengeAnswer;
+}
+
+/**
+ * What kind of address a machine has, which decides who can use it: `public` from anywhere (cloud FLUJOs,
+ * Cloudflare tunnels), `tailnet` from the person's Tailscale network, `network` from the same home network
+ * (plain http, so keys and logins never travel over it), `loopback` from the same computer.
+ */
+export type FleetAddressKind = 'public' | 'tailnet' | 'network' | 'loopback';
+
+/** `GET /api/fleet/reach/card` (peer, `read`): this machine's signed card, plus what it knows of `?machineId=`. */
+export interface FleetReachCardAnswer extends SignedFleetMachineCard {
+  /** Addresses this machine knows for the machine named in `?machineId=` (hints; each is checked before use). */
+  known?: { machineId: string; addresses: string[] };
+}
+
+/** `POST /api/fleet/reach/card` answer: whether the other machine stored the caller's new card. */
+export interface FleetReachCardNoticeResult {
+  updated: boolean;
+}
+
+export type FleetCloudflareMode = 'quick' | 'named';
+
+/** The installation-wide reach settings (`<data>/fleet/reach.json`), as the page sees them. Secrets never leave. */
+export interface FleetReachSettingsView {
+  /** "Let FLUJOs on my network reach this one". */
+  network: boolean;
+  /** "Reach this FLUJO over Tailscale". */
+  tailscale: boolean;
+  cloudflare: {
+    enabled: boolean;
+    mode: FleetCloudflareMode;
+    /** Named tunnel: the public host name the person routed to this FLUJO in Cloudflare. */
+    hostname?: string;
+    /** Named tunnel: whether a tunnel token is saved (the token itself never leaves this FLUJO). */
+    tokenSaved: boolean;
+    /** Where cloudflared is, when the person named it. */
+    program?: string;
+  };
+}
+
+export type FleetReachPartState = 'off' | 'starting' | 'on' | 'restarting' | 'not-installed' | 'signed-out' | 'failed';
+
+export interface FleetReachAddressView {
+  address: string;
+  kind: FleetAddressKind;
+  /** Where it comes from: FLUJO_FLEET_PUBLIC_URL, the home network, Tailscale, a Cloudflare tunnel, or the machine that manages this one. */
+  source: 'setting' | 'network' | 'tailscale' | 'cloudflare' | 'provider';
+}
+
+/** `GET` and `PATCH /api/fleet/reach`: the settings and what runs right now. */
+export interface FleetReachView {
+  settings: FleetReachSettingsView;
+  listener: {
+    state: FleetReachPartState;
+    /** The port of the protocol-only listener (also what Tailscale and the tunnel point at). */
+    port?: number;
+    /** `network` when other computers can reach it, `loopback` when only Tailscale or the tunnel use it. */
+    reach?: 'network' | 'loopback';
+    problem?: FleetProblem;
+  };
+  tailscale: {
+    state: FleetReachPartState;
+    /** The machine's name on the tailnet, when Tailscale is signed in. */
+    dnsName?: string;
+    address?: string;
+    problem?: FleetProblem;
+  };
+  cloudflare: {
+    state: FleetReachPartState;
+    mode: FleetCloudflareMode;
+    address?: string;
+    /** Quick tunnels hold every answer until it is complete; FLUJO reads streams through them in pieces. */
+    buffered?: boolean;
+    /** Times the tunnel was started again after it stopped. */
+    restarts: number;
+    program?: string;
+    problem?: FleetProblem;
+  };
+  /** Every address this machine's card offers now. */
+  addresses: FleetReachAddressView[];
+  /** Linked machines that have not heard about the newest addresses yet. */
+  pendingNotices: number;
+  noticeProblem?: FleetProblem;
+}
+
+/** `PATCH /api/fleet/reach`: only the parts sent change. An empty `token` removes the saved one. */
+export interface FleetReachPatch {
+  network?: boolean;
+  tailscale?: boolean;
+  cloudflare?: {
+    enabled?: boolean;
+    mode?: FleetCloudflareMode;
+    hostname?: string;
+    token?: string;
+    program?: string;
+  };
 }
 
 /** A cloud machine this FLUJO created and manages. */
@@ -155,6 +266,8 @@ export interface FleetLinkRecord {
   localName?: string;
   /** An address learned outside the signed card (the invite link), tried after `managed.url` and before `card.addresses`. */
   address?: string;
+  /** Addresses other linked machines told about (hints, newest first); each is checked as this machine before use. */
+  learnedAddresses?: string[];
 }
 
 export interface FleetCostHint {
