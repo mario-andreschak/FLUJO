@@ -178,3 +178,14 @@ it('refuses a Persona parent and an unknown parent', async () => {
   expect(await startHelper({ parentConversationId: 'parent', prompt: 'p' })).toMatchObject({ status: 'failed' });
   expect(await startHelper({ parentConversationId: 'nobody', prompt: 'p' })).toMatchObject({ status: 'failed' });
 });
+
+it('hands the child conversation its own model settings, on its first and on its next turns (#1889)', async () => {
+  seedParent();
+  runFlow.mockResolvedValue(answer('ok'));
+  await startHelper({ parentConversationId: 'parent', prompt: 'p', childConversationId: 'member-1', modelOverrides: { reasoningEffort: 'high' }, deliverToParent: false });
+  await startHelper({ parentConversationId: 'parent', prompt: 'again', childConversationId: 'member-1', continueConversation: true, modelOverrides: null, deliverToParent: false });
+  await startHelper({ parentConversationId: 'parent', prompt: 'plain', deliverToParent: false });
+  expect(runFlow.mock.calls[0][0]).toMatchObject({ conversationId: 'member-1', prompt: 'p', modelOverrides: { reasoningEffort: 'high' } });
+  expect(runFlow.mock.calls[1][0]).toMatchObject({ conversationId: 'member-1', resumeAsNewTurn: true, modelOverrides: null });
+  expect(runFlow.mock.calls[2][0]).not.toHaveProperty('modelOverrides');
+});
