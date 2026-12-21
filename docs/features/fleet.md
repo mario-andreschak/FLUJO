@@ -607,6 +607,11 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   443). The entry FLUJO added is kept in `reach.json`; turning the setting off
   runs `tailscale serve --https=<port> off` for that entry only, and only while
   it still points at the listener.
+- FLUJO reads `tailscale serve status --json` before every change. When that
+  fails, times out or cannot be read, or Tailscale is not connected, FLUJO
+  changes nothing (it never takes a port it cannot see is free and never
+  removes an entry it cannot see is its own), shows the problem and asks
+  again on its next check.
 - Problems: not installed (`PROGRAM_MISSING`, link to tailscale.com/download),
   not signed in or not running, Serve or HTTPS certificates not allowed on the
   tailnet (the link Tailscale prints), and on Linux an operator that may not

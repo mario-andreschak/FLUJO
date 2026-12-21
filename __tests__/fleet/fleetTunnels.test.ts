@@ -1,7 +1,9 @@
 import {
   cloudflaredMissing, findCloudflared, TunnelSupervisor, tunnelArgs, tunnelBackoffMs, type TunnelStatus,
 } from '@/backend/services/fleet/cloudflared';
-import { parseServeStatus, serveOverTailscale, stopServingOverTailscale, tailscaleStatus } from '@/backend/services/fleet/tailscale';
+import {
+  parseServeStatus, serveOverTailscale, stopServingOverTailscale, tailscaleStatus, type TailscaleDeps,
+} from '@/backend/services/fleet/tailscale';
 import { waitUntil } from '../helpers/waitFor';
 import { isRunning, makeFakePrograms, type FakePrograms } from './fleetTunnelPrograms';
 
@@ -68,10 +70,48 @@ describe('Tailscale (fake tailscale command line)', () => {
     expect((await fake.tailscaleState()).serve).toEqual({ 443: 'http://127.0.0.1:3000' });
   });
 
-  it('reads what serve shares on each port', () => {
+  it('never takes or removes a port when Tailscale does not say what it shares', async () => {
+    await fake.setTailscale({ serve: { 443: 'http://127.0.0.1:3000' }, serveStatusFails: true });
+    const served = await serveOverTailscale(TARGET, undefined, fake.tailscale);
+    expect(served.ok).toBe(false);
+    expect(!served.ok && served.problem).toMatchObject({ code: 'PEER_UNREACHABLE', message: expect.stringContaining('changed nothing') });
+    expect((await fake.tailscaleState()).serve).toEqual({ 443: 'http://127.0.0.1:3000' });
+
+    await fake.setTailscale({ serve: { 443: TARGET }, serveStatusFails: true });
+    expect(await stopServingOverTailscale(443, TARGET, fake.tailscale)).toMatchObject({ code: 'PEER_UNREACHABLE' });
+    expect((await fake.tailscaleState()).serve).toEqual({ 443: TARGET });
+    expect((await fake.tailscaleState()).calls.some(call => call.at(-1) === 'off')).toBe(false);
+  });
+
+  it('removes nothing while Tailscale is not connected, and says it tries again', async () => {
+    await fake.setTailscale({ backend: 'Stopped', serve: { 443: TARGET } });
+    expect(await stopServingOverTailscale(443, TARGET, fake.tailscale)).toMatchObject({ code: 'PEER_UNREACHABLE', action: expect.stringContaining('tries again') });
+    expect((await fake.tailscaleState()).serve).toEqual({ 443: TARGET });
+  });
+
+  it('leaves a port alone that serves files or anything else than this FLUJO', async () => {
+    const text = JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: { 'box.ts.net:443': { Handlers: { '/': { Path: '/srv' } } } } });
+    expect(parseServeStatus(text, 'box.ts.net')).toEqual([{ httpsPort: 443 }]);
+    const calls: string[][] = [];
+    const answer = (stdout: string) => ({ code: 0, stdout, stderr: '', timedOut: false });
+    const deps: TailscaleDeps = {
+      find: async () => 'tailscale',
+      run: async (_program, args) => {
+        calls.push([...args]);
+        if (args[0] === 'status') return answer(JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'box.ts.net.' }, CertDomains: ['box.ts.net'] }));
+        return answer(args[1] === 'status' ? text : '');
+      },
+    };
+    expect(await stopServingOverTailscale(443, TARGET, deps)).toBeNull();
+    expect(calls.some(call => call.at(-1) === 'off')).toBe(false);
+  });
+
+  it('reads what serve shares on each port, and says when the answer cannot be read', () => {
     const text = JSON.stringify({ TCP: { 443: { HTTPS: true }, 22: {} }, Web: { 'box.ts.net:443': { Handlers: { '/': { Proxy: TARGET } } } } });
     expect(parseServeStatus(text, 'box.ts.net')).toEqual([{ httpsPort: 443, target: TARGET }]);
-    expect(parseServeStatus('not json', 'box.ts.net')).toEqual([]);
+    expect(parseServeStatus('', 'box.ts.net')).toEqual([]);
+    expect(parseServeStatus('not json', 'box.ts.net')).toBeNull();
+    expect(parseServeStatus('null', 'box.ts.net')).toBeNull();
   });
 });
 

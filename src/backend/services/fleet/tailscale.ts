@@ -103,21 +103,38 @@ export async function tailscaleStatus(deps: TailscaleDeps = defaultTailscaleDeps
   return { state: 'ready', program, self: { dnsName, httpsReady: certs.length > 0 } };
 }
 
-/** What `tailscale serve status --json` says each HTTPS port serves at `/`. */
-export function parseServeStatus(text: string, dnsName: string): TailscaleServeEntry[] {
+/** What `tailscale serve status --json` says each HTTPS port serves at `/`; null when the answer cannot be read. */
+export function parseServeStatus(text: string, dnsName: string): TailscaleServeEntry[] | null {
   let status: { TCP?: Record<string, { HTTPS?: boolean }>; Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }> } | null;
   try {
-    status = JSON.parse(text || '{}') as typeof status;
+    status = JSON.parse(text.trim() || '{}') as typeof status;
   } catch {
-    return [];
+    return null;
   }
+  if (!status || typeof status !== 'object' || Array.isArray(status)) return null;
   const entries: TailscaleServeEntry[] = [];
-  for (const [port, entry] of Object.entries(status?.TCP ?? {})) {
+  for (const [port, entry] of Object.entries(status.TCP ?? {})) {
     if (!entry?.HTTPS) continue;
-    const web = status?.Web?.[`${dnsName}:${port}`];
+    const web = status.Web?.[`${dnsName}:${port}`];
     entries.push({ httpsPort: Number(port), ...(web?.Handlers?.['/']?.Proxy ? { target: web.Handlers['/'].Proxy } : {}) });
   }
   return entries;
+}
+
+const UNKNOWN_SERVES = (said: string, change: string): FleetProblem => fleetProblem('PEER_UNREACHABLE', 'Tailscale did not say what it already shares, so FLUJO changed nothing.', {
+  detail: said,
+  action: `FLUJO asks again within a few minutes and then ${change}. Check that Tailscale is connected.`,
+});
+
+/** What Tailscale serves now, or the problem when it did not answer readably (then nothing may be changed). */
+async function currentServes(program: string, dnsName: string, deps: TailscaleDeps, change: string): Promise<{ entries: TailscaleServeEntry[] } | { problem: FleetProblem }> {
+  const current = await deps.run(program, ['serve', 'status', '--json'], { timeoutMs: STATUS_TIMEOUT_MS });
+  const entries = current.code === 0 && !current.timedOut ? parseServeStatus(current.stdout, dnsName) : null;
+  if (entries) return { entries };
+  const said = words(current) || (current.timedOut
+    ? `tailscale serve status did not answer within ${STATUS_TIMEOUT_MS / 1000} seconds.`
+    : current.code === 0 ? 'tailscale serve status answered with something FLUJO cannot read.' : `tailscale serve status ended with ${current.code ?? 'no code'}.`);
+  return { problem: UNKNOWN_SERVES(said, change) };
 }
 
 export function tailnetAddress(dnsName: string, httpsPort: number): string {
@@ -136,8 +153,9 @@ export async function serveOverTailscale(target: string, ownedPort: number | und
   const status = await tailscaleStatus(deps);
   if (status.state !== 'ready') return { ok: false, problem: status.problem };
   const { program, self } = status;
-  const current = await deps.run(program, ['serve', 'status', '--json'], { timeoutMs: STATUS_TIMEOUT_MS });
-  const entries = current.code === 0 ? parseServeStatus(current.stdout, self.dnsName) : [];
+  const serves = await currentServes(program, self.dnsName, deps, 'shares this FLUJO');
+  if ('problem' in serves) return { ok: false, problem: serves.problem };
+  const { entries } = serves;
   const already = entries.find(entry => entry.target === target);
   if (already) return { ok: true, httpsPort: already.httpsPort, address: tailnetAddress(self.dnsName, already.httpsPort) };
   const taken = new Set(entries.filter(entry => entry.httpsPort !== ownedPort).map(entry => entry.httpsPort));
@@ -183,16 +201,23 @@ export async function serveOverTailscale(target: string, ownedPort: number | und
   };
 }
 
-/** Removes the serve entry FLUJO added on `httpsPort`, and only that one. */
+/**
+ * Removes the serve entry FLUJO added on `httpsPort`, and only while Tailscale says it still points at `target`. When
+ * Tailscale does not say what it serves, nothing is changed and the problem says FLUJO tries again.
+ */
 export async function stopServingOverTailscale(httpsPort: number, target: string, deps: TailscaleDeps = defaultTailscaleDeps): Promise<FleetProblem | null> {
   const status = await tailscaleStatus(deps);
   if (status.state === 'not-installed') return null;
-  const program = status.program;
-  if (status.state === 'ready') {
-    const current = await deps.run(program, ['serve', 'status', '--json'], { timeoutMs: STATUS_TIMEOUT_MS });
-    const entry = current.code === 0 ? parseServeStatus(current.stdout, status.self.dnsName).find(item => item.httpsPort === httpsPort) : undefined;
-    if (current.code === 0 && (!entry || (entry.target && entry.target !== target))) return null;
+  if (status.state !== 'ready') {
+    return fleetProblem('PEER_UNREACHABLE', 'Tailscale is not connected, so FLUJO cannot stop sharing this FLUJO yet.', {
+      detail: status.problem.detail,
+      action: 'FLUJO tries again on its own. Open Tailscale and connect so it can.',
+    });
   }
+  const program = status.program;
+  const serves = await currentServes(program, status.self.dnsName, deps, `stops sharing it on port ${httpsPort}`);
+  if ('problem' in serves) return serves.problem;
+  if (serves.entries.find(item => item.httpsPort === httpsPort)?.target !== target) return null;
   const result = await deps.run(program, ['serve', `--https=${httpsPort}`, 'off'], { timeoutMs: SERVE_TIMEOUT_MS });
   if (result.code === 0 && !result.timedOut) return null;
   return fleetProblem('PEER_REFUSED', 'Tailscale did not stop sharing this FLUJO.', {

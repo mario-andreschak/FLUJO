@@ -27,6 +27,10 @@ if (args[0] === 'status' && args[1] === '--json') {
 }
 if (args[0] === 'serve' && args[1] === 'status') {
   save();
+  if (state.serveStatusFails) {
+    process.stderr.write('failed to connect to local tailscaled; it may not be running');
+    process.exit(1);
+  }
   const TCP = {}; const Web = {};
   for (const [port, target] of Object.entries(state.serve)) {
     TCP[port] = { HTTPS: true };
@@ -92,6 +96,8 @@ export interface FakeTailscaleState {
   certs: boolean;
   serve: Record<string, string>;
   enableUrl?: string;
+  /** `tailscale serve status` fails, as when the Tailscale service answers too slowly. */
+  serveStatusFails?: boolean;
   calls: string[][];
 }
 
