@@ -754,20 +754,21 @@ covered by `__tests__/fleet/fleetCreation.test.ts` (a whole creation against
 a stand-in provider) and the opt-in RunPod check above.
 
 The real cloud check (#1893), `scripts/fleet-cloud-real.mjs`, spends real
-money and is never run by CI. A throwaway FLUJO on this computer gets an agy,
-a Claude and a Codex model from the person's own data folder (still
-encrypted), links a RunPod account and the local Modal login, makes
-`runpod-claude` (RunPod with a GPU) and `modal-codex` (Modal, small) from the
-official image of this version once that image exists, copies the Claude model
-and the Codex login and model to them, and asks the built-in FLUJO agent in
-one chat message to start a team on each and follow them to the end
-(`--fallback-driver claude` gives the same chat to the Claude model when agy
-cannot run; the plain team route is the last resort). It keeps every machine
-step, the chats, the teams' final answers, screenshots of the Fleet page,
-costs and timings, and always cleans up: both machines sleep and are deleted
-through Fleet, RunPod and Modal are checked for leftovers, a refreshed Codex
-login is copied back to `~/.codex/auth.json`, and the throwaway FLUJO and its
-data folder are removed.
+money and is never run by CI. A throwaway FLUJO on this computer gets a Claude
+and a Codex model from the person's own data folder (still encrypted), links a
+RunPod account and the local Modal login, makes `runpod-claude` (RunPod with a
+GPU, or a similar one when RunPod has none free) and `modal-codex` (Modal,
+small) from the official image of this version once that image exists, copies
+the Claude model and the Codex login and model to them, and asks the built-in
+FLUJO agent, running on Claude, in one chat message to start a team on each
+with `fleet_start_team` and follow them with `fleet_team` to the end. An agy
+model drives the chat only with `--agy`, since the agy sign-in stays on the
+person's own computer; the plain team route is the last resort when the chat
+starts no team. It keeps every machine step, the chats, the teams' final
+answers, screenshots of the Fleet page, costs and timings, and always cleans
+up: both machines sleep and are deleted through Fleet, RunPod and Modal are
+checked for leftovers, a refreshed Codex login is copied back to
+`~/.codex/auth.json`, and the throwaway FLUJO and its data folder are removed.
 
 ### Addresses of cloud machines
 
