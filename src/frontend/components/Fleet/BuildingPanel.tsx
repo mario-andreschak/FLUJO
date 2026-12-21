@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { Box, IconButton, Stack, Tooltip, Typography } from '@mui/material';
+import { Box, Button, IconButton, Stack, Tooltip, Typography } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import CloseRounded from '@mui/icons-material/CloseRounded';
-import type { FleetEvent, FleetMachineCreationView } from '@/shared/types/fleet';
+import type { FleetEvent, FleetMachineCreationView, FleetProblem } from '@/shared/types/fleet';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import CreationSteps from './CreationSteps';
 import FleetProblemAlert from './FleetProblemAlert';
@@ -23,10 +24,15 @@ export interface BuildingPanelProps {
   creation: FleetMachineCreationView;
   events: readonly FleetEvent[];
   onClose: () => void;
+  /** Takes a creation that stopped off the list for good. */
+  onRemove: () => void;
+  removing: boolean;
+  /** Why removing it failed, when it did. */
+  removeProblem: FleetProblem | null;
 }
 
 /** A cloud machine still being built: which step it is on, and what went wrong if it stopped. */
-export default function BuildingPanel({ creation, events, onClose }: BuildingPanelProps) {
+export default function BuildingPanel({ creation, events, onClose, onRemove, removing, removeProblem }: BuildingPanelProps) {
   const { t } = useI18n();
   const progress = useMemo(() => buildingProgress(creation, events), [creation, events]);
   const withCopy = events.some((event) => event.kind === 'machine.step' && event.creationId === creation.creationId && event.step === 'copy');
@@ -63,6 +69,14 @@ export default function BuildingPanel({ creation, events, onClose }: BuildingPan
           {!failed && <Typography variant="body2" color="text.secondary">{t('fleet.map.buildingWhy')}</Typography>}
           {progress.problem && <FleetProblemAlert problem={progress.problem} />}
           <CreationSteps progress={progress} withCopy={withCopy} />
+          {failed && creation.state !== 'running' && (
+            <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+              {removeProblem && <FleetProblemAlert dense problem={removeProblem} />}
+              <Button variant="outlined" color="inherit" onClick={onRemove} disabled={removing} startIcon={<ActionIcon.Delete />} sx={{ minHeight: 44 }}>
+                {t('fleet.panel.removeFailedBuild')}
+              </Button>
+            </Stack>
+          )}
         </Stack>
       </Box>
     </Box>
