@@ -3,6 +3,7 @@ import {
   type FleetAskRequest, type FleetAskResult, type FleetTeamChange, type FleetTeamChangeRequest, type FleetTeamMemberRequest,
   type FleetTeamStartRequest, type FleetTeamStartResult,
 } from '@/shared/types/fleet';
+import type { UltrateamMachineChoice } from '@/shared/types/ultrateam';
 import { normalizeWorkspaceName } from '@/utils/workspace';
 import { fleetFetch, fleetJson } from './client';
 import { FleetError } from './errors';
@@ -287,10 +288,17 @@ function teamPath(teamId: string, workspace: string | undefined, suffix = '', qu
   return `/api/ultrateam/${checkTeamId(teamId)}${suffix}${text ? `?${text}` : ''}`;
 }
 
+/** What another machine answers for one of its teams: the team, and where a member can be placed as it names them. */
+export interface TeamOnMachine {
+  team: unknown;
+  machines?: UltrateamMachineChoice[];
+  machinesProblem?: string;
+}
+
 /** A team on another machine as its card shows it (that machine's `GET /api/ultrateam/[teamId]`). */
-export async function readTeamOn(machineId: string, teamId: string, workspace?: string): Promise<{ team: unknown }> {
+export async function readTeamOn(machineId: string, teamId: string, workspace?: string): Promise<TeamOnMachine> {
   await linked(machineId);
-  return fleetJson<{ team: unknown }>(machineId, teamPath(teamId, workspace), { timeoutMs: TEAM_TIMEOUT_MS });
+  return fleetJson<TeamOnMachine>(machineId, teamPath(teamId, workspace), { timeoutMs: TEAM_TIMEOUT_MS });
 }
 
 /** A change to a team on another machine (that machine's `PATCH /api/ultrateam/[teamId]`), answered with the team. */
@@ -317,6 +325,6 @@ export async function teamEventsOn(machineId: string, teamId: string, page: { af
 }
 
 /** Status of, or a change to, a team on another machine, for the `fleet_team` tool and the Fleet page. */
-export async function teamOn(machineId: string, teamId: string, change: 'status' | FleetTeamChangeRequest, workspace?: string): Promise<{ team: unknown }> {
+export async function teamOn(machineId: string, teamId: string, change: 'status' | FleetTeamChangeRequest, workspace?: string): Promise<TeamOnMachine> {
   return change === 'status' ? readTeamOn(machineId, teamId, workspace) : changeTeamOn(machineId, teamId, change, workspace);
 }

@@ -353,12 +353,12 @@ async function workAcrossMachines(a, b, cardA, cardB, helpers) {
     check('A runs B\'s tool and B answers', echoed?.status === 200 && echoed.text.includes('echo on machine B: hello from A'), `${echoed?.status} ${echoed?.text?.slice(0, 160)}`);
   }
 
-  await teamOnB(a, b, idB, modelId);
+  await teamOnB(a, b, idB, modelId, cardA.machineId);
   await teamWithMemberOnB(a, b, idB, modelId);
   await failedSeatGetsFreshAgent(a, modelId, helpers);
 }
 
-async function teamOnB(a, b, idB, modelId) {
+async function teamOnB(a, b, idB, modelId, idA) {
   const started = await postJson(a, `/api/fleet/machines/${idB}/teams`, {
     goal: 'Fleet check: a team on machine B that A pauses, resumes and stops.',
     members: [
@@ -380,19 +380,21 @@ async function teamOnB(a, b, idB, modelId) {
       `${acted.status} ${acted.json?.status ?? acted.text.slice(0, 160)}; B says ${state?.status}`);
   };
   await act('pause', 'paused');
-  await changeMembersOnB(a, b, idB, teamId, modelId);
+  await changeMembersOnB(a, b, idB, teamId, modelId, idA);
   await act('resume', 'working');
   await act('stop', 'stopped');
 }
 
 /** A changes the members of B's team through its own Fleet route, with the same changes as on B itself (#1894). */
-async function changeMembersOnB(a, b, idB, teamId, modelId) {
+async function changeMembersOnB(a, b, idB, teamId, modelId, idA) {
   const route = `/api/fleet/machines/${idB}/teams/${teamId}`;
   const change = (body) => call(a.port, route, { method: 'PATCH', headers: OWNER_WRITE, body: json(body) });
   const member = (team, name) => team?.members?.find((entry) => entry.name === name);
   const read = await call(a.port, route);
   check('A reads B\'s team in full through the Fleet', read.status === 200 && read.json?.team?.teamId === teamId,
     `${read.status} ${read.json?.team?.members?.map((entry) => entry.name).join(', ') ?? read.text.slice(0, 160)}`);
+  check('B offers A only A itself as a machine for its members (#1894)', json(read.json?.machines?.map((entry) => entry.machineId) ?? null) === json([idA]),
+    json(read.json?.machines ?? read.json?.machinesProblem ?? null));
   const events = await call(a.port, `${route}/events?limit=50`);
   check('A reads the board history of B\'s team through the Fleet', events.status === 200 && Array.isArray(events.json?.events),
     `${events.status} ${events.json?.events?.length ?? events.text.slice(0, 160)} events`);
@@ -402,6 +404,9 @@ async function changeMembersOnB(a, b, idB, teamId, modelId) {
   const added = await change({ action: 'add-member', member: { name: 'nova', role: 'builder', model: modelId, instructions: 'Help with the second part.' } });
   const onB = await teamOn(b, teamId);
   check('A adds a builder to B\'s team', added.status === 200 && member(onB, 'nova')?.role === 'builder', `${added.status} ${added.json?.problem?.message ?? ''} B has ${onB?.members?.map((entry) => entry.name).join(', ')}`);
+  const elsewhere = await change({ action: 'set-member', name: 'nova', machineId: `m_${'x'.repeat(26)}` });
+  check('B refuses A placing a member on a machine other than B or A (#1894)', elsewhere.status >= 400 && /can place members only on the team's machine or on itself/.test(elsewhere.text),
+    `${elsewhere.status} ${elsewhere.text.slice(0, 200)}`);
   const set = await change({ action: 'set-member', name: 'nova', instructions: 'Check every fact twice.' });
   const afterSet = await teamOn(b, teamId);
   check('A changes a member\'s instructions on B', set.status === 200 && member(afterSet, 'nova')?.instructions === 'Check every fact twice.',
