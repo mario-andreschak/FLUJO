@@ -1,0 +1,259 @@
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import { isPrivateNetworkHost } from './addressKinds';
+import { PULL_HEADER, PULL_PATH, PULL_WAIT_MS, PullSessions, pieceHeaders } from './pull';
+import { isFleetProtocolPath } from './wire';
+
+/**
+ * The protocol-only listener (docs/features/fleet.md, "Routes between machines"): a small HTTP server that answers
+ * only `/api/fleet/protocol/*` by passing each request to this FLUJO's own loopback origin, streaming both ways
+ * (server-sent events included), and answers everything else 404. It listens on every address when the person
+ * lets FLUJOs on the home network reach this one, else on 127.0.0.1 only, for Tailscale and the Cloudflare tunnel.
+ */
+
+export const PREFERRED_PORTS = [4210, 4211, 4212, 4213, 4214, 4215, 4216, 4217, 4218, 4219];
+const FORWARDED_METHODS = new Set(['GET', 'HEAD', 'POST']);
+const UPSTREAM_REQUEST_MS = 10 * 60_000;
+
+const HOP_BY_HOP = new Set([
+  'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer',
+  'transfer-encoding', 'upgrade', 'host', 'expect',
+]);
+
+/** Headers from outside that never reach FLUJO: hop-by-hop, forwarding claims and FLUJO's own internal pass. */
+function forwardedRequestHeaders(source: http.IncomingHttpHeaders, upstreamHost: string): http.OutgoingHttpHeaders {
+  const headers: http.OutgoingHttpHeaders = {};
+  for (const [name, value] of Object.entries(source)) {
+    if (value === undefined) continue;
+    const lower = name.toLowerCase();
+    if (HOP_BY_HOP.has(lower) || lower === 'forwarded' || lower === 'x-real-ip' || lower.startsWith('x-forwarded-')
+      || lower === 'x-flujo-fleet-internal' || lower === PULL_HEADER || lower.startsWith('x-flujo-owner')
+      || lower.startsWith('cf-') || lower === 'cookie' || lower === 'authorization') continue;
+    headers[lower] = value;
+  }
+  headers.host = upstreamHost;
+  return headers;
+}
+
+function answerHeaders(source: http.IncomingHttpHeaders): Record<string, string | string[]> {
+  const headers: Record<string, string | string[]> = {};
+  for (const [name, value] of Object.entries(source)) {
+    if (value === undefined || HOP_BY_HOP.has(name.toLowerCase())) continue;
+    headers[name] = value;
+  }
+  return headers;
+}
+
+function headRecord(source: http.IncomingHttpHeaders): Record<string, string> {
+  const record: Record<string, string> = {};
+  for (const [name, value] of Object.entries(source)) {
+    if (value === undefined || HOP_BY_HOP.has(name.toLowerCase()) || name.toLowerCase() === 'content-length') continue;
+    record[name] = Array.isArray(value) ? value.join('\n') : value;
+  }
+  return record;
+}
+
+function plain(response: http.ServerResponse, status: number, message: string): void {
+  if (response.headersSent) {
+    response.destroy();
+    return;
+  }
+  const body = JSON.stringify({ error: message });
+  response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(body) });
+  response.end(body);
+}
+
+/** `http://<address>:<port>` for every private IPv4 address of an interface that is up. */
+export function networkAddresses(port: number, interfaces: ReturnType<typeof os.networkInterfaces> = os.networkInterfaces()): string[] {
+  const addresses: string[] = [];
+  for (const entries of Object.values(interfaces)) {
+    for (const entry of entries ?? []) {
+      const family: unknown = entry.family;
+      if ((family !== 'IPv4' && family !== 4) || entry.internal || !isPrivateNetworkHost(entry.address)) continue;
+      addresses.push(`http://${entry.address}:${port}`);
+    }
+  }
+  return [...new Set(addresses)].sort();
+}
+
+export interface ProtocolListenerOptions {
+  /** `0.0.0.0` for the home network, `127.0.0.1` when only Tailscale or the tunnel use it. */
+  host: '0.0.0.0' | '127.0.0.1';
+  /** Ports to try in order; a free one is picked when none of them is. */
+  ports: readonly number[];
+  /** This FLUJO's own loopback origin, read on every request (it can move when FLUJO restarts on another port). */
+  origin: () => string;
+  onError?: (error: Error) => void;
+}
+
+export interface ProtocolListener {
+  readonly port: number;
+  readonly host: string;
+  readonly pulls: PullSessions;
+  readonly listening: boolean;
+  close(): Promise<void>;
+}
+
+async function portIsFree(port: number, host: string): Promise<boolean> {
+  return new Promise(resolve => {
+    const probe = net.createServer();
+    probe.once('error', () => resolve(false));
+    probe.listen({ port, host, exclusive: true }, () => probe.close(() => resolve(true)));
+  });
+}
+
+/** Whether nothing listens on `port` on this computer, on loopback and on every address. */
+async function freeEverywhere(port: number): Promise<boolean> {
+  return (await portIsFree(port, '127.0.0.1')) && (await portIsFree(port, '0.0.0.0'));
+}
+
+function listen(server: http.Server, port: number, host: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const onError = (error: Error) => {
+      server.off('listening', onListening);
+      reject(error);
+    };
+    const onListening = () => {
+      server.off('error', onError);
+      const address = server.address();
+      resolve(typeof address === 'object' && address ? address.port : port);
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
+    server.listen({ port, host, exclusive: true });
+  });
+}
+
+function forward(request: http.IncomingMessage, response: http.ServerResponse, url: URL, origin: string, pulls: PullSessions, pulled: boolean): void {
+  const target = new URL(`${url.pathname}${url.search}`, origin);
+  const upstream = http.request(target, {
+    method: request.method,
+    headers: forwardedRequestHeaders(request.headers, target.host),
+    timeout: UPSTREAM_REQUEST_MS,
+  });
+  let pullId: string | undefined;
+  const stop = () => upstream.destroy();
+  response.on('close', () => { if (!pullId && !response.writableFinished) stop(); });
+  upstream.on('timeout', () => upstream.destroy(new Error('FLUJO took too long to start answering.')));
+  if (pulled) {
+    pullId = pulls.open(stop);
+    const id = pullId;
+    void (async () => {
+      const piece = await pulls.take(id, 0, PULL_WAIT_MS);
+      if (!piece) { plain(response, 410, 'The answer is gone.'); return; }
+      response.writeHead(200, pieceHeaders(id, piece));
+      response.end(piece.bytes);
+    })();
+  }
+  upstream.on('response', answer => {
+    if (pullId) {
+      const id = pullId;
+      pulls.head(id, { status: answer.statusCode ?? 502, headers: headRecord(answer.headers) });
+      answer.on('data', (chunk: Buffer) => {
+        if (!pulls.data(id, chunk, () => answer.resume())) answer.pause();
+      });
+      answer.on('end', () => pulls.end(id));
+      answer.on('error', error => pulls.end(id, error.message));
+      return;
+    }
+    response.writeHead(answer.statusCode ?? 502, answer.statusMessage, answerHeaders(answer.headers));
+    response.flushHeaders();
+    answer.pipe(response);
+    answer.on('error', () => response.destroy());
+  });
+  upstream.on('error', error => {
+    if (pullId) pulls.end(pullId, `FLUJO on this computer did not answer: ${error.message}`);
+    else plain(response, 502, `FLUJO on this computer did not answer: ${error.message}`);
+  });
+  request.pipe(upstream);
+}
+
+async function answerPoll(response: http.ServerResponse, url: URL, pulls: PullSessions): Promise<void> {
+  const id = url.searchParams.get('id') ?? '';
+  if (url.searchParams.get('cancel') === '1') {
+    pulls.cancel(id);
+    plain(response, 200, 'Stopped.');
+    return;
+  }
+  const closed = new AbortController();
+  response.on('close', () => closed.abort());
+  const piece = await pulls.take(id, Number(url.searchParams.get('offset') ?? 'x'), PULL_WAIT_MS, closed.signal);
+  if (!piece) {
+    plain(response, 404, 'This answer is not held here (it ended, or nobody asked for it for a minute).');
+    return;
+  }
+  if (closed.signal.aborted) return;
+  response.writeHead(200, pieceHeaders(id, piece));
+  response.end(piece.bytes);
+}
+
+/** Starts the listener on the first free port of `ports` (or any free port). */
+export async function startProtocolListener(options: ProtocolListenerOptions): Promise<ProtocolListener> {
+  const pulls = new PullSessions();
+  const server = http.createServer((request, response) => {
+    request.socket.setNoDelay(true);
+    let url: URL;
+    try {
+      url = new URL(request.url ?? '/', 'http://listener.invalid');
+    } catch {
+      plain(response, 400, 'This is not a readable request.');
+      return;
+    }
+    if (url.pathname === PULL_PATH && request.method === 'GET') {
+      void answerPoll(response, url, pulls).catch(error => plain(response, 500, error instanceof Error ? error.message : String(error)));
+      return;
+    }
+    if (!isFleetProtocolPath(url.pathname) || !FORWARDED_METHODS.has(request.method ?? '')) {
+      plain(response, 404, 'Only FLUJO fleet calls are answered here.');
+      return;
+    }
+    let origin: string;
+    try {
+      origin = options.origin();
+    } catch (error) {
+      plain(response, 502, error instanceof Error ? error.message : String(error));
+      return;
+    }
+    forward(request, response, url, origin, pulls, request.headers[PULL_HEADER] === '1');
+  });
+  server.requestTimeout = UPSTREAM_REQUEST_MS;
+  server.headersTimeout = 60_000;
+  server.keepAliveTimeout = 30_000;
+  const sweep = setInterval(() => pulls.sweep(), 15_000);
+  sweep.unref?.();
+  let port = 0;
+  for (const candidate of options.ports) {
+    if (!(await freeEverywhere(candidate))) continue;
+    try {
+      port = await listen(server, candidate, options.host);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' && (error as NodeJS.ErrnoException).code !== 'EACCES') {
+        clearInterval(sweep);
+        throw error;
+      }
+    }
+  }
+  if (!port) {
+    try {
+      port = await listen(server, 0, options.host);
+    } catch (error) {
+      clearInterval(sweep);
+      throw error;
+    }
+  }
+  server.on('error', error => options.onError?.(error));
+  return {
+    port,
+    host: options.host,
+    pulls,
+    get listening() { return server.listening; },
+    close: () => new Promise<void>(resolve => {
+      clearInterval(sweep);
+      pulls.cancelAll();
+      server.close(() => resolve());
+      server.closeAllConnections();
+    }),
+  };
+}
