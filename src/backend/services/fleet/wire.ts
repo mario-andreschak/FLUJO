@@ -65,7 +65,8 @@ export function parseRpcRequest(text: string): FleetRpcRequest {
       || Object.values(value.headers).some(item => typeof item !== 'string')))
     || (value.body !== undefined && typeof value.body !== 'string')
     || (value.relayTo !== undefined && typeof value.relayTo !== 'string')
-    || (value.background !== undefined && typeof value.background !== 'boolean')) {
+    || (value.background !== undefined && typeof value.background !== 'boolean')
+    || (value.timeoutMs !== undefined && !(Number.isSafeInteger(value.timeoutMs) && value.timeoutMs > 0))) {
     throw FleetError.of('INVALID_REQUEST', 'The fleet call is not complete.');
   }
   return value as FleetRpcRequest;

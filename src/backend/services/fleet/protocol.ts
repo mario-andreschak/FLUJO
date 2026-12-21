@@ -1,4 +1,4 @@
-import { FLEET_HEADERS, type FleetRpcReplyChunk } from '@/shared/types/fleet';
+import { FLEET_HEADERS, type FleetRpcReplyChunk, type FleetRpcRequest } from '@/shared/types/fleet';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { noteIncomingCall } from './activity';
 import { noteLinkSeen } from './client';
@@ -6,8 +6,12 @@ import { runFleetRpc } from './dispatch';
 import { FleetError } from './errors';
 import { challengedCard } from './challenge';
 import { thisMachineId } from './identity';
-import { acceptReplyChunks, hasOpenInbox, openInboxStream, sendThroughInbox } from './inbox';
+import {
+  acceptReplyChunks, inboxRequestEncrypted, neverDelivered, openInboxStream, sendThroughInbox, UNDELIVERED_MARK, wasNeverDelivered,
+} from './inbox';
 import { acceptPairRequest, acceptUnlinkNotice } from './links';
+import { LONGEST_CALL_MS } from './patientFetch';
+import { carriesSecrets } from './routes';
 import { verifyFleetRequest, type FleetSignatureHeaders } from './signing';
 import { fleetProblemResponse, isFleetProblem, parseRpcRequest } from './wire';
 
@@ -18,9 +22,21 @@ import { fleetProblemResponse, isFleetProblem, parseRpcRequest } from './wire';
  */
 
 const NO_STORE = { 'cache-control': 'no-store' };
-/** A relayed call waits this long at most for the final machine to start answering; the caller's own bound is shorter. */
+/** A relayed call from an older FLUJO, which does not say how long it waits, waits this long for its answer to start. */
 const RELAY_FIRST_BYTE_MS = 5 * 60_000;
 const MAX_PAIR_BYTES = 64 * 1024;
+
+/** A relayed call waits as long as its caller does, at most an hour and a minute. */
+function relayWaitMs(rpc: FleetRpcRequest): number {
+  return Math.min(LONGEST_CALL_MS, rpc.timeoutMs ?? RELAY_FIRST_BYTE_MS);
+}
+
+/** A refusal the caller may answer by trying another route, also with a change, when the call never left here. */
+function refusal(error: unknown): Response {
+  const answer = fleetProblemResponse(error);
+  if (wasNeverDelivered(error)) answer.headers.set(UNDELIVERED_MARK, '1');
+  return answer;
+}
 
 function pathOf(request: Request): string {
   const url = new URL(request.url);
@@ -73,18 +89,20 @@ export async function handleRpc(request: Request): Promise<Response> {
     const me = await thisMachineId();
     if (verified.to !== me) {
       if (rpc.relayTo !== verified.to) throw FleetError.of('INVALID_REQUEST', 'This call was meant for another machine.');
-      if (!hasOpenInbox(verified.to)) {
-        throw FleetError.of('PEER_UNREACHABLE', 'This machine has no open line to the machine the call is for.', { detail: verified.to });
-      }
       return await sendThroughInbox(verified.to, { headers: signatureHeaders(request), body: text }, {
-        timeoutMs: RELAY_FIRST_BYTE_MS, signal: request.signal,
+        timeoutMs: relayWaitMs(rpc), signal: request.signal, need: { encrypted: carriesSecrets(rpc) },
+      }).catch((error: unknown) => {
+        if (!wasNeverDelivered(error)) throw error;
+        throw neverDelivered(FleetError.of('PEER_UNREACHABLE', 'This machine cannot pass the call on: the machine it is for keeps no open line here that can take it.', {
+          detail: `${verified.to}: ${(error as FleetError).problem.message}`,
+        }));
       });
     }
     if (rpc.relayTo && rpc.relayTo !== me) throw FleetError.of('INVALID_REQUEST', 'This call names another machine to pass it to.');
     if (!rpc.background) noteIncomingCall(verified.from);
     return await runFleetRpc(rpc, verified.link, request.signal, { onUnlinkNotice: acceptUnlinkNotice });
   } catch (error) {
-    return fleetProblemResponse(error);
+    return refusal(error);
   }
 }
 
@@ -93,7 +111,7 @@ export async function handleInbox(request: Request): Promise<Response> {
   try {
     const verified = await verifyFleetRequest({ method: request.method, path: pathOf(request), headers: request.headers });
     noteLinkSeen(verified.link, 'reverse');
-    return openInboxStream(verified.from, request.signal);
+    return openInboxStream(verified.from, request.signal, { encrypted: inboxRequestEncrypted(new URL(request.url)) });
   } catch (error) {
     return fleetProblemResponse(error);
   }

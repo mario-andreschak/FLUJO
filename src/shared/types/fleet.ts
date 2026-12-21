@@ -106,6 +106,16 @@ export interface FleetMachineCard {
   /** https (or loopback http) origins where this FLUJO answers fleet requests. */
   addresses: string[];
   issuedAt: string;
+  /**
+   * A cloud machine that sleeps when idle, as the machine that manages it set it up. Absent for machines that stay
+   * on. Linked machines keep their open line on it only while they used it within `idleMinutes`.
+   */
+  power?: FleetCardPower;
+}
+
+export interface FleetCardPower {
+  mode: FleetPowerMode;
+  idleMinutes: number;
 }
 
 export interface SignedFleetMachineCard {
@@ -842,6 +852,8 @@ export interface FleetRpcRequest {
   relayTo?: string;
   /** A status read: the target does not count it as use (sleep-when-idle machines may still go to sleep). */
   background?: boolean;
+  /** How long the caller waits for the answer to start, in ms; a relay waits as long (at most an hour and a minute). */
+  timeoutMs?: number;
 }
 
 /** One piece of an answer on the reverse inbox. The first carries status and headers. */

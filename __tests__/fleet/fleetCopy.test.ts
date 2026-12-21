@@ -182,7 +182,7 @@ describe('copyToMachine', () => {
         : { item: item.item, ok: true, name: item.name }) } satisfies FleetCopyResult;
     });
     const result = await copyToMachine(MACHINE, { items: [{ kind: 'flow', id: 'writer' }, { kind: 'persona', id: 'p' }], withSecrets: false });
-    expect(jest.mocked(fleetJson)).toHaveBeenCalledWith(MACHINE, '/api/fleet/receive', expect.objectContaining({ method: 'POST' }));
+    expect(jest.mocked(fleetJson)).toHaveBeenCalledWith(MACHINE, '/api/fleet/receive?keys=none', expect.objectContaining({ method: 'POST' }));
     expect(sent().withSecrets).toBe(false);
     expect(result.results).toHaveLength(6);
     expect(result.results.filter(item => !item.ok).map(item => item.item.id).sort()).toEqual(['helper', 'p']);
@@ -202,6 +202,7 @@ describe('copyToMachine', () => {
       results: (JSON.parse(init!.body as string) as FleetReceiveRequest).items.map(item => ({ item: item.item, ok: true })),
     }));
     await copyToMachine(MACHINE, { items: [{ kind: 'login', id: 'codex' }], withSecrets: true });
+    expect(jest.mocked(fleetJson)).toHaveBeenCalledWith(MACHINE, '/api/fleet/receive', expect.objectContaining({ method: 'POST' }));
     expect(sent().items[0]).toMatchObject({ item: { kind: 'login', id: 'codex' }, carriesSecrets: true, data: { login: 'codex' } });
     expect(noteLoginCopied).toHaveBeenCalledWith(MACHINE, login);
   });

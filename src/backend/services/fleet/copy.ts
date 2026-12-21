@@ -16,6 +16,7 @@ import { getLink } from './links';
 import { shapeFlow, shapeModel, shapeServer } from './copyShape';
 import { envelopeOf, readCodexLogin } from './codexLogin';
 import { noteLoginCopied } from './loginRoaming';
+import { receivePath } from './routes';
 import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS } from './copyRules';
 
 export { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS };
@@ -228,7 +229,7 @@ export async function copyToMachine(machineId: string, request: FleetCopyRequest
   let delivered: FleetCopyResultItem[] = [];
   if (items.length > 0) {
     try {
-      const answer = await fleetJson<FleetCopyResult>(machineId, '/api/fleet/receive', {
+      const answer = await fleetJson<FleetCopyResult>(machineId, receivePath(items.some(item => item.carriesSecrets)), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ withSecrets: request.withSecrets, items }),

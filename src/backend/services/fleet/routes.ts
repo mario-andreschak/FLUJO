@@ -6,9 +6,10 @@ import { fleetAddressKind, isEncryptedRoute } from './addressKinds';
 import { checkChallengeAnswer } from './challenge';
 import { fleetProblem } from './errors';
 import { recordFleetEvent } from './events';
+import { samePower } from './advertised';
 import { fleetAddress } from './identity';
 import { linkAddresses } from './inbox';
-import { getLink, updateLink } from './links';
+import { getLink, linkName, updateLink } from './links';
 import { readAllLinks } from './linkStore';
 import { requiredScope } from './scopes';
 import { installState } from './store';
@@ -22,7 +23,9 @@ const log = createLogger('backend/services/fleet/routes');
  * hour passed, this machine asks `GET <address>/api/fleet/protocol/card?challenge=<nonce>&address=<address>` and
  * checks the answer is signed by the key it linked with. Checked addresses are kept with how fast they answered;
  * the fastest one is used first, then the next. An address where another machine answers is skipped
- * (ROUTE_MISMATCH). When every address fails, the machine's other links are asked where it is now.
+ * (ROUTE_MISMATCH). An address that failed is checked again in the background and used again once it answers;
+ * a call waits for it only when no other route took the call (the last stage). Then the machine's other links are
+ * asked where it is now.
  */
 
 const CHECK_TIMEOUT_MS = 8_000;
@@ -64,13 +67,22 @@ export interface RouteCall {
   path: string;
 }
 
+const RECEIVE_PATH = '/api/fleet/receive';
+const WITHOUT_KEYS = 'keys=none';
+
+/** Where a copy goes: a copy that carries no keys or logins says so, and may then use the home network. */
+export function receivePath(carriesKeys: boolean): string {
+  return carriesKeys ? RECEIVE_PATH : `${RECEIVE_PATH}?${WITHOUT_KEYS}`;
+}
+
 /**
- * Calls that can carry keys or logins (copies, logins, settings, the whole interface): they never use an address
- * that is not encrypted (plain http on the home network).
+ * Calls that can carry keys or logins (copies with keys, logins, settings, the whole interface): they never use an
+ * address or an open line that is not encrypted (plain http on the home network). A copy marked `?keys=none` may.
  */
 export function carriesSecrets(call: RouteCall): boolean {
-  const pathname = call.path.split('?')[0];
-  if (pathname.startsWith('/api/fleet/receive') || pathname.startsWith('/api/fleet/logins/')) return true;
+  const [pathname, query = ''] = call.path.split('?');
+  if (pathname === RECEIVE_PATH) return new URLSearchParams(query).get('keys') !== 'none';
+  if (pathname.startsWith(RECEIVE_PATH) || pathname.startsWith('/api/fleet/logins/')) return true;
   try {
     const scope = requiredScope(call.method, call.path);
     return scope === null || scope === 'logins' || scope === 'manage';
@@ -83,12 +95,8 @@ function skipFor(failures: number): number {
   return FAILED_SKIP_MS[Math.min(FAILED_SKIP_MS.length - 1, Math.max(0, failures - 1))];
 }
 
-function nameOf(link: FleetLinkRecord): string {
-  return link.localName || link.card.name || link.machineId;
-}
-
 function mismatchProblem(link: FleetLinkRecord, detail: string): FleetProblem {
-  return fleetProblem('ROUTE_MISMATCH', `Another machine answers at one of ${nameOf(link)}'s addresses; FLUJO does not use it.`, {
+  return fleetProblem('ROUTE_MISMATCH', `Another machine answers at one of ${linkName(link)}'s addresses; FLUJO does not use it.`, {
     detail,
     action: 'Nothing to do if the machine is reachable another way. Otherwise check that FLUJO runs there and link it again.',
   });
@@ -97,7 +105,7 @@ function mismatchProblem(link: FleetLinkRecord, detail: string): FleetProblem {
 async function learnNewerCard(link: FleetLinkRecord, card: FleetLinkRecord['card']): Promise<void> {
   if (Date.parse(card.issuedAt) <= Date.parse(link.card.issuedAt)) return;
   const same = card.addresses.length === link.card.addresses.length && card.addresses.every((address, index) => address === link.card.addresses[index]);
-  if (same && card.name === link.card.name) return;
+  if (same && card.name === link.card.name && samePower(card.power, link.card.power)) return;
   await updateLink(link.machineId, current => (current.card.publicKey === card.publicKey && Date.parse(card.issuedAt) > Date.parse(current.card.issuedAt)
     ? { ...current, card }
     : current)).catch(error => log.warn(`Could not keep the newer card of ${link.machineId}`, error));
@@ -127,7 +135,7 @@ async function runCheck(link: FleetLinkRecord, address: string, fetcher: typeof 
     const cause = (error as { cause?: { message?: string } })?.cause?.message;
     const failed: RouteCheck = {
       state: 'failed', checkedAt: Date.now(), failures: (previous?.state === 'failed' ? previous.failures : 0) + 1,
-      problem: fleetProblem('PEER_UNREACHABLE', `${nameOf(link)} does not answer at ${address}.`, { detail: cause ?? (error instanceof Error ? error.message : String(error)) }),
+      problem: fleetProblem('PEER_UNREACHABLE', `${linkName(link)} does not answer at ${address}.`, { detail: cause ?? (error instanceof Error ? error.message : String(error)) }),
     };
     state.checks.set(key, failed);
     return failed;
@@ -143,7 +151,7 @@ async function runCheck(link: FleetLinkRecord, address: string, fetcher: typeof 
   if (verdict.reason === 'not-a-card') {
     const failed: RouteCheck = {
       state: 'failed', checkedAt: Date.now(), failures: (previous?.state === 'failed' ? previous.failures : 0) + 1,
-      problem: fleetProblem('PEER_UNREACHABLE', `${nameOf(link)} does not answer at ${address}.`, { detail: `${verdict.detail} (${status})` }),
+      problem: fleetProblem('PEER_UNREACHABLE', `${linkName(link)} does not answer at ${address}.`, { detail: `${verdict.detail} (${status})` }),
     };
     state.checks.set(key, failed);
     return failed;
@@ -153,7 +161,7 @@ async function runCheck(link: FleetLinkRecord, address: string, fetcher: typeof 
   const lastEvent = state.mismatchEventAt.get(key) ?? 0;
   if (Date.now() - lastEvent > MISMATCH_EVENT_MS) {
     state.mismatchEventAt.set(key, Date.now());
-    recordFleetEvent({ kind: 'problem', machineId: link.machineId, text: `${nameOf(link)}: ${mismatch.problem!.message}`, problem: mismatch.problem });
+    recordFleetEvent({ kind: 'problem', machineId: link.machineId, text: `${linkName(link)}: ${mismatch.problem!.message}`, problem: mismatch.problem });
   }
   await forgetLearned(link, address);
   return mismatch;
@@ -210,53 +218,70 @@ export function routeViews(link: FleetLinkRecord): RouteView[] {
   }).sort((a, b) => Number(a.state !== 'verified') - Number(b.state !== 'verified') || (a.ms ?? Infinity) - (b.ms ?? Infinity));
 }
 
+/** What the routes of one call left behind: why each did not take it, and whether a plain-http route was left out. */
+export interface RouteNotes {
+  failures: string[];
+  plainLeftOut: boolean;
+}
+
+export function newRouteNotes(): RouteNotes {
+  return { failures: [], plainLeftOut: false };
+}
+
 /**
- * The addresses to try for `call`, best first: checked ones by speed, then the ones checked now (in the order they
- * answer), then the ones that failed a moment ago. Addresses where another machine answers are skipped and named
- * in `failures`.
+ * `first`: checked addresses and new ones; an address that failed is left for a check in the background, so a call
+ * never waits for it while another route may take it. `last`: everything not tried yet, failed addresses included,
+ * when no other route took the call.
  */
-async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: typeof fetch, failures: string[], tried: Set<string>): AsyncGenerator<string> {
+export type RouteStage = 'first' | 'last';
+
+/**
+ * The addresses to try for `call` in `stage`, best first: checked ones by speed, then the ones checked now (in the
+ * order they answer). Addresses where another machine answers are skipped and named in `notes`.
+ */
+async function* candidates(link: FleetLinkRecord, call: RouteCall, fetcher: typeof fetch, notes: RouteNotes, tried: Set<string>, stage: RouteStage): AsyncGenerator<string> {
   const state = shared();
   const now = Date.now();
   const secret = carriesSecrets(call);
   const ready: Array<{ address: string; ms: number }> = [];
-  const unchecked: string[] = [];
-  const later: string[] = [];
+  const checkNow: string[] = [];
   for (const address of linkAddresses(link)) {
     if (tried.has(address)) continue;
     if (secret && !isEncryptedRoute(address)) {
       tried.add(address);
-      failures.push(`${address}: keys and logins never travel over the home network without encryption`);
+      notes.plainLeftOut = true;
+      notes.failures.push(`${address}: keys and logins never travel over the home network without encryption`);
       continue;
     }
     const check = state.checks.get(keyOf(link.machineId, address));
     if (check?.state === 'verified' && now - check.checkedAt < VERIFIED_FOR_MS) ready.push({ address, ms: check.ms ?? Infinity });
     else if (check?.state === 'mismatch' && now - check.checkedAt < MISMATCH_SKIP_MS) {
       tried.add(address);
-      failures.push(`${address}: ${check.problem?.detail ?? 'another machine answers there'}`);
-    } else if (check?.state === 'failed' && now - check.checkedAt < skipFor(check.failures)) later.push(address);
-    else unchecked.push(address);
+      notes.failures.push(`${address}: ${check.problem?.detail ?? 'another machine answers there'}`);
+    } else if (check?.state === 'failed' && stage === 'first') {
+      if (now - check.checkedAt >= skipFor(check.failures)) checkAddress(link, address, fetcher).catch(error => log.warn(`Could not check ${address} of ${link.machineId} again`, error));
+    } else checkNow.push(address);
   }
   for (const { address } of ready.sort((a, b) => a.ms - b.ms)) {
     tried.add(address);
     yield address;
   }
-  for (const group of [unchecked, later]) {
-    const pending = new Map(group.map(address => [address, checkAddress(link, address, fetcher).then(check => ({ address, check }))]));
-    while (pending.size > 0) {
-      const { address, check } = await Promise.race(pending.values());
-      pending.delete(address);
-      tried.add(address);
-      if (check.state === 'verified') yield address;
-      else failures.push(`${address}: ${check.problem?.detail ?? check.problem?.message ?? check.state}`);
-    }
+  const pending = new Map(checkNow.map(address => [address, checkAddress(link, address, fetcher).then(check => ({ address, check }))]));
+  while (pending.size > 0) {
+    const { address, check } = await Promise.race(pending.values());
+    pending.delete(address);
+    tried.add(address);
+    if (check.state === 'verified') yield address;
+    else notes.failures.push(`${address}: ${check.problem?.detail ?? check.problem?.message ?? check.state}`);
   }
 }
 
 /** Checked addresses of a relay, fastest first (the relay's own route; waits for the checks it needs). */
-export async function usableAddresses(link: FleetLinkRecord, call: RouteCall, fetcher: typeof fetch): Promise<string[]> {
+export async function usableAddresses(link: FleetLinkRecord, call: RouteCall, fetcher: typeof fetch, notes: RouteNotes = newRouteNotes()): Promise<string[]> {
   const found: string[] = [];
-  for await (const address of candidates(link, call, fetcher, [], new Set())) found.push(address);
+  const own = newRouteNotes();
+  for await (const address of candidates(link, call, fetcher, own, new Set(), 'first')) found.push(address);
+  if (own.plainLeftOut) notes.plainLeftOut = true;
   return found;
 }
 
@@ -287,7 +312,7 @@ async function rereadAddresses(link: FleetLinkRecord, fetcher: typeof fetch): Pr
   const checked = await Promise.all([...hints].map(async address => ({ address, check: await checkAddress(link, address, fetcher) })));
   const verified = checked.filter(entry => entry.check.state === 'verified').map(entry => entry.address);
   if (verified.length === 0) return getLink(link.machineId);
-  log.info(`Found ${nameOf(link)} again at ${verified.join(', ')} through its other links`);
+  log.info(`Found ${linkName(link)} again at ${verified.join(', ')} through its other links`);
   return updateLink(link.machineId, current => ({
     ...current,
     learnedAddresses: [...new Set([...verified, ...(current.learnedAddresses ?? [])])].slice(0, MAX_LEARNED),
@@ -300,31 +325,32 @@ export interface DirectDelivery {
 }
 
 /**
- * Sends a signed call straight to one of `link`'s addresses: the fastest checked one first, then the next. When
- * none works, asks the machine's other links where it is now and tries what they know. Null when no address took
- * the call; each failure is added to `failures`.
+ * Sends a signed call straight to one of `link`'s addresses: the fastest checked one first, then the next. In the
+ * last stage, also the addresses that failed a moment ago, and when none works it asks the machine's other links
+ * where it is now and tries what they know. Null when no address took the call; each failure goes into `notes`.
  */
 export async function sendDirect(link: FleetLinkRecord, call: RouteCall, options: {
   post: (address: string) => Promise<Response>;
   notDelivered: (error: unknown) => error is Error;
   fetcher: typeof fetch;
-  failures: string[];
+  notes: RouteNotes;
+  tried: Set<string>;
+  stage: RouteStage;
 }): Promise<DirectDelivery | null> {
-  const tried = new Set<string>();
   const attempt = async (target: FleetLinkRecord): Promise<DirectDelivery | null> => {
-    for await (const address of candidates(target, call, options.fetcher, options.failures, tried)) {
+    for await (const address of candidates(target, call, options.fetcher, options.notes, options.tried, options.stage)) {
       try {
         return { response: await options.post(address), address };
       } catch (error) {
         if (!options.notDelivered(error)) throw error;
-        options.failures.push(error.message);
+        options.notes.failures.push(error.message);
         noteAddressFailed(target.machineId, address, error.message);
       }
     }
     return null;
   };
   const delivered = await attempt(link);
-  if (delivered || rereading.getStore()) return delivered;
+  if (delivered || options.stage === 'first' || rereading.getStore()) return delivered;
   const fresh = await rereadAddresses(link, options.fetcher).catch(error => {
     log.warn(`Could not ask the other machines where ${link.machineId} is`, error);
     return null;

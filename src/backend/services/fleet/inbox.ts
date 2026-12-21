@@ -1,8 +1,8 @@
-import type { FleetLinkRecord, FleetMachineCard, FleetRpcReplyChunk } from '@/shared/types/fleet';
+import type { FleetCardPower, FleetLinkRecord, FleetMachineCard, FleetRpcReplyChunk } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { FleetError, problemFrom } from './errors';
 import { lastCallWith } from './activity';
-import { peerReachesUs } from './addressKinds';
+import { isEncryptedRoute, peerReachesUs } from './addressKinds';
 import { fleetAddress } from './identity';
 import { signFleetRequest } from './signing';
 import { installState } from './store';
@@ -20,6 +20,9 @@ const log = createLogger('backend/services/fleet/inbox');
  *
  * A call to a machine without an inbox fails at once with PEER_UNREACHABLE; calls are only held for the few seconds
  * between two inbox streams and are never queued for later, so no change is replayed after a reconnect.
+ *
+ * The keeper says in the signed request whether it opened the stream over an encrypted route (https, or this
+ * computer itself): `?encrypted=1`. Calls that can carry keys or logins only go down such a stream.
  */
 
 export const INBOX_WINDOW_MS = 50_000;
@@ -36,12 +39,19 @@ const REPLY_BUFFER_BYTES = 8 * 1024 * 1024;
 
 // ---------- Holding side: inboxes other machines keep open here ----------
 
+/** What a call needs from the open line: calls that can carry keys or logins need one kept over an encrypted route. */
+export interface InboxNeed {
+  encrypted?: boolean;
+}
+
 interface InboxStream {
+  encrypted: boolean;
   send(frame: string): boolean;
 }
 
 interface QueuedCall {
   frame: string;
+  encrypted: boolean;
   expiresAt: number;
   timer: ReturnType<typeof setTimeout>;
   fail(error: FleetError): void;
@@ -51,8 +61,26 @@ interface InboxState {
   streams: InboxStream[];
   queue: QueuedCall[];
   lastClosedAt: number;
+  lastEncryptedClosedAt: number;
   lastHeardAt: number;
 }
+
+const undelivered = new WeakSet<FleetError>();
+
+/** Marks `error` as proof the call never reached the other machine, so another route may still carry a change. */
+export function neverDelivered(error: FleetError): FleetError {
+  undelivered.add(error);
+  return error;
+}
+
+export function wasNeverDelivered(error: unknown): boolean {
+  return error instanceof FleetError && undelivered.has(error);
+}
+
+/** Set on a relay's refusal when the call never left the relay, so the caller may try another route with a change. */
+export const UNDELIVERED_MARK = 'x-flujo-fleet-undelivered';
+
+const fits = (encrypted: boolean, need: InboxNeed): boolean => encrypted || !need.encrypted;
 
 interface PendingAnswer {
   peerId: string;
@@ -77,16 +105,18 @@ function inboxOf(holding: Holder, peerId: string): InboxState {
   const inboxes = holding.inboxes;
   let state = inboxes.get(peerId);
   if (!state) {
-    state = { streams: [], queue: [], lastClosedAt: 0, lastHeardAt: 0 };
+    state = { streams: [], queue: [], lastClosedAt: 0, lastEncryptedClosedAt: 0, lastHeardAt: 0 };
     inboxes.set(peerId, state);
   }
   return state;
 }
 
-/** Whether `peerId` keeps an inbox here now (or did a moment ago, between two streams). */
-export function hasOpenInbox(peerId: string, now = Date.now()): boolean {
+/** Whether `peerId` keeps an inbox here now that fits `need` (or did a moment ago, between two streams). */
+export function hasOpenInbox(peerId: string, need: InboxNeed = {}, now = Date.now()): boolean {
   const state = holder().inboxes.get(peerId);
-  return Boolean(state && (state.streams.length > 0 || now - state.lastClosedAt < REOPEN_GRACE_MS));
+  if (!state) return false;
+  const closedAt = need.encrypted ? state.lastEncryptedClosedAt : state.lastClosedAt;
+  return state.streams.some(stream => fits(stream.encrypted, need)) || now - closedAt < REOPEN_GRACE_MS;
 }
 
 /** When `peerId` last kept an inbox here (ms), or null. */
@@ -100,11 +130,16 @@ function rpcFrame(envelope: FleetRpcEnvelope): string {
   return `event: rpc\ndata: ${JSON.stringify(envelope)}\n\n`;
 }
 
-function deliver(state: InboxState, frame: string): boolean {
+function deliver(state: InboxState, frame: string, need: InboxNeed): boolean {
   for (let index = state.streams.length - 1; index >= 0; index -= 1) {
-    if (state.streams[index].send(frame)) return true;
+    const stream = state.streams[index];
+    if (fits(stream.encrypted, need) && stream.send(frame)) return true;
   }
   return false;
+}
+
+function notPickedUp(detail?: string): FleetError {
+  return neverDelivered(FleetError.of('PEER_UNREACHABLE', 'The other machine did not pick up the call.', detail ? { detail } : {}));
 }
 
 function flushQueue(state: InboxState, now = Date.now()): void {
@@ -112,8 +147,8 @@ function flushQueue(state: InboxState, now = Date.now()): void {
   for (const call of waiting) {
     if (call.expiresAt <= now) {
       clearTimeout(call.timer);
-      call.fail(FleetError.of('PEER_UNREACHABLE', 'The other machine did not pick up the call.'));
-    } else if (deliver(state, call.frame)) {
+      call.fail(notPickedUp());
+    } else if (deliver(state, call.frame, { encrypted: call.encrypted })) {
       clearTimeout(call.timer);
     } else {
       state.queue.push(call);
@@ -121,8 +156,13 @@ function flushQueue(state: InboxState, now = Date.now()): void {
   }
 }
 
+/** Whether a keeper said it opened its inbox over an encrypted route (`?encrypted=1` in the signed path). */
+export function inboxRequestEncrypted(url: URL): boolean {
+  return url.searchParams.get('encrypted') === '1';
+}
+
 /** The SSE answer to a verified `GET /api/fleet/protocol/inbox` from `peerId`. */
-export function openInboxStream(peerId: string, signal: AbortSignal): Response {
+export function openInboxStream(peerId: string, signal: AbortSignal, options: { encrypted: boolean } = { encrypted: false }): Response {
   const encoder = new TextEncoder();
   const state = inboxOf(holder(), peerId);
   let finished = false;
@@ -133,6 +173,7 @@ export function openInboxStream(peerId: string, signal: AbortSignal): Response {
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       stream = {
+        encrypted: options.encrypted,
         send(frame) {
           if (finished) return false;
           try {
@@ -151,6 +192,7 @@ export function openInboxStream(peerId: string, signal: AbortSignal): Response {
         signal.removeEventListener('abort', finish);
         state.streams = state.streams.filter(entry => entry !== stream);
         state.lastClosedAt = Date.now();
+        if (stream.encrypted) state.lastEncryptedClosedAt = state.lastClosedAt;
         state.lastHeardAt = state.lastClosedAt;
         try { controller.close(); } catch { /* the reader already went away */ }
       };
@@ -212,17 +254,21 @@ function fail(state: Holder, id: string, pending: PendingAnswer, error: FleetErr
 
 /**
  * Sends a signed call through `peerId`'s inbox here and resolves with the answer once its first piece arrives.
- * PEER_UNREACHABLE when the machine keeps no inbox here; PEER_TIMEOUT when no answer starts within `timeoutMs`.
+ * PEER_UNREACHABLE when the machine keeps no inbox here that fits `need` (or none picks the call up), marked as never
+ * delivered; PEER_TIMEOUT when no answer starts within `timeoutMs`.
  */
-export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, options: { timeoutMs: number; signal?: AbortSignal }): Promise<Response> {
+export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, options: { timeoutMs: number; signal?: AbortSignal; need?: InboxNeed }): Promise<Response> {
   const state = holder();
   const inbox = state.inboxes.get(peerId);
   const now = Date.now();
-  if (!inbox || !hasOpenInbox(peerId, now)) {
-    return Promise.reject(FleetError.of('PEER_UNREACHABLE', 'The other machine keeps no open line to this one right now.', {
+  const need = options.need ?? {};
+  if (!inbox || !hasOpenInbox(peerId, need, now)) {
+    return Promise.reject(neverDelivered(FleetError.of('PEER_UNREACHABLE', need.encrypted && inbox && hasOpenInbox(peerId, {}, now)
+      ? 'The open line to the other machine is not encrypted, so keys and logins are not sent down it.'
+      : 'The other machine keeps no open line to this one right now.', {
       detail: inbox?.lastHeardAt ? `Last heard from ${new Date(inbox.lastHeardAt).toISOString()}.` : 'It has not connected since this FLUJO started.',
       action: 'Check that the other machine is switched on and FLUJO is running there.',
-    }));
+    })));
   }
   let parsedId: unknown;
   try {
@@ -265,15 +311,14 @@ export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, opt
     if (options.signal?.aborted) { onAbort(); return; }
     options.signal?.addEventListener('abort', onAbort, { once: true });
     const frame = rpcFrame(envelope);
-    if (!deliver(inbox, frame)) {
+    if (!deliver(inbox, frame, need)) {
       const call: QueuedCall = {
         frame,
+        encrypted: Boolean(need.encrypted),
         expiresAt: now + REOPEN_GRACE_MS,
         timer: setTimeout(() => {
           inbox.queue = inbox.queue.filter(entry => entry !== call);
-          call.fail(FleetError.of('PEER_UNREACHABLE', 'The other machine did not pick up the call.', {
-            detail: `Its open line did not come back within ${REOPEN_GRACE_MS / 1000} seconds.`,
-          }));
+          call.fail(notPickedUp(`Its open line did not come back within ${REOPEN_GRACE_MS / 1000} seconds.`));
         }, REOPEN_GRACE_MS),
         fail: error => {
           const current = state.pending.get(id);
@@ -361,15 +406,31 @@ export function linkAddresses(link: FleetLinkRecord): string[] {
 
 export { peerReachesUs };
 
+const DEFAULT_IDLE_MINUTES = 30;
+
+/** How a machine runs: as this machine set it up when it manages it, else as the machine's own card says. */
+export function powerOf(link: FleetLinkRecord): FleetCardPower | undefined {
+  if (link.managed) return { mode: link.managed.power, idleMinutes: link.managed.idleMinutes };
+  return link.card.power;
+}
+
+function idleWindowMs(power: FleetCardPower): number {
+  const minutes = Number.isFinite(power.idleMinutes) ? power.idleMinutes : DEFAULT_IDLE_MINUTES;
+  return Math.max(1, minutes) * 60_000;
+}
+
 /**
- * An inbox is kept on a peer that has an address while it cannot reach this machine. Sleep-when-idle machines only
- * get one while they were used within their idle window, so the open line never keeps them awake for nothing.
+ * An inbox is kept on a peer that has an address while it cannot reach this machine. A machine that sleeps when idle
+ * (as this machine set it up, or as its own card says) only gets one while it was used within its idle window, or
+ * while an answer to it is still on its way, so the open line never keeps it awake for nothing.
  */
 export function inboxWanted(link: FleetLinkRecord, me: FleetMachineCard, now = Date.now()): boolean {
   if (link.revokedAt) return false;
   const peer = linkAddresses(link);
   if (peer.length === 0 || peerReachesUs(me.addresses, peer)) return false;
-  if (link.managed?.power === 'sleep-when-idle') return now - lastCallWith(link.machineId) < Math.max(1, link.managed.idleMinutes) * 60_000;
+  if (answeringThrough(link.machineId) > 0) return true;
+  const power = powerOf(link);
+  if (power?.mode === 'sleep-when-idle') return now - lastCallWith(link.machineId) < idleWindowMs(power);
   return true;
 }
 
@@ -383,8 +444,25 @@ export interface InboxKeeperDeps {
   onProblem?(machineId: string, error: FleetError): void;
 }
 
-interface Keepers { running: Map<string, AbortController> }
-const keepers = (): Keepers => installState<Keepers>('inbox-keepers', () => ({ running: new Map() }));
+interface Keepers { running: Map<string, AbortController>; answering: Map<string, number> }
+const keepers = (): Keepers => installState<Keepers>('inbox-keepers', () => ({ running: new Map(), answering: new Map() }));
+
+/** Calls that arrived through the open line on `machineId` and are still being answered. */
+export function answeringThrough(machineId: string): number {
+  return keepers().answering.get(machineId) ?? 0;
+}
+
+function countAnswer(machineId: string, change: 1 | -1): void {
+  const answering = keepers().answering;
+  const next = (answering.get(machineId) ?? 0) + change;
+  if (next > 0) answering.set(machineId, next);
+  else answering.delete(machineId);
+}
+
+/** The signed inbox path: it says whether the keeper reached the holder over an encrypted route. */
+export function inboxPathFor(address: string): string {
+  return isEncryptedRoute(address) ? `${INBOX_PATH}?encrypted=1` : INBOX_PATH;
+}
 
 export function keeperBackoffMs(failures: number): number {
   return Math.min(KEEPER_MAX_BACKOFF_MS, 1000 * 2 ** Math.max(0, failures - 1));
@@ -420,10 +498,11 @@ export async function readInboxOnce(link: FleetLinkRecord, address: string, deps
   const guard = setTimeout(stop, INBOX_CLIENT_GUARD_MS);
   guard.unref?.();
   try {
-    const headers = await signFleetRequest({ method: 'GET', path: INBOX_PATH, to: link.machineId });
+    const path = inboxPathFor(address);
+    const headers = await signFleetRequest({ method: 'GET', path, to: link.machineId });
     let response: Response;
     try {
-      response = await deps.fetcher(`${address}${INBOX_PATH}`, { headers: { ...headers, accept: 'text/event-stream' }, signal: controller.signal, cache: 'no-store' });
+      response = await deps.fetcher(`${address}${path}`, { headers: { ...headers, accept: 'text/event-stream' }, signal: controller.signal, cache: 'no-store' });
     } catch (error) {
       throw FleetError.of('PEER_UNREACHABLE', 'The other machine cannot be reached.', { detail: `${address}: ${error instanceof Error ? error.message : String(error)}` });
     }
@@ -456,15 +535,27 @@ export async function readInboxOnce(link: FleetLinkRecord, address: string, deps
           log.warn(`An unreadable call arrived through the inbox on ${link.machineId}; it is left out.`);
           continue;
         }
+        countAnswer(link.machineId, 1);
         void deps.handleCall(envelope, { machineId: link.machineId, address }).catch(error => {
           log.warn(`A call through the inbox on ${link.machineId} failed`, error);
-        });
+        }).finally(() => countAnswer(link.machineId, -1));
       }
     }
   } finally {
     clearTimeout(guard);
     signal.removeEventListener('abort', stop);
   }
+}
+
+interface Resting { failures: number; until: number }
+
+/**
+ * The order the keeper tries a machine's addresses in: encrypted ones first (calls with keys or logins only use such
+ * a line), and an address that failed a moment ago after the others, until its pause is over.
+ */
+export function keeperOrder(addresses: readonly string[], resting: ReadonlyMap<string, Resting>, now = Date.now()): string[] {
+  const rank = (address: string) => ((resting.get(address)?.until ?? 0) > now ? 2 : 0) + (isEncryptedRoute(address) ? 0 : 1);
+  return [...addresses].sort((a, b) => rank(a) - rank(b));
 }
 
 /** Keeps the inbox on `machineId` open while it is wanted; one keeper per machine. */
@@ -475,20 +566,23 @@ export function ensureInboxKeeper(machineId: string, deps: InboxKeeperDeps): voi
   running.set(machineId, controller);
   void (async () => {
     let failures = 0;
+    const resting = new Map<string, Resting>();
     try {
       while (!controller.signal.aborted) {
         const { wanted, link } = await deps.stillWanted(machineId);
         if (!wanted || !link) return;
-        const addresses = linkAddresses(link);
+        const addresses = keeperOrder(linkAddresses(link), resting);
         let connected = false;
         let lastError: FleetError | undefined;
         for (const address of addresses) {
           try {
-            await readInboxOnce(link, address, { ...deps, onConnected: id => { connected = true; deps.onConnected?.(id); } }, controller.signal);
+            await readInboxOnce(link, address, { ...deps, onConnected: id => { connected = true; resting.delete(address); deps.onConnected?.(id); } }, controller.signal);
             break;
           } catch (error) {
             lastError = error instanceof FleetError ? error : FleetError.of('PEER_UNREACHABLE', 'The other machine cannot be reached.', { detail: String(error) });
             if (connected) break;
+            const count = (resting.get(address)?.failures ?? 0) + 1;
+            resting.set(address, { failures: count, until: Date.now() + keeperBackoffMs(count) });
           }
         }
         if (connected) {
