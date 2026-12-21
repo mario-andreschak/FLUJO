@@ -99,6 +99,20 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
       expect(board.supervisorCalls).toContainEqual(['factory_message', expect.objectContaining({ recipient: 'boss', text: expect.stringMatching(/bea joined the team as a builder[\s\S]*factory_assign/) })]);
     });
 
+    it('joins a paused team: its board opens for the change only, and the builder starts when the team resumes', async () => {
+      records.set(TEAM, { ...record(), status: 'paused', pausedBy: 'person' });
+      await ensureUltrateamRunning(records.get(TEAM)!);
+      board.paused = true;
+      await addUltrateamMember(TEAM, { name: 'bea', role: 'builder' });
+      expect(board.added).toEqual([expect.objectContaining({ id: 'bea' })]);
+      expect(board.supervisorCalls.map(([name]) => name).filter((name) => name !== 'factory_workflow')).toEqual(['factory_resume', 'factory_pause', 'factory_resume', 'factory_message', 'factory_pause']);
+      expect(board.paused).toBe(true);
+      await messageUltrateamLead(TEAM, 'Welcome bea.');
+      expect(board.supervisorCalls).toContainEqual(['factory_message', { recipient: 'boss', text: 'Welcome bea.' }]);
+      expect(board.paused).toBe(true);
+      expect(startHelper).not.toHaveBeenCalled();
+    });
+
     it('takes only builders with a free name and a linked machine, and names what the board refused', async () => {
       records.set(TEAM, record());
       await refused(addUltrateamMember(TEAM, { name: 'lou', role: 'reviewer' }), /Only builders can join/);

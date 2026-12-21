@@ -92,10 +92,28 @@ async function memberChanges(member: UltrateamMemberRecord, input: SeatChanges, 
   return changes;
 }
 
+type Board = Parameters<Parameters<typeof withUltrateamBoard>[1]>[0];
+
+/** A paused team's board takes no changes; a change the person makes meanwhile opens it for that change only. */
+async function onOpenBoard<T>(teamId: string, change: (team: Board) => Promise<T>): Promise<T> {
+  return withUltrateamBoard(teamId, async (team) => {
+    if ((await loadUltrateam(teamId))?.status !== 'paused') return change(team);
+    await team.supervisor().call('factory_resume');
+    try {
+      return await change(team);
+    } finally {
+      // The person may have resumed the team meanwhile; then its board stays open.
+      if ((await loadUltrateam(teamId))?.status === 'paused') {
+        await team.supervisor().call('factory_pause').catch((error) => log.warn('Could not pause the team\'s board again after a change', { teamId, error }));
+      }
+    }
+  });
+}
+
 async function tellLead(record: UltrateamRecord, text: string): Promise<void> {
   const lead = record.members.find((member) => member.role === 'lead');
   if (!lead) return;
-  await withUltrateamBoard(record.teamId, (team) => team.supervisor().call('factory_message', { recipient: lead.name, text, kind: 'progress' }))
+  await onOpenBoard(record.teamId, (team) => team.supervisor().call('factory_message', { recipient: lead.name, text, kind: 'progress' }))
     .catch((error) => log.warn('Could not tell the lead about a change to its team', { teamId: record.teamId, error }));
 }
 
@@ -112,7 +130,7 @@ export async function addUltrateamMember(teamId: string, input: unknown): Promis
   if (member.machineId) await checkMachine(member.machineId);
   const lead = record.members.find((candidate) => candidate.role === 'lead')!;
   try {
-    await withUltrateamBoard(teamId, async (team) => team.addMember({ id: member.name, role: 'developer', parentId: lead.name, purpose: member.instructions ?? record.goal }));
+    await onOpenBoard(teamId, async (team) => team.addMember({ id: member.name, role: 'developer', parentId: lead.name, purpose: member.instructions ?? record.goal }));
   } catch (error) {
     throw new UltrateamActionError(`The team's board would not take ${member.name}: ${error instanceof Error ? error.message : String(error)}`, 409);
   }
@@ -198,7 +216,7 @@ export async function messageUltrateamLead(teamId: string, text: unknown): Promi
   if (typeof text !== 'string' || !text.trim() || text.length > MESSAGE_LIMIT) throw new UltrateamActionError(`text is the message, at most ${MESSAGE_LIMIT} characters.`);
   const lead = record.members.find((member) => member.role === 'lead')!;
   try {
-    return await withUltrateamBoard(teamId, (team) => team.supervisor().call('factory_message', { recipient: lead.name, text: text.trim() }));
+    return await onOpenBoard(teamId, (team) => team.supervisor().call('factory_message', { recipient: lead.name, text: text.trim() }));
   } catch (error) {
     throw new UltrateamActionError(`The message did not reach the lead: ${error instanceof Error ? error.message : String(error)}`, 409);
   }

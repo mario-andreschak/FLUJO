@@ -18,9 +18,11 @@ export const board = {
   /** Board history: `changes({after})` yields the batch whose `after` matches. */
   history: new Map<string | 0, Batch>(),
   addRefusal: null as string | null,
+  /** Like FACTORY, a paused board takes no new members and no messages. */
+  paused: false,
   reset() {
     this.waits.clear(); this.pending.clear(); this.listeners.length = 0; this.supervisorCalls.length = 0; this.memberCalls.length = 0;
-    this.added.length = 0; this.created.length = 0; this.tasks.length = 0; this.history.clear(); this.addRefusal = null;
+    this.added.length = 0; this.created.length = 0; this.tasks.length = 0; this.history.clear(); this.addRefusal = null; this.paused = false;
   },
 };
 
@@ -46,6 +48,9 @@ class FakeMember {
   async call(name: string, args: Record<string, unknown> = {}) {
     if (this.agentId === 'root') board.supervisorCalls.push([name, args]);
     else board.memberCalls.push([this.agentId, name, args]);
+    if (name === 'factory_pause') board.paused = true;
+    if (name === 'factory_resume') board.paused = false;
+    if (name === 'factory_message' && board.paused) throw new Error('Factory is paused.');
     if (name === 'factory_workflow' && args.action === 'get') return { status: 'working', candidate: { id: 'goal-v1', summary: 'The guide.' } };
     if (name === 'factory_workflow' && args.action === 'list') return { tasks: board.tasks };
     if (name === 'factory_candidate_files') return args.path ? { text: '# Guide\n' } : { files: [{ path: 'guide.md', size: 8 }] };
@@ -69,6 +74,7 @@ export class FactoryTeam {
   create(input: Record<string, unknown>) { board.created.push(input); }
   addMember(input: Record<string, unknown>) {
     if (board.addRefusal) throw new Error(board.addRefusal);
+    if (board.paused) throw new Error('Factory is paused.');
     board.added.push(input);
   }
 }
