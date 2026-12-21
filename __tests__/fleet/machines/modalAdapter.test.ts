@@ -111,7 +111,7 @@ test('a new machine is a sandbox with a tunnel on 4200, a data volume and the se
   const { params } = mockModal.created[0];
   expect(params).toMatchObject({
     encryptedPorts: [4200], timeoutMs: 24 * 60 * 60_000, idleTimeoutMs: (30 + 15) * 60_000, workdir: '/app',
-    command: ['node', 'scripts/launch-next.mjs', 'start', '-p', '4200', '-H', '0.0.0.0'],
+    command: ['sh', '-c', expect.stringMatching(/exec node scripts\/launch-next\.mjs start -p 4200 -H 0\.0\.0\.0$/)],
     env: { FLUJO_FLEET_JOIN: 'JOINCODE', FLUJO_FLEET_KIND: 'modal', FLUJO_DATA_DIR: '/data/flujo' },
     volumes: { '/data': { name: 'flujo-fleet-mkey123456' } }, memoryMiB: 2048, name: 'flujo-mkey123456', tags: { flujo_fleet: 'mkey123456' },
   });
@@ -131,6 +131,20 @@ test('FLUJO keeps its data in a real folder inside the volume, because Modal mou
     expect(mounts).toHaveLength(1);
     expect(dataDir).not.toBe(mounts[0]);
     expect(dataDir.startsWith(`${mounts[0]}/`)).toBe(true);
+  }
+});
+
+test('FLUJO starts with the real path of its data folder, because the volume path is a link and FLUJO refuses a link above its Codex login', async () => {
+  const made = await modalAdapter.create(account, spec);
+  await modalAdapter.sleep(account, made.ref);
+  await modalAdapter.wake(account, made.ref, { image: spec.image, env: {}, secrets: spec.secrets });
+  expect(mockModal.created).toHaveLength(2);
+  for (const { params } of mockModal.created) {
+    const [shell, flag, script] = params.command as string[];
+    expect([shell, flag]).toEqual(['sh', '-c']);
+    const resolved = script.indexOf('FLUJO_DATA_DIR="$(cd "$FLUJO_DATA_DIR" && pwd -P)" && export FLUJO_DATA_DIR');
+    expect(resolved).toBeGreaterThan(script.indexOf('mkdir -p "$FLUJO_DATA_DIR"'));
+    expect(script.indexOf('exec node scripts/launch-next.mjs')).toBeGreaterThan(resolved);
   }
 });
 

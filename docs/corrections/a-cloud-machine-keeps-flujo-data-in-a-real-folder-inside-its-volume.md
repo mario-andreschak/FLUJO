@@ -13,6 +13,11 @@ That output named the next cause at once: a Modal Volume of version 1 refuses
 hard links (`EPERM` on `link`), and FLUJO publishes its lock and key files with
 them. Modal machines now get a Volume of version 2, where hard links work.
 
+The next run copied the Codex login and FLUJO refused to save it: FLUJO checks
+every folder above the Codex login, and `/data` is a link. A Modal machine now
+starts FLUJO with the real path of its data folder (`pwd -P` in the start
+command), so no folder above its data is a link.
+
 Enforced by:
 - `__tests__/fleet/machines/modalAdapter.test.ts`
 - `__tests__/fleet/machines/machines.test.ts`
