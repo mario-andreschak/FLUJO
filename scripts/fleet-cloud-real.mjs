@@ -699,7 +699,7 @@ async function teamsApi(check, options) {
     });
     await check.result(`a team starts on ${machine.name} through the Fleet route (fallback)`, started.status < 300 && started.json?.teamId, started.status < 300 ? started.json.teamId : problemText(started));
   }
-  const result = await followTeams(check, options, { until: async (teams) => finished(teams, 2), label: 'teams (route)' });
+  const result = await followTeams(check, options, { until: async (teams) => finished(teams, Object.keys(state.machines ?? {}).length), label: 'teams (route)' });
   if (result !== 'done') await stopTeams(check, result);
   await collectTeams(check);
 }
@@ -946,6 +946,7 @@ export async function main(argv = process.argv.slice(2)) {
   try {
     await startL(check, options);
     await makeMachines(check, options);
+    if (Object.keys(check.state.machines ?? {}).length === 0) throw new Error('No machine was made, so there is no work to run on one.');
     await work(check, options).catch((error) => check.log(`! the agy chat failed: ${error.stack ?? error.message}`));
     if ((check.state.teams ?? []).length < 2) {
       await check.log('agy did not start both teams; starting the missing ones through the Fleet route to check the rest');
