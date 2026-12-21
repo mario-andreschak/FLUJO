@@ -33,6 +33,12 @@ type MemberNode = Node<MemberNodeData, 'member'>;
 type MachineNode = Node<MachineNodeData, 'machine'>;
 type MessageEdge = Edge<MessageEdgeData, 'message'>;
 
+/** Every line starts and ends in the middle of a member, so the handles are known without measuring the nodes. */
+const CENTER_HANDLES: NonNullable<Node['handles']> = [
+  { type: 'source', position: Position.Bottom, x: NODE_WIDTH / 2, y: NODE_HEIGHT / 2, width: 1, height: 1 },
+  { type: 'target', position: Position.Top, x: NODE_WIDTH / 2, y: NODE_HEIGHT / 2, width: 1, height: 1 },
+];
+
 const CENTER_HANDLE: React.CSSProperties = { left: '50%', top: '50%', opacity: 0, pointerEvents: 'none', transform: 'translate(-50%, -50%)' };
 
 const MemberNodeView: React.FC<NodeProps<MemberNode>> = ({ data }) => {
@@ -98,7 +104,7 @@ function layout(team: UltrateamView, machines: FleetMachineView[], withChat: boo
     entries.forEach((entry, index) => {
       const angle = -Math.PI / 2 + (index / entries.length) * Math.PI * 2;
       nodes.push({
-        id: entry.id, type: 'member', parentId: groupId, extent: 'parent', draggable: false, width: NODE_WIDTH, height: NODE_HEIGHT,
+        id: entry.id, type: 'member', parentId: groupId, extent: 'parent', draggable: false, width: NODE_WIDTH, height: NODE_HEIGHT, handles: CENTER_HANDLES,
         position: { x: GROUP_PAD + radius + Math.cos(angle) * radius, y: GROUP_HEADER + GROUP_PAD + radius + Math.sin(angle) * radius },
         data: { label: entry.label, role: entry.role, active: false, failed: entry.failed },
       });
@@ -163,8 +169,11 @@ export const GraphTab: React.FC<{ team: UltrateamView; messages: MessageEvent[];
   const current = messages.length ? messages[Math.min(replay.index, messages.length - 1)] : undefined;
   const showPulse = Boolean(current) && (playing || replay.progress > 0);
   const activeEdges = new Set(current ? edgesOf([current], memberNames).map((edge) => edge.id) : []);
-  const active = new Set(current ? [current.from, ...(recipientOf(current) === 'team' ? memberNames : [current.to])] : []);
-  const nodes = base.nodes.map((node) => node.type === 'member' ? { ...node, data: { ...node.data, active: active.has(node.id) } } : node);
+  const activeKey = current ? [current.from, ...(recipientOf(current) === 'team' ? memberNames : [current.to])].join('\n') : '';
+  const nodes = useMemo(() => {
+    const active = new Set(activeKey.split('\n'));
+    return base.nodes.map((node) => node.type === 'member' ? { ...node, data: { ...node.data, active: active.has(node.id) } } : node);
+  }, [base, activeKey]);
   const flowEdges: MessageEdge[] = edges.map((edge) => ({
     id: edge.id, source: edge.from, target: edge.to, type: 'message', selectable: false,
     data: {
