@@ -1,0 +1,223 @@
+import type {
+  FleetCopyResult, FleetCopyResultItem, FleetProblem, FleetReceiveRequest, FleetTransferItem,
+} from '@/shared/types/fleet';
+import type { Flow } from '@/shared/types/flow';
+import type { Model } from '@/shared/types/model';
+import type { EnvVarValue, MCPServerConfig } from '@/shared/types/mcp';
+import { MASKED_API_KEY } from '@/shared/types/constants';
+import { saveItem } from '@/utils/storage/backend';
+import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
+import { flowService } from '@/backend/services/flow';
+import { modelService } from '@/backend/services/model';
+import { mcpService } from '@/backend/services/mcp';
+import { FleetError, fleetProblem, problemFrom } from './errors';
+import { recordFleetEvent } from './events';
+import type { FleetPrincipal } from './internalAuth';
+import { getLink } from './links';
+import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS } from './copy';
+import { missingPrograms } from './programCheck';
+import { receiveCopiedLogin } from './loginRoaming';
+
+/**
+ * `POST /api/fleet/receive` (#1887): a linked machine sends models, tool servers, agents, settings and logins.
+ *
+ * Everything is stored through this FLUJO's own stores in its default workspace, so keys are encrypted with this
+ * machine's key. The sender needs `manage`; items that carry secrets or are logins also need `logins`. Every item
+ * gets its own result: one that fails never stops the others, and a tool server whose program is missing here is
+ * stored switched off and reported.
+ */
+
+const MAX_ITEMS = 400;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validate(body: unknown): FleetReceiveRequest {
+  if (!isRecord(body) || !Array.isArray(body.items) || body.items.length > MAX_ITEMS) {
+    throw FleetError.of('INVALID_REQUEST', 'The items to copy did not arrive complete.');
+  }
+  for (const item of body.items as unknown[]) {
+    if (!isRecord(item) || !isRecord(item.item) || typeof item.item.kind !== 'string' || typeof item.item.id !== 'string'
+        || typeof item.name !== 'string' || typeof item.carriesSecrets !== 'boolean') {
+      throw FleetError.of('INVALID_REQUEST', 'The items to copy did not arrive complete.');
+    }
+  }
+  return { withSecrets: body.withSecrets === true, items: body.items as FleetTransferItem[] };
+}
+
+interface Outcome {
+  name?: string;
+  notice?: string;
+  problem?: FleetProblem;
+}
+
+export async function receiveItems(principal: FleetPrincipal | null, body: unknown): Promise<FleetCopyResult> {
+  if (!principal) throw FleetError.of('SCOPE_DENIED', 'Only a linked machine can copy things here.');
+  if (!principal.scopes.includes('manage')) {
+    throw FleetError.of('SCOPE_DENIED', 'That machine may not add things here.', {
+      action: 'Allow "manage" for it on the Fleet page of this machine.',
+    });
+  }
+  const request = validate(body);
+  const from = (await getLink(principal.peerId).catch(() => null))?.card.name ?? 'another machine';
+  const results = await runWithWorkspace(DEFAULT_WORKSPACE, async () => {
+    const out: FleetCopyResultItem[] = [];
+    for (const transfer of request.items) out.push(await receiveOne(principal, request, transfer, from));
+    return out;
+  });
+  const stored = results.filter(result => result.ok).length;
+  recordFleetEvent({ kind: 'copy', machineId: principal.peerId, text: `Received ${stored} of ${results.length} items from ${from}.` });
+  return { results };
+}
+
+async function receiveOne(principal: FleetPrincipal, request: FleetReceiveRequest, transfer: FleetTransferItem, from: string): Promise<FleetCopyResultItem> {
+  const base = {
+    item: { kind: transfer.item.kind, id: transfer.item.id },
+    name: transfer.name,
+    ...(transfer.neededBy ? { neededBy: transfer.neededBy } : {}),
+    ...(transfer.leftOut?.length ? { leftOut: transfer.leftOut } : {}),
+  };
+  try {
+    if ((transfer.carriesSecrets || transfer.item.kind === 'login') && !principal.scopes.includes('logins')) {
+      throw FleetError.of('SCOPE_DENIED', 'That machine may not send logins or keys here.', {
+        action: 'Allow "logins" for it on the Fleet page of this machine, or copy without secrets.',
+      });
+    }
+    if (transfer.carriesSecrets && !request.withSecrets) {
+      throw FleetError.of('INVALID_REQUEST', 'A key arrived although the copy was made without secrets.');
+    }
+    const outcome = await store(principal, transfer, from);
+    const notice = outcome.notice ?? transfer.notice;
+    return {
+      ...base,
+      ...(outcome.name ? { name: outcome.name } : {}),
+      ok: !outcome.problem,
+      ...(outcome.problem ? { problem: outcome.problem } : {}),
+      ...(notice ? { notice } : {}),
+    };
+  } catch (error) {
+    return { ...base, ok: false, problem: problemFrom(error) };
+  }
+}
+
+async function store(principal: FleetPrincipal, transfer: FleetTransferItem, from: string): Promise<Outcome> {
+  switch (transfer.item.kind) {
+    case 'model': return storeModel(transfer, from);
+    case 'mcp-server': return storeServer(transfer, from);
+    case 'flow': return storeFlow(transfer, from);
+    case 'setting': return storeSetting(transfer);
+    case 'login': return storeLogin(principal, transfer, from);
+    case 'persona':
+      throw FleetError.of('COPY_PARTIAL', 'Personas cannot be copied to another machine yet.', {
+        action: 'Create the persona on this machine.',
+      });
+    default:
+      throw FleetError.of('INVALID_REQUEST', 'This kind of item cannot be copied here.', { detail: String(transfer.item.kind) });
+  }
+}
+
+function fromSuffix(name: string, from: string): string {
+  return `${name} (from ${from})`;
+}
+
+async function storeModel(transfer: FleetTransferItem, from: string): Promise<Outcome> {
+  if (!isRecord(transfer.data) || typeof transfer.data.id !== 'string') {
+    throw FleetError.of('INVALID_REQUEST', 'The model did not arrive complete.');
+  }
+  const model = { ...(transfer.data as Model) };
+  const models = await modelService.loadModels();
+  const existing = models.find(candidate => candidate.id === model.id);
+  if (existing && !transfer.carriesSecrets && !model.ApiKey && existing.ApiKey) model.ApiKey = MASKED_API_KEY;
+  const display = model.displayName?.trim();
+  if (display && models.some(candidate => candidate.id !== model.id && candidate.displayName?.trim().toLowerCase() === display.toLowerCase())) {
+    model.displayName = fromSuffix(display, from);
+  }
+  const result = existing ? await modelService.updateModel(model) : await modelService.addModel(model);
+  if (!result.success) {
+    throw FleetError.of('INVALID_REQUEST', 'This model could not be saved here.', { detail: result.error, action: 'Fix the model on the sending machine, then copy again.' });
+  }
+  return { name: model.displayName || model.name };
+}
+
+/** Secret values left out on the sender keep the value this machine already has. */
+function keepStoredSecrets(values: Record<string, EnvVarValue>): Record<string, EnvVarValue> {
+  return Object.fromEntries(Object.entries(values).map(([key, value]) => [key,
+    typeof value === 'object' && value.metadata?.isSecret && value.value === '' ? { ...value, value: MASKED_API_KEY } : value]));
+}
+
+async function storeServer(transfer: FleetTransferItem, from: string): Promise<Outcome> {
+  if (!isRecord(transfer.data) || typeof transfer.data.name !== 'string' || typeof transfer.data.transport !== 'string') {
+    throw FleetError.of('INVALID_REQUEST', 'The tool server did not arrive complete.');
+  }
+  const config = { ...(transfer.data as MCPServerConfig) } as MCPServerConfig & Record<string, unknown>;
+  const configs = await mcpService.loadServerConfigs();
+  if (!Array.isArray(configs)) {
+    throw FleetError.of('INTERNAL', 'This machine could not read its tool servers.', { detail: configs.error, action: 'Try again in a moment.' });
+  }
+  const existing = configs.find(candidate => candidate.name === config.name);
+  const missing = await missingPrograms(config);
+  if (missing.length > 0 && existing) {
+    return {
+      problem: fleetProblem('COPY_PARTIAL', `Kept the tool server "${config.name}" that is already here: this machine does not have ${missing.join(' or ')}.`, {
+        action: `Install ${missing.join(' and ')} on this machine, then copy again from ${from}.`,
+      }),
+    };
+  }
+  if (existing && !transfer.carriesSecrets) {
+    const values = config as { env?: Record<string, EnvVarValue>; headers?: Record<string, EnvVarValue> };
+    if (values.env) values.env = keepStoredSecrets(values.env);
+    if (values.headers) values.headers = keepStoredSecrets(values.headers);
+  }
+  if (missing.length > 0) config.disabled = true;
+  const result = await mcpService.updateServerConfig(config.name, config);
+  if ('error' in result) {
+    throw FleetError.of('INVALID_REQUEST', 'This tool server could not be saved here.', { detail: String(result.error) });
+  }
+  if (missing.length > 0) {
+    return {
+      problem: fleetProblem('COPY_PARTIAL', `Saved "${config.name}" switched off: this machine does not have ${missing.join(' or ')}.`, {
+        action: `Install ${missing.join(' and ')} on this machine, then switch the tool server on.`,
+      }),
+    };
+  }
+  return {};
+}
+
+const FLOW_NAME_UNSAFE = /[^A-Za-z0-9 _-]+/g;
+
+async function storeFlow(transfer: FleetTransferItem, from: string): Promise<Outcome> {
+  if (!isRecord(transfer.data) || typeof transfer.data.id !== 'string' || typeof transfer.data.name !== 'string') {
+    throw FleetError.of('INVALID_REQUEST', 'The agent did not arrive complete.');
+  }
+  const flow = { ...(transfer.data as Flow) };
+  const flows = await flowService.loadFlows();
+  if (flows.some(candidate => candidate.id !== flow.id && candidate.name.trim().toLowerCase() === flow.name.trim().toLowerCase())) {
+    flow.name = `${flow.name.slice(0, 120)} from ${from.replace(FLOW_NAME_UNSAFE, ' ').trim().slice(0, 40) || 'another machine'}`;
+  }
+  const result = await flowService.saveFlow(flow);
+  if (!result.success) {
+    throw FleetError.of('INVALID_REQUEST', 'This agent could not be saved here.', { detail: result.error });
+  }
+  return { name: flow.name };
+}
+
+async function storeSetting(transfer: FleetTransferItem): Promise<Outcome> {
+  const key = COPYABLE_SETTINGS.find(candidate => candidate === transfer.item.id);
+  if (!key) throw FleetError.of('INVALID_REQUEST', 'This setting cannot be copied here.', { detail: transfer.item.id });
+  await saveItem(key, transfer.data);
+  return {};
+}
+
+async function storeLogin(principal: FleetPrincipal, transfer: FleetTransferItem, from: string): Promise<Outcome> {
+  const id = transfer.item.id;
+  if (/^(?:antigravity|agy)(?::|$)/i.test(id)) {
+    throw FleetError.of('LOGIN_NOT_COPYABLE', 'Antigravity sign-ins are never copied (Google\'s terms).', { action: 'Sign in on this machine.' });
+  }
+  if (id === 'codex') return receiveCopiedLogin(principal.peerId, transfer.data);
+  if (id.startsWith('claude:')) {
+    const outcome = await storeModel(transfer, from);
+    return { ...outcome, notice: CLAUDE_LOGIN_NOTICE };
+  }
+  throw FleetError.of('INVALID_REQUEST', 'This login cannot be copied here.', { detail: id });
+}
