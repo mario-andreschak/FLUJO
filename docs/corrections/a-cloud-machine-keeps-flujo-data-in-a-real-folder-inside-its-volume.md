@@ -1,0 +1,14 @@
+# A cloud machine keeps FLUJO's data in a real folder inside its volume, never at the volume's mount point, because a provider may mount a volume as a link and FLUJO refuses a linked data folder
+
+FLUJO 3.51.0 started its Modal machines with `FLUJO_DATA_DIR=/data`, the mount
+point of the machine's volume. Modal mounts a volume as a link to
+`/__modal/volumes/<id>`, FLUJO's workspace setup refuses a linked data folder,
+so the machine never finished starting: its Fleet start never opened the join
+code and every link answered "This invite does not match any invite of this
+machine." The data folder is now `/data/flujo`, a real folder FLUJO makes
+inside the volume. When a new machine refuses its link for good, the problem
+now carries the machine's last output, so the next cause like this names itself.
+
+Enforced by:
+- `__tests__/fleet/machines/modalAdapter.test.ts`
+- `__tests__/fleet/machines/machines.test.ts`

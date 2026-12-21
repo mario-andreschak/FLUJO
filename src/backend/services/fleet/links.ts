@@ -138,6 +138,14 @@ export async function previewInvite(text: string): Promise<FleetLinkPreview> {
 }
 
 /**
+ * A proxy in front of a machine (RunPod's, for one) answers an empty 404 while nothing serves the address, for
+ * example while the machine restarts. A FLUJO always says something, so an empty 404 is no FLUJO's refusal.
+ */
+export function servedByNobody(status: number, body: string): boolean {
+  return status === 404 && body.trim() === '';
+}
+
+/**
  * Links this machine with the one that created `request.invite`: calls its `POST /api/fleet/protocol/pair` with this
  * machine's card and a proof of the invite code, checks the other side's proof and card, and stores the link.
  */
@@ -179,6 +187,12 @@ export async function linkWithInvite(request: FleetLinkRequest & { managed?: Fle
   if (!response.ok) {
     const problem = problemInBody(body);
     if (problem) throw new FleetError(problem);
+    if (servedByNobody(response.status, text)) {
+      throw FleetError.of('PEER_UNREACHABLE', 'The other machine is not answering at its address right now.', {
+        detail: `${address}: ${response.status} with an empty answer, so nothing serves that address at the moment.`,
+        action: 'Check that FLUJO is running there, then try again.',
+      });
+    }
     throw FleetError.of('PEER_REFUSED', 'The other machine refused the link.', {
       detail: `${response.status}: ${text.replace(/\s+/g, ' ').slice(0, 300)}`,
       action: response.status === 404 ? 'Update FLUJO on the other machine; older versions cannot link.' : undefined,

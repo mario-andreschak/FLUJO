@@ -194,6 +194,23 @@ describe('pairing', () => {
     await r.run(() => unlink(ids.b));
   });
 
+  it('an empty 404 means nobody serves the address right now; a 404 page means a FLUJO that cannot link', async () => {
+    const invite = await b.run(() => createInvite({ address: ADDRESS.b }));
+    const answers = [new Response('', { status: 404 }), new Response('<html>This page could not be found.</html>', { status: 404 })];
+    setPairingTransportForTests((async () => answers.shift() ?? new Response('', { status: 500 })) as typeof fetch);
+    try {
+      const problemOf = (work: Promise<unknown>) => work.then(() => null, (error: FleetError) => error.problem);
+      expect(await problemOf(a.run(() => linkWithInvite({ invite: invite.inviteLink })))).toMatchObject({
+        code: 'PEER_UNREACHABLE', detail: expect.stringContaining('empty answer'),
+      });
+      expect(await problemOf(a.run(() => linkWithInvite({ invite: invite.inviteLink })))).toMatchObject({
+        code: 'PEER_REFUSED', action: expect.stringContaining('Update FLUJO'),
+      });
+    } finally {
+      setPairingTransportForTests(route);
+    }
+  });
+
   it('names a machine that links again the way this machine calls it', async () => {
     await b.run(() => updateLink(ids.a, link => ({ ...link, localName: 'Office laptop' })));
     await pair(b, a, ADDRESS.b);

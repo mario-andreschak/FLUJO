@@ -7,7 +7,8 @@ import { HOURS_PER_MONTH, type FleetProviderAdapter, type ProviderAccount, type 
  * Modal (official JS SDK `modal`).
  *
  * - A Sandbox from the official image with an encrypted tunnel on port 4200; the tunnel URL is the address.
- * - FLUJO's data lives on a Modal Volume (`flujo-fleet-<key>`) mounted at `/data`. Modal commits a Volume every few
+ * - FLUJO's data lives on a Modal Volume (`flujo-fleet-<key>`) mounted at `/data`, in its folder `/data/flujo`: Modal
+ *   mounts a Volume as a link, and FLUJO refuses a linked data folder, so the folder inside it is a real one. Modal commits a Volume every few
  *   seconds while the Sandbox runs and once more when it ends, whatever ends it (sleep, the idle timeout, the 24 h
  *   limit). So sleep is "terminate", wake is "a new Sandbox on the same Volume" (with a new tunnel URL), and an
  *   always-on machine is renewed the same way before Modal's 24 h limit.
@@ -22,7 +23,8 @@ import { HOURS_PER_MONTH, type FleetProviderAdapter, type ProviderAccount, type 
 
 export const MODAL_APP = 'flujo-fleet';
 const PORT = 4200;
-const DATA_PATH = '/data';
+const VOLUME_PATH = '/data';
+export const MODAL_DATA_DIR = `${VOLUME_PATH}/flujo`;
 const MAX_LIFETIME_MS = 24 * 60 * 60_000;
 /** How much longer than the person's idle minutes Modal waits before it ends an unused Sandbox. */
 export const MODAL_IDLE_MARGIN_MINUTES = 15;
@@ -173,9 +175,9 @@ async function startSandbox(client: ModalClient, input: StartInput, options: Pro
     ...(input.power === 'sleep-when-idle' ? { idleTimeoutMs: (input.idleMinutes + MODAL_IDLE_MARGIN_MINUTES) * 60_000 } : {}),
     workdir: '/app',
     command: ['node', 'scripts/launch-next.mjs', 'start', '-p', String(PORT), '-H', '0.0.0.0'],
-    env: { ...input.runtime.env, FLUJO_FLEET_KIND: 'modal', FLUJO_DATA_DIR: DATA_PATH },
+    env: { ...input.runtime.env, FLUJO_FLEET_KIND: 'modal', FLUJO_DATA_DIR: MODAL_DATA_DIR },
     secrets: [secret],
-    volumes: { [DATA_PATH]: volume },
+    volumes: { [VOLUME_PATH]: volume },
     encryptedPorts: [PORT],
     name: sandboxName(input.machineKey),
     tags: { flujo_fleet: input.machineKey },

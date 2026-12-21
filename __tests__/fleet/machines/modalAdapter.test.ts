@@ -110,12 +110,24 @@ test('a new machine is a sandbox with a tunnel on 4200, a data volume and the se
   expect(params).toMatchObject({
     encryptedPorts: [4200], timeoutMs: 24 * 60 * 60_000, idleTimeoutMs: (30 + 15) * 60_000, workdir: '/app',
     command: ['node', 'scripts/launch-next.mjs', 'start', '-p', '4200', '-H', '0.0.0.0'],
-    env: { FLUJO_FLEET_JOIN: 'JOINCODE', FLUJO_FLEET_KIND: 'modal', FLUJO_DATA_DIR: '/data' },
+    env: { FLUJO_FLEET_JOIN: 'JOINCODE', FLUJO_FLEET_KIND: 'modal', FLUJO_DATA_DIR: '/data/flujo' },
     volumes: { '/data': { name: 'flujo-fleet-mkey123456' } }, memoryMiB: 2048, name: 'flujo-mkey123456', tags: { flujo_fleet: 'mkey123456' },
   });
   expect(JSON.stringify(params.env)).not.toContain('seal-secret-value');
   expect(mockModal.secrets).toEqual([{ FLUJO_FLEET_SEAL_SECRET: 'seal-secret-value' }]);
   expect(entries).toEqual(['before open-volume', 'after open-volume', 'before create-sandbox', 'after create-sandbox']);
+});
+
+test('FLUJO keeps its data in a real folder inside the volume, because Modal mounts a volume as a link and FLUJO refuses a linked data folder', async () => {
+  const made = await modalAdapter.create(account, spec);
+  await modalAdapter.wake(account, made.ref, { image: spec.image, env: {}, secrets: spec.secrets });
+  for (const { params } of mockModal.created) {
+    const mounts = Object.keys(params.volumes as Record<string, unknown>);
+    const dataDir = (params.env as Record<string, string>).FLUJO_DATA_DIR;
+    expect(mounts).toHaveLength(1);
+    expect(dataDir).not.toBe(mounts[0]);
+    expect(dataDir.startsWith(`${mounts[0]}/`)).toBe(true);
+  }
 });
 
 test('sleep ends the sandbox (Modal saves the volume), wake starts a new one with a new address', async () => {
