@@ -344,6 +344,29 @@ describe('adding a machine', () => {
   });
 });
 
+describe('a cloud FLUJO with copies', () => {
+  it('asks before a key travels to the new machine, and can leave the keys here', async () => {
+    showPage({ empty: true });
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.empty.cloudTitle') }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Modal' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: t('fleet.account.useModalLogin') }));
+    const start = await within(dialog).findByRole('button', { name: t('fleet.cloud.start', { provider: 'Modal' }) });
+    fireEvent.click(within(dialog).getByText(t('fleet.cloud.copyTitle')));
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: /GPT 6\.1/ }));
+    const secrets = within(dialog).getByRole('switch', { name: new RegExp(t('fleet.copy.withSecrets')) });
+    expect(secrets).not.toBeChecked();
+    fireEvent.click(secrets);
+    fireEvent.click(start);
+    const ask = await screen.findByTestId('fleet-secrets-confirm');
+    expect(ask).toHaveTextContent('GPT 6.1');
+    expect(writes('/api/fleet/machines')).toHaveLength(0);
+    fireEvent.click(within(ask).getByRole('button', { name: t('fleet.copy.secretsWithout') }));
+    await waitFor(() => expect(writes('/api/fleet/machines')).toHaveLength(1));
+    expect(writes('/api/fleet/machines')[0].body).toMatchObject({ copy: { items: [{ kind: 'model', id: 'mdl-gpt' }], withSecrets: false } });
+  });
+});
+
 describe('provider accounts', () => {
   it('shows the provider’s own words when it refuses a key', async () => {
     showPage();
