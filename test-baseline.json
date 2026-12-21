@@ -163,6 +163,11 @@
             "linux",
             "darwin"
           ]
+        },
+        {
+          "suite": "__tests__/fleet/machines/runpodLive.test.ts",
+          "name": "a real RunPod machine on its own disk is made, answers, sleeps, wakes with its data and is removed within the spending cap",
+          "reason": "Opt-in live check that spends real money on a RunPod account: it runs only with FLUJO_RUNPOD_LIVE_KEY_FILE, which CI never sets. The RunPod provider is covered offline in __tests__/fleet/machines/."
         }
       ]
     },
