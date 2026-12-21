@@ -2,10 +2,16 @@ jest.mock('@/utils/paths', () => ({
   ...jest.requireActual('@/utils/paths'),
   getDataDir: () => jest.requireActual('./fleetMachines').currentDataDir(),
 }));
+jest.mock('@/backend/services/fleet/patientFetch', () => ({
+  ...jest.requireActual('@/backend/services/fleet/patientFetch'),
+  patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
+}));
 
 import { randomBytes } from 'node:crypto';
-import { acceptPeerCard, acceptToldAddress, reachCardAnswer, sendAddressNotices, setNoticeTransportForTests } from '@/backend/services/fleet/addressNotices';
-import { setAdvertisedAddresses } from '@/backend/services/fleet/advertised';
+import {
+  acceptManagerNotice, acceptPeerCard, acceptToldAddress, reachCardAnswer, sendAddressNotices, setNoticeTransportForTests,
+} from '@/backend/services/fleet/addressNotices';
+import { setAdvertisedAddresses, setAdvertisedPower } from '@/backend/services/fleet/advertised';
 import { challengedCard, checkChallengeAnswer } from '@/backend/services/fleet/challenge';
 import { fleetJson, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { FleetError } from '@/backend/services/fleet/errors';
@@ -16,7 +22,8 @@ import { createInvite, getLink, linkWithInvite, setPairingTransportForTests, upd
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
 import { handleCard, handlePair, handleRpc } from '@/backend/services/fleet/protocol';
 import { readReach } from '@/backend/services/fleet/reachStore';
-import { carriesSecrets, forgetRouteChecks, routeViews } from '@/backend/services/fleet/routes';
+import { inboxWanted } from '@/backend/services/fleet/inbox';
+import { carriesSecrets, forgetRouteChecks, receivePath, routeViews } from '@/backend/services/fleet/routes';
 import { waitUntil } from '../helpers/waitFor';
 import { forgetFleetNonces } from '@/backend/services/fleet/signing';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
@@ -93,7 +100,7 @@ async function ownRoutes(incoming: Request): Promise<Response> {
     }
     if (url.pathname === '/api/fleet/reach/address') {
       notices.push({ from: principal?.peerId ?? '', to: me, path: url.pathname });
-      return Response.json(await acceptToldAddress(principal, JSON.parse(body ?? '{}') as Record<string, unknown>));
+      return Response.json(await acceptManagerNotice(principal, JSON.parse(body ?? '{}') as Record<string, unknown>));
     }
   } catch (error) {
     return problemAnswer(error);
@@ -250,12 +257,24 @@ describe('route choice', () => {
     await addresses(a, ids.b, ADDRESS.bLan);
     expect(await a.run(() => fleetJson<{ machine: string }>(ids.b, '/v1/models'))).toMatchObject({ machine: ids.b });
     expect(rpcs).toEqual([ADDRESS.bLan]);
-    await a.run(() => fleetJson(ids.b, '/api/fleet/receive', { method: 'POST', body: '{}', timeoutMs: 3000 })).catch(() => undefined);
+    offline.add(ADDRESS.b);
+    const refused = await a.run(() => fleetJson(ids.b, '/api/fleet/receive', { method: 'POST', body: '{}', timeoutMs: 3000 })).catch((caught: unknown) => caught);
     expect(rpcs.filter(origin => origin === ADDRESS.bLan)).toHaveLength(1);
+    expect((refused as FleetError).problem).toMatchObject({ code: 'PEER_UNREACHABLE', message: expect.stringContaining('only travel over an encrypted route') });
+    expect((refused as FleetError).problem.action).toContain('Tailscale or a Cloudflare tunnel');
     expect(carriesSecrets({ method: 'POST', path: '/api/fleet/receive' })).toBe(true);
+    expect(carriesSecrets({ method: 'POST', path: receivePath(true) })).toBe(true);
     expect(carriesSecrets({ method: 'GET', path: '/api/env' })).toBe(true);
     expect(carriesSecrets({ method: 'GET', path: '/some/ui/page' })).toBe(true);
     expect(carriesSecrets({ method: 'POST', path: '/v1/chat/completions' })).toBe(false);
+  });
+
+  it('sends a copy without keys or logins over the home network', async () => {
+    await addresses(a, ids.b, ADDRESS.bLan);
+    expect(receivePath(false)).toBe('/api/fleet/receive?keys=none');
+    expect(carriesSecrets({ method: 'POST', path: receivePath(false) })).toBe(false);
+    expect(await a.run(() => fleetJson(ids.b, receivePath(false), { method: 'POST', body: '{}', timeoutMs: 3000 }))).toEqual({ stored: true });
+    expect(rpcs).toEqual([ADDRESS.bLan]);
   });
 
   it('asks the other linked machines where a machine went when no known address answers', async () => {
@@ -327,7 +346,9 @@ describe('telling linked machines about new addresses', () => {
     })));
     try {
       await a.run(() => sendAddressNotices());
-      expect(notices.filter(entry => entry.path === '/api/fleet/reach/address')).toEqual([{ from: ids.a, to: ids.b, path: '/api/fleet/reach/address' }]);
+      expect(notices.filter(entry => entry.path === '/api/fleet/reach/address')).toEqual([
+        { from: ids.a, to: ids.b, path: '/api/fleet/reach/address' }, { from: ids.a, to: ids.b, path: '/api/fleet/reach/address' },
+      ]);
       expect((await b.run(getThisMachine)).card.addresses).toContain(ADDRESS.bProvider);
       expect(await codeOf(b.run(() => acceptToldAddress({ peerId: ids.a, scopes: ['operate'] }, { address: ADDRESS.wrong })))).toBe('ROUTE_MISMATCH');
       expect(await codeOf(b.run(() => acceptToldAddress({ peerId: ids.a, scopes: ['read'] }, { address: ADDRESS.bProvider })))).toBe('SCOPE_DENIED');
@@ -337,6 +358,41 @@ describe('telling linked machines about new addresses', () => {
         const { managed: _managed, ...rest } = link;
         return rest;
       }));
+    }
+  });
+
+  it('tells a cloud machine that it sleeps when idle, so every machine linked with it lets it sleep', async () => {
+    await addresses(a, ids.b, ADDRESS.b);
+    await addresses(b, ids.c, ADDRESS.c);
+    await addresses(c, ids.b, ADDRESS.b);
+    await a.run(() => updateLink(ids.b, link => ({
+      ...link,
+      managed: {
+        provider: 'fly', accountId: 'acc', providerMachineId: 'fm-1', resources: {}, size: { cpus: 1, memoryGb: 1, diskGb: 1 },
+        power: 'sleep-when-idle', idleMinutes: 20, image: 'flujo', createdAt: new Date().toISOString(),
+      },
+    })));
+    try {
+      await a.run(() => sendAddressNotices());
+      expect((await b.run(getThisMachine)).card.power).toEqual({ mode: 'sleep-when-idle', idleMinutes: 20 });
+      expect((await b.run(readReach)).toldPower).toMatchObject({ mode: 'sleep-when-idle', idleMinutes: 20, by: ids.a });
+      await b.run(() => sendAddressNotices());
+      const onC = await c.run(() => getLink(ids.b));
+      expect(onC?.card.power).toEqual({ mode: 'sleep-when-idle', idleMinutes: 20 });
+      const cCard = (await c.run(getThisMachine)).card;
+      expect(c.run(() => inboxWanted(onC!, cCard, Date.now() + 21 * 60_000))).toBe(false);
+      notices.length = 0;
+      await a.run(() => sendAddressNotices());
+      expect(notices.filter(entry => entry.path === '/api/fleet/reach/address')).toEqual([]);
+      expect(await codeOf(b.run(() => acceptManagerNotice({ peerId: ids.a, scopes: ['operate'] }, { power: { mode: 'nap', idleMinutes: 5 } })))).toBe('INVALID_REQUEST');
+      expect(await codeOf(b.run(() => acceptManagerNotice({ peerId: ids.c, scopes: ['read'] }, { power: { mode: 'always-on', idleMinutes: 5 } })))).toBe('SCOPE_DENIED');
+      expect(await codeOf(b.run(() => acceptManagerNotice({ peerId: ids.a, scopes: ['operate'] }, {})))).toBe('INVALID_REQUEST');
+    } finally {
+      await a.run(() => updateLink(ids.b, link => {
+        const { managed: _managed, ...rest } = link;
+        return rest;
+      }));
+      b.run(() => setAdvertisedPower(undefined));
     }
   });
 });
