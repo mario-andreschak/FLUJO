@@ -59,6 +59,8 @@ import {
   invalidateSession,
 } from './claudeSessionStore';
 import { prepareClaudeRuntimeEnvironment } from './claudeRuntimeHome';
+import { CLAUDE_COMPUTER_LOGIN_ONE_PERSON } from './claudeComputerLogin';
+import { mayUseComputerSignIn } from '@/backend/services/accounts/hostAccess';
 import { createRecordedAt } from './recordedAt';
 import { assertOwnerCredentialAdapterRoute } from '@/backend/execution/extensions';
 import { DEFAULT_AGENTIC_MAX_TURNS } from '@/shared/types/model/model';
@@ -352,7 +354,8 @@ type TranscriptMessage = OpenAI.ChatCompletionMessageParam & {
  * Claude Subscription adapter — drives a Claude Pro/Max subscription through the
  * Claude Agent SDK (which wraps the `claude` CLI). Authentication is the OAuth
  * token from `claude setup-token`, supplied per-call via the subprocess `env`
- * (CLAUDE_CODE_OAUTH_TOKEN).
+ * (CLAUDE_CODE_OAUTH_TOKEN). A model without a token uses the computer's own
+ * `claude` login instead (see `prepareClaudeRuntimeEnvironment`).
  *
  * Tool calling is agentic. FLUJO's tools are re-exposed to the SDK as an
  * in-process MCP server whose handlers dispatch to `mcpService` — so every tool
@@ -443,7 +446,12 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // would break the (CommonJS) Jest transform for every module that merely
     // references the adapter factory.
     const { query, createSdkMcpServer, tool, prewarm } = await import('@anthropic-ai/claude-agent-sdk');
-    const runtime = await prepareClaudeRuntimeEnvironment();
+    // Without a token from `claude setup-token` the model uses the computer's
+    // own `claude` login, which belongs to one person.
+    const computerLogin = !apiKey;
+    if (computerLogin && !(await mayUseComputerSignIn())) throw new Error(CLAUDE_COMPUTER_LOGIN_ONE_PERSON);
+    const runtime = await prepareClaudeRuntimeEnvironment({ computerLogin });
+    const accountIdentity = apiKey || `computer-login:${runtime.env.CLAUDE_SECURESTORAGE_CONFIG_DIR}`;
     const runtimeIdentity = await claudeSdkRuntimeIdentity();
     let runResourceSettings: RunResourceSettings | undefined;
     if (conversationId && !nativeToolPort) {
@@ -485,7 +493,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
                 // Allowance groups use a process-random HMAC and cannot bind a
                 // durable session. Only the enclosing private prefix digest is
                 // saved; credential changes must still invalidate reuse.
-                account: sessionValueHash({ scope: 'claude-session-account-v1', credential: apiKey }),
+                account: sessionValueHash({ scope: 'claude-session-account-v1', credential: accountIdentity }),
                 runtimeIdentity, semantics: 'claude-lifecycle-v3-durable-account' },
             ),
           }
@@ -1065,10 +1073,12 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       : undefined;
 
     // Replace the subprocess env wholesale (per SDK contract): start with the
-    // workspace-isolated Claude runtime, add the OAuth token, and drop
-    // ANTHROPIC_API_KEY so it can't take precedence.
+    // workspace-isolated Claude runtime, add the OAuth token (or, without one,
+    // let the computer's login stand alone), and drop ANTHROPIC_API_KEY so it
+    // can't take precedence.
     const childEnv: Record<string, string | undefined> = { ...runtime.env };
-    childEnv.CLAUDE_CODE_OAUTH_TOKEN = apiKey;
+    if (apiKey) childEnv.CLAUDE_CODE_OAUTH_TOKEN = apiKey;
+    else delete childEnv.CLAUDE_CODE_OAUTH_TOKEN;
     childEnv.CLAUDE_CODE_STARTUP_FAILURE_RESULTS = '1';
     childEnv.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS = '1';
     childEnv.MAX_MCP_OUTPUT_TOKENS = String(claudeMcpOutputTokens(runResourceSettings, model.contextWindow, toolResults?.limit));
@@ -1609,7 +1619,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // cancellation AND returns within the cancel-poll cadence instead of
     // waiting out the subprocess teardown.
     let allowanceObservation: ReturnType<typeof collectClaudeAllowance> | undefined;
-    const allowanceKey = allowanceAccountKey('claude', apiKey);
+    const allowanceKey = allowanceAccountKey('claude', accountIdentity);
     let limitResetsAt: number | undefined;
     let tracedFirstMessage = false;
     let tracedFirstDelta = false;

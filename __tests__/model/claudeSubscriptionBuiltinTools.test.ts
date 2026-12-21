@@ -96,7 +96,14 @@ jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
   })),
 }));
 
+const mayUseComputerSignInMock = jest.fn(async () => true);
+jest.mock('@/backend/services/accounts/hostAccess', () => ({
+  ...jest.requireActual('@/backend/services/accounts/hostAccess'),
+  mayUseComputerSignIn: () => mayUseComputerSignInMock(),
+}));
+
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
+import { prepareClaudeRuntimeEnvironment } from '@/backend/services/model/adapters/claudeRuntimeHome';
 import { hashSchema } from '@/backend/execution/flow/handlers/toolNamespace';
 import { _setNativeToolJournalRootForTests, prepareNativeInvocation, submitNativeInvocation } from '@/backend/execution/flow/handlers/nativeToolJournal';
 import { createNativeBrokerAuthority, createNativeToolPort, nativeToolInventoryDigest } from '@/backend/execution/flow/handlers/nativeToolBroker';
@@ -406,6 +413,39 @@ describe('ClaudeSubscriptionAdapter — built-in tool suppression (#166)', () =>
       MAX_MCP_OUTPUT_TOKENS: String(256 * 1024),
     });
     expect((options.env as Record<string, unknown>).ANTHROPIC_API_KEY).toBeUndefined();
+  });
+
+  it('runs a model without a token on the computer\'s Claude login, keeping sessions in the workspace (#1740)', async () => {
+    jest.mocked(prepareClaudeRuntimeEnvironment).mockImplementationOnce(async () => ({
+      home: 'C:\\flujo\\db\\claude-runtime',
+      workingDirectory: 'C:\\flujo\\db\\claude-runtime\\workspace',
+      env: {
+        PATH: 'C:\\Windows',
+        CLAUDE_CONFIG_DIR: 'C:\\flujo\\db\\claude-runtime',
+        CLAUDE_SECURESTORAGE_CONFIG_DIR: 'C:\\Users\\ada\\.claude',
+        CLAUDE_CODE_OAUTH_TOKEN: 'inherited-token',
+      },
+    }));
+    await new ClaudeSubscriptionAdapter().createCompletion(baseInput({ apiKey: '', tools: [] }));
+
+    expect(prepareClaudeRuntimeEnvironment).toHaveBeenLastCalledWith({ computerLogin: true });
+    const env = capturedOptions().env as Record<string, unknown>;
+    expect(env).toMatchObject({
+      CLAUDE_CONFIG_DIR: 'C:\\flujo\\db\\claude-runtime',
+      CLAUDE_SECURESTORAGE_CONFIG_DIR: 'C:\\Users\\ada\\.claude',
+    });
+    expect(env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN');
+    expect(capturedOptions().settingSources).toEqual([]);
+  });
+
+  it('keeps a token model on its token, and the computer\'s login from a person who may not use it (#1740)', async () => {
+    await new ClaudeSubscriptionAdapter().createCompletion(baseInput({ tools: [] }));
+    expect(prepareClaudeRuntimeEnvironment).toHaveBeenLastCalledWith({ computerLogin: false });
+    queryMock.mockReset();
+    mayUseComputerSignInMock.mockResolvedValueOnce(false);
+    await expect(new ClaudeSubscriptionAdapter().createCompletion(baseInput({ apiKey: '', tools: [] })))
+      .rejects.toThrow(/belongs to one person/);
+    expect(queryMock).not.toHaveBeenCalled();
   });
 
   it('raises the SDK persistence limit to FLUJO\'s configured inline boundary', async () => {

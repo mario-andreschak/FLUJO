@@ -75,9 +75,9 @@ export function isModelAdapter(value: unknown): value is ModelAdapter {
   return MODEL_ADAPTERS.some((adapter) => adapter === value);
 }
 
-/** CLI adapters that can use a host login when no API key was configured. */
+/** CLI adapters that can use a host login when no API key was configured (Claude Code since #1740). */
 export function supportsLocalModelAuth(adapter?: string): boolean {
-  return adapter === 'codex-cli' || adapter === 'antigravity-cli';
+  return adapter === 'codex-cli' || adapter === 'antigravity-cli' || adapter === 'claude-cli';
 }
 
 /** Gateways use Responses, including connections saved before that became their default. */

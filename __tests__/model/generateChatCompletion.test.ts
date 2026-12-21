@@ -273,6 +273,19 @@ describe('ModelService.testModel — local CLI authentication', () => {
     expect(testModelConnection).not.toHaveBeenCalled();
   });
 
+  it('tests a saved Claude model without a token on the computer\'s claude login (#1740)', async () => {
+    store[StorageKey.MODELS] = [modelFixture({ name: 'sonnet', provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: '' })];
+    await modelService.testModel({ modelId: 'm1' });
+    expect(testModelConnection).toHaveBeenCalledWith(expect.objectContaining({ apiKey: '', adapter: 'claude-cli', modelName: 'sonnet' }));
+  });
+
+  it('fails a Claude token binding instead of switching to the computer\'s claude login', async () => {
+    store[StorageKey.MODELS] = [modelFixture({ provider: 'claude-subscription', adapter: 'claude-cli', ApiKey: '${global:CLAUDE_TOKEN}' })];
+    jest.mocked(resolveAndDecryptApiKey).mockResolvedValueOnce(null);
+    await expect(modelService.testModel({ modelId: 'm1' })).rejects.toThrow('Could not resolve an API key');
+    expect(testModelConnection).not.toHaveBeenCalled();
+  });
+
   it('still rejects empty-key native Gemini diagnostic requests', async () => {
     await expect(modelService.testModel({ name: 'gemini-2.5-flash', provider: 'gemini', adapter: 'gemini' })).rejects.toThrow('Could not resolve an API key');
     expect(testModelConnection).not.toHaveBeenCalled();

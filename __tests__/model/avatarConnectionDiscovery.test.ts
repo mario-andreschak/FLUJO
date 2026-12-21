@@ -15,6 +15,18 @@ describe('passive avatar connection discovery', () => {
     ]));
     expect(result.candidates.every(candidate => candidate.modelChoices.every(model => model.source === 'fallback'))).toBe(true);
   });
+  it('lets Claude run on the computer\'s own login when Claude Code reports one this person may use (#1740)', async () => {
+    const models: Model[] = [{ id: 'claude', name: 'sonnet', ApiKey: '', adapter: 'claude-cli', provider: 'claude-subscription' }];
+    const result = await discoverAvatarConnections(models, { ...dependencies(), claudeLogin: async () => true });
+    expect(result.candidates[0]).toMatchObject({ id: 'saved:claude', authentication: 'login-detected', nextAction: 'use-and-test' });
+    const offer = result.candidates.find(candidate => candidate.kind === 'claude-subscription');
+    expect(offer).toMatchObject({ authentication: 'login-detected', nextAction: 'use-and-test' });
+    expect(offer).not.toHaveProperty('reasonCode');
+    const claudeLogin = jest.fn(async () => true);
+    const missing = await discoverAvatarConnections(models, { ...dependencies(), claudeRuntime: async () => 'missing' as const, claudeLogin });
+    expect(missing.candidates[0]).toMatchObject({ authentication: 'needs-connection', nextAction: 'connect-token' });
+    expect(claudeLogin).not.toHaveBeenCalled();
+  });
   it('projects only allowlisted saved-model metadata and excludes models unable to work with tools', async () => {
     const models: Model[] = [
       { id: 'claude', name: 'sonnet', displayName: 'My Claude', ApiKey: 'SECRET_TOKEN', adapter: 'claude-cli', provider: 'claude-subscription', promptTemplate: 'PRIVATE_PROMPT', baseUrl: 'https://PRIVATE.example' },

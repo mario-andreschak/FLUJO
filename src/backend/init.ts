@@ -546,6 +546,13 @@ async function runInitialization(): Promise<void> {
     return;
   }
 
+  // #1740: a subscription already signed in on this computer becomes the first AI, without setup.
+  if (!isWorkerMode()) {
+    void import('@/backend/services/model/subscriptionAutoSetup')
+      .then(({ addDetectedSubscriptionModels }) => addDetectedSubscriptionModels())
+      .catch(error => log.warn('Could not look for AI subscriptions on this computer:', error));
+  }
+
   await startSecretDependentServices();
 }
 
