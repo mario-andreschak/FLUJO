@@ -8,6 +8,7 @@ export type ConversationCardStatus =
   | 'awaiting_tool_approval'
   | 'paused_debug'
   | 'completed'
+  | 'stopped'
   | 'error'
   | 'capped';
 
@@ -41,6 +42,7 @@ export function conversationStatusColor(
     case 'awaiting_tool_approval': return theme.palette.warning.main;
     case 'paused_debug': return theme.palette.secondary.main;
     case 'completed': return theme.palette.success.main;
+    case 'stopped': return theme.palette.text.secondary;
     case 'capped': return theme.palette.info.main;
     case 'error': return theme.palette.error.main;
     default: return theme.palette.text.disabled;

@@ -293,6 +293,81 @@ describe('GET /v1/chat/conversation-chains (issue #405)', () => {
     ).toBe(true);
   });
 
+  it('projects helpers stopped by the user or workflow as stopped while keeping real failures as error (#1760)', async () => {
+    await writeConv('root', { title: 'Workflow chat', status: 'completed', updatedAt: 1 });
+    await writeConv('stopped-persisted', {
+      title: 'slow one',
+      status: 'error',
+      updatedAt: 2,
+      createdAt: 2,
+      parentConversationId: 'root',
+      rootConversationId: 'root',
+      recovery: {
+        runId: 'run-stop',
+        classification: 'cancelled',
+        updatedAt: 2,
+        failure: {
+          category: 'user_cancelled',
+          message: 'Execution was cancelled by the user.',
+          retryable: false,
+        },
+      },
+    });
+    await writeConv('stopped-live', {
+      title: 'slow two',
+      status: 'running',
+      updatedAt: 3,
+      createdAt: 3,
+      parentConversationId: 'root',
+      rootConversationId: 'root',
+    });
+    FlowExecutor.conversationStates.set('stopped-live', {
+      conversationId: 'stopped-live',
+      title: 'slow two',
+      status: 'error',
+      isCancelled: true,
+      createdAt: 3,
+      updatedAt: 4,
+      parentConversationId: 'root',
+      rootConversationId: 'root',
+      messages: [],
+    } as any);
+    await writeConv('real-failure', {
+      title: 'broken helper',
+      status: 'error',
+      updatedAt: 5,
+      createdAt: 5,
+      parentConversationId: 'root',
+      rootConversationId: 'root',
+      recovery: {
+        runId: 'run-fail',
+        classification: 'permanent_failure',
+        updatedAt: 5,
+        failure: {
+          category: 'provider_failure',
+          message: 'Provider returned 500',
+          retryable: false,
+        },
+      },
+    });
+    await writeConv('completed-retry', {
+      title: 'slow one',
+      status: 'completed',
+      updatedAt: 6,
+      createdAt: 6,
+      parentConversationId: 'root',
+      rootConversationId: 'root',
+    });
+
+    const { status, body } = await getJson('?root=root');
+    expect(status).toBe(200);
+    const byId = new Map(body.chains[0].nodes.map((node: any) => [node.id, node]));
+    expect(byId.get('stopped-persisted')).toMatchObject({ status: 'stopped', active: false });
+    expect(byId.get('stopped-live')).toMatchObject({ status: 'stopped', active: false });
+    expect(byId.get('real-failure')).toMatchObject({ status: 'error', active: false });
+    expect(byId.get('completed-retry')).toMatchObject({ status: 'completed', active: false });
+  });
+
   it('rejects an invalid root id or limit with 400', async () => {
     await expect(getJson('?root=../escape')).resolves.toMatchObject({ status: 400 });
     await expect(getJson('?limit=0')).resolves.toMatchObject({ status: 400 });

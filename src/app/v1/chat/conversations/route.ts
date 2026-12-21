@@ -15,6 +15,7 @@ import {
   loadCollectionItem,
 } from '@/utils/storage/backend';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { ConversationLogReadPressureError, CONVERSATION_LOG_READ_CONCURRENCY } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -311,10 +312,12 @@ async function GET_handler(request: NextRequest) {
         .map((summary): ConversationListItem => {
           const live = FlowExecutor.conversationStates.get(summary.id);
           let status = live?.status ?? summary.status;
+          const recovery = live?.recovery ?? summary.recovery;
           if (status === 'running' && executionEventBus.currentSeq(summary.id) === 0) {
             status = 'error';
           }
-          const { personaOwned: _personaOwned, ...safeSummary } = summary;
+          const { personaOwned: _personaOwned, lastError: summaryLastError, ...safeSummary } = summary;
+          const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
           return {
             ...safeSummary,
             title: live ? conversationSidebarTitle(live, summary.title) : summary.title,
@@ -328,7 +331,8 @@ async function GET_handler(request: NextRequest) {
             rootConversationId: live?.rootConversationId ?? summary.rootConversationId ?? null,
             sessionKey: live?.subflowLane?.sessionKey ?? summary.sessionKey,
             sessionIdentity: live?.subflowLane?.sessionIdentity ?? summary.sessionIdentity,
-            recovery: live?.recovery ?? summary.recovery,
+            recovery,
+            ...(!stopped && summaryLastError ? { lastError: summaryLastError } : {}),
             ...(live?.personaArchived || summary.personaArchived
               ? { personaArchived: true as const }
               : {}),
@@ -516,6 +520,7 @@ async function GET_handler(request: NextRequest) {
           updatedAt,
           lastUserMessageAt,
           status,
+          recovery: live?.recovery ?? base.recovery,
           source,
           plannedExecutionId,
           sessionKey,

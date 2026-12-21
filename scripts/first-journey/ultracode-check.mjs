@@ -18,6 +18,7 @@ const WAIT = 240_000;
 export const FIRST_WORKFLOW = 'Three checks';
 export const SECOND_WORKFLOW = 'Slow checks';
 export const HELPERS = ['alpha', 'beta', 'gamma'];
+export const STOPPED_HELPERS = ['slow one', 'slow two'];
 
 export const USAGE = `Usage: node scripts/first-journey/ultracode-check.mjs [--viewport WxH] [--base-url URL] [--out FOLDER]
 
@@ -219,6 +220,7 @@ export const STAGES = [
       const card = workflowCard(page, SECOND_WORKFLOW);
       await card.waitFor({ timeout: WAIT });
       await card.getByText('slow one', { exact: true }).first().waitFor({ timeout: WAIT });
+      await card.getByText('slow two', { exact: true }).first().waitFor({ timeout: WAIT });
       await card.getByRole('button', { name: 'Stop everything' }).click();
       await card.getByText('stopped').first().waitFor({ timeout: WAIT });
       stub.slowHelpers.clear();
@@ -264,11 +266,20 @@ export const STAGES = [
   },
   {
     id: 'chain-chat',
-    title: 'The helpers show in Chain Chat',
+    title: 'The helpers show in Chain Chat, with stopped helpers marked Stopped rather than Error',
     async run({ page, baseUrl, log }) {
       await gotoWithRetry(page, routeUrl(baseUrl, 'chain-chat'), log);
       await settle(page, log);
       for (const helper of HELPERS) await seeText(page, helper);
+      for (const helper of STOPPED_HELPERS) {
+        const nodes = page.locator('.chain-identity').filter({ hasText: helper });
+        await nodes.filter({ has: page.getByText('Stopped', { exact: true }) }).first().waitFor({ timeout: WAIT });
+        await nodes.filter({ has: page.getByText('Completed', { exact: true }) }).first().waitFor({ timeout: WAIT });
+      }
+      const errorNodes = await page.locator('.chain-identity').filter({ has: page.getByText('Error', { exact: true }) }).count();
+      if (errorNodes > 0) {
+        throw new Error(`Expected no Chain Chat node to show "Error" after stopping and continuing helpers, but found ${errorNodes}.`);
+      }
     },
   },
 ];

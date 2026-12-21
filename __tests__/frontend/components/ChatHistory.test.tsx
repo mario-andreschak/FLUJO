@@ -427,6 +427,73 @@ describe('ChatHistory', () => {
     }
   });
 
+  it('shows stopped helpers as Stopped (not Error) and separates Stopped from Error in the status filter (#1760)', () => {
+    const conversations: ConversationListItem[] = [
+      {
+        id: 'stopped-helper',
+        title: 'slow one',
+        flowId: 'helper-1',
+        status: 'error',
+        recovery: {
+          version: 1,
+          runId: 'run-stop',
+          attemptId: 'attempt-stop',
+          attempt: 1,
+          classification: 'cancelled',
+          startedAt: 1,
+          updatedAt: 10,
+          failure: {
+            category: 'user_cancelled',
+            message: 'Execution was cancelled by the user.',
+            retryable: false,
+          },
+        },
+        createdAt: 10,
+        updatedAt: 10,
+      },
+      {
+        id: 'failed-helper',
+        title: 'broken helper',
+        flowId: 'helper-2',
+        status: 'error',
+        recovery: {
+          version: 1,
+          runId: 'run-fail',
+          attemptId: 'attempt-fail',
+          attempt: 1,
+          classification: 'permanent_failure',
+          startedAt: 1,
+          updatedAt: 9,
+          failure: {
+            category: 'provider_failure',
+            message: 'Provider 500',
+            retryable: false,
+          },
+        },
+        createdAt: 9,
+        updatedAt: 9,
+      },
+    ];
+
+    render(<ChatHistory {...pinProps} conversations={conversations} />);
+
+    const stoppedRow = screen.getByRole('button', { name: /slow one/ });
+    expect(stoppedRow.getAttribute('aria-label')).toContain('Stopped');
+    expect(stoppedRow.getAttribute('aria-label')).not.toContain('Error');
+
+    const failedRow = screen.getByRole('button', { name: /broken helper/ });
+    expect(failedRow.getAttribute('aria-label')).toContain('Error');
+
+    fireEvent.click(screen.getByRole('button', { name: /Filters and grouping/ }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter by status' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Stopped' }));
+    expect(rowIds(screen.getByRole('list', { name: 'Conversations' }))).toEqual(['stopped-helper']);
+
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Filter by status' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Error' }));
+    expect(rowIds(screen.getByRole('list', { name: 'Conversations' }))).toEqual(['failed-helper']);
+  });
+
   it('keeps the Conversations heading single-line and lets header actions wrap cleanly when narrow (#1759)', () => {
     render(
       <ThemeProvider theme={createTheme()}>

@@ -11,6 +11,7 @@ import {
   recordStatisticsEvent,
 } from '@/backend/services/statistics';
 import { emitErrorOnce } from './normalizeError';
+import { isIntentionalCancellationAbort } from './cancellation';
 import { traceSpan } from './turnTrace';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace } from '@/utils/workspace';
 import { getConversationStates } from './conversationStateRegistry';
@@ -241,7 +242,9 @@ export class FlowExecutor {
       // non-critical execCore failure path). That never reaches the catch
       // block below, so without this the UI never learns why the run stopped.
       // `post()` already set sharedState.lastResponse before returning here.
-      if (action === ERROR_ACTION) {
+      // Skip when the run was intentionally cancelled — a user/workflow stop
+      // must not record or emit a provider error.
+      if (action === ERROR_ACTION && !sharedState.isCancelled && !isIntentionalCancellationAbort(sharedState.abortSignal)) {
         const priorResponse = sharedState.lastResponse as { error?: string; errorDetails?: Record<string, unknown> } | string | undefined;
         const priorMessage = typeof priorResponse === 'string' ? priorResponse : priorResponse?.error;
         const priorDetails = typeof priorResponse === 'object' ? priorResponse?.errorDetails : undefined;
@@ -329,10 +332,12 @@ export class FlowExecutor {
       // Keep track of where the error occurred
       sharedState.currentNodeId = attemptedNodeId;
 
-      emitErrorOnce(sharedState, emit, error, {
-        nodeId: attemptedNodeId,
-        nodeName: attemptedNodeName,
-      });
+      if (!sharedState.isCancelled && !isIntentionalCancellationAbort(sharedState.abortSignal)) {
+        emitErrorOnce(sharedState, emit, error, {
+          nodeId: attemptedNodeId,
+          nodeName: attemptedNodeName,
+        });
+      }
 
       // --- Add error step to trace (only if debug mode is enabled) ---
       if (traceEnabled && sharedState.executionTrace) {

@@ -29,6 +29,8 @@ jest.mock('@/frontend/contexts/I18nContext', () => ({
         'chainChat.expandHint': 'Expand',
         'chainChat.statusRunning': 'Running',
         'chainChat.statusCompleted': 'Completed',
+        'chainChat.statusStopped': 'Stopped',
+        'chainChat.statusError': 'Error',
         'chainChat.statusUnknown': 'Unknown',
         'chainChat.openConversation': `Open conversation: ${title}`,
         'chainChat.expandConversation': `Expand conversation: ${title}`,
@@ -274,6 +276,40 @@ describe('semantic Chain Flow tree', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open full chat' }));
     expect(onOpenConversation).toHaveBeenCalledWith('root');
+  });
+
+  it('renders stopped helpers as Stopped rather than Error while preserving Error for failed helpers (#1760)', () => {
+    render(
+      <ChainFlowTree
+        rootId="root"
+        nodes={[
+          chainNode('root', { title: 'Workflow chat', status: 'completed' }),
+          chainNode('stopped-helper', {
+            title: 'slow one',
+            status: 'stopped',
+            parentConversationId: 'root',
+            rootConversationId: 'root',
+          }),
+          chainNode('failed-helper', {
+            title: 'broken one',
+            status: 'error',
+            parentConversationId: 'root',
+            rootConversationId: 'root',
+          }),
+        ]}
+        onOpenConversation={jest.fn()}
+        reducedMotion
+      />,
+    );
+
+    const stoppedNode = screen.getByTestId('chain-node-stopped-helper');
+    expect(stoppedNode).toHaveAttribute('data-status', 'stopped');
+    expect(stoppedNode).toHaveTextContent('Stopped');
+    expect(stoppedNode).not.toHaveTextContent('Error');
+
+    const failedNode = screen.getByTestId('chain-node-failed-helper');
+    expect(failedNode).toHaveAttribute('data-status', 'error');
+    expect(failedNode).toHaveTextContent('Error');
   });
 
   it('builds a compact transcript with user, assistant, tool-call, and tool-result steps', () => {

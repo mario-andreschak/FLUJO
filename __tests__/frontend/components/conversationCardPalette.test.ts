@@ -31,6 +31,8 @@ describe('conversation card FlowBuilder palette', () => {
     expect(conversationStatusColor('awaiting_tool_approval', theme)).toBe(theme.palette.warning.main);
     expect(conversationStatusColor('paused_debug', theme)).toBe(theme.palette.secondary.main);
     expect(conversationStatusColor('completed', theme)).toBe(theme.palette.success.main);
+    expect(conversationStatusColor('stopped', theme)).toBe(theme.palette.text.secondary);
+    expect(conversationStatusColor('stopped', theme)).not.toBe(theme.palette.error.main);
     expect(conversationStatusColor('capped', theme)).toBe(theme.palette.info.main);
     expect(conversationStatusColor('error', theme)).toBe(theme.palette.error.main);
   });
