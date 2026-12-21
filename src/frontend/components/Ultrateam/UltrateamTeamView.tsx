@@ -150,7 +150,7 @@ export function UltrateamTeamView({ teamId, workspace, initialTab = 'members', o
           {view ? (view.title ?? (view.goal.length > 120 ? `${view.goal.slice(0, 119)}…` : view.goal)) : t('ultrateam.card.label')}
         </Typography>
         {view && <Chip size="small" color={teamStatusColor(view.status)} label={teamStatusText(view, t)} />}
-        {view && working > 0 && <Chip size="small" variant="outlined" label={t('ultrateam.card.working', { count: working })} />}
+        {live && working > 0 && <Chip size="small" variant="outlined" label={t('ultrateam.card.working', { count: working })} />}
         {view?.checklist && <Chip size="small" variant="outlined" label={t('ultrateam.checklist', { summary: view.checklist })} />}
         {view?.status === 'working' && <Button size="small" disabled={busy} onClick={() => { void act({ action: 'pause' }); }}>{t('ultrateam.action.pause')}</Button>}
         {view?.status === 'paused' && <Button size="small" disabled={busy} onClick={() => { void act({ action: 'resume' }); }}>{t('ultrateam.action.resume')}</Button>}

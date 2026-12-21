@@ -14,9 +14,9 @@ jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({
 type EdgeView = React.ComponentType<Record<string, unknown>>;
 jest.mock('@xyflow/react', () => ({
   ReactFlowProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  ReactFlow: ({ nodes, edges, edgeTypes }: { nodes: Array<{ id: string; type: string; data: { label: string; active?: boolean } }>; edges: Array<{ id: string; type: string; data: unknown }>; edgeTypes: Record<string, EdgeView> }) => (
+  ReactFlow: ({ nodes, edges, edgeTypes }: { nodes: Array<{ id: string; type: string; width?: number; height?: number; data: { label: string; active?: boolean } }>; edges: Array<{ id: string; type: string; data: unknown }>; edgeTypes: Record<string, EdgeView> }) => (
     <div data-testid="graph">
-      {nodes.map((node) => <div key={node.id} data-node={node.id} data-type={node.type} data-active={String(Boolean(node.data.active))}>{node.data.label}</div>)}
+      {nodes.map((node) => <div key={node.id} data-node={node.id} data-type={node.type} data-sized={String(node.width !== undefined && node.height !== undefined)} data-active={String(Boolean(node.data.active))}>{node.data.label}</div>)}
       <svg>{edges.map((edge) => { const View = edgeTypes[edge.type]; return <View key={edge.id} id={edge.id} sourceX={0} sourceY={0} targetX={100} targetY={0} data={edge.data} />; })}</svg>
     </div>
   ),
@@ -189,6 +189,8 @@ describe('the graph replay', () => {
     const team = teamView({ members: teamView().members.map((member) => member.name === 'bea' ? { ...member, machineId: 'laptop-2' } : member) });
     render(<GraphTab team={team} messages={messagesOf(history)} machines={[{ machineId: 'laptop-2', name: 'Studio laptop', isThis: false } as never]} />);
     expect(screen.getByText('Studio laptop')).toBeTruthy();
+    // React Flow hides a node it has no size for; this flow keeps no node state, so every node brings its size.
+    expect([...document.querySelectorAll('[data-node]')].map((node) => node.getAttribute('data-sized'))).not.toContain('false');
     expect(screen.getByText('This machine')).toBeTruthy();
     expect(document.querySelector('[data-edge="boss->ana"]')).toBeTruthy();
     expect(document.querySelector('[data-edge="boss->bea"]')).toBeTruthy();

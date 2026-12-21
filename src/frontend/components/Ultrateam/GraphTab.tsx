@@ -98,7 +98,7 @@ function layout(team: UltrateamView, machines: FleetMachineView[], withChat: boo
     entries.forEach((entry, index) => {
       const angle = -Math.PI / 2 + (index / entries.length) * Math.PI * 2;
       nodes.push({
-        id: entry.id, type: 'member', parentId: groupId, extent: 'parent', draggable: false,
+        id: entry.id, type: 'member', parentId: groupId, extent: 'parent', draggable: false, width: NODE_WIDTH, height: NODE_HEIGHT,
         position: { x: GROUP_PAD + radius + Math.cos(angle) * radius, y: GROUP_HEADER + GROUP_PAD + radius + Math.sin(angle) * radius },
         data: { label: entry.label, role: entry.role, active: false, failed: entry.failed },
       });
