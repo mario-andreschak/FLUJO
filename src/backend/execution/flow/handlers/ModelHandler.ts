@@ -387,7 +387,6 @@ export class ModelHandler {
     );
     const { effectiveMessages, effectiveModelInput } = applyWireCompactionResult({
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
-      modelContextWindow, effectiveMaxTokens,
     });
     const { antigravityMayResume, claudeMayResume } = await probeCliSessionResume({ sessionResume, conversationId, nodeId,
       modelAdapter, projectedMessages: effectiveMessages, codexSession, fresh: compaction?.rolled });
@@ -1112,7 +1111,6 @@ export class ModelHandler {
               ...(recovery.disableReasoning ? { disableReasoningForRecovery: true } : {}),
               ...(recovery.reasoningEffort ? { reasoningEffortForRecovery: recovery.reasoningEffort } : {}),
               outputSchema: opts?.outputSchema,
-              nativeCompaction: opts?.nativeCompaction,
               toolNameMap: nativeToolPort ? undefined : opts?.toolNameMap,
               localToolExecutors: nativeToolPort ? undefined : localToolExecutors,
               nativeToolPort,

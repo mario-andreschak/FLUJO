@@ -52,9 +52,6 @@ export async function refitWireAfterContextOverflow(
   const rejectedEstimate = estimateOutgoingInputTokens(apiMessages, sanitizedTools, model);
   // Later requests are shortened before sending instead of being refused again.
   rememberContextRejection(model.id, rejectedEstimate, input.rejection, opts?.maxTokens);
-  // A native summary must cover exactly what it replaces; a shortened copy
-  // would not. The caller falls back to FLUJO's own summary instead (#1091).
-  if (opts?.nativeCompaction) return undefined;
   const beforeChars = JSON.stringify(apiMessages).length;
   let refitMarkers = opts?.runResourceMarkers;
   if (opts?.conversationId) {

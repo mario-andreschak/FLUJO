@@ -28,6 +28,9 @@ import type {
   RoleVersion,
 } from '@/shared/types/enduringAgent';
 import { saveItem } from '@/utils/storage/backend';
+
+// A saved chat offers these from its first turn (#1877); the Persona context adds none.
+const STORED_RESULT_TOOLS = ['read_resource', 'list_mcp_resources'];
 import { StorageKey } from '@/shared/types/storage';
 
 const attribution = {
@@ -154,7 +157,7 @@ describe('trusted Persona instruction context', () => {
       prep.currentPrompt.indexOf('# YOUR OPERATIONAL INSTRUCTION'),
     );
     expect(prep.currentPrompt).toContain('${global:DO_NOT_INTERPOLATE}');
-    expect(prep.availableTools).toEqual([]);
+    expect(prep.availableTools?.map((tool) => tool.name)).toEqual(STORED_RESULT_TOOLS);
   });
 
   it('advertises configured Persona tools canonically and filters denied abilities', async () => {
@@ -169,7 +172,7 @@ describe('trusted Persona instruction context', () => {
       personaTools: ['suggest_improvement', 'remember', 'remember'],
     }));
 
-    expect((prep.availableTools ?? []).map((tool) => tool.name)).toEqual(['remember']);
+    expect((prep.availableTools ?? []).map((tool) => tool.name)).toEqual(['remember', ...STORED_RESULT_TOOLS]);
   });
 
   it('advertises authored native Persona tools only with trusted mutation authority', async () => {
@@ -187,7 +190,7 @@ describe('trusted Persona instruction context', () => {
       },
     });
 
-    expect(prep.availableTools?.map((tool) => tool.name)).toEqual(['remember', 'recall']);
+    expect(prep.availableTools?.map((tool) => tool.name)).toEqual(['remember', 'recall', ...STORED_RESULT_TOOLS]);
   });
 
   it('does not apply root Persona identity instructions to an attributed structural child', async () => {
@@ -198,7 +201,7 @@ describe('trusted Persona instruction context', () => {
       + '# YOUR OPERATIONAL INSTRUCTION:\nFollow the authored Process.',
     );
     expect(prep.personaAttribution).toEqual(attribution);
-    expect(prep.availableTools).toEqual([]);
+    expect(prep.availableTools?.map((tool) => tool.name)).toEqual(STORED_RESULT_TOOLS);
   });
 
   it('materializes trusted records in stable Persona Core-ID order', () => {

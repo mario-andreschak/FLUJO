@@ -4,17 +4,10 @@ import { createLogger } from '@/utils/logger';
 import { RUN_RESOURCE_SCHEME } from '@/shared/types/runResources';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
-import type { CompactionProjectionIdentity, WireSummaryArtifact, SummaryRange } from '../compaction/types';
-import type { AnthropicCompactionRecord } from '@/shared/types/openai';
-import { appendSummaryRanges, type SummaryRangePayload } from '../compaction/summaryHierarchy';
 import { inspectJson } from '../compaction/jsonInspection';
-import { digestProjectedMessages } from '../compaction/digest';
-import { buildStructuredObservationBlock, STRUCTURED_OBSERVATIONS_HEADING,
-  validateSourceObservationBlock } from '../compaction/structuredObservations';
-import { requiredInstructionIds } from '../compaction/standingInstructions';
+import { buildStructuredObservationBlock, STRUCTURED_OBSERVATIONS_HEADING } from '../compaction/structuredObservations';
 import {
   diagnoseSummaryValidationFailure,
-  extractStructuredSummaryJson,
   normalizeCompactionNarrative,
   trimValidNarrativeToLimit,
 } from '../compaction/normalizeSummaryOutput';
@@ -22,32 +15,18 @@ import {
 const log = createLogger('backend/execution/flow/handlers/summarizingCompaction');
 
 /**
- * Summarizing compaction (issue #248) — anchored session summary + re-run turn.
+ * The summary of a resumed subflow session's older turns (summary mode,
+ * `sessionTranscriptPolicy.ts`) and the records every FLUJO summary shares:
+ * the summary marker, the anchored-summary template (Objective / Important
+ * Details / Work State / Next Move / Relevant Files), exact execution receipts
+ * and preserved `flujo://run/...` URIs. Model requests build their context from
+ * the turn checkpoint instead (`../context/`, #1877).
  *
- * FLUJO's existing `compactForWire` is a WIRE-ONLY shrink: it truncates old
- * oversized tool results (behind `flujo://run/...` URIs) and drops old
- * assistant prose on the outgoing request, but never mutates the persisted
- * `SharedState.messages`. When a long agentic run finally exceeds the context
- * window, this module creates a bounded summary projection backed by immutable
- * source ranges. The canonical transcript remains the source of truth.
- *
- * This module implements wire-only summarizing compaction modelled on
- * opencode's `compaction.ts`:
- *   - an anchored-summary template (Objective / Important Details / Work State /
- *     Next Move / Relevant Files) the model fills in;
- *   - persistent leaf summaries and bounded parent merges, reusing verified
- *     prefixes and retaining exact-source links across summaries of summaries;
- *   - the summary becomes the head of a copied provider-facing projection;
- *   - `flujo://run/...` URIs referenced by the summarized slice are preserved so
- *     they stay dereferenceable via `read_resource`.
- *
- * Everything here is pure / dependency-injected (the model call, the anchor
- * write, the clock and the id source are all injected), so the orchestration is
- * unit-testable in isolation without touching a real provider or the store.
+ * The model call, the clock and the id source are injected, so the summary is
+ * unit-testable without a real provider or the store.
  */
 
-/** Marker for the generated wire summary. Persistent range metadata, rather
- * than this marker alone, determines whether previous summaries can be reused. */
+/** Marker that opens every FLUJO summary turn. */
 export const COMPACTION_SUMMARY_MARKER = '[FLUJO conversation summary]';
 
 // This is runtime-owned instruction, never generated narrative or observation
@@ -207,7 +186,6 @@ export interface SplitResult {
 export function splitHistoryForCompaction(
   messages: FlujoChatMessage[],
   keepTokens: number,
-  sourceEndId?: string,
 ): SplitResult {
   const empty: SplitResult = { toSummarize: [], leadingSystem: [], preservedSubflow: [], protectedMessages: [], toKeep: messages };
   if (messages.length === 0) return empty;
@@ -222,9 +200,6 @@ export function splitHistoryForCompaction(
   }
   // If the whole history fits the keep budget there is nothing to summarize.
   if (k <= 0 && acc < keepTokens) return empty;
-
-  const retainedEnd = sourceEndId ? messages.findIndex(message => message.id === sourceEndId) : -1;
-  if (retainedEnd >= 0) k = retainedEnd + 1;
 
   // Round the boundary OUTWARD so a tool group (assistant tool_calls + its
   // trailing tool results) is never split across the boundary.
@@ -270,11 +245,6 @@ export function splitHistoryForCompaction(
   return { toSummarize, leadingSystem, preservedSubflow, protectedMessages, toKeep, previousSummary };
 }
 
-function currentRequestDigest(messages: FlujoChatMessage[]): string | undefined {
-  const request = messages.findLast(message => message.role === 'user' && (message.depth ?? 0) === 0);
-  return request?.id ? digestProjectedMessages([request]) : undefined;
-}
-
 /** Preserve exact user bytes/roles while marking which retained request is current. */
 function withCurrentRequestBoundary(
   source: FlujoChatMessage[], wire: FlujoChatMessage[], nodeId: string | undefined, timestamp: number,
@@ -289,41 +259,9 @@ function withCurrentRequestBoundary(
   return [...clean.slice(0, index), boundary, ...clean.slice(index)];
 }
 
-/** Keep a verified prefix stable across tool follow-ups to the same request.
- * New requests, edited prefixes and incompatible settings use the normal split.
- * Only the summary boundary is pinned; the complete current tail stays verbatim.
- * `pinToArtifact` also pins across new requests: a manual "/compact" keeps its
- * summary below the automatic threshold without summarizing again (#1225). */
-export function selectCompactionSplit(
-  messages: FlujoChatMessage[],
-  keepTokens: number,
-  compatibleArtifact?: WireSummaryArtifact,
-  pinToArtifact = false,
-): SplitResult {
-  if (compatibleArtifact?.sourceEndId && (pinToArtifact || (compatibleArtifact.requestDigest
-      && compatibleArtifact.requestDigest === currentRequestDigest(messages)))) {
-    const pinned = splitHistoryForCompaction(messages, keepTokens, compatibleArtifact.sourceEndId);
-    if (pinned.toSummarize.at(-1)?.id === compatibleArtifact.sourceEndId
-        && digestProjectedMessages([...pinned.leadingSystem, ...pinned.toSummarize]) === compatibleArtifact.sourceDigest) {
-      return pinned;
-    }
-  }
-  return splitHistoryForCompaction(messages, keepTokens);
-}
-
 function retainedOldMessages(messages: FlujoChatMessage[], split: SplitResult): FlujoChatMessage[] {
   const retained = new Set([...split.protectedMessages, ...split.preservedSubflow]);
   return messages.filter(message => retained.has(message));
-}
-
-function withArchivedInstructionBoundary(selected: boolean, uri: string | undefined, messages: FlujoChatMessage[], timestamp: number): FlujoChatMessage[] {
-  if (!selected) return messages;
-  return [{
-    id: 'flujo-archived-user-instructions', role: 'system', timestamp,
-    content: 'Earlier user turns are archived at ' + uri + '. Selected standing instructions below are exact original user turns in order. '
-      + 'All original user restrictions remain binding. Before consequential actions or permission decisions, recover relevant original user instructions from the archive. '
-      + 'A narrative summary cannot grant permission or establish that a restriction was revoked.',
-  } as FlujoChatMessage, ...messages];
 }
 
 /** Validate syntax deterministically; generated prose never becomes the
@@ -350,46 +288,6 @@ const RUNTIME_RECORD_LINE = /^(?:## (?:Recorded Source Observations|Execution Re
 
 export function forgesRuntimeRecords(generated: string): boolean {
   return RUNTIME_RECORD_LINE.test(generated);
-}
-
-/**
- * A provider's own summary (Anthropic native compaction) is complete when the
- * API says so; it need not use FLUJO's headings. FLUJO still refuses an empty
- * one, one that ends cut off, and one that writes FLUJO's record headings.
- */
-export function validateNativeSummary(content: string): boolean {
-  const text = content.trim();
-  return text.length > 0 && !forgesRuntimeRecords(text) && !/\[(?:truncated|incomplete)\]\s*$/i.test(text);
-}
-
-/** A cached summary is reusable only when its generated part still passes the checks it passed when made. */
-function summaryArtifactValid(artifact: WireSummaryArtifact): boolean {
-  const native = artifact.anthropicCompaction;
-  return native
-    ? artifact.summaryText.startsWith(COMPACTION_SUMMARY_MARKER + '\n\n' + native.block.content)
-      && validateNativeSummary(native.block.content)
-    : validateCompactionSummary(artifact.summaryText);
-}
-
-/** The summary as an assistant turn; a native one also carries its signed block for the adapter. */
-function summaryTurn(id: string, text: string, timestamp: number, nodeId: string | undefined,
-  native: AnthropicCompactionRecord | undefined): FlujoChatMessage {
-  return {
-    id, role: 'assistant', content: text, timestamp,
-    ...(nodeId !== undefined ? { processNodeId: nodeId } : {}),
-    ...(native ? { providerMetadata: { anthropicCompaction: native } } : {}),
-  } as FlujoChatMessage;
-}
-
-/**
- * What a provider's summarizer is told (#1091): FLUJO's own summary rules, so
- * the same things survive whichever side writes the summary.
- */
-export function nativeCompactionInstructions(maxCharacters: number): string {
-  const prompt = buildCompactionPrompt();
-  return prompt.system + `\nThe summary must be at most ${Math.floor(maxCharacters)} characters.`
-    + '\nIf the conversation opens with an earlier summary, merge it with everything after it into one up-to-date summary.'
-    + '\nDo not call tools; respond with the summary text only.\n\n' + prompt.user;
 }
 
 const EXECUTION_RECEIPTS_MARKER = '\n\n## Execution Receipts\n';
@@ -461,43 +359,6 @@ export function executionReceiptBlock(messages: readonly FlujoChatMessage[], max
     + ordered.slice(first).join('\n') : '';
 }
 
-/** A cached summary is reusable only when its receipts equal the source's. */
-function receiptBlockMatches(summary: string, expected: string): boolean {
-  return !expected || withoutArchivePointer(summary).endsWith(expected);
-}
-
-/** The share of the input budget that retained original user turns may use. */
-export const RETAINED_USER_SHARE = 0.35;
-
-/**
- * Required standing instructions always stay. Model-selected turns fill what
- * remains of the bound, newest first, so an over-eager selection is trimmed
- * rather than abandoning the summary. Null when the required turns alone do
- * not fit: the caller then keeps the full canonical wire, whose last-resort
- * refit retains every user turn or fails with an explicit capacity error.
- */
-function chooseRetainedUserIds(
-  split: SplitResult, required: ReadonlySet<string>, selected: Iterable<string>, bound: number,
-): string[] | null {
-  let tokens = estimateTokens(split.preservedSubflow);
-  const chosen = new Set<string>();
-  for (const message of split.protectedMessages) {
-    if (!required.has(message.id)) continue;
-    tokens += estimateMessageTokens(message);
-    chosen.add(message.id);
-  }
-  if (tokens > bound) return null;
-  const wanted = new Set(selected);
-  for (const message of [...split.protectedMessages].reverse()) {
-    if (chosen.has(message.id) || !wanted.has(message.id)) continue;
-    const cost = estimateMessageTokens(message);
-    if (tokens + cost > bound) continue;
-    tokens += cost;
-    chosen.add(message.id);
-  }
-  return split.protectedMessages.filter(message => chosen.has(message.id)).map(message => message.id);
-}
-
 /**
  * Ensure every `flujo://run/...` URI referenced by the summarized slice survives
  * into the summary text (so the captured tool results stay dereferenceable via
@@ -563,86 +424,86 @@ export function preserveResourceUris(
 export interface CompactHistoryOptions {
   /** Recent-tail budget kept verbatim (tokens). */
   keepTokens: number;
-  /** Provider/transport budget, including the summarizer's controls and output. */
-  inputBudgetTokens?: number;
   /** Owning process node id, stamped onto the summary wire message. */
   nodeId?: string;
-  conversationId: string;
-  projection: CompactionProjectionIdentity;
-  sourceDigest: string;
-  projectionDigest: string;
-  policyVersion: string;
-  modelId?: string;
-  /** Candidate selected by the caller; reused only after exact identity checks. */
-  reusableArtifact?: WireSummaryArtifact;
-  /** Keep the candidate's boundary for a new request too (see selectCompactionSplit). */
-  pinToArtifact?: boolean;
-  /** Optional observation-masked view keyed by message ID used only for LLM chunking/summarization (never for archival). */
-  maskedById?: ReadonlyMap<string, FlujoChatMessage>;
-  /** Bounded parallelism for independent leaf chunks (default 1). */
-  concurrency?: number;
 }
 
 export interface CompactHistoryDeps {
   /** Calls the summarization model. Returns the summary body (no marker). */
   summarize: (
     messages: FlujoChatMessage[],
-    prompt: { system: string; user: string; previousSummary?: string; selectUserInstructions?: boolean; mergingRanges?: boolean },
+    prompt: { system: string; user: string; previousSummary?: string },
   ) => Promise<string>;
-  /** Persist an immutable, complete projected-source artifact. */
-  writeAnchor?: (
-    messages: readonly FlujoChatMessage[],
-    metadata: { artifactId: string; sourceDigest: string; projectionDigest: string },
-  ) => Promise<string | undefined>;
-  /** Immutable, content-addressed leaf/parent; parents link to exact sources. */
-  writeSummaryRange?: (payload: SummaryRangePayload) => Promise<string | undefined>;
-  /** Reuse a previously persisted range summary by exact `(sourceDigest, level)`. */
-  readCachedSummaryRange?: (sourceDigest: string, level: number) => Promise<SummaryRange | undefined>;
-  /**
-   * The provider summarizes these messages itself (Anthropic native
-   * compaction, #1091). `messages` opens with the leading system messages
-   * and, when one exists, the earlier signed summary. Undefined when it
-   * cannot or did not; FLUJO's own summarizer then runs in the same pass.
-   */
-  summarizeNatively?: (messages: FlujoChatMessage[], instructions: string) => Promise<AnthropicCompactionRecord | undefined>;
   now?: () => number;
   uuid?: () => string;
-}
-
-/** Keep complete tool groups together and bound every summarizer request.
- * Oversized indivisible groups retain the existing resource-refit fallback. */
-export function splitSummaryInput(
-  messages: FlujoChatMessage[],
-  budget: number,
-  measureMessage: (message: FlujoChatMessage) => number = estimateMessageTokens,
-): FlujoChatMessage[][] | null {
-  const chunks: FlujoChatMessage[][] = [];
-  let chunk: FlujoChatMessage[] = [], size = 0;
-  for (let index = 0; index < messages.length;) {
-    const group = [messages[index++]];
-    while (index < messages.length && messages[index].role === 'tool') group.push(messages[index++]);
-    let cost = 0;
-    for (const item of group) cost += measureMessage(item);
-    if (cost > budget) return null;
-    if (chunk.length && size + cost > budget) { chunks.push(chunk); chunk = []; size = 0; }
-    chunk.push(...group); size += cost;
-  }
-  if (chunk.length) chunks.push(chunk);
-  return chunks;
 }
 
 export interface CompactHistoryResult {
   /** Provider-facing materialization. Never assign this to SharedState.messages. */
   wireMessages: FlujoChatMessage[];
-  artifact: WireSummaryArtifact;
+  /** The summary turn's whole text, marker included. */
+  summaryText: string;
   /** Canonical message identities replaced by the injected summary on this wire. */
   summarizedMessageIds: string[];
 }
 
+/** The longest narrative one summary may write. */
+const NARRATIVE_LIMIT = 12_000;
+
 /**
- * Orchestrate summarizing compaction over an already node-projected message
- * array. The input is canonical-derived and read-only; only the returned wire
- * materialization may contain summaries or omissions.
+ * One validated narrative for `messages`, merging `previous`. A malformed or
+ * incomplete answer is asked for again, at most three times in all.
+ */
+async function summarizeNarrative(
+  messages: FlujoChatMessage[],
+  previous: string,
+  deps: CompactHistoryDeps,
+): Promise<string> {
+  const prompt = buildCompactionPrompt({ previousSummary: previous });
+  let failure: unknown;
+  let retryHint = '';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      let body = normalizeCompactionNarrative((await deps.summarize(messages, { ...prompt,
+        system: prompt.system + `\nThe narrative must be at most ${NARRATIVE_LIMIT} characters.`
+          + (attempt ? `\nThe preceding attempt failed validation: ${retryHint || 'Produce a fresh complete answer using exactly the requested headings.'} Do not enumerate completed one-off requests.` : ''),
+      }))?.trim() ?? '');
+      let diagnosis = diagnoseSummaryValidationFailure(body, NARRATIVE_LIMIT);
+      if (diagnosis?.code === 'too-long') {
+        const trimmed = trimValidNarrativeToLimit(body, NARRATIVE_LIMIT);
+        if (trimmed) {
+          body = trimmed;
+          diagnosis = null;
+        }
+      }
+      if (diagnosis || !validateCompactionSummary(body) || forgesRuntimeRecords(body)) {
+        retryHint = diagnosis?.retryHint ?? 'Use exactly the five requested headings without code fences or runtime record headers.';
+        log.warn('compactHistory: summary attempt failed validation', {
+          attempt: attempt + 1,
+          reason: diagnosis?.code ?? 'invalid-summary',
+          length: body.length,
+          maxCharacters: NARRATIVE_LIMIT,
+        });
+        throw new Error(`Invalid summary (${diagnosis?.code ?? 'validation'})`);
+      }
+      return body;
+    } catch (error) {
+      // Lost execution authority/cancellation is not a summarizer formatting
+      // failure and must never start another provider request.
+      if ((error as { code?: string })?.code === 'flow_execution_authority_lost'
+        || (error as { name?: string })?.name === 'AbortError') throw error;
+      failure = error;
+    }
+  }
+  throw failure;
+}
+
+/**
+ * Summarizes the older part of an already projected transcript: one summary
+ * turn replaces the old AI replies, while earlier user turns and the recent
+ * tail stay word for word. The input is read-only; only the returned wire
+ * holds the summary. Null when nothing can be summarized safely: tool calls
+ * and their results need an exact archive, which this summary does not keep.
  */
 export async function compactHistory(
   messages: FlujoChatMessage[],
@@ -652,36 +513,18 @@ export async function compactHistory(
   const now = deps.now ?? Date.now;
   const uuid = deps.uuid ?? (() => crypto.randomUUID());
 
-  const candidate = opts.reusableArtifact;
-  const compatibleArtifact = candidate?.schemaVersion === 1 && candidate.conversationId === opts.conversationId
-    && candidate.nodeId === opts.nodeId && candidate.projectionDigest === opts.projectionDigest
-    && candidate.policyVersion === opts.policyVersion && candidate.modelId === opts.modelId
-    ? candidate : undefined;
-  const split = selectCompactionSplit(messages, opts.keepTokens, compatibleArtifact, opts.pinToArtifact);
-  const requestDigest = currentRequestDigest(messages);
+  const split = splitHistoryForCompaction(messages, opts.keepTokens);
   if (split.toSummarize.length === 0 || split.toSummarize.every(message => message.role === 'user')) {
     log.debug('compactHistory: nothing old enough to summarize; no-op');
     return null;
   }
-  // Incomplete call groups must remain on the original wire. A narrative
-  // summary cannot supply a missing result or stand in for pending execution.
-  const completed = new Set(split.toSummarize.filter(message => message.role === 'tool')
-    .map(message => (message as FlujoChatMessage & { tool_call_id?: string }).tool_call_id));
-  if (split.toSummarize.some(message => message.role === 'assistant'
-    && message.tool_calls?.some(call => !completed.has(call.id)))) return null;
-  let summarizedMessageIds = split.toSummarize.filter(message => message.role !== 'user')
-    .map(message => message.id).filter((id): id is string => Boolean(id));
-  let retainedOld = retainedOldMessages(messages, split);
-  const retainedUserBound = (opts.inputBudgetTokens ?? Infinity) * RETAINED_USER_SHARE;
-  const selectUserInstructions = estimateTokens(retainedOld) > retainedUserBound;
-  // The model may add user turns to keep, but cannot drop these.
-  const requiredUserIds = selectUserInstructions ? requiredInstructionIds(split.protectedMessages) : new Set<string>();
-  if (selectUserInstructions && !chooseRetainedUserIds(split, requiredUserIds, [], retainedUserBound)) {
-    log.warn('compactHistory: required user instructions exceed the retained-turn bound; keeping the canonical wire');
+  if (split.toSummarize.some(message => message.role === 'tool' || (message.role === 'assistant' && message.tool_calls?.length))) {
     return null;
   }
-  const recoveryBlockChars = opts.inputBudgetTokens ? Math.min(8192, Math.floor(opts.inputBudgetTokens * 0.2)) : Infinity;
-  const receipts = executionReceiptBlock(split.toSummarize, recoveryBlockChars);
+  const summarizedMessageIds = split.toSummarize.filter(message => message.role !== 'user')
+    .map(message => message.id).filter((id): id is string => Boolean(id));
+  const retainedOld = retainedOldMessages(messages, split);
+  const receipts = executionReceiptBlock(split.toSummarize);
   const leadingSystem = split.leadingSystem.some(message => message.content === SUMMARY_AUTHORITY_INSTRUCTION)
     ? split.leadingSystem
     : [...split.leadingSystem, {
@@ -690,315 +533,42 @@ export async function compactHistory(
     } as FlujoChatMessage];
   let incompleteObservations = false;
   const observations = buildStructuredObservationBlock(split.toSummarize, isCompactionSummary,
-    () => { incompleteObservations = true; },
-    opts.inputBudgetTokens ? Math.floor(opts.inputBudgetTokens * 0.4) : undefined);
-  const requiresArchive = selectUserInstructions || incompleteObservations || split.toSummarize.some(message => message.role === 'tool');
+    () => { incompleteObservations = true; });
+  if (incompleteObservations) return null;
 
-  const reusable = opts.reusableArtifact;
-  const protectedSourceIds = new Set(split.protectedMessages.map(message => message.id));
-  if (
-    reusable && (!selectUserInstructions || (Array.isArray(reusable.protectedUserIds)
-      && reusable.protectedUserIds.every(id => protectedSourceIds.has(id)))) &&
-    reusable.schemaVersion === 1 &&
-    reusable.conversationId === opts.conversationId &&
-    reusable.nodeId === opts.nodeId &&
-    reusable.sourceDigest === opts.sourceDigest &&
-    reusable.projectionDigest === opts.projectionDigest &&
-    reusable.policyVersion === opts.policyVersion &&
-    reusable.modelId === opts.modelId &&
-    reusable.sourceStartId === split.toSummarize[0]?.id &&
-    reusable.sourceEndId === split.toSummarize.at(-1)?.id &&
-    reusable.sourceMessageCount === split.toSummarize.length
-    && summaryArtifactValid(reusable)
-    && validateSourceObservationBlock(reusable.summaryText, observations)
-    && receiptBlockMatches(reusable.summaryText, receipts)
-    && (!requiresArchive || (typeof reusable.summaryResourceUri === 'string'
-      && reusable.summaryResourceUri.startsWith(RUN_RESOURCE_SCHEME)
-      && reusable.summaryText.includes(reusable.summaryResourceUri)))
-  ) {
-    if (selectUserInstructions) {
-      const retained = new Set(chooseRetainedUserIds(split, requiredUserIds, reusable.protectedUserIds ?? [], retainedUserBound));
-      retainedOld = retainedOld.filter(message => message.role !== 'user' || retained.has(message.id));
-      summarizedMessageIds = split.toSummarize.filter(message => message.role !== 'user' || !retained.has(message.id))
-        .map(message => message.id);
-    }
-    const summaryMessage = summaryTurn(reusable.artifactId, reusable.summaryText, reusable.createdAt,
-      opts.nodeId, reusable.anthropicCompaction);
-    return {
-      wireMessages: withArchivedInstructionBoundary(selectUserInstructions, reusable.summaryResourceUri, withCurrentRequestBoundary(messages, [
-        ...leadingSystem,
-        summaryMessage,
-        ...retainedOld,
-        ...split.toKeep,
-      ], opts.nodeId, now()), now()),
-      artifact: reusable.requestDigest === requestDigest ? reusable : { ...reusable, requestDigest },
-      summarizedMessageIds,
-    };
-  }
-
-  if (requiresArchive && !deps.writeAnchor && !deps.writeSummaryRange) return null;
-
-  let summaryBody = '';
-  let summaryRanges: SummaryRange[] | undefined;
-  let hierarchyUri: string | undefined;
-  const protectedIds = new Set<string>();
-  const narrativeLimit = opts.inputBudgetTokens ? Math.max(512, Math.min(8000, Math.floor(opts.inputBudgetTokens / 8))) : 12000;
-  let native: AnthropicCompactionRecord | undefined;
-  if (deps.summarizeNatively) {
-    // "Compact again": an earlier signed summary of the same prefix opens the
-    // request, and the new block replaces it and everything after it.
-    const nativeEnd = compatibleArtifact?.anthropicCompaction && compatibleArtifact.sourceEndId
-      ? split.toSummarize.findIndex(message => message.id === compatibleArtifact.sourceEndId) : -1;
-    const extendsPrevious = nativeEnd >= 0 && nativeEnd < split.toSummarize.length - 1
-      && digestProjectedMessages([...split.leadingSystem, ...split.toSummarize.slice(0, nativeEnd + 1)]) === compatibleArtifact!.sourceDigest
-      && summaryArtifactValid(compatibleArtifact!);
-    const request = extendsPrevious
-      ? [summaryTurn(compatibleArtifact!.artifactId, compatibleArtifact!.summaryText, compatibleArtifact!.createdAt,
-        opts.nodeId, compatibleArtifact!.anthropicCompaction), ...split.toSummarize.slice(nativeEnd + 1)]
-      : split.toSummarize;
-    try {
-      const record = await deps.summarizeNatively([...split.leadingSystem, ...request], nativeCompactionInstructions(narrativeLimit));
-      if (record && validateNativeSummary(record.block.content)) native = record;
-      else if (record) log.warn('compactHistory: native summary failed validation; using FLUJO\'s own summarizer');
-    } catch (error) {
-      if ((error as { code?: string })?.code === 'flow_execution_authority_lost'
-        || (error as { name?: string })?.name === 'AbortError') throw error;
-      log.warn('compactHistory: native summary failed; using FLUJO\'s own summarizer', error);
-    }
-  }
-  if (native) {
-    summaryBody = native.block.content;
-    // Every old user turn is eligible; required ones stay, the newest others fill the bound.
-    if (selectUserInstructions) split.protectedMessages.forEach(message => protectedIds.add(message.id));
-  } else try {
-    let unsummarized = split.toSummarize;
-    let previousSummary = split.previousSummary;
-    const priorEnd = compatibleArtifact?.sourceEndId
-      ? split.toSummarize.findIndex(message => message.id === compatibleArtifact.sourceEndId) : -1;
-    if (compatibleArtifact && priorEnd >= 0
-      && (!selectUserInstructions || Array.isArray(compatibleArtifact.protectedUserIds))
-      && (!deps.writeSummaryRange || Array.isArray(compatibleArtifact.summaryRanges))
-      && digestProjectedMessages([...split.leadingSystem, ...split.toSummarize.slice(0, priorEnd + 1)]) === compatibleArtifact.sourceDigest
-      && summaryArtifactValid(compatibleArtifact)) {
-      unsummarized = split.toSummarize.slice(priorEnd + 1);
-      previousSummary = compatibleArtifact.summaryText.slice(COMPACTION_SUMMARY_MARKER.length).trim();
-      summaryRanges = compatibleArtifact.summaryRanges;
-      const sourceUserIds = new Set(split.protectedMessages.map(message => message.id));
-      for (const id of compatibleArtifact.protectedUserIds ?? []) {
-        if (!sourceUserIds.has(id)) return null;
-        protectedIds.add(id);
-      }
-    }
-    const mapForLlm = (chunk: FlujoChatMessage[]): FlujoChatMessage[] => {
-      if (!opts.maskedById?.size) return chunk;
-      return chunk.map(message => (message.id ? opts.maskedById!.get(message.id) ?? message : message));
-    };
-    const measureForChunking = opts.maskedById?.size
-      ? (message: FlujoChatMessage) => estimateMessageTokens(message.id ? opts.maskedById!.get(message.id) ?? message : message)
-      : estimateMessageTokens;
-    const chunks = opts.inputBudgetTokens
-      ? splitSummaryInput(unsummarized, Math.max(1, Math.floor(opts.inputBudgetTokens * 0.65)
-        - Math.min(4096, Math.floor(opts.inputBudgetTokens * 0.1))), measureForChunking)
-      : [unsummarized];
-    if (!chunks) return null;
-    // Only narrative is passed forward. Exact observations/receipts are rebuilt
-    // from the full immutable source below, avoiding duplicate growing footers.
-    summaryBody = (previousSummary ?? '').split('\n\n## Recorded Source Observations')[0]
-      .split('\n\n## Preserved Resources')[0].split('\n\n## Execution Receipts')[0]
-      .split('\n\n_(Earlier turns compacted;')[0];
-    const summarizeChunk = async (chunk: FlujoChatMessage[], leaf: boolean, previous?: string): Promise<string> => {
-      const prompt = buildCompactionPrompt({ previousSummary: previous });
-      const maxCharacters = narrativeLimit;
-      let failure: unknown;
-      let retryHint = '';
-      // These are read-only internal calls. Retry a malformed/incomplete answer
-      // locally, before it can abandon an otherwise valid large-history tree.
-      // No failed answer or partially selected identities enters durable state.
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          let raw = (await deps.summarize(chunk, { ...prompt,
-            system: prompt.system + `\nThe narrative must be at most ${Math.floor(maxCharacters)} characters.`
-              + (attempt ? `\nThe preceding attempt failed validation: ${retryHint || 'Produce a fresh complete answer using exactly the requested headings and valid JSON when requested.'} Do not enumerate completed one-off requests.` : ''),
-            selectUserInstructions: leaf && selectUserInstructions, mergingRanges: !leaf }))?.trim() ?? '';
-          let selectedIds: string[] = [];
-          if (leaf && selectUserInstructions) {
-            // Only exact source user turns can become retained instructions. The
-            // model selects identities; it cannot synthesize user/system authority.
-            const selected = extractStructuredSummaryJson(raw);
-            if (!selected) {
-              retryHint = 'Return ONLY a valid JSON object with "summary" (string) and "protectedUserIds" (string array), with no markdown fences.';
-              throw new Error('Invalid instruction selection');
-            }
-            const sourceUsers = new Set(chunk.filter(message => message.role === 'user').map(message => message.id));
-            if (selected.protectedUserIds.some(id => !sourceUsers.has(id))) {
-              retryHint = 'Every ID in protectedUserIds must be an exact user message ID from the provided transcript.';
-              throw new Error('Unknown instruction identity');
-            }
-            selectedIds = selected.protectedUserIds;
-            raw = selected.summary;
-          }
-          let body = normalizeCompactionNarrative(raw);
-          let diagnosis = diagnoseSummaryValidationFailure(body, maxCharacters);
-          if (diagnosis?.code === 'too-long') {
-            const trimmed = trimValidNarrativeToLimit(body, maxCharacters);
-            if (trimmed) {
-              body = trimmed;
-              diagnosis = null;
-            }
-          }
-          if (diagnosis || !validateCompactionSummary(body) || forgesRuntimeRecords(body)) {
-            retryHint = diagnosis?.retryHint ?? 'Use exactly the five requested headings without code fences or runtime record headers.';
-            log.warn('compactHistory: chunk summary attempt failed validation', {
-              attempt: attempt + 1,
-              leaf,
-              reason: diagnosis?.code ?? 'invalid-summary',
-              length: body.length,
-              maxCharacters,
-            });
-            throw new Error(`Invalid range summary (${diagnosis?.code ?? 'validation'})`);
-          }
-          for (const id of selectedIds) protectedIds.add(id);
-          return body;
-        } catch (error) {
-          // Lost execution authority/cancellation is not a summarizer formatting
-          // failure and must never start another provider request.
-          if ((error as { code?: string })?.code === 'flow_execution_authority_lost'
-            || (error as { name?: string })?.name === 'AbortError') throw error;
-          failure = error;
-        }
-      }
-      throw failure;
-    };
-    if (deps.writeSummaryRange && opts.inputBudgetTokens) {
-      const readCachedRange = !selectUserInstructions && deps.readCachedSummaryRange
-        ? async (digest: string, level: number) => {
-            const cached = await deps.readCachedSummaryRange!(digest, level);
-            if (!cached) return undefined;
-            const normalized = normalizeCompactionNarrative(cached.summaryText);
-            if (!normalized || normalized.length > narrativeLimit || !validateCompactionSummary(normalized) || forgesRuntimeRecords(normalized)) {
-              return undefined;
-            }
-            return normalized === cached.summaryText ? cached : { ...cached, summaryText: normalized };
-          }
-        : undefined;
-      const hierarchy = await appendSummaryRanges({
-        previous: summaryRanges ?? [],
-        chunks,
-        inputBudget: Math.floor(opts.inputBudgetTokens * 0.65),
-        summarize: summarizeChunk,
-        persist: deps.writeSummaryRange,
-        readCachedRange,
-        prepareForSummarize: opts.maskedById?.size ? mapForLlm : undefined,
-        concurrency: selectUserInstructions ? 1 : opts.concurrency,
-      });
-      summaryBody = hierarchy.summaryText;
-      summaryRanges = hierarchy.ranges;
-      hierarchyUri = hierarchy.resourceUri;
-    } else {
-      for (const chunk of chunks) summaryBody = await summarizeChunk(mapForLlm(chunk), true, summaryBody);
-    }
+  // Only narrative is passed forward. Exact observations and receipts are
+  // rebuilt from the source below, so their footers never grow.
+  const previousNarrative = (split.previousSummary ?? '').split('\n\n## Recorded Source Observations')[0]
+    .split('\n\n## Preserved Resources')[0].split('\n\n## Execution Receipts')[0]
+    .split('\n\n_(Earlier turns compacted;')[0];
+  let summaryBody: string;
+  try {
+    summaryBody = await summarizeNarrative(split.toSummarize, previousNarrative, deps);
   } catch (error) {
     log.warn('compactHistory: summarization model call failed; falling back (no mutation)', error);
     return null;
   }
-  let retainedUserIds: string[] | undefined;
-  if (selectUserInstructions) {
-    retainedUserIds = chooseRetainedUserIds(split, requiredUserIds, protectedIds, retainedUserBound) ?? undefined;
-    if (!retainedUserIds) return null;
-    const retained = new Set(retainedUserIds);
-    retainedOld = retainedOld.filter(message => message.role !== 'user' || retained.has(message.id));
-    summarizedMessageIds = split.toSummarize.filter(message => message.role !== 'user' || !retained.has(message.id))
-      .map(message => message.id);
-  }
-  if (native ? !validateNativeSummary(summaryBody)
-    : !summaryBody || !validateCompactionSummary(summaryBody) || forgesRuntimeRecords(summaryBody)) {
-    log.warn('compactHistory: incomplete summary returned; falling back (no mutation)');
-    return null;
-  }
 
   // Preserve dereferenceable resource URIs from the summarized slice.
-  summaryBody = preserveResourceUris(summaryBody, split.toSummarize, recoveryBlockChars);
-  summaryBody += observations + receipts;
-  // Validate achieved reduction after exact instruction/receipt restoration,
-  // before writing an artifact. Refuse a cosmetic summary that makes the wire
-  // larger and amplifies memory/transport pressure.
-  if (estimateTokens(withCurrentRequestBoundary(messages, [
-    ...leadingSystem,
-    { id: 'summary', role: 'assistant', content: COMPACTION_SUMMARY_MARKER + '\n\n' + summaryBody,
-      timestamp: now() } as FlujoChatMessage,
-    ...retainedOld,
-    ...split.toKeep,
-  ], opts.nodeId, now())) >= estimateTokens(messages)) return null;
-
-  const artifactId = uuid();
-  // The artifact payload is the complete projected source, including canonical
-  // identity and metadata. It is diagnostic/reusable wire state, never a backup
-  // that is allowed to replace canonical history.
-  let anchorUri: string | undefined = hierarchyUri;
-  if (!anchorUri && deps.writeAnchor) {
-    try {
-      anchorUri = await deps.writeAnchor(split.toSummarize, {
-        artifactId,
-        sourceDigest: opts.sourceDigest,
-        projectionDigest: opts.projectionDigest,
-      });
-    } catch (error) {
-      log.warn('compactHistory: failed to persist wire artifact; retaining canonical wire', error);
-      return null;
-    }
-    if (!anchorUri) return null;
-  }
-  // Dropping tool observations requires an exact archived source, even when
-  // the summarizer returned plausible prose. Repeating mutable observations
-  // is not a valid replacement for recovering the original result.
-  if (!anchorUri && split.toSummarize.some(message => message.role === 'tool')) return null;
-
-  const anchorLine = anchorUri
-    ? `\n\n_(Earlier turns compacted; full pre-summary history preserved at ${anchorUri}.)_`
-    : '';
-
-  const summaryMessage = summaryTurn(uuid(), `${COMPACTION_SUMMARY_MARKER}\n\n${summaryBody}${anchorLine}`, now(),
-    opts.nodeId, native);
-
-  const wireMessages = withArchivedInstructionBoundary(selectUserInstructions, anchorUri, withCurrentRequestBoundary(messages, [
+  summaryBody = preserveResourceUris(summaryBody, split.toSummarize) + observations + receipts;
+  const summaryText = `${COMPACTION_SUMMARY_MARKER}\n\n${summaryBody}`;
+  const summaryMessage = {
+    id: uuid(), role: 'assistant', content: summaryText, timestamp: now(),
+    ...(opts.nodeId !== undefined ? { processNodeId: opts.nodeId } : {}),
+  } as FlujoChatMessage;
+  const wireMessages = withCurrentRequestBoundary(messages, [
     ...leadingSystem,
     summaryMessage,
     ...retainedOld,
     ...split.toKeep,
-  ], opts.nodeId, now()), now());
+  ], opts.nodeId, now());
+  // Refuse a cosmetic summary that makes the wire larger.
   if (estimateTokens(wireMessages) >= estimateTokens(messages)) return null;
-  const artifact: WireSummaryArtifact = {
-    artifactId,
-    conversationId: opts.conversationId,
-    nodeId: opts.nodeId,
-    sourceStartId: split.toSummarize[0]?.id,
-    sourceEndId: split.toSummarize.at(-1)?.id,
-    sourceMessageCount: split.toSummarize.length,
-    sourceDigest: opts.sourceDigest,
-    requestDigest,
-    projectionDigest: opts.projectionDigest,
-    summaryText: String(summaryMessage.content ?? ''),
-    summaryResourceUri: anchorUri,
-    ...(retainedUserIds ? { protectedUserIds: retainedUserIds } : {}),
-    ...(summaryRanges && !native ? { summaryRanges } : {}),
-    ...(native ? { anthropicCompaction: native } : {}),
-    policyVersion: opts.policyVersion,
-    modelId: opts.modelId,
-    schemaVersion: 1,
-    createdAt: now(),
-  };
 
-  log.info('compactHistory: built wire summary artifact', {
-    native: Boolean(native),
+  log.info('compactHistory: built wire summary', {
     summarized: split.toSummarize.length,
     kept: split.toKeep.length,
     updatedPrevious: Boolean(split.previousSummary),
-    anchorUri: anchorUri ?? null,
   });
-
-  return {
-    wireMessages,
-    artifact,
-    summarizedMessageIds,
-  };
+  return { wireMessages, summaryText, summarizedMessageIds };
 }

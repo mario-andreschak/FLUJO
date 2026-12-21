@@ -54,22 +54,16 @@ export interface ContextCompactionDiagnostic {
   events: ContextCompactionEvent[];
 }
 
-/** What a "/compact" right now would summarize and keep (#1225). */
+/** What a "/compact" right now would fold into the conversation checkpoint and keep (#1225, #1877). */
 export interface ManualCompactionPreview {
-  /** Rough size of the saved chat, using the same estimate as compaction. */
+  /** Rough size of the saved chat, in tokens. */
   estimatedTokens: number;
-  /** Recent part that always stays word for word. */
-  keepTokens: number;
-  /** Older AI replies and tool results that the summary replaces. */
+  /** Older messages, the person's included, that the fold adds to the summary. */
   summarizedMessages: number;
   /** Recent messages that stay word for word. */
   keptRecentMessages: number;
-  /** Older messages from the person, which stay word for word while they fit. */
-  keptEarlierUserMessages: number;
-  /** Older messages from the person that hold a rule or correction; these always stay. */
+  /** Messages from the person that set a lasting rule; the checkpoint keeps them word for word. */
   standingInstructions: number;
-  /** False when the older messages from the person are too long to all stay word for word. */
-  earlierUserMessagesFit: boolean;
 }
 
 /** Answer of POST /v1/chat/conversations/{id}/compact. Summaries cannot be switched off (#1449). */

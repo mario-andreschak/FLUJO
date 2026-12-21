@@ -211,17 +211,3 @@ export function buildStructuredObservationBlock(
     + 'Use the latest observation for the same subject and original user corrections, rather than a superseded reply or a summary paraphrase.\n'
     + records.join('\n') + (incomplete ? '\n' + OMITTED : '');
 }
-
-/** A matching digest is not proof that the retained field/provenance block is
- * complete. Reconstruct it from the actual source before trusting cache data. */
-export function validateSourceObservationBlock(summary: string, expected: string): boolean {
-  const marker = '\n\n' + STRUCTURED_OBSERVATIONS_HEADING + '\n';
-  const start = summary.indexOf(marker);
-  if (!expected) return start < 0;
-  if (start < 0 || summary.indexOf(marker, start + marker.length) >= 0) return false;
-  const next = summary.indexOf('\n\n## ', start + marker.length);
-  // The archive pointer belongs to the summary suffix, not the evidence block.
-  const anchor = summary.indexOf('\n\n_(Earlier turns compacted;', start + marker.length);
-  const ends = [next, anchor].filter(index => index >= 0);
-  return summary.slice(start, ends.length ? Math.min(...ends) : undefined) === expected;
-}

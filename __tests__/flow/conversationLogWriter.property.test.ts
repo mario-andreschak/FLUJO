@@ -14,7 +14,7 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { withConversationLogWriter } from '@/backend/execution/flow/conversationPublicationIO';
 import { getConversationPublicationDiagnostics, publishConversation } from '@/backend/execution/flow/conversationPublication';
 

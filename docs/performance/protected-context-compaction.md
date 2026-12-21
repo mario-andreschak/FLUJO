@@ -1,5 +1,10 @@
 # Protected context compaction
 
+> Since #1877 every request is built from turn checkpoints
+> ([design](../architecture/turn-context.md)). The projection summarizer, its
+> summary cache and Anthropic's native summary described below were removed;
+> this page records how they worked and what they measured.
+
 This batch implements the generic instruction, receipt and recovery work in
 [#1091](https://github.com/mario-andreschak/FLUJO/issues/1091), alongside the
 disposable summary-cache portion of
