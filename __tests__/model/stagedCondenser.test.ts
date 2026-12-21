@@ -22,6 +22,11 @@ import { appendSummaryRanges, type SummaryRangePayload } from '@/backend/executi
 import { digestProjectedMessages } from '@/backend/execution/flow/compaction/digest';
 import type { SummaryRange } from '@/backend/execution/flow/compaction/types';
 import { compactWireProjection } from '@/backend/execution/flow/handlers/wireCompaction';
+import { toApiMessages } from '@/backend/execution/flow/buildNodeContext';
+import {
+  ANTIGRAVITY_TARGET_INPUT_CHARS,
+  estimateAntigravityInputCharacters,
+} from '@/backend/services/model/adapters/antigravityInputCompaction';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 
@@ -455,6 +460,41 @@ describe('Stage 1 -> Stage 2 -> Stage 3 end-to-end wireCompaction orchestration'
     expect(result!.event.kind).toBe('content-truncation');
     expect(result!.wireMessages.at(-1)?.content).toBe('commit and pr');
     expect(result!.wireMessages.some(m => typeof m.content === 'string' && m.content.startsWith(OBSERVATION_MASK_MARKER))).toBe(true);
+  }, 30_000);
+
+  it('compacts an Antigravity history before it outgrows one agy prompt, even far below a 1M-token window', async () => {
+    seed('wire-agy-prompt-cap');
+    const history: FlujoChatMessage[] = [user('You are ui-builder. Claim work from the board.')];
+    for (let i = 0; i < 60; i++) {
+      const id = `agy-${i}`;
+      history.push(
+        toolCall(id, 'call_mcp_tool', JSON.stringify({ tool: 'read_file', path: `src/ui${i}.tsx` })),
+        toolResult(id, `// ui${i}.tsx\n` + 'export const row = "0123456789";\n'.repeat(160)),
+      );
+    }
+    history.push(assistant('Submitted issue-1760 for review.'), user('You were woken up: claim issue-1770.'));
+    const characters = JSON.stringify(history).length;
+    expect(characters).toBeGreaterThan(ANTIGRAVITY_TARGET_INPUT_CHARS);
+    expect(characters).toBeLessThan(1_000_000);
+    const agy = { id: 'model-1', name: 'gemini-neon', provider: 'antigravity-cli' as const, adapter: 'antigravity-cli' as const, contextWindow: 1_000_000 };
+    const generateCompletion = jest.fn();
+
+    const result = await compactWireProjection(
+      { generateCompletion, isConversationCancelled: () => false },
+      history, 'wire-agy-prompt-cap', 'chat-node', 'full-history', agy,
+    );
+
+    expect(result).not.toBeNull();
+    expect(result!.wireMessages.at(-1)?.content).toBe('You were woken up: claim issue-1770.');
+    expect(estimateAntigravityInputCharacters(toApiMessages(result!.wireMessages))).toBeLessThan(ANTIGRAVITY_TARGET_INPUT_CHARS);
+
+    const sameHistoryOtherRoute = await compactWireProjection(
+      { generateCompletion, isConversationCancelled: () => false },
+      history, 'wire-agy-prompt-cap', 'chat-node', 'full-history',
+      { ...agy, provider: 'openrouter', adapter: 'openai' },
+    );
+    expect(sameHistoryOtherRoute).toBeNull();
+    getConversationStates().delete('wire-agy-prompt-cap');
   }, 30_000);
 
   it('degrades gracefully to Stage 1 observation-masked wire when Stage 2 LLM summarization fails', async () => {
