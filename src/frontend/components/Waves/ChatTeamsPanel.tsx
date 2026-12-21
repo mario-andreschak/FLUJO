@@ -17,17 +17,25 @@ const WORKING_REFRESH_MS = 5_000;
 export default function ChatTeamsPanel() {
   const { t } = useI18n();
   const [teams, setTeams] = useState<UltrateamView[] | null>(null);
+  const [localOnly, setLocalOnly] = useState(false);
   const load = useCallback(() => Promise.resolve().then(() => fetch('/api/ultrateam', { cache: 'no-store' }))
-    .then(async (response) => { if (response?.ok) setTeams(((await response.json()) as { teams: UltrateamView[] }).teams); })
+    .then(async (response) => {
+      if (response?.status === 403) { setLocalOnly(true); return; }
+      if (response?.ok) {
+        setLocalOnly(false);
+        setTeams(((await response.json()) as { teams: UltrateamView[] }).teams);
+      }
+    })
     .catch(() => undefined), []);
   useEffect(() => { void load(); }, [load]);
   const working = Boolean(teams?.some((team) => team.status === 'working'));
-  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, working ? WORKING_REFRESH_MS : 30_000);
+  useInterval(() => { if (document.visibilityState === 'visible') void load(); }, localOnly ? null : (working ? WORKING_REFRESH_MS : 30_000));
 
   return (
     <Box data-testid="factory-chat-teams" sx={{ mb: 2 }}>
       <Typography variant="h6" sx={{ mb: 1 }}>{t('ultrateam.waves.title')}</Typography>
-      {teams && teams.length === 0 && <Typography color="text.secondary">{t('ultrateam.waves.none')}</Typography>}
+      {localOnly && <Typography color="text.secondary">{t('ultrateam.waves.localOnly')}</Typography>}
+      {!localOnly && teams && teams.length === 0 && <Typography color="text.secondary">{t('ultrateam.waves.none')}</Typography>}
       <Stack spacing={1}>
         {(teams ?? []).slice().reverse().map((team) => {
           const count = (column: string) => team.tasks.filter((task) => task.column === column).length;
