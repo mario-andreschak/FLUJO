@@ -1,6 +1,7 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
-import { classifyStandingInstruction, userText } from '../compaction/standingInstructions';
+import { classifyStandingInstruction, prohibitsOrPermits, userText } from '../compaction/standingInstructions';
+import type { StandingRule } from './checkpoint';
 
 /** A turn starts at each top-level user message: a person's message or a wake-up. */
 export function isTurnStart(message: FlujoChatMessage): boolean {
@@ -88,17 +89,28 @@ export function stepReceipt(step: readonly FlujoChatMessage[]): string[] {
   });
 }
 
-/** User messages that set lasting rules, newest last, each text once. */
-export function ruleCandidates(messages: readonly FlujoChatMessage[]): Array<{ id: string; text: string }> {
+/** The same rule however it is cased or punctuated. */
+export function ruleKey(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+/** A standing rule, marked when it forbids or allows something. */
+export function standingRule(id: string, text: string): StandingRule {
+  return { id, text, ...(prohibitsOrPermits(text) ? { prohibitsOrPermits: true as const } : {}) };
+}
+
+/** User messages that set lasting rules, newest last, each rule once. */
+export function ruleCandidates(messages: readonly FlujoChatMessage[]): StandingRule[] {
   const seen = new Set<string>();
-  const rules: Array<{ id: string; text: string }> = [];
+  const rules: StandingRule[] = [];
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
     if (!isTurnStart(message) || !classifyStandingInstruction(message)) continue;
     const text = clip(oneLine(messageText(message)), 4_000, 'the archive');
-    if (!text || seen.has(text)) continue;
-    seen.add(text);
-    rules.push({ id: message.id, text });
+    const key = ruleKey(text);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    rules.push(standingRule(message.id, text));
   }
   return rules.reverse();
 }

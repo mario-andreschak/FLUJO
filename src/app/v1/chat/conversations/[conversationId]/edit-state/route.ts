@@ -7,6 +7,7 @@ import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { checkpointsAfterEdit } from '@/backend/execution/flow/context/checkpoint';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { StorageKey } from '@/shared/types/storage';
@@ -77,6 +78,7 @@ async function PATCH_handler(
         return NextResponse.json({ error: `Message ${body.messageId} not found` }, { status: 404 });
       }
       message.content = body.content;
+      sharedState.contextCheckpoints = checkpointsAfterEdit(sharedState.contextCheckpoints, sharedState.messages, message.id);
       applied = true;
       // Record the edit in the append-only conversation log: the projection
       // upserts by message id, so the edited copy replaces the original in place.

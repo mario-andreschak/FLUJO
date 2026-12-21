@@ -21,8 +21,13 @@
 >   Claude Haiku 5.5 on a seeded entry. It passed: 5 of 5 exact replies, 2
 >   writes and no repeat, one summary request per round, the checkpoint grew
 >   from 5 to 29 folded messages and the archive from 1 to 6 verified pieces;
->   16 calls, about 60,000 input and 7,200 output tokens. The results quoted
->   below were measured with the old chain.
+>   16 calls, about 60,000 input and 7,200 output tokens. Rerun the same day
+>   with #1905 (edited messages, archive catch-up, earliest rules kept): passed
+>   again, 5 of 5 exact replies, 2 writes and no repeat, the checkpoint grew
+>   from 5 to 29 folded messages and its standing rules from 1 to 5, and the
+>   archive from 1 to 6 verified pieces holding all 29; 16 calls, about 59,400
+>   input and 6,600 output tokens. The results quoted below were measured with
+>   the old chain.
 > - `scripts/codex-native-lifecycle-acceptance.mjs` never read the summary
 >   cache. Its resume-or-restart check is the one a checkpoint fold relies on,
 >   so it stays as it was.
@@ -35,8 +40,10 @@
 >   `validate-compaction-semantic-evidence.mjs` (a side-by-side test of the
 >   removed summarizer's variants). The sections below that run them describe
 >   old runs; those commands no longer exist. Editing a message that is already
->   folded, and a failed archive write during a fold, have no live check yet;
->   they are follow-ups on #1877.
+>   folded, a failed archive write during a fold and old standing rules in a
+>   long chat are checked by tests since #1905
+>   (`__tests__/chat/editStateFoldedMessage.test.ts`,
+>   `__tests__/model/turnContext.test.ts`), not by a live run.
 
 This batch implements the generic instruction, receipt and recovery work in
 [#1091](https://github.com/mario-andreschak/FLUJO/issues/1091), alongside the
