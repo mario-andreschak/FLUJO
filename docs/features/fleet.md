@@ -325,3 +325,54 @@ otherwise `desktop`.
   effort?, machineId?}`, `retire-member {name}`.
 - `GET /api/ultrateam/[teamId]/events?after=<cursor>&limit=<n>` pages the
   team's whole event history for the Messages and Graph tabs.
+
+### Owner routes the Fleet page calls (#1888)
+
+Every write sends `Content-Type: application/json` and `X-Flujo-Owner-Action: 1`
+(`assertOwnerWriteRequest`). Every failure answers `{ problem: FleetProblem }`
+(`FleetProblemAnswer`) with the status from `errors.ts`; the page shows the
+problem where it happened and never replaces it with its own words. The page
+keeps these paths in one place, `src/frontend/components/Fleet/api.ts`.
+
+| Route | Body | Answer | Built in |
+|---|---|---|---|
+| `GET /api/fleet` | | `FleetOverview` | #1883 |
+| `GET /api/fleet/events` | | Server-sent events (`event: fleet`, one `FleetEvent` per `data:`); the page reconnects with a growing pause (1 s … 30 s) and `?after=<last id>`, and reloads the overview after each reconnect | #1883 |
+| `POST /api/fleet/invites` | `FleetInviteRequest` (`{}`) | `FleetInvite` | #1883 |
+| `POST /api/fleet/links/preview` | `{ invite }` | `FleetLinkPreview` (the invite's four words before linking). Optional: without it (404) the page shows `inviteFingerprint` right after linking | #1883 |
+| `POST /api/fleet/links` | `FleetLinkRequest` | `FleetLinkResult` | #1883 |
+| `PATCH /api/fleet/links/[machineId]` | `FleetLinkPatch` | `{ link }` | #1883 |
+| `DELETE /api/fleet/links/[machineId]` | `{}` | `FleetUnlinkResult` (a cloud machine keeps running) | #1883 |
+| `PATCH /api/fleet/this` | `{ name }` | `FleetThisMachine` (renames this FLUJO) | #1883 |
+| `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for e.g. a chat) | `FleetOpenResult` | #1884 |
+| `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources` | #1884 |
+| `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` | #1887 |
+| `GET /api/fleet/machines` | | `FleetMachinesInfo` (sizes with cost hints, creations in progress) | #1885 |
+| `POST /api/fleet/machines` | `FleetCreateMachineRequest` | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds | #1885 |
+| `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` | `FleetMachineActionResult` | #1885 |
+| `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult` | #1887 |
+| `GET /api/fleet/accounts` | | `FleetAccountsInfo` | #1886 |
+| `POST /api/fleet/accounts` | `FleetAccountRequest` | `FleetAccountAnswer` | #1886 |
+| `POST /api/fleet/accounts/[accountId]/check` | `{}` | `FleetAccountAnswer` | #1886 |
+| `DELETE /api/fleet/accounts/[accountId]` | `{}` | `{ ok: true }` | #1886 |
+| `GET /api/fleet/accounts/modal-profile` | | `FleetModalProfileOffer` | #1886 |
+| `POST /api/fleet/accounts/modal-profile` | `{}` | `FleetAccountAnswer` | #1886 |
+| `PATCH /api/ultrateam/[teamId]` | `{ action }` | the team (teams on this machine) | existing |
+| `POST /api/fleet/swarms/[swarmId]/action` | `FleetSwarmActionRequest` | `{ ok: true }` (swarms on other machines, FACTORY fleets) | #1889 |
+
+The page reads these answers through `src/frontend/components/Fleet/routeShapes.ts`,
+which keeps every field a route may leave out optional, so a FLUJO one
+version older or newer still renders.
+
+### The Fleet page (#1888)
+
+- `src/app/fleet/page.tsx` renders `src/frontend/components/Fleet`. Its words
+  live in `src/frontend/i18n/catalogs/fleet.ts` (7 languages).
+- The map is a Canvas 2D drawing (`FleetMap.tsx`); every position, ring, hit
+  test and camera move is a pure function in `layout.ts`. Beside it, a list of
+  machines, swarms and agents (buttons with the plain names) mirrors the map
+  for screen readers, keyboards and the test driver.
+- With nothing linked yet the page opens on three choices: invite a machine,
+  link another FLUJO, start a cloud FLUJO.
+- Opening a team on this machine uses the team view from #1889 through
+  `Fleet/teamView.ts`; until that view exists, "Open team" opens its chat.
