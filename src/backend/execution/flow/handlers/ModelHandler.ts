@@ -87,7 +87,8 @@ import { buildRunResourceMarkers, isContextOverflowError } from './contextWindow
 import { extractProviderErrorDetails, shapeCompletionError } from './providerErrorShape';
 import type { GenerateCompletionOptions } from './modelCompletionContract';
 import { contextCompactionStatus } from '@/shared/types/contextCompaction';
-import { applyWireCompactionResult, compactWireProjection, probeCliSessionResume } from './wireCompaction';
+import { applyWireCompactionResult, probeCliSessionResume } from './wireCompaction';
+import { buildWireContext } from '../context/wireContext';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
 import { createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
@@ -109,7 +110,7 @@ const log = createLogger('backend/flow/execution/handlers/ModelHandler'
 // so polling is cheap; 250ms keeps Stop feeling immediate.
 const CANCEL_POLL_MS = 250;
 
-type WireCompactionArgs = Parameters<typeof compactWireProjection> extends [unknown, ...infer Rest] ? Rest : never;
+type WireContextArgs = Parameters<typeof buildWireContext> extends [unknown, ...infer Rest] ? Rest : never;
 
 export class ModelHandler {
   /** MCP Apps (#97): the `ui://` resource a tool links to. See resolveToolUiLink in toolCallProcessing.ts. */
@@ -201,11 +202,11 @@ export class ModelHandler {
     });
   }
 
-  /** Summarizing compaction of the provider wire. See wireCompaction.ts. */
-  private static maybeCompactWire(
-    ...args: WireCompactionArgs
-  ): ReturnType<typeof compactWireProjection> {
-    return compactWireProjection({
+  /** The request for one step, from the conversation's turn checkpoint. See context/wireContext.ts. */
+  private static buildWireContext(
+    ...args: WireContextArgs
+  ): ReturnType<typeof buildWireContext> {
+    return buildWireContext({
       generateCompletion: (...completion) => ModelHandler.generateCompletion(...completion),
       isConversationCancelled: conversationId => ModelHandler.isConversationCancelled(conversationId),
     }, ...args);
@@ -248,7 +249,7 @@ export class ModelHandler {
       technicalName: modelTechnicalName, maxTurns: modelMaxTurns, maxTokens: modelMaxTokens, reasoningEffort: modelReasoningEffort,
       isFallbackPolicy: modelIsFallbackPolicy, adapter: modelAdapter, contextWindow: modelContextWindow,
       compactionThreshold: modelCompactionThreshold, compactionThresholdPercent: modelCompactionThresholdPercent,
-      provider: modelCompactionProvider, summaryParameters: modelSummaryParameters,
+      provider: modelCompactionProvider,
     } = await loadCallModelFacts(modelId, input);
     if (!input.nativeOriginalHost && (input.personaAttribution || input.executionExtensionContext)) {
       input = { ...input, nativeOriginalHost: await createProcessNativeOriginalHost({ authority: input.executionAuthority,
@@ -365,22 +366,17 @@ export class ModelHandler {
       ? await buildRunResourceMarkers(conversationId)
       : undefined;
 
-    // Summarization is applied after ProcessNode's node/output/input projection
-    // and handoff filtering. The result exists only on the provider wire; the
-    // canonical `messages` array remains the base for returned/persisted output.
+    // The request is built after ProcessNode's projection and handoff filtering. It exists only on
+    // the provider wire; the canonical `messages` array remains the base for returned/persisted output.
     const projectedMessages = stripHandoffPlumbing(wireMessages ?? messages);
-    const { antigravityMayResume, claudeMayResume, cliSessionMayResume } = await probeCliSessionResume({
-      sessionResume, conversationId, nodeId, modelAdapter, projectedMessages, codexSession,
-    });
     const onSessionEvent = live.modelStatusSink({ nodeId, nodeName }, shouldAbort);
-    const compaction = (input.executionExtensionContext || cliSessionMayResume) ? undefined : await ModelHandler.maybeCompactWire(
+    const compaction = input.executionExtensionContext ? undefined : await ModelHandler.buildWireContext(
       projectedMessages,
       conversationId,
       nodeId,
       wireMessages ? 'node-projected' : 'full-history',
       { id: modelId, name: modelTechnicalName, provider: modelCompactionProvider, adapter: modelAdapter, contextWindow: modelContextWindow,
-        compactionThreshold: modelCompactionThreshold, compactionThresholdPercent: modelCompactionThresholdPercent,
-        supportedParameters: modelSummaryParameters },
+        compactionThreshold: modelCompactionThreshold, compactionThresholdPercent: modelCompactionThresholdPercent },
       effectiveMaxTokens,
       { compactionMode, compactionKeepTokens },
       durableContext,
@@ -393,6 +389,8 @@ export class ModelHandler {
       projectedMessages, compaction, modelInputForArchive: input.modelInputForArchive,
       modelContextWindow, effectiveMaxTokens,
     });
+    const { antigravityMayResume, claudeMayResume } = await probeCliSessionResume({ sessionResume, conversationId, nodeId,
+      modelAdapter, projectedMessages: effectiveMessages, codexSession, fresh: compaction?.rolled });
 
     // Call generateCompletion once with the materialized provider projection.
     const response = await this.generateCompletion(modelId, prompt, effectiveMessages, tools, {
