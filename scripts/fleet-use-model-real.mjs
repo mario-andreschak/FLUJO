@@ -106,6 +106,17 @@ async function skipFirstRun(instance) {
 
 // ---------- the check ----------
 
+async function waitFor(read, done, timeoutMs) {
+  const started = Date.now();
+  let last;
+  while (Date.now() - started < timeoutMs) {
+    last = await read().catch((error) => ({ error: error.message }));
+    if (done(last)) return last;
+    await pause(2_000);
+  }
+  return last;
+}
+
 async function link(a, b, cardB) {
   const invite = await post(b, '/api/fleet/invites', {}, { owner: true });
   if (!check('B creates an invite', invite.status === 201 && invite.json?.inviteLink, `${invite.status}`)) return false;
@@ -152,6 +163,16 @@ async function conversation(instance, conversationId) {
   return answer.status === 200 ? answer.json : undefined;
 }
 
+/** A failed answer names no conversation on B, so keep B's newest ones beside A's to show what ran there. */
+async function keepFailedChat(b, label, messagesA) {
+  const listed = await call(b.port, '/v1/chat/conversations');
+  const newest = (Array.isArray(listed.json) ? listed.json : [])
+    .toSorted((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
+    .slice(0, 2);
+  const onB = await Promise.all(newest.map(async (item) => ({ id: item.id, messages: (await conversation(b, item.id))?.messages })));
+  await writeFile(path.join(proofDir, `${label.toLowerCase()}-failed-conversations.json`), `${JSON.stringify({ onA: messagesA, onB }, null, 2)}\n`);
+}
+
 async function chatWithModel(a, b, idB, used, label, marker, markerFile) {
   const shown = `${label} (${used.name})`;
   const chat = await startQuickChat(a, used.localId);
@@ -169,11 +190,14 @@ async function chatWithModel(a, b, idB, used, label, marker, markerFile) {
     JSON.stringify(answerA?.fleetRun ?? null));
   const stepsA = messagesA.filter((message) => message.role === 'assistant' && message.tool_calls?.length);
   const servers = stepsA.flatMap((message) => Object.values(message.mcpToolCalls ?? {}).map((call) => call.serverName));
-  check(`A shows B's tool steps in the chat, named after B`, stepsA.length > 0 && servers.every((name) => name.endsWith(`· ${B_NAME}`))
+  check(`A shows B's tool steps in the chat, named after B`, stepsA.length > 0 && servers.length >= stepsA.length && servers.every((name) => name === B_NAME || name.endsWith(`· ${B_NAME}`))
     && messagesA.some((message) => message.role === 'tool' && textOf(message.content).includes(marker)),
     `${stepsA.length} tool steps: ${[...new Set(servers)].join(', ')}`);
 
-  if (!bConversation) return { conversationId: chat.conversationId };
+  if (!bConversation) {
+    await keepFailedChat(b, label, messagesA);
+    return { conversationId: chat.conversationId };
+  }
   const onB = await conversation(b, bConversation);
   const messagesB = onB?.messages ?? [];
   const toolCallsB = messagesB.filter((message) => message.role === 'assistant' && message.tool_calls?.length);
@@ -232,10 +256,11 @@ async function run(a, b, marker, markerFile) {
   const modelsB = listOf(await call(b.port, '/api/model'));
   check('B has the real Claude Haiku and Codex models', [claudeId, codexId].every((id) => modelsB.some((model) => model.id === id)),
     modelsB.map((model) => `${model.displayName || model.name} [${model.provider}]`).join(', '));
-  const serversB = await call(b.port, '/api/mcp/servers');
-  const serverList = Array.isArray(serversB.json) ? serversB.json : serversB.json?.servers ?? [];
-  check('B has its filesystem tool server', serverList.some((server) => server.name === 'filesystem' && !server.disabled),
-    serverList.map((server) => `${server.name}${server.disabled ? ' (off)' : ''}`).join(', '));
+  const hasFilesystem = (answer) => Array.isArray(answer?.json) && answer.json.some((server) => server.name === 'filesystem' && !server.disabled);
+  const serversB = await waitFor(() => call(b.port, '/api/mcp/servers'), hasFilesystem, 120_000);
+  check('B has its filesystem tool server', hasFilesystem(serversB), Array.isArray(serversB?.json)
+    ? serversB.json.map((server) => `${server.name}${server.disabled ? ' (off)' : ''}`).join(', ')
+    : `${serversB?.status} ${serversB?.text?.slice(0, 160) ?? serversB?.error}`);
   if (!await link(a, b, cardB)) return;
   const idB = cardB.machineId;
 

@@ -151,6 +151,7 @@ describe('what comes back', () => {
       '[DONE]',
     ]);
     expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
+    expect(result.transcript![0].mcpToolCalls).toEqual({ c1: { serverName: 'Fly.io 1', toolName: 'write_file' } });
     expect(result.transcript![1]).toMatchObject({ tool_call_id: 'c1', content: 'The result of this tool stayed on Fly.io 1.' });
     expect(result.transcript![2].fleetRun).toMatchObject({ notice: 'awaiting-approval', conversationId: 'b-2' });
   });

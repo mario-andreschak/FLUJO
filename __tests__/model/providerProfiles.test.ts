@@ -33,6 +33,7 @@ describe('provider profiles', () => {
       'claude-subscription',
       'codex',
       'antigravity-cli',
+      'fleet',
       'openai',
     ]);
     // Mistral must not be selectable in the modal.
@@ -58,6 +59,9 @@ describe('provider profiles', () => {
     expect(getProviderProfile('requesty', 'openai').id).toBe('requesty');
     expect(getProviderProfile('openai', 'openai-responses').id).toBe('openai-responses');
     expect(getProviderProfile('azure', 'azure').id).toBe('azure');
+    expect(getProviderProfile('fleet', 'fleet')).toMatchObject({ id: 'fleet', showBaseUrl: false });
+    expect(resolveModelAdapter('fleet', undefined)).toBe('fleet');
+    expect(isSelfOrchestratingAdapter('fleet')).toBe(true);
   });
 
   it('does not let the Responses profile shadow plain OpenAI', () => {

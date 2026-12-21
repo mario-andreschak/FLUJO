@@ -204,7 +204,9 @@ export class FleetAdapter implements CompletionAdapter {
           const destinations: NonNullable<FlujoChatMessage['mcpToolCalls']> = {};
           for (const call of step.calls) {
             unanswered.set(call.id, call.name);
-            if (call.server && call.tool) destinations[call.id] = { serverName: `${call.server} · ${machineName}`, toolName: call.tool };
+            destinations[call.id] = call.server && call.tool
+              ? { serverName: `${call.server} · ${machineName}`, toolName: call.tool }
+              : { serverName: machineName, toolName: call.name };
           }
           record({
             id: segmentId,
@@ -212,7 +214,7 @@ export class FleetAdapter implements CompletionAdapter {
             role: 'assistant',
             content: segmentText,
             tool_calls: step.calls.map(call => ({ id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments ?? '' } })),
-            ...(Object.keys(destinations).length ? { mcpToolCalls: destinations } : {}),
+            mcpToolCalls: destinations,
           });
           segment += 1;
           segmentId = `${namespace}_${segment}`;

@@ -30,6 +30,7 @@ import BoltIcon from '@mui/icons-material/Bolt';
 import { Model } from '@/shared/types';
 import { getProviderProfile } from '@/shared/types/model/provider';
 import { modelProviderLabel } from '../providerLabel';
+import { isFleetModel } from '@/shared/fleetModels';
 import { useModelTest } from './useModelTest';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
@@ -105,6 +106,7 @@ export const ModelCard = ({
   const modern = visualStyle === 'modern';
   const providerProfile = getProviderProfile(model.provider, model.adapter);
   const providerLabel = modelProviderLabel(model, t);
+  const shownAddress = isFleetModel(model) ? undefined : model.baseUrl;
   const providerInitials = providerMark(model.fallbackPolicy ? 'Fallback Policy' : providerLabel);
   const providerColor = model.fallbackPolicy ? theme.palette.primary.main : PROVIDER_GROUP_COLORS[providerGroupOf(providerProfile.id)];
   const { openTest: handleOpenTest, dialog: testDialog } = useModelTest(model);
@@ -217,7 +219,7 @@ export const ModelCard = ({
         </Typography>
       )}
 
-      {(typeof model.contextWindow === 'number' || model.baseUrl) && (
+      {(typeof model.contextWindow === 'number' || shownAddress) && (
         <Box
           sx={{
             mt: 'auto',
@@ -253,8 +255,8 @@ export const ModelCard = ({
             </Box>
           )}
 
-          {model.baseUrl && (
-            <Tooltip title={model.baseUrl} arrow placement="top">
+          {shownAddress && (
+            <Tooltip title={shownAddress} arrow placement="top">
               <Typography
                 variant="caption"
                 noWrap
@@ -269,7 +271,7 @@ export const ModelCard = ({
                   bgcolor: alpha(theme.palette.background.paper, 0.3),
                 }}
               >
-                {model.baseUrl}
+                {shownAddress}
               </Typography>
             </Tooltip>
           )}
@@ -342,10 +344,10 @@ export const ModelCard = ({
             </Typography>
           )}
         </Box>
-        {model.baseUrl && (
-          <Tooltip title={model.baseUrl} arrow placement="top">
+        {shownAddress && (
+          <Tooltip title={shownAddress} arrow placement="top">
             <Typography variant="body2" color="text.secondary" noWrap>
-              {t('models.card.baseUrl')}: {model.baseUrl}
+              {t('models.card.baseUrl')}: {shownAddress}
             </Typography>
           </Tooltip>
         )}
