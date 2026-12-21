@@ -7,16 +7,15 @@ import type { CompactionGlobalSettings } from './resolveEffectiveCompaction';
 const log = createLogger('backend/flow/execution/handlers/modelHandlerSettings');
 
 /**
- * Read the summarizing-compaction sizes (issue #248) from the persisted
- * Settings blob. Best-effort: a failed read returns no values, so the
- * documented defaults apply.
+ * Read the global fold settings (#248, #1877) from the persisted Settings
+ * blob. Best-effort: a failed read returns no values, so the checkpoint's own
+ * shares apply. Keys older versions read are left out.
  */
 export async function getCompactionGlobalSettings(): Promise<CompactionGlobalSettings> {
   try {
     const settings = await loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined);
     const exp = settings?.experimental;
     return {
-      compactionBufferTokens: exp?.compactionBufferTokens,
       compactionKeepTokens: exp?.compactionKeepTokens,
       compactionThresholdPercent: exp?.compactionThresholdPercent,
     };

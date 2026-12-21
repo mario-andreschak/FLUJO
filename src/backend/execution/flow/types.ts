@@ -282,9 +282,9 @@ export interface ProcessNodeProperties {
      */
     compactionMode?: 'auto' | 'off';
     /**
-     * Per-node override of how many tokens of the recent conversation tail are
-     * kept verbatim when compacting (everything older is summarized). Unset =
-     * inherit the global `compactionKeepTokens`, then the default (8000).
+     * Per-node override of about how many tokens of the newest history stay
+     * word for word after a fold into the turn checkpoint (#1877). Unset =
+     * inherit the global `compactionKeepTokens`, then the checkpoint's own share.
      */
     compactionKeepTokens?: number;
 
