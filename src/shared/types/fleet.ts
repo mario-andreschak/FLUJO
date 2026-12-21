@@ -241,6 +241,8 @@ export interface FleetSwarmSummary {
   tasks: { open: number; working: number; review: number; done: number };
   conversationId?: string;
   updatedAt?: string;
+  /** The workspace an Ultrateam belongs to, when it is not the default one (open it with `?workspace=`). */
+  workspace?: string;
 }
 
 export type FleetAccountStatus = 'linked' | 'invalid' | 'unchecked';

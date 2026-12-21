@@ -488,3 +488,60 @@ like every other owner write.
   `<machineId>.localhost` host (their `Domain` is removed).
 - Without a valid cookie the view shows a short page in the person's
   language saying the link has expired and how to open the machine again.
+- `GET /api/ultrateam/models[?machineId=]` lists the AIs a member can use on
+  this machine, or on a linked machine through the link, each with the
+  efforts that AI offers (`UltrateamModelChoice`).
+### Seats, fresh agents and failed members (#1880)
+- A member is a seat on the team's FACTORY board: its name, role and tasks.
+  The agent in the seat is one child conversation. `replace-member` (or the
+  `team_member` tool with `action: "replace"`) gives the seat a fresh child
+  conversation; the board still knows the seat by its name, so the new agent
+  goes on with the seat's open task. Earlier agents are kept in
+  `formerOccupants` and stay readable.
+- A new AI or machine for a member also brings a fresh agent at its next
+  turn, because a conversation keeps the AI it started with. A new effort or
+  new instructions apply to the same conversation from its next turn; the
+  effort reaches the run as `modelOverrides.reasoningEffort`.
+- After 3 failed turns in a row (waits between them double from 30 seconds
+  to at most 10 minutes) the seat gets one fresh agent automatically. When
+  that agent also fails 3 times in a row, the member is shown as failed with
+  its last error, the lead's chat gets a note naming
+  `team_member {action:"replace"}`, and the rest of the team goes on.
+- `retire-member` takes only a builder with no open task; the answer for a
+  member that owns open work says to replace it instead. The lead, the one
+  reviewer and the last builder stay.
+- `add-member` takes builders only and starts the new member at once: its
+  board tools are registered on the live team and its loop runs.
+### Members on other machines (#1889)
+A member with `machineId` runs its turns on that machine; the team, its
+board and its lead stay on the machine that started the team ("home").
+- Home sends each turn with `fleetFetch(machineId, 'POST
+  /api/ultrateam/remote/turn', RemoteTurnRequest)`. The machine answers a
+  stream of lines (`application/x-ndjson`): `started`, `alive` every 15
+  seconds, and one `result` with the turn's outcome. No line for 90 seconds
+  ends the turn as a lost connection, which counts as a failed turn. When a
+  person stops the member, home sends `DELETE
+  /api/ultrateam/remote/turn?teamId=&member=`.
+- The machine runs the turn as a child of one chat per team
+  (`fleet-team-<hash of home and team>`), created on first use with the
+  member's AI, so the turns stay readable there.
+- The member's board tools are a relay: on the machine they are a tool set
+  whose `tools/list` and `tools/call` go home through `fleetFetch` to `POST
+  /api/ultrateam/[teamId]/members/[member]/board` (JSON-RPC, MCP shaped).
+  Home answers only the machine the member runs on and runs every call as
+  that member.
+- Both routes need the link's `chat` scope; `GET /api/ultrateam/models` needs
+  `read`; `PATCH /api/ultrateam/[teamId]` needs `operate`. These are rules for
+  `FLEET_SCOPE_RULES`.
+- These two routes are what the bullets in "Swarms across machines" above
+  call `/v1/chat/conversations` and `/api/ultrateam/[teamId]/board`: a
+  member's turn needs the team's board tools in the same run, which the plain
+  chat API does not carry.
+### Swarm summaries
+`listFleetSwarms({ machineId?, now? })` in `swarms.ts` answers the Ultrateams
+of every workspace on this machine (working and paused ones, and ended ones
+from the last 24 hours) and, when a FACTORY fleet server is set up, its
+fleets. A FACTORY server that cannot be read is recorded once per 10 minutes
+as a fleet `problem` event and leaves the teams in the answer.
+`FleetSwarmSummary.workspace` names a team's workspace when it is not the
+default one.

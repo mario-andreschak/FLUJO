@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
+import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
@@ -67,6 +68,8 @@ export interface HelperRequest {
   effort?: 'low' | 'medium' | 'high';
   /** With `childConversationId`: add the prompt as a new turn of that conversation instead of starting it over (an Ultrateam member's next turn). */
   continueConversation?: boolean;
+  /** The child conversation's own model settings (for example an Ultrateam member's reasoning effort); null clears them. */
+  modelOverrides?: ConversationModelOverrides | null;
 }
 
 export interface HelperUsage {
@@ -278,6 +281,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
     const result = await runFlow({
       ...(prepared.flowDefinition ? { flowDefinition: prepared.flowDefinition } : { flowId: prepared.flowId }),
       ...input,
+      ...(request.modelOverrides !== undefined ? { modelOverrides: request.modelOverrides } : {}),
       source: 'subflow',
       mode: 'conversation',
       conversationId: childConversationId,

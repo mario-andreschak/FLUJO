@@ -211,6 +211,10 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/transcription': 'workspace',
   '/api/ultrateam': 'workspace', // a chat's teams of agents and their boards (#1706)
   '/api/ultrateam/[teamId]': 'workspace',
+  '/api/ultrateam/[teamId]/events': 'workspace', // a team's whole board history, for its graph replay (#1870)
+  '/api/ultrateam/[teamId]/members/[member]/board': 'protocol', // fleet principal: the machine a member runs on (#1889)
+  '/api/ultrateam/models': 'workspace', // the AIs and efforts a member can use here or on a linked machine (#1889)
+  '/api/ultrateam/remote/turn': 'protocol', // fleet principal: a linked machine runs its team member's turn here (#1889)
   '/api/ultrateam/settings': 'host', // outside team members run Claude Code or Codex on the server (#1706)
   '/api/update': 'admin', // updates the installation
   '/api/waves': 'workspace',

@@ -8,6 +8,7 @@ import type { SharedState, FlowInvocationSource, ErrorDetails } from '@/backend/
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { Flow } from '@/shared/types/flow';
+import type { ConversationModelOverrides } from '@/shared/types/model/overrides';
 import type { PersonaAttribution, PersonaInstructionContext } from '@/shared/types/enduringAgent';
 
 export type FlowRunStatus = 'completed' | 'error' | 'awaiting_tool_approval' | 'paused_debug' | 'running' | 'capped';
@@ -49,6 +50,8 @@ export interface FlowRunInput extends FlowReplayInputs {
   resumeAsNewTurn?: boolean;
   /** #1706: a NEW conversation's `todo` list starts with these items (a helper's checklist). */
   todos?: string[];
+  /** The conversation's own model settings from this turn on (an Ultrateam member's effort); null clears them. */
+  modelOverrides?: ConversationModelOverrides | null;
   /** Edit support: reset execution to this node (mirrors the legacy processNodeId). */
   processNodeId?: string;
   /** 'ephemeral' runs in transient state and never writes to the conversations/*

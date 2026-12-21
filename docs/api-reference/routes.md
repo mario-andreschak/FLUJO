@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 288.
+Route files: 292.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -195,9 +195,13 @@ Route files: 288.
 | `/api/tickets/{id}` | DELETE, GET, PATCH | [source](../../src/app/api/tickets/[id]/route.ts) |
 | `/api/tool-result-limit` | GET, PATCH | [source](../../src/app/api/tool-result-limit/route.ts) |
 | `/api/transcription` | POST | [source](../../src/app/api/transcription/route.ts) |
-| `/api/ultrateam` | GET | [source](../../src/app/api/ultrateam/route.ts) |
+| `/api/ultrateam` | GET, POST | [source](../../src/app/api/ultrateam/route.ts) |
+| `/api/ultrateam/models` | GET | [source](../../src/app/api/ultrateam/models/route.ts) |
+| `/api/ultrateam/remote/turn` | DELETE, POST | [source](../../src/app/api/ultrateam/remote/turn/route.ts) |
 | `/api/ultrateam/settings` | GET, PUT | [source](../../src/app/api/ultrateam/settings/route.ts) |
 | `/api/ultrateam/{teamId}` | GET, PATCH | [source](../../src/app/api/ultrateam/[teamId]/route.ts) |
+| `/api/ultrateam/{teamId}/events` | GET | [source](../../src/app/api/ultrateam/[teamId]/events/route.ts) |
+| `/api/ultrateam/{teamId}/members/{member}/board` | POST | [source](../../src/app/api/ultrateam/[teamId]/members/[member]/board/route.ts) |
 | `/api/update` | GET, POST | [source](../../src/app/api/update/route.ts) |
 | `/api/waves` | GET | [source](../../src/app/api/waves/route.ts) |
 | `/api/webhooks/mcp/{id}` | POST | [source](../../src/app/api/webhooks/mcp/[id]/route.ts) |
