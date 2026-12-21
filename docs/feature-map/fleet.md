@@ -38,7 +38,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - **Open a machine's panel** (needs a linked machine): `node scripts/flujo-drive.mjs click /fleet --role button --name "<machine name>"` → its panel with its controls.
 - **Start a Docker FLUJO** (needs Docker running on this computer): "Add a machine" → "Start a cloud FLUJO" → radio "Docker" → "Check Docker" → start, then watch the setup steps until "… joined your fleet!".
 - **Every state with recorded answers** (needs a throwaway instance on `<port>`): `node scripts/fleet-ui-screens.mjs --base http://127.0.0.1:<port> --out <folder>` → screenshots of the empty start, the full map on desktop and phone, a machine with a problem, a swarm, each add-a-machine step and a refused account, from the recorded answers in `__tests__/fixtures/fleet/`.
-- **Two real FLUJOs linked through the page** (after `npm run build`): `node scripts/fleet-ui-real.mjs --out <folder>` → screenshots on a desktop and a phone of the empty start, the invite and link dialogs, the map with B, B's panel, B opened from A, "Use here", a copy, the accounts dialog and the activity list. It never uses the Modal login it finds.
+- **Two real FLUJOs linked through the page** (after `npm run build`): `node scripts/fleet-ui-real.mjs --out <folder>` → screenshots on a desktop and a phone of the empty start, the invite and link dialogs, the map with B, B's panel, B opened from A, "Use here", a copy, a team started on B with B's AIs (a free local stand-in AI) and stopped again, the accounts dialog and the activity list. It never uses the Modal login it finds.
 - **Proof**: a screenshot and an ARIA snapshot of the page, named after the sub-feature.
 
 ## Gotchas

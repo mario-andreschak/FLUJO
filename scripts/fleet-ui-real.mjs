@@ -5,8 +5,9 @@
 // link dialogs, the map with B, B's panel with what it has, the FLUJO B opened from A, "Use here", a copy, the
 // accounts dialog with the Modal login found on this computer (never used) and the activity list. A has no address
 // of its own (no FLUJO_FLEET_PUBLIC_URL, home network off), so its invite shows how to give it one; B's panel also
-// shows what B may do on A (changed and saved for real), B's addresses and the "Start a team" form (not started). Both FLUJOs are
-// stopped and their data folders removed at the end, whatever happened.
+// shows what B may do on A (changed and saved for real), B's addresses, and a team started on B from the "Start a team"
+// form with B's AIs (a free local stand-in AI this script starts), shown on the map and stopped again. Both FLUJOs
+// and the stand-in AI are stopped and their data folders removed at the end, whatever happened.
 //
 //   node scripts/fleet-ui-real.mjs --out <folder> [--mode start|dev] [--ready-minutes 15] [--keep]
 //
@@ -15,6 +16,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
 import { OWNER_WRITE, call, newSealSecret, startInstance, stopInstance, stopOnSignal, waitReady } from './fleet-instances.mjs';
+import { STUB_MODEL_ID, startStubModel } from './first-journey/stub-model.mjs';
 
 function option(name, fallback) {
   const index = process.argv.indexOf(`--${name}`);
@@ -35,6 +37,8 @@ const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
 const LIST = 'Machines, swarms and agents';
 const B_NAME = 'Machine B';
+const STAND_IN = 'Stand-in AI (local)';
+const TEAM_GOAL = 'Tidy the notes folder and write a short index';
 const log = (line) => console.log(line);
 
 const results = [];
@@ -254,15 +258,43 @@ async function desktopProof(browser, a, b) {
     await panel.getByRole('button', { name: 'Start a team' }).click();
     const team = page.getByRole('dialog', { name: `Start a team on ${B_NAME}` });
     await team.waitFor({ timeout: WAIT });
-    await team.getByRole('textbox', { name: 'What should the team achieve?' }).fill('Tidy the notes folder and write a short index');
+    await team.getByRole('textbox', { name: 'What should the team achieve?' }).fill(TEAM_GOAL);
     const asked = await team.getByText(`Asking ${B_NAME} which AIs it has…`).waitFor({ state: 'detached', timeout: WAIT }).then(() => true, () => false);
-    check('the team form asks B which AIs a member can use', asked);
+    const unreadable = await team.getByText('Couldn’t ask which AIs it has').count();
+    const pickers = team.getByRole('combobox', { name: /^AI\b/ });
+    const offeredModels = [];
+    for (let index = 0; index < await pickers.count(); index += 1) {
+      await pickers.nth(index).click();
+      const listbox = page.getByRole('listbox');
+      await listbox.waitFor({ timeout: WAIT });
+      if (index === 0) offeredModels.push(...await listbox.getByRole('option').allInnerTexts());
+      await listbox.getByRole('option', { name: STAND_IN }).click();
+      await listbox.waitFor({ state: 'detached', timeout: 10_000 }).catch(() => undefined);
+    }
+    check('the team form lists the AIs B has for each member', asked && unreadable === 0 && offeredModels.includes('Qwen 3.5 Coder (local)') && offeredModels.includes(STAND_IN), offeredModels.join(', '));
     const ready = await team.getByRole('button', { name: 'Start the team' }).isEnabled();
     check('the team form is ready with a lead, a builder and a reviewer', ready);
     await page.waitForTimeout(500);
     await shot(page, '07e-start-team-desktop');
-    await team.getByRole('button', { name: 'Cancel' }).click();
-    await closeDialog(page);
+    await team.getByRole('button', { name: 'Start the team' }).click();
+    const swarmPanel = page.getByTestId('fleet-swarm-panel');
+    const started = await swarmPanel.waitFor({ timeout: WAIT }).then(() => true, () => false);
+    const startProblem = started ? '' : await team.getByRole('alert').allInnerTexts().then((texts) => texts.join(' ').slice(0, 200), () => '');
+    check('A starts a team on B from the page, and the map shows it', started, startProblem);
+    if (started) {
+      await page.waitForTimeout(1500);
+      await shot(page, '07f-team-started-desktop');
+      await swarmPanel.getByRole('button', { name: 'Stop', exact: true }).click();
+      await page.getByRole('dialog', { name: /^Stop / }).getByRole('button', { name: 'Stop', exact: true }).click();
+      const stopped = await page.getByText(/ has stopped\.$/).first().waitFor({ timeout: WAIT }).then(() => true, () => false);
+      check('A stops the team on B through B', stopped);
+      await swarmPanel.getByRole('button', { name: 'Close' }).click().catch(() => undefined);
+      await entry.click();
+      await panel.waitFor({ timeout: WAIT });
+    } else {
+      await team.getByRole('button', { name: 'Cancel' }).click().catch(() => undefined);
+      await closeDialog(page);
+    }
 
     const accounts = await openAccountForm(page);
     const offer = await accounts.getByRole('button', { name: 'Use it' }).waitFor({ timeout: WAIT }).then(() => true, () => false);
@@ -342,12 +374,18 @@ async function main() {
   const sealSecret = newSealSecret();
   const instances = [];
   let browser;
+  let standIn;
   try {
+    standIn = await startStubModel();
     instances.push(await startInstance('a', { mode, proofDir, sealSecret }));
     instances.push(await startInstance('b', { mode, proofDir, sealSecret, extraEnv: (port) => ({ FLUJO_FLEET_PUBLIC_URL: `http://127.0.0.1:${port}` }) }));
     const [a, b] = instances;
     await Promise.all([waitReady(a, readyMs), waitReady(b, readyMs)]);
-    await seed(b, [LOCAL_MODEL('qwen3.5-coder', 'Qwen 3.5 Coder (local)'), LOCAL_MODEL('llama3.3', 'Llama 3.3 (local)')], [{
+    await seed(b, [
+      LOCAL_MODEL('qwen3.5-coder', 'Qwen 3.5 Coder (local)'),
+      LOCAL_MODEL('llama3.3', 'Llama 3.3 (local)'),
+      { ...LOCAL_MODEL(STUB_MODEL_ID, STAND_IN), baseUrl: standIn.url },
+    ], [{
       name: 'notes', transport: 'stdio', command: 'node', args: ['notes-server.js'], disabled: true, rootPath: '', env: {}, _buildCommand: '', _installCommand: '',
     }]);
     await seed(a, [LOCAL_MODEL('mistral-small', 'Mistral Small (local)')], []);
@@ -367,6 +405,7 @@ async function main() {
   } finally {
     await browser?.close().catch(() => undefined);
     await Promise.all(instances.map((instance) => stopInstance(instance).catch((error) => log(`! could not fully stop ${instance.name}: ${error.message}`))));
+    await standIn?.close().catch((error) => log(`! could not stop the stand-in AI: ${error.message}`));
   }
   const failed = results.filter((result) => !result.ok);
   await writeFile(path.join(proofDir, 'results.json'), `${JSON.stringify({ mode, at: new Date().toISOString(), results }, null, 2)}\n`);
