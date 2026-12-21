@@ -5,7 +5,7 @@ import {
   Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, FormControlLabel, Radio, RadioGroup,
   Stack, TextField, Typography,
 } from '@mui/material';
-import type { FleetMachineSize, FleetMachineView, FleetPowerMode } from '@/shared/types/fleet';
+import type { FleetMachineSize, FleetMachineView, FleetPowerMode, FleetProvider } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -83,7 +83,22 @@ export function clampIdleMinutes(text: string, fallback: number): number {
   return Math.max(MIN_IDLE_MINUTES, Math.min(MAX_IDLE_MINUTES, minutes));
 }
 
-export function PowerOptions({ power, idleMinutes, onChange }: { power: FleetPowerMode; idleMinutes: number; onChange: (power: FleetPowerMode, idleMinutes: number) => void }) {
+/** What each power mode means at each provider, including what changes while this computer is off. */
+export const POWER_HELP: Record<FleetProvider, Record<FleetPowerMode, TranslationKey>> = {
+  docker: { 'sleep-when-idle': 'fleet.power.help.sleep.docker', 'always-on': 'fleet.power.help.always.docker' },
+  modal: { 'sleep-when-idle': 'fleet.power.help.sleep.modal', 'always-on': 'fleet.power.help.always.modal' },
+  runpod: { 'sleep-when-idle': 'fleet.power.help.sleep.runpod', 'always-on': 'fleet.power.help.always.paid' },
+  fly: { 'sleep-when-idle': 'fleet.power.help.sleep.fly', 'always-on': 'fleet.power.help.always.paid' },
+};
+
+export interface PowerOptionsProps {
+  provider: FleetProvider;
+  power: FleetPowerMode;
+  idleMinutes: number;
+  onChange: (power: FleetPowerMode, idleMinutes: number) => void;
+}
+
+export function PowerOptions({ provider, power, idleMinutes, onChange }: PowerOptionsProps) {
   const { t } = useI18n();
   const [typed, setTyped] = useState<string | null>(null);
   return (
@@ -92,13 +107,13 @@ export function PowerOptions({ power, idleMinutes, onChange }: { power: FleetPow
         <FormControlLabel
           value="sleep-when-idle"
           control={<Radio size="small" />}
-          label={<Box><Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.power.sleepWhenIdle')}</Typography><Typography variant="caption" color="text.secondary">{t('fleet.power.sleepWhenIdleHelp')}</Typography></Box>}
+          label={<Box><Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.power.sleepWhenIdle')}</Typography><Typography variant="caption" color="text.secondary">{t(POWER_HELP[provider]['sleep-when-idle'])}</Typography></Box>}
           sx={{ alignItems: 'flex-start', '& .MuiRadio-root': { mt: -0.5 } }}
         />
         <FormControlLabel
           value="always-on"
           control={<Radio size="small" />}
-          label={<Box><Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.power.alwaysOn')}</Typography><Typography variant="caption" color="text.secondary">{t('fleet.power.alwaysOnHelp')}</Typography></Box>}
+          label={<Box><Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.power.alwaysOn')}</Typography><Typography variant="caption" color="text.secondary">{t(POWER_HELP[provider]['always-on'])}</Typography></Box>}
           sx={{ alignItems: 'flex-start', mt: 1, '& .MuiRadio-root': { mt: -0.5 } }}
         />
       </RadioGroup>
@@ -185,7 +200,14 @@ export function PowerDialog({ machine, busy, onClose, onSave }: PowerDialogProps
     <Dialog open={Boolean(machine)} onClose={busy ? undefined : close} fullWidth maxWidth="xs" aria-labelledby="fleet-power-title">
       <DialogTitle id="fleet-power-title" sx={{ fontWeight: 750 }}>{machine ? t('fleet.power.dialogTitle', { name: machine.name }) : ''}</DialogTitle>
       <DialogContent dividers>
-        <PowerOptions power={power} idleMinutes={idleMinutes} onChange={(nextPower, nextMinutes) => setDraft({ power: nextPower, idleMinutes: nextMinutes })} />
+        {machine?.managed && (
+          <PowerOptions
+            provider={machine.managed.provider}
+            power={power}
+            idleMinutes={idleMinutes}
+            onChange={(nextPower, nextMinutes) => setDraft({ power: nextPower, idleMinutes: nextMinutes })}
+          />
+        )}
       </DialogContent>
       <DialogActions sx={{ px: 3 }}>
         <Button onClick={close} disabled={busy}>{t('fleet.common.cancel')}</Button>

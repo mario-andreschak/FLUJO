@@ -12,6 +12,7 @@ import type {
   FleetLinkResult,
   FleetMachineControl,
   FleetMachineCreationView,
+  FleetMachineSize,
   FleetMachinesInfo,
   FleetMachineView,
   FleetModalProfileOffer,
@@ -21,6 +22,7 @@ import type {
   FleetReachView,
   FleetRemoteResources,
   FleetScope,
+  FleetSizePreset,
   FleetSwarmSummary,
 } from '@/shared/types/fleet';
 
@@ -64,11 +66,33 @@ export const FIXTURE_INVITE_LINK_NO_ADDRESS = `flujo-fleet:1:${base64Url(JSON.st
 export const FIXTURE_NETWORK_ADDRESS = 'http://192.168.1.20:4210';
 export const FIXTURE_INVITE_LINK_NETWORK = `flujo-fleet:1:${base64Url(JSON.stringify({ address: FIXTURE_NETWORK_ADDRESS, machineId: IDS.studio, code: 'h0meNetw0rk1' }))}`;
 
+const RUNPOD_ASLEEP = 'While asleep only the 10 GB data volume is billed. RunPod shows the exact rate once the machine exists.';
+const runpodCpu = (id: FleetSizePreset['id'], size: FleetMachineSize, providerType: string, perHourUsd: number): FleetSizePreset => ({
+  id, size, providerType,
+  cost: { perHourUsd, sleepingPerMonthUsd: 0.9, note: RUNPOD_ASLEEP, notes: [{ code: 'asleep-volume', gb: 10 }, { code: 'exact-rate-later' }] },
+});
+/** What RunPod offers, as `runpodAdapter.sizes()` answers (checked by `__tests__/fleet/pageFixtureSizes.test.ts`): CPU sizes only. */
+export const RUNPOD_SIZES: FleetSizePreset[] = [
+  runpodCpu('small', { cpus: 2, memoryGb: 4, diskGb: 20 }, 'cpu3c × 2 vCPU', 0.06),
+  runpodCpu('medium', { cpus: 2, memoryGb: 8, diskGb: 20 }, 'cpu3g × 2 vCPU', 0.08),
+  runpodCpu('large', { cpus: 4, memoryGb: 16, diskGb: 40 }, 'cpu3g × 4 vCPU', 0.16),
+];
+const RUNPOD_GPU_SIZE: FleetSizePreset = {
+  id: 'large', size: { cpus: 8, memoryGb: 32, diskGb: 80, gpu: 'NVIDIA RTX A5000' }, providerType: 'RTX A5000',
+  cost: {
+    sleepingPerMonthUsd: 2,
+    note: 'GPU NVIDIA RTX A5000: RunPod shows the hourly price when the machine is made. While asleep only its 10 GB disk is billed (RunPod charges a stopped machine\'s disk double).',
+    notes: [{ code: 'gpu-price-later', gpu: 'NVIDIA RTX A5000' }, { code: 'asleep-disk-double', gb: 10 }],
+  },
+};
+
 export interface FleetFixture {
   overview: FleetOverview;
   emptyOverview: FleetOverview;
   accounts: FleetProviderAccountView[];
   machinesInfo: FleetMachinesInfo;
+  /** A GPU size RunPod does not offer yet, for the page's storage choice once it does. */
+  runpodGpuSize: FleetSizePreset;
   /** A Modal machine being made, as `GET /api/fleet/machines` lists it while it runs. */
   building: FleetMachineCreationView;
   resources: FleetRemoteResources;
@@ -268,10 +292,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
         { id: 'medium', size: { cpus: 4, memoryGb: 8, diskGb: 40 }, providerType: 'cpu 4 / 8 GiB', cost: { perHourUsd: 0.19, sleepingPerMonthUsd: 0.4 } },
         { id: 'large', size: { cpus: 8, memoryGb: 32, diskGb: 80, gpu: 'L4' }, providerType: 'L4', cost: { perHourUsd: 0.98, sleepingPerMonthUsd: 0.8 } },
       ],
-      runpod: [
-        { id: 'small', size: { cpus: 4, memoryGb: 16, diskGb: 40 }, providerType: 'cpu3c-4-8', cost: { perHourUsd: 0.12, sleepingPerMonthUsd: 2.8 } },
-        { id: 'medium', size: { cpus: 8, memoryGb: 32, diskGb: 80, gpu: 'NVIDIA RTX A5000' }, providerType: 'RTX A5000', cost: { perHourUsd: 0.79, sleepingPerMonthUsd: 5.6 } },
-      ],
+      runpod: RUNPOD_SIZES,
       fly: [
         { id: 'small', size: { cpus: 1, memoryGb: 1, diskGb: 5 }, providerType: 'shared-cpu-1x', cost: { perHourUsd: 0.008, sleepingPerMonthUsd: 0.75 } },
         { id: 'medium', size: { cpus: 2, memoryGb: 2, diskGb: 10 }, providerType: 'shared-cpu-2x', cost: { perHourUsd: 0.016, sleepingPerMonthUsd: 1.5 } },
@@ -353,6 +374,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
     emptyOverview,
     accounts,
     machinesInfo,
+    runpodGpuSize: RUNPOD_GPU_SIZE,
     building,
     resources,
     directory,

@@ -9,7 +9,8 @@ import { alpha, useTheme } from '@mui/material/styles';
 import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
 import RocketLaunchRounded from '@mui/icons-material/RocketLaunchRounded';
 import type {
-  FleetCopyItem, FleetCreateMachineRequest, FleetMachineSize, FleetMachineStorage, FleetPowerMode, FleetProblem, FleetProvider, FleetProviderAccountView,
+  FleetCopyItem, FleetCostNote, FleetCreateMachineRequest, FleetMachineSize, FleetMachineStorage, FleetPowerMode, FleetProblem, FleetProvider,
+  FleetProviderAccountView,
 } from '@/shared/types/fleet';
 import { FLEET_PROVIDERS, type FleetCreateMachineResult } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -23,7 +24,7 @@ import FleetProblemAlert from './FleetProblemAlert';
 import KindLogo from './KindLogo';
 import { PowerOptions, SizeOptions } from './MachineDialogs';
 import {
-  applyCreationView, applyStepEvent, defaultSize, FALLBACK_SIZES, NO_PROGRESS, sameSize, type CreationProgress,
+  applyCreationView, applyStepEvent, defaultSize, FALLBACK_SIZES, NO_PROGRESS, sameSize, type CreationProgress, type SizeChoice,
 } from './cloudSteps';
 import { formatSize, PROVIDER_NAMES } from './fleetText';
 import { PROVIDER_INFO } from './providers';
@@ -47,6 +48,34 @@ const PROGRESS_POLL_MS = 4_000;
 export function runpodStorage(size: FleetMachineSize | null, chosen: FleetMachineStorage | null): FleetMachineStorage {
   if (!size?.gpu) return 'network-volume';
   return chosen ?? 'machine-disk';
+}
+
+const ASLEEP_NOTES: Record<FleetMachineStorage, FleetCostNote['code']> = { 'machine-disk': 'asleep-disk-double', 'network-volume': 'asleep-volume' };
+
+/**
+ * RunPod prices each size for the storage that size gets when none is chosen. A size whose storage the person changed
+ * keeps its running price and says how its data is billed asleep, without the monthly amount worked out for the other
+ * storage.
+ */
+export function runpodSizesFor(sizes: SizeChoice[], chosen: FleetMachineStorage | null): SizeChoice[] {
+  return sizes.map((preset) => {
+    const storage = runpodStorage(preset.size, chosen);
+    if (!preset.cost || storage === runpodStorage(preset.size, null)) return preset;
+    const { perHourUsd, notes = [] } = preset.cost;
+    const asleep = notes.map((note) => (note.code.startsWith('asleep-') ? { ...note, code: ASLEEP_NOTES[storage] } : note));
+    return { ...preset, cost: { ...(perHourUsd === undefined ? {} : { perHourUsd }), notes: asleep } };
+  });
+}
+
+function StorageFact() {
+  const { t } = useI18n();
+  return (
+    <Box data-testid="fleet-cloud-storage">
+      <Typography variant="subtitle2" sx={{ fontWeight: 760, mb: 0.5 }}>{t('fleet.storage.title')}</Typography>
+      <Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.storage.volume')}</Typography>
+      <Typography variant="caption" color="text.secondary">{t('fleet.storage.volumeHelp')}</Typography>
+    </Box>
+  );
 }
 
 function StorageOptions({ size, value, disabled, onChange }: { size: FleetMachineSize | null; value: FleetMachineStorage; disabled: boolean; onChange: (storage: FleetMachineStorage) => void }) {
@@ -116,7 +145,8 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
   }, [joinedId, creation, onLinked]);
 
   const offered = provider ? machines.info?.sizes[provider] ?? [] : [];
-  const sizes = offered.length ? offered : FALLBACK_SIZES;
+  const storageChoice = provider === 'runpod' && offered.some((preset) => preset.size.gpu);
+  const sizes = !offered.length ? FALLBACK_SIZES : storageChoice ? runpodSizesFor(offered, storage) : offered;
   const providerAccounts = provider ? accounts.filter((account) => account.provider === provider) : [];
   const usable = providerAccounts.filter((account) => account.status !== 'invalid');
   const account = usable.find((entry) => entry.accountId === accountId) ?? usable[0] ?? null;
@@ -305,10 +335,11 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
               </Box>
             )}
           </Box>
-          {provider === 'runpod' && <StorageOptions size={chosenSize} value={runpodStorage(chosenSize, storage)} disabled={working} onChange={setStorage} />}
+          {storageChoice && <StorageOptions size={chosenSize} value={runpodStorage(chosenSize, storage)} disabled={working} onChange={setStorage} />}
+          {provider === 'runpod' && !storageChoice && <StorageFact />}
           <Box>
             <Typography variant="subtitle2" sx={{ fontWeight: 760, mb: 0.5 }}>{t('fleet.power.title')}</Typography>
-            <PowerOptions power={power.power} idleMinutes={power.idleMinutes} onChange={(nextPower, idleMinutes) => setPower({ power: nextPower, idleMinutes })} />
+            <PowerOptions provider={provider} power={power.power} idleMinutes={power.idleMinutes} onChange={(nextPower, idleMinutes) => setPower({ power: nextPower, idleMinutes })} />
           </Box>
           <Accordion
             expanded={copyOpen}

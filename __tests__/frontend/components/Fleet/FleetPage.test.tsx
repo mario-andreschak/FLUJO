@@ -578,30 +578,74 @@ describe('adding a machine', () => {
 });
 
 describe('the cloud form', () => {
-  it('lets a RunPod machine with a GPU keep its data on its own disk, and says what each choice means', async () => {
-    showPage({ runpodLinked: true });
+  async function openCloudForm(options: FleetMockOptions, provider: string) {
+    showPage(options);
     fireEvent.click(await screen.findByRole('button', { name: t('fleet.page.addMachine') }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('tab', { name: t('fleet.add.cloud') }));
-    const runpod = await within(dialog).findByRole('radio', { name: 'RunPod' });
-    expect(runpod).toHaveAccessibleDescription(expect.stringContaining(t('fleet.cloud.accountReady')));
-    fireEvent.click(runpod);
+    fireEvent.click(await within(dialog).findByRole('radio', { name: provider }));
+    return dialog;
+  }
+
+  it('says a RunPod machine keeps its data on a network volume, since RunPod offers CPU sizes only, and sends that', async () => {
+    const dialog = await openCloudForm({ runpodLinked: true }, 'RunPod');
+    expect(within(dialog).getByRole('radio', { name: 'RunPod' })).toHaveAccessibleDescription(expect.stringContaining(t('fleet.cloud.accountReady')));
+    const storage = await within(dialog).findByTestId('fleet-cloud-storage');
+    expect(within(storage).queryByRole('radiogroup')).toBeNull();
+    expect(within(storage).getByText(t('fleet.storage.volume'))).toBeInTheDocument();
+    expect(within(storage).getByText(t('fleet.storage.volumeHelp'))).toBeInTheDocument();
+    expect(within(dialog).queryByText(t('fleet.storage.disk'))).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: t('fleet.cloud.start', { provider: 'RunPod' }) }));
+    await waitFor(() => expect(writes('/api/fleet/machines')).toHaveLength(1));
+    expect(writes('/api/fleet/machines')[0].body).toMatchObject({ provider: 'runpod', storage: 'network-volume', size: { cpus: 2, memoryGb: 8, diskGb: 20 } });
+  });
+
+  it('once RunPod offers a GPU size, lets it keep its data on its own disk, and prices each size for the storage chosen', async () => {
+    const dialog = await openCloudForm({ runpodLinked: true, runpodGpu: true }, 'RunPod');
     const storage = await within(dialog).findByRole('radiogroup', { name: t('fleet.storage.title') });
     const disk = () => within(storage).getByRole('radio', { name: new RegExp(`^${t('fleet.storage.disk')}`) });
     const volume = () => within(storage).getByRole('radio', { name: new RegExp(`^${t('fleet.storage.volume')}`) });
-    await waitFor(() => expect(disk()).toBeChecked());
     const sizes = within(dialog).getByRole('radiogroup', { name: t('fleet.cloud.size') });
+    const gpuCard = () => within(sizes).getAllByRole('radio')[2].closest('label') as HTMLElement;
 
     fireEvent.click(within(sizes).getAllByRole('radio')[0]);
     expect(disk()).toBeDisabled();
     expect(volume()).toBeChecked();
     expect(within(storage).getByText(t('fleet.storage.diskNeedsGpu'), { exact: false })).toBeInTheDocument();
 
-    fireEvent.click(within(sizes).getAllByRole('radio')[1]);
+    fireEvent.click(within(sizes).getAllByRole('radio')[2]);
+    await waitFor(() => expect(disk()).toBeChecked());
+    expect(within(gpuCard()).getByText(t('fleet.cost.sleepingPerMonth', { amount: '$2.00' }))).toBeInTheDocument();
+    expect(within(gpuCard()).getByText(t('fleet.cost.note.asleepDiskDouble', { gb: 10 }), { exact: false })).toBeInTheDocument();
+
     fireEvent.click(volume());
+    expect(within(gpuCard()).queryByText(t('fleet.cost.sleepingPerMonth', { amount: '$2.00' }))).toBeNull();
+    expect(within(gpuCard()).getByText(t('fleet.cost.note.asleepVolume', { gb: 10 }), { exact: false })).toBeInTheDocument();
+    expect(within(gpuCard()).queryByText(t('fleet.cost.note.asleepDiskDouble', { gb: 10 }), { exact: false })).toBeNull();
+
     fireEvent.click(within(dialog).getByRole('button', { name: t('fleet.cloud.start', { provider: 'RunPod' }) }));
     await waitFor(() => expect(writes('/api/fleet/machines')).toHaveLength(1));
     expect(writes('/api/fleet/machines')[0].body).toMatchObject({ provider: 'runpod', storage: 'network-volume', size: { gpu: 'NVIDIA RTX A5000' } });
+  });
+
+  it('says what each power choice means at the provider picked, also while this computer is off', async () => {
+    const dialog = await openCloudForm({ runpodLinked: true }, 'RunPod');
+    expect(await within(dialog).findByText(t('fleet.power.help.sleep.runpod'))).toBeInTheDocument();
+    expect(within(dialog).getByText(t('fleet.power.help.always.paid'))).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Modal' }));
+    expect(await within(dialog).findByText(t('fleet.power.help.sleep.modal'))).toBeInTheDocument();
+    expect(within(dialog).getByText(t('fleet.power.help.always.modal'))).toBeInTheDocument();
+    expect(within(dialog).queryByText(t('fleet.power.help.always.paid'))).toBeNull();
+  });
+
+  it('words the power choice of a machine for its own provider', async () => {
+    showPage();
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Fly backup' })));
+    const panel = await screen.findByRole('region', { name: t('fleet.panel.machineLabel', { name: 'Fly backup' }) });
+    fireEvent.click(within(panel).getByRole('button', { name: t(CONTROL_KEYS['set-power']) }));
+    const power = await screen.findByRole('dialog', { name: t('fleet.power.dialogTitle', { name: 'Fly backup' }) });
+    expect(within(power).getByText(t('fleet.power.help.sleep.fly'))).toBeInTheDocument();
+    expect(within(power).getByText(t('fleet.power.help.always.paid'))).toBeInTheDocument();
   });
 
   it('stops saying it keeps going once reading the steps shows the machine failed', async () => {
