@@ -1,0 +1,627 @@
+import type { FleetLinkRecord, FleetMachineCard, FleetRpcReplyChunk } from '@/shared/types/fleet';
+import { createLogger } from '@/utils/logger';
+import { FleetError, problemFrom } from './errors';
+import { lastCallWith } from './activity';
+import { fleetAddress } from './identity';
+import { signFleetRequest } from './signing';
+import {
+  hasNoBody, headersToRecord, INBOX_PATH, problemInBody, recordToHeaders, REPLY_PATH, type FleetRpcEnvelope,
+} from './wire';
+
+const log = createLogger('backend/services/fleet/inbox');
+
+/**
+ * The reverse inbox (docs/features/fleet.md, "Transport"). A machine nobody can reach (a desktop behind NAT) keeps
+ * `GET <peer>/api/fleet/protocol/inbox` open; the peer writes signed calls into it and the desktop posts the answer
+ * back in pieces to `POST <peer>/api/fleet/protocol/reply`. The holder ends each inbox stream after 50 seconds
+ * (RunPod's proxy cuts requests at 100), and the keeper opens the next one at once.
+ *
+ * A call to a machine without an inbox fails at once with PEER_UNREACHABLE; calls are only held for the few seconds
+ * between two inbox streams and are never queued for later, so no change is replayed after a reconnect.
+ */
+
+export const INBOX_WINDOW_MS = 50_000;
+const INBOX_CLIENT_GUARD_MS = 60_000;
+const KEEPALIVE_MS = 15_000;
+/** How long after an inbox stream ended a new call still waits for the next one. */
+const REOPEN_GRACE_MS = 10_000;
+/** An answer in progress fails when its machine has not been heard from for this long. */
+const STALE_MS = 120_000;
+const SWEEP_MS = 30_000;
+const KEEPER_MAX_BACKOFF_MS = 120_000;
+const REPLY_BATCH_BYTES = 512 * 1024;
+const REPLY_BUFFER_BYTES = 8 * 1024 * 1024;
+
+// ---------- Holding side: inboxes other machines keep open here ----------
+
+interface InboxStream {
+  send(frame: string): boolean;
+}
+
+interface QueuedCall {
+  frame: string;
+  expiresAt: number;
+  timer: ReturnType<typeof setTimeout>;
+  fail(error: FleetError): void;
+}
+
+interface InboxState {
+  streams: InboxStream[];
+  queue: QueuedCall[];
+  lastClosedAt: number;
+  lastHeardAt: number;
+}
+
+interface PendingAnswer {
+  peerId: string;
+  nextSeq: number;
+  early: Map<number, FleetRpcReplyChunk>;
+  headDone: boolean;
+  resolveHead(response: Response): void;
+  rejectHead(error: unknown): void;
+  controller?: ReadableStreamDefaultController<Uint8Array>;
+  cleanup(): void;
+}
+
+interface HolderGlobals {
+  inboxes: Map<string, InboxState>;
+  pending: Map<string, PendingAnswer>;
+  sweep?: ReturnType<typeof setInterval>;
+}
+
+const holderGlobals = globalThis as typeof globalThis & { __flujoFleetInboxHolder?: HolderGlobals };
+const holder = (): HolderGlobals => (holderGlobals.__flujoFleetInboxHolder ??= { inboxes: new Map(), pending: new Map() });
+
+function inboxOf(peerId: string): InboxState {
+  const inboxes = holder().inboxes;
+  let state = inboxes.get(peerId);
+  if (!state) {
+    state = { streams: [], queue: [], lastClosedAt: 0, lastHeardAt: 0 };
+    inboxes.set(peerId, state);
+  }
+  return state;
+}
+
+/** Whether `peerId` keeps an inbox here now (or did a moment ago, between two streams). */
+export function hasOpenInbox(peerId: string, now = Date.now()): boolean {
+  const state = holder().inboxes.get(peerId);
+  return Boolean(state && (state.streams.length > 0 || now - state.lastClosedAt < REOPEN_GRACE_MS));
+}
+
+/** When `peerId` last kept an inbox here (ms), or null. */
+export function inboxLastHeardAt(peerId: string): number | null {
+  const state = holder().inboxes.get(peerId);
+  if (!state) return null;
+  return state.streams.length > 0 ? Date.now() : state.lastHeardAt || null;
+}
+
+function rpcFrame(envelope: FleetRpcEnvelope): string {
+  return `event: rpc\ndata: ${JSON.stringify(envelope)}\n\n`;
+}
+
+function deliver(state: InboxState, frame: string): boolean {
+  for (let index = state.streams.length - 1; index >= 0; index -= 1) {
+    if (state.streams[index].send(frame)) return true;
+  }
+  return false;
+}
+
+function flushQueue(state: InboxState, now = Date.now()): void {
+  const waiting = state.queue.splice(0);
+  for (const call of waiting) {
+    if (call.expiresAt <= now) {
+      clearTimeout(call.timer);
+      call.fail(FleetError.of('PEER_UNREACHABLE', 'The other machine did not pick up the call.'));
+    } else if (deliver(state, call.frame)) {
+      clearTimeout(call.timer);
+    } else {
+      state.queue.push(call);
+    }
+  }
+}
+
+/** The SSE answer to a verified `GET /api/fleet/protocol/inbox` from `peerId`. */
+export function openInboxStream(peerId: string, signal: AbortSignal): Response {
+  const encoder = new TextEncoder();
+  const state = inboxOf(peerId);
+  let finished = false;
+  let keepalive: ReturnType<typeof setInterval> | undefined;
+  let window: ReturnType<typeof setTimeout> | undefined;
+  let stream: InboxStream;
+  let finish: () => void = () => undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      stream = {
+        send(frame) {
+          if (finished) return false;
+          try {
+            controller.enqueue(encoder.encode(frame));
+            return true;
+          } catch {
+            return false;
+          }
+        },
+      };
+      finish = () => {
+        if (finished) return;
+        finished = true;
+        clearInterval(keepalive);
+        clearTimeout(window);
+        signal.removeEventListener('abort', finish);
+        state.streams = state.streams.filter(entry => entry !== stream);
+        state.lastClosedAt = Date.now();
+        state.lastHeardAt = state.lastClosedAt;
+        try { controller.close(); } catch { /* the reader already went away */ }
+      };
+      state.streams.push(stream);
+      state.lastHeardAt = Date.now();
+      stream.send(': open\n\n');
+      flushQueue(state);
+      keepalive = setInterval(() => {
+        state.lastHeardAt = Date.now();
+        if (!stream.send(': ping\n\n')) finish();
+      }, KEEPALIVE_MS);
+      keepalive.unref?.();
+      window = setTimeout(() => {
+        stream.send('event: bye\ndata: {}\n\n');
+        finish();
+      }, INBOX_WINDOW_MS);
+      window.unref?.();
+      signal.addEventListener('abort', finish, { once: true });
+    },
+    cancel() {
+      finish();
+    },
+  });
+  return new Response(body, {
+    headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' },
+  });
+}
+
+function startSweep(): void {
+  const state = holder();
+  if (state.sweep) return;
+  state.sweep = setInterval(() => {
+    const now = Date.now();
+    for (const [id, pending] of state.pending) {
+      const inbox = state.inboxes.get(pending.peerId);
+      const heard = inbox ? (inbox.streams.length > 0 ? now : inbox.lastHeardAt) : 0;
+      if (now - heard < STALE_MS) continue;
+      const error = FleetError.of('PEER_UNREACHABLE', 'The other machine went away while answering.', {
+        detail: `Nothing was heard from ${pending.peerId} for ${Math.round(STALE_MS / 1000)} seconds.`,
+      });
+      fail(id, pending, error);
+    }
+    for (const inbox of state.inboxes.values()) flushQueue(inbox, now);
+    if (state.pending.size === 0 && [...state.inboxes.values()].every(inbox => inbox.queue.length === 0)) {
+      clearInterval(state.sweep);
+      state.sweep = undefined;
+    }
+  }, SWEEP_MS);
+  state.sweep.unref?.();
+}
+
+function fail(id: string, pending: PendingAnswer, error: FleetError): void {
+  holder().pending.delete(id);
+  pending.cleanup();
+  if (!pending.headDone) pending.rejectHead(error);
+  else {
+    try { pending.controller?.error(error); } catch { /* the reader already went away */ }
+  }
+}
+
+/**
+ * Sends a signed call through `peerId`'s inbox here and resolves with the answer once its first piece arrives.
+ * PEER_UNREACHABLE when the machine keeps no inbox here; PEER_TIMEOUT when no answer starts within `timeoutMs`.
+ */
+export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, options: { timeoutMs: number; signal?: AbortSignal }): Promise<Response> {
+  const state = holder();
+  const inbox = state.inboxes.get(peerId);
+  const now = Date.now();
+  if (!inbox || !hasOpenInbox(peerId, now)) {
+    return Promise.reject(FleetError.of('PEER_UNREACHABLE', 'The other machine keeps no open line to this one right now.', {
+      detail: inbox?.lastHeardAt ? `Last heard from ${new Date(inbox.lastHeardAt).toISOString()}.` : 'It has not connected since this FLUJO started.',
+      action: 'Check that the other machine is switched on and FLUJO is running there.',
+    }));
+  }
+  let parsedId: unknown;
+  try {
+    parsedId = (JSON.parse(envelope.body) as { id?: unknown }).id;
+  } catch {
+    return Promise.reject(FleetError.of('INVALID_REQUEST', 'The fleet call is not readable.'));
+  }
+  if (typeof parsedId !== 'string' || state.pending.has(parsedId)) {
+    return Promise.reject(FleetError.of('INVALID_REQUEST', 'The fleet call has no usable id.'));
+  }
+  const id = parsedId;
+  return new Promise<Response>((resolve, reject) => {
+    const onAbort = () => {
+      const pending = state.pending.get(id);
+      if (pending) fail(id, pending, FleetError.of('PEER_TIMEOUT', 'The call was cancelled.'));
+    };
+    const timer = setTimeout(() => {
+      const current = state.pending.get(id);
+      if (current && !current.headDone) {
+        fail(id, current, FleetError.of('PEER_TIMEOUT', 'The other machine did not answer in time.', {
+          detail: `No answer within ${Math.round(options.timeoutMs / 1000)} seconds.`,
+        }));
+      }
+    }, options.timeoutMs);
+    const pending: PendingAnswer = {
+      peerId,
+      nextSeq: 0,
+      early: new Map(),
+      headDone: false,
+      resolveHead: resolve,
+      rejectHead: reject,
+      cleanup() {
+        clearTimeout(timer);
+        options.signal?.removeEventListener('abort', onAbort);
+      },
+    };
+    state.pending.set(id, pending);
+    startSweep();
+    timer.unref?.();
+    if (options.signal?.aborted) { onAbort(); return; }
+    options.signal?.addEventListener('abort', onAbort, { once: true });
+    const frame = rpcFrame(envelope);
+    if (!deliver(inbox, frame)) {
+      const call: QueuedCall = {
+        frame,
+        expiresAt: now + REOPEN_GRACE_MS,
+        timer: setTimeout(() => {
+          inbox.queue = inbox.queue.filter(entry => entry !== call);
+          call.fail(FleetError.of('PEER_UNREACHABLE', 'The other machine did not pick up the call.', {
+            detail: `Its open line did not come back within ${REOPEN_GRACE_MS / 1000} seconds.`,
+          }));
+        }, REOPEN_GRACE_MS),
+        fail: error => {
+          const current = state.pending.get(id);
+          if (current) fail(id, current, error);
+        },
+      };
+      call.timer.unref?.();
+      inbox.queue.push(call);
+    }
+  });
+}
+
+function applyChunk(id: string, pending: PendingAnswer, chunk: FleetRpcReplyChunk): void {
+  const state = holder();
+  if (!pending.headDone) {
+    if (chunk.problem) {
+      fail(id, pending, new FleetError(chunk.problem));
+      return;
+    }
+    const status = typeof chunk.status === 'number' && chunk.status >= 100 && chunk.status <= 599 ? chunk.status : 502;
+    const body = hasNoBody(status) ? null : new ReadableStream<Uint8Array>({
+      start(controller) { pending.controller = controller; },
+      cancel() {
+        state.pending.delete(id);
+        pending.cleanup();
+      },
+    });
+    pending.headDone = true;
+    pending.cleanup();
+    pending.resolveHead(new Response(body, { status, headers: recordToHeaders(chunk.headers) }));
+  } else if (chunk.problem) {
+    fail(id, pending, new FleetError(chunk.problem));
+    return;
+  }
+  if (chunk.data && pending.controller) {
+    try { pending.controller.enqueue(Buffer.from(chunk.data, 'base64')); } catch { state.pending.delete(id); return; }
+  }
+  if (chunk.done) {
+    state.pending.delete(id);
+    try { pending.controller?.close(); } catch { /* the reader already went away */ }
+  }
+}
+
+/**
+ * Pieces of answers posted by `from`. Answers nobody waits for any more (the caller gave up or went away) come back
+ * in `unknown`, so the answering machine stops producing them.
+ */
+export function acceptReplyChunks(from: string, chunks: FleetRpcReplyChunk[]): { unknown: string[] } {
+  const state = holder();
+  const unknown: string[] = [];
+  const inbox = state.inboxes.get(from);
+  if (inbox) inbox.lastHeardAt = Date.now();
+  for (const chunk of chunks) {
+    const pending = state.pending.get(chunk.id);
+    if (!pending || pending.peerId !== from) {
+      if (!unknown.includes(chunk.id)) unknown.push(chunk.id);
+      continue;
+    }
+    if (chunk.seq < pending.nextSeq) continue;
+    if (chunk.seq > pending.nextSeq) {
+      pending.early.set(chunk.seq, chunk);
+      continue;
+    }
+    let next: FleetRpcReplyChunk | undefined = chunk;
+    while (next) {
+      pending.nextSeq += 1;
+      applyChunk(chunk.id, pending, next);
+      if (!state.pending.has(chunk.id)) break;
+      next = pending.early.get(pending.nextSeq);
+      pending.early.delete(pending.nextSeq);
+    }
+  }
+  return { unknown };
+}
+
+// ---------- Keeping side: inboxes this machine keeps open on reachable peers ----------
+
+const isLoopbackOrigin = (address: string): boolean => {
+  const host = new URL(address).hostname.replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host === '::1' || host.startsWith('127.');
+};
+
+/** Addresses this machine can try for a peer, best first: the provider's, the invite's, then the card's. */
+export function linkAddresses(link: FleetLinkRecord): string[] {
+  const candidates = [link.managed?.url, link.address, ...link.card.addresses];
+  return [...new Set(candidates.map(value => (value ? fleetAddress(value) : null)).filter((value): value is string => Boolean(value)))];
+}
+
+/** Whether the peer can call this machine directly (else it needs the inbox this machine keeps on it). */
+export function peerReachesUs(mine: readonly string[], peer: readonly string[]): boolean {
+  if (mine.some(address => !isLoopbackOrigin(address))) return true;
+  return mine.length > 0 && peer.every(isLoopbackOrigin);
+}
+
+/**
+ * An inbox is kept on a peer that has an address while it cannot reach this machine. Sleep-when-idle machines only
+ * get one while they were used within their idle window, so the open line never keeps them awake for nothing.
+ */
+export function inboxWanted(link: FleetLinkRecord, me: FleetMachineCard, now = Date.now()): boolean {
+  if (link.revokedAt) return false;
+  const peer = linkAddresses(link);
+  if (peer.length === 0 || peerReachesUs(me.addresses, peer)) return false;
+  if (link.managed?.power === 'sleep-when-idle') return now - lastCallWith(link.machineId) < Math.max(1, link.managed.idleMinutes) * 60_000;
+  return true;
+}
+
+export interface InboxKeeperDeps {
+  fetcher: typeof fetch;
+  /** Runs one call that arrived through the inbox and posts its answer to the holder. */
+  handleCall(envelope: FleetRpcEnvelope, holder: { machineId: string; address: string }): Promise<void>;
+  /** Re-reads whether the inbox is still wanted (the link may be gone or the machine idle). */
+  stillWanted(machineId: string): Promise<{ wanted: boolean; link?: FleetLinkRecord }>;
+  onConnected?(machineId: string): void;
+  onProblem?(machineId: string, error: FleetError): void;
+}
+
+interface KeeperGlobals { running: Map<string, AbortController> }
+const keeperGlobals = globalThis as typeof globalThis & { __flujoFleetInboxKeepers?: KeeperGlobals };
+const keepers = (): KeeperGlobals => (keeperGlobals.__flujoFleetInboxKeepers ??= { running: new Map() });
+
+export function keeperBackoffMs(failures: number): number {
+  return Math.min(KEEPER_MAX_BACKOFF_MS, 1000 * 2 ** Math.max(0, failures - 1));
+}
+
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    const timer = setTimeout(done, ms);
+    timer.unref?.();
+    function done() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+async function problemOf(response: Response): Promise<FleetError> {
+  const text = await response.text().catch(() => '');
+  let body: unknown = null;
+  try { body = JSON.parse(text); } catch { /* not JSON: the words go into the detail below */ }
+  const problem = problemInBody(body);
+  if (problem) return new FleetError(problem);
+  return FleetError.of('PEER_REFUSED', 'The other machine refused the open line.', { detail: `${response.status}: ${text.slice(0, 300)}` });
+}
+
+/** Reads one inbox stream until the holder ends it, hands each call to `handleCall`. */
+export async function readInboxOnce(link: FleetLinkRecord, address: string, deps: InboxKeeperDeps, signal: AbortSignal): Promise<void> {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal.addEventListener('abort', stop, { once: true });
+  const guard = setTimeout(stop, INBOX_CLIENT_GUARD_MS);
+  guard.unref?.();
+  try {
+    const headers = await signFleetRequest({ method: 'GET', path: INBOX_PATH, to: link.machineId });
+    let response: Response;
+    try {
+      response = await deps.fetcher(`${address}${INBOX_PATH}`, { headers: { ...headers, accept: 'text/event-stream' }, signal: controller.signal, cache: 'no-store' });
+    } catch (error) {
+      throw FleetError.of('PEER_UNREACHABLE', 'The other machine cannot be reached.', { detail: `${address}: ${error instanceof Error ? error.message : String(error)}` });
+    }
+    if (!response.ok || !response.body) throw await problemOf(response);
+    deps.onConnected?.(link.machineId);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = '';
+    for (;;) {
+      let next: ReadableStreamReadResult<string>;
+      try {
+        next = await reader.read();
+      } catch {
+        return;
+      }
+      if (next.done) return;
+      buffer += next.value;
+      let boundary = buffer.indexOf('\n\n');
+      while (boundary !== -1) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf('\n\n');
+        const event = /^event: (.+)$/m.exec(frame)?.[1];
+        const data = frame.split('\n').filter(line => line.startsWith('data: ')).map(line => line.slice(6)).join('\n');
+        if (event === 'bye') return;
+        if (event !== 'rpc' || !data) continue;
+        let envelope: FleetRpcEnvelope;
+        try {
+          envelope = JSON.parse(data) as FleetRpcEnvelope;
+        } catch {
+          log.warn(`An unreadable call arrived through the inbox on ${link.machineId}; it is left out.`);
+          continue;
+        }
+        void deps.handleCall(envelope, { machineId: link.machineId, address }).catch(error => {
+          log.warn(`A call through the inbox on ${link.machineId} failed`, error);
+        });
+      }
+    }
+  } finally {
+    clearTimeout(guard);
+    signal.removeEventListener('abort', stop);
+  }
+}
+
+/** Keeps the inbox on `machineId` open while it is wanted; one keeper per machine. */
+export function ensureInboxKeeper(machineId: string, deps: InboxKeeperDeps): void {
+  const running = keepers().running;
+  if (running.has(machineId)) return;
+  const controller = new AbortController();
+  running.set(machineId, controller);
+  void (async () => {
+    let failures = 0;
+    try {
+      while (!controller.signal.aborted) {
+        const { wanted, link } = await deps.stillWanted(machineId);
+        if (!wanted || !link) return;
+        const addresses = linkAddresses(link);
+        let connected = false;
+        let lastError: FleetError | undefined;
+        for (const address of addresses) {
+          try {
+            await readInboxOnce(link, address, { ...deps, onConnected: id => { connected = true; deps.onConnected?.(id); } }, controller.signal);
+            break;
+          } catch (error) {
+            lastError = error instanceof FleetError ? error : FleetError.of('PEER_UNREACHABLE', 'The other machine cannot be reached.', { detail: String(error) });
+            if (connected) break;
+          }
+        }
+        if (connected) {
+          failures = 0;
+          continue;
+        }
+        failures += 1;
+        if (lastError) deps.onProblem?.(machineId, lastError);
+        await wait(keeperBackoffMs(failures), controller.signal);
+      }
+    } catch (error) {
+      deps.onProblem?.(machineId, error instanceof FleetError ? error : FleetError.of('INTERNAL', 'The open line to the other machine stopped.', { detail: String(error) }));
+    } finally {
+      if (running.get(machineId) === controller) running.delete(machineId);
+    }
+  })();
+}
+
+export function stopInboxKeeper(machineId: string): void {
+  const running = keepers().running;
+  running.get(machineId)?.abort();
+  running.delete(machineId);
+}
+
+export function runningInboxKeepers(): string[] {
+  return [...keepers().running.keys()];
+}
+
+// ---------- Posting an answer back to the holder ----------
+
+export interface ReplyTarget {
+  machineId: string;
+  address: string;
+}
+
+/** Posts answer pieces to the holder; false when nobody waits for this answer any more. Retries short network failures. */
+export async function postReplyChunks(target: ReplyTarget, chunks: FleetRpcReplyChunk[], fetcher: typeof fetch): Promise<boolean> {
+  const body = JSON.stringify({ chunks });
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (attempt > 0) await new Promise(resolve => { setTimeout(resolve, [0, 200, 1000, 3000][attempt]).unref?.(); });
+    try {
+      const headers = await signFleetRequest({ method: 'POST', path: REPLY_PATH, to: target.machineId, body });
+      const response = await fetcher(`${target.address}${REPLY_PATH}`, {
+        method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body, cache: 'no-store',
+      });
+      if (response.status === 404 || response.status === 410) return false;
+      if (response.ok) {
+        const answer = await response.json().catch(() => ({})) as { unknown?: string[] };
+        return !(answer.unknown ?? []).length;
+      }
+      if (response.status < 500) throw await problemOf(response);
+      lastError = new Error(`${response.status}`);
+    } catch (error) {
+      if (error instanceof FleetError) throw error;
+      lastError = error;
+    }
+  }
+  throw FleetError.of('PEER_UNREACHABLE', 'The answer could not be sent back to the other machine.', {
+    detail: lastError instanceof Error ? lastError.message : String(lastError),
+  });
+}
+
+/** Streams `response` back to the holder in pieces, reading ahead at most 8 MB; stops when the caller went away. */
+export async function streamReply(id: string, response: Response, target: ReplyTarget, fetcher: typeof fetch, abort: AbortController): Promise<void> {
+  let seq = 0;
+  const first: FleetRpcReplyChunk = { id, seq: seq++, status: response.status, headers: headersToRecord(response.headers) };
+  if (!response.body) {
+    await postReplyChunks(target, [{ ...first, done: true }], fetcher);
+    return;
+  }
+  const reader = response.body.getReader();
+  const queue: Buffer[] = [];
+  let queued = 0;
+  let ended = false;
+  let failed: unknown;
+  let wake: (() => void) | undefined;
+  let drain: (() => void) | undefined;
+  const nudge = () => { const resolve = wake; wake = undefined; resolve?.(); };
+  const reading = (async () => {
+    try {
+      for (;;) {
+        if (queued > REPLY_BUFFER_BYTES) await new Promise<void>(resolve => { drain = resolve; });
+        const { done, value } = await reader.read();
+        if (done) break;
+        queue.push(Buffer.from(value));
+        queued += value.byteLength;
+        nudge();
+      }
+    } catch (error) {
+      failed = error;
+    } finally {
+      ended = true;
+      nudge();
+    }
+  })();
+  const stop = async () => {
+    abort.abort();
+    await reader.cancel().catch(() => undefined);
+    const resolve = drain; drain = undefined; resolve?.();
+  };
+  try {
+    if (!await postReplyChunks(target, [first], fetcher)) { await stop(); return; }
+    for (;;) {
+      if (queue.length === 0 && !ended) await new Promise<void>(resolve => { wake = resolve; if (queue.length > 0 || ended) nudge(); });
+      const batch: Buffer[] = [];
+      let size = 0;
+      while (queue.length > 0 && size < REPLY_BATCH_BYTES) {
+        const piece = queue.shift()!;
+        batch.push(piece);
+        size += piece.byteLength;
+      }
+      queued -= size;
+      if (queued <= REPLY_BUFFER_BYTES) { const resolve = drain; drain = undefined; resolve?.(); }
+      const chunks: FleetRpcReplyChunk[] = [];
+      if (size > 0) chunks.push({ id, seq: seq++, data: Buffer.concat(batch).toString('base64') });
+      const finished = ended && queue.length === 0;
+      if (finished) chunks.push(failed ? { id, seq: seq++, problem: problemFrom(failed) } : { id, seq: seq++, done: true });
+      if (chunks.length > 0 && !await postReplyChunks(target, chunks, fetcher)) { await stop(); return; }
+      if (finished) return;
+    }
+  } catch (error) {
+    await stop();
+    throw error;
+  } finally {
+    await reading;
+  }
+}

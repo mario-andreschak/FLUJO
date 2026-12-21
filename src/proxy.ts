@@ -9,6 +9,8 @@ import {
   assertOwnerRequest, resolveOwnerRequest, isRemoteAvatarVoiceRequest, assertRemoteAvatarVoiceOrigin,
 } from '@/backend/services/security/ownerAccess';
 import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
+import { checkFleetPrincipal } from '@/backend/services/fleet/internalAuth';
+import { isFleetProtocolPath } from '@/backend/services/fleet/wire';
 
 /**
  * Fail-closed localhost / DNS-rebinding origin guard for `/api/*` and `/v1/*`
@@ -93,6 +95,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     return NextResponse.next();
   }
 
+  // Fleet protocol routes (#1883) are reached by linked machines from anywhere
+  // and authenticate every request by its signature (or, for pairing, by the
+  // invite proof); the card is public. They skip the exposure-mode Host check.
+  if (isFleetProtocolPath(pathname)) return NextResponse.next();
+
   // The selected exposure mode is the outer boundary for every endpoint,
   // including the intentionally public webhook/OAuth/OpenAI surfaces.
   if (!isRequestHostAllowed(request.headers.get('host'))) {
@@ -101,6 +108,14 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
       { status: 403, headers: { 'content-type': 'application/json' } },
     );
   }
+
+  // A call a linked machine made through the fleet protocol runs here over
+  // loopback with this install's fleet pass, limited to the link's scopes.
+  const fleet = await checkFleetPrincipal(request);
+  if (fleet.kind === 'refused') return new NextResponse(fleet.response.body, {
+    status: fleet.response.status, headers: fleet.response.headers,
+  });
+  if (fleet.kind === 'fleet') return NextResponse.next();
 
   // Multi-user mode (opt-in, #574): people's own accounts replace the owner
   // policy. While it is off the gate answers `off` and nothing below changes.

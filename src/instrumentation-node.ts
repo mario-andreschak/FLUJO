@@ -63,6 +63,15 @@ export async function initializeNodeRuntime(): Promise<void> {
       startSandboxServer();
     });
 
+    // Fleet (#1883): the join invite of a machine another FLUJO created, and
+    // the open lines to linked machines that cannot call this one.
+    void untilItWorks('Fleet start', async () => {
+      const { isWorkerMode } = await import('@/backend/services/workspace/workerMode');
+      if (isWorkerMode()) return;
+      const { startFleetRuntime } = await import('@/backend/services/fleet/runtime');
+      await startFleetRuntime();
+    });
+
     // Enumerating all workspaces ensures inactive workspaces still arm
     // automations; slow MCP connections do not hold Next's readiness gate open.
     return untilItWorks('workspace initialization', async () => {

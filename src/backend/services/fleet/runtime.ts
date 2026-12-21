@@ -1,0 +1,149 @@
+import type { FleetLinkRecord } from '@/shared/types/fleet';
+import { createLogger } from '@/utils/logger';
+import { noteIncomingCall, onFleetActivity } from './activity';
+import { noteLinkProblem, noteLinkSeen } from './client';
+import { runFleetRpc } from './dispatch';
+import { FleetError, problemFrom } from './errors';
+import { subscribeFleetEvents } from './events';
+import { getThisMachine, thisMachineId } from './identity';
+import {
+  ensureInboxKeeper, inboxWanted, postReplyChunks, runningInboxKeepers, stopInboxKeeper, streamReply, type InboxKeeperDeps,
+  type ReplyTarget,
+} from './inbox';
+import { registerJoinInvite } from './invites';
+import { acceptUnlinkNotice } from './links';
+import { readActiveLink, readAllLinks } from './linkStore';
+import { verifyFleetRequest } from './signing';
+import { parseRpcRequest, RPC_PATH, type FleetRpcEnvelope } from './wire';
+
+const log = createLogger('backend/services/fleet/runtime');
+
+/**
+ * Fleet work that runs while FLUJO runs: the join invite a cloud machine was started with, and the reverse inboxes
+ * this machine keeps open on peers that cannot call it. Started once per process from instrumentation; starting it
+ * again does nothing.
+ */
+
+const RECHECK_MS = 30_000;
+const ACTIVITY_RECHECK_MS = 5_000;
+
+interface RuntimeGlobals {
+  started: boolean;
+  activityChecked: Map<string, number>;
+  timer?: ReturnType<typeof setInterval>;
+  unsubscribe: Array<() => void>;
+  fetcher?: typeof fetch;
+}
+
+const globals = globalThis as typeof globalThis & { __flujoFleetRuntime?: RuntimeGlobals };
+const shared = (): RuntimeGlobals => (globals.__flujoFleetRuntime ??= { started: false, unsubscribe: [], activityChecked: new Map() });
+const transport = (): typeof fetch => shared().fetcher ?? fetch;
+
+/** Lets tests carry inbox traffic without a network. */
+export function setRuntimeTransportForTests(fetcher: typeof fetch | undefined): void {
+  shared().fetcher = fetcher;
+}
+
+function idOf(body: string): string | null {
+  try {
+    const id = (JSON.parse(body) as { id?: unknown }).id;
+    return typeof id === 'string' ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Runs one call that arrived through an inbox this machine keeps on `holder`, and posts the answer back there. */
+export async function answerInboxCall(envelope: FleetRpcEnvelope, holder: ReplyTarget): Promise<void> {
+  const fetcher = transport();
+  const id = idOf(envelope.body);
+  if (!id) {
+    log.warn(`A call without an id arrived through the open line on ${holder.machineId}; it cannot be answered.`);
+    return;
+  }
+  const abort = new AbortController();
+  let response: Response;
+  try {
+    const verified = await verifyFleetRequest({ method: 'POST', path: RPC_PATH, headers: envelope.headers, body: envelope.body });
+    const rpc = parseRpcRequest(envelope.body);
+    if (rpc.relayTo && rpc.relayTo !== await thisMachineId()) throw FleetError.of('INVALID_REQUEST', 'This call was meant for another machine.');
+    if (!rpc.background) noteIncomingCall(verified.from);
+    response = await runFleetRpc(rpc, verified.link, abort.signal, { onUnlinkNotice: acceptUnlinkNotice });
+  } catch (error) {
+    await postReplyChunks(holder, [{ id, seq: 0, problem: problemFrom(error) }], fetcher);
+    return;
+  }
+  await streamReply(id, response, holder, fetcher, abort);
+}
+
+function keeperDeps(): InboxKeeperDeps {
+  return {
+    fetcher: transport(),
+    handleCall: answerInboxCall,
+    async stillWanted(machineId) {
+      const link = await readActiveLink(machineId);
+      if (!link) return { wanted: false };
+      const me = await getThisMachine();
+      return { wanted: inboxWanted(link, me.card), link };
+    },
+    onConnected(machineId) {
+      void readActiveLink(machineId).then(link => { if (link) noteLinkSeen(link, 'direct'); }).catch(() => undefined);
+    },
+    onProblem(machineId, error) {
+      log.warn(`The open line to ${machineId} is down: ${error.problem.message}`, error.problem.detail ?? '');
+      void readActiveLink(machineId).then(link => { if (link) noteLinkProblem(link, error.problem); }).catch(() => undefined);
+    },
+  };
+}
+
+/** Opens the inboxes that are wanted now and stops the ones that are not. */
+export async function reconsiderInboxes(now = Date.now()): Promise<string[]> {
+  const links = (await readAllLinks()).filter(link => !link.revokedAt);
+  const running = new Set(runningInboxKeepers());
+  if (links.length === 0) {
+    for (const machineId of running) stopInboxKeeper(machineId);
+    return [];
+  }
+  const me = await getThisMachine();
+  const wanted = links.filter((link: FleetLinkRecord) => inboxWanted(link, me.card, now)).map(link => link.machineId);
+  for (const machineId of running) if (!wanted.includes(machineId)) stopInboxKeeper(machineId);
+  const deps = keeperDeps();
+  for (const machineId of wanted) ensureInboxKeeper(machineId, deps);
+  return wanted;
+}
+
+function reconsiderSoon(): void {
+  void reconsiderInboxes().catch(error => log.warn('Could not check which open lines to keep', error));
+}
+
+/** Starts the fleet runtime once per process. Throws when the join invite cannot be kept (instrumentation tries again). */
+export async function startFleetRuntime(): Promise<void> {
+  const state = shared();
+  if (state.started) return;
+  const join = await registerJoinInvite();
+  if (join === 'registered') log.info('Fleet: waiting for the machine that created this one to link (join invite open for 30 minutes)');
+  state.started = true;
+  state.unsubscribe.push(subscribeFleetEvents(event => {
+    if (event.kind === 'machine.linked' || event.kind === 'machine.unlinked') reconsiderSoon();
+  }));
+  state.unsubscribe.push(onFleetActivity(machineId => {
+    if (runningInboxKeepers().includes(machineId)) return;
+    const now = Date.now();
+    if (now - (state.activityChecked.get(machineId) ?? 0) < ACTIVITY_RECHECK_MS) return;
+    state.activityChecked.set(machineId, now);
+    reconsiderSoon();
+  }));
+  state.timer = setInterval(reconsiderSoon, RECHECK_MS);
+  state.timer.unref?.();
+  reconsiderSoon();
+}
+
+/** Stops everything the runtime started (tests, and a FLUJO shutting down). */
+export function stopFleetRuntime(): void {
+  const state = shared();
+  clearInterval(state.timer);
+  state.timer = undefined;
+  for (const unsubscribe of state.unsubscribe.splice(0)) unsubscribe();
+  for (const machineId of runningInboxKeepers()) stopInboxKeeper(machineId);
+  state.started = false;
+}

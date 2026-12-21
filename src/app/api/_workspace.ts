@@ -25,6 +25,8 @@ import { ConversationLogReadPressureError } from '@/backend/execution/flow/conve
 import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { bindAccountStream } from '@/backend/services/accounts/stream';
+import { checkFleetPrincipal, fleetAccountPrincipal } from '@/backend/services/fleet/internalAuth';
+import { fleetProblemResponse } from '@/backend/services/fleet/wire';
 import type { AccountPrincipal } from '@/shared/types/accounts';
 
 const log = createLogger('app/api/_workspace');
@@ -248,7 +250,23 @@ export function withWorkspaceRoute<A extends unknown[]>(
     if (extensionResponse) return extensionResponse;
     let ownerAuthorization: OwnerRequestAuthorization | undefined;
     let accountPrincipal: AccountPrincipal | null | undefined;
+    let fleetCall = false;
     if (extensionResponse === undefined) {
+      // A linked machine's call (#1883) arrives over loopback with this install's fleet pass, already checked
+      // against the link's scopes. In multi-user mode it acts as the installation's first active admin.
+      const fleet = await checkFleetPrincipal(transportRequest);
+      if (fleet.kind === 'refused') return fleet.response;
+      if (fleet.kind === 'fleet') {
+        fleetCall = true;
+        try {
+          const account = await fleetAccountPrincipal(fleet.principal);
+          if (account.multiUser) accountPrincipal = account.principal;
+        } catch (error) {
+          return fleetProblemResponse(error);
+        }
+      }
+    }
+    if (extensionResponse === undefined && !fleetCall) {
       // Multi-user mode (opt-in, #574) replaces the owner policy; while it is
       // off the gate answers `off` and the owner checks below run unchanged.
       const accountGate = await gateAccountRequest(transportRequest);
@@ -279,6 +297,10 @@ export function withWorkspaceRoute<A extends unknown[]>(
         }
         return run();
       });
+      if (fleetCall && selected instanceof Response) {
+        return bindAccountStream(selected, transportRequest, transportRequest.signal,
+          async () => (await checkFleetPrincipal(transportRequest)).kind === 'fleet');
+      }
       if (accountPrincipal !== undefined && selected instanceof Response) {
         return bindAccountStream(selected, transportRequest, transportRequest.signal);
       }
