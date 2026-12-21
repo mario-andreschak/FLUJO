@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { compactHistory, COMPACTION_SUMMARY_SECTIONS } from '@/backend/execution/flow/handlers/summarizingCompaction';
 import {
   writeRunResource, listRunResources, readRunResourceBounded,
   _setRunResourcesDirForTests, _clearRunResourceSettingsCache,
@@ -21,10 +20,7 @@ jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug() {}, info() {
 let root: string;
 let previousRoot: string;
 const producer = { source: 'compaction-artifact' as const, artifactId: 'source-artifact' };
-const options = { keepTokens: 20, conversationId: 'source-case',
-  projection: { conversationId: 'source-case', view: 'node-projected' as const, handoffPolicy: 'strip-v1' as const, version: 1 as const },
-  sourceDigest: 'source', projectionDigest: 'projection', policyVersion: 'summary-v1' };
-const summary = async () => COMPACTION_SUMMARY_SECTIONS.map(section => section + '\n- None.').join('\n\n');
+const options = { conversationId: 'source-case' };
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const filename = (entry: RunResourceEntry) => path.join(root, entry.conversationId, entry.id + '.dat');
 function resource(value: Awaited<ReturnType<typeof writeRunResource>>): RunResourceEntry {
@@ -162,25 +158,14 @@ it('persists a large tool source with bounded writes and verified targeted tail 
   const source = [call, tool];
   const expected = JSON.stringify(source);
   const counts = instrument();
-  let stored: RunResourceEntry | undefined;
-  const result = await compactHistory([...source, { id: 'recent', role: 'user', timestamp: 1, content: 'Continue. '.repeat(100) }], options, {
-    summarize: summary,
-    writeAnchor: async (messages, metadata) => {
-      expect(messages).toEqual(source);
-      stored = resource(await writeRunResource({ conversationId: options.conversationId, kind: 'text',
-        mimeType: 'application/json', data: { json: messages }, producedBy: { ...producer, ...metadata } }));
-      return stored.uri;
-    },
-  });
-  expect(result?.artifact.summaryResourceUri).toBe(stored!.uri);
-  expect(result?.artifact.summaryText).toContain('send-once');
-  expect(stored!.sha256).toBe(sha256(expected));
+  const stored = resource(await write(source));
+  expect(stored.sha256).toBe(sha256(expected));
   expect(counts).toMatchObject({ opened: 1, closed: 1, writtenBytes: Buffer.byteLength(expected), maxPending: 1 });
   expect(counts.maxBuffer).toBeLessThanOrEqual(64 * 1024);
-  expect(await fs.readFile(filename(stored!), 'utf8')).toBe(expected);
+  expect(await fs.readFile(filename(stored), 'utf8')).toBe(expected);
   const startChar = expected.indexOf('pedido-ñ-002');
-  const recovered = await readRunResourceBounded(stored!.uri, { startChar, maxChars: 200,
-    expectedSha256: stored!.sha256, access: { at: 1, source: 'node', nodeId: 'recover' } });
+  const recovered = await readRunResourceBounded(stored.uri, { startChar, maxChars: 200,
+    expectedSha256: stored.sha256, access: { at: 1, source: 'node', nodeId: 'recover' } });
   expect(recovered?.content).toContain('pedido-ñ-002: NO enviar correo.');
   expect(recovered?.verification?.ok).toBe(true);
   expect(tool.content).toBe(content);
@@ -227,22 +212,20 @@ it.each(['same-size', 'larger', 'invalid'] as const)('rejects %s edits after mea
   expect(await fs.readdir(path.join(root, options.conversationId))).toEqual([]);
 });
 
-it('retains canonical history and a prior anchor after disk failure, then retries successfully', async () => {
+it('keeps the source and an earlier resource after a disk failure, then retries successfully', async () => {
   const prior = resource(await write({ prior: 'complete' }));
   const source = [{ id: 'old', role: 'assistant', timestamp: 1, content: 'x'.repeat(200_000) },
     { id: 'new', role: 'user', timestamp: 1, content: 'Continue. '.repeat(100) }] as FlujoChatMessage[];
   const before = JSON.stringify(source);
   const counts = instrument({ failWrite: true });
-  const deps = { summarize: summary, writeAnchor: async (messages: readonly FlujoChatMessage[]) => resource(await write(messages)).uri };
-  expect(await compactHistory(source, options, deps)).toBeNull();
+  await expect(write(source)).rejects.toThrow('Injected JSON write failure');
   expect(JSON.stringify(source)).toBe(before);
   expect(counts).toMatchObject({ opened: 1, closed: 1 });
   expect((await listRunResources(options.conversationId)).map(entry => entry.id)).toEqual([prior.id]);
   expect((await fs.readdir(path.join(root, options.conversationId))).filter(name => name.endsWith('.dat'))).toEqual([prior.id + '.dat']);
   jest.restoreAllMocks();
-  const retried = await compactHistory(source, options, deps);
-  expect(retried?.artifact.summaryResourceUri).toBeDefined();
-  expect(JSON.stringify(source)).toBe(before);
+  const retried = resource(await write(source));
+  expect(await fs.readFile(filename(retried), 'utf8')).toBe(before);
 });
 
 it('preserves a replacement pathname and rejects its publication', async () => {

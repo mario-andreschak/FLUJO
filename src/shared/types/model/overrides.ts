@@ -19,7 +19,9 @@ export interface ConversationModelOverrides {
   maxTokens?: number;
 }
 
-const VALID_EFFORTS = new Set<ModelReasoningEffort>([
+const VALID_EFFORTS = new Set<string>([
+  'off',
+  'none',
   'minimal',
   'low',
   'medium',
@@ -118,10 +120,12 @@ function sharedLevels<Level>(lists: Array<Level[] | undefined>): Level[] | undef
  * member answers.
  */
 export function getConversationModelCapabilities(model: Model, models: Model[]): ModelConfigurationCapabilities {
-  if (!model.fallbackPolicy) return getModelConfigurationCapabilities(model.provider, model.adapter, model.name);
+  if (!model.fallbackPolicy) {
+    return getModelConfigurationCapabilities(model.provider, model.adapter, model.name, model.reasoningEffortOptions);
+  }
   const members = model.fallbackPolicy.modelIds
     .flatMap((id) => models.find((candidate) => candidate.id === id) ?? [])
-    .map((member) => getModelConfigurationCapabilities(member.provider, member.adapter, member.name));
+    .map((member) => getModelConfigurationCapabilities(member.provider, member.adapter, member.name, member.reasoningEffortOptions));
   const ranges = members.flatMap((member) => member.creativity ?? []);
   const effortLevels = sharedLevels(members.map((member) => member.effortLevels));
   const thinkingLevels = sharedLevels(members.map((member) => member.thinkingLevels));
@@ -147,12 +151,12 @@ export function getConversationModelCapabilities(model: Model, models: Model[]):
  */
 export function sanitizeConversationModelOverrides(
   overrides: ConversationModelOverrides | undefined,
-  model: Pick<Model, 'provider' | 'adapter' | 'name' | 'fallbackPolicy'> | null | undefined,
+  model: Pick<Model, 'provider' | 'adapter' | 'name' | 'fallbackPolicy' | 'reasoningEffortOptions'> | null | undefined,
 ): ConversationModelOverrides | undefined {
   if (!overrides || typeof overrides !== 'object') return undefined;
   const caps = !model || model.fallbackPolicy
     ? null
-    : getModelConfigurationCapabilities(model.provider, model.adapter, model.name ?? '');
+    : getModelConfigurationCapabilities(model.provider, model.adapter, model.name ?? '', model.reasoningEffortOptions);
 
   const out: ConversationModelOverrides = {};
 

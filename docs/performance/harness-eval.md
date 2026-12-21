@@ -156,7 +156,11 @@ model keys.
 `scripts/compaction-action-acceptance.mjs` (crash and cancel, 10 rounds, where #1190 and
 #1191 came from) runs through OpenRouter, or with `COMPACTION_ACCEPTANCE_MODEL=claude-haiku-5-5`
 on a seeded Anthropic entry. For #1701 it ran on Claude Haiku 5.5 through the Anthropic API,
-the smallest of its generation. It still accepts `anthropic/claude-opus-5.5`,
+the smallest of its generation. Since #1877 it checks turn checkpoints: every review round
+folds earlier turns into a new checkpoint, the archive must keep each write's result
+unchanged, and no write may run twice. `COMPACTION_ACCEPTANCE_INPUT_TOKENS` sets the input
+budget the folds are sized against (default 12,000 tokens); the #1701 numbers below come
+from the old summary chain. It still accepts `anthropic/claude-opus-5.5`,
 `anthropic/claude-sonnet-5.5`, `anthropic/claude-fable-5.2`, `openai/gpt-6-sol` and
 `openai/gpt-6.1-terra`; these think before they answer, so they get a 32,000-token reply
 allowance (recorded in the evidence) instead of 4,000.

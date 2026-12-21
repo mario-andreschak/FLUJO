@@ -165,6 +165,24 @@ function mergeRules(
   return [...previous.filter(rule => !newer.has(rule.text)), ...next];
 }
 
+/** Characters a layer share holds, sized by the folded messages' own text. */
+function layerSizer(messages: readonly FlujoChatMessage[], start: number, boundary: number, budget: ContextBudget): (share: number) => number {
+  const sample = messages.slice(Math.max(start, boundary - 8), boundary + 1).map(messageText).join('\n').slice(0, 4_096);
+  return share => charactersForShare(budget, share, sample);
+}
+
+/** The standing rules a checkpoint keeps after folding messages `start` through `boundary`. */
+function foldedRules(
+  messages: readonly FlujoChatMessage[],
+  start: number,
+  boundary: number,
+  previous: ContextCheckpoint | undefined,
+  chars: (share: number) => number,
+): Array<{ id: string; text: string }> {
+  return newestWithin(mergeRules(previous?.rules ?? [], ruleCandidates(messages.slice(start, boundary + 1))),
+    rule => rule.text.length, Math.max(4_096, chars(LAYER_SHARES.rules) * 2)).kept;
+}
+
 async function fold(
   messages: readonly FlujoChatMessage[],
   leading: number,
@@ -174,8 +192,7 @@ async function fold(
   budget: ContextBudget,
   deps: TurnContextDeps,
 ): Promise<{ checkpoint: ContextCheckpoint; summarized: boolean }> {
-  const sample = messages.slice(Math.max(start, boundary - 8), boundary + 1).map(messageText).join('\n').slice(0, 4_096);
-  const chars = (share: number) => charactersForShare(budget, share, sample);
+  const chars = layerSizer(messages, start, boundary, budget);
   const entries: string[] = [];
   const newReceipts: string[] = [];
   let ordinal = previous?.foldedTurns ?? 0;
@@ -202,8 +219,7 @@ async function fold(
     turnStart = turnEnd;
   }
 
-  const rules = newestWithin(mergeRules(previous?.rules ?? [], ruleCandidates(messages.slice(start, boundary + 1))),
-    rule => rule.text.length, Math.max(4_096, chars(LAYER_SHARES.rules) * 2)).kept;
+  const rules = foldedRules(messages, start, boundary, previous, chars);
   const turns = newestWithin([...(previous?.turns ?? []), ...entries], entry => entry.length,
     Math.max(8_192, chars(LAYER_SHARES.turns) * 2)).kept;
   if (open) {
@@ -284,6 +300,43 @@ function openRequest(messages: readonly FlujoChatMessage[], checkpoint: ContextC
   if (!open?.request) return undefined;
   const index = findIndexFromEnd(messages, open.id, leading, boundary);
   return index >= 0 ? messages[index] : { id: open.id, role: 'user', content: open.request, timestamp: checkpoint.createdAt };
+}
+
+/** What a person's "/compact" folds now. */
+export interface ForcedFoldPlan {
+  /** Messages the fold adds to the checkpoint; empty when nothing can fold. */
+  folded: FlujoChatMessage[];
+  /** Messages sent word for word after the checkpoint. */
+  kept: FlujoChatMessage[];
+  /** Standing rules the checkpoint keeps. */
+  rules: number;
+}
+
+/**
+ * The fold "/compact" makes at the next model call, worked out without
+ * writing anything: the same boundary as `buildTurnContext` with `force`.
+ */
+export function planForcedFold(
+  messages: readonly FlujoChatMessage[],
+  previous: ContextCheckpoint | undefined,
+  budget: ContextBudget,
+): ForcedFoldPlan {
+  const leading = leadingSystemCount(messages);
+  const boundary = previous ? findIndexFromEnd(messages, previous.boundaryId, leading) : -1;
+  const checkpoint = boundary >= leading ? previous : undefined;
+  const start = checkpoint ? boundary + 1 : leading;
+  const cut = chooseBoundary(messages, start, 0, new Measure(budget, messages.slice(0, leading)));
+  if (cut === undefined || cut < start) {
+    const request = checkpoint && openRequest(messages, checkpoint, boundary, leading);
+    return { folded: [], kept: [...(request ? [request] : []), ...messages.slice(start)], rules: checkpoint?.rules.length ?? 0 };
+  }
+  const turnStart = turnStartAtOrBefore(messages, cut, leading);
+  const request = turnStart !== undefined && !isTurnStart(messages[cut + 1]) ? messages[turnStart] : undefined;
+  return {
+    folded: messages.slice(start, cut + 1),
+    kept: [...(request ? [request] : []), ...messages.slice(cut + 1)],
+    rules: foldedRules(messages, start, cut, checkpoint, layerSizer(messages, start, cut, budget)).length,
+  };
 }
 
 /**

@@ -323,10 +323,7 @@ export function createChatSlashCommands(
       return {
         tone: 'info',
         title: t('chat.slash.compact.nothingTitle'),
-        lines: [t('chat.slash.compact.nothing', {
-          tokens: formatNumber(preview.estimatedTokens),
-          keep: formatNumber(preview.keepTokens),
-        })],
+        lines: [t('chat.slash.compact.nothing', { tokens: formatNumber(preview.estimatedTokens) })],
       };
     }
     const lines = [
@@ -334,11 +331,7 @@ export function createChatSlashCommands(
       tp('chat.slash.compact.summarized', preview.summarizedMessages, { count: formatNumber(preview.summarizedMessages) }),
       tp('chat.slash.compact.keptRecent', preview.keptRecentMessages, { count: formatNumber(preview.keptRecentMessages) }),
     ];
-    if (preview.earlierUserMessagesFit && preview.keptEarlierUserMessages > 0) {
-      lines.push(tp('chat.slash.compact.keptUser', preview.keptEarlierUserMessages, {
-        count: formatNumber(preview.keptEarlierUserMessages),
-      }));
-    } else if (!preview.earlierUserMessagesFit && preview.standingInstructions > 0) {
+    if (preview.standingInstructions > 0) {
       lines.push(tp('chat.slash.compact.keptRules', preview.standingInstructions, {
         count: formatNumber(preview.standingInstructions),
       }));

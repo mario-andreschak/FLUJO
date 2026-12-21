@@ -4,12 +4,12 @@ import { STRUCTURED_OBSERVATIONS_HEADING } from './structuredObservations';
  * Resilient output normalization & diagnostics for LLM compaction summaries.
  *
  * Real frontier and open-weights models (Gemini, Claude, GPT, DeepSeek,
- * Nemotron, Llama) frequently wrap JSON or Markdown responses in code fences,
+ * Nemotron, Llama) frequently wrap Markdown responses in code fences,
  * include a fenced code snippet inside a coding summary, or decorate section
  * headings (`### Objective`, `## Objective:`). Normalizing harmless formatting
  * quirks while preserving every security & fidelity invariant (forged runtime
- * blocks, missing sections, truncated endings, unknown user IDs) eliminates
- * flaky whole-tree compaction failures.
+ * blocks, missing sections, truncated endings) eliminates flaky summary
+ * failures.
  */
 
 const SECTION_TITLES = [
@@ -24,78 +24,10 @@ const REQUIRED_SECTIONS = SECTION_TITLES.map(title => `## ${title}`);
 const RUNTIME_RECORD_LINE = /^(?:## (?:Recorded Source Observations|Execution Receipts|Preserved Resources)\b|_\(Earlier turns compacted;)/m;
 const TRUNCATED_ENDING = /\[(?:truncated|incomplete)\]\s*$/i;
 
-export interface StructuredCompactionResponse {
-  summary: string;
-  protectedUserIds: string[];
-}
-
 function unwrapOuterFence(text: string): string {
   const trimmed = text.trim();
   const match = /^```(?:[a-zA-Z0-9_-]+)?[ \t]*\r?\n([\s\S]*?)\r?\n```[ \t]*$/.exec(trimmed);
   return match ? match[1].trim() : trimmed;
-}
-
-/** Extract the first balanced top-level JSON object from prose if present. */
-function extractBalancedJsonObject(text: string): string | undefined {
-  const start = text.indexOf('{');
-  if (start < 0) return undefined;
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let index = start; index < text.length; index++) {
-    const ch = text[index];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === '{') depth++;
-    else if (ch === '}') {
-      depth--;
-      if (depth === 0) return text.slice(start, index + 1);
-    }
-  }
-  return undefined;
-}
-
-function asStructuredResponse(parsed: unknown): StructuredCompactionResponse | null {
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-  const candidate = parsed as { summary?: unknown; protectedUserIds?: unknown };
-  if (typeof candidate.summary !== 'string' || !Array.isArray(candidate.protectedUserIds)) return null;
-  if (candidate.protectedUserIds.some(id => typeof id !== 'string')) return null;
-  return {
-    summary: candidate.summary,
-    protectedUserIds: candidate.protectedUserIds as string[],
-  };
-}
-
-/**
- * Parse `{ summary, protectedUserIds }` from raw model output, tolerating
- * outer Markdown code fences or brief surrounding prose while strictly
- * rejecting partial/malformed JSON or wrong types.
- */
-export function extractStructuredSummaryJson(raw: string): StructuredCompactionResponse | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-
-  const candidates = [trimmed];
-  const unfenced = unwrapOuterFence(trimmed);
-  if (unfenced !== trimmed) candidates.push(unfenced);
-  const balanced = extractBalancedJsonObject(unfenced);
-  if (balanced && !candidates.includes(balanced)) candidates.push(balanced);
-
-  for (const candidate of candidates) {
-    try {
-      const parsed: unknown = JSON.parse(candidate);
-      const valid = asStructuredResponse(parsed);
-      if (valid) return valid;
-    } catch {
-      // Try next extraction candidate.
-    }
-  }
-  return null;
 }
 
 /**

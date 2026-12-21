@@ -17,7 +17,7 @@ import {
 import applicationPackage from '../../../../../package.json';
 import { getConversationStates } from '../conversationStateRegistry';
 import { toApiMessages } from '../buildNodeContext';
-import { manualCompactionMode, markManualCompactionAttempted } from '../compaction/manualRequest';
+import { isManualCompactionPending, markManualCompactionAttempted } from '../compaction/manualRequest';
 import { resolveEffectiveCompaction } from '../handlers/resolveEffectiveCompaction';
 import { getCompactionGlobalSettings } from '../handlers/modelHandlerSettings';
 import type { GenerateCompletion } from '../handlers/modelCompletionContract';
@@ -111,8 +111,9 @@ export async function buildWireContext(
   onCompacting?: (active: boolean) => void,
 ): Promise<WireContextResult | null> {
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
-  const forced = manualCompactionMode(state?.compactionRequest) === 'force';
-  if (forced && state?.compactionRequest) state.compactionRequest = markManualCompactionAttempted(state.compactionRequest, Date.now());
+  const request = state?.compactionRequest;
+  const forced = isManualCompactionPending(request);
+  if (forced && state) state.compactionRequest = markManualCompactionAttempted(request, Date.now());
 
   const global = await getCompactionGlobalSettings();
   const settings = resolveEffectiveCompaction(nodeCompaction, model, global);

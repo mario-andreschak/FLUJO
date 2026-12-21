@@ -5,12 +5,11 @@ import { previewManualCompaction } from '@/backend/execution/flow/compaction/man
 import { buildContextInfo } from '@/backend/execution/flow/conversationContextInfo';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { resolveEffectiveCompaction } from '@/backend/execution/flow/handlers/resolveEffectiveCompaction';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
-import { StorageKey, type Settings } from '@/shared/types/storage/storage';
+import { StorageKey } from '@/shared/types/storage/storage';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
@@ -31,23 +30,11 @@ function refusal(state: SharedState): Refusal | null {
   return null;
 }
 
-async function effectiveCompaction(state: SharedState) {
-  const [settings, contextInfo] = await Promise.all([
-    loadItem<Settings | undefined>(StorageKey.SPEECH_SETTINGS, undefined).catch(() => undefined),
-    buildContextInfo(state).catch(() => undefined),
-  ]);
-  const contextWindow = contextInfo?.contextWindow;
-  return {
-    ...resolveEffectiveCompaction(undefined, { contextWindow }, settings?.experimental),
-    contextWindow,
-  };
-}
-
 /**
  * "/compact" from the chat composer (#1225). FLUJO never rewrites the saved
  * chat: this records the person's request, which the next model call honours
- * by sending a summary of older messages instead of the full history. The
- * answer previews what will be summarized and what stays word for word.
+ * by folding older messages into the conversation checkpoint (#1877). The
+ * answer previews what the fold summarizes and what stays word for word.
  */
 async function POST_handler(
   request: NextRequest,
@@ -67,8 +54,8 @@ async function POST_handler(
   const respond = async (state: SharedState, running: boolean, apply: () => Promise<void>) => {
     const denied = refusal(state);
     if (denied) return NextResponse.json(denied, { status: 409 });
-    const eff = await effectiveCompaction(state);
-    const preview = previewManualCompaction(state.messages ?? [], eff.keepTokens, eff.contextWindow);
+    const contextInfo = await buildContextInfo(state).catch(() => undefined);
+    const preview = previewManualCompaction(state.messages ?? [], state.contextCheckpoints, contextInfo?.contextWindow);
     await apply();
     log.info('Recorded a manual compaction request', { conversationId, running });
     return NextResponse.json({ status: 'requested', running, preview } satisfies ManualCompactionResponse);

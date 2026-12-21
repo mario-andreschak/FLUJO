@@ -27,7 +27,6 @@ import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { MeetingToolAction } from '@/shared/types/meeting';
 import type { FlujoSystemPromptSectionId } from '@/shared/utils/flujoSystemPrompt';
-import type { ConversationCompactionState } from './compaction/types';
 import type { ManualCompactionRequest } from './compaction/manualRequest';
 import type { ResponsesSessionState } from '@/backend/services/model/adapters/responsesSessionState';
 import type { ModelCaller } from '@/backend/services/model/adapters/types';
@@ -271,6 +270,11 @@ export interface ProcessNodeProperties {
      * numeric system default). Not enforced by the Claude subscription adapter.
      */
     maxTokens?: number;
+    /**
+     * Per-node override of the bound model's `reasoningEffort` (#1796).
+     * Precedence: conversation override → node override → bound-model default.
+     */
+    reasoningEffort?: import('@/shared/types/model').ModelReasoningEffort;
     /**
      * Per-node summarizing-compaction control (issue #248). Compaction is on
      * for every node (#1449); `'off'` opts this node OUT, `'auto'` (or unset)
@@ -1129,8 +1133,6 @@ export interface SharedState extends DebuggerStateView {
     };
     // Messages are the immutable-under-compaction canonical source of truth.
     messages: FlujoChatMessage[];
-    /** Versioned provider-wire summary artifacts, persisted separately. */
-    compactionState?: ConversationCompactionState;
     /** The person's latest "/compact"; honoured by the next model call (#1225). */
     compactionRequest?: ManualCompactionRequest;
     /** Folded history per node and view; what each request sends before its newest messages (#1877). */

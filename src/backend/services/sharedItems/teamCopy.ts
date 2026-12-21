@@ -57,6 +57,8 @@ export const MODEL_FIELDS = {
   reasoningSchema: 'copy',
   temperature: 'copy',
   reasoningEffort: 'copy',
+  reasoningEffortOptions: 'copy',
+  reasoningEffortWire: 'copy',
   thinkingLevel: 'copy',
   thinkingBudget: 'copy',
   serviceTier: 'copy',

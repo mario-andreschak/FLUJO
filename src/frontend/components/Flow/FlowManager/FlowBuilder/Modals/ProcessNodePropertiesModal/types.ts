@@ -61,6 +61,7 @@ export interface ProcessNodeProperties extends Record<string, unknown> {
     captureVariable?: string;
     captureResource?: string;
     captureKv?: string;
+    reasoningEffort?: string;
 }
 
 export interface PropertyDefinition {
@@ -73,5 +74,7 @@ export interface PropertyDefinition {
     max?: number;
     step?: number;
     options?: string[];
+    optionLabels?: Record<string, string>;
+    emptyLabel?: string;
     helperText?: string;
 }

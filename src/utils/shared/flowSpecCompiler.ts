@@ -37,6 +37,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import type { Edge } from '@xyflow/react';
 import { Flow, FlowNode } from '@/shared/types/flow';
+import { getModelConfigurationCapabilities, type ModelAdapter, type ModelProvider } from '@/shared/types/model/provider';
 import { findBindings } from './mcpBinding';
 import { decisionRuleIssues, type DecisionRule } from './decisionRules';
 import { modelDecisionIssues, type DecisionQuestion } from './modelDecision';
@@ -217,6 +218,8 @@ export interface FlowSpecNode extends FlowSpecHumanFields {
    * + a tool + a bounded maxTurns loops internally without a multi-node loop construct.
    */
   maxTurns?: number;
+  /** process only (#1796): per-node reasoning effort override for the bound model. */
+  reasoningEffort?: string;
   /** process only: require tool-free engine routing to a sole bare Finish edge. */
   terminalRouting?: 'tool-free';
   /** static: ordered decision rules, read after the entries. */
@@ -421,7 +424,15 @@ export interface FlowSpec {
 
 export interface CompileContext {
   /** Known models, for resolving FlowSpecNode.model (id, then displayName, then name). */
-  models?: Array<{ id: string; name?: string; displayName?: string }>;
+  models?: Array<{
+    id: string;
+    name?: string;
+    displayName?: string;
+    provider?: ModelProvider;
+    adapter?: ModelAdapter;
+    reasoningEffortOptions?: string[];
+    fallbackPolicy?: { modelIds: string[] };
+  }>;
   /** Known MCP server names (unknown server → warning; node still emitted). */
   servers?: Array<{ name: string }>;
   /** Tool names per server; used to default enabledTools and warn on unknown tools. */
@@ -887,6 +898,37 @@ export function compileFlowSpec(
             properties.maxTurns = clamp(specNode.maxTurns, 1, MAX_PROCESS_MAX_TURNS, 1);
           } else {
             warn('invalid-max-turns', `Node "${key}": maxTurns "${String(specNode.maxTurns)}" is not a number; omitted.`, key);
+          }
+        }
+        // reasoningEffort (#1796): optional per-node reasoning effort override.
+        if (specNode.reasoningEffort !== undefined) {
+          const effort = typeof specNode.reasoningEffort === 'string' ? specNode.reasoningEffort.trim() : '';
+          if (!effort) {
+            warn('invalid-reasoning-effort', `Node "${key}": reasoningEffort must be a non-empty string; omitted.`, key);
+          } else {
+            const bound = typeof properties.boundModel === 'string'
+              ? context.models?.find(item => item.id === properties.boundModel)
+              : undefined;
+            if (bound && !bound.fallbackPolicy && (bound.provider || bound.adapter || bound.reasoningEffortOptions?.length)) {
+              const caps = getModelConfigurationCapabilities(
+                bound.provider,
+                bound.adapter,
+                bound.name ?? '',
+                bound.reasoningEffortOptions,
+              );
+              if (!caps.effortLevels?.includes(effort)) {
+                const allowed = caps.effortLevels?.length ? ` (allowed: ${caps.effortLevels.join(', ')})` : '';
+                error(
+                  'invalid-reasoning-effort',
+                  `Node "${key}": reasoningEffort "${effort}" is not supported by model "${bound.displayName || bound.name || bound.id}"${allowed}.`,
+                  key,
+                );
+              } else {
+                properties.reasoningEffort = effort;
+              }
+            } else {
+              properties.reasoningEffort = effort;
+            }
           }
         }
 
@@ -1863,6 +1905,9 @@ export function flowToSpec(flow: Flow): FlowSpec {
       if (props.allowCallerPrompt === false) specNode.allowCallerPrompt = false;
       if (typeof props.outputMode === 'string') specNode.outputMode = props.outputMode as FlowSpecNode['outputMode'];
       if (typeof props.maxTurns === 'number' && props.maxTurns > 0) specNode.maxTurns = props.maxTurns;
+      if (typeof props.reasoningEffort === 'string' && props.reasoningEffort.trim()) {
+        specNode.reasoningEffort = props.reasoningEffort.trim();
+      }
       if (props.terminalRouting === 'tool-free') specNode.terminalRouting = 'tool-free';
       if (Array.isArray(props.requireApprovalFor) && props.requireApprovalFor.length > 0) specNode.requireApprovalFor = props.requireApprovalFor as string[];
       if (props.requireApprovalForWrites === true) specNode.requireApprovalForWrites = true;
