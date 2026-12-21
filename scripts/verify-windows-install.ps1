@@ -207,8 +207,9 @@ try {
     # data and removes the old program files (#1777).
     $earlier = Join-Path $env:RUNNER_TEMP 'FLUJO earlier setup'
     $repository = 'https://github.com/mario-andreschak/FLUJO.git'
-    $tag = ((git ls-remote --tags --refs --sort=-v:refname $repository 'v*' | Select-Object -First 1) -split 'refs/tags/')[1]
-    if ($LASTEXITCODE -or -not $tag) { throw 'Could not find the newest FLUJO release tag.' }
+    $tags = @(git ls-remote --tags --refs --sort=-v:refname $repository 'v*')
+    if ($LASTEXITCODE -or -not $tags) { throw 'Could not find the newest FLUJO release tag.' }
+    $tag = ($tags[0] -split 'refs/tags/')[1]
     $template = Join-Path $env:RUNNER_TEMP 'earlier-setup-template'
     New-Item -ItemType Directory -Force -Path (Join-Path $template 'info') | Out-Null
     [IO.File]::WriteAllText((Join-Path $template 'info\sparse-checkout'), "/*`n!/githubpages/`n/githubpages/oauth/client-metadata.json`n", (New-Object System.Text.UTF8Encoding $false))
