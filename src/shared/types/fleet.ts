@@ -416,6 +416,12 @@ export interface FleetInvite {
   inviteLink: string;
   fingerprint: string;
   expiresAt: string;
+  /**
+   * The address the other machine calls to link, as the invite carries it. Absent when this machine has none yet: the
+   * other machine cannot link until this one turns on a way to reach it (home network, Tailscale or a tunnel) and
+   * makes a new invite.
+   */
+  address?: string;
 }
 
 export interface FleetLinkRequest {

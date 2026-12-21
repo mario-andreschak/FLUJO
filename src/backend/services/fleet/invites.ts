@@ -121,7 +121,10 @@ function validScopes(scopes: FleetScope[] | undefined): FleetScope[] | undefined
   return [...new Set(scopes)];
 }
 
-/** A new invite for another machine to link with this one. */
+/**
+ * A new invite for another machine to link with this one. It carries the address given, else this machine's first
+ * address; the answer names that address, and has none when this machine cannot be reached yet.
+ */
 export async function createInvite(options: { address?: string; ttlMinutes?: number; scopes?: FleetScope[] } = {}): Promise<FleetInvite> {
   const { card } = await getThisMachine();
   const scopes = validScopes(options.scopes);
@@ -162,6 +165,7 @@ export async function createInvite(options: { address?: string; ttlMinutes?: num
     inviteLink: inviteLinkFor({ machineId: card.machineId, code, ...(address ? { address } : {}) }),
     fingerprint: fingerprint(card.publicKey),
     expiresAt: invite.expiresAt,
+    ...(address ? { address } : {}),
   };
 }
 
