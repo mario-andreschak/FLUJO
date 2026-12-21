@@ -44,6 +44,13 @@ export interface ChatCompletionMetadata {
   /** Explicitly approved MCP Skill references for this conversation turn. */
   mcpSkills?: string;
 
+  /**
+   * "true": a linked machine uses this `model-` id as a Fleet model (#1954). This machine runs it as its own agent,
+   * with its own tools, in a conversation kept here. Only a call through a fleet link may ask for it; from anyone
+   * else it is ignored.
+   */
+  fleetAgent?: "true";
+
   /** FLUJO UI extension: return large tool bodies as expansion-time references. */
   compactToolPayloads?: "true";
 
@@ -235,6 +242,13 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
    * so in words; never sent to a model.
    */
   noAnswer?: true;
+
+  /**
+   * Display-only: this answer came from a model of another machine of the fleet (#1954), which ran it with its own
+   * tools. The chat names the machine, says why tools did not run there when they did not, and opens the
+   * conversation on that machine. Never sent to a model.
+   */
+  fleetRun?: import('@/shared/fleetModels').FleetRunInfo;
 
   /**
    * Trusted provenance for an inter-agent delivery. Its user role is a provider

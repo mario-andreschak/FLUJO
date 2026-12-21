@@ -7,6 +7,7 @@ import { adoptFirstModelForDefaultAgent } from '@/backend/services/flow/defaultA
 import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import * as modelAdapter from './frontend-model-adapter';
+import { withFollowedFleetModelNames } from '@/backend/services/fleet/fleetModelNames';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/model/route');
@@ -27,7 +28,7 @@ async function GET_handler(_request: Request) {
         headers: { 'Content-Type': 'application/json' },
       });
     }
-    return new Response(JSON.stringify(result.models), {
+    return new Response(JSON.stringify(await withFollowedFleetModelNames(result.models ?? [])), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });

@@ -18,7 +18,7 @@ import { resolveModelGuidance, type ResolvedGuidance } from '@/shared/types/mode
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem } from '@/utils/storage/backend';
-import { withStoredModelIds } from './storedModels';
+import { withCurrentFleetModels, withStoredModelIds } from './storedModels';
 
 export type {
   ModelCatalogLeaseOptions,
@@ -255,7 +255,7 @@ function computeConflictFingerprint(stored: Model, models: readonly Model[]): st
 async function readCatalog(): Promise<Model[]> {
   const stored = await loadItem<Model[]>(StorageKey.MODELS, []);
   if (!Array.isArray(stored)) throw new ExecutionExtensionError('execution_model_catalog_invalid');
-  return withStoredModelIds(stored).models;
+  return withCurrentFleetModels(withStoredModelIds(stored).models).models;
 }
 
 /** Legacy fallback check for admissions created without per-model fingerprints. */

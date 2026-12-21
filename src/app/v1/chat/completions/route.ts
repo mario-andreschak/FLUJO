@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { CONVERSATION_ID_HEADER, processChatCompletion } from './chatCompletionService';
 import { beginExternalChatTurn, isExternalChatRequest, type ExternalChatTurn } from './externalChatContinuity';
+import { fleetAgentCaller, processFleetAgentCompletion } from './fleetAgent';
 import {
   InvalidApprovalMetadataError,
   InvalidPersonaChatMetadataError,
@@ -77,8 +78,18 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
       requireApproval,
       flujodebug,
       personaTarget,
+      fleetAgent,
       ...completionData
     } = parsedData;
+    const fleetPeer = !conversation_id && !personaTarget ? await fleetAgentCaller(request, fleetAgent) : null;
+    if (fleetPeer) {
+      const answer = await processFleetAgentCompletion(completionData as ChatCompletionRequest, fleetPeer, ingress);
+      return new NextResponse(answer.body, {
+        status: answer.status,
+        statusText: answer.statusText,
+        headers: { ...Object.fromEntries(answer.headers.entries()), ...corsHeaders },
+      });
+    }
     // A web page of another site cannot claim to be FLUJO's own chat, which may use the
     // computer's Google sign-in for Antigravity.
     const flujo = markedFlujo && isLocalRequest(request.headers.get('host') ?? request.nextUrl.host, request.headers.get('origin'));

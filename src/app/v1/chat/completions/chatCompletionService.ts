@@ -38,6 +38,7 @@ import {
 import type { PersonaChatCompletionTarget } from './requestParser';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import type { ExternalChatTurn } from './externalChatContinuity';
+import { fleetAgentMark, fleetAgentStatus, fleetAgentStep, type FleetAgentRun } from './fleetAgentStream';
 import { holdTurnTrace, traceSpan } from '@/backend/execution/flow/turnTrace';
 
 const log = createLogger('app/v1/chat/completions/chatCompletionService');
@@ -154,6 +155,7 @@ async function processChatCompletionInternal(
   userTurn: boolean = false,
   // Set for a non-streamed turn from an outside chat app; see externalChatContinuity.
   externalTurn?: ExternalChatTurn,
+  fleet?: FleetAgentRun,
 ) {
   const startTime = Date.now();
   log.info('Processing chat completion request', {
@@ -167,7 +169,7 @@ async function processChatCompletionInternal(
   });
 
   const result = await runFlow({
-    modelName: data.model,
+    ...(fleet?.kind === 'agent' && fleet.flowDefinition ? { flowDefinition: fleet.flowDefinition } : { modelName: data.model }),
     messages: data.messages,
     mcpAppContexts: data.mcpAppContexts,
     mcpSkillSelections: data.mcpSkillSelections,
@@ -309,6 +311,7 @@ async function processChatCompletionInternal(
     ...(result.decisions?.length ? { flujo_decisions: result.decisions } : {}),
     // The model ended without an answer; `content` says so in words (#1419).
     ...(latestTurnHasNoAnswer(result.messages) ? { flujo_no_answer: true } : {}),
+    ...(fleet ? fleetAgentMark(fleet, result.conversationId) : {}),
   };
 
   log.info(`Returning success response for conv ${result.conversationId}`, { action: result.finalAction, status: responseData.status, flujo, requireApproval, flujodebug, finish_reason });
@@ -622,11 +625,12 @@ export async function processChatCompletion(
   personaTarget?: PersonaChatCompletionTarget,
   ingress?: ChatIngressPermit,
   externalTurn?: ExternalChatTurn,
+  fleet?: FleetAgentRun,
 ) {
   const owner = ingress ? claimChatIngress(ingress) : undefined;
   try {
     return await processAdmittedChatCompletion(data, flujo, requireApproval, flujodebug,
-      conversationId, continueDebug, userTurn, personaTarget, owner, externalTurn, ingress?.signal);
+      conversationId, continueDebug, userTurn, personaTarget, owner, externalTurn, ingress?.signal, fleet);
   } finally { owner?.release(); }
 }
 
@@ -642,6 +646,7 @@ async function processAdmittedChatCompletion(
   ingressOwner?: ReturnType<typeof claimChatIngress>,
   externalTurn?: ExternalChatTurn,
   callerSignal?: AbortSignal,
+  fleet?: FleetAgentRun,
 ) {
   if (personaTarget && typeof data.model === 'string' && (data.model.startsWith('model-') || data.model.startsWith('policy/'))) {
     return NextResponse.json({
@@ -672,7 +677,7 @@ async function processAdmittedChatCompletion(
   // requests. `model-` routes to a single-turn ModelService completion (no
   // flow, no conversation persistence, no MCP tool loop). Everything else
   // (`flow-` or legacy/unprefixed ids) keeps the existing flow path unchanged.
-  if (typeof data.model === 'string' && (data.model.startsWith('model-') || data.model.startsWith('policy/'))) {
+  if (typeof data.model === 'string' && (data.model.startsWith('model-') || data.model.startsWith('policy/')) && fleet?.kind !== 'agent') {
     // Flow-only flags are meaningless here; ignore them (but note it).
     if (flujo || requireApproval || flujodebug || conversationId) {
       log.debug('Ignoring flow-only flags on a direct model completion', {
@@ -693,7 +698,7 @@ async function processAdmittedChatCompletion(
         },
       }, { status: 403 });
     }
-    return processDirectModelCompletion(data);
+    return processDirectModelCompletion(data, fleet ? fleetAgentMark(fleet) : undefined);
   }
 
   // A burst of requests waits for a free run and stream instead of being
@@ -740,7 +745,7 @@ async function processAdmittedChatCompletion(
       const releaseTrace = holdTurnTrace();
       submitted = true;
       void withFlowRunAdmission(runAdmission, () =>
-        processChatCompletionInternal(data, flujo, requireApproval, flujodebug, effectiveConvId, continueDebug, userTurn))
+        processChatCompletionInternal(data, flujo, requireApproval, flujodebug, effectiveConvId, continueDebug, userTurn, undefined, fleet))
         .catch(async error => {
           primarySubmissionFailure = error;
           // Admission owns no execution state. A refused successor must not end
@@ -802,7 +807,7 @@ async function processAdmittedChatCompletion(
         });
 
       // Return streaming response immediately
-      return createStreamingResponse(data.model, effectiveConvId, snapshotReplayFrom, streamFromSeq, admission, submissionFailure.signal, externalTurn);
+      return createStreamingResponse(data.model, effectiveConvId, snapshotReplayFrom, streamFromSeq, admission, submissionFailure.signal, externalTurn, fleet);
     } catch (error) {
       // Response construction may fail after execution starts. The submitted
       // scope owns the reservation until that execution actually settles.
@@ -818,7 +823,7 @@ async function processAdmittedChatCompletion(
       const runAdmission = await traceSpan('service.runAdmission',
         () => acquireFlowRunAdmissionWhenAvailable(admissionInput(conversationId), wait));
       return await withFlowRunAdmission(runAdmission, () =>
-        processChatCompletionInternal(data, flujo, requireApproval, flujodebug, conversationId, continueDebug, userTurn, externalTurn));
+        processChatCompletionInternal(data, flujo, requireApproval, flujodebug, conversationId, continueDebug, userTurn, externalTurn, fleet));
     } catch (error) {
       if (isConversationDurabilityError(error)) return conversationDurabilityResponse(error);
       if (isFlowRunPressureError(error)) return flowRunPressureResponse(error);
@@ -834,7 +839,7 @@ async function processAdmittedChatCompletion(
 // no MCP tool loop: one request → one provider call → one OpenAI-shaped
 // response. Tools supplied by the client are forwarded per standard OpenAI
 // semantics (the client executes its own tools).
-async function processDirectModelCompletion(data: ChatCompletionRequest) {
+async function processDirectModelCompletion(data: ChatCompletionRequest, mark?: Record<string, unknown>) {
   const identifier = data.model.startsWith('policy/') ? data.model : data.model.slice('model-'.length);
   log.info('Processing direct model completion', {
     modelCharacters: data.model.length,
@@ -854,12 +859,12 @@ async function processDirectModelCompletion(data: ChatCompletionRequest) {
   });
 
   if (data.stream === true) {
-    return streamDirectModelCompletion(data.model, generate, result => directModelResultResponse(data, result));
+    return streamDirectModelCompletion(data.model, generate, result => directModelResultResponse(data, result, mark), mark);
   }
-  return directModelResultResponse(data, await generate());
+  return directModelResultResponse(data, await generate(), mark);
 }
 
-function directModelResultResponse(data: ChatCompletionRequest, result: DirectCompletionResult): Response {
+function directModelResultResponse(data: ChatCompletionRequest, result: DirectCompletionResult, mark?: Record<string, unknown>): Response {
   if (!result.success) {
     log.warn('Direct model completion failed', {
       modelCharacters: data.model.length,
@@ -881,12 +886,13 @@ function directModelResultResponse(data: ChatCompletionRequest, result: DirectCo
   }
 
   if (data.stream === true) {
-    return createDirectModelStreamingResponse(result.completion.flujo_routing ? result.completion.model : data.model, result.completion, result.media);
+    return createDirectModelStreamingResponse(result.completion.flujo_routing ? result.completion.model : data.model, result.completion, result.media, mark);
   }
 
   return NextResponse.json({
     ...result.completion,
     ...(result.media?.length ? { media: result.media } : {}),
+    ...mark,
   });
 }
 
@@ -900,6 +906,7 @@ function createDirectModelStreamingResponse(
   model: string,
   completion: OpenAI.Chat.Completions.ChatCompletion & { flujo_routing?: import('@/shared/types/model/fallbackPolicy').ModelRouteReceipt },
   media?: ModelMediaPart[],
+  mark?: Record<string, unknown>,
 ) {
   const encoder = new TextEncoder();
   const chunkId = completion.id || `chatcmpl-${Date.now()}`;
@@ -922,7 +929,7 @@ function createDirectModelStreamingResponse(
       });
 
       // Initial chunk announcing the assistant role (OpenAI convention).
-      send(baseChunk({ role: 'assistant', content: '' }, null));
+      send({ ...baseChunk({ role: 'assistant', content: '' }, null), ...mark });
 
       const content = typeof choice?.message?.content === 'string' ? choice.message.content : '';
       if (content.length > 0) {
@@ -976,6 +983,7 @@ export function createStreamingResponse(
   ownedAdmission?: CompletionStreamAdmission,
   submissionFailure?: AbortSignal,
   externalTurn?: ExternalChatTurn,
+  fleet?: FleetAgentRun,
 ) {
   const admission = ownedAdmission ?? reserveCompletionStream(conversationId);
   if (!admission) return completionStreamCapacityResponse();
@@ -1058,6 +1066,11 @@ export function createStreamingResponse(
           });
 
           const sendAssistant = (msg: FlujoChatMessage) => {
+            if (fleet && msg?.role === 'tool') {
+              const step = fleetAgentStep(msg);
+              if (step) send({ ...baseChunk({}, null), flujo_step: step });
+              return;
+            }
             if (msg && msg.role === 'assistant') {
               if (sentFinalMessages.has(msg.id)) return;
               sentFinalMessages.add(msg.id);
@@ -1075,6 +1088,11 @@ export function createStreamingResponse(
               }
               if (msg.media && msg.media.length > 0) {
                 send(baseChunk({ media: msg.media }, null));
+              }
+              if (fleet) {
+                const step = fleetAgentStep(msg);
+                if (step) send({ ...baseChunk({}, null), flujo_step: step });
+                return;
               }
               const seenToolParts = streamedToolParts.get(msg.id);
               const missingToolCalls = requireFunctionToolCalls(msg.tool_calls).flatMap((toolCall, index) => {
@@ -1121,8 +1139,17 @@ export function createStreamingResponse(
               if (status === 'completed') {
                 void externalTurn?.remember(streamedText, conversationId, currentState?.messages.at(-1)?.id);
               }
-              // Final unified chunk: empty content delta + the final conversation state.
-              send(baseChunk({ content: '', conversation: currentState }, finishReason));
+              if (fleet) {
+                const lastError = status === 'error' ? currentState?.lastError : undefined;
+                send({
+                  ...baseChunk({ content: '' }, finishReason),
+                  flujo_status: fleetAgentStatus(status, currentState?.status),
+                  ...(lastError ? { error: { message: lastError.message, code: lastError.code, type: 'api_error' } } : {}),
+                });
+              } else {
+                // Final unified chunk: empty content delta + the final conversation state.
+                send(baseChunk({ content: '', conversation: currentState }, finishReason));
+              }
               // Standard OpenAI empty-delta terminator chunk.
               send(baseChunk({}, finishReason));
               controller.enqueue(encoder.encode('data: [DONE]\n\n'));
@@ -1152,7 +1179,7 @@ export function createStreamingResponse(
               if (event.mediaPart) {
                 delta.media = [event.mediaPart];
               }
-              if (event.toolCallDelta) {
+              if (event.toolCallDelta && !fleet) {
                 const part = event.toolCallDelta;
                 const calls = streamedToolParts.get(event.messageId) ?? new Map();
                 const seen = calls.get(part.index) ?? { id: false, name: false, arguments: false };
@@ -1188,7 +1215,8 @@ export function createStreamingResponse(
           };
 
           // Initial chunk announcing the assistant role (OpenAI convention).
-          send({ ...baseChunk({ role: 'assistant', content: '' }, null), conversation_id: conversationId });
+          send({ ...baseChunk({ role: 'assistant', content: '' }, null), conversation_id: conversationId,
+            ...(fleet ? fleetAgentMark(fleet, conversationId) : {}) });
 
           // Subscribe for live events, then replay anything already buffered (the run
           // is fired just before this, so the buffer is normally empty; replay covers

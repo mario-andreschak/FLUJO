@@ -34,6 +34,8 @@ export function normalizeMaxTokens(value: unknown): number | undefined {
 export interface Model {
     /** A reusable ordered routing alias backed by existing workspace models. */
     fallbackPolicy?: import('./fallbackPolicy').ModelFallbackPolicy;
+    /** Set on a model of another machine that "Use here" made usable here (provider `fleet`, #1954). */
+    fleet?: import('@/shared/fleetModels').FleetModelOrigin;
     /**
      * Opaque reference to an upstream credential held by the execution owner.
      * This is not a credential or a grant to send: an owner-issued model-step

@@ -40,7 +40,7 @@ import { modelService } from '@/frontend/services/model';
 import { mcpService } from '@/frontend/services/mcp';
 import type { Model } from '@/shared/types/model';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
-import { getProviderProfile } from '@/shared/types/model/provider';
+import { modelProviderLabel } from '@/frontend/components/models/providerLabel';
 import type { CardGroup } from '@/utils/shared/cardGrouping';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -385,7 +385,7 @@ const QuickChatDialog: React.FC<QuickChatDialogProps> = ({
   const selectedProviderLabel = selectedModel
     ? (selectedModel.fallbackPolicy
         ? 'Fallback Policy'
-        : getProviderProfile(selectedModel.provider, selectedModel.adapter).label)
+        : modelProviderLabel(selectedModel, t))
     : undefined;
 
   const pickModel = (id: string) => {

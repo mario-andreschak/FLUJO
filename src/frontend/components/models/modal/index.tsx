@@ -48,6 +48,8 @@ import {
   getAntigravityCliModelLabel,
 } from '@/shared/types/model/provider';
 import { MASKED_API_KEY } from '@/shared/types/constants';
+import { FLEET_MODEL_PROVIDER, isFleetModel } from '@/shared/fleetModels';
+import { profileLabel } from '../providerLabel';
 import { modelService } from '@/frontend/services/model';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { MODEL_LEVEL_LABELS } from '../levelLabels';
@@ -142,6 +144,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   const promptBuilderRef = useRef<PromptBuilderRef>(null);
   const discoveryRequestIdRef = useRef(0);
   const currentProfile = getProviderProfile(formState.provider, formState.adapter);
+  const runsElsewhere = isFleetModel(model);
   // Ollama ignores keys; like the guided setup, an empty key is stored as the placeholder "ollama".
   const keylessProvider = currentProfile.provider === 'ollama';
   const apiKeyOptional = keylessProvider || supportsLocalModelAuth(currentProfile.adapter);
@@ -711,10 +714,11 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                     labelId="provider-profile-label"
                     label={t('models.modal.provider')}
                     value={currentProfile.id}
+                    disabled={runsElsewhere}
                     onChange={(e) => handleSelectProfile(e.target.value)}
                   >
                     {/* Grouped by vendor with a mark per provider (#1278). */}
-                    {groupProviderProfiles(PROVIDER_PROFILES).flatMap(({ group, profiles }) => [
+                    {groupProviderProfiles(PROVIDER_PROFILES.filter(profile => runsElsewhere === (profile.provider === FLEET_MODEL_PROVIDER))).flatMap(({ group, profiles }) => [
                       <ListSubheader key={`group-${group}`} sx={{ lineHeight: 2.4, fontWeight: 700 }}>
                         {t(`models.providerGroup.${group}`)}
                       </ListSubheader>,
@@ -724,15 +728,18 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                             aria-hidden
                             sx={{ width: 24, height: 24, fontSize: '0.65rem', fontWeight: 800, bgcolor: PROVIDER_GROUP_COLORS[group] }}
                           >
-                            {providerMark(profile.label)}
+                            {providerMark(profileLabel(profile, t))}
                           </Avatar>
-                          {profile.label}
+                          {profileLabel(profile, t)}
                         </MenuItem>
                       )),
                     ])}
                   </Select>
                 </FormControl>
 
+                {runsElsewhere ? (
+                  <Alert severity="info" sx={{ mt: 1, mb: 1 }}>{t('models.fleet.modalInfo')}</Alert>
+                ) : (
                 <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, mb: 1, display: 'block' }}>
                   {t('models.modal.usesSdk', { sdk: currentProfile.sdkLabel })}
                   {currentProfile.adapter === 'claude-cli'
@@ -743,6 +750,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                         ? ` ${t('models.modal.antigravityCliAuthHelp')}`
                         : ''}
                 </Typography>
+                )}
 
                 {currentProfile.showBaseUrl && (
                   <TextField
@@ -780,7 +788,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                   />
                 )}
 
-                <Box sx={{ position: 'relative', mt: 1, mb: 1 }}>
+                {!runsElsewhere && <Box sx={{ position: 'relative', mt: 1, mb: 1 }}>
                   <TextField
                     name="ApiKey"
                     margin="dense"
@@ -823,7 +831,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                       ),
                     } }}
                   />
-                </Box>
+                </Box>}
 
                 {currentProfile.adapter === 'antigravity-cli' && (
                   <Box sx={{ my: 1 }}>
@@ -843,6 +851,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                 )}
                 <Autocomplete
                   freeSolo
+                  disabled={runsElsewhere}
                   loading={isLoadingModels}
                   options={
                     canDiscoverProviderModels && visibleProviderModels.length > 0

@@ -1,7 +1,7 @@
 /**
- * "Use here" (#1884): another machine's model or agent becomes an OpenAI-compatible model whose address is this
- * FLUJO's relay, and its tool server a streamable tool server pointing at the tool relay. The relays check their
- * own token, pass the request through the fleet link and stream the answer back as it arrives.
+ * "Use here" (#1884, #1954): another machine's model or agent becomes a Fleet model whose address is this FLUJO's
+ * relay, and its tool server a streamable tool server pointing at the tool relay. The relays check their own token,
+ * pass the request through the fleet link and stream the answer back as it arrives.
  */
 
 const store = {
@@ -47,7 +47,10 @@ jest.mock('@/backend/services/fleet/stateFile', () => ({
   },
 }));
 jest.mock('@/backend/services/fleet/client', () => ({ fleetJson: jest.fn(), fleetFetch: jest.fn() }));
-jest.mock('@/backend/services/fleet/links', () => ({ getLink: jest.fn() }));
+jest.mock('@/backend/services/fleet/links', () => ({
+  getLink: jest.fn(),
+  linkName: (link: { localName?: string; card: { name: string }; machineId: string }) => link.localName || link.card.name || link.machineId,
+}));
 jest.mock('@/backend/services/fleet/localOrigin', () => ({ localOrigin: () => 'http://127.0.0.1:4200' }));
 
 import type { FleetLinkRecord, FleetOffers } from '@/shared/types/fleet';
@@ -71,11 +74,11 @@ const OFFERS: FleetOffers = {
   tools: [{ name: 'github', enabled: true }, { name: 'off', enabled: false }],
 };
 
-function link(scopesHeld: FleetLinkRecord['scopesHeld'] = ['read', 'models', 'tools']): FleetLinkRecord {
+function link(scopesHeld: FleetLinkRecord['scopesHeld'] = ['read', 'models', 'tools'], machineId = MACHINE, name = 'GPU Box', localName?: string): FleetLinkRecord {
   return {
-    machineId: MACHINE,
-    card: { protocol: 1, machineId: MACHINE, publicKey: 'k', name: 'GPU Box', kind: 'runpod', flujoVersion: '3.50.3', platform: 'linux', addresses: [], issuedAt: '' },
-    scopesGranted: [], scopesHeld, pairedAt: '',
+    machineId,
+    card: { protocol: 1, machineId, publicKey: 'k', name, kind: 'runpod', flujoVersion: '3.50.3', platform: 'linux', addresses: [], issuedAt: '' },
+    scopesGranted: [], scopesHeld, pairedAt: '', ...(localName ? { localName } : {}),
   };
 }
 
@@ -106,18 +109,57 @@ describe('choosing what to use', () => {
 });
 
 describe('makeUsableHere', () => {
-  it('adds another machine\'s agent as a model whose address is the relay, and updates it the second time', async () => {
+  it('adds another machine\'s agent as a Fleet model whose address is the relay, and updates it the second time', async () => {
     const first = await makeUsableHere(MACHINE, { kind: 'agent', id: 'Writer' });
-    expect(first).toMatchObject({ kind: 'agent', machineId: MACHINE, name: 'Writer on GPU Box', updated: false });
+    expect(first).toMatchObject({ kind: 'agent', machineId: MACHINE, name: 'Writer · GPU Box', updated: false });
     expect(store.models).toEqual([expect.objectContaining({
-      id: first.localId, name: 'flow-Writer', provider: 'openai', adapter: 'openai',
-      baseUrl: `http://127.0.0.1:4200/api/fleet/machines/${MACHINE}/v1`,
+      id: first.localId, name: 'flow-Writer', displayName: 'Writer · GPU Box', provider: 'fleet', adapter: 'fleet',
+      baseUrl: `http://127.0.0.1:4200/api/fleet/machines/${MACHINE}/v1`, supportsTools: true,
+      fleet: { machineId: MACHINE, offered: 'Writer', callAs: 'flow-Writer', kind: 'agent', shownAs: 'Writer · GPU Box' },
       ApiKey: expect.stringMatching(/^flujo-fleet-relay-/),
     })]);
     expect(fleetJson).toHaveBeenCalledWith(MACHINE, '/api/fleet/offers', expect.anything());
     const second = await makeUsableHere(MACHINE, { kind: 'agent', id: 'flow-Writer' });
     expect(second).toMatchObject({ localId: first.localId, updated: true });
     expect(store.models).toHaveLength(1);
+  });
+
+  it('names a model with the name this FLUJO gives the machine, and keeps a name the person chose', async () => {
+    jest.mocked(getLink).mockResolvedValue(link(undefined, MACHINE, 'GPU Box', 'Fly.io 1'));
+    const used = await makeUsableHere(MACHINE, { kind: 'model', id: 'Qwen 3.5' });
+    expect(used.name).toBe('Qwen 3.5 · Fly.io 1');
+    expect(store.models[0]).toMatchObject({ name: 'model-Qwen 3.5', fleet: { kind: 'model', offered: 'Qwen 3.5' } });
+    store.models[0].displayName = 'My Qwen';
+    await makeUsableHere(MACHINE, { kind: 'model', id: 'Qwen 3.5' });
+    expect(store.models[0].displayName).toBe('My Qwen');
+  });
+
+  it('keeps the models of two machines apart: each has its own id, relay address and key', async () => {
+    jest.mocked(getLink).mockImplementation(async machineId => link(undefined, machineId, machineId === MACHINE ? 'Fly.io 1' : 'Fly.io 2'));
+    jest.mocked(fleetJson).mockImplementation(async () => structuredClone(OFFERS));
+    const one = await makeUsableHere(MACHINE, { kind: 'model', id: 'Qwen 3.5' });
+    const two = await makeUsableHere(OTHER, { kind: 'model', id: 'Qwen 3.5' });
+    expect(one.localId).not.toBe(two.localId);
+    const [first, second] = store.models;
+    expect(first).toMatchObject({ id: one.localId, displayName: 'Qwen 3.5 · Fly.io 1', baseUrl: expect.stringContaining(`/machines/${MACHINE}/v1`), fleet: { machineId: MACHINE } });
+    expect(second).toMatchObject({ id: two.localId, displayName: 'Qwen 3.5 · Fly.io 2', baseUrl: expect.stringContaining(`/machines/${OTHER}/v1`), fleet: { machineId: OTHER } });
+    expect(first.ApiKey).not.toBe(second.ApiKey);
+
+    jest.mocked(fleetFetch).mockImplementation(async () => new Response('{}', { headers: { 'content-type': 'application/json' } }));
+    const ask = (key: unknown, machineId: string) => chatRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId }));
+    expect((await ask(first.ApiKey, OTHER)).status).toBe(403);
+    expect((await ask(second.ApiKey, MACHINE)).status).toBe(403);
+    expect((await ask(first.ApiKey, MACHINE)).status).toBe(200);
+    expect((await ask(second.ApiKey, OTHER)).status).toBe(200);
+    expect(jest.mocked(fleetFetch).mock.calls.map(call => call[0])).toEqual([MACHINE, OTHER]);
+  });
+
+  it('gives the model of a second machine with the same name a name of its own', async () => {
+    jest.mocked(getLink).mockImplementation(async machineId => link(undefined, machineId, 'FLUJO'));
+    await makeUsableHere(MACHINE, { kind: 'model', id: 'Qwen 3.5' });
+    const second = await makeUsableHere(OTHER, { kind: 'model', id: 'Qwen 3.5' });
+    expect(store.models.map(model => model.displayName)).toEqual(['Qwen 3.5 · FLUJO', `Qwen 3.5 · FLUJO (${OTHER.slice(2, 8)})`]);
+    expect(second.name).toBe(`Qwen 3.5 · FLUJO (${OTHER.slice(2, 8)})`);
   });
 
   it('adds another machine\'s tool server as a streamable tool server with a secret relay token', async () => {

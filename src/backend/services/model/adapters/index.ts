@@ -14,6 +14,7 @@ import { AntigravityCliAdapter } from './antigravityCliAdapter';
 import { OpenRouterMediaAdapter } from './openrouterMediaAdapter';
 import { resolveOpenRouterMediaRoute } from './openrouterMediaRouting';
 import { FallbackAdapter } from './fallbackAdapter';
+import { FleetAdapter } from './fleetAdapter';
 import { guardCutOffToolCalls } from './cutOffReply';
 import { resolveCompletionAdapterRoute, type CompletionAdapterRoute } from './completionRoute';
 import { assertOwnerCredentialAdapterRoute, ExecutionExtensionError } from '@/backend/execution/extensions';
@@ -47,6 +48,7 @@ export { ClaudeSubscriptionAdapter } from './claudeSubscriptionAdapter';
 export { CodexAdapter } from './codexAdapter';
 export { AntigravityCliAdapter } from './antigravityCliAdapter';
 export { OpenRouterMediaAdapter } from './openrouterMediaAdapter';
+export { FleetAdapter } from './fleetAdapter';
 export {
   resolveOpenRouterMediaRoute,
   normalizeOutputModalities,
@@ -112,6 +114,8 @@ function createCompletionAdapter(model: Model, requiredRoute?: CompletionAdapter
       return denyAssessment(new CodexAdapter());
     case 'antigravity-cli':
       return denyAssessment(new AntigravityCliAdapter());
+    case 'fleet':
+      return denyAssessment(new FleetAdapter());
     case 'openai':
     default:
       return new OpenAiAdapter();
@@ -163,6 +167,8 @@ export function describeCompletionAdapter(model: Model): ResolvedAdapterInfo {
       return { adapterId: 'codex-cli', endpoint: 'local CLI', reason: mediaRoute.reason };
     case 'antigravity-cli':
       return { adapterId: 'antigravity-cli', endpoint: 'local CLI (ACP)', reason: mediaRoute.reason };
+    case 'fleet':
+      return { adapterId: 'fleet', endpoint: 'another machine of the fleet', reason: mediaRoute.reason };
     case 'openai':
     default:
       return { adapterId: 'openai', endpoint: '/chat/completions', reason: mediaRoute.reason };

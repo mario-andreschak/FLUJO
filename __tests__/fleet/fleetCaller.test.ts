@@ -33,7 +33,8 @@ jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: jest.fn(
 jest.mock('@/backend/services/workspace/modelAccess', () => ({ isDirectModelCallsEnabled: jest.fn(async () => true) }));
 
 import { MCPService, mcpService } from '@/backend/services/mcp';
-import { localOffers } from '@/backend/services/fleet/offers';
+import { findOfferedModel, localOffers } from '@/backend/services/fleet/offers';
+import { modelService } from '@/backend/services/model';
 import { fleetToolRefusal, isBuiltInFlujoServer, linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 
@@ -117,5 +118,15 @@ describe('what this machine offers a linked machine', () => {
     expect((await localOffers(['read', 'tools'])).tools).toEqual([{ name: 'github', enabled: true }]);
     expect((await localOffers(['read', 'impersonate'])).tools.map((tool) => tool.name)).toEqual(['my-flujo', 'github']);
     expect((await localOffers()).tools.map((tool) => tool.name)).toEqual(['my-flujo', 'github']);
+  });
+
+  it('never offers a model of another machine on, so two machines cannot ask each other in a circle (#1954)', async () => {
+    const own = { id: 'haiku', name: 'claude-haiku', displayName: 'Claude Haiku', provider: 'anthropic' };
+    const fleet = { id: `fleet:${PEER}:0123456789ab`, name: 'model-Qwen', displayName: 'Qwen · Box', provider: 'fleet', adapter: 'fleet',
+      baseUrl: `http://127.0.0.1:4200/api/fleet/machines/${PEER}/v1` };
+    jest.mocked(modelService.loadModelsFor).mockResolvedValue([own, fleet] as never);
+    expect((await localOffers(['read', 'models'])).models).toEqual([{ id: 'haiku', name: 'Claude Haiku', callAs: 'model-Claude Haiku', provider: 'anthropic' }]);
+    expect(await findOfferedModel('model-Claude Haiku')).toMatchObject({ id: 'haiku' });
+    expect(await findOfferedModel('model-Qwen · Box')).toBeNull();
   });
 });

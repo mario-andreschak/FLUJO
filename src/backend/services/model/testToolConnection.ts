@@ -7,6 +7,7 @@ import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace'
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { Model, normalizeMaxTokens } from '@/shared/types/model';
 import { isSelfOrchestratingAdapter, resolveModelAdapter } from '@/shared/types/model/provider';
+import { isFleetModel } from '@/shared/fleetModels';
 import type { ModelTestAttempt } from '@/shared/types/model/response';
 import { getCompletionAdapter } from './adapters';
 import { forgetReasoning } from './adapters/openaiResponsesAdapter';
@@ -40,6 +41,9 @@ export async function testModelToolConnection(model: Model, apiKey: string): Pro
   try {
     if (model.ownerCredentialBinding !== undefined) {
       throw new Error('Owner-bound models require an authorized model-step transport.');
+    }
+    if (isFleetModel(model)) {
+      throw new Error('This model runs on another machine with that machine\'s tools, so it never calls a tool of this FLUJO. Try it in a chat instead.');
     }
     const prepared = ToolHandler.prepareTools({ availableTools: [definition] });
     if (!prepared.success) throw new Error(prepared.error.message);

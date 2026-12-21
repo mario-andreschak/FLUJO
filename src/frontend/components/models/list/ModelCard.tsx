@@ -29,6 +29,7 @@ import AccountTreeRoundedIcon from '@mui/icons-material/AccountTreeRounded';
 import BoltIcon from '@mui/icons-material/Bolt';
 import { Model } from '@/shared/types';
 import { getProviderProfile } from '@/shared/types/model/provider';
+import { modelProviderLabel } from '../providerLabel';
 import { useModelTest } from './useModelTest';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
@@ -103,7 +104,8 @@ export const ModelCard = ({
   const { visualStyle } = useThemeUtils();
   const modern = visualStyle === 'modern';
   const providerProfile = getProviderProfile(model.provider, model.adapter);
-  const providerInitials = providerMark(model.fallbackPolicy ? 'Fallback Policy' : providerProfile.label);
+  const providerLabel = modelProviderLabel(model, t);
+  const providerInitials = providerMark(model.fallbackPolicy ? 'Fallback Policy' : providerLabel);
   const providerColor = model.fallbackPolicy ? theme.palette.primary.main : PROVIDER_GROUP_COLORS[providerGroupOf(providerProfile.id)];
   const { openTest: handleOpenTest, dialog: testDialog } = useModelTest(model);
   const [folderAnchorEl, setFolderAnchorEl] = useState<null | HTMLElement>(null);
@@ -183,7 +185,7 @@ export const ModelCard = ({
             </Typography>
           )}
           <Chip
-            label={model.fallbackPolicy ? `${t('models.policy.badge')} · ${model.fallbackPolicy.modelIds.length}` : providerProfile.label}
+            label={model.fallbackPolicy ? `${t('models.policy.badge')} · ${model.fallbackPolicy.modelIds.length}` : providerLabel}
             size="small"
             sx={{
               mt: 0.45,
@@ -293,7 +295,7 @@ export const ModelCard = ({
             {model.displayName || model.name}
           </Typography>
           <Chip
-            label={model.fallbackPolicy ? `${t('models.policy.badge')} · ${model.fallbackPolicy.modelIds.length}` : providerProfile.label}
+            label={model.fallbackPolicy ? `${t('models.policy.badge')} · ${model.fallbackPolicy.modelIds.length}` : providerLabel}
             size="small"
             sx={{
               flexShrink: 0,

@@ -1,4 +1,5 @@
 // Local implementation of PocketFlow for debugging
+import { isFleetModel } from '@/shared/fleetModels';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { BaseNode } from '../pocketflow';
 import { createLogger } from '@/utils/logger';
@@ -825,6 +826,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         ...buildMeetingTools(),
       ];
     }
+    if (isFleetModel(admission.model)) availableTools = [];
 
     // Record the model-facing-name -> (server, tool) mapping for MCP tools so the
     // model's tool calls can be decoded later, including across a tool-approval
