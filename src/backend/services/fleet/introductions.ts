@@ -159,7 +159,7 @@ async function wait(key: string, seen: string, problem: FleetProblem | undefined
       state: 'waiting', at: iso(now), failures, seen, nextAt: iso(now + (later ? LATER_MS : retryAfter(failures))), ...(problem ? { problem } : {}),
     };
   });
-  if (problem) log.info(`Fleet: introducing ${key.replace('|', ' and ')} waits: ${problem.message} ${problem.detail ?? ''}`.trim());
+  if (problem) log.info(`Fleet: introducing ${key.split('|').join(' and ')} waits: ${problem.message} ${problem.detail ?? ''}`.trim());
 }
 
 async function introducePair(key: string, first: FleetLinkRecord, second: FleetLinkRecord, seen: string, now: number): Promise<void> {

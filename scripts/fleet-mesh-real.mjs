@@ -12,7 +12,7 @@
 //   node scripts/fleet-mesh-real.mjs [--mode start|dev] [--proof-dir <folder>] [--ready-minutes 15] [--wait-minutes 5] [--no-shots]
 //
 // --mode start (the default) needs a production build of this checkout first (node scripts/run-next-build.mjs).
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -27,7 +27,7 @@ function option(name, fallback) {
 
 const mode = option('mode', 'start');
 if (!['dev', 'start'].includes(mode)) throw new Error(`--mode is dev or start, not ${mode}`);
-const proofDir = path.resolve(option('proof-dir', path.join(os.tmpdir(), 'flujo-fleet-mesh')));
+const proofDir = option('proof-dir', '') ? path.resolve(option('proof-dir', '')) : await mkdtemp(path.join(os.tmpdir(), 'flujo-fleet-mesh-'));
 const readyMs = Number(option('ready-minutes', '15')) * 60_000;
 const waitMs = Number(option('wait-minutes', '5')) * 60_000;
 const sealSecret = newSealSecret();
