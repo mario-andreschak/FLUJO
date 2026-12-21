@@ -253,7 +253,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
         });
         const failed = results.filter((entry) => !entry.ok).length;
         return {
-          status: failed ? 207 : 200,
+          status: 200,
           body: {
             results,
             ...(failed ? { problem: { code: 'COPY_PARTIAL', message: `${failed} of ${results.length} items could not be copied.`, action: 'Each item below says why and what to do.', at: now() } } : {}),

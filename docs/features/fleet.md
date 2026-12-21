@@ -20,12 +20,21 @@ the person as one navigable map:
 From the map the person can:
 
 1. **Add a machine**
-   - *Another FLUJO*: open Fleet on that FLUJO, press "Invite a machine" and
-     paste the invite link here (or scan the QR code). Both sides show the
-     same four words so the person can see they are linking the right pair.
+   - *Another FLUJO*: open Fleet on that FLUJO, press "Add a machine", then
+     "Invite to this FLUJO", copy the invite link and paste it here under
+     "Add a machine" → "Link another FLUJO". Both sides show the same four
+     words so the person can see they are linking the right pair. An invite
+     carries an address the other FLUJO can call. A fresh FLUJO has none yet,
+     so its invite says so and offers one button, "Let FLUJOs on my network
+     reach this one", which switches on the home network and makes the
+     invite again with the address shown; "Other ways: Tailscale or a tunnel"
+     opens those under This FLUJO. A pasted invite without an address says
+     what to do on the other FLUJO instead of offering Link.
    - *A cloud FLUJO*: pick Docker, Modal, RunPod or Fly, a size and a power
      mode (always on, or sleep when idle), and which logins, AI models, agents
-     and tool servers to copy. FLUJO creates the machine, links it and copies
+     and tool servers to copy. A RunPod machine also picks where its data
+     sleeps: on a network volume or, with a GPU, on its own disk (see RunPod
+     storage). FLUJO creates the machine, links it and copies
      what was picked. Progress shows step by step; a failed step shows the
      provider's own reason and what to do.
 2. **Link provider accounts** once (Modal token, RunPod API key, Fly token,
@@ -38,15 +47,26 @@ From the map the person can:
 4. **Use what another machine has**: its AI models and agents appear in this
    FLUJO's model picker ("on Studio PC: Claude Haiku"), its tool servers can
    be added as tool servers here, and agents get fleet tools to ask another
-   machine's agent, start a team there and check on it.
+   machine's agent, start a team there and check on it. The person starts a
+   team from the machine's panel too ("Start a team": a goal and its members,
+   each with a name, a role and an AI on that machine); the new team opens on
+   the map.
 5. **Control swarms**: pause, resume, add or remove members, change each
    member's AI model and effort, move a member to another machine, hand a
    failed member's work to a fresh agent, read the board and messages, and
    replay the conversation as an animated graph.
 6. **Scale machines**: wake, sleep, restart, resize, switch between always on
-   and sleep when idle, delete. Cost hints show what each choice costs.
-7. **Copy and sync**: copy models, logins, agents and tool servers to a
-   machine, and keep chosen kinds in step ("follow this machine").
+   and sleep when idle, delete, and update a machine Fleet made to this
+   FLUJO's version (it restarts). Cost hints show what each choice costs.
+   "Sleep when idle" says that this computer puts the machine to sleep, so
+   while this computer is off it may run, and cost, a while longer; "always
+   on" costs all the time.
+7. **Copy**: copy models, logins, agents and tool servers to a machine.
+   Keeping chosen kinds in step is tracked separately (#1892).
+8. **Decide what each machine may do here**: the machine's panel lists every
+   permission in a plain sentence and changes them ("What it may do here"),
+   and shows each address of the machine, whether it worked when last tried
+   and which one was used last.
 
 ## Architecture
 
@@ -939,17 +959,20 @@ one of two shapes, and the page reads both (`problemFromAnswer` in `api.ts`):
 `{ error: FleetProblem }` (`fleetFailure` in `machineRoutes.ts`: machines,
 actions, accounts, the Modal login). The page never replaces a server problem
 with its own words; problems it makes itself (no answer, a page that is not
-JSON) are marked `madeHere`. The page keeps these paths in one place,
-`src/frontend/components/Fleet/api.ts`, and reads every answer with the
-contract types in `src/shared/types/fleet.ts`.
+JSON) are marked `madeHere`. The page keeps every path below in one place,
+`FLEET_API` in `src/frontend/components/Fleet/api.ts` (the copy picker also
+reads this FLUJO's own lists: `/api/model`, `/api/flow`, `/api/mcp/servers`),
+and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | Route | Body | Answer | Built in |
 |---|---|---|---|
-| `GET /api/fleet` | | `FleetOverview` | #1883 |
+| `GET /api/fleet` | | `FleetOverview`. Descriptions of other machines are kept up to 30 s; `?refresh=1` asks them again, which the page does after a `copy` or `swarm` event and after starting a team | #1883, #1894 |
 | `GET /api/fleet/events` | | Server-sent events (`event: fleet`, one `FleetEvent` per `data:`); the page reconnects with a growing pause (1 s … 30 s) and `?after=<last id>`, and reloads the overview after each reconnect | #1883 |
-| `POST /api/fleet/invites` | `FleetInviteRequest` (`{}`) | `FleetInvite` | #1883 |
+| `POST /api/fleet/invites` | `FleetInviteRequest` (`{}`) | `FleetInvite`. Without an address in `inviteLink` the page offers to switch on the home network (`PATCH /api/fleet/reach {network: true}`) and asks again | #1883, #1894 |
+| `GET /api/fleet/reach` | | `FleetReachView` ("How other FLUJOs reach this one"; read every 5 s while the tab is shown, never twice at once) | #1894 |
+| `PATCH /api/fleet/reach` | `FleetReachPatch` | `FleetReachView`; a refused change stays on screen until the next save | #1894 |
 | `POST /api/fleet/links/preview` | `{ invite }` | `FleetLinkPreview` (the invite's four words before linking). A FLUJO without the route (404 or 405, whatever the body) still links: the page then shows `inviteFingerprint` right after linking | #1883, #1894 |
 | `POST /api/fleet/links` | `FleetLinkRequest` | `FleetLinkResult` | #1883 |
-| `PATCH /api/fleet/links/[machineId]` | `FleetLinkPatch` | `{ link }` | #1883 |
+| `PATCH /api/fleet/links/[machineId]` | `FleetLinkPatch`: `{ name }` (rename) or `{ scopesGranted }` ("What it may do here") | `{ link }` | #1883, #1894 |
 | `DELETE /api/fleet/links/[machineId]` | `{}` | `FleetUnlinkResult` (a cloud machine keeps running) | #1883 |
 | `PATCH /api/fleet/this` | `{ name }` | `FleetThisMachine` (renames this FLUJO) | #1883 |
 | `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves` for FACTORY) | `FleetOpenResult` | #1884 |
@@ -958,8 +981,10 @@ contract types in `src/shared/types/fleet.ts`.
 | `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` (201) | #1884 |
 | `GET /api/fleet/machines` | | `FleetMachinesInfo` (sizes with cost hints, creations in progress) | #1885 |
 | `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
-| `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` | `FleetMachineActionResult` | #1885 |
-| `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`: 200 when every item arrived, 207 with `problem` (`COPY_PARTIAL`) when some did not | #1887 |
+| `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` (`{ action: 'update' }` from "Update to <version>", offered when a machine Fleet made runs an older FLUJO than this one) | `FleetMachineActionResult` | #1885, #1894 |
+| `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`, always 200: when some items did not arrive it carries `problem` (`COPY_PARTIAL`) and each item says why | #1887 |
+| `POST /api/fleet/machines/[machineId]/teams` | `FleetTeamStartRequest` ("Start a team" on a machine's panel; needs `operate` held there) | 201 `FleetTeamStartResult`; the page selects the team on the map | #1890, #1894 |
+| `GET /api/ultrateam/models?machineId=` | | `{ models: UltrateamModelChoice[] }`: the AIs a team member can use on that machine | #1889 |
 | `GET /api/fleet/accounts` | | `FleetAccountsInfo` | #1886 |
 | `POST /api/fleet/accounts` | `FleetAccountRequest` | `FleetAccountAnswer` | #1886 |
 | `POST /api/fleet/accounts/[accountId]/check` | `{}` | `FleetAccountAnswer` | #1886 |
@@ -969,12 +994,16 @@ contract types in `src/shared/types/fleet.ts`.
 | `PATCH /api/ultrateam/[teamId]?workspace=` | `{ action: pause \| resume \| stop }` | `{ team }` (teams on this machine) | existing |
 | `PATCH /api/fleet/machines/[machineId]/teams/[teamId]` | `{ action: message \| pause \| resume \| stop }` | `{ team }` (teams on another machine) | #1890 |
 | `POST /api/factory-observatory/fleets` | `{ fleet, kind: pause \| resume, why }` (`why` is required for pause) | 202 `{ fleet, request }`: FACTORY takes the request on its next turn; there is no stop | existing |
-| `POST /api/fleet/swarms/[swarmId]/action` | `FleetSwarmActionRequest` | `FleetSwarmActionResult` (pause, resume or stop a team or FACTORY fleet on any machine) | #1889, #1894 |
+
+The agent tools use `POST /api/fleet/swarms/[swarmId]/action`
+(`FleetSwarmActionRequest` → `FleetSwarmActionResult`, a team or FACTORY fleet
+on any machine); the page calls the team and FACTORY routes above directly.
 
 ### The Fleet page (#1888, #1894)
 - `src/app/fleet/page.tsx` renders `src/frontend/components/Fleet`. Its words
-  live in `src/frontend/i18n/catalogs/fleet.ts` and `fleetProblems.ts`
-  (7 languages).
+  live in `src/frontend/i18n/catalogs/fleet.ts`, `fleetProblems.ts` and
+  `fleetReach.ts` (7 languages). Why a control is off, cost notes and team
+  roles come as codes (`reason`, `notes`, `role`) and are worded there too.
 - The map is a Canvas 2D drawing (`FleetMap.tsx`); every position, ring, hit
   test and camera move is a pure function in `layout.ts`, every pulse in
   `pulses.ts` and every motion in `mapMotion.ts`. Beside it, a list of
@@ -995,7 +1024,30 @@ contract types in `src/shared/types/fleet.ts`.
   loses its second line, then waits until you zoom in. This machine and the
   one you picked always keep theirs.
 - With nothing linked yet the page opens on three choices: invite a machine,
-  link another FLUJO, start a cloud FLUJO.
+  link another FLUJO, start a cloud FLUJO. Each choice reads out its one-line
+  explanation, and each provider in the cloud form its account state.
+- An invite without an address (`inviteAddress` in `InvitePane.tsx`) shows
+  "This link can't find this FLUJO yet" instead of waiting, with "Let FLUJOs on
+  my network reach this one" and "Other ways: Tailscale or a tunnel" (This
+  FLUJO's panel, scrolled to its reach settings). Pasting an invite without an address explains what to
+  do on the other FLUJO; a failed invite check has "Try again", and pasting
+  the same link checks again. The joined message names the machine (its name
+  on the map, else "Another FLUJO"), never the activity line.
+- A machine's panel has "What it may do here" (`ScopeEditor.tsx`, one plain
+  sentence per scope), "How this FLUJO reaches it" (`MachineAddresses.tsx`
+  from `FleetMachineView.routes`), "Start a team" (`StartTeamDialog.tsx`;
+  `teamForm.ts` checks one lead, at least one builder, one reviewer and
+  one-word names the board does not use, as the team's machine does) and,
+  for a machine Fleet made on an older FLUJO, "Update to <version>" after a
+  confirmation that it restarts.
+- The cloud form asks a RunPod machine where its data sleeps (own disk only
+  for GPU sizes, `runpodStorage` in `CloudPane.tsx`), stops following a
+  creation once reading it shows it failed, and shows a failed read of sizes
+  or creations with "Try again" (the page shows the same above the map). The
+  idle minutes field keeps what is typed and settles it when left.
+- Messages after an action show at the top of the map, clear of This FLUJO's
+  name; machine names on the map sit on a soft backdrop so stars never show
+  through the letters.
 - Problems in the person's language (`problemWords.ts`): the server writes in
   English. In English the page shows the server's own words; in every other
   language it shows the plain message and next step for the problem's `code`,
