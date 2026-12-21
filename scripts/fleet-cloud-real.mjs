@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // Real cloud check of Fleet (#1893). It SPENDS REAL MONEY at RunPod and Modal and uses real AI logins, so it is
-// opt-in and never run by CI. A throwaway FLUJO on this computer (L) gets an Antigravity (agy) model, a Claude model
-// and the Codex model from a data folder of the person's own (`--seed-from`, the entries stay encrypted), links a
+// opt-in and never run by CI. A throwaway FLUJO on this computer (L) gets a Claude model and the Codex model (and,
+// only with `--agy`, an Antigravity model) from a data folder of the person's own (`--seed-from`, the entries stay
+// encrypted), links a
 // RunPod account and the Modal login of this computer, and makes two cloud FLUJOs from the official image of this
 // version: `runpod-claude` (RunPod, with a GPU, its own disk) with the Claude model copied to it, and `modal-codex`
-// (Modal, small) with the Codex login and model copied to it. Then the built-in FLUJO agent on L, running on agy,
-// is asked in one chat message to list the machines, start a team on each (lead, builder, reviewer) with a small
+// (Modal, small) with the Codex login and model copied to it. Then the built-in FLUJO agent on L, running on Claude
+// (or agy with `--agy`), is asked in one chat message to list the machines, start a team on each (lead, builder, reviewer) with a small
 // real programming task, follow both until they finish and report. Every machine step, the chat, the teams' final
 // answers, screenshots of the Fleet page, costs and timings are kept in `--out`. Cleanup always runs: both machines
 // are put to sleep and deleted through Fleet, RunPod and Modal are checked for leftovers, the Codex login is copied
 // back to ~/.codex/auth.json when it was refreshed during the check, L is stopped and its data folder removed.
 //
 //   node scripts/fleet-cloud-real.mjs run --out <folder> --seed-from <FLUJO data folder> --runpod-key-file <file>
-//        --claude <model id> --agy <model id> --codex <model id> [--max-runpod-usd 1.5] [--max-modal-usd 2]
+//        --claude <model id> --codex <model id> [--agy <model id>] [--max-runpod-usd 1.5] [--max-modal-usd 2]
 //        [--work-minutes 120] [--image-wait-minutes 0] [--runpod-size gpu] [--capacity-wait-minutes 30]
 //   node scripts/fleet-cloud-real.mjs start-l|machines|prepare|work|teams-api|proof|cleanup|status --out <folder> [same options]
 //
@@ -53,7 +54,8 @@ runs real AI models (agy with a Gemini key, Claude, Codex) on them. Opt-in only;
   --out FOLDER            proof, logs and state (keep it outside the repository)
   --seed-from FOLDER      a FLUJO data folder without a password (or with its key kept by the system) holding the models
   --claude ID             model entry with a Claude setup-token (renamed ${CLAUDE_NAME} here; Haiku only)
-  --agy ID                Antigravity model entry with a Gemini API key (drives the chat on this computer)
+  --agy ID                optional Antigravity model entry; drives the chat when given (only with the person's own
+                          agy sign-in on this computer), else the --claude model drives it
   --codex ID              Codex model entry that uses the ChatGPT login (~/.codex/auth.json)
   --runpod-key-file FILE  RunPod API key (read from the file, never printed)
   --max-runpod-usd N      stop the work when the RunPod machine would cost more (default 1.5)
@@ -289,8 +291,8 @@ function nodeScript(args, { timeoutMs } = {}) {
 }
 
 async function seedL(check, options, dataDir) {
-  for (const name of ['seed-from', 'claude', 'agy', 'codex']) if (!options[name]) throw new Error(`--${name} is required`);
-  const credentials = new Map([['anthropic', options.claude], ['antigravity-cli', options.agy], ['codex', options.codex]]);
+  for (const name of ['seed-from', 'claude', 'codex']) if (!options[name]) throw new Error(`--${name} is required`);
+  const credentials = new Map([['anthropic', options.claude], ...(options.agy ? [['antigravity-cli', options.agy]] : []), ['codex', options.codex]]);
   await seedCredentials(path.resolve(options['seed-from']), credentials, dataDir);
   const modelsFile = path.join(dataDir, 'workspaces', WORKSPACE, 'db', 'models.json');
   const models = JSON.parse(await readFile(modelsFile, 'utf8'));
@@ -330,7 +332,7 @@ async function startL(check, options) {
   state.port = state.port ?? await freePort();
   await check.save();
   const launchStarted = Date.now();
-  const launched = await nodeScript(['scripts/flujo-drive.mjs', 'launch', '--mode', 'start', '--real-agy', '--data-dir', state.dataDir, '--port', String(state.port)]);
+  const launched = await nodeScript(['scripts/flujo-drive.mjs', 'launch', '--mode', 'start', ...(options.agy ? ['--real-agy'] : []), '--data-dir', state.dataDir, '--port', String(state.port)]);
   await check.time('launchL', launchStarted);
   if (!await check.result('L (throwaway FLUJO on this computer) starts', launched.code === 0, `http://127.0.0.1:${state.port}`)) throw new Error('L did not start');
   const port = state.port;
@@ -338,16 +340,17 @@ async function startL(check, options) {
   await call(port, '/api/storage', { method: 'POST', body: { key: 'speech_settings', value: { onboarding: { completed: true }, telemetry: { enabled: false } } } }).catch(() => undefined);
   const models = (await call(port, '/api/model')).json;
   const list = Array.isArray(models) ? models : models?.models ?? [];
-  await check.result('L has the three seeded models', [options.claude, options.agy, options.codex].every((id) => list.some((model) => model.id === id)), list.map((model) => model.displayName || model.name).join(', '));
+  const seeded = [options.claude, options.agy, options.codex].filter(Boolean);
+  await check.result('L has the seeded models', seeded.every((id) => list.some((model) => model.id === id)), list.map((model) => model.displayName || model.name).join(', '));
 
   const agent = (await call(port, '/api/flow/default-agent-flujo')).json;
   const flow = agent?.flow ?? agent;
   if (!flow?.nodes) throw new Error('The built-in FLUJO agent is missing on L');
   flow.nodes = flow.nodes.map((node) => (node.type === 'process'
-    ? { ...node, data: { ...node.data, properties: { ...(node.data?.properties ?? {}), boundModel: options.agy } } }
+    ? { ...node, data: { ...node.data, properties: { ...(node.data?.properties ?? {}), boundModel: firstDriver(options).modelId } } }
     : node));
   const saved = await call(port, '/api/flow/default-agent-flujo', { method: 'PUT', body: flow });
-  await check.result('the built-in FLUJO agent runs on agy', saved.status < 300, `${saved.status}`);
+  await check.result(`the built-in FLUJO agent runs on ${firstDriver(options).label}`, saved.status < 300, `${saved.status}`);
   state.agentName = flow.name;
 
   const accounts = (await call(port, '/api/fleet/accounts')).json?.accounts ?? [];
@@ -471,12 +474,14 @@ async function makeMachines(check, options) {
 
 const JS_GOAL = [
   'Write a small JavaScript module, properly tested.',
-  'In your working folder create `slugify.js` exporting `slugify(text)` (CommonJS `module.exports = { slugify }`): lower-case the text,',
+  'Hand in two files with factory_submit_workspace: `slugify.js` exporting `slugify(text)` (CommonJS `module.exports = { slugify }`): lower-case the text,',
   'remove accents (é -> e, ü -> u), turn every run of characters other than a-z and 0-9 into a single "-", and drop "-" at the start and end',
-  '(so slugify("  Héllo, Wörld!  ") === "hello-world" and slugify("") === "").',
-  'Create `slugify.test.js` with at least 6 cases using Node\'s built-in test runner (`node:test` and `node:assert/strict`).',
-  'Run `node --test` until every test passes. The reviewer runs `node --test` itself and accepts only when every test passes.',
-  'The lead\'s final answer must contain the full text of both files and the output of the last test run.',
+  '(so slugify("  Héllo, Wörld!  ") === "hello-world" and slugify("") === ""), and `slugify.test.js` with at least 6 cases using Node\'s built-in test runner',
+  '(`node:test` and `node:assert/strict`).',
+  'Members on an API model have no shell, so the tests run as a verification gate: the lead assigns the builder\'s task with verificationPolicy',
+  '{mode:"objective"} and the gate {id:"tests", command:"$node", args:["--test","slugify.test.js"], adapter:"exit-code", scope:"development"},',
+  'and the reviewer runs factory_verification {action:"run", candidateId, gateId:"tests"} and accepts only when that gate passes.',
+  'The lead\'s final answer must contain the full text of both files and the result of the test gate.',
 ].join(' ');
 
 const PY_GOAL = [
@@ -590,6 +595,16 @@ async function modelCheck(port, modelId) {
   return { ok: Boolean(json.ok), model: json.model, error: json.sdk?.error?.message ?? json.adapter?.error?.message ?? json.error, diagnosis: json.diagnosis };
 }
 
+/** A pod this check made: not there before it started, or (when no list was taken before) one Fleet named. */
+function isNewPod(pod, before) {
+  return before ? !before.pods.some((old) => old.id === pod.id) : String(pod.name ?? '').startsWith('flujo-');
+}
+
+/** The chat on L runs on agy when an agy model is given (only with the person's own sign-in), else on the Claude model. */
+function firstDriver(options) {
+  return options.agy ? { label: 'agy', modelId: options.agy } : { label: 'claude', modelId: options.claude };
+}
+
 async function bindAgent(port, modelId) {
   const flow = (await call(port, '/api/flow/default-agent-flujo')).json;
   flow.nodes = flow.nodes.map((node) => (node.type === 'process'
@@ -686,9 +701,9 @@ async function work(check, options) {
   const codex = (Array.isArray(models) ? models : models?.models ?? []).find((model) => model.id === options.codex);
   state.codexModelName = codex?.displayName || codex?.name || 'gpt-6.1-terra';
 
-  const drivers = [{ label: 'agy', modelId: options.agy }];
+  const drivers = [firstDriver(options)];
   const fallback = options['fallback-driver'];
-  if (fallback) drivers.push({ label: fallback, modelId: options[fallback] ?? fallback });
+  if (fallback && fallback !== drivers[0].label) drivers.push({ label: fallback, modelId: options[fallback] ?? fallback });
   state.drivers = drivers;
   for (const driver of drivers) {
     const checked = await modelCheck(port, driver.modelId);
@@ -879,13 +894,13 @@ async function cleanup(check, options) {
     let after;
     for (let attempt = 0; attempt < 12; attempt += 1) {
       after = await runpodSnapshot(options);
-      const leftovers = after.pods.filter((pod) => !(state.runpodBefore?.pods ?? []).some((old) => old.id === pod.id));
+      const leftovers = after.pods.filter((pod) => isNewPod(pod, state.runpodBefore));
       if (!leftovers.length && !after.volumes.some((volume) => volume.name?.startsWith('flujo-fleet-')) && !after.secrets.some((name) => name.startsWith('flujo_fleet_'))) break;
       await pause(30_000);
     }
     state.runpodAfter = after;
     const before = state.runpodBefore ?? { pods: [] };
-    const ours = after.pods.filter((pod) => !before.pods.some((old) => old.id === pod.id));
+    const ours = after.pods.filter((pod) => isNewPod(pod, state.runpodBefore));
     await check.result('nothing of this check is left at RunPod (pods, volumes, secrets)', ours.length === 0 && !after.volumes.some((volume) => volume.name?.startsWith('flujo-fleet-')) && !after.secrets.some((name) => name.startsWith('flujo_fleet_')),
       `pods now: ${after.pods.map((pod) => `${pod.name} (${pod.status})`).join(', ')}; volumes: ${after.volumes.map((volume) => volume.name).join(', ') || 'none'}; fleet secrets: ${after.secrets.filter((name) => name.startsWith('flujo_fleet_')).join(', ') || 'none'}`);
     const velita = before.pods.filter((pod) => pod.name?.startsWith('velita-'));
@@ -977,7 +992,7 @@ export async function main(argv = process.argv.slice(2)) {
     await startL(check, options);
     await makeMachines(check, options);
     if (Object.keys(check.state.machines ?? {}).length === 0) throw new Error('No machine was made, so there is no work to run on one.');
-    await work(check, options).catch((error) => check.log(`! the agy chat failed: ${error.stack ?? error.message}`));
+    await work(check, options).catch((error) => check.log(`! the ${firstDriver(options).label} chat failed: ${error.stack ?? error.message}`));
     if ((check.state.teams ?? []).length < Object.keys(check.state.machines ?? {}).length) {
       await check.log('the chat did not start a team on every machine; starting the missing ones through the Fleet route to check the rest');
       await teamsApi(check, options);
