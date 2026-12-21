@@ -16,6 +16,7 @@ import { extractUiResourceUri } from '@/shared/utils/mcpApps';
 import OpenAI from 'openai';
 import { hidePresetParameters, mergeToolParameterPresets } from '@/utils/shared/toolParameterPresets';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import { toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
 import { ExecutionExtensionError, assertExecutionExtensionCurrent, executionExtensionProtectedServer } from '@/backend/execution/extensions';
 
 const log = createLogger('backend/flow/execution/handlers/ToolHandler');
@@ -327,7 +328,7 @@ export class ToolHandler {
                 server: boundServer,
                 nodeId: mcpNode.id,
                 name: encodeToolName(boundServer, tool.name),
-                timeout: toolTimeout,
+                timeout: toolTimeoutFor(tool.name, serverConfig, toolTimeout),
                 description: tool.description,
                 inputSchema: hidePresetParameters(tool.inputSchema as Record<string, unknown>, presetArgs),
                 ...(Object.keys(presetArgs).length > 0 ? { presetArgs } : {}),

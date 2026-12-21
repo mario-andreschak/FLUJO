@@ -297,6 +297,16 @@ describe('swarms', () => {
     await waitFor(() => expect(window.open).toHaveBeenCalledWith(`http://127.0.0.1:1/fleet-open/${IDS.laptop}`, '_blank', 'noopener'));
   });
 
+  it('names the team\'s workspace when it controls a team outside the other machine\'s default workspace', async () => {
+    showPage({ teamWorkspaces: { 'team-docs': 'research' } });
+    fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Docs translation' })));
+    const panel = await screen.findByRole('region', { name: t('fleet.swarm.panelLabel', { name: 'Docs translation' }) });
+    fireEvent.click(within(panel).getByRole('button', { name: t('fleet.swarm.resume') }));
+    const route = `/api/fleet/machines/${IDS.laptop}/teams/team-docs`;
+    await waitFor(() => expect(writes(route)).toHaveLength(1));
+    expect(writes(route)[0]).toMatchObject({ method: 'PATCH', search: '?teamWorkspace=research', body: { action: 'resume' } });
+  });
+
   it('leaves a FACTORY fleet on another machine to that machine', async () => {
     showPage();
     fireEvent.click(await waitFor(() => within(tree()).getByRole('button', { name: 'Nightly checks' })));

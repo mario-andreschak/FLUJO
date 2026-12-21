@@ -29,7 +29,7 @@ jest.mock('@/backend/services/fleet/use', () => ({
   makeUsableHere: (...args: unknown[]) => mockWork.use(...args),
 }));
 
-import { callFleetTool } from '../../mcp-servers/flujo/src/fleetTools';
+import { callFleetTool, setFleetFetchForTests } from '../../mcp-servers/flujo/src/fleetTools';
 import * as askRoute from '@/app/api/fleet/machines/[machineId]/ask/route';
 import * as copyRoute from '@/app/api/fleet/machines/[machineId]/copy/route';
 import * as useRoute from '@/app/api/fleet/machines/[machineId]/use/route';
@@ -74,11 +74,12 @@ beforeEach(() => {
   for (const mock of Object.values(mockWork)) mock.mockReset();
   process.env.FLUJO_EXPOSURE_MODE = 'localhost';
   process.env.FLUJO_BASE_URL = BASE;
-  jest.spyOn(globalThis, 'fetch').mockImplementation(serve as typeof fetch);
+  setFleetFetchForTests(serve);
 });
 
 afterEach(() => {
   process.env = { ...saved };
+  setFleetFetchForTests(undefined);
   jest.restoreAllMocks();
 });
 

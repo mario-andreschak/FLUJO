@@ -71,7 +71,7 @@ export default function SwarmPanel({
         method: 'POST', body: { fleet: swarm.swarmId, kind: action, ...(action === 'pause' ? { why: t('fleet.swarm.pauseReason') } : {}) },
       });
     }
-    const url = here ? FLEET_API.team(swarm.swarmId, swarm.workspace) : FLEET_API.machineTeam(swarm.machineId, swarm.swarmId);
+    const url = here ? FLEET_API.team(swarm.swarmId, swarm.workspace) : FLEET_API.machineTeam(swarm.machineId, swarm.swarmId, swarm.workspace);
     return actions.run(key(action), url, { method: 'PATCH', body: { action }, timeoutMs: 60_000 });
   };
 

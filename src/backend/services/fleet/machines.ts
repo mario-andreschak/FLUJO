@@ -254,12 +254,13 @@ function cardFrom(value: unknown): FleetMachineCard | null {
 
 /**
  * A machine whose FLUJO answers without Fleet: which side is older, and the next step for that case. `image` is what
- * the machine was started from; `linked` says whether it is already in the fleet (so "Update" can be used on it).
+ * the machine was started from; `linked` says whether it is already in the fleet. "Update to <version>" shows only for a
+ * machine older than this FLUJO, so a linked machine on the same version is made again instead.
  */
 export async function withoutFleetProblem(image: string | undefined, linked: boolean, detail: string): Promise<FleetError> {
   const own = await flujoVersion().catch(() => undefined);
   const theirs = image ? imageVersion(image) : undefined;
-  const thenDo = linked ? 'then use "Update" on the machine in Fleet' : 'then make the machine again';
+  const thenDo = linked ? 'then delete the machine in Fleet and make it again' : 'then make the machine again';
   const builtHere = 'set FLUJO_FLEET_IMAGE to an image built from this FLUJO (the Dockerfile in FLUJO\'s folder)';
   if (!own || !theirs) {
     return FleetError.of('VERSION_MISMATCH', `The machine runs an image without Fleet${image ? ` (${image})` : ''}.`, {
@@ -271,7 +272,7 @@ export async function withoutFleetProblem(image: string | undefined, linked: boo
     return FleetError.of('VERSION_MISMATCH', `The machine runs FLUJO ${theirs}, which is older than this FLUJO (${own}) and has no Fleet.`, {
       detail,
       action: linked
-        ? `Update it to FLUJO ${own}: use "Update" on the machine in Fleet.`
+        ? `Update it to FLUJO ${own}: use "Update to ${own}" on the machine in Fleet.`
         : `FLUJO_FLEET_IMAGE names an older FLUJO. Remove it, or point it to an image of FLUJO ${own}, ${thenDo}.`,
     });
   }

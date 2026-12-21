@@ -42,11 +42,12 @@ export interface FleetMockOptions {
   failMachinesInfo?: boolean;
   /** This machine does not let this FLUJO run agents and teams there (no `operate` scope held). */
   withoutOperate?: string;
-  /** RunPod also offers a GPU size (it offers CPU sizes only today), so the page asks where its data sleeps. */
   /** RunPod offers its CPU sizes only, as before it offered "With a GPU". */
   runpodCpuOnly?: boolean;
   /** Controls the server turns off for a machine, by machine id. */
   controlsOff?: Record<string, Partial<Record<FleetMachineControl, FleetControlState>>>;
+  /** The workspace of a team, by team id, when it is not its machine's default workspace. */
+  teamWorkspaces?: Record<string, string>;
 }
 
 const CREATION_ORDER: FleetCreationStep[] = ['prepare', 'create', 'boot', 'link', 'copy', 'done'];
@@ -91,6 +92,10 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
   }
   if (options.runpodLinked) {
     overview = { ...overview, accounts: overview.accounts.map((entry) => (entry.provider === 'runpod' ? { ...entry, status: 'linked', problem: undefined } : entry)) };
+  }
+  if (options.teamWorkspaces) {
+    const workspaces = options.teamWorkspaces;
+    overview = { ...overview, swarms: overview.swarms.map((swarm) => (workspaces[swarm.swarmId] ? { ...swarm, workspace: workspaces[swarm.swarmId] } : swarm)) };
   }
   if (options.waking) {
     overview = { ...overview, machines: overview.machines.map((entry) => (entry.state === 'sleeping' ? { ...entry, state: 'waking' } : entry)) };

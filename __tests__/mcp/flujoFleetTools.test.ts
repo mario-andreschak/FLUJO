@@ -2,15 +2,66 @@
  * Fleet tools of the built-in FLUJO tool server (#1890): each tool calls this FLUJO's `/api/fleet/*` routes,
  * finds a machine by name or id, and every failure comes back as readable text with what to do.
  */
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import {
-  FLEET_TOOL_NAMES, POWER_WAIT_MS, callFleetTool, fleetToolDefinitions, isFleetTool,
+  FLEET_TOOL_NAMES, POWER_WAIT_MS, callFleetTool, fleetToolDefinitions, isFleetTool, patientFetch, setFleetFetchForTests,
 } from '../../mcp-servers/flujo/src/fleetTools';
 import { fleetToolsEnabled, withFleetCaller } from '../../mcp-servers/flujo/src/client';
+import { FLEET_TOOL_SECONDS, toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
+import { SHIPPED_MCP_SERVERS, createShippedServerConfig } from '@/backend/services/mcp/shippedServers';
 import { fleetActionLimitMs } from '@/shared/types/fleet';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 
-it('fleet_power waits longer than FLUJO works on a wake or sleep', () => {
-  expect(POWER_WAIT_MS).toBeGreaterThan(fleetActionLimitMs('wake'));
-  expect(POWER_WAIT_MS).toBeGreaterThan(fleetActionLimitMs('sleep'));
+describe('how long a fleet tool may wait', () => {
+  it('fleet_power waits longer than FLUJO works on a wake or sleep, and FLUJO lets the tool call run longer still', () => {
+    expect(POWER_WAIT_MS).toBeGreaterThan(fleetActionLimitMs('wake'));
+    expect(POWER_WAIT_MS).toBeGreaterThan(fleetActionLimitMs('sleep'));
+    expect((FLEET_TOOL_SECONDS.fleet_power ?? 0) * 1000).toBeGreaterThan(POWER_WAIT_MS);
+  });
+
+  it('FLUJO lets fleet_ask run longer than its longest wait (an hour, plus a minute)', () => {
+    expect((FLEET_TOOL_SECONDS.fleet_ask ?? 0) * 1000).toBeGreaterThan((3600 + 60) * 1000);
+  });
+
+  it('raises only the fleet tools of FLUJO\'s own tool server, and keeps a longer or switched-off limit', () => {
+    const builtIn = createShippedServerConfig(SHIPPED_MCP_SERVERS.find((server) => server.packageDirectory === 'flujo')!) as MCPServerConfig;
+    const other = { ...builtIn, name: 'other', source: { type: 'marketplace', id: '@someone/flujo-lookalike' } } as unknown as MCPServerConfig;
+    expect(toolTimeoutFor('fleet_power', builtIn, undefined)).toBe(FLEET_TOOL_SECONDS.fleet_power);
+    expect(toolTimeoutFor('fleet_ask', builtIn, 60)).toBe(FLEET_TOOL_SECONDS.fleet_ask);
+    expect(toolTimeoutFor('fleet_ask', builtIn, 99_999)).toBe(99_999);
+    expect(toolTimeoutFor('fleet_ask', builtIn, -1)).toBe(-1);
+    expect(toolTimeoutFor('fleet_machines', builtIn, undefined)).toBeUndefined();
+    expect(toolTimeoutFor('fleet_ask', other, undefined)).toBeUndefined();
+  });
+
+  it('waits for FLUJO\'s answer over a plain request, sends the body, and stops when the wait is over', async () => {
+    const server = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk) => { body += chunk; });
+      request.on('end', () => {
+        if (request.url === '/never') return;
+        setTimeout(() => {
+          response.writeHead(202, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ method: request.method, owner: request.headers['x-flujo-owner-action'], body: JSON.parse(body) }));
+        }, 200);
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      const answer = await patientFetch(`${base}/slow`, {
+        method: 'POST', headers: { 'x-flujo-owner-action': '1', 'content-type': 'application/json' }, body: JSON.stringify({ action: 'wake' }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      expect(answer).toMatchObject({ ok: true, status: 202 });
+      expect(JSON.parse(await answer.text())).toEqual({ method: 'POST', owner: '1', body: { action: 'wake' } });
+      await expect(patientFetch(`${base}/never`, { method: 'POST', headers: {}, body: '{}', signal: AbortSignal.timeout(300) })).rejects.toThrow();
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 });
 
 const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
@@ -46,7 +97,7 @@ beforeEach(() => {
   answers = {
     'GET /api/fleet/directory': () => ({ status: 200, body: DIRECTORY }),
   };
-  global.fetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  setFleetFetchForTests(jest.fn(async (input: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
     const path = new URL(url).pathname;
@@ -56,12 +107,13 @@ beforeEach(() => {
     if (!make) return answer(404, { error: `no route ${method} ${path}` });
     const { status, body } = make();
     return answer(status, body);
-  }) as unknown as typeof fetch;
+  }));
   process.env.FLUJO_BASE_URL = 'http://127.0.0.1:4317';
 });
 
 afterEach(() => {
   delete process.env.FLUJO_BASE_URL;
+  setFleetFetchForTests(undefined);
   jest.restoreAllMocks();
 });
 
@@ -156,7 +208,7 @@ describe('fleet_ask', () => {
   });
 
   it('says so when FLUJO itself cannot be reached', async () => {
-    global.fetch = jest.fn(async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
+    setFleetFetchForTests(jest.fn(async () => { throw new TypeError('fetch failed'); }));
     const result = await callFleetTool('fleet_machines', {});
     expect(result).toMatchObject({ isError: true });
     expect(textOf(result)).toBe('fetch failed');

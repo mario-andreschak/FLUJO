@@ -304,7 +304,7 @@ test('a creation that fails before the provider was asked for anything ends with
 
 test('a machine that answers without Fleet gets advice by which side is older', async () => {
   const older = (await withoutFleetProblem('ghcr.io/mario-andreschak/flujo:3.50.3@sha256:abc', true, 'HTTP 404 not found')).problem;
-  expect(older).toMatchObject({ code: 'VERSION_MISMATCH', message: expect.stringContaining('older than this FLUJO (3.50.4)'), action: expect.stringContaining('"Update"'), detail: 'HTTP 404 not found' });
+  expect(older).toMatchObject({ code: 'VERSION_MISMATCH', message: expect.stringContaining('older than this FLUJO (3.50.4)'), action: expect.stringContaining('"Update to 3.50.4"'), detail: 'HTTP 404 not found' });
   expect(older.action).not.toContain('Update FLUJO here');
   expect((await withoutFleetProblem('ghcr.io/mario-andreschak/flujo:3.50.3', false, '')).problem.action).toContain('FLUJO_FLEET_IMAGE');
   const same = (await withoutFleetProblem('ghcr.io/mario-andreschak/flujo:3.50.4', false, '')).problem;
@@ -312,7 +312,7 @@ test('a machine that answers without Fleet gets advice by which side is older', 
   expect(same.action).toContain('FLUJO_FLEET_IMAGE');
   expect((await withoutFleetProblem('ghcr.io/mario-andreschak/flujo:3.51.0', true, '')).problem.action).toContain('Update FLUJO here to 3.51.0');
   expect((await withoutFleetProblem('flujo-fleet-test:local', true, '')).problem).toMatchObject({
-    message: expect.stringContaining('flujo-fleet-test:local'), action: expect.stringContaining('then use "Update" on the machine'),
+    message: expect.stringContaining('flujo-fleet-test:local'), action: expect.stringContaining('then delete the machine in Fleet and make it again'),
   });
 });
 

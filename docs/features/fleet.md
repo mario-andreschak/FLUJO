@@ -394,7 +394,7 @@ keeping its data).
   an image built here (`docker build -t <name> .` and
   `FLUJO_FLEET_IMAGE=<name>`) is used as it is.
 - A machine that answers without Fleet (`VERSION_MISMATCH`) is told apart by
-  the version in its image's tag: older than this FLUJO (use "Update" on the
+  the version in its image's tag: older than this FLUJO (use "Update to <version>" on the
   machine, or fix `FLUJO_FLEET_IMAGE` for a new one), the same version (this
   FLUJO is a development build newer than the published image: use the next
   release or `FLUJO_FLEET_IMAGE`), or newer (update FLUJO here).
@@ -469,7 +469,7 @@ $0.10). The key is read from the file and never printed.
   for downloading the new image (`fleetActionLimitMs`, shared); the page
   waits a minute longer than that, so a slow update is not shown as timed out
   while it still runs.
-- `update` (the "Update" button on a machine Fleet made) starts the machine
+- `update` (the "Update to <version>" button on a machine Fleet made that runs an older FLUJO) starts the machine
   again on the image of this FLUJO's version
   (`officialImage()`, or `FLUJO_FLEET_IMAGE`) and keeps its data; the link
   stores the image it now runs (`managed.image`). It is refused with

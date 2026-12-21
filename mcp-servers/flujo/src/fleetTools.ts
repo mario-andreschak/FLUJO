@@ -1,3 +1,5 @@
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import { fleetCallerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
 
@@ -161,25 +163,61 @@ const DEFAULT_TIMEOUT_MS = 60_000;
  */
 export const POWER_WAIT_MS = 19 * 60_000;
 
+export interface FleetAnswer { ok: boolean; status: number; text(): Promise<string> }
+export type FleetFetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<FleetAnswer>;
+
+/**
+ * One request to this FLUJO that waits for its answer as long as `signal` allows. Node's fetch stops waiting for an
+ * answer after 5 minutes, and a wake or a long ask answers only when it is done.
+ */
+export const patientFetch: FleetFetch = (url, init) => new Promise((resolve, reject) => {
+  const target = new URL(url);
+  const send = target.protocol === 'https:' ? httpsRequest : httpRequest;
+  const body = init.body === undefined ? undefined : Buffer.from(init.body, 'utf8');
+  const request = send(target, {
+    method: init.method,
+    headers: { ...init.headers, ...(body ? { 'content-length': String(body.length) } : {}) },
+    signal: init.signal,
+  }, (response) => {
+    const chunks: Buffer[] = [];
+    response.on('data', (chunk: Buffer) => chunks.push(chunk));
+    response.on('error', reject);
+    response.on('end', () => {
+      const status = response.statusCode ?? 0;
+      const text = Buffer.concat(chunks).toString('utf8');
+      resolve({ ok: status >= 200 && status < 300, status, text: async () => text });
+    });
+  });
+  request.on('error', reject);
+  request.end(body);
+});
+
+let fleetFetch: FleetFetch = patientFetch;
+
+/** Tests answer the fleet tools' requests themselves; `undefined` puts the real requests back. */
+export function setFleetFetchForTests(fetcher: FleetFetch | undefined): void {
+  fleetFetch = fetcher ?? patientFetch;
+}
+
 export async function fleetRequest<T>(path: string, init: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<T> {
   const controller = new AbortController();
   const timeoutMs = init.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   timer.unref?.();
   try {
-    const response = await fetch(`${flujoBaseUrl()}${path}`, {
+    const response = await fleetFetch(`${flujoBaseUrl()}${path}`, {
       method: init.method ?? 'GET',
-      cache: 'no-store',
       signal: controller.signal,
       headers: {
         accept: 'application/json',
+        'cache-control': 'no-store',
         'x-flujo-workspace': flujoWorkspace(),
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
         ...((init.method ?? 'GET') === 'GET' ? {} : { 'x-flujo-owner-action': '1' }),
         ...fleetCallerHeaders(),
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-    } as RequestInit);
+    });
     const text = await response.text();
     let body: unknown = {};
     if (text) {

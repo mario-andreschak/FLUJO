@@ -34,7 +34,8 @@ export const FLEET_API = {
   /** A team in a chat on this machine (in another workspace when given). */
   team: (teamId: string, workspace?: string) => `/api/ultrateam/${id(teamId)}${workspace ? `?workspace=${id(workspace)}` : ''}`,
   /** A team in a chat on another machine: `PATCH { action }` pauses, resumes or stops it there. */
-  machineTeam: (machineId: string, teamId: string) => `/api/fleet/machines/${id(machineId)}/teams/${id(teamId)}`,
+  machineTeam: (machineId: string, teamId: string, workspace?: string) =>
+    `/api/fleet/machines/${id(machineId)}/teams/${id(teamId)}${workspace ? `?teamWorkspace=${id(workspace)}` : ''}`,
   /** FACTORY swarms configured on this machine: `POST { fleet, kind, why? }`. */
   factoryFleets: '/api/factory-observatory/fleets',
 } as const;

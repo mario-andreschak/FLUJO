@@ -68,7 +68,7 @@ export async function receiveItems(principal: FleetPrincipal | null, body: unkno
     return out;
   });
   const stored = results.filter(result => result.ok).length;
-  if (stored > 0) noteDescriptionChanged();
+  if (results.length > 0) noteDescriptionChanged();
   recordFleetEvent({ kind: 'copy', machineId: principal.peerId, text: `Received ${stored} of ${results.length} items from ${from}.` });
   return { results };
 }

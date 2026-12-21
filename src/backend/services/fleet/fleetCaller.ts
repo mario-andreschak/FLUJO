@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { MCPServerConfig } from '@/shared/types/mcp';
+import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS, type MCPServerConfig } from '@/shared/types/mcp';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
 
 /**
@@ -13,6 +13,25 @@ import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServer
  */
 
 export const FLEET_TOOL_NAMES = ['fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_power'] as const;
+
+type FleetToolName = (typeof FLEET_TOOL_NAMES)[number];
+
+/**
+ * The seconds a fleet tool may take: fleet_ask waits up to an hour for the other machine's answer (plus its own
+ * minute), fleet_power as long as FLUJO works on a wake (`fleetActionLimitMs`) plus a minute. The tool server waits
+ * as long (`POWER_WAIT_MS` in mcp-servers/flujo).
+ */
+export const FLEET_TOOL_SECONDS: Partial<Record<FleetToolName, number>> = { fleet_ask: 3600 + 120, fleet_power: 20 * 60 };
+
+/**
+ * The time limit of a tool call, in seconds: the agent's own limit for its tools (`toolTimeout`, default 5 minutes,
+ * 0 or less for none), raised for a fleet tool of FLUJO's own tool server that may wait longer than that.
+ */
+export function toolTimeoutFor(toolName: string, config: MCPServerConfig | null | undefined, nodeTimeout: number | undefined): number | undefined {
+  const needed = isBuiltInFlujoServer(config) ? FLEET_TOOL_SECONDS[toolName as FleetToolName] : undefined;
+  if (needed === undefined || (nodeTimeout !== undefined && nodeTimeout <= 0)) return nodeTimeout;
+  return Math.max(nodeTimeout ?? DEFAULT_TOOL_CALL_TIMEOUT_SECONDS, needed);
+}
 
 /** FLUJO tools that set up runs which start later, outside the work that planned them. */
 export const PLANNING_TOOL_NAMES = ['create_planned_execution', 'update_planned_execution', 'run_planned_execution'] as const;
