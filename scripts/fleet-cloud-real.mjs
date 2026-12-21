@@ -13,7 +13,7 @@
 //
 //   node scripts/fleet-cloud-real.mjs run --out <folder> --seed-from <FLUJO data folder> --runpod-key-file <file>
 //        --claude <model id> --agy <model id> --codex <model id> [--max-runpod-usd 1.5] [--max-modal-usd 2]
-//        [--work-minutes 120] [--image-wait-minutes 0]
+//        [--work-minutes 120] [--image-wait-minutes 0] [--runpod-size gpu]
 //   node scripts/fleet-cloud-real.mjs start-l|machines|prepare|work|teams-api|proof|cleanup|status --out <folder> [same options]
 //
 // `run` does start-l (free: L, its agent and the accounts), machines (only once the image exists), work (agy), teams-api only when agy started no team, proof, and cleanup at the end whatever
@@ -60,6 +60,7 @@ runs real AI models (agy with a Gemini key, Claude, Codex) on them. Opt-in only;
   --max-modal-usd N       stop the work when the Modal machine would cost more (default 2)
   --work-minutes N        stop following the teams after this long (default 120)
   --image-wait-minutes N  wait this long for the image ghcr.io/${IMAGE_REPO}:${VERSION} to appear (default 0)
+  --runpod-size ID        Fleet size of the RunPod machine (default gpu, an RTX 2000 Ada; another size only when RunPod has none)
   --fallback-driver claude  when agy starts no team, give the same chat to the built-in agent on the --claude model
 
 Cleanup (also "run" after a failure): both machines sleep, then are deleted through Fleet; RunPod and Modal are
@@ -392,11 +393,12 @@ async function makeMachines(check, options) {
   await check.save();
 
   const info = (await call(port, '/api/fleet/machines')).json;
-  const gpu = info?.sizes?.runpod?.find((preset) => preset.id === 'gpu');
+  const runpodSize = options['runpod-size'] ?? 'gpu';
+  const gpu = info?.sizes?.runpod?.find((preset) => preset.id === runpodSize);
   const small = info?.sizes?.modal?.find((preset) => preset.id === 'small');
   await check.keep('sizes.json', info?.sizes ?? {});
-  if (!gpu || !small) throw new Error(`Fleet offers no RunPod "gpu" or Modal "small" size: ${JSON.stringify(info?.sizes ?? {}).slice(0, 300)}`);
-  await check.log(`sizes: RunPod gpu ${gpu.providerType} (${gpu.cost?.note ?? JSON.stringify(gpu.cost)}); Modal small ${small.providerType} (${small.cost?.note ?? JSON.stringify(small.cost)})`);
+  if (!gpu || !small) throw new Error(`Fleet offers no RunPod "${runpodSize}" or Modal "small" size: ${JSON.stringify(info?.sizes ?? {}).slice(0, 300)}`);
+  await check.log(`sizes: RunPod ${runpodSize} ${gpu.providerType} (${gpu.cost?.note ?? JSON.stringify(gpu.cost)}); Modal small ${small.providerType} (${small.cost?.note ?? JSON.stringify(small.cost)})`);
 
   const events = followEvents(port, path.join(check.out, 'events.jsonl'));
   try {
