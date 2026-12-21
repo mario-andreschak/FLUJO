@@ -217,10 +217,11 @@ async function gatherLogin(item: FleetCopyItem, withSecrets: boolean, catalog: C
 export async function copyToMachine(machineId: string, request: FleetCopyRequest): Promise<FleetCopyResult> {
   const link = await getLink(machineId);
   if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the Fleet page first.' });
+  const name = link.localName || link.card.name;
   const needed = request.withSecrets ? 'logins' : 'manage';
   if (!link.scopesHeld.includes('manage') || (request.withSecrets && !link.scopesHeld.includes('logins'))) {
-    throw FleetError.of('SCOPE_DENIED', `${link.card.name} does not allow this machine to ${needed === 'logins' ? 'send logins and keys' : 'add things'} there.`, {
-      action: `On ${link.card.name}, open Fleet and allow "${needed}" for this machine.`,
+    throw FleetError.of('SCOPE_DENIED', `${name} does not allow this machine to ${needed === 'logins' ? 'send logins and keys' : 'add things'} there.`, {
+      action: `On ${name}, open Fleet and allow "${needed}" for this machine.`,
     });
   }
   const { items, failures } = await gatherCopy(request);
@@ -248,7 +249,9 @@ export async function copyToMachine(machineId: string, request: FleetCopyRequest
   const failedCount = results.filter(result => !result.ok).length;
   recordFleetEvent({
     kind: 'copy', toMachineId: machineId,
-    text: failedCount ? `Copied ${results.length - failedCount} of ${results.length} items to ${link.card.name}.` : `Copied ${results.length} items to ${link.card.name}.`,
+    text: failedCount
+      ? `Copied ${results.length - failedCount} of ${results.length} items to ${name}.`
+      : `Copied ${results.length} ${results.length === 1 ? 'item' : 'items'} to ${name}.`,
   });
   return {
     results,

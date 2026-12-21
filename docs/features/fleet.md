@@ -190,7 +190,10 @@ server inside this FLUJO on `127.0.0.1:<free port>`, bound to the host name
 request to it travels through the fleet link to the other FLUJO's root, so
 `/_next/*` assets, API calls and live streams work unchanged. The first URL
 carries a one-time ticket that becomes a cookie for that host; without it
-the server answers 401. The server closes after 30 idle minutes.
+the server answers 401. The ticket is answered with a small page that sets
+the cookie and moves on by itself, not with a redirect: the window was opened
+from this FLUJO, another site, and a browser keeps a `SameSite=Strict` cookie
+off every hop of that navigation. The server closes after 30 idle minutes.
 
 ### Cloud machines
 

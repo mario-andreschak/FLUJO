@@ -4,7 +4,8 @@ jest.mock('@/utils/paths', () => ({
 }));
 
 import { FleetError } from '@/backend/services/fleet/errors';
-import { fleetFetch, fleetJson, setFleetTransportForTests } from '@/backend/services/fleet/client';
+import { fleetFetch, fleetJson, fleetReachability, setFleetTransportForTests } from '@/backend/services/fleet/client';
+import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { getThisMachine, thisMachineId } from '@/backend/services/fleet/identity';
 import { hasOpenInbox } from '@/backend/services/fleet/inbox';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
@@ -215,6 +216,27 @@ describe('signed calls', () => {
       const error = await a.run(() => fleetFetch(ids.b, '/v1/chat/completions', { method: 'POST', body: '{}' })).catch((caught: unknown) => caught);
       expect((error as FleetError).problem.code).toBe('PEER_UNREACHABLE');
       expect(posts).toBe(1);
+    } finally {
+      setFleetTransportForTests(route);
+    }
+  });
+});
+
+describe('a call its caller cancels', () => {
+  it('is not a problem with the link: no red line on the Fleet page, no problem on the machine', async () => {
+    await a.run(() => fleetJson(ids.b, '/v1/models'));
+    const problems = () => recentFleetEvents(500).filter(event => event.kind === 'problem' && event.machineId === ids.b).length;
+    const before = problems();
+    const cancel = new AbortController();
+    setFleetTransportForTests((async (_input: string | URL | Request, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new DOMException('The window was closed', 'AbortError')));
+      cancel.abort();
+    })) as unknown as typeof fetch);
+    try {
+      expect(await codeOf(a.run(() => fleetFetch(ids.b, '/v1/models', { signal: cancel.signal })))).toBe('PEER_TIMEOUT');
+      expect(problems()).toBe(before);
+      const link = await a.run(() => getLink(ids.b));
+      expect(fleetReachability(link!).problem).toBeUndefined();
     } finally {
       setFleetTransportForTests(route);
     }

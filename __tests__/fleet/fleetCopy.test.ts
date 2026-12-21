@@ -41,6 +41,7 @@ import { getLink } from '@/backend/services/fleet/links';
 import { readCodexLogin } from '@/backend/services/fleet/codexLogin';
 import { noteLoginCopied } from '@/backend/services/fleet/loginRoaming';
 import { FleetError } from '@/backend/services/fleet/errors';
+import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { copyToMachine, gatherCopy, validateCopyRequest } from '@/backend/services/fleet/copy';
 
 const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
@@ -203,6 +204,14 @@ describe('copyToMachine', () => {
     await copyToMachine(MACHINE, { items: [{ kind: 'login', id: 'codex' }], withSecrets: true });
     expect(sent().items[0]).toMatchObject({ item: { kind: 'login', id: 'codex' }, carriesSecrets: true, data: { login: 'codex' } });
     expect(noteLoginCopied).toHaveBeenCalledWith(MACHINE, login);
+  });
+
+  it('names the machine the way this FLUJO calls it in the activity line', async () => {
+    jest.mocked(getLink).mockResolvedValue({ ...link(), localName: 'Machine B' });
+    jest.mocked(fleetJson).mockResolvedValue({ results: [{ item: { kind: 'model', id: 'haiku' }, ok: true, name: 'Haiku' }] });
+    const before = recentFleetEvents(500).length;
+    await copyToMachine(MACHINE, { items: [{ kind: 'model', id: 'haiku' }], withSecrets: false });
+    expect(recentFleetEvents(500).slice(before).map(event => event.text)).toEqual(['Copied 1 item to Machine B.']);
   });
 
   it('refuses before reading anything when the other machine does not allow it', async () => {
