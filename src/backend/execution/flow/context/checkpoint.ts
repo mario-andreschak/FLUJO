@@ -9,6 +9,9 @@ export const CONTEXT_CHECKPOINT_VERSION = 1 as const;
 /** Shares of the request budget each checkpoint layer may use; the rest is for recent messages. */
 export const LAYER_SHARES = { rules: 0.08, summary: 0.12, turns: 0.1, open: 0.05 } as const;
 
+/** Characters each layer may use when the checkpoint is sent. */
+export type LayerCharacters = Record<keyof typeof LAYER_SHARES, number>;
+
 /**
  * Everything before `boundaryId`, folded once and never recomputed: the
  * request sends this block and the messages after the boundary word for word.
@@ -32,6 +35,11 @@ export interface ContextCheckpoint {
   archiveUri?: string;
   /** The archive's subtrees, so the next fold only adds to it. */
   archiveRanges?: ArchiveRange[];
+  /**
+   * Layer sizes fixed when the checkpoint was made, so it is sent byte for
+   * byte the same until the next fold while the budget moves a little.
+   */
+  layerChars?: LayerCharacters;
   createdAt: number;
 }
 
@@ -46,6 +54,14 @@ export const MAX_STORED_TEXT = 4 * 1_048_576;
 
 function isText(value: unknown, max = MAX_STORED_TEXT): value is string {
   return typeof value === 'string' && value.length <= max;
+}
+
+function isLayerCharacters(value: unknown): value is LayerCharacters {
+  return Boolean(value) && typeof value === 'object'
+    && (Object.keys(LAYER_SHARES) as Array<keyof LayerCharacters>).every(layer => {
+      const size = (value as Partial<LayerCharacters>)[layer];
+      return Number.isSafeInteger(size) && size! >= 0;
+    });
 }
 
 function isCheckpoint(value: unknown): value is ContextCheckpoint {
@@ -63,6 +79,7 @@ function isCheckpoint(value: unknown): value is ContextCheckpoint {
     && (checkpoint!.archiveUri === undefined || isText(checkpoint!.archiveUri, 2_048))
     && (checkpoint!.archiveRanges === undefined || (Array.isArray(checkpoint!.archiveRanges)
       && checkpoint!.archiveRanges.length <= 1_024 && checkpoint!.archiveRanges.every(isArchiveRange)))
+    && (checkpoint!.layerChars === undefined || isLayerCharacters(checkpoint!.layerChars))
     && Number.isSafeInteger(checkpoint!.createdAt);
 }
 
@@ -103,10 +120,32 @@ function newestThatFit(items: readonly string[], max: number): { kept: string[];
   return { kept: kept.reverse(), left: items.length - kept.length };
 }
 
-/** The checkpoint as one message, each layer cut to its share of this budget. */
-export function renderCheckpoint(checkpoint: ContextCheckpoint, budget: ContextBudget): string {
+/** How many characters of this checkpoint's text each layer's share of the budget holds. */
+export function layerCharacters(checkpoint: Pick<ContextCheckpoint, 'summary' | 'turns'>, budget: ContextBudget): LayerCharacters {
   const sample = [checkpoint.summary, ...checkpoint.turns.slice(-8)].join('\n').slice(0, 4_096);
   const chars = (share: number) => charactersForShare(budget, share, sample);
+  return {
+    rules: chars(LAYER_SHARES.rules), summary: chars(LAYER_SHARES.summary),
+    turns: chars(LAYER_SHARES.turns), open: chars(LAYER_SHARES.open),
+  };
+}
+
+/**
+ * The layer sizes to send this checkpoint with: those fixed when it was made,
+ * unless the budget has since shrunk by more than a fifth (a provider refused
+ * a request as too long), when the smaller ones apply.
+ */
+export function sendingLayerCharacters(checkpoint: ContextCheckpoint, budget: ContextBudget): LayerCharacters {
+  const now = layerCharacters(checkpoint, budget);
+  const fixed = checkpoint.layerChars;
+  if (!fixed) return now;
+  const shrunk = (Object.keys(LAYER_SHARES) as Array<keyof LayerCharacters>).some(layer => now[layer] < fixed[layer] * 0.8);
+  return shrunk ? now : fixed;
+}
+
+/** The checkpoint as one message, each layer cut to its size. */
+export function renderCheckpoint(checkpoint: ContextCheckpoint, budget: ContextBudget): string {
+  const sizes = sendingLayerCharacters(checkpoint, budget);
   const archive = checkpoint.archiveUri ? `the archive ${checkpoint.archiveUri}` : 'the saved conversation';
   const parts = [
     `${COMPACTION_SUMMARY_MARKER}`,
@@ -115,23 +154,23 @@ export function renderCheckpoint(checkpoint: ContextCheckpoint, budget: ContextB
         ? ` Every one of them is in ${checkpoint.archiveUri}: call read_resource with that uri and search_text to find exact earlier messages, tool calls and results.`
         : ''),
   ];
-  const rules = newestThatFit(checkpoint.rules.map(rule => `- ${clip(rule.text, 2_000, archive)} [${rule.id}]`), chars(LAYER_SHARES.rules));
+  const rules = newestThatFit(checkpoint.rules.map(rule => `- ${clip(rule.text, 2_000, archive)} [${rule.id}]`), sizes.rules);
   if (rules.kept.length) {
     parts.push('', '## Standing rules from the user (quoted, oldest first)');
     if (rules.left) parts.push(`(${rules.left} older ones are in ${archive}.)`);
     parts.push(...rules.kept);
   }
   if (checkpoint.summary.trim()) {
-    parts.push('', '## Summary so far', clip(checkpoint.summary, chars(LAYER_SHARES.summary), archive));
+    parts.push('', '## Summary so far', clip(checkpoint.summary, sizes.summary, archive));
   }
-  const turns = newestThatFit(checkpoint.turns, chars(LAYER_SHARES.turns));
+  const turns = newestThatFit(checkpoint.turns, sizes.turns);
   if (turns.kept.length) {
     parts.push('', '## Earlier turns (oldest first)');
     if (turns.left) parts.push(`(${turns.left} older turns are in ${archive}${checkpoint.summary.trim() ? ' and the summary above' : ''}.)`);
     parts.push(...turns.kept);
   }
   if (checkpoint.open && (checkpoint.open.receipts.length || checkpoint.open.olderReceipts)) {
-    const receipts = newestThatFit(checkpoint.open.receipts, chars(LAYER_SHARES.open));
+    const receipts = newestThatFit(checkpoint.open.receipts, sizes.open);
     parts.push('', `## Steps already taken for the request that follows [${checkpoint.open.id}]`,
       'Do not repeat them; their full results are in the archive.');
     const earlier = receipts.left + (checkpoint.open.olderReceipts ?? 0);

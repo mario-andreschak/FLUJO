@@ -2,12 +2,15 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { toApiMessages } from '../buildNodeContext';
 import type { ArchiveRange } from './archive';
 import { charactersForShare, FillMeter, requestFill, type ContextBudget } from './budget';
+import { calibrateBudget } from './calibration';
 import {
   CONTEXT_AUTHORITY_INSTRUCTION,
   CONTEXT_CHECKPOINT_VERSION,
   LAYER_SHARES,
+  layerCharacters,
   MAX_STORED_TEXT,
   renderCheckpoint,
+  sendingLayerCharacters,
   type ContextCheckpoint,
 } from './checkpoint';
 import { clip, cutPoints, isTurnStart, messageText, ruleCandidates, stepReceipt, toolCalls, turnEntry } from './turns';
@@ -47,6 +50,8 @@ export interface TurnContextInput {
   force?: boolean;
   rollAtFill?: number;
   keepFill?: number;
+  /** The step whose replies report the provider's own token counts. */
+  reportedBy?: string;
 }
 
 export interface TurnContextResult {
@@ -55,6 +60,8 @@ export interface TurnContextResult {
   /** The checkpoint in use; new when `rolled`. */
   checkpoint?: ContextCheckpoint;
   rolled: boolean;
+  /** The checkpoint differs from the one passed in and must be saved. */
+  checkpointChanged: boolean;
   /** Messages folded by this call. */
   foldedIds: string[];
   /** Messages sent shortened because one alone did not fit. */
@@ -241,6 +248,7 @@ async function fold(
       ...(open ? { open } : {}),
       ...(archiveUri ? { archiveUri } : {}),
       ...(archiveRanges ? { archiveRanges } : {}),
+      layerChars: layerCharacters({ summary, turns }, budget),
       createdAt: (deps.now ?? Date.now)(),
     },
     summarized,
@@ -287,11 +295,10 @@ function openRequest(messages: readonly FlujoChatMessage[], checkpoint: ContextC
  * so provider caches and CLI sessions keep their prefix.
  */
 export async function buildTurnContext(input: TurnContextInput, deps: TurnContextDeps = {}): Promise<TurnContextResult> {
-  const { messages, budget } = input;
+  const { messages } = input;
   const rollAt = input.rollAtFill ?? ROLL_AT_FILL;
   const leading = leadingSystemCount(messages);
   const system = messages.slice(0, leading);
-  const measure = new Measure(budget, system);
 
   let checkpoint = input.previous;
   let boundary = checkpoint ? findIndexFromEnd(messages, checkpoint.boundaryId, leading) : -1;
@@ -302,6 +309,17 @@ export async function buildTurnContext(input: TurnContextInput, deps: TurnContex
     const request = checkpoint && openRequest(messages, checkpoint, boundary, leading);
     return request ? [request, ...after] : after;
   };
+  const sent = [...system, ...(checkpoint ? checkpointMessages(checkpoint, input.budget) : []), ...kept()];
+  const budget = calibrateBudget(input.budget, sent, input.reportedBy);
+  let checkpointChanged = false;
+  if (checkpoint?.layerChars) {
+    const sizes = sendingLayerCharacters(checkpoint, budget);
+    if (sizes !== checkpoint.layerChars) {
+      checkpoint = { ...checkpoint, layerChars: sizes };
+      checkpointChanged = true;
+    }
+  }
+  const measure = new Measure(budget, system);
   const framed = (tail: FlujoChatMessage[]) => (checkpoint ? [...checkpointMessages(checkpoint, budget), ...tail] : tail);
   const fills = () => ({ total: measure.fill(framed(kept())), tail: measure.fillAlone(messages.slice(tailStart())) });
 
@@ -322,13 +340,17 @@ export async function buildTurnContext(input: TurnContextInput, deps: TurnContex
     checkpoint = result.checkpoint;
     boundary = cut;
     rolled = true;
+    checkpointChanged = true;
     summarized ||= result.summarized;
     keepFill /= 2;
     current = fills();
   }
 
   if (!checkpoint && before.total <= 1) {
-    return { wire: messages, rolled: false, foldedIds: [], clippedIds: [], fillBefore: before.total, fillAfter: before.total, summarized: false };
+    return {
+      wire: messages, rolled: false, checkpointChanged: false, foldedIds: [], clippedIds: [],
+      fillBefore: before.total, fillAfter: before.total, summarized: false,
+    };
   }
 
   const tail = kept();
@@ -361,5 +383,5 @@ export async function buildTurnContext(input: TurnContextInput, deps: TurnContex
     fillAfter = requestFill(budget, toApiMessages(wire));
   }
 
-  return { wire, checkpoint, rolled, foldedIds, clippedIds, fillBefore: before.total, fillAfter, summarized };
+  return { wire, checkpoint, rolled, checkpointChanged, foldedIds, clippedIds, fillBefore: before.total, fillAfter, summarized };
 }

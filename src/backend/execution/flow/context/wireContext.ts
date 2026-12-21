@@ -24,6 +24,7 @@ import type { GenerateCompletion } from '../handlers/modelCompletionContract';
 import type { WireCompactionResult } from '../handlers/wireCompaction';
 import { appendToArchive, writeArchiveTree, type PersistArchiveNode } from './archive';
 import { resolveContextBudget, type ContextBudget } from './budget';
+import { reportedWindow } from './calibration';
 import { checkpointScope, type ContextCheckpoint } from './checkpoint';
 import { buildTurnContext, KEEP_FILL, ROLL_AT_FILL, type TurnContextDeps } from './turnContext';
 import { isTurnStart } from './turns';
@@ -117,7 +118,7 @@ export async function buildWireContext(
   const settings = resolveEffectiveCompaction(nodeCompaction, model, global);
   if (!settings.enabled) return null;
 
-  const budget = resolveContextBudget(model, tools, effectiveMaxTokens);
+  const budget = resolveContextBudget({ ...model, contextWindow: reportedWindow(model.contextWindow, source, nodeId) }, tools, effectiveMaxTokens);
   const { rollAtFill, keepFill } = foldPoints(budget, model, settings,
     positive(nodeCompaction?.compactionKeepTokens) ?? positive(global.compactionKeepTokens));
   const scope = checkpointScope(nodeId, view);
@@ -213,10 +214,10 @@ export async function buildWireContext(
   const startedAt = Date.now();
   try {
     const result = await buildTurnContext({
-      messages: source, previous, budget, force: forced, rollAtFill, keepFill,
+      messages: source, previous, budget, force: forced, rollAtFill, keepFill, reportedBy: nodeId,
     }, foldDeps);
 
-    if (result.rolled && state && result.checkpoint) {
+    if (result.checkpointChanged && state && result.checkpoint) {
       state.contextCheckpoints = { ...state.contextCheckpoints, [scope]: result.checkpoint };
       try {
         const { persistConversationState } = await import('@/backend/execution/flow/persistConversationState');
