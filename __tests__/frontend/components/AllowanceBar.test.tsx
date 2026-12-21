@@ -20,12 +20,13 @@ jest.mock('@/frontend/utils/theme', () => ({ useThemeUtils: () => ({ visualStyle
 jest.mock('@/frontend/components/models/list/ModelTestDialog', () => ({ __esModule: true, default: () => null }));
 
 const now = Date.now();
+const hour = 60 * 60 * 1000;
 /** The backend schedules a usage-permission recheck six hours out. */
-const permissionRecheck = () => new Date(now + 6 * 60 * 60 * 1000).toISOString();
+const permissionRecheck = () => new Date(now + 6 * hour).toISOString();
 function row(id = 'one', overrides: Partial<ModelAllowance> = {}): ModelAllowance {
   return { modelId: id, provider: 'codex', accountGroup: 'shared', status: 'available', observedAt: new Date(now).toISOString(), source: 'codex-app-server',
-    windows: [{ id: 'short', label: 'Five hours', remainingPercent: 70, resetAt: new Date(now + 60_000).toISOString() },
-      { id: 'long', label: 'Weekly', remainingPercent: 30, resetAt: new Date(now + 120_000).toISOString() }], ...overrides };
+    windows: [{ id: 'short', label: 'Five hours', remainingPercent: 70, resetAt: new Date(now + 5 * hour).toISOString() },
+      { id: 'long', label: 'Weekly', remainingPercent: 30, resetAt: new Date(now + 7 * 24 * hour).toISOString() }], ...overrides };
 }
 function snapshot(models = [row(), row('two')]): WorkspaceAllowance {
   return { models, observedAt: new Date(now).toISOString(), entities: { flows: { agent: ['one', 'two'] }, personas: { persona: ['one', 'two'] } } };
