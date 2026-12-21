@@ -17,7 +17,7 @@ import type {
   FleetMachineAction, FleetMachineActionResult, FleetMachineControl, FleetMachineSize, FleetMachineView, FleetPowerMode, FleetProblem,
   FleetScope, FleetUnlinkResult,
 } from '@/shared/types/fleet';
-import { FLEET_SCOPES } from '@/shared/types/fleet';
+import { FLEET_SCOPES, fleetActionLimitMs } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { FLEET_API } from './api';
@@ -48,6 +48,8 @@ export interface MachinePanelProps {
   openWindow?: OpenWindow;
 }
 
+const ANSWER_MARGIN_MS = 60_000;
+
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: '112px 1fr', gap: 1, py: 0.6, alignItems: 'baseline' }}>
@@ -76,7 +78,9 @@ export default function MachinePanel({ machine, actions, onClose, onChanged, onN
 
   const act = async (name: string, action: FleetMachineAction, done: string) => {
     setProblem(null);
-    const result = await actions.run<FleetMachineActionResult>(key(name), FLEET_API.machineAction(machine.machineId), { method: 'POST', body: action, timeoutMs: 5 * 60_000 });
+    const result = await actions.run<FleetMachineActionResult>(key(name), FLEET_API.machineAction(machine.machineId), {
+      method: 'POST', body: action, timeoutMs: fleetActionLimitMs(action.action) + ANSWER_MARGIN_MS,
+    });
     if (!result.ok) {
       setProblem(result.problem);
       return false;
