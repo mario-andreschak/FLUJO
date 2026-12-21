@@ -28,13 +28,22 @@ From the map the person can:
      so its invite says so and offers one button, "Let FLUJOs on my network
      reach this one", which switches on the home network and makes the
      invite again with the address shown; "Other ways: Tailscale or a tunnel"
-     opens those under This FLUJO. A pasted invite without an address says
-     what to do on the other FLUJO instead of offering Link.
+     opens those under This FLUJO. Beside the button it says that Windows
+     may ask about the firewall and that home-network calls are not
+     encrypted. When the home network is on but this computer has no
+     address there (a phone hotspot, a guest network), it says so and points
+     to Tailscale or a tunnel instead of offering the button again. A link
+     with a home-network (`http://`) address says what to check when the
+     other FLUJO cannot reach this one: the firewall for private networks.
+     A pasted invite without an address says what to do on the other FLUJO
+     instead of offering Link.
    - *A cloud FLUJO*: pick Docker, Modal, RunPod or Fly, a size and a power
      mode (always on, or sleep when idle), and which logins, AI models, agents
-     and tool servers to copy. A RunPod machine also picks where its data
-     sleeps: on a network volume or, with a GPU, on its own disk (see RunPod
-     storage). FLUJO creates the machine, links it and copies
+     and tool servers to copy. RunPod offers CPU sizes only today, so the
+     form says that a RunPod machine keeps its data on a network volume
+     (RunPod makes one only with at least $5 in the account); once a size
+     with a GPU is offered, the form lets it keep its data on its own disk
+     instead (see RunPod storage). FLUJO creates the machine, links it and copies
      what was picked. Progress shows step by step; a failed step shows the
      provider's own reason and what to do.
 2. **Link provider accounts** once (Modal token, RunPod API key, Fly token,
@@ -58,9 +67,16 @@ From the map the person can:
 6. **Scale machines**: wake, sleep, restart, resize, switch between always on
    and sleep when idle, delete, and update a machine Fleet made to this
    FLUJO's version (it restarts). Cost hints show what each choice costs.
-   "Sleep when idle" says that this computer puts the machine to sleep, so
-   while this computer is off it may run, and cost, a while longer; "always
-   on" costs all the time.
+   Each power choice is worded for the machine's provider (`POWER_HELP` in
+   `MachineDialogs.tsx`), including what changes while this computer is off:
+   a Docker machine runs on this
+   computer; a Modal or RunPod machine that sleeps when idle is kept awake by
+   this computer while it works, so with this computer off the provider ends
+   or stops it a while after its last use, even in the middle of long work;
+   Fly sleeps a machine when no requests come in, also mid-work, so long work
+   there needs always on; an always-on Modal machine is started again after
+   Modal's 24 hours only while this computer is on; always-on RunPod and Fly
+   machines cost money all the time.
 7. **Copy**: copy models, logins, agents and tool servers to a machine.
    Keeping chosen kinds in step is tracked separately (#1892).
 8. **Decide what each machine may do here**: the machine's panel lists every
@@ -965,11 +981,11 @@ reads this FLUJO's own lists: `/api/model`, `/api/flow`, `/api/mcp/servers`),
 and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | Route | Body | Answer | Built in |
 |---|---|---|---|
-| `GET /api/fleet` | | `FleetOverview`. Descriptions of other machines are kept up to 30 s; `?refresh=1` asks them again, which the page does after a `copy` or `swarm` event and after starting a team | #1883, #1894 |
+| `GET /api/fleet` | | `FleetOverview`. Descriptions of other machines are kept up to 30 s; `?refresh=1` asks them again, which the page does after a `copy` or `swarm` event and after starting a team. Asked again while a read is on its way, the page reads once more after it (one more at most), so a change just saved always shows | #1883, #1894 |
 | `GET /api/fleet/events` | | Server-sent events (`event: fleet`, one `FleetEvent` per `data:`); the page reconnects with a growing pause (1 s … 30 s) and `?after=<last id>`, and reloads the overview after each reconnect | #1883 |
 | `POST /api/fleet/invites` | `FleetInviteRequest` (`{}`) | `FleetInvite`. Without an address in `inviteLink` the page offers to switch on the home network (`PATCH /api/fleet/reach {network: true}`) and asks again | #1883, #1894 |
-| `GET /api/fleet/reach` | | `FleetReachView` ("How other FLUJOs reach this one"; read every 5 s while the tab is shown, never twice at once) | #1894 |
-| `PATCH /api/fleet/reach` | `FleetReachPatch` | `FleetReachView`; a refused change stays on screen until the next save | #1894 |
+| `GET /api/fleet/reach` | | `FleetReachView` ("How other FLUJOs reach this one"; read when the panel opens, then every 5 s while the tab is shown, skipping a tick while a read is on its way) | #1894 |
+| `PATCH /api/fleet/reach` | `FleetReachPatch` | `FleetReachView`; a refused change stays on screen until the next save. The invite's `{network: true}` reads `settings.network` and `addresses` from the answer: on without a `network` address means this computer has no home-network address | #1894 |
 | `POST /api/fleet/links/preview` | `{ invite }` | `FleetLinkPreview` (the invite's four words before linking). A FLUJO without the route (404 or 405, whatever the body) still links: the page then shows `inviteFingerprint` right after linking | #1883, #1894 |
 | `POST /api/fleet/links` | `FleetLinkRequest` | `FleetLinkResult` | #1883 |
 | `PATCH /api/fleet/links/[machineId]` | `FleetLinkPatch`: `{ name }` (rename) or `{ scopesGranted }` ("What it may do here") | `{ link }` | #1883, #1894 |
@@ -981,7 +997,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` (201) | #1884 |
 | `GET /api/fleet/machines` | | `FleetMachinesInfo` (sizes with cost hints, creations in progress) | #1885 |
 | `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
-| `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` (`{ action: 'update' }` from "Update to <version>", offered when a machine Fleet made runs an older FLUJO than this one) | `FleetMachineActionResult` | #1885, #1894 |
+| `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` (`{ action: 'update' }` from "Update to <version>", offered when a machine Fleet made runs an older FLUJO than this one; on or off as the machine's `update` control says) | `FleetMachineActionResult` | #1885, #1894 |
 | `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`, always 200: when some items did not arrive it carries `problem` (`COPY_PARTIAL`) and each item says why | #1887 |
 | `POST /api/fleet/machines/[machineId]/teams` | `FleetTeamStartRequest` ("Start a team" on a machine's panel; needs `operate` held there) | 201 `FleetTeamStartResult`; the page selects the team on the map | #1890, #1894 |
 | `GET /api/ultrateam/models?machineId=` | | `{ models: UltrateamModelChoice[] }`: the AIs a team member can use on that machine | #1889 |
@@ -1025,7 +1041,9 @@ on any machine); the page calls the team and FACTORY routes above directly.
   one you picked always keep theirs.
 - With nothing linked yet the page opens on three choices: invite a machine,
   link another FLUJO, start a cloud FLUJO. Each choice reads out its one-line
-  explanation, and each provider in the cloud form its account state.
+  explanation, and each provider in the cloud form its account state. When a
+  panel opens beside them (This FLUJO's reach settings, from "Other ways"),
+  they move out of its way and stack in one column.
 - An invite without an address (`inviteAddress` in `InvitePane.tsx`) shows
   "This link can't find this FLUJO yet" instead of waiting, with "Let FLUJOs on
   my network reach this one" and "Other ways: Tailscale or a tunnel" (This
@@ -1039,9 +1057,16 @@ on any machine); the page calls the team and FACTORY routes above directly.
   `teamForm.ts` checks one lead, at least one builder, one reviewer and
   one-word names the board does not use, as the team's machine does) and,
   for a machine Fleet made on an older FLUJO, "Update to <version>" after a
-  confirmation that it restarts.
-- The cloud form asks a RunPod machine where its data sleeps (own disk only
-  for GPU sizes, `runpodStorage` in `CloudPane.tsx`), stops following a
+  confirmation that it restarts (the one update button: it follows the
+  machine's `update` control, which also says why it is off). "Copy to it"
+  needs "Change settings" held on that machine, since every copy needs it;
+  "Copy logins" is needed on top to send keys and logins.
+- The cloud form asks a RunPod machine where its data sleeps only when a
+  size with a GPU is offered (own disk only for GPU sizes, `runpodStorage` in
+  `CloudPane.tsx`), and then shows each size's sleeping cost for the storage
+  chosen (`runpodSizesFor`). RunPod offers CPU sizes only today
+  (`runpodAdapter.sizes()`, which the page tests' fixture must match), so the
+  form says the data sleeps on a network volume and what that needs. It stops following a
   creation once reading it shows it failed, and shows a failed read of sizes
   or creations with "Try again" (the page shows the same above the map). The
   idle minutes field keeps what is typed and settles it when left.
