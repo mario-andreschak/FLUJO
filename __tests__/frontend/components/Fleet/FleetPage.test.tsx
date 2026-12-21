@@ -221,6 +221,8 @@ describe('copying to another machine', () => {
     await waitFor(() => expect(writes(route)).toHaveLength(1));
     expect(writes(route)[0].body).toEqual({ withSecrets: false, items: [{ kind: 'model', id: 'mdl-gpt' }] });
     expect(await within(dialog).findByText(t('fleet.copy.loginsStayed'))).toBeInTheDocument();
+    expect(within(dialog).getByText('GPT 6.1')).toBeInTheDocument();
+    expect(within(dialog).queryByText('mdl-gpt')).not.toBeInTheDocument();
   });
 
   it('offers to sign in to Antigravity on that machine, since its sign-in never travels', async () => {

@@ -187,7 +187,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
           if (item.kind === 'mcp-server' && item.id === 'browser') {
             return { item, ok: false, name: 'browser', problem: { code: 'INVALID_REQUEST', message: 'browser needs Chrome, which isn’t installed there.', detail: 'spawn chromium ENOENT', action: 'Install Chrome on that machine, then copy browser again.', at: now() } };
           }
-          return { item, ok: true, name: item.id };
+          return { item, ok: true };
         });
         const failed = results.filter((entry) => !entry.ok).length;
         return {
