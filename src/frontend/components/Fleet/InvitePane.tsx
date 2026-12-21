@@ -1,0 +1,137 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { Box, Button, CircularProgress, IconButton, InputAdornment, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import type { FleetInvite, FleetProblem } from '@/shared/types/fleet';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useInterval } from '@/frontend/hooks/timing';
+import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { FLEET_API } from './api';
+import FingerprintWords from './FingerprintWords';
+import FleetProblemAlert from './FleetProblemAlert';
+import type { FleetActionRunner } from './useFleetAction';
+
+export interface InvitePaneProps {
+  actions: FleetActionRunner;
+  onNotice: (text: string) => void;
+}
+
+export function countdownText(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Makes a one-time link for another FLUJO to join this one, with the four words to compare and a live countdown. */
+export default function InvitePane({ actions, onNotice }: InvitePaneProps) {
+  const { t } = useI18n();
+  const [invite, setInvite] = useState<FleetInvite | null>(null);
+  const [problem, setProblem] = useState<FleetProblem | null>(null);
+  const [left, setLeft] = useState<number | null>(null);
+  const [round, setRound] = useState(0);
+  const run = actions.run;
+
+  useEffect(() => {
+    let current = true;
+    void run<FleetInvite>('invite', FLEET_API.invites, { method: 'POST', body: {} }).then((result) => {
+      if (!current) return;
+      if (!result.ok || !result.data?.inviteLink) {
+        setProblem(result.ok ? null : result.problem);
+        setInvite(null);
+        return;
+      }
+      setProblem(null);
+      setInvite(result.data);
+      setLeft(Date.parse(result.data.expiresAt) - Date.now());
+    });
+    return () => { current = false; };
+  }, [run, round]);
+
+  useInterval(() => {
+    if (invite) setLeft(Date.parse(invite.expiresAt) - Date.now());
+  }, invite ? 1000 : null);
+
+  const expired = left !== null && left <= 0;
+  const busy = actions.isPending('invite');
+
+  const copy = async () => {
+    if (!invite) return;
+    onNotice(await copyText(invite.inviteLink) ? t('fleet.invite.copied') : t('fleet.invite.copyFailed'));
+  };
+
+  return (
+    <Stack spacing={2.25} data-testid="fleet-invite-pane">
+      <Typography variant="body1" color="text.secondary">{t('fleet.invite.intro')}</Typography>
+      {busy && !invite && (
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }} role="status">
+          <CircularProgress size={18} />
+          <Typography variant="body2">{t('fleet.invite.making')}</Typography>
+        </Stack>
+      )}
+      {problem && <FleetProblemAlert problem={problem} onRetry={() => setRound((value) => value + 1)} retrying={busy} />}
+      {invite && (
+        <>
+          <TextField
+            label={t('fleet.invite.linkLabel')}
+            value={invite.inviteLink}
+            fullWidth
+            disabled={expired}
+            onFocus={(event) => event.target.select()}
+            slotProps={{
+              htmlInput: { readOnly: true, spellCheck: false, style: { fontFamily: 'var(--font-geist-mono, monospace)', fontSize: '0.85rem' } },
+              input: {
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <Tooltip title={t('fleet.invite.copy')}>
+                      <span>
+                        <IconButton aria-label={t('fleet.invite.copy')} onClick={() => { void copy(); }} disabled={expired} edge="end">
+                          <ActionIcon.Copy />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                  </InputAdornment>
+                ),
+              },
+            }}
+          />
+          <Box>
+            <Typography variant="subtitle2" sx={{ fontWeight: 760, mb: 1 }}>{t('fleet.invite.wordsTitle')}</Typography>
+            <FingerprintWords fingerprint={invite.fingerprint} />
+          </Box>
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
+            <Typography variant="body2" role="timer" aria-live="off" sx={{ fontWeight: 650, color: expired ? 'error.main' : 'text.secondary' }}>
+              {expired ? t('fleet.invite.expired') : t('fleet.invite.expiresIn', { time: countdownText(left ?? 0) })}
+            </Typography>
+            <Stack direction="row" spacing={1}>
+              <Button variant={expired ? 'contained' : 'outlined'} onClick={() => setRound((value) => value + 1)} disabled={busy} startIcon={<ActionIcon.Refresh />}>
+                {t('fleet.invite.newLink')}
+              </Button>
+              <Button variant={expired ? 'outlined' : 'contained'} onClick={() => { void copy(); }} disabled={expired} startIcon={<ActionIcon.Copy />}>
+                {t('fleet.invite.copy')}
+              </Button>
+            </Stack>
+          </Stack>
+          <Box component="ol" sx={{ m: 0, pl: 2.5, color: 'text.secondary', '& li': { mb: 0.5 } }}>
+            <li><Typography variant="body2">{t('fleet.invite.step1')}</Typography></li>
+            <li><Typography variant="body2">{t('fleet.invite.step2')}</Typography></li>
+            <li><Typography variant="body2">{t('fleet.invite.step3')}</Typography></li>
+          </Box>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }} role="status">
+            <CircularProgress size={14} thickness={5} />
+            <Typography variant="body2" color="text.secondary">{t('fleet.invite.waiting')}</Typography>
+          </Stack>
+        </>
+      )}
+    </Stack>
+  );
+}
