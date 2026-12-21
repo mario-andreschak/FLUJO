@@ -151,6 +151,15 @@ describe('signed requests across a restart', () => {
     expect(await codeOf(waking())).toBe('OK');
   });
 
+  it('runs new requests after a restart from a caller whose clock runs behind', async () => {
+    const pair = await linkedPair();
+    const restartTakes = 5_000;
+    const callerClock = Date.now() - 2 * 60_000;
+    expect(await codeOf((await send(pair, callerClock, 'before'))())).toBe('OK');
+    pair.target.run(restartFleetSigning);
+    expect(await codeOf((await send(pair, callerClock + restartTakes, 'after'))())).toBe('OK');
+  });
+
   it('refuses a request recorded before a restart, also when the caller\'s clock runs ahead', async () => {
     const pair = await linkedPair();
     const ahead = 3 * 60_000;
