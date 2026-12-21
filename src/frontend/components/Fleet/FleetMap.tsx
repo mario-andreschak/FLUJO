@@ -223,14 +223,9 @@ export default function FleetMap({
     if (!canvas || !container || !canvasSupported() || viewport.width === 0) return undefined;
     const context = canvas.getContext('2d');
     if (!context) return undefined;
-    const minimapContext = minimapRef.current?.getContext('2d') ?? null;
     const pixelRatio = Math.min(2, window.devicePixelRatio || 1);
     canvas.width = Math.round(viewport.width * pixelRatio);
     canvas.height = Math.round(viewport.height * pixelRatio);
-    if (minimapRef.current) {
-      minimapRef.current.width = Math.round(MINIMAP.width * pixelRatio);
-      minimapRef.current.height = Math.round(MINIMAP.height * pixelRatio);
-    }
     const fontFamily = getComputedStyle(document.body).fontFamily || 'system-ui, sans-serif';
     const motionQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
     reducedMotion.current = prefersReducedMotion();
@@ -266,7 +261,13 @@ export default function FleetMap({
       };
       context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       drawScene(context, scene);
-      if (minimapContext) {
+      const minimap = minimapRef.current;
+      const minimapContext = minimap?.getContext('2d') ?? null;
+      if (minimap && minimapContext) {
+        const width = Math.round(MINIMAP.width * pixelRatio);
+        const height = Math.round(MINIMAP.height * pixelRatio);
+        if (minimap.width !== width) minimap.width = width;
+        if (minimap.height !== height) minimap.height = height;
         minimapContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
         drawMinimap(minimapContext, scene, MINIMAP, minimapTransform(inputs.layout.bounds, MINIMAP));
       }
