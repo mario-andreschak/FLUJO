@@ -4,7 +4,6 @@ import { flowService } from '@/backend/services/flow';
 import type { Flow } from '@/shared/types/flow';
 import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
-import { digestProjectedMessages } from '@/backend/execution/flow/compaction/digest';
 import { digestCanonicalJson } from '@/backend/execution/flow/compaction/digest';
 import type { ResponsesSessionState } from '@/backend/services/model/adapters/responsesSessionState';
 import { loadItem } from '@/utils/storage/backend';
@@ -69,11 +68,11 @@ describe('ProcessNode immutable snapshot authority', () => {
     expect(systems[0]).toBeDefined();
     expect(systems[1]).toEqual(systems[0]);
     expect(systems[2]).toEqual(systems[0]);
-    expect(digestProjectedMessages(second.messages)).toBe(digestProjectedMessages(first.messages));
-    expect(digestProjectedMessages(afterRestart.messages)).toBe(digestProjectedMessages(first.messages));
+    expect(digestCanonicalJson(second.messages)).toBe(digestCanonicalJson(first.messages));
+    expect(digestCanonicalJson(afterRestart.messages)).toBe(digestCanonicalJson(first.messages));
     expect(state.messages).toEqual([{ id: 'user-1', role: 'user', content: 'Never publish.', timestamp: 1 }]);
-    expect(digestProjectedMessages([{ ...systems[0], content: 'A changed prohibition.' }]))
-      .not.toBe(digestProjectedMessages([systems[0]]));
+    expect(digestCanonicalJson([{ ...systems[0], content: 'A changed prohibition.' }]))
+      .not.toBe(digestCanonicalJson([systems[0]]));
   });
 
   it('renders prompts and enforces permission rules from a Persona-private snapshot with no live record', async () => {

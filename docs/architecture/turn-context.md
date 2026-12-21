@@ -157,13 +157,21 @@ worth of history, however long the chat runs.
 
 ## What it replaces
 
-The first pull request routes every model call through the checkpoint path.
-Anthropic's native summary is no longer requested; whether to bring it back as
-the summary writer for the Anthropic route is open. A follow-up removes: observation-masking epochs,
-`compactForWire` aging, multi-level summary ranges and exact-digest artifact
-reuse, the Codex and Antigravity transport refits, the window preflight refit,
-the emergency refit with its receipts, and the protected-user-turn rules. The
-provider overflow retry stays, but only to lower the learned budget and roll.
+The first pull request (#1882) routes every model call through the checkpoint
+path. The follow-up removed the code no request reached any more: the
+projection summarizer (`compactWireProjection`) with its observation-masking
+epochs, multi-level summary ranges, exact-digest artifact reuse and the saved
+summary cache (`compactionState`, dropped when an old chat loads), the
+protected-user-turn rules and Anthropic's native summary request. Whether to
+bring Anthropic's summary back as the summary writer for the Anthropic route is
+open. The `/compact` preview now runs the same fold plan as the request
+(`planForcedFold`), so it shows what will really be folded.
+
+These stay as safety nets: `compactForWire` aging, the Codex and Antigravity
+transport refits, the window check in `providerWire.ts`, the emergency refit
+with its receipts and the provider overflow retry. The summary of a resumed
+subflow session (`sessionTranscriptPolicy.ts`) keeps its own small summarizer
+in `handlers/summarizingCompaction.ts`.
 
 ## Test that keeps it honest
 

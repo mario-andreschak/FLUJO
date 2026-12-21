@@ -1,7 +1,7 @@
 /**
  * POST /v1/chat/conversations/[conversationId]/compact (#1225).
  * The route only records the person's request (with the usual unlock and
- * local-request checks) and previews what will stay word for word.
+ * local-request checks) and previews what the fold will summarize and keep.
  */
 import type { SharedState } from '@/backend/execution/flow/types';
 import { makeLocalRequest } from '../utils/localRequest';
@@ -64,7 +64,7 @@ describe('POST /v1/chat/conversations/:id/compact', () => {
     expect(body).toMatchObject({
       status: 'requested',
       running: false,
-      preview: { summarizedMessages: 1, keptRecentMessages: 2, keptEarlierUserMessages: 1, standingInstructions: 1 },
+      preview: { summarizedMessages: 3, keptRecentMessages: 1, standingInstructions: 1 },
     });
     expect(saveItemMock).toHaveBeenCalledWith(`conversations/${ID}`, expect.objectContaining({
       compactionRequest: { requestedAt: expect.any(Number) },

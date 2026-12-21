@@ -1,14 +1,12 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
 
 /**
- * Deterministic first stage of user-instruction retention (#1091).
- *
- * When old user turns no longer fit, the summarizer model picks which ones to
- * keep word for word. A model can miss a prohibition or a later correction, and
- * the Compaction Cliff study (arXiv 2608.22752) measured exactly that loss over
- * repeated rounds. Its Knowledge Triage cascade runs cheap surface rules before
- * a model and keeps every constraint verbatim. FLUJO follows that order: these
- * rules mark turns that must stay, and the model selection can only add more.
+ * Marks the user turns that carry a rule, a permission change or a correction
+ * (#1091). The conversation checkpoint keeps them word for word when older
+ * turns are folded (`../context/turns.ts`), and the CLI carry repeats them
+ * (`nativeCompactionCarry.ts`). A summarizer model can miss a prohibition or a
+ * later correction; the Compaction Cliff study (arXiv 2608.22752) measured that
+ * loss over repeated rounds, so these cheap surface rules decide instead.
  *
  * The rules lean towards recall for corrections, negations and permission
  * changes. A false positive keeps one extra original turn; a miss could let the
@@ -79,13 +77,4 @@ export function classifyStandingInstruction(message: FlujoChatMessage): Standing
   const text = userText(message);
   if (!text) return undefined;
   return RULES.find(([, pattern]) => pattern.test(text))?.[0];
-}
-
-/** Original user turns that must stay verbatim on every summarized projection. */
-export function requiredInstructionIds(messages: readonly FlujoChatMessage[]): Set<string> {
-  const ids = new Set<string>();
-  for (const message of messages) {
-    if (message.id && classifyStandingInstruction(message)) ids.add(message.id);
-  }
-  return ids;
 }

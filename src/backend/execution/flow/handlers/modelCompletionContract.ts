@@ -33,8 +33,6 @@ export type GenerateCompletionOptions = {
   guidanceLevel?: import('@/shared/types/model/guidanceChoice').GuidanceLevel;
   /** Internal structured replies, forwarded only to adapters supporting them. */
   outputSchema?: Record<string, unknown>;
-  /** A provider-side summary of exactly these messages instead of a reply (#1091). */
-  nativeCompaction?: CompletionInput['nativeCompaction'];
   temperatureOverride?: number;
   modelOverrides?: ConversationModelOverrides;
   requestToolApproval?: (call: {

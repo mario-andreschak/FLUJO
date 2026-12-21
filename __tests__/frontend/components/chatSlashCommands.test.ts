@@ -41,12 +41,9 @@ const personaChat: ChatSlashContext = {
 
 const preview = {
   estimatedTokens: 40_000,
-  keepTokens: 19_000,
   summarizedMessages: 9,
   keptRecentMessages: 4,
-  keptEarlierUserMessages: 3,
-  standingInstructions: 1,
-  earlierUserMessagesFit: true,
+  standingInstructions: 0,
 };
 
 function goal(overrides: Partial<PersonaWorkItem> & { state?: NonNullable<PersonaWorkItem['goal']>['state'] }): PersonaWorkItem {
@@ -175,24 +172,22 @@ describe('chat slash commands (#1225)', () => {
       title: 'Summary requested',
       lines: [
         "The AI's next reply uses a summary of older messages.",
-        '9 older AI and tool messages are summarized.',
+        '9 older messages go into the summary.',
         'The 4 most recent messages stay word for word.',
-        'Your 3 earlier messages stay word for word.',
         'Your saved chat stays complete. Only what is sent to the AI gets shorter.',
       ],
     });
   });
 
-  it('/compact names only the guaranteed rules when earlier messages are too long to all stay', async () => {
+  it('/compact names the rules that stay word for word while a reply is running', async () => {
     const { host } = setup(flowChat, {
       requestCompaction: jest.fn(async (): Promise<ManualCompactionResponse> => ({
-        status: 'requested', running: true, preview: { ...preview, earlierUserMessagesFit: false, standingInstructions: 2 },
+        status: 'requested', running: true, preview: { ...preview, standingInstructions: 2 },
       })),
     });
     const lines = (await host.run('compact', ''))?.lines ?? [];
     expect(lines[0]).toBe('The reply in progress switches to the summary at its next step.');
     expect(lines).toContain('2 earlier messages of yours with rules or corrections stay word for word.');
-    expect(lines.some(line => line.startsWith('Your 3 earlier'))).toBe(false);
   });
 
   it('/compact explains when there is nothing to summarize and when a Persona owns the chat', async () => {
@@ -201,7 +196,11 @@ describe('chat slash commands (#1225)', () => {
         status: 'requested', running: false, preview: { ...preview, summarizedMessages: 0, estimatedTokens: 1200 },
       })),
     });
-    expect(await nothing.host.run('compact', '')).toMatchObject({ tone: 'info', title: 'Nothing to summarize yet' });
+    expect(await nothing.host.run('compact', '')).toEqual({
+      tone: 'info',
+      title: 'Nothing to summarize yet',
+      lines: ['The chat (about 1,200 tokens) has nothing older than its newest exchange to summarize.'],
+    });
 
     const owned = Object.assign(new Error('A Persona manages the memory'), { status: 409, body: { reason: 'persona_owned' } });
     const persona = setup(flowChat, { requestCompaction: jest.fn(async () => { throw owned; }) });
