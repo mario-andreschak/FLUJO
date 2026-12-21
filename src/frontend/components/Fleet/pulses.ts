@@ -8,7 +8,7 @@ import { pulseColor } from './visuals';
 export const PULSE_MS = 1_300;
 
 /** Events that travel between machines; an introduction runs from one introduced machine through here to the other. */
-const TRAVELLING_KINDS = new Set<FleetEvent['kind']>(['rpc', 'copy', 'problem', 'machine.state', 'machine.introduced']);
+const TRAVELLING_KINDS = new Set<FleetEvent['kind']>(['rpc', 'copy', 'problem', 'machine.state', 'machine.reachable', 'machine.introduced']);
 
 /**
  * Pulses for one live event, along the link(s) it travelled. A call to another machine (`toMachineId`) runs out from

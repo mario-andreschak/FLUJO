@@ -233,16 +233,18 @@ export function routeViews(link: FleetLinkRecord): RouteView[] {
 
 /**
  * What the routes of one call left behind: why each did not take it, and whether a plain-http route was left out,
- * of the machine itself (its addresses, its open line) or of a relay.
+ * of the machine itself (its addresses, its open line) or of a relay. `targetOnPlainLine`: a relay holds an open line
+ * of the machine that only runs over plain http, so the machine is there, only not for a call with keys.
  */
 export interface RouteNotes {
   failures: string[];
   plainLeftOut: boolean;
   relayPlainLeftOut: boolean;
+  targetOnPlainLine: boolean;
 }
 
 export function newRouteNotes(): RouteNotes {
-  return { failures: [], plainLeftOut: false, relayPlainLeftOut: false };
+  return { failures: [], plainLeftOut: false, relayPlainLeftOut: false, targetOnPlainLine: false };
 }
 
 /**

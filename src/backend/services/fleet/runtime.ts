@@ -104,7 +104,9 @@ function keeperDeps(): InboxKeeperDeps {
     },
     onProblem(machineId, error) {
       log.warn(`The open line to ${machineId} is down: ${error.problem.message}`, error.problem.detail ?? '');
-      void readActiveLink(machineId).then(link => { if (link) noteLinkProblem(link, error.problem); }).catch(() => undefined);
+      void readActiveLink(machineId).then(link => {
+        if (link) noteLinkProblem(link, error.problem, error.problem.code === 'PEER_UNREACHABLE');
+      }).catch(() => undefined);
     },
   };
 }
