@@ -291,6 +291,7 @@ step).
 | Module (`src/backend/services/fleet/`) | What | Issue |
 |---|---|---|
 | `errors.ts` | `FleetError`, `fleetProblem`, `problemFrom` | all |
+| `sealing.ts` | `sealFleetSecret`, `openFleetSecret` (machine key, accounts, copied logins) | all |
 | `events.ts` | live fleet events for the page | all |
 | `identity.ts`, `links.ts`, `invites.ts`, `signing.ts`, `scopes.ts`, `client.ts` (`fleetFetch`), `protocol/*`, `inbox.ts`, `internalAuth.ts`, `overview.ts`, `open.ts` | identity, pairing, signed calls, reverse inbox, scopes, overview, opening another FLUJO | #1883, #1884 |
 | `accounts.ts`, `machines.ts`, `providers/{docker,modal,runpod,fly}.ts`, `power.ts` | provider accounts, cloud machines, sleep when idle | #1885, #1886 |
