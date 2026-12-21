@@ -6,15 +6,26 @@ import {
 } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
-import type { FleetMachineView } from '@/shared/types/fleet';
 import type { UltrateamAction, UltrateamModelChoice, UltrateamView, UltrateamViewMember } from '@/shared/types/ultrateam';
-import { readModelChoices } from './api';
+import { chatPath, openOnMachine, readModelChoices, type TeamMachine, type TeamPlace } from './api';
 
-/** The Members tab (#1870, #1880, #1889): each member's AI, effort and machine, its last error, Replace and Retire. */
+/**
+ * The Members tab (#1870, #1880, #1889): each member's AI, effort and machine, its last error, Replace and Retire.
+ * Machines are named as the team's own machine sees them: no machine id is the machine that hosts the team (#1894).
+ */
 
 type Act = (action: UltrateamAction) => Promise<boolean>;
 
-const THIS_MACHINE = '';
+const TEAM_MACHINE = '';
+
+/** How the tab reaches the machines: where the team lives, this machine's id, and the name of the team's machine. */
+export interface TeamMachines {
+  place: TeamPlace;
+  thisMachineId?: string;
+  teamMachineName: string;
+  /** The other machines a member can move to. */
+  list: TeamMachine[];
+}
 
 export function memberStateColor(state: UltrateamViewMember['state']): 'success' | 'default' | 'info' | 'warning' | 'error' {
   if (state === 'working') return 'success';
@@ -28,20 +39,28 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Whose AIs to read for a member's machine: the team's own machine, this machine (no id) or a linked machine. */
+function modelSource(machineId: string, teamMachineId: string | undefined, thisMachineId: string | undefined): string | undefined {
+  if (machineId === TEAM_MACHINE) return teamMachineId;
+  return machineId === thisMachineId ? undefined : machineId;
+}
+
 /** The AIs of each machine, read once per machine while the tab is open. */
-function useModelChoices(machineIds: string[]): { choices: Record<string, UltrateamModelChoice[]>; problems: Record<string, string> } {
+function useModelChoices(machineIds: string[], where: TeamMachines): { choices: Record<string, UltrateamModelChoice[]>; problems: Record<string, string> } {
   const [state, setState] = useState<{ choices: Record<string, UltrateamModelChoice[]>; problems: Record<string, string> }>({ choices: {}, problems: {} });
   const wanted = useMemo(() => [...new Set(machineIds)].sort().join('|'), [machineIds]);
+  const teamMachineId = where.place.machineId;
+  const { thisMachineId } = where;
   useEffect(() => {
     let cancelled = false;
     for (const machineId of wanted.split('|')) {
-      void readModelChoices(machineId || undefined).then(
+      void readModelChoices(modelSource(machineId, teamMachineId, thisMachineId)).then(
         (models) => { if (!cancelled) setState((current) => ({ choices: { ...current.choices, [machineId]: models }, problems: { ...current.problems, [machineId]: '' } })); },
         (error) => { if (!cancelled) setState((current) => ({ ...current, problems: { ...current.problems, [machineId]: errorText(error) } })); },
       );
     }
     return () => { cancelled = true; };
-  }, [wanted]);
+  }, [wanted, teamMachineId, thisMachineId]);
   return state;
 }
 
@@ -51,7 +70,7 @@ interface SeatSelectsProps {
   effort: string;
   machineId: string;
   choices: UltrateamModelChoice[];
-  machines: FleetMachineView[];
+  machines: TeamMachines;
   disabled?: boolean;
   allowMachine: boolean;
   onModel: (model: string, effortStillOffered: boolean) => void;
@@ -93,9 +112,9 @@ const SeatSelects: React.FC<SeatSelectsProps> = ({ idPrefix, model, effort, mach
           <InputLabel id={`${idPrefix}-machine`} shrink>{t('ultrateam.member.machine')}</InputLabel>
           <Select labelId={`${idPrefix}-machine`} label={t('ultrateam.member.machine')} displayEmpty notched value={machineId}
             onChange={(event) => onMachine(String(event.target.value))}>
-            <MenuItem value={THIS_MACHINE}>{t('ultrateam.member.thisMachine')}</MenuItem>
-            {machineId && !machines.some((machine) => machine.machineId === machineId) && <MenuItem value={machineId}>{machineId}</MenuItem>}
-            {machines.map((machine) => <MenuItem key={machine.machineId} value={machine.machineId}>{machine.name}</MenuItem>)}
+            <MenuItem value={TEAM_MACHINE}>{machines.teamMachineName}</MenuItem>
+            {machineId && !machines.list.some((machine) => machine.machineId === machineId) && <MenuItem value={machineId}>{machineId}</MenuItem>}
+            {machines.list.map((machine) => <MenuItem key={machine.machineId} value={machine.machineId}>{machine.name}</MenuItem>)}
           </Select>
         </FormControl>
       )}
@@ -103,13 +122,52 @@ const SeatSelects: React.FC<SeatSelectsProps> = ({ idPrefix, model, effort, mach
   );
 };
 
+function machineName(machineId: string | undefined, machines: TeamMachines): string {
+  return machineId ? machines.list.find((machine) => machine.machineId === machineId)?.name ?? machineId : machines.teamMachineName;
+}
+
+/**
+ * A member's chat lives where its turns run: here, the team's machine or the member's own machine. A chat on another
+ * machine opens there through the Fleet (`POST /api/fleet/machines/[id]/open`), never as a missing chat here.
+ */
+const OpenChat: React.FC<{ member: UltrateamViewMember; machines: TeamMachines }> = ({ member, machines }) => {
+  const { t } = useI18n();
+  const [problem, setProblem] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const host = member.machineId ?? machines.place.machineId;
+  const path = chatPath(member.childConversationId, member.machineId ? undefined : machines.place.workspace);
+  if (!host || host === machines.thisMachineId) {
+    return <Button size="small" href={path} target="_blank">{t('ultrateam.member.openChat')}</Button>;
+  }
+  const where = machineName(member.machineId, machines);
+  const open = async () => {
+    setProblem(null);
+    setOpening(true);
+    const popup = window.open('about:blank', '_blank');
+    try {
+      const url = await openOnMachine(host, path);
+      if (popup && !popup.closed) { popup.opener = null; popup.location.href = url; } else window.open(url, '_blank', 'noopener');
+    } catch (error) {
+      popup?.close();
+      setProblem(t('ultrateam.member.openChatFailed', { machine: where, error: errorText(error) }));
+    } finally { setOpening(false); }
+  };
+  return (
+    <>
+      <Tooltip title={t('ultrateam.member.chatElsewhere', { machine: where })}>
+        <span><Button size="small" disabled={opening} onClick={() => { void open(); }}>{t('ultrateam.member.openChat')}</Button></span>
+      </Tooltip>
+      {problem && <Alert severity="error" sx={{ mt: 1, width: '100%' }} onClose={() => setProblem(null)}>{problem}</Alert>}
+    </>
+  );
+};
+
 const MemberCard: React.FC<{
-  team: UltrateamView; member: UltrateamViewMember; choices: Record<string, UltrateamModelChoice[]>; machines: FleetMachineView[]; act: Act; busy: boolean;
+  team: UltrateamView; member: UltrateamViewMember; choices: Record<string, UltrateamModelChoice[]>; machines: TeamMachines; act: Act; busy: boolean;
 }> = ({ team, member, choices, machines, act, busy }) => {
   const { t } = useI18n();
   const live = team.status === 'working' || team.status === 'paused';
   const editable = live && member.state !== 'retired';
-  const machineName = member.machineId ? machines.find((machine) => machine.machineId === member.machineId)?.name ?? member.machineId : t('ultrateam.member.thisMachine');
   const set = (change: Omit<Extract<UltrateamAction, { action: 'set-member' }>, 'action' | 'name'>) => act({ action: 'set-member', name: member.name, ...change });
   return (
     <Paper variant="outlined" role="listitem" aria-label={member.name} data-member={member.name} sx={{ p: 1.5, borderRadius: 2 }}>
@@ -118,9 +176,9 @@ const MemberCard: React.FC<{
         <Chip size="small" variant="outlined" label={t(`ultrateam.role.${member.role}` as TranslationKey)} />
         <Chip size="small" color={memberStateColor(member.state)} label={t(`ultrateam.member.${member.state}` as TranslationKey)} />
         {member.outside && <Chip size="small" variant="outlined" label={t('ultrateam.member.outside', { program: member.outside })} />}
-        <Chip size="small" variant="outlined" label={machineName} />
+        <Chip size="small" variant="outlined" label={machineName(member.machineId, machines)} />
         <Box sx={{ flex: 1 }} />
-        <Button size="small" href={`/chat?conversation=${encodeURIComponent(member.childConversationId)}`} target="_blank">{t('ultrateam.member.openChat')}</Button>
+        <OpenChat member={member} machines={machines} />
       </Stack>
       <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 0.5 }}>
         {t('ultrateam.member.turns', { count: member.turns })}
@@ -132,13 +190,13 @@ const MemberCard: React.FC<{
       {member.instructions && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{member.instructions}</Typography>}
       {!member.outside && !editable && (member.model || member.effort) && (
         <Typography variant="caption" color="text.secondary" component="div">
-          {[member.model ? `${t('ultrateam.member.model')}: ${choices[member.machineId ?? THIS_MACHINE]?.find((choice) => choice.id === member.model)?.name ?? member.model}` : '',
+          {[member.model ? `${t('ultrateam.member.model')}: ${choices[member.machineId ?? TEAM_MACHINE]?.find((choice) => choice.id === member.model)?.name ?? member.model}` : '',
             member.effort ? `${t('ultrateam.member.effort')}: ${member.effort}` : ''].filter(Boolean).join(' · ')}
         </Typography>
       )}
       {!member.outside && editable && (
-        <SeatSelects idPrefix={`member-${member.name}`} model={member.model ?? ''} effort={member.effort ?? ''} machineId={member.machineId ?? THIS_MACHINE}
-          choices={choices[member.machineId ?? THIS_MACHINE] ?? []} machines={machines} disabled={busy} allowMachine
+        <SeatSelects idPrefix={`member-${member.name}`} model={member.model ?? ''} effort={member.effort ?? ''} machineId={member.machineId ?? TEAM_MACHINE}
+          choices={choices[member.machineId ?? TEAM_MACHINE] ?? []} machines={machines} disabled={busy} allowMachine
           onModel={(model, effortStillOffered) => { void set({ model: model || null, ...(effortStillOffered ? {} : { effort: null }) }); }}
           onEffort={(effort) => { void set({ effort: effort || null }); }}
           onMachine={(machineId) => { void set({ machineId: machineId || null, model: null, effort: null }); }} />
@@ -169,13 +227,13 @@ const MemberCard: React.FC<{
 };
 
 const AddBuilderDialog: React.FC<{
-  open: boolean; onClose: () => void; choices: Record<string, UltrateamModelChoice[]>; machines: FleetMachineView[]; act: Act; busy: boolean; onMachine: (machineId: string) => void;
+  open: boolean; onClose: () => void; choices: Record<string, UltrateamModelChoice[]>; machines: TeamMachines; act: Act; busy: boolean; onMachine: (machineId: string) => void;
 }> = ({ open, onClose, choices, machines, act, busy, onMachine }) => {
   const { t } = useI18n();
   const [name, setName] = useState('');
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
-  const [machineId, setMachineId] = useState(THIS_MACHINE);
+  const [machineId, setMachineId] = useState(TEAM_MACHINE);
   const [instructions, setInstructions] = useState('');
   const submit = async () => {
     const added = await act({ action: 'add-member', member: {
@@ -204,12 +262,12 @@ const AddBuilderDialog: React.FC<{
   );
 };
 
-export const MembersTab: React.FC<{ team: UltrateamView; act: Act; busy: boolean; machines: FleetMachineView[]; machinesProblem: string | null }> = ({ team, act, busy, machines, machinesProblem }) => {
+export const MembersTab: React.FC<{ team: UltrateamView; act: Act; busy: boolean; machines: TeamMachines; machinesProblem: string | null }> = ({ team, act, busy, machines, machinesProblem }) => {
   const { t } = useI18n();
   const [adding, setAdding] = useState(false);
   const [extraMachine, setExtraMachine] = useState<string | null>(null);
-  const machineIds = useMemo(() => [THIS_MACHINE, ...team.members.map((member) => member.machineId ?? THIS_MACHINE), ...(extraMachine !== null ? [extraMachine] : [])], [team.members, extraMachine]);
-  const { choices, problems } = useModelChoices(machineIds);
+  const machineIds = useMemo(() => [TEAM_MACHINE, ...team.members.map((member) => member.machineId ?? TEAM_MACHINE), ...(extraMachine !== null ? [extraMachine] : [])], [team.members, extraMachine]);
+  const { choices, problems } = useModelChoices(machineIds, machines);
   const live = team.status === 'working' || team.status === 'paused';
   const modelProblems = Object.entries(problems).filter(([, problem]) => problem);
   return (

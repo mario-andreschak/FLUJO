@@ -9,8 +9,8 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { frameLoop } from '@/frontend/hooks/timing';
-import type { FleetMachineView } from '@/shared/types/fleet';
 import type { UltrateamView } from '@/shared/types/ultrateam';
+import type { TeamMachine } from './api';
 import { ReplayEngine, REPLAY_SPEEDS, curvePath, curvePoint, edgesOf, recipientOf, type MessageEvent, type ReplaySnapshot } from './replay';
 
 /**
@@ -84,8 +84,8 @@ const edgeTypes = { message: MessageEdgeView };
 
 interface Layout { nodes: Array<MemberNode | MachineNode> }
 
-/** Each machine is a box with its members on a circle inside it; the chat sits with this machine's members. */
-function layout(team: UltrateamView, machines: FleetMachineView[], withChat: boolean, labels: { thisMachine: string; chat: string; role: (role: string) => string }): Layout {
+/** Each machine is a box with its members on a circle inside it; the chat sits with the members on the team's own machine. */
+function layout(team: UltrateamView, machines: TeamMachine[], withChat: boolean, labels: { teamMachine: string; chat: string; role: (role: string) => string }): Layout {
   const groups = new Map<string, Array<{ id: string; label: string; role: string; failed: boolean }>>();
   const add = (machineId: string, entry: { id: string; label: string; role: string; failed: boolean }) => {
     groups.set(machineId, [...(groups.get(machineId) ?? []), entry]);
@@ -99,7 +99,7 @@ function layout(team: UltrateamView, machines: FleetMachineView[], withChat: boo
     const width = radius * 2 + NODE_WIDTH + GROUP_PAD * 2;
     const height = radius * 2 + NODE_HEIGHT + GROUP_PAD * 2 + GROUP_HEADER;
     const groupId = `machine:${machineId || 'this'}`;
-    const label = machineId ? machines.find((machine) => machine.machineId === machineId)?.name ?? machineId : labels.thisMachine;
+    const label = machineId ? machines.find((machine) => machine.machineId === machineId)?.name ?? machineId : labels.teamMachine;
     nodes.push({ id: groupId, type: 'machine', position: { x, y: 0 }, data: { label }, width, height, draggable: false, selectable: false, zIndex: -1 });
     entries.forEach((entry, index) => {
       const angle = -Math.PI / 2 + (index / entries.length) * Math.PI * 2;
@@ -119,7 +119,7 @@ function time(at: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
-export const GraphTab: React.FC<{ team: UltrateamView; messages: MessageEvent[]; machines: FleetMachineView[] }> = ({ team, messages, machines }) => {
+export const GraphTab: React.FC<{ team: UltrateamView; messages: MessageEvent[]; machines: TeamMachine[]; teamMachineName?: string }> = ({ team, messages, machines, teamMachineName }) => {
   const { t } = useI18n();
   const theme = useTheme();
   const [engine] = useState(() => new ReplayEngine(messages.length));
@@ -163,8 +163,8 @@ export const GraphTab: React.FC<{ team: UltrateamView; messages: MessageEvent[];
   const withChat = messages.some((message) => message.from === CHAT || message.to === CHAT);
   const edges = useMemo(() => edgesOf(messages, memberNames), [messages, memberNames]);
   const base = useMemo(() => layout(team, machines, withChat, {
-    thisMachine: t('ultrateam.member.thisMachine'), chat: t('ultrateam.graph.chat'), role: (role) => t(`ultrateam.role.${role}` as TranslationKey),
-  }), [team, machines, withChat, t]);
+    teamMachine: teamMachineName ?? t('ultrateam.member.thisMachine'), chat: t('ultrateam.graph.chat'), role: (role) => t(`ultrateam.role.${role}` as TranslationKey),
+  }), [team, machines, withChat, teamMachineName, t]);
 
   const current = messages.length ? messages[Math.min(replay.index, messages.length - 1)] : undefined;
   const showPulse = Boolean(current) && (playing || replay.progress > 0);

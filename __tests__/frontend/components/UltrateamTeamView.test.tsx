@@ -136,6 +136,89 @@ describe('the team view', () => {
   });
 });
 
+describe('a team on another machine (#1894)', () => {
+  const HOST = 'm_studiopc';
+  const HERE = 'm_thismachine';
+  const fleetTeam = `/api/fleet/machines/${HOST}/teams/${TEAM}`;
+  const popup = { closed: false, opener: {} as unknown, location: { href: '' }, close: jest.fn() };
+  const header = (init: RequestInit | undefined, name: string) => new Headers(init?.headers).get(name);
+
+  beforeEach(() => {
+    popup.closed = false; popup.opener = {}; popup.location.href = ''; popup.close.mockClear();
+    window.open = jest.fn(() => popup as unknown as Window);
+    routes[fleetTeam] = routes[`/api/ultrateam/${TEAM}`];
+    routes[`${fleetTeam}/events`] = routes[`/api/ultrateam/${TEAM}/events`];
+    delete routes[`/api/ultrateam/${TEAM}`];
+    delete routes[`/api/ultrateam/${TEAM}/events`];
+    routes['/api/fleet'] = () => ({ body: {
+      thisMachine: { machineId: HERE },
+      machines: [{ machineId: HERE, name: 'Here', isThis: true }, { machineId: HOST, name: 'Studio PC', isThis: false }, { machineId: 'm_laptop', name: 'Laptop', isThis: false }],
+    } });
+    routes[`/api/fleet/machines/${HOST}/open`] = () => ({ body: { url: 'http://m-studiopc.localhost:4200/?ticket=t1', expiresAt: '' } });
+  });
+
+  it('reads, changes and replays the team through the Fleet routes, and names the machines as the team sees them', async () => {
+    render(<UltrateamTeamView teamId={TEAM} workspace="team-b" machineId={HOST} />);
+    expect(await screen.findByRole('heading', { name: 'Guide team' })).toBeTruthy();
+    expect(calls.some((call) => call.url === `${fleetTeam}?teamWorkspace=team-b`)).toBe(true);
+    await waitFor(() => expect(calls.some((call) => call.url === `${fleetTeam}/events?limit=1000&teamWorkspace=team-b`)).toBe(true));
+    expect(calls.some((call) => call.url.startsWith('/api/ultrateam/'))).toBe(calls.some((call) => call.url.startsWith('/api/ultrateam/models')));
+    expect(await screen.findByText('Runs on Studio PC')).toBeTruthy();
+    const ana = await screen.findByRole('listitem', { name: 'ana' });
+    expect(within(ana).getAllByText('Studio PC').length).toBeGreaterThan(0);
+    await waitFor(() => expect(calls.some((call) => call.url === `/api/ultrateam/models?machineId=${HOST}`)).toBe(true));
+
+    fireEvent.mouseDown(within(screen.getByRole('listitem', { name: 'boss' })).getAllByRole('combobox')[2]);
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Studio PC', 'This machine', 'Laptop']);
+    fireEvent.click(screen.getByRole('option', { name: 'This machine' }));
+    await waitFor(() => expect(calls.some((call) => call.init?.method === 'PATCH')).toBe(true));
+    const moved = calls.find((call) => call.init?.method === 'PATCH')!;
+    expect(moved.url).toBe(`${fleetTeam}?teamWorkspace=team-b`);
+    expect(header(moved.init, 'X-Flujo-Owner-Action')).toBe('1');
+    expect(JSON.parse(String(moved.init!.body))).toEqual({ action: 'set-member', name: 'boss', machineId: HERE, model: null, effort: null });
+
+    fireEvent.click(within(screen.getByRole('listitem', { name: 'ana' })).getByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(calls.filter((call) => call.init?.method === 'PATCH')).toHaveLength(2));
+    expect(JSON.parse(String(calls.filter((call) => call.init?.method === 'PATCH')[1].init!.body))).toEqual({ action: 'replace-member', name: 'ana' });
+  });
+
+  it('opens a member\'s chat on the machine that holds it, and says when it cannot be opened', async () => {
+    routes[fleetTeam] = () => ({ body: { team: teamView({ members: teamView().members.map((member) => member.name === 'bea' ? { ...member, machineId: HERE } : member) }) } });
+    render(<UltrateamTeamView teamId={TEAM} workspace="team-b" machineId={HOST} />);
+    const bea = await screen.findByRole('listitem', { name: 'bea' });
+    expect(within(bea).getByRole('link', { name: 'Open chat' }).getAttribute('href')).toBe('/chat?conversation=c-bea');
+
+    const boss = screen.getByRole('listitem', { name: 'boss' });
+    expect(within(boss).queryByRole('link', { name: 'Open chat' })).toBeNull();
+    fireEvent.click(within(boss).getByRole('button', { name: 'Open chat' }));
+    await waitFor(() => expect(popup.location.href).toBe('http://m-studiopc.localhost:4200/?ticket=t1'));
+    const opened = calls.find((call) => call.url === `/api/fleet/machines/${HOST}/open`)!;
+    expect(opened.init?.method).toBe('POST');
+    expect(header(opened.init, 'X-Flujo-Owner-Action')).toBe('1');
+    expect(JSON.parse(String(opened.init!.body))).toEqual({ path: '/chat?conversation=c-boss&workspace=team-b' });
+    expect(popup.opener).toBeNull();
+
+    routes[`/api/fleet/machines/${HOST}/open`] = () => ({ status: 403, body: { error: 'Forbidden', problem: { message: 'Studio PC does not let this machine open its pages.', action: 'Grant impersonate there.' } } });
+    fireEvent.click(within(boss).getByRole('button', { name: 'Open chat' }));
+    expect(await within(boss).findByText('The chat on Studio PC could not be opened: Studio PC does not let this machine open its pages. Grant impersonate there.')).toBeTruthy();
+    expect(popup.close).toHaveBeenCalled();
+  });
+
+  it('opens the chat of a member on a linked machine of a team here on that machine', async () => {
+    routes[`/api/ultrateam/${TEAM}`] = () => ({ body: { team: teamView({ members: teamView().members.map((member) => member.name === 'bea' ? { ...member, machineId: 'm_laptop' } : member) }) } });
+    routes[`/api/ultrateam/${TEAM}/events`] = () => ({ body: { events: [], cursor: null, more: false } });
+    routes['/api/fleet/machines/m_laptop/open'] = () => ({ body: { url: 'http://m-laptop.localhost:4200/?ticket=t2', expiresAt: '' } });
+    render(<UltrateamTeamView teamId={TEAM} />);
+    const bea = await screen.findByRole('listitem', { name: 'bea' });
+    expect(within(bea).getAllByText('Laptop').length).toBeGreaterThan(0);
+    fireEvent.click(within(bea).getByRole('button', { name: 'Open chat' }));
+    await waitFor(() => expect(popup.location.href).toBe('http://m-laptop.localhost:4200/?ticket=t2'));
+    expect(JSON.parse(String(calls.find((call) => call.url === '/api/fleet/machines/m_laptop/open')!.init!.body))).toEqual({ path: '/chat?conversation=c-bea' });
+    expect(within(screen.getByRole('listitem', { name: 'ana' })).getByRole('link', { name: 'Open chat' }).getAttribute('href')).toBe('/chat?conversation=c-ana');
+    expect(screen.queryByText(/Runs on/)).toBeNull();
+  });
+});
+
 describe('the graph replay', () => {
   let frames: Array<(now: number) => void>;
   beforeEach(() => {

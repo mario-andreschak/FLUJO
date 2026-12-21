@@ -162,6 +162,7 @@ client and transport registries.
 | `serviceSkills.ts` | MCP Skills through the service | Loading a skill needs an approval for the exact manifest digest. |
 | `serviceEvents.ts` | MCP server events: list, subscribe, stream, poll, Claude channel | Each call takes a lease, and a lease refuses a disabled server; subscribe, stream, poll and channel say "disabled" before trying. Handlers for what servers send are in `serverNotifications.ts`. |
 | `serverNotifications.ts` | Setting up the handlers for messages a server sends on its own (resource and tool list changes, resource updates, Claude channel, event streams) on classic and newer-protocol clients | The service passes a host with `onResourceListChanged`, `onResourceUpdated`, `getClient` and the client map; `index.ts` makes one call per new client. Messages from a replaced client change nothing. A new kind of message is added here, not in `index.ts`. |
+| `callWithoutServer.ts` | Tool calls answered before they reach a server: harness replay, and the fleet tools refused to work a linked machine started (#1894) | `callTool` makes one call first; null means the call goes on. A refusal says in plain words who may do it instead. |
 | `headerAuthScopes.ts` | Static Authorization headers; removing stale inferred OAuth scopes | Removes only the exact legacy marker. |
 | `transportInspection.ts` | The innermost transport; stdout lines that are not MCP messages | Pure. |
 
