@@ -24,17 +24,14 @@ export const FLEET_SCOPE_RULES: readonly FleetScopeRule[] = Object.freeze([
   { methods: '*', pattern: '/api/ultrateam/remote/**', scope: 'chat' },
   { methods: ['POST'], pattern: '/api/ultrateam/*/members/*/board', scope: 'chat' },
   // read: card, state, resource names, offers and swarms
-  { methods: READS, pattern: '/.well-known/agent-card.json', scope: 'read' },
-  { methods: READS, pattern: '/v1/a2a/card', scope: 'read' },
   { methods: READS, pattern: '/api/fleet/local/describe', scope: 'read' },
   { methods: READS, pattern: '/api/fleet/offers', scope: 'read' },
   { methods: READS, pattern: '/api/ultrateam/models', scope: 'read' },
   { methods: READS, pattern: '/api/ultrateam/**', scope: 'read' },
   // A machine's new card when its addresses change, and which addresses this machine knows for a machine named by id
   { methods: ['GET', 'HEAD', 'POST'], pattern: '/api/fleet/reach/card', scope: 'read' },
-  // models: OpenAI-, Anthropic- and A2A-style model/agent calls
+  // models: OpenAI- and Anthropic-style model calls
   { methods: READS, pattern: '/v1/models', scope: 'models' },
-  { methods: ['GET', 'POST'], pattern: '/v1/a2a', scope: 'models' },
   { methods: ['GET', 'POST'], pattern: '/v1/chat/completions', scope: 'models' },
   { methods: ['POST'], pattern: '/v1/responses', scope: 'models' },
   { methods: ['POST'], pattern: '/v1/responses/*/cancel', scope: 'models' },

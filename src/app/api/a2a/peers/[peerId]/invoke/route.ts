@@ -1,17 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { invokeA2APeer } from '@/backend/services/a2a';
+import { linkedA2AWorkRefusal } from '@/backend/services/a2a/access';
 import type { A2AInvokeRequest } from '@/shared/types/a2a';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
-import { assertLocalRequest } from '@/utils/http/localRequest';
+import { assertOwnerWriteRequest } from '@/utils/http/localRequest';
 
 export const dynamic = 'force-dynamic';
 
 type Params = { params: Promise<{ peerId: string }> };
 
 async function POST_handler(request: NextRequest, { params }: Params) {
-  const notLocal = assertLocalRequest(request);
+  const linkedRefusal = linkedA2AWorkRefusal();
+  if (linkedRefusal) return NextResponse.json({ error: linkedRefusal }, { status: 403 });
+  const notLocal = assertOwnerWriteRequest(request);
   if (notLocal) return notLocal;
   const locked = await assertUnlocked();
   if (locked) return locked;

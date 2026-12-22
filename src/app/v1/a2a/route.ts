@@ -1,8 +1,11 @@
+import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { buildLocalAgentCard, handleA2AJsonRpc } from '@/backend/services/a2a';
+import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
+import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 export const dynamic = 'force-dynamic';
@@ -23,8 +26,25 @@ async function GET_handler(request: NextRequest) {
   if (locked) return locked;
   const url = new URL(request.url);
   const agentRef = url.searchParams.get('agent') ?? undefined;
-  const card = await buildLocalAgentCard(url.origin, { agentRef });
-  return NextResponse.json(card, { status: 200, headers: corsHeaders });
+  try {
+    const card = await buildLocalAgentCard(url.origin, { agentRef });
+    return NextResponse.json(card, { status: 200, headers: corsHeaders });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'A2A agent not found.';
+    return NextResponse.json({ error: message }, { status: 404, headers: corsHeaders });
+  }
+}
+
+export function callerIdForA2ARequest(request: NextRequest): string {
+  const fleetCaller = linkedMachineCaller();
+  if (fleetCaller) return `fleet:${fleetCaller}`;
+  const principal = currentAccountPrincipal();
+  if (principal) return `account:${principal.userId}`;
+  const authorization = request.headers.get('authorization')?.trim();
+  if (authorization) {
+    return `bearer:${createHash('sha256').update(authorization).digest('hex')}`;
+  }
+  return 'local-owner';
 }
 
 async function POST_handler(request: NextRequest) {
@@ -62,6 +82,7 @@ async function POST_handler(request: NextRequest) {
   const agentRef = url.searchParams.get('agent') ?? undefined;
   const outcome = await handleA2AJsonRpc(parsed.value, {
     origin: url.origin,
+    callerId: callerIdForA2ARequest(request),
     agentRef,
     signal: request.signal,
   });

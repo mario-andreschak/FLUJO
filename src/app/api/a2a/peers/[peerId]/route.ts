@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { deleteA2APeer, getA2APeer, refreshA2APeer } from '@/backend/services/a2a';
+import { linkedA2AWorkRefusal } from '@/backend/services/a2a/access';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
-import { assertLocalRequest } from '@/utils/http/localRequest';
+import { assertLocalRequest, assertOwnerWriteRequest } from '@/utils/http/localRequest';
 
 export const dynamic = 'force-dynamic';
 
 type Params = { params: Promise<{ peerId: string }> };
 
 async function GET_handler(request: NextRequest, { params }: Params) {
+  const linkedRefusal = linkedA2AWorkRefusal();
+  if (linkedRefusal) return NextResponse.json({ error: linkedRefusal }, { status: 403 });
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
   const locked = await assertUnlocked();
@@ -21,7 +24,9 @@ async function GET_handler(request: NextRequest, { params }: Params) {
 }
 
 async function PATCH_handler(request: NextRequest, { params }: Params) {
-  const notLocal = assertLocalRequest(request);
+  const linkedRefusal = linkedA2AWorkRefusal();
+  if (linkedRefusal) return NextResponse.json({ error: linkedRefusal }, { status: 403 });
+  const notLocal = assertOwnerWriteRequest(request);
   if (notLocal) return notLocal;
   const locked = await assertUnlocked();
   if (locked) return locked;
@@ -42,14 +47,21 @@ async function PATCH_handler(request: NextRequest, { params }: Params) {
 }
 
 async function DELETE_handler(request: NextRequest, { params }: Params) {
-  const notLocal = assertLocalRequest(request);
+  const linkedRefusal = linkedA2AWorkRefusal();
+  if (linkedRefusal) return NextResponse.json({ error: linkedRefusal }, { status: 403 });
+  const notLocal = assertOwnerWriteRequest(request);
   if (notLocal) return notLocal;
   const locked = await assertUnlocked();
   if (locked) return locked;
   const { peerId } = await params;
-  const removed = await deleteA2APeer(peerId);
-  if (!removed) return NextResponse.json({ error: 'A2A peer not found.' }, { status: 404 });
-  return NextResponse.json({ deleted: true }, { headers: { 'Cache-Control': 'no-store' } });
+  try {
+    const removed = await deleteA2APeer(peerId);
+    if (!removed) return NextResponse.json({ error: 'A2A peer not found.' }, { status: 404 });
+    return NextResponse.json({ deleted: true }, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to delete A2A peer.';
+    return NextResponse.json({ error: message }, { status: 409 });
+  }
 }
 
 export const GET = withWorkspaceRoute(GET_handler);

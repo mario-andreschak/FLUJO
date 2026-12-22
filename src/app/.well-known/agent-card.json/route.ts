@@ -21,8 +21,13 @@ async function GET_handler(request: NextRequest) {
   if (locked) return locked;
   const url = new URL(request.url);
   const agentRef = url.searchParams.get('agent') ?? undefined;
-  const card = await buildLocalAgentCard(url.origin, { agentRef });
-  return NextResponse.json(card, { status: 200, headers: corsHeaders });
+  try {
+    const card = await buildLocalAgentCard(url.origin, { agentRef });
+    return NextResponse.json(card, { status: 200, headers: corsHeaders });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'A2A agent not found.';
+    return NextResponse.json({ error: message }, { status: 404, headers: corsHeaders });
+  }
 }
 
 export const OPTIONS = withWorkspaceRoute(OPTIONS_handler);

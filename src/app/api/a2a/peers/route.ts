@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { listA2APeers, registerA2APeer } from '@/backend/services/a2a';
+import { linkedA2AWorkRefusal } from '@/backend/services/a2a/access';
 import type { RegisterA2APeerInput } from '@/shared/types/a2a';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
-import { assertLocalRequest } from '@/utils/http/localRequest';
+import { assertLocalRequest, assertOwnerWriteRequest } from '@/utils/http/localRequest';
 
 export const dynamic = 'force-dynamic';
 
 async function GET_handler(request: NextRequest) {
+  const linkedRefusal = linkedA2AWorkRefusal();
+  if (linkedRefusal) return NextResponse.json({ error: linkedRefusal }, { status: 403 });
   const notLocal = assertLocalRequest(request);
   if (notLocal) return notLocal;
   const locked = await assertUnlocked();
@@ -18,7 +21,9 @@ async function GET_handler(request: NextRequest) {
 }
 
 async function POST_handler(request: NextRequest) {
-  const notLocal = assertLocalRequest(request);
+  const linkedRefusal = linkedA2AWorkRefusal();
+  if (linkedRefusal) return NextResponse.json({ error: linkedRefusal }, { status: 403 });
+  const notLocal = assertOwnerWriteRequest(request);
   if (notLocal) return notLocal;
   const locked = await assertUnlocked();
   if (locked) return locked;

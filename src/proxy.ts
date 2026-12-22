@@ -184,5 +184,5 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
  * MCP HTTP surfaces are also matched for worker bearer authentication; ordinary
  * local installations retain their existing inline local-request guards. */
 export const config = {
-  matcher: ['/api/:path*', '/v1/:path*', '/.well-known/:path*', '/mcp-proxy/:path*', '/mcp-flows/:path*'],
+  matcher: ['/api/:path*', '/v1/:path*', '/.well-known/agent-card.json', '/mcp-proxy/:path*', '/mcp-flows/:path*'],
 };

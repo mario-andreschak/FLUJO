@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from 'node:crypto';
-import os from 'node:os';
 import packageJson from '../../../../package.json';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import {
@@ -9,29 +8,29 @@ import {
   type A2AArtifact,
   type A2AJsonRpcResponse,
   type A2AMessage,
-  type A2APart,
   type A2ATask,
 } from '@/shared/types/a2a';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Flow } from '@/shared/types/flow';
+import { finalAnswerOfTurn } from '@/backend/execution/flow/finishAnswer';
 import { runFlow } from '@/backend/execution/flow/runFlow';
-import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
-import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { flowService } from '@/backend/services/flow';
-import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
 import { modelService } from '@/backend/services/model';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { isDirectModelCallsEnabled } from '@/backend/services/workspace/modelAccess';
 import { getStartNodeId } from '@/utils/shared/getStartNode';
 import { synthesizeQuickChatFlow } from '@/utils/shared/quickChat';
 import {
+  beginCancelA2ATask,
   cancelLiveA2ATask,
+  claimA2ATaskTurn,
   getA2ATask,
   isSafeA2ATaskId,
-  registerLiveA2ATask,
   saveA2ATask,
 } from './taskStore';
+import { extractTextFromA2AParts, normalizeIncomingA2AParts } from './protocol';
+
+export { extractTextFromA2AParts, normalizeIncomingA2AParts } from './protocol';
 
 const MAX_MESSAGE_TEXT_CHARS = 200_000;
 
@@ -72,46 +71,6 @@ function conversationIdForA2AContext(targetKey: string, contextId: string): stri
   return `a2a_${digest}`;
 }
 
-export function normalizeIncomingA2AParts(rawParts: unknown): A2APart[] {
-  if (!Array.isArray(rawParts)) return [];
-  const normalized: A2APart[] = [];
-  for (const part of rawParts) {
-    if (!part || typeof part !== 'object') continue;
-    const record = part as Record<string, unknown>;
-    const kind = record.kind ?? record.type;
-    if ((kind === 'text' || kind === undefined) && typeof record.text === 'string') {
-      normalized.push({
-        kind: 'text',
-        text: record.text,
-        ...(record.metadata && typeof record.metadata === 'object' && !Array.isArray(record.metadata)
-          ? { metadata: record.metadata as Record<string, unknown> }
-          : {}),
-      });
-    } else if (kind === 'data' && record.data && typeof record.data === 'object' && !Array.isArray(record.data)) {
-      normalized.push({
-        kind: 'data',
-        data: record.data as Record<string, unknown>,
-        ...(record.metadata && typeof record.metadata === 'object' && !Array.isArray(record.metadata)
-          ? { metadata: record.metadata as Record<string, unknown> }
-          : {}),
-      });
-    }
-  }
-  return normalized;
-}
-
-export function extractTextFromA2AParts(parts: readonly A2APart[]): string {
-  const chunks: string[] = [];
-  for (const part of parts) {
-    if (part.kind === 'text') {
-      if (part.text.trim()) chunks.push(part.text);
-    } else if (part.kind === 'data') {
-      chunks.push(JSON.stringify(part.data));
-    }
-  }
-  return chunks.join('\n\n').trim();
-}
-
 function extractTextFromChatMessage(message: FlujoChatMessage): string {
   if (typeof message.content === 'string') return message.content.trim();
   if (!Array.isArray(message.content)) return '';
@@ -122,33 +81,42 @@ function extractTextFromChatMessage(message: FlujoChatMessage): string {
     .trim();
 }
 
+function findByExactIdThenName<T extends { id: string }>(
+  records: readonly T[],
+  reference: string,
+  names: (record: T) => readonly (string | undefined)[],
+): T | undefined {
+  const exact = records.find((record) => record.id === reference);
+  if (exact) return exact;
+  const normalized = reference.toLowerCase();
+  return records.find((record) => names(record).some((name) => name?.toLowerCase() === normalized));
+}
+
 export async function synthesizeFlowForModel(
   modelRef: string,
   conversationId: string,
-): Promise<{ flow: Flow; modelName: string } | { error: string }> {
-  const quick = await buildQuickChatFlow({ conversationId, modelId: modelRef });
-  const models = await modelService.loadModels();
-  const matched = models.find(
-    (m) =>
-      m.id === modelRef
-      || m.displayName?.toLowerCase() === modelRef.toLowerCase()
-      || m.name?.toLowerCase() === modelRef.toLowerCase(),
+): Promise<{ flow: Flow; modelName: string; modelId: string } | { error: string }> {
+  const models = await modelService.loadModelsFor('outside-app');
+  const matched = findByExactIdThenName(
+    models,
+    modelRef,
+    (model) => [model.displayName, model.name],
   );
-  const modelName = matched?.displayName?.trim() || matched?.name || modelRef;
-  if (quick.success) {
-    return { flow: quick.flow, modelName };
-  }
+  if (!matched) return { error: `Model "${modelRef}" is not available to outside apps.` };
+  const modelName = matched.displayName?.trim() || matched.name || matched.id;
   const synthesized = synthesizeQuickChatFlow(
-    { conversationId, modelId: modelRef },
+    { conversationId, modelId: matched.id },
     {
       models: models.map((model) => materializeFallbackPolicy(model, models)),
       servers: [],
     },
+    {
+      flowId: `a2a-direct-${conversationId}`,
+      flowName: `A2A direct · ${modelName}`,
+    },
   );
-  if (!synthesized.flow) {
-    return { error: synthesized.error ?? quick.error };
-  }
-  return { flow: synthesized.flow, modelName };
+  if (!synthesized.flow) return { error: synthesized.error ?? 'Could not build the direct model call.' };
+  return { flow: synthesized.flow, modelName, modelId: matched.id };
 }
 
 export async function buildLocalAgentCard(
@@ -165,14 +133,15 @@ export async function buildLocalAgentCard(
 
   if (options.agentRef) {
     const wanted = options.agentRef.trim();
-    const matchedFlow = flows.find(
-      (flow) => flow.id === wanted || flow.name.toLowerCase() === wanted.toLowerCase() || `flow-${flow.name}` === wanted,
-    );
+    const forcedModelRef = wanted.startsWith('model:') ? wanted.slice('model:'.length) : null;
+    const matchedFlow = forcedModelRef === null
+      ? findByExactIdThenName(flows, wanted, (flow) => [flow.name, `flow-${flow.name}`])
+      : undefined;
     if (matchedFlow) {
       return {
         protocolVersion: A2A_PROTOCOL_VERSION,
         name: matchedFlow.name,
-        description: `FLUJO agent "${matchedFlow.name}" on ${os.hostname()}.`,
+        description: `FLUJO agent "${matchedFlow.name}".`,
         url: `${origin}/v1/a2a?agent=${encodeURIComponent(matchedFlow.id)}`,
         preferredTransport: 'JSONRPC',
         version: packageJson.version,
@@ -180,7 +149,7 @@ export async function buildLocalAgentCard(
         capabilities: {
           streaming: true,
           pushNotifications: false,
-          stateTransitionHistory: true,
+          stateTransitionHistory: false,
         },
         defaultInputModes: ['text', 'text/plain', 'application/json'],
         defaultOutputModes: ['text', 'text/plain', 'application/json'],
@@ -194,6 +163,34 @@ export async function buildLocalAgentCard(
         ],
       };
     }
+    const modelRef = forcedModelRef ?? wanted.replace(/^model-/, '');
+    const matchedModel = findByExactIdThenName(
+      models,
+      modelRef,
+      (model) => [model.displayName, model.name],
+    );
+    if (matchedModel) {
+      const label = matchedModel.displayName?.trim() || matchedModel.name || matchedModel.id;
+      return {
+        protocolVersion: A2A_PROTOCOL_VERSION,
+        name: label,
+        description: `FLUJO direct model "${label}".`,
+        url: `${origin}/v1/a2a?agent=${encodeURIComponent(`model:${matchedModel.id}`)}`,
+        preferredTransport: 'JSONRPC',
+        version: packageJson.version,
+        provider: { organization: 'FLUJO', url: origin },
+        capabilities: { streaming: true, pushNotifications: false, stateTransitionHistory: false },
+        defaultInputModes: ['text', 'text/plain', 'application/json'],
+        defaultOutputModes: ['text', 'text/plain', 'application/json'],
+        skills: [{
+          id: `model:${matchedModel.id}`,
+          name: label,
+          description: `Invoke the "${label}" model.`,
+          tags: ['flujo', 'model', ...(matchedModel.provider ? [matchedModel.provider] : [])],
+        }],
+      };
+    }
+    throw new Error(`Unknown A2A agent or skill "${wanted}".`);
   }
 
   const skills: A2AAgentSkill[] = flows.map((flow) => ({
@@ -219,7 +216,7 @@ export async function buildLocalAgentCard(
 
   return {
     protocolVersion: A2A_PROTOCOL_VERSION,
-    name: `FLUJO (${os.hostname()})`,
+    name: 'FLUJO',
     description: 'FLUJO multi-agent workspace speaking A2A JSON-RPC 2.0.',
     url: `${origin}/v1/a2a`,
     preferredTransport: 'JSONRPC',
@@ -228,7 +225,7 @@ export async function buildLocalAgentCard(
     capabilities: {
       streaming: true,
       pushNotifications: false,
-      stateTransitionHistory: true,
+      stateTransitionHistory: false,
     },
     defaultInputModes: ['text', 'text/plain', 'application/json'],
     defaultOutputModes: ['text', 'text/plain', 'application/json'],
@@ -252,7 +249,17 @@ async function resolveTargetForTurn(
   const wanted = requestedRef?.trim();
 
   if (wanted) {
-    const strippedModel = wanted.startsWith('model:')
+    const forcedModel = wanted.startsWith('model:');
+    const exactFlow = forcedModel ? undefined : flows.find((flow) => flow.id === wanted);
+    if (exactFlow) {
+      return {
+        targetKey: `flow:${exactFlow.id}`,
+        title: `A2A · ${exactFlow.name}`,
+        flowId: exactFlow.id,
+      };
+    }
+
+    const strippedModel = forcedModel
       ? wanted.slice('model:'.length)
       : wanted.startsWith('model-')
         ? wanted.slice('model-'.length)
@@ -264,19 +271,14 @@ async function resolveTargetForTurn(
       const built = await synthesizeFlowForModel(strippedModel, conversationIdHint);
       if ('error' in built) return built;
       return {
-        targetKey: `model:${built.modelName}`,
+        targetKey: `model:${built.modelId}`,
         title: `A2A · ${built.modelName}`,
         flowDefinition: built.flow,
       };
     }
 
     const strippedFlow = wanted.startsWith('flow-') ? wanted.slice('flow-'.length) : wanted;
-    const matched = flows.find(
-      (flow) =>
-        flow.id === wanted
-        || flow.id === strippedFlow
-        || flow.name.toLowerCase() === strippedFlow.toLowerCase(),
-    );
+    const matched = findByExactIdThenName(flows, strippedFlow, (flow) => [flow.name]);
     if (matched) {
       return {
         targetKey: `flow:${matched.id}`,
@@ -289,7 +291,7 @@ async function resolveTargetForTurn(
       const built = await synthesizeFlowForModel(wanted, conversationIdHint);
       if (!('error' in built)) {
         return {
-          targetKey: `model:${built.modelName}`,
+          targetKey: `model:${built.modelId}`,
           title: `A2A · ${built.modelName}`,
           flowDefinition: built.flow,
         };
@@ -298,38 +300,25 @@ async function resolveTargetForTurn(
     return { error: `Unknown A2A agent or skill "${wanted}".` };
   }
 
-  const defaultFlow = flows.find((flow) => flow.id === DEFAULT_FLUJO_AGENT_ID) ?? flows[0];
-  if (defaultFlow) {
-    return {
-      targetKey: `flow:${defaultFlow.id}`,
-      title: `A2A · ${defaultFlow.name}`,
-      flowId: defaultFlow.id,
-    };
+  const defaultFlow = flows.find((flow) => flow.id === DEFAULT_FLUJO_AGENT_ID);
+  if (!defaultFlow) {
+    return { error: 'No default FLUJO agent is available. Select one of the skills from this Agent Card.' };
   }
-
-  if (await isDirectModelCallsEnabled()) {
-    const models = await modelService.loadModelsFor('outside-app');
-    if (models[0]) {
-      const built = await synthesizeFlowForModel(models[0].id, conversationIdHint);
-      if (!('error' in built)) {
-        return {
-          targetKey: `model:${built.modelName}`,
-          title: `A2A · ${built.modelName}`,
-          flowDefinition: built.flow,
-        };
-      }
-    }
-  }
-
-  return { error: 'No runnable Flow or outside-app Model is available on this FLUJO workspace.' };
+  return {
+    targetKey: `flow:${defaultFlow.id}`,
+    title: `A2A · ${defaultFlow.name}`,
+    flowId: defaultFlow.id,
+  };
 }
 
 interface ParsedSendParams {
   taskId: string;
   contextId: string;
+  contextIdProvided: boolean;
   userMessage: A2AMessage;
   promptText: string;
   skillRef?: string;
+  historyLength?: number;
 }
 
 function parseSendParams(
@@ -344,7 +333,30 @@ function parseSendParams(
     return { code: -32602, message: 'params.message is required.' };
   }
   const msgObj = rawMessage as Record<string, unknown>;
-  const parts = normalizeIncomingA2AParts(msgObj.parts);
+  if (msgObj.role !== 'user') {
+    return { code: -32602, message: 'params.message.role must be "user".' };
+  }
+  const rawParts = Array.isArray(msgObj.parts) ? msgObj.parts : [];
+  const unsupportedPart = rawParts.find((part) => {
+    if (!part || typeof part !== 'object' || Array.isArray(part)) return false;
+    const record = part as Record<string, unknown>;
+    const kind = record.kind ?? record.type;
+    return kind !== undefined && kind !== 'text' && kind !== 'data';
+  });
+  if (unsupportedPart) {
+    return { code: -32005, message: 'This A2A endpoint supports text and data parts; file parts are not supported.' };
+  }
+  const configuration =
+    params.configuration && typeof params.configuration === 'object' && !Array.isArray(params.configuration)
+      ? params.configuration as Record<string, unknown>
+      : undefined;
+  const historyLength = configuration?.historyLength;
+  if (historyLength !== undefined && (
+    typeof historyLength !== 'number' || !Number.isInteger(historyLength) || historyLength < 0
+  )) {
+    return { code: -32602, message: 'configuration.historyLength must be a non-negative integer.' };
+  }
+  const parts = normalizeIncomingA2AParts(rawParts);
   if (parts.length === 0) {
     return { code: -32602, message: 'params.message.parts must contain at least one text or data part.' };
   }
@@ -364,11 +376,12 @@ function parseSendParams(
     return { code: -32602, message: 'Invalid taskId format.' };
   }
 
-  const contextId =
+  const providedContextId =
     (typeof msgObj.contextId === 'string' && msgObj.contextId.trim())
     || (typeof params.sessionId === 'string' && params.sessionId.trim())
     || (typeof params.contextId === 'string' && params.contextId.trim())
-    || `ctx_${randomUUID()}`;
+    || '';
+  const contextId = providedContextId || `ctx_${randomUUID()}`;
 
   const messageId =
     (typeof msgObj.messageId === 'string' && msgObj.messageId.trim()) || `msg_${randomUUID()}`;
@@ -403,18 +416,67 @@ function parseSendParams(
   return {
     taskId: rawTaskId,
     contextId,
+    contextIdProvided: Boolean(providedContextId),
     userMessage,
     promptText,
     skillRef,
+    ...(typeof historyLength === 'number' ? { historyLength } : {}),
+  };
+}
+
+function projectTaskHistory(task: A2ATask, historyLength: number | undefined): A2ATask {
+  if (historyLength === undefined || !task.history) return task;
+  return {
+    ...task,
+    history: historyLength === 0 ? [] : task.history.slice(-historyLength),
   };
 }
 
 async function executeA2ATaskTurn(
   parsed: ParsedSendParams,
+  callerId: string,
   outerSignal?: AbortSignal,
-): Promise<A2ATask> {
-  const existingTask = await getA2ATask(parsed.taskId);
-  const preliminaryConvId = conversationIdForA2AContext(parsed.skillRef ?? 'default', parsed.contextId);
+  onStarted?: (task: A2ATask) => void,
+): Promise<A2ATask | { code: number; message: string }> {
+  const controller = new AbortController();
+  const onOuterAbort = () => controller.abort(outerSignal?.reason);
+  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
+  let claimed: Awaited<ReturnType<typeof claimA2ATaskTurn>>;
+  try {
+    claimed = await claimA2ATaskTurn(parsed.taskId, callerId, controller);
+  } catch (error) {
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+    throw error;
+  }
+  const { existingTask, unregister } = claimed;
+  if (!unregister) {
+    outerSignal?.removeEventListener('abort', onOuterAbort);
+    return {
+      code: -32004,
+      message: `Task "${parsed.taskId}" is already running. Use tasks/get instead of sending another message.`,
+    };
+  }
+  if (outerSignal?.aborted) onOuterAbort();
+
+  try {
+  if (existingTask) {
+    const isRetry = existingTask.history?.some(
+      (message) => message.role === 'user'
+        && (!parsed.contextIdProvided || message.contextId === parsed.contextId)
+        && message.messageId === parsed.userMessage.messageId,
+    );
+    if (isRetry) {
+      return existingTask;
+    }
+    return {
+      code: -32004,
+      message: `Task "${parsed.taskId}" already exists. Leave taskId out to start a new task and keep the same contextId for a follow-up.`,
+    };
+  }
+  const preliminaryConvId = conversationIdForA2AContext(
+    `${callerId}:${parsed.skillRef ?? 'default'}`,
+    parsed.contextId,
+  );
   const target = await resolveTargetForTurn(parsed.skillRef, preliminaryConvId);
   if ('error' in target) {
     const failedMessage: A2AMessage = {
@@ -434,23 +496,13 @@ async function executeA2ATaskTurn(
         message: failedMessage,
         timestamp: new Date().toISOString(),
       },
-      history: [...(existingTask?.history ?? []), parsed.userMessage, failedMessage],
+      history: [parsed.userMessage, failedMessage],
     };
-    return saveA2ATask(failedTask);
+    return saveA2ATask(failedTask, callerId);
   }
 
-  const conversationId = conversationIdForA2AContext(target.targetKey, parsed.contextId);
-  const flowTarget = target.flowDefinition
-    ? await synthesizeFlowForModel(
-        target.targetKey.replace(/^model:/, ''),
-        conversationId,
-      ).then((res) => ('flow' in res ? res.flow : target.flowDefinition!))
-    : undefined;
-
-  const controller = new AbortController();
-  const onOuterAbort = () => controller.abort(outerSignal?.reason);
-  outerSignal?.addEventListener('abort', onOuterAbort, { once: true });
-  const unregister = registerLiveA2ATask(parsed.taskId, controller);
+  const conversationId = conversationIdForA2AContext(`${callerId}:${target.targetKey}`, parsed.contextId);
+  const flowTarget = target.flowDefinition;
 
   const workingTask: A2ATask = {
     kind: 'task',
@@ -460,15 +512,15 @@ async function executeA2ATaskTurn(
       state: 'working',
       timestamp: new Date().toISOString(),
     },
-    history: [...(existingTask?.history ?? []), parsed.userMessage],
+    history: [parsed.userMessage],
     metadata: { conversationId, target: target.targetKey },
   };
-  await saveA2ATask(workingTask);
-
   try {
-    const loaded = await loadConversationState(conversationId);
-    const previousMessages = loaded?.messages ?? [];
-    const previousIds = new Set(previousMessages.map((m) => m.id));
+    const storedWorking = await saveA2ATask(workingTask, callerId);
+    if (['completed', 'failed', 'canceled', 'rejected'].includes(storedWorking.status.state)) {
+      return storedWorking;
+    }
+    onStarted?.(storedWorking);
     const flow = flowTarget ?? (target.flowId ? await flowService.getFlow(target.flowId) : null);
     const startNodeId = flow ? getStartNodeId(flow) ?? undefined : undefined;
 
@@ -485,10 +537,12 @@ async function executeA2ATaskTurn(
       conversationId,
       title: target.title,
       mode: 'conversation',
-      messages: [...previousMessages, newUserChatMessage],
+      messages: [newUserChatMessage],
+      resumeAsNewTurn: true,
       ...(startNodeId ? { processNodeId: startNodeId } : {}),
-      flujo: true,
-      requireApproval: false,
+      flujo: false,
+      requireApproval: undefined,
+      onApprovalRequired: 'fail',
       debug: false,
       userTurn: true,
       source: 'api',
@@ -503,11 +557,22 @@ async function executeA2ATaskTurn(
           timestamp: new Date().toISOString(),
         },
       };
-      return saveA2ATask(canceledTask);
+      return saveA2ATask(canceledTask, callerId);
     }
 
-    if (result.status === 'error') {
-      const errText = result.error?.message ?? 'A2A agent execution failed.';
+    if (result.status !== 'completed') {
+      const needsPerson = result.status === 'awaiting_tool_approval'
+        || (result.status === 'error' && result.error?.details?.type === 'approval_required');
+      const waitingForPerson = needsPerson || result.status === 'paused_debug';
+      const errText = waitingForPerson
+        ? needsPerson
+          ? 'This task stopped because it needs a person in FLUJO (a tool approval or a Human step), which an A2A caller cannot provide. Ask the person on this machine, then start a new task.'
+          : 'This task stopped because it is paused in FLUJO\'s debugger, which an A2A caller cannot continue. Ask the person on this machine, then start a new task.'
+        : result.status === 'capped'
+          ? 'The A2A agent reached its turn cap before it produced a final answer.'
+          : result.status === 'running'
+            ? 'The A2A agent returned while its run was still active.'
+            : 'A2A agent execution failed. Open FLUJO on this machine for details.';
       const errMessage: A2AMessage = {
         kind: 'message',
         messageId: `msg_${randomUUID()}`,
@@ -525,21 +590,40 @@ async function executeA2ATaskTurn(
         },
         history: [...(workingTask.history ?? []), errMessage],
       };
-      return saveA2ATask(failedTask);
+      return saveA2ATask(failedTask, callerId);
     }
 
-    const assistantMsg = [...result.messages]
-      .reverse()
-      .find(
-        (m) =>
-          m.role === 'assistant'
-          && !previousIds.has(m.id)
-          && !m.tool_calls?.length
-          && Boolean(extractTextFromChatMessage(m)),
-      );
+    const ownUserIndex = result.messages.findIndex(
+      (message) => message.role === 'user' && message.id === parsed.userMessage.messageId,
+    );
+    const assistantMsg = ownUserIndex >= 0
+      ? finalAnswerOfTurn(result.messages.slice(ownUserIndex + 1))
+      : undefined;
     const replyText = assistantMsg
       ? extractTextFromChatMessage(assistantMsg)
-      : result.outputText.trim();
+      : ownUserIndex < 0
+        ? result.outputText.trim()
+        : '';
+
+    if (!replyText) {
+      const emptyMessage: A2AMessage = {
+        kind: 'message',
+        messageId: `msg_${randomUUID()}`,
+        role: 'agent',
+        parts: [{ kind: 'text', text: 'The A2A agent finished without producing an answer.' }],
+        contextId: parsed.contextId,
+        taskId: parsed.taskId,
+      };
+      return saveA2ATask({
+        ...workingTask,
+        status: {
+          state: 'failed',
+          message: emptyMessage,
+          timestamp: new Date().toISOString(),
+        },
+        history: [...(workingTask.history ?? []), emptyMessage],
+      }, callerId);
+    }
 
     const agentMessage: A2AMessage = {
       kind: 'message',
@@ -565,10 +649,10 @@ async function executeA2ATaskTurn(
       artifacts: [artifact],
       history: [...(workingTask.history ?? []), agentMessage],
     };
-    return saveA2ATask(completedTask);
+    return saveA2ATask(completedTask, callerId);
   } catch (error) {
     const aborted = controller.signal.aborted;
-    const errText = error instanceof Error ? error.message : String(error);
+    const errText = aborted ? 'A2A task canceled.' : 'A2A agent execution failed.';
     const agentMessage: A2AMessage = {
       kind: 'message',
       messageId: `msg_${randomUUID()}`,
@@ -586,7 +670,8 @@ async function executeA2ATaskTurn(
       },
       history: [...(workingTask.history ?? []), agentMessage],
     };
-    return saveA2ATask(terminalTask);
+    return saveA2ATask(terminalTask, callerId);
+  }
   } finally {
     unregister();
     outerSignal?.removeEventListener('abort', onOuterAbort);
@@ -599,7 +684,7 @@ export type A2ADispatchOutcome =
 
 export async function handleA2AJsonRpc(
   rawBody: unknown,
-  context: { origin: string; agentRef?: string; signal?: AbortSignal },
+  context: { origin: string; callerId: string; agentRef?: string; signal?: AbortSignal },
 ): Promise<A2ADispatchOutcome> {
   if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
     return {
@@ -629,8 +714,13 @@ export async function handleA2AJsonRpc(
   switch (req.method) {
     case 'agent/getAuthenticatedExtendedCard':
     case 'agent/authenticatedExtendedCard': {
-      const card = await buildLocalAgentCard(context.origin, { agentRef: context.agentRef });
-      return { kind: 'json', status: 200, body: jsonRpcSuccess(id, card) };
+      try {
+        const card = await buildLocalAgentCard(context.origin, { agentRef: context.agentRef });
+        return { kind: 'json', status: 200, body: jsonRpcSuccess(id, card) };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'A2A agent not found.';
+        return { kind: 'json', status: 200, body: jsonRpcError(id, -32004, message) };
+      }
     }
 
     case 'tasks/get': {
@@ -638,7 +728,7 @@ export async function handleA2AJsonRpc(
       if (!isSafeA2ATaskId(taskId)) {
         return { kind: 'json', status: 200, body: jsonRpcError(id, -32602, 'params.id is required.') };
       }
-      const task = await getA2ATask(taskId);
+      const task = await getA2ATask(taskId, context.callerId);
       if (!task) {
         return { kind: 'json', status: 200, body: jsonRpcError(id, -32001, `Task "${taskId}" not found.`) };
       }
@@ -658,30 +748,29 @@ export async function handleA2AJsonRpc(
       if (!isSafeA2ATaskId(taskId)) {
         return { kind: 'json', status: 200, body: jsonRpcError(id, -32602, 'params.id is required.') };
       }
-      const task = await getA2ATask(taskId);
-      if (!task) {
-        return { kind: 'json', status: 200, body: jsonRpcError(id, -32001, `Task "${taskId}" not found.`) };
-      }
-      if (['completed', 'failed', 'canceled', 'rejected'].includes(task.status.state)) {
-        return {
-          kind: 'json',
-          status: 200,
-          body: jsonRpcError(id, -32002, `Task "${taskId}" is already in terminal state "${task.status.state}".`),
+      const finishCancel = beginCancelA2ATask(taskId, context.callerId);
+      try {
+        const task = await getA2ATask(taskId, context.callerId);
+        if (!task) {
+          return { kind: 'json', status: 200, body: jsonRpcError(id, -32001, `Task "${taskId}" not found.`) };
+        }
+        if (['completed', 'failed', 'canceled', 'rejected'].includes(task.status.state)) {
+          return {
+            kind: 'json',
+            status: 200,
+            body: jsonRpcError(id, -32002, `Task "${taskId}" is already in terminal state "${task.status.state}".`),
+          };
+        }
+        cancelLiveA2ATask(taskId, context.callerId);
+        const canceled: A2ATask = {
+          ...task,
+          status: { state: 'canceled', timestamp: new Date().toISOString() },
         };
+        const saved = await saveA2ATask(canceled, context.callerId);
+        return { kind: 'json', status: 200, body: jsonRpcSuccess(id, saved) };
+      } finally {
+        finishCancel();
       }
-      cancelLiveA2ATask(taskId);
-      const convId = typeof task.metadata?.conversationId === 'string' ? task.metadata.conversationId : undefined;
-      if (convId) {
-        const liveState = FlowExecutor.conversationStates.get(convId);
-        if (liveState) liveState.isCancelled = true;
-        cancelAllToolCalls(convId);
-      }
-      const canceled: A2ATask = {
-        ...task,
-        status: { state: 'canceled', timestamp: new Date().toISOString() },
-      };
-      await saveA2ATask(canceled);
-      return { kind: 'json', status: 200, body: jsonRpcSuccess(id, canceled) };
     }
 
     case 'message/send':
@@ -690,8 +779,15 @@ export async function handleA2AJsonRpc(
       if ('code' in parsed) {
         return { kind: 'json', status: 200, body: jsonRpcError(id, parsed.code, parsed.message) };
       }
-      const task = await executeA2ATaskTurn(parsed, context.signal);
-      return { kind: 'json', status: 200, body: jsonRpcSuccess(id, task) };
+      const task = await executeA2ATaskTurn(parsed, context.callerId, context.signal);
+      if ('code' in task) {
+        return { kind: 'json', status: 200, body: jsonRpcError(id, task.code, task.message) };
+      }
+      return {
+        kind: 'json',
+        status: 200,
+        body: jsonRpcSuccess(id, projectTaskHistory(task, parsed.historyLength)),
+      };
     }
 
     case 'message/stream':
@@ -701,47 +797,76 @@ export async function handleA2AJsonRpc(
         return { kind: 'json', status: 200, body: jsonRpcError(id, parsed.code, parsed.message) };
       }
       const encoder = new TextEncoder();
-      const writeEvent = (controller: ReadableStreamDefaultController<Uint8Array>, payload: unknown) => {
-        const frame = `data: ${JSON.stringify(jsonRpcSuccess(id, payload))}\n\n`;
-        controller.enqueue(encoder.encode(frame));
-      };
+      const streamAbort = new AbortController();
+      const streamSignal = context.signal
+        ? AbortSignal.any([context.signal, streamAbort.signal])
+        : streamAbort.signal;
       const stream = new ReadableStream<Uint8Array>({
         async start(controller) {
+          const enqueue = (frame: string): boolean => {
+            try {
+              controller.enqueue(encoder.encode(frame));
+              return true;
+            } catch {
+              streamAbort.abort(new Error('The A2A stream reader disconnected.'));
+              return false;
+            }
+          };
+          const writeEvent = (payload: unknown) =>
+            enqueue(`data: ${JSON.stringify(jsonRpcSuccess(id, payload))}\n\n`);
+          const keepAlive = setInterval(() => enqueue(': ping\n\n'), 15_000);
           try {
-            writeEvent(controller, {
-              kind: 'status-update',
-              taskId: parsed.taskId,
-              contextId: parsed.contextId,
-              status: { state: 'working', timestamp: new Date().toISOString() },
-              final: false,
-            });
-            const task = await executeA2ATaskTurn(parsed, context.signal);
+            const task = await executeA2ATaskTurn(
+              parsed,
+              context.callerId,
+              streamSignal,
+              (started) => writeEvent({
+                kind: 'status-update',
+                taskId: started.id,
+                contextId: started.contextId,
+                status: started.status,
+                final: false,
+              }),
+            );
+            if ('code' in task) {
+              enqueue(`data: ${JSON.stringify(jsonRpcError(id, task.code, task.message))}\n\n`);
+              return;
+            }
             if (task.artifacts?.length) {
               for (const artifact of task.artifacts) {
-                writeEvent(controller, {
+                if (!writeEvent({
                   kind: 'artifact-update',
                   taskId: task.id,
                   contextId: task.contextId,
                   artifact,
                   lastChunk: true,
-                });
+                })) break;
               }
             }
-            writeEvent(controller, {
+            writeEvent({
               kind: 'status-update',
               taskId: task.id,
               contextId: task.contextId,
               status: task.status,
               final: true,
             });
-          } catch (error) {
-            const frame = `data: ${JSON.stringify(
-              jsonRpcError(id, -32603, error instanceof Error ? error.message : 'Internal A2A stream error.'),
-            )}\n\n`;
-            controller.enqueue(encoder.encode(frame));
+          } catch {
+            enqueue(`data: ${JSON.stringify(jsonRpcError(
+              id,
+              -32603,
+              'Internal A2A stream error.',
+            ))}\n\n`);
           } finally {
-            controller.close();
+            clearInterval(keepAlive);
+            try {
+              controller.close();
+            } catch {
+              streamAbort.abort();
+            }
           }
+        },
+        cancel() {
+          streamAbort.abort(new Error('The A2A stream reader disconnected.'));
         },
       });
       return { kind: 'sse', stream };
