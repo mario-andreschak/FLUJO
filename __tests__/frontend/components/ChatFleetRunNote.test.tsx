@@ -11,6 +11,7 @@ import ChatMessages from '@/frontend/components/Chat/ChatMessages';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { openMachine } from '@/frontend/components/Fleet/openMachine';
+import { FLEET_CALLER_TOOLS_SINCE } from '@/shared/fleetModels';
 
 jest.mock('react-markdown', () => ({
   __esModule: true,
@@ -34,7 +35,7 @@ function renderChat(messages: FlujoChatMessage[]) {
   );
 }
 
-const older = 'Fly.io 1 runs an older FLUJO; update it on the Fleet page to let this model use its tools.';
+const older = `Fly.io 1 needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools, so this model answered without them. Update Fly.io 1 on the Fleet page.`;
 
 it('says once per chat that an older machine answered without its tools', () => {
   renderChat([
