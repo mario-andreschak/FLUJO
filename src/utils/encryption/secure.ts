@@ -23,6 +23,7 @@ import { readOperatorSecret } from './operatorSecret';
 import { invalidateOperatorKeyring, OperatorKeyringContextChangedError, verifiedOperatorKeyring } from './operatorKeyringCache';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { getDataDir } from '@/utils/paths';
+import { realpath } from '@/utils/realpath';
 import { assertLinkFreeFileParent } from '@/backend/services/workspace/backupRestoreFs';
 import { findStoredCiphertext } from './storedCiphertext';
 export { isValidEncryptionSessionKey } from './format';
@@ -348,12 +349,26 @@ export async function changeEncryptionPassword(oldPassword: string, newPassword:
   }
 }
 
+async function assertLinkFreeDirectoryChain(targetDir: string): Promise<void> {
+  let current = path.resolve(targetDir);
+  while (true) {
+    const stat = await fs.lstat(current, { bigint: true });
+    if (!stat.isDirectory() || stat.isSymbolicLink() || path.relative(current, await realpath(current)) !== '') {
+      throw new EncryptionLockedError('Worker transfer root is unavailable');
+    }
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+}
+
 async function workerRootIdentity(root: string) {
   const expected = path.resolve(getWorkspaceDataDir());
   if (path.resolve(root) !== expected) throw new EncryptionLockedError('Worker transfer root mismatch');
   await assertLinkFreeFileParent(getDataDir(), path.join(expected, 'probe'));
+  await assertLinkFreeDirectoryChain(expected);
   const stat = await fs.lstat(expected, { bigint: true });
-  const canonical = await fs.realpath(expected);
+  const canonical = await realpath(expected);
   if (!stat.isDirectory() || stat.isSymbolicLink() || path.relative(expected, canonical) !== '') {
     throw new EncryptionLockedError('Worker transfer root is unavailable');
   }

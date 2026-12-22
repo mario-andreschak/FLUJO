@@ -3,6 +3,7 @@ import { promises as fs, type BigIntStats } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { PlainFileReadError, readPlainFile } from '@/utils/readPlainFile';
+import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import type { RuntimeProcessIdentity } from '../enduringAgents/runtimeLock';
 
 export type SnapshotOperationKind = 'capture' | 'read' | 'revert' | 'cleanup' | 'migration';
@@ -35,6 +36,7 @@ declare global {
   var __flujoSnapshotOperationTails: Map<string, Promise<void>> | undefined;
   var __flujoSnapshotOperationContext: AsyncLocalStorage<SnapshotLeaseContext> | undefined;
   var __flujoSnapshotOperationActivity: Map<string, Map<SnapshotOperationKind, number>> | undefined;
+  var __flujoSnapshotRetirePendingOwners: Set<string> | undefined;
 }
 
 const tails = globalThis.__flujoSnapshotOperationTails
@@ -43,6 +45,8 @@ const context = globalThis.__flujoSnapshotOperationContext
   ?? (globalThis.__flujoSnapshotOperationContext = new AsyncLocalStorage());
 const activity = globalThis.__flujoSnapshotOperationActivity
   ?? (globalThis.__flujoSnapshotOperationActivity = new Map());
+const retirePendingOwners = globalThis.__flujoSnapshotRetirePendingOwners
+  ?? (globalThis.__flujoSnapshotRetirePendingOwners = new Set());
 
 export class SnapshotLeaseBusyError extends Error {
   readonly code = 'SNAPSHOT_STORE_BUSY';
@@ -126,37 +130,97 @@ async function withLeaseTransition<T>(root: string, task: (assertOwned: () => Pr
   });
 }
 
+async function readValidRetirementClaim(retirementPath: string, expectedDigest: string): Promise<{ nonce: string } | null> {
+  try {
+    const bytes = await readPlainFile(retirementPath, { maxBytes: 4096, ownerOnly: true });
+    const parsed = JSON.parse(bytes.toString('utf8')) as { nonce?: unknown; targetDigest?: unknown };
+    if (typeof parsed.nonce === 'string' && /^[a-f0-9-]{36}$/.test(parsed.nonce) && parsed.targetDigest === expectedDigest) {
+      return { nonce: parsed.nonce };
+    }
+  } catch { /* Missing, partial, or unreadable retirement claims cannot be reused. */ }
+  return null;
+}
+
+async function isOwnerReclaimable(root: string, observed: ObservedOwner): Promise<boolean> {
+  if (observed.owner.ownerId && retirePendingOwners.has(observed.owner.ownerId)) return true;
+  const { isRuntimeProcessIdentityAlive } = await import('../enduringAgents/runtimeLock');
+  const alive = observed.owner.identity
+    ? await isRuntimeProcessIdentityAlive(observed.owner.identity)
+    : processAlive(observed.owner.pid);
+  if (!alive) return true;
+  const retirementPath = path.join(lockDirectory(root), 'retire.json');
+  return (await readValidRetirementClaim(retirementPath, observed.digest)) !== null;
+}
+
 async function retireOwner(root: string, observed: ObservedOwner, requireDead = false): Promise<boolean> {
   return withLeaseTransition(root, async assertOwned => {
     const admitted = await readOwner(root);
     if (!admitted || admitted.digest !== observed.digest || !sameDirectory(observed.directory, admitted.directory)) return false;
-    if (requireDead) {
-      const { isRuntimeProcessIdentityAlive } = await import('../enduringAgents/runtimeLock');
-      if (admitted.owner.identity ? await isRuntimeProcessIdentityAlive(admitted.owner.identity) : processAlive(admitted.owner.pid)) return false;
-    }
+    if (requireDead && !(await isOwnerReclaimable(root, admitted))) return false;
     const lock = lockDirectory(root);
     const retirementPath = path.join(lock, 'retire.json');
-    const nonce = randomUUID();
-    let handle;
+    let nonce: string = randomUUID();
+    let claimedExisting = false;
     await assertOwned();
-    try { handle = await fs.open(retirementPath, 'wx', 0o600); }
-    catch (error) {
-      if (['EEXIST', 'ENOENT'].includes((error as NodeJS.ErrnoException).code ?? '')) return false;
+    try {
+      const handle = await fs.open(retirementPath, 'wx', 0o600);
+      try {
+        await handle.writeFile(JSON.stringify({ nonce, targetDigest: observed.digest }));
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (code === 'ENOENT') return false;
+      if (code !== 'EEXIST') throw error;
+      const existing = await readValidRetirementClaim(retirementPath, observed.digest);
+      if (existing) {
+        nonce = existing.nonce;
+        claimedExisting = true;
+      } else {
+        const stat = await fs.lstat(retirementPath, { bigint: true }).catch(() => undefined);
+        if (!stat || !stat.isFile() || stat.isSymbolicLink() || stat.nlink !== BigInt(1)) return false;
+        await assertOwned();
+        await retryTransientFileOperation(() => fs.unlink(retirementPath), { label: 'snapshot-retire-reclaim' });
+        const handle = await fs.open(retirementPath, 'wx', 0o600);
+        try {
+          await handle.writeFile(JSON.stringify({ nonce, targetDigest: observed.digest }));
+          await handle.sync();
+        } finally {
+          await handle.close();
+        }
+      }
+    }
+    const retired = `${lock}.retired-${nonce}`;
+    let renamed = false;
+    try {
+      const current = await readOwner(root);
+      if (!current || current.digest !== observed.digest || !sameDirectory(observed.directory, current.directory)) {
+        // Do not unlink a pathname that may now belong to a successor.
+        return false;
+      }
+      // Only one retire.json can be installed in a published generation. The winner
+      // moves that complete directory away before a successor can publish. Competing
+      // reapers must re-read the owner after their exclusive claim, not reuse a PID.
+      await replaceFileWithRetry(lock, retired, {
+        label: 'snapshot-lock-retire',
+        beforeAttempt: async () => { await assertOwned(); },
+      });
+      renamed = true;
+    } catch (error) {
+      if (!renamed && !claimedExisting) {
+        try {
+          const currentDir = await fs.lstat(lock, { bigint: true });
+          const claimStat = await fs.lstat(retirementPath, { bigint: true });
+          if (sameDirectory(observed.directory, currentDir) && claimStat.isFile()
+              && !claimStat.isSymbolicLink() && claimStat.nlink === BigInt(1)) {
+            await retryTransientFileOperation(() => fs.unlink(retirementPath), { label: 'snapshot-retire-rollback' });
+          }
+        } catch { /* Best-effort rollback; stale retirement claims are reclaimed on next acquire. */ }
+      }
       throw error;
     }
-    try { await handle.writeFile(JSON.stringify({ nonce, targetDigest: observed.digest })); }
-    finally { await handle.close(); }
-    const current = await readOwner(root);
-    if (!current || current.digest !== observed.digest || !sameDirectory(observed.directory, current.directory)) {
-      // Do not unlink a pathname that may now belong to a successor.
-      return false;
-    }
-    // Only one retire.json can be installed in a published generation. The winner
-    // moves that complete directory away before a successor can publish. Competing
-    // reapers must re-read the owner after their exclusive claim, not reuse a PID.
-    const retired = `${lock}.retired-${nonce}`;
-    await assertOwned();
-    await fs.rename(lock, retired);
     const moved = await fs.lstat(retired, { bigint: true });
     if (!sameDirectory(observed.directory, moved)) throw new SnapshotLeaseBusyError('retirement-directory');
     const ownerBytes = await readPlainFile(path.join(retired, 'owner.json'), { maxBytes: 4096, ownerOnly: true });
@@ -166,9 +230,10 @@ async function retireOwner(root: string, observed: ObservedOwner, requireDead = 
     }
     // Never recursively delete a raced pathname or unexpected entries.
     await assertOwned();
-    await fs.unlink(path.join(retired, 'owner.json'));
-    await fs.unlink(path.join(retired, 'retire.json'));
-    await fs.rmdir(retired);
+    await retryTransientFileOperation(() => fs.unlink(path.join(retired, 'owner.json')), { label: 'snapshot-retired-owner-unlink' });
+    await retryTransientFileOperation(() => fs.unlink(path.join(retired, 'retire.json')), { label: 'snapshot-retired-claim-unlink' });
+    await retryTransientFileOperation(() => fs.rmdir(retired), { label: 'snapshot-retired-rmdir' });
+    if (observed.owner.ownerId) retirePendingOwners.delete(observed.owner.ownerId);
     return true;
   });
 }
@@ -179,7 +244,7 @@ async function acquireFilesystemLease(
 ): Promise<() => Promise<void>> {
   const lock = lockDirectory(root);
   await fs.mkdir(path.dirname(lock), { recursive: true });
-  const { getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive } = await import('../enduringAgents/runtimeLock');
+  const { getRuntimeProcessIdentity } = await import('../enduringAgents/runtimeLock');
   const owner: SnapshotLeaseOwner = {
     pid: process.pid, startedAt: new Date().toISOString(), operation,
     ownerId: randomUUID(), identity: await getRuntimeProcessIdentity(),
@@ -239,10 +304,15 @@ async function acquireFilesystemLease(
             if (!admitted || admitted.owner.ownerId !== owner.ownerId || admitted.digest !== ownerDigest
                 || !sameDirectory(candidateDirectory, admitted.directory)) throw new SnapshotLeaseBusyError('published-owner');
             return async () => {
+              if (owner.ownerId) retirePendingOwners.add(owner.ownerId);
               const current = await readOwner(root);
               if (!current || current.owner.ownerId !== owner.ownerId || current.digest !== admitted.digest
-                  || !sameDirectory(admitted.directory, current.directory)) throw new SnapshotLeaseBusyError('release-owner');
+                  || !sameDirectory(admitted.directory, current.directory)) {
+                if (owner.ownerId) retirePendingOwners.delete(owner.ownerId);
+                throw new SnapshotLeaseBusyError('release-owner');
+              }
               if (!await retireOwner(root, current)) throw new SnapshotLeaseBusyError('retirement-owner');
+              if (owner.ownerId) retirePendingOwners.delete(owner.ownerId);
             };
           });
           if (release) return release;
@@ -251,9 +321,7 @@ async function acquireFilesystemLease(
         }
       }
       const previous = await readOwner(root);
-      if (previous && !(previous.owner.identity
-        ? await isRuntimeProcessIdentityAlive(previous.owner.identity)
-        : processAlive(previous.owner.pid))) {
+      if (previous && await isOwnerReclaimable(root, previous)) {
         if (await retireOwner(root, previous, true)) continue;
       }
       await new Promise<void>((resolve) => {

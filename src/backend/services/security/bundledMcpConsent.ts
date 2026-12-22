@@ -4,6 +4,7 @@ import fs, { constants } from 'node:fs';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { getDataDir } from '@/utils/paths';
+import { realpath } from '@/utils/realpath';
 import { loadServerConfigs, saveConfig } from '../mcp/config';
 import { withServerConfigTurn } from '../mcp/serverConfigTurn';
 import { shippedDescriptorForConfig, shippedMcpAppRoot } from '../mcp/shippedServers';
@@ -39,10 +40,25 @@ async function initializePrivateLedger(filename: string, request: Request, autho
   const dataRoots = [path.resolve(getDataDir())];
   try { dataRoots.push(await fs.promises.realpath(dataRoots[0])); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-  if (dataRoots.some(root => { const relative = path.relative(root, resolved); return !relative || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)); })) throw new Error('Approval authority must be outside workspace data.');
+  const resolvedCandidates = [resolved];
+  try { resolvedCandidates.push(path.join(await fs.promises.realpath(parent), path.basename(resolved))); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+  if (dataRoots.some(root => resolvedCandidates.some(candidate => {
+    const relative = path.relative(root, candidate);
+    return !relative || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+  }))) throw new Error('Approval authority must be outside workspace data.');
   const canonical = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value;
   await consentDiagnosticStage('APPROVAL_SEED_PARENT', async () => {
-    if (canonical(await fs.promises.realpath(parent)) !== canonical(parent)) throw new Error('Approval parent must be canonical.');
+    let current = parent;
+    while (true) {
+      const stat = await fs.promises.lstat(current);
+      if (!stat.isDirectory() || stat.isSymbolicLink() || canonical(await realpath(current)) !== canonical(current)) {
+        throw new Error('Approval parent must be canonical.');
+      }
+      const next = path.dirname(current);
+      if (next === current) break;
+      current = next;
+    }
   });
   const owner = await consentDiagnosticStage('APPROVAL_SEED_OWNER', async () => {
     let ownerPhase: 'read' | 'schema' = 'read';

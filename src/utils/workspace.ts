@@ -316,6 +316,40 @@ export function workspaceCacheKey(...parts: string[]): string {
   return [getCurrentWorkspace(), ...parts].join('\u0000');
 }
 
+declare global {
+  var __flujo_workspace_eviction_listeners: Set<(workspace: string) => void> | undefined;
+}
+
+/** Delete every key owned by `workspace` from a `workspaceCacheKey`-prefixed map. */
+export function evictWorkspaceCacheEntries(
+  store: Map<string, unknown> | undefined,
+  workspace: string,
+): void {
+  if (!store) return;
+  const normalized = normalizeWorkspaceName(workspace);
+  const prefix = `${normalized}\u0000`;
+  for (const key of [...store.keys()]) {
+    if (key === normalized || key.startsWith(prefix)) store.delete(key);
+  }
+}
+
+/** Register a process-wide callback invoked whenever a workspace is deleted or renamed. */
+export function registerWorkspaceCacheEviction(listener: (workspace: string) => void): void {
+  const listeners = globalThis.__flujo_workspace_eviction_listeners
+    ?? (globalThis.__flujo_workspace_eviction_listeners = new Set());
+  listeners.add(listener);
+}
+
+/** Clear process-global workspace caches and run registered eviction hooks. */
+export function notifyWorkspaceCacheEviction(workspace: string): void {
+  const normalized = normalizeWorkspaceName(workspace);
+  const kvStore = (globalThis as { __flujo_kv_store?: Map<string, unknown> }).__flujo_kv_store;
+  evictWorkspaceCacheEntries(kvStore, normalized);
+  for (const listener of globalThis.__flujo_workspace_eviction_listeners ?? []) {
+    listener(normalized);
+  }
+}
+
 /**
  * Deterministic tab colors. Derived from the name so no mutable colour metadata
  * store is needed (#406 does not ask for one) and so a workspace keeps its colour
@@ -814,6 +848,8 @@ async function renameWorkspaceWithinNamespaceLock(workspace: string, newName: st
     }
     throw error;
   }
+  notifyWorkspaceCacheEviction(current);
+  notifyWorkspaceCacheEviction(next);
   return workspaceInfo(next);
 }
 
@@ -852,9 +888,11 @@ async function removeWorkspaceWithinNamespaceLock(workspace: string, stopWorkspa
   }
   const dir = await resolveManagedWorkspace(name);
   await runWithWorkspace(name, stopWorkspace);
+  notifyWorkspaceCacheEviction(name);
   await retryTransientFileOperation(() => fs.rm(dir, { recursive: true, force: true }), {
     label: 'workspace-delete', delaysMs: WORKSPACE_DELETE_RETRY_DELAYS_MS,
   });
+  notifyWorkspaceCacheEviction(name);
 }
 
 /** Create the complete workspace-owned directory set if missing. Idempotent. */
