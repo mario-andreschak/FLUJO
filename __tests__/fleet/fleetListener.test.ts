@@ -255,7 +255,6 @@ describe('protocol-only listener', () => {
       leaving.abort();
       await expect(call).rejects.toThrow();
       await waitUntil(() => open === 0, { waitingFor: 'the listener to drop its call to FLUJO', timeoutMs: 10_000 });
-      await new Promise(resolve => { setTimeout(resolve, 200); });
       expect(failures).toEqual([]);
     } finally {
       await quiet.close();
