@@ -743,7 +743,9 @@ async function teamsApi(check, options) {
     });
     await check.result(`a team starts on ${machine.name} through the Fleet route (fallback)`, started.status < 300 && started.json?.teamId, started.status < 300 ? started.json.teamId : problemText(started));
   }
-  const result = await followTeams(check, options, { until: async (teams) => finished(teams, Object.keys(state.machines ?? {}).length), label: 'teams (route)' });
+  const { swarms } = await teamsOnMachines(port, state);
+  const withTeam = new Set(swarms.map((swarm) => swarm.machineId)).size;
+  const result = await followTeams(check, options, { until: async (teams) => finished(teams, withTeam), label: 'teams (route)' });
   if (result !== 'done') await stopTeams(check, result);
   await collectTeams(check);
 }
