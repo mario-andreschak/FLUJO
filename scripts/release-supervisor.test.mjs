@@ -1082,9 +1082,9 @@ test('desktop apps GitHub had no Mac for are built again by themselves; a build 
 });
 
 test('a job that really failed stays named while it waits for a machine, and the issue never says that nothing failed', async () => {
-  const name = 'Claude Code (macos-latest)';
-  const waitedAttempt = (number) => ({ started: at('20:00:00'), ended: at('20:20:00'), jobs: [waitedJob(9400 + number, name, '20:00:00', '20:19:00'), summaryJob(9450 + number)] });
-  const attempts = [redAttempt(1, name), redAttempt(2, name), waitedAttempt(3)];
+  const waitingJob = 'Claude Code (macos-latest)';
+  const waitedAttempt = (number) => ({ started: at('20:00:00'), ended: at('20:20:00'), jobs: [waitedJob(9400 + number, waitingJob, '20:00:00', '20:19:00'), summaryJob(9450 + number)] });
+  const attempts = [redAttempt(1, waitingJob), redAttempt(2, waitingJob), waitedAttempt(3)];
   const annotations = { 9403: NOT_ACQUIRED, 9404: NOT_ACQUIRED };
   const waiting = await planAfter(attempts, { annotations });
   assert.equal(waiting.rerun, undefined);
@@ -1094,7 +1094,7 @@ test('a job that really failed stays named while it waits for a machine, and the
   assert.match(going.issue.notes[0], /on attempt 3, .* really failed in attempts 1 and 2, .* Attempt 4 is trying again now\.$/);
   const passedSince = await planAfter(REAL_ATTEMPTS);
   assert.doesNotMatch(passedSince.issue.notes[0], /really failed/, 'the test that failed in attempt 1 passed in attempt 2');
-  const spent = await planAfter([...attempts, redAttempt(4, name)], { annotations });
+  const spent = await planAfter([...attempts, redAttempt(4, waitingJob)], { annotations });
   assert.equal(spent.rerun, undefined);
   assert.match(spent.issue.problems.join('\n'), /after 4 attempts: .* Failed jobs: Claude Code \(macos-latest\)\./);
 });
