@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  HOST_INSTANCE_VARIABLES, SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, defaultDriveHome, evidencePath, instanceEnv, servesFromDataDir, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, startupStillFailing, stateFileFor, stopPlan, validateSteps, waitForExit,
+  FOLDER_UNKNOWN, HOST_INSTANCE_VARIABLES, SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, dataFolderVerdict, defaultDriveHome, evidencePath, instanceEnv, servesFromDataDir, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, startupStillFailing, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
 import {
   MEMORY_SHARE, buildFreshness, buildInProgress, distDir, fileStat, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
@@ -252,6 +252,14 @@ test('a throwaway FLUJO launched from a shell inside FLUJO keeps to its own data
   assert.equal(servesFromDataDir('/tmp/flujo-drive-data-x/workspaces/default-workspace/mcp-servers', '/tmp/flujo-drive-data-x'), true);
   assert.equal(servesFromDataDir('/data/flujo/workspaces/default-workspace/mcp-servers', '/tmp/flujo-drive-data-x'), false);
   assert.equal(servesFromDataDir('/tmp/flujo-drive-data-x', '/tmp/flujo-drive-data-x'), false);
+});
+
+test('a server counts as the started FLUJO only once it reports a data folder inside its own; one that reports none is waited on', () => {
+  const dataDir = '/tmp/flujo-drive-data-x';
+  assert.equal(dataFolderVerdict(`${dataDir}/workspaces/default-workspace/mcp-servers`, dataDir), 'own');
+  assert.equal(dataFolderVerdict('/data/flujo/workspaces/default-workspace/mcp-servers', dataDir), 'elsewhere');
+  for (const silent of [undefined, '', null, 42]) assert.equal(dataFolderVerdict(silent, dataDir), 'unknown');
+  assert.match(FOLDER_UNKNOWN, /never said where it keeps its data/);
 });
 
 test('the production build is reused only while nothing it is built from changed since (#1562)', async () => {

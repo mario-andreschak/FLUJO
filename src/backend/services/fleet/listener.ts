@@ -55,9 +55,9 @@ export function forwardedRequestHeaders(source: http.IncomingHttpHeaders, upstre
 }
 
 /**
- * The headers of FLUJO's answer that leave this computer through the listener: the ones the fleet protocol reads
- * (`PROTOCOL_ANSWER_HEADERS`), named from that list. The rest, such as the browser permission FLUJO's server gives
- * this computer's own screen, stays here.
+ * The headers of FLUJO's protocol answer that the listener passes on: the ones the fleet protocol reads
+ * (`PROTOCOL_ANSWER_HEADERS`), named from that list. The rest, such as the browser permission FLUJO's server adds for
+ * this computer's own screen, is not passed on; a call's real answer inside the body keeps its own headers.
  */
 function protocolAnswerHeaders(source: http.IncomingHttpHeaders): Array<[string, string | string[]]> {
   return PROTOCOL_ANSWER_HEADERS.flatMap((name): Array<[string, string | string[]]> => {

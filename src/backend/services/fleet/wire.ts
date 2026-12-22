@@ -37,8 +37,10 @@ export const FRAMED_MARK = 'x-flujo-fleet-framed';
 /**
  * The headers of a protocol route's own answer that a calling FLUJO reads: how to take the body in, and the fleet
  * marks. A call's real answer travels with its own headers inside the early answer's body, which every FLUJO asks for,
- * so a door in front of FLUJO (listener.ts) passes on these and nothing else. What FLUJO's server adds for this
- * computer's own screen, such as the browser permission for http://localhost:4200, stays on this computer.
+ * so a door in front of FLUJO (listener.ts) passes on these and nothing else: what FLUJO's server adds to the
+ * protocol answer itself, such as the browser permission for http://localhost:4200, does not pass the door. The real
+ * answer inside keeps the headers its route gave, that permission included (`peerResponseHeaders` drops only transport
+ * ones), because opening another FLUJO hands them to the browser; only the linked machine that signed the call gets it.
  */
 export const PROTOCOL_ANSWER_HEADERS: readonly string[] = Object.freeze([
   'content-type', 'content-length', 'content-encoding', 'cache-control', 'x-accel-buffering',

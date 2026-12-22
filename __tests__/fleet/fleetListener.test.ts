@@ -12,10 +12,11 @@ const PROTOCOL_ANSWER_ONES: Array<[string, string]> = [
   [RPC_MARK, 'rpc-1'], [FRAMED_MARK, '1'], [PROBLEM_MARK, 'INVALID_REQUEST'], [UNDELIVERED_MARK, '1'],
 ];
 /**
- * Headers FLUJO's server adds to the same answers for this computer alone: the first four are on every protocol answer
- * of a running FLUJO (its browser permission for its own screen and Next.js's router hints); the rest must never leave.
+ * Headers FLUJO's server adds to the same answers that are no business of a caller: the first four are on every
+ * protocol answer of a running FLUJO (its browser permission for its own screen and Next.js's `Vary`); none of them
+ * may pass the door.
  */
-const THIS_COMPUTER_ONLY: Array<[string, string]> = [
+const NOT_FOR_CALLERS: Array<[string, string]> = [
   ['access-control-allow-origin', 'http://localhost:4200'], ['access-control-allow-methods', 'GET, OPTIONS'],
   ['access-control-allow-headers', '*'], ['vary', 'Origin, rsc, next-router-state-tree'],
   ['set-cookie', 'flujo_owner_session=only-for-this-screen; HttpOnly'], ['server-timing', 'disk;dur=3'],
@@ -55,7 +56,7 @@ beforeAll(async () => {
         return;
       }
       if (url.pathname === '/api/fleet/protocol/reply') {
-        response.writeHead(200, [...PROTOCOL_ANSWER_ONES, ...THIS_COMPUTER_ONLY].flat());
+        response.writeHead(200, [...PROTOCOL_ANSWER_ONES, ...NOT_FOR_CALLERS].flat());
         response.end('{}');
         return;
       }
@@ -177,7 +178,7 @@ describe('protocol-only listener', () => {
     }
   });
 
-  it('passes on only the headers the fleet protocol reads, so what FLUJO adds for this computer stays here', async () => {
+  it('passes on only the headers the fleet protocol reads, never what FLUJO adds for its own screen', async () => {
     const answer = await rawRequest(listener.port, '/api/fleet/protocol/reply', 'POST');
     expect(answer.status).toBe(200);
     const framing = new Set(['date', 'connection', 'keep-alive', 'transfer-encoding']);
