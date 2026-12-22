@@ -117,6 +117,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_FLEET_KIND: 'Fleet tells a cloud FLUJO it makes which kind of machine it runs on (docker, modal, runpod, fly).',
     FLUJO_FLEET_JOIN: 'Fleet hands a cloud FLUJO it makes the one-time code that links it to the FLUJO that made it.',
     FLUJO_FLEET_JOIN_EXPIRES_AT: 'When that one-time code runs out.',
+    FLUJO_FLEET_NAME: 'Fleet hands a cloud FLUJO it makes the name the owner gave it, so the machine shows that name from its first start.',
     FLUJO_FLEET_SEAL_SECRET: 'Fleet hands a cloud FLUJO it makes its own sealing secret, through the provider\'s secret store.',
     FLUJO_QUALIFICATION_KEY: 'Codex conversation qualification names this key in its own records.',
     FLUJO_AVATAR_PHONE_HOST: 'The avatar phone build runs FLUJO as a phone host.',
