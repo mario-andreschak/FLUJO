@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { suitesInCi, whyNotHere } from './ci-suites.mjs';
+import { testsRunBy } from './script-references.mjs';
+import { checkout } from './test-related.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const job = (steps, settings = '') => `jobs:\n  one:\n${settings}    steps:\n${steps.map((step) => `      - ${step}\n`).join('')}`;
@@ -27,11 +30,31 @@ test('downloads, Docker, browsers and secrets count as preparation; a name that 
   assert.match(whyNotHere('scripts/a.test.mjs', suitesInCi([job(["run: echo 'scripts/a.test.mjs'"])], {})), /no CI job runs it/);
 });
 
+test('suites are found in a checkout folder of their own, on continued lines, behind chained npm scripts and in a script CI starts', () => {
+  const exists = (file) => /^scripts\/[a-e]\.test\.mjs$/.test(file);
+  const suites = suitesInCi([
+    job(['run: node --test --test-concurrency=1 ../tools/scripts/a.test.mjs', 'run: |\n          node --test \\\n            scripts/b.test.mjs', 'run: npm run both', 'run: node scripts/check.mjs out']),
+  ], { both: 'npm run lint && node --test scripts/c.test.mjs && npm run more', more: 'npm run both; node --test scripts/d.test.mjs', lint: 'eslint src' },
+  { exists, testsRunBy: (script) => (script === 'scripts/check.mjs' ? ['scripts/e.test.mjs'] : []) });
+  assert.deepEqual([...suites], ['a', 'b', 'c', 'd', 'e'].map((name) => [`scripts/${name}.test.mjs`, null]));
+});
+
+test('a secret counts wherever the workflow sets it, and a build inside a chained npm script counts for what follows it', () => {
+  const run = 'run: node --test scripts/a.test.mjs';
+  const why = (text, npmScripts = {}) => whyNotHere('scripts/a.test.mjs', suitesInCi([text], npmScripts));
+  assert.match(why(`env:\n  KEY: \${{ secrets.KEY }}\n${job([run])}`), /secret/);
+  assert.match(why(job(['run: KEY=${{ secrets.KEY }} node --test scripts/a.test.mjs'])), /secret/);
+  assert.match(why(job(['run: npm run all']), { all: 'npm run build && node --test scripts/a.test.mjs' }), /^CI runs "npm run all" first$/);
+});
+
 test('this repository: release suites run in a plain checkout, packed and built ones do not', () => {
+  const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  const repository = checkout([], git);
   const folder = path.join(ROOT, '.github', 'workflows');
   const { scripts } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  const suites = suitesInCi(readdirSync(folder).map((name) => readFileSync(path.join(folder, name), 'utf8')), scripts);
-  for (const name of ['release-arguments', 'image-release', 'bootstrap-launcher', 'local-instance', 'packaged-acceptance', 'test-related']) {
+  const suites = suitesInCi(readdirSync(folder).map((name) => readFileSync(path.join(folder, name), 'utf8')), scripts,
+    { exists: repository.exists, testsRunBy: (script) => testsRunBy(script, repository) });
+  for (const name of ['release-arguments', 'image-release', 'bootstrap-launcher', 'local-instance', 'packaged-acceptance', 'test-related', 'export-worker-payload', 'validate-scorecard', 'scorecard-ci-contract']) {
     assert.equal(whyNotHere(`scripts/${name}.test.mjs`, suites), null, name);
   }
   for (const name of ['antigravity-cli-consumer', 'bash-ends-started-programs', 'persona-browser-acceptance/environment']) {

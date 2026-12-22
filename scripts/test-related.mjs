@@ -9,9 +9,10 @@
 // and those an npm script runs that read package.json or the lockfile run whenever either changed, so a
 // version bump meets its pins before merging.
 //
-// Suites of either kind also run when a script they start or preload is a changed file or uses one, however far
-// down (scripts/script-references.mjs reads that from the code). A Node suite found that way which CI runs only
-// after a build, a download, Docker or a secret, or never, does not start by itself; its name is printed instead.
+// Suites of either kind also run when a changed file is among what they load, start, preload or read by path, however
+// far down (scripts/script-references.mjs reads that from the code); a file the branch deleted or renamed counts too.
+// A Node suite found that way which CI runs only after a build, a download, Docker or a secret, or never, does not
+// start by itself; its name is printed instead.
 //
 // First it runs the quick repository checks CI's lint and workflow-contract jobs run (scripts/repository-checks.mjs
 // reads them from the CI workflow), so a change to docs, a ceiling or a rule file cannot turn main red either.
@@ -26,7 +27,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { suitesInCi, whyNotHere } from './ci-suites.mjs';
 import { LINTED_FOLDERS, WORKFLOW, checkedSuites, plannedChecks, repositoryChecks } from './repository-checks.mjs';
-import { reachedThroughStarts } from './script-references.mjs';
+import { reachedFiles, scriptRepository, testsRunBy } from './script-references.mjs';
 
 const require = createRequire(import.meta.url);
 const { agyTestMode } = require('./agy-test-mode.cjs');
@@ -39,10 +40,10 @@ const TEST_PATHSPECS = ['*.test.ts', '*.test.tsx', '*.test.js', '*.test.jsx', '*
 const NODE_TEST_PATHSPECS = ['*.test.mjs', '*.test.cjs', '*.test.js'];
 const NODE_TEST_IMPORT = `['"]node:test['"]`;
 const NODE_TEST_NAME = '[A-Za-z0-9_./-]+\\.test\\.[cm]?js';
-const JEST_TEST = /\.test\.[jt]sx?$/;
-const STARTABLE = /^(?!src\/).+\.[cm]?js$/;
-/** A Jest suite with neither a script's name nor a neighbouring import cannot start one, so it is not parsed. */
-const MAY_START = /\.[cm]?js\b|['"`]\.\.?\//;
+const JEST_PATHSPECS = ['*.test.ts', '*.test.tsx', '*.test.js', '*.test.jsx'];
+const STARTABLE = /^(?!src\/).+\.(?:[cm]?[jt]s|sh|ps1|cmd|bat)$/;
+/** A Jest suite with neither a script's name, an npm script nor a neighbouring import cannot start one, so it is not parsed. */
+const MAY_START = String.raw`\.([cm]?js|sh|ps1|cmd|bat)\b|npm|['"\`]\.\.?/`;
 const WORKFLOW_FOLDER = '.github/workflows';
 const MANIFESTS = ['package.json', 'package-lock.json'];
 const MANIFEST_READ = 'package(-lock)?\\.json';
@@ -58,6 +59,15 @@ export function changedPaths({ base = 'origin/main', git }) {
     ...lines(git(['ls-files', '--others', '--exclude-standard'])),
   ];
   return [...new Set(changed)];
+}
+
+/** Files the branch deleted or renamed away. A test can still start or read one by its old path. */
+export function removedPaths({ base = 'origin/main', git }) {
+  return removedSince(git(['merge-base', base, 'HEAD']).trim(), git);
+}
+
+function removedSince(mergeBase, git) {
+  return lines(git(['diff', '--name-only', '--no-renames', '--diff-filter=D', mergeBase]));
 }
 
 export function changedFiles(options) {
@@ -102,9 +112,8 @@ function importingNodeTests(paths, suites, git) {
   return picked;
 }
 
-/** What scripts/script-references.mjs needs to follow paths: this checkout's files and their content. */
-function checkout(paths, git, root) {
-  const files = new Set([...lines(git(['ls-files'])), ...paths]);
+/** This checkout's files and what they use, for scripts/script-references.mjs. The removed files among `paths` count as empty. */
+export function checkout(paths, git, root = ROOT) {
   const read = (file) => {
     try {
       return readFileSync(path.join(root, file), 'utf8');
@@ -113,50 +122,73 @@ function checkout(paths, git, root) {
       return '';
     }
   };
-  return { files, read, exists: (file) => files.has(file) };
+  return scriptRepository({ files: [...lines(git(['ls-files'])), ...paths], read });
 }
 
 /**
- * The Node suites this branch touches: the ones importingNodeTests names, and the ones that start or preload a script
- * that is or uses a changed file, or read another changed file by path. `through` says how each of the latter gets
- * there; `leftOut` holds those CI does not run in a plain checkout, with the reason. --transitive does not widen this.
- * @returns {{ run: string[], through: Map<string, string[]>, leftOut: { suite: string, why: string }[] }}
+ * The Node suites this branch touches: the ones importingNodeTests names, and the ones that reach a changed file in any
+ * other way (reachedFiles). `through` says how each of the latter gets there; `leftOut` holds those CI does not run in
+ * a plain checkout, with the reason; `wrappers` holds the Jest suites that run one of those as their own test, which
+ * have to run in its place. --transitive does not widen this.
+ * @param {string[]} paths changed files, the removed ones included
+ * @param {ReturnType<typeof checkout>} [shared] an existing checkout() of these paths, so its files are parsed once
+ * @returns {{ run: string[], through: Map<string, string[]>, leftOut: { suite: string, why: string, chain: string[] }[], wrappers: Map<string, string[]> }}
  */
-export function nodeSelection(paths, git, root = ROOT) {
+export function nodeSelection(paths, git, root = ROOT, shared = undefined) {
   const suites = new Set(grepFiles(git, ['--untracked', '-l', '-E', NODE_TEST_IMPORT], NODE_TEST_PATHSPECS));
-  if (!suites.size) return { run: [], through: new Map(), leftOut: [] };
+  if (!suites.size) return { run: [], through: new Map(), leftOut: [], wrappers: new Map() };
+  const repository = shared ?? checkout(paths, git, root);
   const run = importingNodeTests(paths, suites, git);
-  const { files, read, exists } = checkout(paths, git, root);
   const changed = paths.filter((file) => !MANIFESTS.includes(file));
-  const through = reachedThroughStarts([...suites].filter((suite) => !run.has(suite)), changed, { read, exists, fixtures: true });
+  const through = reachedFiles([...suites].filter((suite) => !run.has(suite)), changed, repository);
   const leftOut = [];
+  const wrappers = new Map();
   if (through.size) {
-    const workflows = [...files].filter((file) => path.posix.dirname(file) === WORKFLOW_FOLDER).map(read);
-    const ciSuites = suitesInCi(workflows, JSON.parse(read('package.json') || '{}').scripts ?? {});
-    for (const suite of [...through.keys()]) {
+    const { read, exists, inFolder } = repository;
+    const ciSuites = suitesInCi(inFolder(WORKFLOW_FOLDER).map(read), JSON.parse(read('package.json') || '{}').scripts ?? {},
+      { exists, testsRunBy: (script) => testsRunBy(script, repository) });
+    const wrapperOf = jestWrappers(git, repository);
+    for (const [suite, chain] of [...through]) {
       const why = whyNotHere(suite, ciSuites);
       if (why === null) run.add(suite);
       else {
-        leftOut.push({ suite, why });
+        const wrapper = wrapperOf.get(suite);
+        if (wrapper) wrappers.set(wrapper, [suite, ...chain]);
+        else leftOut.push({ suite, why, chain });
         through.delete(suite);
       }
     }
   }
-  return { run: [...run].sort(), through, leftOut };
+  return { run: [...run].sort(), through, leftOut, wrappers };
 }
 
-export function nodeTests(paths, git, root = ROOT) {
-  return nodeSelection(paths, git, root).run;
+/** Node suites that a Jest suite runs with `node --test`, each with that Jest suite. */
+function jestWrappers(git, { references }) {
+  const wrappers = new Map();
+  for (const file of grepFiles(git, ['--untracked', '-l', '-E', `['"]--test['"]`], JEST_PATHSPECS)) {
+    for (const suite of references(file).testsRun) wrappers.set(suite, file);
+  }
+  return wrappers;
 }
 
-/** Jest suites that do not import a change but start or preload a script that is or uses one. Jest never follows those paths. */
-export function startedJestTests(paths, git, root = ROOT) {
-  const changed = paths.filter((file) => STARTABLE.test(file));
+export function nodeTests(paths, git, root = ROOT, shared = undefined) {
+  return nodeSelection(paths, git, root, shared).run;
+}
+
+/**
+ * Jest suites that do not import a change but start, preload or load a script that is or uses one, or read a changed
+ * file by path. Jest's own import search never follows those paths.
+ * @param {string[]} paths changed files, the removed ones included
+ */
+export function startedJestTests(paths, git, root = ROOT, shared = undefined) {
+  const changed = paths.filter((file) => !TEST_FILE.test(file) && !MANIFESTS.includes(file));
   if (!changed.length) return new Map();
+  const names = [...new Set(changed.map((file) => `['"\`/ ]${escapeRegExp(path.posix.basename(file))}`))];
+  const patterns = changed.some((file) => STARTABLE.test(file)) ? [MAY_START] : [];
   const importing = new Set(directTests(paths.filter((file) => CODE.test(file)), git));
-  const { files, read, exists } = checkout(paths, git, root);
-  const suites = [...files].filter((file) => JEST_TEST.test(file) && !importing.has(file) && MAY_START.test(read(file)));
-  return reachedThroughStarts(suites, changed, { read, exists });
+  const suites = batches([...patterns, ...names])
+    .flatMap((batch) => grepFiles(git, ['--untracked', '-l', '-E', ...batch.flatMap((pattern) => ['-e', pattern])], JEST_PATHSPECS));
+  return reachedFiles([...new Set(suites)].filter((file) => !importing.has(file)), changed, shared ?? checkout(paths, git, root), { wide: false });
 }
 
 /**
@@ -191,7 +223,7 @@ export function directTests(files, git) {
 
 /** What the narrowed ESLint run needs: files deleted or renamed away since the merge base, and files importing a changed one. */
 export function lintScope({ mergeBase, paths, git }) {
-  const removed = lines(git(['diff', '--name-only', '--no-renames', '--diff-filter=D', mergeBase]));
+  const removed = removedSince(mergeBase, git);
   const sources = paths.filter((file) => CODE.test(file));
   if (!sources.length) return { removed, importers: [] };
   const patterns = [...new Set(sources.map(importName))].flatMap((name) => ['-e', importPattern(name)]);
@@ -357,16 +389,16 @@ function listTests(extra) {
   return testFiles(result.stdout);
 }
 
-/** Plain lines for the suites found through a script they start, and for the ones that must not start by themselves. */
+/** Plain lines for the suites found through other files, and for the ones that must not start by themselves. */
 export function describeStarted(through, leftOut) {
   const out = [];
   if (through.size) {
-    out.push(`${through.size} of them start or read a changed file by path instead of importing it:`);
+    out.push(`${through.size} of them do not import a changed file but reach one through other files or by path:`);
     for (const [suite, chain] of through) out.push(`  - ${suite} (through ${chain.join(' > ')})`);
   }
   if (leftOut.length) {
-    out.push(`NOT run: ${leftOut.length} more Node test file(s) reach a change the same way but do not run in a plain checkout:`);
-    for (const { suite, why } of leftOut) out.push(`  - ${suite} (${why})`);
+    out.push(`NOT run: ${leftOut.length} more Node test file(s) reach a changed file but do not run in a plain checkout:`);
+    for (const { suite, why, chain } of leftOut) out.push(`  - ${suite} (${why}; through ${chain.join(' > ')})`);
   }
   return out;
 }
@@ -375,22 +407,27 @@ async function main(argv = process.argv.slice(2)) {
   const { base, transitive, jestArgs } = parseArgs(argv);
   const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   const paths = changedPaths({ base, git });
+  const removed = removedPaths({ base, git });
+  const touched = [...new Set([...paths, ...removed])];
   const mergeBase = git(['merge-base', base, 'HEAD']).trim();
   const checksFailed = await repositoryChecks({ paths, mergeBase, ...lintScope({ mergeBase, paths, git }) });
   const files = paths.filter((file) => CODE.test(file));
-  const { run: covering, through, leftOut } = nodeSelection(paths, git);
+  const removedCode = removed.filter((file) => CODE.test(file));
+  const repository = checkout(touched, git);
+  const { run: covering, through, leftOut, wrappers } = nodeSelection(touched, git, ROOT, repository);
+  const started = new Map([...startedJestTests(touched, git, ROOT, repository), ...wrappers]);
   const checked = new Set(checkedSuites(plannedChecks(readFileSync(path.join(ROOT, WORKFLOW), 'utf8'), paths)));
   const suites = covering.filter((suite) => !checked.has(suite));
-  if (!files.length && !covering.length && !leftOut.length) {
+  if (!files.length && !removedCode.length && !covering.length && !leftOut.length && !started.size) {
     console.log(`No code changed since ${base}, so no test relates to this branch.`);
     return checksFailed ? 1 : 0;
   }
   let selected = [];
-  const started = startedJestTests(paths, git);
-  if (files.length) {
-    const own = started.size || !transitive ? listTests([]) : [];
-    const related = transitive ? listTests(['--findRelatedTests', ...files]) : jestOwn(directTests(files, git), own);
-    selected = [...new Set([...related, ...jestOwn([...started.keys()], own)])];
+  if (files.length || removedCode.length || started.size) {
+    const own = started.size || removedCode.length || !transitive ? listTests([]) : [];
+    const direct = jestOwn(directTests([...(transitive ? [] : files), ...removedCode], git), own);
+    const related = transitive && files.length ? listTests(['--findRelatedTests', ...files]) : [];
+    selected = [...new Set([...related, ...direct, ...jestOwn([...started.keys()], own)])];
   }
   const { runnable: tests, skipped } = partitionRunnableJestTests(selected);
   console.log(`${files.length} changed code file(s) since ${base}; ${tests.length} ${transitive ? 'related' : 'directly covering'} Jest file(s) and ${suites.length} Node test file(s).`);

@@ -106,6 +106,7 @@ test('the route check runs only when an API route or its inventory changed', () 
   assert.ok(!commandsOf(plannedChecks(FAKE, ['src/backend/x.ts'])).includes('npm run check:routes'));
   assert.ok(commandsOf(plannedChecks(FAKE, ['src/app/api/flows/route.ts'])).includes('npm run check:routes'));
   assert.ok(commandsOf(plannedChecks(FAKE, ['docs/api-reference/routes.md'])).includes('npm run check:routes'));
+  assert.ok(commandsOf(plannedChecks(FAKE, [], { removed: ['src/app/api/flows/route.ts'] })).includes('npm run check:routes'), 'a deleted route leaves the list out of date too');
 });
 
 test('a renamed or removed CI job fails with what to change, instead of silently running nothing', () => {

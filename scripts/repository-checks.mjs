@@ -136,7 +136,7 @@ export function plannedChecks(workflowText, paths, lint = {}) {
     });
   }
   for (const entry of WHEN_CHANGED) {
-    if (entry.applies(paths) && !checks.some((check) => check.command === entry.command)) {
+    if (entry.applies([...paths, ...(lint.removed ?? [])]) && !checks.some((check) => check.command === entry.command)) {
       checks.push({ label: entry.command, command: entry.command, fix: entry.fix });
     }
   }

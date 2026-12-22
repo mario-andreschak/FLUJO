@@ -116,6 +116,8 @@ function fakeRepo({ suites, importers = [], neighbours = [], scripted = [], mani
 }
 
 const realGit = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+const thisRepository = testRelated.checkout([], realGit);
+const selectionHere = (paths) => testRelated.nodeSelection(paths, realGit, ROOT, thisRepository);
 
 test('a lockfile change runs the Node suites an npm script runs that read package files, and no others', () => {
   const { git, asked } = fakeRepo({
@@ -160,7 +162,7 @@ test('no Node suites means nothing to run', () => {
 });
 
 test('in this repository a lockfile change runs the reviewed pins and skips suites that need a build or packing', () => {
-  const suites = nodeTests(['package-lock.json'], realGit);
+  const suites = selectionHere(['package-lock.json']).run;
   assert.ok(suites.includes('scripts/next-lint-glob.test.mjs'), suites.join(', '));
   assert.ok(suites.includes('scripts/typescript-versions.test.mjs'), suites.join(', '));
   for (const heavy of ['scripts/antigravity-cli-consumer.test.mjs', 'scripts/avatar-sdk-packed-dependency.test.mjs']) {
@@ -169,15 +171,32 @@ test('in this repository a lockfile change runs the reviewed pins and skips suit
 });
 
 test('in this repository a change to a script runs the suite beside it that imports it', () => {
-  const suites = nodeTests(['scripts/test-related.mjs'], realGit);
+  const suites = selectionHere(['scripts/test-related.mjs']).run;
   assert.ok(suites.includes('scripts/test-related.test.mjs'), suites.join(', '));
   assert.ok(!suites.includes('scripts/next-lint-glob.test.mjs'), 'package pins only run for package changes');
 });
 
 test('in this repository a release script or its stand-in runs the suite that starts release.mjs (#1999)', () => {
   for (const changed of ['scripts/npm-release.mjs', 'scripts/release-failure.mjs', 'scripts/fixtures/release-command-stubs.mjs']) {
-    const suites = nodeTests([changed], realGit);
+    const suites = selectionHere([changed]).run;
     assert.ok(suites.includes('scripts/release-arguments.test.mjs'), `${changed}: ${suites.join(', ')}`);
+  }
+});
+
+test('in this repository a change reaches the suites that load it further down, through createRequire or by reading a workflow', () => {
+  for (const [changed, suite] of [
+    ['tooling/eslint-plugin-flujo/rules/no-sync-fs.mjs', 'tooling/eslint-plugin-flujo/rules.test.mjs'],
+    ['scripts/npm-release.mjs', 'scripts/smoke-file-locks.test.mjs'],
+    ['scripts/verify-test-baseline.cjs', 'scripts/qualify-conversation-recovery.test.mjs'],
+    ['.github/workflows/verify-full.yml', 'scripts/ci-suites.test.mjs'],
+    ['.github/workflows/verify.yml', 'scripts/repository-checks.test.mjs'],
+    ['.github/workflows/publish-npm.yml', 'scripts/release-supervisor.test.mjs'],
+    ['.github/workflows/installer.yml', 'scripts/release-supervisor.test.mjs'],
+    ['scripts/ci-node-binaries.json', 'scripts/smoke-container-image.test.mjs'],
+    ['mcp-servers/embed-shared.mjs', 'scripts/flujo-drive.test.mjs'],
+  ]) {
+    const suites = selectionHere([changed]).run;
+    assert.ok(suites.includes(suite), `${changed}: ${suites.join(', ')}`);
   }
 });
 
@@ -214,6 +233,9 @@ function smallRepository(t) {
     'tests/packed.test.mjs': `${NODE_SUITE}test('it', () => spawnSync('node', [path.join(process.cwd(), 'tools', 'program.mjs')]));\n`,
     'tests/nobody.test.mjs': `${NODE_SUITE}test('it', () => spawnSync('node', ['tools/program.mjs']));\n`,
     '__tests__/starts.test.ts': "import { spawnSync } from 'node:child_process';\nimport path from 'node:path';\nit('runs', () => { spawnSync('node', [path.join(process.cwd(), 'tools', 'program.mjs')]); });\n",
+    'tests/wrapped.test.mjs': `${NODE_SUITE}import { step } from '../tools/program.mjs';\ntest('it', () => step());\n`,
+    '__tests__/wrapper.test.ts': "import { spawnSync } from 'node:child_process';\nit('runs', () => { spawnSync(process.execPath, ['--test', 'tests/wrapped.test.mjs']); });\n",
+    '__tests__/reads.test.ts': "import { readFileSync } from 'node:fs';\nit('reads', () => { readFileSync('.github/workflows/verify.yml'); });\n",
     '__tests__/other.test.ts': "it('adds', () => { expect(1 + 1).toBe(2); });\n",
   };
   for (const [file, content] of Object.entries(files)) {
@@ -228,31 +250,46 @@ function smallRepository(t) {
 
 test('a change runs the suites that start a script using it, however deep, and names those CI prepares or never runs', (t) => {
   const { root, git } = smallRepository(t);
-  assert.deepEqual(nodeTests(['tools/deep.mjs'], git, root), ['tests/helper.test.mjs', 'tests/starts.test.mjs']);
+  assert.deepEqual(nodeTests(['tools/deep.mjs'], git, root), ['tests/helper.test.mjs', 'tests/imports.test.mjs', 'tests/starts.test.mjs']);
   assert.deepEqual(nodeTests(['tests/fixtures/preload.mjs'], git, root), ['tests/starts.test.mjs']);
 
-  const { through, leftOut } = testRelated.nodeSelection(['tools/deep.mjs'], git, root);
+  const { through, leftOut, wrappers } = testRelated.nodeSelection(['tools/deep.mjs'], git, root);
   assert.deepEqual(through.get('tests/starts.test.mjs'), ['tools/program.mjs', 'tools/step.mjs', 'tools/deep.mjs']);
   assert.deepEqual(leftOut, [
-    { suite: 'tests/nobody.test.mjs', why: 'no CI job runs it, so nothing says what it needs' },
-    { suite: 'tests/packed.test.mjs', why: 'CI runs "npm run build" first' },
+    { suite: 'tests/nobody.test.mjs', why: 'no CI job runs it, so nothing says what it needs', chain: ['tools/program.mjs', 'tools/step.mjs', 'tools/deep.mjs'] },
+    { suite: 'tests/packed.test.mjs', why: 'CI runs "npm run build" first', chain: ['tools/program.mjs', 'tools/step.mjs', 'tools/deep.mjs'] },
   ]);
+  assert.deepEqual([...wrappers], [['__tests__/wrapper.test.ts', ['tests/wrapped.test.mjs', 'tools/program.mjs', 'tools/step.mjs', 'tools/deep.mjs']]]);
   const printed = testRelated.describeStarted(through, leftOut).join('\n');
   assert.match(printed, /tests\/starts\.test\.mjs \(through tools\/program\.mjs > tools\/step\.mjs > tools\/deep\.mjs\)/);
-  assert.match(printed, /NOT run: 2 more .*\n.*tests\/nobody.*\n.*tests\/packed\.test\.mjs \(CI runs "npm run build" first\)/);
+  assert.match(printed, /NOT run: 2 more .*\n.*tests\/nobody.*\n.*tests\/packed\.test\.mjs \(CI runs "npm run build" first; through tools\/program\.mjs/);
 });
 
 test('Jest suites that start a script using a change run too, and app code alone starts no search', (t) => {
   const { root, git } = smallRepository(t);
-  assert.deepEqual([...testRelated.startedJestTests(['tools/deep.mjs'], git, root).keys()], ['__tests__/starts.test.ts']);
-  const never = () => { throw new Error('nothing to look up'); };
-  assert.equal(testRelated.startedJestTests(['src/app/page.tsx', 'docs/readme.md'], never, root).size, 0);
-  assert.ok(testRelated.startedJestTests(['scripts/accounts-cli.mjs'], realGit).has('__tests__/accounts/accountsCli.test.ts'));
+  assert.deepEqual([...testRelated.startedJestTests(['tools/deep.mjs'], git, root).keys()].sort(), ['__tests__/wrapper.test.ts', '__tests__/starts.test.ts'].sort());
+  assert.deepEqual([...testRelated.startedJestTests(['.github/workflows/verify.yml'], git, root).keys()], ['__tests__/reads.test.ts']);
+  assert.equal(testRelated.startedJestTests(['src/app/page.tsx', 'docs/readme.md'], git, root).size, 0);
+  assert.ok(testRelated.startedJestTests(['scripts/accounts-cli.mjs'], realGit, ROOT, thisRepository).has('__tests__/accounts/accountsCli.test.ts'));
+});
+
+test('a script the branch deleted or renamed still runs the suites that start it by its old path', (t) => {
+  const { root, git } = smallRepository(t);
+  git(['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '--quiet', '-m', 'one']);
+  git(['mv', 'tools/program.mjs', 'tools/renamed.mjs']);
+  rmSync(path.join(root, 'tests/fixtures/preload.mjs'));
+  const removed = testRelated.removedPaths({ base: 'HEAD', git });
+  assert.deepEqual(removed, ['tests/fixtures/preload.mjs', 'tools/program.mjs']);
+  assert.deepEqual(changedPaths({ base: 'HEAD', git }), ['tools/renamed.mjs']);
+  const { run, through } = testRelated.nodeSelection(['tools/renamed.mjs', ...removed], git, root);
+  assert.deepEqual(run, ['tests/helper.test.mjs', 'tests/nobody.test.mjs', 'tests/starts.test.mjs', 'tests/wrapped.test.mjs']);
+  assert.deepEqual(through.get('tests/helper.test.mjs'), ['tests/fixtures/run-program.mjs', 'tools/program.mjs']);
+  assert.ok(testRelated.startedJestTests(removed, git, root).has('__tests__/starts.test.ts'));
 });
 
 test('in this repository a suite that needs a build is named, not started, when a script it starts changed', () => {
   const suite = 'scripts/persona-goal-acceptance/terminal-fixture.test.mjs';
-  const { run, leftOut } = testRelated.nodeSelection(['scripts/persona-goal-acceptance/browser-observer.cjs'], realGit);
+  const { run, leftOut } = selectionHere(['scripts/persona-goal-acceptance/browser-observer.cjs']);
   assert.ok(!run.includes(suite), run.join(', '));
   assert.equal(leftOut.find((item) => item.suite === suite)?.why, 'CI runs "npm run build:mcp" first');
 });
