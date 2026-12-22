@@ -213,9 +213,10 @@ async function fleetKey(create: boolean): Promise<string | null> {
  * that fails is tried again a minute later.
  */
 export async function protectFleetKey(): Promise<FleetSealSource | null> {
-  const state = shared();
+  let state: SealingState;
   let existing: SealKeyFile | null;
   try {
+    state = shared();
     existing = await readFleetFile(KEY_FILE, parseKeyFile);
   } catch (error) {
     log.warn('Could not read Fleet\'s key file', error);
