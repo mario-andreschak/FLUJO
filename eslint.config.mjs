@@ -207,6 +207,12 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/backend/services/fleet/**/*.{js,ts}', 'src/app/api/fleet/**/*.{js,ts}'],
+    rules: {
+      'flujo/fleet-target-from-fixed-origin': 'error',
+    },
+  },
+  {
     files: ['src/app/**/*.{js,ts}', 'src/backend/**/*.{js,ts}', 'src/utils/**/*.{js,ts}'],
     rules: {
       'flujo/json-body-through-helper': 'error',

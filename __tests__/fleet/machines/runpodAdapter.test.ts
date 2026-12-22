@@ -4,7 +4,7 @@ import type { FleetProviderMachineRef } from '@/shared/types/fleet';
 import { installFakeFetch, json, recordingJournal, type FakeRoute } from './fakeHttp';
 
 const account = { accountId: 'acct_1', provider: 'runpod' as const, secret: { apiKey: 'rpa_TESTKEY' } };
-const API = /^https:\/\/api\.runpod\.io/;
+const API = /^https:\/\/api\.runpod\.io\//;
 
 const POD = {
   id: 'h7x2k9pod', name: 'flujo-studio-abcde12345', status: 'RUNNING', dataCenterId: 'EU-RO-1', cost: 0.06,

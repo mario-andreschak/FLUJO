@@ -111,6 +111,38 @@ tester.run('no-node-vm', rules['no-node-vm'], {
   ],
 });
 
+tester.run('fleet-target-from-fixed-origin', rules['fleet-target-from-fixed-origin'], {
+  valid: [
+    "import { urlOn } from '@/backend/services/fleet/targetUrl'; const target = urlOn(origin, `${path}${url.search}`);",
+    "const url = new URL(request.url ?? '/', 'http://listener.invalid');",
+    "const BASE = 'http://relay.invalid'; const path = new URL(value, BASE).pathname;",
+    "const card = new URL('/api/fleet/protocol/card', origin);",
+    'const parsed = new URL(address);',
+    'await fetch(`${origin}/api/fleet/protocol/card`);',
+    'await fetcher(`${RUNPOD_API}/v2/pods/${encodeURIComponent(id)}/logs?tail=${lines}`);',
+    'const host = new URL(`http://${value}`).hostname;',
+    'http.request(`http://${host}:${port}/x`);',
+    'await fetch(`/api/fleet/${id}${suffix}`);',
+    "const address = `${origin}/api`; await fetch(`${address}${path}`);",
+    'await deps.fetcher(urlOn(address, `${PULL_PATH}?id=${id}`).href);',
+    'const label = `${origin}${path}`;',
+  ],
+  invalid: [
+    { code: 'await fetcher(`${origin}${path}`, { method });', errors: [{ messageId: 'pastedOntoOrigin' }] },
+    { code: 'await deps.fetcher(`${address}${path}`);', errors: [{ messageId: 'pastedOntoOrigin' }] },
+    { code: 'const url = new URL(origin + path);', errors: [{ messageId: 'pastedOntoOrigin' }] },
+    { code: 'const target = `${origin}${PULL_PATH}?id=${id}`; await fetch(target);', errors: [{ messageId: 'pastedOntoOrigin' }] },
+    { code: 'http.request(`http://127.0.0.1:${port}${path}`);', errors: [{ messageId: 'pastedOntoOrigin' }] },
+    { code: 'await fetch(`${origin}api/fleet`);', errors: [{ messageId: 'pastedOntoOrigin' }] },
+    { code: 'new Request(`${origin}${path}`);', errors: [{ messageId: 'pastedOntoOrigin' }] },
+    { code: 'const target = new URL(`${url.pathname}${url.search}`, origin);', errors: [{ messageId: 'resolvedAgainstOrigin' }] },
+    { code: 'const url = new URL(value, origin);', errors: [{ messageId: 'resolvedAgainstOrigin' }] },
+    { code: 'const url = new URL(request.url ?? \'/\', `http://${state.host}`);', errors: [{ messageId: 'resolvedAgainstOrigin' }] },
+    { code: "let BASE = 'http://relay.invalid'; const url = new URL(value, BASE);", errors: [{ messageId: 'resolvedAgainstOrigin' }] },
+    { code: "const url = new URL(path, 'http://127.0.0.1:4200');", errors: [{ messageId: 'resolvedAgainstOrigin' }] },
+  ],
+});
+
 tester.run('no-endless-file-copy', rules['no-endless-file-copy'], {
   valid: [
     "import { copyChangingFile } from '@/utils/copyChangingFile'; await copyChangingFile(source, target);",

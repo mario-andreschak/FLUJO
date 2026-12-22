@@ -1,10 +1,12 @@
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
+import { isNativeError } from 'node:util/types';
 import { isPrivateNetworkHost } from './addressKinds';
 import { LONGEST_CALL_MS } from './patientFetch';
 import { PULL_HEADER, PULL_PATH, PULL_WAIT_MS, PullSessions, pieceHeaders } from './pull';
-import { isFleetProtocolPath, UNDELIVERED_MARK } from './wire';
+import { urlOn } from './targetUrl';
+import { fleetProtocolPath, type FleetProtocolPath, UNDELIVERED_MARK } from './wire';
 
 /**
  * The protocol-only listener (docs/features/fleet.md, "Routes between machines"): a small HTTP server that answers
@@ -24,37 +26,41 @@ const HOP_BY_HOP = new Set([
   'transfer-encoding', 'upgrade', 'host', 'expect',
 ]);
 
+/** An HTTP header name (RFC 9110 token) that is not also a name objects inherit, such as `__proto__`. */
+const HEADER_TOKEN = /^[!#$%&'*+.^_`|~0-9a-z-]+$/;
+const INHERITED_NAMES = new Set(Object.getOwnPropertyNames(Object.prototype).map(name => name.toLowerCase()));
+
+/**
+ * The headers in `source` that may pass, lower-cased, as name and value pairs. Names come out of the list only after
+ * they are checked, and records are built from the pairs with `Object.fromEntries`, so no header name can reach an
+ * object's prototype or carry anything but a header name.
+ */
+function passingHeaders(source: http.IncomingHttpHeaders, passes: (name: string) => boolean): Array<[string, string | string[]]> {
+  const pairs: Array<[string, string | string[]]> = [];
+  for (const [rawName, value] of Object.entries(source)) {
+    const name = rawName.toLowerCase();
+    if (value === undefined || !HEADER_TOKEN.test(name) || INHERITED_NAMES.has(name) || HOP_BY_HOP.has(name) || !passes(name)) continue;
+    pairs.push([name, value]);
+  }
+  return pairs;
+}
+
 /** Headers from outside that never reach FLUJO: hop-by-hop, forwarding claims and FLUJO's own internal pass. */
-function forwardedRequestHeaders(source: http.IncomingHttpHeaders, upstreamHost: string): http.OutgoingHttpHeaders {
-  const headers: http.OutgoingHttpHeaders = {};
-  for (const [name, value] of Object.entries(source)) {
-    if (value === undefined) continue;
-    const lower = name.toLowerCase();
-    if (HOP_BY_HOP.has(lower) || lower === 'forwarded' || lower === 'x-real-ip' || lower.startsWith('x-forwarded-')
-      || lower === 'x-flujo-fleet-internal' || lower === PULL_HEADER || lower.startsWith('x-flujo-owner')
-      || lower.startsWith('cf-') || lower === 'cookie' || lower === 'authorization') continue;
-    headers[lower] = value;
-  }
-  headers.host = upstreamHost;
-  return headers;
+export function forwardedRequestHeaders(source: http.IncomingHttpHeaders, upstreamHost: string): http.OutgoingHttpHeaders {
+  const pairs = passingHeaders(source, name => !(name === 'forwarded' || name === 'x-real-ip' || name.startsWith('x-forwarded-')
+    || name === 'x-flujo-fleet-internal' || name === PULL_HEADER || name.startsWith('x-flujo-owner')
+    || name.startsWith('cf-') || name === 'cookie' || name === 'authorization'));
+  return { ...Object.fromEntries(pairs), host: upstreamHost };
 }
 
-function answerHeaders(source: http.IncomingHttpHeaders): Record<string, string | string[]> {
-  const headers: Record<string, string | string[]> = {};
-  for (const [name, value] of Object.entries(source)) {
-    if (value === undefined || HOP_BY_HOP.has(name.toLowerCase())) continue;
-    headers[name] = value;
-  }
-  return headers;
+/** The answer's headers for `writeHead`, as Node's flat list of names and values. */
+export function answerHeaders(source: http.IncomingHttpHeaders): string[] {
+  return passingHeaders(source, () => true).flatMap(([name, value]) => (Array.isArray(value) ? value.flatMap(item => [name, item]) : [name, value]));
 }
 
-function headRecord(source: http.IncomingHttpHeaders): Record<string, string> {
-  const record: Record<string, string> = {};
-  for (const [name, value] of Object.entries(source)) {
-    if (value === undefined || HOP_BY_HOP.has(name.toLowerCase()) || name.toLowerCase() === 'content-length') continue;
-    record[name] = Array.isArray(value) ? value.join('\n') : value;
-  }
-  return record;
+export function headRecord(source: http.IncomingHttpHeaders): Record<string, string> {
+  const pairs = passingHeaders(source, name => name !== 'content-length');
+  return Object.fromEntries(pairs.map(([name, value]) => [name, Array.isArray(value) ? value.join('\n') : value]));
 }
 
 function plain(response: http.ServerResponse, status: number, message: string, extra: Record<string, string> = {}): void {
@@ -111,7 +117,10 @@ export interface ProtocolListenerOptions {
   ports: readonly number[];
   /** This FLUJO's own loopback origin, read on every request (it can move when FLUJO restarts on another port). */
   origin: () => string;
+  /** The listener itself stopped working. */
   onError?: (error: Error) => void;
+  /** One call failed on this computer; its caller got a plain message without the details. */
+  onCallFailed?: (error: Error) => void;
 }
 
 export interface ProtocolListener {
@@ -123,6 +132,10 @@ export interface ProtocolListener {
 }
 
 const PROBE_MS = 1_000;
+/** What a caller on another computer learns when this FLUJO fails; the reason goes to `onCallFailed` on this computer. */
+const DID_NOT_ANSWER = 'FLUJO on this computer did not answer.';
+const STOPPED_ANSWERING = 'FLUJO on this computer stopped answering partway.';
+const COULD_NOT_ANSWER = 'FLUJO on this computer could not answer this call.';
 
 /**
  * Whether another program already answers on 127.0.0.1:`port` (on loopback or on every address). Binding next to it
@@ -158,12 +171,20 @@ function listen(server: http.Server, port: number, host: string): Promise<number
   });
 }
 
+interface ForwardContext {
+  origin: string;
+  pulls: PullSessions;
+  pulled: boolean;
+  onFailed: (error: Error) => void;
+}
+
 /**
  * Hands the call to this FLUJO. A pulled answer is handed out as raw pieces that the caller puts back together, so it
  * is asked for uncompressed: the caller's fetch never sees the compression to undo it.
  */
-function forward(request: http.IncomingMessage, response: http.ServerResponse, url: URL, origin: string, pulls: PullSessions, pulled: boolean): void {
-  const target = new URL(`${url.pathname}${url.search}`, origin);
+function forward(request: http.IncomingMessage, response: http.ServerResponse, path: FleetProtocolPath, search: string, context: ForwardContext): void {
+  const { origin, pulls, pulled, onFailed } = context;
+  const target = urlOn(origin, `${path}${search}`);
   const headers = forwardedRequestHeaders(request.headers, target.host);
   if (pulled) headers['accept-encoding'] = 'identity';
   const upstream = http.request(target, {
@@ -172,7 +193,12 @@ function forward(request: http.IncomingMessage, response: http.ServerResponse, u
     timeout: UPSTREAM_QUIET_MS,
   });
   let pullId: string | undefined;
-  const stop = () => upstream.destroy();
+  let callerLeft = false;
+  const stop = () => {
+    callerLeft = true;
+    upstream.destroy();
+  };
+  const failed = (error: Error) => { if (!callerLeft) onFailed(error); };
   response.on('close', () => { if (!pullId && !response.writableFinished) stop(); });
   upstream.on('timeout', () => upstream.destroy(new Error('FLUJO took too long to start answering.')));
   if (pulled) {
@@ -193,17 +219,24 @@ function forward(request: http.IncomingMessage, response: http.ServerResponse, u
         if (!pulls.data(id, chunk, () => answer.resume())) answer.pause();
       });
       answer.on('end', () => pulls.end(id));
-      answer.on('error', error => pulls.end(id, error.message));
+      answer.on('error', error => {
+        failed(error);
+        pulls.end(id, STOPPED_ANSWERING);
+      });
       return;
     }
     response.writeHead(answer.statusCode ?? 502, answer.statusMessage, answerHeaders(answer.headers));
     response.flushHeaders();
     answer.pipe(response);
-    answer.on('error', () => response.destroy());
+    answer.on('error', error => {
+      failed(error);
+      response.destroy();
+    });
   });
   upstream.on('error', error => {
-    if (pullId) pulls.end(pullId, `FLUJO on this computer did not answer: ${error.message}`);
-    else plain(response, 502, `FLUJO on this computer did not answer: ${error.message}`, neverReachedFlujo(error) ? { [UNDELIVERED_MARK]: '1' } : {});
+    failed(error);
+    if (pullId) pulls.end(pullId, DID_NOT_ANSWER);
+    else plain(response, 502, DID_NOT_ANSWER, neverReachedFlujo(error) ? { [UNDELIVERED_MARK]: '1' } : {});
   });
   request.pipe(upstream);
 }
@@ -230,6 +263,7 @@ async function answerPoll(response: http.ServerResponse, url: URL, pulls: PullSe
 /** Starts the listener on the first free port of `ports` (or any free port). */
 export async function startProtocolListener(options: ProtocolListenerOptions): Promise<ProtocolListener> {
   const pulls = new PullSessions();
+  const reportError = (error: unknown) => options.onCallFailed?.(isNativeError(error) ? error : new Error(String(error)));
   const server = http.createServer((request, response) => {
     request.socket.setNoDelay(true);
     let url: URL;
@@ -240,10 +274,14 @@ export async function startProtocolListener(options: ProtocolListenerOptions): P
       return;
     }
     if (url.pathname === PULL_PATH && request.method === 'GET') {
-      void answerPoll(response, url, pulls).catch(error => plain(response, 500, error instanceof Error ? error.message : String(error)));
+      void answerPoll(response, url, pulls).catch(error => {
+        reportError(error);
+        plain(response, 500, COULD_NOT_ANSWER);
+      });
       return;
     }
-    if (!isFleetProtocolPath(url.pathname) || !FORWARDED_METHODS.has(request.method ?? '')) {
+    const path = fleetProtocolPath(url.pathname);
+    if (!path || !FORWARDED_METHODS.has(request.method ?? '')) {
       plain(response, 404, 'Only FLUJO fleet calls are answered here.');
       return;
     }
@@ -251,10 +289,11 @@ export async function startProtocolListener(options: ProtocolListenerOptions): P
     try {
       origin = options.origin();
     } catch (error) {
-      plain(response, 502, error instanceof Error ? error.message : String(error));
+      reportError(error);
+      plain(response, 502, DID_NOT_ANSWER);
       return;
     }
-    forward(request, response, url, origin, pulls, request.headers[PULL_HEADER] === '1');
+    forward(request, response, path, url.search, { origin, pulls, pulled: request.headers[PULL_HEADER] === '1', onFailed: reportError });
   });
   server.requestTimeout = REQUEST_ARRIVES_MS;
   server.headersTimeout = 60_000;

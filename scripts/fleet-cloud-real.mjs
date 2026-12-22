@@ -30,10 +30,11 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { closeSharingNoticeWhenShown, freePort, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
+import { oneLine, pathOn } from './fleet-proof.mjs';
 import { seedCredentials } from './harness-eval/run.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const VERSION = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+const VERSION = releaseVersion(JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
 const IMAGE_REPO = 'mario-andreschak/flujo';
 const OWNER_WRITE = { 'content-type': 'application/json', 'x-flujo-owner-action': '1' };
 const WORKSPACE = 'default-workspace';
@@ -71,6 +72,22 @@ checked for leftovers; a refreshed Codex login goes back to ~/.codex/auth.json; 
 
 // ---------- options, state, logging ----------
 
+/** A release version such as 3.51.2, the only thing package.json may add to the image address at ghcr.io. */
+function releaseVersion(value) {
+  if (typeof value !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(value)) throw new Error(`package.json has no release version (${String(value).slice(0, 40)})`);
+  return value;
+}
+
+/** A port on this computer; L is only ever called at 127.0.0.1. */
+function localPort(value) {
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error(`${String(value).slice(0, 40)} is not a port`);
+  return port;
+}
+
+/** A proof file name made only of letters, digits, '.', '_' and '-', so a name from an answer stays inside --out. */
+const proofName = (name) => String(name).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[.-]+/, '').slice(0, 120) || 'unnamed';
+
 function parseOptions(argv) {
   const [command, ...rest] = argv;
   const options = { command };
@@ -96,7 +113,7 @@ class Check {
   }
 
   async log(line) {
-    const text = `${new Date().toISOString()}  ${line}`;
+    const text = `${new Date().toISOString()}  ${oneLine(line)}`;
     console.log(text);
     await appendFile(this.logFile, `${text}\n`);
   }
@@ -119,15 +136,16 @@ class Check {
   }
 
   async keep(file, value) {
-    await writeFile(path.join(this.out, file), typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+    await writeFile(path.join(this.out, proofName(file)), typeof value === 'string' ? value : JSON.stringify(value, null, 2));
   }
 }
 
 // ---------- HTTP ----------
 
 /** One call to L. Writes carry the owner mark; node:http waits as long as asked (fetch gives up after 5 minutes). */
-function call(port, pathname, { method = 'GET', body, timeoutMs = 120_000, headers = {} } = {}) {
-  const url = new URL(pathname, `http://127.0.0.1:${port}`);
+function call(lPort, pathname, { method = 'GET', body, timeoutMs = 120_000, headers = {} } = {}) {
+  const port = localPort(lPort);
+  const url = new URL(pathOn('L', pathname), 'http://l.invalid');
   if (!url.searchParams.has('workspace')) url.searchParams.set('workspace', WORKSPACE);
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
@@ -158,7 +176,8 @@ const problemText = (answer) => {
 };
 
 /** Follows L's live fleet events and keeps every one (machine steps, actions, problems) in events.jsonl. */
-function followEvents(port, file) {
+function followEvents(lPort, file) {
+  const port = localPort(lPort);
   let stopped = false;
   let request;
   let after;
@@ -182,7 +201,7 @@ function followEvents(port, file) {
                 if (event.id) after = event.id;
                 void appendFile(file, `${JSON.stringify(event)}\n`);
                 if (event.kind === 'machine.step' || event.problem) {
-                  console.log(`  event ${event.kind}${event.step ? ` [${event.step}]` : ''}: ${event.text ?? event.message ?? ''}${event.problem ? `  PROBLEM ${event.problem.code}: ${event.problem.message}` : ''}`);
+                  console.log(oneLine(`  event ${event.kind}${event.step ? ` [${event.step}]` : ''}: ${event.text ?? event.message ?? ''}${event.problem ? `  PROBLEM ${event.problem.code}: ${event.problem.message}` : ''}`));
                 }
               } catch { /* a keepalive or a partial frame */ }
             }
@@ -213,13 +232,16 @@ async function imageExists() {
   return { exists: response.status === 200, status: response.status, digest: response.headers.get('docker-content-digest') ?? undefined };
 }
 
+/** The RunPod API key from --runpod-key-file; the file may hold that key and nothing else. */
 function runpodKey(options) {
   if (!options['runpod-key-file']) throw new Error('--runpod-key-file is required');
-  return readFileSync(path.resolve(options['runpod-key-file']), 'utf8').trim();
+  const key = readFileSync(path.resolve(options['runpod-key-file']), 'utf8').trim();
+  if (!/^[A-Za-z0-9_-]{16,256}$/.test(key)) throw new Error('--runpod-key-file does not hold one RunPod API key (letters, digits, "_" and "-" only)');
+  return key;
 }
 
 async function runpod(options, method, route, body) {
-  const response = await fetch(`${RUNPOD_API}${route}`, {
+  const response = await fetch(`${RUNPOD_API}${pathOn('RunPod', route)}`, {
     method, signal: AbortSignal.timeout(60_000),
     headers: { authorization: `Bearer ${runpodKey(options)}`, accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -464,7 +486,7 @@ async function makeMachines(check, options) {
   await check.time('makeMachines', started);
 
   for (const [key, machine] of Object.entries(state.machines ?? {})) {
-    const resources = await call(port, `/api/fleet/machines/${machine.machineId}/resources`, { timeoutMs: 300_000 });
+    const resources = await call(port, `/api/fleet/machines/${encodeURIComponent(machine.machineId)}/resources`, { timeoutMs: 300_000 });
     const names = (resources.json?.models ?? []).map((model) => model.displayName || model.name);
     await check.keep(`resources-${key}.json`, resources.json ?? resources.text);
     const expected = key === 'runpod' ? CLAUDE_DISPLAY : undefined;
@@ -737,7 +759,7 @@ async function teamsApi(check, options) {
     const { swarms } = await teamsOnMachines(port, state);
     if (swarms.some((swarm) => swarm.machineId === machine.machineId)) continue;
     const [lead, builder, reviewer] = plan.names;
-    const started = await call(port, `/api/fleet/machines/${machine.machineId}/teams`, {
+    const started = await call(port, `/api/fleet/machines/${encodeURIComponent(machine.machineId)}/teams`, {
       method: 'POST', timeoutMs: 300_000,
       body: { goal: plan.goal, members: [{ name: lead, role: 'lead', model: plan.model }, { name: builder, role: 'builder', model: plan.model }, { name: reviewer, role: 'reviewer', model: plan.model }] },
     });
@@ -755,7 +777,7 @@ async function collectTeams(check) {
   const { swarms } = await teamsOnMachines(state.port, state);
   const collected = [];
   for (const swarm of swarms) {
-    const team = await call(state.port, `/api/fleet/machines/${swarm.machineId}/teams/${encodeURIComponent(swarm.swarmId)}`, { timeoutMs: 300_000 });
+    const team = await call(state.port, `/api/fleet/machines/${encodeURIComponent(swarm.machineId)}/teams/${encodeURIComponent(swarm.swarmId)}`, { timeoutMs: 300_000 });
     const machine = Object.values(state.machines ?? {}).find((entry) => entry.machineId === swarm.machineId);
     const view = team.json?.team;
     collected.push({ machine: machine?.name, machineId: swarm.machineId, teamId: swarm.swarmId, status: view?.status, members: view?.members?.map((member) => ({ name: member.name, role: member.role, model: member.model, state: member.state, lastError: member.lastError })), tasks: view?.tasks?.map((task) => ({ title: task.title, state: task.state ?? task.status, owner: task.owner })), result: view?.result });
@@ -872,9 +894,9 @@ async function cleanup(check, options) {
     for (const key of ['runpod', 'modal']) {
       const machine = state.machines?.[key];
       if (!machine || machine.deleted) continue;
-      const slept = await call(port, `/api/fleet/machines/${machine.machineId}/actions`, { method: 'POST', body: { action: 'sleep' }, timeoutMs: 25 * 60_000 }).catch((error) => ({ status: 0, text: error.message, json: undefined }));
+      const slept = await call(port, `/api/fleet/machines/${encodeURIComponent(machine.machineId)}/actions`, { method: 'POST', body: { action: 'sleep' }, timeoutMs: 25 * 60_000 }).catch((error) => ({ status: 0, text: error.message, json: undefined }));
       await check.result(`${machine.name} goes to sleep through Fleet`, slept.status < 300 && slept.status > 0, slept.status < 300 ? JSON.stringify(slept.json).slice(0, 300) : problemText(slept));
-      const deleted = await call(port, `/api/fleet/machines/${machine.machineId}/actions`, { method: 'POST', body: { action: 'delete' }, timeoutMs: 25 * 60_000 }).catch((error) => ({ status: 0, text: error.message, json: undefined }));
+      const deleted = await call(port, `/api/fleet/machines/${encodeURIComponent(machine.machineId)}/actions`, { method: 'POST', body: { action: 'delete' }, timeoutMs: 25 * 60_000 }).catch((error) => ({ status: 0, text: error.message, json: undefined }));
       const ok = deleted.status < 300 && deleted.status > 0;
       await check.result(`${machine.name} is deleted through Fleet`, ok, ok ? JSON.stringify(deleted.json).slice(0, 300) : problemText(deleted));
       if (ok) machine.deleted = true;
@@ -961,7 +983,7 @@ function costs(check) {
 
 async function status(check) {
   console.log(JSON.stringify({ ...check.state, results: undefined }, null, 2));
-  for (const result of check.state.results ?? []) console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}  ${result.detail}`);
+  for (const result of check.state.results ?? []) console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${oneLine(result.name)}  ${oneLine(result.detail)}`);
 }
 
 export async function main(argv = process.argv.slice(2)) {
