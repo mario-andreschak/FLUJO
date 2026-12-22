@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
-  buildFleetInviteLink, FLEET_MACHINE_STORAGES, FLEET_PROVIDERS, fleetActionLimitMs, type FleetCopyRequest, type FleetCostHint,
+  buildFleetInviteLink, FLEET_MACHINE_STORAGES, FLEET_PROVIDERS, fleetActionLimitMs, type FleetCopyRequest, type FleetCopyResultItem,
+  type FleetCostHint,
   type FleetCreateMachineRequest, type FleetCreateMachineResult, type FleetCreationState, type FleetCreationStep, type FleetErrorCode,
   type FleetLinkRecord, type FleetMachineAction, type FleetMachineActionResult, type FleetMachineCard, type FleetMachineCreationView,
   type FleetMachineSize, type FleetMachineState, type FleetMachinesInfo, type FleetMachineStorage, type FleetPowerMode, type FleetProblem,
@@ -44,6 +45,8 @@ const STATUS_CHECK_MS = 20_000;
 const NO_FLEET_GRACE_MS = 90_000;
 const JOIN_WAIT_MS = 3 * 60_000;
 const JOIN_RETRY_MS = 5_000;
+const COPY_WAIT_MS = 3 * 60_000;
+const COPY_RETRY_MS = 2_000;
 const CARD_PATH = '/api/fleet/protocol/card';
 const DEFAULT_IDLE_MINUTES = 30;
 
@@ -394,21 +397,44 @@ export async function waitForCard(address: string, timeoutMs: number, options: {
 
 // ---------- Copying chosen items (copy.ts, #1887) ----------
 
-/** copy.ts reaches machines through `fleetFetch`, which wakes machines through this module, so it is loaded when used. */
-async function copyChosen(record: CreationRecord, machineId: string): Promise<FleetProblem | undefined> {
-  if (!record.copy) return undefined;
-  try {
-    const { copyToMachine } = await import('./copy');
-    const result = await copyToMachine(machineId, record.copy);
-    const failed = result.results.filter((item) => !item.ok);
+/**
+ * Copies the chosen items to a new machine. Its provider's proxy can stop serving it for a moment right after the link
+ * (RunPod's answered 404 there), so items that never reached it are sent again until `until`, as the link is; any other
+ * refusal counts at once. copy.ts reaches machines through `fleetFetch`, which wakes machines through this module, so
+ * it is loaded when used.
+ */
+export async function copyToNewMachine(copy: FleetCopyRequest, machineId: string, until: number, signal: AbortSignal): Promise<FleetProblem | undefined> {
+  const { copyToMachine } = await import('./copy');
+  const refused: FleetCopyResultItem[] = [];
+  let total: number | undefined;
+  let request = copy;
+  for (;;) {
+    const again = Date.now() + COPY_RETRY_MS <= until;
+    let results: FleetCopyResultItem[];
+    try {
+      results = (await copyToMachine(machineId, request)).results;
+    } catch (error) {
+      const problem = problemFrom(error);
+      if (problem.code === 'PEER_UNREACHABLE' && again) {
+        await waitFor(COPY_RETRY_MS, signal);
+        continue;
+      }
+      return fleetProblem('COPY_PARTIAL', 'The machine is ready, but copying the chosen items failed.', { detail: `${problem.message} ${problem.detail ?? ''}`.trim(), action: 'Copy them again from the machine\'s page.' });
+    }
+    total ??= results.length;
+    const unreached = results.filter((item) => !item.ok && item.problem?.code === 'PEER_UNREACHABLE');
+    refused.push(...results.filter((item) => !item.ok && item.problem?.code !== 'PEER_UNREACHABLE'));
+    if (unreached.length > 0 && again) {
+      request = { ...request, items: unreached.map((item) => item.item) };
+      await waitFor(COPY_RETRY_MS, signal);
+      continue;
+    }
+    const failed = [...refused, ...unreached];
     if (failed.length === 0) return undefined;
-    return fleetProblem('COPY_PARTIAL', `${failed.length} of ${result.results.length} items were not copied.`, {
+    return fleetProblem('COPY_PARTIAL', `${failed.length} of ${total} items were not copied.`, {
       detail: failed.map((item) => `${item.item.kind} ${item.item.id}: ${item.problem?.message ?? 'not copied'}`).join('\n'),
       action: 'Open the machine and copy the missing items again.',
     });
-  } catch (error) {
-    const problem = problemFrom(error);
-    return fleetProblem('COPY_PARTIAL', 'The machine is ready, but copying the chosen items failed.', { detail: `${problem.message} ${problem.detail ?? ''}`.trim(), action: 'Copy them again from the machine\'s page.' });
   }
 }
 
@@ -533,7 +559,7 @@ async function runCreation(creationId: string, resumed: { ref: FleetProviderMach
     let copyProblem: FleetProblem | undefined;
     if (record.copy && record.machineId) {
       await setStep('copy', 'Copying the chosen items to the new machine.');
-      copyProblem = await copyChosen(record, record.machineId);
+      copyProblem = await copyToNewMachine(record.copy, record.machineId, Date.now() + COPY_WAIT_MS, signal);
       if (copyProblem) stepEvent(record, 'copy', copyProblem.message, { problem: copyProblem, machineId: record.machineId });
     }
     record = await changeCreation(creationId, (value) => ({ ...value, state: 'done', step: 'done', ...(copyProblem ? { problem: copyProblem } : {}) }));
