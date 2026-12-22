@@ -148,15 +148,17 @@ it('keeps at most one waiting run per GiB of memory, releasing the least recentl
   await cancelClientToolTurn([]);
 });
 
+const shutdownHookOfThisFilesModule = () => process.listeners('exit')
+  .filter(listener => /FLUJO is shutting down/.test(String(listener)))
+  .at(-1);
+
 it('FLUJO shutting down releases every waiting run', async () => {
-  const before = new Set(process.listeners('exit'));
   let runSignal!: AbortSignal;
   await start(async (relay, hooks) => {
     runSignal = hooks.signal;
     return done(textOf(await relay.call({ name: 'a', arguments: '{}' }, hooks.signal)));
   });
-  const exitHook = process.listeners('exit').find(listener => !before.has(listener))
-    ?? process.listeners('exit').find(listener => /FLUJO is shutting down/.test(String(listener)));
+  const exitHook = shutdownHookOfThisFilesModule();
   expect(exitHook).toBeDefined();
   (exitHook as () => void)();
   expect(runSignal.aborted).toBe(true);
