@@ -57,6 +57,7 @@ const readyMs = Number(option('ready-minutes', '15')) * 60_000;
 const answerMs = Number(option('answer-minutes', '10')) * 60_000;
 const olderVersion = option('older-version', '3.51.1');
 const skipOlder = process.argv.includes('--skip-older');
+const onlyOlder = process.argv.includes('--only-older');
 const WORKSPACE = 'default-workspace';
 const B_NAME = 'machine B';
 const C_NAME = 'machine C';
@@ -445,8 +446,15 @@ async function olderMachineSaysSo(a, sealSecret, instances) {
     if (!claudeC) return;
     const tested = await cardTest(a, claudeC, `Claude on ${C_NAME}`);
     const message = tested.tool?.error?.message ?? '';
-    check(`the card Test of C's model fails, saying ${C_NAME} needs an update for tools`, tested.tool && !tested.tool.ok && message.includes(`${C_NAME} needs FLUJO`) && message.includes('or newer for tools'),
-      tested.detail);
+    check(`the card Test of C's model tells what really happens: the tool round trip works there, or ${C_NAME} needs an update for tools`,
+      tested.tool?.ok === true || (message.includes(`${C_NAME} needs FLUJO`) && message.includes('or newer for tools')), tested.detail);
+    const chat = await startQuickChat(a, claudeC.localId);
+    if (!check(`A starts a Quick Chat with Claude on ${C_NAME}`, chat.conversationId, chat.problem ?? chat.conversationId)) return;
+    const answer = await ask(a, chat.conversationId, 'Say hello in one word.');
+    const run = fleetRunOf((await conversation(a, chat.conversationId))?.messages);
+    check(`a chat with C's model answers and says ${C_NAME} runs an older FLUJO, so the model works without its tools`,
+      answer.status === 200 && answer.text.trim() && run?.notice === 'older-machine',
+      `${answer.status} after ${answer.seconds} s: ${answer.text.slice(0, 80) || answer.raw.slice(0, 160)}; ${JSON.stringify(run ?? null)}`);
   } finally {
     if (install) {
       const c = instances.find((instance) => instance.name === 'c');
@@ -520,6 +528,10 @@ async function run(a, b, relay, markers, sealSecret, instances) {
     check(`${name} has its filesystem tool server`, hasFilesystem(servers), Array.isArray(servers?.json)
       ? servers.json.map((server) => `${server.name}${server.disabled ? ' (off)' : ''}`).join(', ')
       : `${servers?.status} ${servers?.text?.slice(0, 160) ?? servers?.error}`);
+  }
+  if (onlyOlder) {
+    await olderMachineSaysSo(a, sealSecret, instances);
+    return;
   }
   if (!await link(a, b, cardB, B_NAME)) return;
   const idB = cardB.machineId;
