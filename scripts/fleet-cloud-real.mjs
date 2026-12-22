@@ -478,10 +478,9 @@ const JS_GOAL = [
   'remove accents (é -> e, ü -> u), turn every run of characters other than a-z and 0-9 into a single "-", and drop "-" at the start and end',
   '(so slugify("  Héllo, Wörld!  ") === "hello-world" and slugify("") === ""), and `slugify.test.js` with at least 6 cases using Node\'s built-in test runner',
   '(`node:test` and `node:assert/strict`).',
-  'Members on an API model have no shell, so the tests run as a verification gate: the lead assigns the builder\'s task with verificationPolicy',
-  '{mode:"objective"} and the gate {id:"tests", command:"$node", args:["--test","slugify.test.js"], adapter:"exit-code", scope:"development"},',
-  'and the reviewer runs factory_verification {action:"run", candidateId, gateId:"tests"} and accepts only when that gate passes.',
-  'The lead\'s final answer must contain the full text of both files and the result of the test gate.',
+  'The members run on an API model and have no shell, and a FLUJO team cannot run a verification gate, so nobody runs the tests:',
+  'keep the job review-only. The reviewer reads both files, traces every test case through slugify.js by hand, and accepts only when every case holds.',
+  'The lead\'s final answer must contain the full text of both files and the reviewer\'s verdict, saying the tests were traced by hand, not run.',
 ].join(' ');
 
 const PY_GOAL = [
