@@ -12,6 +12,32 @@ import { isPersonaOwnedConversationState } from '@/backend/execution/flow/person
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { contentDisposition } from '@/shared/contentDisposition';
 
+const ACTIVE_DOCUMENT_MIMES = new Set([
+  'text/html',
+  'application/xhtml+xml',
+  'image/svg+xml',
+  'text/xml',
+  'application/xml',
+  'text/xsl',
+  'application/xslt+xml',
+  'text/javascript',
+  'application/javascript',
+  'text/ecmascript',
+  'application/ecmascript',
+  'application/x-shockwave-flash',
+  'multipart/x-mixed-replace',
+  'message/rfc822',
+  'application/x-msdownload',
+]);
+
+function dispositionModeForMimeType(mimeType: string): 'inline' | 'attachment' {
+  const essence = mimeType.split(';', 1)[0].trim().toLowerCase();
+  if (ACTIVE_DOCUMENT_MIMES.has(essence) || essence.endsWith('+xml')) {
+    return 'attachment';
+  }
+  return 'inline';
+}
+
 /**
  * Browser-facing payload endpoint for persisted model/tool media.
  *
@@ -65,15 +91,21 @@ async function GET_handler(
           headers: { 'Content-Range': `bytes */${ranged.total}` },
         });
       }
+      const rangedMimeType = ranged.entry.mimeType ?? 'application/octet-stream';
       return new NextResponse(Uint8Array.from(ranged.data), {
         status: 206,
         headers: {
-          'Content-Type': ranged.entry.mimeType ?? 'application/octet-stream',
+          'Content-Type': rangedMimeType,
           'Content-Length': String(ranged.data.byteLength),
           'Content-Range': `bytes ${ranged.start}-${ranged.end}/${ranged.total}`,
           'Accept-Ranges': 'bytes',
           'Cache-Control': 'private, max-age=31536000, immutable',
-          'Content-Disposition': contentDisposition('inline', ranged.entry.name ?? ranged.entry.id),
+          'Content-Security-Policy': 'sandbox',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Disposition': contentDisposition(
+            dispositionModeForMimeType(rangedMimeType),
+            ranged.entry.name ?? ranged.entry.id,
+          ),
         },
       });
     }
@@ -93,13 +125,19 @@ async function GET_handler(
     const body = 'blob' in content && content.blob
       ? Buffer.from(content.blob, 'base64')
       : Buffer.from(('text' in content && content.text) || '', 'utf8');
+    const effectiveMimeType = content.mimeType ?? read.entry.mimeType ?? 'application/octet-stream';
     return new NextResponse(body, {
       headers: {
-        'Content-Type': content.mimeType ?? read.entry.mimeType ?? 'application/octet-stream',
+        'Content-Type': effectiveMimeType,
         'Content-Length': String(body.byteLength),
         'Accept-Ranges': 'bytes',
         'Cache-Control': 'private, max-age=31536000, immutable',
-        'Content-Disposition': contentDisposition('inline', read.entry.name ?? read.entry.id),
+        'Content-Security-Policy': 'sandbox',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Disposition': contentDisposition(
+          dispositionModeForMimeType(effectiveMimeType),
+          read.entry.name ?? read.entry.id,
+        ),
       },
     });
   } catch (error) {

@@ -1,6 +1,7 @@
 // Saving, renaming and deleting an MCP server config, and bringing its live connection in line with the change.
 import { resolveEnvForSave, resolveHeadersForSave, resolveOAuthSecretForSave } from './serverConfigSave';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
+import { assertHostAccess, HostAccessRequiredError } from '../accounts/hostAccess';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
@@ -141,6 +142,26 @@ export async function updateServerConfig(
   return updatedConfig;
 }
 
+function requiresLocalHostAccess(config: MCPServerConfig | undefined): boolean {
+  return Boolean(config && config.transport === 'stdio' && !config.isolation);
+}
+
+async function checkConfigHostAccess(
+  existing: MCPServerConfig | undefined,
+  next?: MCPServerConfig,
+): Promise<MCPServiceResponse | null> {
+  if (!requiresLocalHostAccess(existing) && !requiresLocalHostAccess(next)) return null;
+  try {
+    await assertHostAccess('local-mcp-server');
+    return null;
+  } catch (error) {
+    if (error instanceof HostAccessRequiredError) {
+      return { success: false, error: error.message, errorType: error.code, statusCode: error.status };
+    }
+    throw error;
+  }
+}
+
 type SavedUpdate = { config: MCPServerConfig; updatedConfig: MCPServerConfig; isRename: boolean; effectiveRootsChanged: boolean };
 
 /** Read the app list, apply this update and save it, all in one turn so no other save is lost. */
@@ -162,7 +183,8 @@ async function saveUpdate(
   }
 
   const configs = configsResult;
-  let config = configs.find((c) => c.name === serverName);
+  const existing = configs.find((c) => c.name === serverName);
+  let config = existing;
   if (options.createOnly && config) {
     return { success: false, error: `Server "${serverName}" already exists`, statusCode: 409 };
   }
@@ -207,7 +229,6 @@ async function saveUpdate(
       _installCommand: '',
       rootPath: "",
     };
-    configs.push(created);
     config = created;
   } else if (!config) {
     log.warn(`updateServerConfig: Server ${serverName} not found`);
@@ -223,6 +244,8 @@ async function saveUpdate(
     ? hasStoredSecretHeaders(existingHeaders)
     : hasMaskedStoredHeaders(incomingHeaders, existingHeaders);
   const nextDestination = { ...config, ...updates };
+  const hostDenied = await checkConfigHostAccess(existing, nextDestination as MCPServerConfig);
+  if (hostDenied) return hostDenied;
   if (
     reusesSavedHeaders &&
     (usesMcpHttpHeaders(config) || usesMcpHttpHeaders(nextDestination)) &&
@@ -376,6 +399,12 @@ export async function handleConnectionStateChange(
 export async function removeServerConfig(host: ServerConfigUpdateHost, serverName: string): Promise<MCPServiceResponse> {
   log.debug(`deleteServerConfig: Entering method for server ${serverName}`);
 
+  const preflightConfigs = await host.loadServerConfigs();
+  if (Array.isArray(preflightConfigs)) {
+    const hostDenied = await checkConfigHostAccess(preflightConfigs.find((c) => c.name === serverName));
+    if (hostDenied) return hostDenied;
+  }
+
   // First disconnect if connected
   if (host.clients().has(serverName)) {
     log.info(
@@ -396,6 +425,10 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
     if (index === -1) {
       log.warn(`deleteServerConfig: Server ${serverName} not found in configs`);
       return { saveResult: { success: false, error: `Server ${serverName} not found` }, removed: undefined };
+    }
+    const hostDenied = await checkConfigHostAccess(configs[index]);
+    if (hostDenied) {
+      return { saveResult: hostDenied, removed: undefined };
     }
     const [removed] = configs.splice(index, 1);
     log.debug(`deleteServerConfig: Saving updated configs after deleting ${serverName}`);

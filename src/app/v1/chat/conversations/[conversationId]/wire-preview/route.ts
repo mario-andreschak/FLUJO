@@ -166,6 +166,9 @@ async function POST_handler(
   const { conversationId } = await params;
   const jsonBody = await readJsonBody(request);
   if (!jsonBody.ok) return jsonBody.response;
+  if (!jsonBody.value || typeof jsonBody.value !== 'object' || Array.isArray(jsonBody.value)) {
+    return jsonNoStore({ error: 'Invalid request body' }, 400);
+  }
   const body: { nodeId?: unknown; targetConversationId?: unknown } = jsonBody.value;
 
   const nodeId = typeof body.nodeId === 'string' ? body.nodeId.trim() : '';

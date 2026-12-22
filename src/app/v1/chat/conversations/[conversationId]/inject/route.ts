@@ -62,6 +62,9 @@ async function POST_handler(
 
   const jsonBody = await readJsonBody(request);
   if (!jsonBody.ok) return jsonBody.response;
+  if (!jsonBody.value || typeof jsonBody.value !== 'object' || Array.isArray(jsonBody.value)) {
+    return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+  }
   const body: { content?: string; id?: string } = jsonBody.value;
 
   const content = typeof body.content === 'string' ? body.content : '';

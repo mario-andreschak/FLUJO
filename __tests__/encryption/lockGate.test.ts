@@ -14,6 +14,7 @@ import { promises as fs } from 'fs';
 import fsSync from 'fs';
 import os from 'os';
 import path from 'path';
+import ts from 'typescript';
 import { seedLegacyDefault } from './fixtures/legacyDefault';
 import { makeLocalRequest } from '../utils/localRequest';
 
@@ -221,7 +222,97 @@ describe('deny-by-default coverage guard', () => {
     return acc;
   }
 
-  it('every /api and /v1 route calls assertUnlocked or is allowlisted', () => {
+  const GATED_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']);
+
+  function hasExportModifier(statement: ts.Statement): boolean {
+    return ts.canHaveModifiers(statement)
+      && Boolean(ts.getModifiers(statement)?.some(m => m.kind === ts.SyntaxKind.ExportKeyword));
+  }
+
+  function unprotectedMethodsInRoute(filePath: string, src: string): string[] {
+    const sf = ts.createSourceFile(filePath, src, ts.ScriptTarget.Latest, true);
+    const defs = new Map<string, ts.Node>();
+    const exported = new Map<string, ts.Node | undefined>();
+
+    for (const statement of sf.statements) {
+      if (ts.isFunctionDeclaration(statement) && statement.name && statement.body) {
+        defs.set(statement.name.text, statement.body);
+      } else if (ts.isVariableStatement(statement)) {
+        for (const decl of statement.declarationList.declarations) {
+          if (ts.isIdentifier(decl.name) && decl.initializer) {
+            defs.set(decl.name.text, decl.initializer);
+          }
+        }
+      }
+    }
+
+    for (const statement of sf.statements) {
+      if (ts.isExportDeclaration(statement) && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+        for (const el of statement.exportClause.elements) {
+          if (GATED_METHODS.has(el.name.text)) {
+            const localName = el.propertyName ? el.propertyName.text : el.name.text;
+            exported.set(el.name.text, defs.get(localName));
+          }
+        }
+      } else if (hasExportModifier(statement)) {
+        if (ts.isFunctionDeclaration(statement) && statement.name && GATED_METHODS.has(statement.name.text)) {
+          if (statement.body) {
+            exported.set(statement.name.text, statement.body);
+          } else if (!exported.has(statement.name.text)) {
+            exported.set(statement.name.text, defs.get(statement.name.text));
+          }
+        } else if (ts.isVariableStatement(statement)) {
+          for (const decl of statement.declarationList.declarations) {
+            if (ts.isIdentifier(decl.name) && GATED_METHODS.has(decl.name.text)) {
+              exported.set(decl.name.text, decl.initializer);
+            }
+          }
+        }
+      }
+    }
+
+    const callsAssertUnlocked = (rootNode: ts.Node | undefined, visited = new Set<string>()): boolean => {
+      if (!rootNode) return false;
+      let found = false;
+      const visit = (node: ts.Node): void => {
+        if (found) return;
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'assertUnlocked') {
+          found = true;
+          return;
+        }
+        if (ts.isIdentifier(node) && !visited.has(node.text) && defs.has(node.text)) {
+          visited.add(node.text);
+          if (callsAssertUnlocked(defs.get(node.text), visited)) {
+            found = true;
+            return;
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(rootNode);
+      return found;
+    };
+
+    if (exported.size === 0) {
+      const hasOptionsOnly = sf.statements.some(statement =>
+        hasExportModifier(statement)
+        && ((ts.isFunctionDeclaration(statement) && statement.name?.text === 'OPTIONS')
+          || (ts.isVariableStatement(statement) && statement.declarationList.declarations.some(
+            d => ts.isIdentifier(d.name) && d.name.text === 'OPTIONS',
+          ))));
+      return hasOptionsOnly ? [] : ['<no exported handler>'];
+    }
+
+    const missing: string[] = [];
+    for (const [method, node] of exported.entries()) {
+      if (!callsAssertUnlocked(node, new Set([method]))) {
+        missing.push(method);
+      }
+    }
+    return missing;
+  }
+
+  it('every exported HTTP method in /api and /v1 routes calls assertUnlocked or is allowlisted', () => {
     const root = process.cwd();
     const roots = ['src/app/api', 'src/app/v1'].map((d) => path.join(root, d));
     const files = roots.flatMap((d) => findRouteFiles(d));
@@ -234,8 +325,9 @@ describe('deny-by-default coverage guard', () => {
       const rel = path.relative(root, file).replace(/\\/g, '/');
       if (ALLOWLIST.has(rel)) continue;
       const src = fsSync.readFileSync(file, 'utf8');
-      if (!src.includes('assertUnlocked')) {
-        offenders.push(rel);
+      const missingMethods = unprotectedMethodsInRoute(file, src);
+      for (const method of missingMethods) {
+        offenders.push(`${rel} (${method})`);
       }
     }
 

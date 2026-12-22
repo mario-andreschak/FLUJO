@@ -7,6 +7,8 @@ import { createLogger } from '@/utils/logger';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { ensureBackendInitialized } from '@/backend/init';
 import { isLocalRequest } from '@/backend/services/mcp/proxyForward';
+import { resolveWebhookExecutionScope } from '@/backend/services/accounts/hostAccess';
+import { getCurrentWorkspace } from '@/utils/workspace';
 
 const log = createLogger('app/api/webhooks/[id]/route');
 
@@ -80,6 +82,11 @@ async function POST_handler(
       return json({ error: 'Planned executions are paused' }, 409);
     }
 
+    const executionScope = await resolveWebhookExecutionScope(getCurrentWorkspace(), execution.startedBy);
+    if (!executionScope.allowed) {
+      return json({ error: executionScope.error }, executionScope.status);
+    }
+
     const raw = await request.text();
     if (raw.length > MAX_BODY_BYTES) {
       return json({ error: 'Payload too large' }, 413);
@@ -137,56 +144,58 @@ async function POST_handler(
         : {}),
     };
 
-    if (execution.personaId) {
-      try {
-        // 202 means the dispatcher envelope AND mailbox routing are durable.
-        // Terminal execution/history intentionally continue after the response.
-        const admitted = await scheduler.admitPersonaFire(execution, firePayload, runId);
-        void admitted.completion.catch((error) => {
-          log.error(`Persona webhook continuation failed for ${execution.id}:`, error);
-        });
-        if (admitted.record) {
-          return json({
-            accepted: false,
-            runId: admitted.runId,
-            status: admitted.record.status,
-            reason: admitted.record.error,
-          }, admitted.record.conditionRejected ? 200 : 503);
+    return await executionScope.run(async () => {
+      if (execution.personaId) {
+        try {
+          // 202 means the dispatcher envelope AND mailbox routing are durable.
+          // Terminal execution/history intentionally continue after the response.
+          const admitted = await scheduler.admitPersonaFire(execution, firePayload, runId);
+          void admitted.completion.catch((error) => {
+            log.error(`Persona webhook continuation failed for ${execution.id}:`, error);
+          });
+          if (admitted.record) {
+            return json({
+              accepted: false,
+              runId: admitted.runId,
+              status: admitted.record.status,
+              reason: admitted.record.error,
+            }, admitted.record.conditionRejected ? 200 : 503);
+          }
+          return json({ accepted: true, runId: admitted.runId }, 202);
+        } catch (error) {
+          log.warn(`Persona webhook admission failed for ${execution.id}:`, error);
+          return json({ error: 'Webhook work could not be durably admitted' }, 503);
         }
-        return json({ accepted: true, runId: admitted.runId }, 202);
-      } catch (error) {
-        log.warn(`Persona webhook admission failed for ${execution.id}:`, error);
-        return json({ error: 'Webhook work could not be durably admitted' }, 503);
       }
-    }
 
-    // Overlap policy (issue #121): with overlapStrategy 'error', a fire that
-    // arrives while a previous run is still in flight is rejected. Surface that
-    // to the caller as 409 Conflict (best-effort: the in-flight check races the
-    // background fire, but fire() records the authoritative 'error' run either
-    // way). Every other strategy resolves inside fire() and returns 202.
-    const overlapRejected =
-      (execution.overlapStrategy ?? 'skip') === 'error' &&
-      scheduler.isRunning(execution.id);
-    // Exclusive mode (issue #171): if an exclusive execution holds the
-    // scheduler-global lock and its nonExclusiveBehavior is 'error', this
-    // non-exclusive webhook fire is rejected. Surface it as 423 Locked — the
-    // scheduler is locked by an exclusive execution — distinct from the 409 used
-    // for the same-execution overlap 'error' case above.
-    const exclusiveGate = scheduler.exclusiveGateFor(execution);
-    // Fire-and-forget: the record lands in run history; fire() never throws.
-    void scheduler.fire(
-      execution,
-      firePayload,
-      runId
-    );
-    if (exclusiveGate === 'error') {
-      return json({ error: 'The scheduler is locked by an exclusive execution', runId }, 423);
-    }
-    if (overlapRejected) {
-      return json({ error: 'A previous run is still in progress', runId }, 409);
-    }
-    return json({ accepted: true, runId }, 202);
+      // Overlap policy (issue #121): with overlapStrategy 'error', a fire that
+      // arrives while a previous run is still in flight is rejected. Surface that
+      // to the caller as 409 Conflict (best-effort: the in-flight check races the
+      // background fire, but fire() records the authoritative 'error' run either
+      // way). Every other strategy resolves inside fire() and returns 202.
+      const overlapRejected =
+        (execution.overlapStrategy ?? 'skip') === 'error' &&
+        scheduler.isRunning(execution.id);
+      // Exclusive mode (issue #171): if an exclusive execution holds the
+      // scheduler-global lock and its nonExclusiveBehavior is 'error', this
+      // non-exclusive webhook fire is rejected. Surface it as 423 Locked — the
+      // scheduler is locked by an exclusive execution — distinct from the 409 used
+      // for the same-execution overlap 'error' case above.
+      const exclusiveGate = scheduler.exclusiveGateFor(execution);
+      // Fire-and-forget: the record lands in run history; fire() never throws.
+      void scheduler.fire(
+        execution,
+        firePayload,
+        runId
+      );
+      if (exclusiveGate === 'error') {
+        return json({ error: 'The scheduler is locked by an exclusive execution', runId }, 423);
+      }
+      if (overlapRejected) {
+        return json({ error: 'A previous run is still in progress', runId }, 409);
+      }
+      return json({ accepted: true, runId }, 202);
+    });
   } catch (error) {
     log.error('Error handling webhook request', error);
     return json({ error: 'Internal server error' }, 500);

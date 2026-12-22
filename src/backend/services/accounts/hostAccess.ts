@@ -1,8 +1,9 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
-import type { AccountsFile } from '@/shared/types/accounts';
-import { activeUser, decideComputerSignInUse, hasHostAccess } from './access';
-import { currentAccountPrincipal } from './context';
+import type { AccountPrincipal, AccountsFile } from '@/shared/types/accounts';
+import { activeUser, decideBackgroundAccess, decideComputerSignInUse, hasHostAccess } from './access';
+import { currentAccountPrincipal, runWithAccountPrincipal } from './context';
 import { loadAccountsState } from './store';
 
 /**
@@ -59,6 +60,78 @@ function workspaceOwnerHasHostAccess(accounts: AccountsFile, workspace: string):
     && accounts.users.some(user => user.id === member.userId && hasHostAccess(user))) === true;
 }
 
+const denyUnattributedHostFallback = new AsyncLocalStorage<boolean>();
+
+export type WebhookExecutionScope =
+  | { readonly allowed: true; readonly run: <T>(fn: () => T) => T }
+  | { readonly allowed: false; readonly status: 403 | 503; readonly error: string };
+
+/**
+ * Attribute an inbound webhook delivery to the account that configured the
+ * trigger (`startedBy`) so cookie-less `/api/webhooks/*` calls cannot escalate
+ * a non-host team member's automation to the workspace owner's host access.
+ */
+export async function resolveWebhookExecutionScope(
+  workspace: string,
+  startedBy: string | undefined,
+  now = Date.now(),
+): Promise<WebhookExecutionScope> {
+  if (isWorkerMode()) return { allowed: true, run: fn => fn() };
+  const state = await loadAccountsState();
+  if (state.mode === 'off') return { allowed: true, run: fn => fn() };
+  if (state.mode === 'damaged') {
+    return { allowed: false, status: 503, error: 'Multi-user accounts are unavailable.' };
+  }
+  const decision = decideBackgroundAccess(
+    state.accounts,
+    workspace,
+    { kind: 'background', ...(startedBy ? { startedBy } : {}) },
+    now,
+  );
+  if (!decision.allowed) {
+    return {
+      allowed: false,
+      status: 403,
+      error: decision.denial === 'starter-lost-access'
+        ? 'The person who set up this webhook can no longer run automations in this workspace.'
+        : 'This workspace cannot run background automations right now.',
+    };
+  }
+  if (startedBy !== undefined) {
+    const starter = state.accounts.users.find(user => user.id === startedBy && !user.disabled);
+    if (!starter) {
+      return {
+        allowed: false,
+        status: 403,
+        error: 'The person who set up this webhook can no longer run automations in this workspace.',
+      };
+    }
+    const principal: AccountPrincipal = {
+      kind: 'session',
+      userId: starter.id,
+      sessionId: 'webhook_starter_attribution',
+      generation: starter.generation,
+    };
+    return { allowed: true, run: fn => runWithAccountPrincipal(principal, fn) };
+  }
+  const owner = Object.prototype.hasOwnProperty.call(state.accounts.workspaces, workspace)
+    ? state.accounts.workspaces[workspace]
+    : undefined;
+  if (owner?.ownerType === 'user') {
+    const ownerUser = state.accounts.users.find(user => user.id === owner.ownerId && !user.disabled);
+    if (ownerUser) {
+      const principal: AccountPrincipal = {
+        kind: 'session',
+        userId: ownerUser.id,
+        sessionId: 'webhook_owner_attribution',
+        generation: ownerUser.generation,
+      };
+      return { allowed: true, run: fn => runWithAccountPrincipal(principal, fn) };
+    }
+  }
+  return { allowed: true, run: fn => denyUnattributedHostFallback.run(true, fn) };
+}
+
 /** Whether the current person (or, for background work, the workspace owner) may start a program on the server now. */
 export async function mayStartHostProgram(now = Date.now()): Promise<boolean> {
   if (isWorkerMode()) return true;
@@ -70,6 +143,7 @@ export async function mayStartHostProgram(now = Date.now()): Promise<boolean> {
     const user = activeUser(state.accounts, principal, now);
     return user !== null && hasHostAccess(user);
   }
+  if (denyUnattributedHostFallback.getStore() === true) return false;
   return workspaceOwnerHasHostAccess(state.accounts, getCurrentWorkspace());
 }
 

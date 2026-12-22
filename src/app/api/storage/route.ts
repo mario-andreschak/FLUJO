@@ -6,6 +6,8 @@ import { createLogger } from '@/utils/logger';
 import { v4 as uuidv4 } from 'uuid';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { mcpFolderAccessOf } from '@/shared/config/mcpFolderAccess';
+import { createDefaultSettings } from '@/shared/config/defaultSettings';
+import { workspaceAdminStepRefused } from '@/backend/services/accounts/workspaceAdminStep';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/storage/route');
@@ -16,6 +18,12 @@ const log = createLogger('app/api/storage/route');
 // ownership. They are accessible only through their dedicated typed
 // services/routes (or the preflighted backup/restore workflow).
 const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
+  StorageKey.ENCRYPTION_KEY,
+  StorageKey.GLOBAL_ENV_VARS,
+  StorageKey.MODELS,
+  StorageKey.MCP_SERVERS,
+  StorageKey.REGISTRY_ACCOUNT,
+  StorageKey.FLOWS,
   StorageKey.PLANNED_EXECUTIONS,
   StorageKey.PENDING_APPROVALS,
   StorageKey.HUMAN_TASKS,
@@ -28,6 +36,24 @@ const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
   // Clearing it would bring back a subscription model the person deleted (#1740).
   StorageKey.SUBSCRIPTION_AUTO_SETUP,
 ]);
+
+const EDITOR_PREFERENCE_KEYS = new Set<StorageKey>([
+  StorageKey.CURRENT_CONVERSATION_ID,
+  StorageKey.SELECTED_FLOW_ID,
+  StorageKey.LAST_PICKED_FLOW_ID,
+  StorageKey.THEME,
+  StorageKey.THEME_STYLE,
+  StorageKey.LIVING_WORLD_ENABLED,
+  StorageKey.AVATAR_WORLD,
+]);
+
+function isUntouchedDefaultSettings(value: unknown): boolean {
+  try {
+    return JSON.stringify(value) === JSON.stringify(createDefaultSettings());
+  } catch {
+    return false;
+  }
+}
 
 function isGenericStorageKey(key: string | null | undefined): key is StorageKey {
   return Boolean(
@@ -55,9 +81,19 @@ async function GET_handler(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
   }
 
+  let parsedDefault: unknown = null;
+  if (defaultValue !== null && defaultValue !== '') {
+    try {
+      parsedDefault = JSON.parse(defaultValue);
+    } catch {
+      log.warn(`Invalid defaultValue JSON for key: ${key} [${requestId}]`);
+      return NextResponse.json({ error: 'Invalid defaultValue JSON' }, { status: 400 });
+    }
+  }
+
   try {
     log.debug(`Loading item with key: ${key} [${requestId}]`);
-    const value = await loadItem(key as StorageKey, defaultValue ? JSON.parse(defaultValue) : null);
+    const value = await loadItem(key as StorageKey, parsedDefault);
     log.info(`Successfully loaded item with key: ${key} [${requestId}]`);
     return NextResponse.json({ value });
   } catch (error) {
@@ -76,18 +112,29 @@ async function POST_handler(request: NextRequest) {
   try {
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
-    const { key, value } = jsonBody.value;
+    if (!jsonBody.value || typeof jsonBody.value !== 'object' || Array.isArray(jsonBody.value)) {
+      return NextResponse.json({ error: 'Request body must be a JSON object' }, { status: 400 });
+    }
+    const { key, value } = jsonBody.value as { key?: string; value?: unknown };
     log.debug(`Request body [${requestId}]`, { key });
 
-    if (!isGenericStorageKey(key) || key === StorageKey.MODELS) {
+    if (!isGenericStorageKey(key)) {
       log.error(`Invalid storage key: ${key} [${requestId}]`);
       return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
     }
 
     const settingsSave = key === StorageKey.SPEECH_SETTINGS;
     // A damaged settings file must stay repairable by saving over it.
-    const folderAccessBefore = settingsSave
-      ? await loadItem(key, null).then(mcpFolderAccessOf, () => undefined)
+    const existingSettings = settingsSave
+      ? await loadItem(key, null).catch(() => undefined)
+      : undefined;
+    const isInitialDefaultSeed = settingsSave && existingSettings === null && isUntouchedDefaultSettings(value);
+    if (!EDITOR_PREFERENCE_KEYS.has(key) && !isInitialDefaultSeed) {
+      const refused = await workspaceAdminStepRefused();
+      if (refused) return refused;
+    }
+    const folderAccessBefore = settingsSave && existingSettings !== undefined
+      ? mcpFolderAccessOf(existingSettings)
       : undefined;
     log.debug(`Saving item with key: ${key} [${requestId}]`);
     await saveItem(key as StorageKey, value);
@@ -120,9 +167,14 @@ async function DELETE_handler(request: NextRequest) {
   
   log.debug(`Request parameters [${requestId}]`, { key });
 
-  if (!isGenericStorageKey(key) || key === StorageKey.MODELS) {
+  if (!isGenericStorageKey(key)) {
     log.error(`Invalid storage key: ${key} [${requestId}]`);
     return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
+  }
+
+  if (!EDITOR_PREFERENCE_KEYS.has(key)) {
+    const refused = await workspaceAdminStepRefused();
+    if (refused) return refused;
   }
 
   try {

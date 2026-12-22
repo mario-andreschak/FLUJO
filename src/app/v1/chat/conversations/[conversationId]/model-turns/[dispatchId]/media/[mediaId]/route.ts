@@ -7,6 +7,34 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
 import { contentDisposition } from '@/shared/contentDisposition';
 
+const SAFE_ARCHIVE_ID = /^[A-Za-z0-9_-]+$/;
+
+const ACTIVE_DOCUMENT_MIMES = new Set([
+  'text/html',
+  'application/xhtml+xml',
+  'image/svg+xml',
+  'text/xml',
+  'application/xml',
+  'text/xsl',
+  'application/xslt+xml',
+  'text/javascript',
+  'application/javascript',
+  'text/ecmascript',
+  'application/ecmascript',
+  'application/x-shockwave-flash',
+  'multipart/x-mixed-replace',
+  'message/rfc822',
+  'application/x-msdownload',
+]);
+
+function dispositionModeForMimeType(mimeType: string): 'inline' | 'attachment' {
+  const essence = mimeType.split(';', 1)[0].trim().toLowerCase();
+  if (ACTIVE_DOCUMENT_MIMES.has(essence) || essence.endsWith('+xml')) {
+    return 'attachment';
+  }
+  return 'inline';
+}
+
 async function GET_handler(
   request: NextRequest,
   { params }: { params: Promise<{ conversationId: string; dispatchId: string; mediaId: string }> },
@@ -17,6 +45,13 @@ async function GET_handler(
   if (notLocal) return notLocal;
 
   const { conversationId, dispatchId, mediaId } = await params;
+  if (
+    !conversationId || !SAFE_ARCHIVE_ID.test(conversationId)
+    || !dispatchId || !SAFE_ARCHIVE_ID.test(dispatchId)
+    || !mediaId || !SAFE_ARCHIVE_ID.test(mediaId)
+  ) {
+    return NextResponse.json({ error: 'Invalid archived media identifier' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+  }
   if (!(await loadConversationStateReadOnly(conversationId))) {
     return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
   }
@@ -24,6 +59,9 @@ async function GET_handler(
   try {
     media = await readModelTurnMedia(conversationId, dispatchId, mediaId, request.signal);
   } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Unsafe ')) {
+      return NextResponse.json({ error: 'Invalid archived media identifier' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+    }
     if (!(error instanceof ModelTurnArchiveReadError)) throw error;
     return NextResponse.json({ error: error.message, code: error.code, limits: MODEL_TURN_ARCHIVE_READ_LIMITS }, {
       status: error.status,
@@ -37,10 +75,12 @@ async function GET_handler(
       'Content-Type': media.descriptor.mimeType,
       'Content-Length': String(media.bytes.byteLength),
       'Cache-Control': 'private, max-age=31536000, immutable',
+      'Content-Security-Policy': 'sandbox',
       'X-Content-Type-Options': 'nosniff',
-      ...(media.descriptor.filename
-        ? { 'Content-Disposition': contentDisposition('inline', media.descriptor.filename) }
-        : {}),
+      'Content-Disposition': contentDisposition(
+        dispositionModeForMimeType(media.descriptor.mimeType),
+        media.descriptor.filename ?? mediaId,
+      ),
     },
   });
 }
