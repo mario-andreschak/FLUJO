@@ -68,3 +68,33 @@ it('says how a run on the other machine ended when it did not finish there, unde
   expect(screen.getAllByText('The connection to Fly.io 1 ended before its run finished. Open the chat there to see how it went.')).toHaveLength(2);
   expect(screen.getAllByRole('button', { name: 'Open on Fly.io 1' })).toHaveLength(4);
 });
+
+it('names where each tool step of the other machine ran in the opened step, and offers no Tool Tester for it', () => {
+  renderChat([
+    { id: 'u1', timestamp: 1, role: 'user', content: 'What is in marker.txt?' },
+    {
+      id: 's1', timestamp: 2, role: 'assistant', content: '',
+      tool_calls: [{ id: 'r1', type: 'function', function: { name: 'read_text_file', arguments: '{"path":"marker.txt"}' } }],
+      mcpToolCalls: { r1: { serverName: 'filesystem · Fly.io 1', toolName: 'read_text_file', machine: 'Fly.io 1' } },
+    },
+    { id: 't1', timestamp: 3, role: 'tool', tool_call_id: 'r1', content: 'MARKER' },
+    { id: 'a1', timestamp: 4, role: 'assistant', content: 'It says MARKER.', fleetRun: { machineId: MACHINE, machineName: 'Fly.io 1', conversationId: 'b-1' } },
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: 'Show call and result' }));
+  expect(screen.getByLabelText('Where this tool ran: filesystem · Fly.io 1')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Run in Tool Tester' })).not.toBeInTheDocument();
+});
+
+it('still offers the Tool Tester for a step of this machine\'s own tool server, and names it', () => {
+  renderChat([
+    {
+      id: 's1', timestamp: 2, role: 'assistant', content: '',
+      tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_text_file', arguments: '{}' } }],
+      mcpToolCalls: { c1: { serverName: 'filesystem', toolName: 'read_text_file' } },
+    },
+    { id: 't1', timestamp: 3, role: 'tool', tool_call_id: 'c1', content: 'here' },
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: 'Show call and result' }));
+  expect(screen.getByLabelText('Where this tool ran: filesystem')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Run in Tool Tester' })).toBeInTheDocument();
+});

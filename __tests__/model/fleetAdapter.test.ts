@@ -358,7 +358,7 @@ describe('what comes back', () => {
     expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
     const [call, toolResult, answer] = result.transcript!;
     expect(call).toMatchObject({ content: 'Let me look.', tool_calls: [{ function: { name: 'call_mcp_tool', arguments: '{"server":"files"}' } }] });
-    expect(call.mcpToolCalls).toEqual({ [call.tool_calls![0].id]: { serverName: 'flujo · Fly.io 1', toolName: 'call_mcp_tool' } });
+    expect(call.mcpToolCalls).toEqual({ [call.tool_calls![0].id]: { serverName: 'flujo · Fly.io 1', toolName: 'call_mcp_tool', machine: 'Fly.io 1' } });
     expect(toolResult).toMatchObject({ tool_call_id: call.tool_calls![0].id, content: 'MARKER-2' });
     expect(answer).toMatchObject({ content: 'It says MARKER-2.', fleetRun: { machineId: ONE, machineName: 'Fly.io 1', conversationId: 'b-1' } });
     expect(answer.fleetRun?.notice).toBeUndefined();
@@ -381,7 +381,7 @@ describe('what comes back', () => {
     expect(result.completion.choices[0].message.content).toBe('MARKER-3');
     const handoff = result.transcript!.find(message => message.role === 'assistant' && message.tool_calls?.[0]?.function.name === 'handoff_to_finish_node');
     expect(handoff?.content).toBe('');
-    expect(handoff?.mcpToolCalls).toEqual({ [handoff!.tool_calls![0].id]: { serverName: 'Fly.io 1', toolName: 'handoff_to_finish_node' } });
+    expect(handoff?.mcpToolCalls).toEqual({ [handoff!.tool_calls![0].id]: { serverName: 'Fly.io 1', toolName: 'handoff_to_finish_node', machine: 'Fly.io 1' } });
     expect(live.filter(message => message.id === handoff?.id).map(message => message.content)).toEqual(['MARKER-3', '']);
     expect(result.transcript!.at(-1)).toMatchObject({ content: 'MARKER-3', fleetRun: { conversationId: 'b-3' } });
   });
@@ -402,7 +402,7 @@ describe('what comes back', () => {
     const { result } = await run(fleetModel());
     expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
     const stepId = result.transcript![0].tool_calls![0].id;
-    expect(result.transcript![0].mcpToolCalls).toEqual({ [stepId]: { serverName: 'Fly.io 1', toolName: 'write_file' } });
+    expect(result.transcript![0].mcpToolCalls).toEqual({ [stepId]: { serverName: 'Fly.io 1', toolName: 'write_file', machine: 'Fly.io 1' } });
     expect(result.transcript![1]).toMatchObject({ tool_call_id: stepId, content: 'The result of this tool stayed on Fly.io 1.' });
     expect(result.transcript![2].fleetRun).toMatchObject({ notice: 'awaiting-approval', conversationId: 'b-2' });
   });

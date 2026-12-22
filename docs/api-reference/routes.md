@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 315.
+Route files: 317.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -70,8 +70,9 @@ Route files: 315.
 | `/api/fleet/machines/{machineId}/teams/{teamId}` | GET, PATCH | [source](../../src/app/api/fleet/machines/[machineId]/teams/[teamId]/route.ts) |
 | `/api/fleet/machines/{machineId}/teams/{teamId}/events` | GET | [source](../../src/app/api/fleet/machines/[machineId]/teams/[teamId]/events/route.ts) |
 | `/api/fleet/machines/{machineId}/use` | POST | [source](../../src/app/api/fleet/machines/[machineId]/use/route.ts) |
-| `/api/fleet/machines/{machineId}/v1/chat/completions` | POST | [source](../../src/app/api/fleet/machines/[machineId]/v1/chat/completions/route.ts) |
 | `/api/fleet/machines/{machineId}/v1/models` | GET | [source](../../src/app/api/fleet/machines/[machineId]/v1/models/route.ts) |
+| `/api/fleet/machines/{machineId}/v1/responses` | POST | [source](../../src/app/api/fleet/machines/[machineId]/v1/responses/route.ts) |
+| `/api/fleet/machines/{machineId}/v1/responses/{responseId}/cancel` | POST | [source](../../src/app/api/fleet/machines/[machineId]/v1/responses/[responseId]/cancel/route.ts) |
 | `/api/fleet/offers` | GET | [source](../../src/app/api/fleet/offers/route.ts) |
 | `/api/fleet/protocol/card` | GET | [source](../../src/app/api/fleet/protocol/card/route.ts) |
 | `/api/fleet/protocol/inbox` | GET | [source](../../src/app/api/fleet/protocol/inbox/route.ts) |
@@ -315,6 +316,7 @@ Route files: 315.
 | `/v1/personas/{personaId}/work-items/{workItemId}/runtime` | GET | [source](../../src/app/v1/personas/[personaId]/work-items/[workItemId]/runtime/route.ts) |
 | `/v1/personas/{personaId}/work-items/{workItemId}/source` | GET | [source](../../src/app/v1/personas/[personaId]/work-items/[workItemId]/source/route.ts) |
 | `/v1/responses` | OPTIONS, POST | [source](../../src/app/v1/responses/route.ts) |
+| `/v1/responses/{responseId}/cancel` | POST | [source](../../src/app/v1/responses/[responseId]/cancel/route.ts) |
 | `/v1/roles` | GET, POST | [source](../../src/app/v1/roles/route.ts) |
 | `/v1/roles/{roleId}` | DELETE, GET, PATCH, PUT | [source](../../src/app/v1/roles/[roleId]/route.ts) |
 | `/v1/roles/{roleId}/duplicate` | POST | [source](../../src/app/v1/roles/[roleId]/duplicate/route.ts) |

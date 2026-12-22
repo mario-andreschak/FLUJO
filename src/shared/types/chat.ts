@@ -138,6 +138,8 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   mcpToolCalls?: Record<string, {
     serverName: string;
     toolName: string;
+    /** The linked machine a Fleet model ran this tool on (#1954): its tool server is not one of this FLUJO's. */
+    machine?: string;
   }>;
 
   /** Display/transport metadata; stripped and hydrated before model execution. */

@@ -63,6 +63,7 @@ export function fleetModelRefusal(input: Pick<CompletionInput, 'caller' | 'direc
 
 type WireMessage = OpenAI.ChatCompletionMessageParam;
 type Json = Record<string, unknown>;
+type ToolDestination = NonNullable<FlujoChatMessage['mcpToolCalls']>[string];
 
 function textOf(content: unknown): string {
   if (typeof content === 'string') return content;
@@ -233,7 +234,7 @@ class FleetTurn {
   }
 
   /** One step message: the text written before it and its tool calls. */
-  step(calls: Array<{ id: string; name: string; arguments: string; destination?: { serverName: string; toolName: string } }>): void {
+  step(calls: Array<{ id: string; name: string; arguments: string; destination?: ToolDestination }>): void {
     const destinations: NonNullable<FlujoChatMessage['mcpToolCalls']> = {};
     for (const call of calls) if (call.destination) destinations[call.id] = call.destination;
     this.lastStep = {
@@ -260,7 +261,7 @@ class FleetTurn {
     }
     this.step(fresh.map(call => ({
       ...call,
-      destination: call.server ? { serverName: `${call.server} · ${this.machineName}`, toolName: call.name } : { serverName: this.machineName, toolName: call.name },
+      destination: { serverName: call.server ? `${call.server} · ${this.machineName}` : this.machineName, toolName: call.name, machine: this.machineName },
     })));
   }
 

@@ -30,9 +30,26 @@ describe('translateResponsesRequest', () => {
     expect(echo).toMatchObject({ instructions: 'Be brief.', temperature: 0.2, maxOutputTokens: 50, user: 'u1' });
   });
 
-  it('only exposes client tools for direct model and policy ids', () => {
+  it('exposes client tools for direct model and policy ids, and for a flow only when the caller offers tools', () => {
     expect(translateResponsesRequest({ model: 'policy/prod', input: 'x' }).exposesClientTools).toBe(true);
     expect(translateResponsesRequest({ model: 'flow-Research', input: 'x' }).exposesClientTools).toBe(false);
+    const offered = { type: 'function', name: 'get_weather', parameters: { type: 'object', properties: {} } };
+    expect(translateResponsesRequest({ model: 'flow-Research', input: 'x', tools: [offered] }).exposesClientTools).toBe(true);
+    expect(translateResponsesRequest({ model: 'flow-Research', input: 'x', tools: [{ type: 'web_search' }] }).exposesClientTools).toBe(false);
+  });
+
+  it('reads the person\'s answers to the approvals a Fleet run asked for, and skips tool steps of the other machine', () => {
+    const { chat, approvalResponses } = translateResponsesRequest({
+      model: 'model-Test',
+      input: [
+        { type: 'message', role: 'user', content: 'Write it.' },
+        { type: 'mcp_call', id: 'mcp_1', server_label: 'files', name: 'write', arguments: '{}', output: 'ok' },
+        { type: 'mcp_approval_request', id: 'mcpr_r9', server_label: 'files', name: 'write', arguments: '{}' },
+        { type: 'mcp_approval_response', approval_request_id: 'mcpr_r9', approve: false, reason: 'Not now.' },
+      ],
+    });
+    expect(approvalResponses).toEqual([{ approvalRequestId: 'mcpr_r9', approve: false, reason: 'Not now.' }]);
+    expect(chat.messages).toEqual([{ role: 'user', content: 'Write it.' }]);
   });
 
   it('maps message roles, developer to system and text parts to joined text', () => {
@@ -220,7 +237,6 @@ describe('translateResponsesRequest', () => {
   it('explains what it cannot accept', () => {
     expect(failure({ input: 'x' })).toMatchObject({ code: 'invalid_request', param: 'model' });
     expect(failure({ model: 'm' })).toMatchObject({ code: 'invalid_request', param: 'input' });
-    expect(failure({ model: 'm', input: 'x', previous_response_id: 'resp_1' }).code).toBe('previous_response_id_not_supported');
     expect(failure({ model: 'm', input: [{ type: 'mystery' }] })).toMatchObject({ code: 'unsupported_input_item', param: 'input[0]' });
     expect(failure({ model: 'm', input: [{ type: 'message', role: 'user', content: [{ type: 'input_file', file_id: 'f' }] }] }).code)
       .toBe('unsupported_input_content');
