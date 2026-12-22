@@ -376,7 +376,8 @@ function selfLoopModel() {
     if (!read) throw new Error(`The tool "${TOOL}" was offered without a way to run it.`);
     const raw = await read({ path: 'marker.txt' });
     results.push(raw);
-    const result = typeof raw === 'string' ? raw : (raw as { content: Array<{ text?: string }> }).content[0].text;
+    const result = typeof raw === 'string' ? raw : (raw as { content: Array<{ text?: string }> }).content[0]?.text;
+    if (result === undefined) throw new Error(`The tool "${TOOL}" answered without text.`);
     const final = `The marker says ${result}.`;
     input.onModelDelta?.({ messageId: 'stream_self_answer', contentDelta: final });
     const now = Date.now();
