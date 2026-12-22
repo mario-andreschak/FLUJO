@@ -610,7 +610,11 @@ export async function stopOutsideWorker(teamId: string, name: string): Promise<v
 }
 
 /** Creates the team's board, gives the lead the whole job and starts every member. */
-export async function startUltrateam(conversationId: string, team: UltrateamProposal, options: { title?: string } = {}): Promise<UltrateamRecord> {
+export async function startUltrateam(
+  conversationId: string,
+  team: UltrateamProposal,
+  options: { title?: string; sink?: import('@/shared/types/ultrateam').UltrateamSink } = {},
+): Promise<UltrateamRecord> {
   const teamId = `team-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
   await mkdir(ultrateamDirectory(teamId), { recursive: true });
   const board = new FactoryTeam(ultrateamBoardPath(teamId), { cwd: path.join(ultrateamDirectory(teamId), 'work') });
@@ -629,7 +633,7 @@ export async function startUltrateam(conversationId: string, team: UltrateamProp
   } finally { board.close(); }
   const now = Date.now();
   const record: UltrateamRecord = {
-    teamId, conversationId, goal: team.goal, ...(team.checklist ? { checklist: team.checklist } : {}), ...(options.title ? { title: options.title } : {}),
+    teamId, conversationId, ...(options.sink ? { sink: options.sink } : {}), goal: team.goal, ...(team.checklist ? { checklist: team.checklist } : {}), ...(options.title ? { title: options.title } : {}),
     status: 'working',
     members: team.members.map((member) => ({ ...member, childConversationId: randomUUID(), turns: 0, occupantTurns: 0 })),
     createdAt: now, updatedAt: now,

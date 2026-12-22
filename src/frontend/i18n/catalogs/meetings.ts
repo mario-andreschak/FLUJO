@@ -271,6 +271,14 @@ export const meetingsMessageRows = {
   'meetings.error.start': m('The meeting was created but could not start.', 'La reunión se creó, pero no pudo iniciarse.', 'Die Besprechung wurde erstellt, konnte aber nicht starten.', 'La réunion a été créée, mais n’a pas pu démarrer.', 'La riunione è stata creata, ma non è stato possibile avviarla.', 'A reunião foi criada, mas não pôde ser iniciada.', '会议已创建，但无法开始。'),
   'meetings.error.stop': m('Could not stop the meeting.', 'No se pudo detener la reunión.', 'Die Besprechung konnte nicht gestoppt werden.', 'Impossible d’arrêter la réunion.', 'Impossibile fermare la riunione.', 'Não foi possível parar a reunião.', '无法停止会议。'),
   'meetings.error.notFound': m('This meeting could not be found.', 'No se encontró esta reunión.', 'Diese Besprechung wurde nicht gefunden.', 'Cette réunion est introuvable.', 'Impossibile trovare questa riunione.', 'Esta reunião não foi encontrada.', '找不到此会议。'),
+  'meetings.participant.model': m('Model', 'Modelo', 'Modell', 'Modèle', 'Modello', 'Modelo', '模型'),
+  'meetings.participant.fleet': m('Machine: {machine}', 'Máquina: {machine}', 'Rechner: {machine}', 'Machine : {machine}', 'Macchina: {machine}', 'Máquina: {machine}', '机器：{machine}'),
+  'meetings.participant.a2a': m('A2A: {peer}', 'A2A: {peer}', 'A2A: {peer}', 'A2A : {peer}', 'A2A: {peer}', 'A2A: {peer}', 'A2A：{peer}'),
+  'meetings.transcript.participantJoined': m('{name} joined the meeting', '{name} se unió a la reunión', '{name} ist der Besprechung beigetreten', '{name} a rejoint la réunion', '{name} si è unito alla riunione', '{name} entrou na reunião', '{name} 加入了会议'),
+  'meetings.wizard.sourceModel': m('Models', 'Modelos', 'Modelle', 'Modèles', 'Modelli', 'Modelos', '模型'),
+  'meetings.wizard.sourceRemote': m('Other machines & A2A', 'Otras máquinas y A2A', 'Andere Rechner & A2A', 'Autres machines et A2A', 'Altre macchine e A2A', 'Outras máquinas e A2A', '其他机器与 A2A'),
+  'meetings.team.commission': m('Commission Ultrateam', 'Comisionar Ultrateam', 'Ultrateam beauftragen', 'Mandater une Ultrateam', 'Commissiona Ultrateam', 'Comissionar Ultrateam', '委派 Ultrateam'),
+  'meetings.team.goalLabel': m('What should the Ultrateam accomplish for this meeting?', '¿Qué debe lograr el Ultrateam para esta reunión?', 'Was soll das Ultrateam für diese Besprechung erreichen?', 'Que doit accomplir l’Ultrateam pour cette réunion ?', 'Cosa deve realizzare Ultrateam per questa riunione?', 'O que a Ultrateam deve realizar para esta reunião?', 'Ultrateam 需要为本次会议完成什么目标？'),
 } satisfies Record<string, MessageRow>;
 
 export default meetingsMessageRows;

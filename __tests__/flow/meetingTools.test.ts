@@ -165,7 +165,7 @@ describe('fixed meeting tool contract', () => {
     expect(((first[0].inputSchema.properties as Record<string, any>).action).enum)
       .toEqual(['silent', 'leave']);
     expect(((first[2].inputSchema.properties as Record<string, any>).kind).enum)
-      .toEqual(['finish', 'cancel', 'followup']);
+      .toEqual(['finish', 'cancel', 'followup', 'commission-team']);
     expect(((first[3].inputSchema.properties as Record<string, any>).choice).enum)
       .toEqual(['yes', 'no', 'abstain']);
     expect(first.every((tool) => tool.inputSchema.additionalProperties === false)).toBe(true);

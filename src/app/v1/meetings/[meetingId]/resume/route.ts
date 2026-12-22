@@ -28,7 +28,11 @@ async function POST_handler(
       if (notLocal) return notLocal;
     }
 
-    const body = (await readJsonBodyOr(request, {})) as { direction?: unknown } | null;
+    const body = (await readJsonBodyOr(request, {})) as {
+      direction?: unknown;
+      addRounds?: unknown;
+      maxRounds?: unknown;
+    } | null;
     const direction = typeof body?.direction === 'string' && body.direction.trim() ? body.direction.trim() : undefined;
     if (direction && direction.length > 12_000) {
       return NextResponse.json(
@@ -36,8 +40,16 @@ async function POST_handler(
         { status: 400 },
       );
     }
+    const maxRounds =
+      typeof body?.maxRounds === 'number' && Number.isSafeInteger(body.maxRounds) && body.maxRounds >= 1
+        ? body.maxRounds
+        : undefined;
+    const addRounds =
+      typeof body?.addRounds === 'number' && Number.isSafeInteger(body.addRounds) && body.addRounds >= 1
+        ? body.addRounds
+        : undefined;
 
-    const meeting = await meetingEngine.resume(meetingId, direction);
+    const meeting = await meetingEngine.resume(meetingId, direction, { maxRounds, addRounds });
     return NextResponse.json({ meeting: sanitizeMeetingForApi(meeting) });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to continue meeting.';

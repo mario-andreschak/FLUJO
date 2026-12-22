@@ -2,7 +2,10 @@ import path from 'path';
 import { deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import type { UltrateamSink } from '@/shared/types/ultrateam';
 import type { UltrateamMember, UltrateamProposal } from './teamSpec';
+
+export type { UltrateamSink } from '@/shared/types/ultrateam';
 
 /**
  * Saved Ultrateams (#1706 step 5). The record says which chat a team belongs
@@ -72,6 +75,8 @@ export interface TeamChatMessage {
 export interface UltrateamRecord {
   teamId: string;
   conversationId: string;
+  /** Pluggable destination: ordinary chat (default) or a multi-agent meeting / consult. */
+  sink?: UltrateamSink;
   /** A short name for a team started without a chat command (POST /api/ultrateam). */
   title?: string;
   goal: string;
@@ -119,6 +124,12 @@ export async function listUltrateams(): Promise<UltrateamRecord[]> {
 
 export async function listChatUltrateams(conversationId: string): Promise<UltrateamRecord[]> {
   return (await listUltrateams()).filter((record) => record.conversationId === conversationId).sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export async function listMeetingUltrateams(meetingId: string): Promise<UltrateamRecord[]> {
+  return (await listUltrateams())
+    .filter((record) => record.sink?.kind === 'meeting' && record.sink.meetingId === meetingId)
+    .sort((a, b) => a.createdAt - b.createdAt);
 }
 
 const store = globalThis as typeof globalThis & { __flujoUltrateamChains?: Map<string, Promise<unknown>> };

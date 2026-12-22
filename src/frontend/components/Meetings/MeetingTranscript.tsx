@@ -44,6 +44,7 @@ const MOTION_KIND_KEYS = {
   followup: 'meetings.control.motionFollowup',
   finish: 'meetings.control.motionFinish',
   cancel: 'meetings.control.motionCancel',
+  'commission-team': 'meetings.team.commission',
 } as const satisfies Record<MeetingMotionKind, string>;
 
 interface MeetingTranscriptProps {
@@ -107,6 +108,7 @@ function SystemEvent({ event }: { event: MeetingEvent }) {
     case 'meeting:completed': text = event.reason || t('meetings.transcript.completed'); icon = <CheckCircleRounded fontSize="small" />; color = 'success'; break;
     case 'meeting:cancelled': text = event.reason || t('meetings.transcript.cancelled'); icon = <PauseCircleOutlineRounded fontSize="small" />; color = 'warning'; break;
     case 'meeting:error': text = event.error; icon = <ErrorOutlineRounded fontSize="small" />; color = 'error'; break;
+    case 'participant:joined': text = t('meetings.transcript.participantJoined', { name: event.participantName }); color = 'primary'; break;
     case 'participant:silent': text = event.reason ? t('meetings.transcript.silentReason', { name: event.participantName, reason: event.reason }) : t('meetings.transcript.silent', { name: event.participantName }); break;
     case 'participant:left': text = t('meetings.transcript.left', { name: event.participantName }); color = 'warning'; break;
     case 'participant:error': text = t('meetings.transcript.agentError', { name: event.participantName, error: event.error }); color = 'error'; break;

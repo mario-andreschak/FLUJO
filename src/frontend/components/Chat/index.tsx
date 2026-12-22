@@ -82,8 +82,10 @@ import ChatGoalBar from './ChatGoalBar';
 import WorkflowDock from './WorkflowDock';
 import { useChatWorkflows } from './useChatWorkflows';
 import UltrateamCard from './UltrateamCard';
+import ChatConsultCard from './ChatConsultCard';
 import type { ChatSlashContext } from './chatSlashCommands';
-import ChatTargetSelector from './ChatTargetSelector';
+import ChatTargetSelector, { type StartConsultPayload } from './ChatTargetSelector';
+import { meetingsService } from '@/frontend/services/meetings';
 import { personaChatRoutingMetadata } from './personaChatTarget';
 import QuickChatDialog, { QuickChatStartSelection } from './QuickChatDialog';
 import QuickChatModelControls from './QuickChatModelControls';
@@ -5275,6 +5277,7 @@ const Chat: React.FC = () => {
   });
   // Bumped by "/goal" so the goal bar reads the chat's goal again at once (#1225).
   const [goalVersion, setGoalVersion] = useState(0);
+  const [consultVersion, setConsultVersion] = useState(0);
   const slashGoalChanged = useCallback(() => setGoalVersion(version => version + 1), []);
   // FLUJO starts goal turns itself, so a short one can finish before this page
   // notices it ran: read the chat again whenever the goal moves on.
@@ -5282,6 +5285,18 @@ const Chat: React.FC = () => {
     void fetchConversations(undefined, { silent: true });
     const viewed = currentConversationIdRef.current;
     if (viewed) void fetchDetailedConversation(viewed);
+  });
+  const handleStartConsult = useStableCallback(async (payload: StartConsultPayload) => {
+    const convId = currentConversationIdRef.current;
+    if (!convId) return;
+    await meetingsService.startConsult({
+      conversationId: convId,
+      ...(payload.ask ? { ask: payload.ask } : {}),
+      participants: payload.participants,
+      ...(payload.ultrateam ? { ultrateam: payload.ultrateam } : {}),
+    });
+    setConsultVersion((v) => v + 1);
+    refreshAfterGoalProgress();
   });
   const slashSendMessage = useStableCallback((text: string) => handleSendMessageRef.current?.(text));
   const slashActions = useMemo(() => ({
@@ -5650,6 +5665,7 @@ const Chat: React.FC = () => {
                     onSelectFlow={handleFlowSelect}
                     onSelectPersona={handlePersonaSelect}
                     onSelectModel={quickChatAllowed ? handleTargetModelSelect : undefined}
+                    onStartConsult={currentConversationId ? handleStartConsult : undefined}
                     disabled={Boolean(
                       isDebugPaused
                       || currentConversationSummary?.personaArchived
@@ -6409,6 +6425,14 @@ const Chat: React.FC = () => {
               conversationId={currentConversationId}
               version={chatWorkflows.version}
               onOpenConversation={setCurrentConversationId}
+              onProgress={refreshAfterGoalProgress}
+            />
+          )}
+
+          {currentConversationId && (
+            <ChatConsultCard
+              conversationId={currentConversationId}
+              refreshKey={`${currentConversationSummary?.status ?? ''}|${viewedConversationRunning}|${consultVersion}|${detailedConversation?.messages.length ?? 0}`}
               onProgress={refreshAfterGoalProgress}
             />
           )}

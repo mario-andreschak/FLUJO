@@ -22,6 +22,12 @@ import { workspaceActionForMethod } from './access';
  * they are started from (#574, step 574-4).
  */
 export const ROUTE_CAPABILITIES = Object.freeze({
+  '/.well-known/agent-card.json': 'workspace', // standard A2A Agent Card discovery
+  '/api/a2a/peers': 'workspace', // registered external A2A agents
+  '/api/a2a/peers/[peerId]': 'workspace',
+  '/api/a2a/peers/[peerId]/invoke': 'workspace',
+  '/api/a2a/relay/[workspace]/[peerId]/v1/chat/completions': 'protocol', // loopback A2A model relay; checks its own relay token
+  '/api/a2a/relay/[workspace]/[peerId]/v1/models': 'protocol', // loopback A2A model relay; checks its own relay token
   '/api/accounts/mode': 'admin', // turns multi-user mode on (allowed to anyone while it is off) or off
   '/api/accounts/session': 'account', // sign in and sign out with a name and password
   '/api/accounts/teams': 'account', // teams the signed-in person is in; each change checks the team (#575)
@@ -249,6 +255,8 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/workspaces': 'account', // the own workspace list; rename and delete check the named workspace
   '/mcp-flows': 'workspace',
   '/mcp-proxy/[server]': 'workspace',
+  '/v1/a2a': 'workspace', // A2A JSON-RPC 2.0 endpoint
+  '/v1/a2a/card': 'workspace', // A2A Agent Card endpoint
   '/v1/chat/completions': 'workspace',
   '/v1/chat/conversation-chains': 'workspace',
   '/v1/chat/conversations': 'workspace',
@@ -279,13 +287,17 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/events': 'workspace',
   '/v1/flows/[flowRef]/readiness': 'workspace',
   '/v1/meetings': 'workspace',
+  '/v1/meetings/consult': 'workspace',
   '/v1/meetings/[meetingId]': 'workspace',
   '/v1/meetings/[meetingId]/cancel': 'workspace',
   '/v1/meetings/[meetingId]/events': 'workspace',
   '/v1/meetings/[meetingId]/interventions': 'workspace',
+  '/v1/meetings/[meetingId]/participants': 'workspace',
   '/v1/meetings/[meetingId]/private-notes': 'workspace',
+  '/v1/meetings/[meetingId]/promote': 'workspace',
   '/v1/meetings/[meetingId]/resume': 'workspace',
   '/v1/meetings/[meetingId]/start': 'workspace',
+  '/v1/meetings/[meetingId]/teams': 'workspace',
   '/v1/messages': 'workspace',
   '/v1/messages/count_tokens': 'workspace',
   '/v1/models': 'workspace',

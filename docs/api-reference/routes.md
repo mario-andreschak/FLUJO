@@ -4,10 +4,16 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 317.
+Route files: 329.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
+| `/.well-known/agent-card.json` | GET, OPTIONS | [source](../../src/app/.well-known/agent-card.json/route.ts) |
+| `/api/a2a/peers` | GET, POST | [source](../../src/app/api/a2a/peers/route.ts) |
+| `/api/a2a/peers/{peerId}` | DELETE, GET, PATCH | [source](../../src/app/api/a2a/peers/[peerId]/route.ts) |
+| `/api/a2a/peers/{peerId}/invoke` | POST | [source](../../src/app/api/a2a/peers/[peerId]/invoke/route.ts) |
+| `/api/a2a/relay/{workspace}/{peerId}/v1/chat/completions` | POST | [source](../../src/app/api/a2a/relay/[workspace]/[peerId]/v1/chat/completions/route.ts) |
+| `/api/a2a/relay/{workspace}/{peerId}/v1/models` | GET | [source](../../src/app/api/a2a/relay/[workspace]/[peerId]/v1/models/route.ts) |
 | `/api/accounts/mode` | POST | [source](../../src/app/api/accounts/mode/route.ts) |
 | `/api/accounts/session` | DELETE, GET, POST | [source](../../src/app/api/accounts/session/route.ts) |
 | `/api/accounts/teams` | DELETE, GET, PATCH, POST | [source](../../src/app/api/accounts/teams/route.ts) |
@@ -235,6 +241,8 @@ Route files: 317.
 | `/api/workspaces` | DELETE, GET, PATCH, POST | [source](../../src/app/api/workspaces/route.ts) |
 | `/mcp-flows` | DELETE, GET, POST | [source](../../src/app/mcp-flows/route.ts) |
 | `/mcp-proxy/{server}` | DELETE, GET, POST | [source](../../src/app/mcp-proxy/[server]/route.ts) |
+| `/v1/a2a` | GET, OPTIONS, POST | [source](../../src/app/v1/a2a/route.ts) |
+| `/v1/a2a/card` | GET, OPTIONS | [source](../../src/app/v1/a2a/card/route.ts) |
 | `/v1/chat/completions` | GET, OPTIONS, POST | [source](../../src/app/v1/chat/completions/route.ts) |
 | `/v1/chat/conversation-chains` | GET | [source](../../src/app/v1/chat/conversation-chains/route.ts) |
 | `/v1/chat/conversations` | DELETE, GET, POST | [source](../../src/app/v1/chat/conversations/route.ts) |
@@ -265,13 +273,17 @@ Route files: 317.
 | `/v1/chat/events` | GET | [source](../../src/app/v1/chat/events/route.ts) |
 | `/v1/flows/{flowRef}/readiness` | GET | [source](../../src/app/v1/flows/[flowRef]/readiness/route.ts) |
 | `/v1/meetings` | GET, POST | [source](../../src/app/v1/meetings/route.ts) |
+| `/v1/meetings/consult` | POST | [source](../../src/app/v1/meetings/consult/route.ts) |
 | `/v1/meetings/{meetingId}` | GET | [source](../../src/app/v1/meetings/[meetingId]/route.ts) |
 | `/v1/meetings/{meetingId}/cancel` | POST | [source](../../src/app/v1/meetings/[meetingId]/cancel/route.ts) |
 | `/v1/meetings/{meetingId}/events` | GET | [source](../../src/app/v1/meetings/[meetingId]/events/route.ts) |
 | `/v1/meetings/{meetingId}/interventions` | POST | [source](../../src/app/v1/meetings/[meetingId]/interventions/route.ts) |
+| `/v1/meetings/{meetingId}/participants` | POST | [source](../../src/app/v1/meetings/[meetingId]/participants/route.ts) |
 | `/v1/meetings/{meetingId}/private-notes` | POST | [source](../../src/app/v1/meetings/[meetingId]/private-notes/route.ts) |
+| `/v1/meetings/{meetingId}/promote` | POST | [source](../../src/app/v1/meetings/[meetingId]/promote/route.ts) |
 | `/v1/meetings/{meetingId}/resume` | POST | [source](../../src/app/v1/meetings/[meetingId]/resume/route.ts) |
 | `/v1/meetings/{meetingId}/start` | POST | [source](../../src/app/v1/meetings/[meetingId]/start/route.ts) |
+| `/v1/meetings/{meetingId}/teams` | GET, POST | [source](../../src/app/v1/meetings/[meetingId]/teams/route.ts) |
 | `/v1/messages` | OPTIONS, POST | [source](../../src/app/v1/messages/route.ts) |
 | `/v1/messages/count_tokens` | OPTIONS, POST | [source](../../src/app/v1/messages/count_tokens/route.ts) |
 | `/v1/models` | GET | [source](../../src/app/v1/models/route.ts) |

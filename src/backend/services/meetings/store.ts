@@ -1,6 +1,10 @@
 import { randomUUID } from 'crypto';
 import type {
   CreateMeetingInput,
+  CreateMeetingParticipantInput,
+  MeetingA2AParticipantTarget,
+  MeetingChatOrigin,
+  MeetingFleetParticipantTarget,
   MeetingParticipant,
   MeetingPolicy,
   MeetingRecord,
@@ -92,7 +96,111 @@ export function normalizeMeetingPolicy(input: Partial<MeetingPolicy> = {}): Meet
   if (!['finish', 'continue'].includes(policy.allSilentBehavior)) {
     throw new Error('Unsupported all-silent behavior');
   }
+  if (policy.controlsMode !== undefined && !['full', 'none'].includes(policy.controlsMode)) {
+    throw new Error('Unsupported meeting controls mode');
+  }
+  if (policy.ultracode !== undefined && !['off', 'on'].includes(policy.ultracode)) {
+    throw new Error('Unsupported meeting ultracode mode');
+  }
   return policy;
+}
+
+function normalizeFleetTarget(
+  fleet: MeetingFleetParticipantTarget,
+  label: string,
+): MeetingFleetParticipantTarget {
+  if (!fleet || typeof fleet !== 'object') throw new Error(`${label} must be an object`);
+  const machineId = requireNonEmpty(fleet.machineId, `${label}.machineId`, 120);
+  const target = requireNonEmpty(fleet.target, `${label}.target`, 256);
+  if (fleet.targetKind !== 'agent' && fleet.targetKind !== 'model') {
+    throw new Error(`${label}.targetKind must be "agent" or "model"`);
+  }
+  return {
+    machineId,
+    target,
+    targetKind: fleet.targetKind,
+    ...(fleet.machineName ? { machineName: requireNonEmpty(fleet.machineName, `${label}.machineName`, 120) } : {}),
+    ...(fleet.remoteContextId
+      ? { remoteContextId: requireNonEmpty(fleet.remoteContextId, `${label}.remoteContextId`, 256) }
+      : {}),
+  };
+}
+
+function normalizeA2ATarget(
+  a2a: MeetingA2AParticipantTarget,
+  label: string,
+): MeetingA2AParticipantTarget {
+  if (!a2a || typeof a2a !== 'object') throw new Error(`${label} must be an object`);
+  const peerId = requireSafeId(a2a.peerId, `${label}.peerId`);
+  return {
+    peerId,
+    ...(a2a.peerName ? { peerName: requireNonEmpty(a2a.peerName, `${label}.peerName`, 120) } : {}),
+    ...(a2a.skillId ? { skillId: requireNonEmpty(a2a.skillId, `${label}.skillId`, 256) } : {}),
+    ...(a2a.remoteContextId
+      ? { remoteContextId: requireNonEmpty(a2a.remoteContextId, `${label}.remoteContextId`, 256) }
+      : {}),
+  };
+}
+
+function normalizeOrigin(origin: MeetingChatOrigin | undefined): MeetingChatOrigin | undefined {
+  if (origin === undefined) return undefined;
+  if (!origin || typeof origin !== 'object') throw new Error('origin must be an object');
+  return {
+    conversationId: requireSafeId(origin.conversationId, 'origin.conversationId'),
+    ...(origin.upToMessageId
+      ? { upToMessageId: requireNonEmpty(origin.upToMessageId, 'origin.upToMessageId', 160) }
+      : {}),
+    ...(origin.ask ? { ask: requireNonEmpty(origin.ask, 'origin.ask', 4_000) } : {}),
+  };
+}
+
+export function normalizeSingleParticipantInput(
+  candidate: CreateMeetingParticipantInput,
+  label = 'participant',
+): MeetingParticipant {
+  const hasFlow = typeof candidate.flowId === 'string' && candidate.flowId.length > 0;
+  const hasPersona = typeof candidate.personaId === 'string' && candidate.personaId.length > 0;
+  const hasModel = typeof candidate.modelId === 'string' && candidate.modelId.trim().length > 0;
+  const hasFleet = candidate.fleet !== undefined && candidate.fleet !== null;
+  const hasA2A = candidate.a2a !== undefined && candidate.a2a !== null;
+  const targetCount =
+    Number(hasFlow) + Number(hasPersona) + Number(hasModel) + Number(hasFleet) + Number(hasA2A);
+  if (targetCount !== 1) {
+    throw new Error(`${label} must target exactly one Flow or Persona (or a Model, Fleet machine, or A2A agent)`);
+  }
+  if (candidate.behaviorSlotKey !== undefined && !hasPersona) {
+    throw new Error(`${label}.behaviorSlotKey requires a Persona target`);
+  }
+  if (candidate.behaviorName !== undefined && candidate.behaviorSlotKey === undefined) {
+    throw new Error(`${label}.behaviorName requires a Behavior selection`);
+  }
+  const personaId = hasPersona ? EnduringAgentIdSchema.parse(candidate.personaId) : undefined;
+  const behaviorSlotKey =
+    candidate.behaviorSlotKey === undefined
+      ? undefined
+      : BehaviorSlotKeySchema.parse(candidate.behaviorSlotKey);
+  const behaviorName =
+    candidate.behaviorName === undefined
+      ? undefined
+      : requireNonEmpty(candidate.behaviorName, `${label}.behaviorName`, 80);
+  return {
+    id: candidate.id === undefined ? randomUUID() : requireSafeId(candidate.id, `${label}.id`),
+    name: requireNonEmpty(candidate.name, `${label}.name`, 80),
+    ...(hasFlow ? { flowId: requireSafeId(candidate.flowId!, `${label}.flowId`) } : {}),
+    ...(hasPersona ? { personaId } : {}),
+    ...(hasModel ? { modelId: requireNonEmpty(candidate.modelId!, `${label}.modelId`, 256) } : {}),
+    ...(hasFleet ? { fleet: normalizeFleetTarget(candidate.fleet!, `${label}.fleet`) } : {}),
+    ...(hasA2A ? { a2a: normalizeA2ATarget(candidate.a2a!, `${label}.a2a`) } : {}),
+    ...(behaviorSlotKey ? { behaviorSlotKey } : {}),
+    ...(behaviorName ? { behaviorName } : {}),
+    conversationId:
+      candidate.conversationId === undefined
+        ? randomUUID()
+        : requireSafeId(candidate.conversationId, `${label}.conversationId`),
+    role: candidate.role ?? 'participant',
+    status: 'idle',
+    lastDeliveredSeq: -1,
+  };
 }
 
 function normalizeParticipants(
@@ -100,54 +208,19 @@ function normalizeParticipants(
   moderatorIdFromInput?: string,
 ): { participants: MeetingParticipant[]; moderatorParticipantId?: string } {
   if (!Array.isArray(input.participants)) throw new Error('participants must be an array');
+  const minParticipants = input.mode === 'consult' || Boolean(input.origin) ? 1 : MIN_MEETING_PARTICIPANTS;
   if (
-    input.participants.length < MIN_MEETING_PARTICIPANTS
+    input.participants.length < minParticipants
     || input.participants.length > MAX_MEETING_PARTICIPANTS
   ) {
     throw new Error(
-      `A meeting requires between ${MIN_MEETING_PARTICIPANTS} and ${MAX_MEETING_PARTICIPANTS} participants`,
+      `A meeting requires between ${minParticipants} and ${MAX_MEETING_PARTICIPANTS} participants`,
     );
   }
 
-  const participants = input.participants.map((candidate, index): MeetingParticipant => {
-    const hasFlow = typeof candidate.flowId === 'string' && candidate.flowId.length > 0;
-    const hasPersona = typeof candidate.personaId === 'string' && candidate.personaId.length > 0;
-    if (hasFlow === hasPersona) {
-      throw new Error(`participants[${index}] must target exactly one Flow or Persona`);
-    }
-    if (candidate.behaviorSlotKey !== undefined && !hasPersona) {
-      throw new Error(`participants[${index}].behaviorSlotKey requires a Persona target`);
-    }
-    if (candidate.behaviorName !== undefined && candidate.behaviorSlotKey === undefined) {
-      throw new Error(`participants[${index}].behaviorName requires a Behavior selection`);
-    }
-    const personaId = hasPersona
-      ? EnduringAgentIdSchema.parse(candidate.personaId)
-      : undefined;
-    const behaviorSlotKey = candidate.behaviorSlotKey === undefined
-      ? undefined
-      : BehaviorSlotKeySchema.parse(candidate.behaviorSlotKey);
-    const behaviorName = candidate.behaviorName === undefined
-      ? undefined
-      : requireNonEmpty(candidate.behaviorName, `participants[${index}].behaviorName`, 80);
-    return {
-      id: candidate.id === undefined
-        ? randomUUID()
-        : requireSafeId(candidate.id, `participants[${index}].id`),
-      name: requireNonEmpty(candidate.name, `participants[${index}].name`, 80),
-      ...(hasFlow
-        ? { flowId: requireSafeId(candidate.flowId!, `participants[${index}].flowId`) }
-        : { personaId }),
-      ...(behaviorSlotKey ? { behaviorSlotKey } : {}),
-      ...(behaviorName ? { behaviorName } : {}),
-      conversationId: candidate.conversationId === undefined
-        ? randomUUID()
-        : requireSafeId(candidate.conversationId, `participants[${index}].conversationId`),
-      role: candidate.role ?? 'participant',
-      status: 'idle',
-      lastDeliveredSeq: -1,
-    };
-  });
+  const participants = input.participants.map((candidate, index): MeetingParticipant =>
+    normalizeSingleParticipantInput(candidate, `participants[${index}]`),
+  );
 
   const participantIds = new Set<string>();
   const conversationIds = new Set<string>();
@@ -204,6 +277,13 @@ export function createMeetingRecord(input: CreateMeetingInput): MeetingRecord {
     : requireSafeId(input.parentMeetingId, 'parentMeetingId');
   if (parentMeetingId === id) throw new Error('A meeting cannot be its own parent');
 
+  const mode = input.mode;
+  if (mode !== undefined && mode !== 'meeting' && mode !== 'consult') {
+    throw new Error('Unsupported meeting mode');
+  }
+  const origin = normalizeOrigin(input.origin);
+  const teamIds = input.teamIds?.map((tid, idx) => requireSafeId(tid, `teamIds[${idx}]`));
+
   const policy = normalizeMeetingPolicy(input.policy);
   const { participants, moderatorParticipantId } = normalizeParticipants(
     input,
@@ -220,6 +300,9 @@ export function createMeetingRecord(input: CreateMeetingInput): MeetingRecord {
     title,
     openingPrompt,
     ...(input.openingMedia?.length ? { openingMedia: input.openingMedia.map((part) => ({ ...part })) } : {}),
+    ...(mode ? { mode } : {}),
+    ...(origin ? { origin } : {}),
+    ...(teamIds?.length ? { teamIds } : {}),
     status: 'draft',
     phase: 'draft',
     ...(parentMeetingId ? { parentMeetingId } : {}),
@@ -244,9 +327,21 @@ function assertMeetingRecord(record: MeetingRecord): void {
   if (record.openingMedia !== undefined && !Array.isArray(record.openingMedia)) {
     throw new Error('openingMedia must be an array');
   }
+  if (record.mode !== undefined && record.mode !== 'meeting' && record.mode !== 'consult') {
+    throw new Error('Unsupported meeting mode');
+  }
+  if (record.origin !== undefined) {
+    normalizeOrigin(record.origin);
+  }
+  if (record.teamIds !== undefined) {
+    if (!Array.isArray(record.teamIds)) throw new Error('teamIds must be an array');
+    for (const tid of record.teamIds) requireSafeId(tid, 'teamId');
+  }
   if (!Array.isArray(record.participants)) throw new Error('participants must be an array');
-  if (record.participants.length < MIN_MEETING_PARTICIPANTS) {
-    throw new Error(`A meeting requires at least ${MIN_MEETING_PARTICIPANTS} participants`);
+  const minParticipants =
+    record.mode === 'consult' || Boolean(record.origin) ? 1 : MIN_MEETING_PARTICIPANTS;
+  if (record.participants.length < minParticipants) {
+    throw new Error(`A meeting requires at least ${minParticipants} participants`);
   }
   const ids = new Set<string>();
   const conversationIds = new Set<string>();
@@ -255,13 +350,26 @@ function assertMeetingRecord(record: MeetingRecord): void {
     requireSafeId(participant.id, 'participant id');
     const hasFlow = typeof participant.flowId === 'string' && participant.flowId.length > 0;
     const hasPersona = typeof participant.personaId === 'string' && participant.personaId.length > 0;
+    const hasModel = typeof participant.modelId === 'string' && participant.modelId.trim().length > 0;
+    const hasFleet = participant.fleet !== undefined && participant.fleet !== null;
+    const hasA2A = participant.a2a !== undefined && participant.a2a !== null;
     const hasArchivedPersona = participant.personaArchived === true;
     const hasRetiredPersona = participant.personaRetired === true;
-    if (Number(hasFlow) + Number(hasPersona) + Number(hasArchivedPersona) !== 1) {
+    const targetCount =
+      Number(hasFlow)
+      + Number(hasPersona)
+      + Number(hasModel)
+      + Number(hasFleet)
+      + Number(hasA2A)
+      + Number(hasArchivedPersona);
+    if (targetCount !== 1) {
       throw new Error(
-        `Participant ${participant.id} must target exactly one Flow, Persona, or archived Persona`,
+        `Participant ${participant.id} must target exactly one Flow, Persona, Model, Fleet machine, A2A agent, or archived Persona`,
       );
     }
+    if (hasModel) requireNonEmpty(participant.modelId!, 'participant model id', 256);
+    if (hasFleet) normalizeFleetTarget(participant.fleet!, `participant ${participant.id} fleet`);
+    if (hasA2A) normalizeA2ATarget(participant.a2a!, `participant ${participant.id} a2a`);
     if (participant.personaArchived !== undefined && !hasArchivedPersona) {
       throw new Error(`Participant ${participant.id} has an invalid archived Persona marker`);
     }
@@ -489,6 +597,9 @@ export function summarizeMeeting(meeting: MeetingRecord): MeetingSummary {
   return {
     id: meeting.id,
     title: meeting.title,
+    ...(meeting.mode ? { mode: meeting.mode } : {}),
+    ...(meeting.origin ? { origin: { ...meeting.origin } } : {}),
+    ...(meeting.teamIds?.length ? { teamIds: [...meeting.teamIds] } : {}),
     status: meeting.status,
     phase: meeting.phase,
     roundNumber: meeting.roundNumber,

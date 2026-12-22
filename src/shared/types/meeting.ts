@@ -32,13 +32,42 @@ export type MeetingParticipantStatus =
   | 'left'
   | 'error';
 
+export interface MeetingFleetParticipantTarget {
+  machineId: string;
+  machineName?: string;
+  target: string;
+  targetKind: 'agent' | 'model';
+  remoteContextId?: string;
+}
+
+export interface MeetingA2AParticipantTarget {
+  peerId: string;
+  peerName?: string;
+  skillId?: string;
+  remoteContextId?: string;
+}
+
+export interface MeetingChatOrigin {
+  conversationId: string;
+  upToMessageId?: string;
+  ask?: string;
+}
+
+export type MeetingMode = 'meeting' | 'consult';
+
 export interface MeetingParticipant {
   id: string;
   name: string;
-  /** Legacy direct-Flow target; absent for a Persona participant. */
+  /** Legacy direct-Flow target; absent for a Persona/Model/Fleet/A2A participant. */
   flowId?: string;
   /** Trusted Persona target. Absence means intentionally Persona-less. */
   personaId?: string;
+  /** Direct local Model target (synthesized into an ephemeral flow snapshot per turn). */
+  modelId?: string;
+  /** Linked Fleet machine agent or model target. */
+  fleet?: MeetingFleetParticipantTarget;
+  /** Registered A2A protocol peer target. */
+  a2a?: MeetingA2AParticipantTarget;
   /**
    * Nonidentifying tombstone for a participant whose Persona attribution was
    * erased. Archived participants are retained as meeting evidence but cannot
@@ -81,6 +110,10 @@ export interface MeetingPolicy {
   moderatorMode: MeetingModeratorMode;
   finishThreshold: 'majority' | 'unanimous';
   allSilentBehavior: 'finish' | 'continue';
+  /** 'none' disables formal motions/votes/breakout tools for lightweight chat consults. */
+  controlsMode?: 'full' | 'none';
+  /** 'on' enables Ultracode workflow scripts during meeting participant turns. */
+  ultracode?: 'off' | 'on';
 }
 
 export const DEFAULT_MEETING_POLICY: Readonly<MeetingPolicy> = Object.freeze({
@@ -127,7 +160,7 @@ export interface MeetingPersonaReservationIntent {
   expiresAt: number;
 }
 
-export type MeetingMotionKind = 'finish' | 'cancel' | 'followup';
+export type MeetingMotionKind = 'finish' | 'cancel' | 'followup' | 'commission-team';
 export type MeetingVoteChoice = 'yes' | 'no' | 'abstain';
 export type MeetingMotionStatus = 'open' | 'accepted' | 'rejected' | 'cancelled';
 
@@ -158,6 +191,12 @@ export interface MeetingRecord {
   openingPrompt: string;
   /** Optional files delivered with the opening brief on each participant's first turn. */
   openingMedia?: ModelMediaPart[];
+  /** 'consult' for lightweight Talk second-opinion / meeting-chat sessions; default 'meeting'. */
+  mode?: MeetingMode;
+  /** Talk conversation this consult or meeting originated from. */
+  origin?: MeetingChatOrigin;
+  /** Ultrateam ids commissioned into this meeting or consult. */
+  teamIds?: string[];
   status: MeetingStatus;
   phase: MeetingPhase;
   parentMeetingId?: string;
@@ -185,9 +224,12 @@ export interface MeetingRecord {
 export interface CreateMeetingParticipantInput {
   id?: string;
   name: string;
-  /** Exactly one of flowId or personaId is required. */
+  /** Exactly one of flowId, personaId, modelId, fleet, or a2a is required. */
   flowId?: string;
   personaId?: string;
+  modelId?: string;
+  fleet?: MeetingFleetParticipantTarget;
+  a2a?: MeetingA2AParticipantTarget;
   behaviorSlotKey?: string;
   /** Friendly display snapshot for a selected specialist Behavior. */
   behaviorName?: string;
@@ -201,6 +243,9 @@ export interface CreateMeetingInput {
   title: string;
   openingPrompt: string;
   openingMedia?: ModelMediaPart[];
+  mode?: MeetingMode;
+  origin?: MeetingChatOrigin;
+  teamIds?: string[];
   participants: CreateMeetingParticipantInput[];
   moderatorParticipantId?: string;
   policy?: Partial<MeetingPolicy>;
@@ -210,6 +255,9 @@ export interface CreateMeetingInput {
 export interface MeetingSummary {
   id: string;
   title: string;
+  mode?: MeetingMode;
+  origin?: MeetingChatOrigin;
+  teamIds?: string[];
   status: MeetingStatus;
   phase: MeetingPhase;
   roundNumber: number;
@@ -268,6 +316,7 @@ export type MeetingEventType =
   | 'meeting:error'
   | 'round:started'
   | 'round:completed'
+  | 'participant:joined'
   | 'participant:started'
   | 'participant:spoke'
   | 'participant:silent'
@@ -354,6 +403,11 @@ interface MeetingParticipantEventBase extends MeetingEventBase {
   turnId?: string;
 }
 
+export interface MeetingParticipantJoinedEvent extends MeetingParticipantEventBase {
+  type: 'participant:joined';
+  role: MeetingParticipantRole;
+}
+
 export interface MeetingParticipantStartedEvent extends MeetingParticipantEventBase {
   type: 'participant:started';
   turnId: string;
@@ -434,6 +488,8 @@ export interface MeetingBreakoutQueuedEvent extends MeetingEventBase {
 export interface MeetingBreakoutStartedEvent extends MeetingEventBase {
   type: 'breakout:started';
   childMeetingId: string;
+  childKind?: 'meeting' | 'ultrateam';
+  teamId?: string;
   participantIds: string[];
   topic: string;
 }
@@ -441,6 +497,8 @@ export interface MeetingBreakoutStartedEvent extends MeetingEventBase {
 export interface MeetingBreakoutCompletedEvent extends MeetingEventBase {
   type: 'breakout:completed';
   childMeetingId: string;
+  childKind?: 'meeting' | 'ultrateam';
+  teamId?: string;
   participantIds: string[];
   summary: string;
 }
@@ -456,6 +514,7 @@ export type MeetingEvent =
   | MeetingErrorEvent
   | MeetingRoundStartedEvent
   | MeetingRoundCompletedEvent
+  | MeetingParticipantJoinedEvent
   | MeetingParticipantStartedEvent
   | MeetingParticipantSpokeEvent
   | MeetingParticipantSilentEvent

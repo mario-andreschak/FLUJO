@@ -52,9 +52,12 @@ import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { Persona, PersonaComposition } from '@/shared/types/enduringAgent';
 import type {
   CreateMeetingInput,
+  MeetingA2AParticipantTarget,
+  MeetingFleetParticipantTarget,
   MeetingModeratorMode,
   MeetingPolicy,
 } from '@/shared/types/meeting';
+import RemoteAndA2APicker from '@/frontend/components/Chat/RemoteAndA2APicker';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -77,13 +80,16 @@ interface DraftParticipant {
   id: string;
   flowId?: string;
   personaId?: string;
+  modelId?: string;
+  fleet?: MeetingFleetParticipantTarget;
+  a2a?: MeetingA2AParticipantTarget;
   behaviorSlotKey?: string;
   behaviorName?: string;
   sourceName: string;
   name: string;
 }
 
-type ParticipantSource = 'persona' | 'flow';
+type ParticipantSource = 'persona' | 'flow' | 'remote';
 
 interface PersonaSkillsState {
   loading: boolean;
@@ -108,6 +114,9 @@ function draftFromInput(input: CreateMeetingInput | null | undefined) {
     id: participant.id ?? makeId(),
     flowId: participant.flowId,
     personaId: participant.personaId,
+    modelId: participant.modelId,
+    fleet: participant.fleet,
+    a2a: participant.a2a,
     behaviorSlotKey: participant.behaviorSlotKey === 'primary'
       ? undefined
       : participant.behaviorSlotKey,
@@ -403,6 +412,9 @@ export default function MeetingWizard({
         id: participant.id,
         flowId: participant.flowId,
         personaId: participant.personaId,
+        modelId: participant.modelId,
+        fleet: participant.fleet,
+        a2a: participant.a2a,
         behaviorSlotKey: participant.behaviorSlotKey,
         behaviorName: participant.behaviorSlotKey ? participant.behaviorName : undefined,
         name: participant.name.trim(),
@@ -610,11 +622,65 @@ export default function MeetingWizard({
                       </Box>
                     )}
                   />
+                  <FormControlLabel
+                    value="remote"
+                    control={<Radio />}
+                    label={(
+                      <Box sx={{ py: 0.5 }}>
+                        <Typography sx={{ fontWeight: 700 }}>{t('meetings.wizard.sourceRemote')}</Typography>
+                      </Box>
+                    )}
+                  />
                 </RadioGroup>
               </FormControl>
             </Paper>
 
-            {participantSource === 'persona' ? (
+            {participantSource === 'remote' ? (
+              <RemoteAndA2APicker
+                onSelectA2A={(peer, skillId) => {
+                  setParticipants((current) => {
+                    const existing = current.find(
+                      (p) => p.a2a?.peerId === peer.id && (p.a2a?.skillId ?? '') === (skillId ?? ''),
+                    );
+                    if (existing) return current.filter((p) => p.id !== existing.id);
+                    const skill = peer.card.skills.find((s) => s.id === skillId);
+                    const label = skill && peer.card.skills.length > 1 ? `${peer.name} (${skill.name})` : peer.name;
+                    return [
+                      ...current,
+                      {
+                        id: makeId(),
+                        a2a: { peerId: peer.id, peerName: peer.name, ...(skillId ? { skillId } : {}) },
+                        sourceName: label,
+                        name: label,
+                      },
+                    ];
+                  });
+                }}
+                onSelectFleet={(machine, offered, kind) => {
+                  setParticipants((current) => {
+                    const existing = current.find(
+                      (p) => p.fleet?.machineId === machine.machineId && p.fleet?.target === offered.callAs,
+                    );
+                    if (existing) return current.filter((p) => p.id !== existing.id);
+                    const label = `${offered.name} (${machine.name})`;
+                    return [
+                      ...current,
+                      {
+                        id: makeId(),
+                        fleet: {
+                          machineId: machine.machineId,
+                          machineName: machine.name,
+                          target: offered.callAs,
+                          targetKind: kind,
+                        },
+                        sourceName: label,
+                        name: label,
+                      },
+                    ];
+                  });
+                }}
+              />
+            ) : participantSource === 'persona' ? (
               personasLoading ? (
                 <Stack spacing={1.5} sx={{ alignItems: "center",  py: 8 }}>
                   <CircularProgress size={30} />

@@ -41,7 +41,76 @@ export function teamChatMessage(record: Pick<UltrateamRecord, 'conversationId'>,
   };
 }
 
+async function deliverToMeeting(
+  record: UltrateamRecord,
+  meetingSink: Extract<NonNullable<UltrateamRecord['sink']>, { kind: 'meeting' }>,
+  message: TeamChatMessage,
+): Promise<'delivered' | 'later' | 'gone'> {
+  const { getMeeting, saveMeeting } = await import('@/backend/services/meetings/store');
+  const { withMeetingControlLock } = await import('@/backend/services/meetings/controlLock');
+  const { meetingEventBus } = await import('@/backend/services/meetings/MeetingEventBus');
+  const outcome = await withMeetingControlLock(meetingSink.meetingId, async () => {
+    const meeting = await getMeeting(meetingSink.meetingId);
+    if (!meeting) return { status: 'gone' as const };
+    const participantIds = meetingSink.requestedByParticipantId
+      ? [meetingSink.requestedByParticipantId]
+      : meeting.participants.map((p) => p.id);
+    if (message.kind === 'completion') {
+      const emitted = await meetingEventBus.emit(meeting.id, {
+        type: 'breakout:completed',
+        audience: 'public',
+        childMeetingId: record.teamId,
+        childKind: 'ultrateam',
+        teamId: record.teamId,
+        participantIds,
+        summary: message.content,
+        eventId: `${meeting.id}:team:${record.teamId}:completed:${message.id}`,
+      });
+      meeting.lastEventSeq = Math.max(meeting.lastEventSeq, emitted.seq);
+      if (!meeting.teamIds?.includes(record.teamId)) {
+        meeting.teamIds = [...(meeting.teamIds ?? []), record.teamId];
+      }
+      await saveMeeting(meeting);
+      return { status: 'delivered' as const, meeting };
+    }
+    const emitted = meetingSink.requestedByParticipantId
+      ? await meetingEventBus.emit(meeting.id, {
+          type: 'private-message',
+          audience: [meetingSink.requestedByParticipantId],
+          fromParticipantId: meetingSink.requestedByParticipantId,
+          toParticipantIds: [meetingSink.requestedByParticipantId],
+          content: `[Ultrateam "${record.title ?? record.goal}" · ${message.senderName}]\n${message.content}`,
+          eventId: `${meeting.id}:team:${record.teamId}:msg:${message.id}`,
+        })
+      : await meetingEventBus.emit(meeting.id, {
+          type: 'moderator:intervention',
+          audience: 'public',
+          content: `[Ultrateam "${record.title ?? record.goal}" · ${message.senderName}]\n${message.content}`,
+          eventId: `${meeting.id}:team:${record.teamId}:msg:${message.id}`,
+        });
+    meeting.lastEventSeq = Math.max(meeting.lastEventSeq, emitted.seq);
+    await saveMeeting(meeting);
+    return { status: 'delivered' as const, meeting };
+  });
+  if (outcome.status === 'delivered' && message.kind === 'completion' && outcome.meeting.origin?.conversationId) {
+    const { appendPassiveMessagesToChat } = await import('@/backend/execution/meeting/chatConsult');
+    await appendPassiveMessagesToChat(outcome.meeting.origin.conversationId, [
+      {
+        id: `consult-team-${record.teamId}-${message.id}`,
+        senderConversationId: message.senderConversationId,
+        senderName: `Ultrateam (${record.title ?? message.senderName})`,
+        content: `[Ultrateam result from ${record.title ?? message.senderName}]\n${message.content}`,
+        kind: 'completion',
+      },
+    ]).catch((err) => log.warn('Could not mirror meeting Ultrateam completion to origin chat', { teamId: record.teamId, err }));
+  }
+  return outcome.status;
+}
+
 async function deliverNow(record: UltrateamRecord, message: TeamChatMessage): Promise<'delivered' | 'later' | 'gone'> {
+  if (record.sink?.kind === 'meeting') {
+    return deliverToMeeting(record, record.sink, message);
+  }
   const chat = teamChatMessage(record, message);
   const live = FlowExecutor.conversationStates.get(record.conversationId);
   if (live && isLive(live) && !live.isCancelled) {

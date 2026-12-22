@@ -270,6 +270,58 @@ export async function startUltrateamTeam(input: unknown): Promise<UltrateamStart
   if (!checked.ok) throw new UltrateamActionError(`The team was not started:\n- ${checked.errors.join('\n- ')}`);
   for (const member of checked.team.members) if (member.machineId) await checkMemberMachine(member.machineId);
   const title = stringChange(raw.title, 'title', TITLE_LIMIT);
+  if (raw.meetingId !== undefined && raw.meetingId !== null) {
+    if (typeof raw.meetingId !== 'string' || !CONVERSATION_ID.test(raw.meetingId)) {
+      throw new UltrateamActionError('meetingId must be a valid meeting id.');
+    }
+    const { getMeeting, saveMeeting } = await import('@/backend/services/meetings/store');
+    const { withMeetingControlLock } = await import('@/backend/services/meetings/controlLock');
+    const { meetingEventBus } = await import('@/backend/services/meetings/MeetingEventBus');
+    const meeting = await getMeeting(raw.meetingId);
+    if (!meeting) throw new UltrateamActionError('There is no such meeting.', 404);
+    const placeholderConvId = `meeting-${meeting.id}`;
+    const lead = checked.team.members.find((member) => member.role === 'lead')!;
+    const wanted =
+      (!lead.outside && !lead.machineId ? lead.model : undefined)
+      ?? checked.team.members.find((member) => !member.outside && !member.machineId && member.model)?.model;
+    const model = await resolveTeamModel(wanted);
+    if (model) {
+      await createTeamChat({
+        conversationId: placeholderConvId,
+        title: (title.set && title.value) || `Meeting team · ${meeting.title.slice(0, 72)}`,
+        modelId: model.id,
+      });
+    } else if (checked.team.members.some((member) => !member.outside && !member.machineId)) {
+      throw new UltrateamActionError(
+        wanted
+          ? `There is no AI called "${wanted}" here.`
+          : 'This FLUJO has no AI that can use tools yet. Add one on the Models page first.',
+        409,
+      );
+    }
+    const record = await startUltrateam(placeholderConvId, checked.team, {
+      ...(title.set && title.value ? { title: title.value } : {}),
+      sink: { kind: 'meeting', meetingId: meeting.id },
+    });
+    await withMeetingControlLock(meeting.id, async () => {
+      const latest = await getMeeting(meeting.id);
+      if (!latest) return;
+      latest.teamIds = [...new Set([...(latest.teamIds ?? []), record.teamId])];
+      const emitted = await meetingEventBus.emit(latest.id, {
+        type: 'breakout:started',
+        audience: 'public',
+        childMeetingId: record.teamId,
+        childKind: 'ultrateam',
+        teamId: record.teamId,
+        participantIds: latest.participants.map((p) => p.id),
+        topic: (title.set && title.value) || checked.team.goal,
+        eventId: `${latest.id}:team:${record.teamId}:started`,
+      });
+      latest.lastEventSeq = Math.max(latest.lastEventSeq, emitted.seq);
+      await saveMeeting(latest);
+    });
+    return { teamId: record.teamId, conversationId: placeholderConvId, meetingId: meeting.id };
+  }
   let conversationId: string;
   if (raw.conversationId !== undefined && raw.conversationId !== null) {
     if (typeof raw.conversationId !== 'string' || !CONVERSATION_ID.test(raw.conversationId)) throw new UltrateamActionError('conversationId is the id of a chat.');

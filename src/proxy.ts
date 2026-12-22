@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isLocalRequest, isRequestHostAllowed } from '@/utils/http/localRequest';
-import { isPublicApiPath, isPublicOpenAiPath } from '@/utils/http/publicApiAllowlist';
+import { isPublicApiPath, isPublicOpenAiPath, isPublicWellKnownPath } from '@/utils/http/publicApiAllowlist';
 import { assertSnapshotBearer } from '@/backend/services/workspace/snapshotControlAuth';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { authorizeExecutionTransport } from '@/backend/execution/extensions';
@@ -12,6 +12,7 @@ import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { checkFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { checkFleetRelayRequest } from '@/backend/services/fleet/relayTokens';
 import { isFleetProtocolPath } from '@/backend/services/fleet/wire';
+import { checkA2ARelayRequest } from '@/backend/services/a2a/peers';
 
 /**
  * Fail-closed localhost / DNS-rebinding origin guard for `/api/*` and `/v1/*`
@@ -127,6 +128,12 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   });
   if (relay.kind === 'relay') return NextResponse.next();
 
+  const a2aRelay = await checkA2ARelayRequest(request);
+  if (a2aRelay.kind === 'refused') return new NextResponse(a2aRelay.response.body, {
+    status: a2aRelay.response.status, headers: a2aRelay.response.headers,
+  });
+  if (a2aRelay.kind === 'relay') return NextResponse.next();
+
   // Multi-user mode (opt-in, #574): people's own accounts replace the owner
   // policy. While it is off the gate answers `off` and nothing below changes.
   const accountGate = await gateAccountRequest(request);
@@ -149,11 +156,11 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   }
 
   // MCP routes retain their existing inline Origin guards outside worker mode.
-  if (!pathname.startsWith('/api/') && !pathname.startsWith('/v1/')) return NextResponse.next();
+  if (!pathname.startsWith('/api/') && !pathname.startsWith('/v1/') && !pathname.startsWith('/.well-known/')) return NextResponse.next();
 
   // Public protocol surfaces do not require a same-origin browser request, but
   // they still cannot escape the selected Localhost/Network/Public host scope.
-  if (isPublicApiPath(pathname) || isPublicOpenAiPath(pathname)) {
+  if (isPublicApiPath(pathname) || isPublicOpenAiPath(pathname) || isPublicWellKnownPath(pathname)) {
     return NextResponse.next();
   }
 
@@ -177,5 +184,5 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
  * MCP HTTP surfaces are also matched for worker bearer authentication; ordinary
  * local installations retain their existing inline local-request guards. */
 export const config = {
-  matcher: ['/api/:path*', '/v1/:path*', '/mcp-proxy/:path*', '/mcp-flows/:path*'],
+  matcher: ['/api/:path*', '/v1/:path*', '/.well-known/:path*', '/mcp-proxy/:path*', '/mcp-flows/:path*'],
 };

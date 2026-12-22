@@ -30,6 +30,11 @@ async function GET_handler(request: NextRequest) {
         visible = meetings.filter(meeting => !isPersonaScopedMeeting(meeting));
       }
     }
+    const originConversationId = request.nextUrl?.searchParams?.get('originConversationId')
+      ?? new URL(request.url, 'http://localhost').searchParams.get('originConversationId');
+    if (originConversationId) {
+      visible = visible.filter((meeting) => meeting.origin?.conversationId === originConversationId);
+    }
     return NextResponse.json(visible.map(summarizeMeeting));
   } catch (error) {
     log.error('Failed to list meetings', error);

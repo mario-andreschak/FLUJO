@@ -17,6 +17,7 @@ import {
   IconButton,
   Paper,
   Stack,
+  TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
@@ -28,10 +29,12 @@ import {
   DescriptionRounded,
   DownloadRounded,
   FiberManualRecordRounded,
+  GroupsRounded,
   OpenInNewRounded,
   TokenRounded,
 } from '@mui/icons-material';
 import type { MeetingEvent, MeetingMotion, MeetingRecord } from '@/shared/types/meeting';
+import { meetingsService } from '@/frontend/services/meetings';
 import type { TranslationKey } from '@/frontend/i18n';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import MeetingStatusChip from './MeetingStatusChip';
@@ -82,6 +85,10 @@ export default function MeetingView({
   const router = useRouter();
   const theme = useTheme();
   const [confirmStop, setConfirmStop] = useState(false);
+  const [teamDialogOpen, setTeamDialogOpen] = useState(false);
+  const [teamGoal, setTeamGoal] = useState('');
+  const [teamSubmitting, setTeamSubmitting] = useState(false);
+  const [teamError, setTeamError] = useState<string | null>(null);
   const [briefExpanded, setBriefExpanded] = useState(false);
   const briefId = useId();
   const [selectedParticipantId, setSelectedParticipantId] = useState<string | null>(null);
@@ -111,6 +118,7 @@ export default function MeetingView({
           ) : null}
           {terminal && <Button variant="contained" startIcon={busy ? <CircularProgress color="inherit" size={17} /> : <ActionIcon.Resume />} disabled={busy} onClick={() => void onContinue()}>{t('meetings.continue')}</Button>}
           {terminal && <Button variant="outlined" startIcon={<AddRounded />} disabled={busy} onClick={onFollowup}>{t('meetings.followup')}</Button>}
+          <Button variant="outlined" color="secondary" startIcon={<GroupsRounded />} disabled={busy} onClick={() => { setTeamGoal(''); setTeamError(null); setTeamDialogOpen(true); }}>{t('meetings.team.commission')}</Button>
           {events.length > 0 && <Button color="inherit" startIcon={<DownloadRounded />} onClick={onCreateLog}>{t('meetings.createLog')}</Button>}
         </Stack>
       </Stack>
@@ -170,6 +178,54 @@ export default function MeetingView({
         <DialogTitle>{t('meetings.stopConfirm.title')}</DialogTitle>
         <DialogContent><Typography color="text.secondary">{t('meetings.stopConfirm.description')}</Typography></DialogContent>
         <DialogActions><Button onClick={() => setConfirmStop(false)}>{t('common.cancel')}</Button><Button color="error" variant="contained" onClick={() => { setConfirmStop(false); void onStop(); }}>{t('meetings.stop')}</Button></DialogActions>
+      </Dialog>
+
+      <Dialog open={teamDialogOpen} onClose={() => !teamSubmitting && setTeamDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>{t('meetings.team.commission')}</DialogTitle>
+        <DialogContent>
+          <Stack spacing={1.5} sx={{ mt: 0.5 }}>
+            <Typography variant="body2" color="text.secondary">{t('meetings.team.goalLabel')}</Typography>
+            <TextField
+              fullWidth
+              multiline
+              minRows={2}
+              value={teamGoal}
+              onChange={(e) => setTeamGoal(e.target.value)}
+              placeholder={meeting.title}
+              disabled={teamSubmitting}
+            />
+            {teamError && <Alert severity="error">{teamError}</Alert>}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setTeamDialogOpen(false)} disabled={teamSubmitting}>{t('common.cancel')}</Button>
+          <Button
+            variant="contained"
+            disabled={teamSubmitting}
+            onClick={async () => {
+              setTeamSubmitting(true);
+              setTeamError(null);
+              try {
+                await meetingsService.commissionTeam(meeting.id, {
+                  goal: teamGoal.trim() || meeting.openingPrompt.slice(0, 1000) || meeting.title,
+                  title: `Meeting team · ${meeting.title.slice(0, 50)}`,
+                  members: [
+                    { name: 'planner', role: 'lead' },
+                    { name: 'builder', role: 'builder' },
+                    { name: 'reviewer', role: 'reviewer' },
+                  ],
+                });
+                setTeamDialogOpen(false);
+              } catch (err) {
+                setTeamError(err instanceof Error ? err.message : String(err));
+              } finally {
+                setTeamSubmitting(false);
+              }
+            }}
+          >
+            {teamSubmitting ? <CircularProgress size={18} color="inherit" /> : t('meetings.team.commission')}
+          </Button>
+        </DialogActions>
       </Dialog>
 
       {(() => {

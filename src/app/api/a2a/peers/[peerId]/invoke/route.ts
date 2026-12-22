@@ -1,0 +1,35 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { invokeA2APeer } from '@/backend/services/a2a';
+import type { A2AInvokeRequest } from '@/shared/types/a2a';
+import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { readJsonBody } from '@/utils/http/jsonBody';
+import { assertLocalRequest } from '@/utils/http/localRequest';
+
+export const dynamic = 'force-dynamic';
+
+type Params = { params: Promise<{ peerId: string }> };
+
+async function POST_handler(request: NextRequest, { params }: Params) {
+  const notLocal = assertLocalRequest(request);
+  if (notLocal) return notLocal;
+  const locked = await assertUnlocked();
+  if (locked) return locked;
+  const body = await readJsonBody(request);
+  if (!body.ok) return body.response;
+  if (!body.value || typeof body.value !== 'object' || Array.isArray(body.value)) {
+    return NextResponse.json({ error: 'Expected a JSON object.' }, { status: 400 });
+  }
+  const { peerId } = await params;
+  try {
+    const result = await invokeA2APeer(peerId, body.value as A2AInvokeRequest, {
+      signal: request.signal,
+    });
+    return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to invoke A2A peer.';
+    return NextResponse.json({ error: msg }, { status: /not found/i.test(msg) ? 404 : 502 });
+  }
+}
+
+export const POST = withWorkspaceRoute(POST_handler);

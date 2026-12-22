@@ -1,3 +1,4 @@
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { addStepToolSetResolver, registerToolSet, type ToolSetOutcome } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { checkUltrateamProposal, ULTRATEAM_EFFORTS } from './teamSpec';
@@ -125,8 +126,16 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
     } catch (error) {
       return { success: false, error: `The team was not started: ${error instanceof Error ? error.message : String(error)}` };
     }
-    const record = await startUltrateam(conversationId, checked.team);
-    enableUltrateamChat(conversationId);
+    const liveMeetingParticipant = FlowExecutor.conversationStates.get(conversationId)?.meetingParticipant;
+    const sink = liveMeetingParticipant
+      ? ({
+          kind: 'meeting',
+          meetingId: liveMeetingParticipant.meetingId,
+          requestedByParticipantId: liveMeetingParticipant.participantId,
+        } as const)
+      : undefined;
+    const record = await startUltrateam(conversationId, checked.team, sink ? { sink } : {});
+    if (!sink) enableUltrateamChat(conversationId);
     return { success: true, data: { teamId: record.teamId, members: record.members.map((member) => ({ name: member.name, role: member.role })),
       note: 'The team is at work. Its members wait without using the AI when they have nothing to do. Members\' questions arrive in this chat; the lead\'s accepted answer comes back here when the reviewer accepted the whole job. You can end your turn now.' } };
   }

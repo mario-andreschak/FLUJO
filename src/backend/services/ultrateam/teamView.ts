@@ -78,7 +78,7 @@ export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamV
         ...(event.replyTo ? { replyTo: event.replyTo } : {}), at: event.at }));
     const goal = viewTasks.find((task) => task.taskId === ULTRATEAM_GOAL_TASK);
     return {
-      teamId: record.teamId, conversationId: record.conversationId, ...(record.title ? { title: record.title } : {}), goal: record.goal, status: record.status,
+      teamId: record.teamId, conversationId: record.conversationId, ...(record.sink ? { sink: record.sink } : {}), ...(record.title ? { title: record.title } : {}), goal: record.goal, status: record.status,
       ...(record.pausedBy ? { pausedBy: record.pausedBy } : {}), createdAt: record.createdAt,
       ...(record.finishedAt ? { finishedAt: record.finishedAt } : {}), ...(record.result ? { result: record.result } : {}),
       ...(goal?.checklist ? { checklist: goal.checklist } : {}),
