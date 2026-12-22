@@ -1,89 +1,38 @@
 'use client';
 
-import type {
-  A2AInvokeRequest,
-  A2AInvokeResult,
-  A2APeerView,
-  RegisterA2APeerInput,
-} from '@/shared/types/a2a';
-import type { FleetDirectoryEntry, FleetUseRequest, FleetUseResult } from '@/shared/types/fleet';
+import type { A2APeerView, RegisterA2APeerInput } from '@/shared/types/a2a';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 
-async function parseJson<T>(response: Response, fallbackError: string): Promise<T> {
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    const message =
-      data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
-        ? data.error
-        : data
-            && typeof data === 'object'
-            && 'problem' in data
-            && data.problem
-            && typeof data.problem === 'object'
-            && 'message' in data.problem
-          ? String(data.problem.message)
-          : fallbackError;
-    throw new Error(message);
-  }
-  return data as T;
+const PEERS = '/api/a2a/peers';
+const peerUrl = (peerId: string) => withWorkspaceUrl(`${PEERS}/${encodeURIComponent(peerId)}`);
+
+async function answer<T>(response: Response): Promise<T> {
+  const data = await response.json().catch(() => null) as { error?: unknown } | null;
+  if (response.ok && data) return data as T;
+  throw new Error(typeof data?.error === 'string' && data.error ? data.error : `HTTP ${response.status}`);
 }
 
-class A2AAndFleetAgentsService {
-  async listPeers(signal?: AbortSignal): Promise<A2APeerView[]> {
-    const res = await fetch(withWorkspaceUrl('/api/a2a/peers'), { signal, cache: 'no-store' });
-    const parsed = await parseJson<{ peers: A2APeerView[] }>(res, 'Could not load A2A agents.');
-    return Array.isArray(parsed.peers) ? parsed.peers : [];
-  }
+/** The saved A2A agents of this workspace. Every failure is thrown with the server's own words. */
+export const a2aService = {
+  async listPeers(): Promise<A2APeerView[]> {
+    const { peers } = await answer<{ peers?: A2APeerView[] }>(await fetch(withWorkspaceUrl(PEERS), { cache: 'no-store' }));
+    return Array.isArray(peers) ? peers : [];
+  },
 
   async registerPeer(input: RegisterA2APeerInput): Promise<A2APeerView> {
-    const res = await fetch(withWorkspaceUrl('/api/a2a/peers'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
-    const parsed = await parseJson<{ peer: A2APeerView }>(res, 'Could not connect A2A agent.');
-    return parsed.peer;
-  }
+    return (await answer<{ peer: A2APeerView }>(await fetch(withWorkspaceUrl(PEERS), {
+      method: 'POST', headers: OWNER_ACTION_HEADERS, body: JSON.stringify(input),
+    }))).peer;
+  },
+
+  async refreshPeer(peerId: string): Promise<A2APeerView> {
+    return (await answer<{ peer: A2APeerView }>(await fetch(peerUrl(peerId), {
+      method: 'PATCH', headers: OWNER_ACTION_HEADERS, body: '{}',
+    }))).peer;
+  },
 
   async deletePeer(peerId: string): Promise<void> {
-    const res = await fetch(withWorkspaceUrl(`/api/a2a/peers/${encodeURIComponent(peerId)}`), {
-      method: 'DELETE',
-    });
-    await parseJson<{ deleted: boolean }>(res, 'Could not remove A2A agent.');
-  }
-
-  async invokePeer(peerId: string, input: A2AInvokeRequest): Promise<A2AInvokeResult> {
-    const res = await fetch(withWorkspaceUrl(`/api/a2a/peers/${encodeURIComponent(peerId)}/invoke`), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
-    return parseJson<A2AInvokeResult>(res, 'A2A invocation failed.');
-  }
-
-  async listFleetDirectory(signal?: AbortSignal): Promise<FleetDirectoryEntry[]> {
-    const res = await fetch(withWorkspaceUrl('/api/fleet/directory'), { signal, cache: 'no-store' });
-    if (res.status === 403) return [];
-    const parsed = await parseJson<{ machines?: FleetDirectoryEntry[] } | FleetDirectoryEntry[]>(
-      res,
-      'Could not load linked Fleet machines.',
-    );
-    if (Array.isArray(parsed)) return parsed;
-    return Array.isArray(parsed.machines) ? parsed.machines : [];
-  }
-
-  async useFleetItemHere(machineId: string, request: FleetUseRequest): Promise<FleetUseResult> {
-    const res = await fetch(
-      withWorkspaceUrl(`/api/fleet/machines/${encodeURIComponent(machineId)}/use`),
-      {
-        method: 'POST',
-        headers: OWNER_ACTION_HEADERS,
-        body: JSON.stringify(request),
-      },
-    );
-    return parseJson<FleetUseResult>(res, 'Could not enable remote machine agent here.');
-  }
-}
-
-export const a2aService = new A2AAndFleetAgentsService();
+    await answer<{ deleted: boolean }>(await fetch(peerUrl(peerId), { method: 'DELETE', headers: OWNER_ACTION_HEADERS }));
+  },
+};

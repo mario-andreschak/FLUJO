@@ -1749,7 +1749,7 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
           {t('chat.messages.toolsLeftOutMediaModel')}
         </Typography>
       )}
-      {message.role === 'assistant' && message.fleetRun && (
+      {(message.role === 'assistant' || agentMessage) && message.fleetRun && (
         <FleetRunNote run={message.fleetRun} showNotice={showFleetNotice} />
       )}
     </Box>
@@ -2113,7 +2113,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
     const said = new Set<string>();
     const repeated = new Set<string>();
     for (const message of messages) {
-      const notice = message.role === 'assistant' ? message.fleetRun?.notice : undefined;
+      const notice = message.role === 'assistant' || message.agentMessage ? message.fleetRun?.notice : undefined;
       if (!notice || !FLEET_NOTICES_SAID_ONCE.has(notice)) continue;
       if (said.has(notice)) repeated.add(message.id);
       said.add(notice);

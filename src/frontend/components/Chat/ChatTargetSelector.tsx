@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Alert,
@@ -33,13 +33,14 @@ import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import PersonOutlineRoundedIcon from '@mui/icons-material/PersonOutlineRounded';
 
 import FlowSelector from './FlowSelector';
-import RemoteAndA2APicker, { type FleetOfferedItem } from './RemoteAndA2APicker';
+import RemoteAndA2APicker from './RemoteAndA2APicker';
+import { modelPickKey, pickRequest, type RemotePick } from './remotePick';
 import CardPickerGrid, { type CardPickerItem } from '@/frontend/components/shared/CardPickerGrid';
 import ModelCard from '@/frontend/components/models/list/ModelCard';
 import { useCardPicker } from '@/frontend/hooks/useCardPicker';
 import type { A2APeerView } from '@/shared/types/a2a';
 import type { Persona, PersonaComposition } from '@/shared/types/enduringAgent';
-import type { FleetDirectoryEntry } from '@/shared/types/fleet';
+import type { FleetProblem, FleetUseResult } from '@/shared/types/fleet';
 import type { CreateMeetingParticipantInput } from '@/shared/types/meeting';
 import type { Model } from '@/shared/types/model';
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
@@ -47,7 +48,9 @@ import type { CardGroup } from '@/utils/shared/cardGrouping';
 import { useChatModels } from './hooks/useChatModels';
 import { useKeyedState } from './hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { a2aService } from '@/frontend/services/a2a';
+import { FLEET_API, fleetRequest } from '@/frontend/components/Fleet/api';
+import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
+import { SMALL_TEAM } from '@/frontend/components/Meetings/smallTeam';
 import { personasService } from '@/frontend/services/personas';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { BIG_TUTORIAL_EVENT, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
@@ -124,6 +127,9 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
   const [teamGoal, setTeamGoal] = useState('');
   const [consultSubmitting, setConsultSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [fleetProblem, setFleetProblem] = useState<FleetProblem | null>(null);
+  const [pendingRemoteKey, setPendingRemoteKey] = useState<string | null>(null);
+  const pickerVisit = useRef(0);
 
   const [candidatePersona, setCandidatePersona] = useState<Persona | null>(null);
   const [compositionAttempt, setCompositionAttempt] = useState(0);
@@ -239,9 +245,12 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
   const selectedModelLabel = selectedModel?.displayName || selectedModel?.name || '';
 
   const closePicker = () => {
+    pickerVisit.current += 1;
     setOpen(false);
     setCandidatePersona(null);
     setActionError(null);
+    setFleetProblem(null);
+    setPendingRemoteKey(null);
   };
 
   const showTab = (next: typeof activeTab) => {
@@ -252,6 +261,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
   const openPicker = (mode: 'switch' | 'consult' = 'switch') => {
     setCandidatePersona(null);
     setActionError(null);
+    setFleetProblem(null);
     setPickerMode(selectedPersonaId ? 'consult' : mode);
     if (mode === 'consult') {
       setConsultGuests([]);
@@ -291,12 +301,20 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
       const label = behaviorSlotKey === 'primary'
         ? candidatePersona.name
         : `${candidatePersona.name} · ${behaviorName || behaviorSlotKey}`;
-      toggleConsultGuest(`persona:${candidatePersona.id}`, (prev) => ({
-        name: uniqueGuestName(label, prev),
-        personaId: candidatePersona.id,
-        behaviorSlotKey,
-        ...(behaviorName ? { behaviorName } : {}),
-      }));
+      const key = `persona:${candidatePersona.id}`;
+      setConsultGuests((prev) => {
+        const others = prev.filter((guest) => guest.key !== key);
+        if (prev.some((guest) => guest.key === key && guest.input.behaviorSlotKey === behaviorSlotKey)) return others;
+        return [...others, {
+          key,
+          input: {
+            name: uniqueGuestName(label, others),
+            personaId: candidatePersona.id,
+            behaviorSlotKey,
+            ...(behaviorName ? { behaviorName } : {}),
+          },
+        }];
+      });
       setCandidatePersona(null);
       return;
     }
@@ -308,7 +326,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     if (isConsultMode) {
       const found = models.all.find((m) => m.id === modelId);
       const label = found?.displayName || found?.name || modelId;
-      toggleConsultGuest(`model:${modelId}`, (prev) => ({
+      toggleConsultGuest(modelPickKey(modelId), (prev) => ({
         name: uniqueGuestName(label, prev),
         modelId,
       }));
@@ -318,56 +336,40 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     closePicker();
   };
 
-  const chooseA2APeer = async (peer: A2APeerView, skillId?: string) => {
+  const inviteRemote = (pick: RemotePick) => toggleConsultGuest(pick.key, (prev) => ({
+    name: uniqueGuestName(pick.name, prev),
+    ...pickRequest(pick.input),
+  }));
+
+  const chooseA2A = (pick: RemotePick, peer: A2APeerView) => {
     if (isConsultMode) {
-      const skill = peer.card.skills.find((s) => s.id === skillId);
-      const label = skill && peer.card.skills.length > 1 ? `${peer.name} (${skill.name})` : peer.name;
-      toggleConsultGuest(`a2a:${peer.id}:${skillId ?? ''}`, (prev) => ({
-        name: uniqueGuestName(label, prev),
-        a2a: {
-          peerId: peer.id,
-          peerName: peer.name,
-          ...(skillId ? { skillId } : {}),
-        },
-      }));
+      inviteRemote(pick);
       return;
     }
-    if (peer.localModelId && onSelectModel) {
-      onSelectModel(peer.localModelId);
-      closePicker();
-    }
+    if (peer.localModelId) chooseModel(peer.localModelId);
   };
 
-  const chooseFleetItem = async (
-    machine: FleetDirectoryEntry,
-    offered: FleetOfferedItem,
-    kind: 'agent' | 'model',
-  ) => {
+  const chooseFleet = async (pick: RemotePick) => {
     if (isConsultMode) {
-      const label = `${offered.name} (${machine.name})`;
-      toggleConsultGuest(`fleet:${machine.machineId}:${offered.callAs}`, (prev) => ({
-        name: uniqueGuestName(label, prev),
-        fleet: {
-          machineId: machine.machineId,
-          machineName: machine.name,
-          target: offered.callAs,
-          targetKind: kind,
-        },
-      }));
+      inviteRemote(pick);
       return;
     }
-    if (!onSelectModel) return;
-    setActionError(null);
-    try {
-      const usable = await a2aService.useFleetItemHere(machine.machineId, {
-        kind,
-        id: offered.callAs,
-      });
-      onSelectModel(usable.localId);
-      closePicker();
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
+    if (pick.input.modelId) {
+      chooseModel(pick.input.modelId);
+      return;
     }
+    if (!pick.input.fleet || pendingRemoteKey) return;
+    const { machineId, target, targetKind } = pick.input.fleet;
+    const visit = pickerVisit.current;
+    setFleetProblem(null);
+    setPendingRemoteKey(pick.key);
+    const result = await fleetRequest<FleetUseResult>(withWorkspaceUrl(FLEET_API.machineUse(machineId)), {
+      method: 'POST', body: { kind: targetKind, id: target }, timeoutMs: 60_000,
+    }, t);
+    if (visit !== pickerVisit.current) return;
+    setPendingRemoteKey(null);
+    if (result.ok) chooseModel(result.data.localId);
+    else setFleetProblem(result.problem);
   };
 
   const handleSubmitConsult = async () => {
@@ -378,7 +380,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
       const effectiveGoal =
         teamGoal.trim()
         || consultAsk.trim()
-        || 'Investigate the active Talk conversation and deliver a reviewed recommendation.';
+        || t('chat.consult.defaultTeamGoal');
       await onStartConsult({
         ...(consultAsk.trim() ? { ask: consultAsk.trim() } : {}),
         participants: consultGuests.map((g) => g.input),
@@ -386,11 +388,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
           ? {
               ultrateam: {
                 goal: effectiveGoal,
-                members: [
-                  { name: 'planner', role: 'lead' },
-                  { name: 'builder', role: 'builder' },
-                  { name: 'reviewer', role: 'reviewer' },
-                ],
+                members: [...SMALL_TEAM],
               },
             }
           : {}),
@@ -403,6 +401,11 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
     }
   };
 
+  const pickedKeys = new Set(
+    isConsultMode ? consultGuests.map((guest) => guest.key) : selectedModelId ? [modelPickKey(selectedModelId)] : [],
+  );
+  const guestFlowIds = new Set(consultGuests.flatMap((guest) => (guest.input.flowId ? [guest.input.flowId] : [])));
+
   const modelPicker = useCardPicker<Model>('models', models.selectable);
   const toModelCell = (model: Model): CardPickerItem => ({
     key: model.id,
@@ -412,7 +415,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
         selectable
         selected={
           isConsultMode
-            ? consultGuests.some((g) => g.key === `model:${model.id}`)
+            ? consultGuests.some((g) => g.key === modelPickKey(model.id))
             : model.id === selectedModelId
         }
         onSelect={chooseModel}
@@ -535,6 +538,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
               <ToggleButtonGroup
                 size="small"
                 exclusive
+                aria-label={t('chat.target.modeLabel')}
                 value={pickerMode}
                 onChange={(_e, next: 'switch' | 'consult' | null) => {
                   if (next) setPickerMode(next);
@@ -553,13 +557,14 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
 
         {isConsultMode && (
           <Box sx={{ px: { xs: 2, sm: 3 }, pb: 1.5 }}>
-            <Stack spacing={1}>
+            <Stack spacing={1} sx={{ pt: 0.75 }}>
               <TextField
                 size="small"
                 fullWidth
-                placeholder={t('chat.consult.askPlaceholder')}
+                label={t('chat.consult.askPlaceholder')}
                 value={consultAsk}
                 onChange={(e) => setConsultAsk(e.target.value)}
+                slotProps={{ htmlInput: { maxLength: 12_000 } }}
               />
               <Stack direction="row" spacing={0.75} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
                 <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 650 }}>
@@ -584,7 +589,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
                   <TextField
                     size="small"
                     fullWidth
-                    placeholder={t('chat.consult.teamGoalPlaceholder')}
+                    label={t('chat.consult.teamGoalPlaceholder')}
                     value={teamGoal}
                     onChange={(e) => setTeamGoal(e.target.value)}
                   />
@@ -612,9 +617,10 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
         <DialogContent dividers sx={{ p: { xs: 2, sm: 3 } }}>
           {actionError && (
             <Alert severity="error" sx={{ mb: 2 }} onClose={() => setActionError(null)}>
-              {actionError}
+              {t('chat.remote.failed', { error: actionError })}
             </Alert>
           )}
+          {fleetProblem && <Box sx={{ mb: 2 }}><FleetProblemAlert problem={fleetProblem} /></Box>}
           {tab === 'agents' ? (
             <Box>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
@@ -623,15 +629,19 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
               <FlowSelector
                 embedded
                 selectedFlowId={isQuickChat || isConsultMode ? null : selectedFlowId}
-                onSelectFlow={(flowId) => chooseFlow(flowId)}
+                selectedFlowIds={isConsultMode ? guestFlowIds : undefined}
+                onSelectFlow={chooseFlow}
                 externalSearchTerm={externalAgentSearch}
                 onSelectedFlowNameChange={setSelectedFlowName}
               />
             </Box>
           ) : tab === 'remote' ? (
             <RemoteAndA2APicker
-              onSelectA2A={chooseA2APeer}
-              onSelectFleet={chooseFleetItem}
+              purpose={isConsultMode ? 'guests' : 'lead'}
+              pickedKeys={pickedKeys}
+              pendingKey={pendingRemoteKey}
+              onPickA2A={chooseA2A}
+              onPickFleet={(pick) => { void chooseFleet(pick); }}
               disabled={consultSubmitting}
             />
           ) : tab === 'models' ? (
@@ -792,7 +802,8 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
               disabled={consultGuests.length === 0 || consultSubmitting}
               onClick={() => void handleSubmitConsult()}
             >
-              {consultSubmitting ? <CircularProgress size={18} color="inherit" /> : t('chat.consult.start')}
+              {consultSubmitting && <CircularProgress size={14} color="inherit" sx={{ mr: 1 }} />}
+              {t('chat.consult.start')}
             </Button>
           )}
         </DialogActions>

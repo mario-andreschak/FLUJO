@@ -1,325 +1,409 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   Alert,
   Box,
   Button,
   Chip,
   CircularProgress,
-  Divider,
   IconButton,
   List,
-  ListItem,
   ListItemButton,
   ListItemText,
   Paper,
   Stack,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
-import CloudOutlinedIcon from '@mui/icons-material/CloudOutlined';
+import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded';
 import HubOutlinedIcon from '@mui/icons-material/HubOutlined';
+import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
-import type { A2APeerView } from '@/shared/types/a2a';
-import type { FleetDirectoryEntry, FleetOffers } from '@/shared/types/fleet';
+import { FLEET_API, fleetRequest } from '@/frontend/components/Fleet/api';
+import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
+import { kindName, STATE_KEYS } from '@/frontend/components/Fleet/fleetText';
+import KindLogo from '@/frontend/components/Fleet/KindLogo';
+import { offerSections, type Offer } from '@/frontend/components/Fleet/UseHereDialog';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import { a2aService } from '@/frontend/services/a2a';
-
-export type FleetOfferedItem = FleetOffers['agents'][number] | FleetOffers['models'][number];
+import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import type { A2APeerView } from '@/shared/types/a2a';
+import type { FleetDirectoryEntry, FleetProblem } from '@/shared/types/fleet';
+import type { Model } from '@/shared/types/model';
+import { useChatModels } from './hooks/useChatModels';
+import { a2aPick, fleetPick, modelLabel, savedModelPick, savedModelsOf, type RemotePick } from './remotePick';
 
 export interface RemoteAndA2APickerProps {
-  onSelectA2A: (peer: A2APeerView, skillId?: string) => void | Promise<void>;
-  onSelectFleet: (
-    machine: FleetDirectoryEntry,
-    offered: FleetOfferedItem,
-    kind: 'agent' | 'model',
-  ) => void | Promise<void>;
+  /** `lead` picks the one that answers in this chat; `guests` picks any number for a meeting or a second opinion. */
+  purpose: 'lead' | 'guests';
+  pickedKeys?: ReadonlySet<string>;
+  /** The pick that is being set up right now. */
+  pendingKey?: string | null;
   disabled?: boolean;
+  onPickFleet: (pick: RemotePick) => void;
+  onPickA2A: (pick: RemotePick, peer: A2APeerView) => void;
 }
 
-const RemoteAndA2APicker: React.FC<RemoteAndA2APickerProps> = ({
-  onSelectA2A,
-  onSelectFleet,
-  disabled = false,
-}) => {
-  const { t } = useI18n();
-  const [peers, setPeers] = useState<A2APeerView[]>([]);
-  const [machines, setMachines] = useState<FleetDirectoryEntry[]>([]);
-  const [peersLoading, setPeersLoading] = useState(true);
-  const [fleetLoading, setFleetLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+type Loaded<T, P> = { attempt: number; items: T[]; problem: P | null };
 
-  const [connectUrl, setConnectUrl] = useState('');
-  const [connectName, setConnectName] = useState('');
-  const [connectToken, setConnectToken] = useState('');
-  const [connecting, setConnecting] = useState(false);
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-  const loadAll = useCallback(async (signal?: AbortSignal) => {
-    setPeersLoading(true);
-    setFleetLoading(true);
-    setError(null);
-    const peersTask = a2aService
-      .listPeers(signal)
-      .then((loadedPeers) => {
-        if (!signal?.aborted) setPeers(loadedPeers);
-      })
-      .catch((err) => {
-        if (!signal?.aborted) {
-          setError(err instanceof Error ? err.message : String(err));
-        }
-      })
-      .finally(() => {
-        if (!signal?.aborted) setPeersLoading(false);
-      });
-    const fleetTask = a2aService
-      .listFleetDirectory(signal)
-      .catch(() => [] as FleetDirectoryEntry[])
-      .then((loadedMachines) => {
-        if (!signal?.aborted) setMachines(loadedMachines.filter((m) => !m.isThis));
-      })
-      .finally(() => {
-        if (!signal?.aborted) setFleetLoading(false);
-      });
-    await Promise.all([peersTask, fleetTask]);
-  }, []);
+/** The saved A2A agents and the linked machines, each shown as soon as it is there. */
+function useRemoteTargets() {
+  const translate = useLatest(useI18n().t);
+  const [attempt, setAttempt] = useState(0);
+  const [peers, setPeers] = useState<Loaded<A2APeerView, string>>({ attempt: -1, items: [], problem: null });
+  const [machines, setMachines] = useState<Loaded<FleetDirectoryEntry, FleetProblem>>({ attempt: -1, items: [], problem: null });
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadAll(controller.signal);
-    return () => controller.abort();
-  }, [loadAll]);
+    let current = true;
+    void a2aService.listPeers().then(
+      (items) => { if (current) setPeers({ attempt, items, problem: null }); },
+      (error) => { if (current) setPeers((before) => ({ attempt, items: before.items, problem: errorText(error) })); },
+    );
+    void fleetRequest<{ machines?: FleetDirectoryEntry[] }>(withWorkspaceUrl(FLEET_API.directory), { timeoutMs: 90_000 }, translate.current).then((result) => {
+      if (!current) return;
+      if (!result.ok) {
+        setMachines((before) => ({ attempt, items: before.items, problem: result.problem }));
+        return;
+      }
+      const items = Array.isArray(result.data?.machines) ? result.data.machines.filter((machine) => !machine.isThis) : [];
+      setMachines({ attempt, items, problem: null });
+    });
+    return () => { current = false; };
+  }, [attempt, translate]);
 
-  const handleConnect = async (event: React.FormEvent) => {
+  return {
+    attempt,
+    peers,
+    machines,
+    peersLoading: peers.attempt !== attempt,
+    machinesLoading: machines.attempt !== attempt,
+    reload: () => setAttempt((value) => value + 1),
+    setPeerItems: (change: (items: A2APeerView[]) => A2APeerView[]) => setPeers((before) => ({ ...before, items: change(before.items) })),
+  };
+}
+
+function Loading({ text }: { text: string }) {
+  return (
+    <Stack direction="row" spacing={1.25} role="status" sx={{ alignItems: 'center', py: 1 }}>
+      <CircularProgress size={18} />
+      <Typography variant="body2" color="text.secondary">{text}</Typography>
+    </Stack>
+  );
+}
+
+interface PickRowProps extends Pick<RemoteAndA2APickerProps, 'purpose' | 'pickedKeys' | 'pendingKey'> {
+  pick: RemotePick;
+  title: string;
+  note?: string;
+  badge?: string;
+  disabled?: boolean;
+  onPick: () => void;
+}
+
+function PickRow({ pick, title, note, badge, disabled, purpose, pickedKeys, pendingKey, onPick }: PickRowProps) {
+  const picked = pickedKeys?.has(pick.key) ?? false;
+  return (
+    <ListItemButton
+      dense
+      disabled={disabled || Boolean(pendingKey)}
+      selected={picked}
+      aria-pressed={purpose === 'guests' ? picked : undefined}
+      onClick={onPick}
+      sx={{ borderRadius: 1.5, gap: 1, minHeight: 44 }}
+    >
+      <ListItemText
+        primary={title}
+        secondary={note}
+        slotProps={{ primary: { sx: { fontWeight: 600, overflowWrap: 'anywhere' } }, secondary: { sx: { overflowWrap: 'anywhere' } } }}
+        sx={{ minWidth: 0 }}
+      />
+      {badge && <Chip size="small" variant="outlined" label={badge} />}
+      {pendingKey === pick.key && <CircularProgress size={16} />}
+      {picked && <CheckCircleRounded fontSize="small" color="primary" aria-hidden />}
+    </ListItemButton>
+  );
+}
+
+type SharedPickProps = Pick<RemoteAndA2APickerProps, 'purpose' | 'pickedKeys' | 'pendingKey' | 'disabled'>;
+
+/** One linked machine: its state, what is wrong and what to do, and what it shares under the Fleet page's names. */
+function MachineCard({ machine, models, onPick, onRetry, disabled, ...picking }: SharedPickProps & {
+  machine: FleetDirectoryEntry;
+  models: readonly Model[];
+  onPick: (pick: RemotePick) => void;
+  onRetry: () => void;
+}) {
+  const { t } = useI18n();
+  const allowed = machine.scopesHeld.includes('models');
+  const saved = savedModelsOf(models, machine.machineId);
+  const callAsOf = (offer: Offer) => (offer.kind === 'agent' ? machine.offers?.agents : machine.offers?.models)?.find((entry) => entry.id === offer.id)?.callAs;
+  const sections = offerSections(machine.offers).filter((section) => section.kind !== 'tools' && section.offers.length > 0);
+
+  const explanation = (() => {
+    if (machine.problem) return <FleetProblemAlert problem={machine.problem} dense onRetry={onRetry} />;
+    const text = !allowed ? t('fleet.use.needModels', { name: machine.name })
+      : machine.offers ? (machine.offers.models.length === 0 ? t('fleet.use.noModels', { name: machine.name }) : null)
+        : machine.state === 'sleeping' ? t(saved.length > 0 ? 'chat.remote.asleepSaved' : 'fleet.use.asleep', { name: machine.name })
+          : t('chat.remote.cannotAsk', { name: machine.name, state: t(STATE_KEYS[machine.state]) });
+    return text && (
+      <Alert
+        severity="info"
+        variant="outlined"
+        sx={{ borderRadius: 2.5, py: 0.25 }}
+        action={machine.offers ? undefined : <Button component={Link} href="/fleet" size="small" color="inherit">{t('fleet.fromWaves.open')}</Button>}
+      >
+        {text}
+      </Alert>
+    );
+  })();
+
+  return (
+    <Paper variant="outlined" role="group" aria-label={machine.name} sx={{ p: 1.25, borderRadius: 2 }}>
+      <Stack spacing={1}>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <KindLogo kind={machine.kind} size={26} dimmed={machine.state !== 'online'} />
+          <Typography variant="subtitle2" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{machine.name}</Typography>
+          <Typography variant="caption" color="text.secondary">{kindName(machine.kind, t)}</Typography>
+          <Chip size="small" color={machine.state === 'online' ? 'success' : machine.state === 'failed' ? 'error' : 'default'} label={t(STATE_KEYS[machine.state])} />
+        </Stack>
+        {explanation}
+        {sections.map((section) => (
+          <Box key={section.kind} role="group" aria-label={t(section.title)}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700 }}>{t(section.title)}</Typography>
+            <List dense disablePadding>
+              {section.offers.map((offer) => {
+                const callAs = callAsOf(offer);
+                if (!callAs) return null;
+                const pick = fleetPick(machine, { name: offer.name, callAs, kind: offer.kind === 'agent' ? 'agent' : 'model' }, models);
+                return (
+                  <PickRow
+                    key={offer.id}
+                    {...picking}
+                    pick={pick}
+                    title={offer.name}
+                    note={pick.input.modelId ? t('chat.remote.savedHere', { name: pick.name }) : undefined}
+                    badge={offer.isDefault ? t('fleet.use.default') : undefined}
+                    disabled={disabled || !allowed}
+                    onPick={() => onPick(pick)}
+                  />
+                );
+              })}
+            </List>
+          </Box>
+        ))}
+        {!machine.offers && saved.length > 0 && (
+          <List dense disablePadding>
+            {saved.map((model) => {
+              const pick = savedModelPick(model);
+              return (
+                <PickRow
+                  key={model.id}
+                  {...picking}
+                  pick={pick}
+                  title={model.fleet?.offered ?? modelLabel(model)}
+                  note={t('chat.remote.savedHere', { name: pick.name })}
+                  disabled={disabled || !allowed}
+                  onPick={() => onPick(pick)}
+                />
+              );
+            })}
+          </List>
+        )}
+      </Stack>
+    </Paper>
+  );
+}
+
+/** One saved A2A agent. As a guest each of its skills can be picked; as the lead it answers through its model here. */
+function PeerCard({ peer, onPick, onChanged, onRemove, disabled, ...picking }: SharedPickProps & {
+  peer: A2APeerView;
+  onPick: (pick: RemotePick) => void;
+  onChanged: (peer: A2APeerView) => void;
+  onRemove: () => void;
+}) {
+  const { t } = useI18n();
+  const [checking, setChecking] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const guests = picking.purpose === 'guests';
+  const skills = guests && peer.card.skills.length > 1 ? peer.card.skills : [undefined];
+  const problem = failure ?? peer.lastError;
+
+  const check = async () => {
+    setChecking(true);
+    setFailure(null);
+    try { onChanged(await a2aService.refreshPeer(peer.id)); }
+    catch (error) { setFailure(errorText(error)); }
+    finally { setChecking(false); }
+  };
+
+  return (
+    <Paper variant="outlined" role="group" aria-label={peer.name} sx={{ p: 1.25, borderRadius: 2 }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+        <HubOutlinedIcon fontSize="small" color="primary" aria-hidden sx={{ mt: 0.4 }} />
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography variant="subtitle2" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{peer.name}</Typography>
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', overflowWrap: 'anywhere' }}>{peer.card.description || peer.endpointUrl}</Typography>
+        </Box>
+        <Tooltip title={t('chat.a2a.check')}>
+          <span>
+            <IconButton size="small" disabled={checking} onClick={() => { void check(); }} aria-label={t('chat.a2a.checkNamed', { name: peer.name })}>
+              {checking ? <CircularProgress size={16} /> : <ActionIcon.Refresh fontSize="small" />}
+            </IconButton>
+          </span>
+        </Tooltip>
+        <Tooltip title={t('chat.a2a.remove')}>
+          <IconButton size="small" onClick={onRemove} aria-label={t('chat.a2a.removeNamed', { name: peer.name })}>
+            <ActionIcon.Delete fontSize="small" />
+          </IconButton>
+        </Tooltip>
+      </Stack>
+      {problem && <Alert severity="warning" variant="outlined" sx={{ mt: 1, py: 0.25, borderRadius: 2.5 }}>{t('chat.a2a.checkFailed', { error: problem })}</Alert>}
+      {!guests && !peer.localModelId ? (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>{t('chat.a2a.guestOnly')}</Typography>
+      ) : (
+        <List dense disablePadding sx={{ mt: 0.5 }}>
+          {skills.map((skill) => {
+            const pick = a2aPick(peer, skill?.id ?? peer.card.skills[0]?.id);
+            return (
+              <PickRow
+                key={pick.key}
+                {...picking}
+                pick={pick}
+                title={skill?.name ?? t(guests ? 'chat.a2a.invite' : 'chat.a2a.chatWith', { name: peer.name })}
+                note={skill?.description}
+                disabled={disabled}
+                onPick={() => onPick(pick)}
+              />
+            );
+          })}
+        </List>
+      )}
+    </Paper>
+  );
+}
+
+function ConnectForm({ disabled, onConnected }: { disabled: boolean; onConnected: (peer: A2APeerView) => void }) {
+  const { t } = useI18n();
+  const [url, setUrl] = useState('');
+  const [name, setName] = useState('');
+  const [token, setToken] = useState('');
+  const [connecting, setConnecting] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const locked = connecting || disabled;
+
+  const connect = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!connectUrl.trim() || connecting) return;
+    event.stopPropagation();
+    if (!url.trim() || locked) return;
     setConnecting(true);
-    setError(null);
+    setFailure(null);
     try {
-      const created = await a2aService.registerPeer({
-        url: connectUrl.trim(),
-        ...(connectName.trim() ? { name: connectName.trim() } : {}),
-        ...(connectToken.trim() ? { authToken: connectToken.trim() } : {}),
-      });
-      setPeers((prev) => [...prev.filter((p) => p.id !== created.id), created]);
-      setConnectUrl('');
-      setConnectName('');
-      setConnectToken('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      onConnected(await a2aService.registerPeer({
+        url: url.trim(),
+        ...(name.trim() ? { name: name.trim() } : {}),
+        ...(token.trim() ? { authToken: token.trim() } : {}),
+      }));
+      setUrl('');
+      setName('');
+      setToken('');
+    } catch (error) {
+      setFailure(errorText(error));
     } finally {
       setConnecting(false);
     }
   };
 
-  const handleDeletePeer = async (peerId: string) => {
+  return (
+    <Paper variant="outlined" component="form" onSubmit={connect} aria-label={t('chat.a2a.connectTitle')} sx={{ p: 1.5, borderRadius: 2 }}>
+      <Stack spacing={1.25}>
+        <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>{t('chat.a2a.connectTitle')}</Typography>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={1}>
+          <TextField size="small" fullWidth type="url" label={t('chat.a2a.urlLabel')} placeholder={t('chat.a2a.urlPlaceholder')} value={url} onChange={(event) => setUrl(event.target.value)} disabled={locked} />
+          <TextField size="small" label={t('chat.a2a.nameLabel')} value={name} onChange={(event) => setName(event.target.value)} disabled={locked} sx={{ minWidth: { md: 170 } }} />
+          <TextField size="small" type="password" autoComplete="new-password" label={t('chat.a2a.tokenLabel')} value={token} onChange={(event) => setToken(event.target.value)} disabled={locked} sx={{ minWidth: { md: 170 } }} />
+          <Button type="submit" variant="outlined" disabled={!url.trim() || locked} startIcon={connecting ? <CircularProgress size={14} color="inherit" /> : undefined} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+            {t('chat.a2a.connectBtn')}
+          </Button>
+        </Stack>
+        {failure && <Alert severity="error" onClose={() => setFailure(null)}>{t('chat.remote.failed', { error: failure })}</Alert>}
+      </Stack>
+    </Paper>
+  );
+}
+
+/** Models and agents of the linked machines, and A2A agents, to pick from in a chat, a second opinion or a meeting. */
+export default function RemoteAndA2APicker({ purpose, pickedKeys, pendingKey = null, disabled = false, onPickFleet, onPickA2A }: RemoteAndA2APickerProps) {
+  const { t } = useI18n();
+  const { attempt, peers, machines, peersLoading, machinesLoading, reload, setPeerItems } = useRemoteTargets();
+  const models = useChatModels(`remote:${attempt}`);
+  const [removing, setRemoving] = useState<A2APeerView | null>(null);
+  const [removeFailure, setRemoveFailure] = useState<string | null>(null);
+  const picking = { purpose, pickedKeys, pendingKey, disabled };
+  const keepPeer = (peer: A2APeerView) => setPeerItems((items) => (
+    items.some((item) => item.id === peer.id) ? items.map((item) => (item.id === peer.id ? peer : item)) : [...items, peer]
+  ));
+
+  const remove = async () => {
+    const peer = removing;
+    setRemoving(null);
+    if (!peer) return;
+    setRemoveFailure(null);
     try {
-      await a2aService.deletePeer(peerId);
-      setPeers((prev) => prev.filter((p) => p.id !== peerId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      await a2aService.deletePeer(peer.id);
+      setPeerItems((items) => items.filter((item) => item.id !== peer.id));
+    } catch (error) {
+      setRemoveFailure(errorText(error));
     }
   };
 
   return (
-    <Stack spacing={2}>
-      <Paper variant="outlined" component="form" onSubmit={handleConnect} sx={{ p: 1.5, borderRadius: 2 }}>
-        <Stack spacing={1.25}>
-          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <HubOutlinedIcon fontSize="small" color="primary" />
-            <Typography variant="subtitle2" sx={{ fontWeight: 700, flex: 1 }}>
-              {t('chat.a2a.connectTitle')}
-            </Typography>
-            <IconButton size="small" onClick={() => void loadAll()} aria-label={t('chat.target.retry')}>
-              <ActionIcon.Refresh fontSize="small" />
-            </IconButton>
-          </Stack>
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-            <TextField
-              size="small"
-              fullWidth
-              label="A2A URL"
-              placeholder={t('chat.a2a.urlPlaceholder')}
-              value={connectUrl}
-              onChange={(e) => setConnectUrl(e.target.value)}
-              disabled={connecting || disabled}
-            />
-            <TextField
-              size="small"
-              label="Name"
-              placeholder={t('chat.a2a.namePlaceholder')}
-              value={connectName}
-              onChange={(e) => setConnectName(e.target.value)}
-              disabled={connecting || disabled}
-              sx={{ minWidth: { sm: 160 } }}
-            />
-            <TextField
-              size="small"
-              type="password"
-              label="Token"
-              placeholder={t('chat.a2a.tokenPlaceholder')}
-              value={connectToken}
-              onChange={(e) => setConnectToken(e.target.value)}
-              disabled={connecting || disabled}
-              sx={{ minWidth: { sm: 150 } }}
-            />
-            <Button
-              type="submit"
-              variant="contained"
-              disabled={!connectUrl.trim() || connecting || disabled}
-              sx={{ whiteSpace: 'nowrap' }}
-            >
-              {connecting ? <CircularProgress size={18} /> : t('chat.a2a.connectBtn')}
-            </Button>
-          </Stack>
+    <Stack spacing={2.5}>
+      <Box component="section" aria-label={t('chat.a2a.fleetSection')}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 0.5 }}>
+          <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700, flex: 1 }}>{t('chat.a2a.fleetSection')}</Typography>
+          <Button size="small" onClick={reload} disabled={machinesLoading || peersLoading} startIcon={<ActionIcon.Refresh fontSize="small" />}>{t('chat.remote.refresh')}</Button>
         </Stack>
-      </Paper>
-
-      {error && (
-        <Alert severity="error" onClose={() => setError(null)}>
-          {error}
-        </Alert>
-      )}
-
-      {peersLoading && peers.length === 0 ? (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 2 }}>
-          <CircularProgress size={20} />
-          <Typography color="text.secondary">{t('chat.target.loading')}</Typography>
-        </Box>
-      ) : !peersLoading && !fleetLoading && peers.length === 0 && machines.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">
-          {t('chat.a2a.noRemote')}
-        </Typography>
-      ) : (
-        <>
-          {peers.length > 0 && (
-            <Box>
-              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>
-                {t('chat.a2a.peersSection')}
-              </Typography>
-              <List disablePadding>
-                {peers.map((peer) => (
-                  <ListItem
-                    key={peer.id}
-                    disablePadding
-                    secondaryAction={
-                      <IconButton
-                        edge="end"
-                        size="small"
-                        aria-label={`Remove ${peer.name}`}
-                        onClick={() => void handleDeletePeer(peer.id)}
-                      >
-                        <ActionIcon.Delete fontSize="small" />
-                      </IconButton>
-                    }
-                  >
-                    <ListItemButton
-                      disabled={disabled}
-                      onClick={() => void onSelectA2A(peer, peer.card.skills[0]?.id)}
-                      sx={{ borderRadius: 1.5 }}
-                    >
-                      <HubOutlinedIcon sx={{ mr: 1.5, color: 'primary.main' }} fontSize="small" />
-                      <ListItemText
-                        primary={
-                          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-                            <Typography variant="body2" sx={{ fontWeight: 650 }}>
-                              {peer.name}
-                            </Typography>
-                            <Chip size="small" label={`A2A v${peer.card.protocolVersion ?? peer.card.version}`} variant="outlined" />
-                            {peer.card.skills.slice(0, 3).map((skill) => (
-                              <Chip
-                                key={skill.id}
-                                size="small"
-                                label={skill.name}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void onSelectA2A(peer, skill.id);
-                                }}
-                              />
-                            ))}
-                          </Stack>
-                        }
-                        secondary={peer.card.description || peer.endpointUrl}
-                      />
-                    </ListItemButton>
-                  </ListItem>
-                ))}
-              </List>
-            </Box>
+        <Stack spacing={1.25}>
+          {machines.items.length > 0 && <Typography variant="body2" color="text.secondary">{t('chat.remote.addsModel')}</Typography>}
+          {machines.problem && <FleetProblemAlert problem={machines.problem} dense onRetry={reload} retrying={machinesLoading} />}
+          {machines.items.map((machine) => (
+            <MachineCard key={machine.machineId} {...picking} machine={machine} models={models.all} onPick={onPickFleet} onRetry={reload} />
+          ))}
+          {machinesLoading ? <Loading text={t('chat.remote.loadingMachines')} /> : machines.items.length === 0 && !machines.problem && (
+            <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+              <Typography variant="body2" color="text.secondary">{t('chat.remote.noMachines')}</Typography>
+              <Button component={Link} href="/fleet" size="small">{t('fleet.fromWaves.open')}</Button>
+            </Stack>
           )}
+        </Stack>
+      </Box>
 
-          {peers.length > 0 && (machines.length > 0 || fleetLoading) && <Divider />}
-
-          {fleetLoading && machines.length === 0 && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, py: 1 }}>
-              <CircularProgress size={16} />
-              <Typography variant="caption" color="text.secondary">
-                {t('chat.a2a.fleetSection')}…
-              </Typography>
-            </Box>
+      <Box component="section" aria-label={t('chat.a2a.peersSection')}>
+        <Typography variant="subtitle1" component="h3" sx={{ fontWeight: 700, mb: 0.5 }}>{t('chat.a2a.peersSection')}</Typography>
+        <Stack spacing={1.25}>
+          {peers.problem && (
+            <Alert severity="error" action={<Button size="small" color="inherit" onClick={reload}>{t('chat.target.retry')}</Button>}>
+              {t('chat.a2a.loadFailed', { error: peers.problem })}
+            </Alert>
           )}
-
-          {machines.length > 0 && (
-            <Box>
-              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>
-                {t('chat.a2a.fleetSection')}
-              </Typography>
-              <Stack spacing={1.25}>
-                {machines.map((machine) => {
-                  const agents = machine.offers?.agents ?? [];
-                  const models = machine.offers?.models ?? [];
-                  return (
-                    <Paper key={machine.machineId} variant="outlined" sx={{ p: 1.25, borderRadius: 2 }}>
-                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 0.75 }}>
-                        <CloudOutlinedIcon fontSize="small" color="primary" />
-                        <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                          {machine.name}
-                        </Typography>
-                        <Chip
-                          size="small"
-                          color={machine.state === 'online' ? 'success' : machine.state === 'sleeping' ? 'warning' : 'default'}
-                          label={machine.state}
-                        />
-                      </Stack>
-                      {agents.length === 0 && models.length === 0 ? (
-                        <Typography variant="caption" color="text.secondary">
-                          {machine.problem?.message ?? 'No agents or models advertised (check "read" & "models" Fleet scopes).'}
-                        </Typography>
-                      ) : (
-                        <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                          {agents.map((agent) => (
-                            <Chip
-                              key={`agent:${agent.id}`}
-                              clickable
-                              disabled={disabled}
-                              color="primary"
-                              variant="outlined"
-                              label={`Agent: ${agent.name}`}
-                              onClick={() => void onSelectFleet(machine, agent, 'agent')}
-                            />
-                          ))}
-                          {models.map((model) => (
-                            <Chip
-                              key={`model:${model.id}`}
-                              clickable
-                              disabled={disabled}
-                              variant="outlined"
-                              label={`Model: ${model.name}`}
-                              onClick={() => void onSelectFleet(machine, model, 'model')}
-                            />
-                          ))}
-                        </Stack>
-                      )}
-                    </Paper>
-                  );
-                })}
-              </Stack>
-            </Box>
+          {removeFailure && <Alert severity="error" onClose={() => setRemoveFailure(null)}>{t('chat.remote.failed', { error: removeFailure })}</Alert>}
+          {peers.items.map((peer) => (
+            <PeerCard key={peer.id} {...picking} peer={peer} onPick={(pick) => onPickA2A(pick, peer)} onChanged={keepPeer} onRemove={() => setRemoving(peer)} />
+          ))}
+          {peersLoading ? <Loading text={t('chat.a2a.loading')} /> : peers.items.length === 0 && !peers.problem && (
+            <Typography variant="body2" color="text.secondary">{t('chat.a2a.none')}</Typography>
           )}
-        </>
-      )}
+          <ConnectForm disabled={disabled} onConnected={keepPeer} />
+        </Stack>
+      </Box>
+
+      <ConfirmDeleteDialog name={removing?.name ?? null} confirmLabel={t('chat.a2a.remove')} onCancel={() => setRemoving(null)} onConfirm={() => { void remove(); }} />
     </Stack>
   );
-};
-
-export default RemoteAndA2APicker;
+}

@@ -115,7 +115,10 @@ export default function MeetingList({ meetings, loading, onSelect, onCreate }: M
             <CardActionArea onClick={() => onSelect(meeting.id)} sx={{ p: 2.2, height: '100%' }}>
               <Stack spacing={2} sx={{ height: '100%' }}>
                 <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "flex-start" }} spacing={1}>
-                  <MeetingStatusChip status={meeting.status} />
+                  <Stack direction="row" spacing={0.75} useFlexGap sx={{ flexWrap: 'wrap' }}>
+                    <MeetingStatusChip status={meeting.status} />
+                    {meeting.mode === 'consult' && <Chip size="small" variant="outlined" label={t('chat.consult.cardTitle')} />}
+                  </Stack>
                   <Typography variant="caption" color="text.secondary">
                     {formatDate(meeting.updatedAt, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                   </Typography>

@@ -8,6 +8,7 @@ import type {
   MeetingSummary,
 } from '@/shared/types/meeting';
 import type { UltrateamStartRequest, UltrateamView } from '@/shared/types/ultrateam';
+import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { createLogger } from '@/utils/logger';
 
@@ -61,7 +62,7 @@ class MeetingsService {
     const result = await parse<{ meeting: MeetingRecord }>(
       await fetch(withWorkspaceUrl(`${BASE}/consult`), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: OWNER_ACTION_HEADERS,
         body: JSON.stringify(input),
       }),
     );
@@ -72,7 +73,7 @@ class MeetingsService {
     const result = await parse<{ meeting: MeetingRecord }>(
       await fetch(withWorkspaceUrl(`${BASE}/${encodeURIComponent(id)}/participants`), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: OWNER_ACTION_HEADERS,
         body: JSON.stringify(participant),
       }),
     );
@@ -116,7 +117,7 @@ class MeetingsService {
   async create(input: CreateMeetingInput): Promise<MeetingRecord> {
     return parse<MeetingRecord>(await fetch(withWorkspaceUrl(BASE), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: OWNER_ACTION_HEADERS,
       body: JSON.stringify(input),
     }));
   }

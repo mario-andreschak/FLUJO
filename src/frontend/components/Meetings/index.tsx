@@ -130,6 +130,10 @@ export default function MeetingsManager() {
     if (selectedId) void loadDetail(selectedId, true);
   }, [loadDetail, selectedId]);
 
+  const refreshSelected = useCallback(() => {
+    if (selectedId) void loadDetail(selectedId);
+  }, [loadDetail, selectedId]);
+
   const activeStatus = detail?.meeting.id === selectedId
     && detail.meeting.status === 'running';
 
@@ -235,10 +239,13 @@ export default function MeetingsManager() {
         name,
         flowId,
         personaId,
+        modelId,
+        fleet,
+        a2a,
         behaviorSlotKey,
         behaviorName,
         role,
-      }) => ({ id, name, flowId, personaId, behaviorSlotKey, behaviorName, role })),
+      }) => ({ id, name, flowId, personaId, modelId, fleet, a2a, behaviorSlotKey, behaviorName, role })),
       moderatorParticipantId: selectedMeeting.moderatorParticipantId,
       policy: { ...selectedMeeting.policy },
     });
@@ -354,6 +361,7 @@ export default function MeetingsManager() {
               onPrivateNote={addPrivateNote}
               onSteer={steerMeeting}
               onCreateLog={createMeetingLog}
+              onRefresh={refreshSelected}
             />
           ) : (
             <Alert

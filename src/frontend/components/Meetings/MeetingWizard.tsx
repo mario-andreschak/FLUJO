@@ -58,6 +58,9 @@ import type {
   MeetingPolicy,
 } from '@/shared/types/meeting';
 import RemoteAndA2APicker from '@/frontend/components/Chat/RemoteAndA2APicker';
+import { modelPickKey, pickKeyOf, pickRequest, savedModelPick, type RemotePick } from '@/frontend/components/Chat/remotePick';
+import { useChatModels } from '@/frontend/components/Chat/hooks/useChatModels';
+import ModelCard from '@/frontend/components/models/list/ModelCard';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -89,7 +92,7 @@ interface DraftParticipant {
   name: string;
 }
 
-type ParticipantSource = 'persona' | 'flow' | 'remote';
+type ParticipantSource = 'persona' | 'flow' | 'model' | 'remote';
 
 interface PersonaSkillsState {
   loading: boolean;
@@ -124,11 +127,10 @@ function draftFromInput(input: CreateMeetingInput | null | undefined) {
     sourceName: participant.name,
     name: participant.name,
   })) ?? [];
-  const participantSource: ParticipantSource = input?.participants.some((participant) => participant.personaId)
+  const first = input?.participants[0];
+  const participantSource: ParticipantSource = !first || input?.participants.some((participant) => participant.personaId)
     ? 'persona'
-    : input?.participants.length
-      ? 'flow'
-      : 'persona';
+    : first.fleet || first.a2a ? 'remote' : first.modelId ? 'model' : 'flow';
   return {
     title: input?.title ?? '',
     openingPrompt: input?.openingPrompt ?? '',
@@ -186,6 +188,7 @@ export default function MeetingWizard({
   const [flows, setFlows] = useState<Flow[]>([]);
   const [flowsLoading, setFlowsLoading] = useState(open);
   const [flowLoadError, setFlowLoadError] = useState<string | null>(null);
+  const models = useChatModels(open && participantSource === 'model' ? 'meeting' : null);
   const [title, setTitle] = useState(openingDraft.title);
   const [openingPrompt, setOpeningPrompt] = useState(openingDraft.openingPrompt);
   const [openingMedia, setOpeningMedia] = useState<ModelMediaPart[]>(openingDraft.openingMedia);
@@ -403,6 +406,22 @@ export default function MeetingWizard({
     });
   };
 
+  const togglePick = (pick: RemotePick) => {
+    setParticipants((current) => {
+      const existing = current.find((person) => pickKeyOf(person) === pick.key);
+      if (existing) return current.filter((person) => person.id !== existing.id);
+      const { fleet, ...target } = pick.input;
+      return [...current, {
+        id: makeId(),
+        ...target,
+        ...(fleet ? { fleet: { ...fleet, machineName: pick.machineName } } : {}),
+        sourceName: pick.name,
+        name: pick.name,
+      }];
+    });
+  };
+  const pickedKeys = new Set(participants.flatMap((participant) => pickKeyOf(participant) ?? []));
+
   const submit = () => {
     const input: CreateMeetingInput = {
       title: title.trim(),
@@ -412,9 +431,7 @@ export default function MeetingWizard({
         id: participant.id,
         flowId: participant.flowId,
         personaId: participant.personaId,
-        modelId: participant.modelId,
-        fleet: participant.fleet,
-        a2a: participant.a2a,
+        ...pickRequest(participant),
         behaviorSlotKey: participant.behaviorSlotKey,
         behaviorName: participant.behaviorSlotKey ? participant.behaviorName : undefined,
         name: participant.name.trim(),
@@ -623,11 +640,22 @@ export default function MeetingWizard({
                     )}
                   />
                   <FormControlLabel
+                    value="model"
+                    control={<Radio />}
+                    label={(
+                      <Box sx={{ py: 0.5 }}>
+                        <Typography sx={{ fontWeight: 700 }}>{t('meetings.wizard.sourceModel')}</Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{t('meetings.wizard.sourceModelHelp')}</Typography>
+                      </Box>
+                    )}
+                  />
+                  <FormControlLabel
                     value="remote"
                     control={<Radio />}
                     label={(
                       <Box sx={{ py: 0.5 }}>
                         <Typography sx={{ fontWeight: 700 }}>{t('meetings.wizard.sourceRemote')}</Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{t('meetings.wizard.sourceRemoteHelp')}</Typography>
                       </Box>
                     )}
                   />
@@ -636,50 +664,33 @@ export default function MeetingWizard({
             </Paper>
 
             {participantSource === 'remote' ? (
-              <RemoteAndA2APicker
-                onSelectA2A={(peer, skillId) => {
-                  setParticipants((current) => {
-                    const existing = current.find(
-                      (p) => p.a2a?.peerId === peer.id && (p.a2a?.skillId ?? '') === (skillId ?? ''),
-                    );
-                    if (existing) return current.filter((p) => p.id !== existing.id);
-                    const skill = peer.card.skills.find((s) => s.id === skillId);
-                    const label = skill && peer.card.skills.length > 1 ? `${peer.name} (${skill.name})` : peer.name;
-                    return [
-                      ...current,
-                      {
-                        id: makeId(),
-                        a2a: { peerId: peer.id, peerName: peer.name, ...(skillId ? { skillId } : {}) },
-                        sourceName: label,
-                        name: label,
-                      },
-                    ];
-                  });
-                }}
-                onSelectFleet={(machine, offered, kind) => {
-                  setParticipants((current) => {
-                    const existing = current.find(
-                      (p) => p.fleet?.machineId === machine.machineId && p.fleet?.target === offered.callAs,
-                    );
-                    if (existing) return current.filter((p) => p.id !== existing.id);
-                    const label = `${offered.name} (${machine.name})`;
-                    return [
-                      ...current,
-                      {
-                        id: makeId(),
-                        fleet: {
-                          machineId: machine.machineId,
-                          machineName: machine.name,
-                          target: offered.callAs,
-                          targetKind: kind,
-                        },
-                        sourceName: label,
-                        name: label,
-                      },
-                    ];
-                  });
-                }}
-              />
+              <RemoteAndA2APicker purpose="guests" pickedKeys={pickedKeys} onPickA2A={togglePick} onPickFleet={togglePick} />
+            ) : participantSource === 'model' ? (
+              models.failed ? (
+                <Alert severity="error" action={<Button color="inherit" size="small" onClick={models.retry}>{t('common.tryAgain')}</Button>}>{t('chat.target.modelsLoadFailed')}</Alert>
+              ) : !models.loading && models.selectable.length === 0 ? (
+                <Alert severity="info" action={<Button href="/models?add=1">{t('models.connectAi')}</Button>}>{t('chat.quick.noModels')}</Alert>
+              ) : (
+                <Box sx={{ maxHeight: 520, overflowY: 'auto', pr: 0.5 }}>
+                  <CardPickerGrid
+                    isLoading={models.loading}
+                    loadingMessage={t('chat.target.loadingModels')}
+                    searchable
+                    stickySearch
+                    columns={{ xs: 12, sm: 12, md: 6 }}
+                    searchPlaceholder={t('models.searchPlaceholder')}
+                    items={models.selectable.map((model) => {
+                      const pick = savedModelPick(model);
+                      const selected = pickedKeys.has(modelPickKey(model.id));
+                      return {
+                        key: model.id,
+                        searchText: `${pick.name} ${model.name}`,
+                        content: <ModelCard model={model} selectable selected={selected} selectionMode="multiple" onSelect={() => togglePick(pick)} />,
+                      };
+                    })}
+                  />
+                </Box>
+              )
             ) : participantSource === 'persona' ? (
               personasLoading ? (
                 <Stack spacing={1.5} sx={{ alignItems: "center",  py: 8 }}>
@@ -890,7 +901,7 @@ export default function MeetingWizard({
                             )}
                           </Stack>
                           <Tooltip title={t('meetings.participants.remove')}>
-                            <IconButton onClick={() => setParticipants((current) => current.filter((person) => person.id !== participant.id))}>
+                            <IconButton aria-label={t('meetings.participants.removeNamed', { name: participant.name })} onClick={() => setParticipants((current) => current.filter((person) => person.id !== participant.id))}>
                               <CloseRounded />
                             </IconButton>
                           </Tooltip>
