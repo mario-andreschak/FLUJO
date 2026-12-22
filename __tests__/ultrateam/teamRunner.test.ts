@@ -443,6 +443,21 @@ describe('the Ultrateam runner (#1706)', () => {
     }));
   });
 
+  it('calls a file of the answer cut short only when part of it was read, not when it holds accents (#1893)', async () => {
+    board.candidateFiles = [
+      { path: 'slugify.test.js', text: "assert.equal(slugify('  Héllo, Wörld!  '), 'hello-world');\n" },
+      { path: 'run.log', text: 'the first part', size: 200_000, done: false },
+    ];
+    records.set('team-d', record('team-d'));
+    await ensureUltrateamRunning(records.get('team-d')!);
+    for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
+    await until(() => records.get('team-d')!.status === 'finished');
+    const result = records.get('team-d')!.result!;
+    expect(result).toContain("--- slugify.test.js ---\nassert.equal(slugify('  Héllo, Wörld!  '), 'hello-world');\n\n\n--- run.log ---");
+    expect(result).toMatch(/--- run\.log ---\nthe first part\n\(cut short; the whole file is on the team's board\)$/);
+    expect(result.match(/cut short/g)).toHaveLength(1);
+  });
+
   it('brings a member\'s message to root into the chat', async () => {
     records.set('team-d', record('team-d'));
     await ensureUltrateamRunning(records.get('team-d')!);
