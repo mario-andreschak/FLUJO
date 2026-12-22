@@ -169,6 +169,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
   }),
   ...entries('test', {
     FLUJO_TEST_CLAUDE_SESSION_DIR: 'Tests keep Claude sessions in a temporary folder.',
+    FLUJO_TEST_CALLER_TOOL_WAIT_MS: 'Tests shorten how long a turn waits for the app that offered the tools to send their results.',
     FLUJO_SYSTEM_KEY_STORE: 'Tests and CI never touch the real OS key store.',
     FLUJO_CODEX_APP_SERVER: 'Tests drive the Codex SDK path.',
     FLUJO_CODEX_AUTO_UPDATE: 'Acceptance and load runs pin the bundled Codex CLI so results stay reproducible offline.',
