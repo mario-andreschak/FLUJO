@@ -83,6 +83,14 @@ From the map the person can:
    permission in a plain sentence and changes them ("What it may do here"),
    and shows each address of the machine, whether it worked when last tried
    and which one was used last.
+9. **See the whole fleet from every machine** (#1945): this FLUJO introduces
+   the machines it may change settings on to each other, so each of them
+   links directly with the others and shows the whole fleet, not only the
+   FLUJO that made or linked it. A machine linked this way says so on its
+   panel and in the list ("introduced by Main PC"). "Introduce my machines to
+   each other" under This FLUJO switches it off. A name given to a machine
+   here becomes that machine's own name too (#1946), so every machine shows
+   it.
 
 ## Architecture
 
@@ -208,8 +216,9 @@ Every path Fleet itself reaches on another machine has its rule (#1894,
 `GET /api/fleet/local/describe`, `GET /api/fleet/offers` and reading
 `/api/ultrateam/**` need `read`; changing a team (`/api/ultrateam/**`) and
 `POST /api/fleet/swarms/*/action` need `operate`; a fresh Codex login
-(`POST /api/fleet/logins/codex`) needs `logins`; `POST /api/fleet/receive`
-needs `manage`.
+(`POST /api/fleet/logins/codex`) needs `logins`; `POST /api/fleet/receive`,
+`POST /api/fleet/introductions/*` and `PATCH /api/fleet/this` (a machine's
+name) need `manage` (#1945, #1946).
 
 A scope never lends this machine's own links to the caller (#1894). Work a
 linked machine starts here runs marked as that machine's
@@ -241,6 +250,132 @@ another machine there. The owner routes of Fleet answer marked work 403
 `SCOPE_DENIED` ("only the person on this machine can use its Fleet").
 `/mcp-proxy/flujo` and `GET /api/fleet/offers` leave the built-in FLUJO tool
 server out for a caller without `impersonate`.
+
+### Introductions (#1945)
+
+Without introductions every machine shows only the FLUJOs it was linked with
+by hand: a cloud machine made on the desktop knows the desktop and nothing
+else. A FLUJO that holds `manage` on two linked machines therefore introduces
+them to each other, so they hold an ordinary direct link of their own:
+
+1. The introducing FLUJO (I) asks machine X for an invite meant for machine Y:
+   `POST /api/fleet/introductions/invite {forMachineId: Y, addresses}`, a peer
+   route that needs `manage` (it goes through `/api/fleet/protocol/rpc` like
+   every peer call). X makes a normal one-time invite (`createInvite`, 3
+   minutes) and notes in `introductions.json` that its code is meant for Y
+   alone, who introduced it, and the addresses I knows for Y. Those become
+   learned addresses of X's new link (checked as Y before use), so X can call
+   Y even when Y's own card names no address.
+2. I gives the invite to Y: `POST /api/fleet/introductions/accept {invite,
+   addresses}`, also `manage`. Y links with X exactly as if the person had
+   pasted the invite (`linkWithInvite`), trying the invite's address first and
+   then the other addresses I knows for X.
+3. X's pairing (`acceptPairRequest`) checks the invite as always and, for an
+   introduction invite, that the machine using it is Y (`INVITE_INVALID`
+   otherwise; the code is burned either way).
+
+The result is a normal signed link: X and Y call each other directly and
+nothing passes through I afterwards. Introductions add no way around
+signatures or scopes, and a call still never passes through a machine to
+reach that machine's other machines.
+
+- **Rights**: an introduced link allows at most `FLEET_INTRODUCED_SCOPES`
+  each way (`read`, `chat`, `models`, `tools`, `operate`), never `manage`,
+  `logins` or `impersonate`, and never more than I itself may do on that
+  machine (I's rights there, cut down to that list; `impersonate` counts as
+  all of them). On each machine the person changes or removes it like any
+  other link ("What it may do here", "Remove link").
+- **Marked**: the link keeps `introducedBy {machineId, name, at}`; the page
+  shows "Introduced by <name>" on the machine's panel and "introduced by
+  <name>" in the list (`FleetMachineView.introducedBy`, the introducer named
+  as this FLUJO names it). The activity says "Linked with Y, introduced by I"
+  on X and Y, and I records `machine.introduced`.
+- **When**: right after a link is made (`machine.linked`), every 2 minutes,
+  and a moment after the Fleet page reads `GET /api/fleet`, so machines linked
+  before this version (two Fly machines made earlier) are introduced after an
+  update without anyone doing anything. Only machines I heard from in the last
+  10 minutes are asked (the page reads them every 30 seconds while it is
+  open), and never one that sleeps, so the sweep wakes nothing and adds no
+  failed calls to the activity. A machine that is away is introduced once it
+  is back. One sweep runs at a time and nothing waits for it.
+- **Which way**: the machine with a public address makes the invite, since the
+  other one has to call it; when that fails the other way is tried. Both need
+  an encrypted route from I (https, Tailscale or this computer), because an
+  invite is a secret. Two machines without any address the other can call
+  stay as they are.
+- **What it does not do again**: a pair once introduced, or found already
+  linked, is not asked again. Two machines whose link the person removed on
+  one of them (a link made by hand, or an introduced one: removing it by hand
+  drops its mark) are never linked again by any FLUJO's introduction, however
+  long ago that was: each machine notes such a removal for good in
+  `introductions.json` (`removed`), not only in the removed link, which is
+  kept 30 days. The note goes away only when the person links the two by hand
+  again. Nor is a machine linked whose own introductions are switched off.
+  A machine that cannot take an introduction now (an older FLUJO without the
+  routes, a link without `manage`) is asked again after 6 hours, or at once
+  when its version, the rights or its addresses change. Other failures are
+  tried again after 1, 5, 15, 30 and then every 60 minutes.
+- **Room for the person's invites**: a machine keeps at most 2 introduction
+  invites open at a time (they close within 3 minutes) and answers `busy`
+  beyond that. Introduction invites are marked in the invite store and do not
+  count toward the 10 open invites the person may have, so they never push
+  out an invite the person made.
+- **Forgetting**: when the person removes a machine in Fleet on I (unlinks or
+  deletes it), I tells every machine it may change settings on, and every
+  machine it ever tried to introduce it to:
+  `POST /api/fleet/introductions/forget {machineId, gone}` (`manage`). Each
+  removes its link to that machine only when I introduced it; a link the
+  person made by hand, or one another FLUJO introduced, stays. Asking all of
+  them, not only the pairs I saved as introduced, also reaches a pair I linked
+  without hearing back (the answer came after I stopped waiting, or I
+  restarted in between). A deleted machine is not called (`gone`). A machine
+  that is away hears it once it is back (the list waits in
+  `introductions.json`), so no machine is left with a link to a machine that
+  no longer exists. When two FLUJOs introduce the same two machines at the
+  same moment, both machines keep the introducer with the lower machine id,
+  so its "forget" works on both.
+- **Off switch**: "Introduce my machines to each other" under This FLUJO
+  (`GET`/`PATCH /api/fleet/introductions {enabled}`, on by default). Off,
+  this FLUJO neither introduces its machines nor takes introductions
+  (`declined`, reason `off`).
+- **Names** (#1946): a machine Fleet makes starts with the name the person
+  gave it (`FLUJO_FLEET_NAME` in its environment; `identity.ts` keeps it in
+  `machine.json`, so it stays after an update). A machine Fleet made, or one
+  the person named when linking it or renamed in Fleet here, gets the name as
+  its own through
+  `PATCH /api/fleet/this {name}` (`manage`; a name is no secret, so it may
+  travel over the home network), once per name: a name the person later
+  gives it on the machine itself stays. The machine's activity says who named
+  it (`machine.named`, with the new name in `named`, so the line reads the
+  same in every language), its own Fleet page shows the name at once, and it
+  tells every linked
+  machine its new signed card (the address notice of "When addresses change"
+  now includes the name), so the name shows everywhere. Machines made before
+  this version get their name the same way after an update.
+
+- **What an introduction cannot check**: the machine that makes the invite
+  cannot see whether the machine it is meant for belongs to the person's
+  fleet, and the machine that joins cannot see whether I also holds `manage`
+  on the inviting machine. So a FLUJO that holds `manage` on a machine can
+  have it link with any machine of its choosing, with at most the introduced
+  rights above and never more than that FLUJO itself may do there. This adds
+  little to what `manage` already allows (it covers changing tool servers,
+  `/api/mcp/servers/**`), and such a link is always shown as "introduced by"
+  that FLUJO, where the person can remove it.
+
+| Peer route (scope `manage`) | Body | Answer |
+|---|---|---|
+| `POST /api/fleet/introductions/invite` | `FleetIntroductionInviteRequest {forMachineId, addresses?}` | `FleetIntroductionAnswer`: `invite` with the invite link, `already` (linked), `declined` with `reason` (`off`, `removed`, `busy`) |
+| `POST /api/fleet/introductions/accept` | `FleetIntroductionAcceptRequest {invite, addresses?}` | `FleetIntroductionAnswer`: `linked`, `already`, `declined`, or `unreachable` with the `problem` |
+| `POST /api/fleet/introductions/forget` | `FleetIntroductionForgetRequest {machineId, gone?}` | `FleetIntroductionForgetResult {forgotten}` |
+| `PATCH /api/fleet/this` | `{name}` | `FleetThisMachine` |
+
+The whole of it is checked with three throwaway FLUJOs by
+`scripts/fleet-mesh-real.mjs` (`--mode start` after
+`node scripts/run-next-build.mjs`): A links B and C with every right; then B
+lists C and C lists B, marked as introduced by A; B asks C's stand-in AI
+through `POST /api/fleet/machines/[machineId]/ask`; names given on A reach B
+and C, and so does a rename; unlinking C on A removes C from B.
 
 ### Signed requests
 
@@ -743,6 +878,7 @@ not on this computer, with how to install it.
 | `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `relayHolders.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
 | `swarms.ts`, `swarmActions.ts` + `services/ultrateam/*` | swarm summaries, pausing, resuming and stopping swarms on any machine, members across machines | #1889, #1894 |
 | `challenge.ts`, `addressKinds.ts`, `routes.ts`, `listener.ts`, `pull.ts`, `tailscale.ts`, `cloudflared.ts`, `programRun.ts`, `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | routes between machines: the address check, the home-network listener, Tailscale, Cloudflare tunnels, telling linked machines about new addresses | #1894 |
+| `introductions.ts`, `introductionStore.ts` | introducing linked machines to each other, telling them to forget a removed one, giving machines their names | #1945, #1946 |
 | `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
 | `src/frontend/components/Fleet/*`, `src/app/fleet/*`, `src/frontend/i18n/catalogs/fleet.ts` | the Fleet page | #1888 |
 
@@ -763,6 +899,23 @@ on B until it finishes, and unlinks. Every step prints PASS or FAIL;
 `--proof-dir` keeps the results and both FLUJOs' logs. The cloud side is
 covered by `__tests__/fleet/fleetCreation.test.ts` (a whole creation against
 a stand-in provider) and the opt-in RunPod check above.
+
+The real cloud check (#1893), `scripts/fleet-cloud-real.mjs`, spends real
+money and is never run by CI. A throwaway FLUJO on this computer gets a Claude
+and a Codex model from the person's own data folder (still encrypted), links a
+RunPod account and the local Modal login, makes `runpod-claude` (RunPod with a
+GPU, or a similar one when RunPod has none free) and `modal-codex` (Modal,
+small) from the official image of this version once that image exists, copies
+the Claude model and the Codex login and model to them, and asks the built-in
+FLUJO agent, running on Claude, in one chat message to start a team on each
+with `fleet_start_team` and follow them with `fleet_team` to the end. An agy
+model drives the chat only with `--agy`, since the agy sign-in stays on the
+person's own computer; the plain team route is the last resort when the chat
+starts no team. It keeps every machine step, the chats, the teams' final
+answers, screenshots of the Fleet page, costs and timings, and always cleans
+up: both machines sleep and are deleted through Fleet, RunPod and Modal are
+checked for leftovers, a refreshed Codex login is copied back to
+`~/.codex/auth.json`, and the throwaway FLUJO and its data folder are removed.
 
 ### Addresses of cloud machines
 
@@ -1318,11 +1471,70 @@ default one.
   problem.
 - `POST /api/fleet/machines/[machineId]/use` (owner) takes `FleetUseRequest`
   `{kind: 'model'|'agent'|'tool-server', id}` and answers `FleetUseResult`.
-  - A model or agent becomes an ordinary OpenAI-compatible model here whose
-    address is this FLUJO's relay `/api/fleet/machines/[machineId]/v1`
-    (`GET /v1/models`, `POST /v1/chat/completions`, streaming passed through as
-    it arrives). Chats, agents and flow steps pick it like any model, and no
-    part of FLUJO had to learn a new kind of model. Using it again updates it.
+  - A model or agent becomes a **Fleet model** here (provider and adapter
+    `fleet`, #1954): it runs on that machine, as that machine's agent, with
+    that machine's tools. Its address is this FLUJO's relay
+    `/api/fleet/machines/[machineId]/v1` and the model list and pickers name
+    it "<model> · <machine>" with the name this FLUJO gives the machine
+    (`linkName`, as on the Fleet page). Renaming the machine renames its
+    models (`fleetModelNames.ts`); a name the person chose stays. The model
+    dialog calls it a model on another machine and its address and key cannot
+    be edited. Using it again updates it.
+  - A Fleet model never gets this FLUJO's tools (`ProcessNode`), is never
+    retried without tools, and is never offered on to other machines
+    (`offeredModel`). It is only for the person on this machine: work a
+    linked machine started never runs one (`fleetModelRefusal`), an outside
+    app's direct model call never finds one (`callerMayUseModel`, which also
+    leaves them out of `/v1/models` for outside apps and MCP sampling), and a
+    fallback policy skips such members for them. So no machine reaches a third
+    machine through this one, and two machines cannot ask each other in a
+    circle.
+  - The Fleet adapter (`fleetAdapter.ts`) sends the chat as the other machine
+    keeps it: the person's messages and one answer per turn, without this
+    FLUJO's system prompt, tool calls or tool results. It asks with
+    `metadata.fleetAgent: "true"` on `/v1/chat/completions` and streams the
+    answer. The other machine's tool steps arrive as `flujo_step` chunks and
+    show in the chat like any agent's tool calls, named
+    "<server> · <machine>"; results longer than 20,000 characters are
+    shortened (the whole result stays there). The answer carries `fleetRun`:
+    "Open on <machine>" under it opens that conversation on the machine
+    (`/api/fleet/machines/[machineId]/open`, which needs "Open" there).
+  - On the machine that has the model, `metadata.fleetAgent` counts only for a
+    call through a fleet link whose link allows `models` or `impersonate`
+    (`fleetAgent.ts`), the rights `fleet_ask` needs to ask its agents. Any
+    other caller, even with "Allow direct model calls", gets an ordinary
+    direct model call that runs no tools. A `model-<name>` runs as a Quick
+    Chat of that model, an agent as itself; the caller's own tools are
+    ignored, never refused. When this machine cannot read its tool servers
+    to set up the Quick Chat, it tries again for a few seconds and then
+    answers with a problem the chat can try again (`fleet_agent_unavailable`,
+    `Retry-After`); a model it no longer offers is refused as not found. The
+    conversation is kept there and the next turn continues it when the chat
+    it sends matches (as for chat apps, `externalChatContinuity.ts`); after
+    an edit or a new answer here the chat no longer matches and a new
+    conversation starts from the chat as sent, so nothing there is
+    overwritten.
+  - Tool approvals follow this chat's "Require tool approvals" setting: the
+    Fleet model sends it as `metadata.requireApproval` with every turn. While
+    it is on, the run there waits for each tool approval in that machine's
+    own chat, and the chat here says so under the answer with "Open on
+    <machine>".
+  - Stop here stops the run there: when the chat here stops listening before
+    the run ended (Stop, the chat closed, or the link broke), the other
+    machine stops the run (`abortSignal` of `runFlow`) and its conversation
+    keeps what it did. A run stopped or paused there, or a stream that ended
+    before the run did, shows under the answer with "Open on <machine>"
+    instead of passing as a finished answer (`flujo_status` `stopped` and
+    `paused`, or no `[DONE]`).
+  - When Quick Chat or the FLUJO connection is off there, or the machine runs
+    a FLUJO from before #1954 (it answers without the `flujo_fleet_agent`
+    mark), the model still answers, without that machine's tools, and the
+    chat says why once, in plain words.
+  - Models saved by "Use here" before #1954 (provider `openai` with a relay
+    address) become Fleet models when the models are read, keeping their relay
+    key (`asFleetModel`). A model's machine is the one its id names: the relay
+    address is rebuilt from it, so a model can never reach another machine's
+    relay with its key.
   - A tool server becomes a streamable tool server pointing at
     `/api/fleet/machines/[machineId]/mcp/[server]`, which passes MCP requests
     (with their session headers) to the other machine's `/mcp-proxy/[server]`.
@@ -1408,6 +1620,8 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `PATCH /api/fleet/links/[machineId]` | `FleetLinkPatch`: `{ name }` (rename) or `{ scopesGranted }` ("What it may do here") | `{ link }` | #1883, #1894 |
 | `DELETE /api/fleet/links/[machineId]` | `{}` | `FleetUnlinkResult` (a cloud machine keeps running) | #1883 |
 | `PATCH /api/fleet/this` | `{ name }` | `FleetThisMachine` (renames this FLUJO) | #1883 |
+| `GET /api/fleet/introductions` | | `FleetIntroductionsView {enabled}` ("Introduce my machines to each other" under This FLUJO; also in `FleetOverview.introductions`) | #1945 |
+| `PATCH /api/fleet/introductions` | `{ enabled }` | `FleetIntroductionsView` | #1945 |
 | `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves` for FACTORY) | `FleetOpenResult` | #1884 |
 | `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources`: models, agents, tool servers, chats, Personas and (`meetings?`) meetings, names only | #1884 |
 | `GET /api/fleet/directory` | | `{ machines: FleetDirectoryEntry[] }`; "Use here" lists the `offers` of the chosen machine | #1884 |
@@ -1437,8 +1651,8 @@ on any machine); the page calls the team and FACTORY routes above directly.
 
 ### The Fleet page (#1888, #1894)
 - `src/app/fleet/page.tsx` renders `src/frontend/components/Fleet`. Its words
-  live in `src/frontend/i18n/catalogs/fleet.ts`, `fleetProblems.ts` and
-  `fleetReach.ts` (7 languages). Why a control is off, cost notes and team
+  live in `src/frontend/i18n/catalogs/fleet.ts`, `fleetProblems.ts`,
+  `fleetReach.ts` and `fleetIntroductions.ts` (7 languages). Why a control is off, cost notes and team
   roles come as codes (`reason`, `notes`, `role`) and are worded there too.
 - The map is a Canvas 2D drawing (`FleetMap.tsx`); every position, ring, hit
   test and camera move is a pure function in `layout.ts`, every pulse in
@@ -1504,6 +1718,12 @@ on any machine); the page calls the team and FACTORY routes above directly.
   fleet here on Waves. A team on another machine is paused, resumed and
   stopped through that machine and opened there at its chat; a FACTORY fleet
   on another machine is only shown, its controls stay on that machine.
+- A Fleet model's answer in a chat shows the tool steps the other machine took
+  and "Open on <machine>"; when it answered without that machine's tools the
+  chat says why once ("Fly.io 1 runs an older FLUJO; update it on the Fleet
+  page to let this model use its tools."). When the run there waits for a tool
+  approval, was stopped or paused there, or the connection ended before it
+  finished, the answer says so.
 - "Use here…" on a machine's panel lists what it shares
   (`GET /api/fleet/directory`), with the reason when it shares nothing (asleep,
   a scope not granted, "Allow direct model calls" off there). What it has is

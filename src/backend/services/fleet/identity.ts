@@ -79,16 +79,31 @@ export function publicKeyObject(publicKey: string): KeyObject {
   return createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: raw.toString('base64url') }, format: 'jwk' });
 }
 
+const validName = (value: string | undefined): string | undefined => {
+  const trimmed = value?.trim();
+  return trimmed && trimmed.length <= MAX_NAME && !/[\u0000-\u001f]/.test(trimmed) ? trimmed : undefined;
+};
+
+/** The name the FLUJO that made this cloud machine gave it (`FLUJO_FLEET_NAME`), when it is a usable name. */
+export function givenMachineName(env: Readonly<Record<string, string | undefined>> = process.env): string | undefined {
+  const raw = env.FLUJO_FLEET_NAME;
+  const name = validName(raw);
+  if (raw?.trim() && !name) warnOnce(`name:${raw}`, `FLUJO_FLEET_NAME has to be 1 to ${MAX_NAME} characters without line breaks; this machine keeps its own name.`);
+  return name;
+}
+
 async function createMachineFile(file: string): Promise<MachineFile> {
   const { publicKey, privateKey } = await generate('ed25519');
   const raw = publicKey.export({ format: 'jwk' }).x;
   if (!raw) throw FleetError.of('INTERNAL', 'This computer could not create a fleet key.');
   const der = privateKey.export({ format: 'der', type: 'pkcs8' });
+  const name = givenMachineName();
   const machine: MachineFile = {
     version: 1,
     machineId: machineIdFor(raw),
     publicKey: raw,
     privateKey: await sealFleetSecret(der.toString('base64')),
+    ...(name ? { name } : {}),
     createdAt: new Date().toISOString(),
   };
   const text = `${JSON.stringify(machine, null, 2)}\n`;
@@ -232,7 +247,7 @@ function cardFields(identity: LoadedIdentity): Omit<FleetMachineCard, 'issuedAt'
     protocol: FLEET_PROTOCOL_VERSION,
     machineId: identity.machineId,
     publicKey: identity.publicKey,
-    name: identity.name?.trim() || os.hostname() || 'FLUJO',
+    name: identity.name?.trim() || givenMachineName() || os.hostname() || 'FLUJO',
     kind: thisMachineKind(),
     flujoVersion: packageJson.version,
     platform: `${process.platform}-${process.arch}`,
@@ -256,8 +271,8 @@ export async function getThisMachine(): Promise<SignedFleetMachineCard> {
 }
 
 export async function renameThisMachine(name: string): Promise<SignedFleetMachineCard> {
-  const trimmed = name.trim();
-  if (!trimmed || trimmed.length > MAX_NAME || /[\u0000-\u001f]/.test(trimmed)) {
+  const trimmed = validName(name);
+  if (!trimmed) {
     throw FleetError.of('INVALID_REQUEST', `A machine name has 1 to ${MAX_NAME} characters.`);
   }
   const file = fleetFile(MACHINE_FILE);

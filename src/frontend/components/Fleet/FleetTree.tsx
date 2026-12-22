@@ -82,6 +82,7 @@ export default function FleetTree({ overview, selection, onSelect }: FleetTreePr
               sx={{ color: machine.state === 'failed' ? 'error.main' : 'text.secondary' }}
             >
               {machine.isThis ? machineSubtitle(machine, t, locale) : `${kindName(machine.kind, t)} · ${machineSubtitle(machine, t, locale)}`}
+              {machine.introducedBy && ` · ${t('fleet.tree.introducedBy', { name: machine.introducedBy.name })}`}
             </Typography>
           </Box>
           <Dot color={STATE_COLORS[machine.state]} glow={machine.state === 'online' || machine.state === 'failed'} />
@@ -163,7 +164,7 @@ export default function FleetTree({ overview, selection, onSelect }: FleetTreePr
 
   return (
     <Box component="nav" aria-label={t('fleet.tree.label')} data-testid="fleet-tree">
-      <List component="ul" disablePadding sx={{ display: 'grid', gap: 0.25 }}>
+      <List component="ul" disablePadding sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 0.25 }}>
         {machines.map(machineRow)}
       </List>
     </Box>

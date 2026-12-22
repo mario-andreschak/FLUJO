@@ -20,6 +20,7 @@ export const MODEL_PROVIDERS = [
   'claude-subscription',
   'codex',
   'antigravity-cli',
+  'fleet',
 ] as const;
 export type ModelProvider = typeof MODEL_PROVIDERS[number];
 
@@ -56,6 +57,9 @@ export const AZURE_OPENAI_DEFAULT_API_VERSION = '2024-10-21';
  *                   against a ChatGPT plan (`codex login`) or an OpenAI API key.
  * - 'antigravity-cli' -> AntigravityCliAdapter, drives the official Antigravity CLI
  *                   with its local account login or a Gemini API key.
+ * - 'fleet'      -> FleetAdapter, a model of another machine of the fleet ("Use here",
+ *                   #1954). It runs there as that machine's agent, with that machine's
+ *                   tools; this FLUJO sends the chat through its relay and shows the answer.
  */
 export const MODEL_ADAPTERS = [
   'openai',
@@ -67,6 +71,7 @@ export const MODEL_ADAPTERS = [
   'claude-cli',
   'codex-cli',
   'antigravity-cli',
+  'fleet',
 ] as const;
 export type ModelAdapter = typeof MODEL_ADAPTERS[number];
 
@@ -83,6 +88,7 @@ export function supportsLocalModelAuth(adapter?: string): boolean {
 /** Gateways use Responses, including connections saved before that became their default. */
 export function resolveModelAdapter(provider?: ModelProvider, adapter?: ModelAdapter): ModelAdapter {
   if (provider === 'antigravity-cli' && !adapter) return 'antigravity-cli';
+  if (provider === 'fleet') return 'fleet';
   if ((provider === 'requesty' || provider === 'openrouter') && (!adapter || adapter === 'openai')) {
     return 'openai-responses';
   }
@@ -378,6 +384,9 @@ export function getModelConfigurationCapabilities(
   const resolvedProvider = provider || 'openai';
   const name = modelName.trim();
 
+  // The machine the model runs on owns its settings.
+  if (resolvedAdapter === 'fleet') return { maxOutputTokens: false };
+
   if (resolvedAdapter === 'openrouter-agent') {
     return {
       ...(!claudeThinksAdaptively(name) && !isOpenAiReasoningModel(name)
@@ -467,7 +476,7 @@ export function getModelConfigurationCapabilities(
  * `transcript` — so ModelHandler skips its wire-side compaction/refit for them.
  */
 export function isSelfOrchestratingAdapter(adapter?: string): boolean {
-  return adapter === 'claude-cli' || supportsLocalModelAuth(adapter);
+  return adapter === 'claude-cli' || adapter === 'fleet' || supportsLocalModelAuth(adapter);
 }
 
 /**
@@ -537,6 +546,10 @@ export const PROVIDER_INFO: Record<ModelProvider, Omit<ProviderInfo, 'id'>> = {
   },
   'antigravity-cli': {
     label: 'Antigravity CLI (Google)',
+    baseUrl: ''
+  },
+  fleet: {
+    label: 'Fleet',
     baseUrl: ''
   }
 };
@@ -834,6 +847,18 @@ export const PROVIDER_PROFILES: ProviderProfile[] = [
     showBaseUrl: false,
     supportsModelDiscovery: true,
     defaultModels: [...ANTIGRAVITY_CLI_MODELS],
+  },
+  {
+    // A model of another machine of the fleet. Only "Use here" on the Fleet page makes one, so the model dialog
+    // offers this profile only for such a model, without an address to edit (#1954).
+    id: 'fleet',
+    label: 'Fleet',
+    provider: 'fleet',
+    adapter: 'fleet',
+    sdkLabel: 'Fleet',
+    baseUrl: '',
+    showBaseUrl: false,
+    supportsModelDiscovery: false,
   },
   {
     id: 'openai',

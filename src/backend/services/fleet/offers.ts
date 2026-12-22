@@ -1,4 +1,6 @@
 import type { FleetDirectoryEntry, FleetLinkRecord, FleetOffers, FleetScope } from '@/shared/types/fleet';
+import type { Model } from '@/shared/types/model';
+import { isFleetModel } from '@/shared/fleetModels';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
@@ -18,6 +20,23 @@ import { describeManaged } from './machines';
 const OFFERS_TIMEOUT_MS = 10_000;
 
 /**
+ * The name a model is offered under, and the id `/v1/chat/completions` answers to for it; null when it has no name or
+ * runs on another machine (offering it on would let two machines ask each other in a circle).
+ */
+export function offeredModel(model: Model): { name: string; callAs: string } | null {
+  if (isFleetModel(model)) return null;
+  const name = (model.fallbackPolicy ? model.name : model.displayName?.trim() || model.name || '').trim();
+  if (!name) return null;
+  return { name, callAs: model.fallbackPolicy ? name : `model-${name}` };
+}
+
+/** This machine's model a linked machine asks for by its `callAs` id, among the models outside apps may use. */
+export async function findOfferedModel(callAs: string): Promise<Model | null> {
+  const models = await modelService.loadModelsFor('outside-app');
+  return models.find(model => offeredModel(model)?.callAs === callAs) ?? null;
+}
+
+/**
  * `forScopes`: the scopes of the linked machine that asks. FLUJO's own tool server is left out unless its link
  * allows `impersonate` (`/mcp-proxy` refuses it otherwise, see `isServerExposed`).
  */
@@ -30,9 +49,9 @@ export async function localOffers(forScopes?: readonly FleetScope[]): Promise<Fl
   const seen = new Set<string>();
   const offeredModels: FleetOffers['models'] = [];
   for (const model of models) {
-    const name = (model.fallbackPolicy ? model.name : model.displayName?.trim() || model.name || '').trim();
-    if (!name) continue;
-    const callAs = model.fallbackPolicy ? name : `model-${name}`;
+    const offered = offeredModel(model);
+    if (!offered) continue;
+    const { name, callAs } = offered;
     if (seen.has(callAs)) continue;
     seen.add(callAs);
     offeredModels.push({ id: model.id, name, callAs, ...(model.provider ? { provider: model.provider } : {}) });

@@ -42,12 +42,19 @@ export function call(port, pathname, { method = 'GET', host, headers = {}, body,
 }
 
 /**
- * Starts a FLUJO from this checkout on a free port with its own temporary data folder. `mode` is `dev` or `start`
- * (`start` needs a production build). `extraEnv(port)` adds variables, for example the address it gives others.
+ * Starts a FLUJO from this checkout on a free port with its own temporary data folder (in `dataParent`, else the
+ * system's temporary folder). `mode` is `dev` or `start` (`start` needs a production build). `extraEnv(port)` adds
+ * variables, for example the address it gives others; `prepare(dataDir)` fills the data folder before FLUJO starts.
  */
-export async function startInstance(name, { mode, proofDir, sealSecret, extraEnv = () => ({}) }) {
+export async function startInstance(name, { mode, proofDir, sealSecret, extraEnv = () => ({}), dataParent, prepare }) {
   const port = await freePort();
-  const dataDir = await mkdtemp(path.join(os.tmpdir(), `flujo-fleet-check-${name}-`));
+  const dataDir = await mkdtemp(path.join(dataParent ?? os.tmpdir(), `flujo-fleet-check-${name}-`));
+  try {
+    await prepare?.(dataDir);
+  } catch (error) {
+    await rm(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    throw error;
+  }
   const distDir = mode === 'dev' ? `.next-fleet-check-${name}-${port}` : undefined;
   const logFile = path.join(proofDir, `instance-${name}.log`);
   const log = await open(logFile, 'w');

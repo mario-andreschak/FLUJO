@@ -30,6 +30,8 @@ export interface BuildQuickChatFailure {
   success: false;
   error: string;
   statusCode: number;
+  /** Set when FLUJO's own connection, which Quick Chat needs, is off or gone here. */
+  needsFlujoConnection?: true;
 }
 
 export type BuildQuickChatResult = BuildQuickChatSuccess | BuildQuickChatFailure;
@@ -60,6 +62,7 @@ export async function buildQuickChatFlow(
       success: false,
       error: 'Quick Chat needs the FLUJO connection. Enable or restore it on the Connected apps page and try again.',
       statusCode: 400,
+      needsFlujoConnection: true,
     };
   }
   const serverTools: Record<string, string[]> = { [discovery.name]: [...QUICK_CHAT_DISCOVERY_TOOLS] };

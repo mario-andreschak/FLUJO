@@ -39,6 +39,7 @@ function parsedChatRequest(translated: TranslatedMessagesRequest): ParsedChatCom
     flujodebug: false,
     compactToolPayloads: false,
     appendMessages: false,
+    fleetAgent: false,
   };
 }
 

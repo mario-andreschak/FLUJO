@@ -142,6 +142,8 @@ export interface ParsedChatCompletionRequest extends Omit<ChatCompletionRequest,
   processNodeId?: string; // Add processNodeId for message edits
   compactToolPayloads: boolean;
   appendMessages: boolean;
+  /** `metadata.fleetAgent`: a linked machine asks for this model as this machine's agent (#1954). The route honours it only for a fleet call. */
+  fleetAgent: boolean;
   /** Validated trusted-control-plane Persona target, never forwarded as model input. */
   personaTarget?: PersonaChatCompletionTarget;
 }
@@ -201,6 +203,7 @@ async function parseAdmittedRequest(request: NextRequest, permit: ChatIngressPer
       flujodebug: false, // Always false for GET
       compactToolPayloads: false,
       appendMessages: false,
+      fleetAgent: false,
     };
 
     const duration = Date.now() - startTime;
@@ -261,6 +264,7 @@ async function parseAdmittedRequest(request: NextRequest, permit: ChatIngressPer
       const flujodebug = data.metadata?.flujodebug === "true"; // Extract flujodebug
       const compactToolPayloads = data.metadata?.compactToolPayloads === "true";
       const appendMessages = data.metadata?.appendMessages === "true";
+      const fleetAgent = data.metadata?.fleetAgent === "true";
       const personaTarget = parsePersonaTarget(data.metadata);
       const parsedAppContexts = parseMcpAppModelContexts(data.metadata?.mcpAppContexts);
       const parsedSkillSelections = parseMcpSkillSelections(data.metadata?.mcpSkills);
@@ -306,6 +310,7 @@ async function parseAdmittedRequest(request: NextRequest, permit: ChatIngressPer
         flujodebug,
         compactToolPayloads,
         appendMessages,
+        fleetAgent,
         ...(personaTarget ? { personaTarget } : {}),
         mcpAppContexts: parsedAppContexts.contexts,
         mcpSkillSelections: parsedSkillSelections.selections,

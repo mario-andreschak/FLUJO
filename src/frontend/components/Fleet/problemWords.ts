@@ -64,6 +64,13 @@ export function problemWords(problem: FleetProblem, t: Translator, locale: strin
   return { title: t(keys.message), action: t(keys.action), details: own };
 }
 
+/** Who took a new name, and from whom: this FLUJO (named by a linked machine, or on its own page) or a linked machine. */
+function namedLine(event: FleetEvent, who: string, t: Translator): string {
+  const newName = event.named?.name ?? '';
+  if (event.named?.of === 'machine') return t('fleet.activity.tookName', { name: who, newName });
+  return event.machineId ? t('fleet.activity.namedBy', { name: who, newName }) : t('fleet.activity.namedHere', { newName });
+}
+
 /** An activity line in the person's language; the server's own English line stays available as `own`. */
 export function eventLine(event: FleetEvent, name: string | null, t: Translator, locale: string, stepLabel: (step: NonNullable<FleetEvent['step']>) => string): string {
   if (locale === 'en') return event.text;
@@ -71,6 +78,8 @@ export function eventLine(event: FleetEvent, name: string | null, t: Translator,
   switch (event.kind) {
     case 'machine.linked': return t('fleet.activity.linked', { name: who });
     case 'machine.unlinked': return t('fleet.activity.unlinked', { name: who });
+    case 'machine.introduced': return t('fleet.activity.introduced', { name: who });
+    case 'machine.named': return namedLine(event, who, t);
     case 'machine.created': return t('fleet.activity.created', { name: who });
     case 'machine.deleted': return t('fleet.activity.deleted', { name: who });
     case 'machine.state': return t('fleet.activity.state', { name: who });

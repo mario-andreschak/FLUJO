@@ -10,8 +10,7 @@ import { createLogger } from '@/utils/logger';
 import { MCPServerConfig, MCPSamplingPolicy } from '@/shared/types/mcp';
 import { modelService } from '@/backend/services/model';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
-import { outsideAppSignInError } from '@/backend/services/model/adapters/antigravitySignIn';
-import { callerMayUseModel } from '@/backend/services/model/callers';
+import { callerMayUseModel, outsideAppModelRefusal } from '@/backend/services/model/callers';
 import { normalizeMaxTokens } from '@/shared/types/model';
 import { resolveModelAdapter, supportsLocalModelAuth, getModelConfigurationCapabilities } from '@/shared/types/model/provider';
 
@@ -127,9 +126,9 @@ export function createSamplingHandler(
     const noOutputLimit = () => new McpError(ErrorCode.InvalidRequest, 'Sampling requires a model that supports an output-token limit');
     if (model.fallbackPolicy) throw noOutputLimit();
     // The asking MCP server is another app; it never runs on the computer's
-    // Antigravity sign-in. Sampling runs no policy, so no members are needed.
+    // Antigravity sign-in or on another machine of the fleet. Sampling runs no policy, so no members are needed.
     if (!callerMayUseModel('outside-app', model, [])) {
-      const refusal = outsideAppSignInError();
+      const refusal = outsideAppModelRefusal(model, []);
       throw new McpError(ErrorCode.InvalidRequest, refusal.message, { code: refusal.code });
     }
     if (!getModelConfigurationCapabilities(model.provider, model.adapter, model.name).maxOutputTokens) throw noOutputLimit();

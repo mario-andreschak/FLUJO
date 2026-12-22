@@ -21,6 +21,20 @@ import { ExecutionExtensionError, assertExecutionExtensionCurrent, executionExte
 
 const log = createLogger('backend/flow/execution/handlers/ToolHandler');
 
+function uniqueToolNames(tools: readonly ToolDefinition[]): ToolDefinition[] {
+  const byName = new Map<string, ToolDefinition>();
+  for (const tool of tools) {
+    if (!byName.has(tool.name)) byName.set(tool.name, tool);
+  }
+  if (byName.size < tools.length) {
+    const names = tools.map((tool) => tool.name);
+    log.warn('A step offered the same tool name twice; the model gets each name once', {
+      repeated: [...new Set(names.filter((name, index) => names.indexOf(name) !== index))],
+    });
+  }
+  return [...byName.values()];
+}
+
 export interface SanitizedToolSchema extends OpenAI.FunctionParameters {
   type?: string;
   format?: string;
@@ -151,9 +165,10 @@ export class ToolHandler {
       // across reconnects / re-listing. Sort by the (namespaced, unique) tool
       // name with a locale-independent comparison so the serialized block is
       // identical every turn and keeps landing on the provider's prefix cache.
-      // Purely a byte-stability change: the model receives the same tools, and
-      // tool names are already unique (deduped in processMCPNodes).
-      const orderedTools = [...availableTools].sort((a, b) =>
+      // Purely a byte-stability change: the model receives the same tools.
+      // Providers refuse a request that names a tool twice, so only the first
+      // definition of each name is sent.
+      const orderedTools = uniqueToolNames(availableTools).sort((a, b) =>
         a.name < b.name ? -1 : a.name > b.name ? 1 : 0
       );
 

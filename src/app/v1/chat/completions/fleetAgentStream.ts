@@ -1,0 +1,76 @@
+import type { Flow } from '@/shared/types/flow';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import { requireFunctionToolCalls } from '@/shared/types/openai';
+import {
+  FLEET_STEP_RESULT_CHARS,
+  type FleetAgentMark,
+  type FleetAgentStatus,
+  type FleetAgentStep,
+  type FleetToolsOff,
+} from '@/shared/fleetModels';
+
+/**
+ * How this machine answers a linked machine that uses one of its models or agents as a Fleet model (#1954):
+ * `agent` runs it as this machine's agent, with this machine's tools, in a conversation kept here; `plain` is a
+ * direct model call without them (`toolsOff` says why).
+ */
+export type FleetAgentRun =
+  | { kind: 'agent'; flowDefinition?: Flow }
+  | { kind: 'plain'; toolsOff?: FleetToolsOff };
+
+/** `flujo_fleet_agent`, the mark that tells the asking machine this one understood the request. */
+export function fleetAgentMark(run: FleetAgentRun, conversationId?: string): { flujo_fleet_agent: FleetAgentMark } {
+  return {
+    flujo_fleet_agent: run.kind === 'agent'
+      ? { ...(conversationId ? { conversationId } : {}) }
+      : { ...(run.toolsOff ? { toolsOff: run.toolsOff } : {}) },
+  };
+}
+
+function textOf(content: FlujoChatMessage['content']): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map(part => (part && typeof part === 'object' && 'text' in part && typeof part.text === 'string' ? part.text : '')).join('\n');
+}
+
+function shortened(text: string): string {
+  if (text.length <= FLEET_STEP_RESULT_CHARS) return text;
+  const dropped = text.length - FLEET_STEP_RESULT_CHARS;
+  return `${text.slice(0, FLEET_STEP_RESULT_CHARS)}\n… ${dropped} more characters stay in the conversation on the machine that ran the tool.`;
+}
+
+/** The tool step a message of this machine's agent shows to the machine that asked, or null for an answer. */
+export function fleetAgentStep(message: FlujoChatMessage): FleetAgentStep | null {
+  if (message.role === 'assistant') {
+    const calls = requireFunctionToolCalls(message.tool_calls);
+    if (!calls.length) return null;
+    return {
+      type: 'tool_call',
+      calls: calls.map(call => {
+        const destination = message.mcpToolCalls?.[call.id];
+        return {
+          id: call.id,
+          name: call.function.name,
+          arguments: call.function.arguments,
+          ...(destination ? { server: destination.serverName, tool: destination.toolName } : {}),
+        };
+      }),
+    };
+  }
+  if (message.role === 'tool' && typeof message.tool_call_id === 'string') {
+    return { type: 'tool_result', toolCallId: message.tool_call_id, content: shortened(textOf(message.content)) };
+  }
+  return null;
+}
+
+/** `flujo_status` on the last chunk: how the run here ended. A run someone stopped ended, but not with an error. */
+export function fleetAgentStatus(
+  finish: 'completed' | 'error' | 'stop',
+  state: { status?: string; isCancelled?: boolean } | undefined,
+): FleetAgentStatus {
+  const stateStatus = state?.status;
+  if (finish === 'error') return state?.isCancelled ? 'stopped' : 'error';
+  if (finish === 'completed') return 'completed';
+  if (stateStatus === 'awaiting_tool_approval') return 'awaiting_tool_approval';
+  return stateStatus === 'paused_debug' ? 'paused' : 'stopped';
+}

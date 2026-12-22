@@ -72,6 +72,17 @@ describe('the activity list', () => {
     expect(eventLine(step, 'Modal helper', es, 'es', label)).toBe(label('boot'));
   });
 
+  it('says who named a machine and its new name in the person\'s language', () => {
+    const byLaptop = event({ kind: 'machine.named', machineId: IDS.laptop, named: { name: 'Build box', of: 'this' }, text: 'Travel laptop named this FLUJO "Build box"' });
+    expect(eventLine(byLaptop, 'Travel laptop', es, 'es', label)).toBe(es('fleet.activity.namedBy', { name: 'Travel laptop', newName: 'Build box' }));
+    expect(eventLine(byLaptop, 'Travel laptop', es, 'es', label)).toContain('Build box');
+    const here = event({ kind: 'machine.named', named: { name: 'Desk', of: 'this' }, text: 'This FLUJO is now called "Desk"' });
+    expect(eventLine(here, null, es, 'es', label)).toBe(es('fleet.activity.namedHere', { newName: 'Desk' }));
+    const took = event({ kind: 'machine.named', machineId: IDS.laptop, named: { name: 'Build box', of: 'machine' }, text: 'Travel laptop now calls itself "Build box"' });
+    expect(eventLine(took, 'Build box', es, 'es', label)).toBe(es('fleet.activity.tookName', { name: 'Build box', newName: 'Build box' }));
+    expect(eventLine(took, 'Build box', en, 'en', label)).toBe('Travel laptop now calls itself "Build box"');
+  });
+
   it('names the machine a call went to, the one it came from, or the one being built', () => {
     expect(eventMachineId(event({ kind: 'rpc', toMachineId: IDS.laptop }), names)).toBe(IDS.laptop);
     expect(eventMachineId(event({ kind: 'copy', machineId: IDS.laptop }), names)).toBe(IDS.laptop);
