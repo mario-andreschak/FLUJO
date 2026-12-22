@@ -15,13 +15,12 @@ for (const method of ['exec', 'execFile', 'execFileSync', 'fork', 'spawn']) {
   };
 }
 // Registry reads only: RELEASE_TEST_NPM lists the packages npm holds at the version (Windows passes one shell line).
-childProcess.execFileSync = (command, args = []) => {
-  const words = [command, ...args].join(' ').split(' ').filter(Boolean);
-  record(words.join(' '));
-  if (words[0] !== 'npm' || words[1] !== 'view') throw new Error(`Unexpected child_process.execFileSync blocked by release test: ${words.join(' ')}`);
-  const name = words[2].slice(0, words[2].lastIndexOf('@'));
-  if ((process.env.RELEASE_TEST_NPM ?? '').split(',').includes(name)) return JSON.stringify(`sha512-${Buffer.from(name).toString('base64')}`);
-  throw Object.assign(new Error('npm view failed'), { stdout: JSON.stringify({ error: { code: 'E404' } }), stderr: '' });
+const npmView = (spec) => {
+  const name = spec.slice(0, spec.lastIndexOf('@'));
+  if ((process.env.RELEASE_TEST_NPM ?? '').split(',').includes(name)) {
+    return { status: 0, stdout: JSON.stringify(`sha512-${Buffer.from(name).toString('base64')}`), stderr: '' };
+  }
+  return { status: 1, stdout: JSON.stringify({ error: { code: 'E404' } }), stderr: '' };
 };
 childProcess.execSync = (command) => {
   record(command);
@@ -55,7 +54,9 @@ childProcess.execSync = (command) => {
   throw new Error(`Unexpected release command blocked by test: ${command}`);
 };
 childProcess.spawnSync = (command, args) => {
+  const words = [command, ...args].join(' ').split(' ').filter(Boolean);
   record([command, ...args].join(' '));
+  if (words[0] === 'npm' && words[1] === 'view') return npmView(words[2]);
   if (command === 'gh' && args.length === 1 && args[0] === '--version') return { status: 0 };
   if (command === 'gh' && args[0] === 'api') {
     if (args[1] === 'repos/mario-andreschak/FLUJO/actions/workflows/publish-npm.yml') {
