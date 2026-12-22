@@ -136,11 +136,16 @@ export function plannedChecks(workflowText, paths, lint = {}) {
     });
   }
   for (const entry of WHEN_CHANGED) {
-    if (entry.applies(paths) && !checks.some((check) => check.command === entry.command)) {
+    if (entry.applies([...paths, ...(lint.removed ?? [])]) && !checks.some((check) => check.command === entry.command)) {
       checks.push({ label: entry.command, command: entry.command, fix: entry.fix });
     }
   }
   return checks;
+}
+
+/** The Node test files among these checks, which have already run once the checks are done. */
+export function checkedSuites(checks) {
+  return checks.flatMap(({ command }) => (command.startsWith('node --test ') ? command.split(/\s+/).slice(2) : []));
 }
 
 /** Plain lines for the checks that failed: what failed, and what fixes it. Some checks read git's file list, which new files join only once added. */
