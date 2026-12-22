@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { issueRefsIn, markIssuesLive } from './mark-issues-live.mjs';
+
+/** The real title, description, commits and GitHub's list of closed issues of pull requests merged in this repository. */
+const MERGED = JSON.parse(readFileSync(new URL('./fixtures/merged-pull-requests.json', import.meta.url), 'utf8'));
+const PULL_REQUEST_TEMPLATE = readFileSync(new URL('../.github/pull_request_template.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('a step title or a Refs line leaves the issue open', () => {
   assert.deepEqual(
@@ -42,16 +47,58 @@ test('a Fixes line below the heading finishes the issue, a plain number there on
   assert.deepEqual(issueRefsIn(''), { finished: [], onlyPart: [] });
 });
 
+test('a closing word counts where it says what this change does, not where it tells a story', () => {
+  const finishedBy = (text) => issueRefsIn(`Tidy the docs\n\n${text}`).finished;
+  for (const text of [
+    'Fixes #12', 'fixes: #12', '- Closes #12', '  * **Resolves #12**', '1. Fix #12', 'Fixed #12', 'Closed #12.', 'Also fixes #12.',
+    'Part of #7. Fixes #12.', 'The page opens again (fixes #12).', 'Retry a busy provider, fixes #12',
+    'This fixes #12', 'I think this should fix #12', 'This pull request also closes #12', 'It opens again.\nfixes #12',
+  ]) {
+    assert.deepEqual(finishedBy(text), [12], text);
+  }
+  assert.deepEqual(finishedBy('Fixes #12, fixes #13 and closes #14.'), [12, 13, 14]);
+  assert.deepEqual(finishedBy('Fixes #12\r\nFixes #13\r\n'), [12, 13]);
+  for (const text of [
+    'The push to main closed #12 at 01:49 UTC.', 'It ran twice, so the push\nclosed #12 at 01:49 UTC on Dec 12.',
+    '- The push\n  closed #12.', 'When they pass, the report\ncloses #12 by itself.', 'Closed #12 at 01:49 UTC while it was still being built.',
+    'This does not fix #12.', 'This does not claim to be complete or close #12/#13.', "Also fixes #12's test.",
+    'When they pass, the report closes #12.', '> Fixes #12',
+  ]) {
+    assert.deepEqual(finishedBy(text), [], text);
+  }
+  assert.deepEqual(issueRefsIn('Reopen what the push closed #12 for (#13)'), { finished: [13], onlyPart: [] });
+});
+
+test('a closing word in a hidden comment or in code does not count, one after it does', () => {
+  const finishedBy = (text) => issueRefsIn(`Tidy the docs\n\n${text}`).finished;
+  for (const text of [
+    '<!-- Fixes #12 -->', '<!--\nFixes #12\n\nFixes #13\n-->', '<!-- never closed\n\nFixes #12',
+    'Write `Fixes #12` in the description.', '`Fixes #12`', '``Fixes `#12` ``', '```\nFixes #12\n\nFixes #13\n```',
+    '- An example:\n  ~~~text\n  Fixes #12\n\n  Fixes #13\n  ~~~', '```\nFixes #12', '    Fixes #12',
+    'The command `gh issue` closes #12 by hand.', '`markIssuesLive` closes #12 by itself.',
+  ]) {
+    assert.deepEqual(finishedBy(text), [], text);
+  }
+  for (const text of [
+    '<!-- Fixes #13 -->\nFixes #12', '<!-- one --> Fixes #12 <!-- two -->', '`Fixes #13`\n\nFixes #12',
+    '```\nFixes #13\n```\nFixes #12', "A lone ` stays a character.\n\nFixes #12\n\nAnother ` too.",
+  ]) {
+    assert.deepEqual(finishedBy(text), [12], text);
+  }
+});
+
 const THIS_REPOSITORY = { repo: { full_name: 'owner/repo' } };
 const merged = (fields) => ({ merged_at: '2026-12-22T13:48:26Z', base: THIS_REPOSITORY, ...fields });
 const closes = (...numbers) => [numbers.map((number) => ({ number, repository: { nameWithOwner: 'owner/repo' } }))];
+const linkedByHand = (...numbers) => closes(...numbers).map((page) => page.map((issue) => ({ ...issue, byHand: true })));
 
 function fakeGitHub(issues, pullRequestsBySha = {}, closingPagesByPullRequest = {}) {
   const calls = [];
   const github = {
-    graphql: async (query, { number, after }) => {
-      const pages = closingPagesByPullRequest[number] ?? [[]];
-      if (pages instanceof Error) throw pages;
+    graphql: async (query, { number, linkedByHand: onlyLinkedByHand, after }) => {
+      const listed = closingPagesByPullRequest[number] ?? [[]];
+      if (listed instanceof Error) throw listed;
+      const pages = listed.map((page) => page.filter((issue) => issue.byHand || !onlyLinkedByHand));
       const index = after === null ? 0 : Number(after);
       const hasNextPage = index + 1 < pages.length;
       const closingIssuesReferences = { nodes: pages[index], pageInfo: { hasNextPage, endCursor: hasNextPage ? String(index + 1) : null } };
@@ -73,7 +120,10 @@ function fakeGitHub(issues, pullRequestsBySha = {}, closingPagesByPullRequest = 
         },
         addLabels: async ({ issue_number, labels }) => calls.push(['addLabels', issue_number, labels]),
         removeLabel: async ({ issue_number, name }) => calls.push(['removeLabel', issue_number, name]),
-        update: async ({ issue_number, state }) => calls.push(['update', issue_number, state]),
+        update: async ({ issue_number, state, state_reason }) => {
+          assert.equal(state_reason, 'completed');
+          calls.push(['update', issue_number, state]);
+        },
       },
     },
   };
@@ -85,6 +135,19 @@ async function push(github, commits) {
   const context = { repo: { owner: 'owner', repo: 'repo' }, payload: { commits } };
   await markIssuesLive({ github, context, core: { info: (line) => info.push(line) } });
   return info;
+}
+
+/** Replays the push that brought a real merged pull request to main, with the issues as given. */
+async function replay(number, issues) {
+  const { title, body, commits, closes: closed } = MERGED[number];
+  const pullRequest = merged({ number, title, body });
+  const { github, calls } = fakeGitHub(
+    { [number]: { labels: [], pull_request: {} }, ...issues },
+    Object.fromEntries(commits.map(({ id }) => [id, [pullRequest]])),
+    { [number]: closes(...closed) },
+  );
+  const info = await push(github, commits);
+  return { info, calls, writes: calls.filter(([call]) => call !== 'get') };
 }
 
 test('a push closes the issues it finishes and leaves the others open', async () => {
@@ -177,37 +240,14 @@ test('when the pull request cannot be read, only a Fixes line in the commit clos
 });
 
 test('#1991: issues the merged pull request fixes in its description go live, also from "status: TEST SUCCESS"', async () => {
-  const description = 'Fleet works on a computer without a key store.\n\n'
-    + 'Run for real against the published 3.51.2 image, it fails.\n\nFixes #1936\nFixes #1937\n';
-  const pullRequest = merged({
-    number: 1991,
-    title: 'Fleet opens on a computer without a key store, says its keys have basic protection, and moves them to a key store by itself',
-    body: description,
-  });
-  const doneEarlier = (number) => ({
+  const doneEarlier = {
     labels: [{ name: 'classification: BUG' }, { name: 'release-sweep' }, { name: 'status: TEST SUCCESS' }],
     state: 'closed',
     state_reason: 'completed',
-    number,
-  });
-  const { github, calls } = fakeGitHub(
-    { 1936: doneEarlier(1936), 1937: doneEarlier(1937), 1991: { labels: [], pull_request: {} } },
-    { 'a1b2c3d4': [pullRequest], 'b2c3d4e5': [pullRequest], 'c3d4e5f6': [pullRequest], 'd4e5f6a7': [pullRequest], 'e5f6a7b8': [pullRequest] },
-    { 1991: closes(1936, 1937) },
-  );
+  };
+  const { info, calls } = await replay(1991, { 1936: doneEarlier, 1937: doneEarlier });
 
-  const info = await push(github, [
-    { id: 'a1b2c3d4', message: 'Fleet: work on a computer without a key store, with basic protection it names and moves by itself\n\nFleet now uses basic protection.' },
-    { id: 'b2c3d4e5', message: 'Feature map: the invite step checks what a fresh FLUJO shows\n\nRefs #1937' },
-    { id: 'c3d4e5f6', message: "Merge remote-tracking branch 'origin/main' into fix/fleet-without-key-store" },
-    { id: 'd4e5f6a7', message: 'Fleet waits for the protection its keys depend on and says plainly what basic protection means' },
-    {
-      id: 'e5f6a7b8',
-      message: 'Merge pull request #1991 from mario-andreschak/fix/fleet-without-key-store\n\n'
-        + 'Fleet opens on a computer without a key store, says its keys have basic protection, and moves them to a key store by itself',
-    },
-  ]);
-
+  assert.equal(MERGED[1991].commits.length, 7);
   assert.deepEqual(calls, [
     ['get', 1936],
     ['addLabels', 1936, ['status: LIVE']],
@@ -218,6 +258,47 @@ test('#1991: issues the merged pull request fixes in its description go live, al
     ['get', 1991],
   ]);
   assert.ok(!info.some((line) => line.includes('only part of it landed')), 'the Refs line of one commit does not outweigh the Fixes line of its pull request');
+});
+
+test('#1746: a story about a closed issue does not outweigh "Refs", though GitHub lists the issue as closed', async () => {
+  const { info, writes } = await replay(1746, { 1701: { labels: [{ name: 'status: IN WORK' }], state: 'open' } });
+
+  assert.deepEqual(writes, []);
+  assert.ok(info.includes('#1701: GitHub closes it with #1746, whose text does not say it finishes it; not marking it live for that.'));
+});
+
+test('#1288 and #995: a pull request that says it does not close an issue never marks it, also in a stack', async () => {
+  const inWork = { labels: [{ name: 'status: IN WORK' }], state: 'open' };
+
+  assert.deepEqual((await replay(1288, { 505: inWork })).writes, []);
+  assert.deepEqual((await replay(995, { 568: inWork, 700: inWork })).writes, []);
+});
+
+test('#1489: the hidden hint of the pull request template never marks the issue it uses as an example', async () => {
+  const open = { labels: [{ name: 'status: PLANNED' }], state: 'open' };
+  assert.deepEqual((await replay(1489, { 123: open })).writes, []);
+
+  assert.match(PULL_REQUEST_TEMPLATE, /<!-- "Fixes #123"/);
+  const { github, calls } = fakeGitHub(
+    { 12: open, 123: open },
+    { p1: [merged({ number: 1500, title: 'From the web form', body: PULL_REQUEST_TEMPLATE.replace('Fixes #\n', 'Fixes #12\n').replace(/\n/g, '\r\n') })] },
+  );
+  await push(github, [{ id: 'p1', message: 'Merge pull request #1500 from owner/web' }]);
+  assert.deepEqual([...new Set(calls.map(([, number]) => number))], [1500, 12]);
+});
+
+test('an issue somebody closed as a duplicate or as not planned stays as it is', async () => {
+  const closedAs = (state_reason) => ({ labels: [{ name: 'status: PLANNED' }], state: 'closed', state_reason });
+  const { github, calls } = fakeGitHub({ 20: closedAs('duplicate'), 21: closedAs('not_planned'), 22: closedAs(null) });
+
+  const info = await push(github, [{ id: 'q2', message: 'Retry a busy provider\n\nFixes #20\nFixes #21\nFixes #22' }]);
+
+  assert.deepEqual(calls.filter(([call]) => call !== 'get'), [
+    ['addLabels', 22, ['status: LIVE']],
+    ['removeLabel', 22, 'status: PLANNED'],
+  ]);
+  assert.ok(info.includes('#20: closed as duplicate; leaving it as it is.'));
+  assert.ok(info.includes('#21: closed as not planned; leaving it as it is.'));
 });
 
 test('an issue that is still open is closed, and an issue with no stage label is marked live too', async () => {
@@ -281,7 +362,7 @@ test('an issue GitHub closes with the pull request goes live though no text says
   const { github, calls } = fakeGitHub(
     { 1900: { labels: [{ name: 'status: IN WORK' }] }, 1901: { labels: [{ name: 'status: PLANNED' }] } },
     { k2: [merged({ number: 1950, title: 'Linked by hand in the sidebar', body: 'Refs #1900' })] },
-    { 1950: [...closes(1900), ...closes(1901)] },
+    { 1950: [...linkedByHand(1900), ...linkedByHand(1901)] },
   );
 
   await push(github, [{ id: 'k2', message: 'Merge pull request #1950 from owner/linked' }]);
@@ -294,6 +375,26 @@ test('an issue GitHub closes with the pull request goes live though no text says
     ['removeLabel', 1901, 'status: PLANNED'],
     ['update', 1901, 'closed'],
   ]);
+});
+
+test('every way GitHub lets a pull request name an issue of this repository counts', async () => {
+  const inWork = { labels: [{ name: 'status: IN WORK' }], state: 'open' };
+  const { github, calls } = fakeGitHub(
+    { 12: inWork, 13: inWork, 14: inWork, 15: inWork },
+    {
+      r3: [merged({
+        number: 1951,
+        title: 'Links instead of numbers',
+        body: 'Closes https://github.com/Owner/repo/issues/12\nFixes owner/repo#13\nCloses GH-14\nFixes other/repo#15\n'
+          + 'Closes https://github.com/other/repo/issues/15',
+      })],
+    },
+    { 1951: closes(14) },
+  );
+
+  await push(github, [{ id: 'r3', message: 'Port what other/repo#15 did\n\nSee other/repo#15.' }]);
+
+  assert.deepEqual(calls.filter(([call]) => call === 'update').map(([, number]) => number), [12, 13, 14]);
 });
 
 test('when GitHub cannot say which issues a pull request closes, its Fixes line still counts', async () => {
