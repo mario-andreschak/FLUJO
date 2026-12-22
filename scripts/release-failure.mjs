@@ -1,4 +1,4 @@
-import { attemptJobs, NO_MACHINE, onlyReports, ranOutOfTime, readGitHub, readJobLog, reasonAndOutlook, USUALLY_PASSES } from './github-run-watch.mjs';
+import { attemptJobs, neverStarted, NO_MACHINE, onlyReports, ranOutOfTime, readGitHub, readJobLog, reasonAndOutlook, USUALLY_PASSES } from './github-run-watch.mjs';
 
 /** GitHub's own sentences for a machine that went away or never came. */
 const MACHINE_LOST = ['The runner has received a shutdown signal', 'lost communication with the server', 'The hosted runner encountered an error',
@@ -154,7 +154,7 @@ export async function readAttemptFailure({ run, repository, runId, attempt, jobs
     if (job.conclusion === 'cancelled' && !neverRan && !failedStep && !ranOutOfTime(job, notes)) continue;
     const step = failedStep ?? (job.steps ?? []).find((entry) => entry.conclusion === 'cancelled') ?? null;
     let log = '';
-    let unread = null;
+    let unread = neverStarted(job) ? 'it never started, so it has none' : null;
     if (!neverRan) {
       try {
         log = await readJobLog({ run, repository, jobId: job.id, wait, now });

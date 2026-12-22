@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { followRunToSuccess, isLoginError, isTransientGitHubError, readGitHub, readJobLog, reasonOf, watchRunToSuccess, writeGitHub } from './github-run-watch.mjs';
+import { attemptFailures, failedJobsText, followRunToSuccess, isLoginError, isTransientGitHubError, readGitHub, readJobLog, reasonOf, watchRunToSuccess, writeGitHub } from './github-run-watch.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
 const badGateway = () => Object.assign(new Error('Command failed: gh run watch 7'),
@@ -362,6 +362,21 @@ test('a hold stops the wait for a machine, and the deadline ends it in GitHub\'s
   const long = runOnClock(Array(40).fill('waited'));
   await assert.rejects(follow(long, long.time), /did not finish in time: \S+ GitHub had no machine free for candidate \(not acquired by Runner\), so no FLUJO code failed there\./);
   assert.ok(long.reruns.length >= 5 && long.reruns.length <= 12, `${long.reruns.length} reruns in five hours`);
+});
+
+test('a job that never started for a reason the release does not know counts as a try, but is never said to have failed', async () => {
+  const jobs = [['mac', 'No hosted runner was available for this job'], ['silent', null], ['unreadable', 'broken']]
+    .map(([name], id) => ({ id, name, conclusion: 'cancelled', runner_name: '', started_at: '2026-12-22T17:00:00Z', completed_at: '2026-12-22T17:20:00Z', steps: [] }));
+  const notes = [[{ annotation_level: 'notice', message: 'Due to capacity constraints' }, { annotation_level: 'failure', message: 'No hosted runner was available for this job' }], []];
+  const run = (_command, args) => {
+    const id = Number(/check-runs\/(\d+)/.exec(args[1])[1]);
+    if (!notes[id]) throw new Error('HTTP 404');
+    return JSON.stringify(notes[id]);
+  };
+  const found = await attemptFailures({ run, repository: REPOSITORY, runId: 7, attempt: 1, jobs });
+  assert.deepEqual([found.failed, found.noMachine], [['mac', 'silent', 'unreadable'], []]);
+  assert.equal(failedJobsText({ ...found, failed: ['test', ...found.failed] }), 'Failed jobs: test. Never started, so no FLUJO code ran there: mac (GitHub says: No hosted runner was available for this job); '
+    + 'silent (GitHub gives no reason); unreadable (GitHub\'s reason could not be read).');
 });
 
 test('a refusal check that fails names the run it was about', async () => {

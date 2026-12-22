@@ -221,23 +221,25 @@ jobs:
     needs: [app, keep-links, publish]
     if: ${{ always() && github.repository == 'mario-andreschak/FLUJO' && startsWith(github.ref, 'refs/tags/v') && (needs.app.result != 'success' || needs.keep-links.result != 'success' || needs.publish.result != 'success') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 30
     permissions:
+      contents: read
+      actions: read
+      checks: read
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TITLE: The desktop app is missing from release ${{ github.ref_name }}
-      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - name: Open or update the issue
-        run: |
-          set -euo pipefail
-          text="Not every desktop app of $GITHUB_REF_NAME could be built, checked and attached: $RUN
-
-          The release itself is complete. When GitHub only had no machine free for an app (its job was cancelled without a single step), nothing of FLUJO failed: the release supervisor runs it again by itself for a day or more. Otherwise re-run the failed jobs, or start \"Desktop app\" again on the tag, to add what is missing. This issue closes by itself once every app is attached."
-          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
-          if [ -n "$number" ]; then gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$text"
-          else gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$text" --label "type: bug"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22.23.4'
+      - name: Verify exact official Node runtime
+        run: node scripts/verify-ci-node.mjs 22.23.4 --record
+      - name: Open the issue or bring it up to date
+        run: node scripts/desktop-app-report.mjs
 
   resolved:
     name: Close that issue once every app is there

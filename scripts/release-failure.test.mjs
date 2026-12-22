@@ -210,6 +210,14 @@ test('reads the failed jobs of one attempt: their notes and logs, a job with no 
   assert.equal(calls.includes(`repos/${REPOSITORY}/actions/jobs/3/logs`), false, 'a job that never ran has no log');
 });
 
+test('a job that never started for a reason nobody knows is undecided, never called a real failure', async () => {
+  const run = (_command, args) => (args[1].includes('/jobs?') ? JSON.stringify({ jobs: [{ id: 3, name: 'mac', conclusion: 'cancelled', runner_name: '', started_at: '2026-12-22T17:00:00Z', completed_at: '2026-12-22T17:20:00Z', steps: [] }] })
+    : JSON.stringify([{ message: 'No hosted runner was available for this job' }]));
+  const failure = await readAttemptFailure({ run, repository: REPOSITORY, runId: 5, attempt: 1, wait: async () => {} });
+  assert.deepEqual([failure.glitch, failure.undecided], [false, true]);
+  assert.match(failure.summary, /it never started, so it has none\): No hosted runner was available for this job/);
+});
+
 test('a log with colour codes is read although gh refuses to print one, and a coloured test failure is still real', async () => {
   const refusal = 'the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway';
   const attempt = async (log) => {

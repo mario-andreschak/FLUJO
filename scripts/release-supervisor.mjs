@@ -2,8 +2,8 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { attemptFailures as readAttemptFailures, attemptJobs as readAttemptJobs, failedJobNames, GitHubLoginError, machineRetryAt, onlyLackedMachine, onlyReports,
-  readGitHub, reasonOf, rerunFailedJobs, stoppedByGitHub, triesUsedUp } from './github-run-watch.mjs';
+import { attemptFailures as readAttemptFailures, attemptJobs as readAttemptJobs, cancelledByPerson, failedBefore, failedBeforeText, failedJobNames, failedJobsText, GitHubLoginError, machineRetryAt,
+  onlyLackedMachine, onlyReports, readGitHub, reasonOf, rerunFailedJobs, stoppedByGitHub, triesUsedUp } from './github-run-watch.mjs';
 import { ATTENTION_LABEL, BOOKKEEPING_JOBS, jobStarted, jobStartedWriting, packagesOnNpm, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
 import { readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
@@ -39,6 +39,12 @@ export const TICK_WAIT_MS = 8 * MINUTE;
  * ends earlier. GitHub runs the schedule hours late or not at all, so it is only a backup.
  */
 export const WAKE_MS = 15 * MINUTE;
+/**
+ * A step further away than this keeps no chain of supervisor runs going: a wait for a machine at GitHub can last weeks, and
+ * a look every 15 minutes would hold a machine of its own all that time. The schedule, a push to main while the release
+ * issue is open, or a release workflow that ends then starts the next look (docs/release-supervisor.md).
+ */
+export const FAR_STEP_MS = HOUR;
 const WAKE_FLOOR_MS = MINUTE;
 export const SUPERVISOR_WORKFLOW = 'release-supervisor.yml';
 export const SUPERVISOR_TITLE = 'Release supervisor';
@@ -86,10 +92,13 @@ const canRerun = (run, now) => run.attempt < MAX_RUN_ATTEMPTS && now - run.creat
 const outOfTries = (run, tries) => run.triesUsedUp ?? run.attempt >= tries;
 const lacksMachine = (run) => Boolean(run?.lackedMachine?.length);
 const retryAt = (run) => machineRetryAt({ createdAt: run.createdAt, endedAt: run.completedAt });
-/** What a release issue says about a run that only waits for a machine at GitHub. */
-const machineNote = (name, run, now) => `GitHub had no machine free for ${run.lackedMachine.join(', ')} of ${name}, so nothing ran there and nothing of FLUJO failed. `
-  + `The release only waits for GitHub to have a machine: attempt ${isActive(run) ? `${run.attempt} is trying again now`
-    : now < retryAt(run) ? `${run.attempt + 1} starts at about ${new Date(retryAt(run)).toISOString().slice(0, 16).replace('T', ' ')} UTC` : `${run.attempt + 1} is trying again now`}.`;
+/** What a release issue says about a run that waits for a machine at GitHub, with the waiting jobs that really failed before. */
+const machineNote = (name, run, now) => [
+  `GitHub had no machine free for ${run.lackedMachine.join(', ')} of ${name} on attempt ${isActive(run) ? run.attempt - 1 : run.attempt}, so nothing ran there and no FLUJO code failed in that attempt.`,
+  ...(run.failedBefore?.length ? [failedBeforeText(run.failedBefore)] : []),
+  isActive(run) ? `Attempt ${run.attempt} is trying again now.`
+    : now < retryAt(run) ? `Attempt ${run.attempt + 1} starts after ${new Date(retryAt(run)).toISOString().slice(0, 16).replace('T', ' ')} UTC.` : `Attempt ${run.attempt + 1} is trying again now.`,
+].join(' ');
 /** The next step for a run that only lacked a machine: its failed jobs run again once the pause is over. */
 const askForMachine = (run, { version, name, now, joinsQueue }) => {
   const why = `GitHub had no machine free for ${run.lackedMachine.join(', ')} of ${name} on attempt ${run.attempt}, so no FLUJO code failed there`;
@@ -245,16 +254,19 @@ function planReleased(actions, problems, notes, v, owner, now) {
   } else if (failed(evidence) && !outOfTries(evidence, EVIDENCE_ATTEMPTS)) {
     actions.push({ kind: 'rerun', runId: evidence.id, attempt: evidence.attempt, version: v.version, why: `release evidence for ${v.version} ended ${evidence.conclusion} on attempt ${evidence.attempt}` });
   }
+  const sweep = [...(v.sweeps ?? [])].filter((run) => run.ran).sort((a, b) => b.createdAt - a.createdAt)[0];
+  if (waitsForMachine(sweep, now)) actions.push(askForMachine(sweep, { version: v.version, name: 'the release sweep', now }));
   if (waitsForMachine(v.desktopApp, now)) actions.push(askForMachine(v.desktopApp, { version: v.version, name: 'the desktop app build', now }));
 }
 const waitsForMachine = (run, now) => failed(run) && lacksMachine(run) && !run.stoppedByPerson && canRerun(run, now);
 
 /** What the release issue says about a full check that is not rerun any more, with the jobs that are red. */
 function failedCheckText(workflow, version, check, now) {
-  const red = check.failedNow?.length ? ` Failed jobs: ${check.failedNow.join(', ')}.` : '';
+  const red = check.failedNow?.length ? ` ${failedJobsText({ failed: check.failedNow, neverStarted: check.neverStarted })}` : '';
+  const stopped = check.stoppedByPerson ? ' A person cancelled it, so it is not rerun. Rerun its failed jobs by hand to go on.' : '';
   const uncounted = check.attempt > FULL_CHECK_ATTEMPTS ? ' Attempts in which GitHub only had no machine free are not counted as tries.' : '';
   const over = !canRerun(check, now) ? ` It cannot be rerun any more (GitHub allows ${MAX_RUN_ATTEMPTS} attempts within 30 days); start it afresh with \`gh workflow run ${workflow} --repo ${RELEASE_REPOSITORY} --ref v${version}\`.` : '';
-  return `${workflow} on v${version} ended ${check.conclusion} after ${check.attempt} attempts: ${runUrl(check.id)}${red || uncounted || over ? `.${red}${uncounted}${over}` : ''}`;
+  return `${workflow} on v${version} ended ${check.conclusion} after ${check.attempt} attempts: ${runUrl(check.id)}${red || stopped || uncounted || over ? `.${red}${stopped}${uncounted}${over}` : ''}`;
 }
 
 /** What a release whose run passed still lacks: the tag, the installer and image runs, the release files and the full checks. */
@@ -397,12 +409,13 @@ const STEPS = ['wait', 'rerun', 'dispatch-release', 'cancel'];
 
 /**
  * How long until the next run should start, or null when no release waits on the supervisor: then a workflow that ends,
- * the schedule or a person starts it. A version only a person can move on (its issue says why) does not count.
+ * the schedule or a person starts it. A version only a person can move on (its issue says why) does not count, and neither
+ * does a step that is more than FAR_STEP_MS away.
  */
 export function nextWake(facts, actions) {
   if (facts.publishing) return null;
   const due = actions.filter((action) => action.dueAt).map((action) => action.dueAt);
-  let inFlight = actions.some((action) => STEPS.includes(action.kind));
+  let inFlight = actions.some((action) => STEPS.includes(action.kind) && !(action.dueAt - facts.now > FAR_STEP_MS));
   const complete = newestComplete(facts.versions ?? []);
   for (const v of facts.versions ?? []) {
     const owner = releaseOwner(v.runs ?? []);
@@ -472,7 +485,7 @@ const issueBody = (action, hash) => [
   ...action.problems.map((problem) => `- ${problem}`),
   '',
   ...(action.notes ?? []).flatMap((note) => [note, '']),
-  'It checks again whenever a release workflow ends and, while the release is in flight, at least every 15 minutes. It keeps retrying where retrying can help, and closes this issue once the release is complete.',
+  'It checks again whenever a release workflow ends and, while the release is in flight, at least every 15 minutes. While the only open step is more than an hour away, it checks a few times a day and at every change of main. It keeps retrying where retrying can help, and closes this issue once the release is complete.',
   'To stop every automatic rerun and dispatch, open an issue with the `release-hold` label.',
   `<!-- release-supervisor:${hash} -->`,
   ...(action.notesHash ? [`<!-- release-supervisor-notes:${action.notesHash} -->`] : []),
@@ -593,6 +606,24 @@ const runFacts = (item) => ({ id: item.id, status: item.status, conclusion: item
 const attemptJobs = (options) => readAttemptJobs({ repository: RELEASE_REPOSITORY, ...options });
 /** What failed in one attempt of a run here, with the jobs GitHub found no machine for apart (github-run-watch.mjs). */
 export const attemptFailures = (options) => readAttemptFailures({ repository: RELEASE_REPOSITORY, ...options });
+/**
+ * attemptFailures of an earlier attempt. A release run also follows other runs (main's check, the image, the installer), so
+ * one of its jobs can fail only because such a run got no machine; that job lacked a machine too.
+ */
+async function pastAttemptFailures(options) {
+  const found = await attemptFailures(options);
+  if (options.workflow !== RELEASE_WORKFLOW || found.failed.length === 0) return found;
+  const why = await readAttemptFailure({ run: options.run, repository: RELEASE_REPOSITORY, runId: options.runId, attempt: options.attempt, wait: options.wait });
+  return why.noMachine ? { failed: [], noMachine: [...new Set([...found.noMachine, ...why.jobs.map((job) => job.name)])] } : found;
+}
+/** The attempts before `attempt` in which the jobs that now wait for a machine really failed. */
+async function realFailuresBefore({ run, runId, attempt, workflow, names, wait }) {
+  const found = await failedBefore({ run, repository: RELEASE_REPOSITORY, runId, attempt, names, wait });
+  if (workflow !== RELEASE_WORKFLOW) return found;
+  const failedIn = new Map();
+  for (const number of new Set(found.flatMap((job) => job.attempts))) failedIn.set(number, (await pastAttemptFailures({ run, runId, attempt: number, workflow, wait })).failed);
+  return found.map(({ name, attempts }) => ({ name, attempts: attempts.filter((number) => failedIn.get(number).includes(name)) })).filter(({ attempts }) => attempts.length > 0);
+}
 /** Whether the newest attempt ran a job itself: jobs it took over from the attempt before started before it did. */
 const ranInAttempt = (item, jobs) => jobs.some((job) => !BOOKKEEPING_JOBS.includes(job.name) && (Array.isArray(job.steps) ? job.steps.length > 0 : !['queued', 'waiting'].includes(job.status)) && job.started_at
   && Date.parse(job.started_at) >= Date.parse(item.run_started_at ?? item.created_at));
@@ -611,30 +642,32 @@ export async function attemptFacts({ run, item, workflow, wait }) {
   // Only release runs wait in line behind each other; a check whose jobs still waited for a machine was stopped by a person.
   const queueCancelled = workflow === RELEASE_WORKFLOW && item.conclusion === 'cancelled' && lackedMachine.length === 0 && !ranInAttempt(item, jobs);
   // A release run stops itself once main's check is red (publish-npm.yml). Its cancel can reach the failing job before that job
-  // ends, so the job reads "cancelled" and only its step "failure"; a person's cancel leaves neither, only a red summary job.
-  const stoppedByPerson = item.conclusion === 'cancelled' && !queueCancelled && !jobs.some((job) => !onlyReports(job) && (['failure', 'timed_out'].includes(job.conclusion) || job.steps?.some((step) => step.conclusion === 'failure')))
-    && !(await readGitHub(() => stoppedByGitHub({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt, jobs }), { what: `reading the jobs of run ${item.id}`, wait }));
+  // ends, so the job reads "cancelled" and only its step "failure". So beside a red job only GitHub's note that names a person counts.
+  const somethingFailed = jobs.some((job) => !onlyReports(job) && (['failure', 'timed_out'].includes(job.conclusion) || job.steps?.some((step) => step.conclusion === 'failure')));
+  const stoppedByPerson = item.conclusion === 'cancelled' && !queueCancelled && await readGitHub(() => (somethingFailed
+    ? cancelledByPerson({ run, repository: RELEASE_REPOSITORY, jobs }) : !stoppedByGitHub({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt, jobs })), { what: `reading the jobs of run ${item.id}`, wait });
   const reporting = jobs.filter(onlyReports).map((job) => job.name);
   const causes = found.failed.filter((name) => !reporting.includes(name));
-  return { failedJobs: failedJobNames(jobs), failedNow: causes.length > 0 ? causes : found.failed, lackedMachine, queueCancelled, stoppedByPerson };
+  return { failedJobs: failedJobNames(jobs), failedNow: causes.length > 0 ? causes : found.failed, ...(found.neverStarted ? { neverStarted: found.neverStarted } : {}), lackedMachine, queueCancelled, stoppedByPerson };
 }
 
 /**
  * attemptFacts of a run that may be rerun `tries` - 1 times, with whether it failed that often. Earlier attempts are read
- * only while they decide that, never when the newest one only lacked a machine. While a rerun is going, `lackedMachine`
- * is what the attempt before it lacked.
+ * only while they decide that. While a rerun is going, `lackedMachine` is what the attempt before it lacked. `failedBefore`
+ * names the attempts in which a job that lacks a machine ran and failed.
  */
 async function rerunFacts({ run, item, workflow, tries, wait }) {
   const attempt = item.run_attempt ?? 1;
   if (isActive(item) && attempt > 1) {
     const before = await attemptFailures({ run, runId: item.id, attempt: attempt - 1, workflow, wait });
-    return { lackedMachine: onlyLackedMachine(before) ? before.noMachine : [] };
+    const lackedMachine = onlyLackedMachine(before) ? before.noMachine : [];
+    return { lackedMachine, failedBefore: await realFailuresBefore({ run, runId: item.id, attempt: attempt - 1, workflow, names: lackedMachine, wait }) };
   }
   if (!failed(item)) return {};
   const facts = await attemptFacts({ run, item, workflow, wait });
   const settled = facts.queueCancelled || facts.stoppedByPerson || lacksMachine(facts) || attempt < tries;
-  return { ...facts, ...(settled ? {} : { triesUsedUp: await triesUsedUp({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt, workflow, tries, wait,
-    newest: { failed: facts.failedNow, noMachine: [] } }) }) };
+  return { ...facts, ...(lacksMachine(facts) ? { failedBefore: await realFailuresBefore({ run, runId: item.id, attempt, workflow, names: facts.lackedMachine, wait }) } : {}), ...(settled ? {} : { triesUsedUp: await triesUsedUp({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt, workflow, tries, wait,
+    newest: { failed: facts.failedNow, noMachine: [] }, read: pastAttemptFailures }) }) };
 }
 
 async function workflowRuns(run, workflow, query, wait) {
@@ -667,7 +700,10 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
     const why = failed(item) && !attempt.queueCancelled && !attempt.stoppedByPerson
       ? { failure: await readAttemptFailure({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt: item.run_attempt ?? 1, wait }) } : {};
     // Its last step may have failed only because the image or installer run it follows got no machine in all that time.
-    if (why.failure?.noMachine && !lacksMachine(attempt)) attempt.lackedMachine = why.failure.jobs.map((job) => job.name);
+    if (why.failure?.noMachine && !lacksMachine(attempt)) {
+      attempt.lackedMachine = why.failure.jobs.map((job) => job.name);
+      attempt.failedBefore = await realFailuresBefore({ run, runId: item.id, attempt: item.run_attempt ?? 1, workflow: RELEASE_WORKFLOW, names: attempt.lackedMachine, wait });
+    }
     runs.push({ ...runFacts(item), sha: item.head_sha, titleSha: RELEASE_TITLE.exec(item.display_title)[2], wrote: jobs.some(jobStartedWriting),
       started: jobs.some(jobStarted), label: `Release run ${item.id}`, ...why,
       ...attempt, tagRefused: attempt.failedJobs.includes('finalize')
@@ -689,9 +725,13 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
     sweeps: sweepRuns.filter((entry) => titled(entry, 'Release sweep')).map((entry) => ({ ...runFacts(entry), ran: !['skipped', 'cancelled'].includes(entry.conclusion) })),
     flakyNoted: flakyMarkers.includes(version),
   };
-  const lastEvidence = newestEvidence(facts);
-  if (failed(lastEvidence)) {
-    Object.assign(lastEvidence, await rerunFacts({ run, item: evidenceRuns.find((entry) => entry.id === lastEvidence.id), workflow: 'release-evidence.yml', tries: EVIDENCE_ATTEMPTS, wait }));
+  for (const [kind, listing, workflow, tries] of [['evidence', evidenceRuns, 'release-evidence.yml', EVIDENCE_ATTEMPTS], ['sweeps', sweepRuns, 'release-sweep.yml', Infinity]]) {
+    for (const entry of facts[kind].filter((item) => item.status === 'completed' && item.conclusion !== 'skipped').sort((a, b) => b.createdAt - a.createdAt)) {
+      if (!failed(entry)) break;
+      const found = await rerunFacts({ run, item: listing.find((item) => item.id === entry.id), workflow, tries, wait });
+      // GitHub may call a run "cancelled" that only got no machine. It was asked for, so it waits instead of being started anew.
+      if (entry.ran || lacksMachine(found)) { Object.assign(entry, found, { ran: true }); break; }
+    }
   }
   if (tag && owner && green(owner)) {
     facts.children = {};
@@ -714,7 +754,7 @@ async function readEarlierAttempts({ run, v, wait }) {
   const followed = [[releaseOwner(v.runs), RELEASE_WORKFLOW], [v.children?.installer, 'installer.yml'], [v.children?.image, 'publish-image.yml'],
     ...FULL_CHECKS.map((workflow) => [v.fullChecks?.[workflow], workflow])];
   for (const [entry, workflow] of followed.filter(([r]) => green(r) && r.attempt > 1)) {
-    const attempts = await Promise.all(Array.from({ length: entry.attempt - 1 }, (_, index) => attemptFailures({ run, runId: entry.id, attempt: index + 1, workflow, wait })));
+    const attempts = await Promise.all(Array.from({ length: entry.attempt - 1 }, (_, index) => pastAttemptFailures({ run, runId: entry.id, attempt: index + 1, workflow, wait })));
     entry.earlierFailures = [...new Set(attempts.flatMap((item) => item.failed))];
     entry.noMachine = [...new Set(attempts.flatMap((item) => item.noMachine))];
   }
