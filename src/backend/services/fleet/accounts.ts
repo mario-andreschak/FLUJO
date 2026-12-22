@@ -6,6 +6,7 @@ import {
   FLEET_PROVIDERS, type FleetAccountRequest, type FleetAccountStatus, type FleetModalProfileOffer, type FleetProblem,
   type FleetProvider, type FleetProviderAccountView,
 } from '@/shared/types/fleet';
+import { createLogger } from '@/utils/logger';
 import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { FleetError, isFleetError, problemFrom } from './errors';
 import { listLinks } from './links';
@@ -13,11 +14,14 @@ import { readFleetFile, updateFleetFile } from './machineFiles';
 import { adapterFor } from './providers';
 import type { ProviderAccount, ProviderCheckResult } from './providers/types';
 import { openFleetSecret, sealFleetSecret } from './sealing';
+import { installState } from './store';
 
 /**
  * Provider accounts (#1886): installation-wide in `<data>/fleet/accounts.json`. Every secret is sealed
  * (`sealing.ts`) and never leaves the server; the browser only sees `FleetProviderAccountView`.
  */
+
+const log = createLogger('backend/services/fleet/accounts');
 
 const FILE = 'accounts.json';
 const MAX_SECRET_LENGTH = 8_192;
@@ -32,6 +36,13 @@ const SECRET_FIELDS: Record<FleetProvider, { required: string[]; optional: strin
 
 const PROVIDER_NAMES: Record<FleetProvider, string> = { docker: 'Docker', modal: 'Modal', runpod: 'RunPod', fly: 'Fly.io' };
 
+/**
+ * How long a reading stays current (#1976). Reading the Fleet overview after that asks the provider again, in the
+ * background; a read that failed waits the same time before the next try. RunPod's balance moves with use and
+ * top-ups; Modal and Fly only say whether the key still works; Docker is asked on this computer.
+ */
+const FRESH_FOR_MS: Record<FleetProvider, number> = { runpod: 5 * 60_000, modal: 15 * 60_000, fly: 15 * 60_000, docker: 2 * 60_000 };
+
 interface StoredAccount {
   accountId: string;
   provider: FleetProvider;
@@ -43,6 +54,8 @@ interface StoredAccount {
   balanceUsd?: number;
   checkedAt?: string;
   problem?: FleetProblem;
+  /** The last read could not reach the provider: the values above are from `checkedAt`. Cleared by the next answer. */
+  failedRead?: { at: string; problem: FleetProblem };
   createdAt: string;
 }
 
@@ -73,12 +86,85 @@ function viewOf(account: StoredAccount): FleetProviderAccountView {
     ...(account.balanceUsd !== undefined ? { balanceUsd: account.balanceUsd } : {}),
     ...(account.checkedAt ? { checkedAt: account.checkedAt } : {}),
     ...(account.problem ? { problem: account.problem } : {}),
+    ...(account.failedRead ? { failedRead: account.failedRead } : {}),
   };
 }
 
 export async function listAccountViews(): Promise<FleetProviderAccountView[]> {
   const file = await readFleetFile(FILE, checkFile, emptyFile);
   return file.accounts.map(viewOf);
+}
+
+// ---------- Reading accounts again (#1976) ----------
+
+interface AccountReads {
+  /** The read running per account; a second caller joins it. */
+  running: Map<string, Promise<FleetProviderAccountView>>;
+  /** One read queued behind the running one, after a machine was made or deleted while it ran. */
+  queued: Map<string, Promise<FleetProviderAccountView>>;
+  /** When each account was last asked in this process, so a read that could not even be stored still waits a window. */
+  askedAt: Map<string, number>;
+}
+
+const reads = () => installState<AccountReads>('account-reads', () => ({ running: new Map(), queued: new Map(), askedAt: new Map() }));
+
+function readOnce(accountId: string): Promise<FleetProviderAccountView> {
+  const state = reads();
+  const current = state.running.get(accountId);
+  if (current) return current;
+  state.askedAt.set(accountId, Date.now());
+  const running = readAndStore(accountId).finally(() => {
+    if (state.running.get(accountId) === running) state.running.delete(accountId);
+  });
+  state.running.set(accountId, running);
+  return running;
+}
+
+function lastAskedAt(account: StoredAccount): number {
+  const times = [account.checkedAt, account.failedRead?.at].map((at) => (at ? Date.parse(at) : NaN)).filter(Number.isFinite);
+  return Math.max(0, reads().askedAt.get(account.accountId) ?? 0, ...times);
+}
+
+function inBackground(accountId: string, read: Promise<unknown>): void {
+  read.catch((error: unknown) => log.warn(`Fleet: account ${accountId} could not be read again`, error));
+}
+
+/**
+ * The accounts for the Fleet overview. A reading older than its provider's window is read again in the background
+ * (one read per account at a time); the answer never waits for it and says `reading` until the next overview read.
+ */
+export async function accountViewsKeptFresh(now = Date.now()): Promise<FleetProviderAccountView[]> {
+  const file = await readFleetFile(FILE, checkFile, emptyFile);
+  return file.accounts.map((account) => {
+    const state = reads();
+    if (!state.running.has(account.accountId) && now - lastAskedAt(account) >= FRESH_FOR_MS[account.provider]) {
+      inBackground(account.accountId, readOnce(account.accountId));
+    }
+    return state.running.has(account.accountId) ? { ...viewOf(account), reading: true } : viewOf(account);
+  });
+}
+
+/**
+ * Reads an account again after a machine was made or deleted with it: at once, or right after a read already
+ * running (which may have started before the change). Several changes during one read share the read queued after it.
+ */
+export function readAccountAfterChange(accountId: string): Promise<FleetProviderAccountView> {
+  const state = reads();
+  const current = state.running.get(accountId);
+  if (!current) return readOnce(accountId);
+  const queued = state.queued.get(accountId);
+  if (queued) return queued;
+  const next = current.catch(() => undefined).then(() => {
+    state.queued.delete(accountId);
+    return readOnce(accountId);
+  });
+  state.queued.set(accountId, next);
+  return next;
+}
+
+/** Starts `readAccountAfterChange` without waiting for it; a failure is logged and kept on the account. */
+export function readAccountSoon(accountId: string): void {
+  inBackground(accountId, readAccountAfterChange(accountId));
 }
 
 /** The account with its secret opened, for one provider call. Never sent to the browser. */
@@ -125,9 +211,9 @@ function withTimeout<T>(promise: Promise<T>, ms: number, provider: FleetProvider
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** True when the provider could not be asked at all (offline, timeout), as opposed to a refusal. */
+/** True when the provider could not be asked at all (offline, timeout, its rate limit), as opposed to a refusal. */
 function couldNotAsk(error: unknown): boolean {
-  return isFleetError(error) && error.problem.code === 'PROVIDER_UNAVAILABLE';
+  return isFleetError(error) && (error.problem.code === 'PROVIDER_UNAVAILABLE' || error.problem.code === 'PROVIDER_QUOTA');
 }
 
 interface CheckOutcome { status: FleetAccountStatus; result?: ProviderCheckResult; problem?: FleetProblem }
@@ -182,23 +268,38 @@ export async function saveAccount(request: FleetAccountRequest): Promise<FleetPr
   return view;
 }
 
-/** Checks a saved account again and stores what the provider said. */
-export async function checkAccount(accountId: string): Promise<FleetProviderAccountView> {
+/**
+ * Checks a saved account again and stores what the provider said. Joins a read of the same account already running.
+ * When the provider cannot be asked, the last reading (status, balance, `checkedAt`) stays and `failedRead` says so.
+ */
+export function checkAccount(accountId: string): Promise<FleetProviderAccountView> {
+  return readOnce(accountId);
+}
+
+function afterRead(stored: StoredAccount, outcome: CheckOutcome, now: string): StoredAccount {
+  if (outcome.status === 'unchecked') {
+    const problem = outcome.problem ?? FleetError.of('PROVIDER_UNAVAILABLE', `${PROVIDER_NAMES[stored.provider]} could not be asked.`).problem;
+    return { ...stored, failedRead: { at: now, problem } };
+  }
+  const { failedRead: _answered, problem: _previous, ...rest } = stored;
+  return {
+    ...rest,
+    status: outcome.status,
+    ...(outcome.result?.identity ? { identity: outcome.result.identity } : {}),
+    ...(outcome.result?.balanceUsd !== undefined ? { balanceUsd: outcome.result.balanceUsd } : {}),
+    checkedAt: now,
+    ...(outcome.problem ? { problem: outcome.problem } : {}),
+  };
+}
+
+async function readAndStore(accountId: string): Promise<FleetProviderAccountView> {
   const account = await openAccount(accountId);
   const outcome = await runCheck(account);
   const now = new Date().toISOString();
   return updateFleetFile(FILE, checkFile, emptyFile, (file) => {
     const stored = file.accounts.find((candidate) => candidate.accountId === accountId);
     if (!stored) throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here any more.');
-    const next: StoredAccount = {
-      ...stored,
-      status: outcome.status,
-      ...(outcome.result?.identity ? { identity: outcome.result.identity } : {}),
-      ...(outcome.result?.balanceUsd !== undefined ? { balanceUsd: outcome.result.balanceUsd } : {}),
-      checkedAt: now,
-      problem: outcome.problem,
-    };
-    if (!next.problem) delete next.problem;
+    const next = afterRead(stored, outcome, now);
     return { value: { ...file, accounts: file.accounts.map((candidate) => (candidate.accountId === accountId ? next : candidate)) }, result: viewOf(next) };
   });
 }

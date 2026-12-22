@@ -28,6 +28,7 @@ const mockAdapter = {
 const mockLinkWithInvite = jest.fn();
 const mockOfficialImage = jest.fn(async () => 'ghcr.io/mario-andreschak/flujo:3.50.3@sha256:abc');
 const mockCopyToMachine = jest.fn();
+const mockReadAccountSoon = jest.fn();
 
 jest.mock('@/backend/services/fleet/providers', () => ({
   adapterFor: () => mockAdapter,
@@ -40,6 +41,7 @@ jest.mock('@/backend/services/fleet/providers/image', () => ({
 }));
 jest.mock('@/backend/services/fleet/accounts', () => ({
   openAccount: async (accountId: string) => ({ accountId, provider: 'runpod', secret: { apiKey: 'k' } }),
+  readAccountSoon: (accountId: string) => mockReadAccountSoon(accountId),
 }));
 jest.mock('@/backend/services/fleet/copy', () => ({ copyToMachine: (...args: unknown[]) => mockCopyToMachine(...args) }));
 jest.mock('@/backend/services/fleet/links', () => ({
@@ -121,6 +123,7 @@ beforeEach(async () => {
   });
   mockLinks.clear();
   mockCopyToMachine.mockReset();
+  mockReadAccountSoon.mockReset();
 });
 
 afterEach(async () => {
@@ -164,6 +167,8 @@ test('a machine is made, waited for, linked with its own join code, and its seal
   const events = await settled(creationId);
   const [creation] = await listCreations();
   expect(creation).toMatchObject({ creationId, state: 'done', step: 'done', machineId: cloudId, address });
+  await waitUntil(() => mockReadAccountSoon.mock.calls.length > 0, { waitingFor: 'the account to be read again after the machine was made' });
+  expect(mockReadAccountSoon).toHaveBeenCalledWith('acct_1');
   expect(events.filter((event) => event.kind === 'machine.step').map((event) => event.step)).toEqual(['create', 'boot', 'link', 'done']);
 
   const spec = mockAdapter.create.mock.calls[0][1] as { env: Record<string, string>; secrets: Record<string, string>; image: string };
@@ -576,8 +581,10 @@ describe('a machine Fleet made', () => {
     await machineAction('m-life', { action: 'set-power', power: 'always-on' });
     expect(mockAdapter.setPower).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ power: 'always-on' }), expect.anything());
     expect(mockLinks.get('m-life')?.managed?.power).toBe('always-on');
+    expect(mockReadAccountSoon).not.toHaveBeenCalled();
     await machineAction('m-life', { action: 'delete' });
     expect(mockAdapter.remove).toHaveBeenCalled();
+    expect(mockReadAccountSoon).toHaveBeenCalledWith('acct_1');
     expect(mockLinks.has('m-life')).toBe(false);
     const journal = JSON.parse(await fs.readFile(path.join(dataDir, 'fleet', 'machines-journal.json'), 'utf8'));
     expect(journal.machines).toEqual([]);

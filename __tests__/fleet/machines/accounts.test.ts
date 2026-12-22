@@ -16,9 +16,11 @@ jest.mock('@/backend/services/fleet/links', () => ({
 }));
 
 import {
-  checkAccount, deleteAccount, importModalProfile, listAccountViews, modalProfileOffer, openAccount, parseModalToml, saveAccount,
+  accountViewsKeptFresh, checkAccount, deleteAccount, importModalProfile, listAccountViews, modalProfileOffer, openAccount, parseModalToml,
+  readAccountAfterChange, saveAccount,
 } from '@/backend/services/fleet/accounts';
 import { FleetError, isFleetError } from '@/backend/services/fleet/errors';
+import { waitUntil } from '../../helpers/waitFor';
 
 const KEY = 'rpa_SECRETKEY_never_in_files_0123456789';
 let dataDir: string;
@@ -41,6 +43,28 @@ afterEach(async () => {
 });
 
 const accountsFile = () => path.join(dataDir, 'fleet', 'accounts.json');
+
+/** A provider answer the test hands out when it wants: a read stays running until then. */
+function heldAnswer<T>() {
+  let answer: (value: T) => void = () => undefined;
+  let refuse: (error: unknown) => void = () => undefined;
+  const promise = new Promise<T>((resolve, reject) => { answer = resolve; refuse = reject; });
+  return { promise, answer, refuse };
+}
+
+const providerAsked = (times: number) => waitUntil(() => mockCheck.mock.calls.length === times, { waitingFor: `the provider to be asked ${times} time(s)` });
+
+/** Moves the stored reading of every account back in time, as if it was read `minutes` ago. */
+async function readingFrom(minutes: number): Promise<string> {
+  const at = new Date(Date.now() - minutes * 60_000).toISOString();
+  const file = JSON.parse(await fs.readFile(accountsFile(), 'utf8')) as { accounts: Array<Record<string, unknown>> };
+  for (const account of file.accounts) {
+    account.checkedAt = at;
+    if (account.failedRead) (account.failedRead as { at: string }).at = at;
+  }
+  await fs.writeFile(accountsFile(), JSON.stringify(file), 'utf8');
+  return at;
+}
 
 test('a checked key is saved sealed; the browser view has identity and balance but no secret', async () => {
   mockCheck.mockResolvedValue({ identity: 'owner@example.com', balanceUsd: 4.5 });
@@ -148,5 +172,99 @@ describe('the local Modal login', () => {
     process.env.MODAL_TOKEN_SECRET = 'as-env';
     mockCheck.mockResolvedValue({ identity: 'workspace team' });
     expect(await modalProfileOffer()).toMatchObject({ available: true, source: 'environment', workspace: 'team' });
+  });
+});
+
+describe('readings follow the provider (#1976)', () => {
+  const lowBalance = { code: 'PROVIDER_BALANCE_LOW' as const, message: 'Your RunPod balance is $0.69.', at: 'x' };
+
+  async function linkedRunpod() {
+    mockCheck.mockResolvedValue({ identity: 'owner@example.com', balanceUsd: 0.69, problem: lowBalance });
+    const view = await saveAccount({ provider: 'runpod', secret: { apiKey: KEY } });
+    mockCheck.mockReset();
+    return view;
+  }
+
+  test('an old reading is read again in the background, and the overview never waits for it', async () => {
+    const view = await linkedRunpod();
+    const oldAt = await readingFrom(30);
+    const topUp = heldAnswer<{ identity: string; balanceUsd: number }>();
+    mockCheck.mockReturnValue(topUp.promise);
+
+    const shown = await accountViewsKeptFresh();
+    expect(shown).toEqual([expect.objectContaining({ accountId: view.accountId, balanceUsd: 0.69, checkedAt: oldAt, reading: true })]);
+    await providerAsked(1);
+
+    topUp.answer({ identity: 'owner@example.com', balanceUsd: 10.53 });
+    await waitUntil(async () => (await listAccountViews())[0].balanceUsd === 10.53, { waitingFor: 'the new balance to be stored' });
+    const [fresh] = await accountViewsKeptFresh();
+    expect(fresh).toMatchObject({ status: 'linked', balanceUsd: 10.53 });
+    expect(fresh).not.toHaveProperty('problem');
+    expect(fresh).not.toHaveProperty('reading');
+    expect(Date.parse(fresh.checkedAt ?? '')).toBeGreaterThan(Date.parse(oldAt));
+    expect(mockCheck).toHaveBeenCalledTimes(1);
+  });
+
+  test('a reading inside its window is not asked again', async () => {
+    await linkedRunpod();
+    await readingFrom(2);
+    expect(await accountViewsKeptFresh()).toEqual([expect.not.objectContaining({ reading: true })]);
+    expect(mockCheck).not.toHaveBeenCalled();
+  });
+
+  test('one read per account at a time: overview reads and "Check again" share it', async () => {
+    const view = await linkedRunpod();
+    await readingFrom(30);
+    const answer = heldAnswer<{ balanceUsd: number }>();
+    mockCheck.mockReturnValue(answer.promise);
+    await Promise.all([accountViewsKeptFresh(), accountViewsKeptFresh(), accountViewsKeptFresh()]);
+    const checked = checkAccount(view.accountId);
+    await providerAsked(1);
+    answer.answer({ balanceUsd: 7 });
+    expect(await checked).toMatchObject({ balanceUsd: 7 });
+    expect(mockCheck).toHaveBeenCalledTimes(1);
+  });
+
+  test('a failed read keeps the last reading and its time, says so, and waits a window before the next try', async () => {
+    const view = await linkedRunpod();
+    const oldAt = await readingFrom(30);
+    mockCheck.mockRejectedValue(FleetError.of('PROVIDER_QUOTA', 'RunPod\'s limits do not allow this right now.'));
+    await accountViewsKeptFresh();
+    await waitUntil(async () => Boolean((await listAccountViews())[0].failedRead), { waitingFor: 'the failed read to be stored' });
+
+    const [kept] = await accountViewsKeptFresh();
+    expect(kept).toMatchObject({
+      accountId: view.accountId, status: 'linked', balanceUsd: 0.69, checkedAt: oldAt, problem: { code: 'PROVIDER_BALANCE_LOW' },
+      failedRead: { at: expect.any(String), problem: { code: 'PROVIDER_QUOTA' } },
+    });
+    expect(mockCheck).toHaveBeenCalledTimes(1);
+
+    mockCheck.mockResolvedValue({ identity: 'owner@example.com', balanceUsd: 10.53 });
+    const answered = await checkAccount(view.accountId);
+    expect(answered).toMatchObject({ status: 'linked', balanceUsd: 10.53 });
+    expect(answered).not.toHaveProperty('failedRead');
+    expect(answered).not.toHaveProperty('problem');
+  });
+
+  test('a provider that cannot be reached by "Check again" keeps the account working with its last balance', async () => {
+    const view = await linkedRunpod();
+    mockCheck.mockRejectedValue(FleetError.of('PROVIDER_UNAVAILABLE', 'api.runpod.io did not answer in time.'));
+    expect(await checkAccount(view.accountId)).toMatchObject({ status: 'linked', balanceUsd: 0.69, failedRead: { problem: { code: 'PROVIDER_UNAVAILABLE' } } });
+  });
+
+  test('after a machine is made or deleted the account is read again, once more after a read already running', async () => {
+    const view = await linkedRunpod();
+    const first = heldAnswer<{ balanceUsd: number }>();
+    mockCheck.mockReturnValueOnce(first.promise).mockResolvedValue({ balanceUsd: 4.2 });
+    const running = readAccountAfterChange(view.accountId);
+    const afterMade = readAccountAfterChange(view.accountId);
+    const afterDeleted = readAccountAfterChange(view.accountId);
+    expect(afterDeleted).toBe(afterMade);
+    await providerAsked(1);
+    first.answer({ balanceUsd: 3 });
+    expect(await running).toMatchObject({ balanceUsd: 3 });
+    expect(await afterMade).toMatchObject({ balanceUsd: 4.2 });
+    expect(mockCheck).toHaveBeenCalledTimes(2);
+    expect((await listAccountViews())[0]).toMatchObject({ balanceUsd: 4.2 });
   });
 });

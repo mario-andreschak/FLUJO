@@ -724,7 +724,30 @@ Routes (#1886): `GET`/`POST /api/fleet/accounts` (`FleetAccountsInfo`;
 `POST /api/fleet/accounts/[accountId]/check`, and
 `GET`/`POST /api/fleet/accounts/modal-profile` (`FleetModalProfileOffer`;
 `POST` imports). A refused key is not saved; when the provider cannot be
-reached the account is saved as `unchecked` with the problem. Checks:
+reached the account is saved as `unchecked` with the problem.
+
+The shown status and balance follow the provider by themselves (#1976).
+Reading the overview (`GET /api/fleet`, or `GET /api/fleet/accounts`) reads an
+account again when its last reading is older than its provider's window:
+RunPod 5 minutes (the balance moves with use and top-ups), Modal and Fly.io
+15 minutes (only whether the key still works), Docker 2 minutes (asked on this
+computer). The read runs in the background: the answer never waits for it and
+marks the account `reading`, and the page reads the overview again every 5
+seconds until it has the new reading. Each account has at most one read at a
+time; overview reads and "Check again" join it. Making or deleting a machine
+reads its account again right after, or once more after a read already
+running (several changes during one read share that one). A read that cannot
+reach the provider (offline, a timeout or its rate limit, `PROVIDER_QUOTA`)
+keeps the last status, balance and `checkedAt` and adds `failedRead`
+(`{ at, problem }`); the accounts list shows when the values were read and
+when the last try failed. The next try comes one window later, so a provider
+that is down or rate limited is not asked more often; the first answer clears
+`failedRead`. The windows are freshness times, not caps: nothing waits for
+them and nothing has to be reset. A RunPod check is five small requests, so
+one account costs at most one request a minute, far below RunPod's, Modal's
+and Fly's rate limits. While nobody reads the overview, nothing is asked.
+
+Checks:
 
 - RunPod: the key must create pods, secrets and network volumes (a read-only
   key is refused with how to make a Read/Write key); identity and balance come

@@ -48,7 +48,7 @@ export default function AccountsDialog({ open, accounts, actions, onClose, onCha
     }
     const checked = result.data?.account;
     if (checked?.status === 'invalid' && checked.problem) setProblems((current) => ({ ...current, [account.accountId]: checked.problem as FleetProblem }));
-    else onNotice(t('fleet.account.checked', { label: account.label }));
+    else if (!checked?.failedRead) onNotice(t('fleet.account.checked', { label: account.label }));
     onChanged();
   };
 
@@ -76,6 +76,7 @@ export default function AccountsDialog({ open, accounts, actions, onClose, onCha
             <Stack component="ul" spacing={1} aria-label={t('fleet.accounts.listLabel')} sx={{ m: 0, p: 0, listStyle: 'none' }}>
               {accounts.map((account) => {
                 const problem = problems[account.accountId] ?? (account.status === 'invalid' ? account.problem : undefined);
+                const failedRead = problem ? undefined : account.failedRead;
                 const checking = actions.isPending(`check:${account.accountId}`);
                 return (
                   <Box component="li" key={account.accountId} sx={{ border: 1, borderColor: 'divider', borderRadius: 3, p: 1.5 }}>
@@ -107,6 +108,21 @@ export default function AccountsDialog({ open, accounts, actions, onClose, onCha
                       </Tooltip>
                     </Stack>
                     {problem && <Box sx={{ mt: 1 }}><FleetProblemAlert problem={problem} dense onRetry={() => { void check(account); }} retrying={checking} /></Box>}
+                    {failedRead && (
+                      <Box sx={{ mt: 1 }}>
+                        <FleetProblemAlert
+                          problem={failedRead.problem}
+                          dense
+                          severity="warning"
+                          heading={t('fleet.account.readFailed', {
+                            tried: relativeTime(failedRead.at, localeInfo.languageTag, t),
+                            read: relativeTime(account.checkedAt, localeInfo.languageTag, t),
+                          })}
+                          onRetry={() => { void check(account); }}
+                          retrying={checking}
+                        />
+                      </Box>
+                    )}
                   </Box>
                 );
               })}

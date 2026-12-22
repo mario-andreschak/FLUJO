@@ -6,7 +6,7 @@ import {
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
-import { listAccountViews } from './accounts';
+import { accountViewsKeptFresh } from './accounts';
 import { lastIncomingFleetCallAt } from './activity';
 import { fleetJson, fleetReachability } from './client';
 import { FleetError, problemFrom } from './errors';
@@ -401,7 +401,7 @@ function thisMachineView(local: FleetLocalDescription): FleetMachineView {
 
 async function accountViews(): Promise<FleetProviderAccountView[]> {
   try {
-    return await listAccountViews();
+    return await accountViewsKeptFresh();
   } catch (error) {
     const problem = problemFrom(error);
     log.warn('Fleet: the provider accounts could not be read', error);
