@@ -71,7 +71,7 @@ test('a checked key is saved sealed; the browser view has identity and balance b
   const view = await saveAccount({ provider: 'runpod', secret: { apiKey: KEY } });
   expect(view).toEqual({
     accountId: expect.stringMatching(/^acct_/), provider: 'runpod', label: 'RunPod (owner@example.com)', status: 'linked',
-    identity: 'owner@example.com', balanceUsd: 4.5, checkedAt: expect.any(String),
+    identity: 'owner@example.com', balanceUsd: 4.5, balanceReadAt: expect.any(String), checkedAt: expect.any(String),
   });
   const onDisk = await fs.readFile(accountsFile(), 'utf8');
   expect(onDisk).not.toContain(KEY);
@@ -212,17 +212,70 @@ describe('readings follow the provider (#1976)', () => {
     expect(mockCheck).not.toHaveBeenCalled();
   });
 
-  test('one read per account at a time: overview reads and "Check again" share it', async () => {
+  test('one read per account at a time: overview reads share it, "Check again" reads once more after it', async () => {
     const view = await linkedRunpod();
     await readingFrom(30);
     const answer = heldAnswer<{ balanceUsd: number }>();
-    mockCheck.mockReturnValue(answer.promise);
+    mockCheck.mockReturnValueOnce(answer.promise).mockResolvedValue({ balanceUsd: 9 });
     await Promise.all([accountViewsKeptFresh(), accountViewsKeptFresh(), accountViewsKeptFresh()]);
-    const checked = checkAccount(view.accountId);
     await providerAsked(1);
+    const checked = checkAccount(view.accountId);
+    const clickedTwice = checkAccount(view.accountId);
     answer.answer({ balanceUsd: 7 });
-    expect(await checked).toMatchObject({ balanceUsd: 7 });
-    expect(mockCheck).toHaveBeenCalledTimes(1);
+    expect(await checked).toMatchObject({ balanceUsd: 9 });
+    expect(await clickedTwice).toMatchObject({ balanceUsd: 9 });
+    expect(mockCheck).toHaveBeenCalledTimes(2);
+  });
+
+  test('Docker being closed or an unexpected provider answer is a failed read, never "Not working"', async () => {
+    mockCheck.mockResolvedValue({ identity: 'Docker 27.1' });
+    const docker = await saveAccount({ provider: 'docker', secret: {} });
+    await readingFrom(30);
+    mockCheck.mockRejectedValue(FleetError.of('DOCKER_NOT_RUNNING', 'Docker is not running on this computer.'));
+    await accountViewsKeptFresh();
+    await waitUntil(async () => Boolean((await listAccountViews())[0].failedRead), { waitingFor: 'the failed Docker read to be stored' });
+    expect((await listAccountViews())[0]).toMatchObject({ accountId: docker.accountId, status: 'linked', failedRead: { problem: { code: 'DOCKER_NOT_RUNNING' } } });
+
+    mockCheck.mockRejectedValue(FleetError.of('PROVIDER_REFUSED', 'Modal refused to check the token.'));
+    expect(await checkAccount(docker.accountId)).toMatchObject({ status: 'linked', failedRead: { problem: { code: 'PROVIDER_REFUSED' } } });
+  });
+
+  test('a refused key marks the account "Not working"', async () => {
+    const view = await linkedRunpod();
+    mockCheck.mockRejectedValue(FleetError.of('PROVIDER_AUTH_REJECTED', 'RunPod refused the API key.'));
+    const checked = await checkAccount(view.accountId);
+    expect(checked).toMatchObject({ status: 'invalid', problem: { code: 'PROVIDER_AUTH_REJECTED' } });
+    expect(checked).not.toHaveProperty('failedRead');
+  });
+
+  test('a read started with the old key never overwrites a key linked meanwhile', async () => {
+    mockCheck.mockResolvedValue({ identity: 'owner@example.com', balanceUsd: 3 });
+    const view = await saveAccount({ provider: 'runpod', secret: { apiKey: 'rpa_old_key' } });
+    await readingFrom(30);
+    mockCheck.mockReset();
+    const oldKeyAnswer = heldAnswer<never>();
+    mockCheck.mockReturnValueOnce(oldKeyAnswer.promise).mockResolvedValue({ identity: 'owner@example.com', balanceUsd: 3 });
+    await accountViewsKeptFresh();
+    await providerAsked(1);
+
+    const relinked = await saveAccount({ provider: 'runpod', secret: { apiKey: 'rpa_new_key' } });
+    expect(relinked).toMatchObject({ accountId: view.accountId, status: 'linked' });
+    oldKeyAnswer.refuse(FleetError.of('PROVIDER_AUTH_REJECTED', 'RunPod refused the API key.'));
+    await waitUntil(async () => !(await accountViewsKeptFresh())[0].reading, { waitingFor: 'the old read to finish' });
+
+    const [kept] = await listAccountViews();
+    expect(kept).toMatchObject({ accountId: view.accountId, status: 'linked', checkedAt: relinked.checkedAt });
+    expect(kept).not.toHaveProperty('problem');
+    expect((await openAccount(view.accountId)).secret).toEqual({ apiKey: 'rpa_new_key' });
+  });
+
+  test('an answer without a balance keeps the last balance with its own time and the low-balance warning', async () => {
+    const view = await linkedRunpod();
+    const [before] = await listAccountViews();
+    mockCheck.mockResolvedValue({ identity: 'owner@example.com' });
+    const checked = await checkAccount(view.accountId);
+    expect(checked).toMatchObject({ status: 'linked', balanceUsd: 0.69, balanceReadAt: before.balanceReadAt, problem: { code: 'PROVIDER_BALANCE_LOW' } });
+    expect(Date.parse(checked.checkedAt ?? '')).toBeGreaterThanOrEqual(Date.parse(before.balanceReadAt ?? ''));
   });
 
   test('a failed read keeps the last reading and its time, says so, and waits a window before the next try', async () => {

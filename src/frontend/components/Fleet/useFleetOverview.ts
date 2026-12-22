@@ -191,7 +191,7 @@ export function useFleetOverview(): FleetOverviewState {
   }, live === 'live' ? SAFETY_POLL_MS : OFFLINE_POLL_MS);
 
   const accountReading = Boolean(overview?.accounts.some((account) => account.reading));
-  useTimeout(() => { void refresh(); }, accountReading ? ACCOUNT_READING_POLL_MS : null, overview);
+  useInterval(() => { void refresh(); }, accountReading ? ACCOUNT_READING_POLL_MS : null);
 
   const subscribe = useCallback((listener: FleetEventListener) => {
     listeners.current.add(listener);

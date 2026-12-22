@@ -15,6 +15,7 @@ let reads: string[] = [];
 let name = 'Home server';
 let holdReads = false;
 let accounts: FleetProviderAccountView[] | null = null;
+let failReads = false;
 
 function overviewNow() {
   const { overview } = fleetFixture();
@@ -26,11 +27,13 @@ beforeEach(() => {
   name = 'Home server';
   holdReads = false;
   accounts = null;
+  failReads = false;
   held.length = 0;
   global.fetch = jest.fn(async (input: RequestInfo | URL) => {
     reads.push(String(input));
     const answer = JSON.stringify(overviewNow());
     if (holdReads) await new Promise<void>((resolve) => { held.push(resolve); });
+    if (failReads) return { ok: false, status: 503, text: async () => '{}', json: async () => ({}) } as Response;
     return { ok: true, status: 200, text: async () => answer, json: async () => JSON.parse(answer) } as Response;
   }) as typeof fetch;
 });
@@ -105,6 +108,30 @@ it('reads again after a few seconds while a provider account is being read, and 
 
     await act(async () => { await jest.advanceTimersByTimeAsync(20_000); });
     expect(reads.length).toBe(before + 1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('keeps reading every few seconds after one read of the overview fails while an account is being read (#1976)', async () => {
+  const runpod: FleetProviderAccountView = { accountId: 'acct_1', provider: 'runpod', label: 'RunPod', status: 'linked', balanceUsd: 0.69, reading: true };
+  accounts = [runpod];
+  jest.useFakeTimers();
+  try {
+    const { result } = renderHook(() => useFleetOverview(), { wrapper });
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    const before = reads.length;
+
+    failReads = true;
+    await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
+    expect(reads.length).toBe(before + 1);
+    expect(result.current.problem).not.toBeNull();
+
+    failReads = false;
+    accounts = [{ ...runpod, balanceUsd: 10.53, reading: undefined }];
+    await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
+    expect(reads.length).toBe(before + 2);
+    expect(result.current.overview?.accounts[0]).toMatchObject({ balanceUsd: 10.53 });
   } finally {
     jest.useRealTimers();
   }

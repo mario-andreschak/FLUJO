@@ -10,7 +10,7 @@ import { useLatest } from '@/frontend/hooks/useLatest';
 import { FLEET_API, fleetRequest } from './api';
 import FleetProblemAlert from './FleetProblemAlert';
 import KindLogo from './KindLogo';
-import { PROVIDER_NAMES } from './fleetText';
+import { PROVIDER_NAMES, relativeTime } from './fleetText';
 import { PROVIDER_INFO } from './providers';
 import type { FleetActionRunner } from './useFleetAction';
 
@@ -25,11 +25,13 @@ export interface AccountFormProps {
 const CHECK_TIMEOUT_MS = 60_000;
 
 export function AccountIdentity({ account }: { account: FleetProviderAccountView }) {
-  const { t, formatNumber } = useI18n();
-  const parts = [
-    account.identity ? t('fleet.account.signedInAs', { identity: account.identity }) : null,
-    typeof account.balanceUsd === 'number' ? t('fleet.account.balance', { amount: formatNumber(account.balanceUsd, { style: 'currency', currency: 'USD' }) }) : null,
-  ].filter(Boolean);
+  const { t, formatNumber, localeInfo } = useI18n();
+  const amount = typeof account.balanceUsd === 'number' ? formatNumber(account.balanceUsd, { style: 'currency', currency: 'USD' }) : null;
+  const balanceIsOlder = Boolean(account.balanceReadAt && account.checkedAt && account.balanceReadAt < account.checkedAt);
+  const balance = amount && (balanceIsOlder
+    ? t('fleet.account.balanceFrom', { amount, when: relativeTime(account.balanceReadAt, localeInfo.languageTag, t) })
+    : t('fleet.account.balance', { amount }));
+  const parts = [account.identity ? t('fleet.account.signedInAs', { identity: account.identity }) : null, balance].filter(Boolean);
   return parts.length ? <>{parts.join(' · ')}</> : null;
 }
 

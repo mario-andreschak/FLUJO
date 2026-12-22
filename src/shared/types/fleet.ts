@@ -469,7 +469,9 @@ export interface FleetProviderAccountView {
   /** Who the provider says the key belongs to (email, workspace, org). */
   identity?: string;
   balanceUsd?: number;
-  /** When the provider last answered; status, identity and balance are from then. */
+  /** When `balanceUsd` was read; older than `checkedAt` when the last answer came without a balance (#1976). */
+  balanceReadAt?: string;
+  /** When the provider last answered; status and identity are from then. */
   checkedAt?: string;
   problem?: FleetProblem;
   /** The last read could not reach the provider (offline, its rate limit): the values above stay from `checkedAt`. */

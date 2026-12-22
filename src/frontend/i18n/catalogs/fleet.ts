@@ -449,6 +449,7 @@ export const fleetMessageRows = {
   'fleet.account.linked': ['{provider} account linked.', 'Cuenta de {provider} vinculada.', '{provider}-Konto verbunden.', 'Compte {provider} relié.', 'Account {provider} collegato.', 'Conta {provider} vinculada.', '{provider} 账户已链接。'],
   'fleet.account.signedInAs': ['Signed in as {identity}', 'Sesión de {identity}', 'Angemeldet als {identity}', 'Connecté en tant que {identity}', 'Accesso come {identity}', 'Conectado como {identity}', '已登录为 {identity}'],
   'fleet.account.balance': ['Balance {amount}', 'Saldo {amount}', 'Guthaben {amount}', 'Solde {amount}', 'Saldo {amount}', 'Saldo {amount}', '余额 {amount}'],
+  'fleet.account.balanceFrom': ['Balance {amount} (read {when})', 'Saldo {amount} (leído {when})', 'Guthaben {amount} ({when} gelesen)', 'Solde {amount} (lu {when})', 'Saldo {amount} (letto {when})', 'Saldo {amount} (lido {when})', '余额 {amount}（读取于{when}）'],
   'fleet.account.status.linked': ['Working', 'Funciona', 'Funktioniert', 'Fonctionne', 'Funziona', 'Funcionando', '可用'],
   'fleet.account.status.invalid': ['Not working', 'No funciona', 'Funktioniert nicht', 'Ne fonctionne pas', 'Non funziona', 'Não funciona', '不可用'],
   'fleet.account.status.unchecked': ['Not checked yet', 'Sin comprobar', 'Noch nicht geprüft', 'Pas encore vérifié', 'Non ancora verificato', 'Ainda não verificada', '尚未核实'],

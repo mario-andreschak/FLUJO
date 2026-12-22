@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  FLEET_PROVIDERS, type FleetAccountRequest, type FleetAccountStatus, type FleetModalProfileOffer, type FleetProblem,
+  FLEET_PROVIDERS, type FleetAccountRequest, type FleetAccountStatus, type FleetErrorCode, type FleetModalProfileOffer, type FleetProblem,
   type FleetProvider, type FleetProviderAccountView,
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
@@ -52,6 +52,8 @@ interface StoredAccount {
   status: FleetAccountStatus;
   identity?: string;
   balanceUsd?: number;
+  /** When `balanceUsd` was read; older than `checkedAt` when the last answer came without a balance. */
+  balanceReadAt?: string;
   checkedAt?: string;
   problem?: FleetProblem;
   /** The last read could not reach the provider: the values above are from `checkedAt`. Cleared by the next answer. */
@@ -84,6 +86,7 @@ function viewOf(account: StoredAccount): FleetProviderAccountView {
     accountId: account.accountId, provider: account.provider, label: account.label, status: account.status,
     ...(account.identity ? { identity: account.identity } : {}),
     ...(account.balanceUsd !== undefined ? { balanceUsd: account.balanceUsd } : {}),
+    ...(account.balanceReadAt ? { balanceReadAt: account.balanceReadAt } : {}),
     ...(account.checkedAt ? { checkedAt: account.checkedAt } : {}),
     ...(account.problem ? { problem: account.problem } : {}),
     ...(account.failedRead ? { failedRead: account.failedRead } : {}),
@@ -167,15 +170,20 @@ export function readAccountSoon(accountId: string): void {
   inBackground(accountId, readAccountAfterChange(accountId));
 }
 
-/** The account with its secret opened, for one provider call. Never sent to the browser. */
-export async function openAccount(accountId: string): Promise<ProviderAccount> {
+/** The account with its secret opened, and the sealed secret it was opened from. */
+async function openStored(accountId: string): Promise<{ account: ProviderAccount; sealedSecret: string }> {
   const file = await readFleetFile(FILE, checkFile, emptyFile);
-  const account = file.accounts.find((candidate) => candidate.accountId === accountId);
-  if (!account) {
+  const stored = file.accounts.find((candidate) => candidate.accountId === accountId);
+  if (!stored) {
     throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here any more.', { action: 'Link the account again under Fleet → Accounts.' });
   }
-  const secret = JSON.parse(await openFleetSecret(account.sealedSecret)) as Record<string, string>;
-  return { accountId: account.accountId, provider: account.provider, secret };
+  const secret = JSON.parse(await openFleetSecret(stored.sealedSecret)) as Record<string, string>;
+  return { account: { accountId: stored.accountId, provider: stored.provider, secret }, sealedSecret: stored.sealedSecret };
+}
+
+/** The account with its secret opened, for one provider call. Never sent to the browser. */
+export async function openAccount(accountId: string): Promise<ProviderAccount> {
+  return (await openStored(accountId)).account;
 }
 
 /** Checks a request's shape; returns the cleaned secret. */
@@ -255,7 +263,7 @@ export async function saveAccount(request: FleetAccountRequest): Promise<FleetPr
       sealedSecret,
       status: outcome.status,
       ...(outcome.result?.identity ? { identity: outcome.result.identity } : {}),
-      ...(outcome.result?.balanceUsd !== undefined ? { balanceUsd: outcome.result.balanceUsd } : {}),
+      ...(outcome.result?.balanceUsd !== undefined ? { balanceUsd: outcome.result.balanceUsd, balanceReadAt: now } : {}),
       checkedAt: now,
       ...(outcome.problem ? { problem: outcome.problem } : {}),
       createdAt: sameIdentity?.createdAt ?? now,
@@ -269,36 +277,49 @@ export async function saveAccount(request: FleetAccountRequest): Promise<FleetPr
 }
 
 /**
- * Checks a saved account again and stores what the provider said. Joins a read of the same account already running.
- * When the provider cannot be asked, the last reading (status, balance, `checkedAt`) stays and `failedRead` says so.
+ * Checks a saved account again and stores what the provider said: a read that starts after the click, right after
+ * one already running. When the provider cannot be asked, the last reading (status, balance, `checkedAt`) stays and
+ * `failedRead` says so.
  */
 export function checkAccount(accountId: string): Promise<FleetProviderAccountView> {
-  return readOnce(accountId);
+  return readAccountAfterChange(accountId);
+}
+
+/** Only these answers say the saved key itself no longer works; every other failure of a read keeps the last status. */
+const KEY_REFUSALS: ReadonlySet<FleetErrorCode> = new Set(['PROVIDER_AUTH_REJECTED', 'PROVIDER_PERMISSION']);
+
+function failedReadOf(stored: StoredAccount, outcome: CheckOutcome, now: string): StoredAccount | null {
+  const refusedKey = outcome.status === 'invalid' && outcome.problem && KEY_REFUSALS.has(outcome.problem.code);
+  if (outcome.status === 'linked' || refusedKey) return null;
+  const problem = outcome.problem ?? FleetError.of('PROVIDER_UNAVAILABLE', `${PROVIDER_NAMES[stored.provider]} could not be asked.`).problem;
+  return { ...stored, failedRead: { at: now, problem } };
 }
 
 function afterRead(stored: StoredAccount, outcome: CheckOutcome, now: string): StoredAccount {
-  if (outcome.status === 'unchecked') {
-    const problem = outcome.problem ?? FleetError.of('PROVIDER_UNAVAILABLE', `${PROVIDER_NAMES[stored.provider]} could not be asked.`).problem;
-    return { ...stored, failedRead: { at: now, problem } };
-  }
-  const { failedRead: _answered, problem: _previous, ...rest } = stored;
+  const failed = failedReadOf(stored, outcome, now);
+  if (failed) return failed;
+  const { failedRead: _answered, problem: previous, ...rest } = stored;
+  const balance = outcome.result?.balanceUsd;
+  const keptBalanceProblem = balance === undefined && !outcome.problem && previous?.code === 'PROVIDER_BALANCE_LOW' ? previous : undefined;
+  const problem = outcome.problem ?? keptBalanceProblem;
   return {
     ...rest,
     status: outcome.status,
     ...(outcome.result?.identity ? { identity: outcome.result.identity } : {}),
-    ...(outcome.result?.balanceUsd !== undefined ? { balanceUsd: outcome.result.balanceUsd } : {}),
+    ...(balance !== undefined ? { balanceUsd: balance, balanceReadAt: now } : {}),
     checkedAt: now,
-    ...(outcome.problem ? { problem: outcome.problem } : {}),
+    ...(problem ? { problem } : {}),
   };
 }
 
 async function readAndStore(accountId: string): Promise<FleetProviderAccountView> {
-  const account = await openAccount(accountId);
+  const { account, sealedSecret } = await openStored(accountId);
   const outcome = await runCheck(account);
   const now = new Date().toISOString();
   return updateFleetFile(FILE, checkFile, emptyFile, (file) => {
     const stored = file.accounts.find((candidate) => candidate.accountId === accountId);
     if (!stored) throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here any more.');
+    if (stored.sealedSecret !== sealedSecret) return { value: file, result: viewOf(stored) };
     const next = afterRead(stored, outcome, now);
     return { value: { ...file, accounts: file.accounts.map((candidate) => (candidate.accountId === accountId ? next : candidate)) }, result: viewOf(next) };
   });

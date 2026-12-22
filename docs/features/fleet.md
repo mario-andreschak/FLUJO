@@ -733,19 +733,29 @@ RunPod 5 minutes (the balance moves with use and top-ups), Modal and Fly.io
 15 minutes (only whether the key still works), Docker 2 minutes (asked on this
 computer). The read runs in the background: the answer never waits for it and
 marks the account `reading`, and the page reads the overview again every 5
-seconds until it has the new reading. Each account has at most one read at a
-time; overview reads and "Check again" join it. Making or deleting a machine
-reads its account again right after, or once more after a read already
-running (several changes during one read share that one). A read that cannot
-reach the provider (offline, a timeout or its rate limit, `PROVIDER_QUOTA`)
+seconds until it has the new reading, also after a read of the overview fails.
+Each account has at most one read at a
+time; overview reads join it. "Check again" and making or deleting a machine
+read the account again right after, or once more after a read already
+running, so their answer always started after the click or the change
+(several of them during one read share that one). Only a refusal of the key
+itself (`PROVIDER_AUTH_REJECTED`, `PROVIDER_PERMISSION`) marks a saved account
+`invalid`. Any other failed read (offline, a timeout, the provider's rate
+limit `PROVIDER_QUOTA`, Docker not running, an unexpected provider answer)
 keeps the last status, balance and `checkedAt` and adds `failedRead`
 (`{ at, problem }`); the accounts list shows when the values were read and
-when the last try failed. The next try comes one window later, so a provider
+when the last try failed. A read finishes against the key it started with: if
+the key was replaced meanwhile, its answer is dropped. An answer without a
+balance (RunPod's balance request failed while the key check passed) keeps the
+last balance with `balanceReadAt`, shown as "read <time>", and keeps a
+low-balance warning. The next try comes one window later, so a provider
 that is down or rate limited is not asked more often; the first answer clears
 `failedRead`. The windows are freshness times, not caps: nothing waits for
 them and nothing has to be reset. A RunPod check is five small requests, so
 one account costs at most one request a minute, far below RunPod's, Modal's
-and Fly's rate limits. While nobody reads the overview, nothing is asked.
+and Fly's rate limits. Reads start only when something reads the overview or
+the accounts list: the Fleet page, and the Ultrateam team and machine pickers
+(`GET /api/fleet`); while nothing does, nothing is asked.
 
 Checks:
 
