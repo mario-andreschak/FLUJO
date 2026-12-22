@@ -358,14 +358,14 @@ async function pendingApprovalOnA(a, conversationId, timeoutMs, approvedHere) {
   return undefined;
 }
 
-/** Approves the tools of A's own chat that ask while `settled` is pending, as the person would. */
-async function approveOwnToolsUntil(a, conversationId, settled, approvedHere) {
+/** Approves each tool step that asks in A's chat while `settled` is pending (B's next steps too), as the person would. */
+async function approveAsTheyAskUntil(a, conversationId, settled, approvedHere) {
   let done = false;
   const end = () => { done = true; };
   settled.then(end, end);
   while (!done) {
     const calls = (await conversation(a, conversationId).catch(() => undefined))?.pendingInputs?.toolCalls ?? [];
-    for (const call of calls.filter((pending) => !isBsApproval(pending))) {
+    for (const call of calls) {
       approvedHere.push(call.function?.name);
       await approveOnA(a, conversationId, call.id);
     }
@@ -394,11 +394,12 @@ async function approvalsAskInTheChat(a, b, used, marker, markerFile) {
     `B status ${waitingB?.status}`);
   await screenshotOf(a, `/chat?conversation=${encodeURIComponent(chat.conversationId)}`, 'a-chat-approval', 'Tool approval required');
   const approved = await approveOnA(a, chat.conversationId, pending.id);
-  const approving = approveOwnToolsUntil(a, chat.conversationId, asking, approvedHere);
+  const approving = approveAsTheyAskUntil(a, chat.conversationId, asking, approvedHere);
   const answer = await asking;
   await approving;
   check('once A approves, B runs the tool and the answer has the marker', approved.status < 300 && answer.status === 200 && answer.text.includes(marker),
-    `approve ${approved.status}; ${answer.status} after ${answer.seconds} s: ${answer.text.slice(0, 160) || answer.raw.slice(0, 200)}`);
+    `approve ${approved.status}; ${answer.status} after ${answer.seconds} s: ${answer.text.slice(0, 160) || answer.raw.slice(0, 200)}`
+      + (approvedHere.length ? `; also approved: ${approvedHere.join(', ')}` : ''));
   return { conversationId: chat.conversationId };
 }
 
@@ -408,7 +409,7 @@ async function stopWhileTheOtherMachineWaits(a, b, used, markerFile) {
   if (!check('A starts a Quick Chat to stop while B waits', chat.conversationId, chat.problem ?? chat.conversationId)) return;
   const before = new Set((await conversationsOn(b)).map((item) => item.id));
   const asking = ask(a, chat.conversationId, `Use your filesystem tools to read the file ${markerFile} and tell me the code written in it.`, { requireApproval: true });
-  const pending = await pendingApprovalOnA(a, chat.conversationId, 180_000);
+  const pending = await pendingApprovalOnA(a, chat.conversationId, 180_000, []);
   const waiting = (await conversationsOn(b)).find((item) => !before.has(item.id));
   if (!check('B\'s run waits for A', pending && waiting, waiting?.id ?? 'no waiting run on B')) { await asking; return; }
   const stopped = await post(a, `/v1/chat/conversations/${encodeURIComponent(chat.conversationId)}/cancel`, {});
