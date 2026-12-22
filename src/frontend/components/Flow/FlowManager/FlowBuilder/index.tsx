@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
 import { styled, useTheme } from '@mui/material/styles';
 import {
@@ -223,7 +223,7 @@ type DialogType = 'none' | 'duplicate' | 'rename' | 'unsaved';
 // What handleSave actually did — callers that navigate afterwards must only
 // proceed on 'saved' ('rename-dialog' means the save was diverted into the
 // rename dialog, 'invalid-name' means nothing was saved).
-type SaveResult = 'saved' | 'invalid-name' | 'failed';
+type SaveResult = 'saved' | 'stale' | 'invalid-name' | 'failed';
 type SaveStatus = 'saved' | 'unsaved' | 'saving' | 'error';
 
 const GUIDED_CONTROL_TYPES = new Set<NodeType>(['start', 'process', 'finish', 'subflow', 'signal', 'human']);
@@ -450,6 +450,8 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
   const [assistanceFocus, setAssistanceFocus] = useState<'apps' | 'agents' | 'review'>('apps');
   const fallbackFlowId = useRef(initialFlow?.id ?? uuidv4());
   const editRevisionRef = useRef(0);
+  const lastSavedRevisionRef = useRef(0);
+  const requestedSaveRevisionRef = useRef(0);
   const savePromiseRef = useRef<Promise<SaveResult> | null>(null);
   // Synchronous reservation closes the gap between rapid creation events and
   // React's next render, so two quick clicks cannot enqueue two Trigger nodes.
@@ -525,6 +527,8 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     // history-tracking effect below.
     isInitializingRef.current = true;
     editRevisionRef.current = 0;
+    lastSavedRevisionRef.current = 0;
+    requestedSaveRevisionRef.current = 0;
     setHasUnsavedChanges(false);
     setSaveStatus(isDraft ? 'unsaved' : 'saved');
     if (initialFlow) {
@@ -701,68 +705,120 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     setSaveStatus('unsaved');
   }, []);
 
+  const latestSaveInputRef = useRef({
+    flowName,
+    flowDescription,
+    nodes,
+    edges,
+    initialFlow,
+    allFlows,
+    onSave,
+  });
+  useLayoutEffect(() => {
+    latestSaveInputRef.current = {
+      flowName,
+      flowDescription,
+      nodes,
+      edges,
+      initialFlow,
+      allFlows,
+      onSave,
+    };
+  }, [flowName, flowDescription, nodes, edges, initialFlow, allFlows, onSave]);
+
+  const validateCandidateFlowName = useCallback((
+    name: string,
+    candidateInitialFlow: Flow | undefined,
+    candidateAllFlows: Flow[],
+  ): string | null => {
+    if (!name.trim()) {
+      return t('flows.page.nameEmpty');
+    }
+    if (validateFlowDisplayName(name) !== null) {
+      return t('flows.page.nameCharacters');
+    }
+    if (!candidateInitialFlow || candidateInitialFlow.name !== name) {
+      const isDuplicate = candidateAllFlows.some(flow =>
+        flow.id !== (candidateInitialFlow?.id || '') &&
+        flow.name.trim().toLowerCase() === name.trim().toLowerCase()
+      );
+      if (isDuplicate) {
+        return t('flows.page.nameDuplicate');
+      }
+    }
+    return null;
+  }, [t]);
+
   // Handle save flow
   const handleSave = useCallback((): Promise<SaveResult> => {
-    // Keyboard shortcuts and pointer actions share this promise. This matters
-    // most for a new draft, where duplicate in-flight POSTs could create two
-    // flows before the parent has received the first saved result.
+    requestedSaveRevisionRef.current = Math.max(
+      requestedSaveRevisionRef.current,
+      editRevisionRef.current,
+    );
     if (savePromiseRef.current) return savePromiseRef.current;
 
     const savePromise = (async (): Promise<SaveResult> => {
-      log.debug(`handleSave: Attempting to save flow "${flowName}"`);
+      while (true) {
+        const snapshot = latestSaveInputRef.current;
+        const currentFlowName = snapshot.flowName;
+        log.debug(`handleSave: Attempting to save flow "${currentFlowName}"`);
 
-      // Validate flow name
-      const error = validateFlowName(flowName);
-      if (error) {
-        log.warn(`handleSave: Invalid flow name - ${error}`);
-        setFlowNameError(error);
-        return 'invalid-name';
-      }
-      // Ensure there's at least a Start node in the flow
-      let flowNodes = [...nodes];
-
-      // If there are no nodes, add a Start node
-      if (flowNodes.length === 0) {
-        log.debug(`handleSave: No nodes found, adding a default Start node`);
-        flowNodes = [flowService.createStartNode()];
-        setNodes(flowNodes);
-      }
-
-      const flow: Flow = {
-        id: initialFlow?.id || uuidv4(),
-        name: flowName.trim(),
-        description: flowDescription,
-        nodes: flowNodes,
-        edges,
-        folder: initialFlow?.folder,    // Preserve folder assignment
-        ...(initialFlow?.allowedModels ? { allowedModels: initialFlow.allowedModels } : {}),
-        favorite: initialFlow?.favorite, // Preserve favorite status
-      };
-
-      log.info(`handleSave: Saving flow "${flowName}" with ${flowNodes.length} nodes and ${edges.length} edges`);
-      const submittedRevision = editRevisionRef.current;
-      setSaveStatus('saving');
-      try {
-        const result = await onSave(flow);
-        if (result === false) {
-          setSaveStatus('error');
-          return 'failed';
+        const error = validateCandidateFlowName(
+          currentFlowName,
+          snapshot.initialFlow,
+          snapshot.allFlows,
+        );
+        if (error) {
+          log.warn(`handleSave: Invalid flow name - ${error}`);
+          setFlowNameError(error);
+          return 'invalid-name';
         }
-        // If the user changed the canvas while the request was in flight, the
-        // submitted snapshot is saved but the newer working state remains dirty.
-        if (editRevisionRef.current === submittedRevision) {
-          setHasUnsavedChanges(false);
-          setSaveStatus('saved');
-        } else {
+
+        let flowNodes = [...snapshot.nodes];
+        if (flowNodes.length === 0) {
+          log.debug(`handleSave: No nodes found, adding a default Start node`);
+          flowNodes = [flowService.createStartNode()];
+          setNodes(flowNodes);
+        }
+
+        const flow: Flow = {
+          id: snapshot.initialFlow?.id || fallbackFlowId.current,
+          name: currentFlowName.trim(),
+          description: snapshot.flowDescription,
+          nodes: flowNodes,
+          edges: snapshot.edges,
+          folder: snapshot.initialFlow?.folder,
+          ...(snapshot.initialFlow?.allowedModels ? { allowedModels: snapshot.initialFlow.allowedModels } : {}),
+          favorite: snapshot.initialFlow?.favorite,
+        };
+
+        log.info(`handleSave: Saving flow "${currentFlowName}" with ${flowNodes.length} nodes and ${snapshot.edges.length} edges`);
+        const submittedRevision = editRevisionRef.current;
+        setSaveStatus('saving');
+        try {
+          const result = await snapshot.onSave(flow);
+          if (result === false) {
+            setSaveStatus('error');
+            return 'failed';
+          }
+          lastSavedRevisionRef.current = submittedRevision;
+          if (requestedSaveRevisionRef.current > submittedRevision) {
+            continue;
+          }
+          if (editRevisionRef.current === submittedRevision) {
+            setHasUnsavedChanges(false);
+            setSaveStatus('saved');
+            return 'saved';
+          }
           setHasUnsavedChanges(true);
           setSaveStatus('unsaved');
+          return 'stale';
+        } catch (error) {
+          log.error('handleSave: Persistence failed', error);
+          setSaveStatus('error');
+          setHasUnsavedChanges(true);
+          return 'failed';
         }
-        return 'saved';
-      } catch (error) {
-        log.error('handleSave: Persistence failed', error);
-        setSaveStatus('error');
-        setHasUnsavedChanges(true);
-        return 'failed';
       }
     })();
 
@@ -773,12 +829,20 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       }
     });
     return savePromise;
-  }, [flowName, flowDescription, nodes, edges, initialFlow, onSave]);
+  }, [validateCandidateFlowName]);
 
   const handleTry = useCallback(async () => {
     if (!onTry) return;
-    if (isDraft || hasUnsavedChanges || saveStatus !== 'saved') {
-      const result = await handleSave();
+    if (
+      isDraft
+      || hasUnsavedChanges
+      || saveStatus !== 'saved'
+      || editRevisionRef.current !== lastSavedRevisionRef.current
+    ) {
+      let result = await handleSave();
+      while (result === 'stale') {
+        result = await handleSave();
+      }
       if (result !== 'saved') return;
     }
     onTry();
@@ -827,7 +891,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     setFlowName(info.flow.name);
     setFlowDescription(info.flow.description || '');
     setFlowNameError(validateFlowName(info.flow.name));
-    setHasUnsavedChanges(true);
+    markDirty();
 
     const freshInstalls = info.installedServers.filter((s) => !s.alreadyExisted);
     const installNote = freshInstalls.length > 0
@@ -877,7 +941,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     setFlowName(restored.name);
     setFlowDescription(restored.description || '');
     setFlowNameError(validateFlowName(restored.name));
-    setHasUnsavedChanges(true);
+    markDirty();
     setImproveNotice({
       severity: 'info',
       message: t('flows.builder.restored'),
@@ -908,7 +972,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     log.info(`Applying static auto-repair to the canvas (${changes.length} change(s))`);
     setNodes(repaired.nodes || []);
     setEdges(filterInvalidEdges(repaired.edges || []));
-    setHasUnsavedChanges(true);
+    markDirty();
     const added = changes.filter((c) => c.code === 'auto-added-start' || c.code === 'auto-added-finish').length;
     const wired = changes.length - added;
     const parts: string[] = [];
@@ -1027,6 +1091,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
         setSaveStatus('error');
         return;
       }
+      lastSavedRevisionRef.current = editRevisionRef.current;
       setHasUnsavedChanges(false);
       setSaveStatus('saved');
       // If the rename was reached from "Save Changes" in the unsaved-changes
@@ -1047,7 +1112,10 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
   // Handle save and continue: only navigate when something was actually
   // saved — an invalid name or a rename diversion must not lose the edits.
   const handleSaveAndContinue = async () => {
-    const result = await handleSave();
+    let result = await handleSave();
+    while (result === 'stale') {
+      result = await handleSave();
+    }
     if (result === 'saved') {
       runPendingNavigation();
       handleDialogClose();
@@ -1154,6 +1222,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
     setHistoryIndex(nextHistory.length - 1);
     setNodes(result.parentFlow.nodes);
     setEdges(result.parentFlow.edges);
+    lastSavedRevisionRef.current = editRevisionRef.current;
     setHasUnsavedChanges(false);
     setSaveStatus('saved');
     setConversionProcessId(null);
