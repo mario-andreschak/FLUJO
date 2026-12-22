@@ -87,7 +87,9 @@ export type FleetErrorCode =
   | 'INTERNAL'
   | 'ROUTE_MISMATCH'
   | 'PROGRAM_MISSING'
-  | 'IMAGE_NOT_PUBLISHED';
+  | 'IMAGE_NOT_PUBLISHED'
+  | 'KEY_STORE_LOCKED'
+  | 'KEY_SECRET_MISSING';
 
 /** Every fleet failure. `message` is for the person; `detail` keeps the provider's or peer's own words. */
 export interface FleetProblem {
@@ -530,9 +532,9 @@ export interface FleetOverview {
 /**
  * What protects Fleet's own keys (this FLUJO's identity, invite codes, cloud accounts and the secrets of the cloud
  * machines it made): the operator's secret file (`FLUJO_ENCRYPTION_SECRET_FILE`), the sealing secret Fleet gave a
- * cloud machine (`FLUJO_FLEET_SEAL_SECRET`), the system key in the operating system's key store, or, on a computer
- * without any of them, the basic protection FLUJO gives every saved key there: anyone who copies the data folder can
- * read them. Basic protection moves to a stronger one on its own as soon as one is available.
+ * cloud machine (`FLUJO_FLEET_SEAL_SECRET`), the system key in the operating system's key store, or, when none of them
+ * can be used, basic protection: anyone who copies the data folder can read them, also when the workspace has a
+ * password. Basic protection moves to a stronger one on its own once FLUJO notices one.
  */
 export type FleetSealSource = 'operator-file' | 'environment' | 'system-key' | 'basic';
 
@@ -540,6 +542,11 @@ export interface FleetSecretsView {
   protection: FleetSealSource;
   /** The protection does not answer just now (a locked keyring, an unreadable secret file); FLUJO keeps trying. */
   problem?: FleetProblem;
+  /**
+   * With basic protection: `none` when this computer offers no key store FLUJO can use, `not-answering` when it has
+   * one that did not answer when Fleet first needed it (a locked keyring).
+   */
+  keyStore?: 'none' | 'not-answering';
 }
 
 /** `GET` and `PATCH /api/fleet/introductions`: whether this FLUJO introduces its machines to each other. */

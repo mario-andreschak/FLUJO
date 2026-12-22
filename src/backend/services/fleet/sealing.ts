@@ -3,10 +3,10 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID } f
 import type { FleetSealSource, FleetSecretsView } from '@/shared/types/fleet';
 import { DEFAULT_PASSWORD } from '@/utils/encryption/format';
 import { readOperatorSecret } from '@/utils/encryption/operatorSecret';
-import { getSystemKeyStatus, getSystemSecret } from '@/utils/encryption/systemKey';
+import { getSystemKeyStatus, getSystemSecret, SystemKeyError, systemKeyWasSetUp } from '@/utils/encryption/systemKey';
 import { createLogger } from '@/utils/logger';
 import { FleetError, problemFrom } from './errors';
-import { fleetFile, inFleetQueue, installState, readFleetFile, writePrivateFile } from './store';
+import { fleetDir, fleetFile, inFleetQueue, installState, readFleetFile, writePrivateFile } from './store';
 
 const log = createLogger('backend/services/fleet/sealing');
 
@@ -20,16 +20,18 @@ const log = createLogger('backend/services/fleet/sealing');
  * 3. this install's system key (Windows DPAPI, macOS Keychain, Linux Secret Service).
  * A value sealed with one of them starts with `fleet-seal:v1`.
  *
- * A computer without any of them (a Linux server or desktop without a Secret Service, WSL, a plain container) gets
- * the basic protection FLUJO gives saved credentials there (`DEFAULT_PASSWORD`, see utils/encryption/README.md): a
- * random fleet key in `<data>/fleet/seal-key.json`, sealed with FLUJO's published compatibility password. Values sealed
- * with that fleet key start with `fleet-seal:key-file:v1`. Anyone who copies the data folder can open them, and the
- * Fleet page says so. As soon as a stronger protection is available, the fleet key is sealed with it instead: the
- * fleet key itself stays the same, so every value stays readable and nothing has to be sealed again.
+ * A computer without any of them (a Linux server or desktop without a Secret Service, WSL, a plain container), or
+ * whose key store does not answer before this data folder has a system key, gets basic protection: a random fleet key
+ * in `<data>/fleet/seal-key.json`, sealed with FLUJO's published compatibility password (`DEFAULT_PASSWORD`, see
+ * utils/encryption/README.md). Values sealed with that fleet key start with `fleet-seal:key-file:v1`. Anyone who copies
+ * the data folder can open them, a workspace password does not cover them, and the Fleet page says so. As soon as a
+ * stronger protection is available, the fleet key is sealed with it instead: the fleet key itself stays the same, so
+ * every value stays readable and nothing has to be sealed again. A copy of the data folder taken before that move still
+ * opens them, because the fleet key is not replaced.
  *
- * A key that this data folder already keeps in the system store is waited for while the store does not answer; it is
- * never replaced by basic protection. With `FLUJO_ENCRYPTION_SECRET_FILE` set, the operator manages keys, so an
- * unreadable secret file is reported instead of falling back to basic protection.
+ * Fleet waits, and never falls back to basic protection, when the protection it needs does not answer: a system key
+ * this data folder set up (also when its record is damaged), an unreadable `FLUJO_ENCRYPTION_SECRET_FILE`, or the
+ * protection the fleet key was moved to when FLUJO was started without it.
  */
 
 const FORMAT = 'fleet-seal:v1';
@@ -39,6 +41,10 @@ const KEY_FILE = 'seal-key.json';
 const SOURCES: readonly FleetSealSource[] = ['operator-file', 'environment', 'system-key', 'basic'];
 /** A move to a stronger protection that failed is tried again after this pause. */
 const MOVE_RETRY_MS = 60_000;
+/** Copies of the fleet key that a crash left while it was written: `seal-key.json.new.<id>` and unfinished writes. */
+const LEFTOVER = /^seal-key\.json\.(?:new\.[0-9a-f-]{36}(?:\.tmp\.[0-9a-f-]{36})?|(?:bak\.)?tmp\.[0-9a-f-]{36})$/;
+/** A leftover this old is no write in progress; leftovers are looked for at most this often. */
+const LEFTOVER_AGE_MS = 10 * 60_000;
 
 type StrongSource = Exclude<FleetSealSource, 'basic'>;
 interface Protector { secret: string; source: StrongSource }
@@ -57,9 +63,10 @@ interface SealingState {
   /** The fleet key of this install, once opened. */
   key?: string;
   nextMoveAt: number;
+  nextLeftoverCheckAt: number;
 }
 
-const shared = (): SealingState => installState<SealingState>('sealing', () => ({ nextMoveAt: 0 }));
+const shared = (): SealingState => installState<SealingState>('sealing', () => ({ nextMoveAt: 0, nextLeftoverCheckAt: 0 }));
 
 /** Fleet's keys are protected by something that does not answer just now. Nothing is lost; FLUJO tries again. */
 export class FleetKeysWaitingError extends FleetError {}
@@ -101,54 +108,88 @@ function openWith(secret: string, sealed: string): string | null {
 }
 
 function keyStoreProblem(error: unknown): FleetKeysWaitingError {
+  const answered = error instanceof SystemKeyError && error.problem !== 'unavailable';
   return new FleetKeysWaitingError({
-    code: 'INTERNAL',
-    message: 'Fleet\'s keys are kept by the system key store, which did not answer just now.',
+    code: 'KEY_STORE_LOCKED',
+    message: answered
+      ? 'Fleet\'s keys are kept by the system key store, which cannot hand them over here.'
+      : 'Fleet\'s keys are kept by the system key store, which did not answer just now.',
     detail: error instanceof Error ? error.message : String(error),
-    action: 'FLUJO tries again on its own and nothing is lost. To go on now, unlock the system keyring, or unlock FLUJO with your recovery key (Settings → Encryption).',
+    action: 'Unlock the keyring of this computer, or unlock FLUJO with your recovery key (Settings → Encryption). FLUJO tries again on its own and nothing is lost.',
     at: new Date().toISOString(),
   });
 }
 
-function operatorFileProblem(): FleetKeysWaitingError {
+function missingSecretProblem(source: 'operator-file' | 'environment'): FleetKeysWaitingError {
+  const at = new Date().toISOString();
+  if (source === 'environment') {
+    return new FleetKeysWaitingError({
+      code: 'KEY_SECRET_MISSING',
+      message: 'Fleet\'s keys are protected by the sealing secret this machine was given, and FLUJO was started without it.',
+      action: 'Start FLUJO again with the same FLUJO_FLEET_SEAL_SECRET as before. Nothing is lost.',
+      at,
+    });
+  }
+  if (process.env.FLUJO_ENCRYPTION_SECRET_FILE === undefined) {
+    return new FleetKeysWaitingError({
+      code: 'KEY_SECRET_MISSING',
+      message: 'Fleet\'s keys are protected by a private secret file, and FLUJO was started without it.',
+      action: 'Start FLUJO again with FLUJO_ENCRYPTION_SECRET_FILE naming the same private file as before. Nothing is lost.',
+      at,
+    });
+  }
   return new FleetKeysWaitingError({
-    code: 'INTERNAL',
+    code: 'KEY_SECRET_MISSING',
     message: 'Fleet cannot read the private secret file FLUJO was started with.',
-    action: 'Make FLUJO_ENCRYPTION_SECRET_FILE name a private file outside the data folder that only this user can read. FLUJO tries again on its own.',
-    at: new Date().toISOString(),
+    action: 'Make FLUJO_ENCRYPTION_SECRET_FILE name the same private file as before, outside the data folder and readable only by this user. FLUJO tries again on its own and nothing is lost.',
+    at,
   });
+}
+
+function environmentSecret(): string | null {
+  const value = process.env.FLUJO_FLEET_SEAL_SECRET?.trim();
+  return value && value.length >= 32 ? value : null;
 }
 
 /** The strongest protection this install has now, or `null` when it has none and basic protection is used. */
 async function strongProtector(): Promise<Protector | null> {
   const operator = await readOperatorSecret().catch(() => null);
   if (operator) return { secret: operator, source: 'operator-file' };
-  const fromEnvironment = process.env.FLUJO_FLEET_SEAL_SECRET?.trim();
-  if (fromEnvironment && fromEnvironment.length >= 32) return { secret: fromEnvironment, source: 'environment' };
+  const fromEnvironment = environmentSecret();
+  if (fromEnvironment) return { secret: fromEnvironment, source: 'environment' };
   let system: string | null = null;
   try {
     system = await getSystemSecret({ create: true });
   } catch (error) {
-    if ((await getSystemKeyStatus().catch(() => null))?.keptIn) throw keyStoreProblem(error);
+    // Only a data folder that never had a system key may do without one: a damaged record still means a key existed.
+    if (await systemKeyWasSetUp()) throw keyStoreProblem(error);
   }
   if (system) return { secret: system, source: 'system-key' };
-  if (process.env.FLUJO_ENCRYPTION_SECRET_FILE !== undefined) throw operatorFileProblem();
+  if (process.env.FLUJO_ENCRYPTION_SECRET_FILE !== undefined) throw missingSecretProblem('operator-file');
   return null;
 }
 
-/** The secret of one particular protection, or `null` when this install does not have it now. */
+/**
+ * The secret of one particular protection. Throws when that protection does not answer or FLUJO was started without
+ * it; `null` only for a system key this data folder never set up (it came from another computer).
+ */
 async function secretOf(source: FleetSealSource): Promise<string | null> {
   if (source === 'basic') return DEFAULT_PASSWORD;
-  if (source === 'operator-file') return readOperatorSecret().catch(() => null);
-  if (source === 'environment') {
-    const value = process.env.FLUJO_FLEET_SEAL_SECRET?.trim();
-    return value && value.length >= 32 ? value : null;
+  if (source === 'operator-file' || source === 'environment') {
+    const secret = source === 'operator-file' ? await readOperatorSecret().catch(() => null) : environmentSecret();
+    if (secret === null) throw missingSecretProblem(source);
+    return secret;
   }
   try {
     return await getSystemSecret();
   } catch (error) {
     throw keyStoreProblem(error);
   }
+}
+
+/** What the fleet key file says protects the fleet key, or `null` when there is no fleet key file. */
+async function keptProtection(): Promise<FleetSealSource | null> {
+  return (await readFleetFile(KEY_FILE, parseKeyFile).catch(() => null))?.protection ?? null;
 }
 
 function parseKeyFile(value: unknown): SealKeyFile | null {
@@ -207,16 +248,31 @@ async function fleetKey(create: boolean): Promise<string | null> {
   });
 }
 
+/** Removes copies of the fleet key that a crash left behind while it was written, so none outlives a move. */
+async function removeLeftovers(state: SealingState): Promise<void> {
+  const now = Date.now();
+  if (now < state.nextLeftoverCheckAt) return;
+  state.nextLeftoverCheckAt = now + LEFTOVER_AGE_MS;
+  const names = await fs.readdir(fleetDir()).catch(() => [] as string[]);
+  await Promise.all(names.filter(name => LEFTOVER.test(name)).map(async name => {
+    const file = fleetFile(name);
+    const info = await fs.lstat(file).catch(() => null);
+    if (!info?.isFile() || now - info.mtimeMs < LEFTOVER_AGE_MS) return;
+    await fs.unlink(file).then(() => log.info(`Removed ${name}, a copy of Fleet's key left by an interrupted write`), () => undefined);
+  }));
+}
+
 /**
  * Seals the fleet key with the strongest protection available now, when it still has basic protection. The copy is
- * replaced first, so once the main file has moved no copy with basic protection is left behind. Never throws: a move
- * that fails is tried again a minute later.
+ * replaced first, so once the main file has moved no copy with basic protection is left behind; copies an interrupted
+ * write left are removed. Never throws: a move that fails is tried again a minute later.
  */
 export async function protectFleetKey(): Promise<FleetSealSource | null> {
   let state: SealingState;
   let existing: SealKeyFile | null;
   try {
     state = shared();
+    await removeLeftovers(state);
     existing = await readFleetFile(KEY_FILE, parseKeyFile);
   } catch (error) {
     log.warn('Could not read Fleet\'s key file', error);
@@ -248,12 +304,20 @@ export async function protectFleetKey(): Promise<FleetSealSource | null> {
   }
 }
 
+/** Why Fleet's keys have basic protection: this computer has no key store FLUJO can use, or it did not answer. */
+async function basicView(): Promise<FleetSecretsView> {
+  const status = await getSystemKeyStatus().catch(() => null);
+  return { protection: 'basic', keyStore: status?.available ? 'not-answering' : 'none' };
+}
+
 /** How Fleet's keys are protected now, for the Fleet page. Moves them to a stronger protection first when it can. */
 export async function fleetSecretsView(): Promise<FleetSecretsView> {
   const kept = await protectFleetKey();
   try {
+    if (kept && kept !== 'basic') await secretOf(kept);
     const strong = await strongProtector();
-    return { protection: kept === 'basic' || !strong ? 'basic' : strong.source };
+    if (kept === 'basic' || (!kept && !strong)) return await basicView();
+    return { protection: kept ?? strong?.source ?? 'basic' };
   } catch (error) {
     const waitingFor: FleetSealSource = process.env.FLUJO_ENCRYPTION_SECRET_FILE !== undefined ? 'operator-file' : 'system-key';
     return { protection: kept ?? waitingFor, problem: problemFrom(error) };
@@ -268,11 +332,30 @@ export async function sealFleetSecret(plain: string): Promise<string> {
   return sealWith(key, plain, KEY_FILE_FORMAT);
 }
 
+/**
+ * Opens a value sealed straight with a protection (`fleet-seal:v1`): with the strongest one this install has, else
+ * with the one the fleet key was moved to. Waits (throws `FleetKeysWaitingError`) when that one is missing.
+ */
+async function openSealedDirectly(sealed: string): Promise<string | null> {
+  const strong = await strongProtector();
+  const plain = strong ? openWith(strong.secret, sealed) : null;
+  if (plain !== null) return plain;
+  const kept = await keptProtection();
+  if (!kept || kept === 'basic' || kept === strong?.source) return null;
+  const secret = await secretOf(kept);
+  return secret === null ? null : openWith(secret, sealed);
+}
+
 export async function openFleetSecret(sealed: string): Promise<string> {
   const format = formatOf(sealed);
   if (!format) throw FleetError.of('INTERNAL', 'A saved fleet secret has an unknown format.');
-  const secret = format === KEY_FILE_FORMAT ? await fleetKey(false) : (await strongProtector())?.secret ?? null;
-  const plain = secret === null ? null : openWith(secret, sealed);
+  let plain: string | null;
+  if (format === KEY_FILE_FORMAT) {
+    const key = await fleetKey(false);
+    plain = key === null ? null : openWith(key, sealed);
+  } else {
+    plain = await openSealedDirectly(sealed);
+  }
   if (plain !== null) return plain;
   throw FleetError.of('INTERNAL', 'A saved fleet secret cannot be opened with this machine\'s key.', {
     action: 'Link the account or machine again. This happens when the data folder was moved to another computer.',

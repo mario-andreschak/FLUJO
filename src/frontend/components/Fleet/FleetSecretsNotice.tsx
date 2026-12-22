@@ -12,8 +12,9 @@ export interface FleetSecretsNoticeProps {
 }
 
 /**
- * Says how Fleet's own keys are protected when that is weaker than a key store, or when the protection does not answer
- * just now. Fleet keeps working either way, so this never blocks the page.
+ * Says how Fleet's own keys are protected when that is weaker than a key store (because this computer has none, or
+ * because its key store did not answer), or when the protection they need does not answer just now. Fleet keeps
+ * working with basic protection, so that note never blocks the page.
  */
 export default function FleetSecretsNotice({ secrets, onRetry }: FleetSecretsNoticeProps) {
   const { t } = useI18n();
@@ -29,7 +30,9 @@ export default function FleetSecretsNotice({ secrets, onRetry }: FleetSecretsNot
       sx={{ borderRadius: 2.5, py: 0.25, bgcolor: 'background.paper', '& .MuiAlert-message': { minWidth: 0, flex: 1 } }}
     >
       <AlertTitle sx={{ fontWeight: 700, mb: 0.4, fontSize: '0.85rem' }}>{t('fleet.secrets.basicTitle')}</AlertTitle>
-      <Typography variant="body2" sx={{ fontSize: '0.8rem' }}>{t('fleet.secrets.basicText')}</Typography>
+      <Typography variant="body2" sx={{ fontSize: '0.8rem' }}>
+        {t(secrets.keyStore === 'not-answering' ? 'fleet.secrets.basicTextNotAnswering' : 'fleet.secrets.basicText')}
+      </Typography>
     </Alert>
   );
 }

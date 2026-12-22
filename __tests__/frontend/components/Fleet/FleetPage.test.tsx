@@ -878,6 +878,16 @@ describe('a computer without a key store (#1936, #1937)', () => {
     expect(de('fleet.secrets.basicText')).not.toBe(t('fleet.secrets.basicText'));
   });
 
+  it('names a workspace password as no help, and a locked keyring instead of a missing key store', async () => {
+    expect(t('fleet.secrets.basicText')).toMatch(/even if your workspace has a password/);
+    expect(t('fleet.secrets.basicText')).not.toMatch(/like your other saved keys/);
+    showPage({ empty: true, secrets: { protection: 'basic', keyStore: 'not-answering' } });
+    const notice = await screen.findByTestId('fleet-secrets-basic');
+    expect(notice).toHaveTextContent(t('fleet.secrets.basicTextNotAnswering'));
+    expect(notice).not.toHaveTextContent(/offers no key store/);
+    expect(t('fleet.secrets.basicTextNotAnswering')).toMatch(/Unlock the keyring/);
+  });
+
   it('says nothing when a key store or the operator protects the keys', async () => {
     for (const protection of ['system-key', 'operator-file', 'environment'] as const) {
       const { unmount } = showPage({ empty: true, secrets: { protection } });
@@ -888,12 +898,39 @@ describe('a computer without a key store (#1936, #1937)', () => {
     }
   });
 
-  it('shows a key store that does not answer as a warning beside a page that still opens', async () => {
-    const problem = { code: 'INTERNAL' as const, message: 'Fleet\'s keys are kept by the system key store, which did not answer just now.', at: new Date().toISOString() };
-    showPage({ empty: true, secrets: { protection: 'system-key', problem } });
+  const locked = {
+    code: 'KEY_STORE_LOCKED' as const,
+    message: 'Fleet\'s keys are kept by the system key store, which did not answer just now.',
+    action: 'Unlock the keyring of this computer, or unlock FLUJO with your recovery key (Settings → Encryption). FLUJO tries again on its own and nothing is lost.',
+    at: new Date().toISOString(),
+  };
+
+  it('shows a key store that does not answer as a warning while the identity is already open', async () => {
+    showPage({ empty: true, secrets: { protection: 'system-key', problem: locked } });
     expect(await screen.findByText(t('fleet.empty.title'))).toBeInTheDocument();
     expect(screen.getByText(t('fleet.secrets.problemTitle'))).toBeInTheDocument();
-    expect(screen.getByText(problem.message)).toBeInTheDocument();
+    expect(screen.getByText(locked.message)).toBeInTheDocument();
     expect(screen.queryByTestId('fleet-secrets-basic')).toBeNull();
+  });
+
+  it('gives the real advice for locked keys in every language, also when the page cannot open', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de');
+    const de: Translator = (key, values) => translate('de', key, values);
+    showPage({ failOverview: locked });
+    expect(await screen.findByText(de('fleet.page.loadFailed'))).toBeInTheDocument();
+    expect(screen.getAllByText(de('fleet.problemCode.KEY_STORE_LOCKED')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(de('fleet.problemCode.KEY_STORE_LOCKED.action')).length).toBeGreaterThan(0);
+    expect(de('fleet.problemCode.KEY_STORE_LOCKED.action')).toMatch(/Wiederherstellungsschlüssel/);
+    expect(screen.queryByText(de('fleet.problemCode.INTERNAL'))).toBeNull();
+  });
+
+  it('says in the person\'s language that FLUJO was started without the secret that protects the keys', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'fr');
+    const fr: Translator = (key, values) => translate('fr', key, values);
+    const missing = { code: 'KEY_SECRET_MISSING' as const, message: 'Fleet\'s keys are protected by the sealing secret this machine was given, and FLUJO was started without it.', at: new Date().toISOString() };
+    showPage({ empty: true, secrets: { protection: 'environment', problem: missing } });
+    expect(await screen.findByText(fr('fleet.empty.title'))).toBeInTheDocument();
+    expect(screen.getAllByText(fr('fleet.problemCode.KEY_SECRET_MISSING')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(fr('fleet.problemCode.INTERNAL'))).toBeNull();
   });
 });

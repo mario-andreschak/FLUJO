@@ -355,6 +355,15 @@ export async function getSystemKeyStatus(): Promise<SystemKeyStatus> {
   };
 }
 
+/**
+ * Whether this data folder set up a system key. A damaged or unreadable record counts: it still means a key existed,
+ * so code that would otherwise do without the system key has to wait for it (or the recovery key) instead.
+ */
+export async function systemKeyWasSetUp(): Promise<boolean> {
+  const read = await readRecord(root()).catch(() => ({ kind: 'damaged' as const }));
+  return read.kind !== 'none';
+}
+
 const BACKUP_DIRECTORY = 'before-system-key';
 const BACKUP_PURPOSE = 'flujo:key-file-backup:v1';
 

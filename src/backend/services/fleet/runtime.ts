@@ -152,7 +152,7 @@ export async function startFleetRuntime(): Promise<void> {
   }));
   const tick = () => {
     reconsiderSoon();
-    void protectFleetKey();
+    void protectFleetKey().catch(error => log.warn('Could not check how Fleet\'s keys are protected', error));
   };
   state.timer = setInterval(tick, RECHECK_MS);
   state.timer.unref?.();

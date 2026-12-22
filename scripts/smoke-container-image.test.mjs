@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import test from 'node:test';
 import { RESULT_PREFIX, VOICE_LIMITS } from './container-smoke/inside.mjs';
-import { checkContainerBase, fleetCardAnswers, fleetSealEnv, parseOptions, readPhaseResult, summarize } from './smoke-container-image.mjs';
+import { checkContainerBase, fleetCardAnswers, fleetSealEnv, parseOptions, plainFleetProblem, readPhaseResult, summarize } from './smoke-container-image.mjs';
 import { containerBaseRecord } from './verify-ci-node.mjs';
 
 test('options need an image and an absolute report path', () => {
@@ -97,4 +97,18 @@ test('the container gets its own fleet sealing secret, as Fleet gives every clou
   assert.equal(name, 'FLUJO_FLEET_SEAL_SECRET');
   assert.match(secret, /^[A-Za-z0-9_-]{43}$/);
   assert.notEqual(fleetSealEnv()[1], value);
+});
+
+test('a plain container passes only when its Fleet page opens and says its keys have basic protection', () => {
+  const card = { status: 200, body: signedCard() };
+  const overview = (secrets, machineId = card.body.card.machineId) => ({ status: 200, body: { thisMachine: { machineId }, secrets } });
+  assert.equal(plainFleetProblem({ card, overview: overview({ protection: 'basic', keyStore: 'none' }) }), null);
+  const failed = { status: 500, body: { error: 'Fleet cannot keep secrets on this machine yet.' } };
+  assert.match(plainFleetProblem({ card, overview: failed }), /Fleet page cannot open: it answered 500 .*cannot keep secrets/);
+  assert.match(plainFleetProblem({ card: { status: 500, body: { error: 'x' } }, overview: failed }), /fleet card answered 500/);
+  assert.match(plainFleetProblem({ card, overview: overview(undefined) }), /does not say that its keys have basic protection \(null\)/);
+  assert.match(plainFleetProblem({ card, overview: overview({ protection: 'system-key' }) }), /does not say/);
+  assert.match(plainFleetProblem({ card, overview: overview({ protection: 'basic', problem: { code: 'KEY_SECRET_MISSING' } }) }), /does not say/);
+  assert.match(plainFleetProblem({ card, overview: overview({ protection: 'basic' }, 'm_other') }), /another machine/);
+  assert.match(plainFleetProblem({ error: 'fetch failed' }), /could not be read inside the container \(fetch failed\)/);
 });

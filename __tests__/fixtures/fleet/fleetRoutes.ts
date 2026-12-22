@@ -24,6 +24,8 @@ export interface FleetMockOptions {
   empty?: boolean;
   /** GET /api/fleet fails after the first answer (the "couldn't refresh" banner). */
   failRefresh?: boolean;
+  /** GET /api/fleet always fails with this problem (the page cannot open), e.g. Fleet's keys locked away. */
+  failOverview?: FleetProblem;
   /** POST /api/fleet/links/preview is not there (the words show after linking instead). */
   noPreview?: boolean;
   /** A Modal machine is being made when the page opens (GET /api/fleet/machines lists it). */
@@ -166,6 +168,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
 
     if (path === '/api/fleet' && method === 'GET') {
       overviewReads += 1;
+      if (options.failOverview) return fleetFailure(503, options.failOverview);
       if (options.failRefresh && overviewReads > 1) {
         return fleetFailure(502, { code: 'PEER_UNREACHABLE', message: 'FLUJO couldn’t reach Home server.', detail: 'connect ETIMEDOUT 192.168.1.20:4200', action: 'Check that Home server is on.', at: now() });
       }
