@@ -352,7 +352,7 @@ it.each(working)('%s: the app\'s tool reaches the model, the call comes back and
 
 // Passes while the row still fails. Once the named fix lands this reports a failure: remove the row from KNOWN_FAILING.
 const knownFailing = Object.entries(KNOWN_FAILING);
-if (knownFailing.length > 0) {
+if (knownFailing.length) {
   it.failing.each(knownFailing)('%s does not run the app\'s tool yet (%s)', async row => {
     await rows[row as keyof typeof rows]();
   });
