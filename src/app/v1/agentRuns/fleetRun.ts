@@ -18,6 +18,14 @@ export type FleetAgentRun =
   | { kind: 'agent'; flowDefinition?: Flow }
   | { kind: 'plain'; toolsOff?: FleetToolsOff };
 
+/**
+ * `flujo_approval`: the calls a Fleet run here waits on a person's approval for, sent once right before
+ * `flujo_status: 'awaiting_tool_approval'`, so the machine that asked can show them and send the answer.
+ */
+export interface FleetAgentApproval {
+  calls: Array<{ id: string; name: string; arguments: string; server?: string; tool?: string }>;
+}
+
 /** `flujo_fleet_agent`, the mark that tells the asking machine this one understood the request. */
 export function fleetAgentMark(run: FleetAgentRun, conversationId?: string): { flujo_fleet_agent: FleetAgentMark } {
   return {

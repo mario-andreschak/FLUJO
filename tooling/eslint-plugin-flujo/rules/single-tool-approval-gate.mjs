@@ -15,14 +15,19 @@ const DECISION_POINTS = {
     // The approval inbox answers a live wait by its receipt, like the chat card.
     'src/app/api/approvals/[id]/route.ts',
     'src/backend/services/model/adapters/codexAdapter.ts',
+    // The asking machine's chat answers a Fleet run's card here (#1954), like the chat card.
+    'src/app/v1/agentRuns/waitingRuns.ts',
   ],
   clearPendingApprovals: [
     'src/app/v1/chat/conversations/[conversationId]/cancel/route.ts',
     'src/backend/execution/flow/cancellationCoordinator.ts',
+    // The chat's Stop and an outside app's stop of a run waiting for it share this.
+    'src/backend/execution/flow/stopConversationRun.ts',
   ],
   applyApprovalDecision: [
     'src/app/v1/chat/conversations/[conversationId]/respond/route.ts',
     'src/app/api/approvals/[id]/route.ts',
+    'src/app/v1/agentRuns/waitingRuns.ts',
     'src/backend/services/humanTasks/continueHumanTask.ts',
   ],
 };

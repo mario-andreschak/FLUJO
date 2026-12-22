@@ -16,7 +16,7 @@ afterEach(async () => { await privateFixture?.restore(); });
  *    completion is OpenAI-shaped with the public `model-` id.
  *  - provider errors (in-band and thrown) are sanitized: no raw provider
  *    payload, no API key, no model internals in what is returned.
- *  - claude-cli + client tools is rejected instead of silently diverging.
+ *  - models that run their own tool loop run the caller's tools (#1975).
  */
 import type { Model } from '@/shared/types/model';
 import Anthropic from '@anthropic-ai/sdk';
@@ -420,22 +420,83 @@ describe('ModelService.generateChatCompletion — resolution', () => {
     expect(mockCreateCompletion).not.toHaveBeenCalled();
   });
 
-  it('rejects client tools for the claude-cli adapter instead of silently diverging', async () => {
-    store[StorageKey.MODELS] = [modelFixture({ adapter: 'claude-cli' } as Partial<Model>)];
-
-    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
-      modelIdentifier: 'GPT Test',
-      messages,
-      tools: [{ type: 'function', function: { name: 't', parameters: {} } }],
-    });
-
-    expect(result.success).toBe(false);
-    if (!result.success) {
-      expect(result.statusCode).toBe(400);
-      expect(result.error.code).toBe('tools_not_supported_for_this_model');
-    }
-    expect(mockCreateCompletion).not.toHaveBeenCalled();
+  // A model that runs its own tool loop (Claude, Codex, Antigravity, or a
+  // policy) gets the caller's tools through the relay (#1975): its call comes
+  // back as tool_calls with a FLUJO id, and the next request's result goes on
+  // in the same run, which receives it as the tool result.
+  const ownLoopAdapter = () => mockCreateCompletion.mockImplementation(async (input: {
+    clientToolRelay?: { call: (call: { name: string; arguments: string; providerCallId?: string }, signal: AbortSignal) => Promise<{ content: Array<{ type: string; text?: string }> }> };
+    signal: AbortSignal; maxTurns?: number;
+  }) => {
+    if (!input.clientToolRelay) throw new Error('The tool "lookup" was offered without a way to run it.');
+    const result = await input.clientToolRelay.call({ name: 'lookup', arguments: '{"city":"Graz"}', providerCallId: 'native-1' }, input.signal);
+    return { completion: completionFixture({ choices: [{ index: 0, finish_reason: 'stop', logprobs: null,
+      message: { role: 'assistant', content: `The answer is ${result.content.map(part => part.text).join('')}.`, refusal: null } }] }) };
   });
+  const lookupTool = [{ type: 'function' as const, function: { name: 'lookup', parameters: { type: 'object', properties: { city: { type: 'string' } } } } }];
+
+  it.each([
+    ['claude-cli', { adapter: 'claude-cli' }, 'outside-app'],
+    ['codex-cli', { provider: 'openai', adapter: 'codex-cli' }, 'outside-app'],
+    ['antigravity-cli, provider only', { provider: 'antigravity-cli', adapter: undefined }, 'outside-app'],
+    ['antigravity-cli adapter', { provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '' }, 'flujo'],
+  ] as const)('runs caller tools for %s: the call comes back and the result continues the same run', async (_label, over, caller) => {
+    store[StorageKey.MODELS] = [modelFixture(over as Partial<Model>)];
+    ownLoopAdapter();
+
+    const first = await modelService.generateChatCompletion({ caller, modelIdentifier: 'GPT Test', messages, tools: lookupTool });
+
+    expect(first.success).toBe(true);
+    if (!first.success) return;
+    const choice = first.completion.choices[0];
+    expect(choice.finish_reason).toBe('tool_calls');
+    const call = choice.message.tool_calls![0] as { id: string; function: { name: string; arguments: string } };
+    expect(call.id).toMatch(/^call_flujo_[0-9a-f]{32}$/);
+    expect(call.function).toEqual({ name: 'lookup', arguments: '{"city":"Graz"}' });
+    expect(mockCreateCompletion.mock.calls[0][0].maxTurns).toBeUndefined();
+
+    const second = await modelService.generateChatCompletion({ caller, modelIdentifier: 'GPT Test', tools: lookupTool, messages: [
+      ...messages,
+      { role: 'assistant', content: null, tool_calls: [{ id: call.id, type: 'function', function: call.function }] },
+      { role: 'tool', tool_call_id: call.id, content: '42' },
+    ] });
+
+    expect(second.success && second.completion.choices[0].message.content).toBe('The answer is 42.');
+    expect(mockCreateCompletion).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs caller tools for a fallback policy whose first member runs its own tool loop', async () => {
+    const member = modelFixture({ id: 'member', name: 'claude-member', displayName: 'Claude Member', adapter: 'claude-cli' } as Partial<Model>);
+    const second = modelFixture({ id: 'second', name: 'gpt-second', displayName: 'GPT Second' });
+    store[StorageKey.MODELS] = [member, second, { id: 'policy', name: 'policy/team', ApiKey: '',
+      fallbackPolicy: { modelIds: ['member', 'second'] } } as unknown as Model];
+    ownLoopAdapter();
+
+    const first = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'policy/team', messages, tools: lookupTool });
+
+    expect(first.success).toBe(true);
+    if (!first.success) return;
+    expect(first.completion.choices[0].finish_reason).toBe('tool_calls');
+    expect(mockCreateCompletion.mock.calls[0][0].clientToolRelay).toBeDefined();
+  });
+
+  it('answers a late result from the history it was sent when the run that made the call is gone', async () => {
+    store[StorageKey.MODELS] = [modelFixture({ adapter: 'claude-cli' } as Partial<Model>)];
+    mockCreateCompletion.mockResolvedValue({ completion: completionFixture() });
+    const lateId = `call_flujo_${'a'.repeat(32)}`;
+
+    const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'GPT Test', tools: lookupTool, messages: [
+      ...messages,
+      { role: 'assistant', content: null, tool_calls: [{ id: lateId, type: 'function', function: { name: 'lookup', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: lateId, content: '42' },
+    ] });
+
+    expect(result.success).toBe(true);
+    const input = mockCreateCompletion.mock.calls[0][0];
+    expect(input.messages.at(-1)).toEqual({ role: 'tool', tool_call_id: lateId, content: '42' });
+    expect(input.clientToolRelay).toBeDefined();
+  });
+
 
   it('runs an empty-key Antigravity CLI connection on local Google authentication for FLUJO itself', async () => {
     store[StorageKey.MODELS] = [modelFixture({ name: 'flash', provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '' })];
@@ -531,27 +592,7 @@ describe('ModelService.generateChatCompletion — resolution', () => {
       type: 'permission_error', code: 'antigravity_sign_in_not_for_outside_apps', param: 'model' } });
   });
 
-  it('rejects caller-owned tools for a provider-only Antigravity CLI connection before dispatch', async () => {
-    store[StorageKey.MODELS] = [modelFixture({ provider: 'antigravity-cli', adapter: undefined })];
-    const result = await modelService.generateChatCompletion({ caller: 'outside-app',
-      modelIdentifier: 'GPT Test', messages,
-      tools: [{ type: 'function', function: { name: 'outside', parameters: {} } }],
-    });
-    expect(result.success).toBe(false);
-    if (!result.success) expect(result.error.code).toBe('tools_not_supported_for_this_model');
-    expect(mockCreateCompletion).not.toHaveBeenCalled();
-  });
 
-  it('rejects caller-owned tools for Antigravity CLI, whose tool loop runs in FLUJO', async () => {
-    store[StorageKey.MODELS] = [modelFixture({ provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '' })];
-    const result = await modelService.generateChatCompletion({ caller: 'flujo',
-      modelIdentifier: 'GPT Test', messages,
-      tools: [{ type: 'function', function: { name: 'outside', parameters: {} } }],
-    });
-    expect(result.success).toBe(false);
-    if (!result.success) expect(result.error.code).toBe('tools_not_supported_for_this_model');
-    expect(mockCreateCompletion).not.toHaveBeenCalled();
-  });
 
   it('does not switch a failed Antigravity CLI key binding to the local Google account', async () => {
     store[StorageKey.MODELS] = [modelFixture({ provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '${env:MISSING_KEY}' })];
