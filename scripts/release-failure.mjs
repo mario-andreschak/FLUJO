@@ -26,10 +26,16 @@ const TIMESTAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
 
 const linesOf = (text) => String(text ?? '').split(/\r?\n/).map((line) => line.replace(TIMESTAMP, '')).filter((line) => !RETRIED.test(line));
 
+/** The lines before the last error and all after it: uploads and cleanup after a failed step can fill the end of a log. */
+const endOf = (lines) => {
+  const lastError = lines.findLastIndex((line) => line.startsWith('##[error]'));
+  return lines.slice(Math.max(0, (lastError === -1 ? lines.length : lastError + 1) - TAIL_LINES));
+};
+
 /** What one failed job says: its error notes and the end of its log decide, a test failure anywhere in the log wins. */
 export function classifyJob({ name, step = null, notes = [], log = '', unread = null }) {
   const lines = linesOf(log);
-  const tail = [...notes, ...lines.slice(-TAIL_LINES)].join('\n');
+  const tail = [...notes, ...endOf(lines)].join('\n');
   const telling = [...new Set([...lines.filter((line) => TELLING.test(line)).map((line) => line.trim()), ...notes].filter((line) => !ONLY_EXIT_CODE.test(line)))]
     .slice(0, MAX_TELLING).map((line) => line.replace(/^(?:##\[error\]|::error::)/, '').slice(0, 300));
   const real = REAL_FAILURE.test(lines.join('\n'));

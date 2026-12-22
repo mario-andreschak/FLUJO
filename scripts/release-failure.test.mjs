@@ -19,10 +19,11 @@ test('an image upload the registry lost is a passing glitch; an upload it refuse
     name: 'candidate',
     step: 'Push only the tested revision and verify registry bytes',
     notes: ['Process completed with exit code 1.'],
-    log: `manifest unknown\n${answer}\nImage publication refused: Command failed: docker push ghcr.io/mario-andreschak/flujo:sha-a6c057dd3beb56169df1c88d88d5576fa9aab1d1\n${answer}\n\n##[error]Process completed with exit code 1.`,
+    log: `manifest unknown\n${answer}\nImage publication refused: Command failed: docker push ghcr.io/mario-andreschak/flujo:sha-a6c057dd3beb56169df1c88d88d5576fa9aab1d1\n${answer}\n\n##[error]Process completed with exit code 1.\n##[group]Run actions/upload-artifact\n${'Post job cleanup.\n'.repeat(85)}`,
   });
   assert.equal(upload('unknown blob').glitch, true, 'the log of image run 51097533492 (3.51.3)');
   assert.equal(upload('denied: permission_denied: write_package').glitch, false);
+  assert.equal(classifyJob({ name: 'build', log: `ETIMEDOUT\n${'built a file\n'.repeat(80)}##[error]Process completed with exit code 1.` }).glitch, false, 'an outage long before the error did not cause it');
 });
 
 test('an outage the step already survived is not why it failed (#1823)', () => {
