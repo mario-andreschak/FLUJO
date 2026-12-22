@@ -6,13 +6,14 @@ import { isPrivateNetworkHost } from './addressKinds';
 import { LONGEST_CALL_MS } from './patientFetch';
 import { PULL_HEADER, PULL_PATH, PULL_WAIT_MS, PullSessions, pieceHeaders } from './pull';
 import { urlOn } from './targetUrl';
-import { fleetProtocolPath, type FleetProtocolPath, UNDELIVERED_MARK } from './wire';
+import { fleetProtocolPath, type FleetProtocolPath, PROTOCOL_ANSWER_HEADERS, UNDELIVERED_MARK } from './wire';
 
 /**
  * The protocol-only listener (docs/features/fleet.md, "Routes between machines"): a small HTTP server that answers
  * only `/api/fleet/protocol/*` by passing each request to this FLUJO's own loopback origin, streaming both ways
- * (server-sent events included), and answers everything else 404. It listens on every address when the person
- * lets FLUJOs on the home network reach this one, else on 127.0.0.1 only, for Tailscale and the Cloudflare tunnel.
+ * (server-sent events included), and answers everything else 404. Answers keep only the headers the fleet protocol
+ * reads (`PROTOCOL_ANSWER_HEADERS`). It listens on every address when the person lets FLUJOs on the home network
+ * reach this one, else on 127.0.0.1 only, for Tailscale and the Cloudflare tunnel.
  */
 
 export const PREFERRED_PORTS = [4210, 4211, 4212, 4213, 4214, 4215, 4216, 4217, 4218, 4219];
@@ -53,13 +54,26 @@ export function forwardedRequestHeaders(source: http.IncomingHttpHeaders, upstre
   return { ...Object.fromEntries(pairs), host: upstreamHost };
 }
 
-/** The answer's headers for `writeHead`, as Node's flat list of names and values. */
-export function answerHeaders(source: http.IncomingHttpHeaders): string[] {
-  return passingHeaders(source, () => true).flatMap(([name, value]) => (Array.isArray(value) ? value.flatMap(item => [name, item]) : [name, value]));
+/**
+ * The headers of FLUJO's protocol answer that the listener passes on: the ones the fleet protocol reads
+ * (`PROTOCOL_ANSWER_HEADERS`), named from that list. The rest, such as the browser permission FLUJO's server adds for
+ * this computer's own screen, is not passed on; a call's real answer inside the body keeps its own headers.
+ */
+function protocolAnswerHeaders(source: http.IncomingHttpHeaders): Array<[string, string | string[]]> {
+  return PROTOCOL_ANSWER_HEADERS.flatMap((name): Array<[string, string | string[]]> => {
+    const value = source[name];
+    return value === undefined ? [] : [[name, value]];
+  });
 }
 
+/** The answer's headers for `writeHead`, as Node's flat list of names and values. */
+export function answerHeaders(source: http.IncomingHttpHeaders): string[] {
+  return protocolAnswerHeaders(source).flatMap(([name, value]) => (Array.isArray(value) ? value.flatMap(item => [name, item]) : [name, value]));
+}
+
+/** The answer's headers for a pulled answer's first piece (pull.ts), which the caller reads back as they are. */
 export function headRecord(source: http.IncomingHttpHeaders): Record<string, string> {
-  const pairs = passingHeaders(source, name => name !== 'content-length');
+  const pairs = protocolAnswerHeaders(source).filter(([name]) => name !== 'content-length');
   return Object.fromEntries(pairs.map(([name, value]) => [name, Array.isArray(value) ? value.join('\n') : value]));
 }
 

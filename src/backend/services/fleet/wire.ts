@@ -31,6 +31,21 @@ export const RPC_MARK = 'x-flujo-fleet-rpc';
 export const PROBLEM_MARK = 'x-flujo-fleet-problem';
 /** Set when the call surely never reached FLUJO's route there (a relay could not pass it on), so another route may carry even a change. */
 export const UNDELIVERED_MARK = 'x-flujo-fleet-undelivered';
+/** Set on an early answer (earlyAnswer.ts): its body carries the real answer's status and headers, then its body. */
+export const FRAMED_MARK = 'x-flujo-fleet-framed';
+
+/**
+ * The headers of a protocol route's own answer that a calling FLUJO reads: how to take the body in, and the fleet
+ * marks. A call's real answer travels with its own headers inside the early answer's body, which every FLUJO asks for,
+ * so a door in front of FLUJO (listener.ts) passes on these and nothing else: what FLUJO's server adds to the
+ * protocol answer itself, such as the browser permission for http://localhost:4200, does not pass the door. The real
+ * answer inside keeps the headers its route gave, that permission included (`peerResponseHeaders` drops only transport
+ * ones), because opening another FLUJO hands them to the browser; only the linked machine that signed the call gets it.
+ */
+export const PROTOCOL_ANSWER_HEADERS: readonly string[] = Object.freeze([
+  'content-type', 'content-length', 'content-encoding', 'cache-control', 'x-accel-buffering',
+  RPC_MARK, FRAMED_MARK, PROBLEM_MARK, UNDELIVERED_MARK,
+]);
 
 /** A signed rpc as it travels: the signature headers and the exact JSON text of the `FleetRpcRequest` they cover. */
 export interface FleetRpcEnvelope {

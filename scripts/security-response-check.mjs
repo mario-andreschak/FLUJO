@@ -1,7 +1,9 @@
 // Security response check (#565). Lists every open Dependabot and code
 // scanning alert, compares its age with the response targets in SECURITY.md,
 // and accepts an alert as handled only when docs/security/alert-triage.json
-// gives a written reason that has not expired. Nothing here dismisses alerts.
+// gives a written reason that has not expired. A code scanning reason that
+// names the flagged expression (`flagged`) holds only while the scan still
+// flags exactly that text. Nothing here dismisses alerts.
 //
 //   node scripts/security-response-check.mjs           # live GitHub data
 //   node scripts/security-response-check.mjs --json    # machine-readable result
@@ -31,9 +33,36 @@ export const TRIAGE_DECISIONS = Object.freeze({
   'waiting-for-upstream': 60,
 });
 
+/**
+ * Code scanning reasons reviewed from this day on name the exact text the scan
+ * flags (`flagged`) and quote it, because alert #507 was explained twice from
+ * its line while the scan flagged another expression on it. Older reasons get
+ * it at their next review.
+ */
+export const FLAGGED_REQUIRED_FROM = '2026-12-22';
+
 const SOURCES = ['dependabot', 'code-scanning'];
 const DAY_MS = 86_400_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+const sameCode = (text) => String(text).replace(/\s+/g, ' ').trim();
+
+/**
+ * The source text a code scanning location covers. Lines and columns count
+ * from 1 and the end column is just past the flagged text, as the GitHub API
+ * reports them; `undefined` when the location does not fit the source.
+ */
+export function textAt(source, location) {
+  const lines = String(source).split(/\r?\n/);
+  const { start_line: startLine, start_column: startColumn = 1, end_line: endLine = startLine, end_column: endColumn } = location ?? {};
+  if (!Number.isSafeInteger(startLine) || startLine < 1 || !Number.isSafeInteger(endLine) || endLine < startLine || endLine > lines.length) {
+    return undefined;
+  }
+  const picked = lines.slice(startLine - 1, endLine);
+  if (Number.isSafeInteger(endColumn)) picked[picked.length - 1] = picked[picked.length - 1].slice(0, endColumn - 1);
+  picked[0] = picked[0].slice(startColumn - 1);
+  return picked.join('\n');
+}
 
 export function severityOf(source, alert) {
   const value = source === 'dependabot'
@@ -69,6 +98,17 @@ export function parseTriage(document) {
     if (typeof entry.reason !== 'string' || entry.reason.trim().length < 40) {
       throw new Error(`${where} (${key}) needs a written reason a reviewer can check (at least 40 characters).`);
     }
+    if (entry.flagged !== undefined && (entry.source !== 'code-scanning' || typeof entry.flagged !== 'string' || !sameCode(entry.flagged))) {
+      throw new Error(`${where} (${key}) gives "flagged", which only a code scanning alert has: the exact text the scan flags.`);
+    }
+    if (entry.source === 'code-scanning' && entry.flagged === undefined && String(entry.reviewed) >= FLAGGED_REQUIRED_FROM) {
+      throw new Error(`${where} (${key}) needs "flagged": the exact text at the alert's flagged columns `
+        + `(most_recent_instance.location of gh api repos/${REPOSITORY}/code-scanning/alerts/${entry.number}), quoted in the reason too. `
+        + 'Read that expression before calling the alert fixed or a false alarm.');
+    }
+    if (entry.flagged !== undefined && !sameCode(entry.reason).includes(sameCode(entry.flagged))) {
+      throw new Error(`${where} (${key}) must quote its flagged text "${sameCode(entry.flagged)}" in the reason, so the reason explains what the scan flags.`);
+    }
     const reviewed = DATE.test(entry.reviewed ?? '') ? Date.parse(`${entry.reviewed}T00:00:00Z`) : NaN;
     const revisitBy = DATE.test(entry.revisitBy ?? '') ? Date.parse(`${entry.revisitBy}T00:00:00Z`) : NaN;
     if (!Number.isFinite(reviewed) || !Number.isFinite(revisitBy) || revisitBy < reviewed
@@ -84,7 +124,7 @@ export function parseTriage(document) {
  * reason does not block anything forever: the alert simply returns to the
  * queue and is judged by its age again.
  */
-export function evaluateSecurityResponse({ now = Date.now(), privateReporting, dependabot = [], codeScanning = [], triage }) {
+export function evaluateSecurityResponse({ now = Date.now(), privateReporting, dependabot = [], codeScanning = [], triage, flaggedText = {} }) {
   const entries = parseTriage(triage);
   const byKey = new Map(entries.map((entry) => [entry.key, entry]));
   const used = new Set();
@@ -99,7 +139,10 @@ export function evaluateSecurityResponse({ now = Date.now(), privateReporting, d
       if (entry) used.add(key);
       const rule = ruleOf(source, alert);
       const location = locationOf(source, alert);
-      const mismatched = Boolean(entry) && (entry.rule !== rule || entry.location !== location);
+      const flaggedNow = source === 'code-scanning' && entry?.flagged !== undefined && Object.hasOwn(flaggedText, alert.number)
+        ? flaggedText[alert.number] : undefined;
+      const flaggedMoved = typeof flaggedNow === 'string' && sameCode(flaggedNow) !== sameCode(entry.flagged);
+      const mismatched = Boolean(entry) && (entry.rule !== rule || entry.location !== location || flaggedMoved);
       const current = Boolean(entry) && !mismatched && now < entry.revisitByMs + DAY_MS;
       const targets = RESPONSE_TARGETS[severity];
       const status = current ? 'triaged'
@@ -109,6 +152,8 @@ export function evaluateSecurityResponse({ now = Date.now(), privateReporting, d
         key, source, number: alert.number, severity, rule, location, ageDays, status,
         ...(current ? { decision: entry.decision, revisitBy: entry.revisitBy } : {}),
         ...(entry && !current ? { expiredOrMoved: true } : {}),
+        ...(flaggedMoved ? { flaggedMoved: { named: sameCode(entry.flagged), flagged: sameCode(flaggedNow) } } : {}),
+        ...(entry?.flagged !== undefined && typeof flaggedNow !== 'string' ? { flaggedUnchecked: true } : {}),
       });
     }
   }
@@ -126,6 +171,35 @@ export function evaluateSecurityResponse({ now = Date.now(), privateReporting, d
   const byStatus = Object.fromEntries(['triaged', 'new', 'needs-triage', 'overdue'].map((status) => [status, rows.filter((row) => row.status === status).length]));
   const stale = entries.filter((entry) => !used.has(entry.key)).map((entry) => entry.key);
   return { privateReporting: privateReporting === true, total: rows.length, counts, byStatus, rows, stale, failures };
+}
+
+/**
+ * The text each open code scanning alert flags now, for the alerts whose written
+ * reason names one: read at the commit the scan looked at, once per file. A file
+ * that cannot be read leaves its alerts unchecked instead of failing the check.
+ */
+export function collectFlaggedText({ api, codeScanning, triage }) {
+  const named = new Set(parseTriage(triage)
+    .filter((entry) => entry.source === 'code-scanning' && entry.flagged !== undefined).map((entry) => entry.number));
+  const files = new Map();
+  const flaggedText = {};
+  for (const alert of codeScanning) {
+    const instance = alert.most_recent_instance;
+    if (!named.has(alert.number) || !instance?.commit_sha || !instance.location?.path) continue;
+    const file = `${instance.commit_sha}:${instance.location.path}`;
+    if (!files.has(file)) {
+      let text;
+      try {
+        const path = instance.location.path.split('/').map(encodeURIComponent).join('/');
+        const answer = JSON.parse(api(`repos/${REPOSITORY}/contents/${path}?ref=${encodeURIComponent(instance.commit_sha)}`));
+        if (answer?.encoding === 'base64' && typeof answer.content === 'string') text = Buffer.from(answer.content, 'base64').toString('utf8');
+      } catch { /* left unchecked, and the report says so */ }
+      files.set(file, text);
+    }
+    const text = files.get(file) === undefined ? undefined : textAt(files.get(file), instance.location);
+    if (text !== undefined) flaggedText[alert.number] = text;
+  }
+  return flaggedText;
 }
 
 function jsonLines(text) {
@@ -157,8 +231,11 @@ export function formatReport(result, now = Date.now()) {
     lines.push('', 'Needs attention:');
     for (const row of open) {
       lines.push(`  ${row.key} ${row.severity} ${row.rule} ${row.location} - ${row.ageDays} days, ${row.status}${row.expiredOrMoved ? ' (reason expired or alert moved)' : ''}`);
+      if (row.flaggedMoved) lines.push(`    the written reason explains "${row.flaggedMoved.named}", but the scan flags "${row.flaggedMoved.flagged}"`);
     }
   }
+  const unchecked = result.rows.filter((row) => row.flaggedUnchecked).map((row) => row.key);
+  if (unchecked.length) lines.push('', `Flagged text not read, so not compared with its written reason: ${unchecked.join(', ')}`);
   if (result.stale.length) {
     lines.push('', `Closed alerts still listed in alert-triage.json (remove them): ${result.stale.join(', ')}`);
   }
@@ -172,7 +249,9 @@ async function main() {
   });
   const now = Date.now();
   const triage = JSON.parse(await readFile(TRIAGE_FILE, 'utf8'));
-  const result = evaluateSecurityResponse({ now, triage, ...collectSecurityState({ api }) });
+  const state = collectSecurityState({ api });
+  const flaggedText = collectFlaggedText({ api, codeScanning: state.codeScanning, triage });
+  const result = evaluateSecurityResponse({ now, triage, ...state, flaggedText });
   console.log(process.argv.includes('--json') ? JSON.stringify(result, null, 2) : formatReport(result, now));
   if (result.failures.length) process.exitCode = 1;
 }
