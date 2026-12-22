@@ -10,7 +10,7 @@ jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConvers
 
 import { createStreamingResponse, processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
 import { runFlow } from '@/backend/execution/flow/runFlow';
-import { fleetAgentMark, fleetAgentStep } from '@/app/v1/chat/completions/fleetAgentStream';
+import { fleetAgentMark, fleetAgentStep } from '@/app/v1/agentRuns/fleetRun';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { FLEET_STEP_RESULT_CHARS } from '@/shared/fleetModels';
