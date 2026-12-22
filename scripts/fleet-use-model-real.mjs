@@ -38,7 +38,9 @@ if (!seedFrom || !claudeId || !codexId) {
   console.log('Usage: node scripts/fleet-use-model-real.mjs --seed-from <FLUJO data folder> --claude <model id> --codex <model id> [--proof-dir <folder>]');
   process.exit(2);
 }
-const proofDir = path.resolve(option('proof-dir', path.join(os.tmpdir(), 'flujo-fleet-use-model')));
+const proofDir = option('proof-dir', '')
+  ? path.resolve(option('proof-dir', ''))
+  : await mkdtemp(path.join(os.tmpdir(), 'flujo-fleet-use-model-'));
 const dataParent = path.resolve(option('data-parent', os.tmpdir()));
 const readyMs = Number(option('ready-minutes', '15')) * 60_000;
 const answerMs = Number(option('answer-minutes', '10')) * 60_000;
