@@ -246,6 +246,13 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   noAnswer?: true;
 
   /**
+   * Display-only: this step's model makes pictures or videos and cannot use
+   * tools, so the step ran without the tools it has (#1975). The chat shows a
+   * soft notice; never sent to a model.
+   */
+  toolsLeftOut?: 'media-model';
+
+  /**
    * Display-only: this answer came from a model of another machine of the fleet (#1954), which ran it with its own
    * tools. The chat names the machine, says why tools did not run there when they did not, and opens the
    * conversation on that machine. Never sent to a model.

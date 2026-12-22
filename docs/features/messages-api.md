@@ -52,6 +52,6 @@ Direct models and policies need **Allow direct model calls** (Settings > Model a
 - **Tools Anthropic defines** (any tool with a versioned `type`) are left out of the request: the ones Anthropic runs, such as `web_search`, `web_fetch` and `code_execution`, and for now also the ones the client runs, such as `bash`, `text_editor`, `memory` and `computer` (#1980).
 - **Thinking.** `thinking` settings are ignored, thinking blocks in the history are skipped and no thinking blocks are sent back.
 - **Ignored fields.** `stop_sequences`, `top_k`, `cache_control`, `context_management`, `output_config`, `service_tier` and beta headers are accepted and ignored. Claude Code may warn that it does not recognise the model name; the warning is harmless.
-- An image or video model cannot use tools: a request that offers tools to one is refused with `invalid_request_error` and a message that says to use a chat model.
+- An image or video model cannot use tools: a request that offers tools to one is refused with `invalid_request_error` and a message that says to use a chat model. A flow step with such a model is offered no tools, and its answer says so when the step had some.
 
 Errors use the Anthropic shape, `{ "type": "error", "error": { "type", "message" } }`, with `invalid_request_error`, `authentication_error`, `permission_error`, `not_found_error`, `rate_limit_error`, `overloaded_error` or `api_error`.

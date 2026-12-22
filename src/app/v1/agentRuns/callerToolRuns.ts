@@ -153,29 +153,28 @@ export async function answerAtCallerTools(input: {
   }
 }
 
-/** The conversation whose run waits for the results these messages end with, or undefined when none does. */
-export function runWaitingForResults(messages: OpenAI.ChatCompletionMessageParam[]): string | undefined {
-  return conversationWaitingFor(trailingCallerToolResults(messages));
-}
-
 /**
- * A request whose last messages answer calls a run here waits for: those
- * results go to the run. Returns the run's conversation and where its next
- * events start: `fromSeq`, where the answer that handed the calls out
- * stopped, when the caller knows it, otherwise now. Undefined when no run
- * waits for them (the request then starts a run of its own from the history
- * it sent).
+ * A request whose last messages answer calls a run here waits for, or
+ * undefined when no run waits for them (the request then starts a run of its
+ * own from the history it sent). `deliver` gives the results to the run and
+ * returns where the answer to them starts: `fromSeq`, where the answer that
+ * handed the calls out stopped, when the caller knows it (#1954), otherwise
+ * now; undefined when the run stopped waiting in the meantime.
  */
-export function deliverToWaitingRun(
-  messages: OpenAI.ChatCompletionMessageParam[],
-  fromSeq?: number,
-): { conversationId: string; fromSeq: number } | undefined {
+export function waitingRunFor(messages: OpenAI.ChatCompletionMessageParam[]): {
+  conversationId: string;
+  deliver: (fromSeq?: number) => number | undefined;
+} | undefined {
   const results = trailingCallerToolResults(messages);
   const conversationId = conversationWaitingFor(results);
   if (!conversationId) return undefined;
-  const now = executionEventBus.currentSeq(conversationId);
-  const from = fromSeq !== undefined && fromSeq <= now ? fromSeq : now;
-  if (!deliverCallerToolResults(results)) return undefined;
-  log.info('An app sent the results its run waited for', { calls: results.length });
-  return { conversationId, fromSeq: from };
+  return {
+    conversationId,
+    deliver: (fromSeq?: number) => {
+      const now = executionEventBus.currentSeq(conversationId);
+      if (!deliverCallerToolResults(results)) return undefined;
+      log.info('An app sent the results its run waited for', { calls: results.length });
+      return fromSeq !== undefined && fromSeq <= now ? fromSeq : now;
+    },
+  };
 }

@@ -9,8 +9,10 @@ OpenAI and Anthropic SDKs do. Every model FLUJO serves can use them (#1975):
 | `model-<name>` of a provider that answers one request at a time (OpenAI, Azure, Anthropic API, Gemini, OpenRouter, Requesty, xAI, Mistral, Ollama, LM Studio, LiteLLM) | They go to the provider as they are. The model's calls come back to the app. |
 | `model-<name>` of a model that runs its own tool loop (Claude subscription, Codex subscription, Antigravity) | They are added to that model's tools. When the model calls one, FLUJO keeps the model's turn open, hands the call to the app and goes on with the app's result in the same turn. |
 | `policy/<name>` (a fallback policy) | Like the member that answers. Once a call has gone to the app, the turn stays with that member. |
-| `flow-<name>` | Every Process step offers them next to the flow's own tools. The flow runs its own tools itself; only calls of the app's tools go to the app. The run waits for the app's result and goes on. |
-| An image or video model | It cannot use tools. A request that offers tools gets `400` with code `tools_need_a_chat_model`. |
+| `flow-<name>` on `/v1/messages` | Every Process step offers them next to the flow's own tools. The flow runs its own tools itself; only calls of the app's tools go to the app. The run waits for the app's result and goes on. |
+| `flow-<name>` on `/v1/responses` and `/v1/chat/completions` | Not yet: the flow runs with its own tools only. The same as on `/v1/messages` comes with the Fleet change (#1954). |
+| A Fleet model ("Use here") | Not yet: it runs with the tools of the machine it runs on. The app's tools travel to that machine and back with the Fleet change (#1954). |
+| An image or video model | It cannot use tools. A request that offers tools gets `400` with code `tools_need_a_chat_model`. In a flow, a step with such a model is offered no tools at all, and when the step had tools, its answer says it ran without them. |
 
 ## What the app sees
 
@@ -21,6 +23,9 @@ OpenAI and Anthropic SDKs do. Every model FLUJO serves can use them (#1975):
 - A call that waits in FLUJO has an id like `call_flujo_<32 hex digits>`. The app
   sends its result with that id in its next request, with the whole conversation as
   usual. FLUJO matches the id and the same turn or run goes on.
+- Pictures in a result, and text or pictures the app sends in the same message as
+  its results (Claude Code adds notes there), go to the waiting model with the
+  results.
 - The app's tools run in the app, under the app's own approvals. FLUJO's approval
   setting covers FLUJO's own tools only.
 - When a flow step already has a tool with the same name as one of the app's tools,
@@ -36,9 +41,13 @@ restart:
 - It waits as long as a live approval does (30 minutes).
 - At most one waiting turn per GiB of memory is kept (at least two); when more wait,
   the one that waited longest is let go.
-- A flow run that waits for its app is the first run stopped when another run needs a
-  run slot and none is free.
-- When the app stops the run, or FLUJO restarts, the wait ends.
+- A flow run that waits for its app is the first run stopped when another run of the
+  same workspace needs a run slot and none is free. A waiting run of another
+  workspace is stopped only when every run slot of FLUJO is taken.
+- When the app stops the run, someone presses Stop in FLUJO's chat, or FLUJO
+  restarts, the wait ends.
+- When FLUJO is busy and turns the app's result away ("try again"), the result is
+  not used yet: the app's retry still goes on with the same turn.
 
 A turn that was let go is not lost: when the app's result comes later, FLUJO answers
 it from the conversation the app sends, as a new turn. The app does not need to do

@@ -6,7 +6,9 @@ import { isRunResourceToolName, executeRunResourceTool, nativeRunResourceResult,
 import { isQuestionToolName, executeQuestionTool, QUESTION_TOOL_NAME } from './runQuestionTool';
 import { isTodoToolName, executeTodoTool, TODO_TOOL_NAME } from './todoTool';
 import { executeReportProblemTool, isReportProblemToolName, REPORT_PROBLEM_TOOL_NAME } from './reportProblemTool';
+import { executeHandBackTool, isHandBackToolName } from './handedBackToolCalls';
 import { executeToolSetTool, isToolSetTool } from '../toolSets';
+import { toolItemFromMediaPart } from '@/backend/services/runResources/toolResultMedia';
 import { liveSessionToolIdentities } from './liveToolIdentities';
 import { executeToolLoadingTool, isToolLoadingToolName, toolLoadingResultValue } from '../toolLoading/toolLoadingExecutors';
 import { isMcpSkillToolName, executeMcpSkillTool, LOAD_MCP_SKILL_TOOL_NAME } from './mcpSkillTools';
@@ -120,8 +122,12 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
   const toolLoadingCallNames = (tools ?? [])
     .filter((t) => t.type === 'function' && isToolLoadingToolName(t.function.name))
     .map((t) => t.function.name);
+  // wait_tool_call / cancel_tool_call: offered from a conversation's first "still running" answer on, in every step.
+  const handBackCallNames = conversationId
+    ? (tools ?? []).filter((t) => t.type === 'function' && isHandBackToolName(t.function.name)).map((t) => t.function.name)
+    : [];
   const localToolExecutors: Record<string, (args: Record<string, unknown>) => Promise<unknown>> | undefined =
-    (hasRunResourceTool || hasMCPResourceTool || hasQuestionTool || hasTodoTool || hasReportProblemTool || hasMcpSkillTool || hasPersonaTool || hasMeetingTool || hasSubflowTool || hasBehaviorTool || hasDetachedSubflowTool || communicationToolNames.length > 0 || toolLoadingCallNames.length > 0 || toolSetCallNames.length > 0)
+    (hasRunResourceTool || hasMCPResourceTool || hasQuestionTool || hasTodoTool || hasReportProblemTool || hasMcpSkillTool || hasPersonaTool || hasMeetingTool || hasSubflowTool || hasBehaviorTool || hasDetachedSubflowTool || communicationToolNames.length > 0 || toolLoadingCallNames.length > 0 || toolSetCallNames.length > 0 || handBackCallNames.length > 0)
       ? {
           [WRITE_RESOURCE_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
             const outcome = await executeRunResourceTool(WRITE_RESOURCE_TOOL_NAME, args, {
@@ -321,7 +327,19 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
           stepTools: { toolNameMap: toolNameMap ?? {}, catalog: input.toolCatalog, offeredToolNames: (tools ?? []).filter((t) => t.type === 'function').map((t) => t.function.name) },
         });
         if (!outcome.success) throw new Error(outcome.error ?? `${toolName} failed`);
+        const media = (outcome.media ?? []).flatMap(part => toolItemFromMediaPart(part) ?? []);
+        if (media.length) return { content: [{ type: 'text', text: outcome.text ?? JSON.stringify(outcome.data ?? null) }, ...media] };
         return outcome.text ?? outcome.data;
+      };
+    }
+  }
+
+  if (localToolExecutors && conversationId) {
+    for (const toolName of handBackCallNames) {
+      localToolExecutors[toolName] = async (args: Record<string, unknown>): Promise<unknown> => {
+        const outcome = await executeHandBackTool(toolName, args, conversationId, input.signal ?? input.executionAuthority?.signal);
+        if (!outcome.success) throw new Error(outcome.content);
+        return outcome.content;
       };
     }
   }

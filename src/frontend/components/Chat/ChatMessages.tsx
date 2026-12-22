@@ -1738,6 +1738,17 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
           {t('chat.messages.noAnswer')}
         </Typography>
       )}
+      {message.role === 'assistant' && message.toolsLeftOut === 'media-model' && (
+        <Typography
+          role="note"
+          variant="caption"
+          color="text.secondary"
+          sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5, maxWidth: '75vw' }}
+        >
+          <InfoOutlinedIcon fontSize="inherit" aria-hidden />
+          {t('chat.messages.toolsLeftOutMediaModel')}
+        </Typography>
+      )}
       {message.role === 'assistant' && message.fleetRun && (
         <FleetRunNote run={message.fleetRun} showNotice={showFleetNotice} />
       )}

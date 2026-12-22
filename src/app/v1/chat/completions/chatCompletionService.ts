@@ -43,7 +43,7 @@ import type { ExternalChatTurn } from './externalChatContinuity';
 import { fleetAgentMark, fleetAgentStatus, fleetAgentStep, fleetApprovalCalls, type FleetAgentRun } from '@/app/v1/agentRuns/fleetRun';
 import { holdTurnTrace, traceSpan } from '@/backend/execution/flow/turnTrace';
 import { holdRunStop, stopWaitingRun } from '@/app/v1/agentRuns/runStops';
-import { answerAtCallerTools, deliverToWaitingRun, offerToRun, runWaitingForResults, textStreamedBefore } from '@/app/v1/agentRuns/callerToolRuns';
+import { answerAtCallerTools, offerToRun, textStreamedBefore, waitingRunFor } from '@/app/v1/agentRuns/callerToolRuns';
 
 const log = createLogger('app/v1/chat/completions/chatCompletionService');
 
@@ -733,22 +733,22 @@ async function processAdmittedChatCompletion(
   // refused at once; the wait ends with the usual retryable refusal.
   const wait = { deadline: Date.now() + chatAdmissionWaitMs(), signal: callerSignal };
 
-  // The app's results for calls a run here waits for: that run goes on (#1975).
-  // The answer's stream place is taken first, so results never go to a run
-  // whose answer could not be sent.
-  const waitingIn = options.callerTools ? runWaitingForResults(data.messages) : undefined;
-  if (waitingIn) {
-    const following = data.stream === true ? await reserveCompletionStreamWhenAvailable(waitingIn, wait) : undefined;
-    if (data.stream === true && !following) return completionStreamCapacityResponse();
-    const waiting = deliverToWaitingRun(data.messages, options.fromSeq);
-    if (waiting) {
-      const continued = { ...options, callerTools: true };
-      return data.stream === true
-        ? createStreamingResponse(data.model, waiting.conversationId, undefined, waiting.fromSeq, following, undefined, externalTurn, fleet,
-          () => { void stopWaitingRun(waiting.conversationId); }, continued)
-        : answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq: waiting.fromSeq, fleet, onAnswerEnd: options.onAnswerEnd });
+  // The app's results for calls a run here waits for: that run goes on (#1975). Its stream place is taken first,
+  // so a refusal leaves the results unused and the app's retry still continues the same run. The answer starts
+  // where the one that handed the calls out stopped, when the caller knows it (#1954).
+  const waiting = options.callerTools ? waitingRunFor(data.messages) : undefined;
+  if (waiting) {
+    const streamAdmission = data.stream === true ? await reserveCompletionStreamWhenAvailable(waiting.conversationId, wait) : undefined;
+    if (data.stream === true && !streamAdmission) return completionStreamCapacityResponse();
+    const fromSeq = waiting.deliver(options.fromSeq);
+    if (fromSeq === undefined) {
+      streamAdmission?.release();
+    } else {
+      return streamAdmission
+        ? createStreamingResponse(data.model, waiting.conversationId, undefined, fromSeq, streamAdmission, undefined, externalTurn, fleet,
+          () => { void stopWaitingRun(waiting.conversationId); }, { ...options, callerTools: true })
+        : answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq, fleet, onAnswerEnd: options.onAnswerEnd });
     }
-    following?.release();
   }
   const admissionInput = (id: string | undefined) => ({ modelName: data.model, messages: data.messages,
     mcpAppContexts: data.mcpAppContexts, mcpSkillSelections: data.mcpSkillSelections,

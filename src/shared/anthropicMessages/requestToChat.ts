@@ -1,5 +1,6 @@
 import type OpenAI from 'openai';
 import { ToolBindings } from '../openaiResponses/toolBindings';
+import { toolResultContentLabel } from '../toolResultLabels';
 import { MessagesRequestError } from './wire';
 
 type ChatMessage = OpenAI.ChatCompletionMessageParam;
@@ -144,8 +145,13 @@ function toolResultText(block: JsonObject, param: string): { text: string; media
   return { text: block.is_error === true ? `[tool error] ${value}` : value, media: converted.media };
 }
 
+/**
+ * A user message's tool_result blocks become tool messages. The pictures and
+ * files of a result follow in one user message, each result's group headed by
+ * the line that names its call, then the person's own blocks.
+ */
 function appendUser(messages: ChatMessage[], content: unknown, param: string): void {
-  const pending: ConvertedBlocks = { texts: [], media: [] };
+  const resultMedia: ChatUserPart[] = [];
   const ownBlocks: unknown[] = [];
   blocksOf(content, param).forEach((block, index) => {
     const where = `${param}[${index}]`;
@@ -157,15 +163,17 @@ function appendUser(messages: ChatMessage[], content: unknown, param: string): v
     if (!toolUseId) throw new MessagesRequestError(`${where}.tool_use_id: a tool_result block needs a tool_use_id.`, `${where}.tool_use_id`);
     const result = toolResultText(block, where);
     messages.push({ role: 'tool', tool_call_id: toolUseId, content: result.text });
-    if (result.media.length > 0) {
-      pending.texts.push(`Content returned by tool call ${toolUseId}:`);
-      pending.media.push(...result.media);
-    }
+    if (result.media.length > 0) resultMedia.push({ type: 'text', text: toolResultContentLabel(toolUseId) }, ...result.media);
   });
   const own = convertBlocks(ownBlocks, param);
-  const combined: ConvertedBlocks = { texts: [...pending.texts, ...own.texts], media: [...pending.media, ...own.media] };
-  if (combined.media.length === 0 && combined.texts.every(value => value.length === 0)) return;
-  messages.push({ role: 'user', content: userContent(combined) });
+  const hasOwn = own.media.length > 0 || own.texts.some(value => value.length > 0);
+  if (resultMedia.length === 0) {
+    if (hasOwn) messages.push({ role: 'user', content: userContent(own) });
+    return;
+  }
+  const ownContent = hasOwn ? userContent(own) : [];
+  const ownParts = typeof ownContent === 'string' ? [{ type: 'text' as const, text: ownContent }] : ownContent;
+  messages.push({ role: 'user', content: [...resultMedia, ...ownParts] });
 }
 
 function appendAssistant(messages: ChatMessage[], content: unknown, bindings: ToolBindings, param: string): void {

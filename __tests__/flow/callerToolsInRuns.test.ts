@@ -38,9 +38,11 @@ import { handleMessagesRequest } from '@/app/v1/messages/messagesService';
 import { acquireChatIngress } from '@/utils/http/chatIngress';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isWaitingForCaller } from '@/backend/execution/flow/callerToolWait';
+import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { getFlowRunAdmissionDiagnostics } from '@/backend/execution/flow/runAdmission';
 import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
+import { executionStreamAdmission } from '@/backend/execution/flow/engine/executionStream';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(60_000);
@@ -74,6 +76,9 @@ mockModels.set('self-loop', { id: 'self-loop', name: 'gpt-stand-in', provider: '
 markerFlow('marker-flow');
 markerFlow('self-loop-flow', { boundModel: 'self-loop' });
 markerFlow('todo-flow', { enableTodoTool: true });
+mockModels.set('picture-model', { id: 'picture-model', name: 'image-stand-in', provider: 'openrouter', adapter: 'openai', ApiKey: '',
+  outputModalities: ['image'], inputModalities: ['text'], contextWindow: 200_000 } as Model);
+markerFlow('picture-flow', { boundModel: 'picture-model', enableTodoTool: true });
 
 const answer = (message: OpenAI.ChatCompletionMessage, finish: OpenAI.ChatCompletion.Choice['finish_reason'], liveMessageId?: string): CompletionResult => ({
   liveMessageId,
@@ -300,15 +305,79 @@ it('stops a run that waits for its app when another run needs its run slot', asy
   }
 });
 
+it('keeps the app\'s result for a retry when every stream place is taken, and the retry continues the same run', async () => {
+  const first = chunks(await (await ask([question], true)).text());
+  const conversationId = first.find(chunk => chunk.conversation_id)?.conversation_id ?? first[0].id;
+  const call = first.flatMap(chunk => chunk.choices?.[0]?.delta?.tool_calls ?? [])[0];
+  const withResult = [question, { role: 'assistant' as const, content: 'Reading the marker. ', tool_calls: [call] },
+    { role: 'tool' as const, tool_call_id: call.id, content: 'RECEIPT-19' }];
+  const full = jest.spyOn(executionStreamAdmission, 'reserveWhenAvailable').mockResolvedValueOnce(undefined);
+  const refused = await ask(withResult, true);
+  full.mockRestore();
+  expect(refused.status).toBe(503);
+  expect(model.calls).toHaveLength(1);
+  expect(isWaitingForCaller(conversationId)).toBe(true);
+  const retried = chunks(await (await ask(withResult, true)).text());
+  expect(retried.map(chunk => chunk.choices?.[0]?.delta?.content ?? '').join('')).toBe('The marker says RECEIPT-19.');
+  expect(model.calls).toHaveLength(2);
+  expect(lastTurn(model.calls[1])).toMatchObject({ role: 'tool', tool_call_id: 'provider_call_1', content: 'RECEIPT-19' });
+  expect(isWaitingForCaller(conversationId)).toBe(false);
+});
+
+it('ends the wait when someone presses Stop in FLUJO\'s chat, and answers a later result with a new run', async () => {
+  const first = await (await ask([question], false)).json();
+  const conversationId = first.conversation_id;
+  expect(isWaitingForCaller(conversationId)).toBe(true);
+  expect(await stopConversationRun(conversationId, FlowExecutor.conversationStates.get(conversationId)!, 'stop-while-waiting')).toBe('stopped');
+  await waitUntil(() => !isWaitingForCaller(conversationId) && getFlowRunAdmissionDiagnostics().activeRuns === 0,
+    { waitingFor: 'the stopped run to end and give its slot back' });
+  expect(FlowExecutor.conversationStates.get(conversationId)?.status).not.toBe('running');
+  const call = first.choices[0].message.tool_calls[0];
+  const late = await (await ask([question, first.choices[0].message, { role: 'tool', tool_call_id: call.id, content: 'RECEIPT-STOP' }], false)).json();
+  expect(late.conversation_id).not.toBe(conversationId);
+  expect(late.choices[0].message.content).toBe('The marker says RECEIPT-STOP.');
+});
+
+it('continues a flow\'s run when a Messages tool_result comes with text, and the step reads both', async () => {
+  const first = await (await postMessages({ messages: [question] })).json();
+  const call = first.content.find((block: { type: string }) => block.type === 'tool_use');
+  const second = await (await postMessages({ messages: [question,
+    { role: 'assistant', content: first.content },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: call.id, content: 'RECEIPT-16' }, { type: 'text', text: 'Keep it short.' }] },
+  ] })).json();
+  expect(second.content[0].text).toContain('The marker says RECEIPT-16');
+  expect(model.calls).toHaveLength(2);
+  expect(lastTurn(model.calls[1])).toMatchObject({ role: 'tool', tool_call_id: 'provider_call_1' });
+  expect(String(lastTurn(model.calls[1])?.content)).toContain('Keep it short.');
+});
+
+it('offers no tools to a step whose model makes pictures, and its answer says the step ran without them', async () => {
+  const offeredTools: unknown[] = [];
+  const draw = async (input: CompletionInput): Promise<CompletionResult> => {
+    offeredTools.push(input.tools);
+    return answer({ role: 'assistant', content: 'Here is the cat.', refusal: null }, 'stop');
+  };
+  mockAdapter.current = { createCompletion: draw, createStreamCompletion: draw };
+  const reply = await (await ask([{ role: 'user', content: 'Draw a cat.' }], false, { flow: 'picture-flow' })).json();
+  expect(reply.choices[0]).toMatchObject({ finish_reason: 'stop', message: { content: 'Here is the cat.' } });
+  expect(offeredTools).toEqual([undefined]);
+  const answers = FlowExecutor.conversationStates.get(reply.conversation_id)?.messages.filter(message => message.role === 'assistant');
+  expect(answers?.at(-1)).toMatchObject({ content: 'Here is the cat.', toolsLeftOut: 'media-model' });
+});
+
 /** A model that runs its own tool loop, as Codex does: it runs the app's tool through the step's executor and records its messages when its step ends. */
 function selfLoopModel() {
   const calls: CompletionInput[] = [];
+  const results: unknown[] = [];
   const run = async (input: CompletionInput): Promise<CompletionResult> => {
     calls.push(input);
     input.onModelDelta?.({ messageId: 'stream_self_intro', contentDelta: 'Reading the marker. ' });
     const read = input.localToolExecutors?.[TOOL];
     if (!read) throw new Error(`The tool "${TOOL}" was offered without a way to run it.`);
-    const result = String(await read({ path: 'marker.txt' }));
+    const raw = await read({ path: 'marker.txt' });
+    results.push(raw);
+    const result = typeof raw === 'string' ? raw : (raw as { content: Array<{ text?: string }> }).content[0]?.text;
+    if (result === undefined) throw new Error(`The tool "${TOOL}" answered without text.`);
     const final = `The marker says ${result}.`;
     input.onModelDelta?.({ messageId: 'stream_self_answer', contentDelta: final });
     const now = Date.now();
@@ -322,7 +391,7 @@ function selfLoopModel() {
       ],
     };
   };
-  return { calls, adapter: { createCompletion: run, createStreamCompletion: run } };
+  return { calls, results, adapter: { createCompletion: run, createStreamCompletion: run } };
 }
 
 it('streams the rest of a self-orchestrated step after the app\'s result without repeating what it already streamed', async () => {
@@ -338,4 +407,35 @@ it('streams the rest of a self-orchestrated step after the app\'s result without
   expect(second.map(chunk => chunk.choices?.[0]?.delta?.content ?? '').join('')).toBe('The marker says RECEIPT-15.');
   expect(second.at(-1).choices[0].finish_reason).toBe('stop');
   expect(self.calls).toHaveLength(1);
+});
+
+describe('a picture in the app\'s result', () => {
+  const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const withPicture = (receipt: string) => [{ type: 'tool_result', content: [
+    { type: 'text', text: receipt }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }];
+
+  async function answerWithPicture(flow: string, receipt: string) {
+    const first = await (await postMessages({ model: `flow-${flow}`, messages: [question] })).json();
+    const call = first.content.find((block: { type: string }) => block.type === 'tool_use');
+    const [result] = withPicture(receipt);
+    return (await postMessages({ model: `flow-${flow}`, messages: [question, { role: 'assistant', content: first.content },
+      { role: 'user', content: [{ ...result, tool_use_id: call.id }] }] })).json();
+  }
+
+  it('reaches the step\'s model as a picture next to the result', async () => {
+    const second = await answerWithPicture('marker-flow', 'RECEIPT-17');
+    expect(second.content[0].text).toContain('The marker says RECEIPT-17');
+    expect(model.calls).toHaveLength(2);
+    const turns = model.calls[1].messages.filter(message => message.role !== 'system');
+    expect(turns.at(-2)).toMatchObject({ role: 'tool', tool_call_id: 'provider_call_1', content: 'RECEIPT-17' });
+    expect(turns.at(-1)).toMatchObject({ role: 'user', content: expect.arrayContaining([{ type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } }]) });
+  });
+
+  it('reaches a model with its own tool loop as a picture in the tool result', async () => {
+    const self = selfLoopModel();
+    mockAdapter.current = self.adapter;
+    const second = await answerWithPicture('self-loop-flow', 'RECEIPT-18');
+    expect(second.content.map((block: { text?: string }) => block.text ?? '').join('')).toContain('The marker says RECEIPT-18.');
+    expect(self.results).toEqual([{ content: [{ type: 'text', text: 'RECEIPT-18' }, { type: 'image', data: PNG, mimeType: 'image/png' }] }]);
+  });
 });

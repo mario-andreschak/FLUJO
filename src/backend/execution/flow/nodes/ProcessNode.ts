@@ -18,6 +18,7 @@ import { buildQuestionTool, QUESTION_TOOL_NAME } from '../handlers/runQuestionTo
 import { buildTodoTool, TODO_TOOL_NAME, formatTodoBlock, offersTodoTool } from '../handlers/todoTool';
 import { buildReportProblemTool, offersReportProblem, REPORT_PROBLEM_TOOL_NAME } from '../handlers/reportProblemTool';
 import { buildHandBackTools, isHandBackToolName, offersHandBackTools } from '../handlers/handedBackToolCalls';
+import { hasChosenTools, makesPicturesOrVideos, markToolsLeftOut } from '../mediaModelSteps';
 import { stepToolSetNames, toolSetToolsFor } from '../toolSets';
 import {
   appendMeetingParticipantProtocol,
@@ -825,6 +826,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         ...buildMeetingTools(),
       ];
     }
+    const leavesToolsOut = makesPicturesOrVideos(admission.model);
+    const toolsLeftOut = leavesToolsOut && hasChosenTools(availableTools, sharedState.conversationId);
+    if (leavesToolsOut) availableTools = [];
 
     // Record the model-facing-name -> (server, tool) mapping for MCP tools so the
     // model's tool calls can be decoded later, including across a tool-approval
@@ -957,6 +961,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     boundModel,
     mcpNodesForDispatch: mcpNodes,
     availableTools: availableTools,
+    ...(toolsLeftOut ? { toolsLeftOut } : {}),
     messages: [], // Will be populated after reordering
     // Forwarded so self-orchestrating adapters can surface mid-run tool-approval
     // prompts on this conversation's event stream and honour the approval setting.
@@ -1276,8 +1281,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // which would otherwise drop the tool and rewrite the block.
     // A private execution's approved tool set cannot acquire local capabilities
     // after the earlier filter, including sticky tools from a prior failed turn.
-    const armed = new Set(executionExtensionContext ? [] : sharedState.armedSyntheticTools ?? []);
-    if (shouldArmReadResource) {
+    const armed = new Set(executionExtensionContext || leavesToolsOut ? [] : sharedState.armedSyntheticTools ?? []);
+    if (shouldArmReadResource && !leavesToolsOut) {
       armed.add(READ_RESOURCE_TOOL_NAME);
       // Any step that can mint a run resource must also be able to enumerate
       // the concrete URI afterwards. This is front-loaded alongside
@@ -1713,6 +1718,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       }
 
       const result = modelResult.value;
+      if (prepResult.toolsLeftOut) markToolsLeftOut(result.messages, prepResult.nodeId);
       if (node_params?.properties?.terminalRouting === 'tool-free' && result.toolCalls?.length) {
         throw new Error('Tool-free terminal routing denies model tool calls');
       }

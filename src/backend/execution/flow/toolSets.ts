@@ -1,4 +1,5 @@
 import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
+import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { ProcessNodeProperties, SharedState, ToolDefinition } from './types';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { normalizeUltracodeSetting, ultracodeToolSetName } from '@/shared/types/workflow';
@@ -40,6 +41,8 @@ export interface ToolSetOutcome {
   data?: unknown;
   /** The result as the model reads it, when it is text already (a tool of the app that started the run). */
   text?: string;
+  /** Pictures and other media of the result; they reach the model as its own input, never as text. */
+  media?: ModelMediaPart[];
   error?: string;
 }
 

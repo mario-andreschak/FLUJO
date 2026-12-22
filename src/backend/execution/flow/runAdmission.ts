@@ -279,25 +279,28 @@ export function acquireFlowRunAdmission<T extends FlowRunAdmissionInput>(input: 
   return permit;
 }
 
-const slotFreers = new Set<() => boolean>();
+/** Which run slots are taken when a run waits for one: its workspace's, and whether every slot of this process is. */
+export interface RunSlotsFull {
+  workspace: string;
+  processFull: boolean;
+}
+
+const slotFreers = new Set<(full: RunSlotsFull) => boolean>();
 
 /**
  * Code whose runs can wait on someone outside FLUJO (callerToolWait.ts) frees
- * one of them when every run slot is taken and another run waits for a slot.
+ * one of them when the run slots a waiting run needs are all taken.
  */
-export function onRunSlotsFull(free: () => boolean): void {
+export function onRunSlotsFull(free: (full: RunSlotsFull) => boolean): void {
   slotFreers.add(free);
 }
 
-function slotsFull(): boolean {
-  const config = limits();
-  return runtime.active >= config.maxProcessRuns
-    || (runtime.workspaces.get(getCurrentWorkspace())?.active ?? 0) >= config.maxWorkspaceRuns;
-}
-
 function freeWaitingSlot(): boolean {
-  if (!slotsFull()) return false;
-  for (const free of slotFreers) if (free()) return true;
+  const config = limits();
+  const workspace = getCurrentWorkspace();
+  const processFull = runtime.active >= config.maxProcessRuns;
+  if (!processFull && (runtime.workspaces.get(workspace)?.active ?? 0) < config.maxWorkspaceRuns) return false;
+  for (const free of slotFreers) if (free({ workspace, processFull })) return true;
   return false;
 }
 
