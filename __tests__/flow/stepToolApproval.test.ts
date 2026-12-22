@@ -292,6 +292,13 @@ describe('real runs', () => {
     expect(result.status).toBe('awaiting_tool_approval');
     expect(calledTools()).toEqual(['read_it']);
   });
+
+  it('holds every call this FLUJO runs for a client whose run requires tool approvals', async () => {
+    const result = await start('switch-client', {}, { flujo: false, requireApproval: true });
+
+    expect(result.status).toBe('awaiting_tool_approval');
+    expect(calledTools()).toEqual([]);
+  });
 });
 
 describe('models that run their own tool loop', () => {
