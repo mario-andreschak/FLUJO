@@ -5,6 +5,7 @@ import { isMachineId } from '@/backend/services/fleet/identity';
 import { noteRenamed } from '@/backend/services/fleet/introductions';
 import { unlink, updateLink } from '@/backend/services/fleet/links';
 import { forgetFleetDescriptions } from '@/backend/services/fleet/overview';
+import { saveFollowedFleetModelNames } from '@/backend/services/fleet/fleetModelNames';
 import { FLEET_SCOPES, type FleetScope } from '@/shared/types/fleet';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 
@@ -52,7 +53,10 @@ async function PATCH_handler(request: Request, context: RouteContext): Promise<R
       return next;
     });
     forgetFleetDescriptions(machineId);
-    if (typeof name === 'string') await noteRenamed(machineId, name.trim() || undefined);
+    if (typeof name === 'string') {
+      await noteRenamed(machineId, name.trim() || undefined);
+      void saveFollowedFleetModelNames();
+    }
     return fleetAnswer({ link });
   } catch (error) {
     return fleetFailure(error);

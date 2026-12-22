@@ -88,6 +88,7 @@ import {
 import { ChatMarkdownContent } from './ChatMarkdown';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { lastLines, useLiveToolOutput } from './liveToolOutput';
+import FleetRunNote, { FLEET_NOTICES_SAID_ONCE } from './FleetRunNote';
 
 const log = createLogger('frontend/components/Chat/ChatMessages'); // Initialize logger
 
@@ -1241,6 +1242,8 @@ interface MessageBubbleProps {
   isBeingEdited?: boolean;
   /** #374: true for the message targeted by a `?message=<id>` magic link — briefly highlighted. */
   isAnchor?: boolean;
+  /** False when an earlier answer of this chat already said this answer's Fleet notice. */
+  showFleetNotice?: boolean;
   onMenuOpen: (event: React.MouseEvent<HTMLElement>, messageId: string) => void;
   onToggleRaw: (messageId: string, checked: boolean) => void;
 }
@@ -1273,6 +1276,7 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
   hoistedHandoffs,
   isBeingEdited,
   isAnchor,
+  showFleetNotice = true,
   onMenuOpen,
   onToggleRaw,
 }) {
@@ -1721,6 +1725,9 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
           {t('chat.messages.noAnswer')}
         </Typography>
       )}
+      {message.role === 'assistant' && message.fleetRun && (
+        <FleetRunNote run={message.fleetRun} showNotice={showFleetNotice} />
+      )}
     </Box>
   );
 });
@@ -2078,6 +2085,18 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
     handleMenuClose();
   };
 
+  const repeatedFleetNoticeIds = useMemo(() => {
+    const said = new Set<string>();
+    const repeated = new Set<string>();
+    for (const message of messages) {
+      const notice = message.role === 'assistant' ? message.fleetRun?.notice : undefined;
+      if (!notice || !FLEET_NOTICES_SAID_ONCE.has(notice)) continue;
+      if (said.has(notice)) repeated.add(message.id);
+      said.add(notice);
+    }
+    return repeated;
+  }, [messages]);
+
   // Resolve node ids to display labels once per availableNodes change.
   const nodeLabelById = useMemo(() => {
     const map = new Map<string, string>();
@@ -2170,6 +2189,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
             hoistedHandoffs={renderHandoffsById.get(message.id)}
             isBeingEdited={!!editingMessageId && message.id === editingMessageId}
             isAnchor={!!anchorMessageId && message.id === anchorMessageId}
+            showFleetNotice={!repeatedFleetNoticeIds.has(message.id)}
             onMenuOpen={handleMenuOpen}
             onToggleRaw={handleToggleRaw}
           />

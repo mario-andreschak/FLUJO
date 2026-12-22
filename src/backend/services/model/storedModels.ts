@@ -1,5 +1,6 @@
 import { v5 as uuidv5 } from 'uuid';
 import type { Model } from '@/shared/types/model';
+import { asFleetModel } from '@/shared/fleetModels';
 import { StorageKey } from '@/shared/types/storage';
 import { loadItem } from '@/utils/storage/backend';
 
@@ -37,7 +38,25 @@ export function withStoredModelIds(stored: Model[]): { models: Model[]; healed: 
   return { models, healed };
 }
 
-/** The stored models, each with an id. `healed` counts ids not yet written back. */
+/**
+ * Models "Use here" saved before #1954 become Fleet models, and every Fleet model points at the relay of its own
+ * machine. Readers see the current shape at once; it is written back with the healed ids.
+ */
+export function withCurrentFleetModels(stored: Model[]): { models: Model[]; healed: number } {
+  if (!Array.isArray(stored)) return { models: stored, healed: 0 };
+  let healed = 0;
+  const models = stored.map(model => {
+    if (!isRecord(model)) return model;
+    const current = asFleetModel(model);
+    if (current !== model) healed += 1;
+    return current;
+  });
+  return healed > 0 ? { models, healed } : { models: stored, healed: 0 };
+}
+
+/** The stored models, each with an id and in its current shape. `healed` counts models not yet written back. */
 export async function loadStoredModels(): Promise<{ models: Model[]; healed: number }> {
-  return withStoredModelIds(await loadItem<Model[]>(StorageKey.MODELS, []));
+  const withIds = withStoredModelIds(await loadItem<Model[]>(StorageKey.MODELS, []));
+  const current = withCurrentFleetModels(withIds.models);
+  return { models: current.models, healed: withIds.healed + current.healed };
 }

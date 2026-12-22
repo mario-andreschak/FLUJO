@@ -76,6 +76,14 @@ const modelFixture = (over: Partial<Model> = {}): Model => ({
   ...over,
 } as unknown as Model);
 
+/** A model "Use here" saved from machine C, in its current shape, so reading the models changes nothing. */
+const fleetModelFixture = (): Model => modelFixture({
+  id: 'fleet:m_abcdefghijklmnopqrstuvwxyz:0123456789ab', name: 'model-Claude Haiku', displayName: 'Claude Haiku · C',
+  provider: 'fleet', adapter: 'fleet', ApiKey: 'encrypted:relay', supportsTools: true, promptTemplate: undefined, temperature: undefined,
+  baseUrl: 'http://127.0.0.1:4200/api/fleet/machines/m_abcdefghijklmnopqrstuvwxyz/v1',
+  fleet: { machineId: 'm_abcdefghijklmnopqrstuvwxyz', offered: 'Claude Haiku', callAs: 'model-Claude Haiku', kind: 'model' },
+});
+
 const completionFixture = (over: Record<string, unknown> = {}) => ({
   id: 'chatcmpl-real-123',
   object: 'chat.completion',
@@ -459,6 +467,32 @@ describe('ModelService.generateChatCompletion — resolution', () => {
       type: 'permission_error', code: 'antigravity_sign_in_not_for_outside_apps', param: 'model',
       message: expect.stringMatching(/Google sign-in of the computer running FLUJO[\s\S]*add a Gemini API key to the model in FLUJO, or choose another model/),
     } });
+    expect(mockCreateCompletion).not.toHaveBeenCalled();
+  });
+
+  it('refuses an outside app, or a linked machine, a model that runs on another machine of the fleet (#1954)', async () => {
+    const fleet = fleetModelFixture();
+    store[StorageKey.MODELS] = [fleet, modelFixture({ id: 'own', displayName: 'Own model' })];
+    const refused = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'Claude Haiku · C', messages });
+    expect(refused).toMatchObject({ success: false, statusCode: 403, error: {
+      type: 'permission_error', code: 'fleet_model_not_for_outside_apps', param: 'model',
+      message: expect.stringMatching(/runs on another machine of this FLUJO's fleet[\s\S]*use the model on the machine it runs on/),
+    } });
+    expect(mockCreateCompletion).not.toHaveBeenCalled();
+    expect((await modelService.loadModelsFor('outside-app')).map(model => model.id)).toEqual(['own']);
+    expect((await modelService.loadModelsFor('flujo')).map(model => model.id)).toEqual([fleet.id, 'own']);
+  });
+
+  it('refuses an outside app a policy whose members all run elsewhere, and lets it use one with a member of this machine', async () => {
+    const fleet = fleetModelFixture();
+    store[StorageKey.MODELS] = [
+      fleet,
+      modelFixture({ id: 'agy', displayName: 'Agy', provider: 'antigravity-cli', adapter: 'antigravity-cli', ApiKey: '' }),
+      { id: 'p', name: 'policy/elsewhere', ApiKey: '', fallbackPolicy: { modelIds: [fleet.id, 'agy'] } },
+    ];
+    const refused = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: 'policy/elsewhere', messages });
+    expect(refused).toMatchObject({ success: false, statusCode: 403, error: { code: 'fleet_model_not_for_outside_apps',
+      message: expect.stringMatching(/^Every model in this fallback policy runs on another machine/) } });
     expect(mockCreateCompletion).not.toHaveBeenCalled();
   });
 

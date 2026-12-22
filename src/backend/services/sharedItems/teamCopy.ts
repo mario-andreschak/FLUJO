@@ -79,6 +79,8 @@ export const MODEL_FIELDS = {
   fallbackPolicy: 'copy',
   /** A reference to the copying person's own credential: never shared. */
   ownerCredentialBinding: 'drop',
+  /** Which machine of the fleet a Fleet model runs on; its relay key is scrubbed with ApiKey. */
+  fleet: 'copy',
 } as const satisfies Record<keyof Required<Model>, FieldRule>;
 
 type McpFieldName =

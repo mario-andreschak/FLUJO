@@ -33,6 +33,8 @@ export function streamDirectModelCompletion(
   model: string,
   start: (hooks: DirectModelStreamHooks) => Promise<DirectCompletionResult>,
   settled: (result: DirectCompletionResult) => Response,
+  /** Extra fields of the first chunk. */
+  opening: Record<string, unknown> = {},
 ): Promise<Response> {
   const encoder = new TextEncoder();
   const abort = new AbortController();
@@ -66,7 +68,7 @@ export function streamDirectModelCompletion(
       const body = new ReadableStream<Uint8Array>({
         start(streamController) {
           controller = streamController;
-          send(chunk({ role: 'assistant', content: '' }, null));
+          send(chunk({ role: 'assistant', content: '' }, null, opening));
         },
         cancel() {
           closed = true;

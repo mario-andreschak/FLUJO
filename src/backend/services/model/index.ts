@@ -43,9 +43,9 @@ import { testModelConnection } from './testConnection';
 import { ModelTestResult } from '@/shared/types/model/response';
 import { getCompletionAdapter, type ModelCaller } from './adapters';
 import { resolveCompletionAdapterRoute } from './adapters/completionRoute';
-import { isAntigravitySignInError, outsideAppSignInError } from './adapters/antigravitySignIn';
+import { isAntigravitySignInError } from './adapters/antigravitySignIn';
 import { isAntigravityProblem } from './adapters/antigravityAcpErrors';
-import { callerMayUseModel } from './callers';
+import { callerMayUseModel, outsideAppModelRefusal } from './callers';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { ModelStreamDelta } from './adapters/types';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
@@ -1050,7 +1050,7 @@ class ModelService {
         };
       }
       if (!callerMayUseModel(params.caller, candidates[0], models)) {
-        const refusal = outsideAppSignInError(Boolean(candidates[0].fallbackPolicy));
+        const refusal = outsideAppModelRefusal(candidates[0], models);
         return {
           success: false,
           error: { message: refusal.message, type: 'permission_error', code: refusal.code, param: 'model' },

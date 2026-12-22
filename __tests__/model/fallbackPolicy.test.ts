@@ -5,6 +5,7 @@ jest.mock('@/utils/workspace', () => ({ workspaceCacheKey: (...parts: string[]) 
 import { loadItem } from '@/utils/storage/backend';
 import { FallbackAdapter, FallbackRoutingError, fallbackReason } from '@/backend/services/model/adapters/fallbackAdapter';
 import { antigravitySuspension, _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
+import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { materializeFallbackPolicy, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import type { Model } from '@/shared/types/model';
 import type { CompletionInput, CompletionResult } from '@/backend/services/model/adapters/types';
@@ -226,6 +227,22 @@ it('skips a member on the computer\'s Antigravity sign-in for an outside app and
     expect(stopped.routing?.attempts[0]).toEqual({ modelId: 'agy', outcome: 'suspended' });
     expect(call.mock.calls.map(([value]) => value.model.id)).toEqual(['b']);
   } finally { _resetAntigravitySignInForTests(); }
+});
+
+it('skips a member on another machine of the fleet for a linked machine\'s work and an outside app\'s direct call (#1954)', async () => {
+  const fleet: Model = { id: 'fleet:m_abcdefghijklmnopqrstuvwxyz:0123456789ab', name: 'model-Claude Haiku', ApiKey: 'relay', provider: 'fleet', adapter: 'fleet' };
+  const fleetPolicy: Model = { id: 'pf', name: 'policy/fleet', ApiKey: '', fallbackPolicy: { modelIds: [fleet.id, 'b'], cooldownSeconds: 0 } };
+  (loadItem as jest.Mock).mockResolvedValue([a, b, fleet, fleetPolicy]);
+  const call = jest.fn().mockResolvedValue(result);
+  const adapter = new FallbackAdapter(() => ({ createCompletion: call }));
+  const outside = await adapter.createCompletion(input({ model: fleetPolicy, caller: 'outside-app', directCompletion: true }));
+  expect(outside.routing?.attempts).toEqual([{ modelId: fleet.id, outcome: 'incompatible' }, { modelId: 'b', outcome: 'completed' }]);
+  call.mockClear();
+  const linked = await runForLinkedMachine('m_zyxwvutsrqponmlkjihgfedcba', () => adapter.createCompletion(input({ model: fleetPolicy })));
+  expect(linked.routing?.selectedModelId).toBe('b');
+  call.mockClear();
+  await adapter.createCompletion(input({ model: fleetPolicy }));
+  expect(call.mock.calls.map(([value]) => value.model.id)).toEqual([fleet.id]);
 });
 
 describe('policy validation and metadata', () => {

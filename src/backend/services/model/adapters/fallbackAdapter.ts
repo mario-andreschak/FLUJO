@@ -10,6 +10,8 @@ import { normalizeMaxTokens } from '@/shared/types/model';
 import { isSelfOrchestratingAdapter, normalizeModelTemperature } from '@/shared/types/model/provider';
 import { usesAntigravitySignIn } from '@/shared/types/model/antigravitySignIn';
 import { antigravitySignInSkip } from './antigravitySignIn';
+import { isFleetModel } from '@/shared/fleetModels';
+import { fleetModelRefusal } from './fleetAdapter';
 import { modelCallerOf } from './modelCaller';
 import { loadStoredModels } from '../storedModels';
 import { workspaceCacheKey } from '@/utils/workspace';
@@ -89,6 +91,11 @@ export class FallbackAdapter implements CompletionAdapter {
       if ((input.tools?.length && (model.supportsTools === false ||
           (input.directCompletion && isSelfOrchestratingAdapter(model.adapter)))) || incompatibleMedia
           || hostedCustomerModelRefusal(model)) {
+        routing.attempts.push({ modelId: id, outcome: 'incompatible' });
+        continue;
+      }
+      // A member on another machine of the fleet is skipped for a caller that may not reach that machine.
+      if (isFleetModel(model) && fleetModelRefusal(input)) {
         routing.attempts.push({ modelId: id, outcome: 'incompatible' });
         continue;
       }

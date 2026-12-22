@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { FleetOffers, FleetUseKind, FleetUseRequest, FleetUseResult } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
+import { fleetModelName, hasAutomaticFleetName, isAutomaticFleetDescription, FLEET_MODEL_PROVIDER } from '@/shared/fleetModels';
 import type { MCPStreamableConfig } from '@/shared/types/mcp';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
@@ -8,7 +9,7 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { fleetFetch } from './client';
 import { FleetError } from './errors';
 import { recordFleetEvent } from './events';
-import { getLink } from './links';
+import { getLink, linkName } from './links';
 import { localOrigin } from './localOrigin';
 import { machineOffers } from './offers';
 import { pointsAtRelay } from './relayHolders';
@@ -17,11 +18,11 @@ import { withNewRelayToken } from './relayTokens';
 /**
  * "Use here" (#1884): another machine's model, agent or tool server becomes usable on this FLUJO.
  *
- * Models and agents become an ordinary OpenAI-compatible model whose base address is this FLUJO's own relay
- * (`/api/fleet/machines/[machineId]/v1`). FLUJO's OpenAI adapter already accepts loopback addresses (Ollama and
- * LiteLLM use them), so every chat, agent and flow step can pick it like any model, with streaming, and no new
- * adapter has to be taught to every part of FLUJO. The relay passes each request through the signed fleet link
- * to the other machine's `/v1/chat/completions`.
+ * Models and agents become a Fleet model (#1954, provider `fleet`): it runs on the other machine as that machine's
+ * agent, with that machine's tools, and the chat here shows its answer and tool steps (see the Fleet adapter). Its
+ * address is this FLUJO's own relay (`/api/fleet/machines/[machineId]/v1`), which passes each request through the
+ * signed fleet link to the other machine's `/v1/chat/completions`. It is named "<model> · <machine>", with the name
+ * this FLUJO gives the machine, and follows renames of the machine (see fleetModelNames.ts).
  *
  * Tool servers become a streamable-HTTP tool server pointing at `/api/fleet/machines/[machineId]/mcp/[server]`,
  * which passes MCP requests on to the other machine's `/mcp-proxy/[server]` (scope `tools`).
@@ -60,6 +61,12 @@ function shortHash(value: string): string {
   return createHash('sha256').update(value).digest('hex').slice(0, 12);
 }
 
+/** Two linked machines may share a name; the model of the second one then also names its machine id. */
+function distinctName(name: string, machineId: string, id: string, models: readonly Model[]): string {
+  const taken = (candidate: string) => models.some(model => model.id !== id && model.displayName?.trim().toLowerCase() === candidate.toLowerCase());
+  return taken(name) ? `${name} (${machineId.slice(2, 8)})` : name;
+}
+
 function safeServerName(server: string, machineName: string): string {
   const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
   return `${slug(server) || 'tools'}-on-${slug(machineName) || 'machine'}`.slice(0, 64);
@@ -75,7 +82,7 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
     });
   }
   const offers = await machineOffers(machineId);
-  const machineName = link.card.name;
+  const machineName = linkName(link);
 
   if (request.kind === 'tool-server') {
     const server = offers.tools.find(tool => tool.name === request.id) ?? offers.tools.find(tool => same(tool.name, request.id));
@@ -114,17 +121,22 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
   const id = `fleet:${machineId}:${shortHash(offered.callAs)}`;
   const models = await modelService.loadModels();
   const existing = models.find(model => model.id === id);
-  const displayName = `${offered.name} on ${machineName}`;
+  const displayName = distinctName(fleetModelName(offered.name, machineName), machineId, id, models);
+  const chosenName = existing?.displayName && !hasAutomaticFleetName(existing, [machineName, link.card.name])
+    ? existing.displayName : undefined;
   await withNewRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'model', id }, async token => {
+    const { description, ...kept } = existing ?? ({} as Partial<Model>);
     const model: Model = {
-      ...(existing ?? {}),
+      ...kept,
+      ...(description && !isAutomaticFleetDescription(description) ? { description } : {}),
       id,
       name: offered.callAs,
-      displayName,
-      description: `${request.kind === 'agent' ? 'Agent' : 'Model'} "${offered.name}" running on ${machineName}, reached through Fleet.`,
-      provider: 'openai',
-      adapter: 'openai',
+      displayName: chosenName ?? displayName,
+      provider: FLEET_MODEL_PROVIDER,
+      adapter: FLEET_MODEL_PROVIDER,
       baseUrl: relayBase(machineId),
+      supportsTools: true,
+      fleet: { machineId, offered: offered.name, callAs: offered.callAs, kind: request.kind === 'agent' ? 'agent' : 'model', shownAs: displayName },
       ApiKey: token,
     };
     const saved = existing ? await modelService.updateModel(model) : await modelService.addModel(model);
