@@ -125,6 +125,7 @@ export type ExecutionEventType =
   | 'run:start'
   | 'run:paused'
   | 'run:awaiting_approval'
+  | 'run:awaiting_caller_tools'
   | 'run:awaiting_elicitation'
   | 'run:elicitation_cancelled'
   | 'run:elicitation_resolved'
@@ -221,6 +222,12 @@ export interface RunPausedEvent extends ExecutionEventBase {
 export interface RunAwaitingApprovalEvent extends ExecutionEventBase {
   type: 'run:awaiting_approval';
   pendingToolCalls: OpenAI.ChatCompletionMessageFunctionToolCall[];
+}
+/** The run waits for the results of tools of the app that started it (#1975): these calls went to that app. */
+export interface RunAwaitingCallerToolsEvent extends ExecutionEventBase {
+  type: 'run:awaiting_caller_tools';
+  /** FLUJO's call ids, the app's own tool names, and the arguments as JSON. */
+  calls: Array<{ id: string; name: string; arguments: string }>;
 }
 export interface RunElicitationCancelledEvent extends ExecutionEventBase {
   type: 'run:elicitation_cancelled';
@@ -636,6 +643,7 @@ export type ExecutionEvent =
   | RunStartEvent
   | RunPausedEvent
   | RunAwaitingApprovalEvent
+  | RunAwaitingCallerToolsEvent
   | RunAwaitingElicitationEvent
   | RunElicitationCancelledEvent
   | RunElicitationResolvedEvent

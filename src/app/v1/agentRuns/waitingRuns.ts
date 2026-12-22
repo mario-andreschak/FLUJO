@@ -6,7 +6,6 @@ import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import { resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
-import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { flowService } from '@/backend/services/flow/index';
@@ -17,7 +16,9 @@ import { claimChatIngress, type ChatIngressPermit } from '@/utils/http/chatIngre
 import { createLogger } from '@/utils/logger';
 import { createStreamingResponse, processChatCompletion } from '../chat/completions/chatCompletionService';
 import type { FleetAgentRun } from './fleetRun';
-import { stopHeldRuns } from './runStops';
+import { resumedFrom, stopWaitingRun } from './runStops';
+
+export { stopWaitingRun };
 
 const log = createLogger('app/v1/agentRuns/waitingRuns');
 
@@ -33,8 +34,6 @@ export interface RunApprovalDecision {
   reason?: string;
 }
 
-/** Where the events of a run resumed by a decision start, until someone attaches to it. */
-const resumedFrom = new Map<string, number>();
 
 type PausedDecision = { state: SharedState; flow?: Flow };
 
@@ -117,16 +116,4 @@ export async function attachToRunStream(input: {
   } finally {
     owner.release();
   }
-}
-
-/** Stop a run that waits for its caller or for an approval. False when no such run is here. */
-export async function stopWaitingRun(conversationId: string): Promise<boolean> {
-  const stoppedLive = stopHeldRuns(conversationId, new Error('The app that started this run stopped it.'));
-  resumedFrom.delete(conversationId);
-  const state = FlowExecutor.conversationStates.get(conversationId) ?? await loadConversationState(conversationId);
-  if (!state || state.personaAttribution) return stoppedLive;
-  const waiting = stoppedLive || state.status === 'running' || state.status === 'awaiting_tool_approval';
-  if (!waiting) return false;
-  FlowExecutor.conversationStates.set(conversationId, state);
-  return await stopConversationRun(conversationId, state, `agent-run-stop-${Date.now()}`) === 'stopped' || stoppedLive;
 }

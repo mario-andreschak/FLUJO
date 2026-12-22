@@ -5,6 +5,7 @@ import type OpenAI from 'openai';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isInternalToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { isToolSetTool } from '@/backend/execution/flow/toolSets';
+import { hasCallerTools } from '@/backend/execution/flow/callerToolOffers';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/execution/flow/callerToolCalls');
@@ -21,6 +22,10 @@ type ToolCall = OpenAI.ChatCompletionMessageFunctionToolCall;
  * so only a call to a tool FLUJO did not offer goes back to the app. The
  * tool-set check uses the same conversation id as the dispatch, so what counts
  * as FLUJO's here is exactly what FLUJO can run.
+ *
+ * A run that offers its app's tools (#1975) runs every call itself: the app's
+ * own tools go to the app through their tool set (callerToolWait.ts), and a
+ * call to a tool nobody offered gets an error the model can read.
  */
 export function splitCallerToolCalls(
   calls: readonly ToolCall[],
@@ -30,7 +35,7 @@ export function splitCallerToolCalls(
   const internal: ToolCall[] = [];
   const external: ToolCall[] = [];
   for (const call of calls) {
-    const ours = call.type === 'function' && (isInternalToolName(call.function.name, state.toolNameMap)
+    const ours = call.type === 'function' && (hasCallerTools(state.conversationId) || isInternalToolName(call.function.name, state.toolNameMap)
       || state.offeredToolNames?.includes(call.function.name) === true
       || isToolSetTool(call.function.name, toolSetConversationId));
     log.verbose(ours ? 'tool is internal:' : 'tool is external:', call.function.name);

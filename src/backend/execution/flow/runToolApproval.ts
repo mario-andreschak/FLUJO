@@ -5,6 +5,8 @@ import { SharedState } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { waitForLiveToolDecision } from './toolApprovalGate';
 import { decodeToolName, isToolOfferedInStep } from '@/backend/execution/flow/handlers/toolNamespace';
+import { approvalForBatch } from './approvalSetting';
+import { isCallerToolOffered } from './callerToolOffers';
 
 /** The current step requires a person for this call, whatever the run's setting.
  *  A call the step did not offer is left out: dispatch refuses it, so asking a
@@ -13,6 +15,11 @@ export const stepRequiresApproval = (sharedState: SharedState, call: OpenAI.Chat
   !getHarnessExecution()
   && isToolOfferedInStep(call.function.name, sharedState.offeredToolNames, sharedState.toolNameMap)
   && decodeToolName(call.function.name, sharedState.toolNameMap)?.requiresApproval === true;
+
+/** The calls of a batch a person must decide first. A tool of the app that started the run is that app's to approve (#1975). */
+export const heldForApproval = (sharedState: SharedState, calls: OpenAI.ChatCompletionMessageFunctionToolCall[]): OpenAI.ChatCompletionMessageFunctionToolCall[] =>
+  (approvalForBatch(sharedState) ? calls : calls.filter((call) => stepRequiresApproval(sharedState, call)))
+    .filter((call) => !isCallerToolOffered(call.function.name, sharedState.conversationId));
 
 /**
  * A sub-flow cannot pause on its own, so it asks the person live, in the

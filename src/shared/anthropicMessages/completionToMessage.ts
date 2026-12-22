@@ -16,23 +16,20 @@ export function completionToMessage(
   body: ChatCompletionBody,
   model: string,
   bindings: ToolBindings,
-  exposeToolCalls: boolean,
 ): MessageObject {
   const choice = body.choices?.[0];
   const content: MessageContentBlock[] = [];
   const text = typeof choice?.message?.content === 'string' ? choice.message.content : '';
   if (text.length > 0) content.push({ type: 'text', text });
-  if (exposeToolCalls) {
-    for (const call of choice?.message?.tool_calls ?? []) {
-      const name = call.function?.name;
-      if (!name) continue;
-      content.push({
-        type: 'tool_use',
-        id: call.id || newMessageId('toolu'),
-        name: bindings.resolve(name).name,
-        input: toolInput(call.function?.arguments),
-      });
-    }
+  for (const call of choice?.message?.tool_calls ?? []) {
+    const name = call.function?.name;
+    if (!name) continue;
+    content.push({
+      type: 'tool_use',
+      id: call.id || newMessageId('toolu'),
+      name: bindings.resolve(name).name,
+      input: toolInput(call.function?.arguments),
+    });
   }
   return {
     id: newMessageId('msg'),

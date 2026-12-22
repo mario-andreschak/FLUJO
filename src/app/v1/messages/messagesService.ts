@@ -43,17 +43,22 @@ function parsedChatRequest(translated: TranslatedMessagesRequest): ParsedChatCom
   };
 }
 
+// A flow offers the request's tools on every step; their calls come back as tool_use blocks (#1975).
+const RUN_OPTIONS = { callerTools: true };
+
 function runChat(parsed: ParsedChatCompletionRequest, ingress: ChatIngressPermit, externalTurn: ExternalChatTurn | undefined): Promise<Response> {
   const { flujo, conversation_id, requireApproval, flujodebug, personaTarget, ...completion } = parsed;
   if (!externalTurn) {
-    return processChatCompletion(completion as ChatCompletionRequest, flujo, requireApproval, flujodebug, conversation_id, false, true, personaTarget, ingress);
+    return processChatCompletion(completion as ChatCompletionRequest, flujo, requireApproval, flujodebug, conversation_id, false, true, personaTarget, ingress,
+      undefined, undefined, RUN_OPTIONS);
   }
   const request: ChatCompletionRequest = {
     ...completion,
     messages: externalTurn.messages,
     ...(externalTurn.conversationId ? { appendMessages: true } : {}),
   };
-  return processChatCompletion(request, flujo, requireApproval, flujodebug, externalTurn.conversationId, false, true, personaTarget, ingress, externalTurn);
+  return processChatCompletion(request, flujo, requireApproval, flujodebug, externalTurn.conversationId, false, true, personaTarget, ingress, externalTurn,
+    undefined, RUN_OPTIONS);
 }
 
 async function chatErrorMessage(chat: Response): Promise<string> {
@@ -80,7 +85,7 @@ async function toMessagesReply(chat: Response, translated: TranslatedMessagesReq
   const { model } = translated.chat;
   if (translated.chat.stream) {
     if (!chat.body) return messagesErrorResponse(502, 'The model produced no stream.');
-    const builder = new MessagesStreamBuilder(model, translated.bindings, translated.exposesClientTools);
+    const builder = new MessagesStreamBuilder(model, translated.bindings);
     return new NextResponse(toSse(chat.body, builder, { keepaliveFrame: MESSAGES_PING_FRAME }), {
       status: 200, headers: { ...STREAM_HEADERS, ...messagesCorsHeaders },
     });
@@ -88,7 +93,7 @@ async function toMessagesReply(chat: Response, translated: TranslatedMessagesReq
   const completion = (await chat.json()) as ChatCompletionBody;
   const finish = completion.choices?.[0]?.finish_reason;
   if (finish === 'error') return messagesErrorResponse(500, 'The model reported an error before it finished.');
-  return NextResponse.json(completionToMessage(completion, model, translated.bindings, translated.exposesClientTools), { headers: messagesCorsHeaders });
+  return NextResponse.json(completionToMessage(completion, model, translated.bindings), { headers: messagesCorsHeaders });
 }
 
 export async function handleMessagesRequest(request: NextRequest, ingress: ChatIngressPermit): Promise<Response> {
