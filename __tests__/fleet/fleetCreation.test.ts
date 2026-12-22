@@ -64,6 +64,7 @@ jest.mock('@/backend/services/fleet/providers', () => {
 jest.mock('@/backend/services/fleet/providers/image', () => ({ officialImage: async () => 'ghcr.io/mario-andreschak/flujo:3.50.3' }));
 jest.mock('@/backend/services/fleet/accounts', () => ({
   openAccount: async (accountId: string) => ({ accountId, provider: 'runpod', secret: { apiKey: 'k' } }),
+  readAccountSoon: () => undefined,
 }));
 
 import { buildFleetInviteLink, type FleetEvent } from '@/shared/types/fleet';
