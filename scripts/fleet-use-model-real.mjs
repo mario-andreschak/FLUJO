@@ -541,7 +541,17 @@ async function screenshots(a, b, chats) {
     const unreported = await page.getByText('Tokens not reported').count();
     check(`A's chat header with ${label} shows the tokens, not "Tokens not reported"`, unreported === 0, `${unreported} "Tokens not reported"`);
     if (label === 'Claude') {
-      await page.getByRole('button', { name: 'Show call and result' }).first().click().catch(() => undefined);
+      // The model may also use a tool of A's chat, whose step shows as A's: open a step that ran on B.
+      const onA = (await conversation(a, chat.conversationId))?.messages ?? [];
+      const toolsOnB = new Set(onA.flatMap((message) => Object.values(message.mcpToolCalls ?? {}))
+        .filter((destination) => destination?.machine === B_NAME).map((destination) => destination.toolName));
+      const steps = page.getByRole('button', { name: 'Show call and result' });
+      let opened = false;
+      for (let index = 0; index < await steps.count() && !opened; index++) {
+        if (!toolsOnB.has((await steps.nth(index).innerText()).trim())) continue;
+        opened = await steps.nth(index).click().then(() => true, () => false);
+      }
+      if (!opened) await steps.first().click().catch(() => undefined);
       await page.waitForTimeout(1_000);
       const where = await page.getByLabel(new RegExp(`^Where this tool ran: .*${B_NAME}$`)).count();
       check(`an opened tool step of B names where it ran ("<server> · ${B_NAME}")`, where > 0, `${where} shown`);
