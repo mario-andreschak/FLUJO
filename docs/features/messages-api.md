@@ -49,7 +49,7 @@ Direct models and policies need **Allow direct model calls** (Settings > Model a
 - **Flows run their own tools themselves.** A `flow-` model offers the client's tools on every step, next to the tools its flow has. Only calls of the client's tools reach the client; the flow's own tool calls stay inside FLUJO.
 - **Every request stands alone.** Send the whole conversation in `messages`, as Anthropic clients already do.
 - **`tool_choice`.** `{"type": "none"}` offers no tools. Other values are ignored and the model decides.
-- **Anthropic server tools** such as `web_search`, `web_fetch`, `code_execution`, `bash`, `text_editor` and `computer` (any tool with a versioned `type`) are left out of the request.
+- **Tools Anthropic defines** (any tool with a versioned `type`) are left out of the request: the ones Anthropic runs, such as `web_search`, `web_fetch` and `code_execution`, and for now also the ones the client runs, such as `bash`, `text_editor`, `memory` and `computer` (#1980).
 - **Thinking.** `thinking` settings are ignored, thinking blocks in the history are skipped and no thinking blocks are sent back.
 - **Ignored fields.** `stop_sequences`, `top_k`, `cache_control`, `context_management`, `output_config`, `service_tier` and beta headers are accepted and ignored. Claude Code may warn that it does not recognise the model name; the warning is harmless.
 - An image or video model cannot use tools: a request that offers tools to one is refused with `invalid_request_error` and a message that says to use a chat model.
