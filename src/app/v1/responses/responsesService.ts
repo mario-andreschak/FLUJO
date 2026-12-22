@@ -1,16 +1,28 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { createLogger } from '@/utils/logger';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
 import { finishChatInputParsing, isChatIngressError, readChatJson, type ChatIngressPermit } from '@/utils/http/chatIngress';
 import { completionToResponse, type ChatCompletionBody } from '@/shared/openaiResponses/completionToResponse';
+import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
 import { translateResponsesRequest, type TranslatedResponsesRequest } from '@/shared/openaiResponses/requestToChat';
 import { toResponsesSse } from '@/shared/openaiResponses/sseStream';
-import { ResponsesStreamBuilder } from '@/shared/openaiResponses/streamBuilder';
-import { createResponseContext, ResponsesRequestError } from '@/shared/openaiResponses/wire';
-import { processChatCompletion } from '../chat/completions/chatCompletionService';
+import { ResponsesStreamBuilder, type ResponsesStreamOptions } from '@/shared/openaiResponses/streamBuilder';
+import { createResponseContext, ResponsesRequestError, type ResponseObject } from '@/shared/openaiResponses/wire';
+import { CONVERSATION_ID_HEADER, processChatCompletion } from '../chat/completions/chatCompletionService';
 import { beginExternalChatTurn, isExternalChatRequest, type ExternalChatTurn } from '../chat/completions/externalChatContinuity';
 import type { ChatCompletionRequest, ParsedChatCompletionRequest } from '../chat/completions/requestParser';
+import { fleetAgentCaller, fleetRunUsage, runFleetAgent, type FleetAnswer } from './fleetAgent';
+import {
+  answeredText,
+  continuedTurn,
+  findWaitingResponse,
+  forgetWaitingResponse,
+  inputItemsOf,
+  rememberWaitingResponse,
+  type WaitingResponse,
+} from './waitingResponses';
 
 const log = createLogger('app/v1/responses/service');
 
@@ -25,6 +37,8 @@ const STREAM_HEADERS = {
   'Cache-Control': 'no-cache',
   'Connection': 'keep-alive',
 };
+
+export const PREVIOUS_RESPONSE_GONE = 'FLUJO keeps a response only while it waits for your tool results. Send the whole conversation in input.';
 
 function errorResponse(status: number, code: string, message: string, param: string | null, type: string, headers: Record<string, string> = {}) {
   return NextResponse.json({ error: { message, type, code, param } }, { status, headers: { ...responsesCorsHeaders, ...headers } });
@@ -42,32 +56,108 @@ function parsedChatRequest(translated: TranslatedResponsesRequest): ParsedChatCo
   };
 }
 
-function runChat(parsed: ParsedChatCompletionRequest, ingress: ChatIngressPermit, externalTurn: ExternalChatTurn | undefined): Promise<Response> {
+/**
+ * Runs the request. A chat app's new turn joins the conversation its history matches; a continued response runs on
+ * from the whole conversation, which finds the run that waits for these tool results.
+ */
+function runChat(parsed: ParsedChatCompletionRequest, ingress: ChatIngressPermit, externalTurn: ExternalChatTurn | undefined, continues: boolean): Promise<Response> {
   const { flujo, conversation_id, requireApproval, flujodebug, personaTarget, ...completion } = parsed;
-  if (!externalTurn) {
-    return processChatCompletion(completion as ChatCompletionRequest, flujo, requireApproval, flujodebug, conversation_id, false, true, personaTarget, ingress);
+  const options = { callerTools: true };
+  if (!externalTurn || continues) {
+    return processChatCompletion(completion as ChatCompletionRequest, flujo, requireApproval, flujodebug, conversation_id, false, true, personaTarget,
+      ingress, externalTurn, undefined, options);
   }
   const request: ChatCompletionRequest = {
     ...completion,
     messages: externalTurn.messages,
     ...(externalTurn.conversationId ? { appendMessages: true } : {}),
   };
-  return processChatCompletion(request, flujo, requireApproval, flujodebug, externalTurn.conversationId, false, true, personaTarget, ingress, externalTurn);
+  return processChatCompletion(request, flujo, requireApproval, flujodebug, externalTurn.conversationId, false, true, personaTarget, ingress,
+    externalTurn, undefined, options);
 }
 
-async function toResponsesReply(chat: Response, translated: TranslatedResponsesRequest): Promise<Response> {
+/** How an answer is kept when it ends waiting for its caller, so the caller can continue it. */
+interface Keeping {
+  requestInput: readonly unknown[];
+  turn?: ExternalChatTurn;
+  answeredBefore: string;
+  fleet?: { peerId: string; openSteps?: readonly OpenFleetStep[]; answer: FleetAnswer; startedAt: number };
+}
+
+function keepIfWaiting(response: ResponseObject, openSteps: OpenFleetStep[], keeping: Keeping, conversationId: string | undefined): void {
+  const fleet = keeping.fleet;
+  const fleetConversation = fleet?.answer.mark.conversationId ?? response.conversation?.id;
+  const kept = rememberWaitingResponse({
+    response,
+    requestInput: keeping.requestInput,
+    ...(conversationId ?? fleetConversation ? { conversationId: conversationId ?? fleetConversation } : {}),
+    ...(fleet ? { fleet: { peerId: fleet.peerId, ...(fleetConversation ? { conversationId: fleetConversation } : {}), openSteps } } : {}),
+    ...(keeping.turn ? { turn: keeping.turn } : {}),
+    answeredBefore: keeping.answeredBefore,
+  });
+  const runEnded = response.status === 'completed' && (!fleet || response.flujo_fleet_agent?.status === 'completed');
+  if (!kept && runEnded && fleet && !fleet.answer.remembersTurn && keeping.turn && fleetConversation) {
+    const lastMessageId = FlowExecutor.conversationStates.get(fleetConversation)?.messages.at(-1)?.id;
+    void keeping.turn.remember(keeping.answeredBefore + answeredText(response), fleetConversation, lastMessageId);
+  }
+}
+
+function fleetUsageOf(fleet: NonNullable<Keeping['fleet']>): ReturnType<typeof fleetRunUsage> | undefined {
+  const conversationId = fleet.answer.mark.conversationId;
+  return conversationId ? fleetRunUsage(conversationId, fleet.startedAt) : undefined;
+}
+
+/** Reads a whole answer stream and gives its final Response. */
+async function finalResponseOf(stream: ReadableStream<Uint8Array>, settled: Promise<ResponseObject>): Promise<ResponseObject> {
+  const reader = stream.getReader();
+  for (let read = await reader.read(); !read.done; read = await reader.read()) { /* the builder keeps the response */ }
+  return settled;
+}
+
+async function toResponsesReply(chat: Response, translated: TranslatedResponsesRequest, keeping: Keeping, previousResponseId?: string): Promise<Response> {
   if (chat.status >= 400) {
     return new NextResponse(chat.body, { status: chat.status, headers: { ...Object.fromEntries(chat.headers.entries()), ...responsesCorsHeaders } });
   }
-  const context = createResponseContext(translated.chat.model, translated.echo);
+  const context = createResponseContext(translated.chat.model, translated.echo, previousResponseId);
   const bindings = translated.bindings;
-  if (translated.chat.stream) {
+  const conversationId = chat.headers.get(CONVERSATION_ID_HEADER) ?? undefined;
+  const fleet = keeping.fleet;
+  if (translated.chat.stream || fleet) {
     if (!chat.body) return errorResponse(502, 'empty_stream', 'The model produced no stream.', null, 'api_error');
-    const builder = new ResponsesStreamBuilder(context, bindings, translated.exposesClientTools);
-    return new NextResponse(toResponsesSse(chat.body, builder), { status: 200, headers: { ...STREAM_HEADERS, ...responsesCorsHeaders } });
+    let settle: (response: ResponseObject) => void = () => undefined;
+    const settled = new Promise<ResponseObject>(resolve => { settle = resolve; });
+    const options: ResponsesStreamOptions = {
+      ...(fleet ? { fleet: { mark: fleet.answer.mark, openSteps: fleet.openSteps, measure: () => fleetUsageOf(fleet) } } : {}),
+      onTerminal: (response, openSteps) => {
+        keepIfWaiting(response, openSteps, keeping, conversationId);
+        settle(response);
+      },
+    };
+    const builder = new ResponsesStreamBuilder(context, bindings, translated.exposesClientTools || Boolean(fleet), options);
+    const stream = toResponsesSse(chat.body, builder);
+    if (translated.chat.stream) return new NextResponse(stream, { status: 200, headers: { ...STREAM_HEADERS, ...responsesCorsHeaders } });
+    return NextResponse.json(await finalResponseOf(stream, settled), { headers: responsesCorsHeaders });
   }
   const completion = (await chat.json()) as ChatCompletionBody;
-  return NextResponse.json(completionToResponse(completion, context, bindings, translated.exposesClientTools), { headers: responsesCorsHeaders });
+  const response = completionToResponse(completion, context, bindings, translated.exposesClientTools);
+  keepIfWaiting(response, [], keeping, conversationId);
+  return NextResponse.json(response, { headers: responsesCorsHeaders });
+}
+
+type JsonObject = Record<string, unknown>;
+
+/**
+ * `previous_response_id`: the request continues a response FLUJO keeps because it waits for its caller. Its
+ * conversation so far comes first, then the new input. Instructions are not carried over, as in OpenAI's API.
+ */
+function continuing(body: JsonObject, peerId: string | null): { body: JsonObject; waiting?: WaitingResponse } {
+  const previous = body.previous_response_id;
+  if (previous === undefined || previous === null) return { body };
+  const waiting = typeof previous === 'string' ? findWaitingResponse(previous, { peerId }) : undefined;
+  if (!waiting) throw new ResponsesRequestError('previous_response_not_found', PREVIOUS_RESPONSE_GONE, 'previous_response_id');
+  forgetWaitingResponse(waiting.id);
+  const { previous_response_id: _continued, ...rest } = body;
+  return { body: { ...rest, input: [...waiting.input, ...inputItemsOf(body.input)] }, waiting };
 }
 
 export async function handleResponsesRequest(request: NextRequest, ingress: ChatIngressPermit): Promise<Response> {
@@ -84,7 +174,11 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
     if (typeof decoded.data !== 'object' || decoded.data === null || Array.isArray(decoded.data)) {
       return errorResponse(400, 'invalid_request', 'The request body must be a JSON object.', null, 'invalid_request_error');
     }
-    const translated = translateResponsesRequest(decoded.data as Record<string, unknown>);
+    const raw = decoded.data as JsonObject;
+    const metadata = (typeof raw.metadata === 'object' && raw.metadata !== null ? raw.metadata : {}) as Record<string, unknown>;
+    const fleetPeer = await fleetAgentCaller(request, metadata.fleetAgent === 'true');
+    const { body, waiting } = continuing(raw, fleetPeer);
+    const translated = translateResponsesRequest(body);
     finishChatInputParsing(ingress, decoded.characters, decoded.values, decoded.rawBytes);
     log.info('Handling responses request', {
       modelCharacters: translated.chat.model.length,
@@ -92,13 +186,40 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
       stream: translated.chat.stream,
       toolCount: translated.chat.tools?.length ?? 0,
       ignoredTools: translated.ignoredTools,
+      continues: Boolean(waiting),
+      fleet: Boolean(fleetPeer),
     });
+    const requestInput = inputItemsOf(body.input);
+    const answeredBefore = waiting?.answered ?? '';
+    const previousResponseId = waiting?.id;
+
+    if (fleetPeer) {
+      const startedAt = Date.now();
+      const answer = await runFleetAgent({
+        chat: translated.chat as ChatCompletionRequest,
+        peerId: fleetPeer,
+        ingress,
+        requireApproval: metadata.requireApproval === 'true' ? true : metadata.requireApproval === 'false' ? false : undefined,
+        ...(waiting ? { waiting } : {}),
+        approvals: translated.approvalResponses,
+      });
+      if (answer instanceof Response) return new NextResponse(answer.body, { status: answer.status, headers: { ...Object.fromEntries(answer.headers.entries()), ...responsesCorsHeaders } });
+      return await toResponsesReply(answer.chat, translated, {
+        requestInput, answeredBefore, ...(answer.turn ? { turn: answer.turn } : {}),
+        fleet: { peerId: fleetPeer, ...(waiting?.fleet ? { openSteps: waiting.fleet.openSteps } : {}), answer, startedAt },
+      }, previousResponseId);
+    }
+    if (translated.approvalResponses.length) {
+      throw new ResponsesRequestError('unsupported_input_item', 'mcp_approval_response answers an approval FLUJO asked a linked machine for; this request has none to answer.', 'input');
+    }
 
     const parsed = parsedChatRequest(translated);
-    externalTurn = isExternalChatRequest(request.method, parsed) ? await beginExternalChatTurn(parsed) : undefined;
-    const chat = await runChat(parsed, ingress, externalTurn);
+    externalTurn = waiting ? continuedTurn(waiting)
+      : isExternalChatRequest(request.method, parsed) ? await beginExternalChatTurn(parsed) : undefined;
+    const chat = await runChat(parsed, ingress, externalTurn, Boolean(waiting));
     if (chat.status >= 400) await externalTurn?.release();
-    return await toResponsesReply(chat, translated);
+    const turn = waiting ? waiting.turn : externalTurn;
+    return await toResponsesReply(chat, translated, { requestInput, answeredBefore, ...(turn ? { turn } : {}) }, previousResponseId);
   } catch (error) {
     await externalTurn?.release();
     if (error instanceof ConversationLogReadPressureError) throw error;

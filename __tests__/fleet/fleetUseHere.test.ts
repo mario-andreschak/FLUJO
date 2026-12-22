@@ -60,7 +60,7 @@ import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { findOffered, makeUsableHere, validateUseRequest } from '@/backend/services/fleet/use';
-import { POST as chatRelay } from '@/app/api/fleet/machines/[machineId]/v1/chat/completions/route';
+import { POST as responsesRelay } from '@/app/api/fleet/machines/[machineId]/v1/responses/route';
 import { GET as modelsRelay } from '@/app/api/fleet/machines/[machineId]/v1/models/route';
 import { POST as mcpRelay } from '@/app/api/fleet/machines/[machineId]/mcp/[server]/route';
 import { POST as useRoute } from '@/app/api/fleet/machines/[machineId]/use/route';
@@ -157,7 +157,7 @@ describe('makeUsableHere', () => {
     expect(first.ApiKey).not.toBe(second.ApiKey);
 
     jest.mocked(fleetFetch).mockImplementation(async () => new Response('{}', { headers: { 'content-type': 'application/json' } }));
-    const ask = (key: unknown, machineId: string) => chatRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId }));
+    const ask = (key: unknown, machineId: string) => responsesRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId }));
     expect((await ask(first.ApiKey, OTHER)).status).toBe(403);
     expect((await ask(second.ApiKey, MACHINE)).status).toBe(403);
     expect((await ask(first.ApiKey, MACHINE)).status).toBe(200);
@@ -227,20 +227,20 @@ describe('relays', () => {
     jest.mocked(fleetFetch).mockResolvedValue(new Response(upstream, {
       status: 200, headers: { 'content-type': 'text/event-stream', 'set-cookie': 'secret=1', 'cache-control': 'no-cache' },
     }));
-    const body = JSON.stringify({ model: 'flow-Writer', stream: true, messages: [{ role: 'user', content: 'hi' }] });
-    const response = await chatRelay(new Request('http://x/v1/chat/completions', {
+    const body = JSON.stringify({ model: 'flow-Writer', stream: true, input: 'hi' });
+    const response = await responsesRelay(new Request('http://x/v1/responses', {
       method: 'POST', body, headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', cookie: 'mine=1' },
     }), params({ machineId: MACHINE }));
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('text/event-stream');
     expect(response.headers.get('set-cookie')).toBeNull();
     const [machineId, path, init] = jest.mocked(fleetFetch).mock.calls[0];
-    expect([machineId, path]).toEqual([MACHINE, '/v1/chat/completions']);
+    expect([machineId, path]).toEqual([MACHINE, '/v1/responses']);
     expect(new TextDecoder().decode(init!.body as Uint8Array)).toBe(body);
     expect(init!.headers).toEqual({ 'content-type': 'application/json' });
 
     const reader = response.body!.getReader();
-    push('data: {"choices":[{"delta":{"content":"Hel"}}]}\n\n');
+    push('event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Hel"}\n\n');
     expect(new TextDecoder().decode((await reader.read()).value)).toContain('Hel');
     push('data: [DONE]\n\n');
     push(null);
@@ -261,7 +261,7 @@ describe('relays', () => {
   it('passes the other side\'s failure through in its own words', async () => {
     const key = await token();
     jest.mocked(fleetFetch).mockRejectedValue(FleetError.of('PEER_UNREACHABLE', 'GPU Box is not reachable.', { detail: 'connect ECONNREFUSED' }));
-    const response = await chatRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId: MACHINE }));
+    const response = await responsesRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId: MACHINE }));
     expect(response.status).toBe(502);
     expect((await response.json()).error.message).toContain('connect ECONNREFUSED');
   });
@@ -288,7 +288,7 @@ describe('relays', () => {
 });
 
 describe('relay keys', () => {
-  const chat = (key: string) => chatRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId: MACHINE }));
+  const chat = (key: string) => responsesRelay(new Request('http://x', { method: 'POST', body: '{}', headers: { authorization: `Bearer ${key}` } }), params({ machineId: MACHINE }));
   const modelKey = () => store.models[0].ApiKey as string;
   const serverKey = () => ((store.servers[0].headers as Record<string, { value: string }>).Authorization).value.replace(/^Bearer /, '');
 

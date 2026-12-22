@@ -24,7 +24,8 @@ import { proxy } from '@/proxy';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { POST as modeRoute } from '@/app/api/accounts/mode/route';
 import { GET as modelsRelay } from '@/app/api/fleet/machines/[machineId]/v1/models/route';
-import { POST as chatRelay } from '@/app/api/fleet/machines/[machineId]/v1/chat/completions/route';
+import { POST as responsesRelay } from '@/app/api/fleet/machines/[machineId]/v1/responses/route';
+import { POST as cancelRelay } from '@/app/api/fleet/machines/[machineId]/v1/responses/[responseId]/cancel/route';
 import { POST as mcpRelay } from '@/app/api/fleet/machines/[machineId]/mcp/[server]/route';
 import { fleetFetch } from '@/backend/services/fleet/client';
 import { checkFleetRelayRequest, forgetRelayTokens, withNewRelayToken } from '@/backend/services/fleet/relayTokens';
@@ -37,7 +38,8 @@ const MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
 const OTHER = 'm_zyxwvutsrqponmlkjihgfedcba';
 const RELAYS = [
   ['GET', `/api/fleet/machines/${MACHINE}/v1/models`],
-  ['POST', `/api/fleet/machines/${MACHINE}/v1/chat/completions`],
+  ['POST', `/api/fleet/machines/${MACHINE}/v1/responses`],
+  ['POST', `/api/fleet/machines/${MACHINE}/v1/responses/resp_abc123/cancel`],
   ['POST', `/api/fleet/machines/${MACHINE}/mcp/github`],
 ] as const;
 
@@ -56,7 +58,8 @@ const params = (value: Record<string, string>) => ({ params: Promise.resolve(val
 
 async function routeFor(method: string, route: string, request: Request): Promise<Response> {
   if (route.endsWith('/v1/models')) return modelsRelay(request, params({ machineId: MACHINE }) as never);
-  if (route.endsWith('/v1/chat/completions')) return chatRelay(request, params({ machineId: MACHINE }) as never);
+  if (route.endsWith('/v1/responses')) return responsesRelay(request, params({ machineId: MACHINE }) as never);
+  if (route.endsWith('/cancel')) return cancelRelay(request, params({ machineId: MACHINE, responseId: 'resp_abc123' }) as never);
   return mcpRelay(request, params({ machineId: MACHINE, server: 'github' }) as never);
 }
 
@@ -121,7 +124,7 @@ describe.each([
     expect(passed(await proxy(relayRequest(method, route, bearer(tokenFor(route)))))).toBe(true);
     const answer = await routeFor(method, route, relayRequest(method, route, bearer(tokenFor(route))));
     expect(answer.status).toBe(200);
-    expect(jest.mocked(fleetFetch)).toHaveBeenCalledWith(MACHINE, expect.stringMatching(/^\/(v1\/models|v1\/chat\/completions|mcp-proxy\/github)$/), expect.anything());
+    expect(jest.mocked(fleetFetch)).toHaveBeenCalledWith(MACHINE, expect.stringMatching(/^\/(v1\/models|v1\/responses|v1\/responses\/resp_abc123\/cancel|mcp-proxy\/github)$/), expect.anything());
   }, 30_000);
 
   it.each(RELAYS)('%s %s is refused without a valid relay token', async (method, route) => {

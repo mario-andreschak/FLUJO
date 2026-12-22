@@ -1,3 +1,6 @@
+import type { FleetAgentMark, FleetAgentStatus, FleetAgentStep } from '@/shared/fleetModels';
+import type { ModelContextUsage } from '@/shared/types/model/contextUsage';
+import { FleetStepItems, type FleetApprovalCall, type OpenFleetStep } from './fleetSteps';
 import { messageItem, toolCallItem, type ToolCallOutputItem } from './outputItems';
 import { customToolInput, type ToolBindings } from './toolBindings';
 import {
@@ -8,7 +11,10 @@ import {
   type MessageOutputItem,
   type ResponseContext,
   type ResponseFailure,
+  type ResponseFleetAgent,
+  type ResponseObject,
   type ResponseOutputItem,
+  type ResponseStatus,
 } from './wire';
 
 export interface ChatStreamChunk {
@@ -21,6 +27,26 @@ export interface ChatStreamChunk {
   }>;
   usage?: ChatUsage | null;
   error?: { message?: string; code?: string; type?: string };
+  /** A Fleet run (#1954): the mark of the machine that runs it, its tool steps, approvals and how it stands. */
+  flujo_fleet_agent?: FleetAgentMark;
+  flujo_step?: FleetAgentStep;
+  flujo_approval?: { calls?: FleetApprovalCall[] };
+  flujo_status?: FleetAgentStatus;
+}
+
+export interface ResponsesStreamOptions {
+  /**
+   * The answer runs a model as this machine's agent for a linked machine (#1954): its tool steps become `mcp_call`
+   * items, its approvals `mcp_approval_request` items, and every Response carries `flujo_fleet_agent`.
+   */
+  fleet?: {
+    mark?: FleetAgentMark;
+    openSteps?: readonly OpenFleetStep[];
+    /** What the run used while this response lasted, read when it ends (a run's chunks carry no usage). */
+    measure?: () => { usage?: ChatUsage; contextUsage?: ModelContextUsage } | undefined;
+  };
+  /** Called once with the final Response, and the Fleet steps still without a result, when the stream ends. */
+  onTerminal?(response: ResponseObject, openSteps: OpenFleetStep[]): void;
 }
 
 export interface ResponsesEvent {
@@ -45,6 +71,16 @@ interface ToolSlot {
 
 const STREAM_ENDED_EARLY: ResponseFailure = { code: 'server_error', message: 'The model stream ended before it finished.' };
 
+/** How a Fleet run that stands at this status ends its response. */
+const FLEET_ENDS: Record<FleetAgentStatus, { status: 'completed' | 'incomplete' | 'failed'; incompleteReason?: string }> = {
+  completed: { status: 'completed' },
+  awaiting_caller_tools: { status: 'completed' },
+  awaiting_tool_approval: { status: 'completed' },
+  paused: { status: 'incomplete', incompleteReason: 'paused' },
+  stopped: { status: 'incomplete', incompleteReason: 'stopped' },
+  error: { status: 'failed' },
+};
+
 export class ResponsesStreamBuilder {
   private sequence = 0;
   private readonly output: ResponseOutputItem[] = [];
@@ -53,19 +89,35 @@ export class ResponsesStreamBuilder {
   private finishReason: string | null = null;
   private usage: ChatUsage | null = null;
   private terminated = false;
+  private readonly fleetSteps: FleetStepItems | undefined;
+  private fleetMark: FleetAgentMark | undefined;
+  private fleetStatus: FleetAgentStatus | undefined;
+  private fleetContext: ModelContextUsage | undefined;
+  private failure: ResponseFailure | undefined;
+  private pending: ResponsesEvent[] = [];
 
   constructor(
     private readonly context: ResponseContext,
     private readonly bindings: ToolBindings,
     private readonly exposeToolCalls: boolean,
-  ) {}
+    private readonly options: ResponsesStreamOptions = {},
+  ) {
+    if (options.fleet) {
+      this.fleetMark = options.fleet.mark;
+      this.fleetSteps = new FleetStepItems({
+        emit: (event, data) => this.pending.push(this.emit(event, data)),
+        add: item => this.output.push(item) - 1,
+        replace: (outputIndex, item) => { this.output[outputIndex] = item; },
+      }, options.fleet.openSteps);
+    }
+  }
 
   get isTerminal(): boolean {
     return this.terminated;
   }
 
   begin(): ResponsesEvent[] {
-    const response = buildResponse(this.context, 'in_progress', []);
+    const response = this.response('in_progress');
     return [this.emit('response.created', { response }), this.emit('response.in_progress', { response })];
   }
 
@@ -74,48 +126,83 @@ export class ResponsesStreamBuilder {
     if (chunk.error) return this.fail({ code: chunk.error.code ?? 'server_error', message: chunk.error.message ?? 'The model reported an error.' });
     if (chunk.usage) this.usage = chunk.usage;
     const events: ResponsesEvent[] = [];
+    if (this.fleetSteps && chunk.flujo_fleet_agent && typeof chunk.flujo_fleet_agent === 'object') {
+      this.fleetMark = { ...this.fleetMark, ...chunk.flujo_fleet_agent };
+    }
     const choice = chunk.choices?.[0];
     const content = choice?.delta?.content;
     if (typeof content === 'string' && content.length > 0) this.appendText(content, events);
     if (this.exposeToolCalls) for (const part of choice?.delta?.tool_calls ?? []) this.appendToolPart(part, events);
+    if (this.fleetSteps) this.acceptFleet(chunk, events);
     if (choice?.finish_reason) this.finishReason ??= choice.finish_reason;
     return events;
   }
 
+  private acceptFleet(chunk: ChatStreamChunk, events: ResponsesEvent[]): void {
+    const steps = this.fleetSteps!;
+    if (chunk.flujo_step && typeof chunk.flujo_step === 'object') {
+      this.closeText(events);
+      this.closeTools(events);
+      steps.accept(chunk.flujo_step);
+    }
+    if (Array.isArray(chunk.flujo_approval?.calls)) {
+      this.closeText(events);
+      steps.askApproval(chunk.flujo_approval.calls);
+    }
+    if (typeof chunk.flujo_status === 'string') this.fleetStatus = chunk.flujo_status;
+    events.push(...this.pending);
+    this.pending = [];
+  }
+
   finish(): ResponsesEvent[] {
     if (this.terminated) return [];
-    if (this.finishReason === null) return this.fail(STREAM_ENDED_EARLY);
-    const events: ResponsesEvent[] = [];
-    this.closeText(events);
-    this.closeTools(events);
-    this.terminated = true;
-    const usage = usageFromChat(this.usage);
-    if (this.finishReason === 'error') {
-      events.push(this.emit('response.failed', {
-        response: buildResponse(this.context, 'failed', this.output, {
-          usage, failure: { code: 'server_error', message: 'The model reported an error before it finished.' },
-        }),
-      }));
-    } else if (this.finishReason === 'length') {
-      events.push(this.emit('response.incomplete', {
-        response: buildResponse(this.context, 'incomplete', this.output, { usage, incompleteReason: 'max_output_tokens' }),
-      }));
-    } else {
-      events.push(this.emit('response.completed', { response: buildResponse(this.context, 'completed', this.output, { usage }) }));
+    if (this.finishReason === null && !this.fleetStatus) return this.fail(STREAM_ENDED_EARLY);
+    const fleetEnd = this.fleetStatus ? FLEET_ENDS[this.fleetStatus] : undefined;
+    if (this.finishReason === 'error' && !fleetEnd) {
+      return this.end('failed', { code: 'server_error', message: 'The model reported an error before it finished.' });
     }
-    return events;
+    if (fleetEnd?.status === 'failed') {
+      return this.end('failed', { code: 'server_error', message: 'The run on this machine stopped with an error before it answered.' });
+    }
+    if (fleetEnd) return this.end(fleetEnd.status, undefined, fleetEnd.incompleteReason);
+    return this.finishReason === 'length' ? this.end('incomplete', undefined, 'max_output_tokens') : this.end('completed');
   }
 
   fail(failure: ResponseFailure): ResponsesEvent[] {
     if (this.terminated) return [];
+    if (this.fleetSteps) this.fleetStatus = 'error';
+    return this.end('failed', failure);
+  }
+
+  private end(status: Exclude<ResponseStatus, 'in_progress' | 'cancelled'>, failure?: ResponseFailure, incompleteReason?: string): ResponsesEvent[] {
     const events: ResponsesEvent[] = [];
     this.closeText(events);
     this.closeTools(events);
+    const openSteps = this.fleetSteps?.closeOpen() ?? [];
+    const measured = this.options.fleet?.measure?.();
+    if (!this.usage && measured?.usage) this.usage = measured.usage;
+    if (measured?.contextUsage) this.fleetContext = measured.contextUsage;
+    events.push(...this.pending);
+    this.pending = [];
     this.terminated = true;
-    events.push(this.emit('response.failed', {
-      response: buildResponse(this.context, 'failed', this.output, { usage: usageFromChat(this.usage), failure }),
-    }));
+    if (failure) this.failure = failure;
+    const response = this.response(status, { usage: usageFromChat(this.usage), failure: this.failure, incompleteReason });
+    events.push(this.emit(`response.${status}`, { response }));
+    this.options.onTerminal?.(response, openSteps);
     return events;
+  }
+
+  private response(status: ResponseStatus, details: Parameters<typeof buildResponse>[3] = {}): ResponseObject {
+    return buildResponse(this.context, status, this.output, { ...details, ...this.fleetAgent() });
+  }
+
+  private fleetAgent(): { fleetAgent?: ResponseFleetAgent } {
+    if (!this.fleetSteps || (!this.fleetMark && !this.fleetStatus)) return {};
+    return { fleetAgent: {
+      ...this.fleetMark,
+      ...(this.fleetStatus ? { status: this.fleetStatus } : {}),
+      ...(this.fleetContext ? { contextUsage: this.fleetContext } : {}),
+    } };
   }
 
   private emit(event: string, data: Record<string, unknown>): ResponsesEvent {

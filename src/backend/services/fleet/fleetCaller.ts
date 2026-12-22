@@ -4,7 +4,7 @@ import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServer
 
 /**
  * Work a linked machine set going on this FLUJO (#1894): a call it made through the fleet link and everything that
- * call starts here, such as an agent run behind `/v1/chat/completions` or a team member's turn. While such work
+ * call starts here, such as an agent run a Fleet model asked for or a team member's turn. While such work
  * runs, the FLUJO tool server's fleet tools are refused: they act with this machine's own links, and a linked
  * machine must never reach this machine's other machines through it.
  *

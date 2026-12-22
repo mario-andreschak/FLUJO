@@ -25,12 +25,25 @@ export interface TranslatedResponsesRequest {
   };
   bindings: ToolBindings;
   echo: ResponseEcho;
+  /**
+   * The answer may carry the caller's tool calls: a model's, and a flow's when the caller offered tools (a flow run
+   * with caller tools hands out only their calls, never its own steps).
+   */
   exposesClientTools: boolean;
   ignoredTools: string[];
+  /** The person's answers to the approvals a Fleet run here asked for (`mcp_approval_response` items, #1954). */
+  approvalResponses: ApprovalResponse[];
+}
+
+export interface ApprovalResponse {
+  approvalRequestId: string;
+  approve: boolean;
+  reason?: string;
 }
 
 const SKIPPED_HISTORY_ITEMS = new Set([
   'reasoning', 'compaction', 'tool_search_call', 'web_search_call', 'file_search_call', 'image_generation_call', 'code_interpreter_call',
+  'mcp_call', 'mcp_list_tools', 'mcp_approval_request',
 ]);
 const HOSTED_TOOL_TYPES = new Set([
   'web_search', 'web_search_preview', 'web_search_2025_08_26', 'file_search', 'code_interpreter', 'image_generation',
@@ -169,13 +182,26 @@ function appendMessage(messages: ChatMessage[], item: JsonObject, param: string)
   }
 }
 
+function approvalResponseOf(item: JsonObject, param: string): ApprovalResponse {
+  const approvalRequestId = text(item.approval_request_id);
+  if (!approvalRequestId) throw invalid(`${param}.approval_request_id`, 'An mcp_approval_response needs an approval_request_id.');
+  if (typeof item.approve !== 'boolean') throw invalid(`${param}.approve`, 'An mcp_approval_response needs approve: true or false.');
+  const reason = text(item.reason);
+  return { approvalRequestId, approve: item.approve, ...(reason ? { reason } : {}) };
+}
+
 function appendInputItem(
-  messages: ChatMessage[], pending: ToolImages, item: unknown, bindings: ToolBindings, sink: ToolSink | undefined, param: string,
+  messages: ChatMessage[], pending: ToolImages, item: unknown, bindings: ToolBindings, sink: ToolSink | undefined,
+  approvals: ApprovalResponse[], param: string,
 ): void {
   if (!isObject(item)) throw invalid(param, 'Each input item must be an object.');
   const type = text(item.type) ?? (item.role === undefined ? undefined : 'message');
   if (type === 'function_call_output' || type === 'custom_tool_call_output') {
     appendToolResult(messages, pending, callIdOf(item, param), item.output, param);
+    return;
+  }
+  if (type === 'mcp_approval_response') {
+    approvals.push(approvalResponseOf(item, param));
     return;
   }
   if (type && SKIPPED_HISTORY_ITEMS.has(type)) return;
@@ -196,7 +222,7 @@ function appendInputItem(
       return;
     default:
       throw new ResponsesRequestError('unsupported_input_item',
-        `Input item type "${type ?? 'unknown'}" is not supported. FLUJO accepts messages, function calls, custom tool calls and their outputs.`, param);
+        `Input item type "${type ?? 'unknown'}" is not supported. FLUJO accepts messages, function calls, custom tool calls, their outputs and mcp_approval_response.`, param);
   }
 }
 
@@ -296,11 +322,6 @@ function echoOf(body: JsonObject, instructions: string | undefined): ResponseEch
 export function translateResponsesRequest(body: JsonObject): TranslatedResponsesRequest {
   const model = text(body.model)?.trim();
   if (!model) throw invalid('model', 'model is required. Use flow-<name>, model-<name> or policy/<name>, as listed by GET /v1/models.');
-  if (body.previous_response_id !== undefined && body.previous_response_id !== null) {
-    throw new ResponsesRequestError('previous_response_id_not_supported',
-      'FLUJO answers each Responses request on its own and keeps no response to continue from. Send the whole conversation in input.',
-      'previous_response_id');
-  }
   const instructions = text(body.instructions);
   if (body.instructions !== undefined && body.instructions !== null && instructions === undefined) {
     throw invalid('instructions', 'instructions must be a string.');
@@ -317,15 +338,16 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
   if (sink) convertTools(body.tools, bindings, sink, 'tools');
 
   const messages: ChatMessage[] = [];
+  const approvalResponses: ApprovalResponse[] = [];
   if (instructions) messages.push({ role: 'system', content: instructions });
   if (typeof body.input === 'string') {
     messages.push({ role: 'user', content: body.input });
   } else if (Array.isArray(body.input)) {
     const pending: ToolImages = { parts: [] };
-    body.input.forEach((item, index) => appendInputItem(messages, pending, item, bindings, sink, `input[${index}]`));
+    body.input.forEach((item, index) => appendInputItem(messages, pending, item, bindings, sink, approvalResponses, `input[${index}]`));
     flushToolImages(messages, pending);
   }
-  if (messages.length === 0) throw invalid('input', 'input produced no messages.');
+  if (messages.length === 0 && approvalResponses.length === 0) throw invalid('input', 'input produced no messages.');
 
   const temperature = finiteNumber(body.temperature);
   const topP = finiteNumber(body.top_p);
@@ -344,7 +366,8 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
     },
     bindings,
     echo: echoOf(body, instructions),
-    exposesClientTools: model.startsWith('model-') || model.startsWith('policy/'),
+    exposesClientTools: model.startsWith('model-') || model.startsWith('policy/') || converted.tools.length > 0,
     ignoredTools: converted.ignored,
+    approvalResponses,
   };
 }

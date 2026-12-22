@@ -84,8 +84,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/fleet/machines/[machineId]/teams/[teamId]': 'admin', // a team on another machine (#1890)
   '/api/fleet/machines/[machineId]/teams/[teamId]/events': 'admin', // the board history of a team on another machine (#1894)
   '/api/fleet/machines/[machineId]/use': 'admin', // makes another machine's model or tool server usable here (#1884)
-  '/api/fleet/machines/[machineId]/v1/chat/completions': 'protocol', // model relay; checks its own relay token (#1884)
   '/api/fleet/machines/[machineId]/v1/models': 'protocol', // model relay; checks its own relay token (#1884)
+  '/api/fleet/machines/[machineId]/v1/responses': 'protocol', // model relay; checks its own relay token (#1954)
+  '/api/fleet/machines/[machineId]/v1/responses/[responseId]/cancel': 'protocol', // model relay; checks its own relay token (#1954)
   '/api/fleet/offers': 'protocol', // what this machine offers, for a linked machine with "read" (#1884)
   '/api/fleet/protocol/card': 'protocol', // public self-signed card
   '/api/fleet/protocol/inbox': 'protocol', // fleet signature
@@ -289,6 +290,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/messages/count_tokens': 'workspace',
   '/v1/models': 'workspace',
   '/v1/responses': 'workspace',
+  '/v1/responses/[responseId]/cancel': 'workspace',
   '/v1/persona-drafts': 'workspace',
   '/v1/persona-drafts/[draftId]': 'workspace',
   '/v1/personas': 'workspace',

@@ -1,7 +1,8 @@
 /**
  * Fleet models (#1954): a model or agent of another machine that "Use here" made usable on this FLUJO. It runs on
- * that machine as that machine's agent, with that machine's tools, in a conversation kept there; this FLUJO sends
- * the chat and shows the answer. Shared by the model store, the Fleet adapter, the machine that answers and the UI.
+ * that machine as that machine's agent, with that machine's tools and the tools this chat offers, in a conversation
+ * kept there; this FLUJO sends the chat over the Responses API and shows the answer. Shared by the model store, the
+ * Fleet adapter, the machine that answers and the UI.
  */
 import type { Model } from '@/shared/types/model';
 
@@ -11,7 +12,7 @@ export interface FleetModelOrigin {
   machineId: string;
   /** The model's or agent's name on that machine. */
   offered: string;
-  /** The id that machine's `/v1/chat/completions` answers to (`model-<name>`, `policy/<name>` or `flow-<name>`). */
+  /** The id that machine's `/v1/responses` answers to (`model-<name>`, `policy/<name>` or `flow-<name>`). */
   callAs: string;
   kind: 'model' | 'agent';
   /** The name FLUJO gave the model last; while the model still has it, it follows renames of the machine. */
@@ -145,6 +146,15 @@ export function followedFleetModelName(model: Pick<Model, 'displayName' | 'fleet
 
 /** `metadata.fleetAgent: "true"`: run this model as the answering machine's agent, with its tools. */
 export const FLEET_AGENT_METADATA = 'fleetAgent';
+
+/** The first FLUJO version whose machines run the tools a Fleet model's caller offers. */
+export const FLEET_CALLER_TOOLS_SINCE = '3.51.2';
+
+/**
+ * What FLUJO 3.50.0 up to the version before `FLEET_CALLER_TOOLS_SINCE` answered on `/v1/responses` when a request
+ * offered tools to a model that runs its own tool loop. The asking machine reads it as "update that machine".
+ */
+export const OLDER_MACHINE_TOOL_REFUSAL = 'tools_not_supported_for_this_model';
 
 /** Why the answering machine ran the model without its tools. */
 export type FleetToolsOff = 'quick-chat-off' | 'no-tools-connection';

@@ -129,7 +129,7 @@ describe('POST /v1/responses', () => {
 
   it('rejects requests it cannot represent with a 400 that names the problem', async () => {
     const cases: Array<[Record<string, unknown>, string]> = [
-      [{ model: 'model-Test', input: 'x', previous_response_id: 'resp_1' }, 'previous_response_id_not_supported'],
+      [{ model: 'model-Test', input: 'x', previous_response_id: 'resp_1' }, 'previous_response_not_found'],
       [{ model: 'model-Test', input: [{ type: 'mystery' }] }, 'unsupported_input_item'],
       [{ input: 'x' }, 'invalid_request'],
     ];
