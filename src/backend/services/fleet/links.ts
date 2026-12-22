@@ -1,11 +1,13 @@
 import {
-  FLEET_SCOPES, OWN_DEVICE_SCOPES, type FleetInvite, type FleetLinkPreview, type FleetLinkRecord, type FleetLinkRequest, type FleetPairRequest,
-  type FleetPairResponse, type FleetProblem, type FleetScope,
+  FLEET_SCOPES, OWN_DEVICE_SCOPES, type FleetIntroducer, type FleetInvite, type FleetLinkPreview, type FleetLinkRecord, type FleetLinkRequest,
+  type FleetPairRequest, type FleetPairResponse, type FleetProblem, type FleetScope,
 } from '@/shared/types/fleet';
+import { createLogger } from '@/utils/logger';
 import { FleetError, problemFrom } from './errors';
-import { canonicalJson, sameText } from './encoding';
+import { canonicalJson, sameText, sha256Hex } from './encoding';
 import { recordFleetEvent } from './events';
 import { fingerprint, getThisMachine, isMachineId, isValidCard } from './identity';
+import { clearLinkRemoved, markLinkRemoved, takeIntroductionInvite } from './introductionStore';
 import { acceptInviteProof, createInvite as createInviteCode, pairProof, parseInviteLink, registerJoinInvite } from './invites';
 import { mutateLinks, readAllLinks } from './linkStore';
 import { forgetRelayTokens } from './relayTokens';
@@ -13,6 +15,7 @@ import { CARD_PATH, PAIR_PATH, problemInBody, UNLINK_PATH } from './wire';
 
 /** Owner: #1883 (fleet core). The link store and pairing; these signatures are the contract other parts build on. */
 
+const log = createLogger('backend/services/fleet/links');
 const PAIR_TIMEOUT_MS = 20_000;
 const PREVIEW_TIMEOUT_MS = 15_000;
 const UNLINK_NOTICE_TIMEOUT_MS = 8_000;
@@ -64,7 +67,9 @@ export async function getLink(machineId: string, options: { includeRevoked?: boo
   return link && (!link.revokedAt || options.includeRevoked) ? link : null;
 }
 
-export async function createInvite(options: { address?: string; ttlMinutes?: number; scopes?: FleetScope[] } = {}): Promise<FleetInvite> {
+export async function createInvite(
+  options: { address?: string; ttlMinutes?: number; scopes?: FleetScope[]; introduction?: boolean } = {},
+): Promise<FleetInvite> {
   return createInviteCode(options);
 }
 
@@ -75,12 +80,26 @@ function upsert(links: FleetLinkRecord[], next: FleetLinkRecord): FleetLinkRecor
   return [...kept, next];
 }
 
+/**
+ * Who introduced a link that is made again while it still exists (two FLUJOs introduced the same two machines at the
+ * same moment): the one with the lower machine id, so both machines name the same introducer and its "forget" works
+ * on both. A link the person made by hand stays the person's own.
+ */
+function keptIntroducer(previous: FleetLinkRecord | undefined, offered: FleetIntroducer | undefined): FleetIntroducer | undefined {
+  if (!offered || !previous || previous.revokedAt) return offered;
+  if (!previous.introducedBy) return undefined;
+  return previous.introducedBy.machineId <= offered.machineId ? previous.introducedBy : offered;
+}
+
 async function storeLink(next: Omit<FleetLinkRecord, 'pairedAt'>): Promise<FleetLinkRecord> {
-  return mutateLinks(links => {
+  const link = await mutateLinks(links => {
     const previous = links.find(link => link.machineId === next.machineId);
+    const { introducedBy: offered, ...fields } = next;
+    const introducedBy = keptIntroducer(previous, offered);
     const record: FleetLinkRecord = {
-      ...next,
+      ...fields,
       pairedAt: new Date().toISOString(),
+      ...(introducedBy ? { introducedBy } : {}),
       ...(previous?.loginHomes && !next.loginHomes ? { loginHomes: previous.loginHomes } : {}),
       ...(previous?.managed && !next.managed ? { managed: previous.managed } : {}),
       ...(previous?.localName && !next.localName ? { localName: previous.localName } : {}),
@@ -88,6 +107,8 @@ async function storeLink(next: Omit<FleetLinkRecord, 'pairedAt'>): Promise<Fleet
     delete record.revokedAt;
     return { links: upsert(links, record), result: record };
   });
+  if (!link.introducedBy) await clearLinkRemoved(link.machineId).catch(error => log.warn(`Could not note that ${link.machineId} was linked by hand`, error));
+  return link;
 }
 
 function errorWords(error: unknown): string {
@@ -145,11 +166,17 @@ export function servedByNobody(status: number, body: string): boolean {
   return status === 404 && body.trim() === '';
 }
 
+/** How a linked machine is named in an event: with the FLUJO that introduced it, when one did. */
+function linkedText(link: FleetLinkRecord): string {
+  return link.introducedBy ? `Linked with ${linkName(link)}, introduced by ${link.introducedBy.name}` : `Linked with ${linkName(link)}`;
+}
+
 /**
  * Links this machine with the one that created `request.invite`: calls its `POST /api/fleet/protocol/pair` with this
  * machine's card and a proof of the invite code, checks the other side's proof and card, and stores the link.
+ * `introducedBy` is set only by an introduction (introductions.ts), never from the page.
  */
-export async function linkWithInvite(request: FleetLinkRequest & { managed?: FleetLinkRecord['managed'] }): Promise<FleetLinkRecord> {
+export async function linkWithInvite(request: FleetLinkRequest & { managed?: FleetLinkRecord['managed']; introducedBy?: FleetIntroducer }): Promise<FleetLinkRecord> {
   const invite = parseInviteLink(request.invite);
   const me = await getThisMachine();
   if (invite.machineId === me.card.machineId) {
@@ -222,8 +249,9 @@ export async function linkWithInvite(request: FleetLinkRequest & { managed?: Fle
     ...(invite.address ? { address: invite.address } : {}),
     ...(request.managed ? { managed: request.managed } : {}),
     ...(request.name?.trim() ? { localName: request.name.trim().slice(0, 64) } : {}),
+    ...(request.introducedBy ? { introducedBy: request.introducedBy } : {}),
   });
-  recordFleetEvent({ kind: 'machine.linked', machineId: link.machineId, text: `Linked with ${linkName(link)}` });
+  recordFleetEvent({ kind: 'machine.linked', machineId: link.machineId, text: linkedText(link) });
   return link;
 }
 
@@ -251,11 +279,23 @@ export async function acceptPairRequest(value: unknown): Promise<FleetPairRespon
   const cardJson = canonicalJson(card);
   await registerJoinInvite().catch(() => 'none');
   const accepted = await acceptInviteProof(request.proof, code => pairProof(code, cardJson, me.card.machineId));
+  const introduction = await takeIntroductionInvite(sha256Hex(accepted.code));
+  if (introduction && introduction.meantFor !== card.machineId) {
+    throw FleetError.of('INVITE_INVALID', 'This invite was made for another machine.', {
+      detail: `It was made for ${introduction.meantFor} when ${introduction.introducedBy.name} introduced the two; ${card.machineId} used it.`,
+      action: 'Nothing to do: the FLUJO that introduces your machines makes a new one.',
+    });
+  }
   const granted = accepted.scopes ?? [...OWN_DEVICE_SCOPES];
-  const link = await storeLink({ machineId: card.machineId, card, scopesGranted: granted, scopesHeld: held, lastSeenAt: new Date().toISOString() });
+  const hints = introduction?.addresses?.filter(address => !card.addresses.includes(address)) ?? [];
+  const link = await storeLink({
+    machineId: card.machineId, card, scopesGranted: granted, scopesHeld: held, lastSeenAt: new Date().toISOString(),
+    ...(introduction ? { introducedBy: introduction.introducedBy } : {}),
+    ...(hints.length > 0 ? { learnedAddresses: hints } : {}),
+  });
   recordFleetEvent({
     kind: 'machine.linked', machineId: link.machineId,
-    text: accepted.kind === 'join' ? `Linked with ${linkName(link)}, which created this machine` : `Linked with ${linkName(link)}`,
+    text: accepted.kind === 'join' ? `Linked with ${linkName(link)}, which created this machine` : linkedText(link),
   });
   return { card: me.card, cardSignature: me.signature, scopesGranted: granted, proof: pairProof(accepted.code, canonicalJson(me.card), card.machineId) };
 }
@@ -276,51 +316,69 @@ export async function updateLink(machineId: string, change: (link: FleetLinkReco
 
 /**
  * Marks the link removed (kept 30 days so the other machine hears "removed", not "unknown") and forgets the relay
- * tokens of the models and tool servers "use here" made for it, so they stop working at once.
+ * tokens of the models and tool servers "use here" made for it, so they stop working at once. A link without an
+ * introduction mark (made by hand, or one the person removed) is noted for good, so no introduction makes it again.
  */
-async function revoke(machineId: string): Promise<FleetLinkRecord | null> {
-  const removed = await mutateLinks(links => {
+async function revoke(machineId: string, options: { byPerson?: boolean; gone?: boolean } = {}): Promise<FleetLinkRecord | null> {
+  const removed = await mutateLinks<FleetLinkRecord | null>(links => {
     const now = new Date().toISOString();
     let revoked: FleetLinkRecord | null = null;
     const next = links.map(link => {
       if (link.machineId !== machineId || link.revokedAt) return link;
-      revoked = { ...link, revokedAt: now, scopesGranted: [], scopesHeld: [] };
+      const { introducedBy, ...rest } = link;
+      revoked = { ...rest, ...(introducedBy && !options.byPerson ? { introducedBy } : {}), revokedAt: now, scopesGranted: [], scopesHeld: [] };
       return revoked;
     });
     return { links: next, result: revoked };
   });
   await forgetRelayTokens(machineId);
+  if (removed && !removed.introducedBy && !options.gone) {
+    await markLinkRemoved(machineId, removed.revokedAt).catch(error => log.warn(`Could not note that the link with ${machineId} was removed`, error));
+  }
   return removed;
 }
 
 /**
- * Removes the link. The other machine is told first (best effort, a few seconds at most); the link is removed here
- * either way, and `peerTold` with `problem` says whether the other machine heard it.
+ * Removes the link. The other machine is told first (best effort, a few seconds at most), unless it is `gone` (it
+ * was deleted); the link is removed here either way, and `peerTold` with `problem` says whether the other machine
+ * heard it. The machines this FLUJO introduced it to are told to forget it too (introductions.ts). A link removed
+ * here by the person (not `forgottenForIntroducer`) loses its introduction mark, so no introduction makes it again.
  */
-export async function unlink(machineId: string): Promise<{ peerTold: boolean; problem?: FleetProblem }> {
+export async function unlink(
+  machineId: string,
+  options: { gone?: boolean; forgottenForIntroducer?: boolean } = {},
+): Promise<{ peerTold: boolean; problem?: FleetProblem }> {
   const link = await getLink(machineId);
   if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId });
   let peerTold = false;
   let problem: FleetProblem | undefined;
-  try {
-    const { fleetFetch } = await import('./client');
-    const response = await fleetFetch(machineId, UNLINK_PATH, { method: 'POST', timeoutMs: UNLINK_NOTICE_TIMEOUT_MS, background: true });
-    await response.body?.cancel();
-    peerTold = response.ok;
-    if (!response.ok) problem = problemFrom(FleetError.of('PEER_REFUSED', 'The other machine did not confirm the removal.', { detail: `${response.status}` }));
-  } catch (error) {
-    problem = problemFrom(error);
+  if (!options.gone) {
+    try {
+      const { fleetFetch } = await import('./client');
+      const response = await fleetFetch(machineId, UNLINK_PATH, { method: 'POST', timeoutMs: UNLINK_NOTICE_TIMEOUT_MS, background: true });
+      await response.body?.cancel();
+      peerTold = response.ok;
+      if (!response.ok) problem = problemFrom(FleetError.of('PEER_REFUSED', 'The other machine did not confirm the removal.', { detail: `${response.status}` }));
+    } catch (error) {
+      problem = problemFrom(error);
+    }
   }
-  await revoke(machineId);
+  try {
+    const { noteMachineRemoved } = await import('./introductions');
+    await noteMachineRemoved(machineId, Boolean(options.gone));
+  } catch (error) {
+    log.warn(`Could not note which machines must forget ${machineId}`, error);
+  }
+  await revoke(machineId, { byPerson: !options.forgottenForIntroducer && !options.gone, gone: options.gone });
   recordFleetEvent({
     kind: 'machine.unlinked', machineId,
-    text: peerTold ? `Removed the link with ${linkName(link)}` : `Removed the link with ${linkName(link)}; it did not hear about it`,
+    text: peerTold || options.gone ? `Removed the link with ${linkName(link)}` : `Removed the link with ${linkName(link)}; it did not hear about it`,
     ...(problem ? { problem } : {}),
   });
   return { peerTold, ...(problem ? { problem } : {}) };
 }
 
-/** The other machine removed the link: remove it here too. */
+/** The other machine removed the link: remove it here too (an introduction may only make it again when that machine agrees). */
 export async function acceptUnlinkNotice(link: FleetLinkRecord): Promise<void> {
   const removed = await revoke(link.machineId);
   if (removed) recordFleetEvent({ kind: 'machine.unlinked', machineId: link.machineId, text: `${linkName(link)} removed the link` });
