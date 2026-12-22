@@ -8,6 +8,11 @@ import { modelService } from '@/backend/services/model';
 import { resolveCompletionAdapterRoute } from '@/backend/services/model/adapters/completionRoute';
 import { PROTECTED_OPENAI_DEFAULT_BASE_URL } from '@/backend/services/model/openaiClient';
 import { decryptWithPassword } from '@/utils/encryption/secure';
+import {
+  REPLACE_FILE_RETRY_DELAYS_MS,
+  isTransientFileError,
+  retryTransientFileOperation,
+} from '@/utils/transientFileRetry';
 import type { Model } from '@/shared/types/model';
 import { assertOriginalApproval, readOriginalApprovalCheck } from './administration';
 import { assertOriginalOwnerAuthority, type OriginalOwnerAuthority } from './authority';
@@ -321,6 +326,10 @@ class Receipt {
 }
 
 function safeFailure(code: string, status = 403) { return new OriginalOwnerError(code, status); }
+function isTransientJournalError(error: unknown): boolean {
+  return isTransientFileError(error)
+    || (error instanceof Error && error.message === 'Native source file changed.');
+}
 async function settle(step: IssuedStep, senderId: string | undefined, state: OriginalOwnerStep['state'],
   detail: { status?: number; usage?: Usage; physicalSend?: boolean } = {}) {
   const commit = () => mutateOriginalOwnerBook(async book => {
@@ -333,8 +342,10 @@ async function settle(step: IssuedStep, senderId: string | undefined, state: Ori
     if (detail.status !== undefined) row.status = detail.status;
     if (detail.usage) row.usage = detail.usage;
   });
-  if (state === 'completed') await step.authority.commitWhileCurrent(commit);
-  else await commit();
+  await retryTransientFileOperation(
+    () => (state === 'completed' ? step.authority.commitWhileCurrent(commit) : commit()),
+    { label: 'original-owner-settle', delaysMs: REPLACE_FILE_RETRY_DELAYS_MS, jitterMs: 10, isTransient: isTransientJournalError },
+  );
 }
 
 /** A durable owner CAS and fsync precede the sole physical fetch invocation.
@@ -422,15 +433,19 @@ export async function dispatchOriginalOwnerModelRequest(value: unknown, input: E
   // These callbacks are created OUTSIDE both lock scopes, so their async-local
   // context cannot retain a released book or Persona-lock capability.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let activeCheck: Promise<void> | undefined;
   let stopped = false;
   let terminal = false;
   const lifecycle: { reader?: ReadableStreamDefaultReader<Uint8Array>; receipt?: Receipt; status?: number } = {};
   let rejectInterrupted!: (error: OriginalOwnerError) => void;
   const interrupted = new Promise<never>((_resolve, reject) => { rejectInterrupted = reject; });
   void interrupted.catch(() => {});
-  const cleanup = () => {
+  const stopObserver = () => {
     stopped = true;
-    if (timer) clearTimeout(timer);
+    if (timer) { clearTimeout(timer); timer = undefined; }
+  };
+  const cleanup = () => {
+    stopObserver();
     abortSignal.removeEventListener('abort', onAbort);
     if (activeSends.get(step.id) === senderId) activeSends.delete(step.id);
   };
@@ -442,15 +457,33 @@ export async function dispatchOriginalOwnerModelRequest(value: unknown, input: E
     finally { rejectInterrupted(safeFailure(code)); }
   };
   const onAbort = () => { void fail('original_owner_model_outcome_unknown').catch(() => {}); };
-  const check = async () => {
+  const verifyCurrentAuthorityAndBook = async () => {
+    await step.authority.assertCurrent();
+    const book = await retryTransientFileOperation(() => readOriginalOwnerBook(), {
+      label: 'original-owner-observe-read',
+      delaysMs: REPLACE_FILE_RETRY_DELAYS_MS,
+      jitterMs: 10,
+      isTransient: isTransientJournalError,
+    });
+    await currentRecords(book, step.authority, step.model);
+  };
+  const check = async (fromObserver = false) => {
     if (stopped) return;
     try {
-      await step.authority.assertCurrent();
-      await currentRecords(await readOriginalOwnerBook(), step.authority, step.model);
-    } catch { await fail('original_owner_model_revoked'); return; }
+      await verifyCurrentAuthorityAndBook();
+    } catch (error) {
+      if (stopped || (fromObserver && isTransientJournalError(error))) return;
+      await fail('original_owner_model_revoked');
+      return;
+    }
+  };
+  const runCheck = (fromObserver = false) => {
+    const current = check(fromObserver).finally(() => { if (activeCheck === current) activeCheck = undefined; });
+    activeCheck = current;
+    return current;
   };
   const observe = async () => {
-    await check();
+    await runCheck(true);
     if (!stopped) { timer = setTimeout(() => { void observe().catch(() => {}); }, RECHECK_MS); timer.unref?.(); }
   };
   abortSignal.addEventListener('abort', onAbort, { once: true });
@@ -485,7 +518,15 @@ export async function dispatchOriginalOwnerModelRequest(value: unknown, input: E
   const reader = lifecycle.reader = response.body.getReader();
   const receipt = lifecycle.receipt = new Receipt(request.operation.endsWith('(stream)'), wire.choices);
   const finish = async (state: 'completed' | 'rejected' | 'unknown') => {
-    await Promise.race([check(), interrupted]);
+    stopObserver();
+    if (activeCheck) await Promise.race([activeCheck, interrupted]);
+    if (terminal) throw safeFailure('original_owner_model_outcome_unknown');
+    try {
+      await Promise.race([verifyCurrentAuthorityAndBook(), interrupted]);
+    } catch {
+      await fail('original_owner_model_revoked');
+      throw safeFailure('original_owner_model_outcome_unknown');
+    }
     if (terminal) throw safeFailure('original_owner_model_outcome_unknown');
     await settle(step, senderId, state, { status: response.status, usage: receipt.usage });
     if (terminal || abortSignal.aborted) throw safeFailure('original_owner_model_outcome_unknown');
@@ -494,7 +535,7 @@ export async function dispatchOriginalOwnerModelRequest(value: unknown, input: E
   const body = new ReadableStream<Uint8Array>({
     async pull(output) {
       try {
-        await Promise.race([check(), interrupted]);
+        await Promise.race([activeCheck ?? runCheck(false), interrupted]);
         const chunk = await Promise.race([reader.read(), interrupted]);
         if (chunk.done) {
           const state = receipt.finish();

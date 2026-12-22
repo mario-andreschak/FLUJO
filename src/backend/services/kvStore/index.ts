@@ -2,8 +2,15 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { createLogger } from '@/utils/logger';
 import { getHarnessExecution, harnessResourceSnapshot } from '@/backend/services/harness/executionScope';
-import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import {
+  evictWorkspaceCacheEntries,
+  getWorkspaceDataDir,
+  normalizeWorkspaceName,
+  registerWorkspaceCacheEviction,
+  workspaceCacheKey,
+} from '@/utils/workspace';
 import { loadItem, writeFileAtomic, runInWriteChain } from '@/utils/storage/backend';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { StorageKey } from '@/shared/types/storage';
 import {
   KvEntry,
@@ -117,6 +124,28 @@ const indexCache: Map<string, KvEntry[]> =
 // entries straight out of memory (#406).
 const cacheKey = (scope: KvScopeId) => workspaceCacheKey('kv', scope);
 
+function dropWorkspaceEntries(store: Map<string, unknown>, workspace: string): void {
+  if (typeof evictWorkspaceCacheEntries === 'function') {
+    evictWorkspaceCacheEntries(store, workspace);
+    return;
+  }
+  const normalized = typeof normalizeWorkspaceName === 'function' ? normalizeWorkspaceName(workspace) : workspace;
+  const prefix = `${normalized}\u0000`;
+  for (const key of [...store.keys()]) {
+    if (key === normalized || key.startsWith(prefix)) store.delete(key);
+  }
+}
+
+/** Drop all cached KV indices and settings for a deleted or renamed workspace. */
+export function evictKvStoreWorkspaceCache(workspace: string): void {
+  dropWorkspaceEntries(indexCache, workspace);
+  dropWorkspaceEntries(settingsCache, workspace);
+}
+
+if (typeof registerWorkspaceCacheEviction === 'function') {
+  registerWorkspaceCacheEviction(evictKvStoreWorkspaceCache);
+}
+
 async function loadIndex(scope: KvScopeId): Promise<KvEntry[]> {
   const evaluation = getHarnessExecution();
   if (evaluation) {
@@ -130,17 +159,28 @@ async function loadIndex(scope: KvScopeId): Promise<KvEntry[]> {
 async function loadLiveIndex(scope: KvScopeId): Promise<KvEntry[]> {
   const cached = indexCache.get(cacheKey(scope));
   if (cached) return cached;
-  let entries: KvEntry[] = [];
+  let content: string;
   try {
-    const content = await fs.readFile(indexPath(scope), 'utf-8');
-    if (content.trim().length > 0) {
-      const parsed = JSON.parse(content);
-      if (Array.isArray(parsed)) entries = parsed as KvEntry[];
-    }
+    content = await retryTransientFileOperation(
+      () => fs.readFile(indexPath(scope), 'utf-8'),
+      { label: 'kv-index-read' },
+    );
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      log.error(`Failed to read kv index for scope ${scope}; treating as empty`, error);
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      const emptyEntries: KvEntry[] = [];
+      indexCache.set(cacheKey(scope), emptyEntries);
+      return emptyEntries;
     }
+    log.error(`Failed to read kv index for scope ${scope}`, error);
+    throw error;
+  }
+  let entries: KvEntry[] = [];
+  if (content.trim().length > 0) {
+    const parsed: unknown = JSON.parse(content);
+    if (!Array.isArray(parsed)) {
+      throw new Error(`Invalid kv index for scope ${scope}: expected JSON array`);
+    }
+    entries = parsed as KvEntry[];
   }
   indexCache.set(cacheKey(scope), entries);
   return entries;
@@ -168,9 +208,9 @@ async function mutateIndex<T>(
       return result;
     }
     if (next !== entries) {
-      indexCache.set(cacheKey(scope), next);
       await fs.mkdir(scopeDir(scope), { recursive: true });
       await writeFileAtomic(indexPath(scope), JSON.stringify(next, null, 2));
+      indexCache.set(cacheKey(scope), next);
     }
     return result;
   });
@@ -314,8 +354,8 @@ export async function listAllKv(): Promise<KvEntry[]> {
   return all;
 }
 
-/** Test seam: point the store at a temp directory. Returns the previous dir. */
-export function _setKvStoreDirForTests(dir: string): string {
+/** Test seam: point the store at a temp directory (or `undefined` to restore workspace paths). Returns the previous dir. */
+export function _setKvStoreDirForTests(dir: string | undefined): string {
   const previous = kvStoreDir();
   kvStoreDirOverride = dir;
   indexCache.clear();

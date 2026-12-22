@@ -1,11 +1,13 @@
 // Deleting a workspace: stop its Persona goals and tool servers, then remove its files.
 import { removeWorkspace } from '@/utils/workspace';
+import { evictKvStoreWorkspaceCache } from '@/backend/services/kvStore';
 import { stopAndDrainPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
 import { mcpService } from '@/backend/services/mcp';
 
 /** Permanently delete a non-default workspace and all of its owned data. */
 export async function deleteWorkspace(workspace: string): Promise<void> {
   await removeWorkspace(workspace, stopWorkspaceRuntime);
+  evictKvStoreWorkspaceCache(workspace);
 }
 
 /** Runs inside the workspace being deleted; refuses while a tool server may still hold its files. */
