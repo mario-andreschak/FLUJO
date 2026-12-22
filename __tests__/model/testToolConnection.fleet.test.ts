@@ -59,12 +59,12 @@ function standInMachine(): void {
 
 beforeEach(() => jest.clearAllMocks());
 
-it('passes when the call of the test tool really comes back and its receipt reaches the model there', async () => {
+it('passes when the call of the test tool really comes back and its receipt reaches the model there, for a chat and for an app', async () => {
   standInMachine();
   const attempt = await testModelToolConnection(model, 'flujo-fleet-relay-key');
   expect(attempt).toMatchObject({ ok: true });
-  expect(jest.mocked(patientFetch)).toHaveBeenCalledTimes(2);
-  expect(String(jest.mocked(patientFetch).mock.calls[0][0])).toBe(`http://127.0.0.1:4321/api/fleet/machines/${ONE}/v1/responses`);
+  const asked = jest.mocked(patientFetch).mock.calls.map(([url, init]) => ({ url: String(url), continues: Boolean(JSON.parse(String(init!.body)).previous_response_id) }));
+  expect(asked).toEqual([false, true, false, true].map(continues => ({ url: `http://127.0.0.1:4321/api/fleet/machines/${ONE}/v1/responses`, continues })));
 });
 
 it('fails when the model there answers without calling the tool', async () => {
