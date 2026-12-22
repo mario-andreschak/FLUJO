@@ -1,4 +1,4 @@
-import { attemptJobs, NO_MACHINE, onlyReports, ranOutOfTime, readGitHub, readJobLog, reasonAndOutlook, USUALLY_PASSES } from './github-run-watch.mjs';
+import { attemptJobs, neverStarted, NO_MACHINE, onlyReports, ranOutOfTime, readGitHub, readJobLog, reasonAndOutlook, USUALLY_PASSES } from './github-run-watch.mjs';
 
 /** GitHub's own sentences for a machine that went away or never came. */
 const MACHINE_LOST = ['The runner has received a shutdown signal', 'lost communication with the server', 'The hosted runner encountered an error',
@@ -112,12 +112,14 @@ export function classifyJob({ name, step = null, times = null, notes = [], log =
 
 /**
  * All failed jobs of one attempt: a glitch only when every one of them is. It is undecided when none is known to be real
- * but a log could not be read: that is no reason to rerun, and none to call the failure real either.
+ * but a log could not be read: that is no reason to rerun, and none to call the failure real either. `noMachine` says that
+ * GitHub finding no machine is all that went wrong.
  */
 export function classifyFailure(jobs) {
   const glitch = jobs.length > 0 && jobs.every((job) => job.glitch);
   const undecided = !glitch && jobs.length > 0 && jobs.every((job) => job.glitch || job.unread);
-  return { glitch, undecided, jobs, summary: describeFailure(jobs) };
+  const noMachine = glitch && jobs.every((job) => NO_MACHINE.test(job.why));
+  return { glitch, undecided, noMachine, jobs, summary: describeFailure(jobs) };
 }
 
 /** One line per failed job, saying where it failed and what is red. */
@@ -152,7 +154,7 @@ export async function readAttemptFailure({ run, repository, runId, attempt, jobs
     if (job.conclusion === 'cancelled' && !neverRan && !failedStep && !ranOutOfTime(job, notes)) continue;
     const step = failedStep ?? (job.steps ?? []).find((entry) => entry.conclusion === 'cancelled') ?? null;
     let log = '';
-    let unread = null;
+    let unread = neverStarted(job) ? 'it never started, so it has none' : null;
     if (!neverRan) {
       try {
         log = await readJobLog({ run, repository, jobId: job.id, wait, now });

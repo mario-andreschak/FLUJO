@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { attemptFailures, attemptJobs, GitHubLoginError, readGitHub, reasonOf, rerunFailedJobs } from '../github-run-watch.mjs';
+import { attemptFailures, attemptJobs, GitHubLoginError, onlyLackedMachine, readGitHub, reasonOf, rerunFailedJobs } from '../github-run-watch.mjs';
 import { isMainFullCheck, WORKFLOW } from './catch-up.mjs';
 
 export const LABEL = 'nightly-full-check';
@@ -74,7 +74,7 @@ export function planReport({ conclusion, attempt = 1, verified = false, failed, 
     return open ? { type: 'close', number: open.number, body: `The nightly full check passed on ${commit}: ${runUrl}` } : { type: 'none' };
   }
   if (!FAILED.includes(conclusion)) return { type: 'none' };
-  const onlyNoMachine = !unread && failed.length === 0 && noMachine.length > 0;
+  const onlyNoMachine = !unread && onlyLackedMachine({ failed, noMachine });
   if (onlyNoMachine && !rerunFailed && attempt < NO_MACHINE_ATTEMPTS) return { type: 'rerun', attempt };
   const body = onlyNoMachine ? noMachineBody({ attempt, noMachine, rerunFailed, runUrl, commit }) : failedBody({ failed, noMachine, unread, runUrl, commit });
   return open ? { type: 'comment', number: open.number, body } : { type: 'create', title: TITLE, body };

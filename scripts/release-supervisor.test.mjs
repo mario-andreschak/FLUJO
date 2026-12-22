@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
-import { act, attemptFailures, SUPERVISOR_LOGIN, checkSupervisorAwake, COMPLETE_WITHIN_MS, flakyNoteText, nextWake, planRelease, planVersion, readReleaseFacts, RELEASE_RERUNS, WAKE_MS } from './release-supervisor.mjs';
+import { machineRetryAt, triesUsedUp } from './github-run-watch.mjs';
+import { act, attemptFailures, SUPERVISOR_LOGIN, checkSupervisorAwake, COMPLETE_WITHIN_MS, flakyNoteText, FAR_STEP_MS, FULL_CHECK_ATTEMPTS, MAX_RUN_ATTEMPTS, nextWake, planRelease, planVersion, readReleaseFacts, RELEASE_RERUNS, RERUN_WINDOW_MS, WAKE_MS } from './release-supervisor.mjs';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -353,7 +354,7 @@ const listed = (fields = {}) => ({ id: 500, status: 'completed', conclusion: 'fa
   display_title: `Release FLUJO 3.50.0 at ${S}`, created_at: iso(120), run_started_at: iso(120), updated_at: iso(60), ...fields });
 
 /** A read-only GitHub that answers from tables; any endpoint it does not know fails the test. */
-function readOnlyGitHub({ tags = {}, runs = {}, jobs = {}, attempts = {}, annotations = {}, assets = {}, mainVersion = '3.50.0', issues = {}, closedBy = {} }) {
+function readOnlyGitHub({ tags = {}, runs = {}, jobs = {}, attempts = {}, annotations = {}, assets = {}, logs = {}, mainVersion = '3.50.0', issues = {}, closedBy = {} }) {
   const calls = [];
   const run = (command, args) => {
     assert.equal(command, 'gh');
@@ -385,7 +386,13 @@ function readOnlyGitHub({ tags = {}, runs = {}, jobs = {}, attempts = {}, annota
     const attempt = /^actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(endpoint);
     if (attempt) return JSON.stringify({ jobs: attempts[`${attempt[1]}/${attempt[2]}`] ?? [] });
     const all = /^actions\/runs\/(\d+)\/jobs/.exec(endpoint);
+    if (all && args.includes('--paginate')) {
+      return Object.entries(attempts).filter(([key]) => key.startsWith(`${all[1]}/`)).flatMap(([key, list]) => list.map((entry) => ({ ...entry, run_attempt: Number(key.split('/')[1]) })))
+        .filter((entry) => ['failure', 'timed_out', 'cancelled'].includes(entry.conclusion)).map((entry) => JSON.stringify(entry)).join('\n');
+    }
     if (all) return JSON.stringify({ jobs: jobs[all[1]] ?? [] });
+    const log = /^actions\/jobs\/(\d+)\/logs/.exec(endpoint);
+    if (log) return logs[log[1]] ?? '';
     const notes = /^check-runs\/(\d+)\/annotations/.exec(endpoint);
     if (notes) return JSON.stringify(annotations[notes[1]] ?? []);
     if (endpoint.startsWith('releases/tags/')) return JSON.stringify({ assets: (assets[endpoint.slice('releases/tags/'.length)] ?? []).map((name) => ({ name })) });
@@ -796,7 +803,7 @@ test('a job that never got a machine is told apart from a job that ran and faile
 
   assert.deepEqual(await read(fake([waited, summary], { 11: NOT_ACQUIRED })), { failed: [], noMachine: ['Antigravity CLI (macos-latest)'] });
   assert.deepEqual(await read(fake([waited, summary, ranRed], { 11: NOT_ACQUIRED })), { failed: ['test'], noMachine: ['Antigravity CLI (macos-latest)'] });
-  assert.deepEqual(await read(fake([stopped, summary], { 13: [{ message: 'The run was canceled by @someone.' }, NOT_ACQUIRED[1]] })), { failed: ['Claude Code (macos-latest)', 'verification'], noMachine: [] },
+  assert.deepEqual(await read(fake([stopped, summary], { 13: [{ message: 'The run was canceled by @someone.' }, NOT_ACQUIRED[1]] })), { failed: ['Claude Code (macos-latest)', 'verification'], noMachine: [], neverStarted: [{ name: 'Claude Code (macos-latest)', why: 'GitHub says: The run was canceled by @someone.' }] },
     'a job cancelled before it started for another reason still counts as failed, although GitHub notes its Mac capacity on every Mac job');
   assert.deepEqual(await read(fake([waited, summaryBroke], { 11: NOT_ACQUIRED })), { failed: ['verification'], noMachine: ['Antigravity CLI (macos-latest)'] },
     'the summary job is left out only when it failed in the step that reports the others');
@@ -804,7 +811,7 @@ test('a job that never got a machine is told apart from a job that ran and faile
     if (/\/attempts\/1\/jobs/.test(args[1])) return JSON.stringify({ jobs: [waited, summary] });
     throw Object.assign(new Error('gh: Not Found'), { stderr: 'gh: Not Found (HTTP 404)' });
   } };
-  assert.deepEqual(await read(missing), { failed: ['Antigravity CLI (macos-latest)', 'verification'], noMachine: [] }, 'when GitHub cannot say why, the job counts as failed and the pass goes on');
+  assert.deepEqual(await read(missing), { failed: ['Antigravity CLI (macos-latest)', 'verification'], noMachine: [], neverStarted: [{ name: 'Antigravity CLI (macos-latest)', why: 'GitHub\'s reason could not be read' }] }, 'when GitHub cannot say why, the job counts as failed and the pass goes on');
   const github = fake([ranRed, summary], {});
   assert.deepEqual(await read(github), { failed: ['test', 'verification'], noMachine: [] });
   assert.equal(github.calls.some((call) => call.includes('annotations')), false, 'jobs that started are never asked about');
@@ -873,4 +880,288 @@ test('the rerun issue someone closed gets the next note after being reopened, in
   await act({ run: written.run, facts, actions: [{ kind: 'flaky-note', version: '3.50.1', lines: ['Release run 510 needed 2 attempts: y'] }], log: () => {} });
   assert.deepEqual(written.calls.map((args) => args.slice(0, 3)), [['issue', 'reopen', '1697'], ['issue', 'comment', '1697'], ['issue', 'comment', '1697']], 'reopened once');
   assert.match(written.calls[0][written.calls[0].indexOf('--comment') + 1], /^Reopened by the release supervisor for a new note about checks that needed a rerun/);
+});
+
+// --- GitHub has no machine free: an attempt that only waited for one is no try of the check ------------
+
+const at = (clock) => `2026-12-22T${clock}Z`;
+const ranJob = (id, name, conclusion, step = 'Run the check') => ({ id, name, status: 'completed', conclusion, runner_name: 'GitHub Actions 1', started_at: at('17:03:28'), completed_at: at('17:06:06'),
+  steps: [{ name: 'Set up job', conclusion: 'success' }, { name: step, conclusion }] });
+const waitedJob = (id, name, from, to) => ({ id, name, status: 'completed', conclusion: 'cancelled', runner_name: '', started_at: at(from), completed_at: at(to), steps: [] });
+const summaryJob = (id) => ranJob(id, 'verification', 'failure', 'Refuse missing, skipped, cancelled or failed prerequisites');
+/** The full check of release 3.51.3 as GitHub kept it (run 51117618982), without the jobs that passed. */
+const REAL_RUN = 51117618982;
+const REAL_ATTEMPTS = [
+  { started: at('17:03:24'), ended: at('17:44:17'), jobs: [
+    ranJob(157854421650, 'Release safety (ubuntu-latest)', 'failure'), waitedJob(157854421741, 'Release safety (windows-latest)', '17:03:26', '17:06:06'),
+    waitedJob(157854421756, 'Contributor guide (macos-latest)', '17:03:26', '17:24:46'), waitedJob(157854421834, 'Antigravity CLI (macos-latest)', '17:03:26', '17:21:50'),
+    waitedJob(157854421880, 'System key store (macos-latest)', '17:03:26', '17:25:10'), waitedJob(157854422177, 'Claude Code (macos-latest)', '17:03:26', '17:26:03'), summaryJob(157886011357)] },
+  { started: at('17:45:17'), ended: at('18:00:41'), jobs: [
+    waitedJob(157887062915, 'System key store (macos-latest)', '17:45:21', '18:00:22'), waitedJob(157887063173, 'Antigravity CLI (macos-latest)', '17:45:21', '18:00:22'),
+    waitedJob(157887063306, 'Contributor guide (macos-latest)', '17:45:21', '18:00:22'), summaryJob(157898472908)] },
+  { started: at('18:04:23'), ended: at('18:35:09'), jobs: [waitedJob(157901630101, 'Antigravity CLI (macos-latest)', '18:04:27', '18:19:44'), summaryJob(157924778822)] },
+];
+const REAL_NOTES = Object.fromEntries(REAL_ATTEMPTS.flatMap(({ jobs }) => jobs).filter((entry) => entry.steps.length === 0)
+  .map((entry) => [entry.id, entry.name === 'Release safety (windows-latest)'
+    ? [{ message: 'The strategy configuration was canceled because "release-safety.ubuntu-latest" failed' }] : NOT_ACQUIRED]));
+const redAttempt = (number, name = 'First-use journey') => ({ started: at('19:00:00'), ended: at('19:30:00'), jobs: [ranJob(9000 + number, name, 'failure'), summaryJob(9100 + number)] });
+const MAC_ISSUE = { number: 1998, title: 'Release 3.51.3 needs attention', body: '<!-- release-supervisor:ca7a276f98e3 -->' };
+
+/** What the supervisor reads and plans `minutes` after the newest of these attempts of 3.51.3's full check ended. */
+async function planAfter(attempts, { minutes = 2, going = false, conclusion = 'failure', annotations = {}, runs = {}, moreAttempts = {}, issue = MAC_ISSUE, createdAt = at('17:03:24') } = {}) {
+  const newest = attempts.at(-1);
+  const number = attempts.length + (going ? 1 : 0);
+  const fullCheck = { id: REAL_RUN, run_attempt: number, head_branch: 'v3.51.3', event: 'workflow_dispatch', display_title: 'verify-full', created_at: createdAt,
+    ...(going ? { status: 'in_progress', conclusion: null, run_started_at: newest.ended, updated_at: newest.ended }
+      : { status: 'completed', conclusion, run_started_at: newest.started, updated_at: newest.ended }) };
+  const passed = (id, extra = {}) => ({ id, status: 'completed', conclusion: 'success', run_attempt: 1, head_branch: 'v3.51.3', event: 'workflow_dispatch', created_at: at('15:35:00'), updated_at: at('17:03:00'), ...extra });
+  const github = readOnlyGitHub({
+    mainVersion: '3.51.3', tags: { 'v3.51.3': { sha: S, date: at('14:50:00') } },
+    runs: {
+      'publish-npm.yml': [passed(500, { head_branch: 'main', head_sha: S, display_title: `Release FLUJO 3.51.3 at ${S}` })],
+      'installer.yml': [passed(601)], 'publish-image.yml': [passed(602)], 'scorecard-source.yml': [passed(702)], 'verify-full.yml': [fullCheck], 'desktop-app.yml': [passed(603)],
+      'release-evidence.yml': [passed(801, { head_branch: 'main', display_title: 'Release evidence 3.51.3', created_at: at('17:03:30') })],
+      'release-sweep.yml': [passed(901, { head_branch: 'main', display_title: 'Release sweep 3.51.3', created_at: at('17:03:30') })], ...runs,
+    },
+    attempts: { ...Object.fromEntries(attempts.map(({ jobs }, index) => [`${REAL_RUN}/${index + 1}`, jobs])), ...moreAttempts }, annotations: { ...REAL_NOTES, ...annotations },
+    assets: { 'v3.51.3': ['source-lock.sbom.cdx.json', 'release-evidence.json', 'SHA256SUMS'] },
+    issues: { 'release-attention/open': issue ? [issue] : [] },
+  });
+  const now = Date.parse(newest.ended) + minutes * MINUTE;
+  const facts = await readFacts(github, { now });
+  const actions = planRelease(facts);
+  return { github, facts, actions, now, rerun: actions.find(({ kind }) => kind === 'rerun'), wait: actions.find(({ kind }) => kind === 'wait'), issue: actions.find(({ kind }) => kind === 'issue'), wake: nextWake(facts, actions),
+    readAttempts: github.calls.filter((call) => call.includes(`actions/runs/${REAL_RUN}/attempts/`)).map((call) => Number(/attempts\/(\d+)/.exec(call)[1])) };
+}
+
+test('the full check of 3.51.3: attempts in which GitHub only had no Mac free use up none of the three tries, and the issue says so', async () => {
+  const first = await planAfter(REAL_ATTEMPTS.slice(0, 1));
+  assert.deepEqual([first.rerun.runId, first.rerun.attempt], [REAL_RUN, 1], 'a test failed, so its first try is over and it is rerun at once');
+
+  const second = await planAfter(REAL_ATTEMPTS.slice(0, 2));
+  assert.equal(second.rerun, undefined, 'no rerun in the same minute: GitHub just looked for a Mac for a quarter of an hour');
+  assert.equal(new Date(second.wait.dueAt).toISOString(), '2026-12-22T18:15:00.250Z', 'a quarter of the 57 minutes the run has taken');
+  assert.equal((await planAfter(REAL_ATTEMPTS.slice(0, 2), { minutes: 15 })).rerun.attempt, 2);
+
+  const third = await planAfter(REAL_ATTEMPTS);
+  assert.equal(third.issue.problems.some((problem) => /after 3 attempts/.test(problem)), false, 'only one try failed, so the supervisor does not give up');
+  assert.deepEqual(third.issue.problems, ['Release run 500 passed; still waiting for: verify-full.yml.']);
+  assert.deepEqual(third.issue.notes, ['GitHub had no machine free for Antigravity CLI (macos-latest) of verify-full.yml on attempt 3, so nothing ran there and no FLUJO code failed in that attempt. '
+    + 'Attempt 4 starts after 2026-12-22 18:58 UTC.']);
+  assert.equal(third.wake, WAKE_MS, 'the supervisor stays awake for it');
+  assert.deepEqual([...new Set(third.readAttempts)], [3], 'the newest attempt alone decides');
+  assert.equal(third.github.calls.filter((call) => call.includes('jobs?filter=all') && call.includes('--paginate')).length, 1, 'one listing of all attempts tells what failed before');
+  const due = await planAfter(REAL_ATTEMPTS, { minutes: 25 });
+  assert.deepEqual([due.rerun.runId, due.rerun.attempt], [REAL_RUN, 3]);
+  assert.match(due.rerun.why, /GitHub had no machine free for Antigravity CLI \(macos-latest\) .* no FLUJO code failed there; asking again/);
+});
+
+test('while the rerun goes the issue keeps saying what it waits for, and the changing time sends no comment', async () => {
+  const waiting = await planAfter(REAL_ATTEMPTS);
+  const going = await planAfter(REAL_ATTEMPTS, { going: true });
+  assert.deepEqual(kinds(going.actions), ['issue']);
+  assert.match(going.issue.notes[0], /Attempt 4 is trying again now\.$/);
+  assert.equal(going.issue.hash, waiting.issue.hash);
+  const written = async (existing, action) => {
+    const github = recorder();
+    await act({ run: github.run, facts: { versions: [{ version: '3.51.3', issue: existing }] }, actions: [action], log: () => {} });
+    return github.calls;
+  };
+  const known = { number: 1998, hash: waiting.issue.hash, notesHash: waiting.issue.notesHash };
+  assert.deepEqual(await written(known, waiting.issue), [], 'nothing changed');
+  const edited = await written(known, going.issue);
+  assert.deepEqual(edited.map((args) => args.slice(0, 3)), [['issue', 'edit', '1998']], 'only the text is brought up to date');
+  const body = edited[0].at(-1);
+  assert.match(body, /on attempt 3, so nothing ran there .* Attempt 4 is trying again now\./);
+  const read = await planAfter(REAL_ATTEMPTS, { going: true, issue: { ...MAC_ISSUE, body } });
+  assert.deepEqual(read.facts.versions[0].issue, { number: 1998, hash: going.issue.hash, notesHash: going.issue.notesHash }, 'and it reads its own text back');
+  assert.equal(kinds((await planAfter(REAL_ATTEMPTS, { issue: null })).actions).includes('issue'), false, 'a short wait opens no issue of its own');
+});
+
+test('a check that really fails still stops after three tries, however many attempts only lacked a machine, and the issue names it', async () => {
+  const [mixed, onlyMac] = REAL_ATTEMPTS;
+  const twice = await planAfter([mixed, onlyMac, onlyMac, redAttempt(4)]);
+  assert.equal(twice.rerun?.attempt, 4, 'the second real failure of attempt 4 leaves one try');
+  const spent = await planAfter([mixed, onlyMac, redAttempt(3), onlyMac, redAttempt(5)]);
+  assert.equal(spent.rerun, undefined);
+  assert.equal(spent.wait, undefined);
+  assert.ok(spent.issue.problems.includes(`verify-full.yml on v3.51.3 ended failure after 5 attempts: https://github.com/mario-andreschak/FLUJO/actions/runs/${REAL_RUN}. `
+    + 'Failed jobs: First-use journey. Attempts in which GitHub only had no machine free are not counted as tries.'), spent.issue.problems.join('\n'));
+  assert.deepEqual(spent.issue.notes, []);
+  const early = await planAfter([redAttempt(1), redAttempt(2), redAttempt(3)]);
+  assert.match(early.issue.problems.join('\n'), /ended failure after 3 attempts: .* Failed jobs: First-use journey\.$/);
+  const together = await planAfter([redAttempt(1), redAttempt(2), mixed]);
+  assert.equal(together.rerun, undefined, 'a failed test beside jobs without a machine is a failed try');
+  const many = await planAfter([...Array(20).fill(onlyMac), redAttempt(21), redAttempt(22), redAttempt(23)]);
+  assert.deepEqual([...new Set(many.readAttempts)].sort((a, b) => a - b), [21, 22, 23], 'attempts are read backwards and only until three tries are found');
+});
+
+test('a person stopping the wait for a machine stops it for good, and so does a release hold', async () => {
+  const waited = waitedJob(9201, 'Antigravity CLI (macos-latest)', '19:00:01', '19:03:00');
+  for (const jobs of [[waited, { ...summaryJob(9202), started_at: at('19:03:01') }], [waited, waitedJob(9203, 'verification', '19:03:00', '19:03:00')]]) {
+    const plan = await planAfter([...REAL_ATTEMPTS, { started: at('19:00:00'), ended: at('19:03:10'), jobs }], { conclusion: 'cancelled', annotations: { 9201: [{ message: 'The run was canceled by @flujo-app.' }] } });
+    assert.equal(plan.facts.versions[0].fullChecks['verify-full.yml'].stoppedByPerson, true);
+    assert.equal(plan.rerun, undefined);
+    assert.match(plan.issue.problems.join('\n'), /verify-full\.yml on v3\.51\.3 ended cancelled after 4 attempts/);
+  }
+  assert.deepEqual(kinds(planRelease({ ...(await planAfter(REAL_ATTEMPTS, { minutes: 60 })).facts, hold: { held: true, reason: 'held' } })), ['wait']);
+});
+
+test('the pauses reach the end of the time GitHub allows reruns without using up its 50 attempts, and are short at first', () => {
+  for (const givesUpAfter of [15, 45]) {
+    let attempts = 1;
+    let endedAt = givesUpAfter * MINUTE;
+    assert.ok(machineRetryAt({ createdAt: 0, endedAt }) - endedAt <= 12 * MINUTE, 'the first pause is minutes');
+    while (endedAt < RERUN_WINDOW_MS) {
+      const next = machineRetryAt({ createdAt: 0, endedAt });
+      assert.ok(next > endedAt && next - endedAt <= 24 * 60 * MINUTE);
+      attempts++;
+      endedAt = next + givesUpAfter * MINUTE;
+    }
+    assert.ok(attempts <= MAX_RUN_ATTEMPTS - FULL_CHECK_ATTEMPTS, `${attempts} attempts`);
+  }
+});
+
+test('a run that can no longer be rerun is reported with the one step that starts it afresh', async () => {
+  const over = await planAfter(REAL_ATTEMPTS, { createdAt: '2026-11-22T17:03:24Z' });
+  assert.equal(over.rerun, undefined);
+  assert.match(over.issue.problems.join('\n'), /It cannot be rerun any more .* start it afresh with `gh workflow run verify-full\.yml --repo mario-andreschak\/FLUJO --ref v3\.51\.3`/);
+});
+
+test('counting tries costs no call while the attempt number alone answers it', async () => {
+  const never = () => assert.fail('nothing is read');
+  assert.equal(await triesUsedUp({ run: never, repository: 'x', runId: 1, attempt: 2, tries: 3 }), false);
+});
+
+test('a release run and its evidence keep their one rerun when GitHub only had no machine free', async () => {
+  const lacked = { lackedMachine: ['attest'], failure: { glitch: true, noMachine: true, summary: 'attest (passing glitch: not acquired by Runner)' } };
+  const waiting = planVersion(version({ npm: 3, runs: [releaseRun({ attempt: 2, wrote: true, completedAt: ago(1), ...lacked })] }), ctx);
+  assert.deepEqual(kinds(waiting), ['wait']);
+  assert.equal(waiting[0].dueAt, ago(1) + (119 * MINUTE) / 4);
+  const due = planVersion(version({ npm: 3, runs: [releaseRun({ attempt: 7, wrote: true, completedAt: ago(40), ...lacked })] }), ctx);
+  assert.deepEqual(due.map(({ kind, runId, attempt, joinsQueue }) => [kind, runId, attempt, joinsQueue]), [['rerun', 500, 7, true]]);
+  const long = planVersion(version({ npm: 3, issue: { number: 9, hash: 'x' }, runs: [releaseRun({ attempt: 7, wrote: true, completedAt: ago(1), ...lacked })] }), ctx).find(({ kind }) => kind === 'issue');
+  assert.match(long.notes[0], /no FLUJO code failed in that attempt\. Attempt 8 starts after 2026-12-10 12:28 UTC\./);
+
+  const waited = { ...waitedJob(41, 'attest', '01:00:00', '01:20:00'), started_at: iso(90), completed_at: iso(60) };
+  const read = async (conclusion, attempts, attempt) => (await readFacts(readOnlyGitHub({ runs: { 'publish-npm.yml': [listed({ conclusion, run_attempt: attempt, run_started_at: iso(95) })] },
+    jobs: { 500: [job({ name: 'prepare' })] }, attempts, annotations: { 41: NOT_ACQUIRED } }))).versions[0].runs[0];
+  const cancelled = await read('cancelled', { '500/1': [job({ name: 'prepare' }), waited] }, 1);
+  assert.deepEqual([cancelled.stoppedByPerson, cancelled.queueCancelled, cancelled.lackedMachine], [false, false, ['attest']], 'GitHub giving up on a machine is no person\'s cancel');
+  const later = await read('failure', { '500/1': [waited], '500/2': [job({ id: 42, conclusion: 'failure' })] }, 2);
+  assert.equal(later.triesUsedUp, false, 'the attempt before only waited');
+  assert.deepEqual(kinds(planVersion(version({ npm: 3, runs: [{ ...later, failure: GLITCH }] }), ctx)), ['rerun']);
+
+  const evidence = (fields) => released({ evidence: [{ ...green({ id: 801, conclusion: 'failure', attempt: 2, createdAt: ago(55), completedAt: ago(20) }), ran: true, ...fields }] });
+  assert.deepEqual(kinds(planRelease({ ...ctx, versions: [evidence({ lackedMachine: ['soak'] })] })), ['rerun']);
+  assert.deepEqual(kinds(planRelease({ ...ctx, versions: [evidence({ lackedMachine: [], triesUsedUp: true })] })), ['evidence-red']);
+});
+
+test('the note about reruns is the only thing that reads every earlier attempt, and only once it is due', async () => {
+  const passedCheck = { started: at('18:04:23'), ended: at('18:35:09'), jobs: [] };
+  const done = await planAfter([...REAL_ATTEMPTS, passedCheck], { conclusion: 'success' });
+  assert.deepEqual([...new Set(done.readAttempts)], [1, 2, 3]);
+  assert.match(done.actions.find(({ kind }) => kind === 'flaky-note').lines[0], /failed before: Release safety \(ubuntu-latest\)/);
+  const unfinished = await planAfter([...REAL_ATTEMPTS, passedCheck], { conclusion: 'success', runs: { 'scorecard-source.yml': [] } });
+  assert.deepEqual(unfinished.readAttempts, [], 'nothing is read on every tick while the release still misses something');
+});
+
+test('desktop apps GitHub had no Mac for are built again by themselves; a build that failed is left to its own report', async () => {
+  const passedCheck = { started: at('18:04:23'), ended: at('18:35:09'), jobs: [] };
+  const desktop = (jobs, conclusion) => planAfter([passedCheck], { conclusion: 'success', issue: null, moreAttempts: { '603/1': jobs }, annotations: { 9301: NOT_ACQUIRED },
+    runs: { 'desktop-app.yml': [{ id: 603, status: 'completed', conclusion, run_attempt: 1, head_branch: 'v3.51.3', event: 'workflow_dispatch', created_at: at('17:03:00'), updated_at: at('17:33:00') }] } });
+  const mac = waitedJob(9301, 'Desktop app (mac-x64)', '17:03:02', '17:20:00');
+  for (const conclusion of ['failure', 'cancelled']) {
+    const lacking = await desktop([mac, ranJob(9302, 'Desktop app (linux)', 'success')], conclusion);
+    assert.deepEqual([lacking.rerun?.runId, lacking.rerun?.attempt], [603, 1], conclusion);
+    assert.equal(lacking.issue, undefined, 'the release itself is complete');
+    assert.equal(lacking.wake, WAKE_MS);
+  }
+  const broken = await desktop([mac, ranJob(9303, 'Desktop app (windows)', 'failure')], 'failure');
+  assert.equal(broken.rerun, undefined);
+});
+
+test('a job that really failed stays named while it waits for a machine, and the issue never says that nothing failed', async () => {
+  const waitingJob = 'Claude Code (macos-latest)';
+  const waitedAttempt = (number) => ({ started: at('20:00:00'), ended: at('20:20:00'), jobs: [waitedJob(9400 + number, waitingJob, '20:00:00', '20:19:00'), summaryJob(9450 + number)] });
+  const attempts = [redAttempt(1, waitingJob), redAttempt(2, waitingJob), waitedAttempt(3)];
+  const annotations = { 9403: NOT_ACQUIRED, 9404: NOT_ACQUIRED };
+  const waiting = await planAfter(attempts, { annotations });
+  assert.equal(waiting.rerun, undefined);
+  assert.match(waiting.issue.notes[0], /on attempt 3, so nothing ran there and no FLUJO code failed in that attempt\. But before that, Claude Code \(macos-latest\) really failed in attempts 1 and 2, so it may well be red again/);
+  assert.doesNotMatch(waiting.issue.notes[0], /nothing of FLUJO failed/);
+  const going = await planAfter(attempts, { annotations, going: true });
+  assert.match(going.issue.notes[0], /on attempt 3, .* really failed in attempts 1 and 2, .* Attempt 4 is trying again now\.$/);
+  const passedSince = await planAfter(REAL_ATTEMPTS);
+  assert.doesNotMatch(passedSince.issue.notes[0], /really failed/, 'the test that failed in attempt 1 passed in attempt 2');
+  const spent = await planAfter([...attempts, redAttempt(4, waitingJob)], { annotations });
+  assert.equal(spent.rerun, undefined);
+  assert.match(spent.issue.problems.join('\n'), /after 4 attempts: .* Failed jobs: Claude Code \(macos-latest\)\./);
+});
+
+test('a job that ran into its time limit counts as failed before, one stopped because another job failed does not', async () => {
+  const cut = (id, name) => ({ ...ranJob(id, name, 'cancelled'), conclusion: 'cancelled' });
+  const attempts = [{ started: at('19:00:00'), ended: at('19:30:00'), jobs: [cut(9501, 'slow'), cut(9502, 'stopped'), ranJob(9503, 'test', 'failure')] },
+    { started: at('20:00:00'), ended: at('20:20:00'), jobs: [waitedJob(9504, 'slow', '20:00:00', '20:19:00'), waitedJob(9505, 'stopped', '20:00:00', '20:19:00')] }];
+  const plan = await planAfter(attempts, { annotations: { 9501: [{ message: 'The job has exceeded the maximum execution time of 90 minutes.' }], 9502: [{ message: 'The strategy configuration was canceled because "test" failed' }], 9504: NOT_ACQUIRED, 9505: NOT_ACQUIRED } });
+  assert.match(plan.issue.notes[0], /But before that, slow really failed in attempt 1, so/);
+});
+
+test('a wait for a machine that is more than an hour away keeps no chain of supervisor runs going, and a nearer one does', async () => {
+  const createdAt = '2026-12-13T17:03:24Z';
+  const far = await planAfter(REAL_ATTEMPTS, { createdAt, runs: { 'publish-npm.yml': [{ id: 500, status: 'completed', conclusion: 'success', run_attempt: 1, head_branch: 'main', head_sha: S, event: 'workflow_dispatch',
+    display_title: `Release FLUJO 3.51.3 at ${S}`, created_at: createdAt, updated_at: createdAt }] } });
+  assert.equal(far.wait.dueAt - Date.parse(REAL_ATTEMPTS.at(-1).ended), 24 * 60 * MINUTE);
+  assert.equal(far.wake, null, 'the schedule, a push to main or a workflow that ends starts the next look');
+  const near = { ...far.facts, now: far.wait.dueAt - FAR_STEP_MS };
+  assert.equal(nextWake(near, planRelease(near)), WAKE_MS, 'the last hour before the attempt is followed closely');
+  const due = { ...far.facts, now: far.wait.dueAt + 5 * 60 * MINUTE };
+  assert.deepEqual(kinds(planRelease(due)).filter((kind) => kind === 'rerun'), ['rerun'], 'a look that comes late still starts it');
+  assert.equal(nextWake(due, planRelease(due)), WAKE_MS);
+  const other = version({ version: '3.51.4', bumpAgeMs: 12 * MINUTE });
+  const both = { ...far.facts, mainVersion: '3.51.4', versions: [other, ...far.facts.versions] };
+  assert.equal(nextWake(both, planRelease(both)), 3 * MINUTE, 'another release in flight is still followed');
+});
+
+test('evidence and a sweep that GitHub calls cancelled but that only got no machine wait and run again, instead of being started anew', async () => {
+  const passedCheck = { started: at('18:04:23'), ended: at('18:35:09'), jobs: [] };
+  for (const [workflow, title, id] of [['release-evidence.yml', 'Release evidence 3.51.3', 801], ['release-sweep.yml', 'Release sweep 3.51.3', 901]]) {
+    const read = (minutes, note) => planAfter([passedCheck], { minutes, conclusion: 'success', annotations: { 9601: note }, moreAttempts: { [`${id}/1`]: [waitedJob(9601, 'work', '18:10:00', '18:34:00')] },
+      runs: { [workflow]: [{ id, status: 'completed', conclusion: 'cancelled', run_attempt: 1, head_branch: 'main', event: 'workflow_dispatch', display_title: title, created_at: at('17:14:00'), updated_at: at('18:34:00') }] } });
+    const waiting = await read(1, NOT_ACQUIRED);
+    assert.deepEqual([kinds(waiting.actions).includes('dispatch'), waiting.wait?.dueAt], [false, Date.parse(at('18:54:00'))], workflow);
+    const due = await read(25, NOT_ACQUIRED);
+    assert.deepEqual([kinds(due.actions).includes('dispatch'), due.rerun?.runId], [false, id], workflow);
+    const queue = await read(1, []);
+    assert.deepEqual(queue.actions.filter(({ kind }) => kind === 'dispatch').map((action) => action.workflow), [workflow], 'one cancelled for another reason never ran, so it is started');
+  }
+});
+
+test('a last release step that failed only because the image got no machine uses up no try later either', async () => {
+  const step = (id) => job({ id, name: 'finalize', conclusion: 'failure', runner_name: 'GitHub Actions 1', steps: [{ name: 'Finish', conclusion: 'failure' }] });
+  const read = (first) => readFacts(readOnlyGitHub({ runs: { 'publish-npm.yml': [listed({ run_attempt: 2, run_started_at: iso(95) })] }, jobs: { 500: [job({ name: 'publish', steps: [{ name: 'Publish packages', started_at: iso(100), conclusion: 'success' }] })] },
+    attempts: { '500/1': [step(61)], '500/2': [step(62)] }, logs: { 61: `##[error]${first}`, 62: '##[error]Error: read ECONNRESET' } }));
+  const after = await read('Error: Image run 602 did not finish in time. GitHub had no machine free for build (not acquired by Runner), so no FLUJO code failed there.');
+  assert.equal(after.versions[0].runs[0].triesUsedUp, false);
+  assert.deepEqual(kinds(planRelease(after)), ['rerun']);
+  const twice = await read('Error: read ECONNRESET');
+  assert.equal(twice.versions[0].runs[0].triesUsedUp, true, 'two glitches still use up the one rerun');
+});
+
+test('a job that never started for a reason the supervisor does not know stops the check, but the issue does not call it failed', async () => {
+  const unknown = { started: at('19:00:00'), ended: at('19:30:00'), jobs: [waitedJob(9701, 'Antigravity CLI (macos-latest)', '19:00:00', '19:20:00')] };
+  const plan = await planAfter([unknown, unknown, unknown], { annotations: { 9701: [{ message: 'No hosted runner was available for this job' }] } });
+  assert.equal(plan.rerun, undefined);
+  const text = plan.issue.problems.join('\n');
+  assert.match(text, /Never started, so no FLUJO code ran there: Antigravity CLI \(macos-latest\) \(GitHub says: No hosted runner was available for this job\)\./);
+  assert.doesNotMatch(text, /Failed jobs:/);
+});
+
+test('a person who cancels a check in which a job had already failed stops it, and a run that stopped itself does not count as a person', async () => {
+  const jobs = [ranJob(9801, 'test', 'failure'), { ...ranJob(9802, 'build', 'cancelled'), conclusion: 'cancelled' }];
+  const read = (login) => planAfter([{ started: at('19:00:00'), ended: at('19:30:00'), jobs }], { conclusion: 'cancelled', annotations: { 9802: [{ message: `The run was canceled by @${login}.` }] } });
+  const person = await read('flujo-app');
+  assert.equal(person.rerun, undefined);
+  assert.match(person.issue.problems.join('\n'), /Failed jobs: test, build\. A person cancelled it, so it is not rerun\./);
+  assert.equal((await read('github-actions[bot]')).rerun?.runId, REAL_RUN);
 });

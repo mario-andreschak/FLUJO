@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { followRunToSuccess, GitHubLoginError, isTransientGitHubError, readGitHub, readJobLog, withoutLinkSignatures, writeGitHub } from './github-run-watch.mjs';
+import { followRunToSuccess, GitHubLoginError, isTransientGitHubError, readGitHub, readJobLog, triesUsedUp, withoutLinkSignatures, writeGitHub } from './github-run-watch.mjs';
 import { readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { assertVerifiedRevision, verifyReleaseRevision } from './release-verification.mjs';
@@ -28,7 +28,10 @@ const PUBLISHED_INTEGRITY_DELAY_MS = 10_000;
 const PUBLISHED_INTEGRITY_SLOW_DELAY_MS = 60_000;
 // Both children share one deadline inside finalize's job limit (publish-npm.yml), leaving time for setup and the upload.
 export const ARTIFACT_WATCH_MS = 300 * 60_000;
-/** A child run is rerun once at most, and only for a passing glitch: a real failure fails the same way again (#1823). */
+/**
+ * A child run is rerun once at most, and only for a passing glitch: a real failure fails the same way again (#1823).
+ * Attempts in which GitHub only had no machine free are not counted: they are rerun as long as the deadline allows.
+ */
 export const ARTIFACT_RERUNS = 1;
 const UNSIGNED_IMAGE_REFUSAL = /signature could not be confirmed \((.*)\)\. A new run cannot reuse an unsigned image/;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -367,14 +370,15 @@ export async function finalizeCandidate({ run, directory, sha, version, tagToken
     dispatchAndFind({ run, workflow: 'publish-image.yml', ref: tag, sha, fields: ['-f', `expected_sha=${sha}`, '-f', `expected_version=${version}`], wait, now }),
   ]);
   const deadline = now() + ARTIFACT_WATCH_MS;
-  const whyNotRerun = (image, runId) => async (state) => {
+  const whyNotRerun = (image, runId) => async (state, { lackedMachine }) => {
     const hold = await releaseHold({ repo: REPOSITORY, run, wait, now });
     if (hold.held) return hold.reason;
+    if (lackedMachine) return null;
     if (image && await refusedUnsignedImage({ run, runId, attempt: state.run_attempt, wait, now })) {
       return 'it stopped on an image an earlier attempt pushed but could not sign, and a rerun would stop on it again (#1661).';
     }
     const failure = await readAttemptFailure({ run, repository: REPOSITORY, runId, attempt: state.run_attempt ?? 1, wait, now });
-    if ((state.run_attempt ?? 1) > ARTIFACT_RERUNS) return `it was already rerun ${ARTIFACT_RERUNS === 1 ? 'once' : `${ARTIFACT_RERUNS} times`}, and it failed again: ${failure.summary}`;
+    if (await triesUsedUp({ run, repository: REPOSITORY, runId, attempt: state.run_attempt ?? 1, tries: ARTIFACT_RERUNS + 1, wait })) return `it was already rerun ${ARTIFACT_RERUNS === 1 ? 'once' : `${ARTIFACT_RERUNS} times`}, and it failed again: ${failure.summary}`;
     if (failure.undecided) return `why it failed could not be read, and nothing is rerun on a guess: ${failure.summary}`;
     if (!failure.glitch) return `it failed for a real reason, and a rerun would fail the same way: ${failure.summary}`;
     log(`::warning::${image ? 'Image' : 'Installer'} run ${runId} failed on a passing glitch, so it is rerun once: ${failure.summary}`);

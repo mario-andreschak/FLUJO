@@ -14,6 +14,14 @@ test('a runner or network failure is a passing glitch; a red test is real, whate
   assert.equal(classifyJob({ name: 'installer', notes: ['Process completed with exit code 1.'], log: 'Compile failed: setup.iss(12): unknown identifier' }).glitch, false);
 });
 
+test('a failure is only a missing machine when that is what every failed job says', () => {
+  const lacked = classifyJob({ name: 'attest', notes: ['The job was not acquired by Runner of type hosted even after multiple attempts'] });
+  const lost = classifyJob({ name: 'build', notes: ['The runner has received a shutdown signal.'] });
+  assert.equal(classifyFailure([lacked]).noMachine, true);
+  assert.equal(classifyFailure([lacked, lost]).noMachine, false, 'a machine that went away had started the job');
+  assert.equal(classifyFailure([]).noMachine, false);
+});
+
 test('an image upload the registry lost is a passing glitch; an upload it refuses is not', () => {
   const upload = (answer) => classifyJob({
     name: 'candidate',
@@ -200,6 +208,14 @@ test('reads the failed jobs of one attempt: their notes and logs, a job with no 
   assert.match(failure.summary, /test › Run tests: FAIL scripts\/x\.test\.mjs \| not ok 3 - saves the flow/);
   assert.equal(calls.some((call) => call.includes('jobs/1/')), false, 'a passing job is not read');
   assert.equal(calls.includes(`repos/${REPOSITORY}/actions/jobs/3/logs`), false, 'a job that never ran has no log');
+});
+
+test('a job that never started for a reason nobody knows is undecided, never called a real failure', async () => {
+  const run = (_command, args) => (args[1].includes('/jobs?') ? JSON.stringify({ jobs: [{ id: 3, name: 'mac', conclusion: 'cancelled', runner_name: '', started_at: '2026-12-22T17:00:00Z', completed_at: '2026-12-22T17:20:00Z', steps: [] }] })
+    : JSON.stringify([{ message: 'No hosted runner was available for this job' }]));
+  const failure = await readAttemptFailure({ run, repository: REPOSITORY, runId: 5, attempt: 1, wait: async () => {} });
+  assert.deepEqual([failure.glitch, failure.undecided], [false, true]);
+  assert.match(failure.summary, /it never started, so it has none\): No hosted runner was available for this job/);
 });
 
 test('a log with colour codes is read although gh refuses to print one, and a coloured test failure is still real', async () => {

@@ -200,6 +200,19 @@ test('a failed exact-commit check is rerun (failed jobs only) and the release go
   assert.match(gh.calls.reports.join('\n'), /concluded failure on attempt 1 \(failed jobs: test-isolated\); rerunning failed jobs of run 100 \(attempt 2 of 3\)/);
 });
 
+test('main\'s check asks GitHub for a machine again without using up its reruns, and still stops when it really fails', async () => {
+  const lacked = [1, 2, 4];
+  const options = { maxAttempts: 2, readFailure: async (id, attempt) => ({ glitch: true, noMachine: lacked.includes(attempt), summary: 'x' }),
+    triesWithoutMachine: async (id, attempts) => lacked.filter((attempt) => attempt <= attempts).length };
+  const gh = flakyMain([failed(1), failed(2), failed(3), failed(4), passed(5)]);
+  assert.equal(await requireSuccessfulVerification({ revision, workflowId, ...gh, ...options }), valid.databaseId);
+  assert.equal(gh.calls.reruns.length, 4);
+  assert.match(gh.calls.reports[0], /GitHub had no machine free for exact-commit verification 100 on attempt 1, so no FLUJO code failed; asking again/);
+  const red = flakyMain([failed(1), failed(2), failed(3), failed(4), failed(5), passed(6)]);
+  await assert.rejects(requireSuccessfulVerification({ revision, workflowId, ...red, ...options }), /failed on all 2 attempts/);
+  assert.equal(red.calls.reruns.length, 4);
+});
+
 test('a check that failed for a real reason is never rerun, and the refusal names what is red (#1823)', async () => {
   const gh = flakyMain([failed(1), running(2), passed(2)]);
   await assert.rejects(requireSuccessfulVerification({ revision, workflowId, maxAttempts: 2, ...gh,

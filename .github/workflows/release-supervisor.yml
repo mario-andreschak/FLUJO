@@ -6,7 +6,7 @@ run-name: ${{ inputs.dry_run && 'Release supervisor dry run' || 'Release supervi
 # always safe. How it decides: docs/release-supervisor.md. An open issue labelled release-hold stops it.
 #
 # What starts it: every release workflow when it ends (its "Wake the release supervisor" job), and,
-# while a release is in flight, each run starts the next one itself. GitHub runs schedules hours late
+# while a release is in flight, each run starts the next one itself (not for a step more than an hour away). GitHub runs schedules hours late
 # or not at all, so the schedule is only a backup. Every push to main starts it again, and opens an issue,
 # when no run ended for 45 minutes while a release was in flight.
 

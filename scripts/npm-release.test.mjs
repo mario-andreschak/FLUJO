@@ -770,7 +770,7 @@ test('candidate checksum failure never reaches a registry write', async (t) => {
 });
 
 // Each child run answers its queued states in turn, then success; a rerun moves it to its next attempt.
-function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {}, main = SHA, compare = 'identical', runStates = {}, holds = [], jobs = {}, logs = {} } = {}) {
+function finalizationRunner(manifest, { missing = false, tag = null, existingRuns = {}, main = SHA, compare = 'identical', runStates = {}, holds = [], jobs = {}, logs = {}, notes = {} } = {}) {
   const commands = [];
   const dispatched = new Map();
   const attempts = {};
@@ -796,8 +796,10 @@ function finalizationRunner(manifest, { missing = false, tag = null, existingRun
         attempts[id] = state.run_attempt ?? attempts[id] ?? 1;
         return JSON.stringify({ id: Number(id), run_attempt: attempts[id], ...state });
       }
-      const jobsRead = args[1].match(/\/actions\/runs\/(\d+)\/attempts\/\d+\/jobs/);
-      if (jobsRead) return JSON.stringify({ jobs: jobs[jobsRead[1]] ?? [] });
+      const jobsRead = args[1].match(/\/actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs/);
+      if (jobsRead) return JSON.stringify({ jobs: jobs[`${jobsRead[1]}/${jobsRead[2]}`] ?? jobs[jobsRead[1]] ?? [] });
+      const notesRead = args[1].match(/\/check-runs\/(\d+)\/annotations/);
+      if (notesRead && notes[notesRead[1]]) return JSON.stringify(notes[notesRead[1]]);
       const logRead = args[1].match(/\/actions\/jobs\/(\d+)\/logs$/);
       if (logRead) return logs[logRead[1]] ?? '';
       if (args[1].endsWith('/labels/release-hold')) return JSON.stringify({ name: 'release-hold' });
@@ -1098,6 +1100,21 @@ test('an image run whose machine GitHub lost is rerun although it left no log', 
   assert.deepEqual(rerunRuns(github), ['102']);
 });
 
+const LACKED = { jobs: [{ id: 77, name: 'candidate', conclusion: 'cancelled', runner_name: '', steps: [] }],
+  notes: { 77: [{ annotation_level: 'failure', message: 'The job was not acquired by Runner of type hosted even after multiple attempts' }] } };
+
+test('an image run GitHub had no machine for keeps its one rerun for a failure, and finalize waits for a machine until its deadline', async (t) => {
+  const candidate = fixture(t);
+  const glitch = glitchJobs(102);
+  const lackedTwice = resumed(candidate.manifest, { runStates: { 102: [{ ...failedAttempt, conclusion: 'cancelled' }, { ...failedAttempt, run_attempt: 2 }, { ...failedAttempt, run_attempt: 3 }] },
+    jobs: { '102/1': LACKED.jobs, '102/2': LACKED.jobs, '102/3': glitch.jobs[102] }, logs: glitch.logs, notes: LACKED.notes });
+  await finalize(lackedTwice, candidate);
+  assert.deepEqual(rerunRuns(lackedTwice), ['102', '102', '102']);
+  const failedTwice = resumed(candidate.manifest, { runStates: { 102: [failedAttempt, { ...failedAttempt, run_attempt: 2 }, { ...failedAttempt, run_attempt: 3 }] },
+    jobs: { '102/1': glitch.jobs[102], '102/2': LACKED.jobs, '102/3': glitch.jobs[102] }, logs: glitch.logs, notes: LACKED.notes });
+  await assert.rejects(finalize(failedTwice, candidate), /Image run 102 concluded failure after 3 attempts: .* it was already rerun once, and it failed again/);
+});
+
 test('the supervisor reads from the log of finalize what is really red, never the glitch words finalize quotes', async (t) => {
   const candidate = fixture(t);
   const finalizeLog = async (options, wrap = (github) => github.run) => {
@@ -1122,6 +1139,10 @@ test('the supervisor reads from the log of finalize what is really red, never th
     return github.run(command, args, options);
   });
   assert.equal((await unreadable('gh: Not Found (HTTP 404)')).glitch, false, 'a log that is gone stays gone');
+  const waited = await finalizeLog({ runStates: { 102: Array.from({ length: 400 }, () => ({ ...failedAttempt, run_attempt: 1, created_at: '1970-01-01T00:00:00Z', updated_at: '1970-01-01T23:00:00Z' })) },
+    jobs: { 102: LACKED.jobs }, notes: LACKED.notes });
+  assert.equal(waited.noMachine, true, 'the release only waits for a machine, so the supervisor starts finalize again later');
+  assert.equal(again.noMachine, false);
   const unread = await unreadable('dial tcp 20.60.1.1:443: connect: connection refused');
   assert.equal(unread.glitch, true, 'finalize met an outage while it read the log, so it runs again and reads it again');
   assert.match(unread.summary, /why it failed could not be read, and nothing is rerun on a guess: installer › Compile \(its log could not be read/);
