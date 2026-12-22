@@ -133,6 +133,7 @@ async function ensureListener(state: ReachState, file: ReachFile): Promise<Proto
         state.listenerView = { state: 'restarting', problem: fleetProblem('PEER_UNREACHABLE', 'The fleet listener stopped.', { detail: error.message }) };
         applyReachSoon();
       },
+      onCallFailed: error => log.warn('A fleet call through the listener failed on this computer', error),
     });
     state.listener = listener;
     state.listenerFailures = 0;

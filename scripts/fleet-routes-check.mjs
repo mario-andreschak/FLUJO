@@ -40,21 +40,25 @@ function option(name, fallback) {
 
 const mode = option('mode', 'start');
 if (!['dev', 'start'].includes(mode)) throw new Error(`--mode is dev or start, not ${mode}`);
-const proofDir = path.resolve(option('proof-dir', path.join(os.tmpdir(), 'flujo-fleet-routes-check')));
+const proofDir = option('proof-dir', '')
+  ? path.resolve(option('proof-dir', ''))
+  : await mkdtemp(path.join(os.tmpdir(), 'flujo-fleet-routes-check-'));
 const cloudflared = option('cloudflared', undefined);
 const readyMs = Number(option('ready-minutes', '15')) * 60_000;
 const sealSecret = randomBytes(32).toString('base64url');
 
 const results = [];
 const notes = [];
+/** Text from the FLUJOs as one printed line: line breaks and control characters cannot fake another check's line. */
+const oneLine = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ');
 function check(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail });
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${oneLine(name)}${detail ? `  (${oneLine(detail)})` : ''}`);
   return Boolean(ok);
 }
 function note(text) {
   notes.push(text);
-  console.log(`  ${text}`);
+  console.log(`  ${oneLine(text)}`);
 }
 
 const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -453,14 +457,14 @@ async function main() {
     check('the check ran to the end', false, error instanceof Error ? error.message : String(error));
   } finally {
     await Promise.all(instances.map((instance) => stopInstance(instance).catch((error) => {
-      console.log(`! could not fully stop ${instance.name}: ${error.message}`);
+      console.log(`! could not fully stop ${instance.name}: ${oneLine(error.message)}`);
     })));
     await stub?.close();
   }
   const failed = results.filter((result) => !result.ok);
   await writeFile(path.join(proofDir, 'results.json'), `${JSON.stringify({ mode, at: new Date().toISOString(), results, notes }, null, 2)}\n`);
   console.log(`\n${results.length - failed.length} passed, ${failed.length} failed`);
-  if (crashed instanceof Error && crashed.stack) console.log(crashed.stack);
+  if (crashed instanceof Error && crashed.stack) for (const line of crashed.stack.split('\n')) console.log(oneLine(line));
   process.exitCode = failed.length === 0 && results.length > 0 ? 0 : 1;
 }
 

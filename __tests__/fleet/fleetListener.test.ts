@@ -37,6 +37,11 @@ beforeAll(async () => {
         response.end(card);
         return;
       }
+      if (url.pathname === '/api/fleet/protocol/reply') {
+        response.writeHead(200, ['content-type', 'application/json', '__proto__', 'planted', 'constructor', 'planted', 'x-kept', 'yes']);
+        response.end('{}');
+        return;
+      }
       if (url.pathname === '/api/fleet/protocol/rpc') {
         const second = held();
         response.writeHead(200, { 'content-type': 'text/event-stream', [RPC_MARK]: '1' });
@@ -68,6 +73,19 @@ afterAll(async () => {
 beforeEach(() => {
   seen.length = 0;
 });
+
+/** Sends `path` exactly as written, without the client tidying it into a URL first. */
+function rawRequest(port: number, path: string, method = 'GET'): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+  return new Promise((resolve, reject) => {
+    const request = http.request({ host: '127.0.0.1', port, path, method }, answer => {
+      let body = '';
+      answer.on('data', chunk => { body += String(chunk); });
+      answer.on('end', () => resolve({ status: answer.statusCode ?? 0, headers: answer.headers, body }));
+    });
+    request.on('error', reject);
+    request.end();
+  });
+}
 
 describe('protocol-only listener', () => {
   it('forwards fleet protocol calls to this FLUJO and drops headers from outside', async () => {
@@ -107,6 +125,50 @@ describe('protocol-only listener', () => {
     expect(seen).toEqual([]);
   });
 
+  it('never sends a call to another host, port or protocol, whatever the path says', async () => {
+    let elsewhereHits = 0;
+    const elsewhere = http.createServer((_request, response) => {
+      elsewhereHits += 1;
+      response.end('elsewhere');
+    });
+    await new Promise<void>(resolve => elsewhere.listen(0, '127.0.0.1', resolve));
+    const away = `127.0.0.1:${(elsewhere.address() as AddressInfo).port}`;
+    try {
+      const refused = [
+        `//${away}/x`,
+        `/\\${away}/x`,
+        '/api/fleet/protocol/../../x',
+        '/api/fleet/protocol/card/../../../x',
+        `/api/fleet/protocol/..%2f..%2f${away}`,
+        `http://${away}/x`,
+      ];
+      for (const path of refused) {
+        const answer = await rawRequest(listener.port, path);
+        expect([path, answer.status]).toEqual([path, 404]);
+      }
+      expect(seen).toEqual([]);
+      const kept = [`http://${away}`, `https://${away}`, `//${away}`, `/\\${away}`].map(prefix => `${prefix}/api/fleet/protocol/card?challenge=abs`);
+      for (const path of kept) {
+        const answer = await rawRequest(listener.port, path);
+        expect(answer.status).toBe(200);
+        expect(JSON.parse(answer.body)).toEqual({ card: { name: 'origin' }, challenge: 'abs' });
+      }
+      expect(seen.map(call => [call.path, call.headers.host])).toEqual(kept.map(() => ['/api/fleet/protocol/card?challenge=abs', new URL(originUrl).host]));
+      expect(elsewhereHits).toBe(0);
+    } finally {
+      await new Promise<void>(resolve => elsewhere.close(() => resolve()));
+    }
+  });
+
+  it('passes on answer headers by name only when the name is a plain header name', async () => {
+    const answer = await rawRequest(listener.port, '/api/fleet/protocol/reply', 'POST');
+    expect(answer.status).toBe(200);
+    expect(answer.headers['x-kept']).toBe('yes');
+    expect(Object.keys(answer.headers)).not.toEqual(expect.arrayContaining(['__proto__']));
+    expect(Object.keys(answer.headers)).not.toContain('constructor');
+    expect(({} as Record<string, unknown>).planted).toBeUndefined();
+  });
+
   it('streams answers both ways as they are produced', async () => {
     const response = await fetch(`${listenerUrl}/api/fleet/protocol/rpc`, { method: 'POST', body: 'hello' });
     expect(response.headers.get('content-type')).toBe('text/event-stream');
@@ -127,6 +189,7 @@ describe('protocol-only listener', () => {
       expect(response.headers.get(PROBLEM_MARK)).toBeNull();
       expect(response.headers.get(RPC_MARK)).toBeNull();
       expect(response.headers.get(UNDELIVERED_MARK)).toBe('1');
+      expect(await response.json()).toEqual({ error: 'FLUJO on this computer did not answer.' });
     } finally {
       await dead.close();
     }

@@ -5,6 +5,7 @@ import { mintFleetInternalToken } from './internalAuth';
 import { verifiedLocalOrigin } from './localOrigin';
 import { LONGEST_CALL_MS, patientFetch } from './patientFetch';
 import { assertFleetScope, normalizeFleetPath } from './scopes';
+import { urlOn } from './targetUrl';
 import { hasNoBody, loopbackRequestHeaders, peerResponseHeaders, RPC_MARK, UNLINK_PATH } from './wire';
 
 /**
@@ -46,7 +47,7 @@ export async function runFleetRpc(rpc: FleetRpcRequest, link: FleetLinkRecord, s
   timer.unref?.();
   let response: Response;
   try {
-    response = await fetcher(`${origin}${path}`, { method, headers, body, redirect: 'manual', signal: AbortSignal.any([signal, late.signal]), cache: 'no-store' });
+    response = await fetcher(urlOn(origin, path).href, { method, headers, body, redirect: 'manual', signal: AbortSignal.any([signal, late.signal]), cache: 'no-store' });
   } catch (error) {
     if (signal.aborted) throw FleetError.of('PEER_TIMEOUT', 'The call was cancelled by the machine that made it.');
     if (late.signal.aborted) {

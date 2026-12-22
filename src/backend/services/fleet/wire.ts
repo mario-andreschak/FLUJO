@@ -11,11 +11,18 @@ export const PAIR_PATH = '/api/fleet/protocol/pair';
 export const CARD_PATH = '/api/fleet/protocol/card';
 export const UNLINK_PATH = '/api/fleet/protocol/unlink';
 
-const PROTOCOL_PATHS = new Set([RPC_PATH, INBOX_PATH, REPLY_PATH, PAIR_PATH, CARD_PATH, UNLINK_PATH]);
+const PROTOCOL_PATHS = [RPC_PATH, INBOX_PATH, REPLY_PATH, PAIR_PATH, CARD_PATH, UNLINK_PATH] as const;
+
+export type FleetProtocolPath = typeof PROTOCOL_PATHS[number];
+
+/** The protocol path equal to `pathname`, taken from the list itself (never the caller's text), or `null`. */
+export function fleetProtocolPath(pathname: string): FleetProtocolPath | null {
+  return PROTOCOL_PATHS.find(path => path === pathname) ?? null;
+}
 
 /** The peer protocol routes: reachable from anywhere, each authenticated by signature (pairing by invite proof). */
 export function isFleetProtocolPath(pathname: string): boolean {
-  return PROTOCOL_PATHS.has(pathname);
+  return fleetProtocolPath(pathname) !== null;
 }
 
 /** Set on every answer that went through a fleet rpc and came from the other FLUJO's own route. */
@@ -106,6 +113,8 @@ export function loopbackRequestHeaders(source: Record<string, string> | undefine
   return headers;
 }
 
+const RELATIVE_BASE = 'http://location.invalid';
+
 /** The answer's headers as a peer gets them: no hop-by-hop or encoding headers, redirects to this FLUJO made relative. */
 export function peerResponseHeaders(source: Headers, origin: string, rpcId: string): Headers {
   const headers = new Headers();
@@ -114,8 +123,9 @@ export function peerResponseHeaders(source: Headers, origin: string, rpcId: stri
     if (HOP_BY_HOP.has(name) || name === 'content-encoding' || name === 'set-cookie' || name === RPC_MARK || name === PROBLEM_MARK) return;
     if (name === 'location') {
       try {
-        const url = new URL(value, origin);
-        headers.set('location', url.origin === origin ? `${url.pathname}${url.search}${url.hash}` : value);
+        const url = new URL(value, RELATIVE_BASE);
+        const here = url.origin === RELATIVE_BASE || url.origin === origin;
+        headers.set('location', here ? `/${url.pathname.replace(/^\/+/, '')}${url.search}${url.hash}` : value);
       } catch {
         headers.set('location', value);
       }

@@ -111,6 +111,23 @@ tester.run('no-node-vm', rules['no-node-vm'], {
   ],
 });
 
+tester.run('fleet-target-from-fixed-origin', rules['fleet-target-from-fixed-origin'], {
+  valid: [
+    "import { urlOn } from '@/backend/services/fleet/targetUrl'; const target = urlOn(origin, `${path}${url.search}`);",
+    "const url = new URL(request.url ?? '/', 'http://listener.invalid');",
+    "const BASE = 'http://relay.invalid'; const path = new URL(value, BASE).pathname;",
+    "const card = new URL('/api/fleet/protocol/card', origin);",
+    'const parsed = new URL(address);',
+  ],
+  invalid: [
+    { code: 'const target = new URL(`${url.pathname}${url.search}`, origin);', errors: [{ messageId: 'resolvedAgainstOrigin' }] },
+    { code: 'const url = new URL(value, origin);', errors: [{ messageId: 'resolvedAgainstOrigin' }] },
+    { code: 'const url = new URL(request.url ?? \'/\', `http://${state.host}`);', errors: [{ messageId: 'resolvedAgainstOrigin' }] },
+    { code: "let BASE = 'http://relay.invalid'; const url = new URL(value, BASE);", errors: [{ messageId: 'resolvedAgainstOrigin' }] },
+    { code: "const url = new URL(path, 'http://127.0.0.1:4200');", errors: [{ messageId: 'resolvedAgainstOrigin' }] },
+  ],
+});
+
 tester.run('no-endless-file-copy', rules['no-endless-file-copy'], {
   valid: [
     "import { copyChangingFile } from '@/utils/copyChangingFile'; await copyChangingFile(source, target);",

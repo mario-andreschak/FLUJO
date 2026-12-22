@@ -32,16 +32,20 @@ function option(name, fallback) {
 
 const mode = option('mode', 'dev');
 if (!['dev', 'start'].includes(mode)) throw new Error(`--mode is dev or start, not ${mode}`);
-const proofDir = path.resolve(option('proof-dir', path.join(os.tmpdir(), 'flujo-fleet-two-machines')));
+const proofDir = option('proof-dir', '')
+  ? path.resolve(option('proof-dir', ''))
+  : await mkdtemp(path.join(os.tmpdir(), 'flujo-fleet-two-machines-'));
 const readyMs = Number(option('ready-minutes', '15')) * 60_000;
 const teamMs = Number(option('team-minutes', '15')) * 60_000;
 const sealSecret = newSealSecret();
 const keep = process.argv.includes('--keep');
 
 const results = [];
+/** Text from the FLUJOs as one printed line: line breaks and control characters cannot fake another check's line. */
+const oneLine = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ');
 function check(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail });
-  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${oneLine(name)}${detail ? `  (${oneLine(detail)})` : ''}`);
   return Boolean(ok);
 }
 
@@ -57,7 +61,7 @@ async function patiently(label, step) {
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     answer = await step();
     if (!BUSY.has(answer.json?.problem?.code)) return answer;
-    console.log(`  ${label}: the other FLUJO was busy (${answer.json.problem.detail ?? answer.json.problem.message}), trying again`);
+    console.log(`  ${label}: the other FLUJO was busy (${oneLine(answer.json.problem.detail ?? answer.json.problem.message)}), trying again`);
     await pause(5_000);
   }
   return answer;
@@ -124,11 +128,11 @@ async function steps(a, b, cardA, cardB, helpers) {
     return call(a.port, '/api/fleet/links', { method: 'POST', headers: OWNER_WRITE, body: JSON.stringify({ invite: invite.json.inviteLink, name: 'machine B' }) });
   });
   if (!check('B creates an invite', invite.status === 201 && invite.json?.inviteLink, `${invite.status}`)) {
-    console.log(invite.text.slice(0, 500));
+    console.log(oneLine(invite.text.slice(0, 500)));
     return;
   }
   if (!check('A links with B using the invite', linked.status === 201 && linked.json?.link?.machineId === cardB.machineId, `${linked.status}`)) {
-    console.log(linked.text.slice(0, 500));
+    console.log(oneLine(linked.text.slice(0, 500)));
     return;
   }
   check('both sides show the same fingerprint', linked.json.inviteFingerprint === invite.json.fingerprint, linked.json.fingerprint);
