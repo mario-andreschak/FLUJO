@@ -132,9 +132,15 @@ export interface FleetRequest {
   /** The response this request continues (`previous_response_id`). */
   waiting?: WaitingResponse;
   approvals: readonly ApprovalResponse[];
+  /** Hears where this answer stopped in the run's events, so the request that continues it starts right there. */
+  onAnswerEnd: (nextSeq: number) => void;
 }
 
-/** Answers the approvals the run here waits for, and follows the run as it goes on. */
+/**
+ * Answers the approvals the run here waits for, and follows the run from where the answer before stopped: what it
+ * did in between (an approval given on this machine meanwhile, another call it waits for) is not lost, and a run
+ * that already ended answers with its end. Nothing is decided when the answer cannot start.
+ */
 async function answerApprovals(input: FleetRequest): Promise<FleetAnswer | Response> {
   const conversationId = input.waiting?.fleet?.conversationId;
   if (!conversationId) {
@@ -144,15 +150,17 @@ async function answerApprovals(input: FleetRequest): Promise<FleetAnswer | Respo
     const toolCallId = toolCallOfApprovalRequest(answer.approvalRequestId);
     return toolCallId ? [{ toolCallId, approve: answer.approve, ...(answer.reason ? { reason: answer.reason } : {}) }] : [];
   });
-  const attach = () => attachToRunStream({ conversationId, model: input.chat.model, fleet: { kind: 'agent' }, ingress: input.ingress });
-  const following = await attach();
-  const decided = await decideRunApprovals(conversationId, decisions);
-  const chat = following ?? (decided ? await attach() : null);
+  const fleet: FleetAgentRun = { kind: 'agent' };
+  const chat = await attachToRunStream({
+    conversationId, model: input.chat.model, fleet, ingress: input.ingress,
+    ...(input.waiting?.resumeSeq !== undefined ? { fromSeq: input.waiting.resumeSeq } : {}),
+    decide: () => decideRunApprovals(conversationId, decisions, { fleet }),
+    options: { onAnswerEnd: input.onAnswerEnd },
+  });
   if (!chat) {
-    return problem(409, 'fleet_run_ended', decided
-      ? 'The run here already ended. Open the conversation on this machine to see its answer.'
-      : 'The run here no longer waits for this approval: it was answered on this machine, or it stopped.');
+    return problem(409, 'fleet_run_ended', 'The run here no longer waits for this approval: it was answered on this machine, or it stopped.');
   }
+  if (chat.status >= 400) return chat;
   return { chat, mark: { conversationId }, ...(input.waiting?.turn ? { turn: input.waiting.turn } : {}), remembersTurn: false };
 }
 
@@ -172,7 +180,10 @@ export async function runFleetAgent(input: FleetRequest): Promise<FleetAnswer | 
   const waitingIn = waiting?.fleet?.conversationId;
   if (waiting && waitingIn) {
     const chat = await processChatCompletion(request, false, input.requireApproval, false, waitingIn, false, true, undefined,
-      input.ingress, continuedTurn(waiting), { kind: 'agent' }, { callerTools: true });
+      input.ingress, continuedTurn(waiting), { kind: 'agent' }, {
+        callerTools: true, onAnswerEnd: input.onAnswerEnd,
+        ...(waiting.resumeSeq !== undefined ? { fromSeq: waiting.resumeSeq } : {}),
+      });
     return { chat, mark: { conversationId: waitingIn }, ...(waiting.turn ? { turn: waiting.turn } : {}), remembersTurn: true };
   }
 
@@ -195,7 +206,8 @@ export async function runFleetAgent(input: FleetRequest): Promise<FleetAnswer | 
     }
     const chat = await processChatCompletion(
       { ...request, messages: turn.messages, ...(turn.conversationId ? { appendMessages: true } : {}) },
-      false, input.requireApproval, false, conversationId, false, true, undefined, input.ingress, turn, run, { callerTools: true },
+      false, input.requireApproval, false, conversationId, false, true, undefined, input.ingress, turn, run,
+      { callerTools: true, onAnswerEnd: input.onAnswerEnd },
     );
     if (chat.status >= 400) await turn.release();
     return { chat, mark: { conversationId }, turn, remembersTurn: true };

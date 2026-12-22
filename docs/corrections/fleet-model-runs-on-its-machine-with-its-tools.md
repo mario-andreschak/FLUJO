@@ -15,9 +15,18 @@ The tools the chat offers now travel to the other machine over the Responses
 API, the model there calls them, and the calls come back and run here; the
 card Test runs the same tool round trip as for any other model.
 
+The first tests of the other machine's side replaced the run engine with a
+stand-in, and passed while the engine there could not hand a call back. The
+round trip is now also tested through the real run engine
+(`responsesCallerToolsRun.test.ts`): the caller's tool reaches the model, its
+call comes back as a `function_call` item, and the result continues the same
+run.
+
 Enforced by:
 - `__tests__/model/fleetAdapter.test.ts`
 - `__tests__/responses/fleetAgent.test.ts`
+- `__tests__/responses/responsesCallerToolsRun.test.ts`
+- `__tests__/flow/quickChatFleet.test.ts`
 - `__tests__/model/testToolConnection.fleet.test.ts`
 - `__tests__/shared/fleetModels.test.ts`
 - `asFleetModel` in `src/shared/fleetModels.ts`

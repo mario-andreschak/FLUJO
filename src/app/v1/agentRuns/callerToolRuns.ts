@@ -53,6 +53,8 @@ export function offerToRun(conversationId: string, tools: readonly OpenAI.ChatCo
 interface HandOut {
   calls: RunAwaitingCallerToolsEvent['calls'];
   text: string;
+  /** Right after the event that handed the calls out: where the request with their results continues. */
+  nextSeq: number;
 }
 
 /**
@@ -87,7 +89,7 @@ function nextHandOut(conversationId: string, fromSeq: number): { promise: Promis
       && typeof event.message.content === 'string') {
       text += event.message.content;
     } else if (event.type === 'run:awaiting_caller_tools') {
-      settle({ calls: event.calls, text });
+      settle({ calls: event.calls, text, nextSeq: event.seq + 1 });
     } else if (event.type === 'run:done') {
       settle(undefined);
     }
@@ -128,6 +130,8 @@ export async function answerAtCallerTools(input: {
   fromSeq: number;
   run?: Promise<Response>;
   fleet?: FleetAgentRun;
+  /** Hears where the answer stopped when it hands calls out. */
+  onAnswerEnd?: (nextSeq: number) => void;
 }): Promise<Response> {
   const { conversationId, model, fromSeq, fleet } = input;
   const run = input.run ?? finishing.get(conversationId);
@@ -138,7 +142,10 @@ export async function answerAtCallerTools(input: {
       ...(run ? [run.then(response => ({ response }))] : []),
     ]);
     if ('response' in first) return first.response;
-    if (first.handOut) return callsAnswer(conversationId, model, first.handOut, fleet);
+    if (first.handOut) {
+      input.onAnswerEnd?.(first.handOut.nextSeq);
+      return callsAnswer(conversationId, model, first.handOut, fleet);
+    }
     if (run) return await run;
     return NextResponse.json({ error: { message: 'The run ended.', type: 'api_error', code: 'run_ended' } }, { status: 409 });
   } finally {
@@ -146,18 +153,29 @@ export async function answerAtCallerTools(input: {
   }
 }
 
+/** The conversation whose run waits for the results these messages end with, or undefined when none does. */
+export function runWaitingForResults(messages: OpenAI.ChatCompletionMessageParam[]): string | undefined {
+  return conversationWaitingFor(trailingCallerToolResults(messages));
+}
+
 /**
  * A request whose last messages answer calls a run here waits for: those
  * results go to the run. Returns the run's conversation and where its next
- * events start, or undefined when no run waits for them (the request then
- * starts a run of its own from the history it sent).
+ * events start: `fromSeq`, where the answer that handed the calls out
+ * stopped, when the caller knows it, otherwise now. Undefined when no run
+ * waits for them (the request then starts a run of its own from the history
+ * it sent).
  */
-export function deliverToWaitingRun(messages: OpenAI.ChatCompletionMessageParam[]): { conversationId: string; fromSeq: number } | undefined {
+export function deliverToWaitingRun(
+  messages: OpenAI.ChatCompletionMessageParam[],
+  fromSeq?: number,
+): { conversationId: string; fromSeq: number } | undefined {
   const results = trailingCallerToolResults(messages);
   const conversationId = conversationWaitingFor(results);
   if (!conversationId) return undefined;
-  const fromSeq = executionEventBus.currentSeq(conversationId);
+  const now = executionEventBus.currentSeq(conversationId);
+  const from = fromSeq !== undefined && fromSeq <= now ? fromSeq : now;
   if (!deliverCallerToolResults(results)) return undefined;
   log.info('An app sent the results its run waited for', { calls: results.length });
-  return { conversationId, fromSeq };
+  return { conversationId, fromSeq: from };
 }

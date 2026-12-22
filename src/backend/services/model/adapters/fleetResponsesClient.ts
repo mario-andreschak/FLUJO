@@ -51,6 +51,16 @@ export interface FleetResponseOutcome {
   failure?: { code?: string; message: string };
   /** The response reached its end (completed, incomplete, failed or cancelled) instead of breaking off. */
   ended: boolean;
+  /** Reading stopped at the start: the other machine began its answer without FLUJO's mark (`stopUnmarked`). */
+  unmarked?: boolean;
+}
+
+export interface FleetReadOptions {
+  /**
+   * Stop at the first Response that comes without FLUJO's mark: an older machine would run the whole request
+   * without the tools this chat offered, so nothing of it is worth waiting for.
+   */
+  stopUnmarked?: boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -65,8 +75,14 @@ class FleetResponseReader {
   private readonly stepIds = new Set<string>();
   private readonly finished = new Set<string>();
   private streamedText = false;
+  private sawResponse = false;
 
-  constructor(private readonly events: FleetResponseEvents) {}
+  constructor(private readonly events: FleetResponseEvents, private readonly options: FleetReadOptions = {}) {}
+
+  /** Reading stops here: the answer ended, or it began without the mark that was needed. */
+  get done(): boolean {
+    return this.outcome.ended || this.outcome.unmarked === true;
+  }
 
   event(data: Json): void {
     const type = text(data.type);
@@ -95,6 +111,12 @@ class FleetResponseReader {
   response(response: Json, terminal: boolean): void {
     if (typeof response.id === 'string') this.outcome.responseId = response.id;
     if (isObject(response.flujo_fleet_agent)) this.outcome.mark = { ...this.outcome.mark, ...response.flujo_fleet_agent as FleetAgentMark };
+    const first = !this.sawResponse;
+    this.sawResponse = true;
+    if (first && this.options.stopUnmarked && !this.outcome.mark) {
+      this.outcome.unmarked = true;
+      return;
+    }
     if (!terminal) return;
     this.outcome.ended = true;
     this.outcome.status = text(response.status) || undefined;
@@ -173,8 +195,8 @@ function dataOf(block: string): Json | undefined {
 }
 
 /** Reads one answer of the other machine, as a stream of Responses events or one JSON Response. */
-export async function readFleetResponse(response: Response, events: FleetResponseEvents): Promise<FleetResponseOutcome> {
-  const reader = new FleetResponseReader(events);
+export async function readFleetResponse(response: Response, events: FleetResponseEvents, options: FleetReadOptions = {}): Promise<FleetResponseOutcome> {
+  const reader = new FleetResponseReader(events, options);
   if ((response.headers.get('content-type') ?? '').includes('application/json')) {
     const body: unknown = await response.json();
     if (isObject(body)) reader.response(body, true);
@@ -192,7 +214,7 @@ export async function readFleetResponse(response: Response, events: FleetRespons
       const data = dataOf(buffered.slice(0, end));
       buffered = buffered.slice(end + 2);
       if (data) reader.event(data);
-      if (reader.outcome.ended) {
+      if (reader.done) {
         await stream.cancel().catch(() => undefined);
         reader.close();
         return reader.outcome;

@@ -8,10 +8,11 @@ import type { ExternalChatTurn } from '../chat/completions/externalChatContinuit
 /**
  * The responses FLUJO keeps so a caller can continue them with `previous_response_id` (#1954): only those that end
  * waiting for the caller, because the model called a tool the caller offered, or because a Fleet run here waits for a
- * person's approval. Nothing else is kept. A kept response is forgotten when the caller continues or cancels it,
- * after the wait a run gives its caller, or, the least recently used first, when more responses wait than this
- * machine keeps. A caller whose response is gone sends the whole conversation again, which every waiting run can
- * continue from.
+ * person's approval. Nothing else is kept. A kept response is forgotten once the caller's continuation got its answer
+ * started, or when the caller cancels it, after the wait a run gives its caller, or, the least recently used first,
+ * when more responses wait than this machine keeps. A continuation that fails before its answer starts leaves the
+ * response kept, so the caller can send it again. A caller whose response is gone sends the whole conversation again,
+ * which every waiting run can continue from.
  */
 
 export interface WaitingFleetRun {
@@ -38,6 +39,8 @@ export interface WaitingResponse {
   turn?: ExternalChatTurn;
   /** What the turn answered so far, over every response of it. */
   answered: string;
+  /** Where this response's answer stopped in the run's events: the continuation's answer starts right after it. */
+  resumeSeq?: number;
   expiresAt: number;
 }
 
@@ -72,6 +75,7 @@ export function rememberWaitingResponse(input: {
   fleet?: WaitingFleetRun;
   turn?: ExternalChatTurn;
   answeredBefore?: string;
+  resumeSeq?: number;
 }): boolean {
   const { response } = input;
   const callIds = response.output.flatMap(item => (item.type === 'function_call' || item.type === 'custom_tool_call' ? [item.call_id] : []));
@@ -89,14 +93,19 @@ export function rememberWaitingResponse(input: {
     ...(input.fleet ? { fleet: input.fleet } : {}),
     ...(input.turn ? { turn: input.turn } : {}),
     answered: (input.answeredBefore ?? '') + answeredText(response),
+    ...(input.resumeSeq !== undefined ? { resumeSeq: input.resumeSeq } : {}),
     expiresAt: now + LIVE_APPROVAL_WAIT_MS,
   });
+  keepWithinCapacity();
+  return true;
+}
+
+function keepWithinCapacity(): void {
   const capacity = waitingResponseCapacity();
   for (const id of kept.keys()) {
     if (kept.size <= capacity) break;
     kept.delete(id);
   }
-  return true;
 }
 
 /**
@@ -111,6 +120,13 @@ export function findWaitingResponse(id: string, caller: { peerId?: string | null
   kept.delete(id);
   kept.set(id, entry);
   return entry;
+}
+
+/** Keeps a response again that a continuation took (forgot) and then failed before its answer started. */
+export function restoreWaitingResponse(entry: WaitingResponse): void {
+  if (entry.expiresAt <= Date.now() || kept.has(entry.id)) return;
+  kept.set(entry.id, entry);
+  keepWithinCapacity();
 }
 
 export function forgetWaitingResponse(id: string): void {

@@ -29,6 +29,9 @@ import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGate';
+import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
+import { waitUntil } from '../helpers/waitFor';
 import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
 import { toResponsesSse } from '@/shared/openaiResponses/sseStream';
 import { ResponsesStreamBuilder, type ChatStreamChunk } from '@/shared/openaiResponses/streamBuilder';
@@ -302,12 +305,51 @@ describe('approvals and Stop', () => {
     const asked: Array<{ id: string; name: string; args: unknown }> = [];
     const { result } = await run(fleetModel(), { requestToolApproval: async call => { asked.push(call); return true; } });
     const step = result.transcript![0];
-    expect(asked).toEqual([{ id: step.tool_calls![0].id, name: 'write · Fly.io 1', args: { x: 1 } }]);
+    expect(asked).toEqual([{ id: step.tool_calls![0].id, name: 'write · Fly.io 1', args: { x: 1 }, needsPerson: true }]);
     expect(sent(1)).toMatchObject({ previous_response_id: answered[0], input: [{ type: 'mcp_approval_response', approval_request_id: 'mcpr_r1', approve: true }] });
     expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
     expect(result.transcript![1]).toMatchObject({ tool_call_id: step.tool_calls![0].id, content: 'written' });
     expect(result.transcript![2]).toMatchObject({ content: 'Wrote it.' });
     expect(result.transcript![2].fleetRun?.notice).toBeUndefined();
+  });
+
+  const waitsForApproval = (id: string): There => ({ chunks: [
+    { flujo_step: { type: 'tool_call', calls: [{ id, name: 'files__write', arguments: '{}', server: 'files', tool: 'write' }] } },
+    { flujo_approval: { calls: [{ id, name: 'files__write', arguments: '{}', server: 'files', tool: 'write' }] } },
+    ended('awaiting_tool_approval'), '[DONE]',
+  ], mark: { conversationId: 'b-2' } });
+
+  it('puts an approval the other machine waits for in front of a person here even while this chat does not require approvals', async () => {
+    machineAnswers(waitsForApproval('r2'), { chunks: [delta('Wrote it.'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-2' }, continues: true });
+    getConversationStates().set('chat-off', { requireApproval: false } as never);
+    try {
+      const gate = createLiveToolApproval({ conversationId: 'chat-off', requireApproval: false, followSetting: true })!;
+      const running = run(fleetModel(), { conversationId: 'chat-off', requestToolApproval: gate });
+      await waitUntil(() => listPendingToolCalls('chat-off').length > 0, { waitingFor: 'the approval card here' });
+      expect(listPendingToolCalls('chat-off')).toEqual([expect.objectContaining({ function: expect.objectContaining({ name: 'write · Fly.io 1' }) })]);
+      expect(jest.mocked(patientFetch)).toHaveBeenCalledTimes(1);
+      expect(resolvePendingApproval('chat-off', listPendingToolCalls('chat-off')[0].id, false)).toBe(true);
+      await running;
+    } finally { getConversationStates().delete('chat-off'); }
+    expect(sent(1).input).toEqual([{ type: 'mcp_approval_response', approval_request_id: 'mcpr_r2', approve: false }]);
+  });
+
+  it('leaves the other machine waiting for its own chat when nobody here can be asked, instead of answering for the person', async () => {
+    machineAnswers(waitsForApproval('r3'));
+    const gate = createLiveToolApproval({ conversationId: 'headless', requireApproval: true, onApprovalRequired: 'fail' })!;
+    const { result } = await run(fleetModel(), { requestToolApproval: gate });
+    expect(patientFetch).toHaveBeenCalledTimes(1);
+    expect(result.transcript!.at(-1)!.fleetRun).toMatchObject({ notice: 'awaiting-approval', conversationId: 'b-2' });
+  });
+
+  it('cancels the response the other machine keeps when the turn fails here while it waits for this one', async () => {
+    machineAnswers({ chunks: callsBack({ id: 'call_flujo_8', name: 'app_tool', arguments: '{}' }), mark: { conversationId: 'b-1' } });
+    jest.mocked(patientFetch).mockImplementationOnce(async () => new Response('{}', { status: 200 }));
+    await expect(run(fleetModel(), {
+      tools: [{ type: 'function', function: { name: 'app_tool', parameters: {} } }],
+      clientToolRelay: { call: async () => { throw new Error('The app that offered the tool went away.'); } },
+    })).rejects.toThrow('went away');
+    expect(urlOf(1)).toBe(`http://127.0.0.1:4321/api/fleet/machines/${ONE}/v1/responses/${answered[0]}/cancel`);
   });
 
   it('cancels the response the other machine keeps when Stop comes while it waits for this one', async () => {
@@ -466,11 +508,13 @@ describe('older machines', () => {
     });
   });
 
-  it('says an older machine\'s agent needs an update when tools were offered, since it would leave them out', async () => {
+  it('says an older machine\'s agent needs an update when tools were offered, as soon as its answer begins, since it would leave them out', async () => {
     machineAnswers({ chunks: [delta('Done'), { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]'], mark: 'older' });
     const agent = fleetModel({ name: 'flow-Writer', fleet: { machineId: ONE, offered: 'Writer', callAs: 'flow-Writer', kind: 'agent' } });
-    await expect(run(agent, { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } }))
+    const streamed: unknown[] = [];
+    await expect(run(agent, { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) }, onModelDelta: change => streamed.push(change) }))
       .rejects.toMatchObject({ code: 'fleet_machine_needs_update_for_tools' });
+    expect(streamed).toEqual([]);
     machineAnswers({ chunks: [delta('Done'), { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]'], mark: 'older' });
     const { result } = await run(agent);
     expect(result.transcript!.at(-1)!.fleetRun?.notice).toBeUndefined();

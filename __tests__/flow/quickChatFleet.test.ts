@@ -44,6 +44,17 @@ it('adds no discovery tools, checklist or workflows of this machine to a Fleet m
   expect(properties).not.toHaveProperty('prompt');
 });
 
+it('lets a Fleet model\'s answer end the turn, so no hand-off of this chat travels to the other machine as a tool', async () => {
+  const result = await buildQuickChatFlow({ conversationId: 'quick', modelId: fleetModel.id });
+  if (!result.success) throw new Error(result.error);
+  expect(result.flow.nodes.map(node => node.type).sort()).toEqual(['process', 'start']);
+  const chat = result.flow.nodes.find(node => node.type === 'process')!;
+  expect(result.flow.edges.filter(edge => edge.source === chat.id)).toEqual([]);
+  const local = await buildQuickChatFlow({ conversationId: 'quick', modelId: 'local' });
+  if (!local.success) throw new Error(local.error);
+  expect(local.flow.nodes.some(node => node.type === 'finish')).toBe(true);
+});
+
 it('needs no FLUJO connection here for a Fleet model, but still does for a model of this machine', async () => {
   mockConfigs.mockResolvedValue([]);
   expect(await buildQuickChatFlow({ conversationId: 'quick', modelId: fleetModel.id })).toMatchObject({ success: true });

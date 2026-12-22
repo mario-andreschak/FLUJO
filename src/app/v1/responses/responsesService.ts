@@ -21,6 +21,7 @@ import {
   forgetWaitingResponse,
   inputItemsOf,
   rememberWaitingResponse,
+  restoreWaitingResponse,
   type WaitingResponse,
 } from './waitingResponses';
 
@@ -56,13 +57,25 @@ function parsedChatRequest(translated: TranslatedResponsesRequest): ParsedChatCo
   };
 }
 
+/** Where an answer stopped in its run's events, heard while the answer is made. */
+interface AnswerEnd {
+  seq?: number;
+}
+
 /**
  * Runs the request. A chat app's new turn joins the conversation its history matches; a continued response runs on
- * from the whole conversation, which finds the run that waits for these tool results.
+ * from the whole conversation, which finds the run that waits for these tool results (also when the request does not
+ * send its tools again) and goes on where the answer before stopped.
  */
-function runChat(parsed: ParsedChatCompletionRequest, ingress: ChatIngressPermit, externalTurn: ExternalChatTurn | undefined, continues: boolean): Promise<Response> {
+function runChat(parsed: ParsedChatCompletionRequest, ingress: ChatIngressPermit, externalTurn: ExternalChatTurn | undefined,
+  waiting: WaitingResponse | undefined, end: AnswerEnd): Promise<Response> {
   const { flujo, conversation_id, requireApproval, flujodebug, personaTarget, ...completion } = parsed;
-  const options = { callerTools: Boolean(completion.tools?.length) };
+  const continues = Boolean(waiting);
+  const options = {
+    callerTools: Boolean(completion.tools?.length) || continues,
+    ...(waiting?.resumeSeq !== undefined ? { fromSeq: waiting.resumeSeq } : {}),
+    onAnswerEnd: (seq: number) => { end.seq = seq; },
+  };
   if (!externalTurn || continues) {
     return processChatCompletion(completion as ChatCompletionRequest, flujo, requireApproval, flujodebug, conversation_id, false, true, personaTarget,
       ingress, externalTurn, undefined, options);
@@ -82,6 +95,7 @@ interface Keeping {
   turn?: ExternalChatTurn;
   answeredBefore: string;
   fleet?: { peerId: string; openSteps?: readonly OpenFleetStep[]; answer: FleetAnswer; startedAt: number };
+  end: AnswerEnd;
 }
 
 function keepIfWaiting(response: ResponseObject, openSteps: OpenFleetStep[], keeping: Keeping, conversationId: string | undefined): void {
@@ -94,6 +108,7 @@ function keepIfWaiting(response: ResponseObject, openSteps: OpenFleetStep[], kee
     ...(fleet ? { fleet: { peerId: fleet.peerId, ...(fleetConversation ? { conversationId: fleetConversation } : {}), openSteps } } : {}),
     ...(keeping.turn ? { turn: keeping.turn } : {}),
     answeredBefore: keeping.answeredBefore,
+    ...(keeping.end.seq !== undefined ? { resumeSeq: keeping.end.seq } : {}),
   });
   const runEnded = response.status === 'completed' && (!fleet || response.flujo_fleet_agent?.status === 'completed');
   if (!kept && runEnded && fleet && !fleet.answer.remembersTurn && keeping.turn && fleetConversation) {
@@ -148,7 +163,8 @@ type JsonObject = Record<string, unknown>;
 
 /**
  * `previous_response_id`: the request continues a response FLUJO keeps because it waits for its caller. Its
- * conversation so far comes first, then the new input. Instructions are not carried over, as in OpenAI's API.
+ * conversation so far comes first, then the new input. Instructions are not carried over, as in OpenAI's API. The
+ * response is taken out while this request runs, so no other request continues it at the same time.
  */
 function continuing(body: JsonObject, peerId: string | null): { body: JsonObject; waiting?: WaitingResponse } {
   const previous = body.previous_response_id;
@@ -169,6 +185,12 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
   }
 
   let externalTurn: ExternalChatTurn | undefined;
+  let waiting: WaitingResponse | undefined;
+  let answerStarted = false;
+  const started = (reply: Response): Response => {
+    answerStarted = reply.status < 400;
+    return reply;
+  };
   try {
     const decoded = await readChatJson(request, ingress);
     if (typeof decoded.data !== 'object' || decoded.data === null || Array.isArray(decoded.data)) {
@@ -177,7 +199,9 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
     const raw = decoded.data as JsonObject;
     const metadata = (typeof raw.metadata === 'object' && raw.metadata !== null ? raw.metadata : {}) as Record<string, unknown>;
     const fleetPeer = await fleetAgentCaller(request, metadata.fleetAgent === 'true');
-    const { body, waiting } = continuing(raw, fleetPeer);
+    const continued = continuing(raw, fleetPeer);
+    const body = continued.body;
+    waiting = continued.waiting;
     const translated = translateResponsesRequest(body);
     finishChatInputParsing(ingress, decoded.characters, decoded.values, decoded.rawBytes);
     log.info('Handling responses request', {
@@ -192,6 +216,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
     const requestInput = inputItemsOf(body.input);
     const answeredBefore = waiting?.answered ?? '';
     const previousResponseId = waiting?.id;
+    const end: AnswerEnd = {};
 
     if (fleetPeer) {
       const startedAt = Date.now();
@@ -202,12 +227,14 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
         requireApproval: metadata.requireApproval === 'true' ? true : metadata.requireApproval === 'false' ? false : undefined,
         ...(waiting ? { waiting } : {}),
         approvals: translated.approvalResponses,
+        onAnswerEnd: seq => { end.seq = seq; },
       });
       if (answer instanceof Response) return new NextResponse(answer.body, { status: answer.status, headers: { ...Object.fromEntries(answer.headers.entries()), ...responsesCorsHeaders } });
-      return await toResponsesReply(answer.chat, translated, {
+      return started(await toResponsesReply(answer.chat, translated, {
         requestInput, answeredBefore, ...(answer.turn ? { turn: answer.turn } : {}),
         fleet: { peerId: fleetPeer, ...(waiting?.fleet ? { openSteps: waiting.fleet.openSteps } : {}), answer, startedAt },
-      }, previousResponseId);
+        end,
+      }, previousResponseId));
     }
     if (translated.approvalResponses.length) {
       throw new ResponsesRequestError('unsupported_input_item', 'mcp_approval_response answers an approval FLUJO asked a linked machine for; this request has none to answer.', 'input');
@@ -216,10 +243,10 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
     const parsed = parsedChatRequest(translated);
     externalTurn = waiting ? continuedTurn(waiting)
       : isExternalChatRequest(request.method, parsed) ? await beginExternalChatTurn(parsed) : undefined;
-    const chat = await runChat(parsed, ingress, externalTurn, Boolean(waiting));
+    const chat = await runChat(parsed, ingress, externalTurn, waiting, end);
     if (chat.status >= 400) await externalTurn?.release();
     const turn = waiting ? waiting.turn : externalTurn;
-    return await toResponsesReply(chat, translated, { requestInput, answeredBefore, ...(turn ? { turn } : {}) }, previousResponseId);
+    return started(await toResponsesReply(chat, translated, { requestInput, answeredBefore, ...(turn ? { turn } : {}), end }, previousResponseId));
   } catch (error) {
     await externalTurn?.release();
     if (error instanceof ConversationLogReadPressureError) throw error;
@@ -234,5 +261,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
     }
     log.error('Error handling responses request', { errorType: error instanceof Error ? error.name : typeof error });
     return errorResponse(500, 'internal_error', error instanceof Error ? error.message : 'Failed to process the response request.', null, 'internal_error');
+  } finally {
+    if (waiting && !answerStarted) restoreWaitingResponse(waiting);
   }
 }

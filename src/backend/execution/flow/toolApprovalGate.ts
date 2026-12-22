@@ -54,6 +54,12 @@ export interface ToolApprovalCall {
   id: string;
   name: string;
   args: Record<string, unknown>;
+  /**
+   * Only a person may answer: another machine waits for this approval (#1954).
+   * The setting and the caller-tool rule never answer it here; with nobody to
+   * ask, the gate fails instead.
+   */
+  needsPerson?: boolean;
 }
 
 export interface LiveDecisionOptions {
@@ -141,11 +147,12 @@ export function createLiveToolApproval(
     // `call_tool` only forwards to a step tool, and that call asks this gate
     // itself with the real tool name and arguments (#1448). Asking twice would
     // show the person the wrapper instead of the tool.
-    if (call.name === CALL_TOOL_TOOL_NAME) return true;
-    // A tool of the app that started the run runs in that app, under its own approvals (#1975).
-    if (isCallerToolOffered(call.name, options.conversationId)) return true;
-    const approvalOn = settingNow();
-    if (!approvalOn && !options.stepRequiresApproval?.(call.name)) return true;
+    if (!call.needsPerson) {
+      if (call.name === CALL_TOOL_TOOL_NAME) return true;
+      // A tool of the app that started the run runs in that app, under its own approvals (#1975).
+      if (isCallerToolOffered(call.name, options.conversationId)) return true;
+      if (!settingNow() && !options.stepRequiresApproval?.(call.name)) return true;
+    }
     if (options.onApprovalRequired === 'fail') {
       throw new ToolApprovalUnavailableError(call.name, 'approvalPolicy: fail');
     }

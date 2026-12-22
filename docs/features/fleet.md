@@ -1568,19 +1568,31 @@ default one.
     the chat as sent, so nothing there is overwritten. A response that waits
     for this machine (tool results or approvals) is kept there
     (`waitingResponses.ts`) for the machine that asked only, until it is
-    continued or cancelled or the approval wait ends.
+    continued or cancelled or the approval wait ends. A continuation goes on
+    from where the answer before stopped (`resumeSeq`): what the run did in
+    between is not lost, text already sent is not sent again, and an approval
+    answered there in the meantime does not end it. A continuation that cannot
+    start (no stream place came free in time) decides nothing and leaves the
+    response kept, so the machine that asked can send it again. A run resumed
+    after an approval goes on for the machine that asked, never with that
+    FLUJO's own rights. An app that continues a response without sending its
+    tools again still continues the run that waits for them.
   - Tool approvals follow this chat's "Require tool approvals" setting: the
     Fleet model sends it as `metadata.requireApproval` with every turn. A tool
     step there that waits for an approval arrives as an
-    `mcp_approval_request` item and asks in this chat, named
-    "<tool> · <machine>"; the answer goes back as an `mcp_approval_response`
-    item and the run there goes on.
+    `mcp_approval_request` item and asks a person in this chat, named
+    "<tool> · <machine>", whatever this chat's own setting (that setting covers
+    the tools that run here, never the other machine's); the answer goes back
+    as an `mcp_approval_response` item and the run there goes on. With nobody
+    here to ask (a run without a chat, or "fail" as the approval policy), the
+    run there keeps waiting and its own chat can answer it.
   - Stop here stops the run there: when the chat here stops listening before
     the run ended (Stop, the chat closed, or the link broke), the other
     machine stops the run (`abortSignal` of `runFlow`) and its conversation
     keeps what it did. While the run there waits for this machine, Stop
     cancels the response (`POST /v1/responses/{id}/cancel` through the relay),
-    which stops the run there. A run stopped or paused there, or a stream that
+    which stops the run there; so does a failure here while it waits (a
+    caller's tool that broke, an approval wait that ran out). A run stopped or paused there, or a stream that
     ended before the run did, shows under the answer with "Open on <machine>"
     instead of passing as a finished answer (`flujo_fleet_agent.status`
     `stopped` and `paused`, or no `response.completed`).
@@ -1591,14 +1603,17 @@ default one.
     chat says so. This chat's tools still work there (FLUJO 3.51.1 runs the
     model as a plain model call with them, so the card Test passes). When this
     chat offers tools such a machine cannot run (it
-    refuses them, or an agent there answers without the mark), the turn fails
+    refuses them, or an agent there starts its answer without the mark, which
+    is noticed at once, not after the whole answer), the turn fails
     with "<machine> needs FLUJO <version> or newer for tools; update it on the
     Fleet page." (`FLEET_CALLER_TOOLS_SINCE`) instead of answering without
     them. A machine without the Responses relay says it cannot run models for
     other machines.
   - A Quick Chat of a Fleet model here adds no discovery tools, checklist or
     workflows of this machine and needs no FLUJO connection here: the model
-    has those of its own machine. Apps the person adds still go along.
+    has those of its own machine. Apps the person adds still go along. It has
+    no Finish step: the answer ends the turn, so no hand-off of this chat
+    travels to the other machine as a tool.
   - Models saved by "Use here" before #1954 (provider `openai` with a relay
     address) become Fleet models when the models are read, keeping their relay
     key (`asFleetModel`). A model's machine is the one its id names: the relay

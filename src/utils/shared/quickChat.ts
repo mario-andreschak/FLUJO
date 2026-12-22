@@ -178,8 +178,10 @@ export function synthesizeQuickChatFlow(
   }
 
   // A Fleet model runs on its own machine as that machine's agent, with that machine's tools, checklist and
-  // workflows (#1954). This chat adds none of its own; tools a person adds still travel to it.
+  // workflows (#1954). This chat adds none of its own; tools a person adds still travel to it. Its answer ends the
+  // chat's turn by itself (a step without a next step ends the run), so no hand-off to a Finish step travels to it.
   const runsElsewhere = context.models.find(model => model.id === resolvedModelId)?.provider === FLEET_MODEL_PROVIDER;
+  const answerEndsTurn = runsElsewhere && !identity && !selection.runArtifactName;
 
   const knownServers = new Set(context.servers.map((s) => s.name));
   const serverTools = context.serverTools ?? {};
@@ -245,11 +247,11 @@ export function synthesizeQuickChatFlow(
         ...(discoveryServer ? { prompt: DISCOVERY_PROMPT } : {}),
         ...(serverRefs.length > 0 ? { servers: serverRefs } : {}),
       },
-      { key: 'finish', type: 'finish', label: 'Finish' },
+      ...(answerEndsTurn ? [] : [{ key: 'finish', type: 'finish' as const, label: 'Finish' }]),
     ],
     edges: [
       { from: 'start', to: 'chat' },
-      { from: 'chat', to: 'finish' },
+      ...(answerEndsTurn ? [] : [{ from: 'chat', to: 'finish' }]),
     ],
   };
 

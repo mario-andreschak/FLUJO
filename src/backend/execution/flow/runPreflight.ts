@@ -41,10 +41,13 @@ export async function runPreflightChecks(preflight: RunPreflight): Promise<boole
   // --- Who the run serves ---
   // `flujo: false` is another app using this flow as its model through /v1.
   // Runs it starts (sub-flows, detached workers) serve that app too; a child
-  // keeps its own record when its parent is no longer loaded.
+  // keeps its own record when its parent is no longer loaded. An internal
+  // resume (an approval, the debugger) carries on the run for whoever started
+  // it, never with FLUJO's own rights for an outside app's run.
+  const resumes = !userTurn && stateSource !== 'new';
   const parentCaller = input.parentRunId
     ? FlowExecutor.conversationStates.get(input.parentRunId)?.modelCaller ?? sharedState.modelCaller
-    : undefined;
+    : resumes ? sharedState.modelCaller : undefined;
   sharedState.modelCaller = input.flujo === false ? 'outside-app' : parentCaller;
   setFlowRunCaller(sharedState.modelCaller);
   // --- Pre-run consistency check (blocking) ---

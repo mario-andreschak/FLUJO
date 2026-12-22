@@ -278,6 +278,8 @@ export interface CompletionInput {
     args: Record<string, unknown>;
     /** SDK explanation for why this call requires a decision; never an authorization. */
     decisionReason?: string;
+    /** Another machine waits for this approval: only a person answers it, whatever this chat's setting (#1954). */
+    needsPerson?: boolean;
   }) => Promise<boolean>;
   /**
    * Cancellation signal for the in-flight provider call. Wired by ModelHandler

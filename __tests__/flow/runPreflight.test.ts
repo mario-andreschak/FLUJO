@@ -80,4 +80,15 @@ describe('pre-run checks', () => {
       expect(sharedState.lastResponse).toBeUndefined();
     },
   );
+
+  it('let an internal resume carry on a run for whoever started it, and a person\'s new turn serve that person', async () => {
+    (validateFlowForRun as jest.Mock).mockResolvedValue({ issues: [], errorCount: 0, warningCount: 0, isRunnable: true });
+    const resumed = { ...state(), modelCaller: 'outside-app' } as SharedState;
+    await runPreflightChecks({ sharedState: resumed, input: { ...input, flujo: true }, effectiveConvId: 'conv-preflight', userTurn: false, stateSource: 'storage' });
+    expect(resumed.modelCaller).toBe('outside-app');
+
+    const newTurn = { ...state(), modelCaller: 'outside-app' } as SharedState;
+    await runPreflightChecks({ sharedState: newTurn, input: { ...input, flujo: true }, effectiveConvId: 'conv-preflight', userTurn: true, stateSource: 'storage' });
+    expect(newTurn.modelCaller).toBeUndefined();
+  });
 });

@@ -12,6 +12,7 @@ import {
   type FleetRunNotice,
 } from '@/shared/fleetModels';
 import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
+import { ToolApprovalUnavailableError } from '@/backend/execution/flow/toolApprovalGate';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { localOrigin } from '@/backend/services/fleet/localOrigin';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
@@ -29,9 +30,10 @@ import { observeSdkRequest, type CompletionAdapter, type CompletionInput, type C
  *
  * The tools this chat offers travel along as function tools. When the model there calls one, the call comes back
  * here, runs here (or with whoever offered it), and its result goes back with `previous_response_id`; when that
- * machine no longer keeps the response, the whole turn is sent again. An approval that machine waits for is asked
- * in this chat and answered with `mcp_approval_response`. Stop while that machine waits for this one cancels the
- * response there.
+ * machine no longer keeps the response, the whole turn is sent again. An approval that machine waits for is put in
+ * front of a person in this chat, whatever this chat's own approval setting, and answered with
+ * `mcp_approval_response`; with nobody here to ask, the run there keeps waiting for its own chat. A turn that ends
+ * here while that machine waits for this one (Stop, or a failure here) cancels the response there.
  */
 
 export class FleetModelError extends Error {
@@ -323,6 +325,8 @@ export class FleetAdapter implements CompletionAdapter {
       metadata: { [FLEET_AGENT_METADATA]: 'true', requireApproval: asksBeforeTools(input) ? 'true' : 'false' },
     };
     const history = fleetInput(input.messages, input.ephemeralTailCount);
+    // An agent on an older machine runs without the tools this chat offers: stop as soon as its answer begins.
+    const needsMark = tools.length > 0 && !isModelKind(model);
     const turn = new FleetTurn(input, machineName);
     const turnItems: Json[] = [];
     const handoffs: Array<{ id: string; name: string; args: Record<string, unknown> }> = [];
@@ -348,11 +352,13 @@ export class FleetAdapter implements CompletionAdapter {
         });
         if (!response.ok) throw this.refusal(response.status, await refusalOf(response, machineName), machine, tools.length > 0);
         waitingThere = undefined;
-        return readFleetResponse(response, {
+        const outcome = await readFleetResponse(response, {
           onText: text => turn.text(text),
           onStepCalls: calls => turn.machineSteps(calls),
           onStepResult: (id, output) => turn.machineResult(id, output),
-        });
+        }, { stopUnmarked: needsMark });
+        if (outcome.unmarked) throw this.needsUpdate(machine);
+        return outcome;
       });
     const continueWith = async (responseId: string | undefined, items: Json[], wholeTurn: Json[] | null): Promise<FleetResponseOutcome> => {
       if (!responseId) return send({ ...base, input: wholeTurn ?? items });
@@ -380,6 +386,10 @@ export class FleetAdapter implements CompletionAdapter {
         if (outcome.approvals.length && input.requestToolApproval && mark) {
           waitingThere = outcome.responseId;
           const answers = await this.askApprovals(input, outcome.approvals, machineName);
+          if (!answers) {
+            waitingThere = undefined;
+            break;
+          }
           outcome = await continueWith(outcome.responseId, answers, null).catch(error => {
             if (error instanceof FleetModelError && SEND_WHOLE_TURN.has(error.code)) {
               throw new FleetModelError(`${machineName} no longer waits for this approval. Send your message again to ask once more.`, 409, 'fleet_approval_gone');
@@ -424,7 +434,7 @@ export class FleetAdapter implements CompletionAdapter {
       }
       return { completion, transcript: turn.transcript, liveMessageId: turn.segmentId, contextUsage: mark?.contextUsage ?? null };
     } catch (error) {
-      if (signal?.aborted && waitingThere) await this.cancelThere(machineId, waitingThere, apiKey);
+      if (waitingThere) await this.cancelThere(machineId, waitingThere, apiKey);
       throw error;
     }
   }
@@ -455,11 +465,20 @@ export class FleetAdapter implements CompletionAdapter {
     return outputs;
   }
 
-  /** Asks the person in this chat for each approval the run on the other machine waits for. */
-  private async askApprovals(input: CompletionInput, requests: readonly FleetApprovalRequest[], machineName: string): Promise<Json[]> {
+  /**
+   * Asks a person in this chat for each approval the run on the other machine waits for. Only a person answers
+   * these: this chat's own "Require tool approvals" setting covers the tools that run here, never the other
+   * machine's. Null when nobody here can be asked: the run there keeps waiting, and its own chat can answer.
+   */
+  private async askApprovals(input: CompletionInput, requests: readonly FleetApprovalRequest[], machineName: string): Promise<Json[] | null> {
     const answers: Json[] = [];
     for (const request of requests) {
-      const approve = await input.requestToolApproval!({ id: request.stepId ?? request.id, name: `${request.name} · ${machineName}`, args: argumentsOf(request.arguments) });
+      const asked = { id: request.stepId ?? request.id, name: `${request.name} · ${machineName}`, args: argumentsOf(request.arguments), needsPerson: true };
+      const approve = await input.requestToolApproval!(asked).catch((error: unknown) => {
+        if (error instanceof ToolApprovalUnavailableError) return null;
+        throw error;
+      });
+      if (approve === null) return null;
       answers.push({ type: 'mcp_approval_response', approval_request_id: request.id, approve });
     }
     return answers;

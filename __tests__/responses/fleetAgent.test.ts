@@ -142,7 +142,7 @@ describe('a linked machine\'s Fleet model', () => {
     expect([flujo, requireApproval, debug, runConversation, userTurn, persona]).toEqual([false, undefined, false, conversationId, true, undefined]);
     expect(externalTurn).toBe(fresh);
     expect(run).toEqual({ kind: 'agent', flowDefinition: QUICK_CHAT_FLOW });
-    expect(options).toEqual({ callerTools: true });
+    expect(options).toEqual({ callerTools: true, onAnswerEnd: expect.any(Function) });
     const final = await finalResponse(response);
     expect(final).toMatchObject({ status: 'completed', conversation: { id: conversationId }, flujo_fleet_agent: { conversationId, status: 'completed' } });
   });
@@ -273,19 +273,22 @@ describe('a response that waits for the asking machine', () => {
   async function waitingForCaller(): Promise<{ id: string; remember: jest.Mock }> {
     const begun = turn({ conversationId: 'b-1', messages: [history[2]] });
     jest.mocked(beginExternalChatTurn).mockResolvedValue(begun as never);
-    jest.mocked(processChatCompletion).mockResolvedValueOnce(chatStream([
-      { flujo_fleet_agent: { conversationId: 'b-1' } },
-      { choices: [{ delta: { content: 'Let me check there.' } }] },
-      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_flujo_1', function: { name: 'caller_tool', arguments: '{"a":1}' } }] } }] },
-      { choices: [{ delta: {}, finish_reason: 'tool_calls' }], flujo_status: 'awaiting_caller_tools' },
-    ]));
+    jest.mocked(processChatCompletion).mockImplementationOnce(async (...args) => {
+      args[11]?.onAnswerEnd?.(17);
+      return chatStream([
+        { flujo_fleet_agent: { conversationId: 'b-1' } },
+        { choices: [{ delta: { content: 'Let me check there.' } }] },
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_flujo_1', function: { name: 'caller_tool', arguments: '{"a":1}' } }] } }] },
+        { choices: [{ delta: {}, finish_reason: 'tool_calls' }], flujo_status: 'awaiting_caller_tools' },
+      ]);
+    });
     const final = await finalResponse(await asAgent());
     jest.mocked(processChatCompletion).mockClear();
     jest.mocked(beginExternalChatTurn).mockClear();
     return { id: final.id as string, remember: begun.remember };
   }
 
-  it('continues the run there with the caller\'s results, and remembers the whole answer of the turn when it ends', async () => {
+  it('continues the run there with the caller\'s results from where its answer stopped, and remembers the whole answer of the turn when it ends', async () => {
     const { id, remember } = await waitingForCaller();
     jest.mocked(processChatCompletion).mockResolvedValueOnce(chatStream([{ choices: [{ delta: { content: ' Done.' } }] }, ending('completed')]));
     const response = await asAgent('model-Claude Haiku', {
@@ -295,7 +298,7 @@ describe('a response that waits for the asking machine', () => {
     const [data, , , , runConversation, , , , , externalTurn, run, options] = jest.mocked(processChatCompletion).mock.calls[0];
     expect(runConversation).toBe('b-1');
     expect(run).toEqual({ kind: 'agent' });
-    expect(options).toEqual({ callerTools: true });
+    expect(options).toEqual({ callerTools: true, fromSeq: 17, onAnswerEnd: expect.any(Function) });
     expect(data.messages.slice(-3)).toEqual([
       { role: 'user', content: 'And again?' },
       { role: 'assistant', content: 'Let me check there.', tool_calls: [{ id: 'call_flujo_1', type: 'function', function: { name: 'caller_tool', arguments: '{"a":1}' } }] },
@@ -318,32 +321,59 @@ describe('a response that waits for the asking machine', () => {
     expect((await again.json()).error.code).toBe('previous_response_not_found');
   });
 
-  it('answers the approvals the run here waits for and follows the run as it goes on', async () => {
+  it('answers the approvals the run here waits for, for the machine that asked, and follows the run from where its answer stopped', async () => {
     jest.mocked(beginExternalChatTurn).mockResolvedValue(turn({ conversationId: 'b-2', messages: [history[2]] }) as never);
-    jest.mocked(processChatCompletion).mockResolvedValueOnce(chatStream([
-      { flujo_fleet_agent: { conversationId: 'b-2' } },
-      { flujo_step: { type: 'tool_call', calls: [{ id: 'r9', name: 'files__write', arguments: '{}', server: 'files', tool: 'write' }] } },
-      { flujo_approval: { calls: [{ id: 'r9', name: 'files__write', arguments: '{}', server: 'files', tool: 'write' }] } },
-      ending('awaiting_tool_approval'),
-    ]));
+    jest.mocked(processChatCompletion).mockImplementationOnce(async (...args) => {
+      args[11]?.onAnswerEnd?.(23);
+      return chatStream([
+        { flujo_fleet_agent: { conversationId: 'b-2' } },
+        { flujo_step: { type: 'tool_call', calls: [{ id: 'r9', name: 'files__write', arguments: '{}', server: 'files', tool: 'write' }] } },
+        { flujo_approval: { calls: [{ id: 'r9', name: 'files__write', arguments: '{}', server: 'files', tool: 'write' }] } },
+        ending('awaiting_tool_approval'),
+      ]);
+    });
     const waiting = await finalResponse(await asAgent());
     expect(waiting.output).toEqual([
       expect.objectContaining({ type: 'mcp_call', name: 'write', approval_request_id: 'mcpr_r9', status: 'incomplete' }),
       expect.objectContaining({ type: 'mcp_approval_request', id: 'mcpr_r9', server_label: 'files', name: 'write' }),
     ]);
-    jest.mocked(attachToRunStream).mockResolvedValueOnce(null).mockResolvedValueOnce(chatStream([
-      { flujo_fleet_agent: { conversationId: 'b-2' } },
-      { flujo_step: { type: 'tool_result', toolCallId: 'r9', content: 'written' } },
-      { choices: [{ delta: { content: 'Wrote it.' } }] },
-      ending('completed'),
-    ]));
+    jest.mocked(attachToRunStream).mockImplementationOnce(async attach => {
+      await attach.decide?.();
+      return chatStream([
+        { flujo_fleet_agent: { conversationId: 'b-2' } },
+        { flujo_step: { type: 'tool_result', toolCallId: 'r9', content: 'written' } },
+        { choices: [{ delta: { content: 'Wrote it.' } }] },
+        ending('completed'),
+      ]);
+    });
     const goingOn = await finalResponse(await asAgent('model-Claude Haiku', {
       previous_response_id: waiting.id, input: [{ type: 'mcp_approval_response', approval_request_id: 'mcpr_r9', approve: true }],
     }));
-    expect(decideRunApprovals).toHaveBeenCalledWith('b-2', [{ toolCallId: 'r9', approve: true }]);
+    expect(attachToRunStream).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'b-2', fleet: { kind: 'agent' }, fromSeq: 23 }));
+    expect(decideRunApprovals).toHaveBeenCalledWith('b-2', [{ toolCallId: 'r9', approve: true }], { fleet: { kind: 'agent' } });
     expect(processChatCompletion).toHaveBeenCalledTimes(1);
     expect(goingOn).toMatchObject({ status: 'completed', output_text: 'Wrote it.' });
     expect(goingOn.output[0]).toMatchObject({ type: 'mcp_call', id: waiting.output[0].id, output: 'written', status: 'completed' });
+  });
+
+  it('keeps a response whose continuation could not start, so the machine that asked can send it again', async () => {
+    jest.mocked(beginExternalChatTurn).mockResolvedValue(turn({ conversationId: 'b-3', messages: [history[2]] }) as never);
+    jest.mocked(processChatCompletion).mockResolvedValueOnce(chatStream([
+      { flujo_fleet_agent: { conversationId: 'b-3' } },
+      { flujo_approval: { calls: [{ id: 'r7', name: 'files__write', arguments: '{}', server: 'files', tool: 'write' }] } },
+      ending('awaiting_tool_approval'),
+    ]));
+    const waiting = await finalResponse(await asAgent());
+    const approve = { previous_response_id: waiting.id, input: [{ type: 'mcp_approval_response', approval_request_id: 'mcpr_r7', approve: true }] };
+    jest.mocked(attachToRunStream).mockResolvedValueOnce(new Response('{}', { status: 503 }));
+    expect((await asAgent('model-Claude Haiku', approve)).status).toBe(503);
+    expect(decideRunApprovals).not.toHaveBeenCalled();
+    jest.mocked(attachToRunStream).mockImplementationOnce(async attach => {
+      await attach.decide?.();
+      return chatStream([ending('completed')]);
+    });
+    expect((await finalResponse(await asAgent('model-Claude Haiku', approve))).status).toBe('completed');
+    expect(decideRunApprovals).toHaveBeenCalledWith('b-3', [{ toolCallId: 'r7', approve: true }], { fleet: { kind: 'agent' } });
   });
 
   it('stops the run here when the machine that asked cancels the response, and only that machine may', async () => {

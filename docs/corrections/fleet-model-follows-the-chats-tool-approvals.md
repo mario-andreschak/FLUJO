@@ -15,7 +15,18 @@ The person first had to open the other machine to answer. The waiting step now
 comes back as an `mcp_approval_request` item and asks in the chat here, named
 "<tool> · <machine>"; the answer goes back with `previous_response_id`.
 
+Review then found that this chat's gate said yes by itself to those approvals
+while the chat's own setting was off, and that the run there went on after the
+approval with that FLUJO's own rights. An approval the other machine waits for
+is now asked of a person (`needsPerson` in `toolApprovalGate.ts`); with nobody
+to ask, the run there keeps waiting for its own chat. A run resumed after an
+approval goes on for whoever started it (`runPreflight.ts`,
+`decideRunApprovals`).
+
 Enforced by:
 - `__tests__/model/fleetAdapter.test.ts`
 - `__tests__/responses/fleetAgent.test.ts`
+- `__tests__/responses/fleetFollowRun.test.ts`
+- `__tests__/responses/waitingRunApprovals.test.ts`
+- `__tests__/flow/runPreflight.test.ts`
 - `__tests__/flow/stepToolApproval.test.ts`
