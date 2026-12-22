@@ -59,21 +59,31 @@ async function withMetadataLock<T>(operation: () => Promise<T>): Promise<T> {
   try { return await current; } finally { if (locks.get(key) === current) locks.delete(key); }
 }
 
-async function readMetadata(): Promise<EncryptionMetadata | null> {
+/**
+ * Generic storage treats empty/whitespace files and JSON null as absent. Key metadata cannot use that recovery
+ * policy: minting a replacement key would make the workspace's existing ciphertext permanently unreadable. A key
+ * file that is there although the read found none was just created by another request of this FLUJO (the first
+ * secret of a new workspace), so it is read again; only a file that is still empty is an error.
+ */
+async function storedMetadataOrNull(): Promise<unknown> {
   const stored = await loadItem<unknown>(StorageKey.ENCRYPTION_KEY, null);
-  if (stored === null || stored === undefined) {
-    // Generic storage treats empty/whitespace files and JSON null as absent.
-    // Key metadata cannot use that recovery policy: minting a replacement key
-    // would make the workspace's existing ciphertext permanently unreadable.
-    const metadataPath = path.join(getWorkspaceDataDir(), 'db', `${StorageKey.ENCRYPTION_KEY}.json`);
-    try {
-      await fs.lstat(metadataPath);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw error;
-    }
+  if (stored !== null && stored !== undefined) return stored;
+  try {
+    await fs.lstat(metadataFilePath());
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+  const created = await loadItem<unknown>(StorageKey.ENCRYPTION_KEY, null);
+  if (created === null || created === undefined) {
     throw new Error('Existing encryption metadata is empty or invalid; restore it from a matching workspace backup');
   }
+  return created;
+}
+
+async function readMetadata(): Promise<EncryptionMetadata | null> {
+  const stored = await storedMetadataOrNull();
+  if (stored === null) return null;
   if (typeof stored !== 'object' || Array.isArray(stored)) throw new Error('Invalid encryption metadata');
   const metadata = stored as EncryptionMetadata;
   if (![1, 2].includes(metadata.encryption_version)) throw new Error('Unsupported encryption metadata version');
