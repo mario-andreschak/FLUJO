@@ -274,7 +274,7 @@ test('a plain title number finishes an issue whose test passed, but not one whos
     ['get', 1800],
     ['get', 1801],
   ]);
-  assert.ok(info.includes('#1801: only a commit title names it and no work on it had begun; leaving it untouched.'));
+  assert.ok(info.includes('#1801: only a commit title names it, and its status does not say work on it began; leaving it untouched.'));
 });
 
 test('an issue GitHub closes with the pull request goes live though no text says Fixes, across every page', async () => {
@@ -331,12 +331,12 @@ test('another repository, a passing mention, a Refs line or a part-of line never
 });
 
 test('an issue that is already live and closed is left as it is', async () => {
-  const { github, calls } = fakeGitHub({
-    1704: { labels: [{ name: 'status: LIVE' }], state: 'closed', state_reason: 'completed' },
-  });
+  const live = { labels: [{ name: 'status: LIVE' }], state: 'closed', state_reason: 'completed' };
+  const { github, calls } = fakeGitHub({ 1704: live, 1975: live });
 
-  const info = await push(github, [{ id: 'n5', message: 'Follow-up\n\nFixes #1704' }]);
+  const info = await push(github, [{ id: 'n5', message: 'Follow-up (#1975)\n\nFixes #1704' }]);
 
-  assert.deepEqual(calls, [['get', 1704]]);
+  assert.deepEqual(calls, [['get', 1975], ['get', 1704]]);
   assert.ok(info.includes('#1704: already live.'));
+  assert.ok(info.includes('#1975: already live.'));
 });

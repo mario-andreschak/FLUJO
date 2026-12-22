@@ -138,14 +138,14 @@ export async function markIssuesLive({ github, context, core }) {
       continue;
     }
     const labels = issue.labels.map((label) => (typeof label === 'string' ? label : label.name));
-    if (!said && !labels.some((label) => WORK_BEGUN.has(label))) {
-      core.info(`#${number}: only a commit title names it and no work on it had begun; leaving it untouched.`);
-      continue;
-    }
     const earlierStages = labels.filter((label) => STAGES.has(label));
     const closed = issue.state === 'closed' && issue.state_reason === 'completed';
     if (labels.includes(LIVE) && earlierStages.length === 0 && closed) {
       core.info(`#${number}: already live.`);
+      continue;
+    }
+    if (!said && !labels.some((label) => WORK_BEGUN.has(label))) {
+      core.info(`#${number}: only a commit title names it, and its status does not say work on it began; leaving it untouched.`);
       continue;
     }
     if (!labels.includes(LIVE)) {
