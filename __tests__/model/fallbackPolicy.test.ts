@@ -174,14 +174,32 @@ it('scopes cooldown to workspace and invalidates it after configuration changes'
   expect(call.mock.calls[5][0].model.id).toBe('a');
 });
 
-it('skips self-orchestrating tools for direct API semantics', async () => {
+it('gives the caller\'s tools to a member that runs its own tool loop, through the caller\'s relay (#1975)', async () => {
   (loadItem as jest.Mock).mockResolvedValue([{ ...a, adapter: 'codex-cli' }, b]);
-  const call = jest.fn().mockResolvedValue(result);
+  const relay = { call: jest.fn(async () => ({ content: [{ type: 'text' as const, text: '42' }] })), announce: jest.fn() };
+  const call = jest.fn().mockImplementation(async (value: CompletionInput) => {
+    await value.clientToolRelay!.call({ name: 'f', arguments: '{}' }, new AbortController().signal);
+    return result;
+  });
   const routed = await new FallbackAdapter(() => ({ createCompletion: call })).createCompletion(input({
-    directCompletion: true, tools: [{ type: 'function', function: { name: 'f' } }],
+    directCompletion: true, tools: [{ type: 'function', function: { name: 'f' } }], clientToolRelay: relay,
   }));
-  expect(routed.routing?.attempts[0].outcome).toBe('incompatible');
-  expect(call.mock.calls[0][0].model.id).toBe('b');
+  expect(routed.routing?.attempts).toEqual([{ modelId: 'a', outcome: 'completed' }]);
+  expect(relay.call).toHaveBeenCalledWith({ name: 'f', arguments: '{}' }, expect.any(AbortSignal));
+});
+
+it('keeps the member that handed a call to the caller, even when it fails afterwards', async () => {
+  (loadItem as jest.Mock).mockResolvedValue([{ ...a, adapter: 'claude-cli' }, b]);
+  const relay = { call: jest.fn(async () => ({ content: [{ type: 'text' as const, text: '42' }] })) };
+  const call = jest.fn().mockImplementation(async (value: CompletionInput) => {
+    if (value.model.id === 'b') return result;
+    await value.clientToolRelay!.call({ name: 'f', arguments: '{}' }, new AbortController().signal);
+    throw limited();
+  });
+  await expect(new FallbackAdapter(() => ({ createCompletion: call })).createCompletion(input({
+    directCompletion: true, tools: [{ type: 'function', function: { name: 'f' } }], clientToolRelay: relay,
+  }))).rejects.toMatchObject({ status: 429 });
+  expect(call.mock.calls.map(([value]) => value.model.id)).toEqual(['a']);
 });
 
 it('skips a Claude Code, Codex or Antigravity member on a hosted FLUJO, and only there', async () => {

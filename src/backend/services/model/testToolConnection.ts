@@ -7,11 +7,13 @@ import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace'
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { Model, normalizeMaxTokens } from '@/shared/types/model';
 import { isSelfOrchestratingAdapter, resolveModelAdapter } from '@/shared/types/model/provider';
-import { isFleetModel } from '@/shared/fleetModels';
 import type { ModelTestAttempt } from '@/shared/types/model/response';
+import { getCurrentWorkspace } from '@/utils/workspace';
 import { getCompletionAdapter } from './adapters';
 import { forgetReasoning } from './adapters/openaiResponsesAdapter';
-import type { CompletionInput } from './adapters/types';
+import type { CompletionAdapter, CompletionInput } from './adapters/types';
+import { runCallerToolCompletion } from './clientTools/directTurn';
+import { cancelClientToolTurn } from './clientTools/clientToolTurns';
 
 // Start with an MCP-shaped definition, then use the same schema preparation and
 // adapter conversion as real flow tools. Nested/optional fields exercise more
@@ -33,6 +35,85 @@ const definition: ToolDefinition = {
   annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 };
 
+/** The tool round trip of apps that call FLUJO failed, after the one in a chat passed. */
+class AppToolPathError extends Error {
+  constructor(readonly stage: string, cause: unknown) {
+    super(`Tools an app sends to FLUJO (/v1/responses, /v1/messages) did not work: ${cause instanceof Error ? cause.message : String(cause)}`);
+    this.name = cause instanceof Error ? cause.name : 'Error';
+  }
+}
+
+/** The diagnostic tool's arguments and receipt for one round trip. */
+function diagnosticTool() {
+  const requestId = randomUUID();
+  let receipt: string | undefined;
+  let executionError: Error | undefined;
+  const execute = (args: Record<string, unknown>): CallToolResult => {
+    try {
+      if (receipt) throw new Error('The diagnostic tool was called more than once.');
+      const parsed = inputSchema.parse(args);
+      if (parsed.requestId !== requestId) throw new Error('The tool did not receive the requested requestId.');
+      if (parsed.payload.values.length !== 2 || parsed.payload.values[0] !== 2 || parsed.payload.values[1] !== 3) {
+        throw new Error('The tool did not receive the requested nested values [2, 3].');
+      }
+      receipt = `flujo-tool-${randomUUID()}`;
+      return { content: [{ type: 'text', text: JSON.stringify({
+        sum: parsed.payload.values.reduce((sum, value) => sum + value, 0),
+        receipt,
+      }) }] };
+    } catch (error) {
+      executionError = error instanceof Error ? error : new Error(String(error));
+      throw executionError;
+    }
+  };
+  const prompt: OpenAI.ChatCompletionMessageParam = {
+    role: 'user',
+    content: `Run the provided FLUJO diagnostic tool exactly once with requestId "${requestId}" and payload {"values":[2,3]}. After receiving its result, reply with only the receipt from that result. Do not invent a receipt or use any other tools.`,
+  };
+  return { requestId, prompt, execute, receipt: () => receipt, executionError: () => executionError };
+}
+
+/**
+ * The tool round trip of an app that calls FLUJO: the tool is offered without
+ * a way to run it in FLUJO, the call comes back, this test runs it as the app
+ * would, and the same run must answer with the receipt.
+ */
+async function testAppToolRoundTrip(model: Model, apiKey: string, adapter: CompletionAdapter): Promise<void> {
+  let stage = 'call';
+  const handedOut: string[] = [];
+  try {
+    const tool = diagnosticTool();
+    const offered: OpenAI.ChatCompletionFunctionTool = { type: 'function', function: {
+      name: originalName, description: definition.description, parameters: definition.inputSchema as Record<string, unknown>,
+    } };
+    const input: CompletionInput = { model, apiKey, messages: [tool.prompt], tools: [offered],
+      maxTokens: normalizeMaxTokens(model.maxTokens), maxTurns: 3, directCompletion: true };
+    const turn = { workspace: getCurrentWorkspace(), modelKey: `model-tool-test:${tool.requestId}`, adapter, hooks: {} };
+    const first = (await runCallerToolCompletion({ ...turn, input })).completion.choices?.[0]?.message;
+    const calls = first?.tool_calls;
+    handedOut.push(...(calls ?? []).map(call => call.id));
+    if (!first || !calls?.length) throw new Error('The model answered with text without calling the tool.');
+    if (calls.length !== 1) throw new Error('Expected exactly one diagnostic tool call.');
+    const call = calls[0];
+    if (call.type !== 'function' || call.function.name !== originalName || !call.id) {
+      throw new Error('The model returned an unknown tool or an invalid tool-call ID.');
+    }
+    stage = 'execution';
+    const output = tool.execute(JSON.parse(call.function.arguments));
+    stage = 'result';
+    const answer = (await runCallerToolCompletion({ ...turn, input: { ...input, messages: [
+      tool.prompt, first,
+      { role: 'tool', tool_call_id: call.id, content: output.content.map(part => (part.type === 'text' ? part.text : '')).join('') },
+    ] } })).completion.choices?.[0]?.message;
+    if (answer?.tool_calls?.length || !answer?.content?.includes(tool.receipt()!)) {
+      throw new Error('The model did not return the receipt from the tool result.');
+    }
+  } catch (error) {
+    await cancelClientToolTurn(handedOut);
+    throw new AppToolPathError(stage, error);
+  }
+}
+
 /** Exercise schema conversion, tool dispatch, and consumption of the MCP result. */
 export async function testModelToolConnection(model: Model, apiKey: string): Promise<ModelTestAttempt> {
   const started = Date.now();
@@ -42,45 +123,19 @@ export async function testModelToolConnection(model: Model, apiKey: string): Pro
     if (model.ownerCredentialBinding !== undefined) {
       throw new Error('Owner-bound models require an authorized model-step transport.');
     }
-    if (isFleetModel(model)) {
-      throw new Error('This model runs on another machine with that machine\'s tools, so it never calls a tool of this FLUJO. Try it in a chat instead.');
-    }
     const prepared = ToolHandler.prepareTools({ availableTools: [definition] });
     if (!prepared.success) throw new Error(prepared.error.message);
 
-    const requestId = randomUUID();
+    const tool = diagnosticTool();
     const resolvedAdapter = resolveModelAdapter(model.provider, model.adapter);
-    conversationId = resolvedAdapter === 'openai-responses' ? `model-tool-test-${requestId}` : undefined;
+    conversationId = resolvedAdapter === 'openai-responses' ? `model-tool-test-${tool.requestId}` : undefined;
     // The receipt is never present in the prompt or schema. A text-only answer
     // cannot pass: the model must receive the actual tool result to learn it.
-    let receipt: string | undefined;
-    let executionError: Error | undefined;
     const execute = async (args: Record<string, unknown>): Promise<CallToolResult> => {
       stage = 'execution';
-      try {
-        if (receipt) throw new Error('The diagnostic tool was called more than once.');
-        const parsed = inputSchema.parse(args);
-        if (parsed.requestId !== requestId) throw new Error('The tool did not receive the requested requestId.');
-        if (parsed.payload.values.length !== 2 || parsed.payload.values[0] !== 2 || parsed.payload.values[1] !== 3) {
-          throw new Error('The tool did not receive the requested nested values [2, 3].');
-        }
-        receipt = `flujo-tool-${randomUUID()}`;
-        return {
-          content: [{ type: 'text', text: JSON.stringify({
-            sum: parsed.payload.values.reduce((sum, value) => sum + value, 0),
-            receipt,
-          }) }],
-        };
-      } catch (error) {
-        executionError = error instanceof Error ? error : new Error(String(error));
-        throw executionError;
-      }
+      return tool.execute(args);
     };
-
-    const messages: OpenAI.ChatCompletionMessageParam[] = [{
-      role: 'user',
-      content: `Run the provided FLUJO diagnostic tool exactly once with requestId "${requestId}" and payload {"values":[2,3]}. After receiving its result, reply with only the receipt from that result. Do not invent a receipt or use any other tools.`,
-    }];
+    const messages: OpenAI.ChatCompletionMessageParam[] = [tool.prompt];
     const input: CompletionInput = {
       model,
       apiKey,
@@ -121,16 +176,23 @@ export async function testModelToolConnection(model: Model, apiKey: string): Pro
       message = completion.choices?.[0]?.message;
     }
 
+    const executionError = tool.executionError();
     if (executionError) throw executionError;
+    const receipt = tool.receipt();
     if (!receipt) throw new Error('The FLUJO test tool was never executed.');
     stage = 'result';
     if (message?.tool_calls?.length || !message?.content?.includes(receipt)) {
       throw new Error('The model did not return the receipt from the tool result.');
     }
+    // A model that runs its own tool loop reaches an app's tools another way: check that way too.
+    const ownLoop = isSelfOrchestratingAdapter(resolvedAdapter);
+    if (ownLoop) await testAppToolRoundTrip(model, apiKey, adapter);
     return {
       ok: true,
       durationMs: Date.now() - started,
-      content: 'FLUJO tool schema accepted, arguments validated, tool executed, and result received by the model.',
+      content: ownLoop
+        ? 'FLUJO tool schema accepted, arguments validated, tool executed, and result received by the model, in a chat and for apps that call FLUJO.'
+        : 'FLUJO tool schema accepted, arguments validated, tool executed, and result received by the model.',
       usage: completion.usage ? { ...completion.usage } : undefined,
     };
   } catch (error) {
@@ -140,7 +202,7 @@ export async function testModelToolConnection(model: Model, apiKey: string): Pro
       error: {
         name: error instanceof Error ? error.name : undefined,
         message: error instanceof Error ? error.message : String(error),
-        code: `tool_test_${stage}_failed`,
+        code: error instanceof AppToolPathError ? `tool_test_app_${error.stage}_failed` : `tool_test_${stage}_failed`,
       },
     };
   } finally {

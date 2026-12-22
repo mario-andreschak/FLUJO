@@ -361,6 +361,21 @@ async function generateVideo(input: CompletionInput): Promise<CompletionResult> 
   );
 }
 
+/** A picture or video model was offered tools: it has no way to call them. */
+export class MediaModelToolsError extends Error {
+  readonly code = 'tools_need_a_chat_model';
+  readonly status = 400;
+  constructor(toolName: string) {
+    super(`This model makes pictures or videos and cannot call tools such as "${toolName}". Use a chat model for requests with tools.`);
+    this.name = 'MediaModelToolsError';
+  }
+}
+
+function refuseTools(input: CompletionInput): void {
+  const offered = input.tools?.find(tool => tool.type === 'function');
+  if (offered) throw new MediaModelToolsError(offered.function.name);
+}
+
 /**
  * OpenRouter's image/video output models use dedicated media endpoints rather
  * than `/chat/completions`. Video jobs are asynchronous and are polled until a
@@ -369,6 +384,7 @@ async function generateVideo(input: CompletionInput): Promise<CompletionResult> 
 export class OpenRouterMediaAdapter implements CompletionAdapter {
   async createCompletion(input: CompletionInput): Promise<CompletionResult> {
     await assertExecutionExtensionConcreteAdapter(input.executionExtensionContext, input.model, 'openrouter-media');
+    refuseTools(input);
     const route = resolveOpenRouterMediaRoute(input.model);
     if (route.kind === 'videos') return generateVideo(input);
     if (route.kind === 'images') return generateImage(input);
@@ -379,6 +395,7 @@ export class OpenRouterMediaAdapter implements CompletionAdapter {
 
   async createStreamCompletion(input: CompletionInput): Promise<CompletionResult> {
     await assertExecutionExtensionConcreteAdapter(input.executionExtensionContext, input.model, 'openrouter-media');
+    refuseTools(input);
     const liveMessageId = `stream_${uuidv4()}`;
     const isVideo = resolveOpenRouterMediaRoute(input.model).kind === 'videos';
     input.onModelDelta?.({

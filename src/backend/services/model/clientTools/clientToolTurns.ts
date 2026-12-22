@@ -115,6 +115,7 @@ class ClientToolTurn {
   private groupingTimer: ReturnType<typeof setTimeout> | undefined;
   private waitTimer: ReturnType<typeof setTimeout> | undefined;
   private ended = false;
+  private handedOutBefore = false;
   parked = false;
   lastUsed = Date.now();
 
@@ -173,7 +174,16 @@ class ClientToolTurn {
     const listener = this.listener;
     this.listener = undefined;
     listener?.detach();
-    listener?.settle(stop);
+    listener?.settle(stop.kind === 'done' && this.handedOutBefore ? this.withNewTextOnly(stop) : stop);
+  }
+
+  /** After calls went out, the caller already has the text before them: the answer holds what came after. */
+  private withNewTextOnly(stop: Extract<TurnStop, { kind: 'done' }>): TurnStop {
+    const text = this.segmentText();
+    const choice = stop.result.completion.choices?.[0];
+    if (!text || !choice) return stop;
+    return { kind: 'done', result: { ...stop.result, completion: { ...stop.result.completion,
+      choices: [{ ...choice, message: { ...choice.message, content: text } }, ...stop.result.completion.choices.slice(1)] } } };
   }
 
   release(reason: string): void {
@@ -232,7 +242,13 @@ class ClientToolTurn {
 
   private announce(calls: readonly ClientToolCall[]): void {
     if (this.ended) return;
-    for (const call of calls) if (!this.known(call)) this.track(call, true);
+    for (const call of calls) {
+      const started = call.providerCallId
+        ? [...this.calls.values()].find(state => state.providerCallId === call.providerCallId)
+        : undefined;
+      if (started) started.announced = true;
+      else if (!this.known(call)) this.track(call, true);
+    }
     this.scheduleStop();
   }
 
@@ -240,6 +256,7 @@ class ClientToolTurn {
     if (this.ended) return Promise.reject(new ClientToolTurnReleasedError('This model run is no longer waiting for tools.'));
     const state = this.known(call) ?? this.track(call, false);
     state.invoked = true;
+    if (!state.handedOut) state.arguments = call.arguments;
     if (state.answer) {
       const answer = state.answer;
       this.forget(state);
@@ -251,6 +268,8 @@ class ClientToolTurn {
         state.waiter = undefined;
         this.forget(state);
         reject(signal.reason ?? new ClientToolTurnReleasedError('The model run stopped waiting for this tool.'));
+        // The model's side gave up on a call its caller already has: its result can only replay now.
+        if (state.handedOut) this.release('The model stopped waiting for a tool result.');
       };
       state.waiter = {
         resolve: result => { signal.removeEventListener('abort', onAbort); resolve(result); },
@@ -281,6 +300,7 @@ class ClientToolTurn {
     const open = [...this.calls.values()].filter(state => !state.answer);
     if (!open.some(state => state.waiter)) return;
     for (const state of open) state.handedOut = true;
+    this.handedOutBefore = true;
     const text = this.segmentText();
     this.listener = undefined;
     listener.detach();

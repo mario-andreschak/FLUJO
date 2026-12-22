@@ -51,6 +51,8 @@ import type { CompletionInput, ModelStreamDelta } from './adapters/types';
 import { historyHasCallerTools, runCallerToolCompletion } from './clientTools/directTurn';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { FallbackRoutingError } from './adapters/fallbackAdapter';
+import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
+import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
 import {
   affectedModelsForAddition,
   affectedModelsForDelete,
@@ -1181,6 +1183,16 @@ class ModelService {
       if (error instanceof FallbackRoutingError) {
         return { success: false, statusCode: error.status, error: {
           message: error.message, type: 'api_error', code: error.code, flujo_routing: error.routing,
+        } };
+      }
+      if (error instanceof MediaModelToolsError) {
+        return { success: false, statusCode: error.status, error: {
+          message: error.message, type: 'invalid_request_error', code: error.code, param: 'tools',
+        } };
+      }
+      if (error instanceof ClientToolTurnReleasedError) {
+        return { success: false, statusCode: 409, error: {
+          message: error.message, type: 'api_error', code: error.code, param: null,
         } };
       }
       if (isAntigravitySignInError(error)) {
