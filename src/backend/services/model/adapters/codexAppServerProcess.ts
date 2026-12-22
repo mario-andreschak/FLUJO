@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
-import { killProcessTree } from '@/utils/process/killProcessTree';
+import { endProcessGroup, killProcessTree } from '@/utils/process/killProcessTree';
 import { createProgressSignal } from '@/utils/progressWait';
 import { settleChildProcess, type ChildExit } from '@/utils/process/settleChildProcess';
 import { assertHostAccess } from '@/backend/services/accounts/hostAccess';
@@ -64,8 +64,10 @@ export async function startOwnedCodexAppServer(input: {
   await assertHostAccess('command-line-model');
   const admissionTimeoutMs=input.admissionTimeoutMs ?? 30000;
   if(!Number.isInteger(admissionTimeoutMs) || admissionTimeoutMs<1 || admissionTimeoutMs>30000)throw new Error('Invalid Codex admission timeout.');
-  // Codex starts helpers of its own (git, tool servers). On POSIX it leads its
-  // own process group so a forced stop reaches them; Windows stops the tree.
+  // Codex starts helpers of its own (git, tool servers) and does not stop them
+  // when it exits. On POSIX it leads its own process group, so a forced stop
+  // reaches them and what it left behind is ended once it exited; Windows
+  // stops the tree.
   const spawnedAt = performance.now();
   const progress = createProgressSignal();
   const child = spawn(input.executable, input.args ?? ['app-server', '--stdio'], {
@@ -87,9 +89,13 @@ export async function startOwnedCodexAppServer(input: {
   const exit = new Promise<ChildExit>(resolve => {
     child.once('exit', (code, signal) => {exited=true;progress.advance();resolve(Object.freeze({code,signal}));});
   });
+  // A program that could not be started never sends 'exit', only 'error' and
+  // 'close', and leaves nothing behind.
+  const leftoversEnded = child.pid === undefined ? Promise.resolve(true) : exit.then(() => endProcessGroup(child.pid));
   let cancelEscalation: (() => void) | undefined;
   const close = new Promise<void>(resolve => child.once('close', () => {
-    closed=true;clearIncoming();rejectPending(unavailable());input.signal?.removeEventListener('abort', abort);cancelEscalation?.();resolve();
+    closed=true;clearIncoming();rejectPending(unavailable());input.signal?.removeEventListener('abort', abort);cancelEscalation?.();
+    void leftoversEnded.then(() => resolve());
   }));
   const requestStop = () => {
     stopping=true;clearIncoming();
@@ -203,12 +209,14 @@ export async function startOwnedCodexAppServer(input: {
     finally {if(timer)clearTimeout(timer);}
   };
   const stop = async () => {
-    if (closed) return;
-    stopping=true;clearIncoming();child.stdin.end();
-    // The pinned app-server drains RPC/session work after stdin EOF and bounds
-    // its own shutdown at 45s. Do not kill a successful normal drain at 2s.
-    // Cancellation still calls requestStop immediately through the abort hook.
-    if (!await waitClose(45000)) {requestStop();await settle();}
+    if (!closed) {
+      stopping=true;clearIncoming();child.stdin.end();
+      // The pinned app-server drains RPC/session work after stdin EOF and bounds
+      // its own shutdown at 45s. Do not kill a successful normal drain at 2s.
+      // Cancellation still calls requestStop immediately through the abort hook.
+      if (!await waitClose(45000)) {requestStop();await settle();}
+    }
+    await close;
   };
   let startupMs=0;
   const settle=()=>settleChildProcess(child,{what:'Codex app-server process',exit,close,startupMs,progress});

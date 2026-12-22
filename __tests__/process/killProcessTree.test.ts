@@ -8,8 +8,11 @@
  */
 
 import { EventEmitter } from 'events';
-import type { ChildProcess } from 'child_process';
+import { spawn, type ChildProcess } from 'child_process';
+import { promises as fs } from 'fs';
+import { waitUntil } from '../helpers/waitFor';
 import {
+  endProcessGroup,
   killProcessTree,
   killProcessTreeAndWait,
 } from '@/utils/process/killProcessTree';
@@ -85,5 +88,98 @@ describe('killProcessTreeAndWait', () => {
 
     expect(kill.mock.calls).toEqual([[-pid, 'SIGTERM']]);
     expect(result).toMatchObject({ exited: true, forced: true, pid });
+  });
+});
+
+describe('endProcessGroup', () => {
+  const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
+  const gone = Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    Object.defineProperty(process, 'platform', platformDescriptor!);
+  });
+
+  /** A group whose members leave once it received one of `endsOn`. */
+  function group(endsOn: Array<NodeJS.Signals>) {
+    let members = true;
+    return jest.spyOn(process, 'kill').mockImplementation(((_pid: number, signal?: NodeJS.Signals | number) => {
+      if (!members) throw gone;
+      if (endsOn.includes(signal as NodeJS.Signals)) members = false;
+      return true;
+    }) as never);
+  }
+
+  it('ends what a leader left in its group and waits until the group is empty', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    const kill = group(['SIGTERM']);
+    await expect(endProcessGroup(4242, { graceMs: 1000, finalWaitMs: 5 })).resolves.toBe(true);
+    expect(kill.mock.calls).toEqual([[-4242, 'SIGTERM'], [-4242, 0]]);
+  });
+
+  it('kills members that outlive the grace period, and waits for them to go', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    const kill = group(['SIGKILL']);
+    await expect(endProcessGroup(4242, { graceMs: 5, finalWaitMs: 1000 })).resolves.toBe(true);
+    expect(kill.mock.calls.filter(([, signal]) => signal !== 0)).toEqual([[-4242, 'SIGTERM'], [-4242, 'SIGKILL']]);
+    expect(kill.mock.calls.at(-1)).toEqual([-4242, 0]);
+  });
+
+  it('reports a member that is still there after SIGKILL instead of waiting for it forever', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    group([]);
+    await expect(endProcessGroup(4242, { graceMs: 5, finalWaitMs: 5 })).resolves.toBe(false);
+  });
+
+  /** `/proc` with one `<pid>/stat` line per entry. */
+  function processes(stats: Record<number, string>) {
+    jest.spyOn(fs, 'readdir').mockResolvedValue(['self', 'meminfo', ...Object.keys(stats)] as never);
+    jest.spyOn(fs, 'readFile').mockImplementation((async (file: string) => stats[Number(file.split('/')[2])]) as never);
+  }
+
+  it('does not wait for members that already exited and that nothing collects', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    const kill = group([]);
+    processes({ 1: '1 (node) S 0 1 1 0', 4242: '4242 (git) Z 1 4242 4242 0', 4250: '4250 (git (x) y) Z 1 4242 4242 0' });
+    await expect(endProcessGroup(4242, { graceMs: 60_000 })).resolves.toBe(true);
+    expect(kill.mock.calls).toEqual([[-4242, 'SIGTERM'], [-4242, 0]]);
+  });
+
+  it('still kills a running member next to one that already exited', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    const kill = group([]);
+    processes({ 4242: '4242 (git) Z 1 4242 4242 0', 4250: '4250 (git-remote-https) S 1 4242 4242 0' });
+    await expect(endProcessGroup(4242, { graceMs: 5, finalWaitMs: 5 })).resolves.toBe(false);
+    expect(kill.mock.calls.filter(([, signal]) => signal !== 0)).toEqual([[-4242, 'SIGTERM'], [-4242, 'SIGKILL']]);
+  });
+
+  // `setsid true` exits as the leader of its own group; `sleep`, its parent
+  // after `exec`, never collects it. That is a container without an init.
+  (process.platform === 'linux' ? it : it.skip)('returns at once for a real exited process that its parent never collects', async () => {
+    const parent = spawn('sh', ['-c', 'setsid true & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    try {
+      let printed = '';
+      parent.stdout!.on('data', (chunk) => { printed += chunk; });
+      await waitUntil(() => printed.includes('\n'), { waitingFor: 'the id of the exited process' });
+      const pid = Number(printed);
+      await waitUntil(async () => (await fs.readFile(`/proc/${pid}/stat`, 'utf8')).includes(`) Z ${parent.pid} ${pid} `),
+        { waitingFor: 'the process to exit' });
+      await expect(endProcessGroup(pid, { graceMs: 60_000 })).resolves.toBe(true);
+      expect(() => process.kill(-pid, 0)).not.toThrow();
+    } finally {
+      parent.kill('SIGKILL');
+    }
+  });
+
+  it('signals nothing when the group is already empty, has no id that can be a group of its own, or on Windows', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    const kill = jest.spyOn(process, 'kill').mockImplementation((() => { throw gone; }) as never);
+    await expect(endProcessGroup(4242)).resolves.toBe(true);
+    expect(kill.mock.calls).toEqual([[-4242, 'SIGTERM']]);
+    kill.mockClear();
+    for (const pgid of [undefined, 0, 1, process.pid]) await expect(endProcessGroup(pgid)).resolves.toBe(true);
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    await expect(endProcessGroup(4242)).resolves.toBe(true);
+    expect(kill).not.toHaveBeenCalled();
   });
 });

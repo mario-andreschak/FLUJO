@@ -62,7 +62,7 @@ export async function qualifyCodexConversation(input: {
     let usage: CodexUsageLike | undefined, text: string | undefined, completed = false;
     const thread = createCodexAppServerThread({
       executable: input.executable, env: { ...input.environment(probeHome), [keyName]: randomBytes(12).toString('hex') },
-      config: { features: { shell_tool: false } }, options: { model: MODEL, workingDirectory: probeHome },
+      config: { features: { shell_tool: false, plugins: false } }, options: { model: MODEL, workingDirectory: probeHome },
       developerInstructions: 'FLUJO runtime qualification.', maxTurns: 1,
       onUsage: total => { usage = total; },
     });

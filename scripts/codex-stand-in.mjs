@@ -172,7 +172,9 @@ export async function startStandInModel({ reply, inputTokens = call => 120 * cal
   };
 }
 
-/** An empty Codex home and workspace that point Codex at the stand-in. */
+/** An empty Codex home and workspace that point Codex at the stand-in. It
+ * switches off the same Codex features as the home FLUJO prepares
+ * (codexRuntimeHome.ts; compared in __tests__/model/codexStandIn.test.ts). */
 /** @param {number} port @param {{ config?: string[] }} [options] */
 export async function prepareStandInHome(port, { config = [] } = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-codex-stand-in-'));
@@ -183,7 +185,8 @@ export async function prepareStandInHome(port, { config = [] } = {}) {
     ...config,
     '[model_providers.flujo_fixture]', 'name = "FLUJO fixture"', `base_url = "http://127.0.0.1:${port}/v1"`,
     'wire_api = "responses"', 'requires_openai_auth = false',
-    'supports_websockets = false', 'request_max_retries = 0', 'stream_max_retries = 0', '',
+    'supports_websockets = false', 'request_max_retries = 0', 'stream_max_retries = 0',
+    '[features]', 'plugins = false', '',
   ].join('\n'));
   const env = { PATH: process.env.PATH ?? process.env.Path ?? '', SystemRoot: process.env.SystemRoot ?? '',
     HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, TMP: home, TEMP: home, TMPDIR: home,
@@ -257,35 +260,55 @@ export function startAppServer({ executable, env, cwd, frames = [], args = FLUJO
   };
 }
 
-/** Every running process as pid -> parent pid, from one OS listing. The
- * listing program itself (and its console host) is left out. */
-export async function listProcesses() {
-  return new Map([...await processTable()].map(([pid, { ppid }]) => [pid, ppid]));
+/** One line for a report: pid, state (POSIX only), parent and command line. */
+export function describeProcess(pid, entry) {
+  if (!entry) return `${pid} (gone)`;
+  const command = entry.command.length > 240 ? `${entry.command.slice(0, 240)}...` : entry.command;
+  return `${pid} (${entry.state ? `state ${entry.state}, ` : ''}parent ${entry.ppid}) ${command || '(no command line)'}`;
 }
 
-/** pid -> { ppid, started }. `started` (ms since 1601, Windows only) tells a
- * real child from a process whose parent pid was reused: Windows keeps a dead
- * parent's pid as ParentProcessId, and a new process may get that pid. */
-async function processTable() {
+/** Reads a process listing. POSIX: `ps -A -o pid=,ppid=,stat=,args=` (state Z
+ * is a process that exited and was not reaped yet). Windows: pid, parent,
+ * start, name and command line, tab-separated. `started` (ms since 1601,
+ * Windows only) tells a real child from a process whose parent pid was reused:
+ * Windows keeps a dead parent's pid as ParentProcessId, and a new process may
+ * get that pid. */
+export function parseProcessListing(listing, platform = process.platform) {
+  const table = new Map();
+  for (const line of listing.split(/\r?\n/)) {
+    let pid, ppid, started = 0, state = '', command = '';
+    if (platform === 'win32') {
+      const [id, parent, start, name = '', commandLine = ''] = line.trim().split('\t');
+      [pid, ppid, started] = [id, parent, start].map(Number);
+      command = commandLine.trim() || name.trim();
+    } else {
+      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)(?:\s+(.*))?$/.exec(line);
+      if (!match) continue;
+      [pid, ppid, state, command] = [Number(match[1]), Number(match[2]), match[3], (match[4] ?? '').trim()];
+    }
+    if (Number.isSafeInteger(pid) && Number.isSafeInteger(ppid) && pid !== ppid) {
+      table.set(pid, { ppid, started: Number.isSafeInteger(started) ? started : 0, state, command });
+    }
+  }
+  return table;
+}
+
+/** Every process from one OS listing: pid -> { ppid, started, state, command }.
+ * The listing program itself (and its console host) is left out. */
+export async function listProcesses() {
   let lister;
   const listing = await new Promise((resolve, reject) => {
     const command = process.platform === 'win32'
       ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $(if ($_.CreationDate) { [math]::Floor($_.CreationDate.ToFileTimeUtc() / 10000) } else { 0 })" }']]
-      : ['ps', ['-A', '-o', 'pid=,ppid=']];
+        'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$(if ($_.CreationDate) { [math]::Floor($_.CreationDate.ToFileTimeUtc() / 10000) } else { 0 })`t$($_.Name)`t$($_.CommandLine -replace \'\\s+\', \' \')" }']]
+      : ['ps', ['-A', '-o', 'pid=,ppid=,stat=,args=']];
     lister = spawn(command[0], command[1], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     let output = '';
     lister.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
     lister.once('error', reject);
     lister.once('close', () => resolve(output));
   });
-  const table = new Map();
-  for (const line of listing.split(/\r?\n/)) {
-    const [pid, ppid, started = 0] = line.trim().split(/\s+/).map(Number);
-    if (Number.isSafeInteger(pid) && Number.isSafeInteger(ppid) && pid !== ppid) {
-      table.set(pid, { ppid, started: Number.isSafeInteger(started) ? started : 0 });
-    }
-  }
+  const table = parseProcessListing(listing);
   for (const [pid, { ppid }] of [...table]) if (pid === lister.pid || ppid === lister.pid) table.delete(pid);
   return table;
 }
@@ -293,7 +316,7 @@ async function processTable() {
 /** Process ids below `root` (not including it). A process that started before
  * its listed parent is not that parent's child: its parent pid was reused. */
 export async function descendantProcessIds(root = process.pid) {
-  return descendantsIn(await processTable(), root);
+  return descendantsIn(await listProcesses(), root);
 }
 
 /** The walk behind descendantProcessIds, over a pid -> { ppid, started } table. */
