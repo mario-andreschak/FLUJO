@@ -125,18 +125,51 @@ describe('FLUJO model tool diagnostic', () => {
     expect((await testModelToolConnection(model, 'test-key')).ok).toBe(false);
   });
 
-  it.each(['claude-cli', 'codex-cli'] as const)('supplies the executor for the %s MCP bridge and verifies its result', async (adapter) => {
-    const createCompletion = jest.fn(async (input: CompletionInput) => {
-      const name = input.tools![0].function.name;
+  /** A model that runs its own tool loop: FLUJO's executor in a chat, the relay for an app's tool. */
+  const ownLoop = (options: { appPath?: 'works' | 'text' | 'wrong-receipt' } = {}) => jest.fn(async (input: CompletionInput) => {
+    const name = input.tools![0].function.name;
+    const args = argsFor(input.messages[0].content as string);
+    if (input.localToolExecutors?.[name]) {
       expect(name).toMatch(/^mcp_/);
-      const result = await input.localToolExecutors![name](argsFor(input.messages[0].content as string));
+      const result = await input.localToolExecutors[name](args);
       return { completion: completion({ content: receiptFrom(JSON.stringify(result)) }) as OpenAI.ChatCompletion };
-    });
-    const Adapter = adapter === 'claude-cli' ? adapters.ClaudeSubscriptionAdapter : adapters.CodexAdapter;
+    }
+    expect(name).toBe('verify_tool_round_trip');
+    if (options.appPath === 'text') return { completion: completion({ content: 'I cannot call that.' }) as OpenAI.ChatCompletion };
+    const result = await input.clientToolRelay!.call({ name, arguments: JSON.stringify(args) }, input.signal!);
+    const receipt = options.appPath === 'wrong-receipt' ? 'made-up' : receiptFrom(JSON.stringify(result));
+    return { completion: completion({ content: receipt }) as OpenAI.ChatCompletion };
+  });
+
+  it.each(['claude-cli', 'codex-cli', 'antigravity-cli'] as const)('passes %s only after a tool round trip in a chat and one for apps that call FLUJO', async (adapter) => {
+    const createCompletion = ownLoop();
+    const Adapter = { 'claude-cli': adapters.ClaudeSubscriptionAdapter, 'codex-cli': adapters.CodexAdapter,
+      'antigravity-cli': adapters.AntigravityCliAdapter }[adapter];
     jest.spyOn(Adapter.prototype, 'createCompletion').mockImplementation(createCompletion);
-    expect((await testModelToolConnection({ ...model, adapter }, '')).ok).toBe(true);
-    expect(createCompletion).toHaveBeenCalledTimes(1);
+    const result = await testModelToolConnection({ ...model, provider: adapter === 'antigravity-cli' ? 'antigravity-cli' : model.provider, adapter }, 'key');
+    expect(result.error).toBeUndefined();
+    expect(result).toMatchObject({ ok: true, content: expect.stringContaining('for apps that call FLUJO') });
+    expect(createCompletion).toHaveBeenCalledTimes(2);
     expect(createCompletion.mock.calls[0][0].maxTurns).toBe(3);
+    expect(createCompletion.mock.calls[1][0]).toMatchObject({ tools: [{ function: { name: 'verify_tool_round_trip' } }] });
+    expect(createCompletion.mock.calls[1][0].localToolExecutors).toBeUndefined();
+  });
+
+  it.each([
+    ['answers with text instead of calling the tool', 'text', 'tool_test_app_call_failed'],
+    ['invents the receipt', 'wrong-receipt', 'tool_test_app_result_failed'],
+  ] as const)('fails and names the app path when the model %s there', async (_label, appPath, code) => {
+    jest.spyOn(adapters.ClaudeSubscriptionAdapter.prototype, 'createCompletion').mockImplementation(ownLoop({ appPath }));
+    const result = await testModelToolConnection({ ...model, adapter: 'claude-cli' }, 'key');
+    expect(result).toMatchObject({ ok: false, error: { code, message: expect.stringContaining('Tools an app sends to FLUJO') } });
+  });
+
+  it('gives a model on another machine of the fleet no way around a real tool round trip', async () => {
+    const createCompletion = jest.fn(async () => ({ completion: completion({ content: 'pong' }) as OpenAI.ChatCompletion }));
+    jest.spyOn(adapters.FleetAdapter.prototype, 'createCompletion').mockImplementation(createCompletion);
+    const result = await testModelToolConnection({ ...model, provider: 'fleet', adapter: 'fleet' } as Model, '');
+    expect(result).toMatchObject({ ok: false, error: { message: 'The FLUJO test tool was never executed.' } });
+    expect(createCompletion).toHaveBeenCalled();
   });
 
   it('fails when a self-orchestrating adapter swallows an executor error', async () => {
