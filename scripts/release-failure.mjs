@@ -112,12 +112,14 @@ export function classifyJob({ name, step = null, times = null, notes = [], log =
 
 /**
  * All failed jobs of one attempt: a glitch only when every one of them is. It is undecided when none is known to be real
- * but a log could not be read: that is no reason to rerun, and none to call the failure real either.
+ * but a log could not be read: that is no reason to rerun, and none to call the failure real either. `noMachine` says that
+ * GitHub finding no machine is all that went wrong.
  */
 export function classifyFailure(jobs) {
   const glitch = jobs.length > 0 && jobs.every((job) => job.glitch);
   const undecided = !glitch && jobs.length > 0 && jobs.every((job) => job.glitch || job.unread);
-  return { glitch, undecided, jobs, summary: describeFailure(jobs) };
+  const noMachine = glitch && jobs.every((job) => NO_MACHINE.test(job.why));
+  return { glitch, undecided, noMachine, jobs, summary: describeFailure(jobs) };
 }
 
 /** One line per failed job, saying where it failed and what is red. */

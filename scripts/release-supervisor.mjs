@@ -2,8 +2,8 @@
 import { createHash } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { attemptFailures as readAttemptFailures, attemptJobs as readAttemptJobs, failedJobNames, GitHubLoginError, hitTimeLimit, readGitHub, reasonOf,
-  rerunFailedJobs } from './github-run-watch.mjs';
+import { attemptFailures as readAttemptFailures, attemptJobs as readAttemptJobs, failedJobNames, GitHubLoginError, machineRetryAt, onlyLackedMachine, onlyReports,
+  readGitHub, reasonOf, rerunFailedJobs, stoppedByGitHub, triesUsedUp } from './github-run-watch.mjs';
 import { ATTENTION_LABEL, BOOKKEEPING_JOBS, jobStarted, jobStartedWriting, packagesOnNpm, QUIET_ATTEMPTS, RELEASE_REPOSITORY, RELEASE_WORKFLOW } from './release-github.mjs';
 import { readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
@@ -20,6 +20,8 @@ const DAY = 24 * HOUR;
 /**
  * A failed release run is rerun at most once, and only when its failed jobs show a passing glitch (the runner or the
  * network); a real failure fails the same way again, so it gets an issue at once instead of hours of reruns (#1823).
+ * This and the two limits below count only attempts in which something ran and failed. One in which GitHub only had no
+ * machine free is rerun after a pause (machineRetryAt), as long as GitHub allows reruns of the run at all.
  */
 export const RELEASE_RERUNS = 1;
 /** GitHub allows 50 attempts per run, and the tested files of a release run last 30 days. */
@@ -60,6 +62,8 @@ export const FULL_CHECK_ATTEMPTS = 3;
 export const EVIDENCE_ATTEMPTS = 2;
 export const MIN_CALLS_LEFT = 200;
 export const FULL_CHECKS = Object.freeze(['verify-full.yml', 'scorecard-source.yml']);
+/** Builds the desktop apps on the tag. A release never waits for it, and its own last job reports what failed in it. */
+export const DESKTOP_WORKFLOW = 'desktop-app.yml';
 export const RELEASE_ASSETS = Object.freeze(['source-lock.sbom.cdx.json', 'release-evidence.json', 'SHA256SUMS']);
 const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
 /** A run waiting behind another in its concurrency group; the next run to join the group cancels it. */
@@ -77,6 +81,22 @@ const compareVersions = (a, b) => {
   return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
 };
 const hashOf = (lines) => createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 12);
+const canRerun = (run, now) => run.attempt < MAX_RUN_ATTEMPTS && now - run.createdAt < RERUN_WINDOW_MS;
+/** Whether the run failed that many times. Only a run that needed looking at carries the answer; else its attempt number is it. */
+const outOfTries = (run, tries) => run.triesUsedUp ?? run.attempt >= tries;
+const lacksMachine = (run) => Boolean(run?.lackedMachine?.length);
+const retryAt = (run) => machineRetryAt({ createdAt: run.createdAt, endedAt: run.completedAt });
+/** What a release issue says about a run that only waits for a machine at GitHub. */
+const machineNote = (name, run, now) => `GitHub had no machine free for ${run.lackedMachine.join(', ')} of ${name}, so nothing ran there and nothing of FLUJO failed. `
+  + `The release only waits for GitHub to have a machine: attempt ${isActive(run) ? `${run.attempt} is trying again now`
+    : now < retryAt(run) ? `${run.attempt + 1} starts at about ${new Date(retryAt(run)).toISOString().slice(0, 16).replace('T', ' ')} UTC` : `${run.attempt + 1} is trying again now`}.`;
+/** The next step for a run that only lacked a machine: its failed jobs run again once the pause is over. */
+const askForMachine = (run, { version, name, now, joinsQueue }) => {
+  const why = `GitHub had no machine free for ${run.lackedMachine.join(', ')} of ${name} on attempt ${run.attempt}, so no FLUJO code failed there`;
+  return now < retryAt(run)
+    ? { kind: 'wait', version, dueAt: retryAt(run), why: `${why}; attempt ${run.attempt + 1} is due at ${new Date(retryAt(run)).toISOString()}` }
+    : { kind: 'rerun', runId: run.id, attempt: run.attempt, version, why: `${why}; asking again`, ...(joinsQueue ? { joinsQueue } : {}) };
+};
 const minutes = (ms) => `${Math.max(1, Math.round(ms / MINUTE))} min`;
 
 /**
@@ -86,6 +106,7 @@ const minutes = (ms) => `${Math.max(1, Math.round(ms / MINUTE))} min`;
 export function planVersion(v, { now, mainSha, mainVersion, complete = null }) {
   const actions = [];
   const problems = [];
+  const notes = [];
   const say = (why, dueAt) => actions.push({ kind: 'wait', version: v.version, why, ...(dueAt ? { dueAt } : {}) });
   const runs = [...(v.runs ?? [])].sort((a, b) => b.id - a.id);
   const everWrote = runs.some((run) => run.wrote);
@@ -121,24 +142,24 @@ export function planVersion(v, { now, mainSha, mainVersion, complete = null }) {
     } else {
       say(`the version commit landed ${minutes(v.bumpAgeMs)} ago; the release command may still start the run`, now + START_GRACE_MS - v.bumpAgeMs);
     }
-    return withIssue(actions, v, problems, now);
+    return withIssue(actions, v, problems, notes);
   }
 
   if (isActive(owner)) {
     say(`run ${owner.id} is ${owner.status} (attempt ${owner.attempt})`);
-    return withIssue(actions, v, problems, now);
+    return withIssue(actions, v, problems, notes);
   }
 
   if (failed(owner)) {
-    planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs });
-    return withIssue(actions, v, problems, now);
+    planFailedRun(actions, problems, notes, v, owner, { now, mainSha, mainVersion, everWrote, runs });
+    return withIssue(actions, v, problems, notes);
   }
 
-  planReleased(actions, problems, v, owner, now);
-  return withIssue(actions, v, problems, now, owner);
+  planReleased(actions, problems, notes, v, owner, now);
+  return withIssue(actions, v, problems, notes, owner);
 }
 
-function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion, everWrote, runs }) {
+function planFailedRun(actions, problems, notes, v, owner, { now, mainSha, mainVersion, everWrote, runs }) {
   const failedJobs = owner.failedJobs?.length ? ` (${owner.failedJobs.join(', ')})` : '';
   const what = `Release run ${owner.id} ended ${owner.conclusion} after ${owner.attempt} attempt${owner.attempt === 1 ? '' : 's'}${failedJobs}: ${runUrl(owner.id)}`;
   if (owner.stoppedByPerson) {
@@ -150,13 +171,23 @@ function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion,
     problems.push(`${what}. ${TAG_REFUSED} v${v.version}: GitHub lets the built-in token create a tag only while its workflow files match main's, and main's changed during the release. Run this once with your gh login (it has the workflow scope); the supervisor then finishes the release by itself: \`${tagCommand(v.version, owner.sha)}\``);
     return;
   }
-  const canRerun = owner.attempt < MAX_RUN_ATTEMPTS && now - owner.createdAt < RERUN_WINDOW_MS;
-  if (owner.queueCancelled && canRerun) {
+  const rerunnable = canRerun(owner, now);
+  if (owner.queueCancelled && rerunnable) {
     actions.push({ kind: 'rerun', joinsQueue: true, runId: owner.id, attempt: owner.attempt, version: v.version,
       why: `GitHub's queue cancelled attempt ${owner.attempt} of run ${owner.id} before it started a job, so attempt ${owner.attempt - 1}'s failed jobs run again` });
     return;
   }
-  const glitchRerun = canRerun && owner.attempt <= RELEASE_RERUNS && owner.failure?.glitch === true;
+  if (lacksMachine(owner) && rerunnable) {
+    const name = `release run ${owner.id}`;
+    actions.push(askForMachine(owner, { version: v.version, name, now, joinsQueue: true }));
+    if ((v.issue && !v.issue.closed) || now - owner.createdAt >= COMPLETE_WITHIN_MS) {
+      problems.push(`Release run ${owner.id} is not done yet: ${runUrl(owner.id)}`);
+      notes.push(machineNote(name, owner, now));
+    }
+    return;
+  }
+  const spent = outOfTries(owner, RELEASE_RERUNS + 1);
+  const glitchRerun = rerunnable && !spent && owner.failure?.glitch === true;
   const fixOnMain = !glitchRerun && !everWrote && v.npm === 0 && mainSha !== owner.sha && mainVersion === v.version
     && v.mainContainsOwner && !runs.some((run) => run.sha === mainSha || run.titleSha === mainSha);
   if (fixOnMain) {
@@ -169,9 +200,9 @@ function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion,
       why: `${what.split(':')[0]} on a passing glitch (${owner.failure.summary}); rerunning its failed jobs once` });
     return;
   }
-  if (canRerun) {
+  if (rerunnable) {
     const red = owner.failure?.summary ?? 'its failed jobs could not be read';
-    const why = owner.attempt > RELEASE_RERUNS ? `It was already rerun ${RELEASE_RERUNS === 1 ? 'once' : `${RELEASE_RERUNS} times`} and failed again: ${red}`
+    const why = spent ? `It was already rerun ${RELEASE_RERUNS === 1 ? 'once' : `${RELEASE_RERUNS} times`} and failed again: ${red}`
       : owner.failure?.undecided ? `Why it failed could not be read, and nothing is rerun on a guess; the supervisor reads it again on its next run: ${red}`
         : `It failed for a real reason, so a rerun would fail the same way: ${red}`;
     problems.push(`${what}. ${why}. It is not rerun: fix the cause on main, and the supervisor starts ${v.version} again at main's next commit, or rerun its failed jobs by hand.`);
@@ -180,7 +211,7 @@ function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion,
   problems.push(`${what}. It cannot be rerun any more (GitHub allows ${MAX_RUN_ATTEMPTS} attempts within 30 days), so a person must decide how to finish ${v.version}.`);
 }
 
-function planReleased(actions, problems, v, owner, now) {
+function planReleased(actions, problems, notes, v, owner, now) {
   const since = now - owner.completedAt;
   const missing = missingPieces(v, owner);
   if (missing.length > 0 && since >= COMPLETE_WITHIN_MS) {
@@ -197,17 +228,33 @@ function planReleased(actions, problems, v, owner, now) {
   const evidence = (v.evidence ?? []).filter((run) => run.ran).sort((a, b) => b.createdAt - a.createdAt)[0];
   for (const workflow of FULL_CHECKS) {
     const check = v.fullChecks?.[workflow];
-    if (failed(check) && !check.stoppedByPerson && check.attempt < FULL_CHECK_ATTEMPTS) {
+    const rerunnable = failed(check) && !check.stoppedByPerson && canRerun(check, now);
+    if (lacksMachine(check) && (rerunnable || isActive(check))) notes.push(machineNote(workflow, check, now));
+    if (rerunnable && lacksMachine(check)) {
+      actions.push(askForMachine(check, { version: v.version, name: workflow, now }));
+    } else if (rerunnable && !outOfTries(check, FULL_CHECK_ATTEMPTS)) {
       actions.push({ kind: 'rerun', runId: check.id, attempt: check.attempt, version: v.version, why: `${workflow} on v${v.version} ended ${check.conclusion} on attempt ${check.attempt}` });
     } else if (failed(check)) {
-      problems.push(`${workflow} on v${v.version} ended ${check.conclusion} after ${check.attempt} attempts: ${runUrl(check.id)}`);
+      problems.push(failedCheckText(workflow, v.version, check, now));
     } else if (green(check) && check.attempt > 1 && evidence && evidence.createdAt < check.completedAt && !isActive(evidence)) {
       actions.push({ kind: 'dispatch', workflow: 'release-evidence.yml', version: v.version, why: `${workflow} turned green on attempt ${check.attempt}, after the last evidence run` });
     }
   }
-  if (failed(evidence) && evidence.attempt < EVIDENCE_ATTEMPTS) {
+  if (waitsForMachine(evidence, now)) {
+    actions.push(askForMachine(evidence, { version: v.version, name: 'the release evidence', now }));
+  } else if (failed(evidence) && !outOfTries(evidence, EVIDENCE_ATTEMPTS)) {
     actions.push({ kind: 'rerun', runId: evidence.id, attempt: evidence.attempt, version: v.version, why: `release evidence for ${v.version} ended ${evidence.conclusion} on attempt ${evidence.attempt}` });
   }
+  if (waitsForMachine(v.desktopApp, now)) actions.push(askForMachine(v.desktopApp, { version: v.version, name: 'the desktop app build', now }));
+}
+const waitsForMachine = (run, now) => failed(run) && lacksMachine(run) && !run.stoppedByPerson && canRerun(run, now);
+
+/** What the release issue says about a full check that is not rerun any more, with the jobs that are red. */
+function failedCheckText(workflow, version, check, now) {
+  const red = check.failedNow?.length ? ` Failed jobs: ${check.failedNow.join(', ')}.` : '';
+  const uncounted = check.attempt > FULL_CHECK_ATTEMPTS ? ' Attempts in which GitHub only had no machine free are not counted as tries.' : '';
+  const over = !canRerun(check, now) ? ` It cannot be rerun any more (GitHub allows ${MAX_RUN_ATTEMPTS} attempts within 30 days); start it afresh with \`gh workflow run ${workflow} --repo ${RELEASE_REPOSITORY} --ref v${version}\`.` : '';
+  return `${workflow} on v${version} ended ${check.conclusion} after ${check.attempt} attempts: ${runUrl(check.id)}${red || uncounted || over ? `.${red}${uncounted}${over}` : ''}`;
 }
 
 /** What a release whose run passed still lacks: the tag, the installer and image runs, the release files and the full checks. */
@@ -293,13 +340,14 @@ export function flakyNoteText({ version, lines = [], noMachine = [] }) {
  */
 export function releaseOwner(runs) {
   const sorted = [...runs].sort((a, b) => b.id - a.id);
-  const didNothing = (run) => run.conclusion === 'cancelled' && (!run.started || (run.queueCancelled && run.attempt === 1));
+  const didNothing = (run) => run.conclusion === 'cancelled' && !lacksMachine(run) && (!run.started || (run.queueCancelled && run.attempt === 1));
   return sorted.find((run) => run.wrote) ?? sorted.find((run) => !didNothing(run));
 }
 
-function withIssue(actions, v, problems, now, owner) {
+/** `notes` say what goes on by itself. They are kept up to date in the issue, but a change of them alone sends no comment. */
+function withIssue(actions, v, problems, notes, owner) {
   if (problems.length > 0) {
-    actions.push({ kind: 'issue', version: v.version, problems, hash: hashOf(problems), why: problems[0] });
+    actions.push({ kind: 'issue', version: v.version, problems, hash: hashOf(problems), notes, notesHash: notes.length > 0 ? hashOf(notes) : null, why: problems[0] });
   } else if (owner && releaseDone(v, owner)) {
     if (v.issue) {
       actions.push({ kind: 'close-issue', version: v.version, issue: v.issue.number,
@@ -334,7 +382,7 @@ export function planRelease(facts) {
   const evidence = facts.versions.filter((v) => !superseded.includes(v))
     .flatMap((v) => (v.evidence ?? []).filter((run) => run.ran && run.status === 'completed').map((run) => ({ ...run, version: v.version })))
     .sort((a, b) => b.createdAt - a.createdAt)[0];
-  if (failed(evidence) && evidence.attempt >= EVIDENCE_ATTEMPTS) {
+  if (failed(evidence) && !waitsForMachine(evidence, facts.now) && outOfTries(evidence, EVIDENCE_ATTEMPTS)) {
     actions.push({ kind: 'evidence-red', version: evidence.version, runId: evidence.id, why: `release evidence for ${evidence.version} is still red after ${evidence.attempt} attempts` });
   } else if (green(evidence) && facts.evidenceRedIssue) {
     const red = superseded.filter((v) => failed(newestEvidence(v))).map((v) => v.version);
@@ -359,7 +407,7 @@ export function nextWake(facts, actions) {
   for (const v of facts.versions ?? []) {
     const owner = releaseOwner(v.runs ?? []);
     if (!green(owner) || supersededBy(v, complete)) continue;
-    const running = [v.children?.installer, v.children?.image, ...FULL_CHECKS.map((workflow) => v.fullChecks?.[workflow]), ...(v.evidence ?? []), ...(v.sweeps ?? [])].some(isActive);
+    const running = [v.children?.installer, v.children?.image, v.desktopApp, ...FULL_CHECKS.map((workflow) => v.fullChecks?.[workflow]), ...(v.evidence ?? []), ...(v.sweeps ?? [])].some(isActive);
     const recent = facts.now - owner.completedAt < COMPLETE_WITHIN_MS;
     const followUps = recent && ['evidence', 'sweeps'].some((kind) => !(v[kind] ?? []).some((run) => run.ran && run.createdAt >= owner.completedAt));
     if (followUps) due.push(owner.completedAt + FOLLOW_UP_GRACE_MS);
@@ -423,9 +471,11 @@ const issueBody = (action, hash) => [
   '',
   ...action.problems.map((problem) => `- ${problem}`),
   '',
+  ...(action.notes ?? []).flatMap((note) => [note, '']),
   'It checks again whenever a release workflow ends and, while the release is in flight, at least every 15 minutes. It keeps retrying where retrying can help, and closes this issue once the release is complete.',
   'To stop every automatic rerun and dispatch, open an issue with the `release-hold` label.',
   `<!-- release-supervisor:${hash} -->`,
+  ...(action.notesHash ? [`<!-- release-supervisor-notes:${action.notesHash} -->`] : []),
 ].join('\n');
 
 /** Carries out the plan. A dry run only prints it. */
@@ -484,7 +534,9 @@ export async function act({ run, facts, actions, dryRun = false, log = console.l
         await gh(['issue', 'create', ...repo, '--title', `Release ${action.version} needs attention`, ...(await label(ATTENTION_LABEL)), '--assignee', OWNER, '--body', body], 'opening the release issue');
       } else if (existing.hash !== action.hash) {
         await gh(['issue', 'edit', String(existing.number), ...repo, '--body', body], 'updating the release issue');
-        await gh(['issue', 'comment', String(existing.number), ...repo, '--body', `What is wrong changed:\n\n${action.problems.map((problem) => `- ${problem}`).join('\n')}`], 'commenting on the release issue');
+        await gh(['issue', 'comment', String(existing.number), ...repo, '--body', ['What is wrong changed:', action.problems.map((problem) => `- ${problem}`).join('\n'), ...(action.notes ?? [])].join('\n\n')], 'commenting on the release issue');
+      } else if ((existing.notesHash ?? null) !== (action.notesHash ?? null)) {
+        await gh(['issue', 'edit', String(existing.number), ...repo, '--body', body], 'updating the release issue');
       }
     } else if (action.kind === 'evidence-red') {
       const marker = `<!-- release-evidence-red:${action.version}:${action.runId} -->`;
@@ -547,32 +599,55 @@ const ranInAttempt = (item, jobs) => jobs.some((job) => !BOOKKEEPING_JOBS.includ
 
 /**
  * How the newest attempt of a run that did not pass ended. One that never ran a job was cancelled by GitHub's queue (or
- * before it began); otherwise a cancel is a person's unless it came from a time limit.
+ * before it began); otherwise a cancel is a person's unless it came from a time limit or from GitHub finding no machine.
+ * `lackedMachine` names the jobs without a machine when that is all that went wrong, and `failedNow` the jobs that failed.
  */
-export async function attemptFacts({ run, item, wait }) {
+export async function attemptFacts({ run, item, workflow, wait }) {
   if (!failed(item)) return { failedJobs: [], queueCancelled: false, stoppedByPerson: false };
   const attempt = item.run_attempt ?? 1;
   const jobs = await attemptJobs({ run, runId: item.id, attempt, wait });
-  const queueCancelled = item.conclusion === 'cancelled' && !ranInAttempt(item, jobs);
+  const found = await attemptFailures({ run, runId: item.id, attempt, workflow, jobs, wait });
+  const lackedMachine = onlyLackedMachine(found) ? found.noMachine : [];
+  // Only release runs wait in line behind each other; a check whose jobs still waited for a machine was stopped by a person.
+  const queueCancelled = workflow === RELEASE_WORKFLOW && item.conclusion === 'cancelled' && lackedMachine.length === 0 && !ranInAttempt(item, jobs);
   // A release run stops itself once main's check is red (publish-npm.yml). Its cancel can reach the failing job before that job
-  // ends, so the job reads "cancelled" and only its step "failure"; a person's cancel leaves neither.
-  const stoppedByPerson = item.conclusion === 'cancelled' && !queueCancelled && !jobs.some((job) => ['failure', 'timed_out'].includes(job.conclusion) || job.steps?.some((step) => step.conclusion === 'failure'))
-    && !(await readGitHub(() => hitTimeLimit({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt, jobs }), { what: `reading the jobs of run ${item.id}`, wait }));
-  return { failedJobs: failedJobNames(jobs), queueCancelled, stoppedByPerson };
+  // ends, so the job reads "cancelled" and only its step "failure"; a person's cancel leaves neither, only a red summary job.
+  const stoppedByPerson = item.conclusion === 'cancelled' && !queueCancelled && !jobs.some((job) => !onlyReports(job) && (['failure', 'timed_out'].includes(job.conclusion) || job.steps?.some((step) => step.conclusion === 'failure')))
+    && !(await readGitHub(() => stoppedByGitHub({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt, jobs }), { what: `reading the jobs of run ${item.id}`, wait }));
+  const reporting = jobs.filter(onlyReports).map((job) => job.name);
+  const causes = found.failed.filter((name) => !reporting.includes(name));
+  return { failedJobs: failedJobNames(jobs), failedNow: causes.length > 0 ? causes : found.failed, lackedMachine, queueCancelled, stoppedByPerson };
+}
+
+/**
+ * attemptFacts of a run that may be rerun `tries` - 1 times, with whether it failed that often. Earlier attempts are read
+ * only while they decide that, never when the newest one only lacked a machine. While a rerun is going, `lackedMachine`
+ * is what the attempt before it lacked.
+ */
+async function rerunFacts({ run, item, workflow, tries, wait }) {
+  const attempt = item.run_attempt ?? 1;
+  if (isActive(item) && attempt > 1) {
+    const before = await attemptFailures({ run, runId: item.id, attempt: attempt - 1, workflow, wait });
+    return { lackedMachine: onlyLackedMachine(before) ? before.noMachine : [] };
+  }
+  if (!failed(item)) return {};
+  const facts = await attemptFacts({ run, item, workflow, wait });
+  const settled = facts.queueCancelled || facts.stoppedByPerson || lacksMachine(facts) || attempt < tries;
+  return { ...facts, ...(settled ? {} : { triesUsedUp: await triesUsedUp({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt, workflow, tries, wait,
+    newest: { failed: facts.failedNow, noMachine: [] } }) }) };
 }
 
 async function workflowRuns(run, workflow, query, wait) {
   return (await api(run, `actions/workflows/${workflow}/runs?per_page=100${query}`, `listing ${workflow} runs`, wait)).workflow_runs ?? [];
 }
 
-async function newestOn({ run, workflow, tag, tagRuns, wait, pick = (items) => [...items].sort((a, b) => b.id - a.id)[0] }) {
+async function newestOn({ run, workflow, tag, tagRuns, wait, tries = 1, pick = (items) => [...items].sort((a, b) => b.id - a.id)[0] }) {
   const onTag = (list) => list.filter((entry) => entry.head_branch === tag);
   let found = onTag(tagRuns[workflow] ?? []);
   if (found.length === 0) found = onTag(await workflowRuns(run, workflow, `&event=workflow_dispatch&branch=${tag}`, wait));
   const item = pick(found);
   if (!item) return null;
-  const { queueCancelled, stoppedByPerson } = await attemptFacts({ run, item, wait });
-  return { ...runFacts(item), label: `${workflow} run ${item.id}`, queueCancelled, stoppedByPerson };
+  return { ...runFacts(item), label: `${workflow} run ${item.id}`, ...await rerunFacts({ run, item, workflow, tries, wait }) };
 }
 
 /** One version's state on GitHub and npm. */
@@ -588,9 +663,11 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
   const runs = [];
   for (const item of passedAtTag.length > 0 ? [...passedAtTag, ...ofVersion.filter(isActive)] : ofVersion) {
     const jobs = (await api(run, `actions/runs/${item.id}/jobs?filter=all&per_page=100`, `reading the jobs of run ${item.id}`, wait)).jobs ?? [];
-    const attempt = await attemptFacts({ run, item, wait });
+    const attempt = isActive(item) ? { failedJobs: [] } : { failedJobs: [], ...await rerunFacts({ run, item, workflow: RELEASE_WORKFLOW, tries: RELEASE_RERUNS + 1, wait }) };
     const why = failed(item) && !attempt.queueCancelled && !attempt.stoppedByPerson
       ? { failure: await readAttemptFailure({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt: item.run_attempt ?? 1, wait }) } : {};
+    // Its last step may have failed only because the image or installer run it follows got no machine in all that time.
+    if (why.failure?.noMachine && !lacksMachine(attempt)) attempt.lackedMachine = why.failure.jobs.map((job) => job.name);
     runs.push({ ...runFacts(item), sha: item.head_sha, titleSha: RELEASE_TITLE.exec(item.display_title)[2], wrote: jobs.some(jobStartedWriting),
       started: jobs.some(jobStarted), label: `Release run ${item.id}`, ...why,
       ...attempt, tagRefused: attempt.failedJobs.includes('finalize')
@@ -600,38 +677,47 @@ export async function readVersionFacts({ run, version, mainSha, releaseRuns, evi
   const status = owner && owner.sha !== mainSha
     ? await readGitHub(() => run('gh', ['api', `repos/${RELEASE_REPOSITORY}/compare/${owner.sha}...${mainSha}`, '--jq', '.status']), { what: 'comparing main', wait }) : 'identical';
   const issue = issues.find((entry) => ATTENTION_TITLE.exec(entry.title)?.[1] === version);
+  const notesHash = /<!-- release-supervisor-notes:([a-f0-9]+) -->/.exec(issue?.body ?? '')?.[1];
   const titled = (entry, kind) => [`${kind} ${version}`, ...runs.map((r) => `${kind} after Release FLUJO ${version} at ${r.titleSha}`)].includes(entry.display_title);
   const facts = {
     version, tag, npm: (await readGitHub(() => onNpm(version), { what: `reading npm for ${version}`, wait })).length, mainContainsOwner: ['ahead', 'identical'].includes(status), runs,
     newerTag: tags.find((name) => compareVersions(name.slice(1), version) > 0) ?? null,
-    issue: issue ? { number: issue.number, hash: /<!-- release-supervisor:([a-f0-9]+) -->/.exec(issue.body ?? '')?.[1] ?? null, ...(issue.closed ? { closed: true } : {}) } : null,
+    issue: issue ? { number: issue.number, hash: /<!-- release-supervisor:([a-f0-9]+) -->/.exec(issue.body ?? '')?.[1] ?? null,
+      ...(notesHash ? { notesHash } : {}), ...(issue.closed ? { closed: true } : {}) } : null,
     releasePr: releasePrs.find((pr) => pr.headRefName === `release/${version}`) ?? null,
     evidence: evidenceRuns.filter((entry) => titled(entry, 'Release evidence')).map((entry) => ({ ...runFacts(entry), ran: !['skipped', 'cancelled'].includes(entry.conclusion) })),
     sweeps: sweepRuns.filter((entry) => titled(entry, 'Release sweep')).map((entry) => ({ ...runFacts(entry), ran: !['skipped', 'cancelled'].includes(entry.conclusion) })),
     flakyNoted: flakyMarkers.includes(version),
   };
+  const lastEvidence = newestEvidence(facts);
+  if (failed(lastEvidence)) {
+    Object.assign(lastEvidence, await rerunFacts({ run, item: evidenceRuns.find((entry) => entry.id === lastEvidence.id), workflow: 'release-evidence.yml', tries: EVIDENCE_ATTEMPTS, wait }));
+  }
   if (tag && owner && green(owner)) {
     facts.children = {};
     for (const [key, workflow] of [['installer', 'installer.yml'], ['image', 'publish-image.yml']]) facts.children[key] = await newestOn({ run, workflow, tag: tagName, tagRuns, wait, pick: childRunToFollow });
     facts.fullChecks = {};
-    for (const workflow of FULL_CHECKS) facts.fullChecks[workflow] = await newestOn({ run, workflow, tag: tagName, tagRuns, wait });
+    for (const workflow of FULL_CHECKS) facts.fullChecks[workflow] = await newestOn({ run, workflow, tag: tagName, tagRuns, wait, tries: FULL_CHECK_ATTEMPTS });
+    facts.desktopApp = await newestOn({ run, workflow: DESKTOP_WORKFLOW, tag: tagName, tagRuns, wait });
     try {
       facts.assets = ((await api(run, `releases/tags/${tagName}`, `reading the release ${tagName}`, wait)).assets ?? []).map((asset) => asset.name);
     } catch (error) {
       if (!/HTTP 404/.test(`${error.stderr ?? ''} ${error.message}`)) throw error;
       facts.assets = [];
     }
-    if (!facts.flakyNoted) {
-      const followed = [[owner, RELEASE_WORKFLOW], [facts.children.installer, 'installer.yml'], [facts.children.image, 'publish-image.yml'],
-        ...FULL_CHECKS.map((workflow) => [facts.fullChecks[workflow], workflow])];
-      for (const [entry, workflow] of followed.filter(([r]) => r?.attempt > 1)) {
-        const attempts = await Promise.all(Array.from({ length: entry.attempt - 1 }, (_, index) => attemptFailures({ run, runId: entry.id, attempt: index + 1, workflow, wait })));
-        entry.earlierFailures = [...new Set(attempts.flatMap((item) => item.failed))];
-        entry.noMachine = [...new Set(attempts.flatMap((item) => item.noMachine))];
-      }
-    }
   }
   return facts;
+}
+
+/** Why the attempts before the green ones failed, for the note about reruns. Read once per release, when that note is due. */
+async function readEarlierAttempts({ run, v, wait }) {
+  const followed = [[releaseOwner(v.runs), RELEASE_WORKFLOW], [v.children?.installer, 'installer.yml'], [v.children?.image, 'publish-image.yml'],
+    ...FULL_CHECKS.map((workflow) => [v.fullChecks?.[workflow], workflow])];
+  for (const [entry, workflow] of followed.filter(([r]) => green(r) && r.attempt > 1)) {
+    const attempts = await Promise.all(Array.from({ length: entry.attempt - 1 }, (_, index) => attemptFailures({ run, runId: entry.id, attempt: index + 1, workflow, wait })));
+    entry.earlierFailures = [...new Set(attempts.flatMap((item) => item.failed))];
+    entry.noMachine = [...new Set(attempts.flatMap((item) => item.noMachine))];
+  }
 }
 
 /**
@@ -707,7 +793,7 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, published =
   const evidenceRuns = await workflowRuns(run, 'release-evidence.yml', '', wait);
   const sweepRuns = await workflowRuns(run, 'release-sweep.yml', '', wait);
   const tagRuns = {};
-  for (const workflow of ['installer.yml', 'publish-image.yml', ...FULL_CHECKS]) tagRuns[workflow] = await workflowRuns(run, workflow, '&event=workflow_dispatch', wait);
+  for (const workflow of ['installer.yml', 'publish-image.yml', DESKTOP_WORKFLOW, ...FULL_CHECKS]) tagRuns[workflow] = await workflowRuns(run, workflow, '&event=workflow_dispatch', wait);
   const commits = await api(run, 'commits?sha=main&per_page=30', 'reading main\'s recent commits', wait);
   const result = [];
   for (const version of versions) {
@@ -715,6 +801,10 @@ export async function readReleaseFacts({ run, onNpm = packagesOnNpm, published =
     const bump = commits.find((entry) => entry.commit?.message?.startsWith(`Bump version to ${version}`));
     facts.bumpAgeMs = bump ? now - time(bump.commit.committer.date) : null;
     result.push(facts);
+  }
+  const complete = newestComplete(result);
+  for (const v of result) {
+    if (planVersion(v, { now, mainSha, mainVersion, complete }).some((action) => action.kind === 'flaky-note')) await readEarlierAttempts({ run, v, wait });
   }
   return {
     now, mainSha, mainVersion, versions: result, releaseQueued: releaseRuns.some((item) => item.status === IN_LINE), evidenceRedIssue: evidenceRedIssue?.number ?? null, flakyIssue: flakyIssue?.number ?? null, flakyIssueClosed: Boolean(flakyIssue?.closed),

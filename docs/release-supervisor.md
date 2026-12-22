@@ -68,12 +68,38 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 | GitHub's queue cancelled a rerun before it started a job | Rerun it at once, without another pause. |
 | Another release run waits in GitHub's queue | Start or rerun no release run: one joining the queue cancels the one already waiting there. For the same reason, at most one release run is started or rerun per tick. |
 | The run succeeded, 10 minutes passed, and no evidence or sweep run for the version ran after it | Start `release-evidence.yml` and `release-sweep.yml` for the version. Skipped runs left by failed attempts do not count: a rerun started with the built-in token starts no follow-up workflows. |
-| The full check or Scorecard on the tag failed | Rerun its failed jobs, up to 3 attempts. Only runs started on the tag count, never the nightly run on the same commit. When one turns green after a rerun, collect the evidence once more. |
+| GitHub only had no machine free for some jobs of the release run, a full check, Scorecard, the release evidence or the desktop apps, and nothing else failed | Ask again after a pause, as often as GitHub allows. This uses up none of the tries below. See "Waiting for a machine at GitHub". |
+| The full check or Scorecard on the tag failed | Rerun its failed jobs, up to 3 tries. Then the release issue names the jobs that are red. Only runs started on the tag count, never the nightly run on the same commit. When one turns green after a rerun, collect the evidence once more. |
 | The release evidence failed | Rerun it once. Still red: keep one `release-evidence-red` issue open until an evidence run passes. |
 | The release pull request has been open for an hour | Report it in the issue. |
 | Everything is done: tag, image, installer, signed inventory, full checks | Close the issue. If any of these needed a rerun, note it once in the `release-flaky` issue with the failed job names, because a check that passes on a second try may hide a real race. A job GitHub found no machine for (it ended "cancelled" with no machine and no steps, and GitHub says it was "not acquired by Runner") ran no FLUJO code: it is listed apart as "GitHub had no machine free", never as a possible race, and the `verification` job of the full check that failed only because of it is left out (#1697). |
 | A newer version is tagged and nothing of this one reached npm | Close its issue as superseded. |
 | A newer version is complete (npm, tag, image, installer, signed inventory and full checks green, and a release evidence run that passed after its release run), and this older tagged one is not | It is superseded: a tag always runs its own code, so a check that failed on a bug fixed later can never pass. Close its issue with a note that names the newer version and links its runs, stop rerunning its checks, and leave the release evidence issue to the newer version's evidence. Its note about checks that needed a rerun is still written. A later evidence run of the newer version that fails does not undo this. A version without its tag is never superseded this way: it is still finished. While no newer version is complete, its issue stays open (#1695). |
+
+## Waiting for a machine at GitHub
+
+GitHub sometimes has no machine free, mostly no Mac. It looks for one for 15 to 45 minutes, then cancels the job ("not
+acquired by Runner"). Nothing of FLUJO ran in that job, so it says nothing about the release. On Dec 22, 3.51.3 was
+given up after three attempts of its full check although only the first had a failed test.
+
+- **An attempt in which GitHub only had no machine free is not a try.** An attempt in which any job ran and failed is
+  one, also when other jobs of it got no machine. So a check that is really red still stops after its tries.
+- **The next attempt starts after a quarter of the time the run has taken so far, at most a day.** After 20 minutes
+  that is 5 minutes, after a day 6 hours. The first attempts follow each other closely, because waiting in GitHub's queue
+  is how a job gets a machine; the later ones are spread so that 40 to 46 attempts last the whole 29 days in which GitHub
+  allows reruns (it allows 50 attempts).
+- **The release issue says so**: which jobs wait, that nothing of FLUJO failed, and when the next attempt starts. That
+  text is kept up to date without a new comment each time. No issue is opened only for such a wait in its first 6 hours.
+- **How it ends without anyone**: a machine comes free, or a newer version is complete and this one is superseded. When
+  GitHub allows no more reruns, the issue gives the one command that starts the check afresh.
+- **It costs few calls to GitHub.** Only the newest attempt is read. Earlier ones are read only when it really failed, going
+  back until its tries are found, and once for the note about reruns.
+- **The last step of the release run does the same** for the image and the installer until its own time is over. It then
+  ends in GitHub's words for a missing machine, so the supervisor starts it again later. The check of main before
+  publishing does not count such an attempt as its rerun either.
+- **Desktop apps are only built again when a machine was missing**, and only while their version is looked after (see
+  above). A build that failed is reported by its own issue, which closes by itself once every app is attached.
+- A person who cancels the run, or a `release-hold` issue, stops the waiting too.
 
 How bad luck is told from a real failure, here and in the last step of the release run, which follows the image
 and the installer:

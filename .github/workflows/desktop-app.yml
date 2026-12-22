@@ -234,7 +234,26 @@ jobs:
           set -euo pipefail
           text="Not every desktop app of $GITHUB_REF_NAME could be built, checked and attached: $RUN
 
-          The release itself is complete. Re-run the failed jobs, or start \"Desktop app\" again on the tag, to add what is missing."
+          The release itself is complete. When GitHub only had no machine free for an app (its job was cancelled without a single step), nothing of FLUJO failed: the release supervisor runs it again by itself for a day or more. Otherwise re-run the failed jobs, or start \"Desktop app\" again on the tag, to add what is missing. This issue closes by itself once every app is attached."
           number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$text"
           else gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$text" --label "type: bug"; fi
+
+  resolved:
+    name: Close that issue once every app is there
+    needs: [app, keep-links, publish]
+    if: ${{ always() && github.repository == 'mario-andreschak/FLUJO' && startsWith(github.ref, 'refs/tags/v') && needs.app.result == 'success' && needs.keep-links.result == 'success' && needs.publish.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TITLE: The desktop app is missing from release ${{ github.ref_name }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Close the issue
+        run: |
+          set -euo pipefail
+          gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number,title --jq ".[] | select(.title == \"$TITLE\") | .number" |
+            while read -r number; do gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "Every desktop app of $GITHUB_REF_NAME is attached now: $RUN"; done

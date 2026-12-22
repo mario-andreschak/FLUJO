@@ -421,15 +421,21 @@ test('the desktop apps of every system are collected for the release, with one M
   assert.deepEqual(sums.map(line => line.replace(/^[a-f0-9]{64} [ *]/, '')).sort(), apps);
 });
 
-test('a release reports a missing desktop app only when one of its own jobs did not succeed', () => {
-  const condition = readWorkflows()['desktop-app.yml'].jobs.report.if.replace(/^\$\{\{|\}\}$/g, '')
+test('a release reports a missing desktop app only when one of its own jobs did not succeed, and else closes that report', () => {
+  const conditionOf = job => readWorkflows()['desktop-app.yml'].jobs[job].if.replace(/^\$\{\{|\}\}$/g, '')
     .replaceAll('needs.*.result', 'Object.values(needs).map(need => need.result)').replace(/needs\.([\w-]+)\.result/g, "needs['$1'].result");
-  const reports = (results, ref = 'refs/tags/v3.50.3') => new Function('needs', 'github', 'always', 'startsWith', 'join', `return ${condition}`)(
+  const holds = job => (results, ref = 'refs/tags/v3.50.3') => new Function('needs', 'github', 'always', 'startsWith', 'join', `return ${conditionOf(job)}`)(
     Object.fromEntries(Object.entries({ app: 'success', 'keep-links': 'success', publish: 'success', candidate: 'skipped', ...results }).map(([job, result]) => [job, { result }])),
     { repository: 'mario-andreschak/FLUJO', ref }, () => true, (text, start) => text.startsWith(start), (list, separator) => list.join(separator));
+  const [reports, closes] = [holds('report'), holds('resolved')];
+  assert.equal(closes({}), true);
+  assert.equal(closes({}, 'refs/heads/try-something'), false);
   assert.equal(reports({}), false, 'GitHub also lists the branch build, which a release skips on purpose');
   for (const job of ['app', 'keep-links', 'publish']) {
-    for (const result of ['failure', 'cancelled', 'skipped']) assert.equal(reports({ [job]: result }), true, `${job} ${result}`);
+    for (const result of ['failure', 'cancelled', 'skipped']) {
+      assert.equal(reports({ [job]: result }), true, `${job} ${result}`);
+      assert.equal(closes({ [job]: result }), false, `${job} ${result}`);
+    }
   }
   assert.equal(reports({ app: 'failure' }, 'refs/heads/try-something'), false, 'a trial run on a branch reports nothing');
 });

@@ -86,17 +86,18 @@ export const ranOutOfTime = (job, notes) => job.started_at !== job.completed_at 
 const plural = (count) => `${count} attempt${count === 1 ? '' : 's'}`;
 
 /**
- * GitHub reports a job that ran into its timeout-minutes as cancelled, with an annotation saying so. A person's cancel
- * leaves "The run was canceled by @…" on the jobs it stopped, and wins even when another job hit its time limit first.
+ * GitHub reports a job that ran into its timeout-minutes, and one it found no machine for, as cancelled, with an
+ * annotation saying so. A person's cancel leaves "The run was canceled by @…" on the jobs it stopped, and wins even when
+ * another job hit its time limit or got no machine first.
  */
-export function hitTimeLimit({ run, repository, runId, attempt, jobs = JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`])).jobs }) {
-  let limited = jobs.some((job) => job.conclusion === 'timed_out');
+export function stoppedByGitHub({ run, repository, runId, attempt, jobs = JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`])).jobs }) {
+  let byGitHub = jobs.some((job) => job.conclusion === 'timed_out');
   for (const job of jobs.filter((entry) => entry.conclusion === 'cancelled')) {
     const messages = JSON.parse(run('gh', ['api', `repos/${repository}/check-runs/${job.id}/annotations?per_page=100`])).map(({ message }) => message ?? '');
     if (messages.some((message) => CANCELLED_BY_PERSON.test(message))) return false;
-    if (ranOutOfTime(job, messages)) limited = true;
+    if (ranOutOfTime(job, messages) || messages.some((message) => NO_MACHINE.test(message))) byGitHub = true;
   }
-  return limited;
+  return byGitHub;
 }
 
 const FAILED_JOB = ['failure', 'timed_out', 'cancelled'];
@@ -104,8 +105,11 @@ const FAILED_JOB = ['failure', 'timed_out', 'cancelled'];
 // on every Mac job, also on those that ran, so it says nothing about why one was cancelled.
 export const NO_MACHINE = /not acquired by Runner/i;
 // A job that only reports on the others, and the step in which it fails when one of them did not run.
-const SUMMARY_JOBS = Object.freeze({ 'verify-full.yml': { name: 'verification', step: 'Refuse missing, skipped, cancelled or failed prerequisites' } });
-const neverStarted = (job) => job.conclusion === 'cancelled' && !job.runner_name && !(job.steps?.length);
+const VERIFICATION_SUMMARY = Object.freeze({ name: 'verification', step: 'Refuse missing, skipped, cancelled or failed prerequisites' });
+const SUMMARY_JOBS = Object.freeze({ 'verify.yml': VERIFICATION_SUMMARY, 'verify-full.yml': VERIFICATION_SUMMARY });
+// GitHub looks for a machine for 15 minutes or longer; a job it cancelled in the moment it made it never waited for one.
+const neverStarted = (job) => job.conclusion === 'cancelled' && !job.runner_name && !(job.steps?.length)
+  && (job.started_at === undefined || job.started_at !== job.completed_at);
 const failedOnlyIn = (job, step) => {
   const failedSteps = (job.steps ?? []).filter((entry) => FAILED_JOB.includes(entry.conclusion));
   return failedSteps.length > 0 && failedSteps.every((entry) => entry.name === step);
@@ -126,10 +130,10 @@ export const attemptJobs = async ({ run, repository, runId, attempt, wait, now }
  * What failed in one attempt: the jobs that ran and failed, and apart from them the jobs that never got a machine
  * because GitHub had none free. Only a job that never started is asked about, so that costs one call per such job.
  * When that question cannot be answered, the job counts as failed. The workflow's summary job does not count when it
- * failed only because a job without a machine never ran.
+ * failed only because a job without a machine never ran. `jobs` saves reading them again.
  */
-export async function attemptFailures({ run, repository, runId, attempt, workflow, wait }) {
-  const jobs = await attemptJobs({ run, repository, runId, attempt, wait });
+export async function attemptFailures({ run, repository, runId, attempt, workflow, wait, jobs: known }) {
+  const jobs = known ?? await attemptJobs({ run, repository, runId, attempt, wait });
   const noMachine = [];
   for (const job of jobs.filter(neverStarted)) {
     try {
@@ -145,16 +149,46 @@ export async function attemptFailures({ run, repository, runId, attempt, workflo
   return { failed: failedJobNames(jobs.filter((job) => !noMachine.includes(job.name) && !onlyReported(job))), noMachine };
 }
 
+/** Whether GitHub finding no machine is all that went wrong in an attempt: none of its jobs ran and failed. */
+export const onlyLackedMachine = ({ failed, noMachine }) => failed.length === 0 && noMachine.length > 0;
+
+const LONGEST_MACHINE_PAUSE_MS = 24 * 60 * 60_000;
+/**
+ * When to ask GitHub for a machine again, after an attempt that only lacked one: a quarter of the time the run has taken
+ * so far, at most a day. GitHub itself looks for 15 to 45 minutes before it gives up, so the first tries follow each other
+ * closely, and a shortage of days still leaves enough of GitHub's 50 attempts to last until its rerun window closes.
+ */
+export const machineRetryAt = ({ createdAt, endedAt }) => endedAt + Math.min(LONGEST_MACHINE_PAUSE_MS, Math.round((endedAt - createdAt) / 4));
+
+/**
+ * Whether a run has failed `tries` times, not counting attempts in which GitHub only had no machine free. `newest` is what
+ * attemptFailures said of its newest attempt. Reads backwards from there and only while the answer is open, so a run with
+ * fewer attempts than `tries` costs no call.
+ */
+export async function triesUsedUp({ run, repository, runId, attempt, workflow, tries, newest, wait }) {
+  let used = 0;
+  for (let number = attempt; number >= 1 && used < tries && used + number >= tries; number--) {
+    const found = number === attempt && newest ? newest : await attemptFailures({ run, repository, runId, attempt: number, workflow, wait });
+    if (!onlyLackedMachine(found)) used++;
+  }
+  return used >= tries;
+}
+
 /**
  * Polls a run until it succeeds, rerunning its failed jobs up to `reruns` times. Polling instead of
  * gh run watch keeps the event loop free, so several runs can be followed at once (#1660). A run a
- * person cancelled is never rerun, and `whyNotRerun(state)` may refuse a rerun with its reason. It is also asked once no
- * rerun is left, so that the error can say what is red.
+ * person cancelled is never rerun, and `whyNotRerun(state, { lackedMachine })` may refuse a rerun with its reason. It is
+ * also asked once no rerun is left, so that the error can say what is red. An attempt in which GitHub only had no machine
+ * free uses up none of the reruns: it is rerun after a pause until the deadline.
  */
 export async function followRunToSuccess({ run, repository, runId, label = `Run ${runId}`, deadline, reruns = 0, whyNotRerun = async () => null,
   wait = sleep, now = Date.now, pause = 60_000, log = console.log }) {
   const url = `https://github.com/${repository}/actions/runs/${runId}`;
-  const tooLate = (why) => new Error(`${label} did not finish in time: ${url}${why ? ` Last GitHub error: ${why}` : ''}`);
+  let judged = { attempt: 0, found: { failed: [], noMachine: [] } };
+  // The release supervisor finds GitHub's own words in the log and then tries again later (release-failure.mjs).
+  const waitedFor = () => (onlyLackedMachine(judged.found)
+    ? ` GitHub had no machine free for ${judged.found.noMachine.join(', ')} (not acquired by Runner), so no FLUJO code failed there.` : '');
+  const tooLate = (why) => new Error(`${label} did not finish in time: ${url}${waitedFor()}${why ? ` Last GitHub error: ${why}` : ''}`);
   const read = (what, action) => readGitHub(action, { what, wait, now, deadline, budgetMs: Infinity }).catch((error) => {
     throw isTransientGitHubError(error) ? tooLate(reasonAndOutlook(error)) : error;
   });
@@ -174,16 +208,29 @@ export async function followRunToSuccess({ run, repository, runId, label = `Run 
       const ended = `${label} concluded ${state.conclusion} after ${plural(attempt)}: ${url}`;
       if (!RERUN_CONCLUSIONS.includes(state.conclusion)) throw new Error(ended);
       let refusal;
+      let lackedMachine = false;
       try {
-        refusal = attempt >= MAX_RUN_ATTEMPTS ? `GitHub allows at most ${MAX_RUN_ATTEMPTS} attempts.`
-          : state.conclusion === 'cancelled' && !(await read(`reading the jobs of ${label}`, () => hitTimeLimit({ run, repository, runId, attempt })))
-            ? 'it was cancelled, not stopped by a time limit.' : await whyNotRerun(state);
+        if (attempt >= MAX_RUN_ATTEMPTS) refusal = `GitHub allows at most ${MAX_RUN_ATTEMPTS} attempts.`;
+        else {
+          if (judged.attempt !== attempt) {
+            judged = { attempt, found: await read(`reading why ${label} failed`, () => attemptFailures({ run, repository, runId, attempt, wait })) };
+            if (onlyLackedMachine(judged.found)) log(`::warning::GitHub had no machine free for ${judged.found.noMachine.join(', ')} of ${label}; it is asked again after a pause: ${url}`);
+          }
+          lackedMachine = onlyLackedMachine(judged.found);
+          const retryAt = lackedMachine ? machineRetryAt({ createdAt: Date.parse(state.created_at), endedAt: Date.parse(state.updated_at) }) : 0;
+          if (now() < retryAt) {
+            await wait(Math.max(0, Math.min(pause, retryAt - now(), deadline - now())));
+            continue;
+          }
+          refusal = state.conclusion === 'cancelled' && !(await read(`reading the jobs of ${label}`, () => stoppedByGitHub({ run, repository, runId, attempt })))
+            ? 'it was cancelled, not stopped by a time limit.' : await whyNotRerun(state, { lackedMachine });
+        }
       } catch (error) {
         if (error instanceof GitHubLoginError) throw error;
         refusal = error.message;
       }
       if (refusal) throw new Error(`${ended} It is not rerun: ${refusal}`);
-      if (rerunsLeft <= 0) throw new Error(ended);
+      if (!lackedMachine && rerunsLeft <= 0) throw new Error(ended);
       log(`::warning::${label} concluded ${state.conclusion} on attempt ${attempt}; rerunning its failed jobs: ${url}`);
       try {
         await read(`rerunning ${label}`, () => run('gh', ['run', 'rerun', String(runId), '--repo', repository, '--failed']));
@@ -192,7 +239,7 @@ export async function followRunToSuccess({ run, repository, runId, label = `Run 
         const after = await readRun();
         if (!((after?.run_attempt ?? 1) > attempt || ACTIVE.includes(after?.status))) throw new Error(`${ended} Its rerun failed: ${reasonOf(error)}`, { cause: error });
       }
-      rerunsLeft--;
+      if (!lackedMachine) rerunsLeft--;
       rerunOf = attempt;
       rerunAt = now();
       continue;

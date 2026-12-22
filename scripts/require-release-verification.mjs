@@ -1,7 +1,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { readGitHub, watchRunToSuccess } from './github-run-watch.mjs';
+import { attemptFailures, onlyLackedMachine, readGitHub, watchRunToSuccess } from './github-run-watch.mjs';
 import { runReleaseCommand } from './npm-release.mjs';
 import { describeFailure, readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
@@ -60,6 +60,7 @@ export async function requireSuccessfulVerification({
   now = Date.now, searchDeadline, searchPause = 30_000, workflowPaused = false,
   maxAttempts = 1, rerun, readFailedJobs = async () => [], releaseHold, report = (line) => console.warn(line),
   wasReplaced = async () => false, firstTryNeverRan = async () => false, readFailure = async () => ({ glitch: true, summary: '' }),
+  triesWithoutMachine = async () => 0,
 }) {
   const canRerun = maxAttempts > 1 && typeof rerun === 'function';
   const replaced = new Map();
@@ -136,14 +137,18 @@ export async function requireSuccessfulVerification({
       throw refused(run, run.conclusion === 'cancelled' && canRerun ? ' and a cancelled check is never rerun automatically; rerun it yourself if nobody stopped it on purpose' : '');
     }
     const jobs = restart ? [] : await readFailedJobs(run.databaseId, attempt);
+    let lackedMachine = false;
     if (!restart) {
       const failure = await readFailure(run.databaseId, attempt);
+      lackedMachine = failure.noMachine === true;
       if (failure.undecided) throw refused(run, `, and why it failed could not be read, so it was not rerun on a guess (${failure.summary})`);
       if (!failure.glitch) throw new MainIsRedError(run.databaseId, failure.summary);
     }
     // Read from GitHub, not only remembered, so a resumed release run counts the same tries.
-    const tries = attempt - (!restart && attempt >= 2 && (restarted || await firstTryNeverRan(run)) ? 1 : 0);
-    if (!restart && tries >= maxAttempts) {
+    const ran = attempt - (!restart && attempt >= 2 && (restarted || await firstTryNeverRan(run)) ? 1 : 0);
+    // A try in which GitHub only had no machine free is no try of the check; those go on until the gate's time is over.
+    const tries = lackedMachine || ran < maxAttempts ? ran : ran - await triesWithoutMachine(run.databaseId, attempt - 1);
+    if (!restart && !lackedMachine && tries >= maxAttempts) {
       throw new Error(`Exact-commit verification ${run.databaseId} failed on all ${maxAttempts} attempts (jobs: ${jobList(jobs)}); publication refused.`);
     }
     let hold;
@@ -161,7 +166,8 @@ export async function requireSuccessfulVerification({
       restarted = true;
       report(`Exact-commit verification ${run.databaseId} was waiting when a newer merge to main replaced it; starting all of its jobs again.`);
     } else {
-      report(`Exact-commit verification ${run.databaseId} concluded ${run.conclusion} on attempt ${attempt} (failed jobs: ${jobList(jobs)}); rerunning failed jobs of run ${run.databaseId} (attempt ${tries + 1} of ${maxAttempts}).`);
+      report(lackedMachine ? `GitHub had no machine free for exact-commit verification ${run.databaseId} on attempt ${attempt}, so no FLUJO code failed; asking again.`
+        : `Exact-commit verification ${run.databaseId} concluded ${run.conclusion} on attempt ${attempt} (failed jobs: ${jobList(jobs)}); rerunning failed jobs of run ${run.databaseId} (attempt ${tries + 1} of ${maxAttempts}).`);
     }
   }
 }
@@ -250,6 +256,13 @@ async function main() {
         .filter((job) => ['failure', 'timed_out'].includes(job?.conclusion)).map((job) => job.name);
     },
     releaseHold: () => releaseHold({ repo: REPOSITORY, run: exec }),
+    triesWithoutMachine: async (id, attempts) => {
+      let count = 0;
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        if (onlyLackedMachine(await attemptFailures({ run: exec, repository: REPOSITORY, runId: id, attempt, workflow: 'verify.yml' }))) count++;
+      }
+      return count;
+    },
     firstTryNeverRan,
     wasReplaced: (run) => wasReplacedByNewerMerge(run, {
       firstTryNeverRan,

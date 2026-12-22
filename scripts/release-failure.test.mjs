@@ -14,6 +14,14 @@ test('a runner or network failure is a passing glitch; a red test is real, whate
   assert.equal(classifyJob({ name: 'installer', notes: ['Process completed with exit code 1.'], log: 'Compile failed: setup.iss(12): unknown identifier' }).glitch, false);
 });
 
+test('a failure is only a missing machine when that is what every failed job says', () => {
+  const lacked = classifyJob({ name: 'attest', notes: ['The job was not acquired by Runner of type hosted even after multiple attempts'] });
+  const lost = classifyJob({ name: 'build', notes: ['The runner has received a shutdown signal.'] });
+  assert.equal(classifyFailure([lacked]).noMachine, true);
+  assert.equal(classifyFailure([lacked, lost]).noMachine, false, 'a machine that went away had started the job');
+  assert.equal(classifyFailure([]).noMachine, false);
+});
+
 test('an image upload the registry lost is a passing glitch; an upload it refuses is not', () => {
   const upload = (answer) => classifyJob({
     name: 'candidate',

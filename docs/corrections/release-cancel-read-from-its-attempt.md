@@ -22,4 +22,4 @@ Enforced by:
 - `scripts/github-run-watch.test.mjs`
 - `scripts/release-github.test.mjs`
 - `attemptFacts` in `scripts/release-supervisor.mjs`
-- `hitTimeLimit` in `scripts/github-run-watch.mjs`
+- `stoppedByGitHub` in `scripts/github-run-watch.mjs`

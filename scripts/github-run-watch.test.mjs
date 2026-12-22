@@ -312,6 +312,58 @@ test('a run at the last attempt GitHub allows is not rerun', async () => {
   assert.equal(github.reruns().length, 0);
 });
 
+const NOT_ACQUIRED = [{ message: 'The job was not acquired by Runner of type hosted even after multiple attempts' }];
+/**
+ * A run on a clock, whose attempts each go on for `minutes` and end with one job: 'waited' never got a machine, 'red' ran
+ * and failed, 'green' passed. GitHub calls an attempt without a machine `lackedAs`.
+ */
+function runOnClock(attempts, { minutes = 20, lackedAs = 'failure' } = {}) {
+  const time = clock();
+  const iso = (ms) => new Date(ms).toISOString();
+  const reruns = [];
+  let started = 0;
+  const jobOf = (kind, number) => ({ id: number, name: 'candidate', conclusion: { waited: 'cancelled', red: 'failure', green: 'success' }[kind], runner_name: kind === 'waited' ? '' : 'GitHub Actions 1',
+    started_at: iso(0), completed_at: iso(1), steps: kind === 'waited' ? [] : [{ name: 'Build', conclusion: kind === 'red' ? 'failure' : 'success' }] });
+  const run = (command, args) => {
+    if (args[1] === 'rerun') { reruns.push(time.now() / 60_000); started = time.now(); return ''; }
+    const number = reruns.length + 1;
+    const kind = attempts[number - 1];
+    if (args[1] === `repos/${REPOSITORY}/actions/runs/7`) {
+      const endedAt = started + minutes * 60_000;
+      const done = time.now() >= endedAt;
+      return JSON.stringify({ run_attempt: number, created_at: iso(0), updated_at: iso(Math.min(endedAt, time.now())), status: done ? 'completed' : 'in_progress',
+        conclusion: done ? { waited: lackedAs, red: 'failure', green: 'success' }[kind] : null });
+    }
+    const read = /attempts\/(\d+)\/jobs/.exec(args[1]);
+    if (read) return JSON.stringify({ jobs: [jobOf(attempts[read[1] - 1], Number(read[1]))] });
+    const notes = /check-runs\/(\d+)\/annotations/.exec(args[1]);
+    return JSON.stringify(attempts[notes[1] - 1] === 'waited' ? NOT_ACQUIRED : []);
+  };
+  return { run, time, reruns };
+}
+
+test('an attempt in which GitHub only had no machine free uses up no rerun, whatever GitHub calls it, and the next one waits a little longer', async () => {
+  for (const lackedAs of ['failure', 'cancelled']) {
+    const github = runOnClock(['waited', 'red', 'waited', 'waited', 'green'], { lackedAs });
+    const asked = [];
+    assert.deepEqual(await follow(github, { ...github.time, reruns: 1, whyNotRerun: async (state, { lackedMachine }) => { asked.push(lackedMachine); return null; } }), { attempts: 5 });
+    assert.deepEqual(asked, [true, false, true, true]);
+    // Each pause is a quarter of the time so far (20, then 65 and 101 minutes); a failed job is rerun at once.
+    assert.deepEqual(github.reruns, [25, 45, 81.25, 126.5625]);
+  }
+  const red = runOnClock(['waited', 'red', 'red', 'green']);
+  await assert.rejects(follow(red, { ...red.time, reruns: 1 }), /concluded failure after 3 attempts:/);
+});
+
+test('a hold stops the wait for a machine, and the deadline ends it in GitHub\'s own words, which a later run reads as nobody\'s failure', async () => {
+  const held = runOnClock(['waited', 'green']);
+  await assert.rejects(follow(held, { ...held.time, whyNotRerun: async () => 'Releases are on hold by #1690.' }), /It is not rerun: Releases are on hold by #1690\./);
+  assert.deepEqual(held.reruns, []);
+  const long = runOnClock(Array(40).fill('waited'));
+  await assert.rejects(follow(long, long.time), /did not finish in time: \S+ GitHub had no machine free for candidate \(not acquired by Runner\), so no FLUJO code failed there\./);
+  assert.ok(long.reruns.length >= 5 && long.reruns.length <= 12, `${long.reruns.length} reruns in five hours`);
+});
+
 test('a refusal check that fails names the run it was about', async () => {
   const github = actionsRun({ conclusions: ['failure'] });
   await assert.rejects(follow(github, { whyNotRerun: async () => { throw new Error('Could not read the release-hold issues, so releases count as held.'); } }),
