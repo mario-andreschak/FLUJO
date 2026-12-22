@@ -88,6 +88,9 @@ let home: TestMachine;
 let cloud: TestMachine;
 let cloudId: string;
 let cloudOnline = false;
+/** Like RunPod's proxy right after a start: the machine answers the link, then nobody for this long. */
+let unreachableAfterLinkMs = 0;
+let unreachableUntil = 0;
 const receivedBy: string[] = [];
 
 async function protocolRoute(request: Request): Promise<Response> {
@@ -120,7 +123,14 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
   const request = requestOf(input as string, init);
   const origin = new URL(request.url).origin;
   if (origin === LOOPBACK) return ownRoutes(request);
-  if (origin === mockCloud.address && cloudOnline) return cloud.run(() => protocolRoute(request));
+  if (origin === mockCloud.address && cloudOnline && Date.now() >= unreachableUntil) {
+    const answer = await cloud.run(() => protocolRoute(request));
+    if (new URL(request.url).pathname === PAIR_PATH && answer.ok && unreachableAfterLinkMs) {
+      unreachableUntil = Date.now() + unreachableAfterLinkMs;
+      unreachableAfterLinkMs = 0;
+    }
+    return answer;
+  }
   throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`connect ECONNREFUSED ${origin}`), { code: 'ECONNREFUSED' }) });
 }) as typeof fetch;
 
@@ -229,5 +239,33 @@ it('links a new machine whose Fleet start has not opened its join code yet', asy
   } finally {
     delete process.env.FLUJO_FLEET_JOIN;
     delete process.env.FLUJO_FLEET_JOIN_EXPIRES_AT;
+  }
+}, 60_000);
+
+it('copies the chosen model once a machine that stopped answering right after its link answers again', async () => {
+  cloud = await makeMachine('flaky-cloud');
+  const flakyId = (await cloud.run(getThisMachine)).card.machineId;
+  mockCloud.address = 'https://pod-3-4200.proxy.runpod.test';
+  cloudOnline = false;
+  mockCloud.boot = async (env) => {
+    expect(await cloud.run(() => registerJoinInvite(env))).toBe('registered');
+    cloudOnline = true;
+  };
+  unreachableAfterLinkMs = 3_000;
+  try {
+    const { creationId } = await home.run(() => createCloudMachine({
+      provider: 'runpod', accountId: 'acct_1', name: 'Flaky start', size: { cpus: 2, memoryGb: 4, diskGb: 20 }, power: 'sleep-when-idle',
+      copy: { items: [{ kind: 'model', id: 'gpt' }], withSecrets: false },
+    }));
+    await settled(creationId);
+    const creation = (await home.run(listCreations)).find(value => value.creationId === creationId);
+    expect(creation).toMatchObject({ state: 'done', machineId: flakyId });
+    expect(creation?.problem).toBeUndefined();
+    expect(unreachableUntil).toBeGreaterThan(0);
+    expect(receivedBy).toContain(flakyId);
+    expect(await cloud.run(async () => mockStore().models)).toEqual([expect.objectContaining({ id: 'gpt' })]);
+  } finally {
+    unreachableAfterLinkMs = 0;
+    unreachableUntil = 0;
   }
 }, 60_000);
