@@ -321,7 +321,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
           stepTools: { toolNameMap: toolNameMap ?? {}, catalog: input.toolCatalog, offeredToolNames: (tools ?? []).filter((t) => t.type === 'function').map((t) => t.function.name) },
         });
         if (!outcome.success) throw new Error(outcome.error ?? `${toolName} failed`);
-        return outcome.data;
+        return outcome.text ?? outcome.data;
       };
     }
   }

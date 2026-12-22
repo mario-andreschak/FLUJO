@@ -93,7 +93,7 @@ import {
 } from './runDebugPause';
 import { accumulateUsage } from './runUsage';
 import { drainSteering } from './runSteeringDrain';
-import { decideHeldCallsLive, stepRequiresApproval } from './runToolApproval';
+import { decideHeldCallsLive, heldForApproval, stepRequiresApproval } from './runToolApproval';
 import { nodeBreakpoints } from '@/utils/shared/debugBreakpoints';
 import {
   applyToolRepeatGuard,
@@ -1215,7 +1215,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
               log.info(`[flujo=false] Tool call action received for conv ${effectiveConvId}. Checking tool types.`);
               const { internal: internalTools, external: externalTools } = splitCallerToolCalls(ordinaryToolCalls, sharedState);
 
-              const heldInternalCalls = approvalForBatch(sharedState) ? internalTools : internalTools.filter((call) => stepRequiresApproval(sharedState, call));
+              const heldInternalCalls = heldForApproval(sharedState, internalTools);
               if (heldInternalCalls.length > 0) {
                 await holdForApproval(heldInternalCalls, internalTools);
                 break;

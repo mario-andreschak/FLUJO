@@ -112,12 +112,6 @@ export interface FlowRunInput extends FlowReplayInputs {
   approvalConversationId?: string;
   /** External owner cancellation (for example MeetingEngine). Runtime-only. */
   abortSignal?: AbortSignal;
-  /**
-   * The tools of the outside app that started this run (#1975). Every Process
-   * step offers them next to its own tools; a call of one goes back to that app
-   * and its result continues the run (docs/features/caller-tools.md).
-   */
-  callerTools?: OpenAI.ChatCompletionFunctionTool[];
 
   /**
    * Runtime-only higher-level authority (Persona Activity lease/fence). It is

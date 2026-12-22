@@ -279,6 +279,28 @@ export function acquireFlowRunAdmission<T extends FlowRunAdmissionInput>(input: 
   return permit;
 }
 
+const slotFreers = new Set<() => boolean>();
+
+/**
+ * Code whose runs can wait on someone outside FLUJO (callerToolWait.ts) frees
+ * one of them when every run slot is taken and another run waits for a slot.
+ */
+export function onRunSlotsFull(free: () => boolean): void {
+  slotFreers.add(free);
+}
+
+function slotsFull(): boolean {
+  const config = limits();
+  return runtime.active >= config.maxProcessRuns
+    || (runtime.workspaces.get(getCurrentWorkspace())?.active ?? 0) >= config.maxWorkspaceRuns;
+}
+
+function freeWaitingSlot(): boolean {
+  if (!slotsFull()) return false;
+  for (const free of slotFreers) if (free()) return true;
+  return false;
+}
+
 const runWaitRules = {
   waitable: (error: unknown) => isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_TOO_LARGE',
   // Every run is full: no later waiter, of any workspace, fits until one finishes.
@@ -299,9 +321,16 @@ export async function acquireFlowRunAdmissionWhenAvailable<T extends FlowRunAdmi
   input: T,
   options: CapacityWaitOptions,
 ): Promise<FlowRunAdmissionPermit> {
+  let freed = false;
   try {
     return await waiting.acquire(
-      () => quietRefusals.run(true, () => acquireFlowRunAdmission(input)),
+      () => quietRefusals.run(true, () => {
+        try { return acquireFlowRunAdmission(input); }
+        catch (error) {
+          if (!freed && isFlowRunPressureError(error) && error.code === 'FLOW_RUN_BUSY') freed = freeWaitingSlot();
+          throw error;
+        }
+      }),
       runWaitRules,
       options,
     );

@@ -26,7 +26,6 @@ describe('translateMessagesRequest', () => {
       ],
       stream: true, max_tokens: 32000, temperature: 0.2, top_p: 0.9, user: 'user_abc',
     });
-    expect(translated.exposesClientTools).toBe(true);
   });
 
   it('keeps system messages sent inside the conversation in place', () => {
@@ -124,7 +123,6 @@ describe('translateMessagesRequest', () => {
       { type: 'image_url', image_url: { url: 'https://example.com/a.png' } },
       { type: 'file', file: { file_data: `data:application/pdf;base64,${pdf}`, filename: 'spec.pdf' } },
     ] }]);
-    expect(translated.exposesClientTools).toBe(false);
   });
 
   it('drops every tool when tool_choice is none', () => {

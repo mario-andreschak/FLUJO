@@ -1,3 +1,7 @@
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
+
 /**
  * The Stop of runs that an outside request started and that may outlive it:
  * a run offering its caller's tools (it waits for their results between
@@ -5,6 +9,9 @@
  * controller is kept here while it runs, so a later request can stop it.
  */
 const stops = new Map<string, Set<AbortController>>();
+
+/** Where the events of a run resumed by a decision start, until someone attaches to it. */
+export const resumedFrom = new Map<string, number>();
 
 /** Keep a run's stop until `release` is called; returns the signal the run listens to. */
 export function holdRunStop(conversationId: string): { signal: AbortSignal; stop: (reason: unknown) => void; release: () => void } {
@@ -28,4 +35,16 @@ export function stopHeldRuns(conversationId: string, reason: unknown): boolean {
   if (!held?.size) return false;
   for (const controller of held) controller.abort(reason);
   return true;
+}
+
+/** Stop a run that waits for its caller or for an approval. False when no such run is here. */
+export async function stopWaitingRun(conversationId: string): Promise<boolean> {
+  const stoppedLive = stopHeldRuns(conversationId, new Error('The app that started this run stopped it.'));
+  resumedFrom.delete(conversationId);
+  const state = FlowExecutor.conversationStates.get(conversationId) ?? await loadConversationState(conversationId);
+  if (!state || state.personaAttribution) return stoppedLive;
+  const waiting = stoppedLive || state.status === 'running' || state.status === 'awaiting_tool_approval';
+  if (!waiting) return false;
+  FlowExecutor.conversationStates.set(conversationId, state);
+  return await stopConversationRun(conversationId, state, `agent-run-stop-${Date.now()}`) === 'stopped' || stoppedLive;
 }

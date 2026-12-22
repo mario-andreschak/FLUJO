@@ -7,6 +7,7 @@ import {
 } from '@/backend/execution/flow/toolApprovalRegistry';
 import { CALL_TOOL_TOOL_NAME } from '@/backend/execution/flow/toolLoading/deferredTools';
 import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
+import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
 
 /**
  * FLUJO's one tool-approval gate (#1284, docs/architecture/tool-approval-single-gate-proposal.md).
@@ -141,6 +142,8 @@ export function createLiveToolApproval(
     // itself with the real tool name and arguments (#1448). Asking twice would
     // show the person the wrapper instead of the tool.
     if (call.name === CALL_TOOL_TOOL_NAME) return true;
+    // A tool of the app that started the run runs in that app, under its own approvals (#1975).
+    if (isCallerToolOffered(call.name, options.conversationId)) return true;
     const approvalOn = settingNow();
     if (!approvalOn && !options.stepRequiresApproval?.(call.name)) return true;
     if (options.onApprovalRequired === 'fail') {
