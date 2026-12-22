@@ -5,7 +5,7 @@ import { Box, Button, Typography } from '@mui/material';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import OpenInNewRounded from '@mui/icons-material/OpenInNewRounded';
 import type { FleetProblem } from '@/shared/types/fleet';
-import type { FleetRunInfo, FleetRunNotice } from '@/shared/fleetModels';
+import { FLEET_CALLER_TOOLS_SINCE, type FleetRunInfo, type FleetRunNotice } from '@/shared/fleetModels';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
@@ -54,7 +54,7 @@ export default function FleetRunNote({ run, showNotice }: FleetRunNoteProps) {
       {notice && (
         <Typography role="note" variant="caption" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           <InfoOutlinedIcon fontSize="inherit" aria-hidden />
-          {t(notice, { machine: run.machineName })}
+          {t(notice, { machine: run.machineName, version: FLEET_CALLER_TOOLS_SINCE })}
         </Typography>
       )}
       {run.conversationId && (
