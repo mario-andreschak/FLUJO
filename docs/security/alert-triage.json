@@ -741,6 +741,16 @@
       "reason": "Found by the #578 reassessment. The test fixture checked each file by path and then read it by path again; it now opens each file once and reads its type, mode and bytes through that one handle, with the same fingerprint as before. Test code only, never shipped. The alert closes once the fix reaches main and is scanned.",
       "reviewed": "2026-11-28",
       "revisitBy": "2026-12-28"
+    },
+    {
+      "source": "code-scanning",
+      "number": 507,
+      "rule": "js/remote-property-injection",
+      "location": "src/backend/services/fleet/listener.ts",
+      "decision": "false-positive",
+      "reason": "The flagged expression (line 228, columns 24-48 on a9f939b9; line 199 before #1989, same fingerprint) is answer.statusCode ?? 502: the status code of the answer FLUJO's own fleet route gave on 127.0.0.1, passed as the first argument of writeHead, which the rule takes for a header name. It is a number Node read from that answer, and writeHead accepts only 100 to 999, so it never names a header or a property. #1989 fixed the two real property writes in the header code, not this argument. Since #1995 the header names that leave through the listener come from the fixed list PROTOCOL_ANSWER_HEADERS in wire.ts.",
+      "reviewed": "2026-12-22",
+      "revisitBy": "2027-06-20"
     }
   ]
 }
