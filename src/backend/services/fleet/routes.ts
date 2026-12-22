@@ -71,6 +71,8 @@ export interface RouteCall {
 
 const RECEIVE_PATH = '/api/fleet/receive';
 const WITHOUT_KEYS = 'keys=none';
+/** A machine's name, which the FLUJO that may change it sets: a name is no secret, so the home network may carry it. */
+const NAME_PATH = '/api/fleet/this';
 
 /** Where a copy goes: a copy that carries no keys or logins says so, and may then use the home network. */
 export function receivePath(carriesKeys: boolean): string {
@@ -79,11 +81,13 @@ export function receivePath(carriesKeys: boolean): string {
 
 /**
  * Calls that can carry keys or logins (copies with keys, logins, settings, the whole interface): they never use an
- * address or an open line that is not encrypted (plain http on the home network). A copy marked `?keys=none` may.
+ * address or an open line that is not encrypted (plain http on the home network). A copy marked `?keys=none` may,
+ * and so may a new name for the machine.
  */
 export function carriesSecrets(call: RouteCall): boolean {
   const [pathname, query = ''] = call.path.split('?');
   if (pathname === RECEIVE_PATH) return new URLSearchParams(query).get('keys') !== 'none';
+  if (pathname === NAME_PATH && call.method.toUpperCase() === 'PATCH') return false;
   if (pathname.startsWith(RECEIVE_PATH) || pathname.startsWith('/api/fleet/logins/')) return true;
   try {
     const scope = requiredScope(call.method, call.path);

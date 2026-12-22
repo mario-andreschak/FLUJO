@@ -29,6 +29,7 @@ import KindLogo from './KindLogo';
 import MachineResources from './MachineResources';
 import { defaultOpenWindow, openMachine, reserveWindow, type OpenWindow } from './openMachine';
 import UseHereDialog from './UseHereDialog';
+import IntroductionSetting from './IntroductionSetting';
 import ReachSettings from './ReachSettings';
 import MachineAddresses from './MachineAddresses';
 import ScopeEditor from './ScopeEditor';
@@ -300,6 +301,14 @@ export default function MachinePanel({
               </Fact>
             )}
             {!machine.isThis && <Fact label={t('fleet.panel.youMay')}>{scopeText(machine.scopesHeld, t)}</Fact>}
+            {machine.introducedBy && (
+              <Fact label={t('fleet.panel.introducedBy')}>
+                <Box component="span" data-testid="fleet-introduced-by" sx={{ display: 'block', fontWeight: 650 }}>{machine.introducedBy.name}</Box>
+                <Typography component="span" variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                  {t('fleet.panel.introducedByText', { name: machine.introducedBy.name })}
+                </Typography>
+              </Fact>
+            )}
             {machine.fingerprint && !machine.isThis && <Fact label={t('fleet.panel.words')}>{machine.fingerprint}</Fact>}
           </Box>
 
@@ -322,6 +331,8 @@ export default function MachinePanel({
           )}
 
           {machine.isThis && <Box ref={reachRef}><ReachSettings /></Box>}
+
+          {machine.isThis && <IntroductionSetting />}
 
           {!machine.isThis && <ScopeEditor key={machine.scopesGranted.join(',')} machine={machine} actions={actions} onSaved={(text) => { onNotice(text); onChanged(); }} />}
 

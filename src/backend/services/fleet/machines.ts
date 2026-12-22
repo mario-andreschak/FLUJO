@@ -441,7 +441,7 @@ function specFor(record: CreationRecord, image: string, join: string, seal: stri
     machineKey: record.machineKey, name: record.name, size: record.size, region: record.region, power: record.power, idleMinutes: record.idleMinutes,
     ...(record.storage ? { storage: record.storage } : {}),
     image,
-    env: { FLUJO_FLEET_JOIN: join, FLUJO_FLEET_JOIN_EXPIRES_AT: record.joinExpiresAt },
+    env: { FLUJO_FLEET_JOIN: join, FLUJO_FLEET_JOIN_EXPIRES_AT: record.joinExpiresAt, FLUJO_FLEET_NAME: record.name },
     secrets: { FLUJO_FLEET_SEAL_SECRET: seal },
   };
 }
@@ -1097,7 +1097,7 @@ export async function machineAction(machineId: string, action: FleetMachineActio
       case 'delete': {
         setState(machineId, 'deleting');
         await adapter.remove(account, link.managed, { signal, journal });
-        await unlink(machineId);
+        await unlink(machineId, { gone: true });
         await changeManaged(machineId, () => undefined);
         powerEntries.delete(machineId);
         recordFleetEvent({ kind: 'machine.deleted', machineId, text: `"${name}" was deleted at ${PROVIDER_NAMES[link.managed.provider]}.` });

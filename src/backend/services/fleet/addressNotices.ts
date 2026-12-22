@@ -62,8 +62,10 @@ export function setNoticeTransportForTests(fetcher: typeof fetch | undefined): v
 
 const powerKey = (power: FleetCardPower | undefined): string => (power ? `${power.mode}/${power.idleMinutes}` : '');
 
-/** What linked machines must hear about when it changes: the addresses, and how the machine sleeps. */
-const noticeKey = (card: FleetMachineCard): string => [card.addresses.join(' '), ...(card.power ? [`power=${powerKey(card.power)}`] : [])].join(' ');
+/** What linked machines must hear about when it changes: the addresses, how the machine sleeps, and its name. */
+const noticeKey = (card: FleetMachineCard): string => [
+  card.addresses.join(' '), ...(card.power ? [`power=${powerKey(card.power)}`] : []), `name=${card.name}`,
+].join(' ');
 
 function backoff(failures: number): number {
   return NOTICE_BACKOFF_MS[Math.min(NOTICE_BACKOFF_MS.length - 1, Math.max(0, failures - 1))];

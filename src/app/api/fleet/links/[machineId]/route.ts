@@ -2,6 +2,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { fleetAnswer, fleetBody, fleetFailure, fleetWriteDenied } from '@/app/api/fleet/_access';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { isMachineId } from '@/backend/services/fleet/identity';
+import { noteRenamed } from '@/backend/services/fleet/introductions';
 import { unlink, updateLink } from '@/backend/services/fleet/links';
 import { forgetFleetDescriptions } from '@/backend/services/fleet/overview';
 import { saveFollowedFleetModelNames } from '@/backend/services/fleet/fleetModelNames';
@@ -22,7 +23,8 @@ async function machineIdOf(context: RouteContext): Promise<string> {
 
 /**
  * PATCH /api/fleet/links/[machineId] `FleetLinkPatch` -> `{ link }`: the name shown here, and what that machine may
- * do here (`scopesGranted`). Narrowing takes effect on its next request and ends its open streams.
+ * do here (`scopesGranted`). Narrowing takes effect on its next request and ends its open streams. A new name also
+ * becomes the machine's own name when this FLUJO may change settings there (introductions.ts).
  */
 async function PATCH_handler(request: Request, context: RouteContext): Promise<Response> {
   const denied = await fleetWriteDenied(request);
@@ -51,7 +53,10 @@ async function PATCH_handler(request: Request, context: RouteContext): Promise<R
       return next;
     });
     forgetFleetDescriptions(machineId);
-    if (typeof name === 'string') void saveFollowedFleetModelNames();
+    if (typeof name === 'string') {
+      await noteRenamed(machineId, name.trim() || undefined);
+      void saveFollowedFleetModelNames();
+    }
     return fleetAnswer({ link });
   } catch (error) {
     return fleetFailure(error);

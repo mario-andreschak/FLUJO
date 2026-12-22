@@ -28,6 +28,7 @@ import { worldMessageRows } from './catalogs/world';
 import { askFlujoMessageRows } from './catalogs/askFlujo';
 import { fleetMessageRows } from './catalogs/fleet';
 import { fleetProblemMessageRows } from './catalogs/fleetProblems';
+import { fleetIntroductionMessageRows } from './catalogs/fleetIntroductions';
 import { fleetReachMessageRows } from './catalogs/fleetReach';
 import type { MessageRow } from './schema';
 
@@ -275,6 +276,7 @@ const messageRows = {
   ...fleetMessageRows,
   ...fleetProblemMessageRows,
   ...fleetReachMessageRows,
+  ...fleetIntroductionMessageRows,
 } satisfies Record<string, MessageRow>;
 
 export type TranslationKey = keyof typeof messageRows;
