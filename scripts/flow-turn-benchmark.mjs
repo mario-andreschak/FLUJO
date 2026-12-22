@@ -60,6 +60,7 @@ import {
   ListToolsRequestSchema, ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 import { createSmokeOperator } from './smoke-bundled-operator.mjs';
+import { finishedLines } from './turn-trace-lines.mjs';
 
 // ---------------------------------------------------------------- arguments
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -489,7 +490,7 @@ let traceSupported;
 async function readTurnTrace() {
   const deadline = Date.now() + (traceSupported === false ? 0 : 3_000);
   for (;;) {
-    const lines = (await fs.readFile(traceFile, 'utf8').catch(() => '')).split('\n').filter(Boolean);
+    const lines = finishedLines(await fs.readFile(traceFile, 'utf8').catch(() => ''));
     if (lines.length > traceLinesSeen || Date.now() >= deadline) {
       const fresh = lines.slice(traceLinesSeen);
       traceLinesSeen = lines.length;
