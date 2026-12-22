@@ -16,7 +16,7 @@
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import type { Resource as MCPResource, ReadResourceResult as MCPReadResourceResult } from '@modelcontextprotocol/sdk/types.js';
-import { createLogger, loadEffectiveRoots } from '@flujo-ai/mcp-shared';
+import { createLogger, loadEffectiveRoots, narrowToCallRoots } from '@flujo-ai/mcp-shared';
 import { confineFilesystemPath, FilesystemRootViolation } from './pathConfinement.js';
 
 const MCP_APPS_PROTOCOL_VERSION = '2026-01-26';
@@ -55,6 +55,30 @@ interface TouchedFileEntry {
   op: TouchedFileOp;
   size?: number;
   at: number;
+  callScoped: boolean;
+}
+
+function hasActiveCallRoots(): boolean {
+  return narrowToCallRoots([], ['1']).length === 1;
+}
+
+function isVolumeRoot(rootPath: string): boolean {
+  const resolved = path.resolve(rootPath);
+  return path.parse(resolved).root === resolved;
+}
+
+async function resolveResourceConfinementRoots(callerNodeId?: string): Promise<string[]> {
+  let roots: string[] = [];
+  try {
+    roots = await loadEffectiveRoots(FILESYSTEM_SERVER_NAME, 'FLUJO_FS_ROOTS', callerNodeId);
+  } catch (err) {
+    resLog.warn('readTouchedFileResource: could not load roots', err);
+    return [];
+  }
+  if (!hasActiveCallRoots() && roots.some(isVolumeRoot)) {
+    return [];
+  }
+  return roots;
 }
 
 /** Cap the registry so long sessions can't grow it without bound. */
@@ -80,8 +104,9 @@ export function recordTouchedFile(filePath: string, op: TouchedFileOp, size?: nu
     const uri = pathToFileUri(filePath);
     // Refresh position (delete+set moves the key to newest) and merge size.
     const prev = touchedFiles.get(uri);
+    const callScoped = Boolean(prev?.callScoped || hasActiveCallRoots());
     touchedFiles.delete(uri);
-    touchedFiles.set(uri, { uri, filePath, op, size: size ?? prev?.size, at: Date.now() });
+    touchedFiles.set(uri, { uri, filePath, op, size: size ?? prev?.size, at: Date.now(), callScoped });
     while (touchedFiles.size > MAX_TOUCHED_FILES) {
       const oldest = touchedFiles.keys().next().value;
       if (oldest === undefined) break;
@@ -97,15 +122,27 @@ export function _clearTouchedFilesForTests(): void {
   touchedFiles.clear();
 }
 
+function toResourceDescriptor(entry: TouchedFileEntry): MCPResource {
+  return {
+    uri: entry.uri,
+    name: path.basename(entry.filePath),
+    mimeType: 'text/plain',
+    description: `${entry.op === 'write' ? 'Written' : 'Read'} by the filesystem server: ${entry.filePath}`,
+    ...(typeof entry.size === 'number' ? { size: entry.size } : {}),
+  };
+}
+
 /** MCP resource descriptors for the tracked files, newest-first. */
 function touchedFileResources(): MCPResource[] {
-  return [...touchedFiles.values()].reverse().map((e) => ({
-    uri: e.uri,
-    name: path.basename(e.filePath),
-    mimeType: 'text/plain',
-    description: `${e.op === 'write' ? 'Written' : 'Read'} by the filesystem server: ${e.filePath}`,
-    ...(typeof e.size === 'number' ? { size: e.size } : {}),
-  }));
+  const activeCallRoots = hasActiveCallRoots();
+  return [...touchedFiles.values()]
+    .reverse()
+    .filter((entry) => (
+      activeCallRoots
+        ? narrowToCallRoots([entry.filePath], []).length > 0
+        : !entry.callScoped
+    ))
+    .map(toResourceDescriptor);
 }
 
 /** True when a URI refers to a tracked (read/written) file resource. */
@@ -118,17 +155,17 @@ export function isTouchedFileUri(uri: string): boolean {
  * the filesystem server's confinement roots (a file recorded earlier could now
  * be outside a narrowed root). Content is capped like `read_file`.
  */
-export async function readTouchedFileResource(uri: string): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+export async function readTouchedFileResource(
+  uri: string,
+  callerNodeId?: string,
+): Promise<MCPServiceResponse<MCPReadResourceResult>> {
   const entry = touchedFiles.get(uri);
   if (!entry) {
     return { success: false, error: `Not a tracked filesystem resource: ${uri}`, statusCode: 404 };
   }
-  let roots: string[] = [];
-  try {
-    roots = await loadEffectiveRoots(FILESYSTEM_SERVER_NAME, 'FLUJO_FS_ROOTS');
-  } catch (err) {
-    resLog.warn('readTouchedFileResource: could not load roots', err);
-  }
+  const roots = !hasActiveCallRoots() && entry.callScoped
+    ? []
+    : await resolveResourceConfinementRoots(callerNodeId);
   try {
     const filePath = await confineFilesystemPath(entry.filePath, roots);
     let text = await fs.readFile(filePath, 'utf8');
@@ -145,23 +182,54 @@ export async function readTouchedFileResource(uri: string): Promise<MCPServiceRe
   }
 }
 
+function builtInFilesystemAppResources(): MCPResource[] {
+  return [
+    {
+      uri: FILESYSTEM_APP_URI,
+      name: 'filesystem_browser',
+      mimeType: APP_MIME_TYPE,
+      description: 'Interactive file browser (navigate, preview, upload, download) for the filesystem server.',
+    },
+    {
+      uri: DEVCANVAS_DIFF_URI,
+      name: 'devcanvas_diff',
+      mimeType: APP_MIME_TYPE,
+      description: 'Docked diff canvas that shows file writes/edits live as they happen (pip display mode).',
+    },
+  ];
+}
+
 /** resources/list for the filesystem server: the browser app + diff canvas + tracked files. */
 export function filesystemListResources(): { resources: MCPResource[]; error?: string } {
   return {
     resources: [
-      {
-        uri: FILESYSTEM_APP_URI,
-        name: 'filesystem_browser',
-        mimeType: APP_MIME_TYPE,
-        description: 'Interactive file browser (navigate, preview, upload, download) for the filesystem server.',
-      },
-      {
-        uri: DEVCANVAS_DIFF_URI,
-        name: 'devcanvas_diff',
-        mimeType: APP_MIME_TYPE,
-        description: 'Docked diff canvas that shows file writes/edits live as they happen (pip display mode).',
-      },
+      ...builtInFilesystemAppResources(),
       ...touchedFileResources(),
+    ],
+  };
+}
+
+export async function listFilesystemResourcesForCaller(
+  callerNodeId?: string,
+): Promise<{ resources: MCPResource[]; error?: string }> {
+  const activeCallRoots = hasActiveCallRoots();
+  const roots = await resolveResourceConfinementRoots(callerNodeId);
+  const visible: MCPResource[] = [];
+  if (roots.length > 0) {
+    for (const entry of [...touchedFiles.values()].reverse()) {
+      if (!activeCallRoots && entry.callScoped) continue;
+      try {
+        await confineFilesystemPath(entry.filePath, roots);
+        visible.push(toResourceDescriptor(entry));
+      } catch {
+        // Excluded when outside caller roots or broken symlink.
+      }
+    }
+  }
+  return {
+    resources: [
+      ...builtInFilesystemAppResources(),
+      ...visible,
     ],
   };
 }

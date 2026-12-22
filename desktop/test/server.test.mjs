@@ -95,6 +95,27 @@ test('ends a FLUJO that does not react to the stop message', async (t) => {
   assert.equal(await answers(url), false);
 });
 
+test('force-stop terminates spawned child processes before stop resolves', async (t) => {
+  const childPidDir = await mkdtemp(path.join(os.tmpdir(), 'flujo-desktop-tree-'));
+  t.after(async () => { await rm(childPidDir, { recursive: true, force: true, maxRetries: 10 }); });
+  const childPidFile = path.join(childPidDir, 'grandchild.pid');
+  const { server, reach } = await playing(t, 'deaf-tree', { CHILD_PID_FILE: childPidFile });
+  server.start();
+  const { url } = await reach('ready');
+  const grandchildPid = Number((await readFile(childPidFile, 'utf8')).trim());
+  assert.equal(Number.isInteger(grandchildPid) && grandchildPid > 0, true);
+  await server.stop();
+  assert.equal(await answers(url), false);
+  let alive = false;
+  try {
+    process.kill(grandchildPid, 0);
+    alive = true;
+  } catch (error) {
+    alive = error?.code === 'EPERM';
+  }
+  assert.equal(alive, false);
+});
+
 test('a locked or signed-out FLUJO answers; one that is still starting does not', async () => {
   const replying = (status) => () => Promise.resolve(new Response(null, { status }));
   assert.equal(await answers('http://localhost', replying(302)), true);

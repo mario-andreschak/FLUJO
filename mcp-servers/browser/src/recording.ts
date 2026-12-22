@@ -424,15 +424,122 @@ function runFfmpegTranscode(ffmpeg: string, source: string, dest: string, timeou
   return runFfmpeg(ffmpeg, ['-y', '-i', source, ...codecArgs, dest], timeout);
 }
 
-async function confineOutputPath(outputPath: string): Promise<string> {
+export async function confineOutputPath(outputPath: string): Promise<string> {
+  if (/^[A-Za-z]:[^\\/]/.test(outputPath) || /^\\\\/.test(outputPath)) {
+    throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath must not use drive-relative, UNC, or Windows device-path syntax.');
+  }
   const resolved = path.resolve(outputPath);
-  const root = recordingRoot();
-  const dataDir = getDataDir();
-  if (!isInside(root, resolved) && !isInside(dataDir, resolved)) {
+  const roots = [getDataDir(), recordingRoot()];
+  if (!roots.some((root) => isInside(root, resolved))) {
     throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath must be inside the FLUJO data directory or the browser recording root.');
   }
-  await fs.mkdir(path.dirname(resolved), { recursive: true });
+  if (process.platform === 'win32') {
+    const reserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+    if (resolved.split(/[\\/]/).some((part) => reserved.test(part))) {
+      throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath contains a Windows reserved device name.');
+    }
+  }
+  const realRoots = await Promise.all(roots.map(async (root) => {
+    await fs.mkdir(root, { recursive: true });
+    return fs.realpath(root);
+  }));
+
+  let existingTarget = false;
+  try {
+    await fs.lstat(resolved);
+    existingTarget = true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  if (existingTarget) {
+    throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath already exists; browser artifacts never overwrite existing evidence.');
+  }
+
+  let ancestor = path.dirname(resolved);
+  while (true) {
+    try {
+      await fs.lstat(ancestor);
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      const next = path.dirname(ancestor);
+      if (next === ancestor) break;
+      ancestor = next;
+    }
+  }
+  const realAncestor = await fs.realpath(ancestor);
+  if (!realRoots.some((root) => isInside(root, realAncestor))) {
+    throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath traverses a symlink or junction outside an approved artifact root.');
+  }
+
+  const parent = path.dirname(resolved);
+  await fs.mkdir(parent, { recursive: true });
+  const realParent = await fs.realpath(parent);
+  if (!realRoots.some((root) => isInside(root, realParent))) {
+    throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath traverses a symlink or junction outside an approved artifact root.');
+  }
   return resolved;
+}
+
+export async function writeExclusiveRecordingArtifact(sourcePath: string, outputPath: string): Promise<string> {
+  const dest = await confineOutputPath(outputPath);
+  const parent = path.dirname(dest);
+  const roots = [getDataDir(), recordingRoot()];
+  const [realParent, realRoots] = await Promise.all([
+    fs.realpath(parent),
+    Promise.all(roots.map(async (root) => {
+      await fs.mkdir(root, { recursive: true });
+      return fs.realpath(root);
+    })),
+  ]);
+
+  let handle: Awaited<ReturnType<typeof fs.open>>;
+  try {
+    handle = await fs.open(dest, 'wx', 0o600);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+      throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath already exists; browser artifacts never overwrite existing evidence.');
+    }
+    throw error;
+  }
+
+  try {
+    const [boundaryParent, destLstat] = await Promise.all([
+      fs.realpath(parent),
+      fs.lstat(dest),
+    ]);
+    if (
+      destLstat.isSymbolicLink()
+      || boundaryParent !== realParent
+      || !realRoots.some((root) => isInside(root, boundaryParent))
+    ) {
+      throw new BrowserMcpError('INVALID_ARGUMENT', 'outputPath parent changed during artifact creation.');
+    }
+    const reader = await fs.open(sourcePath, 'r');
+    try {
+      const buffer = Buffer.allocUnsafe(64 * 1024);
+      let position = 0;
+      while (true) {
+        const { bytesRead } = await reader.read(buffer, 0, buffer.length, null);
+        if (bytesRead === 0) break;
+        let written = 0;
+        while (written < bytesRead) {
+          const result = await handle.write(buffer, written, bytesRead - written, position + written);
+          written += result.bytesWritten;
+        }
+        position += bytesRead;
+      }
+    } finally {
+      await reader.close().catch(() => undefined);
+    }
+    await handle.sync();
+  } catch (error) {
+    await handle.close().catch(() => undefined);
+    await fs.unlink(dest).catch(() => undefined);
+    throw error;
+  }
+  await handle.close();
+  return dest;
 }
 
 function requestedId(args: { recordingId?: unknown; sessionId?: unknown }): { recordingId?: string; sessionId?: string } {
@@ -908,23 +1015,32 @@ async function finalizeSegment(
         requested += '.webm';
         warnings.push(`outputPath had no extension; wrote ${requested} instead.`);
       }
-      const dest = await confineOutputPath(requested);
-      const destinationExtension = path.extname(dest).toLowerCase();
-      const sourceExtension = path.extname(outputPath).toLowerCase();
-      if (destinationExtension === sourceExtension) {
-        await fs.copyFile(outputPath, dest);
-        outputPath = dest;
-      } else if (['.mp4', '.mov', '.webm'].includes(destinationExtension)) {
-        const ffmpeg = await resolveFfmpeg();
-        if (ffmpeg) {
-          await runFfmpegTranscode(ffmpeg, outputPath, dest, ffmpegTimeoutMs(durationMs));
-          outputPath = dest;
-          warnings.push(`ffmpeg converted the recording to ${destinationExtension}.`);
+      if (path.resolve(requested) !== path.resolve(outputPath)) {
+        const dest = await confineOutputPath(requested);
+        const destinationExtension = path.extname(dest).toLowerCase();
+        const sourceExtension = path.extname(outputPath).toLowerCase();
+        if (destinationExtension === sourceExtension) {
+          outputPath = await writeExclusiveRecordingArtifact(outputPath, dest);
+        } else if (['.mp4', '.mov', '.webm'].includes(destinationExtension)) {
+          const ffmpeg = await resolveFfmpeg();
+          if (ffmpeg) {
+            const tempTranscoded = path.join(
+              path.dirname(outputPath),
+              `transcode-${randomUUID()}${destinationExtension}`,
+            );
+            try {
+              await runFfmpegTranscode(ffmpeg, outputPath, tempTranscoded, ffmpegTimeoutMs(durationMs));
+              outputPath = await writeExclusiveRecordingArtifact(tempTranscoded, dest);
+              warnings.push(`ffmpeg converted the recording to ${destinationExtension}.`);
+            } finally {
+              await fs.unlink(tempTranscoded).catch(() => undefined);
+            }
+          } else {
+            warnings.push(`Could not create ${destinationExtension} because ffmpeg is unavailable; keeping ${sourceExtension || '.webm'}.`);
+          }
         } else {
-          warnings.push(`Could not create ${destinationExtension} because ffmpeg is unavailable; keeping ${sourceExtension || '.webm'}.`);
+          warnings.push(`Unsupported output extension ${destinationExtension}; keeping the WebM artifact instead.`);
         }
-      } else {
-        warnings.push(`Unsupported output extension ${destinationExtension}; keeping the WebM artifact instead.`);
       }
     } catch (error) {
       warnings.push(`The requested outputPath could not be used; the safe recording-root artifact was kept (${errorText(error)}).`);

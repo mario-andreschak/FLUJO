@@ -109,6 +109,8 @@ type SandboxServerStatus = 'idle' | 'starting' | 'listening' | 'failed';
 interface SandboxListenerState {
   /** The HTTP server instance. */
   server?: http.Server;
+  /** Raw TCP sockets (including upgraded WebSocket connections) attached to this server. */
+  sockets?: Set<import('node:net').Socket>;
   /** Port this listener is bound to. */
   port: number;
   /** Status of this listener. */
@@ -1100,12 +1102,18 @@ async function startSandboxListener(
   host: string,
 ): Promise<boolean> {
   return new Promise((resolve) => {
+    const sockets = new Set<import('node:net').Socket>();
     const server = http.createServer((req, res) => {
       handleSandboxRequest(req, res);
+    });
+    server.on('connection', (socket) => {
+      sockets.add(socket);
+      socket.once('close', () => sockets.delete(socket));
     });
     server.on('upgrade', handleSandboxUpgrade);
 
     listenerState.server = server;
+    listenerState.sockets = sockets;
     let startupSettled = false;
     const settleStartup = (success: boolean) => {
       if (startupSettled) return;
@@ -1154,8 +1162,10 @@ export async function stopSandboxListener(originKey: string): Promise<void> {
         if (state.entries.get(originKey) === entry) state.entries.delete(originKey);
         resolve();
       });
-      // Forcibly close any lingering sockets.
+      // Forcibly close any lingering HTTP and upgraded WebSocket sockets.
       server.closeAllConnections?.();
+      for (const socket of entry.sockets ?? []) socket.destroy();
+      entry.sockets?.clear();
     });
   }
   if (state.entries.get(originKey) === entry) state.entries.delete(originKey);
@@ -1342,6 +1352,49 @@ export function deriveOriginKeyFromHost(hostHeader: string | undefined): string 
   return isValidSandboxOriginKey(candidate) ? candidate : undefined;
 }
 
+function resolveRequestOriginKey(
+  req: http.IncomingMessage,
+  parsedUrl = new URL(req.url || '/', 'http://localhost'),
+): string | undefined {
+  const hostOriginKey = deriveOriginKeyFromHost(req.headers.host);
+  if (hostOriginKey) return hostOriginKey;
+  const queryKeyAllowed = getExposureMode() !== 'localhost'
+    || getSharedSandboxPublicUrl() !== undefined;
+  const queryOriginKey = parsedUrl.searchParams.get('originKey');
+  return queryKeyAllowed && isValidSandboxOriginKey(queryOriginKey)
+    ? queryOriginKey
+    : undefined;
+}
+
+function resolveRuntimePublicUrlForOriginKey(
+  req: http.IncomingMessage,
+  originKey: string,
+): string | undefined {
+  const state = getOrInitRuntimeState();
+  const configured = configuredSandboxUrlFor(originKey);
+  if (configured) {
+    if (getExposureMode() !== 'localhost') return configured;
+    const hasNonLoopbackFrontDoor = [...state.configuredHostOrigins, ...state.hostOrigins]
+      .some(origin => !isLoopbackHostname(hostnameOf(origin)));
+    if (hasNonLoopbackFrontDoor) return configured;
+  }
+
+  const requestHostname = parseHostHeaderHostname(req.headers.host);
+  const requestOrigin = requestHostname && !isLoopbackHostname(requestHostname)
+    ? parseHttpOrigin(`http://${req.headers.host}`)
+    : undefined;
+  const registeredCandidates = [
+    ...(requestOrigin ? [requestOrigin] : []),
+    ...[...state.hostOrigins].reverse(),
+    ...state.configuredHostOrigins,
+  ];
+  const nonLoopbackOrigin = registeredCandidates.find(
+    origin => !isLoopbackHostname(hostnameOf(origin)),
+  );
+  const hostOrigin = nonLoopbackOrigin ?? registeredCandidates[0] ?? 'http://localhost';
+  return deriveSandboxPublicUrl(hostOrigin, state.basePort, originKey);
+}
+
 /**
  * Request handler for sandbox proxy documents. Validates the authentication token
  * scoped to the originKey, and serves the sandbox proxy HTML with CSP headers.
@@ -1357,26 +1410,10 @@ function handleSandboxRequest(
 ): void {
   // Never let an untrusted/malformed Host header participate in URL parsing.
   const url = new URL(req.url || '/', 'http://localhost');
-
-  const hostOriginKey = deriveOriginKeyFromHost(req.headers.host);
-  const queryOriginKey = url.searchParams.get('originKey');
-  // Localhost mode keeps one browser origin per App (`<app>.localhost`); only an
-  // operator-configured shared address behind a front door carries the key in
-  // the URL instead.
-  const queryKeyAllowed = getExposureMode() !== 'localhost'
-    || getSharedSandboxPublicUrl() !== undefined;
-  const effectiveOriginKey = hostOriginKey || (
-    queryKeyAllowed && isValidSandboxOriginKey(queryOriginKey)
-      ? queryOriginKey
-      : undefined
-  );
+  const effectiveOriginKey = resolveRequestOriginKey(req, url);
   if (handleMcpAppRuntimeHttpRequest(req, res, {
     originKey: effectiveOriginKey,
-    publicUrlForOriginKey: originKey => deriveSandboxPublicUrl(
-      'http://localhost',
-      getOrInitRuntimeState().basePort,
-      originKey,
-    ),
+    publicUrlForOriginKey: originKey => resolveRuntimePublicUrlForOriginKey(req, originKey),
   })) {
     return;
   }
@@ -1440,7 +1477,7 @@ function handleSandboxUpgrade(
   socket: import('node:stream').Duplex,
   head: Buffer,
 ): void {
-  const originKey = deriveOriginKeyFromHost(req.headers.host);
+  const originKey = resolveRequestOriginKey(req);
   if (!handleMcpAppRuntimeUpgrade(req, socket, head, originKey)) socket.destroy();
 }
 

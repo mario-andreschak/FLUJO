@@ -16,10 +16,10 @@ import {
   shutdownFilesystemSearches,
 } from './tools.js';
 import {
-  filesystemListResources,
   filesystemReadResource,
   isFilesystemAppUri,
   isTouchedFileUri,
+  listFilesystemResourcesForCaller,
   readTouchedFileResource,
 } from './resources.js';
 
@@ -75,18 +75,25 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   return result;
 });
 
-server.setRequestHandler(ListResourcesRequestSchema, async () => filesystemListResources());
+server.setRequestHandler(ListResourcesRequestSchema, async (request) =>
+  runWithCallFolders(
+    callFoldersOf(request.params?._meta),
+    () => listFilesystemResourcesForCaller(callerNodeIdOf(request.params?._meta)),
+  ),
+);
 server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({ resourceTemplates: [] }));
-server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
-  const uri = request.params.uri;
-  const result = isFilesystemAppUri(uri)
-    ? filesystemReadResource(uri)
-    : isTouchedFileUri(uri)
-      ? await readTouchedFileResource(uri)
-      : { success: false, error: `Unknown filesystem resource: ${uri}`, statusCode: 404 };
-  if (!result.success || !result.data) throw new Error(result.error ?? `Could not read ${uri}`);
-  return result.data;
-});
+server.setRequestHandler(ReadResourceRequestSchema, async (request) =>
+  runWithCallFolders(callFoldersOf(request.params._meta), async () => {
+    const uri = request.params.uri;
+    const result = isFilesystemAppUri(uri)
+      ? filesystemReadResource(uri)
+      : isTouchedFileUri(uri)
+        ? await readTouchedFileResource(uri, callerNodeIdOf(request.params._meta))
+        : { success: false, error: `Unknown filesystem resource: ${uri}`, statusCode: 404 };
+    if (!result.success || !result.data) throw new Error(result.error ?? `Could not read ${uri}`);
+    return result.data;
+  }),
+);
 
 const transport = new StdioServerTransport();
 let closing = false;

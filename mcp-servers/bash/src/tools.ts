@@ -618,6 +618,32 @@ function ownerLiveSessionCount(ownerScope: string): number {
   return count;
 }
 
+function isPosixProcessGroupAlive(
+  pid: number | undefined,
+  platform: NodeJS.Platform = process.platform,
+  probeKill: (targetPid: number, signal: number) => void = process.kill,
+): boolean {
+  if (platform === 'win32' || pid === undefined) return false;
+  try {
+    probeKill(-pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException)?.code === 'EPERM';
+  }
+}
+
+export function disarmEscalationIfGroupExited(
+  child: Pick<ChildProcess, 'pid'>,
+  cancelEscalation: (() => void) | undefined,
+  platform: NodeJS.Platform = process.platform,
+  probeKill: (targetPid: number, signal: number) => void = process.kill,
+): void {
+  if (!cancelEscalation) return;
+  if (!isPosixProcessGroupAlive(child.pid, platform, probeKill)) {
+    cancelEscalation();
+  }
+}
+
 /** End one background session with everything it started and drop its timers. */
 function terminateSession(session: BashSession): void {
   if (session.running && !session.terminationPromise) {
@@ -2339,7 +2365,7 @@ async function runTool(
         return;
       }
       foregroundChildren().delete(child);
-      cancelEscalation?.();
+      disarmEscalationIfGroupExited(child, cancelEscalation);
       if (settled || endingAfterTimeout) return;
       const finalOut = maybeNormalize(output, normalize);
       void finish(textResult({
@@ -2390,7 +2416,7 @@ function endAdopted(session: BashSession, code: number | null): void {
   session.running = false;
   session.exitCode = code;
   session.endedAt = Date.now();
-  session.cancelEscalation?.();
+  disarmEscalationIfGroupExited(session.child, session.cancelEscalation);
   session.cancelEscalation = undefined;
   scheduleReap(session);
 }
@@ -2550,7 +2576,7 @@ async function startTool(
     appendSessionOutput(`\n${err.message}`);
     session.running = false;
     session.endedAt = Date.now();
-    session.cancelEscalation?.();
+    disarmEscalationIfGroupExited(child, session.cancelEscalation);
     session.cancelEscalation = undefined;
     scheduleReap(session);
   });
@@ -2558,7 +2584,7 @@ async function startTool(
     session.running = false;
     session.exitCode = code;
     session.endedAt = Date.now();
-    session.cancelEscalation?.();
+    disarmEscalationIfGroupExited(child, session.cancelEscalation);
     session.cancelEscalation = undefined;
     spool.close();
     scheduleReap(session);

@@ -217,12 +217,7 @@ function allowedOrigins(): Set<string> {
   return origins;
 }
 
-function isPrivateAddress(address: string): boolean {
-  const normalized = address.toLowerCase().replace(/^::ffff:/, '');
-  if (normalized === '::1' || normalized === '::' || normalized.startsWith('fe80:')) return true;
-  if (normalized.startsWith('fc') || normalized.startsWith('fd')) return true;
-  if (isIP(normalized) !== 4) return false;
-  const parts = normalized.split('.').map(Number);
+function isPrivateIpv4Octets(parts: readonly number[]): boolean {
   return parts[0] === 0
     || parts[0] === 10
     || parts[0] === 127
@@ -230,7 +225,104 @@ function isPrivateAddress(address: string): boolean {
     || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31)
     || (parts[0] === 192 && parts[1] === 168)
     || (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127)
+    || (parts[0] === 198 && (parts[1] === 18 || parts[1] === 19))
     || parts[0] >= 224;
+}
+
+function expandIpv6Groups(address: string): number[] | undefined {
+  if (isIP(address) !== 6) return undefined;
+  let hexAddress = address;
+  const lastColon = hexAddress.lastIndexOf(':');
+  if (lastColon !== -1 && hexAddress.slice(lastColon + 1).includes('.')) {
+    const ipv4Tail = hexAddress.slice(lastColon + 1);
+    if (isIP(ipv4Tail) !== 4) return undefined;
+    const octets = ipv4Tail.split('.').map(Number);
+    const high = ((octets[0] << 8) | octets[1]).toString(16);
+    const low = ((octets[2] << 8) | octets[3]).toString(16);
+    hexAddress = `${hexAddress.slice(0, lastColon)}:${high}:${low}`;
+  }
+  let rawGroups: string[];
+  if (hexAddress.includes('::')) {
+    const halves = hexAddress.split('::');
+    if (halves.length !== 2) return undefined;
+    const left = halves[0] ? halves[0].split(':') : [];
+    const right = halves[1] ? halves[1].split(':') : [];
+    const missing = 8 - left.length - right.length;
+    if (missing < 1) return undefined;
+    rawGroups = [...left, ...new Array<string>(missing).fill('0'), ...right];
+  } else {
+    rawGroups = hexAddress.split(':');
+    if (rawGroups.length !== 8) return undefined;
+  }
+  const groups = rawGroups.map((part) => Number.parseInt(part, 16));
+  if (groups.some((group) => !Number.isInteger(group) || group < 0 || group > 0xffff)) {
+    return undefined;
+  }
+  return groups;
+}
+
+export function isPrivateAddress(address: string): boolean {
+  const normalized = address.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  const version = isIP(normalized);
+  if (version === 4) {
+    return isPrivateIpv4Octets(normalized.split('.').map(Number));
+  }
+  if (version !== 6) return true;
+  const groups = expandIpv6Groups(normalized);
+  if (!groups) return true;
+
+  if ((groups[0] & 0xfe00) === 0xfc00) return true;
+  if ((groups[0] & 0xffc0) === 0xfe80) return true;
+  if ((groups[0] & 0xffc0) === 0xfec0) return true;
+  if ((groups[0] & 0xff00) === 0xff00) return true;
+
+  if (groups[0] === 0x2002) {
+    return isPrivateIpv4Octets([
+      groups[1] >> 8,
+      groups[1] & 0xff,
+      groups[2] >> 8,
+      groups[2] & 0xff,
+    ]);
+  }
+
+  const ipv4Tail = [
+    groups[6] >> 8,
+    groups[6] & 0xff,
+    groups[7] >> 8,
+    groups[7] & 0xff,
+  ];
+  const isIpv4Mapped = groups[0] === 0
+    && groups[1] === 0
+    && groups[2] === 0
+    && groups[3] === 0
+    && groups[4] === 0
+    && groups[5] === 0xffff;
+  const isIpv4Translated = groups[0] === 0
+    && groups[1] === 0
+    && groups[2] === 0
+    && groups[3] === 0
+    && groups[4] === 0xffff
+    && groups[5] === 0;
+  const isNat64 = groups[0] === 0x0064
+    && groups[1] === 0xff9b
+    && ((groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && groups[5] === 0) || groups[2] === 1);
+  if (isIpv4Mapped || isIpv4Translated || isNat64) {
+    return isPrivateIpv4Octets(ipv4Tail);
+  }
+
+  if (
+    groups[0] === 0
+    && groups[1] === 0
+    && groups[2] === 0
+    && groups[3] === 0
+    && groups[4] === 0
+    && groups[5] === 0
+  ) {
+    if (groups[6] === 0 && (groups[7] === 0 || groups[7] === 1)) return true;
+    return isPrivateIpv4Octets(ipv4Tail);
+  }
+
+  return false;
 }
 
 const DNS_CACHE_TTL_MS = 60_000;
@@ -301,11 +393,17 @@ export async function assertNavigationAllowed(input: string): Promise<URL> {
     throw new BrowserMcpError('INVALID_ARGUMENT', 'Remove embedded credentials from the URL and authenticate in the page instead.');
   }
 
-  if (!navigationRestricted() || url.protocol === 'file:' || url.protocol === 'about:') return url;
+  if (!navigationRestricted() || url.protocol === 'about:') return url;
 
   const configuredOrigins = allowedOrigins();
   if (configuredOrigins.size > 0 && !configuredOrigins.has(url.origin)) {
     throw new BrowserMcpError('NAVIGATION_BLOCKED', 'The URL origin is not allowed by browser policy.');
+  }
+  if (url.protocol === 'file:') {
+    if (!allowPrivateHosts()) {
+      throw new BrowserMcpError('NAVIGATION_BLOCKED', 'Local file destinations are blocked when private hosts are disallowed.');
+    }
+    return url;
   }
 
   if (!allowPrivateHosts()) {

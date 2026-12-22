@@ -24,13 +24,29 @@ export async function answers(url, request = fetch) {
   } catch { return false; }
 }
 
+function isPosixGroupAlive(pid) {
+  try {
+    process.kill(-pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
 /** group: the process was started detached and leads a group of its own (macOS and Linux). */
-export function endTree(child, { group = false } = {}) {
+export async function endTree(child, { group = false } = {}) {
+  if (child?.pid === undefined) return;
   if (process.platform !== 'win32') {
     try { process.kill(group ? -child.pid : child.pid, 'SIGKILL'); } catch { /* It ended in the meantime. */ }
+    if (group) {
+      const deadline = Date.now() + 2_000;
+      while (isPosixGroupAlive(child.pid) && Date.now() < deadline) await delay(10);
+    }
     return;
   }
-  execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
+  await new Promise((resolve) => {
+    execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => resolve());
+  });
 }
 
 /**
@@ -45,6 +61,7 @@ export class FlujoServer extends EventEmitter {
   #options;
   #timing;
   #child = null;
+  #closed = null;
   #round = 0;
   #failures = 0;
   #readyAt = 0;
@@ -78,9 +95,21 @@ export class FlujoServer extends EventEmitter {
     this.#set({ name: 'starting' });
     const { node, launcher, environment } = this.#options;
     const log = this.#openLog();
-    const child = spawn(node, [launcher, '--no-open'], { stdio: ['ignore', log, log, 'ipc'], env: environment, windowsHide: true });
+    const child = spawn(node, [launcher, '--no-open'], {
+      stdio: ['ignore', log, log, 'ipc'],
+      env: environment,
+      detached: process.platform !== 'win32',
+      windowsHide: true,
+    });
     closeSync(log);
     this.#child = child;
+    const closed = new Promise((resolve) => {
+      child.once('close', () => {
+        if (this.#closed === closed) this.#closed = null;
+        resolve();
+      });
+    });
+    this.#closed = closed;
     let shared = false;
     const ended = (code) => {
       if (this.#child === child) this.#child = null;
@@ -138,14 +167,21 @@ export class FlujoServer extends EventEmitter {
   async stop() {
     this.#round += 1;
     const child = this.#child;
-    if (child && child.exitCode === null && child.signalCode === null) {
-      const gone = new Promise((resolve) => { child.once('exit', resolve); });
-      if (child.connected) child.send({ type: 'flujo:stop' }, () => {});
-      const force = setTimeout(() => endTree(child), this.#timing.stopMs);
+    const closed = this.#closed;
+    if (child && ((child.exitCode === null && child.signalCode === null) || closed)) {
+      const gone = closed ?? new Promise((resolve) => { child.once('close', resolve); });
+      let forced = null;
+      let force = null;
+      if (child.exitCode === null && child.signalCode === null) {
+        if (child.connected) child.send({ type: 'flujo:stop' }, () => {});
+        force = setTimeout(() => { forced = endTree(child, { group: true }); }, this.#timing.stopMs);
+      }
       await gone;
-      clearTimeout(force);
+      if (force) clearTimeout(force);
+      await forced;
     }
     this.#child = null;
+    this.#closed = null;
     this.#set({ name: 'stopped' });
   }
 }

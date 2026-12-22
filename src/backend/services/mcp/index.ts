@@ -71,14 +71,11 @@ import {
   callTool as callToolFunction,
   ToolCallProgress,
 } from "./tools";
-import {
-  listServerResources as listResources,
-  listServerResourceTemplates as listResourceTemplates,
-  readResource as readResourceFn,
-} from "./resources";
+import * as resourceService from "./resources";
 import {
   listServerPrompts as listPrompts,
   getPrompt as getPromptFn,
+  type PromptCallOptions,
 } from "./prompts";
 import { resolveRuntimeHomeIsolation } from "./runtimeHomeIsolation";
 import { noteStdioConnectFailure, takeClassicHandshakeRetry } from "./stdioNegotiation";
@@ -2093,7 +2090,7 @@ export class MCPService {
     const appAccess = await this.checkMcpAppAccess(serverName);
     if (appAccess)
       return appAccess as MCPServiceResponse<MCPReadResourceResult>;
-    return this.readResource(serverName, uri);
+    return this.readResource(serverName, uri, { source: 'app' });
   }
 
   /**
@@ -2118,11 +2115,13 @@ export class MCPService {
       return { ...emptyResult, error };
     }
 
-    const listLeased = async (): Promise<{ client?: Client; result: T }> => {
+    const listLeased = async (): Promise<{ client?: Client; result: T; authBlocked?: boolean }> => {
       const acquired = await this.acquireServerLease(serverName);
       if (!acquired.lease) return { result: { ...emptyResult, error: acquired.error || 'Server not connected' } };
       const lease = acquired.lease;
       try {
+        const blocked = await resourceService.verifyCapabilityDispatch?.(lease.client, serverName, await this.getServerConfig(serverName));
+        if (blocked) return { client: lease.client, result: { ...emptyResult, error: blocked.error }, authBlocked: true };
         const result = await lister(lease.client, serverName);
         if (lease.isStale() || this.getClient(serverName) !== lease.client) {
           return { client: lease.client, result: { ...emptyResult, error: 'MCP connection changed during discovery. Try again.' } };
@@ -2132,10 +2131,9 @@ export class MCPService {
         lease.release();
       }
     };
-    let { client, result } = await listLeased();
-    if (!result.error || !client) {
-      return result;
-    }
+    const firstAttempt = await listLeased();
+    let { client, result } = firstAttempt;
+    if (!result.error || !client || firstAttempt.authBlocked) return result;
 
     log.warn(
       `listWithReconnect: Listing for ${serverName} failed (${result.error}); forcing reconnect and retrying once`,
@@ -2168,12 +2166,14 @@ export class MCPService {
   async listServerResources(
     serverName: string,
     cursor?: string,
+    options?: resourceService.ScopedResourceCallInput,
   ): Promise<{ resources: MCPResource[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resources: [], error: 'execution_protocol_surface_forbidden' };
     log.debug(`listServerResources: Entering method for server ${serverName}`);
-    return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) => cursor === undefined
-      ? cachedMcpList(client, 'resources', 'resources', () => listResources(client, name, cursor))
-      : listResources(client, name, cursor), { resources: [] });
+    const resolved = await resourceService.resolveScopedResourceCall?.(serverName, (n) => this.getServerConfig(n).catch(() => null), options);
+    return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) => cursor === undefined && !resolved?.scoped
+      ? cachedMcpList(client, 'resources', 'resources', () => resourceService.listServerResources(client, name, cursor))
+      : resourceService.listServerResources(client, name, cursor, resolved?.callOptions ?? options), { resources: [] });
   }
 
   /**
@@ -2184,14 +2184,10 @@ export class MCPService {
     cursor?: string,
   ): Promise<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resourceTemplates: [], error: 'execution_protocol_surface_forbidden' };
-    log.debug(
-      `listServerResourceTemplates: Entering method for server ${serverName}`,
-    );
+    log.debug(`listServerResourceTemplates: Entering method for server ${serverName}`);
     return this.listWithReconnect<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }>(serverName, (client, name) => cursor === undefined
-      ? cachedMcpList(client, 'resources', 'templates', () => listResourceTemplates(client, name, cursor))
-      : listResourceTemplates(client, name, cursor), {
-      resourceTemplates: [],
-    });
+      ? cachedMcpList(client, 'resources', 'templates', () => resourceService.listServerResourceTemplates(client, name, cursor))
+      : resourceService.listServerResourceTemplates(client, name, cursor), { resourceTemplates: [] });
   }
 
   /**
@@ -2200,21 +2196,26 @@ export class MCPService {
   async readResource(
     serverName: string,
     uri: string,
+    options?: resourceService.ScopedResourceCallInput,
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-    return harnessResourceSnapshot(JSON.stringify([serverName, uri]), () => this.readResourceUncached(serverName, uri));
+    const key = resourceService.resourceSnapshotKey?.(serverName, uri, options) ?? JSON.stringify([serverName, uri]);
+    return harnessResourceSnapshot(key, () => this.readResourceUncached(serverName, uri, options));
   }
 
-  private async readResourceUncached(serverName: string, uri: string): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+  private async readResourceUncached(
+    serverName: string,
+    uri: string,
+    options?: resourceService.ScopedResourceCallInput,
+  ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
-    log.debug(
-      `readResource: Entering method for server ${serverName}, uri ${uri}`,
-    );
+    if (await this.isServerDisabled(serverName)) return { success: false, error: `Server '${serverName}' is disabled. Enable it on the MCP page to use it.` };
+    const resolved = await resourceService.resolveScopedResourceCall?.(serverName, (n) => this.getServerConfig(n).catch(() => null), options);
     const acquired = await this.acquireServerLease(serverName);
     if (!acquired.lease) return { success: false, error: acquired.error || 'Server not connected' };
     try {
-      const result = await readResourceFn(acquired.lease.client, serverName, uri);
-      log.info(`readResource: Read resource ${uri} on ${serverName}`);
-      return result;
+      const blocked = await resourceService.verifyCapabilityDispatch?.<MCPReadResourceResult>(acquired.lease.client, serverName, await this.getServerConfig(serverName), uri);
+      if (blocked) return blocked;
+      return (resolved?.callOptions ?? options) ? await resourceService.readResource(acquired.lease.client, serverName, uri, resolved?.callOptions ?? options) : await resourceService.readResource(acquired.lease.client, serverName, uri);
     } finally {
       acquired.lease.release();
     }
@@ -2300,17 +2301,16 @@ export class MCPService {
     serverName: string,
     promptName: string,
     args?: Record<string, string>,
+    options?: PromptCallOptions,
   ): Promise<MCPServiceResponse<MCPGetPromptResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
-    log.debug(
-      `getPrompt: Entering method for server ${serverName}, prompt ${promptName}`,
-    );
+    if (await this.isServerDisabled(serverName)) return { success: false, error: `Server '${serverName}' is disabled. Enable it on the MCP page to use it.` };
     const acquired = await this.acquireServerLease(serverName);
     if (!acquired.lease) return { success: false, error: acquired.error || 'Server not connected' };
     try {
-      const result = await getPromptFn(acquired.lease.client, serverName, promptName, args);
-      log.info(`getPrompt: Got prompt ${promptName} on ${serverName}`);
-      return result;
+      const blocked = await resourceService.verifyCapabilityDispatch?.<MCPGetPromptResult>(acquired.lease.client, serverName, await this.getServerConfig(serverName), args);
+      if (blocked) return blocked;
+      return options ? await getPromptFn(acquired.lease.client, serverName, promptName, args, options) : await getPromptFn(acquired.lease.client, serverName, promptName, args);
     } finally {
       acquired.lease.release();
     }

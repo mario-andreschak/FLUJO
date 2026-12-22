@@ -27,7 +27,7 @@ import process from 'node:process';
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import nextEnv from '@next/env';
@@ -197,6 +197,34 @@ let requestedSignal;
 let forceKillTimer;
 let openerTimer;
 
+function forceTerminateChild() {
+  instance.cleanup();
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === 'win32' && child.pid !== undefined) {
+    try {
+      spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      return;
+    } catch {
+      // Fall back to direct child termination below.
+    }
+  } else if (desktop && process.platform !== 'win32') {
+    try {
+      process.kill(-process.pid, 'SIGKILL');
+      return;
+    } catch {
+      // Not a process-group leader; fall back to direct child termination.
+    }
+  }
+  try {
+    child.kill('SIGKILL');
+  } catch {
+    // Child exited concurrently.
+  }
+}
+
 function forwardShutdown(signal) {
   requestedSignal ??= signal;
   instance.cleanup();
@@ -210,7 +238,7 @@ function forwardShutdown(signal) {
   // A packaged launcher must never leave `next start` orphaned. Give Next a
   // conservative grace period for its own MCP cleanup, then force termination.
   forceKillTimer ??= setTimeout(() => {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    forceTerminateChild();
   }, 10_000);
   forceKillTimer.unref();
 }
@@ -226,7 +254,7 @@ function stopForDesktop() {
   instance.cleanup();
   if (child.exitCode !== null || child.signalCode !== null || forceKillTimer) return;
   if (child.connected) child.send({ type: 'flujo:stop' }, () => {});
-  forceKillTimer = setTimeout(() => child.kill('SIGKILL'), DESKTOP_STOP_GRACE_MS);
+  forceKillTimer = setTimeout(() => forceTerminateChild(), DESKTOP_STOP_GRACE_MS);
   forceKillTimer.unref();
 }
 
