@@ -11,8 +11,8 @@ function bindings() {
   return bound;
 }
 
-function run(chunks: ChatStreamChunk[], expose = true): ResponsesEvent[] {
-  const builder = new MessagesStreamBuilder('model-Test', bindings(), expose);
+function run(chunks: ChatStreamChunk[]): ResponsesEvent[] {
+  const builder = new MessagesStreamBuilder('model-Test', bindings());
   const events = builder.begin();
   for (const chunk of chunks) events.push(...builder.accept(chunk));
   events.push(...builder.finish());
@@ -39,7 +39,7 @@ describe('completionToMessage', () => {
     const message = completionToMessage({
       choices: [{ message: { content: 'Reading.', tool_calls: [{ id: 'toolu_1', function: { name: 'Read', arguments: '{"path":"a.txt"}' } }] }, finish_reason: 'tool_calls' }],
       usage: { prompt_tokens: 4, completion_tokens: 6 },
-    }, 'model-Test', bindings(), true);
+    }, 'model-Test', bindings());
     expect(message).toMatchObject({
       type: 'message', role: 'assistant', model: 'model-Test', stop_reason: 'tool_use', stop_sequence: null,
       content: [{ type: 'text', text: 'Reading.' }, { type: 'tool_use', id: 'toolu_1', name: 'Read', input: { path: 'a.txt' } }],
@@ -48,10 +48,8 @@ describe('completionToMessage', () => {
     expect(message.id).toMatch(/^msg_/);
   });
 
-  it('reports max_tokens and hides tool calls a flow ran itself', () => {
-    const message = completionToMessage({
-      choices: [{ message: { content: 'Cut', tool_calls: [{ id: 'call_1', function: { name: 'internal', arguments: '{}' } }] }, finish_reason: 'length' }],
-    }, 'flow-Helper', bindings(), false);
+  it('reports max_tokens', () => {
+    const message = completionToMessage({ choices: [{ message: { content: 'Cut' }, finish_reason: 'length' }] }, 'flow-Helper', bindings());
     expect(message.content).toEqual([{ type: 'text', text: 'Cut' }]);
     expect(message.stop_reason).toBe('max_tokens');
   });
@@ -79,12 +77,6 @@ describe('MessagesStreamBuilder', () => {
       type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null },
       usage: { input_tokens: 9, output_tokens: 3, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
     });
-  });
-
-  it('keeps flow-internal tool calls out of the stream', () => {
-    const events = run([text('Done'), tool(0, 'call_1', 'internal', '{}'), finish('stop')], false);
-    expect(types(events)).toEqual(['message_start', 'content_block_start', 'content_block_delta', 'content_block_stop', 'message_delta', 'message_stop']);
-    expect(events.at(-2)?.data).toMatchObject({ delta: { stop_reason: 'end_turn' } });
   });
 
   it('sends an error event when the model fails or the stream stops early', () => {
@@ -121,7 +113,7 @@ describe('toSse with the Messages builder', () => {
         controller.enqueue(encoder.encode(next));
       },
     });
-    const builder = new MessagesStreamBuilder('model-Test', bindings(), true);
+    const builder = new MessagesStreamBuilder('model-Test', bindings());
     const reader = toSse(source, builder, { keepaliveMs: 10, keepaliveFrame: MESSAGES_PING_FRAME }).getReader();
     const decoder = new TextDecoder();
     let body = '';

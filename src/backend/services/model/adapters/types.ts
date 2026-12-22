@@ -239,11 +239,20 @@ export interface CompletionInput {
    * neither handoffs nor MCP tools), keyed by function name — e.g. the flow
    * generator's marketplace search/install tools. Request/response adapters
    * ignore this (the caller reads `tool_calls` and runs its own loop);
-   * self-orchestrating adapters (Claude subscription) MUST execute these
-   * in-loop via the provided executor, since their tool calls never surface to
-   * the caller. Without an executor such tools are silently dropped there.
+   * self-orchestrating adapters (Claude subscription, Codex, Antigravity)
+   * execute these in-loop via the provided executor. An offered tool with no
+   * executor, no `toolNameMap` entry and no handoff name belongs to whoever
+   * offered it and runs through `clientToolRelay`; without a relay the adapter
+   * throws before it starts. No offered tool is ever left out.
    */
   localToolExecutors?: Record<string, (args: Record<string, unknown>, context?: { signal: AbortSignal }) => Promise<unknown>>;
+  /**
+   * The way back to whoever offered a tool FLUJO cannot run itself (an outside
+   * app on /v1/responses, /v1/messages or /v1/chat/completions, or the machine
+   * that uses a Fleet model). Self-orchestrating adapters hand each call of such
+   * a tool to it and wait for the result inside their own tool loop.
+   */
+  clientToolRelay?: ClientToolRelay;
   /**
    * Cooperative successful-stop predicate for adapters that own an internal
    * model/tool loop. Once true, no further tools may be dispatched and the
@@ -360,6 +369,31 @@ export interface CompletionInput {
   promptCacheMode?: 'explicit';
 }
 
+/** One call of a tool FLUJO cannot run itself, on its way to whoever offered the tool. */
+export interface ClientToolCall {
+  /** The model-facing function name, exactly as offered in `tools`. */
+  name: string;
+  /** The model's arguments as a JSON string. */
+  arguments: string;
+  /** The adapter's own id for this call (Claude tool_use id, Codex item id, ACP tool call id), when it has one. */
+  providerCallId?: string;
+}
+
+export interface ClientToolRelay {
+  /**
+   * Hands one call of a tool FLUJO cannot run itself to whoever offered it and waits for the result.
+   * Rejects (AbortError) when the run is stopped or the wait is released; never invents a result.
+   */
+  call(call: ClientToolCall, signal: AbortSignal): Promise<import('@modelcontextprotocol/sdk/types.js').CallToolResult>;
+  /** Optional: every caller-tool call of one model step, announced before the first one runs, so they leave together. */
+  announce?(calls: readonly ClientToolCall[]): void;
+}
+
+/** Thrown before an adapter starts when an offered tool has no way to run. */
+export function offeredToolWithoutWayToRun(name: string): Error {
+  return new Error(`The tool "${name}" was offered without a way to run it.`);
+}
+
 export interface NativeToolPortResult {
   result: import('@modelcontextprotocol/sdk/types.js').CallToolResult;
   transcriptText: string;
@@ -436,7 +470,7 @@ export function assertReadOnlyAssessmentInput(input: CompletionInput): void {
   if (!input.readOnlyAssessment) return;
   if (!supportsMcpModelRiskAssessment(input.model) || !input.signal
     || !Number.isSafeInteger(input.maxTokens) || input.maxTokens! < 1 || input.maxTokens! > 4096
-    || input.tools !== undefined || input.toolNameMap !== undefined || input.localToolExecutors !== undefined
+    || input.tools !== undefined || input.toolNameMap !== undefined || input.localToolExecutors !== undefined || input.clientToolRelay
     || input.nativeToolPort || input.nativeOriginalProcessHost || input.executionExtensionContext
     || input.beforeToolDispatch || input.afterToolDispatch || input.requestToolApproval || input.authorizePersonaCoreMcp
     || input.conversationId || input.nodeId || input.sessionResume || input.codexSession || input.steering

@@ -35,6 +35,8 @@ import {
   type RunResourceSettings,
 } from '@/shared/types/runResources';
 import { CompletionAdapter, CompletionInput, CompletionResult, ToolResourceMarker, type SteeringDelivery } from './types';
+import { callerToolNames, callerToolResultText } from './callerTools';
+import { ClaudeCallerToolSteps } from './claudeCallerToolSteps';
 import { steeringSource, watchSteering } from './liveSteering';
 import {
   extractMediaParts,
@@ -414,6 +416,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     onNativeSdkFinished,
     nativeToolPort,
     nativeOriginalProcessHost,
+    clientToolRelay,
     // Note: `maxTokens` is intentionally NOT destructured/applied here — and
     // neither is `temperature`. This is an agentic adapter: unlike the
     // request/response adapters (OpenAI/Anthropic/Gemini) that issue a single
@@ -425,6 +428,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // that is ever desired, revisit this seam (issues #173 and #191).
   }: CompletionInput): Promise<CompletionResult> {
     assertOwnerCredentialAdapterRoute(model, 'claude-cli');
+    const callerNames = nativeToolPort ? new Set<string>() : callerToolNames({ tools, toolNameMap, localToolExecutors, clientToolRelay });
+    const callerSteps = new ClaudeCallerToolSteps(SDK_SERVER_NAME, callerNames, clientToolRelay);
     if (nativeOriginalProcessHost) {
       assertNativeOriginalProcessHost(nativeOriginalProcessHost);
       if (!nativeToolPort) throw new Error('Native Original process requires its owned broker.');
@@ -727,20 +732,19 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // Build the in-process MCP server from the node's tools. MCP tools dispatch to
     // mcpService; handoff tools record the handoff and abort; caller-defined local
     // tools (e.g. the flow generator's marketplace search/install) dispatch to the
-    // executor supplied via localToolExecutors. Anything else is omitted from an
-    // agentic run.
+    // executor supplied via localToolExecutors. Every other tool belongs to
+    // whoever asked and goes to them through clientToolRelay.
     const buildToolInputShape = createOwnedToolSchemaBuilder();
     const hostToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
     const nativeToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
     const toolIdentities = liveSessionToolIdentities(toolNameMap, Boolean(executionExtensionContext));
-    const sdkTools = (tools ?? [])
+    const sdkTools = (nativeToolPort ? [] : tools ?? [])
       .filter(t => t.type === 'function')
       .map(t => {
         const fnName = t.function.name;
         const handoff = isHandoffName(fnName);
         const decoded = toolNameMap?.[fnName];
         const localExec = localToolExecutors?.[fnName];
-        if (!handoff && !decoded && !localExec) return null;
 
         // Build the Zod raw shape and, when a composed/ref schema couldn't be
         // faithfully translated, surface the original JSON Schema in the
@@ -748,6 +752,23 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         const { shape: schemaShape, fallbackSchema, archiveShape } = buildToolInputShape(t.function.parameters);
         hostToolShapes.push({ name: fnName, properties: archiveShape });
         const description = embedSchemaInDescription(t.function.description ?? '', fallbackSchema);
+
+        if (callerNames.has(fnName)) {
+          // The caller runs this tool under its own approvals; FLUJO hands the
+          // call over and waits for the result in this same live turn.
+          return tool(fnName, description, schemaShape, async (args: Record<string, unknown>): Promise<CallToolResult> => {
+            if (toolScopeClosed || shouldEndAgenticTurn?.()) return endedToolResult();
+            const callId = takeToolCall(fnName, args);
+            await callerSteps.stepAnnounced(callId, abortController.signal);
+            abortController.signal.throwIfAborted();
+            const result = await clientToolRelay!.call(
+              { name: fnName, arguments: JSON.stringify(args ?? {}), providerCallId: callId }, abortController.signal);
+            abortController.signal.throwIfAborted();
+            if (toolScopeClosed) throw new Error('Claude tool scope has ended.');
+            recordToolResult({ id: callId, resultContent: callerToolResultText(result) });
+            return result;
+          });
+        }
 
         if (handoff) {
           // A spawnable sub-agent's handoff tool carries a `task` param (issue
@@ -1018,8 +1039,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           });
           return callResult;
         });
-      })
-      .filter((t): t is NonNullable<typeof t> => t !== null);
+      });
     const effectiveSdkTools = nativeToolPort
       ? nativeToolPort.advertised.map(advertised => {
           const { shape, fallbackSchema, archiveShape } = buildToolInputShape(advertised.inputSchema);
@@ -1282,7 +1302,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               });
               return { hookSpecificOutput: { hookEventName: 'PreToolUse',
                 ...(decision.behavior === 'deny' ? { permissionDecision: 'deny', permissionDecisionReason: decision.message }
-                  : requestToolApproval ? { permissionDecision: 'ask', permissionDecisionReason: 'FLUJO requires a human decision.' } : {}),
+                  : requestToolApproval && !callerSteps.callerName(hook.tool_name)
+                    ? { permissionDecision: 'ask', permissionDecisionReason: 'FLUJO requires a human decision.' } : {}),
               } };
             } catch (error) {
               toolAuthorityFailure = error;
@@ -1308,7 +1329,8 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           const args = (input ?? {}) as Record<string, unknown>;
           // Human-in-the-loop: when an approval gate is wired, block until the
           // user decides (surfaced to FLUJO's tool-approval UI). Otherwise auto-allow.
-          if (requestToolApproval) {
+          // A caller tool is approved by the caller that runs it.
+          if (requestToolApproval && !callerNames.has(readableName)) {
             const linkedTool = mcpToolUiByReadableName.get(readableName);
             let decision = approvalDecisions.get(opts.toolUseID);
             if (!decision) {
@@ -1716,10 +1738,12 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           if (event.type === 'message_start') {
             streamApiMessageId = event.message?.id;
           } else if (event.type === 'message_stop') {
+            callerSteps.messageStopped(streamApiMessageId ?? partial.uuid);
             streamApiMessageId = undefined;
           }
           const frameKey = streamApiMessageId ?? partial.uuid;
           if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') {
+            callerSteps.blockStarted(frameKey, event.index, event.content_block.id, event.content_block.name);
             const messageId = `stream_claude_${frameKey}_tool_${event.index}`;
             partialToolBlocks.set(`${frameKey}:${event.index}`, {
               messageId,
@@ -1744,6 +1768,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
                 contentDelta: event.delta.text,
               });
             } else if (event.delta.type === 'input_json_delta' && event.delta.partial_json) {
+              callerSteps.argumentsDelta(frameKey, event.index, event.delta.partial_json);
               const toolBlock = partialToolBlocks.get(`${frameKey}:${event.index}`);
               if (toolBlock) {
                 onModelDelta?.({
@@ -1769,6 +1794,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           }
           const assistant = (message as { message?: { id?: string; content?: unknown; usage?: SdkUsage } }).message;
           const content = assistant?.content;
+          callerSteps.assistantFrame(content);
           let turnText = '';
           const turnMedia = extractNativeMediaParts(content);
           let turnHandoffUses = 0;
@@ -1943,6 +1969,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     } finally {
       clearTimeout(handoffStopTimer);
       toolScopeClosed = true;
+      callerSteps.close();
       traceMark('claude.teardown');
       interruptedBeforeTeardown = abortController.signal.aborted;
       closeInput();

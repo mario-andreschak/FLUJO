@@ -31,6 +31,7 @@ import { steeringSource, watchSteering, UncertainSteeringSubmissionError } from 
 import { normalizeMessageInput } from './messageNormalization';
 import { assertCodexTransportInput } from './codexInputCompaction';
 import { startCodexToolBridge, BridgeTool } from './codexToolBridge';
+import { BRIDGED_TOOL_TIMEOUT_SECONDS, callerToolNames, callerToolResultText } from './callerTools';
 import { assertNativeToolPort, assertNativeToolPortModelTools } from '@/backend/execution/flow/handlers/nativeToolBroker';
 import { assertNativeOriginalProcessHost, assertNativeOriginalExecutionContext } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { assertNativeCodexQualification } from './codexNativeQualification';
@@ -256,7 +257,9 @@ export class CodexAdapter implements CompletionAdapter {
       onNativeSdkFinished,
       nativeToolPort,
       nativeOriginalProcessHost,
+      clientToolRelay,
     } = input;
+    const callerNames = nativeToolPort ? new Set<string>() : callerToolNames({ tools, toolNameMap, localToolExecutors, clientToolRelay });
     // API-key models can select an OpenAI-compatible endpoint. Subscription
     // credentials continue to use the managed ChatGPT route.
     const apiBaseUrl = apiKey ? model.baseUrl?.trim() || undefined : undefined;
@@ -442,19 +445,41 @@ export class CodexAdapter implements CompletionAdapter {
 
     // Build the bridge tools from the node's bound tools. MCP tools dispatch to
     // mcpService; handoff tools record the handoff; caller-defined local tools
-    // dispatch to their executor. Anything else is omitted from an agentic run.
-    const usedNames = new Set<string>();
+    // dispatch to their executor. Every other tool belongs to whoever asked and
+    // goes to them through clientToolRelay.
+    const usedNames = new Set<string>(callerNames);
     const toolIdentities = liveSessionToolIdentities(toolNameMap, Boolean(executionExtensionContext));
-    const bridgeTools: BridgeTool[] = (tools ?? [])
+    const bridgeTools: BridgeTool[] = (nativeToolPort ? [] : tools ?? [])
       .filter(t => t.type === 'function')
-      .map((t): BridgeTool | null => {
+      .map((t): BridgeTool => {
         const fnName = t.function.name;
         const handoff = isHandoffName(fnName);
         const decoded = toolNameMap?.[fnName];
         const localExec = localToolExecutors?.[fnName];
-        if (!handoff && !decoded && !localExec) return null;
         const inputSchema = t.function.parameters as Record<string, unknown> | undefined;
         const description = t.function.description ?? '';
+
+        if (callerNames.has(fnName)) {
+          // The caller runs this tool under its own approvals; FLUJO hands the
+          // call over and waits for the result in this same live turn.
+          return {
+            name: fnName,
+            description,
+            inputSchema,
+            handler: async (args, _requestIdentity, requestSignal) => {
+              requestSignal?.throwIfAborted();
+              if (shouldEndAgenticTurn?.()) return endedToolResult();
+              const callId = `call_${uuidv4()}`;
+              const argsJson = JSON.stringify(args ?? {});
+              await streamToolCall({ id: callId, name: fnName, argsJson }, requestSignal);
+              const callSignal = requestSignal ? AbortSignal.any([requestSignal, abortController.signal]) : abortController.signal;
+              const result = await clientToolRelay!.call({ name: fnName, arguments: argsJson, providerCallId: callId }, callSignal);
+              callSignal.throwIfAborted();
+              recordToolResult({ id: callId, resultContent: callerToolResultText(result) });
+              return result;
+            },
+          };
+        }
 
         if (handoff) {
           const spawnable = !!(inputSchema as { properties?: Record<string, unknown> } | undefined)?.properties?.task;
@@ -740,8 +765,7 @@ export class CodexAdapter implements CompletionAdapter {
             return callResult;
           },
         };
-      })
-      .filter((t): t is BridgeTool => t !== null);
+      });
     const recordedNativeCalls = new Set<string>();
     const recordedNativeResults = new Set<string>();
     const effectiveBridgeTools: BridgeTool[] = nativeToolPort
@@ -1030,6 +1054,7 @@ export class CodexAdapter implements CompletionAdapter {
                   // the TypeScript SDK. Let the call reach the bridge; FLUJO's
                   // requestToolApproval gate remains authoritative in-handler.
                   default_tools_approval_mode: 'approve',
+                  tool_timeout_sec: BRIDGED_TOOL_TIMEOUT_SECONDS,
                 },
               },
             }

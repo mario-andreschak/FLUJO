@@ -18,6 +18,31 @@ export type FleetAgentRun =
   | { kind: 'agent'; flowDefinition?: Flow }
   | { kind: 'plain'; toolsOff?: FleetToolsOff };
 
+/**
+ * `flujo_approval`: the calls a Fleet run here waits on a person's approval for, sent once right before
+ * `flujo_status: 'awaiting_tool_approval'`, so the machine that asked can show them and send the answer.
+ */
+export interface FleetAgentApproval {
+  calls: Array<{ id: string; name: string; arguments: string; server?: string; tool?: string }>;
+}
+
+/** The `flujo_approval` calls of the run's waiting approvals, with the tool server each runs on when FLUJO knows it. */
+export function fleetApprovalCalls(
+  pending: ReadonlyArray<{ id: string; function: { name: string; arguments: string } }>,
+  toolNameMap: Readonly<Record<string, { server?: string; tool?: string }>> | undefined,
+): FleetAgentApproval['calls'] {
+  return pending.map(call => {
+    const destination = toolNameMap?.[call.function.name];
+    return {
+      id: call.id,
+      name: call.function.name,
+      arguments: call.function.arguments,
+      ...(destination?.server ? { server: destination.server } : {}),
+      ...(destination?.tool ? { tool: destination.tool } : {}),
+    };
+  });
+}
+
 /** `flujo_fleet_agent`, the mark that tells the asking machine this one understood the request. */
 export function fleetAgentMark(run: FleetAgentRun, conversationId?: string): { flujo_fleet_agent: FleetAgentMark } {
   return {

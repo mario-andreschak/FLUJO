@@ -852,7 +852,7 @@ export class ModelHandler {
         // built its initial virtual-tool map. Give ordinary native SDK loops
         // the same scoped executor; sealed native/private inventories retain
         // their own admitted ports and are never expanded here.
-        const recoveryExecutors = opts?.conversationId && !opts.nativeBrokerAuthority && !opts.executionExtensionContext
+        const recoveryExecutors = opts && !opts.nativeBrokerAuthority && !opts.executionExtensionContext
           && attemptTools?.some(tool => tool.function.name === READ_RESOURCE_TOOL_NAME)
           && !opts.localToolExecutors?.[READ_RESOURCE_TOOL_NAME]
           ? { ...opts.localToolExecutors, [READ_RESOURCE_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {

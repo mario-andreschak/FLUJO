@@ -1,4 +1,5 @@
 import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
+import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { ProcessNodeProperties, SharedState, ToolDefinition } from './types';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { normalizeUltracodeSetting, ultracodeToolSetName } from '@/shared/types/workflow';
@@ -38,12 +39,19 @@ export interface StepToolsSnapshot {
 export interface ToolSetOutcome {
   success: boolean;
   data?: unknown;
+  /** The result as the model reads it, when it is text already (a tool of the app that started the run). */
+  text?: string;
+  /** Pictures and other media of the result; they reach the model as its own input, never as text. */
+  media?: ModelMediaPart[];
   error?: string;
 }
 
 export interface ToolSetProvider {
-  /** The tools this set offers to one conversation's step; names must not clash with other sets. */
-  tools(context: { conversationId: string; nodeId?: string }): ToolDefinition[];
+  /**
+   * The tools this set offers to one conversation's step; names must not clash with other sets.
+   * `taken` holds the names the step already offers.
+   */
+  tools(context: { conversationId: string; nodeId?: string; taken: ReadonlySet<string> }): ToolDefinition[];
   execute(toolName: string, args: Record<string, unknown>, context: ToolSetCallContext): Promise<ToolSetOutcome>;
 }
 
@@ -127,7 +135,9 @@ export function toolSetToolsFor(
     const provider = registry.sets.get(setName);
     if (!provider) continue;
     let listed: ToolDefinition[] = [];
-    try { listed = provider.tools({ conversationId: context.conversationId, nodeId: context.nodeId }); } catch { listed = []; }
+    try {
+      listed = provider.tools({ conversationId: context.conversationId, nodeId: context.nodeId, taken: new Set([...taken, ...offered.keys()]) });
+    } catch { listed = []; }
     for (const tool of listed) {
       if (taken.has(tool.name) || offered.has(tool.name)) continue;
       offered.set(tool.name, setName);

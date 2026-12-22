@@ -233,7 +233,7 @@ test('approved bound MCP tools apply hidden presets, fences, timeout and owner/p
     return finish(prompt);
   });
   const result = await new AntigravityCliAdapter().createCompletion(input({
-    tools: [fnTool('hashed'), fnTool('unknown')],
+    tools: [fnTool('hashed')],
     toolNameMap: { hashed: { server: 'server', tool: 'read', timeout: 9, nodeId: 'tool-node', presetArgs: { root: 'trusted' } } },
     beforeToolDispatch: before, afterToolDispatch: after, authorizePersonaCoreMcp: authorize,
     requestToolApproval: approve, onToolProgress: progress, runId: 'run', conversationId: 'conversation', nodeId: 'node',
@@ -535,7 +535,7 @@ describe('Google refuses a request in the middle of a run', () => {
 
   test('a request Google never accepted ends at once, with Google\'s own words', async () => {
     mockScript.mockImplementation(async prompt => refuse(prompt));
-    await expect(new AntigravityCliAdapter().createCompletion(input(tools))).rejects.toMatchObject({
+    await expect(new AntigravityCliAdapter().createCompletion(input({ ...tools, localToolExecutors: { local: jest.fn() } }))).rejects.toMatchObject({
       code: 'request_rejected', message: expect.stringContaining('Google\'s answer: "Request contains an invalid argument."'),
     });
     expect(mockLeases.map(({ refusals }) => refusals)).toEqual([[true]]);
@@ -741,5 +741,33 @@ describe('the computer\'s Google sign-in (#1478)', () => {
     await expect(new AntigravityCliAdapter().createCompletion(input())).rejects.toMatchObject({ code: 'antigravity_sign_in_suspended' });
     await expect(new AntigravityCliAdapter().createCompletion(input())).rejects.toMatchObject({ code: 'antigravity_sign_in_suspended' });
     expect(mockLease).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('tools of whoever asked (#1975)', () => {
+  beforeEach(() => _resetAntigravitySignInForTests());
+
+  test('an offered tool with no way to run refuses before agy starts', async () => {
+    await expect(new AntigravityCliAdapter().createCompletion(input({ tools: [fnTool('lookup')] })))
+      .rejects.toThrow('The tool "lookup" was offered without a way to run it.');
+    expect(mockLeases).toHaveLength(0);
+  });
+
+  test('a call of the caller\'s tool goes to the relay, skips FLUJO\'s approval card and continues the same turn', async () => {
+    const relay = { call: jest.fn(async () => ({ content: [{ type: 'text' as const, text: 'sunny' }] })) };
+    const approval = jest.fn(async () => true);
+    mockScript.mockImplementationOnce(async prompt => {
+      expect(await prompt.callTool('lookup', { city: 'Graz' })).toMatchObject({ content: [{ type: 'text', text: 'sunny' }] });
+      return finish(prompt);
+    });
+    const result = await new AntigravityCliAdapter().createCompletion(input({
+      tools: [fnTool('lookup')], clientToolRelay: relay, requestToolApproval: approval,
+    }));
+    expect(mockLease.mock.calls[0][0].tools.map(tool => tool.name)).toEqual(['lookup']);
+    expect(relay.call).toHaveBeenCalledWith(
+      { name: 'lookup', arguments: '{"city":"Graz"}', providerCallId: expect.stringMatching(/^call_/) }, expect.any(AbortSignal));
+    expect(approval).not.toHaveBeenCalled();
+    expect(result.transcript?.filter(message => message.role === 'tool').map(message => message.content)).toEqual(['sunny']);
+    expect(result.completion.choices[0].message.content).toBe('Hello world');
   });
 });

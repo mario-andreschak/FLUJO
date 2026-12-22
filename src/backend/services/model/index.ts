@@ -47,9 +47,12 @@ import { isAntigravitySignInError } from './adapters/antigravitySignIn';
 import { isAntigravityProblem } from './adapters/antigravityAcpErrors';
 import { callerMayUseModel, outsideAppModelRefusal } from './callers';
 import type { ModelMediaPart } from '@/shared/types/model/media';
-import type { ModelStreamDelta } from './adapters/types';
+import type { CompletionInput, ModelStreamDelta } from './adapters/types';
+import { historyHasCallerTools, runCallerToolCompletion } from './clientTools/directTurn';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { FallbackRoutingError } from './adapters/fallbackAdapter';
+import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
+import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
 import {
   affectedModelsForAddition,
   affectedModelsForDelete,
@@ -1066,23 +1069,6 @@ class ModelService {
         };
       }
 
-      // The self-orchestrating adapters (Claude subscription / Codex) run an
-      // agentic loop when given tools, which diverges from standard OpenAI tool
-      // semantics (the CLIENT is supposed to execute its own tools). Reject
-      // rather than silently diverge.
-      if (!model.fallbackPolicy && isSelfOrchestratingAdapter(resolveModelAdapter(model.provider, model.adapter)) && tools && tools.length > 0) {
-        return {
-          success: false,
-          error: {
-            message: 'Tool definitions are not supported for this model via the direct completion endpoint.',
-            type: 'invalid_request_error',
-            code: 'tools_not_supported_for_this_model',
-            param: 'tools',
-          },
-          statusCode: 400,
-        };
-      }
-
       // --- Resolve + decrypt the API key (never logged, never returned) ---
       // Local-auth CLI connections use their host login only when the saved
       // key is empty. Failed nonempty credentials must never select that path.
@@ -1123,10 +1109,7 @@ class ModelService {
         maxTokens: resolvedMaxTokens,
       });
 
-      const createCompletion = params.onModelDelta && adapter.createStreamCompletion
-        ? adapter.createStreamCompletion.bind(adapter)
-        : adapter.createCompletion.bind(adapter);
-      const { completion, media, routing } = await createCompletion({
+      const input: CompletionInput = {
         caller: params.caller,
         onModelDelta: params.onModelDelta,
         signal: params.signal,
@@ -1136,11 +1119,26 @@ class ModelService {
         tools: tools && tools.length > 0 ? tools : undefined,
         temperature,
         maxTokens: resolvedMaxTokens,
-        // Only relevant for self-orchestrating adapters: keep it single-turn.
-        maxTurns: 1,
         directCompletion: true,
         temperatureOverride: params.temperature,
-      });
+      };
+      // A model that runs its own tool loop gets the caller's tools through a
+      // parked turn: its calls come back to the caller, whose results continue
+      // the same run (docs/features/caller-tools.md). Without caller tools it
+      // answers in one model turn.
+      const ownLoop = Boolean(model.fallbackPolicy) || isSelfOrchestratingAdapter(resolveModelAdapter(model.provider, model.adapter));
+      const createCompletion = params.onModelDelta && adapter.createStreamCompletion
+        ? adapter.createStreamCompletion.bind(adapter)
+        : adapter.createCompletion.bind(adapter);
+      const { completion, media, routing } = ownLoop && (input.tools || historyHasCallerTools(messages))
+        ? await runCallerToolCompletion({
+            workspace: getCurrentWorkspace(),
+            modelKey: model.id,
+            adapter,
+            input,
+            hooks: { onModelDelta: params.onModelDelta, signal: params.signal },
+          })
+        : await createCompletion({ ...input, maxTurns: 1 });
 
       // Some providers (e.g. OpenRouter) return HTTP 200 with an error object
       // in the body instead of throwing. Sanitize before echoing to the client.
@@ -1185,6 +1183,16 @@ class ModelService {
       if (error instanceof FallbackRoutingError) {
         return { success: false, statusCode: error.status, error: {
           message: error.message, type: 'api_error', code: error.code, flujo_routing: error.routing,
+        } };
+      }
+      if (error instanceof MediaModelToolsError) {
+        return { success: false, statusCode: error.status, error: {
+          message: error.message, type: 'invalid_request_error', code: error.code, param: 'tools',
+        } };
+      }
+      if (error instanceof ClientToolTurnReleasedError) {
+        return { success: false, statusCode: 409, error: {
+          message: error.message, type: 'api_error', code: error.code, param: null,
         } };
       }
       if (isAntigravitySignInError(error)) {

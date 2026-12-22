@@ -8,5 +8,5 @@ listening before the run ended, and its conversation keeps what it did. A run
 someone stopped there is reported as stopped, not as an error.
 
 Enforced by:
-- `__tests__/chat/fleetAgentStream.test.ts`
+- `__tests__/agentRuns/fleetRun.test.ts`
 - `createStreamingResponse` in `src/app/v1/chat/completions/chatCompletionService.ts`

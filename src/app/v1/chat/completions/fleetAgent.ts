@@ -8,7 +8,7 @@ import type { ChatIngressPermit } from '@/utils/http/chatIngress';
 import { createLogger } from '@/utils/logger';
 import { processChatCompletion } from './chatCompletionService';
 import { beginExternalChatTurn } from './externalChatContinuity';
-import type { FleetAgentRun } from './fleetAgentStream';
+import type { FleetAgentRun } from '@/app/v1/agentRuns/fleetRun';
 import type { ChatCompletionRequest } from './requestParser';
 
 /**

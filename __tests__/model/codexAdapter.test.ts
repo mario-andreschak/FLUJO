@@ -1029,6 +1029,7 @@ describe('CodexAdapter — tool bridging', () => {
         flujo: {
           url: 'http://127.0.0.1:1234/mcp/testtoken',
           default_tools_approval_mode: 'approve',
+          tool_timeout_sec: 7 * 24 * 60 * 60,
         },
       },
     });
@@ -2041,4 +2042,37 @@ it('saves each message at the time Codex produced it, still in order (#1758)', a
     expect(timeOf('Found it.') - timeOf('Looking.')).toBeGreaterThanOrEqual(180_000);
     times.slice(1).forEach((time, index) => expect(time).toBeGreaterThan(times[index]));
   } finally { clock.mockRestore(); }
+});
+
+describe('tools of whoever asked (#1975)', () => {
+  const lookup = { type: 'function' as const, function: { name: 'lookup', description: 'Look a city up',
+    parameters: { type: 'object', properties: { city: { type: 'string' } } } } };
+
+  it('refuses before Codex starts when an offered tool has no way to run', async () => {
+    await expect(new CodexAdapter().createCompletion(baseInput({ tools: [lookup] })))
+      .rejects.toThrow('The tool "lookup" was offered without a way to run it.');
+    expect(codexCtorMock).not.toHaveBeenCalled();
+    expect(capturedBridgeTools).toEqual([]);
+  });
+
+  it('hands a call of the caller\'s tool to the relay and lets Codex wait for it as long as FLUJO waits', async () => {
+    const relay = { call: jest.fn(async () => ({ content: [{ type: 'text' as const, text: 'sunny' }] })) };
+    const transcript: FlujoChatMessage[] = [];
+    runStreamedMock.mockImplementationOnce(async () => ({ events: (async function* () {
+      const tool = capturedBridgeTools.find(candidate => candidate.name === 'lookup')!;
+      expect(await tool.handler({ city: 'Graz' }, undefined, new AbortController().signal))
+        .toEqual({ content: [{ type: 'text', text: 'sunny' }] });
+      yield agentMessage('Graz is sunny.');
+      yield turnCompleted({ input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 });
+    })() }));
+    const result = await new CodexAdapter().createCompletion(baseInput({
+      tools: [lookup], clientToolRelay: relay, onTranscriptMessage: message => { transcript.push(message); },
+    }));
+    expect(relay.call).toHaveBeenCalledWith(
+      { name: 'lookup', arguments: '{"city":"Graz"}', providerCallId: expect.stringMatching(/^call_/) }, expect.any(AbortSignal));
+    expect(transcript.filter(message => message.role === 'tool').map(message => message.content)).toEqual(['sunny']);
+    expect(result.completion.choices[0].message.content).toBe('Graz is sunny.');
+    const config = (codexCtorMock.mock.calls[0][0] as { config: { mcp_servers: { flujo: { tool_timeout_sec: number } } } }).config;
+    expect(config.mcp_servers.flujo.tool_timeout_sec).toBeGreaterThan(30 * 60);
+  });
 });

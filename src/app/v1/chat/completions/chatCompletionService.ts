@@ -38,8 +38,10 @@ import {
 import type { PersonaChatCompletionTarget } from './requestParser';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import type { ExternalChatTurn } from './externalChatContinuity';
-import { fleetAgentMark, fleetAgentStatus, fleetAgentStep, type FleetAgentRun } from './fleetAgentStream';
+import { fleetAgentMark, fleetAgentStatus, fleetAgentStep, fleetApprovalCalls, type FleetAgentRun } from '@/app/v1/agentRuns/fleetRun';
 import { holdTurnTrace, traceSpan } from '@/backend/execution/flow/turnTrace';
+import { holdRunStop, stopWaitingRun } from '@/app/v1/agentRuns/runStops';
+import { answerAtCallerTools, offerToRun, textStreamedBefore, waitingRunFor } from '@/app/v1/agentRuns/callerToolRuns';
 
 const log = createLogger('app/v1/chat/completions/chatCompletionService');
 
@@ -158,6 +160,7 @@ async function processChatCompletionInternal(
   fleet?: FleetAgentRun,
   // Stops the run: a linked machine that asked for it stopped listening (#1954).
   abortSignal?: AbortSignal,
+  options: ChatRunOptions = {},
 ) {
   const startTime = Date.now();
   log.info('Processing chat completion request', {
@@ -242,10 +245,11 @@ async function processChatCompletionInternal(
   }
 
   // --- Success (Final, Tool Call, Stay, or Awaiting Approval) ---
+  // An app whose tools the run offers gets only its own calls (callerToolRuns.ts), never FLUJO's (#1975).
   const responseMessage: OpenAI.ChatCompletionAssistantMessageParam & { media?: ModelMediaPart[] } = {
     role: 'assistant',
     content: result.outputText,
-    tool_calls: result.toolCalls,
+    tool_calls: options.callerTools ? undefined : result.toolCalls,
   };
   let latestAssistantMedia: ModelMediaPart[] | undefined;
   let latestModelUsage: FlujoChatMessage['usage'];
@@ -616,6 +620,16 @@ async function processPersonaChatCompletion(
   }
 }
 
+/** What an outside request asks of the run it starts, beyond the chat request itself. */
+export interface ChatRunOptions {
+  /**
+   * Offer the request's `tools` on every Process step of the run, next to the
+   * step's own tools. The model's calls of them come back to the caller and its
+   * results continue the run (docs/features/caller-tools.md).
+   */
+  callerTools?: boolean;
+}
+
 // Main entry point for chat completion processing
 export async function processChatCompletion(
   data: ChatCompletionRequest,
@@ -629,11 +643,12 @@ export async function processChatCompletion(
   ingress?: ChatIngressPermit,
   externalTurn?: ExternalChatTurn,
   fleet?: FleetAgentRun,
+  options: ChatRunOptions = {},
 ) {
   const owner = ingress ? claimChatIngress(ingress) : undefined;
   try {
     return await processAdmittedChatCompletion(data, flujo, requireApproval, flujodebug,
-      conversationId, continueDebug, userTurn, personaTarget, owner, externalTurn, ingress?.signal, fleet);
+      conversationId, continueDebug, userTurn, personaTarget, owner, externalTurn, ingress?.signal, fleet, options);
   } finally { owner?.release(); }
 }
 
@@ -650,6 +665,7 @@ async function processAdmittedChatCompletion(
   externalTurn?: ExternalChatTurn,
   callerSignal?: AbortSignal,
   fleet?: FleetAgentRun,
+  options: ChatRunOptions = {},
 ) {
   if (personaTarget && typeof data.model === 'string' && (data.model.startsWith('model-') || data.model.startsWith('policy/'))) {
     return NextResponse.json({
@@ -707,6 +723,23 @@ async function processAdmittedChatCompletion(
   // A burst of requests waits for a free run and stream instead of being
   // refused at once; the wait ends with the usual retryable refusal.
   const wait = { deadline: Date.now() + chatAdmissionWaitMs(), signal: callerSignal };
+
+  // The app's results for calls a run here waits for: that run goes on (#1975). Its stream place is taken first,
+  // so a refusal leaves the results unused and the app's retry still continues the same run.
+  const waiting = options.callerTools ? waitingRunFor(data.messages) : undefined;
+  if (waiting) {
+    const streamAdmission = data.stream === true ? await reserveCompletionStreamWhenAvailable(waiting.conversationId, wait) : undefined;
+    if (data.stream === true && !streamAdmission) return completionStreamCapacityResponse();
+    const fromSeq = waiting.deliver();
+    if (fromSeq === undefined) {
+      streamAdmission?.release();
+    } else {
+      return streamAdmission
+        ? createStreamingResponse(data.model, waiting.conversationId, undefined, fromSeq, streamAdmission, undefined, externalTurn, fleet,
+          () => { void stopWaitingRun(waiting.conversationId); }, { callerTools: true })
+        : answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq, fleet });
+    }
+  }
   const admissionInput = (id: string | undefined) => ({ modelName: data.model, messages: data.messages,
     mcpAppContexts: data.mcpAppContexts, mcpSkillSelections: data.mcpSkillSelections,
     processNodeId: data.processNodeId, conversationId: id });
@@ -746,12 +779,16 @@ async function processAdmittedChatCompletion(
       // The reference in FlowExecutor.conversationStates will prevent garbage collection
       const releaseProducer = ingressOwner?.retain();
       const releaseTrace = holdTurnTrace();
-      // A linked machine's Fleet model runs here for the chat there. When that chat stops listening (Stop, closed,
-      // or the link broke), nobody waits for the run any more: it stops, and its conversation keeps what it did.
-      const abandoned = fleet?.kind === 'agent' ? new AbortController() : undefined;
+      // A linked machine's Fleet model runs here for the chat there, and a run offering its caller's tools works
+      // for that caller. When the caller stops listening (Stop, closed, or the link broke) before the run ended,
+      // nobody waits for the run any more: it stops, and its conversation keeps what it did. A later request can
+      // stop it too while it waits for that caller (stopWaitingRun).
+      const held = fleet?.kind === 'agent' || options.callerTools ? holdRunStop(effectiveConvId) : undefined;
+      const offered = options.callerTools ? offerToRun(effectiveConvId, data.tools) : undefined;
       submitted = true;
-      void withFlowRunAdmission(runAdmission, () =>
-        processChatCompletionInternal(data, flujo, requireApproval, flujodebug, effectiveConvId, continueDebug, userTurn, undefined, fleet, abandoned?.signal))
+      const run = withFlowRunAdmission(runAdmission, () =>
+        processChatCompletionInternal(data, flujo, requireApproval, flujodebug, effectiveConvId, continueDebug, userTurn, undefined, fleet, held?.signal, options));
+      void (offered?.follow(run) ?? run)
         .catch(async error => {
           primarySubmissionFailure = error;
           // Admission owns no execution state. A refused successor must not end
@@ -804,7 +841,7 @@ async function processAdmittedChatCompletion(
             log.warn('Failed to publish background terminal event', { cleanupError });
             submissionFailure.abort(error);
           }
-        }).finally(() => { releaseTrace(); releaseProducer?.(); }).catch(error => {
+        }).finally(() => { held?.release(); releaseTrace(); releaseProducer?.(); }).catch(error => {
           // Observe the complete detached chain, including cleanup/release.
           // The producer reservation lasts through that cleanup even if the
           // HTTP consumer disconnected or response construction failed.
@@ -814,7 +851,7 @@ async function processAdmittedChatCompletion(
 
       // Return streaming response immediately
       return createStreamingResponse(data.model, effectiveConvId, snapshotReplayFrom, streamFromSeq, admission, submissionFailure.signal, externalTurn, fleet,
-        abandoned ? () => abandoned.abort(new Error('The machine that asked for this run stopped it.')) : undefined);
+        held ? () => held.stop(new Error('The app that asked for this run stopped listening.')) : undefined, options);
     } catch (error) {
       // Response construction may fail after execution starts. The submitted
       // scope owns the reservation until that execution actually settles.
@@ -827,10 +864,18 @@ async function processAdmittedChatCompletion(
   } else {
     // Non-streaming path - use the internal function directly
     try {
+      const effectiveConvId = conversationId || (options.callerTools ? crypto.randomUUID() : undefined);
       const runAdmission = await traceSpan('service.runAdmission',
-        () => acquireFlowRunAdmissionWhenAvailable(admissionInput(conversationId), wait));
-      return await withFlowRunAdmission(runAdmission, () =>
-        processChatCompletionInternal(data, flujo, requireApproval, flujodebug, conversationId, continueDebug, userTurn, externalTurn, fleet));
+        () => acquireFlowRunAdmissionWhenAvailable(admissionInput(effectiveConvId), wait));
+      const held = effectiveConvId && (fleet?.kind === 'agent' || options.callerTools) ? holdRunStop(effectiveConvId) : undefined;
+      const fromSeq = effectiveConvId ? executionEventBus.currentSeq(effectiveConvId) : 0;
+      const offered = effectiveConvId && options.callerTools ? offerToRun(effectiveConvId, data.tools) : undefined;
+      const run = withFlowRunAdmission(runAdmission, () =>
+        processChatCompletionInternal(data, flujo, requireApproval, flujodebug, effectiveConvId, continueDebug, userTurn, externalTurn, fleet,
+          held?.signal, options)).finally(() => held?.release());
+      // A run that offers its app's tools answers when it hands that app a call, and goes on (#1975).
+      if (!offered || !effectiveConvId) return await run;
+      return await answerAtCallerTools({ conversationId: effectiveConvId, model: data.model, fromSeq, run: offered.follow(run), fleet });
     } catch (error) {
       if (isConversationDurabilityError(error)) return conversationDurabilityResponse(error);
       if (isFlowRunPressureError(error)) return flowRunPressureResponse(error);
@@ -993,7 +1038,10 @@ export function createStreamingResponse(
   fleet?: FleetAgentRun,
   /** Called when the reader goes away before the run ended. */
   onAbandoned?: () => void,
+  options: ChatRunOptions = {},
 ) {
+  // A run offering its app's tools shows that app only the calls meant for it, never FLUJO's own steps (#1975).
+  const hidesOwnToolCalls = Boolean(fleet) || options.callerTools === true;
   const admission = ownedAdmission ?? reserveCompletionStream(conversationId);
   if (!admission) return completionStreamCapacityResponse();
   let closed = false;
@@ -1051,8 +1099,9 @@ export function createStreamingResponse(
             && (initialState?.status === 'completed' || initialState?.status === 'error'));
           const sentFinalMessages = new Set<string>();
           // Final durable messages reuse their draft id. Avoid replaying the full
-          // content after already forwarding its native token deltas.
-          const streamedTextMessageIds = new Set<string>();
+          // content after already forwarding its native token deltas, also when an
+          // earlier answer of the same run streamed them to the app (#1975).
+          const streamedTextMessageIds = options.callerTools ? textStreamedBefore(conversationId, fromSeq) : new Set<string>();
           const streamedToolParts = new Map<
             string,
             Map<number, { id: boolean; name: boolean; arguments: boolean }>
@@ -1103,6 +1152,7 @@ export function createStreamingResponse(
                 if (step) send({ ...baseChunk({}, null), flujo_step: step });
                 return;
               }
+              if (hidesOwnToolCalls) return;
               const seenToolParts = streamedToolParts.get(msg.id);
               const missingToolCalls = requireFunctionToolCalls(msg.tool_calls).flatMap((toolCall, index) => {
                 const seen = seenToolParts?.get(index);
@@ -1123,11 +1173,11 @@ export function createStreamingResponse(
             }
           };
 
-          const finish = (status: 'completed' | 'error' | 'stop', pausedFor?: 'awaiting_tool_approval' | 'paused') => {
+          const finish = (status: 'completed' | 'error' | 'stop', pausedFor?: 'awaiting_tool_approval' | 'awaiting_caller_tools' | 'paused') => {
             if (closed) return;
             closed = true;
             try {
-              const finishReason = status === 'error' ? 'error' : 'stop';
+              const finishReason = pausedFor === 'awaiting_caller_tools' ? 'tool_calls' : status === 'error' ? 'error' : 'stop';
               const currentState = FlowExecutor.conversationStates.get(conversationId);
               if (recoveringReplay && currentState) {
                 let start = snapshotReplayFrom;
@@ -1189,7 +1239,7 @@ export function createStreamingResponse(
               if (event.mediaPart) {
                 delta.media = [event.mediaPart];
               }
-              if (event.toolCallDelta && !fleet) {
+              if (event.toolCallDelta && !hidesOwnToolCalls) {
                 const part = event.toolCallDelta;
                 const calls = streamedToolParts.get(event.messageId) ?? new Map();
                 const seen = calls.get(part.index) ?? { id: false, name: false, arguments: false };
@@ -1212,6 +1262,16 @@ export function createStreamingResponse(
               sendAssistant(event.message);
             } else if (event.type === 'run:done') {
               if (event.seq + 1 >= executionEventBus.currentSeq(conversationId)) finish(event.status === 'error' ? 'error' : 'completed');
+            } else if (event.type === 'run:awaiting_caller_tools') {
+              // The run hands these calls to the app and waits; the app's results come with its next request.
+              send(baseChunk({ tool_calls: event.calls.map((call, index) => ({
+                index, id: call.id, type: 'function', function: { name: call.name, arguments: call.arguments },
+              })) }, null));
+              finish('stop', 'awaiting_caller_tools');
+            } else if (event.type === 'run:awaiting_approval' && fleet) {
+              send({ ...baseChunk({}, null), flujo_approval: { calls: fleetApprovalCalls(event.pendingToolCalls,
+                FlowExecutor.conversationStates.get(conversationId)?.toolNameMap) } });
+              finish('stop', 'awaiting_tool_approval');
             } else if (event.type === 'run:awaiting_approval' || event.type === 'run:paused') {
               // A streaming run that pauses (tool approval / debug) produces no more
               // content on this request; close the stream cleanly instead of hanging
