@@ -69,6 +69,48 @@ export function killProcessTree(
 }
 
 /**
+ * End what is left of a POSIX process group after its leader exited, and wait
+ * until the group is empty. A program that exits without stopping the helpers
+ * it started leaves them in its group: Codex leaves the git of its plugin sync
+ * running. The group keeps its id while any member lives, so the id cannot
+ * name another program yet. SIGTERM first, SIGKILL after `graceMs`.
+ *
+ * Resolves true once the group is empty, and false (logged) when a member is
+ * still there `finalWaitMs` after SIGKILL; nothing waits on it after that.
+ * Windows has no process groups, so there it resolves true at once.
+ */
+export async function endProcessGroup(
+  pgid: number | undefined,
+  options?: { graceMs?: number; finalWaitMs?: number },
+): Promise<boolean> {
+  if (process.platform === 'win32' || !Number.isSafeInteger(pgid) || pgid! <= 1 || pgid === process.pid) return true;
+  const group = -pgid!;
+  const graceMs = options?.graceMs ?? 2000;
+  const finalWaitMs = options?.finalWaitMs ?? 5000;
+  const signal = (name: NodeJS.Signals | 0): boolean => {
+    try {
+      process.kill(group, name);
+      return true;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'EPERM';
+    }
+  };
+  const emptyWithin = async (milliseconds: number): Promise<boolean> => {
+    const deadline = Date.now() + milliseconds;
+    while (signal(0)) {
+      if (Date.now() >= deadline) return false;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return true;
+  };
+  if (!signal('SIGTERM') || await emptyWithin(graceMs)) return true;
+  signal('SIGKILL');
+  if (await emptyWithin(finalWaitMs)) return true;
+  log.warn(`Process group ${pgid} still has members ${finalWaitMs} ms after SIGKILL; no longer waiting for them.`);
+  return false;
+}
+
+/**
  * Wait for a child process to exit, up to timeoutMs.
  * Resolves true if the process exited (or had already exited), false on timeout.
  */

@@ -228,6 +228,21 @@ it('a forced stop also ends the helpers Codex started, so cancelling leaves no o
   expect(()=>process.kill(helperPid,0)).toThrow();
 });
 
+// Windows has no process groups; there Codex's own helpers hold its pipes, so
+// the stop waits for them (scripts/packaged-codex-acceptance.mjs checks it).
+const posixGroups=process.platform==='win32'?it.skip:it;
+posixGroups('a normal stop ends the helpers Codex left running when it exited',async()=>{
+  const child=await startOwnedCodexAppServer(options('helper'));children.push(child);
+  const {helperPid}=await child.request('initialize',{}) as {helperPid:number};
+  const running=()=>{try{process.kill(helperPid,0);return true;}catch{return false;}};
+  expect(running()).toBe(true);
+  try {
+    await child.stop();
+    expect(await child.registration.exit).toEqual({code:0,signal:null});
+    expect(running()).toBe(false);
+  } finally {if(running())process.kill(helperPid,'SIGKILL');}
+});
+
 it('closes the original child when registration fails without any wire input',async()=>{
   const input=options();
   await expect(startOwnedCodexAppServer({...input,register:async registration=>{

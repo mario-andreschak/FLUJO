@@ -9,14 +9,18 @@
  * instructions and receipts right after its summary; and that the allowance
  * bar shows the plan numbers Codex itself received (#756).
  */
+import { promises as fs } from 'node:fs';
+import { createServer, type AddressInfo, type Socket } from 'node:net';
+import path from 'node:path';
 import type { CompletionInput } from '@/backend/services/model/adapters/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { CodexAdapter } from '@/backend/services/model/adapters/codexAdapter';
+import { assertCodexOwnedProcessRegistration, startOwnedCodexAppServer } from '@/backend/services/model/adapters/codexAppServerProcess';
 import { registerPendingApproval, listPendingToolCalls, clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { NATIVE_COMPACTION_CARRY_HEADING } from '@/backend/execution/flow/compaction/nativeCompactionCarry';
 import { readAllowanceSnapshot } from '@/backend/services/model/allowance/store';
 import { waitUntil } from '../helpers/waitFor';
-import { bundledCodex, descendantProcessIds, listProcesses, offeredTool, prepareStandInHome, RESET_AT, startStandInModel, STAND_IN_MODEL } from '../../scripts/codex-stand-in.mjs';
+import { bundledCodex, descendantProcessIds, describeProcess, listProcesses, offeredTool, prepareStandInHome, RESET_AT, startStandInModel, STAND_IN_MODEL } from '../../scripts/codex-stand-in.mjs';
 
 const mockRuntime: { executable?: string; home?: string; workspace?: string; env?: Record<string, string> } = {};
 jest.mock('@/backend/services/model/adapters/codexRuntimeUpdate', () => ({
@@ -145,6 +149,37 @@ it('cancelling while a FLUJO tool waits for approval clears the approval, record
     expect(alive).toEqual([]);
     expect(leftover).toEqual([]);
   } finally { clearPendingApprovals(conversationId); }
+});
+
+// Codex's plugin sync runs git against GitHub and does not stop it when Codex
+// exits. Here GitHub accepts the connection and never answers. Windows has no
+// process groups; there git holds Codex's pipes and the stop waits for it.
+(process.platform === 'win32' ? it.skip : it)('stopping Codex ends the git its plugin sync left running, even when GitHub never answers', async () => {
+  await useStandIn();
+  const held = new Set<Socket>();
+  const silentGitHub = createServer(socket => { held.add(socket); socket.on('error', () => {}); });
+  await new Promise<void>(resolve => silentGitHub.listen(0, '127.0.0.1', resolve));
+  await fs.writeFile(path.join(place.home, '.gitconfig'), `[http]\n\tproxy = http://127.0.0.1:${(silentGitHub.address() as AddressInfo).port}\n`);
+  const owner = {};
+  const before = await descendantProcessIds();
+  try {
+    // Started the way model discovery and the allowance read start it.
+    const child = await startOwnedCodexAppServer({ executable: mockRuntime.executable!, args: ['app-server'],
+      env: { ...place.env, NODE_ENV: 'production' }, cwd: place.workspace, owner, onNotification: () => {},
+      register: async registration => { assertCodexOwnedProcessRegistration(registration, owner); } });
+    await child.request('initialize', { clientInfo: { name: 'flujo_models', version: '1' } });
+    let helpers: number[] = [];
+    await waitUntil(async () => {
+      helpers = [...await descendantProcessIds()].filter(pid => !before.has(pid) && pid !== child.registration.identity.pid);
+      return helpers.length > 0;
+    }, { timeoutMs: 20_000, waitingFor: 'Codex to start git for its plugin sync' });
+    await child.stop();
+    const table = await listProcesses();
+    expect(helpers.filter(pid => table.has(pid)).map(pid => describeProcess(pid, table.get(pid)))).toEqual([]);
+  } finally {
+    for (const socket of held) socket.destroy();
+    await new Promise(resolve => silentGitHub.close(resolve));
+  }
 });
 
 it('when Codex compacts on its own, FLUJO\'s standing instructions and receipts reach the model right after the summary', async () => {

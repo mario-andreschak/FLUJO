@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { descendantsIn } from './codex-stand-in.mjs';
+import { descendantsIn, describeProcess, parseProcessListing, startAppServer } from './codex-stand-in.mjs';
 import { parseOptions, runCodexAcceptance } from './packaged-codex-acceptance.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -40,4 +40,43 @@ test('a process whose parent pid was reused by a later child is not counted as t
 test('walks every child when start times are unknown', () => {
   const table = new Map([[200, { ppid: 100, started: 0 }], [300, { ppid: 200, started: 0 }]]);
   assert.deepEqual([...descendantsIn(table, 100)], [200, 300]);
+});
+
+test('a leftover is reported with its state, parent and command line, an exited one (Z) included', () => {
+  const posix = parseProcessListing([
+    '    1     0 Ss   /sbin/init',
+    ' 5665     1 S    /usr/bin/git -c safe.bareRepository=explicit ls-remote https://github.com/openai/plugins.git HEAD',
+    ' 5667  5665 Z    [git] <defunct>',
+  ].join('\n'), 'linux');
+  assert.deepEqual(posix.get(5667), { ppid: 5665, started: 0, state: 'Z', command: '[git] <defunct>' });
+  assert.equal(describeProcess(5665, posix.get(5665)),
+    '5665 (state S, parent 1) /usr/bin/git -c safe.bareRepository=explicit ls-remote https://github.com/openai/plugins.git HEAD');
+  const windows = parseProcessListing([
+    '4\t0\t0\tSystem\t',
+    '8120\t3412\t13410000000000\tgit.exe\t"C:\\Program Files\\Git\\cmd\\git.exe" ls-remote https://github.com/openai/plugins.git HEAD',
+  ].join('\r\n'), 'win32');
+  assert.equal(describeProcess(4, windows.get(4)), '4 (parent 0) System');
+  assert.deepEqual(windows.get(8120), { ppid: 3412, started: 13410000000000, state: '',
+    command: '"C:\\Program Files\\Git\\cmd\\git.exe" ls-remote https://github.com/openai/plugins.git HEAD' });
+});
+
+// Codex's plugin sync runs git, which Codex does not stop when it exits. On
+// POSIX git stays in Codex's process group without holding Codex's pipes.
+test('stopping Codex also ends a helper it left running', {
+  skip: process.platform === 'win32' && 'Windows has no process groups; there Codex\'s helpers hold its pipes, so the stop waits for them',
+}, async () => {
+  const fakeCodex = `
+    const helper = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+      process.stdout.write(JSON.stringify({ id: JSON.parse(line).id, result: { helperPid: helper.pid } }) + '\\n');
+    });
+    process.stdin.on('end', () => process.exit(0));`;
+  const server = startAppServer({ executable: process.execPath, args: ['-e', fakeCodex], env: process.env, cwd: repo });
+  const { helperPid } = await server.request('initialize', {});
+  const running = () => { try { process.kill(helperPid, 0); return true; } catch { return false; } };
+  assert.equal(running(), true);
+  try {
+    await server.stop();
+    assert.equal(running(), false, `Codex's helper ${helperPid} still runs after the stop.`);
+  } finally { if (running()) process.kill(helperPid, 'SIGKILL'); }
 });

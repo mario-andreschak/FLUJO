@@ -210,12 +210,15 @@ export function withTimeout(promise, label, milliseconds = 60000) {
 /** A plain app-server client that keeps every message in `frames`. Server
  * requests (approval prompts) are refused unless `onRequest` answers them. */
 export function startAppServer({ executable, env, cwd, frames = [], args = FLUJO_APP_SERVER_ARGS, onRequest }) {
-  const child = spawn(executable, args, { env, cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  // As in FLUJO (startOwnedCodexAppServer): on POSIX Codex leads its own
+  // process group, and what it leaves there when it exits is ended.
+  const child = spawn(executable, args, { env, cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
   child.stderr.on('data', () => {});
   child.stdin.on('error', () => {});
   let sequence = 0, buffer = '';
   const pending = new Map(), waiters = [];
-  const exited = new Promise(resolve => child.once('close', resolve));
+  const leftoversEnded = new Promise(resolve => child.once('exit', resolve)).then(() => endProcessGroup(child.pid));
+  const exited = Promise.all([new Promise(resolve => child.once('close', resolve)), leftoversEnded]).then(() => {});
   const send = message => { frames.push({ direction: 'out', message }); child.stdin.write(JSON.stringify(message) + '\n'); };
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', chunk => {
@@ -251,41 +254,86 @@ export function startAppServer({ executable, env, cwd, frames = [], args = FLUJO
     write(method, params) { const id = ++sequence; send({ id, method, params }); return id; },
     notify(method) { send({ method, params: {} }); },
     waitFor(match, label, milliseconds) { return withTimeout(new Promise(resolve => waiters.push({ match, resolve })), label, milliseconds); },
+    /** Ends stdin like FLUJO and kills Codex after 20 s. Returns once Codex
+     * exited and closed its pipes, and what it left in its group has ended. */
     async stop() { child.stdin.end(); const timer = setTimeout(() => child.kill(), 20000); await exited; clearTimeout(timer); },
     async kill() { child.kill(); await exited; },
     exited,
   };
 }
 
-/** Every running process as pid -> parent pid, from one OS listing. The
- * listing program itself (and its console host) is left out. */
-export async function listProcesses() {
-  return new Map([...await processTable()].map(([pid, { ppid }]) => [pid, ppid]));
+/** After Codex exited: end what it left in its process group and wait until
+ * the group is empty, as FLUJO's own stop does (`endProcessGroup` in
+ * src/utils/process/killProcessTree.ts). Windows has no process groups. */
+export async function endProcessGroup(pgid, { graceMs = 2000, finalWaitMs = 5000 } = {}) {
+  if (process.platform === 'win32' || !Number.isSafeInteger(pgid) || pgid <= 1 || pgid === process.pid) return true;
+  const signal = name => { try { process.kill(-pgid, name); return true; } catch (error) { return error.code === 'EPERM'; } };
+  const emptyWithin = async milliseconds => {
+    const deadline = Date.now() + milliseconds;
+    while (signal(0)) {
+      if (Date.now() >= deadline) return false;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    return true;
+  };
+  if (!signal('SIGTERM') || await emptyWithin(graceMs)) return true;
+  signal('SIGKILL');
+  return emptyWithin(finalWaitMs);
 }
 
-/** pid -> { ppid, started }. `started` (ms since 1601, Windows only) tells a
- * real child from a process whose parent pid was reused: Windows keeps a dead
- * parent's pid as ParentProcessId, and a new process may get that pid. */
+/** Every process from one OS listing: pid -> { ppid, started, state, command }.
+ * The listing program itself (and its console host) is left out. */
+export async function listProcesses() {
+  return processTable();
+}
+
+/** One line for a report: pid, state (POSIX only), parent and command line. */
+export function describeProcess(pid, entry) {
+  if (!entry) return `${pid} (gone)`;
+  const command = entry.command.length > 240 ? `${entry.command.slice(0, 240)}...` : entry.command;
+  return `${pid} (${entry.state ? `state ${entry.state}, ` : ''}parent ${entry.ppid}) ${command || '(no command line)'}`;
+}
+
+/** Reads a process listing. POSIX: `ps -A -o pid=,ppid=,stat=,args=` (state Z
+ * is a process that exited and was not reaped yet). Windows: pid, parent,
+ * start, name and command line, tab-separated. `started` (ms since 1601,
+ * Windows only) tells a real child from a process whose parent pid was reused:
+ * Windows keeps a dead parent's pid as ParentProcessId, and a new process may
+ * get that pid. */
+export function parseProcessListing(listing, platform = process.platform) {
+  const table = new Map();
+  for (const line of listing.split(/\r?\n/)) {
+    let pid, ppid, started = 0, state = '', command = '';
+    if (platform === 'win32') {
+      const [id, parent, start, name = '', commandLine = ''] = line.trim().split('\t');
+      [pid, ppid, started] = [id, parent, start].map(Number);
+      command = commandLine.trim() || name.trim();
+    } else {
+      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)(?:\s+(.*))?$/.exec(line);
+      if (!match) continue;
+      [pid, ppid, state, command] = [Number(match[1]), Number(match[2]), match[3], (match[4] ?? '').trim()];
+    }
+    if (Number.isSafeInteger(pid) && Number.isSafeInteger(ppid) && pid !== ppid) {
+      table.set(pid, { ppid, started: Number.isSafeInteger(started) ? started : 0, state, command });
+    }
+  }
+  return table;
+}
+
 async function processTable() {
   let lister;
   const listing = await new Promise((resolve, reject) => {
     const command = process.platform === 'win32'
       ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-        'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $(if ($_.CreationDate) { [math]::Floor($_.CreationDate.ToFileTimeUtc() / 10000) } else { 0 })" }']]
-      : ['ps', ['-A', '-o', 'pid=,ppid=']];
+        'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.ParentProcessId)`t$(if ($_.CreationDate) { [math]::Floor($_.CreationDate.ToFileTimeUtc() / 10000) } else { 0 })`t$($_.Name)`t$($_.CommandLine -replace \'\\s+\', \' \')" }']]
+      : ['ps', ['-A', '-o', 'pid=,ppid=,stat=,args=']];
     lister = spawn(command[0], command[1], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     let output = '';
     lister.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
     lister.once('error', reject);
     lister.once('close', () => resolve(output));
   });
-  const table = new Map();
-  for (const line of listing.split(/\r?\n/)) {
-    const [pid, ppid, started = 0] = line.trim().split(/\s+/).map(Number);
-    if (Number.isSafeInteger(pid) && Number.isSafeInteger(ppid) && pid !== ppid) {
-      table.set(pid, { ppid, started: Number.isSafeInteger(started) ? started : 0 });
-    }
-  }
+  const table = parseProcessListing(listing);
   for (const [pid, { ppid }] of [...table]) if (pid === lister.pid || ppid === lister.pid) table.delete(pid);
   return table;
 }

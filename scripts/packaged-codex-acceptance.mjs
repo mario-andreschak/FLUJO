@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  bundledCodex, descendantProcessIds, HANG_PROMPT, listProcesses, prepareStandInHome, STAND_IN_MODEL, startAppServer, startStandInModel,
+  bundledCodex, descendantProcessIds, describeProcess, HANG_PROMPT, listProcesses, prepareStandInHome, STAND_IN_MODEL, startAppServer, startStandInModel,
 } from './codex-stand-in.mjs';
 
 export const USAGE = 'Usage: node scripts/packaged-codex-acceptance.mjs --app-root DIR [--report FILE]\nPaths must be absolute.';
@@ -118,13 +118,13 @@ export async function runCodexAcceptance({ appRoot, log = () => {} }) {
         if (status !== 'interrupted') throw new Error(`The cancelled turn ended ${status}.`);
       } finally { await server.stop(); }
       const deadline = Date.now() + 15000;
-      let alive = started;
+      let alive = started, table = new Map();
       while (alive.length && Date.now() < deadline) {
-        const table = await listProcesses();
+        table = await listProcesses();
         alive = started.filter(pid => table.has(pid));
         if (alive.length) await new Promise(resolve => setTimeout(resolve, 250));
       }
-      if (alive.length) throw new Error(`Processes Codex started are still running: ${alive.join(', ')}.`);
+      if (alive.length) throw new Error(`Processes Codex started are still running: ${alive.map(pid => describeProcess(pid, table.get(pid))).join('; ')}.`);
     });
     report.result = 'passed';
   } catch (error) {
