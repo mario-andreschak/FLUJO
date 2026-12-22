@@ -164,7 +164,7 @@ export default function FleetTree({ overview, selection, onSelect }: FleetTreePr
 
   return (
     <Box component="nav" aria-label={t('fleet.tree.label')} data-testid="fleet-tree">
-      <List component="ul" disablePadding sx={{ display: 'grid', gap: 0.25 }}>
+      <List component="ul" disablePadding sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 0.25 }}>
         {machines.map(machineRow)}
       </List>
     </Box>
