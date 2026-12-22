@@ -306,23 +306,34 @@ reach that machine's other machines.
 - **What it does not do again**: a pair once introduced, or found already
   linked, is not asked again. Two machines whose link the person removed on
   one of them (a link made by hand, or an introduced one: removing it by hand
-  drops its mark) are never linked again by any FLUJO's introduction; nor is
-  a machine whose own introductions are switched off. A machine that cannot
-  take an introduction now (an older FLUJO without the routes, a link without
-  `manage`) is asked again after 6 hours, or at once when its version, the
-  rights or its addresses change. Other failures are tried again after 1, 5,
-  15, 30 and then every 60 minutes.
+  drops its mark) are never linked again by any FLUJO's introduction, however
+  long ago that was: each machine notes such a removal for good in
+  `introductions.json` (`removed`), not only in the removed link, which is
+  kept 30 days. The note goes away only when the person links the two by hand
+  again. Nor is a machine linked whose own introductions are switched off.
+  A machine that cannot take an introduction now (an older FLUJO without the
+  routes, a link without `manage`) is asked again after 6 hours, or at once
+  when its version, the rights or its addresses change. Other failures are
+  tried again after 1, 5, 15, 30 and then every 60 minutes.
 - **Room for the person's invites**: a machine keeps at most 2 introduction
   invites open at a time (they close within 3 minutes) and answers `busy`
-  beyond that, so introductions never push out an invite the person made
-  (10 are open at most).
+  beyond that. Introduction invites are marked in the invite store and do not
+  count toward the 10 open invites the person may have, so they never push
+  out an invite the person made.
 - **Forgetting**: when the person removes a machine in Fleet on I (unlinks or
-  deletes it), I tells every machine it introduced it to:
+  deletes it), I tells every machine it may change settings on, and every
+  machine it ever tried to introduce it to:
   `POST /api/fleet/introductions/forget {machineId, gone}` (`manage`). Each
   removes its link to that machine only when I introduced it; a link the
-  person made by hand stays. A machine that is away hears it once it is back
-  (the list waits in `introductions.json`), so no machine is left with a
-  link to a machine that no longer exists.
+  person made by hand, or one another FLUJO introduced, stays. Asking all of
+  them, not only the pairs I saved as introduced, also reaches a pair I linked
+  without hearing back (the answer came after I stopped waiting, or I
+  restarted in between). A deleted machine is not called (`gone`). A machine
+  that is away hears it once it is back (the list waits in
+  `introductions.json`), so no machine is left with a link to a machine that
+  no longer exists. When two FLUJOs introduce the same two machines at the
+  same moment, both machines keep the introducer with the lower machine id,
+  so its "forget" works on both.
 - **Off switch**: "Introduce my machines to each other" under This FLUJO
   (`GET`/`PATCH /api/fleet/introductions {enabled}`, on by default). Off,
   this FLUJO neither introduces its machines nor takes introductions
@@ -335,10 +346,22 @@ reach that machine's other machines.
   `PATCH /api/fleet/this {name}` (`manage`; a name is no secret, so it may
   travel over the home network), once per name: a name the person later
   gives it on the machine itself stays. The machine's activity says who named
-  it, its own Fleet page shows the name at once, and it tells every linked
+  it (`machine.named`, with the new name in `named`, so the line reads the
+  same in every language), its own Fleet page shows the name at once, and it
+  tells every linked
   machine its new signed card (the address notice of "When addresses change"
   now includes the name), so the name shows everywhere. Machines made before
   this version get their name the same way after an update.
+
+- **What an introduction cannot check**: the machine that makes the invite
+  cannot see whether the machine it is meant for belongs to the person's
+  fleet, and the machine that joins cannot see whether I also holds `manage`
+  on the inviting machine. So a FLUJO that holds `manage` on a machine can
+  have it link with any machine of its choosing, with at most the introduced
+  rights above and never more than that FLUJO itself may do there. This adds
+  little to what `manage` already allows (it covers changing tool servers,
+  `/api/mcp/servers/**`), and such a link is always shown as "introduced by"
+  that FLUJO, where the person can remove it.
 
 | Peer route (scope `manage`) | Body | Answer |
 |---|---|---|

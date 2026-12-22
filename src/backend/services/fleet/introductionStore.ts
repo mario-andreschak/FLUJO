@@ -4,8 +4,9 @@ import { inFleetQueue, readFleetFile, writeFleetFile } from './store';
 /**
  * `<data>/fleet/introductions.json` (docs/features/fleet.md, "Introductions"): whether this FLUJO introduces its
  * machines to each other, what it did for each pair, which machines must still forget one it removed, the names it
- * still has to give its machines, and the invites this machine made for an introduction. Nothing in it is secret:
- * invites are kept by the hash of their code; the code itself stays in the invite store.
+ * still has to give its machines, the invites this machine made for an introduction, and the machines whose link was
+ * removed by hand, which no introduction links again. Nothing in it is secret: invites are kept by the hash of their
+ * code; the code itself stays in the invite store.
  */
 
 export const INTRODUCTIONS_FILE = 'introductions.json';
@@ -60,9 +61,14 @@ export interface IntroductionsFile {
   forget: Record<string, ForgetRecord>;
   names: Record<string, NameRecord>;
   invites: Record<string, IntroductionInvite>;
+  /**
+   * Machines whose link with this one was removed without an introduction mark (by the person, on either machine),
+   * with the time: no introduction links them again, however long ago, until the person links them by hand.
+   */
+  removed: Record<string, string>;
 }
 
-const empty = (): IntroductionsFile => ({ version: 1, pairs: {}, forget: {}, names: {}, invites: {} });
+const empty = (): IntroductionsFile => ({ version: 1, pairs: {}, forget: {}, names: {}, invites: {}, removed: {} });
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
@@ -76,6 +82,7 @@ function parseIntroductions(value: unknown): IntroductionsFile | null {
     forget: part('forget') as IntroductionsFile['forget'],
     names: part('names') as IntroductionsFile['names'],
     invites: part('invites') as IntroductionsFile['invites'],
+    removed: part('removed') as IntroductionsFile['removed'],
   };
 }
 
@@ -106,6 +113,18 @@ export function changeIntroductions<T>(change: (file: IntroductionsFile) => T, n
 
 export async function introductionsEnabled(): Promise<boolean> {
   return (await readIntroductions()).enabled !== false;
+}
+
+/** The link with `machineId` was removed by hand: no introduction links the two again. */
+export async function markLinkRemoved(machineId: string, at = new Date().toISOString()): Promise<void> {
+  if ((await readIntroductions()).removed[machineId]) return;
+  await changeIntroductions(file => { file.removed[machineId] ??= at; });
+}
+
+/** The person linked `machineId` by hand again: introductions may treat the two like any other pair from now on. */
+export async function clearLinkRemoved(machineId: string): Promise<void> {
+  if (!(await readIntroductions()).removed[machineId]) return;
+  await changeIntroductions(file => { delete file.removed[machineId]; });
 }
 
 /**

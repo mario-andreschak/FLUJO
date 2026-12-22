@@ -40,6 +40,8 @@ interface OpenInvite {
   createdAt: string;
   expiresAt: string;
   scopes?: FleetScope[];
+  /** Made for an introduction (introductions.ts): not counted against the person's own open invites. */
+  introduction?: true;
 }
 
 interface ClosedInvite {
@@ -125,7 +127,9 @@ function validScopes(scopes: FleetScope[] | undefined): FleetScope[] | undefined
  * A new invite for another machine to link with this one. It carries the address given, else this machine's first
  * address; the answer names that address, and has none when this machine cannot be reached yet.
  */
-export async function createInvite(options: { address?: string; ttlMinutes?: number; scopes?: FleetScope[] } = {}): Promise<FleetInvite> {
+export async function createInvite(
+  options: { address?: string; ttlMinutes?: number; scopes?: FleetScope[]; introduction?: boolean } = {},
+): Promise<FleetInvite> {
   const { card } = await getThisMachine();
   const scopes = validScopes(options.scopes);
   const ttl = Math.min(60, Math.max(1, Math.round(options.ttlMinutes ?? INVITE_TTL_MINUTES)));
@@ -149,10 +153,11 @@ export async function createInvite(options: { address?: string; ttlMinutes?: num
     createdAt: new Date(now).toISOString(),
     expiresAt: new Date(now + ttl * 60_000).toISOString(),
     ...(scopes ? { scopes } : {}),
+    ...(options.introduction ? { introduction: true as const } : {}),
   };
   await inFleetQueue(INVITES_FILE, async () => {
     const file = tidy((await readFleetFile(INVITES_FILE, parseInvites)) ?? EMPTY, now);
-    const invites = file.open.filter(entry => entry.kind === 'invite');
+    const invites = invite.introduction ? [] : file.open.filter(entry => entry.kind === 'invite' && !entry.introduction);
     const dropped = invites.slice(0, Math.max(0, invites.length - (MAX_OPEN_INVITES - 1)));
     file.open = [...file.open.filter(entry => !dropped.includes(entry)), invite];
     file.closed.push(...dropped.map(entry => ({

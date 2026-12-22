@@ -7,7 +7,7 @@ import { FleetError, problemFrom } from './errors';
 import { canonicalJson, sameText, sha256Hex } from './encoding';
 import { recordFleetEvent } from './events';
 import { fingerprint, getThisMachine, isMachineId, isValidCard } from './identity';
-import { takeIntroductionInvite } from './introductionStore';
+import { clearLinkRemoved, markLinkRemoved, takeIntroductionInvite } from './introductionStore';
 import { acceptInviteProof, createInvite as createInviteCode, pairProof, parseInviteLink, registerJoinInvite } from './invites';
 import { mutateLinks, readAllLinks } from './linkStore';
 import { forgetRelayTokens } from './relayTokens';
@@ -67,7 +67,9 @@ export async function getLink(machineId: string, options: { includeRevoked?: boo
   return link && (!link.revokedAt || options.includeRevoked) ? link : null;
 }
 
-export async function createInvite(options: { address?: string; ttlMinutes?: number; scopes?: FleetScope[] } = {}): Promise<FleetInvite> {
+export async function createInvite(
+  options: { address?: string; ttlMinutes?: number; scopes?: FleetScope[]; introduction?: boolean } = {},
+): Promise<FleetInvite> {
   return createInviteCode(options);
 }
 
@@ -78,12 +80,26 @@ function upsert(links: FleetLinkRecord[], next: FleetLinkRecord): FleetLinkRecor
   return [...kept, next];
 }
 
+/**
+ * Who introduced a link that is made again while it still exists (two FLUJOs introduced the same two machines at the
+ * same moment): the one with the lower machine id, so both machines name the same introducer and its "forget" works
+ * on both. A link the person made by hand stays the person's own.
+ */
+function keptIntroducer(previous: FleetLinkRecord | undefined, offered: FleetIntroducer | undefined): FleetIntroducer | undefined {
+  if (!offered || !previous || previous.revokedAt) return offered;
+  if (!previous.introducedBy) return undefined;
+  return previous.introducedBy.machineId <= offered.machineId ? previous.introducedBy : offered;
+}
+
 async function storeLink(next: Omit<FleetLinkRecord, 'pairedAt'>): Promise<FleetLinkRecord> {
-  return mutateLinks(links => {
+  const link = await mutateLinks(links => {
     const previous = links.find(link => link.machineId === next.machineId);
+    const { introducedBy: offered, ...fields } = next;
+    const introducedBy = keptIntroducer(previous, offered);
     const record: FleetLinkRecord = {
-      ...next,
+      ...fields,
       pairedAt: new Date().toISOString(),
+      ...(introducedBy ? { introducedBy } : {}),
       ...(previous?.loginHomes && !next.loginHomes ? { loginHomes: previous.loginHomes } : {}),
       ...(previous?.managed && !next.managed ? { managed: previous.managed } : {}),
       ...(previous?.localName && !next.localName ? { localName: previous.localName } : {}),
@@ -91,6 +107,8 @@ async function storeLink(next: Omit<FleetLinkRecord, 'pairedAt'>): Promise<Fleet
     delete record.revokedAt;
     return { links: upsert(links, record), result: record };
   });
+  if (!link.introducedBy) await clearLinkRemoved(link.machineId).catch(error => log.warn(`Could not note that ${link.machineId} was linked by hand`, error));
+  return link;
 }
 
 function errorWords(error: unknown): string {
@@ -298,10 +316,11 @@ export async function updateLink(machineId: string, change: (link: FleetLinkReco
 
 /**
  * Marks the link removed (kept 30 days so the other machine hears "removed", not "unknown") and forgets the relay
- * tokens of the models and tool servers "use here" made for it, so they stop working at once.
+ * tokens of the models and tool servers "use here" made for it, so they stop working at once. A link without an
+ * introduction mark (made by hand, or one the person removed) is noted for good, so no introduction makes it again.
  */
-async function revoke(machineId: string, options: { byPerson?: boolean } = {}): Promise<FleetLinkRecord | null> {
-  const removed = await mutateLinks(links => {
+async function revoke(machineId: string, options: { byPerson?: boolean; gone?: boolean } = {}): Promise<FleetLinkRecord | null> {
+  const removed = await mutateLinks<FleetLinkRecord | null>(links => {
     const now = new Date().toISOString();
     let revoked: FleetLinkRecord | null = null;
     const next = links.map(link => {
@@ -313,6 +332,9 @@ async function revoke(machineId: string, options: { byPerson?: boolean } = {}): 
     return { links: next, result: revoked };
   });
   await forgetRelayTokens(machineId);
+  if (removed && !removed.introducedBy && !options.gone) {
+    await markLinkRemoved(machineId, removed.revokedAt).catch(error => log.warn(`Could not note that the link with ${machineId} was removed`, error));
+  }
   return removed;
 }
 
@@ -347,7 +369,7 @@ export async function unlink(
   } catch (error) {
     log.warn(`Could not note which machines must forget ${machineId}`, error);
   }
-  await revoke(machineId, { byPerson: !options.forgottenForIntroducer && !options.gone });
+  await revoke(machineId, { byPerson: !options.forgottenForIntroducer && !options.gone, gone: options.gone });
   recordFleetEvent({
     kind: 'machine.unlinked', machineId,
     text: peerTold || options.gone ? `Removed the link with ${linkName(link)}` : `Removed the link with ${linkName(link)}; it did not hear about it`,

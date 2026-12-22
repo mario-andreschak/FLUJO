@@ -485,6 +485,7 @@ export interface FleetEvent {
     | 'machine.deleted'
     | 'machine.step'
     | 'machine.introduced'
+    | 'machine.named'
     | 'machine.reachable'
     | 'rpc'
     | 'copy'
@@ -500,6 +501,11 @@ export interface FleetEvent {
   step?: FleetCreationStep;
   /** `swarm` events: the swarm on `machineId` the event is about (a pulse from the machine to it). */
   swarmId?: string;
+  /**
+   * `machine.named`: the new name, and who took it: this FLUJO (`this`, named by the machine in `machineId` when there
+   * is one) or the machine in `machineId` (`machine`), which took the name it has here.
+   */
+  named?: { name: string; of: 'this' | 'machine' };
 }
 
 export interface FleetOverview {
@@ -544,7 +550,8 @@ export interface FleetIntroductionAnswer {
   invite?: string;
   machineId?: string;
   /**
-   * `off`: introductions are switched off there; `removed`: the person removed a link between the two by hand; `busy`:
+   * `off`: introductions are switched off there; `removed`: a link between the two was removed by hand, at any time
+   * before (until the person links them by hand again); `busy`:
    * earlier introduction invites there are still open (they close within minutes), so the person's own invites keep room.
    */
   reason?: 'off' | 'removed' | 'busy';

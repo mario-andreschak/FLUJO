@@ -35,7 +35,7 @@ const SAFETY_POLL_MS = 120_000;
 const OFFLINE_POLL_MS = 30_000;
 const OVERVIEW_TIMEOUT_MS = 20_000;
 const REFRESH_KINDS = new Set<FleetEvent['kind']>([
-  'machine.linked', 'machine.unlinked', 'machine.introduced', 'machine.state', 'machine.reachable', 'machine.created', 'machine.deleted',
+  'machine.linked', 'machine.unlinked', 'machine.introduced', 'machine.named', 'machine.state', 'machine.reachable', 'machine.created', 'machine.deleted',
   'swarm', 'problem', 'copy',
 ]);
 /** Events that change what another machine holds, so its counts are asked again instead of read from the cache. */

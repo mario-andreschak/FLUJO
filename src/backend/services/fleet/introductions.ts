@@ -13,7 +13,8 @@ import { fleetAddress, getThisMachine, isMachineId, isValidCard } from './identi
 import { hasOpenInbox, linkAddresses } from './inbox';
 import type { FleetPrincipal } from './internalAuth';
 import {
-  changeIntroductions, introductionsEnabled, pairKey, pairOf, readIntroductions, type IntroductionsFile, type NameRecord, type PairRecord,
+  changeIntroductions, introductionsEnabled, markLinkRemoved, pairKey, pairOf, readIntroductions, type IntroductionsFile, type NameRecord,
+  type PairRecord,
 } from './introductionStore';
 import { parseInviteLink } from './invites';
 import { createInvite, getLink, linkName, linkWithInvite, listLinks, unlink, updateLink } from './links';
@@ -26,8 +27,9 @@ const log = createLogger('backend/services/fleet/introductions');
  * linked machines links them with each other, so every machine shows the whole fleet. It asks one of them for a
  * one-time invite meant only for the other and has the other use it; the two then hold an ordinary direct, signed
  * link, with at most `FLEET_INTRODUCED_SCOPES` each way and never more than the introducing FLUJO may do there.
- * Nothing passes through the introducing FLUJO afterwards. When the person removes a machine here, the machines it
- * was introduced to are told to forget it. The same sweep gives machines the name the person gave them here (#1946).
+ * Nothing passes through the introducing FLUJO afterwards. When the person removes a machine here, the machines this
+ * FLUJO may change are told to forget it; each drops it only when this FLUJO introduced it. The same sweep gives
+ * machines the name the person gave them here (#1946).
  *
  * The sweep asks only machines this FLUJO heard from in the last minutes (the Fleet page reads every machine every
  * 30 seconds while it is open), so it never wakes a sleeping machine or fills the activity list with failed calls;
@@ -46,7 +48,7 @@ const LATER_MS = 6 * 60 * 60_000;
 const SWEEP_EVERY_MS = 2 * 60_000;
 const SOON_MS = 2_000;
 const INVITE_MINUTES = 3;
-/** Open introduction invites one machine keeps at a time, so they never push out an invite the person made (10 at most). */
+/** Open introduction invites one machine keeps at a time; they never count against the person's own invites. */
 const OPEN_INVITES = 2;
 const INVITE_TIMEOUT_MS = 30_000;
 const ACCEPT_TIMEOUT_MS = 120_000;
@@ -230,21 +232,24 @@ async function introducePairs(file: IntroductionsFile, links: FleetLinkRecord[],
 // ---------- Telling introduced machines to forget a removed one ----------
 
 /**
- * The person removed `machineId` here (unlinked or deleted it): the machines this FLUJO introduced it to are told to
- * forget it, now when they are awake, otherwise once they are back.
+ * The person removed `machineId` here (unlinked or deleted it): every machine this FLUJO may change settings on, and
+ * every one it ever tried to introduce it to, is told to forget it, now when it is awake, otherwise once it is back.
+ * Each drops its link only when this FLUJO introduced it, so asking all of them also reaches a pair this FLUJO linked
+ * without hearing back (an answer that came too late, a restart in between).
  */
 export async function noteMachineRemoved(machineId: string, gone: boolean, now = Date.now()): Promise<void> {
+  const able = (await listLinks()).filter(link => link.machineId !== machineId && holdsManage(link)).map(link => link.machineId);
   const tell = await changeIntroductions(file => {
-    const others: string[] = [];
-    for (const [key, record] of Object.entries(file.pairs)) {
+    const others = new Set(able);
+    for (const key of Object.keys(file.pairs)) {
       const [first, second] = pairOf(key);
       if (first !== machineId && second !== machineId) continue;
-      if (record.state === 'introduced') others.push(first === machineId ? second : first);
+      others.add(first === machineId ? second : first);
       delete file.pairs[key];
     }
     delete file.names[machineId];
-    if (others.length > 0) file.forget[machineId] = { gone, tell: [...new Set([...(file.forget[machineId]?.tell ?? []), ...others])], at: iso(now) };
-    return others;
+    if (others.size > 0) file.forget[machineId] = { gone, tell: [...new Set([...(file.forget[machineId]?.tell ?? []), ...others])], at: iso(now) };
+    return [...others];
   }, now);
   if (tell.length > 0) introductionsSoon();
 }
@@ -332,7 +337,9 @@ async function giveNames(file: IntroductionsFile, links: FleetLinkRecord[], now:
     try {
       await keepCard(link, await ask<FleetThisMachine>(link.machineId, THIS_MACHINE_PATH, { name }, SHORT_CALL_MS, 'PATCH'));
       await noteName(link.machineId, () => ({ ...(record?.asked ? { asked: true } : {}), name, told: name }));
-      recordFleetEvent({ kind: 'machine.state', machineId: link.machineId, text: `${link.card.name} now calls itself "${name}", the name it has here` });
+      recordFleetEvent({
+        kind: 'machine.named', machineId: link.machineId, named: { name, of: 'machine' }, text: `${link.card.name} now calls itself "${name}", the name it has here`,
+      });
     } catch (error) {
       const problem = problemFrom(error);
       if (cannotNow(problem)) {
@@ -354,8 +361,9 @@ export async function announceOwnName(name: string, by: FleetPrincipal | null): 
   noteDescriptionChanged();
   const link = by ? await getLink(by.peerId) : null;
   recordFleetEvent({
-    kind: 'machine.state',
+    kind: 'machine.named',
     ...(link ? { machineId: link.machineId } : {}),
+    named: { name, of: 'this' },
     text: link ? `${linkName(link)} named this FLUJO "${name}"` : `This FLUJO is now called "${name}"`,
   });
   void sendAddressNotices();
@@ -473,13 +481,18 @@ async function introducerOf(principal: FleetPrincipal): Promise<FleetIntroducer>
 }
 
 /**
- * A link to `other` exists already, or the person removed one here (made by hand, or introduced and then removed by
- * the person, which drops its mark): then there is nothing to introduce.
+ * A link to `other` exists already, or one was removed by hand (made by hand, or introduced and then removed by the
+ * person, which drops its mark), however long ago: then there is nothing to introduce. A removal from before this
+ * list existed is still read from the removed link, kept 30 days, and noted for good here.
  */
 async function standing(other: string): Promise<FleetIntroductionAnswer | null> {
   const link = await getLink(other, { includeRevoked: true });
   if (link && !link.revokedAt) return { outcome: 'already', machineId: other };
-  if (link?.revokedAt && !link.introducedBy) return { outcome: 'declined', reason: 'removed' };
+  if ((await readIntroductions()).removed[other]) return { outcome: 'declined', reason: 'removed' };
+  if (link?.revokedAt && !link.introducedBy) {
+    await markLinkRemoved(other, link.revokedAt);
+    return { outcome: 'declined', reason: 'removed' };
+  }
   return null;
 }
 
@@ -501,7 +514,9 @@ export async function offerIntroductionInvite(principal: FleetPrincipal | null, 
   if (known) return known;
   const open = Object.values((await readIntroductions()).invites).filter(invite => Date.parse(invite.expiresAt) > Date.now());
   if (open.length >= OPEN_INVITES) return { outcome: 'declined', reason: 'busy' };
-  const [invite, introducedBy] = await Promise.all([createInvite({ scopes: grantFor(peer), ttlMinutes: INVITE_MINUTES }), introducerOf(peer)]);
+  const [invite, introducedBy] = await Promise.all([
+    createInvite({ scopes: grantFor(peer), ttlMinutes: INVITE_MINUTES, introduction: true }), introducerOf(peer),
+  ]);
   const addresses = addressesIn(body.addresses);
   await changeIntroductions(file => {
     file.invites[sha256Hex(invite.code)] = { meantFor: other, introducedBy, expiresAt: invite.expiresAt, ...(addresses.length > 0 ? { addresses } : {}) };
