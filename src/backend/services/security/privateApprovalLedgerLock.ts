@@ -49,7 +49,7 @@ async function isLockRecordStale(
   observed: BigIntStats,
   leaseTimeoutMs: number,
   now: number,
-): Promise<boolean> {
+): Promise<{ stale: boolean; retiredNonce?: string }> {
   const ageMs = Math.max(0, now - Number(observed.mtimeMs));
   let parsed: Partial<PrivateApprovalLockRecord> | null = null;
   try {
@@ -59,22 +59,25 @@ async function isLockRecordStale(
       parsed = candidate as Partial<PrivateApprovalLockRecord>;
     }
   } catch {
-    return ageMs >= Math.min(leaseTimeoutMs, TORN_LOCK_GRACE_MS);
+    return { stale: ageMs >= Math.min(leaseTimeoutMs, TORN_LOCK_GRACE_MS) };
   }
-  if (!parsed) return ageMs >= Math.min(leaseTimeoutMs, TORN_LOCK_GRACE_MS);
-  if (typeof parsed.nonce === 'string' && retiredNonces.has(parsed.nonce)) return true;
+  if (!parsed) return { stale: ageMs >= Math.min(leaseTimeoutMs, TORN_LOCK_GRACE_MS) };
+  const recordNonce = typeof parsed.nonce === 'string' ? parsed.nonce : undefined;
+  if (recordNonce && retiredNonces.has(recordNonce)) {
+    return { stale: true, retiredNonce: recordNonce };
+  }
   if (typeof parsed.createdAtMs === 'number' && Number.isFinite(parsed.createdAtMs)) {
-    if (now - parsed.createdAtMs >= leaseTimeoutMs) return true;
+    if (now - parsed.createdAtMs >= leaseTimeoutMs) return { stale: true, retiredNonce: recordNonce };
   } else if (ageMs >= leaseTimeoutMs) {
-    return true;
+    return { stale: true, retiredNonce: recordNonce };
   }
   if (typeof parsed.pid === 'number' && Number.isSafeInteger(parsed.pid) && parsed.pid > 0) {
     const alive = parsed.identity && parsed.identity.pid === parsed.pid && typeof parsed.identity.processInstanceId === 'string'
       ? await isRuntimeProcessIdentityAlive(parsed.identity)
       : processAlive(parsed.pid);
-    if (!alive) return true;
+    if (!alive) return { stale: true, retiredNonce: recordNonce };
   }
-  return false;
+  return { stale: false };
 }
 
 async function tryReclaimStaleWriterLock(lock: string, leaseTimeoutMs: number): Promise<boolean> {
@@ -86,7 +89,8 @@ async function tryReclaimStaleWriterLock(lock: string, leaseTimeoutMs: number): 
     return false;
   }
   if (!observed.isFile() || observed.isSymbolicLink() || observed.nlink !== BigInt(1)) return false;
-  if (!await isLockRecordStale(lock, observed, leaseTimeoutMs, Date.now())) return false;
+  const staleness = await isLockRecordStale(lock, observed, leaseTimeoutMs, Date.now());
+  if (!staleness.stale) return false;
   const reclaimed = `${lock}.reclaim-${randomUUID()}`;
   try {
     await replaceFileWithRetry(lock, reclaimed, {
@@ -101,6 +105,7 @@ async function tryReclaimStaleWriterLock(lock: string, leaseTimeoutMs: number): 
   } catch {
     return false;
   }
+  if (staleness.retiredNonce) retiredNonces.delete(staleness.retiredNonce);
   await retryTransientFileOperation(() => fs.promises.unlink(reclaimed), {
     label: 'private-approval-lock-reclaim-unlink',
   }).catch(() => undefined);
@@ -173,7 +178,6 @@ export async function withPrivateApprovalLedgerLock<T>(
         handleClosed = true;
       }
     } finally {
-      retiredNonces.add(nonce);
       const named = await fs.promises.lstat(lock, { bigint: true }).catch(error => {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
         throw error;
@@ -183,11 +187,23 @@ export async function withPrivateApprovalLedgerLock<T>(
             || named.dev !== expectedStat.dev || named.ino !== expectedStat.ino) {
           throw new Error('Private writer lock identity changed; cleanup refused.');
         }
-        await retryTransientFileOperation(() => fs.promises.unlink(lock), {
-          label: 'private-approval-lock-unlink',
-        });
+        const ownedStat = expectedStat;
+        try {
+          await retryTransientFileOperation(async () => {
+            const current = await fs.promises.lstat(lock, { bigint: true });
+            if (!current.isFile() || current.isSymbolicLink() || current.nlink !== BigInt(1)
+                || current.dev !== ownedStat.dev || current.ino !== ownedStat.ino) {
+              throw new Error('Private writer lock identity changed; cleanup refused.');
+            }
+            await fs.promises.unlink(lock);
+          }, {
+            label: 'private-approval-lock-unlink',
+          });
+        } catch (unlinkError) {
+          retiredNonces.add(nonce);
+          throw unlinkError;
+        }
       }
-      retiredNonces.delete(nonce);
     }
   }
 }

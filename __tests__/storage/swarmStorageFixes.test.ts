@@ -556,6 +556,72 @@ describe('swarm storage, locking, and Windows 8.3 path fixes (#15.2–#15.6)', (
         ),
       ).rejects.toThrow('Private approval writer unavailable.');
     }, 30_000);
+
+    it('preserves strict mutual exclusion under concurrent in-process contention and only marks retiredNonces after unlink exhaustion', async () => {
+      const realUnlink = fs.unlink.bind(fs);
+      let transientCleanupFaults = 0;
+      const unlinkSpy = jest.spyOn(fs, 'unlink').mockImplementation(async target => {
+        if (String(target) === lockFile && transientCleanupFaults < 2) {
+          transientCleanupFaults += 1;
+          throw makeErrno('EPERM', 'contended cleanup retry while peers spin on EEXIST');
+        }
+        return realUnlink(target);
+      });
+
+      let activeWriters = 0;
+      let maxActiveWriters = 0;
+      const order: number[] = [];
+
+      const results = await Promise.all(
+        [1, 2, 3, 4].map(id =>
+          withPrivateApprovalLedgerLock(
+            ledger,
+            new AbortController().signal,
+            async () => {
+              activeWriters += 1;
+              maxActiveWriters = Math.max(maxActiveWriters, activeWriters);
+              await new Promise<void>(resolve => setImmediate(resolve));
+              order.push(id);
+              activeWriters -= 1;
+              return `writer-${id}`;
+            },
+            { waitTimeoutMs: 15_000, leaseTimeoutMs: 60_000 },
+          ),
+        ),
+      );
+
+      expect(results).toEqual(['writer-1', 'writer-2', 'writer-3', 'writer-4']);
+      expect(maxActiveWriters).toBe(1);
+      expect(order).toHaveLength(4);
+      expect(fsSync.existsSync(lockFile)).toBe(false);
+      unlinkSpy.mockRestore();
+
+      // Now verify retiredNonces fallback: persistent unlink failure leaves lockFile,
+      // marks its nonce in retiredNonces, and the next caller reclaims it and clears retiredNonces.
+      const failUnlink = jest.spyOn(fs, 'unlink').mockImplementation(async target => {
+        if (String(target) === lockFile) {
+          throw makeErrno('EIO', 'persistent unlink failure');
+        }
+        return realUnlink(target);
+      });
+
+      await expect(
+        withPrivateApprovalLedgerLock(ledger, new AbortController().signal, async () => 'ran-before-unlink-fail'),
+      ).rejects.toMatchObject({ code: 'EIO' });
+      expect(fsSync.existsSync(lockFile)).toBe(true);
+      expect((globalThis.__flujoPrivateApprovalRetiredNonces?.size ?? 0)).toBe(1);
+      failUnlink.mockRestore();
+
+      const recovered = await withPrivateApprovalLedgerLock(
+        ledger,
+        new AbortController().signal,
+        async () => 'reclaimed-failed-unlink',
+        { leaseTimeoutMs: 60_000, waitTimeoutMs: 5_000 },
+      );
+      expect(recovered).toBe('reclaimed-failed-unlink');
+      expect((globalThis.__flujoPrivateApprovalRetiredNonces?.size ?? 0)).toBe(0);
+      expect(fsSync.existsSync(lockFile)).toBe(false);
+    }, 45_000);
   });
 
   describe('#15.5 kvStore transient read retry, cache-poisoning prevention, and workspace eviction', () => {
