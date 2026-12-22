@@ -15,7 +15,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
-  bundledCodex, descendantProcessIds, describeProcess, HANG_PROMPT, listProcesses, prepareStandInHome, STAND_IN_MODEL, startAppServer, startStandInModel,
+  bundledCodex, descendantProcessIds, descendantsIn, describeProcess, HANG_PROMPT, listProcesses, prepareStandInHome, STAND_IN_MODEL, startAppServer, startStandInModel,
 } from './codex-stand-in.mjs';
 
 export const USAGE = 'Usage: node scripts/packaged-codex-acceptance.mjs --app-root DIR [--report FILE]\nPaths must be absolute.';
@@ -37,6 +37,24 @@ export function parseOptions(argv) {
 const versionOutput = executable => new Promise((resolve, reject) => {
   execFile(executable, ['--version'], { windowsHide: true, timeout: 30000 }, (error, stdout) => error ? reject(error) : resolve(String(stdout).trim()));
 });
+
+/** Waits until none of `processes` (pid -> its listing entry) runs any more. One
+ * that still does after `timeoutMs` fails the check by name, and is then ended
+ * so the check leaves nothing behind. */
+export async function expectProcessesGone(processes, { timeoutMs = 15000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    const table = await listProcesses();
+    // A different start time (Windows) is another program that got the same pid.
+    const alive = [...processes].filter(([pid, entry]) => table.get(pid)?.started === entry.started).map(([pid]) => pid);
+    if (!alive.length) return;
+    if (Date.now() >= deadline) {
+      for (const pid of alive) try { process.kill(pid, 'SIGKILL'); } catch { /* It ended meanwhile. */ }
+      throw new Error(`Processes Codex started are still running: ${alive.map(pid => describeProcess(pid, table.get(pid))).join('; ')}.`);
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
 
 /** Runs every check; returns the report. Never leaves a process behind. */
 export async function runCodexAcceptance({ appRoot, log = () => {} }) {
@@ -104,7 +122,7 @@ export async function runCodexAcceptance({ appRoot, log = () => {} }) {
     });
     await check('A cancelled turn ends as interrupted and no Codex process is left', async () => {
       const server = startAppServer({ executable: codex.executable, env: place.env, cwd: place.workspace });
-      let started = [];
+      const started = new Map();
       try {
         await initialize(server);
         await server.request('thread/resume', { ...params, threadId, excludeTurns: true });
@@ -112,19 +130,13 @@ export async function runCodexAcceptance({ appRoot, log = () => {} }) {
         const done = server.waitFor(turnDone(threadId), 'the cancelled turn');
         const turnId = (await server.request('turn/start', { threadId, input: [{ type: 'text', text: HANG_PROMPT }], clientUserMessageId: 'flujo-packaged-check-2' })).turn.id;
         await answering;
-        started = [...await descendantProcessIds()].filter(pid => !before.has(pid));
+        const table = await listProcesses();
+        for (const pid of descendantsIn(table, process.pid)) if (!before.has(pid)) started.set(pid, table.get(pid));
         await server.request('turn/interrupt', { threadId, turnId });
         const status = (await done).params.turn.status;
         if (status !== 'interrupted') throw new Error(`The cancelled turn ended ${status}.`);
       } finally { await server.stop(); }
-      const deadline = Date.now() + 15000;
-      let alive = started, table = new Map();
-      while (alive.length && Date.now() < deadline) {
-        table = await listProcesses();
-        alive = started.filter(pid => table.has(pid));
-        if (alive.length) await new Promise(resolve => setTimeout(resolve, 250));
-      }
-      if (alive.length) throw new Error(`Processes Codex started are still running: ${alive.map(pid => describeProcess(pid, table.get(pid))).join('; ')}.`);
+      await expectProcessesGone(started);
     });
     report.result = 'passed';
   } catch (error) {

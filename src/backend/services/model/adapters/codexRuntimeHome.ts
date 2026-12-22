@@ -4,6 +4,18 @@ import { synchronizeCodexAuth } from './codexAuth';
 import { admitCodexDirectory, writeCodexRuntimeFile } from './codexRuntimeFiles';
 
 const CONFIG_FILE = 'config.toml';
+// FLUJO uses no Codex plugins. With them on, every Codex start runs git against
+// GitHub to sync the plugin list and does not stop it: on Linux git outlives
+// Codex, on Windows it holds Codex's output open, so a finished turn never ends
+// while GitHub does not answer. Set in this home, it holds for conversations
+// (SDK runs with an API key too), the model list and the allowance read.
+const MANAGED_CONFIG = [
+  '# Managed by FLUJO. Codex runtime settings are supplied per invocation.',
+  'cli_auth_credentials_store = "file"',
+  '[features]',
+  'plugins = false',
+  '',
+].join('\n');
 
 export interface CodexRuntimeEnvironment {
   home: string;
@@ -29,7 +41,7 @@ function inheritedEnvironment(): Record<string, string> {
  *
  * ChatGPT-plan authentication still comes from the operator's normal Codex
  * login. Only auth.json is synchronized; config.toml is deliberately replaced
- * with an empty managed file so personal runtime capabilities cannot leak in.
+ * with a managed file so personal runtime capabilities cannot leak in.
  */
 export async function prepareCodexRuntimeEnvironment(
   useUserLogin: boolean,
@@ -54,7 +66,7 @@ export async function prepareCodexRuntimeEnvironment(
 
   await writeCodexRuntimeFile(home,
     path.join(home, CONFIG_FILE),
-    '# Managed by FLUJO. Codex runtime settings are supplied per invocation.\ncli_auth_credentials_store = "file"\n',
+    MANAGED_CONFIG,
     guard,
   );
 

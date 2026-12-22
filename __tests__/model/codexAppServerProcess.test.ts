@@ -243,6 +243,13 @@ posixGroups('a normal stop ends the helpers Codex left running when it exited',a
   } finally {if(running())process.kill(helperPid,'SIGKILL');}
 });
 
+it.each(['program','working folder'])('fails at once with the real error when the %s Codex needs is missing',async missing=>{
+  const input=options();const register=jest.fn(async()=>{});
+  const place=missing==='program'?{executable:path.join(root,'missing-codex')}:{cwd:path.join(root,'missing-folder')};
+  await expect(startOwnedCodexAppServer({...input,...place,register})).rejects.toMatchObject({code:'ENOENT'});
+  expect(register).not.toHaveBeenCalled();
+},10_000);
+
 it('closes the original child when registration fails without any wire input',async()=>{
   const input=options();
   await expect(startOwnedCodexAppServer({...input,register:async registration=>{

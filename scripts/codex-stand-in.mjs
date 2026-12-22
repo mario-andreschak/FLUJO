@@ -172,7 +172,9 @@ export async function startStandInModel({ reply, inputTokens = call => 120 * cal
   };
 }
 
-/** An empty Codex home and workspace that point Codex at the stand-in. */
+/** An empty Codex home and workspace that point Codex at the stand-in. It
+ * switches off the same Codex features as the home FLUJO prepares
+ * (codexRuntimeHome.ts; compared in __tests__/model/codexStandIn.test.ts). */
 /** @param {number} port @param {{ config?: string[] }} [options] */
 export async function prepareStandInHome(port, { config = [] } = {}) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-codex-stand-in-'));
@@ -183,7 +185,8 @@ export async function prepareStandInHome(port, { config = [] } = {}) {
     ...config,
     '[model_providers.flujo_fixture]', 'name = "FLUJO fixture"', `base_url = "http://127.0.0.1:${port}/v1"`,
     'wire_api = "responses"', 'requires_openai_auth = false',
-    'supports_websockets = false', 'request_max_retries = 0', 'stream_max_retries = 0', '',
+    'supports_websockets = false', 'request_max_retries = 0', 'stream_max_retries = 0',
+    '[features]', 'plugins = false', '',
   ].join('\n'));
   const env = { PATH: process.env.PATH ?? process.env.Path ?? '', SystemRoot: process.env.SystemRoot ?? '',
     HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, TMP: home, TEMP: home, TMPDIR: home,
@@ -210,15 +213,12 @@ export function withTimeout(promise, label, milliseconds = 60000) {
 /** A plain app-server client that keeps every message in `frames`. Server
  * requests (approval prompts) are refused unless `onRequest` answers them. */
 export function startAppServer({ executable, env, cwd, frames = [], args = FLUJO_APP_SERVER_ARGS, onRequest }) {
-  // As in FLUJO (startOwnedCodexAppServer): on POSIX Codex leads its own
-  // process group, and what it leaves there when it exits is ended.
-  const child = spawn(executable, args, { env, cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+  const child = spawn(executable, args, { env, cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   child.stderr.on('data', () => {});
   child.stdin.on('error', () => {});
   let sequence = 0, buffer = '';
   const pending = new Map(), waiters = [];
-  const leftoversEnded = new Promise(resolve => child.once('exit', resolve)).then(() => endProcessGroup(child.pid));
-  const exited = Promise.all([new Promise(resolve => child.once('close', resolve)), leftoversEnded]).then(() => {});
+  const exited = new Promise(resolve => child.once('close', resolve));
   const send = message => { frames.push({ direction: 'out', message }); child.stdin.write(JSON.stringify(message) + '\n'); };
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', chunk => {
@@ -254,37 +254,10 @@ export function startAppServer({ executable, env, cwd, frames = [], args = FLUJO
     write(method, params) { const id = ++sequence; send({ id, method, params }); return id; },
     notify(method) { send({ method, params: {} }); },
     waitFor(match, label, milliseconds) { return withTimeout(new Promise(resolve => waiters.push({ match, resolve })), label, milliseconds); },
-    /** Ends stdin like FLUJO and kills Codex after 20 s. Returns once Codex
-     * exited and closed its pipes, and what it left in its group has ended. */
     async stop() { child.stdin.end(); const timer = setTimeout(() => child.kill(), 20000); await exited; clearTimeout(timer); },
     async kill() { child.kill(); await exited; },
     exited,
   };
-}
-
-/** After Codex exited: end what it left in its process group and wait until
- * the group is empty, as FLUJO's own stop does (`endProcessGroup` in
- * src/utils/process/killProcessTree.ts). Windows has no process groups. */
-export async function endProcessGroup(pgid, { graceMs = 2000, finalWaitMs = 5000 } = {}) {
-  if (process.platform === 'win32' || !Number.isSafeInteger(pgid) || pgid <= 1 || pgid === process.pid) return true;
-  const signal = name => { try { process.kill(-pgid, name); return true; } catch (error) { return error.code === 'EPERM'; } };
-  const emptyWithin = async milliseconds => {
-    const deadline = Date.now() + milliseconds;
-    while (signal(0)) {
-      if (Date.now() >= deadline) return false;
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
-    return true;
-  };
-  if (!signal('SIGTERM') || await emptyWithin(graceMs)) return true;
-  signal('SIGKILL');
-  return emptyWithin(finalWaitMs);
-}
-
-/** Every process from one OS listing: pid -> { ppid, started, state, command }.
- * The listing program itself (and its console host) is left out. */
-export async function listProcesses() {
-  return processTable();
 }
 
 /** One line for a report: pid, state (POSIX only), parent and command line. */
@@ -320,7 +293,9 @@ export function parseProcessListing(listing, platform = process.platform) {
   return table;
 }
 
-async function processTable() {
+/** Every process from one OS listing: pid -> { ppid, started, state, command }.
+ * The listing program itself (and its console host) is left out. */
+export async function listProcesses() {
   let lister;
   const listing = await new Promise((resolve, reject) => {
     const command = process.platform === 'win32'
@@ -341,7 +316,7 @@ async function processTable() {
 /** Process ids below `root` (not including it). A process that started before
  * its listed parent is not that parent's child: its parent pid was reused. */
 export async function descendantProcessIds(root = process.pid) {
-  return descendantsIn(await processTable(), root);
+  return descendantsIn(await listProcesses(), root);
 }
 
 /** The walk behind descendantProcessIds, over a pid -> { ppid, started } table. */

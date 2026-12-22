@@ -142,7 +142,8 @@ export async function qualifyCodexUpdate(executable: string, home: string): Prom
   const signal = AbortSignal.timeout(30000);
   const owner = Object.freeze({});
   const child = await startOwnedCodexAppServer({
-    executable, args: ['app-server', '--listen', 'stdio://'], cwd: home, env: codexUpdateEnvironment(home), owner,
+    executable, args: ['-c', 'features.plugins=false', 'app-server', '--listen', 'stdio://'], cwd: home,
+    env: codexUpdateEnvironment(home), owner,
     signal, onNotification: () => {},
     register: async registration => { assertCodexOwnedProcessRegistration(registration, owner); },
   });

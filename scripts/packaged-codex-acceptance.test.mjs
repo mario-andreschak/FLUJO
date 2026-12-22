@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { descendantsIn, describeProcess, parseProcessListing, startAppServer } from './codex-stand-in.mjs';
-import { parseOptions, runCodexAcceptance } from './packaged-codex-acceptance.mjs';
+import { descendantsIn, describeProcess, listProcesses, parseProcessListing, startAppServer } from './codex-stand-in.mjs';
+import { expectProcessesGone, parseOptions, runCodexAcceptance } from './packaged-codex-acceptance.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -60,23 +60,24 @@ test('a leftover is reported with its state, parent and command line, an exited 
     command: '"C:\\Program Files\\Git\\cmd\\git.exe" ls-remote https://github.com/openai/plugins.git HEAD' });
 });
 
-// Codex's plugin sync runs git, which Codex does not stop when it exits. On
-// POSIX git stays in Codex's process group without holding Codex's pipes.
-test('stopping Codex also ends a helper it left running', {
-  skip: process.platform === 'win32' && 'Windows has no process groups; there Codex\'s helpers hold its pipes, so the stop waits for them',
-}, async () => {
+// The check's own client only stops Codex, so whatever Codex leaves is seen,
+// also a helper in Codex's own process group that FLUJO's stop would end.
+test('a helper Codex leaves running fails the check by name, and is ended', async () => {
   const fakeCodex = `
-    const helper = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    const helper = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'LEFT_BY_CODEX'],
+      { stdio: 'ignore', detached: process.platform === 'win32' });
     require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
       process.stdout.write(JSON.stringify({ id: JSON.parse(line).id, result: { helperPid: helper.pid } }) + '\\n');
     });
     process.stdin.on('end', () => process.exit(0));`;
   const server = startAppServer({ executable: process.execPath, args: ['-e', fakeCodex], env: process.env, cwd: repo });
   const { helperPid } = await server.request('initialize', {});
-  const running = () => { try { process.kill(helperPid, 0); return true; } catch { return false; } };
-  assert.equal(running(), true);
-  try {
-    await server.stop();
-    assert.equal(running(), false, `Codex's helper ${helperPid} still runs after the stop.`);
-  } finally { if (running()) process.kill(helperPid, 'SIGKILL'); }
+  const table = await listProcesses();
+  const started = new Map([server.child.pid, helperPid].map(pid => [pid, table.get(pid)]));
+  await server.stop();
+  await assert.rejects(expectProcessesGone(started, { timeoutMs: 1000 }), error => {
+    assert.match(error.message, new RegExp(`still running: ${helperPid} \\(.*parent \\d+\\) .*LEFT_BY_CODEX\\.$`));
+    return true;
+  });
+  await expectProcessesGone(started);
 });

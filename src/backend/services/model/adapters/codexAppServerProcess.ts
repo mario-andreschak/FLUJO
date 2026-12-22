@@ -89,7 +89,9 @@ export async function startOwnedCodexAppServer(input: {
   const exit = new Promise<ChildExit>(resolve => {
     child.once('exit', (code, signal) => {exited=true;progress.advance();resolve(Object.freeze({code,signal}));});
   });
-  const leftoversEnded = exit.then(() => endProcessGroup(child.pid));
+  // A program that could not be started never sends 'exit', only 'error' and
+  // 'close', and leaves nothing behind.
+  const leftoversEnded = child.pid === undefined ? Promise.resolve(true) : exit.then(() => endProcessGroup(child.pid));
   let cancelEscalation: (() => void) | undefined;
   const close = new Promise<void>(resolve => child.once('close', () => {
     closed=true;clearIncoming();rejectPending(unavailable());input.signal?.removeEventListener('abort', abort);cancelEscalation?.();

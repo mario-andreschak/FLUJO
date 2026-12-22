@@ -8,7 +8,9 @@
  */
 
 import { EventEmitter } from 'events';
-import type { ChildProcess } from 'child_process';
+import { spawn, type ChildProcess } from 'child_process';
+import { promises as fs } from 'fs';
+import { waitUntil } from '../helpers/waitFor';
 import {
   endProcessGroup,
   killProcessTree,
@@ -127,6 +129,46 @@ describe('endProcessGroup', () => {
     Object.defineProperty(process, 'platform', { value: 'linux' });
     group([]);
     await expect(endProcessGroup(4242, { graceMs: 5, finalWaitMs: 5 })).resolves.toBe(false);
+  });
+
+  /** `/proc` with one `<pid>/stat` line per entry. */
+  function processes(stats: Record<number, string>) {
+    jest.spyOn(fs, 'readdir').mockResolvedValue(['self', 'meminfo', ...Object.keys(stats)] as never);
+    jest.spyOn(fs, 'readFile').mockImplementation((async (file: string) => stats[Number(file.split('/')[2])]) as never);
+  }
+
+  it('does not wait for members that already exited and that nothing collects', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    const kill = group([]);
+    processes({ 1: '1 (node) S 0 1 1 0', 4242: '4242 (git) Z 1 4242 4242 0', 4250: '4250 (git (x) y) Z 1 4242 4242 0' });
+    await expect(endProcessGroup(4242, { graceMs: 60_000 })).resolves.toBe(true);
+    expect(kill.mock.calls).toEqual([[-4242, 'SIGTERM'], [-4242, 0]]);
+  });
+
+  it('still kills a running member next to one that already exited', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    const kill = group([]);
+    processes({ 4242: '4242 (git) Z 1 4242 4242 0', 4250: '4250 (git-remote-https) S 1 4242 4242 0' });
+    await expect(endProcessGroup(4242, { graceMs: 5, finalWaitMs: 5 })).resolves.toBe(false);
+    expect(kill.mock.calls.filter(([, signal]) => signal !== 0)).toEqual([[-4242, 'SIGTERM'], [-4242, 'SIGKILL']]);
+  });
+
+  // `setsid true` exits as the leader of its own group; `sleep`, its parent
+  // after `exec`, never collects it. That is a container without an init.
+  (process.platform === 'linux' ? it : it.skip)('returns at once for a real exited process that its parent never collects', async () => {
+    const parent = spawn('sh', ['-c', 'setsid true & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    try {
+      let printed = '';
+      parent.stdout!.on('data', (chunk) => { printed += chunk; });
+      await waitUntil(() => printed.includes('\n'), { waitingFor: 'the id of the exited process' });
+      const pid = Number(printed);
+      await waitUntil(async () => (await fs.readFile(`/proc/${pid}/stat`, 'utf8')).includes(`) Z ${parent.pid} ${pid} `),
+        { waitingFor: 'the process to exit' });
+      await expect(endProcessGroup(pid, { graceMs: 60_000 })).resolves.toBe(true);
+      expect(() => process.kill(-pid, 0)).not.toThrow();
+    } finally {
+      parent.kill('SIGKILL');
+    }
   });
 
   it('signals nothing when the group is already empty, has no id that can be a group of its own, or on Windows', async () => {

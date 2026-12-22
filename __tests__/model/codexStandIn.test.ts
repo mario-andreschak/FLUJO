@@ -23,14 +23,19 @@ import { waitUntil } from '../helpers/waitFor';
 import { bundledCodex, descendantProcessIds, describeProcess, listProcesses, offeredTool, prepareStandInHome, RESET_AT, startStandInModel, STAND_IN_MODEL } from '../../scripts/codex-stand-in.mjs';
 
 const mockRuntime: { executable?: string; home?: string; workspace?: string; env?: Record<string, string> } = {};
+const mockReleaseExecutable = jest.fn(async () => {});
 jest.mock('@/backend/services/model/adapters/codexRuntimeUpdate', () => ({
-  acquireOrdinaryCodexExecutable: async () => ({ executable: mockRuntime.executable, release: async () => {} }),
+  acquireOrdinaryCodexExecutable: async () => ({ executable: mockRuntime.executable, release: mockReleaseExecutable }),
   readOrdinaryCodexVersion: async () => undefined,
   readCodexRuntimeCompatibility: async () => ({}),
 }));
+jest.mock('@openai/codex-sdk', () => jest.requireActual('../../node_modules/@openai/codex-sdk/dist/index.js'), { virtual: true });
 jest.mock('@/backend/services/model/adapters/codexModelCatalog', () => ({ prepareCodexModelCatalogSnapshot: async () => undefined }));
 jest.mock('@/backend/services/model/adapters/codexRuntimeHome', () => ({
-  prepareCodexRuntimeEnvironment: async () => ({ home: mockRuntime.home, workingDirectory: mockRuntime.workspace, env: mockRuntime.env }),
+  // Runs with an API key get the Codex home FLUJO really prepares: it needs no login.
+  prepareCodexRuntimeEnvironment: async (useUserLogin: boolean) => useUserLogin
+    ? { home: mockRuntime.home, workingDirectory: mockRuntime.workspace, env: mockRuntime.env }
+    : jest.requireActual('@/backend/services/model/adapters/codexRuntimeHome').prepareCodexRuntimeEnvironment(false),
 }));
 jest.mock('@/backend/services/model/allowance/codex', () => ({
   ...jest.requireActual('@/backend/services/model/allowance/codex'),
@@ -73,6 +78,7 @@ async function useStandIn(options: { inputTokens?: () => number; config?: string
 afterEach(async () => {
   callTool = false;
   mockCallTool.mockReset();
+  mockReleaseExecutable.mockClear();
   await model?.close();
   await place?.remove();
 });
@@ -151,20 +157,75 @@ it('cancelling while a FLUJO tool waits for approval clears the approval, record
   } finally { clearPendingApprovals(conversationId); }
 });
 
-// Codex's plugin sync runs git against GitHub and does not stop it when Codex
-// exits. Here GitHub accepts the connection and never answers. Windows has no
+/** The Codex home FLUJO prepares for a run without a ChatGPT login. */
+const flujoCodexHome = async () => (await jest.requireActual<typeof import('@/backend/services/model/adapters/codexRuntimeHome')>(
+  '@/backend/services/model/adapters/codexRuntimeHome').prepareCodexRuntimeEnvironment(false)).home;
+
+it('the stand-in home switches off the same Codex features as the home FLUJO prepares', async () => {
+  await useStandIn();
+  const features = async (home: string) => /^\[features\]\n((?:\w+ = \w+\n)+)/m.exec(await fs.readFile(path.join(home, 'config.toml'), 'utf8'))?.[1];
+  expect(await features(await flujoCodexHome())).toBe('plugins = false\n');
+  expect(await features(place.codexHome)).toBe('plugins = false\n');
+});
+
+it('a Codex program that is missing fails the turn with the real error and gives its lease back', async () => {
+  await useStandIn();
+  mockRuntime.executable = path.join(place.home, 'missing-codex');
+  await expect(new CodexAdapter().createCompletion(input({}))).rejects.toThrow('ENOENT');
+  expect(mockReleaseExecutable).toHaveBeenCalledTimes(1);
+}, 10_000);
+
+/** A GitHub that accepts every connection and never answers, reached by any git
+ * that reads the `.gitconfig` in `home`. */
+async function silentGitHub(home: string) {
+  const held = new Set<Socket>();
+  const server = createServer(socket => { held.add(socket); socket.on('error', () => {}); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  await fs.writeFile(path.join(home, '.gitconfig'), `[http]\n\tproxy = http://127.0.0.1:${(server.address() as AddressInfo).port}\n`);
+  return {
+    calls: () => held.size,
+    async close() {
+      const closed = new Promise(resolve => server.close(resolve));
+      for (const socket of held) socket.destroy();
+      await closed;
+    },
+  };
+}
+
+// With an API key FLUJO runs Codex through its SDK, which stops Codex alone:
+// a git Codex started would stay behind. The tool call holds the turn open for
+// as long as Codex needs to start its plugin sync.
+it('a run with an API key never starts Codex\'s plugin sync, so no git is left behind', async () => {
+  await useStandIn();
+  callTool = true;
+  const github = await silentGitHub(await flujoCodexHome());
+  let callsToGitHub = 0;
+  mockCallTool.mockImplementation(async () => {
+    await waitUntil(() => github.calls() > 0, { timeoutMs: 5_000, waitingFor: 'a call to GitHub' }).catch(() => {});
+    callsToGitHub = github.calls();
+    // Lets a git that did start end, so the turn finishes and the test can say what is wrong.
+    await github.close();
+    return { success: true, data: { content: [{ type: 'text', text: 'written' }] } };
+  });
+  try {
+    const result = await new CodexAdapter().createCompletion(input({ apiKey: 'stand-in-key',
+      model: { id: 'stand-in', name: STAND_IN_MODEL, provider: 'codex', adapter: 'codex-cli', baseUrl: `http://127.0.0.1:${model.port}/v1` } as CompletionInput['model'] }));
+    expect(result.completion.choices[0].message.content).toMatch(/^Fixture reply \d+\.$/);
+    expect(mockCallTool).toHaveBeenCalledTimes(1);
+    expect(callsToGitHub).toBe(0);
+  } finally { await github.close(); }
+});
+
+// FLUJO keeps the plugin sync off (codexRuntimeHome.ts). It is switched on here
+// because it is a real helper Codex does not stop when it exits. Windows has no
 // process groups; there git holds Codex's pipes and the stop waits for it.
 (process.platform === 'win32' ? it.skip : it)('stopping Codex ends the git its plugin sync left running, even when GitHub never answers', async () => {
   await useStandIn();
-  const held = new Set<Socket>();
-  const silentGitHub = createServer(socket => { held.add(socket); socket.on('error', () => {}); });
-  await new Promise<void>(resolve => silentGitHub.listen(0, '127.0.0.1', resolve));
-  await fs.writeFile(path.join(place.home, '.gitconfig'), `[http]\n\tproxy = http://127.0.0.1:${(silentGitHub.address() as AddressInfo).port}\n`);
+  const github = await silentGitHub(place.home);
   const owner = {};
   const before = await descendantProcessIds();
   try {
-    // Started the way model discovery and the allowance read start it.
-    const child = await startOwnedCodexAppServer({ executable: mockRuntime.executable!, args: ['app-server'],
+    const child = await startOwnedCodexAppServer({ executable: mockRuntime.executable!, args: ['-c', 'features.plugins=true', 'app-server'],
       env: { ...place.env, NODE_ENV: 'production' }, cwd: place.workspace, owner, onNotification: () => {},
       register: async registration => { assertCodexOwnedProcessRegistration(registration, owner); } });
     await child.request('initialize', { clientInfo: { name: 'flujo_models', version: '1' } });
@@ -176,10 +237,7 @@ it('cancelling while a FLUJO tool waits for approval clears the approval, record
     await child.stop();
     const table = await listProcesses();
     expect(helpers.filter(pid => table.has(pid)).map(pid => describeProcess(pid, table.get(pid)))).toEqual([]);
-  } finally {
-    for (const socket of held) socket.destroy();
-    await new Promise(resolve => silentGitHub.close(resolve));
-  }
+  } finally { await github.close(); }
 });
 
 it('when Codex compacts on its own, FLUJO\'s standing instructions and receipts reach the model right after the summary', async () => {

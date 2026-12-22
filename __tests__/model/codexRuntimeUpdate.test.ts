@@ -70,6 +70,12 @@ afterEach(async () => {
   await fs.rm(mockWorkspace, { recursive: true, force: true });
 });
 
+it('checks an update without starting Codex\'s plugin sync, which runs git against GitHub', async () => {
+  await qualifyCodexUpdate(path.join(mockWorkspace, 'candidate'), mockWorkspace);
+  expect(jest.mocked(startOwnedCodexAppServer).mock.calls.map(([input]) => input.args))
+    .toEqual([['-c', 'features.plugins=false', 'app-server', '--listen', 'stdio://']]);
+});
+
 it('keeps calls on the working binary while one background install qualifies, then activates only future calls', async () => {
   const old = await acquireOrdinaryCodexExecutable();
   expect(old.executable).toBe(mockBundled);

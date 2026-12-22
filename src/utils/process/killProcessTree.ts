@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'child_process';
+import { promises as fs } from 'fs';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('utils/process/killProcessTree');
@@ -69,14 +70,34 @@ export function killProcessTree(
 }
 
 /**
+ * Linux: true when every process left in the group has already exited and only
+ * waits to be collected by its parent (state Z). In a container whose first
+ * process is not an init, nothing ever collects it, so it stays in the group.
+ */
+async function onlyExitedMembersLeft(pgid: number): Promise<boolean> {
+  if (process.platform !== 'linux') return false;
+  let exitedMembers = 0;
+  for (const entry of await fs.readdir('/proc').catch((): string[] => [])) {
+    if (!/^\d+$/.test(entry)) continue;
+    const stat = await fs.readFile(`/proc/${entry}/stat`, 'utf8').catch(() => '');
+    // "pid (name) state parent group ..."; the name may contain spaces and brackets.
+    const [state, , group] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    if (Number(group) !== pgid) continue;
+    if (state !== 'Z' && state !== 'X') return false;
+    exitedMembers++;
+  }
+  return exitedMembers > 0;
+}
+
+/**
  * End what is left of a POSIX process group after its leader exited, and wait
- * until the group is empty. A program that exits without stopping the helpers
- * it started leaves them in its group: Codex leaves the git of its plugin sync
- * running. The group keeps its id while any member lives, so the id cannot
- * name another program yet. SIGTERM first, SIGKILL after `graceMs`.
+ * until nothing in it runs any more. A program that exits without stopping the
+ * helpers it started leaves them in its group: Codex leaves the git of its
+ * plugin sync running. The group keeps its id while any member lives, so the id
+ * cannot name another program yet. SIGTERM first, SIGKILL after `graceMs`.
  *
- * Resolves true once the group is empty, and false (logged) when a member is
- * still there `finalWaitMs` after SIGKILL; nothing waits on it after that.
+ * Resolves true once nothing in the group runs, and false (logged) when a
+ * member still runs `finalWaitMs` after SIGKILL; nothing waits on it after that.
  * Windows has no process groups, so there it resolves true at once.
  */
 export async function endProcessGroup(
@@ -95,18 +116,19 @@ export async function endProcessGroup(
       return (error as NodeJS.ErrnoException).code === 'EPERM';
     }
   };
-  const emptyWithin = async (milliseconds: number): Promise<boolean> => {
+  const endedWithin = async (milliseconds: number): Promise<boolean> => {
     const deadline = Date.now() + milliseconds;
-    while (signal(0)) {
+    for (let pauseMs = 20; signal(0); pauseMs = Math.min(pauseMs * 2, 200)) {
+      if (await onlyExitedMembersLeft(pgid!)) return true;
       if (Date.now() >= deadline) return false;
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => setTimeout(resolve, pauseMs));
     }
     return true;
   };
-  if (!signal('SIGTERM') || await emptyWithin(graceMs)) return true;
+  if (!signal('SIGTERM') || await endedWithin(graceMs)) return true;
   signal('SIGKILL');
-  if (await emptyWithin(finalWaitMs)) return true;
-  log.warn(`Process group ${pgid} still has members ${finalWaitMs} ms after SIGKILL; no longer waiting for them.`);
+  if (await endedWithin(finalWaitMs)) return true;
+  log.warn(`Process group ${pgid} still has running members ${finalWaitMs} ms after SIGKILL; no longer waiting for them.`);
   return false;
 }
 
