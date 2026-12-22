@@ -1588,7 +1588,9 @@ default one.
     answers, without that machine's tools, and the chat says why once, in
     plain words. A machine that runs a FLUJO from before #1954 (no
     `flujo_fleet_agent` mark) answers a model without its own tools, and the
-    chat says so. When this chat offers tools such a machine cannot run (it
+    chat says so. This chat's tools still work there (FLUJO 3.51.1 runs the
+    model as a plain model call with them, so the card Test passes). When this
+    chat offers tools such a machine cannot run (it
     refuses them, or an agent there answers without the mark), the turn fails
     with "<machine> needs FLUJO <version> or newer for tools; update it on the
     Fleet page." (`FLEET_CALLER_TOOLS_SINCE`) instead of answering without

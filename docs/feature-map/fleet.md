@@ -52,4 +52,4 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - Fleet routes belong to the owner. With owner sign-in on and the page opened by someone else, every write is refused.
 - A cloud FLUJO keeps being made when the dialog is closed; it shows up on the map when it is ready.
 - Without the fleet routes (an older FLUJO) the page says "FLUJO couldn’t load your fleet." with a Try again button.
-- A Fleet model talks to its machine over `/v1/responses` only. A machine on a FLUJO before the version in `FLEET_CALLER_TOOLS_SINCE` cannot run the chat's tools: the chat says it needs an update instead of answering without them.
+- A Fleet model talks to its machine over `/v1/responses` only. A machine on a FLUJO before the version in `FLEET_CALLER_TOOLS_SINCE` cannot run the chat's tools: the chat says it needs an update instead of answering without them. FLUJO 3.51.1 runs a plain model with the chat's tools (the card Test passes) and the chat says once that it answered without that machine's own tools; `node scripts/fleet-use-model-real.mjs --only-older` checks this alone.
