@@ -277,11 +277,14 @@ async function chatWithModel(a, b, idB, used, label, marker, markerFile) {
   const bConversation = answerA?.fleetRun?.conversationId;
   check(`A's answer says which machine ran it and its conversation there`, answerA?.fleetRun?.machineId === idB && bConversation && !answerA.fleetRun.notice,
     JSON.stringify(answerA?.fleetRun ?? null));
+  // The model there may also call a tool of A's chat (A's own read_resource, for one): that step ran here and shows as A's.
   const stepsA = messagesA.filter((message) => message.role === 'assistant' && message.tool_calls?.length);
-  const destinations = stepsA.flatMap((message) => Object.values(message.mcpToolCalls ?? {}));
-  check(`A shows B's tool steps in the chat, named "<server> · ${B_NAME}"`, stepsA.length > 0 && destinations.length >= stepsA.length && destinations.every(ranOnB)
+  const stepsOnB = stepsA.filter((message) => Object.values(message.mcpToolCalls ?? {}).some((destination) => destination?.machine));
+  const destinations = stepsOnB.flatMap((message) => message.tool_calls.map((toolCall) => message.mcpToolCalls?.[toolCall.id]));
+  check(`A shows B's tool steps in the chat, named "<server> · ${B_NAME}"`, stepsOnB.length > 0 && destinations.every(ranOnB)
     && messagesA.some((message) => message.role === 'tool' && textOf(message.content).includes(marker)),
-    `${stepsA.length} tool steps: ${[...new Set(destinations.map((destination) => destination.serverName))].join(', ')}`);
+    `${stepsOnB.length} tool steps on B: ${[...new Set(destinations.map((destination) => destination?.serverName))].join(', ')}`
+      + `; ${stepsA.length - stepsOnB.length} of A's own`);
   const usage = messagesA.filter((message) => message.role === 'assistant' && message.usage).map((message) => message.usage);
   const tokens = usage.reduce((sum, item) => sum + (item.totalTokens ?? 0), 0);
   check(`A records the tokens B used for ${shown}`, tokens > 0, `${tokens} tokens over ${usage.length} answer(s)`);
@@ -333,9 +336,41 @@ async function callerToolsRunHere(a, b, used, label, markerA, markerFileA) {
 }
 
 /** The approval A's chat waits on while B's run waits for it, or undefined. */
-async function pendingApprovalOnA(a, conversationId, timeoutMs) {
-  const state = await waitFor(() => conversation(a, conversationId), (value) => value?.pendingInputs?.toolCalls?.length > 0, timeoutMs);
-  return state?.pendingInputs?.toolCalls?.[0];
+const approveOnA = (a, conversationId, toolCallId) => post(a, `/v1/chat/conversations/${encodeURIComponent(conversationId)}/respond`, { action: 'approve', toolCallId });
+const isBsApproval = (call) => (call?.function?.name ?? '').endsWith(`· ${B_NAME}`);
+
+/**
+ * B's tool step that waits for approval in A's chat. The model on B may call a tool of A's chat too, which asks under
+ * A's own setting: the person approves those as they come, and they are listed in `approvedHere`.
+ */
+async function pendingApprovalOnA(a, conversationId, timeoutMs, approvedHere) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const state = await waitFor(() => conversation(a, conversationId), (value) => value?.pendingInputs?.toolCalls?.length > 0, deadline - Date.now());
+    const calls = state?.pendingInputs?.toolCalls ?? [];
+    const onB = calls.find(isBsApproval);
+    if (onB || !calls.length) return onB;
+    for (const call of calls) {
+      approvedHere.push(call.function?.name);
+      await approveOnA(a, conversationId, call.id);
+    }
+  }
+  return undefined;
+}
+
+/** Approves the tools of A's own chat that ask while `settled` is pending, as the person would. */
+async function approveOwnToolsUntil(a, conversationId, settled, approvedHere) {
+  let done = false;
+  const end = () => { done = true; };
+  settled.then(end, end);
+  while (!done) {
+    const calls = (await conversation(a, conversationId).catch(() => undefined))?.pendingInputs?.toolCalls ?? [];
+    for (const call of calls.filter((pending) => !isBsApproval(pending))) {
+      approvedHere.push(call.function?.name);
+      await approveOnA(a, conversationId, call.id);
+    }
+    await pause(2_000);
+  }
 }
 
 const wasStopped = (state) => state?.status === 'stopped'
@@ -347,17 +382,21 @@ async function approvalsAskInTheChat(a, b, used, marker, markerFile) {
   if (!check('A starts a Quick Chat that requires tool approvals', chat.conversationId, chat.problem ?? chat.conversationId)) return undefined;
   const before = new Set((await conversationsOn(b)).map((item) => item.id));
   const asking = ask(a, chat.conversationId, `Use your filesystem tools to read the file ${markerFile} and tell me the code written in it.`, { requireApproval: true });
-  const pending = await pendingApprovalOnA(a, chat.conversationId, 180_000);
+  const approvedHere = [];
+  const pending = await pendingApprovalOnA(a, chat.conversationId, 180_000, approvedHere);
   const name = pending?.function?.name ?? '';
-  check(`B's tool step asks for approval in A's chat, named "<tool> · ${B_NAME}"`, pending && name.endsWith(`· ${B_NAME}`), name || 'no approval in A\'s chat');
+  check(`B's tool step asks for approval in A's chat, named "<tool> · ${B_NAME}"`, pending && name.endsWith(`· ${B_NAME}`),
+    `${name || 'no approval of B in A\'s chat'}${approvedHere.length ? `; approved A's own first: ${approvedHere.join(', ')}` : ''}`);
   if (!pending) { await asking; return { conversationId: chat.conversationId }; }
   const running = (await conversationsOn(b)).find((item) => !before.has(item.id));
   const waitingB = running ? await conversation(b, running.id) : undefined;
   check('B has not run the tool while A\'s chat waits', waitingB && !(waitingB.messages ?? []).some((message) => message.role === 'tool' && textOf(message.content).includes(marker)),
     `B status ${waitingB?.status}`);
   await screenshotOf(a, `/chat?conversation=${encodeURIComponent(chat.conversationId)}`, 'a-chat-approval', 'Tool approval required');
-  const approved = await post(a, `/v1/chat/conversations/${encodeURIComponent(chat.conversationId)}/respond`, { action: 'approve', toolCallId: pending.id });
+  const approved = await approveOnA(a, chat.conversationId, pending.id);
+  const approving = approveOwnToolsUntil(a, chat.conversationId, asking, approvedHere);
   const answer = await asking;
+  await approving;
   check('once A approves, B runs the tool and the answer has the marker', approved.status < 300 && answer.status === 200 && answer.text.includes(marker),
     `approve ${approved.status}; ${answer.status} after ${answer.seconds} s: ${answer.text.slice(0, 160) || answer.raw.slice(0, 200)}`);
   return { conversationId: chat.conversationId };

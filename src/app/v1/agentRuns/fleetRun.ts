@@ -64,10 +64,14 @@ function shortened(text: string): string {
   return `${text.slice(0, FLEET_STEP_RESULT_CHARS)}\n… ${dropped} more characters stay in the conversation on the machine that ran the tool.`;
 }
 
-/** The tool step a message of this machine's agent shows to the machine that asked, or null for an answer. */
-export function fleetAgentStep(message: FlujoChatMessage): FleetAgentStep | null {
+/**
+ * The tool step a message of this machine's agent shows to the machine that asked, or null for an answer. A call of
+ * one of the asking machine's own tools (`isCallersTool`) is no step of this machine: it reaches that machine as a
+ * call to run, and shows there as its own step.
+ */
+export function fleetAgentStep(message: FlujoChatMessage, isCallersTool: (name: string) => boolean = () => false): FleetAgentStep | null {
   if (message.role === 'assistant') {
-    const calls = requireFunctionToolCalls(message.tool_calls);
+    const calls = requireFunctionToolCalls(message.tool_calls).filter(call => !isCallersTool(call.function.name));
     if (!calls.length) return null;
     return {
       type: 'tool_call',

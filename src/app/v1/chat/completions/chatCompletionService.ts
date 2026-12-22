@@ -20,6 +20,7 @@ import { isConversationDurabilityError, type ConversationPublicationError } from
 import { ExecutionEvent } from '@/shared/types/execution/events';
 import { executionStreamAdmission } from '@/backend/execution/flow/engine/executionStream';
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
+import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
 import { modelService, type DirectCompletionResult } from '@/backend/services/model';
 import { DIRECT_MODEL_CALLS_DISABLED_CODE, DIRECT_MODEL_CALLS_DISABLED_MESSAGE, isDirectModelCallsEnabled } from '@/backend/services/workspace/modelAccess';
 import type { ModelMediaPart } from '@/shared/types/model/media';
@@ -1147,6 +1148,7 @@ export function createStreamingResponse(
             choices: [{ index: 0, delta, finish_reason }],
           });
 
+          const isCallersTool = (name: string) => isCallerToolOffered(name, conversationId);
           const sendAssistant = (msg: FlujoChatMessage) => {
             if (fleet && msg?.role === 'tool') {
               const step = fleetAgentStep(msg);
@@ -1172,7 +1174,7 @@ export function createStreamingResponse(
                 send(baseChunk({ media: msg.media }, null));
               }
               if (fleet) {
-                const step = fleetAgentStep(msg);
+                const step = fleetAgentStep(msg, isCallersTool);
                 if (step) send({ ...baseChunk({}, null), flujo_step: step });
                 return;
               }
