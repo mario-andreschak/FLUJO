@@ -1,11 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { followRunToSuccess, GitHubLoginError, isTransientGitHubError, readGitHub, writeGitHub } from './github-run-watch.mjs';
-import { describeFailure, readAttemptFailure } from './release-failure.mjs';
+import { followRunToSuccess, GitHubLoginError, isTransientGitHubError, readGitHub, readJobLog, withoutLinkSignatures, writeGitHub } from './github-run-watch.mjs';
+import { readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { assertVerifiedRevision, verifyReleaseRevision } from './release-verification.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
@@ -33,17 +33,24 @@ export const ARTIFACT_RERUNS = 1;
 const UNSIGNED_IMAGE_REFUSAL = /signature could not be confirmed \((.*)\)\. A new run cannot reuse an unsigned image/;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const SHA = /^[a-f0-9]{40}$/;
+/**
+ * Runs one command. What it writes to stderr is held back until it ends: shown when it passed, and part of the error when
+ * it failed. A try that a retry got past therefore never stands in the job log as if it were why the step failed.
+ */
 export const runReleaseCommand = (command, args, options = {}) => {
-  try {
-    // npm pack inventories and CycloneDX SBOMs exceed Node's default 1 MiB.
-    const output = execFileSync(command, args, { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024, ...options });
-    return typeof output === 'string' ? output.trim() : '';
-  } catch (error) {
-    // Keep stdout/stderr/status for registry E404 handling; prefix the phase
-    // so metadata failures such as ENOBUFS identify the affected operation.
-    error.message = `Release command ${path.basename(command)} ${args[0] ?? ''} failed: ${error.message}`;
-    throw error;
+  // npm pack inventories and CycloneDX SBOMs exceed Node's default 1 MiB.
+  const { error, status, signal, stdout, stderr } = spawnSync(command, args,
+    { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024, ...options });
+  if (!error && status === 0) {
+    if (stderr && options.stdio === undefined) process.stderr.write(stderr);
+    return typeof stdout === 'string' ? stdout.trim() : '';
   }
+  // Keep stdout/stderr/status for registry E404 handling; name the command
+  // so metadata failures such as ENOBUFS identify the affected operation.
+  const said = withoutLinkSignatures(String(stderr ?? ''));
+  const failure = error ?? new Error(`Command failed: ${[command, ...args].join(' ')}`);
+  failure.message = `Release command ${path.basename(command)} ${args[0] ?? ''} failed: ${failure.message}${said.trim() ? `\n${said.trim()}` : ''}`;
+  throw Object.assign(failure, { status, signal, stdout, stderr: said });
 };
 const exec = runReleaseCommand;
 
@@ -320,11 +327,18 @@ async function createTag({ run, tag, sha, version, tagToken, tagAppSetUp, wait, 
   }
 }
 
-async function refusedUnsignedImage({ run, runId, attempt, wait }) {
+async function refusedUnsignedImage({ run, runId, attempt, wait, now }) {
   const { jobs } = await readGitHub(() => JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`])),
-    { what: `reading the jobs of image run ${runId}`, wait });
+    { what: `reading the jobs of image run ${runId}`, wait, now });
   for (const job of jobs.filter(({ conclusion }) => conclusion === 'failure')) {
-    const logText = await readGitHub(() => run('gh', ['api', `repos/${REPOSITORY}/actions/jobs/${job.id}/logs`]), { what: `reading the log of image job ${job.id}`, wait });
+    let logText;
+    try {
+      logText = await readJobLog({ run, repository: REPOSITORY, jobId: job.id, what: `reading the log of image job ${job.id}`, wait, now });
+    } catch (error) {
+      if (error instanceof GitHubLoginError) throw error;
+      // A machine GitHub lost leaves no log. readAttemptFailure decides then, and says that the log could not be read.
+      continue;
+    }
     const cause = UNSIGNED_IMAGE_REFUSAL.exec(logText)?.[1];
     if (cause !== undefined && !isTransientGitHubError({ message: cause })) return true;
   }
@@ -356,12 +370,13 @@ export async function finalizeCandidate({ run, directory, sha, version, tagToken
   const whyNotRerun = (image, runId) => async (state) => {
     const hold = await releaseHold({ repo: REPOSITORY, run, wait, now });
     if (hold.held) return hold.reason;
-    if (image && await refusedUnsignedImage({ run, runId, attempt: state.run_attempt, wait })) {
+    if (image && await refusedUnsignedImage({ run, runId, attempt: state.run_attempt, wait, now })) {
       return 'it stopped on an image an earlier attempt pushed but could not sign, and a rerun would stop on it again (#1661).';
     }
-    if ((state.run_attempt ?? 1) > ARTIFACT_RERUNS) return `it was already rerun ${ARTIFACT_RERUNS === 1 ? 'once' : `${ARTIFACT_RERUNS} times`}, and it failed again.`;
-    const failure = await readAttemptFailure({ run, repository: REPOSITORY, runId, attempt: state.run_attempt ?? 1, wait });
-    if (!failure.glitch) return `it failed for a real reason, and a rerun would fail the same way: ${describeFailure(failure.jobs)}`;
+    const failure = await readAttemptFailure({ run, repository: REPOSITORY, runId, attempt: state.run_attempt ?? 1, wait, now });
+    if ((state.run_attempt ?? 1) > ARTIFACT_RERUNS) return `it was already rerun ${ARTIFACT_RERUNS === 1 ? 'once' : `${ARTIFACT_RERUNS} times`}, and it failed again: ${failure.summary}`;
+    if (failure.undecided) return `why it failed could not be read, and nothing is rerun on a guess: ${failure.summary}`;
+    if (!failure.glitch) return `it failed for a real reason, and a rerun would fail the same way: ${failure.summary}`;
     log(`::warning::${image ? 'Image' : 'Installer'} run ${runId} failed on a passing glitch, so it is rerun once: ${failure.summary}`);
     return null;
   };

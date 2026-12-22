@@ -64,8 +64,9 @@ export async function requireGreenMain({ run, sha, wait, log = console.log }) {
     if (!jobs.some((job) => FAILED.includes(job.conclusion))) return;
     const failure = await readAttemptFailure({ run, repository: RELEASE_REPOSITORY, runId: item.id, attempt: item.run_attempt ?? 1, jobs, wait });
     if (failure.glitch) return log(`::warning::${which} ${runUrl(item.id)} failed only on a passing glitch (${failure.summary}); the main check gate reruns it once.`);
+    if (failure.undecided) return log(`::warning::Why ${which} ${runUrl(item.id)} failed could not be read (${failure.summary}); the main check gate reads it again.`);
     const red = failure.jobs.filter((job) => !job.glitch);
-    throw new Error(`Main is red, so this release stops before building anything. ${which} ${runUrl(item.id)} failed: ${describeFailure(red)}. `
+    throw new Error(`Main is red, so this release stops before building anything. ${which} ${runUrl(item.id)} failed for a real reason: ${describeFailure(red)}. `
       + 'Fix it on main; the release supervisor starts the release again at main\'s next commit.');
   };
   await judge(exact, 'The release commit\'s own check');

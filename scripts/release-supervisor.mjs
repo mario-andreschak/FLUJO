@@ -170,8 +170,10 @@ function planFailedRun(actions, problems, v, owner, { now, mainSha, mainVersion,
     return;
   }
   if (canRerun) {
-    const why = owner.attempt > RELEASE_RERUNS ? `It was already rerun ${RELEASE_RERUNS === 1 ? 'once' : `${RELEASE_RERUNS} times`} and failed again`
-      : `It failed for a real reason, so a rerun would fail the same way: ${owner.failure?.summary ?? 'its failed jobs could not be read'}`;
+    const red = owner.failure?.summary ?? 'its failed jobs could not be read';
+    const why = owner.attempt > RELEASE_RERUNS ? `It was already rerun ${RELEASE_RERUNS === 1 ? 'once' : `${RELEASE_RERUNS} times`} and failed again: ${red}`
+      : owner.failure?.undecided ? `Why it failed could not be read, and nothing is rerun on a guess; the supervisor reads it again on its next run: ${red}`
+        : `It failed for a real reason, so a rerun would fail the same way: ${red}`;
     problems.push(`${what}. ${why}. It is not rerun: fix the cause on main, and the supervisor starts ${v.version} again at main's next commit, or rerun its failed jobs by hand.`);
     return;
   }
