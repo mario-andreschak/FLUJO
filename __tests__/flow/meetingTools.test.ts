@@ -165,10 +165,23 @@ describe('fixed meeting tool contract', () => {
     expect(((first[0].inputSchema.properties as Record<string, any>).action).enum)
       .toEqual(['silent', 'leave']);
     expect(((first[2].inputSchema.properties as Record<string, any>).kind).enum)
-      .toEqual(['finish', 'cancel', 'followup', 'commission-team']);
+      .toEqual(['finish', 'cancel', 'followup']);
     expect(((first[3].inputSchema.properties as Record<string, any>).choice).enum)
       .toEqual(['yes', 'no', 'abstain']);
     expect(first.every((tool) => tool.inputSchema.additionalProperties === false)).toBe(true);
+  });
+
+  it('offers a vote for a team only when the person switched that on for the meeting', async () => {
+    const offered = async (ultracode?: 'off' | 'on') => {
+      const state = participantState();
+      const prep = await new ProcessNode().prep({ ...state, meetingParticipant: { ...state.meetingParticipant!, ultracode } }, processParams());
+      return JSON.stringify(prep.availableTools?.find((tool) => tool.name === MEETING_PROPOSE_MOTION_TOOL_NAME));
+    };
+    expect(await offered()).not.toMatch(/team/i);
+    expect(await offered('off')).toBe(await offered());
+    const on = JSON.parse(await offered('on')) as ToolDefinition;
+    expect(on.description).toContain('Ultrateam');
+    expect((on.inputSchema.properties as Record<string, { enum?: string[] }>).kind.enum).toEqual(['finish', 'cancel', 'followup', 'commission-team']);
   });
 
   it('recognizes only the reserved meeting tool names', () => {
@@ -237,6 +250,23 @@ describe('meeting action normalization and live turn buffer', () => {
     expect(normalizeMeetingToolAction(MEETING_CAST_VOTE_TOOL_NAME, {
       motionId: 'm1', choice: 'maybe',
     })).toEqual({ error: 'meeting_cast_vote choice must be "yes", "no", or "abstain".' });
+  });
+
+  it('refuses a motion for a team when the person did not switch that on, and records nothing', async () => {
+    const motion = { kind: 'commission-team', proposal: 'Write the runbook' };
+    for (const ultracode of [undefined, 'off', 'on'] as const) {
+      const state = participantState();
+      state.meetingParticipant!.ultracode = ultracode;
+      liveStates.set('conv-1', state);
+      const outcome = await executeMeetingTool(MEETING_PROPOSE_MOTION_TOOL_NAME, motion, { conversationId: 'conv-1' });
+      if (ultracode === 'on') {
+        expect(outcome.success).toBe(true);
+        expect(state.meetingTurn?.actions).toEqual([{ type: 'propose-motion', ...motion }]);
+      } else {
+        expect(outcome).toMatchObject({ success: false, error: expect.stringContaining('did not switch that on') });
+        expect(state.meetingTurn?.actions).toEqual([]);
+      }
+    }
   });
 
   it('requires both a participant identity and an active turn', async () => {

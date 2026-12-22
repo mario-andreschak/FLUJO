@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { refusedMeetingAction } from '@/app/v1/meetings/_access';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { getMeeting, isPersonaScopedMeeting } from '@/backend/services/meetings/store';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -33,6 +34,8 @@ async function POST_handler(
     const event = await meetingEngine.messageParticipants(meetingId, content);
     return NextResponse.json({ event }, { status: 202 });
   } catch (error) {
+    const refused = refusedMeetingAction(error);
+    if (refused) return refused;
     const message = error instanceof Error ? error.message : 'Could not message meeting participants.';
     const status = /not found/i.test(message)
       ? 404

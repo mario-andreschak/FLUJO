@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { refusedMeetingAction } from '@/app/v1/meetings/_access';
+import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { meetingEngine } from '@/backend/execution/meeting';
 import {
   getMeeting,
   isPersonaScopedMeeting,
-  sanitizeMeetingForApi,
 } from '@/backend/services/meetings/store';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
@@ -40,8 +41,10 @@ async function POST_handler(
       ...(typeof body?.direction === 'string' ? { direction: body.direction } : {}),
       ...(typeof body?.autoResume === 'boolean' ? { autoResume: body.autoResume } : {}),
     });
-    return NextResponse.json({ meeting: sanitizeMeetingForApi(promoted) });
+    return NextResponse.json({ meeting: await meetingForApi(promoted) });
   } catch (error) {
+    const refused = refusedMeetingAction(error);
+    if (refused) return refused;
     const message = error instanceof Error ? error.message : 'Failed to promote consult to meeting.';
     const status = /not found/i.test(message) ? 404 : /wait for|add at least/i.test(message) ? 409 : 400;
     return NextResponse.json({ error: message }, { status });

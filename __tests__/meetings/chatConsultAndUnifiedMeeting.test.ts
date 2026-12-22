@@ -9,7 +9,6 @@ import type { StorageKey } from '@/shared/types/storage';
 import { makeLocalRequest } from '../utils/localRequest';
 
 const runFlowMock = jest.fn<Promise<FlowRunResult>, [FlowRunInput]>();
-const invokeFleetA2AMock = jest.fn();
 const invokeA2APeerMock = jest.fn();
 const getA2APeerMock = jest.fn();
 const getLinkMock = jest.fn();
@@ -22,17 +21,19 @@ jest.mock('@/backend/execution/flow/runFlow', () => ({
 
 jest.mock('@/backend/services/fleet/links', () => ({
   getLink: (...args: unknown[]) => getLinkMock(...args),
+  linkName: (link: { card: { name: string } }) => link.card.name,
 }));
 
 jest.mock('@/backend/services/a2a', () => {
   const actual = jest.requireActual('@/backend/services/a2a');
   return {
     ...actual,
-    invokeFleetA2A: (...args: unknown[]) => invokeFleetA2AMock(...args),
     invokeA2APeer: (...args: unknown[]) => invokeA2APeerMock(...args),
     getA2APeer: (...args: unknown[]) => getA2APeerMock(...args),
   };
 });
+
+const BUILD_BOX = 'm_remote12345678901234567890';
 
 describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and Meeting Ultrateams', () => {
   let tmpDir: string;
@@ -43,7 +44,6 @@ describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and 
     process.env.FLUJO_DATA_DIR = tmpDir;
     seenControlsModes.length = 0;
     runFlowMock.mockReset();
-    invokeFleetA2AMock.mockReset();
     invokeA2APeerMock.mockReset();
     getA2APeerMock.mockReset();
     getLinkMock.mockReset();
@@ -296,17 +296,17 @@ describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and 
     const { readMeetingEvents } = await import('@/backend/services/meetings/eventLog');
     const { getMeeting } = await import('@/backend/services/meetings/store');
 
-    invokeFleetA2AMock
-      .mockResolvedValueOnce({
-        answer: 'Remote Fleet Box round 1: GPU worker ready.',
-        contextId: 'fleet-remote-ctx-1',
-        state: 'completed',
-      })
-      .mockResolvedValueOnce({
-        answer: 'Remote Fleet Box round 2: agreed with External Auditor.',
-        contextId: 'fleet-remote-ctx-1',
-        state: 'completed',
-      });
+    const { modelService } = await import('@/backend/services/model');
+    await modelService.addModel({
+      id: `fleet:${BUILD_BOX}:0123456789ab`,
+      name: 'flow-builder',
+      displayName: 'builder · Remote Build Box',
+      provider: 'fleet',
+      adapter: 'fleet',
+      baseUrl: `http://127.0.0.1:4200/api/fleet/machines/${BUILD_BOX}/v1`,
+      fleet: { machineId: BUILD_BOX, offered: 'builder', callAs: 'flow-builder', kind: 'agent' },
+      ApiKey: 'relay-key',
+    });
 
     invokeA2APeerMock
       .mockResolvedValueOnce({
@@ -328,12 +328,7 @@ describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and 
         { name: 'Local Model', modelId: 'model-local-fast' },
         {
           name: 'Remote Build Agent',
-          fleet: {
-            machineId: 'm_remote12345678901234567890',
-            machineName: 'Remote Build Box',
-            target: 'flow-builder',
-            targetKind: 'agent',
-          },
+          modelId: 'builder · Remote Build Box',
         },
         {
           name: 'External Auditor',
@@ -352,12 +347,11 @@ describe('Unified Talk Second-Opinion Consults, Multi-Machine/A2A Meetings, and 
     expect(completed.status).toBe('completed');
     expect(completed.roundNumber).toBe(2);
 
-    // Verify remoteContextId persisted from Round 1 -> passed into Round 2!
-    expect(invokeFleetA2AMock).toHaveBeenNthCalledWith(
-      2,
-      'm_remote12345678901234567890',
-      expect.objectContaining({ contextId: 'fleet-remote-ctx-1' }),
-    );
+    expect(completed.participants.find((seat) => seat.name === 'Remote Build Agent')).toMatchObject({
+      modelId: `fleet:${BUILD_BOX}:0123456789ab`,
+      fleet: { machineId: BUILD_BOX, machineName: 'Remote Build Box', target: 'flow-builder', targetKind: 'agent' },
+    });
+    // The remote context of round 1 is passed into round 2.
     expect(invokeA2APeerMock).toHaveBeenNthCalledWith(
       2,
       'peer_auditor',

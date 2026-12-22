@@ -91,6 +91,8 @@ export interface UltrateamRecord {
   error?: string;
   /** Why the team is paused: by the person, or because the chat was stopped. */
   pausedBy?: 'person' | 'chat-stopped';
+  /** When it last went on after a pause; tells a team resumed after a Stop from one that Stop missed. */
+  resumedAt?: number;
   /** Messages to the chat that could not be delivered yet; the sweep tries again. */
   outbox?: TeamChatMessage[];
   /** The linked machine whose call started the team (#1894): its members' turns never get this machine's fleet tools. */

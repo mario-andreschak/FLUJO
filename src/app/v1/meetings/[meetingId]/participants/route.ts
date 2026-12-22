@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { participantsDenied, refusedMeetingAction } from '@/app/v1/meetings/_access';
+import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { meetingEngine } from '@/backend/execution/meeting';
 import {
   getMeeting,
   isPersonaScopedMeeting,
-  sanitizeMeetingForApi,
 } from '@/backend/services/meetings/store';
 import type { CreateMeetingParticipantInput } from '@/shared/types/meeting';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -29,15 +30,19 @@ async function POST_handler(
     return NextResponse.json({ error: 'Expected a participant JSON object.' }, { status: 400 });
   }
   const participant = jsonBody.value as CreateMeetingParticipantInput;
-  if (isPersonaScopedMeeting(stored) || 'personaId' in participant || 'fleet' in participant || 'a2a' in participant) {
+  if (isPersonaScopedMeeting(stored)) {
     const notLocal = assertLocalRequest(request, { strictLoopback: true });
     if (notLocal) return notLocal;
   }
+  const denied = await participantsDenied(request, participant);
+  if (denied) return denied;
 
   try {
     const updated = await meetingEngine.addParticipant(meetingId, participant);
-    return NextResponse.json({ meeting: sanitizeMeetingForApi(updated) }, { status: 201 });
+    return NextResponse.json({ meeting: await meetingForApi(updated) }, { status: 201 });
   } catch (error) {
+    const refused = refusedMeetingAction(error);
+    if (refused) return refused;
     const message = error instanceof Error ? error.message : 'Failed to add participant.';
     const status = /not found/i.test(message)
       ? 404

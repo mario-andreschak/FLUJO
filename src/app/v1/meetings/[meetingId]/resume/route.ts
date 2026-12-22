@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { refusedMeetingAction } from '@/app/v1/meetings/_access';
+import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { meetingEngine } from '@/backend/execution/meeting';
 import {
   getMeeting,
   isPersonaScopedMeeting,
-  sanitizeMeetingForApi,
 } from '@/backend/services/meetings/store';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -50,8 +51,10 @@ async function POST_handler(
         : undefined;
 
     const meeting = await meetingEngine.resume(meetingId, direction, { maxRounds, addRounds });
-    return NextResponse.json({ meeting: sanitizeMeetingForApi(meeting) });
+    return NextResponse.json({ meeting: await meetingForApi(meeting) });
   } catch (error) {
+    const refused = refusedMeetingAction(error);
+    if (refused) return refused;
     const message = error instanceof Error ? error.message : 'Failed to continue meeting.';
     const status = message.includes('not found')
       ? 404

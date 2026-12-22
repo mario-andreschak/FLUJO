@@ -1,5 +1,6 @@
 import type { UsageTotals } from './execution/events';
 import type { ModelMediaPart } from './model/media';
+import type { FleetRunInfo } from '../fleetModels';
 
 /** Persisted schema version for the first multi-agent meeting runtime. */
 export const MEETING_SCHEMA_VERSION = 1 as const;
@@ -35,9 +36,9 @@ export type MeetingParticipantStatus =
 export interface MeetingFleetParticipantTarget {
   machineId: string;
   machineName?: string;
+  /** The offer's `callAs` name on that machine. */
   target: string;
   targetKind: 'agent' | 'model';
-  remoteContextId?: string;
 }
 
 export interface MeetingA2AParticipantTarget {
@@ -45,6 +46,8 @@ export interface MeetingA2AParticipantTarget {
   peerName?: string;
   skillId?: string;
   remoteContextId?: string;
+  /** The peer's task that asked for more input; the next turn answers it. */
+  remoteTaskId?: string;
 }
 
 export interface MeetingChatOrigin {
@@ -62,9 +65,9 @@ export interface MeetingParticipant {
   flowId?: string;
   /** Trusted Persona target. Absence means intentionally Persona-less. */
   personaId?: string;
-  /** Direct local Model target (synthesized into an ephemeral flow snapshot per turn). */
+  /** The saved model that answers. For a model or agent of a linked machine: its Fleet model here. */
   modelId?: string;
-  /** Linked Fleet machine agent or model target. */
+  /** Where that Fleet model runs. */
   fleet?: MeetingFleetParticipantTarget;
   /** Registered A2A protocol peer target. */
   a2a?: MeetingA2AParticipantTarget;
@@ -182,6 +185,9 @@ export interface MeetingMotion {
   votes: MeetingVote[];
   createdAt: number;
   resolvedAt?: number;
+  /** The team an accepted `commission-team` motion started, or why it did not start. Neither: still to be started. */
+  teamId?: string;
+  teamError?: string;
 }
 
 export interface MeetingRecord {
@@ -197,6 +203,12 @@ export interface MeetingRecord {
   origin?: MeetingChatOrigin;
   /** Ultrateam ids commissioned into this meeting or consult. */
   teamIds?: string[];
+  /** Internal: the linked machine that started this meeting; all of its work stays that machine's work. */
+  startedByMachine?: string;
+  /** Internal: the linked machine whose call set the current run of this machine's own meeting going. */
+  runsForMachine?: string;
+  /** Internal: the last event whose answer is saved in the origin chat. */
+  mirroredSeq?: number;
   status: MeetingStatus;
   phase: MeetingPhase;
   parentMeetingId?: string;
@@ -224,7 +236,7 @@ export interface MeetingRecord {
 export interface CreateMeetingParticipantInput {
   id?: string;
   name: string;
-  /** Exactly one of flowId, personaId, modelId, fleet, or a2a is required. */
+  /** Exactly one of flowId, personaId, modelId, fleet, or a2a is required. `fleet` adds that machine's offer to the model list here. */
   flowId?: string;
   personaId?: string;
   modelId?: string;
@@ -418,6 +430,8 @@ export interface MeetingParticipantSpokeEvent extends MeetingParticipantEventBas
   turnId: string;
   content: string;
   media?: ModelMediaPart[];
+  /** Set when another machine of the fleet answered. */
+  fleetRun?: FleetRunInfo;
 }
 
 export interface MeetingParticipantSilentEvent extends MeetingParticipantEventBase {
@@ -435,11 +449,14 @@ export interface MeetingParticipantErrorEvent extends MeetingParticipantEventBas
   type: 'participant:error';
   turnId?: string;
   error: string;
+  fleetRun?: FleetRunInfo;
 }
 
 export interface MeetingPrivateMessageEvent extends MeetingEventBase {
   type: 'private-message';
   fromParticipantId: string;
+  /** Set when the participant's own Ultrateam wrote this, so the participant reads it too. */
+  fromTeamId?: string;
   toParticipantIds: string[];
   content: string;
   media?: ModelMediaPart[];
@@ -499,6 +516,8 @@ export interface MeetingBreakoutCompletedEvent extends MeetingEventBase {
   childMeetingId: string;
   childKind?: 'meeting' | 'ultrateam';
   teamId?: string;
+  /** The conversation of the team's lead, to open it. */
+  leadConversationId?: string;
   participantIds: string[];
   summary: string;
 }

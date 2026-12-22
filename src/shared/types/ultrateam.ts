@@ -77,7 +77,7 @@ export interface UltrateamViewMessage {
 
 export type UltrateamSink =
   | { kind: 'chat'; conversationId: string }
-  | { kind: 'meeting'; meetingId: string; requestedByParticipantId?: string };
+  | { kind: 'meeting'; meetingId: string; requestedByParticipantId?: string; motionId?: string };
 
 export interface UltrateamView {
   teamId: string;

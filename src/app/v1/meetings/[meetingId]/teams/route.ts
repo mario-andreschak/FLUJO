@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { refusedMeetingAction } from '@/app/v1/meetings/_access';
+import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { meetingEngine } from '@/backend/execution/meeting';
 import {
   getMeeting,
   isPersonaScopedMeeting,
-  sanitizeMeetingForApi,
 } from '@/backend/services/meetings/store';
 import { listMeetingUltrateams, viewUltrateam } from '@/backend/services/ultrateam';
 import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
@@ -55,8 +56,10 @@ async function POST_handler(
       meetingId,
       jsonBody.value as UltrateamStartRequest,
     );
-    return NextResponse.json({ teamId, meeting: sanitizeMeetingForApi(meeting) }, { status: 201 });
+    return NextResponse.json({ teamId, meeting: await meetingForApi(meeting) }, { status: 201 });
   } catch (error) {
+    const refused = refusedMeetingAction(error);
+    if (refused) return refused;
     const message = error instanceof Error ? error.message : 'Failed to commission Ultrateam.';
     const status = /not found|no such/i.test(message) ? 404 : /no ai|already/i.test(message) ? 409 : 400;
     return NextResponse.json({ error: message }, { status });

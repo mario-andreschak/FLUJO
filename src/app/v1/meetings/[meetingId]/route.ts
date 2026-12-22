@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import {
   getMeeting,
   isPersonaScopedMeeting,
-  sanitizeMeetingForApi,
   saveMeeting,
 } from '@/backend/services/meetings/store';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
@@ -86,7 +86,7 @@ async function GET_handler(
       if (notLocal) return notLocal;
     }
     return NextResponse.json({
-      meeting: sanitizeMeetingForApi(detail.meeting),
+      meeting: await meetingForApi(detail.meeting),
       events: detail.events,
     });
   } catch (error) {

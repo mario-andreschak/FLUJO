@@ -21,6 +21,7 @@ import { buildHandBackTools, isHandBackToolName, offersHandBackTools } from '../
 import { hasChosenTools, makesPicturesOrVideos, markToolsLeftOut } from '../mediaModelSteps';
 import { stepToolSetNames, toolSetToolsFor } from '../toolSets';
 import {
+  agentsMayStartTeams,
   appendMeetingConsultProtocol,
   appendMeetingParticipantProtocol,
   buildMeetingTools,
@@ -831,7 +832,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     ) {
       availableTools = [
         ...availableTools.filter((tool) => !isMeetingToolName(tool.name)),
-        ...buildMeetingTools(),
+        ...buildMeetingTools({ teams: agentsMayStartTeams(sharedState.meetingParticipant) }),
       ];
     }
     const leavesToolsOut = makesPicturesOrVideos(admission.model);

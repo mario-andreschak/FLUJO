@@ -69,10 +69,22 @@ export function isMeetingToolName(name: string): name is MeetingToolName {
 }
 
 /**
+ * Agents may start an Ultrateam only when the person switched that on for the meeting, as in a chat. The person's own
+ * ways to start one do not depend on it.
+ */
+export function agentsMayStartTeams(meeting: { ultracode?: 'off' | 'on' } | undefined): boolean {
+  return meeting?.ultracode === 'on';
+}
+
+export const TEAMS_NOT_SWITCHED_ON =
+  'The agents of this meeting cannot start an Ultrateam, because the person did not switch that on for it. The person can start one with "Commission Ultrateam".';
+
+/**
  * Fixed tool definitions. Returning fresh objects prevents a caller from
  * mutating the module-level contract, while JSON output remains byte-identical.
+ * A motion for a team is part of them only when `teams` is switched on.
  */
-export function buildMeetingTools(): ToolDefinition[] {
+export function buildMeetingTools({ teams = false }: { teams?: boolean } = {}): ToolDefinition[] {
   return [
     {
       name: MEETING_CONTROL_TOOL_NAME,
@@ -123,13 +135,13 @@ export function buildMeetingTools(): ToolDefinition[] {
     {
       name: MEETING_PROPOSE_MOTION_TOOL_NAME,
       description:
-        'Propose a structured meeting motion: finish the meeting, cancel it, create a follow-up, or commission an Ultrateam. The coordinator decides when and how participants vote.',
+        `Propose a structured meeting motion: finish the meeting, cancel it, ${teams ? 'create a follow-up, or commission an Ultrateam' : 'or create a follow-up'}. The coordinator decides when and how participants vote.`,
       inputSchema: {
         type: 'object',
         properties: {
           kind: {
             type: 'string',
-            enum: ['finish', 'cancel', 'followup', 'commission-team'],
+            enum: ['finish', 'cancel', 'followup', ...(teams ? ['commission-team'] : [])],
             description: 'The kind of motion to open.',
           },
           proposal: {
@@ -210,6 +222,7 @@ interface LiveMeetingState {
   meetingParticipant?: {
     meetingId: string;
     participantId: string;
+    ultracode?: 'off' | 'on';
   };
   meetingTurn?: {
     actions: MeetingToolAction[];
@@ -332,7 +345,7 @@ export function normalizeMeetingToolAction(
       && rawArgs.kind !== 'followup'
       && rawArgs.kind !== 'commission-team'
     ) {
-      return { error: 'meeting_propose_motion kind must be "finish", "cancel", "followup", or "commission-team".' };
+      return { error: 'meeting_propose_motion kind must be "finish", "cancel", or "followup".' };
     }
     const proposal = optionalString(rawArgs.proposal, 'proposal');
     if ('error' in proposal) return proposal;
@@ -435,6 +448,10 @@ export async function executeMeetingTool(
 
   const normalized = normalizeMeetingToolAction(name, args);
   if ('error' in normalized) return { success: false, error: normalized.error };
+  const { action } = normalized;
+  if (action.type === 'propose-motion' && action.kind === 'commission-team' && !agentsMayStartTeams(state.meetingParticipant)) {
+    return { success: false, error: TEAMS_NOT_SWITCHED_ON };
+  }
 
   state.meetingTurn.actions.push(normalized.action);
   log.debug('Recorded meeting action', {

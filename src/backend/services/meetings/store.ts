@@ -39,6 +39,10 @@ const log = createLogger('backend/services/meetings/store');
 export const MEETINGS_COLLECTION = 'meetings';
 export const MIN_MEETING_PARTICIPANTS = 2;
 export const MAX_MEETING_PARTICIPANTS = 16;
+/** The longest question and message id a second opinion takes; its route checks them with the same numbers. */
+export const MEETING_ORIGIN_LIMITS = { upToMessageId: 256, ask: 12_000 } as const;
+/** The longest id an outside A2A agent may give its conversation or task. */
+export const A2A_REMOTE_ID_LIMIT = 256;
 
 function requireNonEmpty(value: unknown, label: string, maxLength: number): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
@@ -120,9 +124,6 @@ function normalizeFleetTarget(
     target,
     targetKind: fleet.targetKind,
     ...(fleet.machineName ? { machineName: requireNonEmpty(fleet.machineName, `${label}.machineName`, 120) } : {}),
-    ...(fleet.remoteContextId
-      ? { remoteContextId: requireNonEmpty(fleet.remoteContextId, `${label}.remoteContextId`, 256) }
-      : {}),
   };
 }
 
@@ -137,8 +138,9 @@ function normalizeA2ATarget(
     ...(a2a.peerName ? { peerName: requireNonEmpty(a2a.peerName, `${label}.peerName`, 120) } : {}),
     ...(a2a.skillId ? { skillId: requireNonEmpty(a2a.skillId, `${label}.skillId`, 256) } : {}),
     ...(a2a.remoteContextId
-      ? { remoteContextId: requireNonEmpty(a2a.remoteContextId, `${label}.remoteContextId`, 256) }
+      ? { remoteContextId: requireNonEmpty(a2a.remoteContextId, `${label}.remoteContextId`, A2A_REMOTE_ID_LIMIT) }
       : {}),
+    ...(a2a.remoteTaskId ? { remoteTaskId: requireNonEmpty(a2a.remoteTaskId, `${label}.remoteTaskId`, A2A_REMOTE_ID_LIMIT) } : {}),
   };
 }
 
@@ -148,9 +150,9 @@ function normalizeOrigin(origin: MeetingChatOrigin | undefined): MeetingChatOrig
   return {
     conversationId: requireSafeId(origin.conversationId, 'origin.conversationId'),
     ...(origin.upToMessageId
-      ? { upToMessageId: requireNonEmpty(origin.upToMessageId, 'origin.upToMessageId', 160) }
+      ? { upToMessageId: requireNonEmpty(origin.upToMessageId, 'origin.upToMessageId', MEETING_ORIGIN_LIMITS.upToMessageId) }
       : {}),
-    ...(origin.ask ? { ask: requireNonEmpty(origin.ask, 'origin.ask', 4_000) } : {}),
+    ...(origin.ask ? { ask: requireNonEmpty(origin.ask, 'origin.ask', MEETING_ORIGIN_LIMITS.ask) } : {}),
   };
 }
 
@@ -358,8 +360,7 @@ function assertMeetingRecord(record: MeetingRecord): void {
     const targetCount =
       Number(hasFlow)
       + Number(hasPersona)
-      + Number(hasModel)
-      + Number(hasFleet)
+      + Number(hasModel || hasFleet)
       + Number(hasA2A)
       + Number(hasArchivedPersona);
     if (targetCount !== 1) {
@@ -623,16 +624,28 @@ export function sanitizeMeetingForApi(meeting: MeetingRecord): MeetingRecord {
   const {
     personaReservationGeneration: _generation,
     personaReservationIntent: _intent,
+    startedByMachine: _startedByMachine,
+    runsForMachine: _runsForMachine,
+    mirroredSeq: _mirroredSeq,
     ...visible
   } = meeting;
   return structuredClone(visible) as MeetingRecord;
 }
 
+/** What the coordinator adds to a request: who started the meeting, and each seat's saved model (by seat order). */
+export interface MeetingAdmission {
+  startedByMachine?: string;
+  participantModels?: ReadonlyArray<Pick<MeetingParticipant, 'modelId' | 'fleet'> | undefined>;
+}
+
 export async function createMeeting(
   input: CreateMeetingInput,
   personaBehaviorRevisionPins: ReadonlyMap<string, string> = new Map(),
+  admission: MeetingAdmission = {},
 ): Promise<MeetingRecord> {
   const record = createMeetingRecord(input);
+  if (admission.startedByMachine) record.startedByMachine = admission.startedByMachine;
+  record.participants.forEach((participant, index) => Object.assign(participant, admission.participantModels?.[index]));
   const pinnedPersonaIds = new Set<string>();
   for (const participant of record.participants) {
     if (!participant.personaId) continue;
@@ -653,6 +666,11 @@ export async function createMeeting(
   if (existing) throw new Error(`Meeting already exists: ${record.id}`);
   await saveCollectionItem(MEETINGS_COLLECTION, record.id, record);
   return record;
+}
+
+/** True only when the meeting was deleted, not when its saved copy cannot be read. */
+export async function isMeetingGone(meetingId: string): Promise<boolean> {
+  return await loadCollectionItem<MeetingRecord | null>(MEETINGS_COLLECTION, meetingId, null) === null;
 }
 
 export async function getMeeting(meetingId: string): Promise<MeetingRecord | null> {

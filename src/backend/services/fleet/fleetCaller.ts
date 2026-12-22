@@ -36,6 +36,9 @@ export function toolTimeoutFor(toolName: string, config: MCPServerConfig | null 
 /** FLUJO tools that set up runs which start later, outside the work that planned them. */
 export const PLANNING_TOOL_NAMES = ['create_planned_execution', 'update_planned_execution', 'run_planned_execution'] as const;
 
+/** Tools that reach outside A2A agents using this machine's saved peers and bearer tokens. */
+export const A2A_TOOL_NAMES = ['a2a_agents', 'a2a_invoke'] as const;
+
 /** The header with which a call FLUJO makes to itself says which linked machine's work it does. */
 export const FLEET_CALLER_HEADER = 'x-flujo-fleet-caller';
 
@@ -72,6 +75,10 @@ export function fleetToolRefusal(toolName: string, config: MCPServerConfig | nul
   if ((FLEET_TOOL_NAMES as readonly string[]).includes(toolName)) {
     return `${toolName} is off here: the linked machine ${peer} started this work, and only the person on this machine `
       + 'can reach its other machines. Ask the person to do it on this machine\'s Fleet page.';
+  }
+  if ((A2A_TOOL_NAMES as readonly string[]).includes(toolName)) {
+    return `${toolName} is off here: the linked machine ${peer} started this work, and only the person on this machine `
+      + 'can reach its outside A2A agents. Ask the person to do it on this machine.';
   }
   if ((PLANNING_TOOL_NAMES as readonly string[]).includes(toolName)) {
     return `${toolName} is off here: the linked machine ${peer} started this work, and a planned run starts later as `

@@ -57,7 +57,7 @@ describe('POST /v1/meetings Persona targeting', () => {
     jest.clearAllMocks();
     assertUnlockedMock.mockResolvedValue(null);
     assertLocalRequestMock.mockReturnValue(null);
-    createMeetingMock.mockResolvedValue({ id: 'meeting_1', status: 'draft' });
+    createMeetingMock.mockResolvedValue({ id: 'meeting_1', status: 'draft', participants: [] });
     listMeetingsMock.mockResolvedValue([]);
   });
 
