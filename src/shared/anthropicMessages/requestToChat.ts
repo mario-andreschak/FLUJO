@@ -20,7 +20,6 @@ export interface TranslatedMessagesRequest {
     tools?: ChatFunctionTool[];
   };
   bindings: ToolBindings;
-  exposesClientTools: boolean;
   ignoredTools: string[];
 }
 
@@ -283,7 +282,6 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
       ...(converted.tools.length > 0 ? { tools: converted.tools } : {}),
     },
     bindings,
-    exposesClientTools: true,
     ignoredTools: converted.ignored,
   };
 }

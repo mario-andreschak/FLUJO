@@ -27,7 +27,6 @@ export class MessagesStreamBuilder implements SseBuilder {
   constructor(
     private readonly model: string,
     private readonly bindings: ToolBindings,
-    private readonly exposeToolCalls: boolean,
   ) {}
 
   get isTerminal(): boolean {
@@ -52,7 +51,7 @@ export class MessagesStreamBuilder implements SseBuilder {
     const choice = chunk.choices?.[0];
     const content = choice?.delta?.content;
     if (typeof content === 'string' && content.length > 0) this.appendText(content, events);
-    if (this.exposeToolCalls) for (const part of choice?.delta?.tool_calls ?? []) this.appendToolPart(part, events);
+    for (const part of choice?.delta?.tool_calls ?? []) this.appendToolPart(part, events);
     if (choice?.finish_reason) this.finishReason ??= choice.finish_reason;
     return events;
   }

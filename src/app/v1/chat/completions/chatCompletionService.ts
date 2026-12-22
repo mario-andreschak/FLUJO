@@ -245,10 +245,11 @@ async function processChatCompletionInternal(
   }
 
   // --- Success (Final, Tool Call, Stay, or Awaiting Approval) ---
+  // An app whose tools the run offers gets only its own calls (callerToolRuns.ts), never FLUJO's (#1975).
   const responseMessage: OpenAI.ChatCompletionAssistantMessageParam & { media?: ModelMediaPart[] } = {
     role: 'assistant',
     content: result.outputText,
-    tool_calls: result.toolCalls,
+    tool_calls: options.callerTools ? undefined : result.toolCalls,
   };
   let latestAssistantMedia: ModelMediaPart[] | undefined;
   let latestModelUsage: FlujoChatMessage['usage'];
