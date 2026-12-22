@@ -747,8 +747,9 @@
       "number": 507,
       "rule": "js/remote-property-injection",
       "location": "src/backend/services/fleet/listener.ts",
+      "flagged": "answer.statusCode ?? 502",
       "decision": "false-positive",
-      "reason": "The Fleet listener hands a caller the answer FLUJO's own fleet route gave on 127.0.0.1, headers included; the rpc route's answers must keep their headers, so they cannot be cut to a fixed list. No header name is written into an object here: answerHeaders keeps only RFC 9110 token names that no object inherits (no __proto__ or constructor) and passes them to writeHead as a flat name and value list, which Node stores in a prototype-less record. PR #1989 said this alert was fixed; the scan of main (38e4131c, 64aa81b0) still reports the same line, so it gets this written reason instead and stays open on GitHub. Checked on 64aa81b0: 37 crafted requests to a running listener reached no other host, and tests cover a __proto__ and a constructor header (__tests__/fleet/fleetListener.test.ts).",
+      "reason": "The flagged expression (line 228, columns 24-48 on a9f939b9; line 199 before #1989, same fingerprint) is answer.statusCode ?? 502: the status code of the answer FLUJO's own fleet route gave on 127.0.0.1, passed as the first argument of writeHead, which the rule takes for a header name. It is a number Node read from that answer, and writeHead accepts only 100 to 999, so it never names a header or a property. #1989 fixed the two real property writes in the header code, not this argument. Since #1995 the header names that leave through the listener come from the fixed list PROTOCOL_ANSWER_HEADERS in wire.ts.",
       "reviewed": "2026-12-22",
       "revisitBy": "2027-06-20"
     }

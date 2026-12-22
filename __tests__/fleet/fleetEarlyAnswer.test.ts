@@ -6,10 +6,10 @@
 
 import { FleetError } from '@/backend/services/fleet/errors';
 import {
-  AnswerLost, EarlyRefusal, earlyAnswer, FRAMED_MARK, openEarlyAnswer, STILL_WORKING_MS,
+  AnswerLost, EarlyRefusal, earlyAnswer, openEarlyAnswer, STILL_WORKING_MS,
 } from '@/backend/services/fleet/earlyAnswer';
 import { neverDelivered } from '@/backend/services/fleet/inbox';
-import { RPC_MARK } from '@/backend/services/fleet/wire';
+import { FRAMED_MARK, RPC_MARK } from '@/backend/services/fleet/wire';
 
 function deferred<T>(): { promise: Promise<T>; resolve(value: T): void; reject(error: unknown): void } {
   let resolve: (value: T) => void = () => undefined;

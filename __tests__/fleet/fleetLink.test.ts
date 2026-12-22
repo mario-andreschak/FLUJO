@@ -24,7 +24,9 @@ import { reconsiderInboxes, setRuntimeTransportForTests, stopFleetRuntime } from
 import { assertRelayToken, withNewRelayToken } from '@/backend/services/fleet/relayTokens';
 import { noteAddressFailed } from '@/backend/services/fleet/routes';
 import { forgetFleetNonces, signFleetRequest } from '@/backend/services/fleet/signing';
-import { CARD_PATH, INBOX_PATH, PAIR_PATH, PROBLEM_MARK, REPLY_PATH, RPC_PATH, UNDELIVERED_MARK, UNLINK_PATH } from '@/backend/services/fleet/wire';
+import {
+  CARD_PATH, INBOX_PATH, PAIR_PATH, PROBLEM_MARK, PROTOCOL_ANSWER_HEADERS, REPLY_PATH, RPC_PATH, UNDELIVERED_MARK, UNLINK_PATH,
+} from '@/backend/services/fleet/wire';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
 import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
@@ -48,7 +50,21 @@ function notFound(origin: string): never {
   throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(`getaddrinfo ENOTFOUND ${origin}`), { code: 'ENOTFOUND' }) });
 }
 
+/**
+ * Headers a protocol route answered with that the home-network door and the tunnels would not pass on
+ * (`PROTOCOL_ANSWER_HEADERS`, listener.ts): a protocol header missing from that list works here and fails there.
+ */
+const headersTheDoorDrops: string[] = [];
+
 async function protocolRoute(request: Request): Promise<Response> {
+  const answer = await routeProtocol(request);
+  answer.headers.forEach((_value, name) => {
+    if (!PROTOCOL_ANSWER_HEADERS.includes(name)) headersTheDoorDrops.push(`${new URL(request.url).pathname}: ${name}`);
+  });
+  return answer;
+}
+
+async function routeProtocol(request: Request): Promise<Response> {
   switch (new URL(request.url).pathname) {
     case CARD_PATH: return handleCard(request);
     case PAIR_PATH: return handlePair(request);
@@ -162,6 +178,10 @@ afterAll(async () => {
 });
 
 beforeEach(() => forgetFleetNonces());
+
+afterEach(() => {
+  expect(headersTheDoorDrops.splice(0)).toEqual([]);
+});
 
 describe('pairing', () => {
   it('links two machines with an invite; both keep the other card and the scopes', async () => {
