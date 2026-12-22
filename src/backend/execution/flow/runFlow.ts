@@ -1215,9 +1215,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
               log.info(`[flujo=false] Tool call action received for conv ${effectiveConvId}. Checking tool types.`);
               const { internal: internalTools, external: externalTools } = splitCallerToolCalls(ordinaryToolCalls, sharedState);
 
-              const heldInternalCalls = approvalForBatch(sharedState)
-                ? internalTools
-                : internalTools.filter((call) => stepRequiresApproval(sharedState, call));
+              const heldInternalCalls = approvalForBatch(sharedState) ? internalTools : internalTools.filter((call) => stepRequiresApproval(sharedState, call));
               if (heldInternalCalls.length > 0) {
                 await holdForApproval(heldInternalCalls, internalTools);
                 break;
