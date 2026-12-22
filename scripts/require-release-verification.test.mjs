@@ -208,6 +208,17 @@ test('a check that failed for a real reason is never rerun, and the refusal name
   assert.deepEqual(gh.calls.reruns, []);
 });
 
+test('a check whose log could not be read is not rerun on a guess, and not called a real failure either', async () => {
+  const gh = flakyMain([failed(1), running(2), passed(2)]);
+  await assert.rejects(requireSuccessfulVerification({ revision, workflowId, maxAttempts: 2, ...gh, readFailure: async () => ({ glitch: false, undecided: true, summary: 'test (its log could not be read: HTTP 502)', jobs: [] }) }),
+    (error) => !(error instanceof MainIsRedError) && /^Exact-commit verification 100 concluded failure, and why it failed could not be read, so it was not rerun on a guess \(test \(its log could not be read: HTTP 502\)\); publication refused\.$/.test(error.message));
+  assert.deepEqual(gh.calls.reruns, []);
+  const states = [{ status: 'in_progress' }, { status: 'completed' }];
+  await watchUntilDoneOrRed({ runId: 100, deadline: Infinity, wait: async () => {}, readRun: async () => states.shift(), readJobs: async () => [{ id: 1, conclusion: 'failure' }],
+    readFailure: async () => ({ glitch: false, undecided: true, jobs: [{ name: 'test', glitch: false, telling: [] }] }) });
+  assert.equal(states.length, 0, 'the watch goes on to the end of the run, where the gate reads the log again');
+});
+
 test('a refusal while watching ends the gate at once, even when it may rerun (#1823)', async () => {
   const gh = flakyMain([running(1), passed(1)]);
   await assert.rejects(requireSuccessfulVerification({ revision, workflowId, maxAttempts: 2, ...gh,

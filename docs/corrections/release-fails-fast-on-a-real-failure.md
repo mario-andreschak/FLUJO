@@ -6,8 +6,8 @@ until it "concluded failure after 11 attempts", the release supervisor ran
 about 150 times in 27 hours, and two release runs started 20 seconds apart.
 
 - A failed check is rerun at most once, and only when every failed job shows a
-  passing glitch (runner, machine, network). A red test, a build error or a log
-  that cannot be read is real and is never rerun.
+  passing glitch (runner, machine, network). A red test or a build error is real
+  and is never rerun, and neither is a job whose log cannot be read.
 - A release run that finds another run of its version already going cancels
   itself in its first job, before any work, and the supervisor counts it as no
   run.

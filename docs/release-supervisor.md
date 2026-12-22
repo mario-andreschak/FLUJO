@@ -60,7 +60,8 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 | The newest run started at a commit other than the one in its title (#1616) | Start the run at main's head at once. |
 | The run is still going | Wait. |
 | The run failed on its first attempt, and every failed job shows a passing glitch: the runner went away, GitHub had no machine, or the network failed (`scripts/release-failure.mjs`) | Rerun its failed jobs once, at once. |
-| The run failed for a real reason (a red test, a build error, anything not a passing glitch, or a log that cannot be read), or failed again after its one rerun | Do not rerun: the same step fails with the same error however often it runs (#1823). Open or update the release issue with what is red, by job, step and test. |
+| The run failed for a real reason (a red test, a build error, anything not a passing glitch), or failed again after its one rerun | Do not rerun: the same step fails with the same error however often it runs (#1823). Open or update the release issue with what is red, by job, step and test. |
+| The log of a failed job cannot be read, and no other job failed for a real reason | Do not rerun on a guess. Open the release issue, which says that the log could not be read and why, and read it again on the next run. |
 | The run failed without being rerun, nothing of the version was ever published, and main has moved on to a commit that still contains it with the same version | Start the run at main's new head, which may carry a fix. Once any run started publishing, that run owns the version, even while npm still hides the upload. |
 | GitHub refused the run's tag (its last step says "GitHub refused to create the release tag") and there is still no tag | Do not rerun: it would be refused again. Open the release issue with the one `gh api … git/refs` command to run. Once the tag exists, rerun the failed last step, which finishes from it (#1683). |
 | A person cancelled the run | Do not restart it; say so in the issue. A run stopped by its own time limit counts as failed, but once any of its jobs says "The run was canceled by @…", a person stopped it, even if another job hit its time limit first. |
@@ -73,6 +74,24 @@ It never acts on two runs of one version. After each rerun it waits until GitHub
 | Everything is done: tag, image, installer, signed inventory, full checks | Close the issue. If any of these needed a rerun, note it once in the `release-flaky` issue with the failed job names, because a check that passes on a second try may hide a real race. A job GitHub found no machine for (it ended "cancelled" with no machine and no steps, and GitHub says it was "not acquired by Runner") ran no FLUJO code: it is listed apart as "GitHub had no machine free", never as a possible race, and the `verification` job of the full check that failed only because of it is left out (#1697). |
 | A newer version is tagged and nothing of this one reached npm | Close its issue as superseded. |
 | A newer version is complete (npm, tag, image, installer, signed inventory and full checks green, and a release evidence run that passed after its release run), and this older tagged one is not | It is superseded: a tag always runs its own code, so a check that failed on a bug fixed later can never pass. Close its issue with a note that names the newer version and links its runs, stop rerunning its checks, and leave the release evidence issue to the newer version's evidence. Its note about checks that needed a rerun is still written. A later evidence run of the newer version that fails does not undo this. A version without its tag is never superseded this way: it is still finished. While no newer version is complete, its issue stays open (#1695). |
+
+How bad luck is told from a real failure, here and in the last step of the release run, which follows the image
+and the installer:
+
+- **Only the step that failed first says why.** Its part of the log is cut out by the step's start and end time, and
+  in it the 60 lines up to the last error count. What an earlier step got past, and what later steps and the cleanup
+  ran into, does not count. A failed test anywhere in that step makes the failure real, whatever else went wrong.
+- **Trouble the step got past does not count either**: a line that says something is tried again, or a warning.
+- **A script that waited or tried again as long as it could says so** ("trouble that usually passes"). Its own list of
+  passing trouble then decides, so the list that repeats a call and the one that reruns a job cannot disagree.
+- **What the release says about another run is never read as its own trouble.** When it says that a run failed for a
+  real reason, or failed again after its rerun, that is final.
+- **GitHub's notes on a job count only when they say that the machine was lost**, and only if the step had not already
+  failed by itself.
+- **A job stopped by its time limit is a failed job.** The issue names the step it hung in.
+- **When the last step of the release run cannot read why the image or installer failed**, that run is not rerun. If the
+  reason is a GitHub outage, the last step itself met passing trouble, so the supervisor reruns that step once. It then
+  reads the log again and decides.
 
 The release issue is titled "Release X needs attention", carries the `release-attention` label, and is
 assigned to the owner so GitHub notifies them. It gets a new comment only when what is wrong changes.

@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { stripVTControlCharacters } from 'node:util';
 
 const LOGIN = /HTTP 401|Bad credentials|Requires authentication|gh auth login|GH_TOKEN environment variable/i;
 // gh is a Go program, so besides HTTP statuses it reports Go network errors, not Node error codes.
@@ -13,7 +14,10 @@ const STUBBORN_WATCH_FAILURES = 3;
 
 const details = (error) => [error?.message, error?.stderr?.toString(), error?.code].filter(Boolean).join('\n');
 
-export const reasonOf = (error) => (error?.stderr?.toString().trim() || error?.message || String(error))
+/** GitHub's links to stored logs carry a signature behind the "?" that lets anyone open them, so it never goes into a log or an issue. */
+export const withoutLinkSignatures = (text) => text.replace(/(https?:\/\/[^\s?"'<>]+)\?[^\s"'<>)]*/g, '$1');
+
+export const reasonOf = (error) => withoutLinkSignatures(error?.stderr?.toString().trim() || error?.message || String(error))
   .replace(/\s+/g, ' ').slice(0, 300);
 
 export const isLoginError = (error) => LOGIN.test(details(error));
@@ -21,6 +25,21 @@ export const isLoginError = (error) => LOGIN.test(details(error));
 export const isTransientGitHubError = (error) => !isLoginError(error) && TRANSIENT.test(details(error));
 
 export class GitHubLoginError extends Error {}
+
+/**
+ * What a release script adds when it gave up on trouble it had waited out as long as it could. The release reads these
+ * words back from the job's log (release-failure.mjs), so the list that decided to wait also decides that a rerun can help.
+ */
+export const USUALLY_PASSES = 'trouble that usually passes';
+const gaveUp = (error) => {
+  if (error instanceof Error && !error.message.includes(USUALLY_PASSES)) error.message += `\nThis is ${USUALLY_PASSES}.`;
+  return error;
+};
+/** The reason of an error in one line, with those words when GitHub was only briefly unavailable. */
+export const reasonAndOutlook = (error) => {
+  const reason = reasonOf(error);
+  return isTransientGitHubError(error) && !reason.includes(USUALLY_PASSES) ? `${reason} (${USUALLY_PASSES})` : reason;
+};
 
 // Reads from GitHub survive brief server errors, timeouts and dropped connections (#1624).
 export async function readGitHub(read, { what, wait = sleep, now = Date.now, budgetMs = 10 * 60_000, deadline = Infinity } = {}) {
@@ -33,10 +52,27 @@ export async function readGitHub(read, { what, wait = sleep, now = Date.now, bud
         throw new GitHubLoginError(`GitHub refused the login while ${what} (${reasonOf(error)}). Sign in again with gh auth login, or give the job a valid GH_TOKEN.`);
       }
       const delay = Math.min(60_000, 2_000 * 2 ** attempt);
-      if (!isTransientGitHubError(error) || now() + delay > stopAt) throw error;
+      if (!isTransientGitHubError(error)) throw error;
+      if (now() + delay > stopAt) throw gaveUp(error);
       console.warn(`GitHub was briefly unavailable while ${what} (${reasonOf(error)}); trying again in ${delay / 1000}s.`);
       await wait(delay);
     }
+  }
+}
+
+const ASKS_FOR_ESCAPES_OPTION = /--allow-escape-sequences/;
+
+/**
+ * A job's log as plain text, without colour codes. Newer gh versions refuse a log with colour codes unless told to
+ * print it, and older ones do not know that option, so it is given only when gh asks for it.
+ */
+export async function readJobLog({ run, repository, jobId, what = `reading the log of job ${jobId}`, wait, now }) {
+  const read = (...options) => readGitHub(() => run('gh', ['api', `repos/${repository}/actions/jobs/${jobId}/logs`, ...options]), { what, wait, now });
+  try {
+    return stripVTControlCharacters(await read());
+  } catch (error) {
+    if (!ASKS_FOR_ESCAPES_OPTION.test(details(error))) throw error;
+    return stripVTControlCharacters(await read('--allow-escape-sequences'));
   }
 }
 
@@ -45,6 +81,8 @@ const TIME_LIMIT = /exceeded the maximum execution time/i;
 const CANCELLED_BY_PERSON = /The run was cancell?ed by @/i;
 const MAX_RUN_ATTEMPTS = 50;
 const RERUN_START_MS = 10 * 60_000;
+/** Whether GitHub cancelled a job because it reached its time limit, by the notes it left on the job. */
+export const ranOutOfTime = (job, notes) => job.started_at !== job.completed_at && notes.some((note) => TIME_LIMIT.test(note));
 const plural = (count) => `${count} attempt${count === 1 ? '' : 's'}`;
 
 /**
@@ -56,7 +94,7 @@ export function hitTimeLimit({ run, repository, runId, attempt, jobs = JSON.pars
   for (const job of jobs.filter((entry) => entry.conclusion === 'cancelled')) {
     const messages = JSON.parse(run('gh', ['api', `repos/${repository}/check-runs/${job.id}/annotations?per_page=100`])).map(({ message }) => message ?? '');
     if (messages.some((message) => CANCELLED_BY_PERSON.test(message))) return false;
-    if (job.started_at !== job.completed_at && messages.some((message) => TIME_LIMIT.test(message))) limited = true;
+    if (ranOutOfTime(job, messages)) limited = true;
   }
   return limited;
 }
@@ -64,7 +102,7 @@ export function hitTimeLimit({ run, repository, runId, attempt, jobs = JSON.pars
 const FAILED_JOB = ['failure', 'timed_out', 'cancelled'];
 // GitHub's own words when it gave up finding a hosted machine for a job (#1697). Its "capacity constraints" notice is
 // on every Mac job, also on those that ran, so it says nothing about why one was cancelled.
-const NO_MACHINE = /not acquired by Runner/i;
+export const NO_MACHINE = /not acquired by Runner/i;
 // A job that only reports on the others, and the step in which it fails when one of them did not run.
 const SUMMARY_JOBS = Object.freeze({ 'verify-full.yml': { name: 'verification', step: 'Refuse missing, skipped, cancelled or failed prerequisites' } });
 const neverStarted = (job) => job.conclusion === 'cancelled' && !job.runner_name && !(job.steps?.length);
@@ -73,13 +111,16 @@ const failedOnlyIn = (job, step) => {
   return failedSteps.length > 0 && failedSteps.every((entry) => entry.name === step);
 };
 
+/** Whether a job only says that another job of its run did not pass. */
+export const onlyReports = (job) => Object.values(SUMMARY_JOBS).some(({ name, step }) => job.name === name && failedOnlyIn(job, step));
+
 /** The names of the jobs that failed, ran out of time or were cancelled. */
 export const failedJobNames = (jobs) => jobs.filter((job) => FAILED_JOB.includes(job.conclusion)).map((job) => job.name);
 
 /** Every job of one attempt of a run, also those it took over from the attempt before. */
-export const attemptJobs = async ({ run, repository, runId, attempt, wait }) => (await readGitHub(
+export const attemptJobs = async ({ run, repository, runId, attempt, wait, now }) => (await readGitHub(
   () => JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`])),
-  { what: `reading the jobs of run ${runId}`, wait })).jobs ?? [];
+  { what: `reading the jobs of run ${runId}`, wait, now })).jobs ?? [];
 
 /**
  * What failed in one attempt: the jobs that ran and failed, and apart from them the jobs that never got a machine
@@ -107,14 +148,15 @@ export async function attemptFailures({ run, repository, runId, attempt, workflo
 /**
  * Polls a run until it succeeds, rerunning its failed jobs up to `reruns` times. Polling instead of
  * gh run watch keeps the event loop free, so several runs can be followed at once (#1660). A run a
- * person cancelled is never rerun, and `whyNotRerun(state)` may refuse a rerun with its reason.
+ * person cancelled is never rerun, and `whyNotRerun(state)` may refuse a rerun with its reason. It is also asked once no
+ * rerun is left, so that the error can say what is red.
  */
 export async function followRunToSuccess({ run, repository, runId, label = `Run ${runId}`, deadline, reruns = 0, whyNotRerun = async () => null,
   wait = sleep, now = Date.now, pause = 60_000, log = console.log }) {
   const url = `https://github.com/${repository}/actions/runs/${runId}`;
   const tooLate = (why) => new Error(`${label} did not finish in time: ${url}${why ? ` Last GitHub error: ${why}` : ''}`);
   const read = (what, action) => readGitHub(action, { what, wait, now, deadline, budgetMs: Infinity }).catch((error) => {
-    throw isTransientGitHubError(error) ? tooLate(reasonOf(error)) : error;
+    throw isTransientGitHubError(error) ? tooLate(reasonAndOutlook(error)) : error;
   });
   const readRun = () => read(`reading ${label}`, () => JSON.parse(run('gh', ['api', `repos/${repository}/actions/runs/${runId}`])));
   let rerunsLeft = reruns;
@@ -130,7 +172,7 @@ export async function followRunToSuccess({ run, repository, runId, label = `Run 
     if (state?.status === 'completed' && !waitingForRerun) {
       if (state.conclusion === 'success') return { attempts: attempt };
       const ended = `${label} concluded ${state.conclusion} after ${plural(attempt)}: ${url}`;
-      if (rerunsLeft <= 0 || !RERUN_CONCLUSIONS.includes(state.conclusion)) throw new Error(ended);
+      if (!RERUN_CONCLUSIONS.includes(state.conclusion)) throw new Error(ended);
       let refusal;
       try {
         refusal = attempt >= MAX_RUN_ATTEMPTS ? `GitHub allows at most ${MAX_RUN_ATTEMPTS} attempts.`
@@ -141,6 +183,7 @@ export async function followRunToSuccess({ run, repository, runId, label = `Run 
         refusal = error.message;
       }
       if (refusal) throw new Error(`${ended} It is not rerun: ${refusal}`);
+      if (rerunsLeft <= 0) throw new Error(ended);
       log(`::warning::${label} concluded ${state.conclusion} on attempt ${attempt}; rerunning its failed jobs: ${url}`);
       try {
         await read(`rerunning ${label}`, () => run('gh', ['run', 'rerun', String(runId), '--repo', repository, '--failed']));
@@ -202,7 +245,8 @@ export async function writeGitHub(write, { what, done = () => false, wait = slee
       }
       if (await readGitHub(() => done(error), { what: `checking whether ${what} took effect`, wait, now })) return undefined;
       const delay = Math.min(5 * 60_000, 2_000 * 2 ** attempt);
-      if (!isTransientGitHubError(error) || now() + delay > stopAt) throw error;
+      if (!isTransientGitHubError(error)) throw error;
+      if (now() + delay > stopAt) throw gaveUp(error);
       console.warn(`GitHub did not take ${what} (${reasonOf(error)}); trying again in ${Math.round(delay / 1000)}s.`);
       await wait(delay);
     }
@@ -232,7 +276,7 @@ export async function watchRunToSuccess({ run, repository, runId, label = `Run $
       // Only the watch deadline bounds this read: an outage of any length within it is waited out.
       state = await readGitHub(readRun, { what: `reading ${label}`, wait, now, deadline, budgetMs: Infinity });
     } catch (error) {
-      if (isTransientGitHubError(error)) throw tooLate(reasonOf(error));
+      if (isTransientGitHubError(error)) throw tooLate(reasonAndOutlook(error));
       throw error;
     }
     if (state?.status === 'completed') {

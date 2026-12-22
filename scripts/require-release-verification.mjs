@@ -1,8 +1,8 @@
-import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { readGitHub, watchRunToSuccess } from './github-run-watch.mjs';
+import { runReleaseCommand } from './npm-release.mjs';
 import { describeFailure, readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { assertVerificationAttempt, assertVerificationJobs } from './verification-contract.mjs';
@@ -138,6 +138,7 @@ export async function requireSuccessfulVerification({
     const jobs = restart ? [] : await readFailedJobs(run.databaseId, attempt);
     if (!restart) {
       const failure = await readFailure(run.databaseId, attempt);
+      if (failure.undecided) throw refused(run, `, and why it failed could not be read, so it was not rerun on a guess (${failure.summary})`);
       if (!failure.glitch) throw new MainIsRedError(run.databaseId, failure.summary);
     }
     // Read from GitHub, not only remembered, so a resumed release run counts the same tries.
@@ -189,7 +190,8 @@ export const watchVerificationRun = ({ run, runId, deadline, wait, now, waitMinu
 
 /**
  * Follows main's check until it ends, and refuses as soon as one of its jobs failed for a real reason: the other jobs
- * cannot make it green any more (#1823). A job that failed on a passing glitch is waited out, so the gate can rerun it.
+ * cannot make it green any more (#1823). A job that failed on a passing glitch is waited out, so the gate can rerun it, and
+ * so is one whose log could not be read: the gate reads it again once the run has ended.
  */
 export async function watchUntilDoneOrRed({ runId, readRun, readJobs, readFailure, deadline, waitMinutes = 120, wait = setTimeout, now = Date.now, pause = 30_000 }) {
   const judged = new Set();
@@ -203,7 +205,7 @@ export async function watchUntilDoneOrRed({ runId, readRun, readJobs, readFailur
     if (failed && !judged.has(`${attempt}:${failed}`)) {
       judged.add(`${attempt}:${failed}`);
       const failure = await readFailure(attempt, jobs);
-      if (!failure.glitch) throw new MainIsRedError(runId, describeFailure(failure.jobs.filter((job) => !job.glitch)));
+      if (!failure.glitch && !failure.undecided) throw new MainIsRedError(runId, describeFailure(failure.jobs.filter((job) => !job.glitch)));
     }
     await wait(Math.max(0, Math.min(pause, deadline - now())));
   }
@@ -212,12 +214,7 @@ export async function watchUntilDoneOrRed({ runId, readRun, readJobs, readFailur
 async function main() {
   const publication = process.argv[2];
   const revision = process.env.GITHUB_SHA;
-  const exec = (command, args, options = {}) => {
-    const output = execFileSync(command, args, {
-      encoding: 'utf8', windowsHide: true, timeout: 30_000, ...options,
-    });
-    return typeof output === 'string' ? output.trim() : '';
-  };
+  const exec = (command, args, options = {}) => runReleaseCommand(command, args, { timeout: 30_000, ...options });
   validatePublicationContext({
     repository: process.env.GITHUB_REPOSITORY, revision,
     checkout: exec('git', ['rev-parse', 'HEAD']), ref: process.env.GITHUB_REF,

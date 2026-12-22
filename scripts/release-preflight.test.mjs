@@ -72,7 +72,7 @@ test('the release stops at once when main is red, and names the red test (#1823)
     'actions/jobs/7/logs': 'FAIL __tests__/flow.test.ts\n  ● runs a flow › saves the result\nTests: 1 failed',
   });
   await assert.rejects(requireGreenMain({ run: github.run, sha: S, wait: async () => {}, log: () => {} }),
-    /^Error: Main is red, so this release stops before building anything\. Main's newest finished check, with only version commits after it, https:\/\/github\.com\/mario-andreschak\/FLUJO\/actions\/runs\/51 failed: test › Run Jest: FAIL __tests__\/flow\.test\.ts \| ● runs a flow › saves the result\./);
+    /^Error: Main is red, so this release stops before building anything\. Main's newest finished check, with only version commits after it, https:\/\/github\.com\/mario-andreschak\/FLUJO\/actions\/runs\/51 failed for a real reason: test › Run Jest: FAIL __tests__\/flow\.test\.ts \| ● runs a flow › saves the result\./);
 });
 
 test('a job of the release commit\'s own check that already failed stops it, before that check ends (#1823)', async () => {
@@ -82,7 +82,7 @@ test('a job of the release commit\'s own check that already failed stops it, bef
     'check-runs/7/annotations': [],
     'actions/jobs/7/logs': 'not ok 4 - keeps the slot',
   });
-  await assert.rejects(requireGreenMain({ run: github.run, sha: S, wait: async () => {}, log: () => {} }), /release commit's own check .*runs\/52 failed: test › Run Jest: not ok 4 - keeps the slot/);
+  await assert.rejects(requireGreenMain({ run: github.run, sha: S, wait: async () => {}, log: () => {} }), /release commit's own check .*runs\/52 failed for a real reason: test › Run Jest: not ok 4 - keeps the slot/);
 });
 
 test('a green main, a red check with real changes after it, or a red check from a glitch let the release go on (#1823)', async () => {
@@ -101,6 +101,18 @@ test('a green main, a red check with real changes after it, or a red check from 
     'actions/jobs/7/logs': '',
   });
   await requireGreenMain({ run: glitch.run, sha: S, ...quiet });
+  const lines = [];
+  const unread = fakeGitHub({
+    'actions/workflows/verify.yml/runs': { workflow_runs: [verify({ id: 52, conclusion: 'failure' })] },
+    'actions/runs/52/attempts/1/jobs': failedJobs,
+    'check-runs/7/annotations': [],
+  });
+  const run = (command, args) => {
+    if (args[1].endsWith('/jobs/7/logs')) throw Object.assign(new Error('Command failed: gh api'), { stderr: 'gh: Not Found (HTTP 404)' });
+    return unread.run(command, args);
+  };
+  await requireGreenMain({ run, sha: S, ...quiet, log: (line) => lines.push(line) });
+  assert.match(lines[0], /^::warning::Why The release commit's own check .* failed could not be read \(test › Run Jest \(its log could not be read: gh: Not Found \(HTTP 404\)\)\); the main check gate reads it again\.$/);
 });
 
 test('the release run claims its version and refuses a red main before it builds, and the supervisor ignores a run that stepped aside (#1823)', () => {

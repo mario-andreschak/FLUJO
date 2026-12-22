@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { followRunToSuccess, isLoginError, isTransientGitHubError, readGitHub, watchRunToSuccess, writeGitHub } from './github-run-watch.mjs';
+import { fileURLToPath } from 'node:url';
+import { followRunToSuccess, isLoginError, isTransientGitHubError, readGitHub, readJobLog, reasonOf, watchRunToSuccess, writeGitHub } from './github-run-watch.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
 const badGateway = () => Object.assign(new Error('Command failed: gh run watch 7'),
@@ -85,7 +87,7 @@ test('an unknown run status is refused rather than watched forever', async () =>
 test('reads retry server errors with a growing pause, bounded by the budget', async () => {
   const time = clock();
   let reads = 0;
-  await assert.rejects(readGitHub(() => { reads++; throw badGateway(); }, { what: 'listing runs', budgetMs: 60_000, ...time }), /Command failed/);
+  await assert.rejects(readGitHub(() => { reads++; throw badGateway(); }, { what: 'listing runs', budgetMs: 60_000, ...time }), /Command failed: [^\n]*\nThis is trouble that usually passes\.$/);
   assert.deepEqual(time.waits, [2_000, 4_000, 8_000, 16_000]);
   assert.equal(reads, 5);
   assert.equal(await readGitHub(() => (reads++ < 6 ? (() => { throw badGateway(); })() : 'ok'), { what: 'listing runs', ...clock() }), 'ok');
@@ -94,7 +96,7 @@ test('reads retry server errors with a growing pause, bounded by the budget', as
 test('a not-found or other client error is not retried', async () => {
   const time = clock();
   const notFound = Object.assign(new Error('Command failed: gh api x'), { stderr: 'HTTP 404: Not Found' });
-  await assert.rejects(readGitHub(() => { throw notFound; }, { what: 'reading', ...time }), /Command failed/);
+  await assert.rejects(readGitHub(() => { throw notFound; }, { what: 'reading', ...time }), /^Error: Command failed: gh api x$/);
   assert.deepEqual(time.waits, []);
 });
 
@@ -238,6 +240,18 @@ test('a refusal from the caller, such as a release hold, ends the watch with its
   assert.equal(github.reruns().length, 0);
 });
 
+test('a run that failed again after its last rerun ends with what is red', async () => {
+  const github = actionsRun({ conclusions: ['failure', 'failure'] });
+  await assert.rejects(follow(github, { reruns: 1, whyNotRerun: async (state) => (state.run_attempt > 1 ? 'it was already rerun once, and it failed again: push: denied' : null) }),
+    /concluded failure after 2 attempts: .* It is not rerun: it was already rerun once, and it failed again: push: denied$/);
+  assert.equal(github.reruns().length, 1);
+});
+
+test('the reason of an error never carries the signature of a storage link', () => {
+  const signed = Object.assign(new Error('Command failed'), { stderr: 'failed to get logs (https://a.blob.core.windows.net/l/job.txt?sv=1&sig=abc%3D): and "https://b.example/x?sig=def": dial tcp: i/o timeout' });
+  assert.equal(reasonOf(signed), 'failed to get logs (https://a.blob.core.windows.net/l/job.txt): and "https://b.example/x": dial tcp: i/o timeout');
+});
+
 test('a rerun GitHub already started counts as started even when the rerun call itself failed', async () => {
   // GitHub moved the run to its next attempt before the rerun call failed, as when two reruns race.
   const github = actionsRun({ conclusions: ['failure', 'success'], rerun: (args, state) => {
@@ -320,4 +334,41 @@ test('a write is retried through outages and rate limits, but never repeated onc
   const outage = clock();
   await assert.rejects(writeGitHub(() => { throw badGateway(); }, { what: 'uploading', ...outage }), /Command failed/);
   assert.ok(outage.now() > 30 * 60_000 && outage.now() <= 65 * 60_000, 'a write waits long enough for an hourly rate limit to reset');
+});
+
+test('a job log with colour codes is read with a gh that refuses to print one and with a gh that does not know the option', async () => {
+  const coloured = '\u001b[36;1mnode scripts/image-release.mjs candidate\u001b[0m\nunknown blob';
+  const reads = (gh) => {
+    const calls = [];
+    return { calls, read: () => readJobLog({ repository: REPOSITORY, jobId: 9, ...clock(), run: (command, args) => { calls.push(args); return gh(args); } }) };
+  };
+  const newer = reads((args) => {
+    if (args.includes('--allow-escape-sequences')) return coloured;
+    throw Object.assign(new Error('Command failed: gh api'), { stderr: 'the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n' });
+  });
+  assert.equal(await newer.read(), 'node scripts/image-release.mjs candidate\nunknown blob');
+  assert.equal(newer.calls.length, 2);
+  const older = reads((args) => {
+    if (args.includes('--allow-escape-sequences')) throw Object.assign(new Error('Command failed: gh api'), { stderr: 'unknown flag: --allow-escape-sequences' });
+    return coloured;
+  });
+  assert.equal(await older.read(), 'node scripts/image-release.mjs candidate\nunknown blob');
+  assert.equal(older.calls.length, 1);
+  const missing = reads(() => { throw Object.assign(new Error('Command failed: gh api'), { stderr: 'gh: Not Found (HTTP 404)' }); });
+  await assert.rejects(missing.read(), /Command failed/);
+  assert.equal(missing.calls.length, 1);
+});
+
+test('scripts and workflows read a job log only with readJobLog', () => {
+  const root = new URL('../', import.meta.url);
+  const files = ['scripts/', '.github/'].flatMap((folder) => readdirSync(new URL(folder, root), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.(?:[cm]?[jt]s|ya?ml|sh|ps1)$/.test(entry.name) && !/\.test\./.test(entry.name))
+    .map((entry) => `${entry.parentPath}/${entry.name}`));
+  // Quotes, commas, brackets, plus signs and line breaks are only how a call is written, so they do not hide it.
+  const readsLog = (source) => /\brun view (?:[^;]{0,200}? )?--log(?:-failed)?\b|\bactions\/(?:jobs|runs)\/[^;]{0,120}?\/logs\b/.test(source.replace(/['"`\s,+()[\]{}$\\]+/g, ' '));
+  for (const call of ["gh(['run', 'view', id, '--log-failed'])", "run('gh', [\n  'run', 'view', String(id),\n  '--repo', repo, '--log',\n]);", "'actions/jobs/' + id + '/logs'",
+    '`repos/${repo}/actions/jobs/${job.id}/logs`', 'gh run view "$RUN" --log', '`${base}/actions/runs/${id}/attempts/${n}/logs`']) assert.equal(readsLog(call), true, call);
+  for (const call of ["gh(['run', 'view', id, '--json', 'jobs'])", '`repos/${repo}/actions/jobs/${job.id}`', "gh(['run', 'view', id]); gh(['release', 'view', '--log'])"]) assert.equal(readsLog(call), false, call);
+  const readers = files.filter((file) => readsLog(readFileSync(file, 'utf8'))).map((file) => file.replaceAll('\\', '/').split('/').at(-1));
+  assert.deepEqual(readers, ['github-run-watch.mjs'], `Read a job log with readJobLog from ${fileURLToPath(new URL('scripts/github-run-watch.mjs', root))}: gh refuses to print one with colour codes.`);
 });
