@@ -137,15 +137,23 @@ async function claimApprovedCall(
   sharedState: SharedState,
   toolCall: OpenAI.ChatCompletionMessageFunctionToolCall,
 ): Promise<void> {
-  const before = { pendingToolCalls: sharedState.pendingToolCalls, status: sharedState.status };
+  const before = {
+    pendingToolCalls: sharedState.pendingToolCalls,
+    status: sharedState.status,
+    approvalResumePending: sharedState.approvalResumePending,
+  };
   const waiting = (sharedState.pendingToolCalls ?? []).filter((call) => call.id !== toolCall.id);
   sharedState.pendingToolCalls = waiting.length > 0 ? waiting : undefined;
-  if (waiting.length === 0) sharedState.status = 'running';
+  if (waiting.length === 0) {
+    sharedState.status = 'running';
+    sharedState.approvalResumePending = true;
+  }
   try {
     await commitToolCheckpoint(storageKey, sharedState, [toolCall], 'before');
   } catch (error) {
     sharedState.pendingToolCalls = before.pendingToolCalls;
     sharedState.status = before.status;
+    sharedState.approvalResumePending = before.approvalResumePending;
     throw error;
   }
 }
@@ -242,6 +250,7 @@ export async function applyApprovalDecision(
       if (sharedState.pendingToolCalls.length === 0) {
         sharedState.pendingToolCalls = undefined;
         sharedState.status = 'error';
+        sharedState.approvalResumePending = false;
         sharedState.lastResponse = { success: false, error: INTERRUPTED_APPROVED_TOOL_RESULT };
       }
       if (storageKey) {
@@ -326,6 +335,7 @@ export async function applyApprovalDecision(
   if (sharedState.pendingToolCalls && sharedState.pendingToolCalls.length === 0) {
     sharedState.status = 'running';
     sharedState.pendingToolCalls = undefined;
+    sharedState.approvalResumePending = true;
   }
   // Clear the stored last response before a potential resume.
   sharedState.lastResponse = undefined;

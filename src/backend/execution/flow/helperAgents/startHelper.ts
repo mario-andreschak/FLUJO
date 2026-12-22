@@ -70,6 +70,10 @@ export interface HelperRequest {
   continueConversation?: boolean;
   /** The child conversation's own model settings (for example an Ultrateam member's reasoning effort); null clears them. */
   modelOverrides?: ConversationModelOverrides | null;
+  /** Optional gate awaited before claiming a background place (false cancels). */
+  beforeStart?: (signal: AbortSignal) => Promise<boolean>;
+  /** True when an acquired place should be released to wait in beforeStart again. */
+  shouldWaitBeforeStart?: () => boolean;
 }
 
 export interface HelperUsage {
@@ -354,6 +358,8 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
     stallMs: agentCapacityNow().stallMinutes * 60_000,
     approvalConversationId,
     deliverToParent,
+    ...(request.beforeStart ? { beforeStart: request.beforeStart } : {}),
+    ...(request.shouldWaitBeforeStart ? { shouldWaitBeforeStart: request.shouldWaitBeforeStart } : {}),
     canRestart: async () => !getConversationStates().get(childConversationId)?.recovery?.manualActionRequired,
     onState: (state) => progress(state),
     run: async ({ signal, touch, restart }) => {

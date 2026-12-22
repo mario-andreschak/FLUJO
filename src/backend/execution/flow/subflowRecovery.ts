@@ -18,6 +18,8 @@ import { isPersonaOwnedConversationState } from './personaConversationOwnership'
 import { latestSubflowAssistantText, SubflowOutputBudget } from './subflowOutputBudget';
 import { publishConversation } from './conversationPublication';
 import { FlowExecutionAuthorityError } from './executionAuthority';
+import { isExecutionProtectedState } from '@/backend/execution/extensions';
+import { loadConversationState } from './loadConversationState';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import type { FlowRunInput } from './runFlowContract';
 
@@ -72,14 +74,7 @@ function storageKey(conversationId: string): StorageKey {
   return `conversations/${conversationId}` as StorageKey;
 }
 
-export async function loadConversationState(conversationId: string): Promise<SharedState | undefined> {
-  const live = FlowExecutor.conversationStates.get(conversationId);
-  if (live) return live;
-  return withConversationSnapshot<SharedState, SharedState | undefined>(conversationId, async stored => {
-    if (stored) FlowExecutor.conversationStates.set(conversationId, stored);
-    return stored;
-  });
-}
+export { loadConversationState };
 
 type ParentCheckpoint = { key: string; dirty: boolean; promise: Promise<void>;
   authority: SharedState['executionAuthority']; extension: SharedState['executionExtensionContext'] };
@@ -423,7 +418,12 @@ async function familyConversationStates(conversationId: string, signal?: AbortSi
     const projected = live ? recoveryProjection(live) : await withConversationSnapshot<SharedState, RecoveryConversation | undefined>(id, async state => {
       signal?.throwIfAborted();
       if (!state) return undefined;
-      await reconcileInterruptedRecovery(storageKey(id), state);
+      if (
+        (!state.personaAttribution || Boolean(state.executionAuthority))
+        && (!isExecutionProtectedState(state) || Boolean(state.executionExtensionContext))
+      ) {
+        await reconcileInterruptedRecovery(storageKey(id), state);
+      }
       signal?.throwIfAborted();
       return recoveryProjection(state);
     }, { signal });

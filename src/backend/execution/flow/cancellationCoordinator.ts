@@ -1,6 +1,13 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
+import {
+  runWithAccountPrincipal,
+  runWithoutAccountPrincipal,
+} from '@/backend/services/accounts/context';
+import type { AccountPrincipal } from '@/shared/types/accounts';
 import { workspaceCacheKey } from '@/utils/workspace';
 
 const ACTIVE_FLOW_STATUSES = new Set([
@@ -12,6 +19,7 @@ const ACTIVE_FLOW_STATUSES = new Set([
 interface CancellableRun {
   identity: string;
   runId?: string;
+  ownerRunId?: string;
   conversationId?: string;
   controller: AbortController;
 }
@@ -22,16 +30,35 @@ interface AdmissionBarrier {
   waiters: Set<() => void>;
 }
 
+interface DeferredBarrierEntry {
+  claimed: boolean;
+  cancelled: boolean;
+  release?: () => void;
+}
+
+interface ScheduledRunPrincipalEntry {
+  readonly principal: AccountPrincipal | undefined;
+}
+
 const globalCoordinator = globalThis as typeof globalThis & {
   __flujoCancellableRuns?: Map<string, Map<string, CancellableRun>>;
   __flujoAdmissionBarriers?: Map<string, AdmissionBarrier>;
   __flujoAdmissionBarrierToken?: number;
+  __flujoAuthorizedBarrierRunId?: AsyncLocalStorage<string>;
+  __flujoDeferredAdmissionBarriers?: Map<string, Map<string, DeferredBarrierEntry>>;
+  __flujoScheduledRunPrincipals?: Map<string, Map<string, ScheduledRunPrincipalEntry>>;
 };
 
 const runRegistries = globalCoordinator.__flujoCancellableRuns
   ?? (globalCoordinator.__flujoCancellableRuns = new Map());
 const barriers = globalCoordinator.__flujoAdmissionBarriers
   ?? (globalCoordinator.__flujoAdmissionBarriers = new Map());
+const authorizedBarrierRunStorage = globalCoordinator.__flujoAuthorizedBarrierRunId
+  ?? (globalCoordinator.__flujoAuthorizedBarrierRunId = new AsyncLocalStorage<string>());
+const deferredBarriers = globalCoordinator.__flujoDeferredAdmissionBarriers
+  ?? (globalCoordinator.__flujoDeferredAdmissionBarriers = new Map());
+const scheduledRunPrincipals = globalCoordinator.__flujoScheduledRunPrincipals
+  ?? (globalCoordinator.__flujoScheduledRunPrincipals = new Map());
 
 function runsKey(): string {
   return workspaceCacheKey('cancellable-runs');
@@ -39,6 +66,157 @@ function runsKey(): string {
 
 function barrierKey(): string {
   return workspaceCacheKey('run-admission-barrier');
+}
+
+function deferredBarrierKey(): string {
+  return workspaceCacheKey('deferred-run-admission-barrier');
+}
+
+function scheduledPrincipalKey(): string {
+  return workspaceCacheKey('scheduled-run-principals');
+}
+
+export function currentAuthorizedBarrierRunId(): string | undefined {
+  return authorizedBarrierRunStorage.getStore();
+}
+
+export function withAuthorizedWorkspaceBarrierRun<T>(
+  runId: string | undefined,
+  task: () => T,
+): T {
+  const effective = authorizedBarrierRunStorage.getStore() ?? runId;
+  if (!effective) return task();
+  return authorizedBarrierRunStorage.run(effective, task);
+}
+
+function isAuthorizedForBarrier(
+  barrier: AdmissionBarrier | undefined,
+  runId?: string,
+): boolean {
+  if (!barrier) return true;
+  const inherited = authorizedBarrierRunStorage.getStore();
+  return Boolean(
+    (runId && barrier.holderRunId === runId)
+    || (inherited && barrier.holderRunId === inherited),
+  );
+}
+
+export function hasBlockingWorkspaceRunBarrier(runId?: string): boolean {
+  const barrier = barriers.get(barrierKey());
+  return Boolean(barrier && !isAuthorizedForBarrier(barrier, runId));
+}
+
+export function registerDeferredWorkspaceRunBarrier(holderRunId: string): () => void {
+  const key = deferredBarrierKey();
+  let entries = deferredBarriers.get(key);
+  if (!entries) {
+    entries = new Map();
+    deferredBarriers.set(key, entries);
+  }
+  const entry: DeferredBarrierEntry = { claimed: false, cancelled: false };
+  entries.set(holderRunId, entry);
+  return () => {
+    entry.cancelled = true;
+    const current = deferredBarriers.get(key);
+    if (current?.get(holderRunId) === entry) {
+      current.delete(holderRunId);
+      if (current.size === 0) deferredBarriers.delete(key);
+    }
+    const release = entry.release;
+    entry.release = undefined;
+    release?.();
+  };
+}
+
+export async function acquireDeferredWorkspaceRunBarrierIfNeeded(
+  runId: string | undefined,
+  signal?: AbortSignal,
+): Promise<(() => void) | undefined> {
+  if (!runId) return undefined;
+  const key = deferredBarrierKey();
+  const entries = deferredBarriers.get(key);
+  const entry = entries?.get(runId);
+  if (!entry || entry.claimed || entry.cancelled) return undefined;
+  entry.claimed = true;
+  const release = await acquireWorkspaceRunBarrierWhenAvailable(runId, signal);
+  if (entry.cancelled) {
+    release();
+    return undefined;
+  }
+  entry.release = release;
+  return () => {
+    const current = deferredBarriers.get(key);
+    if (current?.get(runId) === entry) {
+      current.delete(runId);
+      if (current.size === 0) deferredBarriers.delete(key);
+    }
+    const activeRelease = entry.release;
+    entry.release = undefined;
+    activeRelease?.();
+  };
+}
+
+export function registerScheduledRunPrincipal(
+  runId: string,
+  principal: AccountPrincipal | undefined,
+): () => void {
+  const key = scheduledPrincipalKey();
+  let entries = scheduledRunPrincipals.get(key);
+  if (!entries) {
+    entries = new Map();
+    scheduledRunPrincipals.set(key, entries);
+  }
+  const entry: ScheduledRunPrincipalEntry = { principal };
+  entries.set(runId, entry);
+  return () => {
+    const current = scheduledRunPrincipals.get(key);
+    if (current?.get(runId) === entry) {
+      current.delete(runId);
+      if (current.size === 0) scheduledRunPrincipals.delete(key);
+    }
+  };
+}
+
+export function getScheduledRunPrincipal(
+  runId: string | undefined,
+): ScheduledRunPrincipalEntry | undefined {
+  if (!runId) return undefined;
+  return scheduledRunPrincipals.get(scheduledPrincipalKey())?.get(runId);
+}
+
+export async function withWorkspaceRunScope<T>(
+  input: {
+    runId?: string;
+    abortSignal?: AbortSignal;
+    executionAuthority?: { signal?: AbortSignal };
+  },
+  isHarness: boolean,
+  task: () => Promise<T>,
+): Promise<T> {
+  const preAdmissionSignal = combineAbortSignals(input.abortSignal, input.executionAuthority?.signal);
+  let deferredBarrierRelease: (() => void) | undefined;
+  try {
+    if (!isHarness) {
+      deferredBarrierRelease = await acquireDeferredWorkspaceRunBarrierIfNeeded(
+        input.runId,
+        preAdmissionSignal,
+      );
+      if (!deferredBarrierRelease && hasBlockingWorkspaceRunBarrier(input.runId)) {
+        await waitForWorkspaceRunAdmission(input.runId, preAdmissionSignal);
+      }
+    }
+    const effectiveBarrierRunId = currentAuthorizedBarrierRunId() ?? input.runId;
+    const scheduledPrincipal = getScheduledRunPrincipal(input.runId);
+    const runScoped = () => withAuthorizedWorkspaceBarrierRun(effectiveBarrierRunId, task);
+    if (scheduledPrincipal) {
+      return await (scheduledPrincipal.principal
+        ? runWithAccountPrincipal(scheduledPrincipal.principal, runScoped)
+        : runWithoutAccountPrincipal(runScoped));
+    }
+    return await runScoped();
+  } finally {
+    deferredBarrierRelease?.();
+  }
 }
 
 function currentRuns(): Map<string, CancellableRun> {
@@ -74,7 +252,7 @@ export async function registerCancellableRun(input: {
       throw input.signal.reason ?? new Error('Run cancelled while waiting for admission.');
     }
     const barrier = barriers.get(barrierKey());
-    if (!barrier || (input.runId && barrier.holderRunId === input.runId)) {
+    if (isAuthorizedForBarrier(barrier, input.runId)) {
       const key = runsKey();
       let runs = runRegistries.get(key);
       if (!runs) {
@@ -90,6 +268,7 @@ export async function registerCancellableRun(input: {
       runs.set(identity, {
         identity,
         runId: input.runId,
+        ownerRunId: input.runId ?? currentAuthorizedBarrierRunId(),
         conversationId: input.conversationId,
         controller,
       });
@@ -127,7 +306,7 @@ export async function waitForWorkspaceRunAdmission(
       throw signal.reason ?? new Error('Run cancelled while waiting for admission.');
     }
     const barrier = barriers.get(barrierKey());
-    if (!barrier || (runId && barrier.holderRunId === runId)) return;
+    if (isAuthorizedForBarrier(barrier, runId)) return;
 
     await new Promise<void>((resolve, reject) => {
       const wake = () => {
@@ -158,7 +337,7 @@ export async function acquireWorkspaceRunBarrierWhenAvailable(
       throw signal.reason ?? new Error('Run cancelled while waiting for admission.');
     }
     const barrier = barriers.get(barrierKey());
-    if (!barrier || barrier.holderRunId === holderRunId) {
+    if (isAuthorizedForBarrier(barrier, holderRunId)) {
       return acquireWorkspaceRunBarrier(holderRunId);
     }
     await waitForWorkspaceRunAdmission(holderRunId, signal);
@@ -223,7 +402,12 @@ export async function cancelAllRunningConversations(input: {
   const runs = Array.from(currentRuns().values());
 
   for (const run of runs) {
-    if (run.runId && run.runId === input.exceptRunId) continue;
+    if (
+      (run.runId && run.runId === input.exceptRunId)
+      || (run.ownerRunId && run.ownerRunId === input.exceptRunId)
+    ) {
+      continue;
+    }
     try {
       run.controller.abort(new Error(input.reason));
       if (run.runId) report.directRunIds.push(run.runId);
@@ -293,7 +477,9 @@ export async function cancelAllRunningConversations(input: {
 
   const deadline = Date.now() + timeoutMs;
   while (
-    Array.from(currentRuns().values()).some((run) => run.runId !== input.exceptRunId)
+    Array.from(currentRuns().values()).some(
+      (run) => run.runId !== input.exceptRunId && run.ownerRunId !== input.exceptRunId,
+    )
     && Date.now() < deadline
   ) {
     await new Promise<void>((resolve) => setTimeout(resolve, 25));

@@ -6,6 +6,9 @@ import type {
 } from '@/backend/execution/flow/types';
 import {
   PersonaBusyError,
+  PersonaLeaseLostError,
+  PersonaRuntimeCorruptionError,
+  PersonaRuntimeNotFoundError,
   PersonaRuntimeUnavailableError,
   assertPersonaActivityLease,
   cancelPersonaMailboxItem,
@@ -28,6 +31,8 @@ import {
 import { buildPersonaInstructionContext } from '@/backend/services/enduringAgents/personaInstructionContext';
 import { getCoreMemory } from '@/backend/services/enduringAgents/memoryKernel';
 import {
+  PersonaRuntimeLockCorruptError,
+  PersonaRuntimeLockLostError,
   PersonaRuntimeLockTimeoutError,
   withWorkspaceRuntimeLock,
 } from '@/backend/services/enduringAgents/runtimeLock';
@@ -458,6 +463,38 @@ export async function cancelMeetingPersonaReservations(
     cancelMeetingPersonaReservationsWhileCoordinated(meeting, attemptId));
 }
 
+const AUTHORITY_LOST_ERROR_CODES = new Set([
+  'PERSONA_LEASE_LOST',
+  'PERSONA_RUNTIME_LOCK_LOST',
+  'PERSONA_RUNTIME_LOCK_CORRUPT',
+  'PERSONA_RUNTIME_CORRUPTION',
+  'PERSONA_RUNTIME_UNAVAILABLE',
+]);
+
+function isPersonaLeaseAuthorityLostError(error: unknown): boolean {
+  if (
+    error instanceof PersonaLeaseLostError
+    || error instanceof PersonaRuntimeLockLostError
+    || error instanceof PersonaRuntimeLockCorruptError
+    || error instanceof PersonaRuntimeCorruptionError
+    || error instanceof PersonaRuntimeUnavailableError
+  ) {
+    return true;
+  }
+  if (error instanceof PersonaRuntimeNotFoundError) {
+    return error.recordKind === 'Persona'
+      || error.recordKind === 'PersonaActivity'
+      || error.recordKind === 'PersonaLease';
+  }
+  if (error && typeof error === 'object' && 'code' in error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code === 'string' && AUTHORITY_LOST_ERROR_CODES.has(code)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Keep every participant lease alive for the full meeting lifetime. */
 export function startMeetingPersonaHeartbeat(
   reservations: MeetingPersonaReservation[],
@@ -470,9 +507,9 @@ export function startMeetingPersonaHeartbeat(
   const intervalMs = Math.min(5_000, Math.floor(MEETING_PERSONA_LEASE_TTL_MS / 3));
 
   const schedule = () => {
-    if (stopped || reservations.length === 0) return;
+    if (stopped || leaseLost || reservations.length === 0) return;
     timer = setTimeout(() => {
-      if (stopped) return;
+      if (stopped || leaseLost) return;
       inFlight = Promise.all(reservations.map((reservation) =>
         renewPersonaActivityLease({
           ...reservation.fence,
@@ -505,8 +542,10 @@ export function startMeetingPersonaHeartbeat(
           try {
             await assertPersonaActivityLease(reservation.fence);
           } catch (error) {
-            leaseLost = true;
-            abortController.abort(error);
+            if (!(error instanceof PersonaRuntimeLockTimeoutError)) {
+              leaseLost = true;
+              abortController.abort(error);
+            }
             throw error;
           }
         },
@@ -517,8 +556,10 @@ export function startMeetingPersonaHeartbeat(
           try {
             return await commitWithPersonaActivityLease(reservation.fence, task);
           } catch (error) {
-            leaseLost = true;
-            abortController.abort(error);
+            if (isPersonaLeaseAuthorityLostError(error)) {
+              leaseLost = true;
+              abortController.abort(error);
+            }
             throw error;
           }
         },
@@ -531,8 +572,10 @@ export function startMeetingPersonaHeartbeat(
           try {
             return await commitPersonaActivityMutation(reservation.fence, task);
           } catch (error) {
-            leaseLost = true;
-            abortController.abort(error);
+            if (isPersonaLeaseAuthorityLostError(error)) {
+              leaseLost = true;
+              abortController.abort(error);
+            }
             throw error;
           }
         },

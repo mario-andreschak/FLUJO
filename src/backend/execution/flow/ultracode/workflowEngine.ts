@@ -162,14 +162,17 @@ async function mayStart(run: LiveRun, countsAsHelper: boolean): Promise<boolean>
       await waitForChange(run, pausedUntil);
       continue;
     }
-    if (countsAsHelper && run.record.helpersStarted >= run.record.goAheadAt) {
-      if (status !== 'waiting_for_go_ahead') {
-        setStatus(run, 'waiting_for_go_ahead', { pauseReason: `It started ${run.record.helpersStarted} helpers. Continue to let it start more.` });
+    if (countsAsHelper) {
+      if (run.record.helpersStarted >= run.record.goAheadAt) {
+        if (status !== 'waiting_for_go_ahead') {
+          setStatus(run, 'waiting_for_go_ahead', { pauseReason: `It started ${run.record.helpersStarted} helpers. Continue to let it start more.` });
+        }
+        await waitForChange(run);
+        continue;
       }
-      await waitForChange(run);
-      continue;
+      if (status === 'waiting_for_go_ahead') setStatus(run, 'running');
+      run.record.helpersStarted += 1;
     }
-    if (status === 'waiting_for_go_ahead') setStatus(run, 'running');
     return true;
   }
 }
@@ -275,7 +278,6 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
     state: 'waiting', startedAt: Date.now(), attempts: 0,
   };
   putEntry(run, entry);
-  run.record.helpersStarted += 1;
   void persist(run);
   emit(run, { change: 'helper', helper: helperView(entry), helperCount: run.record.helpersStarted });
 
@@ -296,6 +298,8 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
       ...(run.record.nodeId ? { parentNodeId: run.record.nodeId } : {}),
       signal: combineAbortSignals(run.controller.signal, helper.controller.signal),
       deliverToParent: false,
+      beforeStart: () => mayStart(run, false),
+      shouldWaitBeforeStart: () => run.record.status === 'paused',
     };
     const result = await startHelper(request, {
       onProgress: (event) => {
@@ -314,6 +318,11 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
     if (helper.restart && !run.controller.signal.aborted) {
       entry.state = 'waiting';
       emit(run, { change: 'helper', helper: helperView(entry) });
+      if (!await mayStart(run, false)) {
+        entry.state = 'cancelled';
+        entry.value = null;
+        break;
+      }
       continue;
     }
     if (result.status === 'completed') {
@@ -323,7 +332,9 @@ async function runAgentCall(run: LiveRun, payload: Record<string, unknown>): Pro
       break;
     }
     if (!run.controller.signal.aborted && result.status === 'failed') {
-      if (result.failureReason === 'stalled' && entry.attempts < MAX_HELPER_ATTEMPTS) continue;
+      if (result.failureReason === 'stalled' && entry.attempts < MAX_HELPER_ATTEMPTS) {
+        if (await mayStart(run, false)) continue;
+      }
       const kind = classifyHelperFailure(result.error);
       if (kind !== 'other') {
         // A usage limit pauses the whole run; it goes on after the reset (or a click when credits ran out).
@@ -603,7 +614,9 @@ function belongs(record: WorkflowRunRecord | undefined | null, conversationId?: 
 export async function pauseWorkflowRun(runId: string, conversationId?: string): Promise<WorkflowControlResult> {
   const run = runs.get(runKey(runId));
   if (!run || !belongs(run.record, conversationId)) return { ok: false, error: 'That workflow is not running.' };
-  if (run.record.status === 'running') setStatus(run, 'paused', { pauseReason: 'Paused by a person.' });
+  if (run.record.status === 'running' || run.record.status === 'waiting_for_go_ahead') {
+    setStatus(run, 'paused', { pauseReason: 'Paused by a person.' });
+  }
   return { ok: true, run: workflowRunView(run.record) };
 }
 
