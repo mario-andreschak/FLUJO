@@ -143,6 +143,11 @@ export function plannedChecks(workflowText, paths, lint = {}) {
   return checks;
 }
 
+/** The Node test files among these checks, which have already run once the checks are done. */
+export function checkedSuites(checks) {
+  return checks.flatMap(({ command }) => (command.startsWith('node --test ') ? command.split(/\s+/).slice(2) : []));
+}
+
 /** Plain lines for the checks that failed: what failed, and what fixes it. Some checks read git's file list, which new files join only once added. */
 export function describeFailures(failed, untracked = []) {
   if (!failed.length) return [];

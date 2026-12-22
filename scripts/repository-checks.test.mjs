@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  JOBS, LEFT_OUT, LINTED_FOLDERS, MAX_LINTED_FILES, NARROWED, WHEN_CHANGED, WORKFLOW, describeFailures, lintedFolders, plannedChecks,
+  JOBS, LEFT_OUT, LINTED_FOLDERS, MAX_LINTED_FILES, NARROWED, WHEN_CHANGED, WORKFLOW, describeFailures, lintedFolders, plannedChecks, checkedSuites,
   runChecks, withThisNode, workflowCommands,
 } from './repository-checks.mjs';
 import { lintScope } from './test-related.mjs';
@@ -110,6 +110,12 @@ test('the route check runs only when an API route or its inventory changed', () 
 
 test('a renamed or removed CI job fails with what to change, instead of silently running nothing', () => {
   assert.throws(() => workflowCommands('jobs:\n  lint:\n    steps: []\n'), /no "workflow-contract" job.*Update JOBS/);
+});
+
+test('the Node suites the checks run are known, so the tests after them do not run those again', () => {
+  const suites = checkedSuites(plannedChecks(workflow, []));
+  assert.ok(suites.includes('scripts/workflow-contract.test.mjs'), suites.join(', '));
+  assert.ok(suites.every((suite) => /\.test\.mjs$/.test(suite)), suites.join(', '));
 });
 
 test('the list follows the real CI workflow: the checks that turned main red run, and every left-out command is still in it', () => {

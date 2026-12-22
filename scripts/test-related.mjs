@@ -9,6 +9,10 @@
 // and those an npm script runs that read package.json or the lockfile run whenever either changed, so a
 // version bump meets its pins before merging.
 //
+// Suites of either kind also run when a script they start or preload is a changed file or uses one, however far
+// down (scripts/script-references.mjs reads that from the code). A Node suite found that way which CI runs only
+// after a build, a download, Docker or a secret, or never, does not start by itself; its name is printed instead.
+//
 // First it runs the quick repository checks CI's lint and workflow-contract jobs run (scripts/repository-checks.mjs
 // reads them from the CI workflow), so a change to docs, a ceiling or a rule file cannot turn main red either.
 //
@@ -16,11 +20,13 @@
 // file can relate to most of the suite through its importers; --transitive runs all of those (Jest's
 // --findRelatedTests), for when the machine is not shared.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { LINTED_FOLDERS, repositoryChecks } from './repository-checks.mjs';
+import { suitesInCi, whyNotHere } from './ci-suites.mjs';
+import { LINTED_FOLDERS, WORKFLOW, checkedSuites, plannedChecks, repositoryChecks } from './repository-checks.mjs';
+import { reachedThroughStarts } from './script-references.mjs';
 
 const require = createRequire(import.meta.url);
 const { agyTestMode } = require('./agy-test-mode.cjs');
@@ -33,6 +39,11 @@ const TEST_PATHSPECS = ['*.test.ts', '*.test.tsx', '*.test.js', '*.test.jsx', '*
 const NODE_TEST_PATHSPECS = ['*.test.mjs', '*.test.cjs', '*.test.js'];
 const NODE_TEST_IMPORT = `['"]node:test['"]`;
 const NODE_TEST_NAME = '[A-Za-z0-9_./-]+\\.test\\.[cm]?js';
+const JEST_TEST = /\.test\.[jt]sx?$/;
+const STARTABLE = /^(?!src\/).+\.[cm]?js$/;
+/** A Jest suite with neither a script's name nor a neighbouring import cannot start one, so it is not parsed. */
+const MAY_START = /\.[cm]?js\b|['"`]\.\.?\//;
+const WORKFLOW_FOLDER = '.github/workflows';
 const MANIFESTS = ['package.json', 'package-lock.json'];
 const MANIFEST_READ = 'package(-lock)?\\.json';
 const BATCH_SIZE = 100;
@@ -78,11 +89,8 @@ export function neighbourTests(files, git) {
  * Suites for Node's own test runner, which Jest never runs: changed ones, ones that import a changed file and, when
  * package.json or the lockfile changed, the ones an npm script runs that read them (such as pins on reviewed
  * package versions). Suites only workflows name are left out: they need a build or a packed install first.
- * --transitive does not widen this selection.
  */
-export function nodeTests(paths, git) {
-  const suites = new Set(grepFiles(git, ['--untracked', '-l', '-E', NODE_TEST_IMPORT], NODE_TEST_PATHSPECS));
-  if (!suites.size) return [];
+function importingNodeTests(paths, suites, git) {
   const code = paths.filter((file) => CODE.test(file));
   const picked = new Set([...directTests(code, git), ...neighbourTests(code, git)].filter((file) => suites.has(file)));
   if (paths.some((file) => MANIFESTS.includes(file))) {
@@ -91,7 +99,64 @@ export function nodeTests(paths, git) {
       if (suites.has(file) && scripted.has(file)) picked.add(file);
     }
   }
-  return [...picked].sort();
+  return picked;
+}
+
+/** What scripts/script-references.mjs needs to follow paths: this checkout's files and their content. */
+function checkout(paths, git, root) {
+  const files = new Set([...lines(git(['ls-files'])), ...paths]);
+  const read = (file) => {
+    try {
+      return readFileSync(path.join(root, file), 'utf8');
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      return '';
+    }
+  };
+  return { files, read, exists: (file) => files.has(file) };
+}
+
+/**
+ * The Node suites this branch touches: the ones importingNodeTests names, and the ones that start or preload a script
+ * that is or uses a changed file, or read another changed file by path. `through` says how each of the latter gets
+ * there; `leftOut` holds those CI does not run in a plain checkout, with the reason. --transitive does not widen this.
+ * @returns {{ run: string[], through: Map<string, string[]>, leftOut: { suite: string, why: string }[] }}
+ */
+export function nodeSelection(paths, git, root = ROOT) {
+  const suites = new Set(grepFiles(git, ['--untracked', '-l', '-E', NODE_TEST_IMPORT], NODE_TEST_PATHSPECS));
+  if (!suites.size) return { run: [], through: new Map(), leftOut: [] };
+  const run = importingNodeTests(paths, suites, git);
+  const { files, read, exists } = checkout(paths, git, root);
+  const changed = paths.filter((file) => !MANIFESTS.includes(file));
+  const through = reachedThroughStarts([...suites].filter((suite) => !run.has(suite)), changed, { read, exists, fixtures: true });
+  const leftOut = [];
+  if (through.size) {
+    const workflows = [...files].filter((file) => path.posix.dirname(file) === WORKFLOW_FOLDER).map(read);
+    const ciSuites = suitesInCi(workflows, JSON.parse(read('package.json') || '{}').scripts ?? {});
+    for (const suite of [...through.keys()]) {
+      const why = whyNotHere(suite, ciSuites);
+      if (why === null) run.add(suite);
+      else {
+        leftOut.push({ suite, why });
+        through.delete(suite);
+      }
+    }
+  }
+  return { run: [...run].sort(), through, leftOut };
+}
+
+export function nodeTests(paths, git, root = ROOT) {
+  return nodeSelection(paths, git, root).run;
+}
+
+/** Jest suites that do not import a change but start or preload a script that is or uses one. Jest never follows those paths. */
+export function startedJestTests(paths, git, root = ROOT) {
+  const changed = paths.filter((file) => STARTABLE.test(file));
+  if (!changed.length) return new Map();
+  const importing = new Set(directTests(paths.filter((file) => CODE.test(file)), git));
+  const { files, read, exists } = checkout(paths, git, root);
+  const suites = [...files].filter((file) => JEST_TEST.test(file) && !importing.has(file) && MAY_START.test(read(file)));
+  return reachedThroughStarts(suites, changed, { read, exists });
 }
 
 /**
@@ -292,6 +357,20 @@ function listTests(extra) {
   return testFiles(result.stdout);
 }
 
+/** Plain lines for the suites found through a script they start, and for the ones that must not start by themselves. */
+export function describeStarted(through, leftOut) {
+  const out = [];
+  if (through.size) {
+    out.push(`${through.size} of them start or read a changed file by path instead of importing it:`);
+    for (const [suite, chain] of through) out.push(`  - ${suite} (through ${chain.join(' > ')})`);
+  }
+  if (leftOut.length) {
+    out.push(`NOT run: ${leftOut.length} more Node test file(s) reach a change the same way but do not run in a plain checkout:`);
+    for (const { suite, why } of leftOut) out.push(`  - ${suite} (${why})`);
+  }
+  return out;
+}
+
 async function main(argv = process.argv.slice(2)) {
   const { base, transitive, jestArgs } = parseArgs(argv);
   const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
@@ -299,15 +378,24 @@ async function main(argv = process.argv.slice(2)) {
   const mergeBase = git(['merge-base', base, 'HEAD']).trim();
   const checksFailed = await repositoryChecks({ paths, mergeBase, ...lintScope({ mergeBase, paths, git }) });
   const files = paths.filter((file) => CODE.test(file));
-  const suites = nodeTests(paths, git);
-  if (!files.length && !suites.length) {
+  const { run: covering, through, leftOut } = nodeSelection(paths, git);
+  const checked = new Set(checkedSuites(plannedChecks(readFileSync(path.join(ROOT, WORKFLOW), 'utf8'), paths)));
+  const suites = covering.filter((suite) => !checked.has(suite));
+  if (!files.length && !covering.length && !leftOut.length) {
     console.log(`No code changed since ${base}, so no test relates to this branch.`);
     return checksFailed ? 1 : 0;
   }
   let selected = [];
-  if (files.length) selected = transitive ? listTests(['--findRelatedTests', ...files]) : jestOwn(directTests(files, git), listTests([]));
+  const started = startedJestTests(paths, git);
+  if (files.length) {
+    const own = started.size || !transitive ? listTests([]) : [];
+    const related = transitive ? listTests(['--findRelatedTests', ...files]) : jestOwn(directTests(files, git), own);
+    selected = [...new Set([...related, ...jestOwn([...started.keys()], own)])];
+  }
   const { runnable: tests, skipped } = partitionRunnableJestTests(selected);
   console.log(`${files.length} changed code file(s) since ${base}; ${tests.length} ${transitive ? 'related' : 'directly covering'} Jest file(s) and ${suites.length} Node test file(s).`);
+  if (suites.length < covering.length) console.log(`${covering.length - suites.length} more Node test file(s) already ran in the repository checks above.`);
+  for (const line of describeStarted(new Map([...started, ...through]), leftOut)) console.log(line);
   if (skipped.length) {
     console.log(`Skipping ${skipped.length} opt-in/platform-gated Jest suite(s) whose prerequisites are not active:`);
     for (const item of skipped) console.log(`  - ${item.suite} (requires ${item.requires})`);
