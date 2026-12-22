@@ -20,9 +20,12 @@ export const board = {
   addRefusal: null as string | null,
   /** Like FACTORY, a paused board takes no new members and no messages. */
   paused: false,
+  /** The accepted work's files as FACTORY reads them: `size` in bytes (the text's own by default), `done` once all of it was read. */
+  candidateFiles: null as Array<{ path: string; text: string; size?: number; done?: boolean }> | null,
   reset() {
     this.waits.clear(); this.pending.clear(); this.listeners.length = 0; this.supervisorCalls.length = 0; this.memberCalls.length = 0;
     this.added.length = 0; this.created.length = 0; this.tasks.length = 0; this.history.clear(); this.addRefusal = null; this.paused = false;
+    this.candidateFiles = null;
   },
 };
 
@@ -53,6 +56,12 @@ class FakeMember {
     if (name === 'factory_message' && board.paused) throw new Error('Factory is paused.');
     if (name === 'factory_workflow' && args.action === 'get') return { status: 'working', candidate: { id: 'goal-v1', summary: 'The guide.' } };
     if (name === 'factory_workflow' && args.action === 'list') return { tasks: board.tasks };
+    if (name === 'factory_candidate_files' && board.candidateFiles) {
+      const sized = board.candidateFiles.map((file) => ({ ...file, size: file.size ?? Buffer.byteLength(file.text) }));
+      if (!args.path) return { files: sized.map(({ path, size }) => ({ path, size })) };
+      const file = sized.find((entry) => entry.path === args.path);
+      return { text: file?.text ?? '', size: file?.size ?? 0, done: file?.done ?? true };
+    }
     if (name === 'factory_candidate_files') return args.path ? { text: '# Guide\n' } : { files: [{ path: 'guide.md', size: 8 }] };
     if (name === 'factory_workers') return { workers: [] };
     if (name === 'factory_message') return { messageId: 'm-sent', recipient: args.recipient };

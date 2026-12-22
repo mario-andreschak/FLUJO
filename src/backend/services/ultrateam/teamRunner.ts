@@ -454,7 +454,8 @@ async function readResult(team: FactoryTeam): Promise<string> {
     if (used >= RESULT_CHARACTERS) { parts.push(`(${file.path} and more files are on the team's board.)`); break; }
     const read = await root.call('factory_candidate_files', { candidateId: candidate.id, path: file.path, length: Math.min(65_536, RESULT_CHARACTERS - used) }).catch(() => null);
     const text = typeof read?.text === 'string' ? read.text : '';
-    parts.push(`--- ${file.path} ---\n${text}${file.size > text.length ? '\n(cut short; the whole file is on the team\'s board)' : ''}`);
+    const whole = typeof read?.done === 'boolean' ? read.done : Buffer.byteLength(text) >= file.size;
+    parts.push(`--- ${file.path} ---\n${text}${whole ? '' : '\n(cut short; the whole file is on the team\'s board)'}`);
     used += text.length;
   }
   return parts.filter(Boolean).join('\n\n');
