@@ -1,4 +1,4 @@
-import { attemptJobs, readGitHub } from './github-run-watch.mjs';
+import { attemptJobs, readGitHub, readJobLog, reasonOf } from './github-run-watch.mjs';
 
 /**
  * Why a check failed, read from its failed jobs, so a release reruns only what bad luck broke (#1823).
@@ -10,7 +10,7 @@ export const PASSING_GLITCH = new RegExp([
   'not acquired by Runner', 'Runner .* (?:did not respond|went offline)', 'The operation was canceled because the runner',
   'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ECONNREFUSED', 'socket hang up', 'Could not resolve host', 'TLS handshake timeout',
   'i/o timeout', 'connection reset by peer', 'npm (?:ERR!|error) network', 'HTTP 50[234]', '50[234] (?:Bad Gateway|Service Unavailable|Gateway Time-?out)',
-  'API rate limit exceeded', 'secondary rate limit', 'Failed to (?:download|fetch) action',
+  'unknown blob', 'blob upload unknown', 'API rate limit exceeded', 'secondary rate limit', 'Failed to (?:download|fetch) action',
 ].join('|'), 'i');
 /** Words a test runner or an assertion prints: the check found a bug, whatever else the log says. */
 export const REAL_FAILURE = /^\s*(?:FAIL\s+\S|●\s|✕\s|not ok \d+|# fail [1-9])|AssertionError|Tests:\s+\d+ failed|Expected:|Received:/m;
@@ -27,14 +27,14 @@ const TIMESTAMP = /^\d{4}-\d\d-\d\dT[\d:.]+Z ?/;
 const linesOf = (text) => String(text ?? '').split(/\r?\n/).map((line) => line.replace(TIMESTAMP, '')).filter((line) => !RETRIED.test(line));
 
 /** What one failed job says: its error notes and the end of its log decide, a test failure anywhere in the log wins. */
-export function classifyJob({ name, step = null, notes = [], log = '' }) {
+export function classifyJob({ name, step = null, notes = [], log = '', unread = null }) {
   const lines = linesOf(log);
   const tail = [...notes, ...lines.slice(-TAIL_LINES)].join('\n');
   const telling = [...new Set([...lines.filter((line) => TELLING.test(line)).map((line) => line.trim()), ...notes].filter((line) => !ONLY_EXIT_CODE.test(line)))]
     .slice(0, MAX_TELLING).map((line) => line.replace(/^(?:##\[error\]|::error::)/, '').slice(0, 300));
   const real = REAL_FAILURE.test(lines.join('\n'));
   const glitch = !real && PASSING_GLITCH.test(tail);
-  return { name, step, glitch, telling, why: glitch ? PASSING_GLITCH.exec(tail)[0] : null };
+  return { name, step, glitch, telling, why: glitch ? PASSING_GLITCH.exec(tail)[0] : null, unread };
 }
 
 /** All failed jobs of one attempt: a glitch only when every one of them is. */
@@ -46,7 +46,7 @@ export function classifyFailure(jobs) {
 /** One line per failed job, saying where it failed and what is red. */
 export function describeFailure(jobs) {
   if (jobs.length === 0) return 'no failed job was found';
-  return jobs.map((job) => `${job.name}${job.step ? ` › ${job.step}` : ''}${job.glitch ? ` (passing glitch: ${job.why})` : ''}`
+  return jobs.map((job) => `${job.name}${job.step ? ` › ${job.step}` : ''}${job.glitch ? ` (passing glitch: ${job.why})` : ''}${job.unread ? ` (its log could not be read: ${job.unread})` : ''}`
     + `${job.telling.length ? `: ${job.telling.join(' | ')}` : ''}`).join('; ');
 }
 
@@ -66,15 +66,16 @@ export async function readAttemptFailure({ run, repository, runId, attempt, jobs
     const step = (job.steps ?? []).find((entry) => FAILED.includes(entry.conclusion))?.name ?? null;
     let notes = [];
     let log = '';
+    let unread = null;
     try {
       notes = JSON.parse(await read(`check-runs/${job.id}/annotations?per_page=100`, `reading the notes of job ${job.id}`)).map(({ message }) => message ?? '');
     } catch { /* the log still decides */ }
     if (job.conclusion !== 'cancelled') {
       try {
-        log = await read(`actions/jobs/${job.id}/logs`, `reading the log of job ${job.id}`);
-      } catch { /* the notes still decide */ }
+        log = await readJobLog({ run, repository, jobId: job.id, wait });
+      } catch (error) { unread = reasonOf(error); }
     }
-    failed.push(classifyJob({ name: job.name, step, notes, log }));
+    failed.push(classifyJob({ name: job.name, step, notes, log, unread }));
   }
   return classifyFailure(failed);
 }

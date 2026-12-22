@@ -302,8 +302,8 @@ export function promoteTestedImage({ run, directory, sha, version, sourceLock, e
   return evidence;
 }
 
-// Registry trouble that passes: server errors, rate limits, timeouts and dropped connections.
-const REGISTRY_HICCUP = /\b5\d\d (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b|HTTP status: 5\d\d\b|\b429\b|toomanyrequests|too many requests|timeout|timed out|ETIMEDOUT|connection reset|ECONNRESET|connection refused|unexpected EOF|broken pipe/i;
+// Registry trouble that passes: server errors, rate limits, timeouts, dropped connections and an upload the registry lost.
+const REGISTRY_HICCUP = /\b5\d\d (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b|HTTP status: 5\d\d\b|\b429\b|toomanyrequests|too many requests|timeout|timed out|ETIMEDOUT|connection reset|ECONNRESET|connection refused|unexpected EOF|broken pipe|unknown blob|blob upload unknown/i;
 const DOCKER_REGISTRY_CALLS = new Set(['manifest', 'pull', 'push']);
 
 /**

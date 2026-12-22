@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
-import { followRunToSuccess, isLoginError, isTransientGitHubError, readGitHub, watchRunToSuccess, writeGitHub } from './github-run-watch.mjs';
+import { fileURLToPath } from 'node:url';
+import { followRunToSuccess, isLoginError, isTransientGitHubError, readGitHub, readJobLog, watchRunToSuccess, writeGitHub } from './github-run-watch.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
 const badGateway = () => Object.assign(new Error('Command failed: gh run watch 7'),
@@ -320,4 +322,37 @@ test('a write is retried through outages and rate limits, but never repeated onc
   const outage = clock();
   await assert.rejects(writeGitHub(() => { throw badGateway(); }, { what: 'uploading', ...outage }), /Command failed/);
   assert.ok(outage.now() > 30 * 60_000 && outage.now() <= 65 * 60_000, 'a write waits long enough for an hourly rate limit to reset');
+});
+
+test('a job log with colour codes is read with a gh that refuses to print one and with a gh that does not know the option', async () => {
+  const coloured = '\u001b[36;1mnode scripts/image-release.mjs candidate\u001b[0m\nunknown blob';
+  const reads = (gh) => {
+    const calls = [];
+    return { calls, read: () => readJobLog({ repository: REPOSITORY, jobId: 9, ...clock(), run: (command, args) => { calls.push(args); return gh(args); } }) };
+  };
+  const newer = reads((args) => {
+    if (args.includes('--allow-escape-sequences')) return coloured;
+    throw Object.assign(new Error('Command failed: gh api'), { stderr: 'the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway\n' });
+  });
+  assert.equal(await newer.read(), 'node scripts/image-release.mjs candidate\nunknown blob');
+  assert.equal(newer.calls.length, 2);
+  const older = reads((args) => {
+    if (args.includes('--allow-escape-sequences')) throw Object.assign(new Error('Command failed: gh api'), { stderr: 'unknown flag: --allow-escape-sequences' });
+    return coloured;
+  });
+  assert.equal(await older.read(), 'node scripts/image-release.mjs candidate\nunknown blob');
+  assert.equal(older.calls.length, 1);
+  const missing = reads(() => { throw Object.assign(new Error('Command failed: gh api'), { stderr: 'gh: Not Found (HTTP 404)' }); });
+  await assert.rejects(missing.read(), /Command failed/);
+  assert.equal(missing.calls.length, 1);
+});
+
+test('scripts and workflows read a job log only with readJobLog', () => {
+  const root = new URL('../', import.meta.url);
+  const files = ['scripts/', '.github/'].flatMap((folder) => readdirSync(new URL(folder, root), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.(?:mjs|cjs|js|ya?ml|sh|ps1)$/.test(entry.name) && !/\.test\./.test(entry.name))
+    .map((entry) => `${entry.parentPath}/${entry.name}`));
+  const readsLog = /actions\/(?:jobs|runs)\/[^\s'"`]*\/logs\b|gh['"\s,[]+run['"\s,]+view\b[^\n]*--log/;
+  const readers = files.filter((file) => readsLog.test(readFileSync(file, 'utf8'))).map((file) => file.replaceAll('\\', '/').split('/').at(-1));
+  assert.deepEqual(readers, ['github-run-watch.mjs'], `Read a job log with readJobLog from ${fileURLToPath(new URL('scripts/github-run-watch.mjs', root))}: gh refuses to print one with colour codes.`);
 });

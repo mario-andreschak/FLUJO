@@ -477,6 +477,8 @@ test('docker registry calls are asked again only for passing registry trouble', 
     [['pull', 'x'], failure('toomanyrequests: retry-after: 30s')],
     [['pull', 'x'], failure('read tcp 10.0.0.1:443: read: connection reset by peer')],
     [['push', 'x'], failure('unexpected EOF')],
+    [['push', 'x'], failure('unknown blob')],
+    [['push', 'x'], failure('blob upload unknown: blob upload unknown to registry')],
     [['push', 'x'], failure('net/http: TLS handshake timeout')],
     [['push', 'x'], failure('', { code: 'ETIMEDOUT' })],
   ]) {

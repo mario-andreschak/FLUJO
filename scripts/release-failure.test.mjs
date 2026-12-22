@@ -14,6 +14,17 @@ test('a runner or network failure is a passing glitch; a red test is real, whate
   assert.equal(classifyJob({ name: 'installer', notes: ['Process completed with exit code 1.'], log: 'Compile failed: setup.iss(12): unknown identifier' }).glitch, false);
 });
 
+test('an image upload the registry lost is a passing glitch; an upload it refuses is not', () => {
+  const upload = (answer) => classifyJob({
+    name: 'candidate',
+    step: 'Push only the tested revision and verify registry bytes',
+    notes: ['Process completed with exit code 1.'],
+    log: `manifest unknown\n${answer}\nImage publication refused: Command failed: docker push ghcr.io/mario-andreschak/flujo:sha-a6c057dd3beb56169df1c88d88d5576fa9aab1d1\n${answer}\n\n##[error]Process completed with exit code 1.`,
+  });
+  assert.equal(upload('unknown blob').glitch, true, 'the log of image run 51097533492 (3.51.3)');
+  assert.equal(upload('denied: permission_denied: write_package').glitch, false);
+});
+
 test('an outage the step already survived is not why it failed (#1823)', () => {
   const job = classifyJob({ name: 'finalize', log: 'GitHub was briefly unavailable while reading run 5 (HTTP 502); trying again in 2s.\n::error::Installer run 7 concluded failure after 1 attempt' });
   assert.equal(job.glitch, false);
@@ -59,6 +70,23 @@ test('reads the failed jobs of one attempt: their notes and logs, a job with no 
   assert.equal(calls.includes(`repos/${REPOSITORY}/actions/jobs/3/logs`), false, 'a job that never ran has no log');
 });
 
+test('a log with colour codes is read although gh refuses to print one, and a coloured test failure is still real', async () => {
+  const refusal = 'the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway';
+  const attempt = async (log) => {
+    const run = (command, args) => {
+      if (args[1].endsWith('/jobs?per_page=100')) return JSON.stringify({ jobs: [{ id: 2, name: 'candidate', conclusion: 'failure', steps: [] }] });
+      if (args[1].includes('/annotations')) return '[]';
+      if (!args.includes('--allow-escape-sequences')) throw Object.assign(new Error('Command failed: gh api'), { stderr: refusal });
+      return log;
+    };
+    return readAttemptFailure({ run, repository: REPOSITORY, runId: 5, attempt: 1, wait: async () => {} });
+  };
+  assert.equal((await attempt('\u001b[36;1mnode scripts/image-release.mjs candidate\u001b[0m\nunknown blob')).glitch, true);
+  const red = await attempt('\u001b[31mFAIL\u001b[39m __tests__/flow.test.ts\nError: read ECONNRESET');
+  assert.equal(red.glitch, false);
+  assert.match(red.summary, /^candidate: FAIL __tests__\/flow\.test\.ts/);
+});
+
 test('a log that cannot be read leaves the job real, so nothing is rerun on a guess (#1823)', async () => {
   const run = (command, args) => {
     if (args[1].endsWith('/jobs?per_page=100')) return JSON.stringify({ jobs: [{ id: 2, name: 'test', conclusion: 'failure', steps: [] }] });
@@ -66,4 +94,5 @@ test('a log that cannot be read leaves the job real, so nothing is rerun on a gu
   };
   const failure = await readAttemptFailure({ run, repository: REPOSITORY, runId: 5, attempt: 1, wait: async () => {} });
   assert.equal(failure.glitch, false);
+  assert.equal(failure.summary, 'test (its log could not be read: gh: Not Found (HTTP 404))');
 });

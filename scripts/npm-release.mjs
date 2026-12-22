@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
-import { followRunToSuccess, GitHubLoginError, isTransientGitHubError, readGitHub, writeGitHub } from './github-run-watch.mjs';
+import { followRunToSuccess, GitHubLoginError, isTransientGitHubError, readGitHub, readJobLog, writeGitHub } from './github-run-watch.mjs';
 import { describeFailure, readAttemptFailure } from './release-failure.mjs';
 import { releaseHold } from './release-hold.mjs';
 import { assertVerifiedRevision, verifyReleaseRevision } from './release-verification.mjs';
@@ -324,7 +324,7 @@ async function refusedUnsignedImage({ run, runId, attempt, wait }) {
   const { jobs } = await readGitHub(() => JSON.parse(run('gh', ['api', `repos/${REPOSITORY}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`])),
     { what: `reading the jobs of image run ${runId}`, wait });
   for (const job of jobs.filter(({ conclusion }) => conclusion === 'failure')) {
-    const logText = await readGitHub(() => run('gh', ['api', `repos/${REPOSITORY}/actions/jobs/${job.id}/logs`]), { what: `reading the log of image job ${job.id}`, wait });
+    const logText = await readJobLog({ run, repository: REPOSITORY, jobId: job.id, what: `reading the log of image job ${job.id}`, wait });
     const cause = UNSIGNED_IMAGE_REFUSAL.exec(logText)?.[1];
     if (cause !== undefined && !isTransientGitHubError({ message: cause })) return true;
   }

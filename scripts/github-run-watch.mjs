@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { stripVTControlCharacters } from 'node:util';
 
 const LOGIN = /HTTP 401|Bad credentials|Requires authentication|gh auth login|GH_TOKEN environment variable/i;
 // gh is a Go program, so besides HTTP statuses it reports Go network errors, not Node error codes.
@@ -37,6 +38,22 @@ export async function readGitHub(read, { what, wait = sleep, now = Date.now, bud
       console.warn(`GitHub was briefly unavailable while ${what} (${reasonOf(error)}); trying again in ${delay / 1000}s.`);
       await wait(delay);
     }
+  }
+}
+
+const ASKS_FOR_ESCAPES_OPTION = /--allow-escape-sequences/;
+
+/**
+ * A job's log as plain text, without colour codes. Newer gh versions refuse a log with colour codes unless told to
+ * print it, and older ones do not know that option, so it is given only when gh asks for it.
+ */
+export async function readJobLog({ run, repository, jobId, what = `reading the log of job ${jobId}`, wait, now }) {
+  const read = (...options) => readGitHub(() => run('gh', ['api', `repos/${repository}/actions/jobs/${jobId}/logs`, ...options]), { what, wait, now });
+  try {
+    return stripVTControlCharacters(await read());
+  } catch (error) {
+    if (!ASKS_FOR_ESCAPES_OPTION.test(details(error))) throw error;
+    return stripVTControlCharacters(await read('--allow-escape-sequences'));
   }
 }
 
