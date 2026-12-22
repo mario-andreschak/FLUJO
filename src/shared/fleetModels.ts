@@ -162,8 +162,11 @@ export type FleetAgentStep =
   | { type: 'tool_call'; calls: Array<{ id: string; name: string; arguments: string; server?: string; tool?: string }> }
   | { type: 'tool_result'; toolCallId: string; name?: string; content: string };
 
-/** `flujo_status` on the last chunk: how the run on the answering machine ended. */
-export type FleetAgentStatus = 'completed' | 'awaiting_tool_approval' | 'paused' | 'error' | 'stopped';
+/**
+ * `flujo_status` on the last chunk: how the run on the answering machine ended, or that it waits there for the tool
+ * results of the machine that asked (`awaiting_caller_tools`).
+ */
+export type FleetAgentStatus = 'completed' | 'awaiting_tool_approval' | 'awaiting_caller_tools' | 'paused' | 'error' | 'stopped';
 
 /**
  * What the chat shows under an answer from another machine: why it ran without its tools there, or how its run there
