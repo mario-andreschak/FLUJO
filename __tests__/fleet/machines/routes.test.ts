@@ -14,7 +14,7 @@ jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async 
 jest.mock('@/backend/services/fleet/power', () => ({ startFleetPower: () => mockStartPower() }));
 jest.mock('@/backend/services/fleet/accounts', () => ({
   saveAccount: (...args: unknown[]) => mockSaveAccount(...args),
-  listAccountViews: () => mockListAccounts(),
+  accountViewsKeptFresh: () => mockListAccounts(),
   deleteAccount: (...args: unknown[]) => mockDeleteAccount(...args),
   checkAccount: (...args: unknown[]) => mockCheckAccount(...args),
   modalProfileOffer: () => mockOffer(),

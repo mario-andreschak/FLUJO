@@ -34,6 +34,8 @@ const REFRESH_AFTER_MS = 600;
 const SAFETY_POLL_MS = 120_000;
 const OFFLINE_POLL_MS = 30_000;
 const OVERVIEW_TIMEOUT_MS = 20_000;
+/** While the server reads a provider account again (#1976), the overview is read this often to show the answer. */
+const ACCOUNT_READING_POLL_MS = 5_000;
 const REFRESH_KINDS = new Set<FleetEvent['kind']>([
   'machine.linked', 'machine.unlinked', 'machine.introduced', 'machine.named', 'machine.state', 'machine.reachable', 'machine.created', 'machine.deleted',
   'swarm', 'problem', 'copy',
@@ -187,6 +189,9 @@ export function useFleetOverview(): FleetOverviewState {
   useInterval(() => {
     if (typeof document === 'undefined' || document.visibilityState === 'visible') void refresh();
   }, live === 'live' ? SAFETY_POLL_MS : OFFLINE_POLL_MS);
+
+  const accountReading = Boolean(overview?.accounts.some((account) => account.reading));
+  useInterval(() => { void refresh(); }, accountReading ? ACCOUNT_READING_POLL_MS : null);
 
   const subscribe = useCallback((listener: FleetEventListener) => {
     listeners.current.add(listener);

@@ -27,6 +27,9 @@ export interface AccountsDialogProps {
   onNotice: (text: string) => void;
 }
 
+/** A failed click on one account, kept until the account is read again after it. */
+interface LocalProblem { problem: FleetProblem; checkedAt?: string }
+
 const STATUS_COLOR = { linked: 'success', invalid: 'error', unchecked: 'default' } as const;
 const STATUS_KEY = { linked: 'fleet.account.status.linked', invalid: 'fleet.account.status.invalid', unchecked: 'fleet.account.status.unchecked' } as const;
 
@@ -35,7 +38,7 @@ export default function AccountsDialog({ open, accounts, actions, onClose, onCha
   const { t, localeInfo } = useI18n();
   const phone = useMediaQuery(useTheme().breakpoints.down('sm'));
   const [adding, setAdding] = useState(false);
-  const [problems, setProblems] = useState<Record<string, FleetProblem>>({});
+  const [problems, setProblems] = useState<Record<string, LocalProblem>>({});
   const [removing, setRemoving] = useState<FleetProviderAccountView | null>(null);
   const showForm = adding || accounts.length === 0;
 
@@ -43,12 +46,14 @@ export default function AccountsDialog({ open, accounts, actions, onClose, onCha
     setProblems(({ [account.accountId]: _dropped, ...rest }) => rest);
     const result = await actions.run<FleetAccountAnswer>(`check:${account.accountId}`, FLEET_API.accountCheck(account.accountId), { method: 'POST', body: {}, timeoutMs: 60_000 });
     if (!result.ok) {
-      setProblems((current) => ({ ...current, [account.accountId]: result.problem }));
+      setProblems((current) => ({ ...current, [account.accountId]: { problem: result.problem, checkedAt: account.checkedAt } }));
       return;
     }
     const checked = result.data?.account;
-    if (checked?.status === 'invalid' && checked.problem) setProblems((current) => ({ ...current, [account.accountId]: checked.problem as FleetProblem }));
-    else onNotice(t('fleet.account.checked', { label: account.label }));
+    if (checked?.status === 'invalid' && checked.problem) {
+      setProblems((current) => ({ ...current, [account.accountId]: { problem: checked.problem as FleetProblem, checkedAt: checked.checkedAt } }));
+    }
+    else if (!checked?.failedRead) onNotice(t('fleet.account.checked', { label: account.label }));
     onChanged();
   };
 
@@ -56,7 +61,7 @@ export default function AccountsDialog({ open, accounts, actions, onClose, onCha
     const result = await actions.run(`remove:${account.accountId}`, FLEET_API.account(account.accountId), { method: 'DELETE', body: {} });
     setRemoving(null);
     if (!result.ok) {
-      setProblems((current) => ({ ...current, [account.accountId]: result.problem }));
+      setProblems((current) => ({ ...current, [account.accountId]: { problem: result.problem, checkedAt: account.checkedAt } }));
       return;
     }
     onNotice(t('fleet.account.removed', { label: account.label }));
@@ -75,7 +80,10 @@ export default function AccountsDialog({ open, accounts, actions, onClose, onCha
           {accounts.length > 0 && (
             <Stack component="ul" spacing={1} aria-label={t('fleet.accounts.listLabel')} sx={{ m: 0, p: 0, listStyle: 'none' }}>
               {accounts.map((account) => {
-                const problem = problems[account.accountId] ?? (account.status === 'invalid' ? account.problem : undefined);
+                const local = problems[account.accountId];
+                const localStillCurrent = local && (account.checkedAt ?? '') <= (local.checkedAt ?? '');
+                const problem = (localStillCurrent ? local.problem : undefined) ?? (account.status === 'invalid' ? account.problem : undefined);
+                const failedRead = problem ? undefined : account.failedRead;
                 const checking = actions.isPending(`check:${account.accountId}`);
                 return (
                   <Box component="li" key={account.accountId} sx={{ border: 1, borderColor: 'divider', borderRadius: 3, p: 1.5 }}>
@@ -107,6 +115,21 @@ export default function AccountsDialog({ open, accounts, actions, onClose, onCha
                       </Tooltip>
                     </Stack>
                     {problem && <Box sx={{ mt: 1 }}><FleetProblemAlert problem={problem} dense onRetry={() => { void check(account); }} retrying={checking} /></Box>}
+                    {failedRead && (
+                      <Box sx={{ mt: 1 }}>
+                        <FleetProblemAlert
+                          problem={failedRead.problem}
+                          dense
+                          severity="warning"
+                          heading={t('fleet.account.readFailed', {
+                            tried: relativeTime(failedRead.at, localeInfo.languageTag, t),
+                            read: relativeTime(account.checkedAt, localeInfo.languageTag, t),
+                          })}
+                          onRetry={() => { void check(account); }}
+                          retrying={checking}
+                        />
+                      </Box>
+                    )}
                   </Box>
                 );
               })}

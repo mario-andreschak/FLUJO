@@ -7,7 +7,7 @@ import {
   type FleetMachineSize, type FleetMachineState, type FleetMachinesInfo, type FleetMachineStorage, type FleetPowerMode, type FleetProblem,
   type FleetProvider, type FleetProviderMachineRef,
 } from '@/shared/types/fleet';
-import { openAccount } from './accounts';
+import { openAccount, readAccountSoon } from './accounts';
 import { base32 } from './encoding';
 import { FleetError, fleetProblem, isFleetError, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
@@ -583,11 +583,14 @@ async function runCreation(creationId: string, resumed: { ref: FleetProviderMach
   }
 }
 
-function startRun(creationId: string, resumed: { ref: FleetProviderMachineRef; address: string } | null = null): void {
+function startRun(creationId: string, accountId: string, resumed: { ref: FleetProviderMachineRef; address: string } | null = null): void {
   if (runningCreations.has(creationId)) return;
   const run = runCreation(creationId, resumed)
     .catch((error: unknown) => { recordFleetEvent({ kind: 'problem', creationId, text: 'Making the machine stopped unexpectedly.', problem: problemFrom(error) }); })
-    .finally(() => { runningCreations.delete(creationId); });
+    .finally(() => {
+      runningCreations.delete(creationId);
+      readAccountSoon(accountId);
+    });
   runningCreations.set(creationId, run);
 }
 
@@ -620,7 +623,7 @@ export async function createCloudMachine(request: FleetCreateMachineRequest): Pr
   };
   await updateFleetFile(JOURNAL, checkJournal, emptyJournal, (file) => ({ value: { ...file, creations: prune([...file.creations, record]) }, result: undefined }));
   stepEvent(record, 'prepare', `Getting ready to make "${record.name}" on ${PROVIDER_NAMES[record.provider]}.`);
-  startRun(record.creationId);
+  startRun(record.creationId, record.accountId);
   return { creationId: record.creationId };
 }
 
@@ -675,7 +678,7 @@ async function resumeOne(record: CreationRecord): Promise<boolean> {
   if (runningCreations.has(record.creationId)) return true;
   if (record.state === 'cleaning-up') return cleanUpCreation(record, null, record.reason ?? record.problem ?? restartProblem());
   if (record.machineId) {
-    startRun(record.creationId);
+    startRun(record.creationId, record.accountId);
     return true;
   }
   if (record.calls.length === 0) {
@@ -689,7 +692,7 @@ async function resumeOne(record: CreationRecord): Promise<boolean> {
     const found = await adapterFor(record.provider).find(account, record.machineKey, { ...record.resources, ...record.ref.resources }, { signal: AbortSignal.timeout(60_000) });
     if (found) {
       stepEvent(record, 'boot', 'FLUJO restarted; continuing with the machine the provider still has.');
-      startRun(record.creationId, { ref: { ...record.ref, providerMachineId: found.ref.providerMachineId, resources: { ...record.ref.resources, ...found.ref.resources } }, address: found.address });
+      startRun(record.creationId, record.accountId, { ref: { ...record.ref, providerMachineId: found.ref.providerMachineId, resources: { ...record.ref.resources, ...found.ref.resources } }, address: found.address });
       return true;
     }
   }
@@ -1127,6 +1130,7 @@ export async function machineAction(machineId: string, action: FleetMachineActio
         await changeManaged(machineId, () => undefined);
         powerEntries.delete(machineId);
         recordFleetEvent({ kind: 'machine.deleted', machineId, text: `"${name}" was deleted at ${PROVIDER_NAMES[link.managed.provider]}.` });
+        readAccountSoon(link.managed.accountId);
         return { machineId, state: 'offline' };
       }
     }
