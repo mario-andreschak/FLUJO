@@ -2,8 +2,8 @@
 // Real check of Fleet between two FLUJOs (#1883, #1884, #1887, #1889, #1890): starts two throwaway FLUJOs from this
 // checkout and a local stand-in AI (no key, no cost), links them with an invite, calls one from the other through
 // the fleet link and opens it through the view server. Then the work across machines: A copies a model to B
-// without and with its key, uses B's model here for a streamed chat, lists B's tool servers and uses one, starts
-// a team on B, sees it on A's map, pauses it from there, changes its members from A (add, set, replace, retire)
+// without and with its key, uses B's model here in a streamed Quick Chat (an app's direct call to it is refused,
+// #1954), lists B's tool servers and uses one, starts a team on B, sees it on A's map, pauses it from there, changes its members from A (add, set, replace, retire)
 // and resumes and stops it, and runs a team on A with one member on B until it finishes. Last, on A alone, the
 // stand-in AI fails one member's agent three times: the seat gets a fresh agent, which claims and finishes the
 // seat's task on the real FACTORY board (#1880). Prints one line per check and exits 1 when any check fails. Both instances and
@@ -14,7 +14,7 @@
 //   node scripts/fleet-two-machines.mjs [--mode dev|start] [--proof-dir <folder>] [--ready-minutes 15] [--team-minutes 15] [--keep]
 //
 // --mode start needs a production build of this checkout first (node scripts/run-next-build.mjs).
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
@@ -287,6 +287,28 @@ function streamedText(text) {
   return { pieces: pieces.length, content: pieces.map((piece) => piece.choices?.[0]?.delta?.content ?? '').join('') };
 }
 
+/** A Quick Chat on A with B's model, as the chat page starts one: B runs it and the answer streams back to A. */
+async function streamedQuickChat(a, idB, localId) {
+  const conversationId = randomUUID();
+  const built = await postJson(a, '/api/flow/quick-chat', { conversationId, modelId: localId });
+  if (!check('A starts a Quick Chat with B\'s model', built.status === 200 && built.json?.flow, `${built.status} ${built.text.slice(0, 160)}`)) return;
+  const now = Date.now();
+  await postJson(a, '/v1/chat/conversations', {
+    id: conversationId, title: 'Quick Chat', flowId: built.json.flow.id, flowSnapshot: built.json.flow, createdAt: now, updatedAt: now,
+  });
+  const asked = await postJson(a, '/v1/chat/completions', {
+    model: 'flow-Quick Chat', stream: true,
+    messages: [{ role: 'user', content: 'Say hello from the other machine.', id: randomUUID(), timestamp: now }],
+    metadata: { flujo: 'true', conversationId, appendMessages: 'true', requireApproval: 'false' },
+  });
+  const streamed = streamedText(asked.text);
+  check('A chats with B\'s model, streamed through the fleet link', asked.status === 200 && String(asked.headers['content-type']).includes('text/event-stream')
+    && streamed.pieces >= 2 && streamed.content.includes('Hello from the team stand-in.'), `${asked.status}, ${streamed.pieces} pieces: ${streamed.content.slice(0, 80) || asked.text.slice(0, 160)}`);
+  const saved = await call(a.port, `/v1/chat/conversations/${encodeURIComponent(conversationId)}`);
+  const run = [...(saved.json?.messages ?? [])].reverse().find((message) => message.role === 'assistant' && message.fleetRun)?.fleetRun;
+  check('A\'s answer names B and the conversation B ran it in', run?.machineId === idB && run.conversationId, JSON.stringify(run ?? null));
+}
+
 async function teamOn(instance, teamId) {
   const answer = await call(instance.port, '/api/ultrateam');
   return answer.json?.teams?.find((team) => team.teamId === teamId);
@@ -329,12 +351,12 @@ async function workAcrossMachines(a, b, cardA, cardB, helpers) {
 
   const used = await patiently('using B\'s model here', () => postJson(a, `/api/fleet/machines/${idB}/use`, { kind: 'model', id: modelId }, { owner: true }));
   if (check('A makes B\'s model usable here', used.status === 201 && used.json?.localId, `${used.status} ${used.json?.name ?? used.text.slice(0, 160)}`)) {
-    const asked = await postJson(a, '/v1/chat/completions', {
-      model: `model-${used.json.name}`, stream: true, messages: [{ role: 'user', content: 'Say hello from the other machine.' }],
+    const fromAnApp = await postJson(a, '/v1/chat/completions', {
+      model: `model-${used.json.name}`, messages: [{ role: 'user', content: 'Say hello from the other machine.' }],
     });
-    const streamed = streamedText(asked.text);
-    check('A chats with B\'s model, streamed through the fleet link', asked.status === 200 && String(asked.headers['content-type']).includes('text/event-stream')
-      && streamed.pieces >= 2 && streamed.content.includes('Hello from the team stand-in.'), `${asked.status}, ${streamed.pieces} pieces: ${streamed.content.slice(0, 80) || asked.text.slice(0, 160)}`);
+    check('an app\'s direct call on A cannot reach B through B\'s model (#1954)', fromAnApp.status === 403,
+      `${fromAnApp.status} ${fromAnApp.json?.error?.message?.slice(0, 120) ?? fromAnApp.text.slice(0, 160)}`);
+    await streamedQuickChat(a, idB, used.json.localId);
   }
 
   const added = await postJson(b, '/api/mcp/servers', {
