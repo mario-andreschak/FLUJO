@@ -85,7 +85,6 @@ function localPort(value) {
   return port;
 }
 
-
 /** A proof file name made only of letters, digits, '.', '_' and '-', so a name from an answer stays inside --out. */
 const proofName = (name) => String(name).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[.-]+/, '').slice(0, 120) || 'unnamed';
 
