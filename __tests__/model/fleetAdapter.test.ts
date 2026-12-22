@@ -16,6 +16,8 @@ import { patientFetch } from '@/backend/services/fleet/patientFetch';
 import { getLink } from '@/backend/services/fleet/links';
 import { FleetAdapter, fleetHistory } from '@/backend/services/model/adapters/fleetAdapter';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
+import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 
 const ONE = 'm_abcdefghijklmnopqrstuvwxyz';
 const TWO = 'm_zyxwvutsrqponmlkjihgfedcba';
@@ -83,7 +85,7 @@ describe('what is sent', () => {
     expect(body).toEqual({
       model: 'model-Claude Haiku',
       stream: true,
-      metadata: { fleetAgent: 'true' },
+      metadata: { fleetAgent: 'true', requireApproval: 'false' },
       messages: [
         { role: 'user', content: 'What is in marker.txt?' },
         { role: 'assistant', content: 'Let me look. It says MARKER-1.' },
@@ -100,6 +102,40 @@ describe('what is sent', () => {
   it('is the adapter for Fleet models, including ones saved before #1954', () => {
     expect(getCompletionAdapter(fleetModel())).toBeInstanceOf(FleetAdapter);
     expect(getCompletionAdapter(fleetModel({ provider: 'openai', adapter: 'openai', fleet: undefined }))).toBeInstanceOf(FleetAdapter);
+  });
+});
+
+describe('tool approvals', () => {
+  const sentApproval = (call: number) => JSON.parse(String(jest.mocked(patientFetch).mock.calls[call][1]!.body)).metadata.requireApproval;
+  const finished = [{ flujo_fleet_agent: { conversationId: 'b-1' } }, delta('Done'), '[DONE]'];
+
+  it('asks the other machine to wait for each tool approval while this chat requires approvals, and not otherwise', async () => {
+    const asks = { conversationId: 'chat-here', requestToolApproval: async () => true };
+    try {
+      getConversationStates().set('chat-here', { requireApproval: true } as never);
+      await run(fleetModel(), finished, asks);
+      getConversationStates().set('chat-here', { requireApproval: false } as never);
+      await run(fleetModel(), finished, asks);
+      await run(fleetModel(), finished);
+    } finally { getConversationStates().delete('chat-here'); }
+    expect([sentApproval(0), sentApproval(1), sentApproval(2)]).toEqual(['true', 'false', 'false']);
+  });
+});
+
+describe('who may use it', () => {
+  it('refuses work a linked machine started, so that machine never reaches this one\'s other machines', async () => {
+    const adapter = new FleetAdapter();
+    await expect(runForLinkedMachine(TWO, () => adapter.createCompletion({ model: fleetModel(), apiKey: 'k', messages })))
+      .rejects.toMatchObject({ status: 403, code: 'fleet_model_not_for_linked_work', message: expect.stringContaining(TWO) });
+    expect(patientFetch).not.toHaveBeenCalled();
+  });
+
+  it('refuses an outside app\'s direct model call, and lets this FLUJO\'s own chats and flows use it', async () => {
+    await expect(new FleetAdapter().createCompletion({ model: fleetModel(), apiKey: 'k', messages, caller: 'outside-app', directCompletion: true }))
+      .rejects.toMatchObject({ status: 403, code: 'fleet_model_not_for_outside_apps' });
+    expect(patientFetch).not.toHaveBeenCalled();
+    const { result } = await run(fleetModel(), [{ flujo_fleet_agent: { conversationId: 'b-1' } }, delta('Hi'), '[DONE]'], { caller: 'flujo', directCompletion: true });
+    expect(result.completion.choices[0].message.content).toBe('Hi');
   });
 });
 
@@ -172,6 +208,35 @@ describe('what comes back', () => {
     expect(result.transcript![0].mcpToolCalls).toEqual({ c1: { serverName: 'Fly.io 1', toolName: 'write_file' } });
     expect(result.transcript![1]).toMatchObject({ tool_call_id: 'c1', content: 'The result of this tool stayed on Fly.io 1.' });
     expect(result.transcript![2].fleetRun).toMatchObject({ notice: 'awaiting-approval', conversationId: 'b-2' });
+  });
+});
+
+describe('a run that did not simply finish there', () => {
+  it('keeps what the other machine wrote and says it stopped the run there, even after an error finish reason', async () => {
+    const { result } = await run(fleetModel(), [
+      { flujo_fleet_agent: { conversationId: 'b-4' } },
+      delta('Half an answer'),
+      { choices: [{ index: 0, delta: { content: '' }, finish_reason: 'error' }], flujo_status: 'stopped' },
+      { choices: [{ index: 0, delta: {}, finish_reason: 'error' }] },
+      '[DONE]',
+    ]);
+    expect(result.transcript!.at(-1)).toMatchObject({ content: 'Half an answer', fleetRun: { notice: 'stopped', conversationId: 'b-4' } });
+  });
+
+  it('says the run there is paused', async () => {
+    const { result } = await run(fleetModel(), [
+      { flujo_fleet_agent: { conversationId: 'b-5' } },
+      { choices: [{ index: 0, delta: { content: '' }, finish_reason: 'stop' }], flujo_status: 'paused' },
+      '[DONE]',
+    ]);
+    expect(result.transcript!.at(-1)!.fleetRun).toMatchObject({ notice: 'paused', conversationId: 'b-5' });
+  });
+
+  it('says the connection ended before the run there did, instead of passing half an answer off as finished', async () => {
+    const { result } = await run(fleetModel(), [{ flujo_fleet_agent: { conversationId: 'b-6' } }, delta('Partial')]);
+    expect(result.transcript!.at(-1)).toMatchObject({ content: 'Partial', fleetRun: { notice: 'cut-off', conversationId: 'b-6' } });
+    const plain = await run(fleetModel(), [{ flujo_fleet_agent: {} }, delta('Plain'), { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }, '[DONE]']);
+    expect(plain.result.transcript!.at(-1)!.fleetRun?.notice).toBeUndefined();
   });
 });
 

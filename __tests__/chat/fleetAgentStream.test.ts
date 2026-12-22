@@ -8,7 +8,8 @@ jest.mock('@/backend/execution/flow/runFlow', () => ({ runFlow: jest.fn() }));
 jest.mock('@/backend/execution/flow/persistConversationState', () => ({ persistConversationState: jest.fn(async () => undefined) }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: jest.fn(async () => undefined) }));
 
-import { createStreamingResponse } from '@/app/v1/chat/completions/chatCompletionService';
+import { createStreamingResponse, processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
+import { runFlow } from '@/backend/execution/flow/runFlow';
 import { fleetAgentMark, fleetAgentStep } from '@/app/v1/chat/completions/fleetAgentStream';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
@@ -82,5 +83,66 @@ describe('marks and steps', () => {
     expect(step).toMatchObject({ type: 'tool_result', toolCallId: 'c' });
     expect((step as { content: string }).content).toMatch(/^x{20000}\n… 5 more characters stay in the conversation/);
     expect(fleetAgentStep({ id: 'a', role: 'assistant', content: 'Only text', timestamp: 1 })).toBeNull();
+  });
+});
+
+describe('when a run here ends without finishing', () => {
+  it('says a run someone stopped here was stopped, not that it failed', async () => {
+    const id = 'fleet-stream-3';
+    FlowExecutor.conversationStates.set(id, { conversationId: id, status: 'error', isCancelled: true, messages: [] } as never);
+    const response = createStreamingResponse('model-Claude Haiku', id, undefined, undefined, undefined, undefined, undefined, { kind: 'agent' });
+    await Promise.resolve();
+    executionEventBus.emit(id, { type: 'run:done', status: 'error' });
+    const last = chunks(await readAll(response)).find(chunk => chunk.flujo_status);
+    expect(last).toMatchObject({ flujo_status: 'stopped' });
+    expect(last.error).toBeUndefined();
+  });
+
+  it('says the run waits for a tool approval even while an agent SDK waits for it inside its running turn', async () => {
+    const id = 'fleet-stream-7';
+    FlowExecutor.conversationStates.set(id, { conversationId: id, status: 'running', messages: [] } as never);
+    const abandoned = jest.fn();
+    const response = createStreamingResponse('model-Claude Haiku', id, undefined, undefined, undefined, undefined, undefined, { kind: 'agent' }, abandoned);
+    await Promise.resolve();
+    executionEventBus.emit(id, { type: 'run:awaiting_approval', pendingToolCalls: [] } as never);
+    const last = chunks(await readAll(response)).find(chunk => chunk.flujo_status);
+    expect(last).toMatchObject({ flujo_status: 'awaiting_tool_approval' });
+    expect(abandoned).not.toHaveBeenCalled();
+  });
+
+  it('stops the run when the machine that asked stops listening before it ended, and not after it ended', async () => {
+    const id = 'fleet-stream-4';
+    const abandoned = jest.fn();
+    const response = createStreamingResponse('model-Claude Haiku', id, undefined, undefined, undefined, undefined, undefined, { kind: 'agent' }, abandoned);
+    await Promise.resolve();
+    executionEventBus.emit(id, { type: 'run:start', flowId: 'quickchat-x' });
+    await response.body!.cancel();
+    expect(abandoned).toHaveBeenCalledTimes(1);
+
+    const ended = 'fleet-stream-5';
+    const notAbandoned = jest.fn();
+    const finished = createStreamingResponse('model-Claude Haiku', ended, undefined, undefined, undefined, undefined, undefined, { kind: 'agent' }, notAbandoned);
+    await Promise.resolve();
+    executionEventBus.emit(ended, { type: 'run:done', status: 'completed' });
+    await readAll(finished);
+    expect(notAbandoned).not.toHaveBeenCalled();
+  });
+
+  it('gives a Fleet agent run a stop that fires when the machine that asked stops listening', async () => {
+    let started: (input: { abortSignal?: AbortSignal }) => void = () => undefined;
+    const runInput = new Promise<{ abortSignal?: AbortSignal }>(resolve => { started = resolve; });
+    jest.mocked(runFlow).mockImplementation(async (input) => {
+      started(input);
+      await new Promise(resolve => input.abortSignal?.addEventListener('abort', resolve, { once: true }));
+      return { status: 'error', conversationId: input.conversationId, messages: [] } as never;
+    });
+    const response = await processChatCompletion(
+      { model: 'model-Claude Haiku', messages: [{ role: 'user', content: 'Hi' }], stream: true } as never,
+      false, undefined, false, 'fleet-stream-6', false, true, undefined, undefined, undefined, { kind: 'agent' },
+    );
+    const { abortSignal } = await runInput;
+    expect(abortSignal?.aborted).toBe(false);
+    await response.body!.cancel();
+    expect(abortSignal?.aborted).toBe(true);
   });
 });

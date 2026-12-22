@@ -11,8 +11,11 @@ import {
   type FleetRunInfo,
   type FleetRunNotice,
 } from '@/shared/fleetModels';
+import { approvalSettingNow } from '@/backend/execution/flow/approvalSetting';
+import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { localOrigin } from '@/backend/services/fleet/localOrigin';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
+import { modelCallerOf } from './modelCaller';
 import { createRecordedAt } from './recordedAt';
 import { observeSdkRequest, type CompletionAdapter, type CompletionInput, type CompletionResult } from './types';
 
@@ -34,6 +37,26 @@ export class FleetModelError extends Error {
     super(message);
     this.name = 'FleetModelError';
   }
+}
+
+/**
+ * Why this call may not run a Fleet model, or null when it may. A Fleet model acts with this machine's link to
+ * another machine, which is for the person on this machine (#1894): work a linked machine started never reaches this
+ * machine's other machines through it, and an outside app's direct model call never reaches them either (see
+ * `callerMayUseModel`). This also stops two machines from asking each other in a circle.
+ */
+export function fleetModelRefusal(input: Pick<CompletionInput, 'caller' | 'directCompletion'>): FleetModelError | null {
+  const peer = linkedMachineCaller();
+  if (peer) {
+    return new FleetModelError(`The linked machine ${peer} started this work, and a model that runs on another machine `
+      + 'of this FLUJO\'s fleet is only for the person on this machine. Use the model on the machine it runs on, or '
+      + 'choose a model of this machine.', 403, 'fleet_model_not_for_linked_work');
+  }
+  if (modelCallerOf(input) === 'outside-app' && input.directCompletion) {
+    return new FleetModelError('This model runs on another machine of this FLUJO\'s fleet. Other apps cannot use it '
+      + 'here: use the model on the machine it runs on, or choose another model.', 403, 'fleet_model_not_for_outside_apps');
+  }
+  return null;
 }
 
 type WireMessage = OpenAI.ChatCompletionMessageParam;
@@ -97,7 +120,8 @@ interface StreamEvents {
   onMark(mark: FleetAgentMark): void;
   onText(text: string): void;
   onStep(step: FleetAgentStep): void;
-  onStatus(status: FleetAgentStatus): void;
+  /** `fromFinishReason`: only a chunk's `finish_reason` said so, which never replaces the status the machine sent. */
+  onStatus(status: FleetAgentStatus, fromFinishReason?: boolean): void;
 }
 
 function readChunk(chunk: Record<string, unknown>, events: StreamEvents, machineName: string): void {
@@ -112,11 +136,12 @@ function readChunk(chunk: Record<string, unknown>, events: StreamEvents, machine
   if (typeof text === 'string' && text) events.onText(text);
   if (chunk.flujo_step && typeof chunk.flujo_step === 'object') events.onStep(chunk.flujo_step as FleetAgentStep);
   if (typeof chunk.flujo_status === 'string') events.onStatus(chunk.flujo_status as FleetAgentStatus);
-  else if (choice?.finish_reason === 'error') events.onStatus('error');
+  else if (choice?.finish_reason === 'error') events.onStatus('error', true);
 }
 
-async function readStream(response: Response, events: StreamEvents, machineName: string): Promise<void> {
-  if (!response.body) return;
+/** Reads the other machine's stream; true when it ended as a stream should, with `[DONE]`. */
+async function readStream(response: Response, events: StreamEvents, machineName: string): Promise<boolean> {
+  if (!response.body) return false;
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffered = '';
@@ -141,15 +166,28 @@ async function readStream(response: Response, events: StreamEvents, machineName:
       buffered = buffered.slice(end + 2);
       if (readEvent(block)) {
         await reader.cancel().catch(() => undefined);
-        return;
+        return true;
       }
       end = buffered.indexOf('\n\n');
     }
-    if (done) {
-      if (buffered.trim()) readEvent(buffered);
-      return;
-    }
+    if (done) return buffered.trim() ? readEvent(buffered) : false;
   }
+}
+
+/**
+ * Whether the run on the other machine should ask before each tool: the "Require tool approvals" setting of this
+ * conversation, read when the turn starts. The other machine then waits for the answer in its own chat.
+ */
+function asksBeforeTools(input: Pick<CompletionInput, 'requestToolApproval' | 'conversationId'>): boolean {
+  return Boolean(input.requestToolApproval) && approvalSettingNow(input.conversationId, true);
+}
+
+/** What the chat says under an answer whose run did not simply finish on the other machine. */
+function howTheRunEnded(status: FleetAgentStatus | undefined, ended: boolean): FleetRunNotice | undefined {
+  if (status === 'awaiting_tool_approval') return 'awaiting-approval';
+  if (status === 'stopped') return 'stopped';
+  if (status === 'paused') return 'paused';
+  return !status && !ended ? 'cut-off' : undefined;
 }
 
 function isModelKind(model: Model): boolean {
@@ -181,6 +219,8 @@ export class FleetAdapter implements CompletionAdapter {
 
   async createCompletion(input: CompletionInput): Promise<CompletionResult> {
     const { model, apiKey, onModelDelta, onTranscriptMessage, signal } = input;
+    const refused = fleetModelRefusal(input);
+    if (refused) throw refused;
     const machineId = fleetMachineOf(model);
     if (!machineId) {
       throw new FleetModelError('This model does not say which machine it runs on. Use it again from the Fleet page.', 400);
@@ -194,7 +234,7 @@ export class FleetAdapter implements CompletionAdapter {
       model: model.fleet?.callAs ?? model.name,
       messages: fleetHistory(input.messages, input.ephemeralTailCount),
       stream: true,
-      metadata: { [FLEET_AGENT_METADATA]: 'true' },
+      metadata: { [FLEET_AGENT_METADATA]: 'true', requireApproval: asksBeforeTools(input) ? 'true' : 'false' },
     };
     const namespace = `stream_fleet_${Date.now()}_${uuidv4()}`;
     const transcript: FlujoChatMessage[] = [];
@@ -206,6 +246,7 @@ export class FleetAdapter implements CompletionAdapter {
     const unanswered = new Map<string, string>();
     let mark: FleetAgentMark | undefined;
     let status: FleetAgentStatus | undefined;
+    let ended = false;
 
     const record = (message: FlujoChatMessage) => {
       transcript.push(message);
@@ -243,7 +284,7 @@ export class FleetAdapter implements CompletionAdapter {
           record({ id: `${namespace}_result_${step.toolCallId}`, timestamp: nextMessageTime(), role: 'tool', tool_call_id: step.toolCallId, content: step.content ?? '' });
         }
       },
-      onStatus: value => { status = value; },
+      onStatus: (value, fromFinishReason) => { if (!fromFinishReason || !status) status = value; },
     };
 
     await observeSdkRequest(input, { adapter: 'fleet', operation: 'fleet.chat.completions', request, wireMessages: request.messages }, async () => {
@@ -256,8 +297,9 @@ export class FleetAdapter implements CompletionAdapter {
       if (!response.ok) throw await refusal(response, machineName);
       if ((response.headers.get('content-type') ?? '').includes('application/json')) {
         readChunk(await response.json() as Record<string, unknown>, events, machineName);
+        ended = true;
       } else {
-        await readStream(response, events, machineName);
+        ended = await readStream(response, events, machineName);
       }
     });
     if (status === 'error') throw new FleetModelError(`${machineName} stopped with an error before it answered.`);
@@ -267,7 +309,7 @@ export class FleetAdapter implements CompletionAdapter {
         content: `The result of this tool stayed on ${machineName}.` });
     }
     const notice: FleetRunNotice | undefined = !mark ? (isModelKind(model) ? 'older-machine' : undefined)
-      : mark.toolsOff ?? (status === 'awaiting_tool_approval' ? 'awaiting-approval' : undefined);
+      : mark.toolsOff ?? howTheRunEnded(status, ended);
     const fleetRun: FleetRunInfo = {
       machineId,
       machineName,

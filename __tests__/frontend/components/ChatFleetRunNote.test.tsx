@@ -55,3 +55,16 @@ it('opens the conversation on the machine that ran the answer', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Open on Fly.io 1' }));
   expect(openMachine).toHaveBeenCalledWith(expect.anything(), expect.any(String), MACHINE, null, expect.any(Function), expect.stringContaining('b-conversation'));
 });
+
+it('says how a run on the other machine ended when it did not finish there, under each answer', () => {
+  renderChat([
+    { id: 'a1', timestamp: 1, role: 'assistant', content: 'Half.', fleetRun: { machineId: MACHINE, machineName: 'Fly.io 1', conversationId: 'b-1', notice: 'stopped' } },
+    { id: 'a2', timestamp: 2, role: 'assistant', content: '', fleetRun: { machineId: MACHINE, machineName: 'Fly.io 1', conversationId: 'b-2', notice: 'paused' } },
+    { id: 'a3', timestamp: 3, role: 'assistant', content: 'Part', fleetRun: { machineId: MACHINE, machineName: 'Fly.io 1', conversationId: 'b-3', notice: 'cut-off' } },
+    { id: 'a4', timestamp: 4, role: 'assistant', content: 'More', fleetRun: { machineId: MACHINE, machineName: 'Fly.io 1', conversationId: 'b-4', notice: 'cut-off' } },
+  ]);
+  expect(screen.getByText('Fly.io 1 stopped this run before it finished. Open the chat there to see what it did.')).toBeInTheDocument();
+  expect(screen.getByText('The run on Fly.io 1 is paused. Open the chat there to go on.')).toBeInTheDocument();
+  expect(screen.getAllByText('The connection to Fly.io 1 ended before its run finished. Open the chat there to see how it went.')).toHaveLength(2);
+  expect(screen.getAllByRole('button', { name: 'Open on Fly.io 1' })).toHaveLength(4);
+});

@@ -83,7 +83,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
     } = parsedData;
     const fleetPeer = !conversation_id && !personaTarget ? await fleetAgentCaller(request, fleetAgent) : null;
     if (fleetPeer) {
-      const answer = await processFleetAgentCompletion(completionData as ChatCompletionRequest, fleetPeer, ingress);
+      const answer = await processFleetAgentCompletion(completionData as ChatCompletionRequest, fleetPeer, ingress, requireApproval);
       return new NextResponse(answer.body, {
         status: answer.status,
         statusText: answer.statusText,

@@ -156,6 +156,8 @@ async function processChatCompletionInternal(
   // Set for a non-streamed turn from an outside chat app; see externalChatContinuity.
   externalTurn?: ExternalChatTurn,
   fleet?: FleetAgentRun,
+  // Stops the run: a linked machine that asked for it stopped listening (#1954).
+  abortSignal?: AbortSignal,
 ) {
   const startTime = Date.now();
   log.info('Processing chat completion request', {
@@ -182,6 +184,7 @@ async function processChatCompletionInternal(
     continueDebug,
     userTurn,
     ...(data.appendMessages === true ? { resumeAsNewTurn: true } : {}),
+    ...(abortSignal ? { abortSignal } : {}),
     // The same HTTP adapter serves interactive chat and an unattended worker.
     // Worker runs must drive forward and never wait for an absent chat user.
     source: isWorkerMode() ? 'internal' : 'chat',
@@ -743,9 +746,12 @@ async function processAdmittedChatCompletion(
       // The reference in FlowExecutor.conversationStates will prevent garbage collection
       const releaseProducer = ingressOwner?.retain();
       const releaseTrace = holdTurnTrace();
+      // A linked machine's Fleet model runs here for the chat there. When that chat stops listening (Stop, closed,
+      // or the link broke), nobody waits for the run any more: it stops, and its conversation keeps what it did.
+      const abandoned = fleet?.kind === 'agent' ? new AbortController() : undefined;
       submitted = true;
       void withFlowRunAdmission(runAdmission, () =>
-        processChatCompletionInternal(data, flujo, requireApproval, flujodebug, effectiveConvId, continueDebug, userTurn, undefined, fleet))
+        processChatCompletionInternal(data, flujo, requireApproval, flujodebug, effectiveConvId, continueDebug, userTurn, undefined, fleet, abandoned?.signal))
         .catch(async error => {
           primarySubmissionFailure = error;
           // Admission owns no execution state. A refused successor must not end
@@ -807,7 +813,8 @@ async function processAdmittedChatCompletion(
         });
 
       // Return streaming response immediately
-      return createStreamingResponse(data.model, effectiveConvId, snapshotReplayFrom, streamFromSeq, admission, submissionFailure.signal, externalTurn, fleet);
+      return createStreamingResponse(data.model, effectiveConvId, snapshotReplayFrom, streamFromSeq, admission, submissionFailure.signal, externalTurn, fleet,
+        abandoned ? () => abandoned.abort(new Error('The machine that asked for this run stopped it.')) : undefined);
     } catch (error) {
       // Response construction may fail after execution starts. The submitted
       // scope owns the reservation until that execution actually settles.
@@ -984,6 +991,8 @@ export function createStreamingResponse(
   submissionFailure?: AbortSignal,
   externalTurn?: ExternalChatTurn,
   fleet?: FleetAgentRun,
+  /** Called when the reader goes away before the run ended. */
+  onAbandoned?: () => void,
 ) {
   const admission = ownedAdmission ?? reserveCompletionStream(conversationId);
   if (!admission) return completionStreamCapacityResponse();
@@ -1114,7 +1123,7 @@ export function createStreamingResponse(
             }
           };
 
-          const finish = (status: 'completed' | 'error' | 'stop') => {
+          const finish = (status: 'completed' | 'error' | 'stop', pausedFor?: 'awaiting_tool_approval' | 'paused') => {
             if (closed) return;
             closed = true;
             try {
@@ -1140,10 +1149,11 @@ export function createStreamingResponse(
                 void externalTurn?.remember(streamedText, conversationId, currentState?.messages.at(-1)?.id);
               }
               if (fleet) {
-                const lastError = status === 'error' ? currentState?.lastError : undefined;
+                const fleetStatus = pausedFor ?? fleetAgentStatus(status, currentState);
+                const lastError = fleetStatus === 'error' ? currentState?.lastError : undefined;
                 send({
                   ...baseChunk({ content: '' }, finishReason),
-                  flujo_status: fleetAgentStatus(status, currentState?.status),
+                  flujo_status: fleetStatus,
                   ...(lastError ? { error: { message: lastError.message, code: lastError.code, type: 'api_error' } } : {}),
                 });
               } else {
@@ -1206,7 +1216,7 @@ export function createStreamingResponse(
               // A streaming run that pauses (tool approval / debug) produces no more
               // content on this request; close the stream cleanly instead of hanging
               // (the old poller would have spun until the client disconnected).
-              finish('stop');
+              finish('stop', event.type === 'run:awaiting_approval' ? 'awaiting_tool_approval' : 'paused');
             }
           };
 
@@ -1246,7 +1256,11 @@ export function createStreamingResponse(
           fail(error);
         }
       },
-      cancel() { cleanup(); },
+      cancel() {
+        const runGoesOn = !closed;
+        cleanup();
+        if (runGoesOn) onAbandoned?.();
+      },
     });
 
     return new Response(stream, {

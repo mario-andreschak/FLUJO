@@ -1329,7 +1329,13 @@ default one.
     be edited. Using it again updates it.
   - A Fleet model never gets this FLUJO's tools (`ProcessNode`), is never
     retried without tools, and is never offered on to other machines
-    (`offeredModel`), so two machines cannot ask each other in a circle.
+    (`offeredModel`). It is only for the person on this machine: work a
+    linked machine started never runs one (`fleetModelRefusal`), an outside
+    app's direct model call never finds one (`callerMayUseModel`, which also
+    leaves them out of `/v1/models` for outside apps and MCP sampling), and a
+    fallback policy skips such members for them. So no machine reaches a third
+    machine through this one, and two machines cannot ask each other in a
+    circle.
   - The Fleet adapter (`fleetAdapter.ts`) sends the chat as the other machine
     keeps it: the person's messages and one answer per turn, without this
     FLUJO's system prompt, tool calls or tool results. It asks with
@@ -1341,17 +1347,32 @@ default one.
     "Open on <machine>" under it opens that conversation on the machine
     (`/api/fleet/machines/[machineId]/open`, which needs "Open" there).
   - On the machine that has the model, `metadata.fleetAgent` counts only for a
-    call through a fleet link whose link allows `models` (`fleetAgent.ts`),
-    the rights `fleet_ask` needs to ask its agents. Any other caller, even
-    with "Allow direct model calls", gets an ordinary direct model call that
-    runs no tools. A `model-<name>` runs as a Quick Chat of that model, an
-    agent as itself; the caller's own tools are ignored, never refused. Tool
-    approvals behave as for `fleet_ask`: a new conversation starts with
-    approvals off. The conversation is kept there and the next turn continues
-    it when the chat it sends matches (as for chat apps,
-    `externalChatContinuity.ts`); after an edit or a new answer here the chat
-    no longer matches and a new conversation starts from the chat as sent, so
-    nothing there is overwritten.
+    call through a fleet link whose link allows `models` or `impersonate`
+    (`fleetAgent.ts`), the rights `fleet_ask` needs to ask its agents. Any
+    other caller, even with "Allow direct model calls", gets an ordinary
+    direct model call that runs no tools. A `model-<name>` runs as a Quick
+    Chat of that model, an agent as itself; the caller's own tools are
+    ignored, never refused. When this machine cannot read its tool servers
+    to set up the Quick Chat, it tries again for a few seconds and then
+    answers with a problem the chat can try again (`fleet_agent_unavailable`,
+    `Retry-After`); a model it no longer offers is refused as not found. The
+    conversation is kept there and the next turn continues it when the chat
+    it sends matches (as for chat apps, `externalChatContinuity.ts`); after
+    an edit or a new answer here the chat no longer matches and a new
+    conversation starts from the chat as sent, so nothing there is
+    overwritten.
+  - Tool approvals follow this chat's "Require tool approvals" setting: the
+    Fleet model sends it as `metadata.requireApproval` with every turn. While
+    it is on, the run there waits for each tool approval in that machine's
+    own chat, and the chat here says so under the answer with "Open on
+    <machine>".
+  - Stop here stops the run there: when the chat here stops listening before
+    the run ended (Stop, the chat closed, or the link broke), the other
+    machine stops the run (`abortSignal` of `runFlow`) and its conversation
+    keeps what it did. A run stopped or paused there, or a stream that ended
+    before the run did, shows under the answer with "Open on <machine>"
+    instead of passing as a finished answer (`flujo_status` `stopped` and
+    `paused`, or no `[DONE]`).
   - When Quick Chat or the FLUJO connection is off there, or the machine runs
     a FLUJO from before #1954 (it answers without the `flujo_fleet_agent`
     mark), the model still answers, without that machine's tools, and the
@@ -1545,7 +1566,9 @@ on any machine); the page calls the team and FACTORY routes above directly.
 - A Fleet model's answer in a chat shows the tool steps the other machine took
   and "Open on <machine>"; when it answered without that machine's tools the
   chat says why once ("Fly.io 1 runs an older FLUJO; update it on the Fleet
-  page to let this model use its tools.").
+  page to let this model use its tools."). When the run there waits for a tool
+  approval, was stopped or paused there, or the connection ended before it
+  finished, the answer says so.
 - "Use here…" on a machine's panel lists what it shares
   (`GET /api/fleet/directory`), with the reason when it shares nothing (asleep,
   a scope not granted, "Allow direct model calls" off there). What it has is

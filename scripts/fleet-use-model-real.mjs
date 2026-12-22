@@ -5,8 +5,9 @@
 // Codex uses this computer's ChatGPT login) and a filesystem tool server that may read only a folder with a marker
 // file. A links B, uses both models with "Use here" and asks each, in a Quick Chat on A, for the marker: only B's
 // tool can read it. Checks the answer, A's model list, the tool steps A shows, B's conversation with the tool call,
-// and that a second turn continues the same conversation on B. Screenshots of A's model list and chats go to the
-// proof folder. A Codex login refreshed during the check is copied back to ~/.codex/auth.json. Both FLUJOs and their
+// and that a second turn continues the same conversation on B. With Claude it also checks that "Require tool
+// approvals" in A's chat makes B wait for the approval, and that Stop in A's chat stops the run on B. Screenshots of
+// A's model list and chats go to the proof folder. A Codex login refreshed during the check is copied back to ~/.codex/auth.json. Both FLUJOs and their
 // data folders, and the marker folder, are removed at the end.
 //
 //   node scripts/fleet-use-model-real.mjs --seed-from <FLUJO data folder> --claude <model id> --codex <model id>
@@ -149,12 +150,12 @@ async function startQuickChat(a, localId) {
   return { conversationId };
 }
 
-async function ask(a, conversationId, question) {
+async function ask(a, conversationId, question, { requireApproval = false } = {}) {
   const message = { role: 'user', content: question, id: randomUUID(), timestamp: Date.now() };
   const started = Date.now();
   const answer = await post(a, '/v1/chat/completions', {
     model: 'flow-Quick Chat', messages: [message], stream: false,
-    metadata: { flujo: 'true', conversationId, compactToolPayloads: 'true', appendMessages: 'true' },
+    metadata: { flujo: 'true', conversationId, compactToolPayloads: 'true', appendMessages: 'true', requireApproval: requireApproval ? 'true' : 'false' },
   }, { timeoutMs: answerMs });
   return { status: answer.status, text: textOf(answer.json?.choices?.[0]?.message?.content), raw: answer.text, seconds: Math.round((Date.now() - started) / 1000) };
 }
@@ -235,6 +236,55 @@ async function chatWithModel(a, b, idB, used, label, marker, markerFile) {
   return { conversationId: chat.conversationId, bConversation };
 }
 
+/** B's conversations, newest first. */
+async function conversationsOn(instance) {
+  const listed = await call(instance.port, '/v1/chat/conversations');
+  return (Array.isArray(listed.json) ? listed.json : []).toSorted((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0));
+}
+
+const wasStopped = (state) => state?.status === 'stopped'
+  || (state?.status === 'error' && (state.isCancelled === true || state.recovery?.classification === 'cancelled'));
+const fleetRunOf = (messages) => [...(messages ?? [])].reverse().find((message) => message.role === 'assistant' && message.fleetRun)?.fleetRun;
+
+/** With "Require tool approvals" on in A's chat, B waits for each tool approval in its own chat instead of running it. */
+async function approvalsFollowTheChat(a, b, used, marker, markerFile) {
+  const chat = await startQuickChat(a, used.localId);
+  if (!check('A starts a Quick Chat that requires tool approvals', chat.conversationId, chat.problem ?? chat.conversationId)) return;
+  const asked = await ask(a, chat.conversationId, `Use your filesystem tools to read the file ${markerFile} and tell me the code written in it.`, { requireApproval: true });
+  const run = fleetRunOf((await conversation(a, chat.conversationId))?.messages);
+  check('With "Require tool approvals" on, A says B waits for a tool approval', run?.notice === 'awaiting-approval' && run.conversationId,
+    `${asked.status} after ${asked.seconds} s: ${JSON.stringify(run ?? null)}`);
+  if (!run?.conversationId) return;
+  const onB = await conversation(b, run.conversationId);
+  const ranTool = (onB?.messages ?? []).some((message) => message.role === 'tool' && textOf(message.content).includes(marker));
+  check('B waits for the approval and has not run the tool', onB && !ranTool && onB.status !== 'completed', `B status ${onB?.status}`);
+  await post(b, `/v1/chat/conversations/${encodeURIComponent(run.conversationId)}/cancel`, {});
+}
+
+/** Stop in A's chat while B's run calls its tools stops that run on B, and B keeps what it did. */
+async function stopReachesTheOtherMachine(a, b, used, markerFile) {
+  const chat = await startQuickChat(a, used.localId);
+  if (!check('A starts a Quick Chat to stop mid-run', chat.conversationId, chat.problem ?? chat.conversationId)) return;
+  const before = new Set((await conversationsOn(b)).map((item) => item.id));
+  const question = `Read the file ${markerFile} five times, one tool call after the other, and after each read write one `
+    + 'sentence saying which read it was. Then answer with the code.';
+  const asking = ask(a, chat.conversationId, question);
+  let running;
+  for (const started = Date.now(); !running && Date.now() - started < 120_000;) {
+    running = (await conversationsOn(b).catch(() => [])).find((item) => !before.has(item.id) && item.status === 'running');
+    if (!running) await pause(250);
+  }
+  if (!check('B starts the run for A', running, running?.id ?? 'no running conversation on B')) { await asking; return; }
+  const stopped = await post(a, `/v1/chat/conversations/${encodeURIComponent(chat.conversationId)}/cancel`, {});
+  const stoppedAt = Date.now();
+  await asking;
+  const ended = await waitFor(() => conversation(b, running.id), (state) => state && state.status !== 'running', 60_000);
+  const reads = (ended?.messages ?? []).filter((message) => message.role === 'tool').length;
+  check('Stop on A stops the run on B, and B keeps what it did', stopped.status < 300 && wasStopped(ended),
+    `A stop ${stopped.status}; B ${ended?.status}${ended?.recovery?.classification ? ` (${ended.recovery.classification})` : ''} `
+    + `${Math.round((Date.now() - stoppedAt) / 1000)} s after Stop, ${reads} tool results kept`);
+}
+
 async function screenshots(a, b, chats) {
   const browser = await loadChromium();
   try {
@@ -294,6 +344,10 @@ async function run(a, b, marker, markerFile) {
   const chats = {};
   if (claude) chats.Claude = await chatWithModel(a, b, idB, claude, 'Claude', marker, markerFile);
   if (codex) chats.Codex = await chatWithModel(a, b, idB, codex, 'Codex', marker, markerFile);
+  if (claude) {
+    await approvalsFollowTheChat(a, b, claude, marker, markerFile);
+    await stopReachesTheOtherMachine(a, b, claude, markerFile);
+  }
   await screenshots(a, b, chats);
 }
 

@@ -134,6 +134,17 @@ describe('makeUsableHere', () => {
     expect(store.models[0].displayName).toBe('My Qwen');
   });
 
+  it('writes no English description, drops one it wrote before and keeps one the person wrote', async () => {
+    await makeUsableHere(MACHINE, { kind: 'model', id: 'Qwen 3.5' });
+    expect(store.models[0].description).toBeUndefined();
+    store.models[0].description = 'Model "Qwen 3.5" running on GPU Box, reached through Fleet.';
+    await makeUsableHere(MACHINE, { kind: 'model', id: 'Qwen 3.5' });
+    expect(store.models[0].description).toBeUndefined();
+    store.models[0].description = 'Fast drafts';
+    await makeUsableHere(MACHINE, { kind: 'model', id: 'Qwen 3.5' });
+    expect(store.models[0].description).toBe('Fast drafts');
+  });
+
   it('keeps the models of two machines apart: each has its own id, relay address and key', async () => {
     jest.mocked(getLink).mockImplementation(async machineId => link(undefined, machineId, machineId === MACHINE ? 'Fly.io 1' : 'Fly.io 2'));
     jest.mocked(fleetJson).mockImplementation(async () => structuredClone(OFFERS));

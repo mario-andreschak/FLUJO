@@ -56,6 +56,14 @@ describe('old "Use here" models', () => {
     expect(asFleetModel(current)).toBe(current);
   });
 
+  it('lose the English description "Use here" wrote, and keep one the person wrote', () => {
+    expect(asFleetModel(legacy({ description: 'Model "Claude Haiku" running on Fly.io 1, reached through Fleet.' })).description).toBeUndefined();
+    const written = asFleetModel(legacy({ description: 'Model "Claude Haiku" of Fly.io 1. It runs there with that machine\'s tools.' }));
+    expect(written.description).toBeUndefined();
+    expect(asFleetModel(written)).toBe(written);
+    expect(asFleetModel(legacy({ description: 'My helper for the build box' })).description).toBe('My helper for the build box');
+  });
+
   it('point at the relay of the machine their id names, so a crossed model cannot reach another machine', () => {
     const crossed = asFleetModel(legacy({ baseUrl: relay(TWO) }));
     expect(crossed.baseUrl).toBe(relay(ONE));

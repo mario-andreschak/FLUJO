@@ -62,6 +62,17 @@ export function legacyFleetModelName(offered: string, machineName: string): stri
   return `${offered} on ${machineName}`;
 }
 
+/**
+ * The English descriptions "Use here" wrote before ("Model "X" running on Y, reached through Fleet."). The model list
+ * now says in the person's language that a Fleet model runs on another machine, so these go; one the person wrote
+ * stays.
+ */
+const AUTOMATIC_DESCRIPTION = /^(?:Model|Agent) "[^"\n]*" (?:running on [^\n]*, reached through Fleet|of [^\n]*\. It runs there with that machine's tools)\.$/;
+
+export function isAutomaticFleetDescription(description: unknown): boolean {
+  return typeof description === 'string' && AUTOMATIC_DESCRIPTION.test(description.trim());
+}
+
 /** The offered name inside a `callAs` id. */
 export function offeredNameOf(callAs: string): string {
   return callAs.replace(/^(?:model|flow)-/, '');
@@ -98,11 +109,16 @@ export function asFleetModel(model: Model): Model {
     ...(model.fleet?.shownAs ? { shownAs: model.fleet.shownAs } : {}),
   };
   const baseUrl = machineOfRelayUrl(model.baseUrl) === machineId ? model.baseUrl! : relayUrlFor(machineId, model.baseUrl);
+  const automaticDescription = isAutomaticFleetDescription(model.description);
   const same = model.provider === FLEET_MODEL_PROVIDER && model.adapter === FLEET_MODEL_PROVIDER && model.baseUrl === baseUrl
     && model.supportsTools === true && model.fleet?.machineId === origin.machineId && model.fleet.offered === origin.offered
-    && model.fleet.callAs === origin.callAs && model.fleet.kind === origin.kind;
+    && model.fleet.callAs === origin.callAs && model.fleet.kind === origin.kind && !automaticDescription;
   if (same) return model;
-  return { ...model, provider: FLEET_MODEL_PROVIDER, adapter: FLEET_MODEL_PROVIDER, baseUrl, supportsTools: true, fleet: origin };
+  const { description: _automatic, ...rest } = model;
+  return {
+    ...(automaticDescription ? rest : model),
+    provider: FLEET_MODEL_PROVIDER, adapter: FLEET_MODEL_PROVIDER, baseUrl, supportsTools: true, fleet: origin,
+  };
 }
 
 /** Whether a Fleet model still has a name FLUJO gave it (not one the person chose), given the machine's names here. */
@@ -149,8 +165,11 @@ export type FleetAgentStep =
 /** `flujo_status` on the last chunk: how the run on the answering machine ended. */
 export type FleetAgentStatus = 'completed' | 'awaiting_tool_approval' | 'paused' | 'error' | 'stopped';
 
-/** What the chat shows under an answer from another machine. */
-export type FleetRunNotice = 'older-machine' | FleetToolsOff | 'awaiting-approval';
+/**
+ * What the chat shows under an answer from another machine: why it ran without its tools there, or how its run there
+ * ended when it did not simply finish (waiting for a tool approval, stopped or paused there, or cut off on the way).
+ */
+export type FleetRunNotice = 'older-machine' | FleetToolsOff | 'awaiting-approval' | 'stopped' | 'paused' | 'cut-off';
 
 /** Display-only: this answer came from another machine of the fleet. Never sent to a model. */
 export interface FleetRunInfo {

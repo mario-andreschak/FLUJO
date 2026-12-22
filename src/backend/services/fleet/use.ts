@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { FleetOffers, FleetUseKind, FleetUseRequest, FleetUseResult } from '@/shared/types/fleet';
 import type { Model } from '@/shared/types/model';
-import { fleetModelName, hasAutomaticFleetName, FLEET_MODEL_PROVIDER } from '@/shared/fleetModels';
+import { fleetModelName, hasAutomaticFleetName, isAutomaticFleetDescription, FLEET_MODEL_PROVIDER } from '@/shared/fleetModels';
 import type { MCPStreamableConfig } from '@/shared/types/mcp';
 import { modelService } from '@/backend/services/model';
 import { mcpService } from '@/backend/services/mcp';
@@ -125,12 +125,13 @@ export async function makeUsableHere(machineId: string, request: FleetUseRequest
   const chosenName = existing?.displayName && !hasAutomaticFleetName(existing, [machineName, link.card.name])
     ? existing.displayName : undefined;
   await withNewRelayToken(machineId, { workspace: getCurrentWorkspace(), kind: 'model', id }, async token => {
+    const { description, ...kept } = existing ?? ({} as Partial<Model>);
     const model: Model = {
-      ...(existing ?? {}),
+      ...kept,
+      ...(description && !isAutomaticFleetDescription(description) ? { description } : {}),
       id,
       name: offered.callAs,
       displayName: chosenName ?? displayName,
-      description: `${request.kind === 'agent' ? 'Agent' : 'Model'} "${offered.name}" of ${machineName}. It runs there with that machine's tools.`,
       provider: FLEET_MODEL_PROVIDER,
       adapter: FLEET_MODEL_PROVIDER,
       baseUrl: relayBase(machineId),

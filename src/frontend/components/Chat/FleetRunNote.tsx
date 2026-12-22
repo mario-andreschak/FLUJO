@@ -17,6 +17,9 @@ const NOTICE_KEYS: Record<FleetRunNotice, TranslationKey> = {
   'quick-chat-off': 'chat.fleet.quickChatOff',
   'no-tools-connection': 'chat.fleet.noToolsConnection',
   'awaiting-approval': 'chat.fleet.awaitingApproval',
+  stopped: 'chat.fleet.stopped',
+  paused: 'chat.fleet.paused',
+  'cut-off': 'chat.fleet.cutOff',
 };
 
 /** Notices that describe the machine, not this answer: the chat says them once. */

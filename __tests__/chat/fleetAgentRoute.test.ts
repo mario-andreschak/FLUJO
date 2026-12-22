@@ -79,6 +79,13 @@ describe('who may ask', () => {
     expect(beginExternalChatTurn).not.toHaveBeenCalled();
     expect(jest.mocked(processChatCompletion).mock.calls[0][10]).toBeUndefined();
   });
+
+  it('lets a link that allows everything ask too, so it is never told to update its FLUJO', async () => {
+    jest.mocked(readFleetPrincipal).mockResolvedValue({ peerId: PEER, scopes: ['impersonate'] });
+    jest.mocked(beginExternalChatTurn).mockResolvedValue(turn() as never);
+    await asAgent();
+    expect(jest.mocked(processChatCompletion).mock.calls[0][10]).toEqual({ kind: 'agent', flowDefinition: QUICK_CHAT_FLOW });
+  });
 });
 
 describe('a linked machine\'s Fleet model', () => {
@@ -129,10 +136,61 @@ describe('a linked machine\'s Fleet model', () => {
   it('answers without tools, and says why, when the FLUJO connection is off here, and gives the chat link back', async () => {
     const fresh = turn();
     jest.mocked(beginExternalChatTurn).mockResolvedValue(fresh as never);
-    jest.mocked(buildQuickChatFlow).mockResolvedValue({ success: false, error: 'Quick Chat needs the FLUJO connection.', statusCode: 400 });
+    jest.mocked(buildQuickChatFlow).mockResolvedValue({ success: false, error: 'Quick Chat needs the FLUJO connection.', statusCode: 400, needsFlujoConnection: true });
     await asAgent();
     expect(fresh.release).toHaveBeenCalledTimes(1);
     expect(jest.mocked(processChatCompletion).mock.calls[0][10]).toEqual({ kind: 'plain', toolsOff: 'no-tools-connection' });
+  });
+
+  it('runs with the asking chat\'s "Require tool approvals" setting', async () => {
+    jest.mocked(beginExternalChatTurn).mockResolvedValue(turn() as never);
+    await send({ model: 'model-Claude Haiku', metadata: { fleetAgent: 'true', requireApproval: 'true' } });
+    jest.mocked(beginExternalChatTurn).mockResolvedValue(turn({ conversationId: 'b-conversation', messages: [history[2]] }) as never);
+    await send({ model: 'model-Claude Haiku', metadata: { fleetAgent: 'true', requireApproval: 'false' } });
+    expect(jest.mocked(processChatCompletion).mock.calls.map(call => call[2])).toEqual([true, false]);
+  });
+
+  it('tries again when this machine cannot read its tool servers just now, then answers with a retryable problem', async () => {
+    jest.useFakeTimers();
+    try {
+      const fresh = turn();
+      jest.mocked(beginExternalChatTurn).mockResolvedValue(fresh as never);
+      jest.mocked(buildQuickChatFlow).mockResolvedValue({ success: false, error: 'Could not load connected apps. Try again.', statusCode: 503 });
+      const answer = asAgent();
+      await jest.runAllTimersAsync();
+      const response = await answer;
+      expect(buildQuickChatFlow).toHaveBeenCalledTimes(3);
+      expect(response.status).toBe(503);
+      expect(response.headers.get('retry-after')).toBe('10');
+      expect((await response.json()).error).toMatchObject({ code: 'fleet_agent_unavailable', message: expect.stringContaining('try again') });
+      expect(fresh.release).toHaveBeenCalledTimes(1);
+      expect(processChatCompletion).not.toHaveBeenCalled();
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('starts the Quick Chat once this machine can read its tool servers again', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.mocked(beginExternalChatTurn).mockResolvedValue(turn() as never);
+      jest.mocked(buildQuickChatFlow)
+        .mockResolvedValueOnce({ success: false, error: 'Could not load connected apps. Try again.', statusCode: 503 })
+        .mockResolvedValueOnce({ success: true, flow: QUICK_CHAT_FLOW } as never);
+      const answer = asAgent();
+      await jest.runAllTimersAsync();
+      await answer;
+      expect(jest.mocked(processChatCompletion).mock.calls[0][10]).toEqual({ kind: 'agent', flowDefinition: QUICK_CHAT_FLOW });
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('refuses plainly, without a note about its tools, when the model is gone by the time its chat starts', async () => {
+    const fresh = turn();
+    jest.mocked(beginExternalChatTurn).mockResolvedValue(fresh as never);
+    jest.mocked(findOfferedModel).mockResolvedValueOnce({ id: 'haiku', name: 'claude-haiku-5-5', displayName: 'Claude Haiku' } as never).mockResolvedValue(null);
+    const response = await asAgent();
+    expect(response.status).toBe(404);
+    expect((await response.json()).error).toMatchObject({ code: 'model_not_found' });
+    expect(processChatCompletion).not.toHaveBeenCalled();
+    expect(fresh.release).toHaveBeenCalledTimes(1);
   });
 
   it('lets the direct model call say what is wrong with a model it does not offer', async () => {

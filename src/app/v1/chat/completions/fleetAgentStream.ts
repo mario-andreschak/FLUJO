@@ -63,9 +63,13 @@ export function fleetAgentStep(message: FlujoChatMessage): FleetAgentStep | null
   return null;
 }
 
-/** `flujo_status` on the last chunk: how the run here ended. */
-export function fleetAgentStatus(finish: 'completed' | 'error' | 'stop', stateStatus: string | undefined): FleetAgentStatus {
-  if (finish === 'error') return 'error';
+/** `flujo_status` on the last chunk: how the run here ended. A run someone stopped ended, but not with an error. */
+export function fleetAgentStatus(
+  finish: 'completed' | 'error' | 'stop',
+  state: { status?: string; isCancelled?: boolean } | undefined,
+): FleetAgentStatus {
+  const stateStatus = state?.status;
+  if (finish === 'error') return state?.isCancelled ? 'stopped' : 'error';
   if (finish === 'completed') return 'completed';
   if (stateStatus === 'awaiting_tool_approval') return 'awaiting_tool_approval';
   return stateStatus === 'paused_debug' ? 'paused' : 'stopped';
