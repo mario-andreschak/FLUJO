@@ -15,8 +15,9 @@ LIVE", loses its earlier stage (IN PLANNING, PLANNED, IN WORK, TESTING, LOCAL
 COMMIT, TEST SUCCESS or TEST FAIL) and is closed. AWAITING TEST, MANUAL TESTING
 REQUIRED and BLOCKED stay, because they can still be true of a live issue. A
 plain "(#N)" in a commit title still finishes #N only once work on it has
-begun. "Refs #N", "part of #N", a plain "#N" anywhere else and pull requests of
-other repositories never mark an issue.
+begun. "Refs #N", "part of #N" and a plain "#N" anywhere else do not finish
+an issue, and pull requests of other repositories and their issues are never
+marked.
 
 Enforced by:
 - `scripts/mark-issues-live.test.mjs`
