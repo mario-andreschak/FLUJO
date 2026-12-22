@@ -342,6 +342,18 @@ export function servesFromDataDir(mcpServersDir, dataDir) {
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
 }
 
+/**
+ * Whether the server answering is the FLUJO this tool started, by the folder it reports for its tool servers:
+ * `own` inside its data folder, `elsewhere` outside it, `unknown` while it reports none, so it is not ready yet.
+ */
+export function dataFolderVerdict(mcpServersDir, dataDir) {
+  if (typeof mcpServersDir !== 'string' || !mcpServersDir) return 'unknown';
+  return servesFromDataDir(mcpServersDir, dataDir) ? 'own' : 'elsewhere';
+}
+
+export const FOLDER_UNKNOWN = 'Something answers like FLUJO, but it never said where it keeps its data (no mcpServersDir from /api/cwd), '
+  + 'so it was not taken for the FLUJO this tool started.';
+
 async function reportedServersDir(baseUrl) {
   try {
     const response = await fetch(new URL('api/cwd', baseUrl), { signal: AbortSignal.timeout(30_000) });
@@ -386,30 +398,37 @@ async function launch(options, log) {
   const deadline = started + Number(options.timeout || 1800) * 1000;
   let minutes = 0;
   let answers = false;
+  let folderUnknown = false;
   while (Date.now() < deadline) {
     if (!isAlive(child.pid)) throw new Error(`FLUJO exited during startup. Last log lines:\n${tail(logFile)}`);
     const problem = startupProblem(readLog(logFile));
     if (problem) throw new Error(`${problem} It is still running; use "stop".`);
     const { api, page } = await probe(baseUrl);
     answers = api && page;
+    folderUnknown = false;
     if (answers && !startupStillFailing(readLog(logFile))) {
       const serversDir = await reportedServersDir(baseUrl);
-      if (serversDir && !servesFromDataDir(serversDir, dataDir)) {
+      const folder = dataFolderVerdict(serversDir, dataDir);
+      if (folder === 'elsewhere') {
         await stop(() => {});
         throw new Error(`FLUJO at ${baseUrl} used ${serversDir}, outside its data folder ${dataDir}, so it was stopped. `
           + `A variable in this shell points it at another FLUJO's data; start it from a shell without ${[...HOST_INSTANCE_VARIABLES].filter((name) => process.env[name] !== undefined).join(', ') || 'them'}.`);
       }
-      log(`Ready: ${baseUrl}\nLog: ${logFile}`);
-      return 0;
+      if (folder === 'own') {
+        log(`Ready: ${baseUrl}\nLog: ${logFile}`);
+        return 0;
+      }
+      folderUnknown = true;
     }
     if (Date.now() - started >= (minutes + 1) * 60_000) {
       minutes += 1;
-      log(answers
-        ? `FLUJO answers, but starting its workspaces failed; waiting for it to try again (${minutes} min so far).`
-        : `Still ${mode === 'dev' ? 'compiling' : 'starting'} (${minutes} min so far).`);
+      log(folderUnknown ? `FLUJO answers, but has not said yet where it keeps its data; waiting (${minutes} min so far).`
+        : answers ? `FLUJO answers, but starting its workspaces failed; waiting for it to try again (${minutes} min so far).`
+          : `Still ${mode === 'dev' ? 'compiling' : 'starting'} (${minutes} min so far).`);
     }
     await new Promise((resolve) => { setTimeout(resolve, 2_000); });
   }
+  if (folderUnknown) throw new Error(`${FOLDER_UNKNOWN} It is still running; use "stop". Log: ${logFile}`);
   if (answers) throw new Error(`${STARTUP_FAILURE} It is still running; use "stop". Log: ${logFile}`);
   throw new Error(`FLUJO did not become ready in time. It is still running; use "doctor" or "stop". Last log lines:\n${tail(logFile)}`);
 }

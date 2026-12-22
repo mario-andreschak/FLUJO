@@ -1191,9 +1191,23 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   Everything else answers 404. It drops hop-by-hop headers, `Forwarded`,
   `X-Forwarded-*`, `X-Real-IP`, `CF-*`, cookies, `Authorization`, owner headers
   and `X-Flujo-Fleet-Internal` from outside, and sets `Host` to the loopback
-  origin. When this FLUJO does not answer it says 502 without the fleet marks,
-  so a read tries its next route; when FLUJO refused the connection, the 502
-  also carries `x-flujo-fleet-undelivered`, so a change may go on too.
+  origin. Answers keep only the headers the fleet protocol reads
+  (`PROTOCOL_ANSWER_HEADERS` in `wire.ts`: content type, length, compression,
+  caching, `X-Accel-Buffering` and four fleet marks: `x-flujo-fleet-rpc`,
+  `-framed`, `-problem` and `-undelivered`). So what FLUJO's server adds to a
+  protocol answer for this computer's own screen, such as its browser
+  permission for `http://localhost:4200` and `Vary`, does not pass the door,
+  not even on the public card. A call's real answer is not trimmed: it travels
+  inside the early answer with the headers its route gave, less transport
+  ones (cookies, `Vary`, `Location` and that browser permission too), because
+  opening another FLUJO hands them to the browser, and only the linked machine
+  that signed the call gets it. Cloud machines (RunPod, Fly) have no such
+  door: their provider's proxy reaches FLUJO's server directly, so their
+  protocol answers keep what the server adds; the card is public there anyway,
+  pairing needs an invite and the other protocol routes a signature. When this
+  FLUJO does not answer it says 502 without the fleet marks, so a read tries
+  its next route; when FLUJO refused the connection, the 502 also carries
+  `x-flujo-fleet-undelivered`, so a change may go on too.
 - Port: the one kept in `reach.json`, else the first free of 4210 to 4219,
   else any free port; a port where another program already answers on
   127.0.0.1 is skipped. With the home-network setting on it listens on every
