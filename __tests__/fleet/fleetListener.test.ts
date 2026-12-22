@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
-import { networkAddresses, startProtocolListener, type ProtocolListener } from '@/backend/services/fleet/listener';
+import { answerHeaders, forwardedRequestHeaders, headRecord, networkAddresses, startProtocolListener, type ProtocolListener } from '@/backend/services/fleet/listener';
 import { PULL_HEADER, PullSessions, pullingFetch } from '@/backend/services/fleet/pull';
 import { PROBLEM_MARK, RPC_MARK, UNDELIVERED_MARK } from '@/backend/services/fleet/wire';
 import { waitUntil } from '../helpers/waitFor';
@@ -38,7 +38,7 @@ beforeAll(async () => {
         return;
       }
       if (url.pathname === '/api/fleet/protocol/reply') {
-        response.writeHead(200, ['content-type', 'application/json', '__proto__', 'planted', 'constructor', 'planted', 'x-kept', 'yes']);
+        response.writeHead(200, ['content-type', 'application/json', 'constructor', 'planted', 'x-kept', 'yes']);
         response.end('{}');
         return;
       }
@@ -160,13 +160,23 @@ describe('protocol-only listener', () => {
     }
   });
 
-  it('passes on answer headers by name only when the name is a plain header name', async () => {
+  it('passes on answer headers by name only when the name is not one objects inherit', async () => {
     const answer = await rawRequest(listener.port, '/api/fleet/protocol/reply', 'POST');
     expect(answer.status).toBe(200);
     expect(answer.headers['x-kept']).toBe('yes');
-    expect(Object.keys(answer.headers)).not.toEqual(expect.arrayContaining(['__proto__']));
     expect(Object.keys(answer.headers)).not.toContain('constructor');
-    expect(({} as Record<string, unknown>).planted).toBeUndefined();
+  });
+
+  it('builds header records no header name can give another prototype, whatever object the headers arrive in', () => {
+    // Node's own parser drops a __proto__ header before the listener sees it, so only a parsed object can carry one.
+    const planted = JSON.parse('{"__proto__": ["planted"], "constructor": "planted", "x-kept": "yes"}') as http.IncomingHttpHeaders;
+    const forwarded = forwardedRequestHeaders(planted, 'flujo.local');
+    expect(Object.getPrototypeOf(forwarded)).toBe(Object.prototype);
+    expect(Object.keys(forwarded).sort()).toEqual(['host', 'x-kept']);
+    const head = headRecord(planted);
+    expect(Object.getPrototypeOf(head)).toBe(Object.prototype);
+    expect(Object.keys(head)).toEqual(['x-kept']);
+    expect(answerHeaders(planted)).toEqual(['x-kept', 'yes']);
   });
 
   it('streams answers both ways as they are produced', async () => {
@@ -192,6 +202,65 @@ describe('protocol-only listener', () => {
       expect(await response.json()).toEqual({ error: 'FLUJO on this computer did not answer.' });
     } finally {
       await dead.close();
+    }
+  });
+
+  it('tells the caller only that FLUJO did not answer and hands the real reason to this computer', async () => {
+    const failures: Error[] = [];
+    const dead = await startProtocolListener({ host: '127.0.0.1', ports: [], origin: () => 'http://127.0.0.1:9', onCallFailed: error => failures.push(error) });
+    try {
+      const response = await fetch(`http://127.0.0.1:${dead.port}/api/fleet/protocol/card`);
+      const text = await response.text();
+      expect(JSON.parse(text)).toEqual({ error: 'FLUJO on this computer did not answer.' });
+      expect(text).not.toMatch(/ECONNREFUSED|127\.0\.0\.1:9/);
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatchObject({ code: 'ECONNREFUSED' });
+    } finally {
+      await dead.close();
+    }
+  });
+
+  it('hands the reason to this computer when reading the origin fails, and never to the caller', async () => {
+    const failures: Error[] = [];
+    const broken = await startProtocolListener({
+      host: '127.0.0.1', ports: [], origin: () => { throw new Error('origin file unreadable at C:/secret/path'); }, onCallFailed: error => failures.push(error),
+    });
+    try {
+      const response = await fetch(`http://127.0.0.1:${broken.port}/api/fleet/protocol/card`);
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({ error: 'FLUJO on this computer did not answer.' });
+      expect(failures.map(error => error.message)).toEqual(['origin file unreadable at C:/secret/path']);
+    } finally {
+      await broken.close();
+    }
+  });
+
+  it('reports nothing when the caller left before this FLUJO answered', async () => {
+    const failures: Error[] = [];
+    let arrived = 0;
+    let open = 0;
+    const silent = http.createServer(() => { arrived += 1; });
+    silent.on('connection', socket => {
+      open += 1;
+      socket.on('close', () => { open -= 1; });
+    });
+    await new Promise<void>(resolve => silent.listen(0, '127.0.0.1', resolve));
+    const quiet = await startProtocolListener({
+      host: '127.0.0.1', ports: [], origin: () => `http://127.0.0.1:${(silent.address() as AddressInfo).port}`, onCallFailed: error => failures.push(error),
+    });
+    try {
+      const leaving = new AbortController();
+      const call = fetch(`http://127.0.0.1:${quiet.port}/api/fleet/protocol/card`, { signal: leaving.signal });
+      await waitUntil(() => arrived === 1, { waitingFor: 'the call to reach FLUJO', timeoutMs: 10_000 });
+      leaving.abort();
+      await expect(call).rejects.toThrow();
+      await waitUntil(() => open === 0, { waitingFor: 'the listener to drop its call to FLUJO', timeoutMs: 10_000 });
+      await new Promise(resolve => { setTimeout(resolve, 200); });
+      expect(failures).toEqual([]);
+    } finally {
+      await quiet.close();
+      silent.closeAllConnections();
+      await new Promise<void>(resolve => silent.close(() => resolve()));
     }
   });
 

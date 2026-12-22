@@ -11,12 +11,13 @@
 //   node scripts/fleet-routes-check.mjs [--mode start|dev] [--cloudflared <path>] [--proof-dir <folder>]
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort, instanceEnv, waitForExit } from './flujo-drive.mjs';
+import { oneLine, proofFolder, settleProofFolder } from './fleet-proof.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OWNER_WRITE = { 'content-type': 'application/json', 'x-flujo-owner-action': '1' };
@@ -40,20 +41,14 @@ function option(name, fallback) {
 
 const mode = option('mode', 'start');
 if (!['dev', 'start'].includes(mode)) throw new Error(`--mode is dev or start, not ${mode}`);
-const proofDir = option('proof-dir', '')
-  ? path.resolve(option('proof-dir', ''))
-  : await mkdtemp(path.join(os.tmpdir(), 'flujo-fleet-routes-check-'));
+const proof = await proofFolder(option('proof-dir', ''), 'flujo-fleet-routes-check');
+const proofDir = proof.dir;
 const cloudflared = option('cloudflared', undefined);
 const readyMs = Number(option('ready-minutes', '15')) * 60_000;
 const sealSecret = randomBytes(32).toString('base64url');
 
 const results = [];
 const notes = [];
-/**
- * Text from the FLUJOs as one printed line: JSON escapes line breaks and control characters (they show as \n, \u001b
- * and so on), and the few it keeps as they are become spaces, so an answer can never fake another check's line.
- */
-const oneLine = (text) => JSON.stringify(String(text).replace(/[\u007f-\u009f\u2028\u2029]/g, ' ')).slice(1, -1);
 function check(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${oneLine(name)}${detail ? `  (${oneLine(detail)})` : ''}`);
@@ -444,7 +439,6 @@ async function steps(a, b, cardA, cardB, stub) {
 }
 
 async function main() {
-  await mkdir(proofDir, { recursive: true });
   console.log(`Fleet routes check (${mode} mode), proof in ${proofDir}`);
   const instances = [];
   let stub;
@@ -468,7 +462,9 @@ async function main() {
   await writeFile(path.join(proofDir, 'results.json'), `${JSON.stringify({ mode, at: new Date().toISOString(), results, notes }, null, 2)}\n`);
   console.log(`\n${results.length - failed.length} passed, ${failed.length} failed`);
   if (crashed instanceof Error && crashed.stack) for (const line of crashed.stack.split('\n')) console.log(oneLine(line));
-  process.exitCode = failed.length === 0 && results.length > 0 ? 0 : 1;
+  const passed = failed.length === 0 && results.length > 0;
+  console.log(await settleProofFolder(proof, passed));
+  process.exitCode = passed ? 0 : 1;
 }
 
 await main();

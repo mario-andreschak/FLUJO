@@ -30,6 +30,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { closeSharingNoticeWhenShown, freePort, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
+import { oneLine, pathOn } from './fleet-proof.mjs';
 import { seedCredentials } from './harness-eval/run.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -84,14 +85,6 @@ function localPort(value) {
   return port;
 }
 
-/** A path on L, never an address: it starts with one slash. */
-function localPath(value) {
-  if (typeof value !== 'string' || !/^\/(?![/\\])/.test(value)) throw new Error(`${String(value).slice(0, 80)} is not a path on L`);
-  return value;
-}
-
-/** Text as one line of the log: line breaks and control characters from an answer cannot fake a PASS line. */
-const oneLine = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ');
 
 /** A proof file name made only of letters, digits, '.', '_' and '-', so a name from an answer stays inside --out. */
 const proofName = (name) => String(name).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[.-]+/, '').slice(0, 120) || 'unnamed';
@@ -153,7 +146,7 @@ class Check {
 /** One call to L. Writes carry the owner mark; node:http waits as long as asked (fetch gives up after 5 minutes). */
 function call(lPort, pathname, { method = 'GET', body, timeoutMs = 120_000, headers = {} } = {}) {
   const port = localPort(lPort);
-  const url = new URL(localPath(pathname), 'http://l.invalid');
+  const url = new URL(pathOn('L', pathname), 'http://l.invalid');
   if (!url.searchParams.has('workspace')) url.searchParams.set('workspace', WORKSPACE);
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
@@ -249,7 +242,7 @@ function runpodKey(options) {
 }
 
 async function runpod(options, method, route, body) {
-  const response = await fetch(`${RUNPOD_API}${localPath(route)}`, {
+  const response = await fetch(`${RUNPOD_API}${pathOn('RunPod', route)}`, {
     method, signal: AbortSignal.timeout(60_000),
     headers: { authorization: `Bearer ${runpodKey(options)}`, accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),

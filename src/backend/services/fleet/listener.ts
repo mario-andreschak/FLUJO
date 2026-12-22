@@ -1,6 +1,7 @@
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
+import { isNativeError } from 'node:util/types';
 import { isPrivateNetworkHost } from './addressKinds';
 import { LONGEST_CALL_MS } from './patientFetch';
 import { PULL_HEADER, PULL_PATH, PULL_WAIT_MS, PullSessions, pieceHeaders } from './pull';
@@ -45,7 +46,7 @@ function passingHeaders(source: http.IncomingHttpHeaders, passes: (name: string)
 }
 
 /** Headers from outside that never reach FLUJO: hop-by-hop, forwarding claims and FLUJO's own internal pass. */
-function forwardedRequestHeaders(source: http.IncomingHttpHeaders, upstreamHost: string): http.OutgoingHttpHeaders {
+export function forwardedRequestHeaders(source: http.IncomingHttpHeaders, upstreamHost: string): http.OutgoingHttpHeaders {
   const pairs = passingHeaders(source, name => !(name === 'forwarded' || name === 'x-real-ip' || name.startsWith('x-forwarded-')
     || name === 'x-flujo-fleet-internal' || name === PULL_HEADER || name.startsWith('x-flujo-owner')
     || name.startsWith('cf-') || name === 'cookie' || name === 'authorization'));
@@ -53,11 +54,11 @@ function forwardedRequestHeaders(source: http.IncomingHttpHeaders, upstreamHost:
 }
 
 /** The answer's headers for `writeHead`, as Node's flat list of names and values. */
-function answerHeaders(source: http.IncomingHttpHeaders): string[] {
+export function answerHeaders(source: http.IncomingHttpHeaders): string[] {
   return passingHeaders(source, () => true).flatMap(([name, value]) => (Array.isArray(value) ? value.flatMap(item => [name, item]) : [name, value]));
 }
 
-function headRecord(source: http.IncomingHttpHeaders): Record<string, string> {
+export function headRecord(source: http.IncomingHttpHeaders): Record<string, string> {
   const pairs = passingHeaders(source, name => name !== 'content-length');
   return Object.fromEntries(pairs.map(([name, value]) => [name, Array.isArray(value) ? value.join('\n') : value]));
 }
@@ -170,10 +171,6 @@ function listen(server: http.Server, port: number, host: string): Promise<number
   });
 }
 
-/**
- * Hands the call to this FLUJO. A pulled answer is handed out as raw pieces that the caller puts back together, so it
- * is asked for uncompressed: the caller's fetch never sees the compression to undo it.
- */
 interface ForwardContext {
   origin: string;
   pulls: PullSessions;
@@ -181,6 +178,10 @@ interface ForwardContext {
   onFailed: (error: Error) => void;
 }
 
+/**
+ * Hands the call to this FLUJO. A pulled answer is handed out as raw pieces that the caller puts back together, so it
+ * is asked for uncompressed: the caller's fetch never sees the compression to undo it.
+ */
 function forward(request: http.IncomingMessage, response: http.ServerResponse, path: FleetProtocolPath, search: string, context: ForwardContext): void {
   const { origin, pulls, pulled, onFailed } = context;
   const target = urlOn(origin, `${path}${search}`);
@@ -262,7 +263,7 @@ async function answerPoll(response: http.ServerResponse, url: URL, pulls: PullSe
 /** Starts the listener on the first free port of `ports` (or any free port). */
 export async function startProtocolListener(options: ProtocolListenerOptions): Promise<ProtocolListener> {
   const pulls = new PullSessions();
-  const reportError = (error: unknown) => options.onCallFailed?.(error instanceof Error ? error : new Error(String(error)));
+  const reportError = (error: unknown) => options.onCallFailed?.(isNativeError(error) ? error : new Error(String(error)));
   const server = http.createServer((request, response) => {
     request.socket.setNoDelay(true);
     let url: URL;

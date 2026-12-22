@@ -13,6 +13,7 @@ import { getLink, linkName, updateLink } from './links';
 import { readAllLinks } from './linkStore';
 import { requiredScope } from './scopes';
 import { installState } from './store';
+import { urlOn } from './targetUrl';
 import { CARD_PATH } from './wire';
 
 const log = createLogger('backend/services/fleet/routes');
@@ -132,7 +133,7 @@ async function runCheck(link: FleetLinkRecord, address: string, fetcher: typeof 
   let answer: unknown;
   let status = 0;
   try {
-    const response = await fetcher(`${address}${CARD_PATH}?challenge=${nonce}&address=${encodeURIComponent(address)}`, {
+    const response = await fetcher(urlOn(address, `${CARD_PATH}?challenge=${nonce}&address=${encodeURIComponent(address)}`).href, {
       signal: AbortSignal.timeout(CHECK_TIMEOUT_MS), cache: 'no-store', headers: { accept: 'application/json' },
     });
     status = response.status;

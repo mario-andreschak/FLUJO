@@ -15,13 +15,14 @@
 //
 // --mode start needs a production build of this checkout first (node scripts/run-next-build.mjs).
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {
   OWNER_WRITE, call, newSealSecret, pause, startInstance as startFleetInstance, stopInstance, stopOnSignal, waitReady as waitFleetReady,
 } from './fleet-instances.mjs';
+import { oneLine, proofFolder, settleProofFolder } from './fleet-proof.mjs';
 import { STUB_MODEL_ID, startStubModel } from './first-journey/stub-model.mjs';
 import { ANSWER, PARTS, QUESTION, TEAM, planTeamCompletion } from './team-journey/team-brain.mjs';
 
@@ -32,17 +33,14 @@ function option(name, fallback) {
 
 const mode = option('mode', 'dev');
 if (!['dev', 'start'].includes(mode)) throw new Error(`--mode is dev or start, not ${mode}`);
-const proofDir = option('proof-dir', '')
-  ? path.resolve(option('proof-dir', ''))
-  : await mkdtemp(path.join(os.tmpdir(), 'flujo-fleet-two-machines-'));
+const proof = await proofFolder(option('proof-dir', ''), 'flujo-fleet-two-machines');
+const proofDir = proof.dir;
 const readyMs = Number(option('ready-minutes', '15')) * 60_000;
 const teamMs = Number(option('team-minutes', '15')) * 60_000;
 const sealSecret = newSealSecret();
 const keep = process.argv.includes('--keep');
 
 const results = [];
-/** Text from the FLUJOs as one printed line: line breaks and control characters cannot fake another check's line. */
-const oneLine = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ');
 function check(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${oneLine(name)}${detail ? `  (${oneLine(detail)})` : ''}`);
@@ -530,7 +528,6 @@ async function teamWithMemberOnB(a, b, idB, modelId) {
 }
 
 async function main() {
-  await mkdir(proofDir, { recursive: true });
   console.log(`Fleet two-machine check (${mode} mode), proof in ${proofDir}`);
   const instances = [];
   let crashed;
@@ -551,15 +548,17 @@ async function main() {
     check('the check ran to the end', false, error instanceof Error ? error.message : String(error));
   } finally {
     await Promise.all(instances.map((instance) => stopInstance(instance).catch((error) => {
-      console.log(`! could not fully stop ${instance.name}: ${error.message}`);
+      console.log(`! could not fully stop ${instance.name}: ${oneLine(error.message)}`);
     })));
-    await helpers?.stop().catch((error) => { console.log(`! could not fully stop the stand-in AI: ${error.message}`); });
+    await helpers?.stop().catch((error) => { console.log(`! could not fully stop the stand-in AI: ${oneLine(error.message)}`); });
   }
   const failed = results.filter((result) => !result.ok);
   await writeFile(path.join(proofDir, 'results.json'), `${JSON.stringify({ mode, at: new Date().toISOString(), results }, null, 2)}\n`);
   console.log(`\n${results.length - failed.length} passed, ${failed.length} failed`);
-  if (crashed instanceof Error && crashed.stack) console.log(crashed.stack);
-  process.exitCode = failed.length === 0 && results.length > 0 ? 0 : 1;
+  if (crashed instanceof Error && crashed.stack) for (const line of crashed.stack.split('\n')) console.log(oneLine(line));
+  const passed = failed.length === 0 && results.length > 0;
+  console.log(await settleProofFolder(proof, passed));
+  process.exitCode = passed ? 0 : 1;
 }
 
 await main();
