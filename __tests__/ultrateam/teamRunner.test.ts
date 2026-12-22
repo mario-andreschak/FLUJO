@@ -448,11 +448,11 @@ describe('the Ultrateam runner (#1706)', () => {
       { path: 'slugify.test.js', text: "assert.equal(slugify('  Héllo, Wörld!  '), 'hello-world');\n" },
       { path: 'run.log', text: 'the first part', size: 200_000, done: false },
     ];
-    records.set('team-d', record('team-d'));
-    await ensureUltrateamRunning(records.get('team-d')!);
+    records.set('team-accents', record('team-accents'));
+    await ensureUltrateamRunning(records.get('team-accents')!);
     for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
-    await until(() => records.get('team-d')!.status === 'finished');
-    const result = records.get('team-d')!.result!;
+    await until(() => records.get('team-accents')!.status === 'finished');
+    const result = records.get('team-accents')!.result!;
     expect(result).toContain("--- slugify.test.js ---\nassert.equal(slugify('  Héllo, Wörld!  '), 'hello-world');\n\n\n--- run.log ---");
     expect(result).toMatch(/--- run\.log ---\nthe first part\n\(cut short; the whole file is on the team's board\)$/);
     expect(result.match(/cut short/g)).toHaveLength(1);
