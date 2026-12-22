@@ -1622,6 +1622,10 @@ default one.
     models (`fleetModelNames.ts`); a name the person chose stays. The model
     dialog calls it a model on another machine and its address and key cannot
     be edited. Using it again updates it.
+  - Choosing a machine's model or agent as a guest of a chat or meeting makes
+    a Fleet model the same way ([second opinions](./second-opinions.md)), so a
+    guest and a chat with that model take the same path. Work a linked machine
+    started here cannot add or run such a guest (`meetingAccess.ts`).
   - A Fleet model is never offered on to other machines (`offeredModel`). It
     is only for the person on this machine: work a linked machine started
     never runs one (`fleetModelRefusal`), an outside app's direct model call

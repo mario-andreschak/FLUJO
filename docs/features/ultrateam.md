@@ -54,6 +54,12 @@ to you arrive in the chat the same way; the agent answers them for the team.
 If you press **Stop** in the chat, the team pauses instead of spending more; resume
 it from its card. A team keeps going after FLUJO restarts.
 
+## A team for a meeting
+
+A [meeting or a second opinion](./second-opinions.md#a-team-that-works-for-a-meeting)
+can have a team too. It reports to the meeting instead of a chat, and pauses when the
+meeting is stopped.
+
 ## Outside members (off by default)
 
 A builder or the reviewer can also be a **Claude Code** or **Codex** worker running
