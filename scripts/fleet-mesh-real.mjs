@@ -5,8 +5,8 @@
 // introduced by A, with only the introduced rights; B asks C's stand-in AI through the fleet ask route; B and C call
 // themselves by the names given on A, and a rename on A reaches C and B; A's activity has no failed calls; and
 // unlinking C on A removes C from B. Before the unlink it photographs, in a real browser, C's panel on B's Fleet page
-// ("Introduced by") and the switch "Introduce my machines to each other" on A (skip with --no-shots). Prints one line
-// per check and exits 1 when any check fails. All three instances and the stand-in are stopped and their temporary
+// ("Introduced by"; the list of machines must fit its column) and the switch "Introduce my machines to each other"
+// on A (skip with --no-shots). Prints one line per check and exits 1 when any check fails. All three instances and the stand-in are stopped and their temporary
 // folders removed at the end, whatever happened.
 //
 //   node scripts/fleet-mesh-real.mjs [--mode start|dev] [--proof-dir <folder>] [--ready-minutes 15] [--wait-minutes 5] [--no-shots]
@@ -174,6 +174,16 @@ async function photographs(a, b) {
     const row = onB.getByTestId('fleet-tree').getByRole('button', { name: NAMES.renamed, exact: true });
     await row.waitFor({ timeout: WAIT });
     await onB.getByTestId('fleet-tree').getByText(`introduced by ${NAMES.a}`).waitFor({ timeout: WAIT });
+    const overflow = await onB.getByTestId('fleet-tree').evaluate((tree) => {
+      const edge = tree.getBoundingClientRect().right;
+      const column = tree.closest('.MuiPaper-root');
+      const rows = [...tree.querySelectorAll('[role="button"]')].map((button) => ({
+        name: button.getAttribute('aria-label'), past: Math.round(button.getBoundingClientRect().right - edge),
+      }));
+      return { sideways: column ? column.scrollWidth - column.clientWidth : 0, rows: rows.filter((r) => r.past > 0) };
+    });
+    check('B\'s machine list fits its column (state dots visible, no sideways scrolling)', overflow.sideways <= 0 && overflow.rows.length === 0,
+      overflow.rows.map((r) => `${r.name} ${r.past}px too wide`).join(', ') || (overflow.sideways > 0 ? `scrolls ${overflow.sideways}px sideways` : 'fits'));
     await row.click();
     const mark = onB.getByTestId('fleet-introduced-by');
     await mark.waitFor({ timeout: WAIT });
