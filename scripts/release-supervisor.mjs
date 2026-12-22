@@ -641,13 +641,13 @@ async function workflowRuns(run, workflow, query, wait) {
   return (await api(run, `actions/workflows/${workflow}/runs?per_page=100${query}`, `listing ${workflow} runs`, wait)).workflow_runs ?? [];
 }
 
-async function newestOn({ run, workflow, tag, tagRuns, wait, tries = 1, pick = (items) => [...items].sort((a, b) => b.id - a.id)[0] }) {
+async function newestOn({ run, workflow, tag, tagRuns, wait, tries, pick = (items) => [...items].sort((a, b) => b.id - a.id)[0] }) {
   const onTag = (list) => list.filter((entry) => entry.head_branch === tag);
   let found = onTag(tagRuns[workflow] ?? []);
   if (found.length === 0) found = onTag(await workflowRuns(run, workflow, `&event=workflow_dispatch&branch=${tag}`, wait));
   const item = pick(found);
   if (!item) return null;
-  return { ...runFacts(item), label: `${workflow} run ${item.id}`, ...await rerunFacts({ run, item, workflow, tries, wait }) };
+  return { ...runFacts(item), label: `${workflow} run ${item.id}`, ...await (tries ? rerunFacts : attemptFacts)({ run, item, workflow, tries, wait }) };
 }
 
 /** One version's state on GitHub and npm. */
