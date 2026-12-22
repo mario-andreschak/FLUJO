@@ -339,9 +339,7 @@ const rows: Record<typeof MODEL_ADAPTERS[number] | 'fallback-policy' | 'openrout
 };
 
 /** Rows that fail today, and the issue whose fix makes each pass. */
-const KNOWN_FAILING: Partial<Record<keyof typeof rows, string>> = {
-  fleet: '#1954: a Fleet model sends the tools its caller offers to its machine over the Responses API',
-};
+const KNOWN_FAILING: Partial<Record<keyof typeof rows, string>> = {};
 
 it('has a row for every way FLUJO reaches a model', () => {
   expect(Object.keys(rows).sort()).toEqual([...MODEL_ADAPTERS, 'fallback-policy', 'openrouter-media'].sort());
@@ -353,6 +351,9 @@ it.each(working)('%s: the app\'s tool reaches the model, the call comes back and
 });
 
 // Passes while the row still fails. Once the named fix lands this reports a failure: remove the row from KNOWN_FAILING.
-it.failing.each(Object.entries(KNOWN_FAILING))('%s does not run the app\'s tool yet (%s)', async row => {
-  await rows[row as keyof typeof rows]();
-});
+const knownFailing = Object.entries(KNOWN_FAILING);
+if (knownFailing.length > 0) {
+  it.failing.each(knownFailing)('%s does not run the app\'s tool yet (%s)', async row => {
+    await rows[row as keyof typeof rows]();
+  });
+}
