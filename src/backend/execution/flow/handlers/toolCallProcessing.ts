@@ -300,6 +300,19 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
           return;
         }
         noteHarnessToolRun(name, args);
+        // #1706: tools of a set registered by code (toolSets.ts). A name the step offers from a
+        // set belongs to that set, even when one of FLUJO's own tools elsewhere has it.
+        if (conversationId && isToolSetTool(name, conversationId)) {
+          emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
+          const outcome = await executeToolSetTool(name, args, { conversationId, nodeId: node?.nodeId, node, toolCallId: id, signal, emit, approve: approveStepTool,
+            stepTools: { toolNameMap: toolNameMap ?? {}, catalog: input.toolCatalog, offeredToolNames: input.offeredToolNames }, approvalHandledByRun: true });
+          const resultContent = outcome.success ? outcome.text ?? JSON.stringify(outcome.data ?? null) : `Error: ${outcome.error}`;
+          emit?.({ type: 'tool:result', toolCallId: id, name, result: resultContent.length > 500 ? `${resultContent.slice(0, 500)}…` : resultContent, isError: !outcome.success });
+          toolCallMessages.push({ id: uuidv4(), role: 'tool', tool_call_id: id, content: resultContent, timestamp: Date.now() });
+          processedToolCalls.push({ name, args, id, result: resultContent });
+          return;
+        }
+
         // Check if it's a handoff tool
         if (name.startsWith('handoff_to_') || name === 'handoff') {
           const refusal = input.refusedHandoffs?.[id];
@@ -508,18 +521,6 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             content: resultContent,
             timestamp: Date.now(),
           });
-          processedToolCalls.push({ name, args, id, result: resultContent });
-          return;
-        }
-
-        // #1706: tools of a set registered by code (toolSets.ts).
-        if (conversationId && isToolSetTool(name, conversationId)) {
-          emit?.({ type: 'tool:call', toolCallId: id, name, args: argsString });
-          const outcome = await executeToolSetTool(name, args, { conversationId, nodeId: node?.nodeId, node, toolCallId: id, signal, emit, approve: approveStepTool,
-            stepTools: { toolNameMap: toolNameMap ?? {}, catalog: input.toolCatalog, offeredToolNames: input.offeredToolNames }, approvalHandledByRun: true });
-          const resultContent = outcome.success ? JSON.stringify(outcome.data ?? null) : `Error: ${outcome.error}`;
-          emit?.({ type: 'tool:result', toolCallId: id, name, result: resultContent.length > 500 ? `${resultContent.slice(0, 500)}…` : resultContent, isError: !outcome.success });
-          toolCallMessages.push({ id: uuidv4(), role: 'tool', tool_call_id: id, content: resultContent, timestamp: Date.now() });
           processedToolCalls.push({ name, args, id, result: resultContent });
           return;
         }

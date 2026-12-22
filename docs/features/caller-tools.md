@@ -1,0 +1,63 @@
+# Tools of the app that calls FLUJO
+
+An app that talks to FLUJO through `POST /v1/responses`, `POST /v1/messages` or
+`POST /v1/chat/completions` can offer its own tools, as Codex, Claude Code and the
+OpenAI and Anthropic SDKs do. Every model FLUJO serves can use them (#1975):
+
+| What the app names | What happens to the app's tools |
+|---|---|
+| `model-<name>` of a provider that answers one request at a time (OpenAI, Azure, Anthropic API, Gemini, OpenRouter, Requesty, xAI, Mistral, Ollama, LM Studio, LiteLLM) | They go to the provider as they are. The model's calls come back to the app. |
+| `model-<name>` of a model that runs its own tool loop (Claude subscription, Codex subscription, Antigravity) | They are added to that model's tools. When the model calls one, FLUJO keeps the model's turn open, hands the call to the app and goes on with the app's result in the same turn. |
+| `policy/<name>` (a fallback policy) | Like the member that answers. Once a call has gone to the app, the turn stays with that member. |
+| `flow-<name>` | Every Process step offers them next to the flow's own tools. The flow runs its own tools itself; only calls of the app's tools go to the app. The run waits for the app's result and goes on. |
+| An image or video model | It cannot use tools. A request that offers tools gets `400` with code `tools_need_a_chat_model`. |
+
+## What the app sees
+
+- The model's calls arrive in the protocol the app speaks: `function_call` and
+  `custom_tool_call` items on `/v1/responses`, `tool_use` blocks on `/v1/messages`
+  and `tool_calls` on `/v1/chat/completions`, streamed and not. The answer stops
+  there (`stop_reason: "tool_use"`, `finish_reason: "tool_calls"`).
+- A call that waits in FLUJO has an id like `call_flujo_<32 hex digits>`. The app
+  sends its result with that id in its next request, with the whole conversation as
+  usual. FLUJO matches the id and the same turn or run goes on.
+- The app's tools run in the app, under the app's own approvals. FLUJO's approval
+  setting covers FLUJO's own tools only.
+- When a flow step already has a tool with the same name as one of the app's tools,
+  or the name belongs to FLUJO (`handoff`, `handoff_to_…` and FLUJO's other own
+  tools), the model sees the app's tool as `app_<name>`. The app always gets its own
+  name back.
+
+## How long a turn waits
+
+A turn or run that waits for the app heals itself; nothing stays blocked until a
+restart:
+
+- It waits as long as a live approval does (30 minutes).
+- At most one waiting turn per GiB of memory is kept (at least two); when more wait,
+  the one that waited longest is let go.
+- A flow run that waits for its app is the first run stopped when another run needs a
+  run slot and none is free.
+- When the app stops the run, or FLUJO restarts, the wait ends.
+
+A turn that was let go is not lost: when the app's result comes later, FLUJO answers
+it from the conversation the app sends, as a new turn. The app does not need to do
+anything different.
+
+The coding agents keep their own limits on how long one tool call may take. The
+Claude subscription waits without a limit. FLUJO tells Codex to wait up to seven days.
+Antigravity's limit is its own; if it stops waiting first, the app's late result is
+answered from the conversation, as above.
+
+## Checking it
+
+"Test model" on a model card runs a tool call. For the Claude subscription, Codex and
+Antigravity it runs one twice: once in a chat and once the way an app that calls
+FLUJO does. The details say which one failed.
+
+Tests: `__tests__/model/clientToolsEveryAdapter.test.ts` (every adapter),
+`__tests__/flow/callerToolsInRuns.test.ts` (flows),
+`__tests__/messages/clientToolsSubscription.test.ts` and
+`__tests__/responses/clientToolsSubscription.test.ts` (the endpoints),
+`__tests__/model/testToolConnection.test.ts` (the card). The check with real models
+is `scripts/client-tools-real.mjs`.

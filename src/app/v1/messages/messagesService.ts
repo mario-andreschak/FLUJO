@@ -43,17 +43,22 @@ function parsedChatRequest(translated: TranslatedMessagesRequest): ParsedChatCom
   };
 }
 
+// A flow offers the request's tools on every step; their calls come back as tool_use blocks (#1975).
+const RUN_OPTIONS = { callerTools: true };
+
 function runChat(parsed: ParsedChatCompletionRequest, ingress: ChatIngressPermit, externalTurn: ExternalChatTurn | undefined): Promise<Response> {
   const { flujo, conversation_id, requireApproval, flujodebug, personaTarget, ...completion } = parsed;
   if (!externalTurn) {
-    return processChatCompletion(completion as ChatCompletionRequest, flujo, requireApproval, flujodebug, conversation_id, false, true, personaTarget, ingress);
+    return processChatCompletion(completion as ChatCompletionRequest, flujo, requireApproval, flujodebug, conversation_id, false, true, personaTarget, ingress,
+      undefined, undefined, RUN_OPTIONS);
   }
   const request: ChatCompletionRequest = {
     ...completion,
     messages: externalTurn.messages,
     ...(externalTurn.conversationId ? { appendMessages: true } : {}),
   };
-  return processChatCompletion(request, flujo, requireApproval, flujodebug, externalTurn.conversationId, false, true, personaTarget, ingress, externalTurn);
+  return processChatCompletion(request, flujo, requireApproval, flujodebug, externalTurn.conversationId, false, true, personaTarget, ingress, externalTurn,
+    undefined, RUN_OPTIONS);
 }
 
 async function chatErrorMessage(chat: Response): Promise<string> {

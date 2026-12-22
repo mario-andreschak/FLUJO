@@ -283,7 +283,7 @@ export function translateMessagesRequest(body: JsonObject): TranslatedMessagesRe
       ...(converted.tools.length > 0 ? { tools: converted.tools } : {}),
     },
     bindings,
-    exposesClientTools: model.startsWith('model-') || model.startsWith('policy/'),
+    exposesClientTools: true,
     ignoredTools: converted.ignored,
   };
 }
