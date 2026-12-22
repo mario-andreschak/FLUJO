@@ -19,6 +19,7 @@ import BuildingPanel from './BuildingPanel';
 import FleetEmptyState from './FleetEmptyState';
 import FleetMap from './FleetMap';
 import FleetProblemAlert from './FleetProblemAlert';
+import FleetSecretsNotice from './FleetSecretsNotice';
 import FleetTree from './FleetTree';
 import MachinePanel from './MachinePanel';
 import SwarmPanel from './SwarmPanel';
@@ -200,6 +201,12 @@ export default function FleetPage() {
     </Box>
   ) : null;
 
+  const secretsBanner = overview && (overview.secrets?.protection === 'basic' || overview.secrets?.problem) ? (
+    <Box sx={{ px: { xs: 1, sm: 1.5, lg: 2 }, pt: 1, flexShrink: 0 }}>
+      <FleetSecretsNotice secrets={overview.secrets} onRetry={changed} />
+    </Box>
+  ) : null;
+
   const sidebar = overview ? (
     <Stack spacing={2} divider={<Divider flexItem />}>
       <Box>
@@ -264,6 +271,7 @@ export default function FleetPage() {
       <PageHeader compact icon={SatelliteAltRounded} eyebrowKey="fleet.page.eyebrow" titleKey="fleet.page.title" descriptionKey="fleet.page.description" actions={headerActions} />
       {staleBanner}
       {buildingBanner}
+      {secretsBanner}
       {phone ? (
         <Stack spacing={1.5} sx={{ px: 1, py: 1, flexShrink: 0 }}>
           <Box

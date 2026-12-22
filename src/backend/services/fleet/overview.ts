@@ -17,6 +17,7 @@ import { introductionsSoon, introductionsView } from './introductions';
 import { linkName, listLinks, updateLink } from './links';
 import { describeManaged } from './machines';
 import { routeViews } from './routes';
+import { fleetSecretsView } from './sealing';
 import { installState } from './store';
 import { listFleetSwarms } from './swarms';
 
@@ -414,10 +415,11 @@ async function accountViews(): Promise<FleetProviderAccountView[]> {
 export async function getFleetOverview(options: { force?: boolean } = {}): Promise<FleetOverview> {
   const local = await describeThisMachine();
   const links = await listLinks();
-  const [views, accounts, introductions] = await Promise.all([
+  const [views, accounts, introductions, secrets] = await Promise.all([
     Promise.all(links.map(link => machineView(link, local.card.publicKey, options))),
     accountViews(),
     introductionsView().catch(() => undefined),
+    fleetSecretsView(),
   ]);
   const machines = views.map(machine => namedIntroducer(machine, links));
   const swarms: FleetSwarmSummary[] = [...local.swarms];
@@ -430,5 +432,5 @@ export async function getFleetOverview(options: { force?: boolean } = {}): Promi
   }
   const events: FleetEvent[] = recentFleetEvents(100);
   introductionsSoon();
-  return { thisMachine: thisMachineView(local), machines, accounts, swarms, events, ...(introductions ? { introductions } : {}) };
+  return { thisMachine: thisMachineView(local), machines, accounts, swarms, events, ...(introductions ? { introductions } : {}), secrets };
 }

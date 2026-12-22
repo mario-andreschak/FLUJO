@@ -2,7 +2,7 @@
 // the screenshot script (Playwright page.route). Only erasable TypeScript, so plain Node can load it.
 import type {
   FleetControlState, FleetCopyRequest, FleetCreationStep, FleetMachineControl, FleetMachineCreationView, FleetMachineView, FleetOverview, FleetProblem,
-  FleetProvider, FleetReachView, FleetScope, FleetUseResult,
+  FleetProvider, FleetReachView, FleetScope, FleetSecretsView, FleetUseResult,
 } from '@/shared/types/fleet';
 import type { FleetFixture } from './fleetFixture';
 
@@ -50,6 +50,8 @@ export interface FleetMockOptions {
   controlsOff?: Record<string, Partial<Record<FleetMachineControl, FleetControlState>>>;
   /** The workspace of a team, by team id, when it is not its machine's default workspace. */
   teamWorkspaces?: Record<string, string>;
+  /** How Fleet's own keys are protected (`overview.secrets`), e.g. basic protection on a computer without a key store. */
+  secrets?: FleetSecretsView;
 }
 
 const CREATION_ORDER: FleetCreationStep[] = ['prepare', 'create', 'boot', 'link', 'copy', 'done'];
@@ -92,6 +94,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
   for (const [machineId, off] of Object.entries(options.controlsOff ?? {})) {
     overview = { ...overview, machines: overview.machines.map((entry) => (entry.machineId === machineId ? { ...entry, controls: { ...entry.controls, ...off } as FleetMachineView['controls'] } : entry)) };
   }
+  if (options.secrets) overview = { ...overview, secrets: options.secrets };
   if (options.runpodLinked) {
     overview = { ...overview, accounts: overview.accounts.map((entry) => (entry.provider === 'runpod' ? { ...entry, status: 'linked', problem: undefined } : entry)) };
   }

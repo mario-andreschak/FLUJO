@@ -113,9 +113,57 @@ Code lives in `src/backend/services/fleet/`; shared shapes in
   sealed (`sealing.ts`) with, in this order: the operator secret file
   (`FLUJO_ENCRYPTION_SECRET_FILE`), `FLUJO_FLEET_SEAL_SECRET` (which Fleet
   gives every cloud machine it makes), or the install's system key
-  (`utils/encryption/systemKey.ts`). FLUJO never keeps a generated key beside
-  its data, so a container started without any of them cannot hold a fleet
-  key, and its card answers with the problem that says how to give it one.
+  (`utils/encryption/systemKey.ts`: Windows data protection, the macOS
+  Keychain or the Linux Secret Service). Values sealed this way start with
+  `fleet-seal:v1`.
+
+### Secrets on a computer without a key store (#1936, #1937)
+
+A Linux server or desktop without a Secret Service, WSL, a plain container
+and GitHub's Linux runner have none of the three. There Fleet uses the same
+basic protection FLUJO gives every saved key on such a computer (the
+workspace key wrapped with the published compatibility password, see
+`src/utils/encryption/README.md`): a random fleet key in
+`<data>/fleet/seal-key.json` (private file, with a `.bak` copy), sealed with
+that password. Values sealed with the fleet key start with
+`fleet-seal:key-file:v1`. Everything in Fleet works: the identity, invites,
+links, cloud accounts, tunnel tokens and the cloud machines it makes.
+
+- **Said plainly, never blocking.** `GET /api/fleet` answers `secrets`
+  (`FleetSecretsView`: `protection` is `operator-file`, `environment`,
+  `system-key` or `basic`). With `basic` the page shows "Fleet’s keys have
+  basic protection on this computer" in the person's language: anyone who
+  copies the data folder can read them, Fleet works as usual, and a key store
+  takes them over by itself.
+- **Moves by itself.** Every 30 seconds (the fleet runtime) and on every page
+  load, a fleet key with basic protection is sealed again with the strongest
+  protection available (a keyring that appeared, an operator secret file).
+  The fleet key itself stays the same, so nothing else is sealed again. The
+  `.bak` copy is replaced first, so once the main file has moved no copy with
+  basic protection is left. A move that fails is tried again a minute later.
+  New secrets use the stronger protection directly (`fleet-seal:v1`).
+- **Never weaker than what is there.** A key this data folder already keeps in
+  the system store is waited for while the store does not answer (a locked
+  keyring): Fleet then answers `FleetKeysWaitingError` ("Fleet's keys are kept
+  by the system key store, which did not answer just now"), the page shows it
+  as a warning with "Try again" and FLUJO keeps trying. With
+  `FLUJO_ENCRYPTION_SECRET_FILE` set the operator manages keys, so an
+  unreadable secret file is reported instead of falling back to basic
+  protection.
+- **Same choice as comparable tools.** Chromium and Electron's `safeStorage`
+  use a hard-coded password (`basic_text`) when Linux has no keyring and tell
+  apps to check for it; VS Code offers that weaker store with a warning;
+  Tailscale keeps its machine key in a private state file unless a TPM can seal
+  it. FLUJO already does the same for its saved credentials, so Fleet follows
+  it and says so.
+
+The tests: `__tests__/fleet/fleetWithoutKeyStore.test.ts` (no store, restart,
+a keyring that appears later, a keyring that does not answer, the unchanged
+key-store path, an unreadable operator file) and the "a computer without a key
+store" cases in `__tests__/frontend/components/Fleet/FleetPage.test.tsx`.
+
+### Machine cards
+
 - `machineId` = `m_` + the first 26 characters of the base32 SHA-256 of the
   raw public key. It never changes for an install.
 - The **machine card** (`FleetMachineCard`) is the public description: id,
@@ -901,7 +949,7 @@ not on this computer, with how to install it.
 | Module (`src/backend/services/fleet/`) | What | Issue |
 |---|---|---|
 | `errors.ts` | `FleetError`, `fleetProblem`, `problemFrom` | all |
-| `sealing.ts` | `sealFleetSecret`, `openFleetSecret` (machine key, accounts, copied logins) | all |
+| `sealing.ts` | `sealFleetSecret`, `openFleetSecret` (machine key, accounts, copied logins), `fleetSecretsView`, `protectFleetKey` (basic protection without a key store, moved to a key store by itself) | all, #1936 |
 | `events.ts` | live fleet events for the page | all |
 | `reachReports.ts` | what the activity list says about reaching a linked machine: away once, back once | #1947 |
 | `relayPauses.ts` | relays left out of status reads for a machine that is away, and when that ends | #1947 |

@@ -157,8 +157,9 @@ export function fleetCardProblem(body) {
 }
 
 /**
- * The sealing secret Fleet gives every cloud machine it makes (docs/features/fleet.md). The image keeps no key
- * beside its data, so without it (or a system key or FLUJO_ENCRYPTION_SECRET_FILE) it cannot hold a fleet key.
+ * The sealing secret Fleet gives every cloud machine it makes (docs/features/fleet.md), so the smoke check runs the
+ * image the way Fleet starts it. Without it (or a system key or FLUJO_ENCRYPTION_SECRET_FILE) the image keeps its
+ * fleet key with basic protection and its Fleet page says so.
  */
 export function fleetSealEnv() {
   return ['--env', `FLUJO_FLEET_SEAL_SECRET=${randomBytes(32).toString('base64url')}`];
