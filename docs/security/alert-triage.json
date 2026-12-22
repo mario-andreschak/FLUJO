@@ -741,16 +741,6 @@
       "reason": "Found by the #578 reassessment. The test fixture checked each file by path and then read it by path again; it now opens each file once and reads its type, mode and bytes through that one handle, with the same fingerprint as before. Test code only, never shipped. The alert closes once the fix reaches main and is scanned.",
       "reviewed": "2026-11-28",
       "revisitBy": "2026-12-28"
-    },
-    {
-      "source": "code-scanning",
-      "number": 507,
-      "rule": "js/remote-property-injection",
-      "location": "src/backend/services/fleet/listener.ts",
-      "decision": "false-positive",
-      "reason": "The Fleet listener hands a caller the answer FLUJO's own fleet route gave on 127.0.0.1, headers included; the rpc route's answers must keep their headers, so they cannot be cut to a fixed list. No header name is written into an object here: answerHeaders keeps only RFC 9110 token names that no object inherits (no __proto__ or constructor) and passes them to writeHead as a flat name and value list, which Node stores in a prototype-less record. PR #1989 said this alert was fixed; the scan of main (38e4131c, 64aa81b0) still reports the same line, so it gets this written reason instead and stays open on GitHub. Checked on 64aa81b0: 37 crafted requests to a running listener reached no other host, and tests cover a __proto__ and a constructor header (__tests__/fleet/fleetListener.test.ts).",
-      "reviewed": "2026-12-22",
-      "revisitBy": "2027-06-20"
     }
   ]
 }

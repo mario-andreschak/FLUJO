@@ -3,8 +3,25 @@ import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { answerHeaders, forwardedRequestHeaders, headRecord, networkAddresses, startProtocolListener, type ProtocolListener } from '@/backend/services/fleet/listener';
 import { PULL_HEADER, PullSessions, pullingFetch } from '@/backend/services/fleet/pull';
-import { PROBLEM_MARK, RPC_MARK, UNDELIVERED_MARK } from '@/backend/services/fleet/wire';
+import { FRAMED_MARK, PROBLEM_MARK, PROTOCOL_ANSWER_HEADERS, RPC_MARK, UNDELIVERED_MARK } from '@/backend/services/fleet/wire';
 import { waitUntil } from '../helpers/waitFor';
+
+/** Headers a protocol route of FLUJO answers with on purpose, for the caller to read. */
+const PROTOCOL_ANSWER_ONES: Array<[string, string]> = [
+  ['content-type', 'application/json'], ['cache-control', 'no-store'], ['x-accel-buffering', 'no'],
+  [RPC_MARK, 'rpc-1'], [FRAMED_MARK, '1'], [PROBLEM_MARK, 'INVALID_REQUEST'], [UNDELIVERED_MARK, '1'],
+];
+/**
+ * Headers FLUJO's server adds to the same answers for this computer alone: the first four are on every protocol answer
+ * of a running FLUJO (its browser permission for its own screen and Next.js's router hints); the rest must never leave.
+ */
+const THIS_COMPUTER_ONLY: Array<[string, string]> = [
+  ['access-control-allow-origin', 'http://localhost:4200'], ['access-control-allow-methods', 'GET, OPTIONS'],
+  ['access-control-allow-headers', '*'], ['vary', 'Origin, rsc, next-router-state-tree'],
+  ['set-cookie', 'flujo_owner_session=only-for-this-screen; HttpOnly'], ['server-timing', 'disk;dur=3'],
+  ['x-flujo-owner-gate', '1'], ['x-powered-by', 'Next.js'], ['x-flujo-fleet-pull-id', 'not-from-the-listener'],
+  ['constructor', 'planted'],
+];
 
 /** A stand-in for this FLUJO's own server: what the listener forwards to. */
 let origin: http.Server;
@@ -38,7 +55,7 @@ beforeAll(async () => {
         return;
       }
       if (url.pathname === '/api/fleet/protocol/reply') {
-        response.writeHead(200, ['content-type', 'application/json', 'constructor', 'planted', 'x-kept', 'yes']);
+        response.writeHead(200, [...PROTOCOL_ANSWER_ONES, ...THIS_COMPUTER_ONLY].flat());
         response.end('{}');
         return;
       }
@@ -160,23 +177,24 @@ describe('protocol-only listener', () => {
     }
   });
 
-  it('passes on answer headers by name only when the name is not one objects inherit', async () => {
+  it('passes on only the headers the fleet protocol reads, so what FLUJO adds for this computer stays here', async () => {
     const answer = await rawRequest(listener.port, '/api/fleet/protocol/reply', 'POST');
     expect(answer.status).toBe(200);
-    expect(answer.headers['x-kept']).toBe('yes');
-    expect(Object.keys(answer.headers)).not.toContain('constructor');
+    const framing = new Set(['date', 'connection', 'keep-alive', 'transfer-encoding']);
+    const passed = Object.fromEntries(Object.entries(answer.headers).filter(([name]) => !framing.has(name)));
+    expect(passed).toEqual(Object.fromEntries(PROTOCOL_ANSWER_ONES));
   });
 
   it('builds header records no header name can give another prototype, whatever object the headers arrive in', () => {
     // Node's own parser drops a __proto__ header before the listener sees it, so only a parsed object can carry one.
-    const planted = JSON.parse('{"__proto__": ["planted"], "constructor": "planted", "x-kept": "yes"}') as http.IncomingHttpHeaders;
+    const planted = JSON.parse('{"__proto__": ["planted"], "constructor": "planted", "x-kept": "yes", "content-type": "text/plain"}') as http.IncomingHttpHeaders;
     const forwarded = forwardedRequestHeaders(planted, 'flujo.local');
     expect(Object.getPrototypeOf(forwarded)).toBe(Object.prototype);
-    expect(Object.keys(forwarded).sort()).toEqual(['host', 'x-kept']);
+    expect(Object.keys(forwarded).sort()).toEqual(['content-type', 'host', 'x-kept']);
     const head = headRecord(planted);
     expect(Object.getPrototypeOf(head)).toBe(Object.prototype);
-    expect(Object.keys(head)).toEqual(['x-kept']);
-    expect(answerHeaders(planted)).toEqual(['x-kept', 'yes']);
+    expect(head).toEqual({ 'content-type': 'text/plain' });
+    expect(answerHeaders(planted)).toEqual(['content-type', 'text/plain']);
   });
 
   it('streams answers both ways as they are produced', async () => {
@@ -302,6 +320,12 @@ describe('reading streams through a tunnel that holds every answer', () => {
     const response = await fetcher('https://quick-tunnel.trycloudflare.com/api/fleet/protocol/card?challenge=abc', { headers: { 'accept-encoding': 'gzip' } });
     expect(await response.json()).toEqual({ card: { name: 'origin' }, challenge: 'abc' });
     expect(seen.find(call => call.path.startsWith('/api/fleet/protocol/card?challenge=abc'))?.headers['accept-encoding']).toBe('identity');
+  });
+
+  it('hands a pulled answer only the headers the fleet protocol reads', async () => {
+    const response = await pullingFetch(buffering)('https://quick-tunnel.trycloudflare.com/api/fleet/protocol/reply', { method: 'POST', body: '{}' });
+    expect(response.status).toBe(200);
+    expect(Object.fromEntries(response.headers)).toEqual(Object.fromEntries(PROTOCOL_ANSWER_ONES));
   });
 
   it('stops the answer on this FLUJO when the caller stops reading', async () => {

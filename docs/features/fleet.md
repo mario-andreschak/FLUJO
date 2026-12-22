@@ -1191,9 +1191,15 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   Everything else answers 404. It drops hop-by-hop headers, `Forwarded`,
   `X-Forwarded-*`, `X-Real-IP`, `CF-*`, cookies, `Authorization`, owner headers
   and `X-Flujo-Fleet-Internal` from outside, and sets `Host` to the loopback
-  origin. When this FLUJO does not answer it says 502 without the fleet marks,
-  so a read tries its next route; when FLUJO refused the connection, the 502
-  also carries `x-flujo-fleet-undelivered`, so a change may go on too.
+  origin. Answers keep only the headers the fleet protocol reads
+  (`PROTOCOL_ANSWER_HEADERS` in `wire.ts`: content type, length, compression,
+  caching, `X-Accel-Buffering` and the `x-flujo-fleet-*` marks); a call's real
+  answer carries its own headers inside the early answer. What FLUJO's server
+  adds for this computer's own screen, such as its browser permission for
+  `http://localhost:4200`, stays on this computer. When this FLUJO does not
+  answer it says 502 without the fleet marks, so a read tries its next route;
+  when FLUJO refused the connection, the 502 also carries
+  `x-flujo-fleet-undelivered`, so a change may go on too.
 - Port: the one kept in `reach.json`, else the first free of 4210 to 4219,
   else any free port; a port where another program already answers on
   127.0.0.1 is skipped. With the home-network setting on it listens on every

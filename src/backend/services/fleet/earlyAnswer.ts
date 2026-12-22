@@ -1,7 +1,7 @@
 import type { FleetProblem } from '@/shared/types/fleet';
 import { FleetError, problemFrom } from './errors';
 import { wasNeverDelivered } from './inbox';
-import { hasNoBody, headersToRecord, isFleetProblem, recordToHeaders, RPC_MARK } from './wire';
+import { FRAMED_MARK, hasNoBody, headersToRecord, isFleetProblem, recordToHeaders, RPC_MARK } from './wire';
 
 /**
  * Answers that start at once (docs/features/fleet.md, "Transport"). A proxy in front of a machine (RunPod's, a
@@ -12,7 +12,6 @@ import { hasNoBody, headersToRecord, isFleetProblem, recordToHeaders, RPC_MARK }
  */
 
 export const EARLY_HEADER = 'x-flujo-fleet-early';
-export const FRAMED_MARK = 'x-flujo-fleet-framed';
 export const STILL_WORKING_MS = 15_000;
 const NEWLINE = 0x0a;
 
