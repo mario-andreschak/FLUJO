@@ -22,6 +22,8 @@ const maxUsd = Number(process.env.FLUJO_RUNPOD_LIVE_MAX_USD ?? 0.1);
 const IMAGE = process.env.FLUJO_RUNPOD_LIVE_IMAGE ?? 'ghcr.io/mario-andreschak/flujo:3.50.3';
 const GPUS = (process.env.FLUJO_RUNPOD_LIVE_GPUS ?? 'NVIDIA RTX 2000 Ada Generation,NVIDIA RTX A4000,NVIDIA RTX A4500').split(',');
 const MARKER = '/workspace/flujo-fleet-live-marker';
+/** A RunPod API key and nothing else, so the file can only ever add that key to calls to RunPod's own API. */
+const RUNPOD_KEY_SHAPE = /^[A-Za-z0-9_-]{16,256}$/;
 
 interface Step { step: string; ok: boolean; at: string; detail?: string }
 
@@ -30,6 +32,7 @@ interface Step { step: string; ok: boolean; at: string; detail?: string }
 
   it('is made, answers, sleeps, wakes with its data and is removed within the spending cap', async () => {
     const key = (await fs.readFile(keyFile as string, 'utf8')).trim();
+    if (!RUNPOD_KEY_SHAPE.test(key)) throw new Error('The key file does not hold one RunPod API key (letters, digits, "_" and "-" only).');
     const account: ProviderAccount = { accountId: 'live', provider: 'runpod', secret: { apiKey: key } };
     const steps: Step[] = [];
     const note = (step: string, ok: boolean, detail?: string) => {

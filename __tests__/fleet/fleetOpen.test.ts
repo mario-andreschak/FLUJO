@@ -137,6 +137,23 @@ describe('opening another FLUJO', () => {
     }
   });
 
+  it('never sends the page to another site, whatever path the address carries', async () => {
+    const cases: Array<[(search: string) => string, number, string | null]> = [
+      [search => `/.//elsewhere.example/x${search}`, 400, null],
+      [search => `//elsewhere.example/x${search}`, 200, '/x'],
+      [search => `http://elsewhere.example/chat${search}`, 200, '/chat'],
+    ];
+    for (const [pathWith, status, page] of cases) {
+      const url = new URL((await here.run(() => openMachine(other.card.machineId))).url);
+      const answer = await call(Number(url.port), pathWith(url.search));
+      expect(answer.status).toBe(status);
+      expect(answer.headers.location).toBeUndefined();
+      if (page) expect(answer.body).not.toContain('elsewhere');
+      if (page) expect(answer.body).toContain(`<meta http-equiv="refresh" content="0; url=${page}">`);
+      else expect(answer.body).not.toContain('http-equiv="refresh"');
+    }
+  });
+
   it('carries pages, assets and API calls to the other FLUJO and keeps its cookies on this host', async () => {
     const { port, cookie } = await openView();
     const page = await call(port, '/', { cookie });

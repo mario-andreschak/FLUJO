@@ -201,8 +201,20 @@ async function handle(state: OpenServer, request: http.IncomingMessage, response
     response.end(`This address only answers as http://${state.host}/`);
     return;
   }
-  const url = new URL(request.url ?? '/', `http://${state.host}`);
+  const url = new URL(request.url ?? '/', 'http://view.invalid');
   const ticket = url.searchParams.get(TICKET_PARAM);
+  if (ticket === null && !hasSession(state, request)) {
+    sendExpired(request, response);
+    return;
+  }
+  if (ticket !== null) url.searchParams.delete(TICKET_PARAM);
+  let path: string;
+  try {
+    path = normalizeFleetPath(`${url.pathname}${url.search}`);
+  } catch (error) {
+    sendProblem(request, response, problemFrom(error), 400);
+    return;
+  }
   if (ticket !== null) {
     const hash = sha256Hex(ticket);
     const expiresAt = state.tickets.get(hash);
@@ -213,12 +225,7 @@ async function handle(state: OpenServer, request: http.IncomingMessage, response
     }
     const session = randomBytes(32).toString('base64url');
     state.sessions.add(session);
-    url.searchParams.delete(TICKET_PARAM);
-    sendSession(request, response, session, `${url.pathname}${url.search}`);
-    return;
-  }
-  if (!hasSession(state, request)) {
-    sendExpired(request, response);
+    sendSession(request, response, session, path);
     return;
   }
   const abort = new AbortController();
@@ -226,7 +233,7 @@ async function handle(state: OpenServer, request: http.IncomingMessage, response
   let answer: Response;
   try {
     const body = await readBody(request);
-    answer = await carry(state.machineId, `${url.pathname}${url.search}`, {
+    answer = await carry(state.machineId, path, {
       method: request.method ?? 'GET',
       headers: forwardHeaders(request),
       ...(body ? { body } : {}),

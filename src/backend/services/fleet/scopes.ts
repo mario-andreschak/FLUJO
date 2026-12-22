@@ -104,7 +104,7 @@ export function normalizeFleetPath(path: string): string {
   } catch {
     throw invalid();
   }
-  if (url.origin !== 'http://fleet.invalid' || /%(?:2f|5c|2e)/i.test(url.pathname)) throw invalid();
+  if (url.origin !== 'http://fleet.invalid' || url.pathname.startsWith('//') || /%(?:2f|5c|2e)/i.test(url.pathname)) throw invalid();
   const pathname = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname;
   return `${pathname}${url.search}`;
 }

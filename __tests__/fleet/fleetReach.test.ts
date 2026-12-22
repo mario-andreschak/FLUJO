@@ -84,6 +84,24 @@ describe('reach settings', () => {
     expect((await fetch(`http://127.0.0.1:${port}/api/fleet`)).status).toBe(404);
   });
 
+  it('writes why a call through the listener failed to this computer\'s log, and tells the caller only that FLUJO did not answer', async () => {
+    const port = (await machine.run(() => reachView())).listener.port!;
+    const working = originUrl;
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    originUrl = 'http://127.0.0.1:9';
+    try {
+      const answer = await fetch(`http://127.0.0.1:${port}/api/fleet/protocol/card`);
+      expect(answer.status).toBe(502);
+      expect(await answer.json()).toEqual({ error: 'FLUJO on this computer did not answer.' });
+      const lines = logged.mock.calls.map(call => String(call[0])).filter(line => line.includes('A fleet call through the listener failed on this computer'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('ECONNREFUSED');
+    } finally {
+      originUrl = working;
+      logged.mockRestore();
+    }
+  });
+
   it('shares the listener over Tailscale and removes only its own entry when turned off', async () => {
     const view = await machine.run(() => changeReachSettings({ tailscale: true }));
     const target = `http://127.0.0.1:${view.listener.port}`;

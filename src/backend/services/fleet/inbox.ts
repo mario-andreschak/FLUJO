@@ -6,6 +6,7 @@ import { isEncryptedRoute, peerReachesUs } from './addressKinds';
 import { fleetAddress } from './identity';
 import { signFleetRequest } from './signing';
 import { installState } from './store';
+import { urlOn } from './targetUrl';
 import {
   hasNoBody, headersToRecord, INBOX_PATH, problemInBody, recordToHeaders, REPLY_PATH, type FleetRpcEnvelope,
 } from './wire';
@@ -505,7 +506,7 @@ export async function readInboxOnce(link: FleetLinkRecord, address: string, deps
     const headers = await signFleetRequest({ method: 'GET', path, to: link.machineId });
     let response: Response;
     try {
-      response = await deps.fetcher(`${address}${path}`, { headers: { ...headers, accept: 'text/event-stream' }, signal: controller.signal, cache: 'no-store' });
+      response = await deps.fetcher(urlOn(address, path).href, { headers: { ...headers, accept: 'text/event-stream' }, signal: controller.signal, cache: 'no-store' });
     } catch (error) {
       throw FleetError.of('PEER_UNREACHABLE', 'The other machine cannot be reached.', { detail: `${address}: ${error instanceof Error ? error.message : String(error)}` });
     }
@@ -629,7 +630,7 @@ export async function postReplyChunks(target: ReplyTarget, chunks: FleetRpcReply
     if (attempt > 0) await new Promise(resolve => { setTimeout(resolve, [0, 200, 1000, 3000][attempt]).unref?.(); });
     try {
       const headers = await signFleetRequest({ method: 'POST', path: REPLY_PATH, to: target.machineId, body });
-      const response = await fetcher(`${target.address}${REPLY_PATH}`, {
+      const response = await fetcher(urlOn(target.address, REPLY_PATH).href, {
         method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body, cache: 'no-store',
       });
       if (response.status === 404 || response.status === 410) return false;

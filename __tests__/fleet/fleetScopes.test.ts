@@ -90,7 +90,7 @@ describe('fleet scopes', () => {
     expect(requiredScope('GET', '/v1/../api/env')).toBe('logins');
     expect(normalizeFleetPath('/v1/models/?x=1')).toBe('/v1/models?x=1');
     expect(normalizeFleetPath('/v1/%2e%2e/api/env')).toBe('/api/env');
-    for (const path of ['//evil.example/v1/models', 'v1/models', '/api%2fenv', '/v1\\models', '/v1/\u0000']) {
+    for (const path of ['//evil.example/v1/models', '/.//evil.example/v1/models', '/v1/..//evil.example/x', 'v1/models', '/api%2fenv', '/v1\\models', '/v1/\u0000']) {
       expect(problemOf(() => normalizeFleetPath(path))?.problem.code).toBe('INVALID_REQUEST');
     }
   });
