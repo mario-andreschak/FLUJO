@@ -1,3 +1,6 @@
+import type { FleetAgentMark, FleetAgentStatus } from '@/shared/fleetModels';
+import type { ModelContextUsage } from '@/shared/types/model/contextUsage';
+
 export class ResponsesRequestError extends Error {
   readonly status: number;
 
@@ -44,7 +47,31 @@ export interface CustomToolCallOutputItem {
   status: ResponseItemStatus;
 }
 
-export type ResponseOutputItem = MessageOutputItem | FunctionCallOutputItem | CustomToolCallOutputItem;
+/** A tool the answering FLUJO ran itself, with its own tool server (a Fleet model's step on the machine that runs it). */
+export interface McpCallOutputItem {
+  type: 'mcp_call';
+  id: string;
+  server_label: string;
+  name: string;
+  arguments: string;
+  output?: string | null;
+  error?: { type: 'mcp_tool_execution_error'; content: string } | null;
+  /** Set while the step waits for the person's approval: the `mcp_approval_request` item that asks for it. */
+  approval_request_id?: string | null;
+  status: ResponseItemStatus | 'failed';
+}
+
+/** A tool step of the answering FLUJO that waits for a person's approval. */
+export interface McpApprovalRequestOutputItem {
+  type: 'mcp_approval_request';
+  id: string;
+  server_label: string;
+  name: string;
+  arguments: string;
+}
+
+export type ResponseOutputItem = MessageOutputItem | FunctionCallOutputItem | CustomToolCallOutputItem
+  | McpCallOutputItem | McpApprovalRequestOutputItem;
 
 export interface ResponseUsage {
   input_tokens: number;
@@ -72,9 +99,20 @@ export interface ResponseContext {
   model: string;
   createdAt: number;
   echo: ResponseEcho;
+  previousResponseId?: string;
 }
 
-export type ResponseStatus = 'in_progress' | 'completed' | 'incomplete' | 'failed';
+export type ResponseStatus = 'in_progress' | 'completed' | 'incomplete' | 'failed' | 'cancelled';
+
+/**
+ * FLUJO's extension on a Response that ran a model as the answering machine's agent for a linked machine (#1954):
+ * its presence says this machine understood the request, and `status` how the run here stands.
+ */
+export interface ResponseFleetAgent extends FleetAgentMark {
+  status?: FleetAgentStatus;
+  /** The context of the run's latest model request, for the "Context" figure of the asking chat. */
+  contextUsage?: ModelContextUsage;
+}
 
 export interface ResponseFailure {
   code: string;
@@ -106,7 +144,10 @@ export interface ResponseObject {
   store: false;
   background: false;
   truncation: 'disabled';
-  previous_response_id: null;
+  previous_response_id: string | null;
+  /** The conversation this response belongs to, when FLUJO keeps one for it. */
+  conversation?: { id: string };
+  flujo_fleet_agent?: ResponseFleetAgent;
 }
 
 export interface ChatUsage {
@@ -117,12 +158,15 @@ export interface ChatUsage {
   completion_tokens_details?: { reasoning_tokens?: number } | null;
 }
 
-export function newResponseId(prefix: 'resp' | 'msg' | 'fc' | 'ctc' | 'call'): string {
+export function newResponseId(prefix: 'resp' | 'msg' | 'fc' | 'ctc' | 'call' | 'mcp'): string {
   return `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, '')}`;
 }
 
-export function createResponseContext(model: string, echo: ResponseEcho): ResponseContext {
-  return { id: newResponseId('resp'), model, createdAt: Math.floor(Date.now() / 1000), echo };
+export function createResponseContext(model: string, echo: ResponseEcho, previousResponseId?: string): ResponseContext {
+  return {
+    id: newResponseId('resp'), model, createdAt: Math.floor(Date.now() / 1000), echo,
+    ...(previousResponseId ? { previousResponseId } : {}),
+  };
 }
 
 export function usageFromChat(usage: ChatUsage | null | undefined): ResponseUsage | null {
@@ -154,8 +198,14 @@ export function buildResponse(
   context: ResponseContext,
   status: ResponseStatus,
   output: readonly ResponseOutputItem[],
-  details: { usage?: ResponseUsage | null; failure?: ResponseFailure; incompleteReason?: string } = {},
+  details: {
+    usage?: ResponseUsage | null;
+    failure?: ResponseFailure;
+    incompleteReason?: string;
+    fleetAgent?: ResponseFleetAgent;
+  } = {},
 ): ResponseObject {
+  const conversationId = details.fleetAgent?.conversationId;
   const { echo } = context;
   return {
     id: context.id,
@@ -182,6 +232,8 @@ export function buildResponse(
     store: false,
     background: false,
     truncation: 'disabled',
-    previous_response_id: null,
+    previous_response_id: context.previousResponseId ?? null,
+    ...(conversationId ? { conversation: { id: conversationId } } : {}),
+    ...(details.fleetAgent ? { flujo_fleet_agent: details.fleetAgent } : {}),
   };
 }

@@ -680,7 +680,7 @@ export interface FleetLoginPushResult {
 /** What one machine offers to its linked machines (names only, no secrets). */
 export interface FleetOffers {
   machineId?: string;
-  /** `callAs` is the name to use on `/v1/chat/completions` (`model-<name>` or `flow-<name>`). */
+  /** `callAs` is the name to use on `/v1/responses` (`model-<name>` or `flow-<name>`). */
   models: Array<{ id: string; name: string; callAs: string; provider?: string }>;
   agents: Array<{ id: string; name: string; callAs: string; isDefault?: boolean }>;
   tools: Array<{ name: string; enabled: boolean }>;

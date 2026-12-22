@@ -19,10 +19,11 @@ import { withNewRelayToken } from './relayTokens';
  * "Use here" (#1884): another machine's model, agent or tool server becomes usable on this FLUJO.
  *
  * Models and agents become a Fleet model (#1954, provider `fleet`): it runs on the other machine as that machine's
- * agent, with that machine's tools, and the chat here shows its answer and tool steps (see the Fleet adapter). Its
- * address is this FLUJO's own relay (`/api/fleet/machines/[machineId]/v1`), which passes each request through the
- * signed fleet link to the other machine's `/v1/chat/completions`. It is named "<model> · <machine>", with the name
- * this FLUJO gives the machine, and follows renames of the machine (see fleetModelNames.ts).
+ * agent, with that machine's tools and the tools the chat here offers, and the chat here shows its answer and tool
+ * steps (see the Fleet adapter). Its address is this FLUJO's own relay (`/api/fleet/machines/[machineId]/v1`), which
+ * passes each request through the signed fleet link to the other machine's `/v1/responses`. It is named
+ * "<model> · <machine>", with the name this FLUJO gives the machine, and follows renames of the machine (see
+ * fleetModelNames.ts).
  *
  * Tool servers become a streamable-HTTP tool server pointing at `/api/fleet/machines/[machineId]/mcp/[server]`,
  * which passes MCP requests on to the other machine's `/mcp-proxy/[server]` (scope `tools`).

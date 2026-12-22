@@ -271,3 +271,97 @@ describe('toResponsesSse', () => {
     expect(cancelled).toHaveBeenCalled();
   });
 });
+
+describe('a Fleet run for a linked machine (#1954)', () => {
+  function fleetRun(chunks: ChatStreamChunk[], fleet: { mark?: { conversationId?: string; toolsOff?: 'quick-chat-off' } } = { mark: { conversationId: 'b-1' } }) {
+    const bindings = new ToolBindings();
+    const context = createResponseContext('model-Test', echo);
+    let terminal: { response: Record<string, any>; open: unknown[] } | undefined;
+    const builder = new ResponsesStreamBuilder(context, bindings, true, {
+      fleet, onTerminal: (response, open) => { terminal = { response: response as never, open }; },
+    });
+    const events = builder.begin();
+    for (const chunk of chunks) events.push(...builder.accept(chunk));
+    events.push(...builder.finish());
+    return { events, terminal: terminal! };
+  }
+  const step = (calls: Array<{ id: string; name: string; server?: string; tool?: string }>): ChatStreamChunk => ({ flujo_step: { type: 'tool_call', calls: calls.map(call => ({ arguments: '{}', ...call })) } });
+  const result = (toolCallId: string, content: string): ChatStreamChunk => ({ flujo_step: { type: 'tool_result', toolCallId, content } });
+  const status = (value: string): ChatStreamChunk => ({ choices: [{ delta: { content: '' }, finish_reason: 'stop' }], flujo_status: value as never });
+
+  it('carries the run\'s mark and its conversation on every Response, from the first event on', () => {
+    const { events } = fleetRun([text('Hi'), status('completed')]);
+    for (const event of events.filter(event => event.data.response)) {
+      expect(event.data.response).toMatchObject({ conversation: { id: 'b-1' }, flujo_fleet_agent: { conversationId: 'b-1' } });
+    }
+    expect(events.at(-1)!.data.response).toMatchObject({ status: 'completed', flujo_fleet_agent: { status: 'completed' } });
+  });
+
+  it('shows each tool step of the run as an mcp_call item with its tool server, and its result', () => {
+    const { events, terminal } = fleetRun([text('Looking.'), step([{ id: 'r1', name: 'files__read', server: 'files', tool: 'read' }]), result('r1', 'MARKER'), text('It says MARKER.'), status('completed')]);
+    expect(types(events)).toEqual(expect.arrayContaining(['response.mcp_call_arguments.done', 'response.mcp_call.in_progress', 'response.mcp_call.completed']));
+    expect(terminal.response.output.map((item: { type: string }) => item.type)).toEqual(['message', 'mcp_call', 'message']);
+    expect(terminal.response.output[1]).toMatchObject({ type: 'mcp_call', server_label: 'files', name: 'read', arguments: '{}', output: 'MARKER', status: 'completed' });
+    expect(terminal.open).toEqual([]);
+  });
+
+  it('gives FLUJO\'s own steps no tool server', () => {
+    const { terminal } = fleetRun([step([{ id: 'r2', name: 'handoff_to_finish' }]), result('r2', 'ok'), status('completed')]);
+    expect(terminal.response.output[0]).toMatchObject({ server_label: '', name: 'handoff_to_finish' });
+  });
+
+  it('hands the caller\'s tool calls out as function_call items and ends completed while the run waits for them', () => {
+    const { terminal } = fleetRun([
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_flujo_1', function: { name: 'caller_tool', arguments: '{"a":1}' } }] } }] },
+      { choices: [{ delta: {}, finish_reason: 'tool_calls' }], flujo_status: 'awaiting_caller_tools' },
+    ]);
+    expect(terminal.response).toMatchObject({
+      status: 'completed', flujo_fleet_agent: { status: 'awaiting_caller_tools' },
+      output: [{ type: 'function_call', call_id: 'call_flujo_1', name: 'caller_tool', arguments: '{"a":1}' }],
+    });
+  });
+
+  it('asks for an approval with an mcp_approval_request item, and keeps the waiting step open for the next response', () => {
+    const { terminal } = fleetRun([
+      step([{ id: 'r3', name: 'files__write', server: 'files', tool: 'write' }]),
+      { flujo_approval: { calls: [{ id: 'r3', name: 'files__write', arguments: '{}', server: 'files', tool: 'write' }] } },
+      status('awaiting_tool_approval'),
+    ]);
+    expect(terminal.response).toMatchObject({
+      status: 'completed', flujo_fleet_agent: { status: 'awaiting_tool_approval' },
+      output: [
+        { type: 'mcp_call', approval_request_id: 'mcpr_r3', status: 'incomplete' },
+        { type: 'mcp_approval_request', id: 'mcpr_r3', server_label: 'files', name: 'write', arguments: '{}' },
+      ],
+    });
+    expect(terminal.open).toEqual([{ toolCallId: 'r3', item: expect.objectContaining({ type: 'mcp_call', name: 'write' }) }]);
+  });
+
+  it.each([
+    ['stopped', 'incomplete', { reason: 'stopped' }],
+    ['paused', 'incomplete', { reason: 'paused' }],
+  ])('ends a run that is %s as %s', (runStatus, responseStatus, details) => {
+    const { terminal } = fleetRun([status(runStatus)]);
+    expect(terminal.response).toMatchObject({ status: responseStatus, incomplete_details: details, flujo_fleet_agent: { status: runStatus } });
+  });
+
+  it('ends a run that failed there as failed, in the run\'s own words', () => {
+    const { terminal } = fleetRun([{ choices: [{ delta: { content: '' }, finish_reason: 'error' }], flujo_status: 'error', error: { message: 'Claude is out of credits.', code: 'quota' } }]);
+    expect(terminal.response).toMatchObject({ status: 'failed', error: { code: 'quota', message: 'Claude is out of credits.' }, flujo_fleet_agent: { status: 'error' } });
+  });
+
+  it('says why the model answered without this machine\'s tools', () => {
+    const { terminal } = fleetRun([text('Plain'), finish('stop')], { mark: { toolsOff: 'quick-chat-off' } });
+    expect(terminal.response).toMatchObject({ status: 'completed', flujo_fleet_agent: { toolsOff: 'quick-chat-off' } });
+    expect(terminal.response.conversation).toBeUndefined();
+  });
+
+  it('adds nothing of FLUJO\'s own to an ordinary answer', () => {
+    const { builder } = setup();
+    const events = [...builder.begin(), ...builder.accept(text('Hi')), ...builder.finish()];
+    const response = events.at(-1)!.data.response as Record<string, unknown>;
+    expect(response.flujo_fleet_agent).toBeUndefined();
+    expect(response.conversation).toBeUndefined();
+    expect(response.previous_response_id).toBeNull();
+  });
+});

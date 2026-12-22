@@ -104,7 +104,7 @@ export async function forgetRelayTokens(machineId: string): Promise<void> {
 }
 
 /** The relay routes "use here" points models and tool servers at; the captured part is the machine they reach. */
-const RELAY_ROUTE = /^\/api\/fleet\/machines\/([^/]+)\/(?:v1\/models|v1\/chat\/completions|mcp\/[^/]+)$/;
+const RELAY_ROUTE = /^\/api\/fleet\/machines\/([^/]+)\/(?:v1\/models|v1\/responses(?:\/[^/]+\/cancel)?|mcp\/[^/]+)$/;
 const MACHINE_ID = /^m_[a-z2-7]{26}$/;
 
 export type FleetRelayCheck =

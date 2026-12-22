@@ -45,8 +45,9 @@ export function call(port, pathname, { method = 'GET', host, headers = {}, body,
  * Starts a FLUJO from this checkout on a free port with its own temporary data folder (in `dataParent`, else the
  * system's temporary folder). `mode` is `dev` or `start` (`start` needs a production build). `extraEnv(port)` adds
  * variables, for example the address it gives others; `prepare(dataDir)` fills the data folder before FLUJO starts.
+ * `root` starts another FLUJO instead of this checkout, for example an installed `flujo-ai` package (start mode only).
  */
-export async function startInstance(name, { mode, proofDir, sealSecret, extraEnv = () => ({}), dataParent, prepare }) {
+export async function startInstance(name, { mode, proofDir, sealSecret, extraEnv = () => ({}), dataParent, prepare, root = ROOT }) {
   const port = await freePort();
   const dataDir = await mkdtemp(path.join(dataParent ?? os.tmpdir(), `flujo-fleet-check-${name}-`));
   try {
@@ -67,7 +68,7 @@ export async function startInstance(name, { mode, proofDir, sealSecret, extraEnv
   };
   const nextArgs = mode === 'dev' ? ['dev', '--webpack', '-p', String(port), '-H', '127.0.0.1'] : ['start', '-p', String(port), '-H', '127.0.0.1'];
   const child = spawn(process.execPath, ['scripts/launch-next.mjs', ...nextArgs], {
-    cwd: ROOT, env, detached: process.platform !== 'win32', stdio: ['ignore', log.fd, log.fd], windowsHide: true,
+    cwd: root, env, detached: process.platform !== 'win32', stdio: ['ignore', log.fd, log.fd], windowsHide: true,
   });
   await log.close();
   console.log(`started ${name}: http://127.0.0.1:${port} (pid ${child.pid}, data ${dataDir}, log ${logFile})`);

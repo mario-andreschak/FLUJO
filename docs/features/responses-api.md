@@ -31,18 +31,28 @@ Direct models and policies need **Allow direct model calls** (Settings > Model a
 ## What works
 
 - **Streaming.** With `stream: true` FLUJO sends the Responses event stream: `response.created`, `response.output_item.added`, `response.output_text.delta`, `response.function_call_arguments.delta`, `response.completed` and the related done events. A flow streams as its model writes. A `model-` or `policy/` answer streams its text as the provider writes it when FLUJO can stream from that provider, and otherwise arrives in one piece. A pause of more than 15 seconds is bridged with an SSE comment so the client does not time out.
-- **Tool calls for the client.** `function`, `custom` (such as Codex's `apply_patch`) and `namespace` tools are offered to the model. The model's calls come back as `function_call` and `custom_tool_call` items. The client runs them and sends the results back as `function_call_output` and `custom_tool_call_output` items in `input`.
+- **Tool calls for the client.** `function`, `custom` (such as Codex's `apply_patch`) and `namespace` tools are offered to the model, every model included: models that run their own tool loop (Claude and Codex subscriptions, Antigravity) take them too ([caller tools](caller-tools.md)). The model's calls come back as `function_call` and `custom_tool_call` items. The client runs them and sends the results back as `function_call_output` and `custom_tool_call_output` items in `input`, either with the whole conversation or with `previous_response_id` and only the results.
 - **Images** in `input_image` parts, including images returned by a tool.
 - **Usage** is reported when the provider reports it.
 - **Limits.** `max_output_tokens` ends a long answer as `incomplete` with reason `max_output_tokens`.
 
 ## What is different
 
-- **Flows run their own tools.** A `flow-` model uses the tools its flow has. The tools a client offers are ignored and none of the flow's internal tool calls reach the client, so a coding agent that needs its own file and shell tools should use a `model-` or `policy/` id.
-- **No server-side history.** Every request is answered on its own. `previous_response_id` is refused with `400 previous_response_id_not_supported`: send the whole conversation in `input`. Responses are not stored.
+- **Flows run their own tools.** A `flow-` model uses the tools its flow has, and the tools a client offers go along. Only the calls of the client's tools come back to it; the flow's own steps never do.
+- **Little server-side history.** Responses are not stored. FLUJO keeps a response only while it waits for the client's tool results: `previous_response_id` continues it with just those results, and `POST /v1/responses/{id}/cancel` gives it up and stops the run waiting for them. Any other `previous_response_id` is refused with `400 previous_response_not_found`: send the whole conversation in `input`.
 - **`tool_choice`.** `"none"` offers no tools. Other values are ignored and the model decides.
 - **Hosted tools** such as `web_search`, `file_search`, `local_shell` and `image_generation` are left out. A tool type FLUJO does not know is refused with `400 unsupported_tool_type`.
 - **Reasoning items** in the history are skipped, and no reasoning summary events are sent.
-- A provider that cannot take tools (the Claude and Codex subscription adapters) refuses a request that offers them with `400 tools_not_supported_for_this_model`.
+
+## Fleet models
+
+A model used from another machine with "Use here" on the Fleet page (a Fleet model, see [Fleet](fleet.md)) talks to its machine over this endpoint, never Chat Completions. With `metadata.fleetAgent: "true"`, and only through a fleet link that allows `models`, the model runs there as that machine's agent, with that machine's tools and the tools the asking chat offers:
+
+- that machine's tool steps come as `mcp_call` items (`server_label` is empty for FLUJO's own helpers, which belong to no tool server);
+- a step that waits for the person's approval comes as an `mcp_approval_request` item, answered with an `mcp_approval_response` item and `previous_response_id`;
+- the calls of the asking chat's tools come as `function_call` items, answered with `function_call_output` items and `previous_response_id`;
+- every Response carries `conversation.id` and `flujo_fleet_agent` (`conversationId`, `status`, `toolsOff`, `contextUsage`), and `usage` counts what the run used.
+
+Only the machine that asked may continue or cancel such a response.
 
 Errors use the OpenAI shape, `{ "error": { "message", "type", "code", "param" } }`.

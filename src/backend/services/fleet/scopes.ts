@@ -34,6 +34,7 @@ export const FLEET_SCOPE_RULES: readonly FleetScopeRule[] = Object.freeze([
   { methods: READS, pattern: '/v1/models', scope: 'models' },
   { methods: ['GET', 'POST'], pattern: '/v1/chat/completions', scope: 'models' },
   { methods: ['POST'], pattern: '/v1/responses', scope: 'models' },
+  { methods: ['POST'], pattern: '/v1/responses/*/cancel', scope: 'models' },
   { methods: ['POST'], pattern: '/v1/messages', scope: 'models' },
   { methods: ['POST'], pattern: '/v1/messages/count_tokens', scope: 'models' },
   // chat: start, read and continue chats and agent runs

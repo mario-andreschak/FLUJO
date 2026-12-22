@@ -1,6 +1,11 @@
 /**
- * The Fleet adapter (#1954): a Fleet model runs on its machine as that machine's agent. The chat here sends the chat
- * as that machine keeps it, never offers this machine's tools, streams the answer and shows that machine's tool steps.
+ * The Fleet adapter (#1954): a Fleet model runs on its machine as that machine's agent, over the Responses API.
+ * The chat here sends the chat as that machine keeps it and the tools this chat offers, streams the answer, shows
+ * that machine's tool steps, runs the calls of its own tools and sends their results back, answers the approvals
+ * that machine waits for, cancels a response there on Stop, and says plainly when that machine is too old.
+ *
+ * The other machine's answers are made by the same code that makes them there (the Responses stream builder fed
+ * with the run's chat chunks), so these tests check both ends of the wire.
  */
 jest.mock('@/backend/services/fleet/patientFetch', () => ({ patientFetch: jest.fn() }));
 jest.mock('@/backend/services/fleet/localOrigin', () => ({ localOrigin: () => 'http://127.0.0.1:4321' }));
@@ -8,16 +13,30 @@ jest.mock('@/backend/services/fleet/links', () => ({
   getLink: jest.fn(),
   linkName: (link: { localName?: string; card: { name: string }; machineId: string }) => link.localName || link.card.name || link.machineId,
 }));
+jest.mock('@/backend/services/fleet/identity', () => ({ getThisMachine: async () => ({ card: { name: 'Laptop' } }) }));
+jest.mock('@/backend/services/mcp', () => ({ mcpService: { callTool: jest.fn() } }));
 
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Model } from '@/shared/types/model';
+import type { FleetAgentMark } from '@/shared/fleetModels';
+import { FLEET_CALLER_TOOLS_SINCE } from '@/shared/fleetModels';
 import { patientFetch } from '@/backend/services/fleet/patientFetch';
 import { getLink } from '@/backend/services/fleet/links';
+import { mcpService } from '@/backend/services/mcp';
 import { FleetAdapter, fleetHistory } from '@/backend/services/model/adapters/fleetAdapter';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
+import type { CompletionInput } from '@/backend/services/model/adapters/types';
 import { runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { createLiveToolApproval } from '@/backend/execution/flow/toolApprovalGate';
+import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
+import { waitUntil } from '../helpers/waitFor';
+import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
+import { toResponsesSse } from '@/shared/openaiResponses/sseStream';
+import { ResponsesStreamBuilder, type ChatStreamChunk } from '@/shared/openaiResponses/streamBuilder';
+import { ToolBindings } from '@/shared/openaiResponses/toolBindings';
+import { createResponseContext } from '@/shared/openaiResponses/wire';
 
 const ONE = 'm_abcdefghijklmnopqrstuvwxyz';
 const TWO = 'm_zyxwvutsrqponmlkjihgfedcba';
@@ -35,12 +54,44 @@ function fleetModel(overrides: Partial<Model> = {}): Model {
   } as Model;
 }
 
-function sse(chunks: unknown[]): Response {
-  const text = chunks.map(chunk => `data: ${typeof chunk === 'string' ? chunk : JSON.stringify(chunk)}\n\n`).join('');
-  return new Response(text, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+const echo = {
+  instructions: null, parallelToolCalls: true, toolChoice: 'auto', temperature: null, topP: null, maxOutputTokens: null,
+  metadata: {}, reasoning: { effort: null, summary: null }, text: { format: { type: 'text' } }, user: null,
+};
+
+/** The other machine's answer to one request: its run's chat chunks, as it sends them on /v1/responses. */
+interface There { chunks: Array<ChatStreamChunk | '[DONE]'>; mark?: FleetAgentMark | 'older'; continues?: boolean }
+
+let answered: string[] = [];
+let stillOpen: OpenFleetStep[] = [];
+
+function answerOf({ chunks, mark = {}, continues }: There): Response {
+  const context = createResponseContext('model-Claude Haiku', echo);
+  answered.push(context.id);
+  const encoder = new TextEncoder();
+  const source = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) controller.enqueue(encoder.encode(`data: ${typeof chunk === 'string' ? chunk : JSON.stringify(chunk)}\n\n`));
+      controller.close();
+    },
+  });
+  const builder = new ResponsesStreamBuilder(context, new ToolBindings(), true, mark === 'older' ? {} : {
+    fleet: { mark, ...(continues ? { openSteps: stillOpen } : {}) },
+    onTerminal: (_response, open) => { stillOpen = open; },
+  });
+  return new Response(toResponsesSse(source, builder), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 }
 
-const delta = (content: string) => ({ choices: [{ index: 0, delta: { content }, finish_reason: null }] });
+function refusal(status: number, code: string, message = 'refused'): Response {
+  return new Response(JSON.stringify({ error: { message, type: 'invalid_request_error', code } }), { status, headers: { 'content-type': 'application/json' } });
+}
+
+const delta = (content: string): ChatStreamChunk => ({ choices: [{ delta: { content }, finish_reason: null }] });
+const ended = (status: string): ChatStreamChunk => ({ choices: [{ delta: { content: '' }, finish_reason: 'stop' }], flujo_status: status as never });
+const callsBack = (...calls: Array<{ id: string; name: string; arguments: string }>): ChatStreamChunk[] => [
+  { choices: [{ delta: { tool_calls: calls.map((call, index) => ({ index, id: call.id, function: { name: call.name, arguments: call.arguments } })) }, finish_reason: null }] },
+  { choices: [{ delta: {}, finish_reason: 'tool_calls' }], flujo_status: 'awaiting_caller_tools' },
+];
 
 const messages: OpenAI.ChatCompletionMessageParam[] = [
   { role: 'system', content: 'You are FLUJO here.' },
@@ -51,23 +102,32 @@ const messages: OpenAI.ChatCompletionMessageParam[] = [
   { role: 'user', content: 'Thanks. And now?' },
 ];
 
+const localTool: OpenAI.ChatCompletionFunctionTool = { type: 'function', function: { name: 'local_tool', description: 'Reads the marker here.', parameters: { type: 'object', properties: {} } } };
+
 beforeEach(() => {
   jest.clearAllMocks();
+  answered = [];
+  stillOpen = [];
   jest.mocked(getLink).mockResolvedValue({
     machineId: ONE, localName: 'Fly.io 1', scopesGranted: [], scopesHeld: ['models'], pairedAt: '',
     card: { protocol: 1, machineId: ONE, publicKey: 'k', name: 'flujo-fly-1', kind: 'fly', flujoVersion: '3.51.1', platform: 'linux', addresses: [], issuedAt: '' },
   } as never);
 });
 
-async function run(model: Model, chunks: unknown[], extra: Partial<Parameters<FleetAdapter['createCompletion']>[0]> = {}) {
-  jest.mocked(patientFetch).mockResolvedValue(sse(chunks));
+function machineAnswers(...answers: Array<There | Response>): void {
+  for (const answer of answers) jest.mocked(patientFetch).mockImplementationOnce(async () => (answer instanceof Response ? answer : answerOf(answer)));
+}
+
+const sent = (call: number) => JSON.parse(String(jest.mocked(patientFetch).mock.calls[call][1]!.body)) as Record<string, unknown>;
+const urlOf = (call: number) => String(jest.mocked(patientFetch).mock.calls[call][0]);
+
+async function run(model: Model, extra: Partial<CompletionInput> = {}) {
   const deltas: Array<{ messageId: string; contentDelta?: string }> = [];
   const live: FlujoChatMessage[] = [];
   const result = await new FleetAdapter().createCompletion({
     model,
     apiKey: 'flujo-fleet-relay-key',
     messages,
-    tools: [{ type: 'function', function: { name: 'local_tool', parameters: {} } }],
     onModelDelta: change => deltas.push(change),
     onTranscriptMessage: message => live.push(message),
     ...extra,
@@ -76,22 +136,31 @@ async function run(model: Model, chunks: unknown[], extra: Partial<Parameters<Fl
 }
 
 describe('what is sent', () => {
-  it('sends the chat as the other machine keeps it, asks for its agent, and never sends this machine\'s tools', async () => {
-    await run(fleetModel({ baseUrl: `http://127.0.0.1:4321/api/fleet/machines/${TWO}/v1` }), [{ flujo_fleet_agent: { conversationId: 'b-1' } }, delta('Hi'), '[DONE]']);
-    const [url, init] = jest.mocked(patientFetch).mock.calls[0];
-    expect(url).toBe(`http://127.0.0.1:4321/api/fleet/machines/${ONE}/v1/chat/completions`);
-    expect((init!.headers as Record<string, string>).authorization).toBe('Bearer flujo-fleet-relay-key');
-    const body = JSON.parse(String(init!.body));
-    expect(body).toEqual({
+  it('posts the chat as the other machine keeps it to the Responses relay, with the tools this chat offers', async () => {
+    machineAnswers({ chunks: [delta('Hi'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } });
+    await run(fleetModel({ baseUrl: `http://127.0.0.1:4321/api/fleet/machines/${TWO}/v1` }), {
+      tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) },
+    });
+    expect(urlOf(0)).toBe(`http://127.0.0.1:4321/api/fleet/machines/${ONE}/v1/responses`);
+    expect((jest.mocked(patientFetch).mock.calls[0][1]!.headers as Record<string, string>).authorization).toBe('Bearer flujo-fleet-relay-key');
+    expect(sent(0)).toEqual({
       model: 'model-Claude Haiku',
       stream: true,
       metadata: { fleetAgent: 'true', requireApproval: 'false' },
-      messages: [
-        { role: 'user', content: 'What is in marker.txt?' },
-        { role: 'assistant', content: 'Let me look. It says MARKER-1.' },
-        { role: 'user', content: 'Thanks. And now?' },
+      tools: [{ type: 'function', name: 'local_tool', description: 'Reads the marker here. Runs on Laptop, the machine the person chats from.', parameters: { type: 'object', properties: {} } }],
+      parallel_tool_calls: true,
+      input: [
+        { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'What is in marker.txt?' }] },
+        { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Let me look. It says MARKER-1.' }] },
+        { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Thanks. And now?' }] },
       ],
     });
+  });
+
+  it('never speaks Chat Completions', async () => {
+    machineAnswers({ chunks: [delta('Hi'), ended('completed'), '[DONE]'] });
+    await run(fleetModel());
+    for (const [url] of jest.mocked(patientFetch).mock.calls) expect(String(url)).not.toContain('chat/completions');
   });
 
   it('leaves out the turn-only notes at the end of the request', () => {
@@ -105,20 +174,195 @@ describe('what is sent', () => {
   });
 });
 
-describe('tool approvals', () => {
-  const sentApproval = (call: number) => JSON.parse(String(jest.mocked(patientFetch).mock.calls[call][1]!.body)).metadata.requireApproval;
-  const finished = [{ flujo_fleet_agent: { conversationId: 'b-1' } }, delta('Done'), '[DONE]'];
+describe('the tools this chat offers', () => {
+  it('runs a call of its own tool here and sends the result back to the response that waits for it', async () => {
+    machineAnswers(
+      { chunks: [delta('Checking here.'), ...callsBack({ id: 'call_flujo_1', name: 'local_tool', arguments: '{"path":"marker.txt"}' })], mark: { conversationId: 'b-1' } },
+      { chunks: [delta('It says LOCAL-7.'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
+    );
+    const executed: unknown[] = [];
+    const { result } = await run(fleetModel(), {
+      tools: [localTool],
+      localToolExecutors: { local_tool: async args => { executed.push(args); return { content: [{ type: 'text', text: 'LOCAL-7' }] }; } },
+    });
+    expect(executed).toEqual([{ path: 'marker.txt' }]);
+    expect(sent(1)).toMatchObject({
+      previous_response_id: answered[0],
+      input: [{ type: 'function_call_output', call_id: 'call_flujo_1', output: 'LOCAL-7' }],
+      tools: [expect.objectContaining({ name: 'local_tool' })],
+    });
+    expect(result.completion.choices[0].message.content).toBe('It says LOCAL-7.');
+    expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
+    expect(result.transcript![0]).toMatchObject({ content: 'Checking here.', tool_calls: [{ id: 'call_flujo_1', function: { name: 'local_tool' } }] });
+    expect(result.transcript![0].mcpToolCalls).toBeUndefined();
+    expect(result.transcript![1]).toMatchObject({ tool_call_id: 'call_flujo_1' });
+    expect(result.transcript![2]).toMatchObject({ content: 'It says LOCAL-7.', fleetRun: { conversationId: 'b-1' } });
+  });
 
+  it('sends the whole turn again when the other machine no longer keeps the response', async () => {
+    machineAnswers(
+      { chunks: callsBack({ id: 'call_flujo_2', name: 'local_tool', arguments: '{}' }), mark: { conversationId: 'b-1' } },
+      refusal(400, 'previous_response_not_found'),
+      { chunks: [delta('Done.'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
+    );
+    const { result } = await run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [{ type: 'text', text: 'R' }] }) } });
+    expect(sent(2).previous_response_id).toBeUndefined();
+    expect((sent(2).input as unknown[]).slice(-2)).toEqual([
+      { type: 'function_call', call_id: 'call_flujo_2', name: 'local_tool', arguments: '{}' },
+      { type: 'function_call_output', call_id: 'call_flujo_2', output: 'R' },
+    ]);
+    expect(result.completion.choices[0].message.content).toBe('Done.');
+  });
+
+  it('runs a tool server of this machine with this chat\'s approval and the step\'s preset arguments', async () => {
+    jest.mocked(mcpService.callTool).mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'FROM-L' }] } } as never);
+    machineAnswers(
+      { chunks: callsBack({ id: 'call_flujo_3', name: 'files__read', arguments: '{"path":"a"}' }), mark: { conversationId: 'b-1' } },
+      { chunks: [delta('ok'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
+    );
+    const asked: string[] = [];
+    const { result } = await run(fleetModel(), {
+      tools: [{ type: 'function', function: { name: 'files__read', parameters: {} } }],
+      toolNameMap: { files__read: { server: 'files', tool: 'read', presetArgs: { root: '/data' } } },
+      requestToolApproval: async call => { asked.push(call.name); return true; },
+    });
+    expect(asked).toEqual(['files__read']);
+    expect(jest.mocked(mcpService.callTool).mock.calls[0].slice(0, 3)).toEqual(['files', 'read', { path: 'a', root: '/data' }]);
+    expect(result.transcript![0].mcpToolCalls).toEqual({ call_flujo_3: { serverName: 'files', toolName: 'read' } });
+    expect(sent(1).input).toEqual([{ type: 'function_call_output', call_id: 'call_flujo_3', output: 'FROM-L' }]);
+  });
+
+  it('tells the model a tool was denied when the person says no, and runs nothing', async () => {
+    machineAnswers(
+      { chunks: callsBack({ id: 'call_flujo_4', name: 'files__read', arguments: '{}' }), mark: { conversationId: 'b-1' } },
+      { chunks: [delta('ok'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
+    );
+    await run(fleetModel(), {
+      tools: [{ type: 'function', function: { name: 'files__read', parameters: {} } }],
+      toolNameMap: { files__read: { server: 'files', tool: 'read' } },
+      requestToolApproval: async () => false,
+    });
+    expect(mcpService.callTool).not.toHaveBeenCalled();
+    expect(sent(1).input).toEqual([{ type: 'function_call_output', call_id: 'call_flujo_4', output: 'tool denied' }]);
+  });
+
+  it('hands a tool it cannot run itself to whoever offered it', async () => {
+    machineAnswers(
+      { chunks: callsBack({ id: 'call_flujo_5', name: 'app_tool', arguments: '{"q":1}' }), mark: { conversationId: 'b-1' } },
+      { chunks: [delta('ok'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
+    );
+    const relayed: unknown[] = [];
+    await run(fleetModel(), {
+      tools: [{ type: 'function', function: { name: 'app_tool', parameters: {} } }],
+      clientToolRelay: { call: async call => { relayed.push(call); return { content: [{ type: 'text', text: 'APP' }] }; } },
+    });
+    expect(relayed).toEqual([{ name: 'app_tool', arguments: '{"q":1}', providerCallId: 'call_flujo_5' }]);
+    expect(sent(1).input).toEqual([{ type: 'function_call_output', call_id: 'call_flujo_5', output: 'APP' }]);
+  });
+
+  it('follows the flow\'s handoff once the turn there ends', async () => {
+    machineAnswers(
+      { chunks: [delta('All done.'), ...callsBack({ id: 'call_flujo_6', name: 'handoff_to_finish', arguments: '{}' })], mark: { conversationId: 'b-1' } },
+      { chunks: [ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
+    );
+    const { result } = await run(fleetModel(), { tools: [{ type: 'function', function: { name: 'handoff_to_finish', parameters: {} } }] });
+    expect(sent(1).input).toEqual([{ type: 'function_call_output', call_id: 'call_flujo_6', output: 'Handing off.' }]);
+    expect(result.completion.choices[0]).toMatchObject({ finish_reason: 'tool_calls', message: { tool_calls: [{ id: 'call_flujo_6', function: { name: 'handoff_to_finish' } }] } });
+    expect(result.transcript!.at(-1)).toMatchObject({ role: 'assistant', content: null, tool_calls: [{ id: 'call_flujo_6' }] });
+  });
+
+  it('refuses to start when an offered tool has no way to run, instead of leaving it out', async () => {
+    await expect(run(fleetModel(), { tools: [{ type: 'function', function: { name: 'orphan', parameters: {} } }] }))
+      .rejects.toThrow('The tool "orphan" was offered without a way to run it.');
+    expect(patientFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('approvals and Stop', () => {
   it('asks the other machine to wait for each tool approval while this chat requires approvals, and not otherwise', async () => {
+    const finished: There = { chunks: [delta('Done'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } };
     const asks = { conversationId: 'chat-here', requestToolApproval: async () => true };
     try {
+      machineAnswers(finished, finished, finished);
       getConversationStates().set('chat-here', { requireApproval: true } as never);
-      await run(fleetModel(), finished, asks);
+      await run(fleetModel(), asks);
       getConversationStates().set('chat-here', { requireApproval: false } as never);
-      await run(fleetModel(), finished, asks);
-      await run(fleetModel(), finished);
+      await run(fleetModel(), asks);
+      await run(fleetModel());
     } finally { getConversationStates().delete('chat-here'); }
-    expect([sentApproval(0), sentApproval(1), sentApproval(2)]).toEqual(['true', 'false', 'false']);
+    expect([0, 1, 2].map(call => (sent(call).metadata as Record<string, string>).requireApproval)).toEqual(['true', 'false', 'false']);
+  });
+
+  it('asks the person here for an approval the other machine waits for, and sends the answer back', async () => {
+    machineAnswers(
+      { chunks: [
+        { flujo_step: { type: 'tool_call', calls: [{ id: 'r1', name: 'files__write', arguments: '{"x":1}', server: 'files', tool: 'write' }] } },
+        { flujo_approval: { calls: [{ id: 'r1', name: 'files__write', arguments: '{"x":1}', server: 'files', tool: 'write' }] } },
+        ended('awaiting_tool_approval'), '[DONE]',
+      ], mark: { conversationId: 'b-2' } },
+      { chunks: [{ flujo_step: { type: 'tool_result', toolCallId: 'r1', content: 'written' } }, delta('Wrote it.'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-2' }, continues: true },
+    );
+    const asked: Array<{ id: string; name: string; args: unknown }> = [];
+    const { result } = await run(fleetModel(), { requestToolApproval: async call => { asked.push(call); return true; } });
+    const step = result.transcript![0];
+    expect(asked).toEqual([{ id: step.tool_calls![0].id, name: 'write · Fly.io 1', args: { x: 1 }, needsPerson: true }]);
+    expect(sent(1)).toMatchObject({ previous_response_id: answered[0], input: [{ type: 'mcp_approval_response', approval_request_id: 'mcpr_r1', approve: true }] });
+    expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
+    expect(result.transcript![1]).toMatchObject({ tool_call_id: step.tool_calls![0].id, content: 'written' });
+    expect(result.transcript![2]).toMatchObject({ content: 'Wrote it.' });
+    expect(result.transcript![2].fleetRun?.notice).toBeUndefined();
+  });
+
+  const waitsForApproval = (id: string): There => ({ chunks: [
+    { flujo_step: { type: 'tool_call', calls: [{ id, name: 'files__write', arguments: '{}', server: 'files', tool: 'write' }] } },
+    { flujo_approval: { calls: [{ id, name: 'files__write', arguments: '{}', server: 'files', tool: 'write' }] } },
+    ended('awaiting_tool_approval'), '[DONE]',
+  ], mark: { conversationId: 'b-2' } });
+
+  it('puts an approval the other machine waits for in front of a person here even while this chat does not require approvals', async () => {
+    machineAnswers(waitsForApproval('r2'), { chunks: [delta('Wrote it.'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-2' }, continues: true });
+    getConversationStates().set('chat-off', { requireApproval: false } as never);
+    try {
+      const gate = createLiveToolApproval({ conversationId: 'chat-off', requireApproval: false, followSetting: true })!;
+      const running = run(fleetModel(), { conversationId: 'chat-off', requestToolApproval: gate });
+      await waitUntil(() => listPendingToolCalls('chat-off').length > 0, { waitingFor: 'the approval card here' });
+      expect(listPendingToolCalls('chat-off')).toEqual([expect.objectContaining({ function: expect.objectContaining({ name: 'write · Fly.io 1' }) })]);
+      expect(jest.mocked(patientFetch)).toHaveBeenCalledTimes(1);
+      expect(resolvePendingApproval('chat-off', listPendingToolCalls('chat-off')[0].id, false)).toBe(true);
+      await running;
+    } finally { getConversationStates().delete('chat-off'); }
+    expect(sent(1).input).toEqual([{ type: 'mcp_approval_response', approval_request_id: 'mcpr_r2', approve: false }]);
+  });
+
+  it('leaves the other machine waiting for its own chat when nobody here can be asked, instead of answering for the person', async () => {
+    machineAnswers(waitsForApproval('r3'));
+    const gate = createLiveToolApproval({ conversationId: 'headless', requireApproval: true, onApprovalRequired: 'fail' })!;
+    const { result } = await run(fleetModel(), { requestToolApproval: gate });
+    expect(patientFetch).toHaveBeenCalledTimes(1);
+    expect(result.transcript!.at(-1)!.fleetRun).toMatchObject({ notice: 'awaiting-approval', conversationId: 'b-2' });
+  });
+
+  it('cancels the response the other machine keeps when the turn fails here while it waits for this one', async () => {
+    machineAnswers({ chunks: callsBack({ id: 'call_flujo_8', name: 'app_tool', arguments: '{}' }), mark: { conversationId: 'b-1' } });
+    jest.mocked(patientFetch).mockImplementationOnce(async () => new Response('{}', { status: 200 }));
+    await expect(run(fleetModel(), {
+      tools: [{ type: 'function', function: { name: 'app_tool', parameters: {} } }],
+      clientToolRelay: { call: async () => { throw new Error('The app that offered the tool went away.'); } },
+    })).rejects.toThrow('went away');
+    expect(urlOf(1)).toBe(`http://127.0.0.1:4321/api/fleet/machines/${ONE}/v1/responses/${answered[0]}/cancel`);
+  });
+
+  it('cancels the response the other machine keeps when Stop comes while it waits for this one', async () => {
+    machineAnswers({ chunks: callsBack({ id: 'call_flujo_7', name: 'local_tool', arguments: '{}' }), mark: { conversationId: 'b-1' } });
+    jest.mocked(patientFetch).mockImplementationOnce(async () => new Response('{}', { status: 200 }));
+    const stop = new AbortController();
+    const slow = async (_args: unknown, context?: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
+      context!.signal.addEventListener('abort', () => reject(context!.signal.reason), { once: true });
+      stop.abort(new Error('Stopped'));
+    });
+    await expect(run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: slow }, signal: stop.signal })).rejects.toThrow('Stopped');
+    expect(urlOf(1)).toBe(`http://127.0.0.1:4321/api/fleet/machines/${ONE}/v1/responses/${answered[0]}/cancel`);
+    expect(jest.mocked(patientFetch).mock.calls[1][1]).toMatchObject({ method: 'POST', headers: { authorization: 'Bearer flujo-fleet-relay-key' } });
   });
 });
 
@@ -134,30 +378,30 @@ describe('who may use it', () => {
     await expect(new FleetAdapter().createCompletion({ model: fleetModel(), apiKey: 'k', messages, caller: 'outside-app', directCompletion: true }))
       .rejects.toMatchObject({ status: 403, code: 'fleet_model_not_for_outside_apps' });
     expect(patientFetch).not.toHaveBeenCalled();
-    const { result } = await run(fleetModel(), [{ flujo_fleet_agent: { conversationId: 'b-1' } }, delta('Hi'), '[DONE]'], { caller: 'flujo', directCompletion: true });
+    machineAnswers({ chunks: [delta('Hi'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } });
+    const { result } = await run(fleetModel(), { caller: 'flujo', directCompletion: true });
     expect(result.completion.choices[0].message.content).toBe('Hi');
   });
 });
 
 describe('what comes back', () => {
   it('streams the answer and shows each tool step of the other machine, then the answer with where it ran', async () => {
-    const { result, deltas, live } = await run(fleetModel(), [
-      { flujo_fleet_agent: { conversationId: 'b-1' }, choices: [{ index: 0, delta: { role: 'assistant', content: '' } }] },
+    machineAnswers({ chunks: [
       delta('Let me look.'),
-      { choices: [{ index: 0, delta: {} }], flujo_step: { type: 'tool_call', calls: [{ id: 'c9', name: 'call_mcp_tool', arguments: '{"server":"files"}', server: 'flujo', tool: 'call_mcp_tool' }] } },
-      { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'x', function: { name: 'should_be_ignored' } }] } }] },
-      { choices: [{ index: 0, delta: {} }], flujo_step: { type: 'tool_result', toolCallId: 'c9', content: 'MARKER-2' } },
+      { flujo_step: { type: 'tool_call', calls: [{ id: 'c9', name: 'call_mcp_tool', arguments: '{"server":"files"}', server: 'flujo', tool: 'call_mcp_tool' }] } },
+      { flujo_step: { type: 'tool_result', toolCallId: 'c9', content: 'MARKER-2' } },
       delta('It says MARKER-2.'),
-      { choices: [{ index: 0, delta: { content: '' }, finish_reason: 'stop' }], flujo_status: 'completed' },
+      { ...ended('completed') },
       '[DONE]',
-    ]);
+    ], mark: { conversationId: 'b-1' } });
+    const { result, deltas, live } = await run(fleetModel());
     expect(result.completion.choices[0].message).toMatchObject({ content: 'It says MARKER-2.' });
     expect(result.completion.choices[0].message.tool_calls).toBeUndefined();
     expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
     const [call, toolResult, answer] = result.transcript!;
-    expect(call).toMatchObject({ content: 'Let me look.', tool_calls: [{ id: 'c9', function: { name: 'call_mcp_tool' } }],
-      mcpToolCalls: { c9: { serverName: 'flujo · Fly.io 1', toolName: 'call_mcp_tool' } } });
-    expect(toolResult).toMatchObject({ tool_call_id: 'c9', content: 'MARKER-2' });
+    expect(call).toMatchObject({ content: 'Let me look.', tool_calls: [{ function: { name: 'call_mcp_tool', arguments: '{"server":"files"}' } }] });
+    expect(call.mcpToolCalls).toEqual({ [call.tool_calls![0].id]: { serverName: 'flujo · Fly.io 1', toolName: 'call_mcp_tool', machine: 'Fly.io 1' } });
+    expect(toolResult).toMatchObject({ tool_call_id: call.tool_calls![0].id, content: 'MARKER-2' });
     expect(answer).toMatchObject({ content: 'It says MARKER-2.', fleetRun: { machineId: ONE, machineName: 'Fly.io 1', conversationId: 'b-1' } });
     expect(answer.fleetRun?.notice).toBeUndefined();
     expect(result.liveMessageId).toBe(answer.id);
@@ -166,91 +410,133 @@ describe('what comes back', () => {
   });
 
   it('answers with the text written together with the last step when nothing follows it, as the other machine does', async () => {
-    const { result, live } = await run(fleetModel(), [
-      { flujo_fleet_agent: { conversationId: 'b-3' } },
+    machineAnswers({ chunks: [
       { flujo_step: { type: 'tool_call', calls: [{ id: 'c1', name: 'call_mcp_tool', arguments: '{}', server: 'flujo', tool: 'call_mcp_tool' }] } },
       { flujo_step: { type: 'tool_result', toolCallId: 'c1', content: 'MARKER-3' } },
       delta('MARKER-3'),
       { flujo_step: { type: 'tool_call', calls: [{ id: 'c2', name: 'handoff_to_finish_node', arguments: '{}' }] } },
       { flujo_step: { type: 'tool_result', toolCallId: 'c2', content: '{"status":"Handoff processed"}' } },
-      { choices: [{ index: 0, delta: { content: '' }, finish_reason: 'stop' }], flujo_status: 'completed' },
+      ended('completed'),
       '[DONE]',
-    ]);
+    ], mark: { conversationId: 'b-3' } });
+    const { result, live } = await run(fleetModel());
     expect(result.completion.choices[0].message.content).toBe('MARKER-3');
-    const handoff = result.transcript!.find(message => message.role === 'assistant' && message.tool_calls?.[0]?.id === 'c2');
+    const handoff = result.transcript!.find(message => message.role === 'assistant' && message.tool_calls?.[0]?.function.name === 'handoff_to_finish_node');
     expect(handoff?.content).toBe('');
+    expect(handoff?.mcpToolCalls).toEqual({ [handoff!.tool_calls![0].id]: { serverName: 'Fly.io 1', toolName: 'handoff_to_finish_node', machine: 'Fly.io 1' } });
     expect(live.filter(message => message.id === handoff?.id).map(message => message.content)).toEqual(['MARKER-3', '']);
     expect(result.transcript!.at(-1)).toMatchObject({ content: 'MARKER-3', fleetRun: { conversationId: 'b-3' } });
   });
 
-  it('says once that an older machine answered without its tools', async () => {
-    const { result } = await run(fleetModel(), [delta('Plain answer'), { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'c', function: { name: 'x' } }] } }] }, '[DONE]']);
-    const answer = result.transcript!.at(-1)!;
-    expect(answer).toMatchObject({ content: 'Plain answer', fleetRun: { notice: 'older-machine', machineName: 'Fly.io 1' } });
-    expect(answer.fleetRun?.conversationId).toBeUndefined();
-    const agent = await run(fleetModel({ name: 'flow-Writer', fleet: { machineId: ONE, offered: 'Writer', callAs: 'flow-Writer', kind: 'agent' } }), [delta('Done'), '[DONE]']);
-    expect(agent.result.transcript!.at(-1)!.fleetRun?.notice).toBeUndefined();
-  });
-
   it('passes on why the other machine answered without its tools', async () => {
-    const { result } = await run(fleetModel(), [{ flujo_fleet_agent: { toolsOff: 'quick-chat-off' } }, delta('Plain'), '[DONE]']);
+    machineAnswers({ chunks: [delta('Plain'), { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]'], mark: { toolsOff: 'quick-chat-off' } });
+    const { result } = await run(fleetModel());
     expect(result.transcript!.at(-1)!.fleetRun).toMatchObject({ notice: 'quick-chat-off' });
   });
 
-  it('says the other machine waits for a tool approval, and gives a tool step without its result a result', async () => {
-    const { result } = await run(fleetModel(), [
-      { flujo_fleet_agent: { conversationId: 'b-2' } },
+  it('says the other machine waits for a tool approval it cannot ask here, and gives a tool step without its result a result', async () => {
+    machineAnswers({ chunks: [
       { flujo_step: { type: 'tool_call', calls: [{ id: 'c1', name: 'write_file', arguments: '{}' }] } },
-      { choices: [{ index: 0, delta: { content: '' }, finish_reason: 'stop' }], flujo_status: 'awaiting_tool_approval' },
+      { flujo_approval: { calls: [{ id: 'c1', name: 'write_file', arguments: '{}' }] } },
+      ended('awaiting_tool_approval'),
       '[DONE]',
-    ]);
+    ], mark: { conversationId: 'b-2' } });
+    const { result } = await run(fleetModel());
     expect(result.transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant']);
-    expect(result.transcript![0].mcpToolCalls).toEqual({ c1: { serverName: 'Fly.io 1', toolName: 'write_file' } });
-    expect(result.transcript![1]).toMatchObject({ tool_call_id: 'c1', content: 'The result of this tool stayed on Fly.io 1.' });
+    const stepId = result.transcript![0].tool_calls![0].id;
+    expect(result.transcript![0].mcpToolCalls).toEqual({ [stepId]: { serverName: 'Fly.io 1', toolName: 'write_file', machine: 'Fly.io 1' } });
+    expect(result.transcript![1]).toMatchObject({ tool_call_id: stepId, content: 'The result of this tool stayed on Fly.io 1.' });
     expect(result.transcript![2].fleetRun).toMatchObject({ notice: 'awaiting-approval', conversationId: 'b-2' });
+  });
+
+  it('reports the tokens and context the other machine used, like any other answer', async () => {
+    jest.mocked(patientFetch).mockImplementationOnce(async () => {
+      const context = createResponseContext('model-Claude Haiku', echo);
+      const source = new ReadableStream<Uint8Array>({ start(controller) {
+        controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(delta('Hi'))}\n\ndata: ${JSON.stringify(ended('completed'))}\n\n`));
+        controller.close();
+      } });
+      const builder = new ResponsesStreamBuilder(context, new ToolBindings(), true, { fleet: { mark: { conversationId: 'b-1' }, measure: () => ({
+        usage: { prompt_tokens: 1200, completion_tokens: 30, total_tokens: 1230, prompt_tokens_details: { cached_tokens: 1000 } },
+        contextUsage: { promptTokens: 1200, contextWindow: 200_000, contextWindowSource: 'runtime' },
+      }) } });
+      return new Response(toResponsesSse(source, builder), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    });
+    const { result } = await run(fleetModel());
+    expect(result.completion.usage).toEqual({ prompt_tokens: 1200, completion_tokens: 30, total_tokens: 1230, prompt_tokens_details: { cached_tokens: 1000 } });
+    expect(result.contextUsage).toEqual({ promptTokens: 1200, contextWindow: 200_000, contextWindowSource: 'runtime' });
   });
 });
 
 describe('a run that did not simply finish there', () => {
-  it('keeps what the other machine wrote and says it stopped the run there, even after an error finish reason', async () => {
-    const { result } = await run(fleetModel(), [
-      { flujo_fleet_agent: { conversationId: 'b-4' } },
-      delta('Half an answer'),
-      { choices: [{ index: 0, delta: { content: '' }, finish_reason: 'error' }], flujo_status: 'stopped' },
-      { choices: [{ index: 0, delta: {}, finish_reason: 'error' }] },
-      '[DONE]',
-    ]);
+  it('keeps what the other machine wrote and says it stopped the run there', async () => {
+    machineAnswers({ chunks: [delta('Half an answer'), { choices: [{ delta: { content: '' }, finish_reason: 'error' }], flujo_status: 'stopped' }, '[DONE]'], mark: { conversationId: 'b-4' } });
+    const { result } = await run(fleetModel());
     expect(result.transcript!.at(-1)).toMatchObject({ content: 'Half an answer', fleetRun: { notice: 'stopped', conversationId: 'b-4' } });
   });
 
   it('says the run there is paused', async () => {
-    const { result } = await run(fleetModel(), [
-      { flujo_fleet_agent: { conversationId: 'b-5' } },
-      { choices: [{ index: 0, delta: { content: '' }, finish_reason: 'stop' }], flujo_status: 'paused' },
-      '[DONE]',
-    ]);
+    machineAnswers({ chunks: [ended('paused'), '[DONE]'], mark: { conversationId: 'b-5' } });
+    const { result } = await run(fleetModel());
     expect(result.transcript!.at(-1)!.fleetRun).toMatchObject({ notice: 'paused', conversationId: 'b-5' });
   });
 
   it('says the connection ended before the run there did, instead of passing half an answer off as finished', async () => {
-    const { result } = await run(fleetModel(), [{ flujo_fleet_agent: { conversationId: 'b-6' } }, delta('Partial')]);
+    jest.mocked(patientFetch).mockImplementationOnce(async () => new Response(
+      `event: response.created\ndata: ${JSON.stringify({ type: 'response.created', response: { id: 'resp_x', status: 'in_progress', output: [], flujo_fleet_agent: { conversationId: 'b-6' } } })}\n\n`
+      + `event: response.output_text.delta\ndata: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'Partial' })}\n\n`,
+      { status: 200, headers: { 'content-type': 'text/event-stream' } },
+    ));
+    const { result } = await run(fleetModel());
     expect(result.transcript!.at(-1)).toMatchObject({ content: 'Partial', fleetRun: { notice: 'cut-off', conversationId: 'b-6' } });
-    const plain = await run(fleetModel(), [{ flujo_fleet_agent: {} }, delta('Plain'), { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }, '[DONE]']);
-    expect(plain.result.transcript!.at(-1)!.fleetRun?.notice).toBeUndefined();
+  });
+});
+
+describe('older machines', () => {
+  it('says once that an older machine answered without its tools', async () => {
+    machineAnswers({ chunks: [delta('Plain answer'), { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]'], mark: 'older' });
+    const { result } = await run(fleetModel());
+    expect(result.transcript!.at(-1)).toMatchObject({ content: 'Plain answer', fleetRun: { notice: 'older-machine', machineName: 'Fly.io 1' } });
+    expect(result.transcript!.at(-1)!.fleetRun?.conversationId).toBeUndefined();
+  });
+
+  it(`says a machine refusing this chat's tools needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer, never answering without them`, async () => {
+    machineAnswers(refusal(400, 'tools_not_supported_for_this_model', 'Tool definitions are not supported for this model via the direct completion endpoint.'));
+    await expect(run(fleetModel(), { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } })).rejects.toMatchObject({
+      code: 'fleet_machine_needs_update_for_tools',
+      message: `Fly.io 1 needs FLUJO ${FLEET_CALLER_TOOLS_SINCE} or newer for tools; update it on the Fleet page.`,
+    });
+  });
+
+  it('says an older machine\'s agent needs an update when tools were offered, as soon as its answer begins, since it would leave them out', async () => {
+    machineAnswers({ chunks: [delta('Done'), { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]'], mark: 'older' });
+    const agent = fleetModel({ name: 'flow-Writer', fleet: { machineId: ONE, offered: 'Writer', callAs: 'flow-Writer', kind: 'agent' } });
+    const streamed: unknown[] = [];
+    await expect(run(agent, { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) }, onModelDelta: change => streamed.push(change) }))
+      .rejects.toMatchObject({ code: 'fleet_machine_needs_update_for_tools' });
+    expect(streamed).toEqual([]);
+    machineAnswers({ chunks: [delta('Done'), { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]'], mark: 'older' });
+    const { result } = await run(agent);
+    expect(result.transcript!.at(-1)!.fleetRun?.notice).toBeUndefined();
+  });
+
+  it('says a machine without the Responses endpoint is too old to run models for other machines', async () => {
+    machineAnswers(new Response('Not Found', { status: 404 }));
+    await expect(run(fleetModel())).rejects.toMatchObject({ code: 'fleet_machine_too_old', message: expect.stringContaining('Fly.io 1 runs FLUJO 3.51.1') });
   });
 });
 
 describe('failures', () => {
   it('fails with the other machine\'s own words', async () => {
-    jest.mocked(patientFetch).mockResolvedValue(sse([{ flujo_fleet_agent: {} }, { error: { message: 'Claude is out of credits.', code: 'quota' } }]));
-    await expect(new FleetAdapter().createCompletion({ model: fleetModel(), apiKey: 'k', messages })).rejects.toMatchObject({ message: 'Claude is out of credits.', code: 'quota' });
-    jest.mocked(patientFetch).mockResolvedValue(new Response(JSON.stringify({ error: { message: 'Fly.io 1 is not reachable.', type: 'fleet_error', code: 'PEER_UNREACHABLE' } }), { status: 502 }));
-    await expect(new FleetAdapter().createCompletion({ model: fleetModel(), apiKey: 'k', messages })).rejects.toMatchObject({ message: 'Fly.io 1 is not reachable.', status: 502 });
+    machineAnswers({ chunks: [{ error: { message: 'Claude is out of credits.', code: 'quota' } }], mark: {} });
+    await expect(run(fleetModel())).rejects.toMatchObject({ message: 'Claude is out of credits.', code: 'quota' });
+    machineAnswers(new Response(JSON.stringify({ error: { message: 'Fly.io 1 is not reachable.', type: 'fleet_error', code: 'PEER_UNREACHABLE' } }), { status: 502 }));
+    await expect(run(fleetModel())).rejects.toMatchObject({ message: 'Fly.io 1 is not reachable.', status: 502 });
   });
 
   it('says plainly when the machine is no longer linked, without calling it', async () => {
     jest.mocked(getLink).mockResolvedValue(null);
-    await expect(new FleetAdapter().createCompletion({ model: fleetModel(), apiKey: 'k', messages })).rejects.toThrow('no longer linked');
+    await expect(run(fleetModel())).rejects.toThrow('no longer linked');
     expect(patientFetch).not.toHaveBeenCalled();
   });
 });

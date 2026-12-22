@@ -13,8 +13,10 @@ import { modelService } from '@/backend/services/model';
 import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { mcpService } from '@/backend/services/mcp';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
+import { isFleetModel } from '@/shared/fleetModels';
 import {
   QuickChatSelection,
+  resolveModelId,
   synthesizeQuickChatFlow,
   QUICK_CHAT_DISCOVERY_TOOLS,
 } from '@/utils/shared/quickChat';
@@ -57,7 +59,10 @@ export async function buildQuickChatFlow(
   const enabled = configs.filter((config) => !config.disabled);
   const discovery = enabled.find((config) => config.transport === 'stdio'
     && shippedDescriptorForConfig(config)?.packageId === '@mario.andreschak/mcp-flujo');
-  if (!discovery) {
+  // A Fleet model works with the tools of the machine it runs on (#1954): its Quick Chat needs no connection here.
+  const chosenId = typeof selection.modelId === 'string' && selection.modelId ? resolveModelId(selection.modelId, models) : null;
+  const runsElsewhere = isFleetModel(models.find((model) => model.id === chosenId));
+  if (!discovery && !runsElsewhere) {
     return {
       success: false,
       error: 'Quick Chat needs the FLUJO connection. Enable or restore it on the Connected apps page and try again.',
@@ -65,7 +70,7 @@ export async function buildQuickChatFlow(
       needsFlujoConnection: true,
     };
   }
-  const serverTools: Record<string, string[]> = { [discovery.name]: [...QUICK_CHAT_DISCOVERY_TOOLS] };
+  const serverTools: Record<string, string[]> = discovery && !runsElsewhere ? { [discovery.name]: [...QUICK_CHAT_DISCOVERY_TOOLS] } : {};
   // Preserve explicit integrations used by specialized callers and older API
   // clients, without loading unrelated catalogs during ordinary Quick Chat setup.
   for (const selected of selection.servers ?? []) {
@@ -80,7 +85,7 @@ export async function buildQuickChatFlow(
     models: models.map(model => materializeFallbackPolicy(model, models)),
     servers: enabled.map((config) => ({ name: config.name })),
     serverTools,
-    discoveryServer: discovery.name,
+    ...(discovery && !runsElsewhere ? { discoveryServer: discovery.name } : {}),
   });
 
   if (!result.flow) {

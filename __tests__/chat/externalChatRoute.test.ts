@@ -45,7 +45,7 @@ it('sends a recognized chat to its conversation with only the new message', asyn
   // No requireApproval in the request: the conversation keeps its saved "Require tool approvals" box (#1284).
   expect(processChatCompletion).toHaveBeenCalledWith(
     expect.objectContaining({ messages: [history[2]], appendMessages: true }),
-    false, undefined, false, 'conversation-a', false, true, undefined, expect.anything(), continued,
+    false, undefined, false, 'conversation-a', false, true, undefined, expect.anything(), continued, undefined, { callerTools: false },
   );
   expect(continued.release).not.toHaveBeenCalled();
 });

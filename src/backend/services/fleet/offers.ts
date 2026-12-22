@@ -20,7 +20,7 @@ import { describeManaged } from './machines';
 const OFFERS_TIMEOUT_MS = 10_000;
 
 /**
- * The name a model is offered under, and the id `/v1/chat/completions` answers to for it; null when it has no name or
+ * The name a model is offered under, and the id this machine's OpenAI-style API answers to for it; null when it has no name or
  * runs on another machine (offering it on would let two machines ask each other in a circle).
  */
 export function offeredModel(model: Model): { name: string; callAs: string } | null {

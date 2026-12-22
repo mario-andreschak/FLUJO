@@ -43,7 +43,7 @@ export interface ToolCallPair<TMessage extends FlujoChatMessage = FlujoChatMessa
   /** The matching `role: 'tool'` message, or undefined while the result is still pending. */
   result?: TMessage;
   /** Resolved MCP Tool Tester destination, present only for persisted MCP calls. */
-  mcpDestination?: { serverName: string; toolName: string };
+  mcpDestination?: { serverName: string; toolName: string; machine?: string };
   /** Exact parameters/result fetched only when this pair is expanded. */
   argumentPayload?: LazyToolPayloadRef;
   resultPayload?: LazyToolPayloadRef;

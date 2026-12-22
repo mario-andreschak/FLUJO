@@ -39,6 +39,7 @@ export type GenerateCompletionOptions = {
     id: string;
     name: string;
     args: Record<string, unknown>;
+    needsPerson?: boolean;
   }) => Promise<boolean>;
   onTranscriptMessage?: (message: FlujoChatMessage) => void;
   consumeSteeringMessages?: () => FlujoChatMessage[];

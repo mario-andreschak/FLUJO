@@ -10,8 +10,8 @@ OpenAI and Anthropic SDKs do. Every model FLUJO serves can use them (#1975):
 | `model-<name>` of a model that runs its own tool loop (Claude subscription, Codex subscription, Antigravity) | They are added to that model's tools. When the model calls one, FLUJO keeps the model's turn open, hands the call to the app and goes on with the app's result in the same turn. |
 | `policy/<name>` (a fallback policy) | Like the member that answers. Once a call has gone to the app, the turn stays with that member. |
 | `flow-<name>` on `/v1/messages` | Every Process step offers them next to the flow's own tools. The flow runs its own tools itself; only calls of the app's tools go to the app. The run waits for the app's result and goes on. |
-| `flow-<name>` on `/v1/responses` and `/v1/chat/completions` | Not yet: the flow runs with its own tools only. The same as on `/v1/messages` comes with the Fleet change (#1954). |
-| A Fleet model ("Use here") | Not yet: it runs with the tools of the machine it runs on. The app's tools travel to that machine and back with the Fleet change (#1954). |
+| `flow-<name>` on `/v1/responses` and `/v1/chat/completions` | The same as on `/v1/messages` when the request offers tools (#1954). On `/v1/responses` the app may send its results with `previous_response_id` only. |
+| A Fleet model ("Use here") | They travel to the machine the model runs on, over that machine's `/v1/responses`, next to the tools it has there (#1954). A call of one comes back here, and the result goes back to the same run on that machine. A machine on a FLUJO older than 3.51.2 cannot take them: the answer says to update that machine. |
 | An image or video model | It cannot use tools. A request that offers tools gets `400` with code `tools_need_a_chat_model`. In a flow, a step with such a model is offered no tools at all, and when the step had tools, its answer says it ran without them. |
 
 ## What the app sees

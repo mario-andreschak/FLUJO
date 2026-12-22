@@ -12,9 +12,15 @@ import { flowService } from '@/backend/services/flow/index';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { StorageKey } from '@/shared/types/storage';
 import type { Flow } from '@/shared/types/flow';
-import { claimChatIngress, type ChatIngressPermit } from '@/utils/http/chatIngress';
+import { chatAdmissionWaitMs, claimChatIngress, type ChatIngressPermit } from '@/utils/http/chatIngress';
 import { createLogger } from '@/utils/logger';
-import { createStreamingResponse, processChatCompletion } from '../chat/completions/chatCompletionService';
+import {
+  completionStreamCapacityResponse,
+  createStreamingResponse,
+  processChatCompletion,
+  reserveCompletionStreamWhenAvailable,
+  type ChatRunOptions,
+} from '../chat/completions/chatCompletionService';
 import type { FleetAgentRun } from './fleetRun';
 import { resumedFrom, stopWaitingRun } from './runStops';
 
@@ -64,11 +70,15 @@ async function decidePaused(conversationId: string, decisions: readonly RunAppro
 /**
  * Answer the approvals a run waits for. A run that waits live (an agent SDK
  * holding its tool loop) goes on at once; a run that paused for them goes on
- * as soon as every call of its batch is decided. False when nothing waited.
+ * as soon as every call of its batch is decided, for whoever started it: a
+ * run an outside app or a linked machine started goes on as theirs, never with
+ * FLUJO's own rights (`fleet` keeps a linked machine's Stop on it). False when
+ * nothing waited.
  */
 export async function decideRunApprovals(
   conversationId: string,
   decisions: Array<{ toolCallId: string; approve: boolean; reason?: string }>,
+  resume: { fleet?: FleetAgentRun } = {},
 ): Promise<boolean> {
   let decided = false;
   const paused: RunApprovalDecision[] = [];
@@ -78,41 +88,64 @@ export async function decideRunApprovals(
   }
   if (paused.length === 0) return decided;
   const fromSeq = executionEventBus.currentSeq(conversationId);
-  const resume = await decidePaused(conversationId, paused);
-  if (!resume) return decided;
-  if (resume.flow) {
+  const resumed = await decidePaused(conversationId, paused);
+  if (!resumed) return decided;
+  if (resumed.flow) {
     resumedFrom.set(conversationId, fromSeq);
+    const forFlujo = resumed.state.modelCaller !== 'outside-app';
     void processChatCompletion(
-      { model: `flow-${resume.flow.name}`, messages: resume.state.messages },
-      true,
-      requireApprovalOf(resume.state.requireApproval),
+      { model: `flow-${resumed.flow.name}`, messages: resumed.state.messages },
+      forFlujo,
+      requireApprovalOf(resumed.state.requireApproval),
       false,
       conversationId,
+      false, false, undefined, undefined, undefined,
+      forFlujo ? undefined : resume.fleet,
     ).catch(error => log.error('A run could not go on after its approvals', { conversationId, error }));
   }
   return true;
 }
 
 /**
- * The chat stream of a run that is still going, from now on, in the same chunk
- * format as the request that started it. Null when the run has ended.
+ * The chat stream of a run, in the same chunk format as the request that
+ * started it: from `fromSeq`, where the answer before it stopped, so what the
+ * run did in between (also its end) is not lost; otherwise from now. `decide`
+ * runs once the stream has its place (the place is waited for, bounded) and
+ * before the stream starts: a refused place decides nothing. Null when there
+ * is nothing to follow: the run is not going on and nothing happened since
+ * `fromSeq`.
  */
 export async function attachToRunStream(input: {
   conversationId: string;
   model: string;
   fleet?: FleetAgentRun;
   ingress: ChatIngressPermit;
+  fromSeq?: number;
+  decide?: () => Promise<unknown>;
+  options?: ChatRunOptions;
 }): Promise<Response | null> {
   const { conversationId } = input;
-  const resumedAt = resumedFrom.get(conversationId);
-  const state = FlowExecutor.conversationStates.get(conversationId) ?? await loadConversationState(conversationId);
-  const live = resumedAt !== undefined || isConversationExecutionLocked(conversationId) || state?.status === 'running';
-  if (!state || !live) return null;
-  resumedFrom.delete(conversationId);
   const owner = claimChatIngress(input.ingress);
   try {
-    return createStreamingResponse(input.model, conversationId, undefined, resumedAt ?? executionEventBus.currentSeq(conversationId),
-      undefined, undefined, undefined, input.fleet, () => { void stopWaitingRun(conversationId); });
+    const admission = await reserveCompletionStreamWhenAvailable(conversationId,
+      { deadline: Date.now() + chatAdmissionWaitMs(), signal: input.ingress.signal });
+    if (!admission) return completionStreamCapacityResponse();
+    let following = false;
+    try {
+      await input.decide?.();
+      const resumedAt = resumedFrom.get(conversationId);
+      const state = FlowExecutor.conversationStates.get(conversationId) ?? await loadConversationState(conversationId);
+      const now = executionEventBus.currentSeq(conversationId);
+      const fromSeq = input.fromSeq !== undefined && input.fromSeq <= now ? input.fromSeq : undefined;
+      const live = resumedAt !== undefined || isConversationExecutionLocked(conversationId) || state?.status === 'running';
+      if (!state || (!live && (fromSeq === undefined || fromSeq === now))) return null;
+      resumedFrom.delete(conversationId);
+      following = true;
+      return createStreamingResponse(input.model, conversationId, undefined, resumedAt ?? fromSeq ?? now,
+        admission, undefined, undefined, input.fleet, () => { void stopWaitingRun(conversationId); }, input.options);
+    } finally {
+      if (!following) admission.release();
+    }
   } finally {
     owner.release();
   }

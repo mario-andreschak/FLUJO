@@ -196,7 +196,7 @@ A link grants scopes in each direction separately (`FleetScope`):
 |---|---|
 | `read` | see this machine's card, state, resources (names only) and swarms |
 | `chat` | start, read and continue chats and agent runs (`/v1/chat/**`) |
-| `models` | call models and agents through `/v1/models`, `/v1/chat/completions`, `/v1/responses`, `/v1/messages` |
+| `models` | call models and agents through `/v1/models`, `/v1/chat/completions`, `/v1/responses` (and `/v1/responses/{id}/cancel`), `/v1/messages` |
 | `tools` | use tool servers through `/mcp-proxy/**` and `/mcp-flows` |
 | `manage` | create, change and delete models, tool servers, agents, personas, meetings and settings |
 | `operate` | pause, resume, scale and retask swarms; sleep, wake and restart this machine |
@@ -1513,56 +1513,107 @@ default one.
     models (`fleetModelNames.ts`); a name the person chose stays. The model
     dialog calls it a model on another machine and its address and key cannot
     be edited. Using it again updates it.
-  - A Fleet model never gets this FLUJO's tools (`ProcessNode`), is never
-    retried without tools, and is never offered on to other machines
-    (`offeredModel`). It is only for the person on this machine: work a
-    linked machine started never runs one (`fleetModelRefusal`), an outside
-    app's direct model call never finds one (`callerMayUseModel`, which also
-    leaves them out of `/v1/models` for outside apps and MCP sampling), and a
-    fallback policy skips such members for them. So no machine reaches a third
-    machine through this one, and two machines cannot ask each other in a
-    circle.
-  - The Fleet adapter (`fleetAdapter.ts`) sends the chat as the other machine
-    keeps it: the person's messages and one answer per turn, without this
-    FLUJO's system prompt, tool calls or tool results. It asks with
-    `metadata.fleetAgent: "true"` on `/v1/chat/completions` and streams the
-    answer. The other machine's tool steps arrive as `flujo_step` chunks and
-    show in the chat like any agent's tool calls, named
-    "<server> · <machine>"; results longer than 20,000 characters are
-    shortened (the whole result stays there). The answer carries `fleetRun`:
-    "Open on <machine>" under it opens that conversation on the machine
-    (`/api/fleet/machines/[machineId]/open`, which needs "Open" there).
+  - A Fleet model is never offered on to other machines (`offeredModel`). It
+    is only for the person on this machine: work a linked machine started
+    never runs one (`fleetModelRefusal`), an outside app's direct model call
+    never finds one (`callerMayUseModel`, which also leaves them out of
+    `/v1/models` for outside apps and MCP sampling), and a fallback policy
+    skips such members for them. So no machine reaches a third machine through
+    this one, and two machines cannot ask each other in a circle.
+  - A Fleet model talks to its machine over the Responses API only, never
+    Chat Completions (`__tests__/fleet/fleetNoChatCompletions.test.ts`). The
+    Fleet adapter (`fleetAdapter.ts`, `fleetResponsesClient.ts`) sends the
+    chat as the other machine keeps it: the person's messages and one answer
+    per turn as `input` items, without this FLUJO's system prompt, tool calls
+    or tool results, to this FLUJO's relay
+    `/api/fleet/machines/[machineId]/v1/responses` with `stream: true` and
+    `metadata.fleetAgent: "true"`.
+  - Tools work both ways. The other machine runs the model with its own tools.
+    The tools this chat offers (its tool servers, FLUJO's own tools, handoffs,
+    and the tools an outside app offers, see
+    [caller tools](caller-tools.md)) travel along as `function` tools, each
+    described as running on this machine. When the model there calls one, the
+    run there waits and the call arrives here as a `function_call` item; this
+    FLUJO runs it like any tool call of the chat (`fleetCallerTools.ts`: this
+    chat's approvals, hooks, timeouts and Stop) and sends the result back as a
+    `function_call_output` item with `previous_response_id`, and the run there
+    goes on. When the other machine no longer keeps that response
+    (`previous_response_not_found`, for example after a restart) the whole
+    turn is sent again. A tool the chat offers that nothing here can run is
+    refused before the turn starts, never dropped.
+  - The other machine's tool steps arrive as `mcp_call` items and show in the
+    chat like any agent's tool calls, named "<server> · <machine>", also in
+    the opened step. A step of FLUJO's own helpers there has an empty
+    `server_label` and is named after the machine. Results longer than 20,000
+    characters are shortened (the whole result stays there). The answer
+    carries `fleetRun`: "Open on <machine>" under it opens that conversation
+    on the machine (`/api/fleet/machines/[machineId]/open`, which needs "Open"
+    there).
+  - The tokens the run there used come back in the Response `usage` and are
+    recorded here like any answer's; `flujo_fleet_agent.contextUsage` gives the
+    chat header the context the run there filled.
   - On the machine that has the model, `metadata.fleetAgent` counts only for a
     call through a fleet link whose link allows `models` or `impersonate`
-    (`fleetAgent.ts`), the rights `fleet_ask` needs to ask its agents. Any
-    other caller, even with "Allow direct model calls", gets an ordinary
-    direct model call that runs no tools. A `model-<name>` runs as a Quick
-    Chat of that model, an agent as itself; the caller's own tools are
-    ignored, never refused. When this machine cannot read its tool servers
-    to set up the Quick Chat, it tries again for a few seconds and then
-    answers with a problem the chat can try again (`fleet_agent_unavailable`,
-    `Retry-After`); a model it no longer offers is refused as not found. The
-    conversation is kept there and the next turn continues it when the chat
-    it sends matches (as for chat apps, `externalChatContinuity.ts`); after
-    an edit or a new answer here the chat no longer matches and a new
-    conversation starts from the chat as sent, so nothing there is
-    overwritten.
+    (`src/app/v1/responses/fleetAgent.ts`), the rights `fleet_ask` needs to ask
+    its agents. Any other caller, even with "Allow direct model calls", gets an
+    ordinary answer with its own tools. A `model-<name>` runs as a Quick Chat
+    of that model, an agent as itself, with that machine's tools and the
+    caller's. When this machine cannot read its tool servers to set up the
+    Quick Chat, it tries again for a few seconds and then answers with a
+    problem the chat can try again (`fleet_agent_unavailable`, `Retry-After`);
+    a model it no longer offers is refused as not found. The conversation is
+    kept there and the next turn continues it when the chat it sends matches
+    (as for chat apps, `externalChatContinuity.ts`); after an edit or a new
+    answer here the chat no longer matches and a new conversation starts from
+    the chat as sent, so nothing there is overwritten. A response that waits
+    for this machine (tool results or approvals) is kept there
+    (`waitingResponses.ts`) for the machine that asked only, until it is
+    continued or cancelled or the approval wait ends. A continuation goes on
+    from where the answer before stopped (`resumeSeq`): what the run did in
+    between is not lost, text already sent is not sent again, and an approval
+    answered there in the meantime does not end it. A continuation that cannot
+    start (no stream place came free in time) decides nothing and leaves the
+    response kept, so the machine that asked can send it again. A run resumed
+    after an approval goes on for the machine that asked, never with that
+    FLUJO's own rights. An app that continues a response without sending its
+    tools again still continues the run that waits for them.
   - Tool approvals follow this chat's "Require tool approvals" setting: the
-    Fleet model sends it as `metadata.requireApproval` with every turn. While
-    it is on, the run there waits for each tool approval in that machine's
-    own chat, and the chat here says so under the answer with "Open on
-    <machine>".
+    Fleet model sends it as `metadata.requireApproval` with every turn. A tool
+    step there that waits for an approval arrives as an
+    `mcp_approval_request` item and asks a person in this chat, named
+    "<tool> · <machine>", whatever this chat's own setting (that setting covers
+    the tools that run here, never the other machine's); the answer goes back
+    as an `mcp_approval_response` item and the run there goes on. With nobody
+    here to ask (a run without a chat, or "fail" as the approval policy), the
+    run there keeps waiting and its own chat can answer it.
   - Stop here stops the run there: when the chat here stops listening before
     the run ended (Stop, the chat closed, or the link broke), the other
     machine stops the run (`abortSignal` of `runFlow`) and its conversation
-    keeps what it did. A run stopped or paused there, or a stream that ended
-    before the run did, shows under the answer with "Open on <machine>"
-    instead of passing as a finished answer (`flujo_status` `stopped` and
-    `paused`, or no `[DONE]`).
-  - When Quick Chat or the FLUJO connection is off there, or the machine runs
-    a FLUJO from before #1954 (it answers without the `flujo_fleet_agent`
-    mark), the model still answers, without that machine's tools, and the
-    chat says why once, in plain words.
+    keeps what it did. While the run there waits for this machine, Stop
+    cancels the response (`POST /v1/responses/{id}/cancel` through the relay),
+    which stops the run there; so does a failure here while it waits (a
+    caller's tool that broke, an approval wait that ran out). A run stopped or paused there, or a stream that
+    ended before the run did, shows under the answer with "Open on <machine>"
+    instead of passing as a finished answer (`flujo_fleet_agent.status`
+    `stopped` and `paused`, or no `response.completed`).
+  - When Quick Chat or the FLUJO connection is off there, the model still
+    answers, without that machine's tools, and the chat says why once, in
+    plain words. A machine that runs a FLUJO from before #1954 (no
+    `flujo_fleet_agent` mark) answers a model without its own tools, and the
+    chat says so. This chat's tools still work there (FLUJO 3.51.1 runs the
+    model as a plain model call with them, so the card Test passes). When this
+    chat offers tools such a machine cannot run (it
+    refuses them, or an agent there starts its answer without the mark, which
+    is noticed at once, not after the whole answer), the turn fails
+    with "<machine> needs FLUJO <version> or newer for tools; update it on the
+    Fleet page." (`FLEET_CALLER_TOOLS_SINCE`) instead of answering without
+    them. A machine without the Responses relay says it cannot run models for
+    other machines.
+  - A Quick Chat of a Fleet model here adds no discovery tools, checklist or
+    workflows of this machine and needs no FLUJO connection here: the model
+    has those of its own machine. Apps the person adds still go along. It has
+    no Finish step: the answer ends the turn, so no hand-off of this chat
+    travels to the other machine as a tool.
   - Models saved by "Use here" before #1954 (provider `openai` with a relay
     address) become Fleet models when the models are read, keeping their relay
     key (`asFleetModel`). A model's machine is the one its id names: the relay
@@ -1587,8 +1638,8 @@ default one.
     loopback by this FLUJO's own model adapter and tool client, which carry
     no sign-in; under owner sign-in and in multi-user mode `src/proxy.ts`
     and `withWorkspaceRoute` let such a call through only with a valid relay
-    token for that machine (`checkFleetRelayRequest`), and only to the two
-    relay routes. Unlinking a machine forgets its relay tokens, so its "use
+    token for that machine (`checkFleetRelayRequest`), and only to the relay
+    routes (models, responses and their cancel, tool servers). Unlinking a machine forgets its relay tokens, so its "use
     here" models and tool servers stop at once.
 - On the other machine `/mcp-proxy/[server]` lets a linked machine with
   `tools` use every enabled tool server, exposed or not, except the built-in

@@ -9,7 +9,7 @@ export const runtime = 'nodejs';
 
 /**
  * Peer route (scope `read`): what this machine offers to a linked machine — its models and agents under the names
- * `/v1/chat/completions` answers to, and its tool servers. Names only (`FleetOffers`).
+ * this machine's OpenAI-style API answers to, and its tool servers. Names only (`FleetOffers`).
  */
 async function GET_handler(request: Request) {
   const locked = await assertUnlocked();

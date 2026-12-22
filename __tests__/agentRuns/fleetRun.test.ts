@@ -14,6 +14,7 @@ import { fleetAgentMark, fleetAgentStep } from '@/app/v1/agentRuns/fleetRun';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { FLEET_STEP_RESULT_CHARS } from '@/shared/fleetModels';
+import { callerToolOffer, offerCallerTools } from '@/backend/execution/flow/callerToolOffers';
 
 async function readAll(response: Response): Promise<string> {
   const reader = response.body!.getReader();
@@ -35,6 +36,30 @@ const call = {
   tool_calls: [{ id: 'c1', type: 'function', function: { name: 'call_mcp_tool', arguments: '{"path":"marker.txt"}' } }],
   mcpToolCalls: { c1: { serverName: 'flujo', toolName: 'call_mcp_tool' } },
 };
+
+it('never shows a call of the asking machine\'s own tool as a step of this machine, also when a model records it again', async () => {
+  const id = 'fleet-stream-callers-tool';
+  const withdraw = offerCallerTools(id, [{ type: 'function', function: { name: 'read_resource', parameters: {} } }], () => undefined);
+  callerToolOffer(id)!.names.set('app_read_resource', 'read_resource');
+  try {
+    const response = createStreamingResponse('model-Claude Haiku', id, undefined, undefined, undefined, undefined, undefined, { kind: 'agent' });
+    await Promise.resolve();
+    executionEventBus.emit(id, { type: 'run:start', flowId: 'quickchat-x' });
+    const both = { ...call, tool_calls: [
+      { id: 'c0', type: 'function', function: { name: 'app_read_resource', arguments: '{}' } }, ...call.tool_calls,
+    ] };
+    executionEventBus.emit(id, { type: 'message', message: both } as never);
+    executionEventBus.emit(id, { type: 'message', message: { id: 'again', role: 'assistant', content: '', timestamp: 2,
+      tool_calls: [{ id: 'c0-again', type: 'function', function: { name: 'app_read_resource', arguments: '{}' } }] } } as never);
+    executionEventBus.emit(id, { type: 'message', message: { id: 'a2', role: 'assistant', content: 'It says MARKER-3.', timestamp: 3 } });
+    executionEventBus.emit(id, { type: 'run:done', status: 'completed' });
+
+    const steps = chunks(await readAll(response)).flatMap(chunk => chunk.flujo_step ? [chunk.flujo_step] : []);
+    expect(steps).toEqual([
+      { type: 'tool_call', calls: [{ id: 'c1', name: 'call_mcp_tool', arguments: '{"path":"marker.txt"}', server: 'flujo', tool: 'call_mcp_tool' }] },
+    ]);
+  } finally { withdraw(); }
+});
 
 it('streams the answer and the tool steps of this machine\'s agent, and ends without the conversation', async () => {
   const id = 'fleet-stream-1';

@@ -51,6 +51,7 @@ import ThumbDownIcon from '@mui/icons-material/ThumbDown'; // For Reject
 import ArrowRightAltIcon from '@mui/icons-material/ArrowRightAlt'; // For handoff marker
 import RestoreIcon from '@mui/icons-material/Restore';
 import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
+import DnsRoundedIcon from '@mui/icons-material/DnsRounded';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { ChatMessage } from './index';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
@@ -851,9 +852,10 @@ const ToolCallDetails: React.FC<{
     toolName: pairUi.toolName ?? pair.toolCall.function.name,
     toolArgs: pairUi.toolArgs ?? args.value,
   } : null;
+  const ranOn = pair.mcpDestination;
   const toolTesterDestination = launchInfo?.toolName
     ? { serverName: launchInfo.serverName, toolName: launchInfo.toolName }
-    : pair.mcpDestination;
+    : ranOn?.machine ? undefined : ranOn;
   const openInToolTester = toolTesterDestination && !args.loading
     ? () => {
         let parsedArgs: Record<string, unknown> = {};
@@ -893,6 +895,17 @@ const ToolCallDetails: React.FC<{
         />
         {!formattedArgs.complete && (
           <Chip label="streaming…" size="small" color="primary" sx={{ ml: 1, height: 20, fontSize: '0.7rem' }} />
+        )}
+        {ranOn && (
+          <Tooltip title={t('chat.messages.toolRanOn')}>
+            <Chip
+              icon={<DnsRoundedIcon />}
+              label={ranOn.serverName}
+              aria-label={`${t('chat.messages.toolRanOn')}: ${ranOn.serverName}`}
+              size="small" variant="outlined"
+              sx={{ ml: 1, height: 20, fontSize: '0.7rem', minWidth: 0 }}
+            />
+          </Tooltip>
         )}
       </Box>
       {args.loading ? (
