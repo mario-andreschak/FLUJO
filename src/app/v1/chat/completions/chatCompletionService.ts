@@ -1301,8 +1301,9 @@ export function createStreamingResponse(
                 finish('stop', 'paused');
                 return;
               }
-              const pending = event.seq < replayedBefore ? stillAwaitingApproval(conversationId, event.pendingToolCalls) : event.pendingToolCalls;
-              if (pending.length === 0) return;
+              const replayed = event.seq < replayedBefore;
+              const pending = replayed ? stillAwaitingApproval(conversationId, event.pendingToolCalls) : event.pendingToolCalls;
+              if (replayed && pending.length === 0) return;
               if (fleet) {
                 send({ ...baseChunk({}, null), flujo_approval: { calls: fleetApprovalCalls(pending,
                   FlowExecutor.conversationStates.get(conversationId)?.toolNameMap) } });
