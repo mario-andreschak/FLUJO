@@ -63,7 +63,10 @@ test('a failed run is rerun once, at once, and only for a passing glitch; a real
   assert.deepEqual(kinds(unread), ['issue'], 'a failure that could not be read is never rerun on a guess');
   const twice = planVersion(version({ runs: [releaseRun({ attempt: 2, completedAt: ago(1) })] }), ctx);
   assert.deepEqual(kinds(twice), ['issue'], 'a glitch that comes back is not bad luck');
-  assert.match(twice[0].problems[0], /already rerun once and failed again/);
+  assert.match(twice[0].problems[0], /already rerun once and failed again: verify-main ›/);
+  const undecided = planVersion(version({ runs: [releaseRun({ attempt: 1, completedAt: ago(1), failure: { glitch: false, undecided: true, summary: 'test (its log could not be read: HTTP 404)' } })] }), ctx);
+  assert.deepEqual(kinds(undecided), ['issue']);
+  assert.match(undecided[0].problems[0], /Why it failed could not be read, and nothing is rerun on a guess; .*: test \(its log could not be read: HTTP 404\)/);
 });
 
 test('a half-published version is rerun only for a glitch too, never moved to another commit (#1823)', () => {

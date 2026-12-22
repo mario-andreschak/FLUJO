@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -7,6 +8,7 @@ import test from 'node:test';
 import YAML from 'yaml';
 import { IMAGE, IMAGE_EVIDENCE, IMAGE_SBOM, assertImageContext, assertNpmRelease, assertReleaseTag, checkRelease, inspectTestedImage, remoteImageConfig, retryHiccups,
   selectImageCandidate, prepareImageEvidence, validateImageEvidence, promoteTestedImage, validateCurrentCandidate } from './image-release.mjs';
+import { classifyJob } from './release-failure.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
 const sha = 'a'.repeat(40);
@@ -479,12 +481,16 @@ test('docker registry calls are asked again only for passing registry trouble', 
     [['push', 'x'], failure('unexpected EOF')],
     [['push', 'x'], failure('unknown blob')],
     [['push', 'x'], failure('blob upload unknown: blob upload unknown to registry')],
+    [['push', 'x'], failure('manifest blob unknown: blob unknown to registry')],
     [['push', 'x'], failure('net/http: TLS handshake timeout')],
     [['push', 'x'], failure('', { code: 'ETIMEDOUT' })],
   ]) {
     const call = flaky(error);
-    assert.equal(retryHiccups(call.run, { wait: () => {} })('docker', args), 'answer', `${args[0]}: ${error.stderr || error.code}`);
+    const lines = [];
+    assert.equal(retryHiccups(call.run, { wait: () => {}, log: (line) => lines.push(line) })('docker', args), 'answer', `${args[0]}: ${error.stderr || error.code}`);
     assert.equal(call.calls(), 2);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], new RegExp(`^docker ${args[0]} failed \\(.+\\); trying again in 15 s \\(try 2 of 4\\)\\.$`));
   }
   for (const [args, error] of [
     [['manifest', 'inspect', 'x'], failure('manifest unknown: manifest unknown')],
@@ -496,6 +502,40 @@ test('docker registry calls are asked again only for passing registry trouble', 
     assert.throws(() => retryHiccups(call.run, { wait: () => {} })('docker', args));
     assert.equal(call.calls(), 1, `${args[0]}: ${error.stderr}`);
   }
+});
+
+/** The job log of the image script around a stand-in docker whose first `answers.length` pushes fail; then `then` runs. */
+function pushLog(answers, then = '') {
+  const script = `import { retryHiccups } from ${JSON.stringify(new URL('./image-release.mjs', import.meta.url).href)};
+    import { runReleaseCommand } from ${JSON.stringify(new URL('./npm-release.mjs', import.meta.url).href)};
+    const answers = ${JSON.stringify(answers)};
+    const waits = [];
+    const run = retryHiccups((command, args, options) => {
+      const answer = answers.shift();
+      return runReleaseCommand(process.execPath, ['-e', answer ? 'console.error(' + JSON.stringify(answer) + ');process.exit(1)' : 'console.log("digest: x")'], options);
+    }, { wait: (ms) => waits.push(ms) });
+    try { run('docker', ['push', 'x']); ${then} } catch (error) { console.error('Image publication refused: ' + error.message); }
+    console.log('waited ' + waits.join(' '));
+    console.log('##[error]Process completed with exit code 1.');`;
+  const { stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
+  return `${stderr}${stdout}`;
+}
+
+test('an upload the retry got past is never read as the cause of a later real failure', () => {
+  const log = pushLog(['unknown blob'], "throw new Error('Registry manifest differs from the tested image configuration.');");
+  assert.match(log, /docker push failed \(unknown blob\); trying again in 15 s \(try 2 of 4\)\./);
+  assert.doesNotMatch(log, /^unknown blob/m, 'the raw words stay out of the log');
+  assert.equal(classifyJob({ name: 'candidate', step: 'Push', log }).glitch, false);
+});
+
+test('trouble the image script tried again to the end is a passing glitch for the release too; a refusal is real for both', () => {
+  for (const answer of ['unexpected EOF', 'received unexpected HTTP status: 500 Internal Server Error', 'toomanyrequests: retry-after: 30s', 'write tcp: broken pipe',
+    'net/http: request canceled (Client.Timeout exceeded while awaiting headers)', 'unknown blob', 'manifest blob unknown: blob unknown to registry']) {
+    const log = pushLog(Array(4).fill(answer));
+    assert.match(log, /waited 15000 60000 120000/);
+    assert.equal(classifyJob({ name: 'candidate', step: 'Push', log }).glitch, true, answer);
+  }
+  assert.equal(classifyJob({ name: 'candidate', step: 'Push', log: pushLog(['unknown blob', 'denied: permission_denied: write_package']) }).glitch, false);
 });
 
 test('an altered promoted manifest fails closed', (t) => {

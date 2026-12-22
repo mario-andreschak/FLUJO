@@ -1,10 +1,11 @@
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readPublishedIntegrity, releaseTagCommit } from './npm-release.mjs';
+import { isTransientGitHubError, reasonOf, USUALLY_PASSES } from './github-run-watch.mjs';
+import { readPublishedIntegrity, releaseTagCommit, runReleaseCommand } from './npm-release.mjs';
+import { REGISTRY_STUMBLES } from './release-failure.mjs';
 import { PUBLIC_PACKAGES } from './release-packages.mjs';
 
 export const IMAGE = 'ghcr.io/mario-andreschak/flujo';
@@ -20,6 +21,8 @@ const NPM_WORKFLOW = `${REPOSITORY}/.github/workflows/publish-npm.yml`;
 const NPM_REGISTRY = 'https://registry.npmjs.org';
 const OIDC_ISSUER = 'https://token.actions.githubusercontent.com';
 const SLSA = 'https://slsa.dev/provenance/v1';
+/** The command's own report is shown as it comes; its error output is kept, so that a retry can tell what went wrong. */
+const SHOW_OUTPUT = Object.freeze({ stdio: ['ignore', 'inherit', 'pipe'] });
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 /** The image is built and signed on the release tag, so merges into main after the tag cannot move it (#1600). */
@@ -59,7 +62,7 @@ export function assertNpmRelease({ run, sha, version, directory }) {
     if (integrityOf(file) !== integrity) throw new Error(`Downloaded ${name}@${version} differs from the registry integrity.`);
     run('gh', ['attestation', 'verify', file, '--repo', REPOSITORY, '--predicate-type', SLSA,
       '--cert-identity', `https://github.com/${NPM_WORKFLOW}@refs/heads/main`, '--cert-oidc-issuer', OIDC_ISSUER,
-      '--source-digest', sha, '--source-ref', 'refs/heads/main', '--signer-digest', sha, '--deny-self-hosted-runners'], { stdio: 'inherit' });
+      '--source-digest', sha, '--source-ref', 'refs/heads/main', '--signer-digest', sha, '--deny-self-hosted-runners'], SHOW_OUTPUT);
   }
 }
 
@@ -118,7 +121,7 @@ const errorText = (error) => `${error.stderr ?? ''} ${error.stdout ?? ''} ${erro
 /** true when GitHub says nobody signed this digest, false when it is signed; anything else throws. */
 function isUnsigned(run, digest, sha, version) {
   try {
-    verifySignature(run, `oci://${IMAGE}@${digest}`, sha, version, SLSA, { stdio: ['ignore', 'inherit', 'pipe'] });
+    verifySignature(run, `oci://${IMAGE}@${digest}`, sha, version, SLSA);
     return false;
   } catch (error) {
     if (NO_ATTESTATION.test(errorText(error))) return true;
@@ -265,12 +268,12 @@ export function validateImageEvidence({ directory, sha, version, sourceLock, exp
   return evidence;
 }
 
-function verifySignature(run, subject, sha, version, predicate, options = { stdio: 'inherit' }) {
+function verifySignature(run, subject, sha, version, predicate) {
   run('gh', ['attestation', 'verify', subject, '--repo', REPOSITORY, '--predicate-type', predicate,
     // Exact SAN pins the workflow and the release tag; gh forbids combining identity selectors.
     '--cert-identity', `https://github.com/${WORKFLOW}@${releaseRef(version)}`,
     '--cert-oidc-issuer', OIDC_ISSUER, '--source-digest', sha, '--source-ref', releaseRef(version), '--signer-digest', sha,
-    '--deny-self-hosted-runners'], options);
+    '--deny-self-hosted-runners'], SHOW_OUTPUT);
 }
 
 export function promoteTestedImage({ run, directory, sha, version, sourceLock, expectedDigest, assertReleased = () => assertReleaseTag(run, sha, version),
@@ -303,16 +306,22 @@ export function promoteTestedImage({ run, directory, sha, version, sourceLock, e
 }
 
 // Registry trouble that passes: server errors, rate limits, timeouts, dropped connections and an upload the registry lost.
-const REGISTRY_HICCUP = /\b5\d\d (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b|HTTP status: 5\d\d\b|\b429\b|toomanyrequests|too many requests|timeout|timed out|ETIMEDOUT|connection reset|ECONNRESET|connection refused|unexpected EOF|broken pipe|unknown blob|blob upload unknown/i;
+// Words that other commands also say of real failures stay here, where the text is known to be a registry's answer.
+const REGISTRY_HICCUP = new RegExp([...REGISTRY_STUMBLES, '\\b5\\d\\d (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\\b', 'HTTP status: 5\\d\\d\\b',
+  '\\b429\\b', 'too many requests', 'timeout', 'timed out', 'ETIMEDOUT', 'connection reset', 'ECONNRESET', 'connection refused', 'unexpected EOF', 'broken pipe'].join('|'), 'i');
 const DOCKER_REGISTRY_CALLS = new Set(['manifest', 'pull', 'push']);
+// A registry can need minutes to show a layer it has just taken, so the last tries wait that long.
+const REGISTRY_PAUSES_MS = [15_000, 60_000, 120_000];
 
 /**
  * Calls to GitHub, npm and the image registry are asked again a few times when they fail for a moment,
  * so a short hiccup does not fail a run that took hours. GitHub and npm reads are retried unless their
  * answer is settled; docker registry calls only for passing registry trouble. A push is safe to repeat:
  * it is content-addressed and its bytes are read back afterwards. Other writes pass straight through.
+ * Each retry is logged in one line that says so, and a call given up on passing trouble names it as such, because the
+ * release reads this log to tell bad luck from a real failure (release-failure.mjs).
  */
-export function retryHiccups(run, { attempts = 4, wait = pause, delayMs = 5_000 } = {}) {
+export function retryHiccups(run, { attempts = 4, wait = pause, delayMs = 5_000, log = console.log } = {}) {
   return (command, args, options) => {
     const read = (command === 'gh' && (args[0] === 'api' || (args[0] === 'attestation' && args[1] === 'verify')))
       || (command === 'npm' && ['view', 'pack'].includes(args[0]));
@@ -322,9 +331,15 @@ export function retryHiccups(run, { attempts = 4, wait = pause, delayMs = 5_000 
         return run(command, args, options);
       } catch (error) {
         const text = errorText(error);
-        const again = read ? !SETTLED_ANSWER.test(text) : registry && REGISTRY_HICCUP.test(text);
-        if (!again || attempt >= attempts) throw error;
-        wait(delayMs * attempt);
+        const passing = registry ? REGISTRY_HICCUP.test(text) : isTransientGitHubError(error);
+        if (!(read ? !SETTLED_ANSWER.test(text) : registry && passing)) throw error;
+        if (attempt >= attempts) {
+          if (passing) error.message += `\nIt failed ${attempts} times on ${USUALLY_PASSES}.`;
+          throw error;
+        }
+        const delay = registry ? REGISTRY_PAUSES_MS[Math.min(attempt, REGISTRY_PAUSES_MS.length) - 1] : delayMs * attempt;
+        log(`${command} ${args[0]} failed (${reasonOf(error)}); trying again in ${delay / 1000} s (try ${attempt + 1} of ${attempts}).`);
+        wait(delay);
       }
     }
   };
@@ -338,10 +353,7 @@ export function checkRelease({ mode, run, sha, version, temporary = () => mkdtem
   try { assertNpmRelease({ run, sha, version, directory: downloads }); } finally { rmSync(downloads, { recursive: true, force: true }); }
 }
 
-const execute = retryHiccups((command, args, options = {}) => {
-  const output = execFileSync(command, args, { encoding: 'utf8', windowsHide: true, timeout: 60_000, maxBuffer: 16 * 1024 * 1024, ...options });
-  return typeof output === 'string' ? output.trim() : '';
-});
+const execute = retryHiccups(runReleaseCommand);
 
 function main() {
   const mode = process.argv[2];

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,6 +31,7 @@ import {
   runReleasePhase,
   validateCandidate,
 } from './npm-release.mjs';
+import { readAttemptFailure } from './release-failure.mjs';
 
 const SHA = 'a'.repeat(40);
 const VERSION = '3.40.1';
@@ -78,6 +80,19 @@ test('the real release command boundary retains large JSON inventories and nativ
     assert.equal(JSON.parse(error.stdout).error.code, 'E404');
     return true;
   });
+});
+
+test('a command that fails keeps its error output out of the job log until somebody reports it; a command that passes shows it', () => {
+  const says = (text, code) => JSON.stringify(`console.error(${JSON.stringify(text)});process.exit(${code})`);
+  const calls = `import { runReleaseCommand } from ${JSON.stringify(new URL('./npm-release.mjs', import.meta.url).href)};
+    const run = (script) => runReleaseCommand(process.execPath, ['-e', script]);
+    try { run(${says('Get "https://x.example/log?sig=secret": unknown blob', 1)}); } catch (error) { console.log(JSON.stringify({ message: error.message, stderr: error.stderr })); }
+    run(${says('npm warn old lockfile', 0)});`;
+  const { stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', calls], { encoding: 'utf8' });
+  assert.equal(stderr.trim(), 'npm warn old lockfile');
+  const error = JSON.parse(stdout);
+  assert.equal(error.stderr.trim(), 'Get "https://x.example/log": unknown blob');
+  assert.match(error.message, /^Release command .* failed: Command failed: [\s\S]*\nGet "https:\/\/x\.example\/log": unknown blob$/);
 });
 
 test('the release includes all four standalone MCP packages followed by the app', () => {
@@ -883,7 +898,7 @@ test('every release gets the signed dependency inventory after the installer and
 
   const failed = finalizationRunner(candidate.manifest, { runStates: { 123: Array(3).fill(failedAttempt) }, ...glitchJobs(123) });
   await assert.rejects(finalize(failed, candidate),
-    new RegExp(`^Error: Installer run 123 concluded failure after 2 attempts: https://github.com/${REPOSITORY}/actions/runs/123$`));
+    new RegExp(`^Error: Installer run 123 concluded failure after 2 attempts: https://github.com/${REPOSITORY}/actions/runs/123 It is not rerun: it was already rerun once, and it failed again: build › Download Inno Setup \\(passing glitch: Connection reset by peer\\): read ECONNRESET$`));
   assert.deepEqual(rerunRuns(failed), ['123'], 'a passing glitch is rerun once, never more (#1823)');
   assert.equal(failed.commands.some(({ args: commandArgs }) => commandArgs[0] === 'release'), false);
 
@@ -1008,7 +1023,7 @@ test('a failed installer child is rerun and finalize finishes when the rerun pas
 test('a child already rerun once is not rerun again when finalize is resumed (#1823)', async (t) => {
   const candidate = fixture(t);
   const github = resumed(candidate.manifest, { runStates: { 101: [{ ...failedAttempt, run_attempt: 2 }] }, ...glitchJobs(101) });
-  await assert.rejects(finalize(github, candidate), /Installer run 101 concluded failure after 2 attempts: .* It is not rerun: it was already rerun once, and it failed again\./);
+  await assert.rejects(finalize(github, candidate), /Installer run 101 concluded failure after 2 attempts: .* It is not rerun: it was already rerun once, and it failed again: build › Download Inno Setup/);
   assert.deepEqual(rerunRuns(github), []);
 });
 
@@ -1050,6 +1065,66 @@ test('an image run that stopped on an unsigned earlier image is not rerun, since
   assert.deepEqual(rerunRuns(github), []);
   assert.ok(github.commands.some(({ args }) => args[1] === `repos/${REPOSITORY}/actions/jobs/9/logs`));
   assert.equal(github.commands.some(({ args }) => args[1] === `repos/${REPOSITORY}/actions/jobs/8/logs`), false, 'only failed jobs are read');
+});
+
+const COLOURED = '\u001b[36;1mnode scripts/image-release.mjs candidate\u001b[0m\nImage publication refused: Command failed: docker push x\nunknown blob\n##[error]Process completed with exit code 1.\n';
+const imageJob = { id: 1020, name: 'candidate', conclusion: 'failure', steps: [{ name: 'Push', conclusion: 'failure' }] };
+/** A newer gh, which refuses to print a log with colour codes unless it is told to. */
+const newerGh = (github) => (command, args, options) => {
+  const { [args.length - 1]: last } = args;
+  const answer = github.run(command, last === '--allow-escape-sequences' ? args.slice(0, -1) : args, options);
+  if (/\/logs$/.test(args[1] ?? '') && last !== '--allow-escape-sequences') {
+    throw Object.assign(new Error('Command failed: gh api'), { stderr: 'the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway' });
+  }
+  return answer;
+};
+
+test('finalize reruns an image whose upload the registry lost, with a gh that refuses to print a log with colour codes (3.51.3)', async (t) => {
+  const candidate = fixture(t);
+  const github = resumed(candidate.manifest, { runStates: { 102: [failedAttempt] }, jobs: { 102: [imageJob] }, logs: { 1020: COLOURED } });
+  await finalize({ run: newerGh(github) }, candidate);
+  assert.deepEqual(rerunRuns(github), ['102']);
+  assert.equal(github.commands.filter(({ args }) => args[0] === 'release' && args[1] === 'upload').length, 1, 'the release is finished');
+});
+
+test('an image run whose machine GitHub lost is rerun although it left no log', async (t) => {
+  const candidate = fixture(t);
+  const github = resumed(candidate.manifest, { runStates: { 102: [failedAttempt] }, jobs: { 102: [{ id: 9, name: 'candidate', conclusion: 'failure', steps: [{ name: 'Build', conclusion: null }] }] } });
+  await finalize(github, candidate, { run: (command, args, options) => {
+    if (args[1]?.endsWith?.('/jobs/9/logs')) throw Object.assign(new Error('Command failed: gh api'), { stderr: 'gh: Not Found (HTTP 404)' });
+    if (args[1]?.endsWith?.('/check-runs/9/annotations?per_page=100')) return JSON.stringify([{ annotation_level: 'failure', message: 'The hosted runner lost communication with the server.' }]);
+    return github.run(command, args, options);
+  } });
+  assert.deepEqual(rerunRuns(github), ['102']);
+});
+
+test('the supervisor reads from the log of finalize what is really red, never the glitch words finalize quotes', async (t) => {
+  const candidate = fixture(t);
+  const finalizeLog = async (options, wrap = (github) => github.run) => {
+    const github = resumed(candidate.manifest, options);
+    const lines = [];
+    const error = await finalize({ run: wrap(github) }, candidate, { log: (line) => lines.push(line) }).then(() => null, (reason) => reason);
+    const log = [...lines, `Release refused: ${error?.message}`, '::error::Process completed with exit code 1.'].join('\n').replace(/^::(warning|error)::/gm, '##[$1]');
+    return readAttemptFailure({ repository: REPOSITORY, runId: 1, attempt: 1, wait: async () => {}, jobs: [{ id: 5, name: 'finalize', conclusion: 'failure', steps: [{ name: 'Tag', conclusion: 'failure' }] }],
+      run: (command, args) => (args[1].endsWith('/logs') ? log : '[]') });
+  };
+  const lostUpload = { 1020: COLOURED.replaceAll(/\u001b\[[\d;]*m/g, '') };
+  const again = await finalizeLog({ runStates: { 102: [failedAttempt, { status: 'in_progress', conclusion: null }, failedAttempt] }, jobs: { 102: [imageJob] }, logs: lostUpload });
+  assert.equal(again.glitch, false, 'the image was already rerun once');
+  assert.match(again.summary, /finalize › Tag: Image run 102 concluded failure after 2 attempts: .*it failed again: candidate › Push/);
+  const compile = { id: 1010, name: 'installer', conclusion: 'failure', steps: [{ name: 'Compile', conclusion: 'failure' }] };
+  const installer = await finalizeLog({ runStates: { 101: [failedAttempt], 102: [failedAttempt] }, jobs: { 101: [compile], 102: [imageJob] },
+    logs: { ...lostUpload, 1010: 'Error: Compile failed: setup.iss(12): unknown identifier\n##[error]Process completed with exit code 1.' } });
+  assert.equal(installer.glitch, false, 'the image healed, the installer is really red');
+  assert.match(installer.summary, /Installer run 101 .* real reason.*Compile failed: setup\.iss/);
+  const unreadable = (stderr) => finalizeLog({ runStates: { 101: [failedAttempt] }, jobs: { 101: [compile] } }, (github) => (command, args, options) => {
+    if (args[1]?.endsWith?.('/jobs/1010/logs')) throw Object.assign(new Error('Command failed: gh api'), { stderr });
+    return github.run(command, args, options);
+  });
+  assert.equal((await unreadable('gh: Not Found (HTTP 404)')).glitch, false, 'a log that is gone stays gone');
+  const unread = await unreadable('dial tcp 20.60.1.1:443: connect: connection refused');
+  assert.equal(unread.glitch, true, 'finalize met an outage while it read the log, so it runs again and reads it again');
+  assert.match(unread.summary, /why it failed could not be read, and nothing is rerun on a guess: installer › Compile \(its log could not be read/);
 });
 
 test('the image and installer reruns fit one deadline inside the finalize job limit (#1660)', () => {
