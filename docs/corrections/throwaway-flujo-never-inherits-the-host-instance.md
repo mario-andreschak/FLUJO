@@ -6,10 +6,10 @@ An agent working inside FLUJO runs its shell with the host's `FLUJO_PARENT_DATA_
 reseeded its built-in agent and started second copies of its tool servers.
 `instanceEnv` in `scripts/flujo-drive.mjs` drops `HOST_INSTANCE_VARIABLES`, and
 `launch` checks the `mcpServersDir` that `/api/cwd` reports with `dataFolderVerdict`
-before it says "Ready": a server that reports no folder is waited on, never taken
-for the throwaway, so a key a check sends next cannot reach another program on
-that port. A new variable through which FLUJO tells its children
-where its data lives belongs in `HOST_INSTANCE_VARIABLES`.
+before it says "Ready": a server that reports no folder is waited on, not taken
+for the throwaway, because a check may send it a key next. A new variable
+through which FLUJO tells its children where its data lives belongs in
+`HOST_INSTANCE_VARIABLES`.
 
 Enforced by:
 - `scripts/flujo-drive.test.mjs`

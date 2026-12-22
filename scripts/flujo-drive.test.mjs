@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -260,6 +261,30 @@ test('a server counts as the started FLUJO only once it reports a data folder in
   assert.equal(dataFolderVerdict('/data/flujo/workspaces/default-workspace/mcp-servers', dataDir), 'elsewhere');
   for (const silent of [undefined, '', null, 42]) assert.equal(dataFolderVerdict(silent, dataDir), 'unknown');
   assert.match(FOLDER_UNKNOWN, /never said where it keeps its data/);
+});
+
+test('launch never calls another program on its port ready, even one that answers like FLUJO', async () => {
+  const other = http.createServer((request, response) => {
+    const asksForFolder = request.url.startsWith('/api/cwd');
+    response.writeHead(200, { 'content-type': asksForFolder ? 'application/json' : 'text/html' });
+    response.end(asksForFolder ? '{"success":true}' : '<html><body>another program</body></html>');
+  });
+  await new Promise((resolve) => { other.listen(0, '127.0.0.1', resolve); });
+  const home = mkdtempSync(path.join(os.tmpdir(), 'flujo-drive-test-'));
+  const drive = (...args) => new Promise((resolve) => {
+    execFile(process.execPath, [SCRIPT, ...args],
+      { env: { ...process.env, FLUJO_DRIVE_HOME: home }, windowsHide: true }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, output: stdout + stderr }));
+  });
+  try {
+    const launched = await drive('launch', '--port', String(other.address().port), '--timeout', '60');
+    assert.notEqual(launched.code, 0, launched.output);
+    assert.doesNotMatch(launched.output, /Ready:/);
+  } finally {
+    await drive('stop');
+    other.closeAllConnections();
+    await new Promise((resolve) => { other.close(resolve); });
+    rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
 });
 
 test('the production build is reused only while nothing it is built from changed since (#1562)', async () => {

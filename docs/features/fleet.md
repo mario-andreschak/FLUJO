@@ -1203,10 +1203,10 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   opening another FLUJO hands them to the browser, and only the linked machine
   that signed the call gets it. Cloud machines (RunPod, Fly) have no such
   door: their provider's proxy reaches FLUJO's server directly, so their
-  protocol answers keep what the server adds; the card is public there anyway
-  and every other protocol route needs a signature. When this FLUJO does not
-  answer it says 502 without the fleet marks, so a read tries its next route;
-  when FLUJO refused the connection, the 502 also carries
+  protocol answers keep what the server adds; the card is public there anyway,
+  pairing needs an invite and the other protocol routes a signature. When this
+  FLUJO does not answer it says 502 without the fleet marks, so a read tries
+  its next route; when FLUJO refused the connection, the 502 also carries
   `x-flujo-fleet-undelivered`, so a change may go on too.
 - Port: the one kept in `reach.json`, else the first free of 4210 to 4219,
   else any free port; a port where another program already answers on
