@@ -57,7 +57,7 @@ jest.mock('@/backend/services/fleet/links', () => ({
 }));
 
 import {
-  createCloudMachine, describeManaged, dismissCreation, ensureAwake, linkNewMachine, listCreations, machineAction, powerEntry, renewMachine, restoreMachine, resumeCreations,
+  copyToNewMachine, createCloudMachine, describeManaged, dismissCreation, ensureAwake, linkNewMachine, listCreations, machineAction, powerEntry, renewMachine, restoreMachine, resumeCreations,
   answersWithoutFleet, withoutFleetProblem,
 } from '@/backend/services/fleet/machines';
 import { recentFleetEvents, subscribeFleetEvents } from '@/backend/services/fleet/events';
@@ -331,11 +331,37 @@ test('items that were not copied are reported, and the machine is still ready', 
   expect(creation).toMatchObject({
     state: 'done', machineId: cloudId, problem: { code: 'COPY_PARTIAL', message: '1 of 2 items were not copied.', detail: expect.stringContaining('Install npx there.') },
   });
-  mockCopyToMachine.mockRejectedValueOnce(FleetError.of('PEER_UNREACHABLE', 'Night shift cannot be reached right now.'));
+  mockCopyToMachine.mockRejectedValueOnce(FleetError.of('SCOPE_DENIED', 'Night shift does not allow this machine to add things there.'));
   const second = await createCloudMachine({ ...request, copy: { items: [{ kind: 'model', id: 'gpt' }], withSecrets: false } });
   await settled(second.creationId);
   const failed = (await listCreations()).find((value) => value.creationId === second.creationId);
-  expect(failed).toMatchObject({ state: 'done', problem: { code: 'COPY_PARTIAL', detail: expect.stringContaining('cannot be reached') } });
+  expect(failed).toMatchObject({ state: 'done', problem: { code: 'COPY_PARTIAL', detail: expect.stringContaining('does not allow') } });
+  expect(mockCopyToMachine).toHaveBeenCalledTimes(2);
+});
+
+test('a new machine that stops answering right after its link gets the items that never reached it once it answers again', async () => {
+  const unreachable = { code: 'PEER_UNREACHABLE' as const, message: 'Night shift cannot be reached right now.', at: 'x' };
+  mockCopyToMachine
+    .mockRejectedValueOnce(FleetError.of('PEER_UNREACHABLE', 'Night shift cannot be reached right now.'))
+    .mockResolvedValueOnce({
+      results: [
+        { item: { kind: 'model', id: 'gpt' }, ok: false, problem: unreachable },
+        { item: { kind: 'mcp-server', id: 'github' }, ok: false, problem: { code: 'COPY_PARTIAL', message: 'Install npx there.', at: 'x' } },
+      ],
+    })
+    .mockResolvedValueOnce({ results: [{ item: { kind: 'model', id: 'gpt' }, ok: true }] });
+  const copy: FleetCopyRequest = { items: [{ kind: 'model', id: 'gpt' }, { kind: 'mcp-server', id: 'github' }], withSecrets: false };
+  const problem = await copyToNewMachine(copy, cloudId, Date.now() + 60_000, AbortSignal.timeout(30_000));
+  expect(mockCopyToMachine).toHaveBeenCalledTimes(3);
+  expect(mockCopyToMachine).toHaveBeenLastCalledWith(cloudId, { items: [{ kind: 'model', id: 'gpt' }], withSecrets: false });
+  expect(problem).toMatchObject({ code: 'COPY_PARTIAL', message: '1 of 2 items were not copied.', detail: 'mcp-server github: Install npx there.' });
+}, 30_000);
+
+test('a new machine that stays unreachable is reported once the copy wait is over', async () => {
+  mockCopyToMachine.mockRejectedValue(FleetError.of('PEER_UNREACHABLE', 'Night shift cannot be reached right now.'));
+  const problem = await copyToNewMachine({ items: [{ kind: 'model', id: 'gpt' }], withSecrets: false }, cloudId, Date.now(), AbortSignal.timeout(10_000));
+  expect(problem).toMatchObject({ code: 'COPY_PARTIAL', detail: expect.stringContaining('cannot be reached') });
+  expect(mockCopyToMachine).toHaveBeenCalledTimes(1);
 });
 
 test('a machine whose card is not signed by its own key is not taken for the new machine', async () => {

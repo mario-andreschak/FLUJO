@@ -24,7 +24,7 @@ import { reconsiderInboxes, setRuntimeTransportForTests, stopFleetRuntime } from
 import { assertRelayToken, withNewRelayToken } from '@/backend/services/fleet/relayTokens';
 import { noteAddressFailed } from '@/backend/services/fleet/routes';
 import { forgetFleetNonces, signFleetRequest } from '@/backend/services/fleet/signing';
-import { CARD_PATH, INBOX_PATH, PAIR_PATH, REPLY_PATH, RPC_PATH, UNLINK_PATH } from '@/backend/services/fleet/wire';
+import { CARD_PATH, INBOX_PATH, PAIR_PATH, PROBLEM_MARK, REPLY_PATH, RPC_PATH, UNDELIVERED_MARK, UNLINK_PATH } from '@/backend/services/fleet/wire';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
 import { waitUntil } from '../helpers/waitFor';
 import { makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
@@ -431,6 +431,29 @@ describe('relay', () => {
     } finally {
       offline.delete(ADDRESS.c);
       hanging.delete(ADDRESS.c);
+    }
+  });
+
+  it('keeps asking the relay that passed calls on last time after it could not pass one on', async () => {
+    let refusals = 0;
+    setFleetTransportForTests((async (input: string | URL | Request, init?: RequestInit) => {
+      const request = requestOf(input as string, init);
+      const url = new URL(request.url);
+      if (refusals === 0 && url.origin === ADDRESS.r && url.pathname === RPC_PATH && request.method === 'POST') {
+        refusals += 1;
+        const problem = { code: 'PEER_UNREACHABLE', message: 'This machine cannot pass the call on.', at: new Date().toISOString() };
+        return Response.json({ problem }, { status: 502, headers: { [PROBLEM_MARK]: '1', [UNDELIVERED_MARK]: '1' } });
+      }
+      return route(request);
+    }) as typeof fetch);
+    offline.add(ADDRESS.c);
+    try {
+      const models = await a.run(() => fleetJson<{ data: Array<{ id: string }> }>(ids.c, '/v1/models'));
+      expect(refusals).toBe(1);
+      expect(models.data[0].id).toBe(`model-on-${ids.c}`);
+    } finally {
+      setFleetTransportForTests(route);
+      offline.delete(ADDRESS.c);
     }
   });
 

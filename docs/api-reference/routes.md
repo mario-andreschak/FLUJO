@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 311.
+Route files: 315.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -49,6 +49,10 @@ Route files: 311.
 | `/api/fleet/copyable-settings` | GET | [source](../../src/app/api/fleet/copyable-settings/route.ts) |
 | `/api/fleet/directory` | GET | [source](../../src/app/api/fleet/directory/route.ts) |
 | `/api/fleet/events` | GET | [source](../../src/app/api/fleet/events/route.ts) |
+| `/api/fleet/introductions` | GET, PATCH | [source](../../src/app/api/fleet/introductions/route.ts) |
+| `/api/fleet/introductions/accept` | POST | [source](../../src/app/api/fleet/introductions/accept/route.ts) |
+| `/api/fleet/introductions/forget` | POST | [source](../../src/app/api/fleet/introductions/forget/route.ts) |
+| `/api/fleet/introductions/invite` | POST | [source](../../src/app/api/fleet/introductions/invite/route.ts) |
 | `/api/fleet/invites` | POST | [source](../../src/app/api/fleet/invites/route.ts) |
 | `/api/fleet/links` | GET, POST | [source](../../src/app/api/fleet/links/route.ts) |
 | `/api/fleet/links/preview` | POST | [source](../../src/app/api/fleet/links/preview/route.ts) |

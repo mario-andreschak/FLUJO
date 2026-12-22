@@ -78,5 +78,6 @@ export function pulseColor(event: FleetEvent): string {
   if (event.problem || event.kind === 'problem') return '#fb7185';
   if (event.kind === 'swarm') return '#c4b5fd';
   if (event.kind === 'copy') return '#fde68a';
+  if (event.kind === 'machine.reachable') return '#4ade80';
   return '#67e8f9';
 }

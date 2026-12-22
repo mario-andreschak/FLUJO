@@ -10,6 +10,7 @@ import {
   ensureInboxKeeper, inboxWanted, postReplyChunks, runningInboxKeepers, stopInboxKeeper, streamReply, wasNeverDelivered,
   type InboxKeeperDeps, type ReplyTarget,
 } from './inbox';
+import { startIntroductions, stopIntroductions } from './introductions';
 import { registerJoinInvite } from './invites';
 import { acceptUnlinkNotice } from './links';
 import { readActiveLink, readAllLinks } from './linkStore';
@@ -21,9 +22,9 @@ import { parseRpcRequest, RPC_PATH, type FleetRpcEnvelope } from './wire';
 const log = createLogger('backend/services/fleet/runtime');
 
 /**
- * Fleet work that runs while FLUJO runs: the join invite a cloud machine was started with, and the reverse inboxes
- * this machine keeps open on peers that cannot call it. Started once per process from instrumentation; starting it
- * again does nothing.
+ * Fleet work that runs while FLUJO runs: the join invite a cloud machine was started with, the reverse inboxes
+ * this machine keeps open on peers that cannot call it, and introducing and naming linked machines. Started once per
+ * process from instrumentation; starting it again does nothing.
  */
 
 const RECHECK_MS = 30_000;
@@ -103,7 +104,9 @@ function keeperDeps(): InboxKeeperDeps {
     },
     onProblem(machineId, error) {
       log.warn(`The open line to ${machineId} is down: ${error.problem.message}`, error.problem.detail ?? '');
-      void readActiveLink(machineId).then(link => { if (link) noteLinkProblem(link, error.problem); }).catch(() => undefined);
+      void readActiveLink(machineId).then(link => {
+        if (link) noteLinkProblem(link, error.problem, error.problem.code === 'PEER_UNREACHABLE');
+      }).catch(() => undefined);
     },
   };
 }
@@ -149,6 +152,7 @@ export async function startFleetRuntime(): Promise<void> {
   state.timer.unref?.();
   reconsiderSoon();
   void startReach().catch(error => log.warn('Could not start what lets other FLUJOs reach this one', error));
+  startIntroductions();
 }
 
 /** Stops everything the runtime started (tests, and a FLUJO shutting down). */
@@ -158,6 +162,7 @@ export function stopFleetRuntime(): void {
   state.timer = undefined;
   for (const unsubscribe of state.unsubscribe.splice(0)) unsubscribe();
   for (const machineId of runningInboxKeepers()) stopInboxKeeper(machineId);
+  stopIntroductions();
   void stopReach().catch(error => log.warn('Could not stop what lets other FLUJOs reach this one', error));
   state.started = false;
 }

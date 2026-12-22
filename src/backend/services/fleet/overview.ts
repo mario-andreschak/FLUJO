@@ -13,7 +13,8 @@ import { FleetError, problemFrom } from './errors';
 import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from './describeFreshness';
 import { recentFleetEvents, recordFleetEvent } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
-import { listLinks, updateLink } from './links';
+import { introductionsSoon, introductionsView } from './introductions';
+import { linkName, listLinks, updateLink } from './links';
 import { describeManaged } from './machines';
 import { routeViews } from './routes';
 import { installState } from './store';
@@ -366,7 +367,15 @@ export async function machineView(link: FleetLinkRecord, myPublicKey: string, op
     ...(problem ? { problem } : {}),
     fingerprint: fingerprint(myPublicKey, link.card.publicKey),
     routes: routesOf(link),
+    ...(link.introducedBy ? { introducedBy: { machineId: link.introducedBy.machineId, name: link.introducedBy.name } } : {}),
   };
+}
+
+/** The FLUJO that introduced a machine, named as this FLUJO names it now (its name then, when it is not linked here). */
+function namedIntroducer(machine: FleetMachineView, links: FleetLinkRecord[]): FleetMachineView {
+  if (!machine.introducedBy) return machine;
+  const introducer = links.find(link => link.machineId === machine.introducedBy?.machineId);
+  return introducer ? { ...machine, introducedBy: { machineId: introducer.machineId, name: linkName(introducer) } } : machine;
 }
 
 function thisMachineView(local: FleetLocalDescription): FleetMachineView {
@@ -405,10 +414,12 @@ async function accountViews(): Promise<FleetProviderAccountView[]> {
 export async function getFleetOverview(options: { force?: boolean } = {}): Promise<FleetOverview> {
   const local = await describeThisMachine();
   const links = await listLinks();
-  const [machines, accounts] = await Promise.all([
+  const [views, accounts, introductions] = await Promise.all([
     Promise.all(links.map(link => machineView(link, local.card.publicKey, options))),
     accountViews(),
+    introductionsView().catch(() => undefined),
   ]);
+  const machines = views.map(machine => namedIntroducer(machine, links));
   const swarms: FleetSwarmSummary[] = [...local.swarms];
   const seen = new Set(swarms.map(swarm => `${swarm.machineId}:${swarm.swarmId}`));
   for (const machine of machines) {
@@ -418,5 +429,6 @@ export async function getFleetOverview(options: { force?: boolean } = {}): Promi
     }
   }
   const events: FleetEvent[] = recentFleetEvents(100);
-  return { thisMachine: thisMachineView(local), machines, accounts, swarms, events };
+  introductionsSoon();
+  return { thisMachine: thisMachineView(local), machines, accounts, swarms, events, ...(introductions ? { introductions } : {}) };
 }

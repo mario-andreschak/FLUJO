@@ -7,6 +7,9 @@ import { pulseColor } from './visuals';
 /** How long one pulse takes to travel a link. */
 export const PULSE_MS = 1_300;
 
+/** Events that travel between machines; an introduction runs from one introduced machine through here to the other. */
+const TRAVELLING_KINDS = new Set<FleetEvent['kind']>(['rpc', 'copy', 'problem', 'machine.state', 'machine.reachable', 'machine.introduced', 'machine.named']);
+
 /**
  * Pulses for one live event, along the link(s) it travelled. A call to another machine (`toMachineId`) runs out from
  * this machine; one that came in (`machineId`) runs inwards; a call between two other machines passes through here.
@@ -31,7 +34,7 @@ export function pulsesFor(event: FleetEvent, layout: FleetLayout, now: number): 
     if (tether && hasLink(tether)) pulses.push(pulse(tether, false, travels ? PULSE_MS * 0.85 : 0));
     return pulses;
   }
-  if (event.kind !== 'rpc' && event.kind !== 'copy' && event.kind !== 'problem' && event.kind !== 'machine.state') return [];
+  if (!TRAVELLING_KINDS.has(event.kind)) return [];
   const to = event.toMachineId;
   const from = event.machineId;
   if (to && to !== center) {

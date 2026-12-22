@@ -27,6 +27,8 @@ export const FLEET_API = {
   directory: '/api/fleet/directory',
   /** How other FLUJOs reach this one: `GET` reads it, `PATCH FleetReachPatch` changes it. */
   reach: '/api/fleet/reach',
+  /** Whether this FLUJO introduces its machines to each other: `GET` reads it, `PATCH { enabled }` changes it. */
+  introductions: '/api/fleet/introductions',
   /** `POST FleetTeamStartRequest` starts a team on another machine. */
   machineTeams: (machineId: string) => `/api/fleet/machines/${id(machineId)}/teams`,
   /** The AIs a team member can use on a linked machine. */
