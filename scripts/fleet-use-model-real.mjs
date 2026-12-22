@@ -127,11 +127,22 @@ async function skipFirstRun(instance) {
 
 // ---------- the relay that records what B is asked ----------
 
-/** Passes every request on to `target.port` unchanged (fleet calls are signed without the host) and keeps its path. */
+/**
+ * Passes every request on to `target.port` unchanged (fleet calls are signed without the host) and keeps what it asked
+ * for: the path, and for a fleet call (one JSON envelope posted to the fleet protocol) the method and path inside it.
+ */
 async function startRecordingRelay() {
   const relay = { target: { port: 0 }, asked: [] };
   relay.server = http.createServer((request, response) => {
     relay.asked.push(`${request.method} ${request.url}`);
+    const chunks = [];
+    request.on('data', (chunk) => { if (chunks.length < 64) chunks.push(chunk); });
+    request.on('end', () => {
+      try {
+        const envelope = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (typeof envelope?.path === 'string') relay.asked.push(`${envelope.method} ${envelope.path} (fleet call)`);
+      } catch { /* not a fleet call */ }
+    });
     const onward = http.request({ host: '127.0.0.1', port: relay.target.port, path: request.url, method: request.method, headers: request.headers }, (answer) => {
       response.writeHead(answer.statusCode ?? 502, answer.headers);
       answer.pipe(response);
@@ -396,9 +407,12 @@ async function stopReachesTheOtherMachine(a, b, used, markerFile) {
 /** B was asked for its models over /v1/responses only, never Chat Completions. */
 function askedOverResponsesOnly(relay, when) {
   const modelCalls = relay.asked.filter((asked) => /\/v1\/(responses|chat\/completions)/.test(asked));
-  const counts = modelCalls.reduce((all, asked) => ({ ...all, [asked.replace(/resp_[\w-]+/, 'resp_…')]: (all[asked.replace(/resp_[\w-]+/, 'resp_…')] ?? 0) + 1 }), {});
+  const counts = modelCalls.reduce((all, asked) => {
+    const key = asked.replace(/resp_[\w-]+/, 'resp_…');
+    return { ...all, [key]: (all[key] ?? 0) + 1 };
+  }, {});
   check(`B is asked over /v1/responses only, never Chat Completions (${when})`, modelCalls.some((asked) => asked.startsWith('POST /v1/responses'))
-    && !modelCalls.some((asked) => asked.includes('/v1/chat/completions')), JSON.stringify(counts));
+    && !modelCalls.some((asked) => asked.includes('/v1/chat/completions')), `${JSON.stringify(counts)} of ${relay.asked.length} calls through the relay`);
 }
 
 // ---------- an older machine ----------
@@ -537,8 +551,11 @@ async function run(a, b, relay, markers, sealSecret, instances) {
     await stopReachesTheOtherMachine(a, b, claude, markers.bFile);
   }
   askedOverResponsesOnly(relay, 'after tools, approvals and Stop');
-  await screenshots(a, b, Object.fromEntries(Object.entries(chats).filter(([label]) => ['Claude', 'Codex'].includes(label))));
-  await writeFile(path.join(proofDir, 'b-asked.json'), `${JSON.stringify(relay.asked, null, 2)}\n`);
+  try {
+    await screenshots(a, b, Object.fromEntries(Object.entries(chats).filter(([label]) => ['Claude', 'Codex'].includes(label))));
+  } catch (error) {
+    check('the screenshots are taken', false, error instanceof Error ? error.message.split('\n')[0] : String(error));
+  }
   if (!skipOlder) await olderMachineSaysSo(a, sealSecret, instances);
 }
 
@@ -569,6 +586,7 @@ async function main() {
     if (error instanceof Error && error.stack) console.log(error.stack);
   } finally {
     await browser?.close().catch(() => undefined);
+    await writeFile(path.join(proofDir, 'b-asked.json'), `${JSON.stringify(relay.asked, null, 2)}\n`).catch(() => undefined);
     if (instances[1]) codexLogin = await keepNewestCodexLogin(instances[1]).catch((error) => ({ problem: error.message }));
     await Promise.all(instances.map((instance) => stopInstance(instance).catch((error) => console.log(`! could not fully stop ${instance.name}: ${error.message}`))));
     await new Promise((resolve) => { relay.server.close(resolve); relay.server.closeAllConnections?.(); });
