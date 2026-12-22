@@ -38,6 +38,7 @@ import { handleMessagesRequest } from '@/app/v1/messages/messagesService';
 import { acquireChatIngress } from '@/utils/http/chatIngress';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isWaitingForCaller } from '@/backend/execution/flow/callerToolWait';
+import { getFlowRunAdmissionDiagnostics } from '@/backend/execution/flow/runAdmission';
 import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { waitUntil } from '../helpers/waitFor';
@@ -69,7 +70,9 @@ function markerFlow(name: string, processProperties: Record<string, unknown> = {
     ],
   } as unknown as Flow);
 }
+mockModels.set('self-loop', { id: 'self-loop', name: 'gpt-stand-in', provider: 'codex', adapter: 'codex-cli', ApiKey: '', contextWindow: 200_000 } as Model);
 markerFlow('marker-flow');
+markerFlow('self-loop-flow', { boundModel: 'self-loop' });
 markerFlow('todo-flow', { enableTodoTool: true });
 
 const answer = (message: OpenAI.ChatCompletionMessage, finish: OpenAI.ChatCompletion.Choice['finish_reason'], liveMessageId?: string): CompletionResult => ({
@@ -126,7 +129,9 @@ beforeEach(() => {
   model = markerModel();
   mockAdapter.current = model.adapter;
 });
-afterEach(() => {
+afterEach(async () => {
+  // Every run of a case ends, saved, before the next case starts.
+  await waitUntil(() => getFlowRunAdmissionDiagnostics().activeRuns === 0, { waitingFor: 'every run to end' });
   if (previousWait === undefined) delete process.env.FLUJO_TEST_CALLER_TOOL_WAIT_MS;
   else process.env.FLUJO_TEST_CALLER_TOOL_WAIT_MS = previousWait;
 });
@@ -264,6 +269,7 @@ it('hands a flow\'s call to a Messages app as a tool_use block and continues the
 });
 
 it('streams a flow\'s call to a Messages app as a tool_use block', async () => {
+  process.env.FLUJO_TEST_CALLER_TOOL_WAIT_MS = '50';
   const text = await (await postMessages({ messages: [question], stream: true })).text();
   const events = text.split('\n\n').flatMap(block => {
     const data = block.split('\n').find(line => line.startsWith('data: '));
@@ -292,4 +298,44 @@ it('stops a run that waits for its app when another run needs its run slot', asy
     if (previous === undefined) delete process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS;
     else process.env.FLUJO_RUN_ADMISSION_MAX_PROCESS_RUNS = previous;
   }
+});
+
+/** A model that runs its own tool loop, as Codex does: it runs the app's tool through the step's executor and records its messages when its step ends. */
+function selfLoopModel() {
+  const calls: CompletionInput[] = [];
+  const run = async (input: CompletionInput): Promise<CompletionResult> => {
+    calls.push(input);
+    input.onModelDelta?.({ messageId: 'stream_self_intro', contentDelta: 'Reading the marker. ' });
+    const read = input.localToolExecutors?.[TOOL];
+    if (!read) throw new Error(`The tool "${TOOL}" was offered without a way to run it.`);
+    const result = String(await read({ path: 'marker.txt' }));
+    const final = `The marker says ${result}.`;
+    input.onModelDelta?.({ messageId: 'stream_self_answer', contentDelta: final });
+    const now = Date.now();
+    return {
+      ...answer({ role: 'assistant', content: final, refusal: null }, 'stop', 'stream_self_answer'),
+      transcript: [
+        { id: 'stream_self_intro', role: 'assistant', content: 'Reading the marker. ', timestamp: now },
+        { id: 'self_call', role: 'assistant', content: '', tool_calls: [{ id: 'native_1', type: 'function', function: { name: TOOL, arguments: '{"path":"marker.txt"}' } }], timestamp: now },
+        { id: 'self_result', role: 'tool', tool_call_id: 'native_1', content: result, timestamp: now },
+        { id: 'stream_self_answer', role: 'assistant', content: final, timestamp: now },
+      ],
+    };
+  };
+  return { calls, adapter: { createCompletion: run, createStreamCompletion: run } };
+}
+
+it('streams the rest of a self-orchestrated step after the app\'s result without repeating what it already streamed', async () => {
+  const self = selfLoopModel();
+  mockAdapter.current = self.adapter;
+  const first = chunks(await (await ask([question], true, { flow: 'self-loop-flow' })).text());
+  const firstText = first.map(chunk => chunk.choices?.[0]?.delta?.content ?? '').join('');
+  expect(firstText).toBe('Reading the marker. ');
+  const call = first.flatMap(chunk => chunk.choices?.[0]?.delta?.tool_calls ?? [])[0];
+  expect(call.function.name).toBe(TOOL);
+  const second = chunks(await (await ask([question, { role: 'assistant', content: firstText, tool_calls: [call] },
+    { role: 'tool', tool_call_id: call.id, content: 'RECEIPT-15' }], true, { flow: 'self-loop-flow' })).text());
+  expect(second.map(chunk => chunk.choices?.[0]?.delta?.content ?? '').join('')).toBe('The marker says RECEIPT-15.');
+  expect(second.at(-1).choices[0].finish_reason).toBe('stop');
+  expect(self.calls).toHaveLength(1);
 });

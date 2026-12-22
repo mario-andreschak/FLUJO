@@ -55,10 +55,25 @@ interface HandOut {
   text: string;
 }
 
+/**
+ * The messages whose text the run streamed before `fromSeq`. A model that runs
+ * its own tool loop records its messages when its step ends, which can be in a
+ * later answer than the one that streamed their text.
+ */
+export function textStreamedBefore(conversationId: string, fromSeq: number): Set<string> {
+  const streamed = new Set<string>();
+  if (fromSeq <= 0) return streamed;
+  for (const event of executionEventBus.getBufferedSince(conversationId, 0)) {
+    if (event.seq >= fromSeq) break;
+    if (event.type === 'model:delta' && event.delta) streamed.add(event.messageId);
+  }
+  return streamed;
+}
+
 /** The next calls the run hands out, and the text it wrote since `fromSeq`. Undefined when the run ends first. */
 function nextHandOut(conversationId: string, fromSeq: number): { promise: Promise<HandOut | undefined>; stop: () => void } {
   let text = '';
-  const streamed = new Set<string>();
+  const streamed = textStreamedBefore(conversationId, fromSeq);
   let settle: (value: HandOut | undefined) => void = () => undefined;
   const promise = new Promise<HandOut | undefined>(resolve => { settle = resolve; });
   let lastSeq = fromSeq - 1;

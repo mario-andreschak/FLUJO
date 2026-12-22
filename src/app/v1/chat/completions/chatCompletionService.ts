@@ -41,7 +41,7 @@ import type { ExternalChatTurn } from './externalChatContinuity';
 import { fleetAgentMark, fleetAgentStatus, fleetAgentStep, fleetApprovalCalls, type FleetAgentRun } from '@/app/v1/agentRuns/fleetRun';
 import { holdTurnTrace, traceSpan } from '@/backend/execution/flow/turnTrace';
 import { holdRunStop, stopWaitingRun } from '@/app/v1/agentRuns/runStops';
-import { answerAtCallerTools, deliverToWaitingRun, offerToRun } from '@/app/v1/agentRuns/callerToolRuns';
+import { answerAtCallerTools, deliverToWaitingRun, offerToRun, textStreamedBefore } from '@/app/v1/agentRuns/callerToolRuns';
 
 const log = createLogger('app/v1/chat/completions/chatCompletionService');
 
@@ -1091,8 +1091,9 @@ export function createStreamingResponse(
             && (initialState?.status === 'completed' || initialState?.status === 'error'));
           const sentFinalMessages = new Set<string>();
           // Final durable messages reuse their draft id. Avoid replaying the full
-          // content after already forwarding its native token deltas.
-          const streamedTextMessageIds = new Set<string>();
+          // content after already forwarding its native token deltas, also when an
+          // earlier answer of the same run streamed them to the app (#1975).
+          const streamedTextMessageIds = options.callerTools ? textStreamedBefore(conversationId, fromSeq) : new Set<string>();
           const streamedToolParts = new Map<
             string,
             Map<number, { id: boolean; name: boolean; arguments: boolean }>
