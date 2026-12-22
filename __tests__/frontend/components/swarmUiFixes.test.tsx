@@ -5,6 +5,7 @@ import type { EventStreamHandlers } from '@/frontend/services/chat';
 import type { MeetingDetailResponse } from '@/frontend/services/meetings';
 import type { MeetingMotion, MeetingRecord, MeetingSummary } from '@/shared/types/meeting';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
+import { translate } from '@/frontend/i18n/core';
 
 const mockRouterPush = jest.fn((url: string) => {
   window.history.pushState({}, '', url);
@@ -92,6 +93,7 @@ const mockUpdateConversationFlow = jest.fn();
 const mockUpdateConversationTitle = jest.fn();
 const mockCreateConversation = jest.fn();
 const mockDeleteConversation = jest.fn();
+const mockDeleteConversations = jest.fn();
 const mockDebugContinue = jest.fn();
 const mockDebugStep = jest.fn();
 const mockGetDebugState = jest.fn();
@@ -131,7 +133,7 @@ jest.mock('@/frontend/services/chat', () => {
       createConversation: (...args: unknown[]) => mockCreateConversation(...args),
       updateConversationPersonaTarget: jest.fn(),
       deleteConversation: (...args: unknown[]) => mockDeleteConversation(...args),
-      deleteConversations: jest.fn(),
+      deleteConversations: (...args: unknown[]) => mockDeleteConversations(...args),
       cancel: jest.fn(async () => undefined),
       injectMessage: jest.fn(async () => ({ delivered: false })),
       respondToToolCall: jest.fn(),
@@ -265,21 +267,40 @@ jest.mock('@/frontend/components/Chat/ChatHistory', () => ({
   default: ({
     conversations,
     onSelectConversation,
+    onDeleteConversation,
+    onBulkDelete,
   }: {
     conversations?: Array<{ id: string; title: string }>;
     onSelectConversation?: (id: string) => void;
+    onDeleteConversation?: (id: string) => void;
+    onBulkDelete?: (ids: string[]) => void;
   }) => (
     <div data-testid="chat-sidebar">
       {conversations?.map((conv) => (
-        <button
-          key={conv.id}
-          type="button"
-          data-testid={`select-${conv.id}`}
-          onClick={() => onSelectConversation?.(conv.id)}
-        >
-          {conv.title}
-        </button>
+        <div key={conv.id}>
+          <button
+            type="button"
+            data-testid={`select-${conv.id}`}
+            onClick={() => onSelectConversation?.(conv.id)}
+          >
+            {conv.title}
+          </button>
+          <button
+            type="button"
+            data-testid={`delete-${conv.id}`}
+            onClick={() => onDeleteConversation?.(conv.id)}
+          >
+            {`Delete ${conv.id}`}
+          </button>
+        </div>
       ))}
+      <button
+        type="button"
+        data-testid="bulk-delete-all"
+        onClick={() => onBulkDelete?.((conversations ?? []).map((c) => c.id))}
+      >
+        Bulk delete all
+      </button>
     </div>
   ),
 }));
@@ -599,6 +620,7 @@ describe('Swarm UI bug fixes (#9.1 - #9.7)', () => {
     mockUpdateConversationTitle.mockReset();
     mockCreateConversation.mockReset();
     mockDeleteConversation.mockReset().mockResolvedValue(undefined);
+    mockDeleteConversations.mockReset().mockResolvedValue({ deleted: 1, errors: 0 });
     mockDebugContinue.mockReset();
     mockDebugStep.mockReset();
     mockGetDebugState.mockReset().mockResolvedValue(null);
@@ -733,6 +755,7 @@ describe('Swarm UI bug fixes (#9.1 - #9.7)', () => {
       mockListConversations.mockResolvedValue([parkedSummary]);
       mockGetConversation.mockResolvedValue({ ...parkedSummary, messages: [] });
       mockGetDebugState.mockResolvedValue({
+        status: 'paused_debug',
         debugState: {
           flowId: 'flow-research',
           title: 'Parked Chat',
@@ -749,6 +772,92 @@ describe('Swarm UI bug fixes (#9.1 - #9.7)', () => {
 
       await waitFor(() => expect(mockGetDebugState).toHaveBeenCalledWith('conv-a'));
       expect(await screen.findByTestId('debugger-canvas')).toHaveAttribute('data-conversation-id', 'conv-a');
+    });
+
+    it('closes paused debugger immediately without flashing pending panel or re-hydrating during detach', async () => {
+      const parkedSummary = {
+        id: 'conv-a',
+        title: 'Parked Chat',
+        flowId: 'flow-research',
+        createdAt: 1,
+        updatedAt: 5,
+        status: 'paused_debug' as const,
+      };
+      mockListConversations.mockResolvedValue([parkedSummary]);
+      mockGetConversation.mockResolvedValue({ ...parkedSummary, messages: [] });
+      mockGetDebugState.mockResolvedValue({
+        status: 'paused_debug',
+        debugState: {
+          flowId: 'flow-research',
+          title: 'Parked Chat',
+          updatedAt: 5,
+          messages: [],
+          trackingInfo: { nodeExecutionTracker: [] },
+          status: 'paused_debug',
+          currentNodeId: 'start',
+        },
+        breakpoints: [],
+      });
+
+      render(<Chat />);
+      await screen.findByTestId('debugger-canvas');
+      mockGetDebugState.mockClear();
+
+      const pendingDetach = deferred<{ paused: boolean }>();
+      mockDetachDebugger.mockReturnValueOnce(pendingDetach.promise);
+      mockDebugContinue.mockResolvedValueOnce({
+        status: 'completed',
+        conversation_id: 'conv-a',
+        messages: [],
+        updatedAt: 6,
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Detach debugger' }));
+
+      // While detachDebugger is still awaiting, neither DebuggerCanvas nor DebuggerPendingPanel may appear
+      expect(screen.queryByTestId('debugger-canvas')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('debugger-pending')).not.toBeInTheDocument();
+      expect(mockGetDebugState).not.toHaveBeenCalled();
+
+      mockGetConversation.mockResolvedValue({ ...parkedSummary, status: 'completed', messages: [] });
+      await act(async () => {
+        pendingDetach.resolve({ paused: true });
+      });
+      await waitFor(() => expect(mockDebugContinue).toHaveBeenCalledWith('conv-a'));
+      expect(screen.queryByTestId('debugger-canvas')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('debugger-pending')).not.toBeInTheDocument();
+      expect(mockGetDebugState).not.toHaveBeenCalled();
+    });
+
+    it('reconciles stale paused_debug summary when getDebugState reports the run already completed', async () => {
+      const staleParkedSummary = {
+        id: 'conv-a',
+        title: 'Already Finished Elsewhere',
+        flowId: 'flow-research',
+        createdAt: 1,
+        updatedAt: 5,
+        status: 'paused_debug' as const,
+      };
+      mockListConversations.mockResolvedValue([staleParkedSummary]);
+      mockGetConversation.mockResolvedValue({ ...staleParkedSummary, messages: [] });
+      mockGetDebugState.mockResolvedValue({
+        status: 'completed',
+        debugState: {
+          flowId: 'flow-research',
+          title: 'Already Finished Elsewhere',
+          updatedAt: 6,
+          messages: [],
+          trackingInfo: { nodeExecutionTracker: [] },
+          status: 'completed',
+        },
+        breakpoints: [],
+      });
+
+      render(<Chat />);
+      await waitFor(() => expect(mockGetDebugState).toHaveBeenCalledWith('conv-a'));
+      await waitFor(() => expect(screen.getByTestId('chat-input')).toHaveAttribute('data-disabled', 'false'));
+      expect(screen.queryByTestId('debugger-canvas')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('debugger-pending')).not.toBeInTheDocument();
     });
   });
 
@@ -849,6 +958,42 @@ describe('Swarm UI bug fixes (#9.1 - #9.7)', () => {
 
       expect(screen.queryByText(/Completion crash on A/)).not.toBeInTheDocument();
       expect(screen.getByTestId('chat-input')).toHaveAttribute('data-disabled', 'false');
+    });
+
+    it('preserves deleteConversation and bulkDeleteConversations failure alerts across selection rollback', async () => {
+      const convA = {
+        id: 'conv-a',
+        title: 'Protected Chat A',
+        flowId: 'flow-research',
+        createdAt: 1,
+        updatedAt: 5,
+        status: 'completed' as const,
+        messages: [{ id: 'm-a', role: 'user', content: 'Keep A', timestamp: 1 }],
+      };
+      const convB = {
+        id: 'conv-b',
+        title: 'Chat B',
+        flowId: 'flow-research',
+        createdAt: 2,
+        updatedAt: 4,
+        status: 'completed' as const,
+        messages: [{ id: 'm-b', role: 'user', content: 'Keep B', timestamp: 2 }],
+      };
+
+      mockListConversations.mockResolvedValue([convA, convB]);
+      mockGetConversation.mockImplementation(async (id: string) => (id === 'conv-a' ? convA : convB));
+      mockDeleteConversation.mockRejectedValueOnce(new Error('Delete denied'));
+
+      render(<Chat />);
+      await screen.findByText('Keep A');
+
+      fireEvent.click(screen.getByTestId('delete-conv-a'));
+      expect(await screen.findByText(/Delete denied/)).toBeInTheDocument();
+      expect(screen.getByText('Keep A')).toBeInTheDocument();
+
+      mockDeleteConversations.mockRejectedValueOnce(new Error('Bulk delete denied'));
+      fireEvent.click(screen.getByTestId('bulk-delete-all'));
+      expect(await screen.findByText(translate('en', 'chat.page.bulkDeleteFailed'))).toBeInTheDocument();
     });
   });
 
@@ -952,6 +1097,132 @@ describe('Swarm UI bug fixes (#9.1 - #9.7)', () => {
       expect(screen.getByText('Stay on B')).toBeInTheDocument();
       expect(screen.getByTestId('target-selector')).toHaveAttribute('data-flow', 'flow-writing');
       expect(screen.queryByText(/PATCH failed on A/)).not.toBeInTheDocument();
+    });
+
+    it('seeds non-QuickChat split conversations with their custom title on first send and tracks server persistence', async () => {
+      const convA = {
+        id: 'conv-a',
+        title: 'Main Research',
+        flowId: 'flow-research',
+        createdAt: 1,
+        updatedAt: 5,
+        status: 'completed' as const,
+        messages: [{ id: 'm-1', role: 'user', content: 'Seed message', timestamp: 1 }],
+      };
+
+      mockListConversations.mockResolvedValue([convA]);
+      mockGetConversation.mockImplementation(async (id: string) =>
+        id === 'conv-a'
+          ? convA
+          : {
+              id,
+              title: 'Renamed Split Branch',
+              flowId: 'flow-research',
+              createdAt: 10,
+              updatedAt: 12,
+              status: 'completed' as const,
+              messages: convA.messages,
+            },
+      );
+
+      render(<Chat />);
+      await screen.findByText('Seed message');
+
+      // Split conv-a and rename the local-only split before its first send
+      fireEvent.click(screen.getByRole('button', { name: 'Split m-1' }));
+      await waitFor(() => expect(screen.getAllByText(/Split from Main Research/i).length).toBeGreaterThan(0));
+
+      fireEvent.click(screen.getByLabelText(/Rename conversation/i));
+      const titleInput = screen.getByDisplayValue(/Split from Main Research/i);
+      fireEvent.change(titleInput, { target: { value: 'Renamed Split Branch' } });
+      fireEvent.keyDown(titleInput, { key: 'Enter' });
+      await waitFor(() => expect(screen.getAllByText('Renamed Split Branch').length).toBeGreaterThan(0));
+      expect(mockCreateConversation).not.toHaveBeenCalled();
+
+      // First send succeeds on createConversation, then fails on completions -> conversation is now on server,
+      // so a subsequent rename PATCHes the server instead of treating it as local-only!
+      mockCreateConversation.mockImplementationOnce(async (payload: { id: string; title: string; flowId: string | null }) => ({
+        id: payload.id,
+        title: payload.title,
+        flowId: payload.flowId,
+        createdAt: 10,
+        updatedAt: 10,
+      }));
+      mockStartCompletion.mockRejectedValueOnce(new Error('First completion failed'));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+      await waitFor(() =>
+        expect(mockCreateConversation).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: 'Renamed Split Branch',
+            flowId: 'flow-research',
+          }),
+        ),
+      );
+      await screen.findByText(/First completion failed/);
+
+      const splitId = mockCreateConversation.mock.calls[0][0].id as string;
+      mockUpdateConversationTitle.mockResolvedValueOnce({
+        id: splitId,
+        title: 'Server Patched Title',
+        flowId: 'flow-research',
+        createdAt: 10,
+        updatedAt: 11,
+      });
+
+      fireEvent.click(screen.getByLabelText(/Rename conversation/i));
+      const retryTitleInput = screen.getByDisplayValue('Renamed Split Branch');
+      fireEvent.change(retryTitleInput, { target: { value: 'Server Patched Title' } });
+      fireEvent.keyDown(retryTitleInput, { key: 'Enter' });
+
+      await waitFor(() =>
+        expect(mockUpdateConversationTitle).toHaveBeenCalledWith(splitId, 'Server Patched Title'),
+      );
+    });
+
+    it('seeds Persona split conversations with flowId null and personaTargetId, and keeps localOnly if createConversation fails', async () => {
+      const personaConv = {
+        id: 'conv-a',
+        title: 'Ada Main Chat',
+        flowId: null,
+        personaId: 'persona-ada',
+        personaBehaviorSlotKey: 'research',
+        createdAt: 1,
+        updatedAt: 5,
+        status: 'completed' as const,
+        messages: [{ id: 'm-p1', role: 'user', content: 'Persona prompt', timestamp: 1 }],
+      };
+
+      mockListConversations.mockResolvedValue([personaConv]);
+      mockGetConversation.mockResolvedValue(personaConv);
+
+      render(<Chat />);
+      await screen.findByText('Persona prompt');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Split m-p1' }));
+      await waitFor(() => expect(screen.getAllByText(/Split from Ada Main Chat/i).length).toBeGreaterThan(0));
+
+      // When createConversation itself fails, the split must remain local-only (so rename still stays local without 404 PATCH)
+      mockCreateConversation.mockRejectedValueOnce(new Error('Create failed offline'));
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+      await waitFor(() =>
+        expect(mockCreateConversation).toHaveBeenCalledWith(
+          expect.objectContaining({
+            flowId: null,
+            personaTargetId: 'persona-ada',
+            personaBehaviorSlotKey: 'research',
+          }),
+        ),
+      );
+      await screen.findByText(/Create failed offline/);
+
+      fireEvent.click(screen.getByLabelText(/Rename conversation/i));
+      const titleInput = screen.getByDisplayValue(/Split from Ada Main Chat/i);
+      fireEvent.change(titleInput, { target: { value: 'Offline Persona Branch' } });
+      fireEvent.keyDown(titleInput, { key: 'Enter' });
+
+      await waitFor(() => expect(screen.getAllByText('Offline Persona Branch').length).toBeGreaterThan(0));
+      expect(mockUpdateConversationTitle).not.toHaveBeenCalled();
     });
   });
 

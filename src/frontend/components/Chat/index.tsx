@@ -637,6 +637,10 @@ const Chat: React.FC = () => {
   // bubble). null = not editing. Carries the message id, the in-progress text,
   // and the picked process node.
   const [editingMessage, setEditingMessage] = useState<{ messageId: string; content: string; nodeId: string | null } | null>(null);
+  const [preservedSwitchError, setPreservedSwitchError] = useState<{
+    targetConversationId: string | null;
+    message: string;
+  } | null>(null);
   const [debuggerSessions, setDebuggerSessions] = useState<Record<string, {
     executeInDebugger: boolean;
     isDebugPaused: boolean;
@@ -644,6 +648,7 @@ const Chat: React.FC = () => {
     debugSessionActive: boolean;
     debuggerRequested: boolean;
     debugAttaching: boolean;
+    debugDetaching: boolean;
     breakpoints: string[];
   }>>({});
   const debuggerSessionsRef = useRef(debuggerSessions);
@@ -660,6 +665,7 @@ const Chat: React.FC = () => {
           debugSessionActive: boolean;
           debuggerRequested: boolean;
           debugAttaching: boolean;
+          debugDetaching: boolean;
           breakpoints: string[];
         }>
       | ((current: {
@@ -669,6 +675,7 @@ const Chat: React.FC = () => {
           debugSessionActive: boolean;
           debuggerRequested: boolean;
           debugAttaching: boolean;
+          debugDetaching: boolean;
           breakpoints: string[];
         }) => {
           executeInDebugger: boolean;
@@ -677,6 +684,7 @@ const Chat: React.FC = () => {
           debugSessionActive: boolean;
           debuggerRequested: boolean;
           debugAttaching: boolean;
+          debugDetaching: boolean;
           breakpoints: string[];
         }),
   ) => {
@@ -688,6 +696,7 @@ const Chat: React.FC = () => {
       debugSessionActive: false,
       debuggerRequested: false,
       debugAttaching: false,
+      debugDetaching: false,
       breakpoints: [] as string[],
     };
     setDebuggerSessions((prev) => {
@@ -702,6 +711,7 @@ const Chat: React.FC = () => {
         && next.debugSessionActive === current.debugSessionActive
         && next.debuggerRequested === current.debuggerRequested
         && next.debugAttaching === current.debugAttaching
+        && next.debugDetaching === current.debugDetaching
         && next.breakpoints === current.breakpoints
       ) {
         return prev;
@@ -717,6 +727,7 @@ const Chat: React.FC = () => {
         debugSessionActive: false,
         debuggerRequested: false,
         debugAttaching: false,
+        debugDetaching: false,
         breakpoints: [] as string[],
       })
     : {
@@ -726,6 +737,7 @@ const Chat: React.FC = () => {
         debugSessionActive: false,
         debuggerRequested: false,
         debugAttaching: false,
+        debugDetaching: false,
         breakpoints: [] as string[],
       };
   const executeInDebugger = activeDebuggerSession.executeInDebugger;
@@ -733,6 +745,7 @@ const Chat: React.FC = () => {
   const debugSessionActive = activeDebuggerSession.debugSessionActive;
   const debuggerRequested = activeDebuggerSession.debuggerRequested;
   const debugAttaching = activeDebuggerSession.debugAttaching;
+  const debugDetaching = activeDebuggerSession.debugDetaching;
   const breakpoints = activeDebuggerSession.breakpoints;
   // The debugger publishes its selected trace row, while the regular chat owns
   // presentation of that row's exact model-facing conversation.
@@ -1065,6 +1078,7 @@ const Chat: React.FC = () => {
   // yet): the periodic list refresh must not wipe them, and detail fetches for
   // them would 404. Ids drop out as soon as the backend starts returning them.
   const localOnlyConversationIdsRef = useRef(new LocalOnlyConversationIds());
+  const unseededSplitTranscriptIdsRef = useRef<Set<string>>(new Set());
   const subscribeLocalOnlyConversations = useCallback(
     (listener: () => void) => localOnlyConversationIdsRef.current.subscribe(listener),
     [],
@@ -1648,8 +1662,17 @@ const Chat: React.FC = () => {
     setEditingMessage(null);
     setIsEditingTitle(false);
     setPendingFlowSwitch(null);
-    setError(null);
-    setErrorInfo(null);
+    if (preservedSwitchError && preservedSwitchError.targetConversationId === currentConversationId) {
+      setError(preservedSwitchError.message);
+      setErrorInfo(null);
+      setPreservedSwitchError(null);
+    } else {
+      setError(null);
+      setErrorInfo(null);
+      if (preservedSwitchError) {
+        setPreservedSwitchError(null);
+      }
+    }
     setLiveStats(null);
     setLiveActivity(EMPTY_LIVE_ACTIVITY);
     setLiveLanes(EMPTY_LIVE_LANES);
@@ -1783,13 +1806,16 @@ const Chat: React.FC = () => {
   // Details of the chat on screen, never those of the one shown before it.
   const viewedConversation = detailedConversation?.id === currentConversationId ? detailedConversation : null;
   const isDebugPaused =
-    activeDebuggerSession.isDebugPaused
-    || (
-      !!currentConversationId
-      && !runningConvs.has(currentConversationId)
-      && (
-        currentConversationSummary?.status === 'paused_debug'
-        || viewedConversation?.status === 'paused_debug'
+    !debugDetaching
+    && (
+      activeDebuggerSession.isDebugPaused
+      || (
+        !!currentConversationId
+        && !runningConvs.has(currentConversationId)
+        && (
+          currentConversationSummary?.status === 'paused_debug'
+          || viewedConversation?.status === 'paused_debug'
+        )
       )
     );
   const viewedFlowId = currentConversationSummary?.flowId || viewedConversation?.flowId || null;
@@ -3375,6 +3401,7 @@ const Chat: React.FC = () => {
           total: Math.max(0, conversationPaginationRef.current.total - 1),
         });
       }
+      unseededSplitTranscriptIdsRef.current.delete(conversationId);
       // No need to refetch here, optimistic update is sufficient
       // Selection is handled above
 
@@ -3383,18 +3410,24 @@ const Chat: React.FC = () => {
       const detail = err instanceof ChatApiError
         ? chatApiErrorMessage(err)
         : err instanceof Error ? err.message : '';
-      setError(
+      const deleteErrorMessage =
         t('chat.page.deleteFailed', { id: conversationId })
-          + (detail ? ` (${detail})` : ''),
-      );
+        + (detail ? ` (${detail})` : '');
+      setError(deleteErrorMessage);
+      setErrorInfo(null);
+      const changedSelection = previousSelectionId === conversationId && nextSelectionId !== previousSelectionId;
+      if (changedSelection || previousSelectionId !== currentConversationIdRef.current) {
+        setPreservedSwitchError({
+          targetConversationId: previousSelectionId,
+          message: deleteErrorMessage,
+        });
+      }
       // Revert optimistic UI update — including the shields, so the restored
       // conversation is fetchable/pollable again.
       pendingDeleteIdsRef.current.delete(conversationId);
       if (wasLocalOnly) localOnlyConversationIdsRef.current.add(conversationId);
       setConversationList(previousList);
       setCurrentConversationId(previousSelectionId);
-      // Optionally call fetchConversations() again to ensure sync despite error?
-      // await fetchConversations(previousSelectionId);
     }
   };
 
@@ -3444,6 +3477,7 @@ const Chat: React.FC = () => {
     try {
       const result = await chatService.deleteConversations(ids);
       log.info('Bulk delete succeeded', { requested: ids.length, ...result });
+      ids.forEach((id) => unseededSplitTranscriptIdsRef.current.delete(id));
       loadedServerConversationCountRef.current = Math.max(
         0,
         loadedServerConversationCountRef.current - loadedPersistedDeleted,
@@ -3458,7 +3492,16 @@ const Chat: React.FC = () => {
       });
     } catch (err) {
       log.error('Bulk delete failed', { err });
-      setError(t('chat.page.bulkDeleteFailed'));
+      const bulkDeleteErrorMessage = t('chat.page.bulkDeleteFailed');
+      setError(bulkDeleteErrorMessage);
+      setErrorInfo(null);
+      const changedSelection = Boolean(viewed && idSet.has(viewed) && previousSelectionId !== null);
+      if (changedSelection || previousSelectionId !== currentConversationIdRef.current) {
+        setPreservedSwitchError({
+          targetConversationId: previousSelectionId,
+          message: bulkDeleteErrorMessage,
+        });
+      }
       // Revert the optimistic update and shields, then re-sync from the server.
       ids.forEach((id) => pendingDeleteIdsRef.current.delete(id));
       localOnlyIds.forEach((id) => localOnlyConversationIdsRef.current.add(id));
@@ -3915,6 +3958,7 @@ const Chat: React.FC = () => {
         isDebugPaused: true,
         debugSessionActive: true,
         debugAttaching: false,
+        debugDetaching: false,
         breakpoints: nextDebugState.breakpoints ?? current.breakpoints,
       }));
       if (!isViewed) {
@@ -3960,6 +4004,7 @@ const Chat: React.FC = () => {
         debuggerRequested: keepArmed,
         executeInDebugger: keepArmed,
         debugAttaching: false,
+        debugDetaching: false,
         isDebugPaused: false,
         debugState: null,
         debugSessionActive: false,
@@ -4104,26 +4149,43 @@ const Chat: React.FC = () => {
   // (The 1s elapsed/"stuck" tick lives inside LiveRunIndicator — keeping it
   // here re-rendered every message bubble once per second during a run.)
 
-  // A Quick Chat's setup lives in the chat itself, so a split one is saved with a
-  // copy of it before its first message is sent.
-  const saveSplitQuickChat = async (conversation: Conversation) => {
+  const saveSplitConversation = async (
+    conversation: Conversation,
+    onServerCreated: () => void,
+  ) => {
+    const isPersonaConversation = Boolean(conversation.personaId);
     const created = await chatService.createConversation({
       id: conversation.id,
       title: conversation.title,
-      flowId: conversation.flowId,
+      flowId: isPersonaConversation ? null : conversation.flowId,
+      ...(conversation.personaId ? { personaTargetId: conversation.personaId } : {}),
+      ...(conversation.personaId && conversation.personaBehaviorSlotKey
+        ? { personaBehaviorSlotKey: conversation.personaBehaviorSlotKey }
+        : {}),
       createdAt: conversation.createdAt,
       updatedAt: conversation.updatedAt,
     });
-    const { quickChatModelId, modelOverrides } = conversation;
-    if (quickChatModelId && (quickChatModelId !== created.quickChatModelId
-      || JSON.stringify(modelOverrides ?? null) !== JSON.stringify(created.modelOverrides ?? null))) {
-      await chatService.updateConversationQuickChatConfig(conversation.id, {
-        quickChatModelId, modelOverrides: modelOverrides ?? null,
-      });
+    onServerCreated();
+    if (isQuickChatFlowId(conversation.flowId)) {
+      const { quickChatModelId, modelOverrides } = conversation;
+      if (
+        quickChatModelId
+        && (
+          quickChatModelId !== created?.quickChatModelId
+          || JSON.stringify(modelOverrides ?? null) !== JSON.stringify(created?.modelOverrides ?? null)
+        )
+      ) {
+        await chatService.updateConversationQuickChatConfig(conversation.id, {
+          quickChatModelId,
+          modelOverrides: modelOverrides ?? null,
+        });
+      }
+      if (created?.flowId) {
+        const { flowId } = created;
+        setDetailedConversation((prev) => (prev?.id === created.id ? { ...prev, flowId } : prev));
+        setConversationList((prev) => prev.map((item) => (item.id === created.id ? { ...item, flowId } : item)));
+      }
     }
-    const { flowId } = created;
-    setDetailedConversation((prev) => prev?.id === created.id ? { ...prev, flowId } : prev);
-    setConversationList((prev) => prev.map((item) => item.id === created.id ? { ...item, flowId } : item));
   };
 
   // Send conversation to chat completions API
@@ -4167,7 +4229,8 @@ const Chat: React.FC = () => {
     // the inherited transcript once.
     const appendOnly = Boolean(
       options?.appendMessage
-      && !localOnlyConversationIdsRef.current.has(conversation.id),
+      && !localOnlyConversationIdsRef.current.has(conversation.id)
+      && !unseededSplitTranscriptIdsRef.current.has(conversation.id),
     );
 
     const request = runRequestsRef.current.begin(conversation.id);
@@ -4196,9 +4259,14 @@ const Chat: React.FC = () => {
     }
 
     let success = false; // Track if API call itself succeeded
+    let persistedSplitOnServer = false;
 
     try {
-      if (wasLocalOnly && isQuickChatFlowId(conversation.flowId)) await saveSplitQuickChat(conversation);
+      if (wasLocalOnly) {
+        await saveSplitConversation(conversation, () => {
+          persistedSplitOnServer = true;
+        });
+      }
       // Resolve the model string sent to /v1/chat/completions.
       // Quick-Chats (issue #61) carry an in-memory flow SNAPSHOT on the
       // conversation state and their flowId (quickchat-<id>) is NOT in the flows
@@ -4351,6 +4419,7 @@ const Chat: React.FC = () => {
 
       log.debug('Chat completion initial response received', { completionId: completion.id });
       success = true; // API call itself succeeded
+      unseededSplitTranscriptIdsRef.current.delete(conversation.id);
 
       // --- Normalize completion data for the shared response handler ---
       const responseData: ChatApiResponse = {
@@ -4384,6 +4453,9 @@ const Chat: React.FC = () => {
         log.info('Chat completion cancelled by user', { conversationId: conversation.id });
         emitBigTutorialEvent({ type: 'chat-run-status', conversationId: conversation.id, status: 'error' });
         success = false;
+        if (wasLocalOnly && !persistedSplitOnServer) {
+          localOnlyConversationIdsRef.current.add(conversation.id);
+        }
         markConvRunning(conversation.id, false);
         markConversationStopped(conversation.id, true);
         // Only tear down the live view if it still belongs to this run — the
@@ -4442,7 +4514,9 @@ const Chat: React.FC = () => {
       }
       // The send failed — if the conversation was client-only (unsent split),
       // re-shield it so the list poll doesn't wipe it before a retry.
-      if (wasLocalOnly) localOnlyConversationIdsRef.current.add(conversation.id);
+      if (wasLocalOnly && !persistedSplitOnServer) {
+        localOnlyConversationIdsRef.current.add(conversation.id);
+      }
 
     } finally {
       // Don't set isLoading false here if polling might still be needed
@@ -4891,6 +4965,7 @@ const Chat: React.FC = () => {
     // Client-only until the first message is sent: shields it from list
     // refreshes and skips the (would-404) detail fetch.
     localOnlyConversationIdsRef.current.add(newId);
+    unseededSplitTranscriptIdsRef.current.add(newId);
     setConversationList(prevList => [newSummary, ...prevList].sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt)));
     setCurrentConversationId(newId); // Select the new split conversation
     // The useEffect for currentConversationId will fetch details, but we can set it directly
@@ -5141,6 +5216,7 @@ const Chat: React.FC = () => {
     updateConversationDebugger(conversationId, {
       debuggerRequested: false,
       debugAttaching: false,
+      debugDetaching: false,
       executeInDebugger: false,
       isDebugPaused: false,
       debugState: null,
@@ -5223,6 +5299,7 @@ const Chat: React.FC = () => {
     updateConversationDebugger(conversationId, {
       debuggerRequested: true,
       executeInDebugger: true,
+      debugDetaching: false,
     });
     const running =
       (isLoading && loadingConversationId === conversationId) ||
@@ -5317,6 +5394,7 @@ const Chat: React.FC = () => {
     updateConversationDebugger(conversationId, {
       debuggerRequested: false,
       debugAttaching: false,
+      debugDetaching: false,
       executeInDebugger: false,
       isDebugPaused: false,
       debugState: null,
@@ -5416,65 +5494,120 @@ const Chat: React.FC = () => {
     updateConversationDebugger(conversationId, (current) => ({
       debuggerRequested: false,
       debugAttaching: false,
+      debugDetaching: true,
       executeInDebugger: false,
       isDebugPaused: false,
       debugState: null,
       debugSessionActive: false,
       breakpoints: current.breakpoints,
     }));
-    let pausedOnServer = false;
     try {
-      ({ paused: pausedOnServer } = await chatService.detachDebugger(conversationId));
-      updateConversationDebugger(conversationId, { breakpoints: [] });
-    } catch (err) {
-      log.error('Failed to detach the debugger', { conversationId, err });
-    }
-    if (!wasPaused && !pausedOnServer) return;
-    const request = runRequestsRef.current.begin(conversationId);
-    markConvRunning(conversationId, true);
-    patchConversationStatus(conversationId, 'running');
-    setDetailedConversation((prev) => (
-      prev?.id === conversationId && prev.status === 'paused_debug'
-        ? { ...prev, status: 'running' }
-        : prev
-    ));
-    if (currentConversationIdRef.current === conversationId) {
-      setIsLoading(true);
-      setLoadingConversationId(conversationId);
-      loadingConversationIdRef.current = conversationId;
-      await openEventStream(conversationId);
-    }
-    try {
-      const data = await chatService.debugContinue(conversationId);
-      handleApiResponse(data, request);
-    } catch (err) {
-      if (loadingConversationIdRef.current === conversationId) {
-        setIsLoading(false);
+      let pausedOnServer = false;
+      try {
+        ({ paused: pausedOnServer } = await chatService.detachDebugger(conversationId));
+        updateConversationDebugger(conversationId, { breakpoints: [] });
+      } catch (err) {
+        log.error('Failed to detach the debugger', { conversationId, err });
       }
-      markConvRunning(conversationId, false);
-      if (err instanceof ChatApiError && err.status === 409) return;
-      log.error('Failed to resume run while detaching the debugger', { conversationId, err });
+      if (!wasPaused && !pausedOnServer) {
+        if (
+          currentConversationSummary?.status === 'paused_debug'
+          || viewedConversation?.status === 'paused_debug'
+        ) {
+          patchConversationStatus(conversationId, undefined);
+          setDetailedConversation((prev) => (
+            prev?.id === conversationId && prev.status === 'paused_debug'
+              ? { ...prev, status: undefined }
+              : prev
+          ));
+          void fetchDetailedConversation(conversationId);
+        }
+        return;
+      }
+      const request = runRequestsRef.current.begin(conversationId);
+      markConvRunning(conversationId, true);
+      patchConversationStatus(conversationId, 'running');
+      setDetailedConversation((prev) => (
+        prev?.id === conversationId && prev.status === 'paused_debug'
+          ? { ...prev, status: 'running' }
+          : prev
+      ));
       if (currentConversationIdRef.current === conversationId) {
-        setError(err instanceof Error ? err.message : t('chat.page.debugContinueFailed'));
+        setIsLoading(true);
+        setLoadingConversationId(conversationId);
+        loadingConversationIdRef.current = conversationId;
+        await openEventStream(conversationId);
       }
+      try {
+        const data = await chatService.debugContinue(conversationId);
+        handleApiResponse(data, request);
+      } catch (err) {
+        if (loadingConversationIdRef.current === conversationId) {
+          setIsLoading(false);
+        }
+        markConvRunning(conversationId, false);
+        if (err instanceof ChatApiError && err.status === 409) {
+          void fetchDetailedConversation(conversationId);
+          return;
+        }
+        log.error('Failed to resume run while detaching the debugger', { conversationId, err });
+        if (currentConversationIdRef.current === conversationId) {
+          setError(err instanceof Error ? err.message : t('chat.page.debugContinueFailed'));
+        }
+      }
+    } finally {
+      updateConversationDebugger(conversationId, { debugDetaching: false });
     }
-  }, [currentConversationId, isDebugPaused, openEventStream, handleApiResponse, markConvRunning, patchConversationStatus, t, updateConversationDebugger]);
+  }, [
+    currentConversationId,
+    currentConversationSummary?.status,
+    viewedConversation?.status,
+    isDebugPaused,
+    openEventStream,
+    handleApiResponse,
+    fetchDetailedConversation,
+    markConvRunning,
+    patchConversationStatus,
+    t,
+    updateConversationDebugger,
+  ]);
 
   useEffect(() => {
     handleDebugCloseRef.current = handleDebugClose;
   }, [handleDebugClose]);
 
   useEffect(() => {
-    if (!currentConversationId) return;
-    if (debugState) return;
-    if (!isDebugPaused) return;
+    if (!currentConversationId || debugState || debugDetaching || !isDebugPaused) return;
     const targetConversationId = currentConversationId;
     let cancelled = false;
     void (async () => {
       try {
         const data = await chatService.getDebugState(targetConversationId);
-        if (cancelled || !data?.debugState) return;
+        if (
+          cancelled
+          || debuggerSessionsRef.current[targetConversationId]?.debugDetaching
+          || !data?.debugState
+        ) {
+          return;
+        }
         const hydratedDebugState = data.debugState as DebuggerStateView;
+        const authoritativeStatus = (data.status || hydratedDebugState.status) as ConversationListItem['status'];
+        if (authoritativeStatus !== 'paused_debug') {
+          updateConversationDebugger(targetConversationId, {
+            isDebugPaused: false,
+            debugState: null,
+            debugSessionActive: false,
+            debugAttaching: false,
+          });
+          if (authoritativeStatus) {
+            patchConversationStatus(targetConversationId, authoritativeStatus);
+            setDetailedConversation((prev) => (
+              prev?.id === targetConversationId ? { ...prev, status: authoritativeStatus } : prev
+            ));
+            markConvRunning(targetConversationId, authoritativeStatus === 'running');
+          }
+          return;
+        }
         updateConversationDebugger(targetConversationId, {
           debugState: hydratedDebugState,
           debugSessionActive: true,
@@ -5490,7 +5623,10 @@ const Chat: React.FC = () => {
   }, [
     currentConversationId,
     debugState,
+    debugDetaching,
     isDebugPaused,
+    markConvRunning,
+    patchConversationStatus,
     updateConversationDebugger,
   ]);
 
