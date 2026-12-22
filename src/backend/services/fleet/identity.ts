@@ -11,7 +11,7 @@ import { byAddressKind, isLoopbackHost, isPrivateNetworkHost } from './addressKi
 import { advertisedAddresses, advertisedPower } from './advertised';
 import { FleetError, isFleetError } from './errors';
 import { base32, canonicalJson, fromBase64Url, sha256 } from './encoding';
-import { openFleetSecret, sealFleetSecret } from './sealing';
+import { FleetKeysWaitingError, openFleetSecret, sealFleetSecret } from './sealing';
 import { fleetFile, inFleetQueue, readFleetFile, writeFleetFile, writePrivateFile } from './store';
 import { FINGERPRINT_WORDS } from './words';
 
@@ -135,6 +135,7 @@ async function openIdentity(file: string, machine: MachineFile): Promise<LoadedI
   try {
     der = await openFleetSecret(machine.privateKey);
   } catch (error) {
+    if (error instanceof FleetKeysWaitingError) throw error;
     throw FleetError.of('INTERNAL', 'This machine\'s fleet key cannot be opened here.', {
       detail: isFleetError(error) ? error.problem.message : String(error),
       action: `This happens when the data folder came from another computer. Move ${MACHINE_FILE} out of the fleet folder to give this FLUJO a new fleet identity, then link your machines again.`,

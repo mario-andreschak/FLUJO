@@ -113,9 +113,104 @@ Code lives in `src/backend/services/fleet/`; shared shapes in
   sealed (`sealing.ts`) with, in this order: the operator secret file
   (`FLUJO_ENCRYPTION_SECRET_FILE`), `FLUJO_FLEET_SEAL_SECRET` (which Fleet
   gives every cloud machine it makes), or the install's system key
-  (`utils/encryption/systemKey.ts`). FLUJO never keeps a generated key beside
-  its data, so a container started without any of them cannot hold a fleet
-  key, and its card answers with the problem that says how to give it one.
+  (`utils/encryption/systemKey.ts`: Windows data protection, the macOS
+  Keychain or the Linux Secret Service). Values sealed this way start with
+  `fleet-seal:v1`.
+
+### Secrets on a computer without a key store (#1936, #1937)
+
+A Linux server or desktop without a Secret Service, WSL, a plain container
+and GitHub's Linux runner have none of the three. There Fleet keeps its keys
+with basic protection: a random fleet key in `<data>/fleet/seal-key.json`
+(private file, with a `.bak` copy), sealed with FLUJO's published
+compatibility password (the one in `src/utils/encryption/README.md`). Values
+sealed with the fleet key start with `fleet-seal:key-file:v1`. Everything in
+Fleet works: the identity, invites, links, cloud accounts, tunnel tokens and
+the cloud machines it makes. The same happens when this computer has a key
+store that did not answer before this data folder had a system key (a keyring
+that is locked at first use).
+
+Basic protection means anyone who copies the data folder can read Fleet's
+keys: this FLUJO's identity, the cloud provider keys and the secrets of the
+cloud machines it made. A workspace password does not cover them, because
+Fleet's keys belong to the install, not to a workspace, and are needed while
+no workspace is unlocked.
+
+- **Said plainly, never blocking.** `GET /api/fleet` answers `secrets`
+  (`FleetSecretsView`: `protection` is `operator-file`, `environment`,
+  `system-key` or `basic`; with `basic`, `keyStore` is `none` or
+  `not-answering`). With `basic` the page shows "Fleet’s keys have basic
+  protection on this computer" in the person's language: who can read the
+  keys, that a workspace password does not cover them, that Fleet works as
+  usual, and either how a key store takes them over (`none`) or to unlock the
+  keyring (`not-answering`).
+- **Moves by itself, once FLUJO notices a stronger protection.** Every 30
+  seconds (the fleet runtime) and on every page load, a fleet key with basic
+  protection is sealed again with the strongest protection available. The
+  fleet key itself stays the same, so nothing else is sealed again. The `.bak`
+  copy is replaced first, so once the main file has moved no copy with basic
+  protection is left; copies of the fleet key that an interrupted write left
+  (`seal-key.json.new.*`, unfinished `*.tmp.*` files older than ten
+  minutes) are removed. A move that fails is tried again a minute later. New
+  secrets use the stronger protection directly (`fleet-seal:v1`). How soon a
+  key store is noticed:
+  - a keyring that was locked: within about two minutes of unlocking it (the
+    system key waits up to a minute between tries, the move up to a minute);
+  - a keyring that appears on a computer that had none: within about five
+    and a half minutes, because FLUJO looks for a key store again every five
+    minutes (`systemKeyStore.ts`). On Linux this needs
+    `DBUS_SESSION_BUS_ADDRESS` in FLUJO's own environment, so a FLUJO started
+    outside a desktop session notices a keyring only after a restart;
+  - an operator secret file or `FLUJO_FLEET_SEAL_SECRET`: at the next start
+    with it, because environment variables are read when FLUJO starts.
+- **Never weaker than what is there.** Fleet waits instead of using basic
+  protection whenever the protection it depends on does not answer, and says
+  so with its own problem code, in the person's language:
+  - `KEY_STORE_LOCKED` (503): this data folder set up a system key and the
+    store does not hand it over (a locked keyring), also when
+    `keys/system-key.json` is damaged, which still means a key existed. The
+    advice: unlock the keyring, or unlock FLUJO with the recovery key
+    (Settings → Encryption).
+  - `KEY_SECRET_MISSING` (503): `FLUJO_ENCRYPTION_SECRET_FILE` is set and
+    cannot be read, or the fleet key was moved to the operator secret file or
+    to `FLUJO_FLEET_SEAL_SECRET` and FLUJO was started without it. The advice:
+    start FLUJO again with the same secret. Values sealed straight with that
+    protection open again with it.
+  Both are `FleetKeysWaitingError`; this machine's identity passes them on
+  instead of advising to move `machine.json` away. With the identity already
+  open the page opens with the warning and "Try again". With the identity not
+  yet open the page cannot show the fleet, so it says "FLUJO couldn’t load
+  your fleet." with the same advice and "Try again".
+- **Known limit: a copy taken earlier stays readable.** The fleet key is never
+  replaced, so a copy of the data folder taken while it had basic protection
+  still opens this FLUJO's identity, the cloud provider keys and the cloud
+  machines' secrets after the move. To retire that copy, give this FLUJO a new
+  fleet identity (move `fleet/machine.json`, `fleet/seal-key.json` and their
+  `.bak` files away while FLUJO is stopped, then link the machines again) and
+  replace the cloud provider keys at the provider, then link the accounts
+  again. The workspace key has the same limit
+  (`src/utils/encryption/README.md`).
+- **Same choice as comparable tools.** Chromium and Electron's `safeStorage`
+  use a hard-coded password (`basic_text`) when Linux has no keyring and tell
+  apps to check for it; VS Code offers that weaker store with a warning;
+  Tailscale keeps its machine key in a private state file unless a TPM can seal
+  it. FLUJO's saved credentials on such a computer use the same published
+  password unless the workspace has a password, so Fleet follows it and says
+  so.
+
+The tests: `__tests__/fleet/fleetWithoutKeyStore.test.ts` (no store, restart,
+a keyring that appears later, a keyring that does not answer, a move that
+failed, leftover copies, the unchanged key-store path, a damaged system key
+record, keys moved to a secret FLUJO was started without, an unreadable
+operator file), `__tests__/fleet/fleetRuntimeKeyProtection.test.ts` (the
+30-second check), the "a computer without a key store" cases in
+`__tests__/frontend/components/Fleet/FleetPage.test.tsx`, and the container
+smoke check (`scripts/smoke-container-image.mjs`), which also starts the image
+without a sealing secret, the way a plain `docker run` or `docker compose`
+user does, and needs its Fleet page to open with basic protection.
+
+### Machine cards
+
 - `machineId` = `m_` + the first 26 characters of the base32 SHA-256 of the
   raw public key. It never changes for an install.
 - The **machine card** (`FleetMachineCard`) is the public description: id,
@@ -901,7 +996,7 @@ not on this computer, with how to install it.
 | Module (`src/backend/services/fleet/`) | What | Issue |
 |---|---|---|
 | `errors.ts` | `FleetError`, `fleetProblem`, `problemFrom` | all |
-| `sealing.ts` | `sealFleetSecret`, `openFleetSecret` (machine key, accounts, copied logins) | all |
+| `sealing.ts` | `sealFleetSecret`, `openFleetSecret` (machine key, accounts, copied logins), `fleetSecretsView`, `protectFleetKey` (basic protection without a key store, moved to a key store by itself) | all, #1936 |
 | `events.ts` | live fleet events for the page | all |
 | `reachReports.ts` | what the activity list says about reaching a linked machine: away once, back once | #1947 |
 | `relayPauses.ts` | relays left out of status reads for a machine that is away, and when that ends | #1947 |

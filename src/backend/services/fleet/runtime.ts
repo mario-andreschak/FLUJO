@@ -16,6 +16,7 @@ import { acceptUnlinkNotice } from './links';
 import { readActiveLink, readAllLinks } from './linkStore';
 import { pullingFetch } from './pull';
 import { startReach, stopReach } from './reach';
+import { protectFleetKey } from './sealing';
 import { verifyFleetRequest } from './signing';
 import { parseRpcRequest, RPC_PATH, type FleetRpcEnvelope } from './wire';
 
@@ -23,8 +24,9 @@ const log = createLogger('backend/services/fleet/runtime');
 
 /**
  * Fleet work that runs while FLUJO runs: the join invite a cloud machine was started with, the reverse inboxes
- * this machine keeps open on peers that cannot call it, and introducing and naming linked machines. Started once per
- * process from instrumentation; starting it again does nothing.
+ * this machine keeps open on peers that cannot call it, introducing and naming linked machines, and giving Fleet's
+ * keys stronger protection once a key store appears. Started once per process from instrumentation; starting it again
+ * does nothing.
  */
 
 const RECHECK_MS = 30_000;
@@ -148,9 +150,13 @@ export async function startFleetRuntime(): Promise<void> {
     state.activityChecked.set(machineId, now);
     reconsiderSoon();
   }));
-  state.timer = setInterval(reconsiderSoon, RECHECK_MS);
+  const tick = () => {
+    reconsiderSoon();
+    void protectFleetKey().catch(error => log.warn('Could not check how Fleet\'s keys are protected', error));
+  };
+  state.timer = setInterval(tick, RECHECK_MS);
   state.timer.unref?.();
-  reconsiderSoon();
+  tick();
   void startReach().catch(error => log.warn('Could not start what lets other FLUJOs reach this one', error));
   startIntroductions();
 }

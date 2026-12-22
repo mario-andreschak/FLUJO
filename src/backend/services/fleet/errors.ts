@@ -37,6 +37,8 @@ const STATUS: Record<FleetErrorCode, number> = {
   ROUTE_MISMATCH: 502,
   PROGRAM_MISSING: 424,
   IMAGE_NOT_PUBLISHED: 424,
+  KEY_STORE_LOCKED: 503,
+  KEY_SECRET_MISSING: 503,
 };
 
 export function fleetProblem(

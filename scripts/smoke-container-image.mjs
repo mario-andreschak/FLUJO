@@ -5,9 +5,11 @@
 // signed fleet card (GET /api/fleet/protocol/card, what another machine reads before linking). Then
 // scripts/container-smoke/inside.mjs runs, inside the container, a first chat and the voice-app
 // check (Claude subscription model through the bundled Claude Code and one MCP tool, held to fixed
-// limits) against local stand-ins. Finally the container is killed and started
-// again, and every finished turn must still be there. No account, key or outside service is used
-// beyond the registry the image was built from.
+// limits) against local stand-ins. Then the container is killed and started
+// again, and every finished turn must still be there. Finally a second container starts the way a
+// plain `docker run` or `docker compose` user starts it (no sealing secret, no key store): its
+// Fleet must work and say that its keys have basic protection. No account, key or outside service
+// is used beyond the registry the image was built from.
 //
 // Usage: node scripts/smoke-container-image.mjs --image <image id or reference> [--report <file>] [--keep]
 import { spawn } from 'node:child_process';
@@ -157,11 +159,34 @@ export function fleetCardProblem(body) {
 }
 
 /**
- * The sealing secret Fleet gives every cloud machine it makes (docs/features/fleet.md). The image keeps no key
- * beside its data, so without it (or a system key or FLUJO_ENCRYPTION_SECRET_FILE) it cannot hold a fleet key.
+ * The sealing secret Fleet gives every cloud machine it makes (docs/features/fleet.md), so the smoke check runs the
+ * image the way Fleet starts it. Without it (or a system key or FLUJO_ENCRYPTION_SECRET_FILE) the image keeps its
+ * fleet key with basic protection and its Fleet page says so.
  */
 export function fleetSealEnv() {
   return ['--env', `FLUJO_FLEET_SEAL_SECRET=${randomBytes(32).toString('base64url')}`];
+}
+
+/** Reads, inside a container, the fleet card and the Fleet overview the way the page reads them. */
+const READ_FLEET = `Promise.all(['/api/fleet/protocol/card', '/api/fleet'].map((route) => fetch('http://127.0.0.1:4200' + route)
+  .then(async (response) => ({ status: response.status, body: await response.json().catch(() => null) }))))
+  .then(([card, overview]) => console.log(JSON.stringify({ card, overview })), (error) => console.log(JSON.stringify({ error: String(error) })));`;
+
+/**
+ * Why a container started without a sealing secret or key store does not run Fleet the way #1936 and #1937 need, or
+ * null when it does: it hands out a signed card, its Fleet overview opens, and it says its keys have basic protection.
+ */
+export function plainFleetProblem(answer) {
+  if (!answer || answer.error) return `Fleet could not be read inside the container (${answer?.error ?? 'no answer'})`;
+  const { card, overview } = answer;
+  if (card?.status !== 200) return `its fleet card answered ${card?.status} ${JSON.stringify(card?.body ?? null).slice(0, 500)}`;
+  const cardProblem = fleetCardProblem(card.body);
+  if (cardProblem) return `its fleet card is wrong: ${cardProblem}`;
+  if (overview?.status !== 200) return `its Fleet page cannot open: it answered ${overview?.status} ${JSON.stringify(overview?.body ?? null).slice(0, 500)}`;
+  if (overview.body?.thisMachine?.machineId !== card.body.card.machineId) return 'its Fleet page shows another machine than its card';
+  const secrets = overview.body?.secrets;
+  if (secrets?.protection !== 'basic' || secrets.problem) return `its Fleet page does not say that its keys have basic protection (${JSON.stringify(secrets ?? null)})`;
+  return null;
 }
 
 /** The image hands out the signed fleet card another machine reads before it links. */
@@ -264,6 +289,23 @@ export async function main(argv = process.argv.slice(2)) {
       if (!parsed?.ok) throw new Error(`${parsed?.error ?? `verify exited with ${result.code}: ${result.stderr.slice(-2000)}`}\n${await logs()}`);
       report.phases.verify = parsed;
       return { healthyAfterMs, checks: parsed.checks };
+    });
+    await check('A plain container without a sealing secret runs Fleet and says its keys have basic protection', async () => {
+      const plain = `${name}-plain`;
+      const plainLogs = async () => (await docker(['logs', '--tail', '150', plain])).stdout.slice(-12_000);
+      try {
+        await dockerOk(['run', '--detach', '--name', plain, '--label', `${LABEL}=1`, '--cpus', MACHINE.cpus, '--memory', MACHINE.memory,
+          '--env', 'DISABLE_AUTOUPDATER=1', report.imageId]);
+        const healthyAfterMs = await waitHealthy(plain, plainLogs);
+        const result = await docker(['exec', plain, 'node', '-e', READ_FLEET], { timeoutMs: 60_000 });
+        let answer = null;
+        try { answer = JSON.parse(result.stdout.trim().split('\n').at(-1) ?? ''); } catch { answer = { error: result.stderr.slice(-2000) || result.stdout.slice(-2000) }; }
+        const problem = plainFleetProblem(answer);
+        if (problem) throw new Error(`A container started without FLUJO_FLEET_SEAL_SECRET: ${problem}.\n${await plainLogs()}`);
+        return { healthyAfterMs, secrets: answer.overview.body.secrets };
+      } finally {
+        await docker(['rm', '--force', plain]);
+      }
     });
     report.result = 'passed';
   } catch (error) {
