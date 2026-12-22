@@ -49,8 +49,11 @@ const sealSecret = randomBytes(32).toString('base64url');
 
 const results = [];
 const notes = [];
-/** Text from the FLUJOs as one printed line: line breaks and control characters cannot fake another check's line. */
-const oneLine = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ');
+/**
+ * Text from the FLUJOs as one printed line: JSON escapes line breaks and control characters (they show as \n, \u001b
+ * and so on), and the few it keeps as they are become spaces, so an answer can never fake another check's line.
+ */
+const oneLine = (text) => JSON.stringify(String(text).replace(/[\u007f-\u009f\u2028\u2029]/g, ' ')).slice(1, -1);
 function check(name, ok, detail = '') {
   results.push({ name, ok: Boolean(ok), detail });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${oneLine(name)}${detail ? `  (${oneLine(detail)})` : ''}`);
