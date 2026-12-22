@@ -7,7 +7,10 @@ runs its own tool loop (Claude subscription, Codex, Antigravity), a fallback pol
 or a flow. FLUJO used to refuse tools for the subscription adapters
 (`tools_not_supported_for_this_model`) and to ignore them for flows, and the model
 card warned that tool calls were unsupported (#1975). A new adapter or a new way to
-reach a model needs a row in the every-adapter test; a missing row fails it.
+reach a model needs a row in the every-adapter test; a missing row fails it. A row
+that does not work yet is listed in `KNOWN_FAILING` with the issue that fixes it, and
+runs as a test that must fail: it never passes without a real round trip, and the
+test reports when the fix lands so the row leaves the list.
 
 Enforced by:
 - `__tests__/model/clientToolsEveryAdapter.test.ts`

@@ -73,6 +73,12 @@ export function mediaPartFromToolItem(item: ContentItem): ModelMediaPart | undef
   };
 }
 
+/** A media part as a tool result item, the way a model's own tool loop takes pictures, sound and video. */
+export function toolItemFromMediaPart(part: ModelMediaPart): ContentItem | undefined {
+  if (!part.data || part.type === 'file') return undefined;
+  return { type: part.type, data: part.data, mimeType: part.mimeType ?? `${part.type}/*` } as ContentItem;
+}
+
 /** MIME of a media content item, direct or embedded. */
 export function toolMediaMime(item: ContentItem): string | undefined {
   const loose = item as LooseItem;

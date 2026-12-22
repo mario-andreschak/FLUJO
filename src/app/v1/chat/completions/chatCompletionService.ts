@@ -41,7 +41,7 @@ import type { ExternalChatTurn } from './externalChatContinuity';
 import { fleetAgentMark, fleetAgentStatus, fleetAgentStep, fleetApprovalCalls, type FleetAgentRun } from '@/app/v1/agentRuns/fleetRun';
 import { holdTurnTrace, traceSpan } from '@/backend/execution/flow/turnTrace';
 import { holdRunStop, stopWaitingRun } from '@/app/v1/agentRuns/runStops';
-import { answerAtCallerTools, deliverToWaitingRun, offerToRun, textStreamedBefore } from '@/app/v1/agentRuns/callerToolRuns';
+import { answerAtCallerTools, offerToRun, textStreamedBefore, waitingRunFor } from '@/app/v1/agentRuns/callerToolRuns';
 
 const log = createLogger('app/v1/chat/completions/chatCompletionService');
 
@@ -720,18 +720,26 @@ async function processAdmittedChatCompletion(
     return processDirectModelCompletion(data, fleet ? fleetAgentMark(fleet) : undefined);
   }
 
-  // The app's results for calls a run here waits for: that run goes on (#1975).
-  const waiting = options.callerTools ? deliverToWaitingRun(data.messages) : undefined;
-  if (waiting) {
-    return data.stream === true
-      ? createStreamingResponse(data.model, waiting.conversationId, undefined, waiting.fromSeq, undefined, undefined, externalTurn, fleet,
-        () => { void stopWaitingRun(waiting.conversationId); }, { callerTools: true })
-      : answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq: waiting.fromSeq, fleet });
-  }
-
   // A burst of requests waits for a free run and stream instead of being
   // refused at once; the wait ends with the usual retryable refusal.
   const wait = { deadline: Date.now() + chatAdmissionWaitMs(), signal: callerSignal };
+
+  // The app's results for calls a run here waits for: that run goes on (#1975). Its stream place is taken first,
+  // so a refusal leaves the results unused and the app's retry still continues the same run.
+  const waiting = options.callerTools ? waitingRunFor(data.messages) : undefined;
+  if (waiting) {
+    const streamAdmission = data.stream === true ? await reserveCompletionStreamWhenAvailable(waiting.conversationId, wait) : undefined;
+    if (data.stream === true && !streamAdmission) return completionStreamCapacityResponse();
+    const fromSeq = waiting.deliver();
+    if (fromSeq === undefined) {
+      streamAdmission?.release();
+    } else {
+      return streamAdmission
+        ? createStreamingResponse(data.model, waiting.conversationId, undefined, fromSeq, streamAdmission, undefined, externalTurn, fleet,
+          () => { void stopWaitingRun(waiting.conversationId); }, { callerTools: true })
+        : answerAtCallerTools({ conversationId: waiting.conversationId, model: data.model, fromSeq, fleet });
+    }
+  }
   const admissionInput = (id: string | undefined) => ({ modelName: data.model, messages: data.messages,
     mcpAppContexts: data.mcpAppContexts, mcpSkillSelections: data.mcpSkillSelections,
     processNodeId: data.processNodeId, conversationId: id });

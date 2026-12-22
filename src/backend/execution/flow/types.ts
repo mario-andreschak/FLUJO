@@ -1774,6 +1774,8 @@ export interface ProcessNodePrepResult extends BasePrepResult {
     mcpNodesForDispatch?: MCPNodeReference[];
     modelDisplayName?: string;
     availableTools?: ToolDefinition[];
+    /** The step's model makes pictures or videos and was offered none of the tools the step has (mediaModelSteps.ts). */
+    toolsLeftOut?: true;
     mcpContext?: MCPContext;
     messages: FlujoChatMessage[]; // Use timestamped type
     /** The scoped view actually sent to the model when `inputMode` is not

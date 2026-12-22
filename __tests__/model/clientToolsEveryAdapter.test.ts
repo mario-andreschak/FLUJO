@@ -6,8 +6,13 @@
  *
  * Request/response providers run their real SDK against a local stand-in that
  * speaks that provider's wire format. Models that run their own tool loop
- * (Claude, Codex, Antigravity) get the relay; their own tests drive the relay
- * through each runtime.
+ * (Claude, Codex, Antigravity) get the relay here; their own tests drive the
+ * relay through each runtime. A Fleet model runs the real FleetAdapter against
+ * a stand-in for the machine that answers it.
+ *
+ * KNOWN_FAILING rows show what does not work yet: each fails today and is
+ * owned by the issue named next to it. When its fix lands the row passes, the
+ * test reports that, and the row leaves KNOWN_FAILING.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -44,6 +49,18 @@ jest.mock('@/utils/storage/backend', () => ({
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in mockStore ? mockStore[key] : fallback)),
 }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: jest.fn(async () => []) } }));
+const mockFleet = { origin: '' };
+jest.mock('@/backend/services/fleet/localOrigin', () => ({
+  ...jest.requireActual('@/backend/services/fleet/localOrigin'),
+  localOrigin: () => mockFleet.origin,
+}));
+jest.mock('@/backend/services/fleet/links', () => ({
+  ...jest.requireActual('@/backend/services/fleet/links'),
+  getLink: jest.fn(async (machineId: string) => ({
+    machineId, localName: 'Stand-in machine', scopesGranted: [], scopesHeld: ['models'], pairedAt: '',
+    card: { protocol: 1, machineId, publicKey: 'k', name: 'stand-in', kind: 'fly', flujoVersion: '3.52.0', platform: 'linux', addresses: [], issuedAt: '' },
+  })),
+}));
 jest.mock('@/backend/services/model/encryption', () => ({
   encryptApiKey: jest.fn(async (key: string) => `encrypted:${key}`),
   decryptApiKey: jest.fn(async (key: string) => key),
@@ -90,8 +107,42 @@ const sendChunks = (response: ServerResponse, choices: Array<Record<string, unkn
   response.end('data: [DONE]\n\n');
 };
 
+const FLEET_MACHINE = 'm_abcdefghijklmnopqrstuvwxyz';
+
+/**
+ * The machine a Fleet model runs on, as FLUJO answers there on /v1/responses: it calls a tool its caller
+ * offered, then answers with the result. On /v1/chat/completions it answers as it ran with its own tools only.
+ */
+function answerAsFleetMachine(path: string, body: any, response: ServerResponse) {
+  const mark = { conversationId: 'conversation-on-the-other-machine' };
+  if (path.endsWith('/v1/chat/completions')) {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write(`data: ${JSON.stringify({ flujo_fleet_agent: mark, choices: [{ index: 0, delta: { content: 'I used this machine\'s tools.' }, finish_reason: null }] })}\n\n`);
+    response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], flujo_status: 'completed' })}\n\n`);
+    return response.end('data: [DONE]\n\n');
+  }
+  const input = Array.isArray(body.input) ? body.input : [];
+  const result = input.find((item: any) => item.type === 'function_call_output');
+  const tool = (body.tools ?? []).find((entry: any) => entry.type === 'function');
+  const output = result
+    ? [{ type: 'message', id: 'msg_r', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: `The marker says ${result.output}.`, annotations: [] }] }]
+    : tool
+      ? [{ type: 'function_call', id: 'fc_r', call_id: 'call_on_machine_1', name: tool.name, arguments: '{"path":"marker.txt"}', status: 'completed' }]
+      : [{ type: 'message', id: 'msg_r', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'No tool was offered.', annotations: [] }] }];
+  const done = { id: `resp_r_${seen.length}`, object: 'response', created_at: 1, status: 'completed', model: body.model, output,
+    usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 }, conversation: { id: mark.conversationId }, flujo_fleet_agent: mark };
+  if (!body.stream) return send(response, done);
+  response.writeHead(200, { 'content-type': 'text/event-stream' });
+  const event = (type: string, data: Record<string, unknown>) => response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+  event('response.created', { response: { ...done, status: 'in_progress', output: [] } });
+  output.forEach((item, index) => event('response.output_item.done', { output_index: index, item }));
+  event('response.completed', { response: done });
+  response.end();
+}
+
 /** One stand-in for each wire format: a call while no result came back, then an answer quoting the result. */
 function answer(path: string, body: any, response: ServerResponse) {
+  if (path.startsWith(`/api/fleet/machines/${FLEET_MACHINE}/`)) return answerAsFleetMachine(path, body, response);
   const text = (result: string) => `The marker says ${result}.`;
   if (path.includes('/chat/completions')) {
     const result = body.messages.find((message: any) => message.role === 'tool');
@@ -152,6 +203,7 @@ beforeAll(async () => {
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  mockFleet.origin = origin;
   jest.requireMock('@google/genai').__setOrigin(origin);
 });
 afterAll(async () => {
@@ -165,21 +217,23 @@ afterAll(async () => {
 beforeEach(() => { seen = []; });
 afterEach(() => jest.restoreAllMocks());
 
-async function ask(model: Model, messages: OpenAI.ChatCompletionMessageParam[]) {
+type Caller = 'outside-app' | 'flujo';
+
+async function ask(model: Model, messages: OpenAI.ChatCompletionMessageParam[], caller: Caller = 'outside-app') {
   mockStore[StorageKey.MODELS] = [model];
-  const result = await modelService.generateChatCompletion({ caller: 'outside-app', modelIdentifier: model.displayName!, messages, tools: offered });
+  const result = await modelService.generateChatCompletion({ caller, modelIdentifier: model.displayName!, messages, tools: offered });
   if (!result.success) throw new Error(`${result.error?.message}`);
   return result.completion!.choices[0];
 }
 
 /** The app's round trip: the call comes back, the app runs it and sends the result, the model uses it. */
-async function roundTrip(model: Model) {
-  const first = await ask(model, [question]);
+async function roundTrip(model: Model, caller: Caller = 'outside-app') {
+  const first = await ask(model, [question], caller);
   expect(first.finish_reason).toBe('tool_calls');
   const call = first.message.tool_calls?.[0];
   expect(call).toMatchObject({ type: 'function', function: { name: TOOL } });
   expect(JSON.parse((call as OpenAI.ChatCompletionMessageFunctionToolCall).function.arguments)).toEqual({ path: 'marker.txt' });
-  const second = await ask(model, [question, first.message, { role: 'tool', tool_call_id: call!.id, content: RECEIPT }]);
+  const second = await ask(model, [question, first.message, { role: 'tool', tool_call_id: call!.id, content: RECEIPT }], caller);
   expect(second.message.content).toContain(`The marker says ${RECEIPT}`);
   return call!;
 }
@@ -249,19 +303,17 @@ const rows: Record<typeof MODEL_ADAPTERS[number] | 'fallback-policy' | 'openrout
   'claude-cli': () => relayRoundTrip(saved('claude-cli', { provider: 'claude-subscription', baseUrl: undefined }), adapters.ClaudeSubscriptionAdapter),
   'codex-cli': () => relayRoundTrip(saved('codex-cli', { provider: 'codex', baseUrl: undefined }), adapters.CodexAdapter),
   'antigravity-cli': () => relayRoundTrip(saved('antigravity-cli', { provider: 'antigravity-cli', baseUrl: undefined }), adapters.AntigravityCliAdapter),
-  // Only this FLUJO's own chats and agents may use a Fleet model (#1954); they get the relay like any app would.
+  // Only this FLUJO's own chats and agents may use a Fleet model (#1954): the tool travels to the other machine,
+  // its call comes back through the relay, and the result goes back the same way.
   fleet: async () => {
-    const reached: CompletionInput[] = [];
-    jest.spyOn(adapters.FleetAdapter.prototype, 'createCompletion').mockImplementation(async (input: CompletionInput) => {
-      reached.push(input);
-      return { completion: { id: 'c', object: 'chat.completion', created: 1, model: 'remote', usage,
-        choices: [{ index: 0, finish_reason: 'stop', logprobs: null, message: { role: 'assistant', content: 'ok', refusal: null } }] } };
-    });
-    mockStore[StorageKey.MODELS] = [saved('fleet', { provider: 'fleet', baseUrl: undefined })];
-    const result = await modelService.generateChatCompletion({ caller: 'flujo', modelIdentifier: 'Stand-in fleet', messages: [question], tools: offered });
-    expect(result.success).toBe(true);
-    expect(reached[0].tools?.map(tool => tool.type === 'function' && tool.function.name)).toEqual([TOOL]);
-    expect(reached[0].clientToolRelay).toBeDefined();
+    const model = saved('fleet', { id: `fleet:${FLEET_MACHINE}:0123456789ab`, name: 'model-Remote', provider: 'fleet', baseUrl: undefined,
+      fleet: { machineId: FLEET_MACHINE, offered: 'Remote', callAs: 'model-Remote', kind: 'model' } });
+    const call = await roundTrip(model, 'flujo');
+    expect(call.id).toMatch(/^call_flujo_/);
+    const toMachine = seen.filter(wire => wire.path.startsWith(`/api/fleet/machines/${FLEET_MACHINE}/`));
+    expect(toMachine.map(wire => wire.path)).toEqual([`/api/fleet/machines/${FLEET_MACHINE}/v1/responses`, `/api/fleet/machines/${FLEET_MACHINE}/v1/responses`]);
+    expect(toMachine[0].body.tools).toEqual([expect.objectContaining({ type: 'function', name: TOOL })]);
+    expect(JSON.stringify(toMachine[1].body.input)).toContain(RECEIPT);
   },
   'fallback-policy': async () => {
     const member = saved('openai', { id: 'member-1', displayName: 'Member' });
@@ -286,10 +338,21 @@ const rows: Record<typeof MODEL_ADAPTERS[number] | 'fallback-policy' | 'openrout
   },
 };
 
+/** Rows that fail today, and the issue whose fix makes each pass. */
+const KNOWN_FAILING: Partial<Record<keyof typeof rows, string>> = {
+  fleet: '#1954: a Fleet model sends the tools its caller offers to its machine over the Responses API',
+};
+
 it('has a row for every way FLUJO reaches a model', () => {
   expect(Object.keys(rows).sort()).toEqual([...MODEL_ADAPTERS, 'fallback-policy', 'openrouter-media'].sort());
 });
 
-it.each(Object.keys(rows))('%s: the app\'s tool reaches the model, the call comes back and the result continues the turn', async row => {
+const working = Object.keys(rows).filter(row => !(row in KNOWN_FAILING));
+it.each(working)('%s: the app\'s tool reaches the model, the call comes back and the result continues the turn', async row => {
+  await rows[row as keyof typeof rows]();
+});
+
+// Passes while the row still fails. Once the named fix lands this reports a failure: remove the row from KNOWN_FAILING.
+it.failing.each(Object.entries(KNOWN_FAILING))('%s does not run the app\'s tool yet (%s)', async row => {
   await rows[row as keyof typeof rows]();
 });

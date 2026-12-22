@@ -30,6 +30,7 @@ import { handleResponsesRequest } from '@/app/v1/responses/responsesService';
 import { acquireChatIngress } from '@/utils/http/chatIngress';
 import { StorageKey } from '@/shared/types/storage';
 import { parkedClientToolTurnCount } from '@/backend/services/model/clientTools/clientToolTurns';
+import { SENT_WITH_RESULTS } from '@/backend/services/model/clientTools/directTurn';
 import { waitUntil } from '../helpers/waitFor';
 import { createMarkerModel, markerModel, MARKER_TOOL_NAME, parseSse } from '../helpers/callerToolModel';
 
@@ -107,4 +108,41 @@ it('answers an output that comes after the run was released from the history it 
   expect(await late.json()).toMatchObject({ output_text: 'The marker says RECEIPT-LATE.' });
   expect(model.runs).toHaveLength(2);
   expect(model.runs[1].messages.at(-1)).toMatchObject({ role: 'tool', tool_call_id: call.call_id, content: 'RECEIPT-LATE' });
+});
+
+describe('a function_call_output that comes with more', () => {
+  const PNG = 'iVBORw0KGgo=';
+  async function firstCall() {
+    const response = await (await post({ input: [question] })).json();
+    const call = response.output.find((item: { type: string }) => item.type === 'function_call');
+    return { type: 'function_call', call_id: call.call_id, name: call.name, arguments: call.arguments };
+  }
+
+  it('continues the same run and gives the waiting model the text sent after the output', async () => {
+    const call = await firstCall();
+    const second = await post({ input: [question, call,
+      { type: 'function_call_output', call_id: call.call_id, output: 'RECEIPT-23' },
+      { role: 'user', content: 'Keep it short.' },
+    ] });
+    expect(await second.json()).toMatchObject({ output_text: 'The marker says RECEIPT-23.' });
+    expect(model.runs).toHaveLength(1);
+    expect(model.results[0].content).toEqual([
+      { type: 'text', text: 'RECEIPT-23' },
+      { type: 'text', text: SENT_WITH_RESULTS },
+      { type: 'text', text: 'Keep it short.' },
+    ]);
+    expect(parkedClientToolTurnCount()).toBe(0);
+  });
+
+  it('continues the same run and gives the waiting model the picture the output holds', async () => {
+    const call = await firstCall();
+    const second = await post({ input: [question, call, { type: 'function_call_output', call_id: call.call_id, output: [
+      { type: 'input_text', text: 'RECEIPT-24' },
+      { type: 'input_image', image_url: `data:image/png;base64,${PNG}` },
+    ] }] });
+    expect(await second.json()).toMatchObject({ output_text: 'The marker says RECEIPT-24.' });
+    expect(model.runs).toHaveLength(1);
+    expect(model.results[0].content).toEqual([{ type: 'text', text: 'RECEIPT-24' }, { type: 'image', mimeType: 'image/png', data: PNG }]);
+    expect(parkedClientToolTurnCount()).toBe(0);
+  });
 });

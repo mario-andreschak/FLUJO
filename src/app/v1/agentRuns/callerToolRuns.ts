@@ -147,17 +147,23 @@ export async function answerAtCallerTools(input: {
 }
 
 /**
- * A request whose last messages answer calls a run here waits for: those
- * results go to the run. Returns the run's conversation and where its next
- * events start, or undefined when no run waits for them (the request then
- * starts a run of its own from the history it sent).
+ * A request whose last messages answer calls a run here waits for, or
+ * undefined when no run waits for them (the request then starts a run of its
+ * own from the history it sent). `deliver` gives the results to the run and
+ * returns where its next events start; undefined when the run stopped waiting
+ * in the meantime.
  */
-export function deliverToWaitingRun(messages: OpenAI.ChatCompletionMessageParam[]): { conversationId: string; fromSeq: number } | undefined {
+export function waitingRunFor(messages: OpenAI.ChatCompletionMessageParam[]): { conversationId: string; deliver: () => number | undefined } | undefined {
   const results = trailingCallerToolResults(messages);
   const conversationId = conversationWaitingFor(results);
   if (!conversationId) return undefined;
-  const fromSeq = executionEventBus.currentSeq(conversationId);
-  if (!deliverCallerToolResults(results)) return undefined;
-  log.info('An app sent the results its run waited for', { calls: results.length });
-  return { conversationId, fromSeq };
+  return {
+    conversationId,
+    deliver: () => {
+      const fromSeq = executionEventBus.currentSeq(conversationId);
+      if (!deliverCallerToolResults(results)) return undefined;
+      log.info('An app sent the results its run waited for', { calls: results.length });
+      return fromSeq;
+    },
+  };
 }

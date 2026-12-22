@@ -308,7 +308,8 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             stepTools: { toolNameMap: toolNameMap ?? {}, catalog: input.toolCatalog, offeredToolNames: input.offeredToolNames }, approvalHandledByRun: true });
           const resultContent = outcome.success ? outcome.text ?? JSON.stringify(outcome.data ?? null) : `Error: ${outcome.error}`;
           emit?.({ type: 'tool:result', toolCallId: id, name, result: resultContent.length > 500 ? `${resultContent.slice(0, 500)}…` : resultContent, isError: !outcome.success });
-          toolCallMessages.push({ id: uuidv4(), role: 'tool', tool_call_id: id, content: resultContent, timestamp: Date.now() });
+          const media = outcome.media?.length ? await persistModelMedia(outcome.media, conversationId, node?.nodeId, durableContext) : [];
+          toolCallMessages.push({ id: uuidv4(), role: 'tool', tool_call_id: id, content: resultContent, ...(media.length ? { media } : {}), timestamp: Date.now() });
           processedToolCalls.push({ name, args, id, result: resultContent });
           return;
         }
