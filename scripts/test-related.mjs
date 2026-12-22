@@ -430,7 +430,7 @@ async function main(argv = process.argv.slice(2)) {
     selected = [...new Set([...related, ...direct, ...jestOwn([...started.keys()], own)])];
   }
   const { runnable: tests, skipped } = partitionRunnableJestTests(selected);
-  console.log(`${files.length} changed code file(s) since ${base}; ${tests.length} ${transitive ? 'related' : 'directly covering'} Jest file(s) and ${suites.length} Node test file(s).`);
+  console.log(`${files.length} changed${removedCode.length ? ` and ${removedCode.length} deleted or renamed` : ''} code file(s) since ${base}; ${tests.length} ${transitive ? 'related' : 'directly covering'} Jest file(s) and ${suites.length} Node test file(s).`);
   if (suites.length < covering.length) console.log(`${covering.length - suites.length} more Node test file(s) already ran in the repository checks above.`);
   for (const line of describeStarted(new Map([...started, ...through]), leftOut)) console.log(line);
   if (skipped.length) {
