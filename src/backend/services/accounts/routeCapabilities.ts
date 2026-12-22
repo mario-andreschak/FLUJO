@@ -368,6 +368,7 @@ export const WORKSPACE_ADMIN_ROUTES: ReadonlySet<RoutePattern> = new Set<RoutePa
 export const WORKSPACE_ADMIN_STEPS: ReadonlyArray<{ readonly route: RoutePattern; readonly step: string }> = Object.freeze([
   { route: '/api/encryption/secure', step: 'POST with action initialize or change_password (sets the workspace password; initialize_default never replaces a setup and stays open)' },
   { route: '/api/env', step: 'GET with includeSecrets=true (shows stored secrets in plain text)' },
+  { route: '/api/storage', step: 'POST and DELETE of workspace settings (chat selection and appearance preferences stay open to editors; seeding untouched default settings never replaces a setup)' },
   { route: '/api/workspaces', step: 'PATCH and DELETE (rename or delete the named workspace)' },
 ]);
 

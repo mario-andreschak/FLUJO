@@ -81,10 +81,19 @@ function operatorWorkspace(handler: (request: NextRequest, context: RouteContext
     } catch { return json({ error: 'Workspace storage is unavailable.' }, 503); }
   };
 }
+async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
+  const owner = await resolveOwnerRequest(request, scopes, { requireBearer: true });
+  if (!owner.ok) return owner.response;
+  const locked = await assertUnlocked();
+  if (locked) return locked;
+  try {
+    return json(await revokeBundledHostConsent(request, (await params).name));
+  } catch (error) {
+    if (error instanceof BundledConsentError) return error.response;
+    return json({ error: 'Private consent revocation failed.' }, 409);
+  }
+}
+
 export const GET = operatorWorkspace(GET_handler);
 export const POST = operatorWorkspace(POST_handler);
-export const DELETE = operatorWorkspace(async (request: NextRequest, { params }: RouteContext) => {
-  const owner = await resolveOwnerRequest(request, scopes, { requireBearer: true }); if (!owner.ok) return owner.response;
-  try { return json(await revokeBundledHostConsent(request, (await params).name)); }
-  catch (error) { if (error instanceof BundledConsentError) return error.response; return json({ error: 'Private consent revocation failed.' }, 409); }
-});
+export const DELETE = operatorWorkspace(DELETE_handler);

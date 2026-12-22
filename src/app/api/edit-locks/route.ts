@@ -91,6 +91,8 @@ async function POST_handler(request: NextRequest): Promise<Response> {
 async function DELETE_handler(request: NextRequest): Promise<Response> {
   const editor = await currentSharedEditor();
   if (!editor) return json(OFF);
+  const _lock = await assertUnlocked();
+  if (_lock) return _lock;
   const item = await target(request);
   if (item instanceof Response) return item;
   releaseEditLease(editor.workspace, item.kind, item.id, editor.user.id);

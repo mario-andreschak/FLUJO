@@ -693,7 +693,7 @@ async function processAdmittedChatCompletion(
         },
       }, { status: 403 });
     }
-    return processDirectModelCompletion(data);
+    return processDirectModelCompletion(data, callerSignal);
   }
 
   // A burst of requests waits for a free run and stream instead of being
@@ -834,7 +834,7 @@ async function processAdmittedChatCompletion(
 // no MCP tool loop: one request → one provider call → one OpenAI-shaped
 // response. Tools supplied by the client are forwarded per standard OpenAI
 // semantics (the client executes its own tools).
-async function processDirectModelCompletion(data: ChatCompletionRequest) {
+async function processDirectModelCompletion(data: ChatCompletionRequest, callerSignal?: AbortSignal) {
   const identifier = data.model.startsWith('policy/') ? data.model : data.model.slice('model-'.length);
   log.info('Processing direct model completion', {
     modelCharacters: data.model.length,
@@ -850,13 +850,42 @@ async function processDirectModelCompletion(data: ChatCompletionRequest) {
     temperature: data.temperature,
     maxTokens: data.max_tokens,
     tools: data.tools,
+    ...(callerSignal ? { signal: callerSignal } : {}),
     ...hooks,
   });
 
   if (data.stream === true) {
-    return streamDirectModelCompletion(data.model, generate, result => directModelResultResponse(data, result));
+    return streamDirectModelCompletion(
+      data.model,
+      generate,
+      result => directModelResultResponse(data, result),
+      callerSignal,
+    );
   }
-  return directModelResultResponse(data, await generate());
+  if (callerSignal?.aborted) {
+    return new Response(null, { status: 499, headers: { 'Cache-Control': 'no-store' } });
+  }
+  const pending = generate();
+  if (!callerSignal) {
+    return directModelResultResponse(data, await pending);
+  }
+  let onAbort: (() => void) | undefined;
+  try {
+    const raced = await Promise.race([
+      pending,
+      new Promise<'aborted'>(resolve => {
+        onAbort = () => resolve('aborted');
+        callerSignal.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+    if (raced === 'aborted') {
+      void pending.catch(() => undefined);
+      return new Response(null, { status: 499, headers: { 'Cache-Control': 'no-store' } });
+    }
+    return directModelResultResponse(data, raced);
+  } finally {
+    if (onAbort) callerSignal.removeEventListener('abort', onAbort);
+  }
 }
 
 function directModelResultResponse(data: ChatCompletionRequest, result: DirectCompletionResult): Response {

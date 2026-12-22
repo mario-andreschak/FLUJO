@@ -103,6 +103,8 @@ describe('route capability map', () => {
         if (isOwnerProtocolException(request)) expect([route.pattern, kindOf(route.pattern)]).toEqual([route.pattern, 'protocol']);
       }
     }
+    expect(isOwnerProtocolException(new Request('http://localhost/api/webhooks/sample-value', { method: 'POST' }))).toBe(true);
+    expect(isOwnerProtocolException(new Request('http://localhost/api/webhooks/mcp/sample-value', { method: 'POST' }))).toBe(true);
   });
 
   it('keeps the special lists consistent with the kinds', () => {

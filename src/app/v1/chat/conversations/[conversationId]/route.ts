@@ -338,6 +338,9 @@ async function PATCH_handler(
   try {
     const jsonBody = await readJsonBody(request);
     if (!jsonBody.ok) return jsonBody.response;
+    if (!jsonBody.value || typeof jsonBody.value !== 'object' || Array.isArray(jsonBody.value)) {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
     updateData = jsonBody.value;
     log.debug('Received update data', { requestId, conversationId, updateData: JSON.stringify(updateData) });
   } catch (error) {

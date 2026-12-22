@@ -1,6 +1,8 @@
 import { bundledFlujoWorkloadJsonResponse } from '@/backend/services/security/bundledFlujoWorkload';
 import { mcpService } from '@/backend/services/mcp';
-import { MCPServerConfig } from '@/shared/types/mcp';
+import { MASKED_API_KEY } from '@/shared/types/constants';
+import { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
+import { maskServerHeaders } from '@/utils/mcp/headers';
 
 /**
  * Shared helpers for the MCP REST routes.
@@ -56,4 +58,22 @@ export async function getServerConfigByName(
   }
 
   return { config: configs.find((c) => c.name === name) };
+}
+
+/**
+ * Mask stored OAuth client secrets and secret custom HTTP headers before
+ * sending a server configuration in an HTTP response. Global-variable bindings
+ * (`${global:VAR}`) stay visible so the editor can show they are bound.
+ */
+export function redactServerConfig(config: MCPServerConfig): MCPServerConfig {
+  if (config.transport !== 'streamable' && config.transport !== 'sse') {
+    return config;
+  }
+  const streamable = config as MCPStreamableConfig;
+  const redacted = { ...streamable, headers: maskServerHeaders(streamable.headers) } as MCPStreamableConfig;
+  const secret = redacted.oauthClientSecret;
+  if (secret && !secret.startsWith('${global:')) {
+    redacted.oauthClientSecret = MASKED_API_KEY;
+  }
+  return redacted as MCPServerConfig;
 }

@@ -17,6 +17,9 @@ export const runtime = 'nodejs';
 
 /** Read-only host facts: browser OS is not the machine installing AI tools. */
 async function GET_handler(_request: NextRequest) {
+  const locked = await assertUnlocked();
+  if (locked) return locked;
+
   return Response.json({
     platform: process.platform,
     installMode: getInstallMode(),

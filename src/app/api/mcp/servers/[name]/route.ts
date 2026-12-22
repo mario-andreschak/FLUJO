@@ -6,10 +6,11 @@ import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
 import { MCPServerConfig } from '@/shared/types/mcp';
 import { formatErrorResponse } from '@/utils/mcp/utils';
+import { assertHostAccess, HostAccessRequiredError } from '@/backend/services/accounts/hostAccess';
 import { checkBaseRevision, currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { parseDeletePlan } from '@/shared/types/deletePlan';
-import { json, getServerConfigByName, validateServerName } from '../../_helpers';
+import { json, getServerConfigByName, redactServerConfig, validateServerName } from '../../_helpers';
 import { readJsonBody, readJsonBodyOr } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/servers/[name]/route');
@@ -35,7 +36,7 @@ async function GET_handler(_request: NextRequest, { params }: RouteContext) {
       return json({ error: `Server "${name}" not found` }, 404);
     }
 
-    return json(config, 200);
+    return json(redactServerConfig(config), 200);
   } catch (error) {
     log.error('Error handling GET request', error);
     return json(formatErrorResponse(error), 500);
@@ -88,15 +89,17 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 
     const result = await mcpService.updateServerConfig(name, updates);
 
-    if ('error' in result) {
+    if (!('transport' in result)) {
       const errMsg = typeof result.error === 'string' ? result.error : '';
-      const status = errMsg.includes('not found')
-        ? 404
-        : errMsg.includes('already exists')
-          ? 409
-          : 400;
+      const status = result.statusCode === 403 || result.statusCode === 404 || result.statusCode === 409 || result.statusCode === 500
+        ? result.statusCode
+        : errMsg.includes('not found')
+          ? 404
+          : errMsg.includes('already exists')
+            ? 409
+            : 400;
       log.warn(`Error updating config for ${name}:`, result.error);
-      return json({ error: result.error }, status);
+      return json({ error: result.error, ...(result.errorType ? { code: result.errorType } : {}) }, status);
     }
     if (editor) {
       const finalName = typeof updates.name === 'string' && updates.name ? updates.name : name;
@@ -105,7 +108,7 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
     }
 
     log.info(`Successfully updated config for ${name}`);
-    return json(result, 200);
+    return json(redactServerConfig(result), 200);
   } catch (error) {
     log.error('Error handling PUT request', error);
     return json(formatErrorResponse(error), 500);
@@ -135,6 +138,18 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
     const plan = parseDeletePlan(await readJsonBodyOr(request, null));
     if (plan === 'invalid') {
       return json({ success: false, error: 'The choices for deleting this app could not be read.' }, 400);
+    }
+
+    const existing = await getServerConfigByName(name);
+    if (existing.config && existing.config.transport === 'stdio' && !existing.config.isolation) {
+      try {
+        await assertHostAccess('local-mcp-server');
+      } catch (error) {
+        if (error instanceof HostAccessRequiredError) {
+          return json({ success: false, error: error.message, code: error.code }, error.status);
+        }
+        throw error;
+      }
     }
 
     // Loaded on use: it reaches flows, Personas and automations, which reading a config never needs.

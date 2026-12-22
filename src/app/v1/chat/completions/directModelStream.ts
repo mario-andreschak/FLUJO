@@ -33,6 +33,7 @@ export function streamDirectModelCompletion(
   model: string,
   start: (hooks: DirectModelStreamHooks) => Promise<DirectCompletionResult>,
   settled: (result: DirectCompletionResult) => Response,
+  callerSignal?: AbortSignal,
 ): Promise<Response> {
   const encoder = new TextEncoder();
   const abort = new AbortController();
@@ -41,6 +42,7 @@ export function streamDirectModelCompletion(
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
   let streamedText = '';
   let closed = false;
+  let promiseSettled = false;
 
   const frame = (payload: unknown) => encoder.encode(`data: ${JSON.stringify(payload)}\n\n`);
   const chunk = (delta: unknown, finishReason: string | null, extra: Record<string, unknown> = {}) => ({
@@ -62,6 +64,38 @@ export function streamDirectModelCompletion(
   };
 
   return new Promise<Response>((resolve, reject) => {
+    const resolveOnce = (response: Response) => {
+      if (promiseSettled) return;
+      promiseSettled = true;
+      resolve(response);
+    };
+    const rejectOnce = (error: unknown) => {
+      if (promiseSettled) return;
+      promiseSettled = true;
+      reject(error);
+    };
+    const onCallerAbort = () => {
+      closed = true;
+      abort.abort(callerSignal?.reason);
+      if (controller) {
+        try {
+          controller.close();
+        } catch {
+          // Stream was already closed or cancelled.
+        }
+        return;
+      }
+      resolveOnce(new Response(null, { status: 499, headers: { 'Cache-Control': 'no-store' } }));
+    };
+    if (callerSignal?.aborted) {
+      onCallerAbort();
+      return;
+    }
+    callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+    const detachCaller = () => {
+      callerSignal?.removeEventListener('abort', onCallerAbort);
+    };
+
     const commit = () => {
       const body = new ReadableStream<Uint8Array>({
         start(streamController) {
@@ -73,7 +107,7 @@ export function streamDirectModelCompletion(
           abort.abort();
         },
       });
-      resolve(new Response(body, { headers: SSE_HEADERS }));
+      resolveOnce(new Response(body, { headers: SSE_HEADERS }));
     };
 
     const onModelDelta = (delta: ModelStreamDelta) => {
@@ -100,8 +134,9 @@ export function streamDirectModelCompletion(
     };
 
     start({ onModelDelta, signal: abort.signal }).then(result => {
+      detachCaller();
       if (!controller) {
-        resolve(settled(result));
+        resolveOnce(settled(result));
         return;
       }
       if (!result.success) {
@@ -111,8 +146,9 @@ export function streamDirectModelCompletion(
       }
       finish(result);
     }, (error: unknown) => {
+      detachCaller();
       if (!controller) {
-        reject(error);
+        rejectOnce(error);
         return;
       }
       send(failureChunk(error));

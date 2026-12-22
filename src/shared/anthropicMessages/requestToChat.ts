@@ -83,7 +83,13 @@ function documentPart(block: JsonObject, param: string, converted: ConvertedBloc
     return;
   }
   if (source?.type === 'base64' && typeof source.data === 'string' && mediaType?.startsWith('text/')) {
-    converted.texts.push(new TextDecoder().decode(Uint8Array.from(atob(source.data), char => char.charCodeAt(0))));
+    let decoded: string;
+    try {
+      decoded = atob(source.data);
+    } catch {
+      throw new MessagesRequestError(`${param}.source.data: must be valid base64 data.`, `${param}.source.data`);
+    }
+    converted.texts.push(new TextDecoder().decode(Uint8Array.from(decoded, char => char.charCodeAt(0))));
     return;
   }
   if (source?.type === 'url' && typeof source.url === 'string') {
