@@ -123,6 +123,10 @@ async function steps(a, b, c, ids, stub) {
   const namedB = await waitFor('B to take its name', () => ownName(b), (name) => name === NAMES.b);
   check('C calls itself by the name given on A', namedC === NAMES.c, `"${namedC}"`);
   check('B calls itself by the name given on A', namedB === NAMES.b, `"${namedB}"`);
+  const namedOnB = ((await overview(b))?.events ?? []).filter((event) => event.kind === 'machine.named');
+  check('B\'s activity says A named it, with the new name (machine.named, so every language can word it)',
+    namedOnB.some((event) => event.machineId === ids.a && event.named?.of === 'this' && event.named?.name === NAMES.b),
+    namedOnB.map((event) => event.text).join(' / ') || 'no naming line');
   const nameOfCOnB = await waitFor('B to show C\'s name', () => overview(b), (view) => machineIn(view, ids.c)?.name === NAMES.c);
   check('B shows C by that name', machineIn(nameOfCOnB, ids.c)?.name === NAMES.c, `"${machineIn(nameOfCOnB, ids.c)?.name}"`);
 
