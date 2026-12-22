@@ -177,7 +177,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
       : undefined;
 
     // An outside app's tools reach a flow's steps; their calls come back to it (docs/features/caller-tools.md).
-    const runOptions = { callerTools: !flujo };
+    const runOptions = { callerTools: !flujo && Boolean(completionData.tools?.length) };
     const response = await (externalTurn
       ? processChatCompletion(
           {

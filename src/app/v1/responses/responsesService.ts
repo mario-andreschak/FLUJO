@@ -62,7 +62,7 @@ function parsedChatRequest(translated: TranslatedResponsesRequest): ParsedChatCo
  */
 function runChat(parsed: ParsedChatCompletionRequest, ingress: ChatIngressPermit, externalTurn: ExternalChatTurn | undefined, continues: boolean): Promise<Response> {
   const { flujo, conversation_id, requireApproval, flujodebug, personaTarget, ...completion } = parsed;
-  const options = { callerTools: true };
+  const options = { callerTools: Boolean(completion.tools?.length) };
   if (!externalTurn || continues) {
     return processChatCompletion(completion as ChatCompletionRequest, flujo, requireApproval, flujodebug, conversation_id, false, true, personaTarget,
       ingress, externalTurn, undefined, options);
