@@ -23,6 +23,7 @@ import { CompletionAdapter, CompletionInput, CompletionResult, observeSdkRequest
 import { steeringSource, UncertainSteeringSubmissionError, watchSteering } from './liveSteering';
 import { normalizeMessageInput } from './messageNormalization';
 import type { BridgeTool } from './codexToolBridge';
+import { callerToolNames, callerToolResultText } from './callerTools';
 import { paceToolCallArguments } from './toolArgumentPacing';
 import { extractMediaParts, extractNativeMediaParts } from './messageUtils';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
@@ -152,6 +153,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       runResourceMarkers,
       toolResults,
       sessionResume,
+      clientToolRelay,
     } = input;
     const fullInput = normalizeMessageInput(messages, runResourceMarkers);
     const attachments = messages.flatMap(message => message.role === 'user' ? extractMediaParts(message.content) : []);
@@ -159,6 +161,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       throw new Error('Antigravity CLI connections currently support text input only. Use a native Gemini connection for image, document, audio, or video attachments.');
     }
     if (apiKey.includes('${global:')) throw antigravityProblem('api_key_missing');
+    const callerNames = callerToolNames({ tools, toolNameMap, localToolExecutors, clientToolRelay });
     const profile = await antigravityProfileFor(apiKey);
 
     const abortController = new AbortController();
@@ -291,18 +294,40 @@ export class AntigravityCliAdapter implements CompletionAdapter {
 
     // Build the bridge tools from the node's bound tools. MCP tools dispatch to
     // mcpService; handoff tools record the handoff; caller-defined local tools
-    // dispatch to their executor. Anything else is omitted from an agentic run.
-    const usedNames = new Set((tools ?? []).filter(tool => isHandoffName(tool.function.name) || localToolExecutors?.[tool.function.name]).map(tool => tool.function.name));
+    // dispatch to their executor. Every other tool belongs to whoever asked and
+    // goes to them through clientToolRelay.
+    const usedNames = new Set((tools ?? []).filter(tool => isHandoffName(tool.function.name) || localToolExecutors?.[tool.function.name]
+      || callerNames.has(tool.function.name)).map(tool => tool.function.name));
     const unguardedBridgeTools: BridgeTool[] = (tools ?? [])
       .filter(t => t.type === 'function')
-      .map((t): BridgeTool | null => {
+      .map((t): BridgeTool => {
         const fnName = t.function.name;
         const handoff = isHandoffName(fnName);
         const decoded = toolNameMap?.[fnName];
         const localExec = localToolExecutors?.[fnName];
-        if (!handoff && !decoded && !localExec) return null;
         const inputSchema = t.function.parameters as Record<string, unknown> | undefined;
         const description = t.function.description ?? '';
+
+        if (callerNames.has(fnName)) {
+          // The caller runs this tool under its own approvals; FLUJO hands the
+          // call over and waits for the result in this same live turn.
+          return {
+            name: fnName,
+            description,
+            inputSchema,
+            handler: async (args, _requestIdentity, requestSignal) => {
+              if (abortController.signal.aborted || shouldEndAgenticTurn?.()) return endedToolResult();
+              const callId = `call_${uuidv4()}`;
+              const argsJson = JSON.stringify(args ?? {});
+              await streamToolCall({ id: callId, name: fnName, argsJson });
+              const callSignal = requestSignal ? AbortSignal.any([requestSignal, toolSignal]) : toolSignal;
+              const result = await clientToolRelay!.call({ name: fnName, arguments: argsJson, providerCallId: callId }, callSignal);
+              if (callSignal.aborted) throw antigravityAbortError();
+              recordToolResult({ id: callId, resultContent: callerToolResultText(result) });
+              return result;
+            },
+          };
+        }
 
         if (handoff) {
           const spawnable = !!(inputSchema as { properties?: Record<string, unknown> } | undefined)?.properties?.task;
@@ -556,8 +581,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             return callResult;
           },
         };
-      })
-      .filter((t): t is BridgeTool => t !== null);
+      });
 
 
     const checkToolFence = async (): Promise<void> => {
@@ -577,7 +601,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
     };
     const bridgeTools: BridgeTool[] = unguardedBridgeTools.map(tool => ({
       ...tool,
-      handler: async args => {
+      handler: async (args, requestIdentity, requestSignal) => {
         flushText();
         if (endSpawning || toolSignal.aborted || shouldEndAgenticTurn?.()) {
           if (finalizingPlainHandoff) rejectedPostHandoffTool = true;
@@ -591,7 +615,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
         activeToolCount++;
         try {
           bridgeDispatches++;
-          return antigravityBridgeResult(await tool.handler(args));
+          return antigravityBridgeResult(await tool.handler(args, requestIdentity, requestSignal));
         } catch (error) {
           // The HTTP bridge converts thrown failures to MCP errors. Keep a lost
           // execution fence fatal to the model run, rather than letting it retry.

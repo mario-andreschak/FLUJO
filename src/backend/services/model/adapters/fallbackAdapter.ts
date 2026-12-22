@@ -7,7 +7,7 @@ import {
   type FallbackTrigger, type ModelRouteReceipt,
 } from '@/shared/types/model/fallbackPolicy';
 import { normalizeMaxTokens } from '@/shared/types/model';
-import { isSelfOrchestratingAdapter, normalizeModelTemperature } from '@/shared/types/model/provider';
+import { normalizeModelTemperature } from '@/shared/types/model/provider';
 import { usesAntigravitySignIn } from '@/shared/types/model/antigravitySignIn';
 import { antigravitySignInSkip } from './antigravitySignIn';
 import { isFleetModel } from '@/shared/fleetModels';
@@ -88,8 +88,7 @@ export class FallbackAdapter implements CompletionAdapter {
       const incompatibleMedia = [...requiredModalities].some(modality =>
         (model.inputModalities?.length && !model.inputModalities.includes(modality)) ||
         (modality === 'image' && model.visionInputCapability === 'unsupported'));
-      if ((input.tools?.length && (model.supportsTools === false ||
-          (input.directCompletion && isSelfOrchestratingAdapter(model.adapter)))) || incompatibleMedia
+      if ((input.tools?.length && model.supportsTools === false) || incompatibleMedia
           || hostedCustomerModelRefusal(model)) {
         routing.attempts.push({ modelId: id, outcome: 'incompatible' });
         continue;
@@ -146,6 +145,11 @@ export class FallbackAdapter implements CompletionAdapter {
           requestToolApproval: input.requestToolApproval
             ? async call => { markObservable(); return input.requestToolApproval!(call); }
             : undefined,
+          // Once a call has gone to the caller, this member keeps the turn.
+          clientToolRelay: input.clientToolRelay ? {
+            call: (call, callSignal) => { markObservable(); return input.clientToolRelay!.call(call, callSignal); },
+            announce: calls => { markObservable(); input.clientToolRelay!.announce?.(calls); },
+          } : undefined,
           localToolExecutors: input.localToolExecutors
             ? Object.fromEntries(Object.entries(input.localToolExecutors).map(([name, executor]) => [
                 name, async (args: Record<string, unknown>) => { markObservable(); return executor(args); },

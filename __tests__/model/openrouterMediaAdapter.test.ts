@@ -239,3 +239,22 @@ describe('OpenRouter dedicated media adapter', () => {
     })).rejects.toThrow('Content policy violation');
   });
 });
+
+describe('tools offered to a picture or video model (#1975)', () => {
+  const lookup = { type: 'function' as const, function: { name: 'lookup', parameters: { type: 'object', properties: {} } } };
+
+  it.each(['image', 'video'] as const)('says plainly that a %s model cannot call tools, before it starts', async output => {
+    const fetchSpy = jest.spyOn(global, 'fetch');
+    fetchSpy.mockClear();
+    const delta = jest.fn();
+    const adapter = new OpenRouterMediaAdapter();
+    const input = { model: model(output), apiKey: 'key', messages: [{ role: 'user' as const, content: 'Draw a cat' }], tools: [lookup] };
+    await expect(adapter.createCompletion(input)).rejects.toMatchObject({
+      code: 'tools_need_a_chat_model', status: 400, message: expect.stringContaining('"lookup"'),
+    });
+    await expect(adapter.createStreamCompletion({ ...input, onModelDelta: delta })).rejects.toMatchObject({ code: 'tools_need_a_chat_model' });
+    expect(delta).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+});
