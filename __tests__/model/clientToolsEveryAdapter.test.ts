@@ -247,7 +247,7 @@ const rows: Record<typeof MODEL_ADAPTERS[number] | 'fallback-policy' | 'openrout
     expect(requests[1].input.at(-1)).toMatchObject({ type: 'function_call_output', callId: 'call_wire_1', output: RECEIPT });
   },
   'claude-cli': () => relayRoundTrip(saved('claude-cli', { provider: 'claude-subscription', baseUrl: undefined }), adapters.ClaudeSubscriptionAdapter),
-  'codex-cli': () => relayRoundTrip(saved('codex-cli', { provider: 'codex-subscription', baseUrl: undefined }), adapters.CodexAdapter),
+  'codex-cli': () => relayRoundTrip(saved('codex-cli', { provider: 'codex', baseUrl: undefined }), adapters.CodexAdapter),
   'antigravity-cli': () => relayRoundTrip(saved('antigravity-cli', { provider: 'antigravity-cli', baseUrl: undefined }), adapters.AntigravityCliAdapter),
   // Only this FLUJO's own chats and agents may use a Fleet model (#1954); they get the relay like any app would.
   fleet: async () => {
