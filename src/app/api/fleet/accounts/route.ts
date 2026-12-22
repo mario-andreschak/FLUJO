@@ -1,12 +1,12 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
-import { listAccountViews, saveAccount } from '@/backend/services/fleet/accounts';
+import { accountViewsKeptFresh, saveAccount } from '@/backend/services/fleet/accounts';
 import { fleetAnswer, fleetFailure, guardRead, guardWrite, readBody } from '@/backend/services/fleet/machineRoutes';
 import type { FleetAccountRequest, FleetAccountsInfo } from '@/shared/types/fleet';
 
 /**
  * Provider accounts for Fleet (#1886). Owner only; keys never reach the browser.
- *   GET   the linked accounts (identity, balance, last check)
+ *   GET   the linked accounts (identity, balance, last check); a stale reading is read again in the background
  *   POST  { provider, label?, secret } checks the key with the provider, then saves it
  */
 async function GET_handler(request: Request): Promise<Response> {
@@ -15,7 +15,7 @@ async function GET_handler(request: Request): Promise<Response> {
   const locked = await assertUnlocked();
   if (locked) return locked;
   try {
-    const info: FleetAccountsInfo = { accounts: await listAccountViews() };
+    const info: FleetAccountsInfo = { accounts: await accountViewsKeptFresh() };
     return fleetAnswer(info);
   } catch (error) {
     return fleetFailure(error);
