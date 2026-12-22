@@ -111,7 +111,15 @@ export function createControllerNativeSourceAdapter(transport: ControllerNativeT
   const contexts = new WeakMap<object, Active>();
   const childContexts = new WeakMap<object, Child>();
   const active = new Set<Active>();
-  const conversations = new Set<string>();
+  const conversations = new Map<string, number>();
+  const retainConversation = (conversation: string) => {
+    conversations.set(conversation, (conversations.get(conversation) ?? 0) + 1);
+  };
+  const releaseConversation = (conversation: string) => {
+    const next = (conversations.get(conversation) ?? 0) - 1;
+    if (next <= 0) conversations.delete(conversation);
+    else conversations.set(conversation, next);
+  };
   let closed = false;
   const item = (context: object) => {
     const selected = contexts.get(context)??childContexts.get(context)?.root;
@@ -192,10 +200,11 @@ export function createControllerNativeSourceAdapter(transport: ControllerNativeT
         ||invocation.parentRunId!==selected.claim.rootConversationId||invocation.parentNodeId!==plan.parentNodeId
         ||invocation.lanes.length!==1||invocation.status!=='running'||lane?.status!=='running'
         ||lane.conversationId!==input.conversationId||lane.subflowId!==plan.flowId)throw denied();
+      if(!conversations.has(input.conversationId)&&conversations.size>=256)throw denied();
       const child:Child={root:selected,plan,conversationId:input.conversationId,handoffs:new Set(),
         parentLogicalRunId:parent.logicalRunId,invocationId:input.lane.invocationId,laneId:input.lane.laneId};
       const value=Object.freeze({});childContexts.set(value,child);selected.child=child;
-      conversations.add(child.conversationId);return value;
+      retainConversation(child.conversationId);return value;
     },
     async validateLoadedState(context, state) {
       const selected=item(context); await current(selected);
@@ -324,7 +333,7 @@ export function createControllerNativeSourceAdapter(transport: ControllerNativeT
   const composed: ControllerNativeSourceAdapter = Object.freeze({ adapter,
     async withWorkerRun<T>(workerAuthorization: string, claim: Claim, task: (context: ExecutionExtensionContext)=>Promise<T>, signal?:AbortSignal) {
       signal?.throwIfAborted();
-      if (closed || typeof task!=='function' || active.size>=100 || conversations.size>=256) throw denied();
+      if (closed || typeof task!=='function' || active.size>=100 || (!conversations.has(claim?.rootConversationId) && conversations.size>=256)) throw denied();
       const captured=Object.freeze(structuredClone(claim));
       const remote=await transport.admit(workerAuthorization,captured);
       let observed: Awaited<ReturnType<ControllerNativeTransport['observe']>>;
@@ -336,14 +345,15 @@ export function createControllerNativeSourceAdapter(transport: ControllerNativeT
       }
       const watch=signal?{...observed,signal:AbortSignal.any([observed.signal,signal])}:observed;
       let selected: Active | undefined;
+      let rootRetained = false;
       const value = Object.freeze({});
       let failed = false, primary: unknown;
       try {
-        if (closed || active.size>=100 || conversations.size>=256) throw denied();
+        if (closed || active.size>=100 || (!conversations.has(captured.rootConversationId) && conversations.size>=256)) throw denied();
         const plan=checkedPlan(await transport.readPlan(remote));
         const children=checkedChildren(await transport.readChildren?.(remote)??[]);
         selected={remote,claim:captured,plan,children,watch,handoffs:new Set()};
-        contexts.set(value,selected); active.add(selected); conversations.add(captured.rootConversationId);
+        contexts.set(value,selected); active.add(selected); retainConversation(captured.rootConversationId); rootRetained = true;
         const context=createExecutionExtensionContext(adapter,value);
         selected.context=context;
         await current(selected);
@@ -353,7 +363,12 @@ export function createControllerNativeSourceAdapter(transport: ControllerNativeT
         return result;
       } catch (error) { failed = true; primary = error; throw error; }
       finally {
-        contexts.delete(value); if (selected) active.delete(selected);
+        contexts.delete(value);
+        if (selected) {
+          active.delete(selected);
+          if (selected.child) releaseConversation(selected.child.conversationId);
+        }
+        if (rootRetained) releaseConversation(captured.rootConversationId);
         try { await watch.close(); }
         catch (error) {
           if (failed) throw new AggregateError([primary,error],'Controller run and observer cleanup failed.');

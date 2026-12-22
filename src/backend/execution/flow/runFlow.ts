@@ -73,7 +73,7 @@ import { withSubflowOutputConsumption } from '@/backend/execution/flow/subflowOu
 import { normalizeSessionKey } from '@/backend/execution/flow/sessionManagement';
 import { hydrateLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
-import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
+import { registerCancellableRun, withWorkspaceRunScope } from '@/backend/execution/flow/cancellationCoordinator';
 import { answerFromHandoffArguments, lacksFinishAnswer, markNoAnswer, NO_ANSWER_TEXT } from '@/backend/execution/flow/finishAnswer';
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult, FlowRunStatus } from './runFlowContract';
 import { publishRunFlowEvent } from './runFlowEvents';
@@ -115,14 +115,13 @@ export type { FlowRunInput, FlowRunMessageInput, FlowRunResult, FlowRunStatus } 
  * scheduler) can run flows without the HTTP/OpenAI coupling.
  */
 export async function runFlow(input: FlowRunInput): Promise<FlowRunResult> {
-  if (getHarnessExecution()) input = { ...input, mode: 'ephemeral', conversationId: undefined, runId: undefined,
-    abortSignal: getHarnessExecution()!.signal };
-  const admission = claimFlowRunAdmission(input);
-  try {
-    return await withFlowRunCaller(() => runFlowAdmitted(input, admission));
-  } finally {
-    admission.release();
-  }
+  const harness = getHarnessExecution();
+  if (harness) input = { ...input, mode: 'ephemeral', conversationId: undefined, runId: undefined, abortSignal: harness.signal };
+  return withWorkspaceRunScope(input, Boolean(harness), async () => {
+    const admission = claimFlowRunAdmission(input);
+    try { return await withFlowRunCaller(() => runFlowAdmitted(input, admission)); }
+    finally { admission.release(); }
+  });
 }
 
 async function runFlowAdmitted(input: FlowRunInput, admission: FlowRunAdmissionPermit): Promise<FlowRunResult> {
@@ -224,6 +223,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       loadedState.status === 'awaiting_tool_approval'
       || loadedState.status === 'paused_debug'
       || loadedState.debugResumeAfterDetach
+      || loadedState.approvalResumePending
     )
   );
 

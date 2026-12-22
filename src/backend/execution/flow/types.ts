@@ -1461,6 +1461,11 @@ export interface SharedState extends DebuggerStateView {
      * Keeps that detached resume on the same logical run even though its public
      * status is already updated for other clients. */
     debugResumeAfterDetach?: boolean;
+    /** One-shot marker set when the last pending approval/human/static gate in a
+     * batch drains and flips status from awaiting_tool_approval -> running.
+     * Preserves the paused logicalRunId and run-scoped state across the ensuing
+     * runFlow continuation. */
+    approvalResumePending?: boolean;
     /**
      * An action already produced by a node but deliberately not applied yet
      * because the debugger paused after the completed model turn. Resuming

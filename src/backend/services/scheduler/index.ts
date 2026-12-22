@@ -1,5 +1,9 @@
 import { AsyncResource } from 'node:async_hooks';
+import { decideBackgroundAccess } from '@/backend/services/accounts/access';
 import { backgroundWorkPause } from '@/backend/services/accounts/background';
+import { runWithAccountPrincipal, runWithoutAccountPrincipal } from '@/backend/services/accounts/context';
+import { loadAccountsState } from '@/backend/services/accounts/store';
+import type { AccountPrincipal } from '@/shared/types/accounts';
 import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError, getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
 import { v4 as uuidv4 } from 'uuid';
@@ -30,6 +34,8 @@ import {
   acquireWorkspaceRunBarrier,
   acquireWorkspaceRunBarrierWhenAvailable,
   cancelAllRunningConversations,
+  registerDeferredWorkspaceRunBarrier,
+  registerScheduledRunPrincipal,
   waitForWorkspaceRunAdmission,
 } from '@/backend/execution/flow/cancellationCoordinator';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
@@ -128,6 +134,70 @@ const EMPTY_FILE: PlannedExecutionsFile = { version: 1, paused: false, execution
 const CONFIG_MUTATION_LOCK_ID = 'scheduler_planned_executions';
 const INCOMPLETE_PERSONA_EXECUTION_ERROR =
   'Persona planned execution ownership metadata is incomplete';
+
+type ScheduledStarterAccess =
+  | { readonly paused: true; readonly reason: string }
+  | { readonly paused: false; readonly principal: AccountPrincipal | undefined };
+
+async function resolveScheduledStarterAccess(
+  workspace: string,
+  startedBy: string | undefined,
+  now = Date.now(),
+): Promise<ScheduledStarterAccess> {
+  if (isWorkerMode()) {
+    return { paused: false, principal: undefined };
+  }
+  const pause = await backgroundWorkPause(workspace, now, startedBy);
+  if (pause.paused) {
+    return { paused: true, reason: pause.reason };
+  }
+  if (!startedBy) {
+    return { paused: false, principal: undefined };
+  }
+  let state: Awaited<ReturnType<typeof loadAccountsState>>;
+  try {
+    state = await loadAccountsState();
+  } catch {
+    return {
+      paused: true,
+      reason: 'Paused: the accounts file is damaged. It runs again once an admin fixes it.',
+    };
+  }
+  if (state.mode === 'off') {
+    return { paused: false, principal: undefined };
+  }
+  if (state.mode === 'damaged') {
+    return {
+      paused: true,
+      reason: 'Paused: the accounts file is damaged. It runs again once an admin fixes it.',
+    };
+  }
+  const decision = decideBackgroundAccess(
+    state.accounts,
+    workspace,
+    { kind: 'background', startedBy },
+    now,
+  );
+  const starter = state.accounts.users.find((user) => user.id === startedBy);
+  if (!decision.allowed || !starter || starter.disabled) {
+    const starterLostAccess = !decision.allowed && decision.denial === 'starter-lost-access';
+    return {
+      paused: true,
+      reason: starterLostAccess || !starter || starter.disabled
+        ? 'Paused: the person who set this up can no longer run things in this workspace. It runs again by itself once they can, or after someone who can changes it.'
+        : 'Paused: the owner of this workspace is turned off or missing. It runs again by itself once an admin turns the owner on or gives the workspace to an active person.',
+    };
+  }
+  return {
+    paused: false,
+    principal: Object.freeze({
+      kind: 'session',
+      userId: starter.id,
+      sessionId: `scheduler_starter_${starter.id}`,
+      generation: starter.generation,
+    }),
+  };
+}
 const STALE_PERSONA_EXECUTION_AUTHORITY_ERROR =
   'Persona planned execution authority changed before firing';
 
@@ -703,17 +773,18 @@ export class SchedulerService {
         this.armed.set(
           execution.id,
           armMcpPoll(trigger, {
-            callTool: this.bindToWorkspace(async (serverName, toolName, args) => {
-              // Lazy import: don't pull the MCP stack into scheduler tests.
-              const { mcpService } = await import('@/backend/services/mcp');
-              if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before polling');
-              const response = await mcpService.callTool(serverName, toolName, args);
-              return {
-                success: response.success === true,
-                data: response.data,
-                error: typeof response.error === 'string' ? response.error : undefined,
-              };
-            }),
+            callTool: this.bindToWorkspace(async (serverName, toolName, args) =>
+              this.withAutomaticStarterPrincipal(execution, async () => {
+                // Lazy import: don't pull the MCP stack into scheduler tests.
+                const { mcpService } = await import('@/backend/services/mcp');
+                if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before polling');
+                const response = await mcpService.callTool(serverName, toolName, args);
+                return {
+                  success: response.success === true,
+                  data: response.data,
+                  error: typeof response.error === 'string' ? response.error : undefined,
+                };
+              })),
             loadState: this.bindToWorkspace(() => loadExecutionState(execution.id)),
             saveState: this.bindToWorkspace(async patch => {
               await updateExecutionState(execution.id, current => ({ ...current, ...patch }),
@@ -736,12 +807,13 @@ export class SchedulerService {
             }),
             onError: this.bindToWorkspace(message => this.lastTriggerErrors.set(execution.id, message)),
             onSuccess: this.bindToWorkspace(() => this.lastTriggerErrors.delete(execution.id)),
-            evaluateAiGate: this.bindToWorkspace(async (result, gateConfig, state) => {
-              // Lazy import: the gate pulls in the model/flow stack.
-              const { evaluateAiGate } = await import('./triggers/llmGate');
-              if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before AI gate');
-              return evaluateAiGate(result, gateConfig, state);
-            }),
+            evaluateAiGate: this.bindToWorkspace(async (result, gateConfig, state) =>
+              this.withAutomaticStarterPrincipal(execution, async () => {
+                // Lazy import: the gate pulls in the model/flow stack.
+                const { evaluateAiGate } = await import('./triggers/llmGate');
+                if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before AI gate');
+                return evaluateAiGate(result, gateConfig, state);
+              })),
           })
         );
         break;
@@ -752,12 +824,13 @@ export class SchedulerService {
           this.armed.set(
             execution.id,
             armClaudeChannel({
-              connect: this.bindToWorkspace(async () => {
-                const { mcpService } = await import('@/backend/services/mcp');
-                if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before connecting');
-                await healDeadConnection(mcpService, trigger.serverName);
-                return mcpService.connectClaudeChannel(trigger.serverName);
-              }),
+              connect: this.bindToWorkspace(async () =>
+                this.withAutomaticStarterPrincipal(execution, async () => {
+                  const { mcpService } = await import('@/backend/services/mcp');
+                  if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before connecting');
+                  await healDeadConnection(mcpService, trigger.serverName);
+                  return mcpService.connectClaudeChannel(trigger.serverName);
+                })),
               pin: this.bindToWorkspace(async () => {
                 const { mcpService } = await import('@/backend/services/mcp');
                 mcpService.pinServer(trigger.serverName, pin);
@@ -825,15 +898,16 @@ export class SchedulerService {
           this.armed.set(
             execution.id,
             armMcpEventStream({
-              open: this.bindToWorkspace(async (cursor: string | null, handlers: McpEventStreamHandlers) => {
-                const { mcpService } = await import('@/backend/services/mcp');
-                if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before opening the event stream');
-                return withLiveConnection(mcpService, trigger.serverName, () => mcpService.openServerEventStream(trigger.serverName, {
-                  name: trigger.eventName,
-                  arguments: trigger.arguments,
-                  cursor,
-                }, handlers));
-              }),
+              open: this.bindToWorkspace(async (cursor: string | null, handlers: McpEventStreamHandlers) =>
+                this.withAutomaticStarterPrincipal(execution, async () => {
+                  const { mcpService } = await import('@/backend/services/mcp');
+                  if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before opening the event stream');
+                  return withLiveConnection(mcpService, trigger.serverName, () => mcpService.openServerEventStream(trigger.serverName, {
+                    name: trigger.eventName,
+                    arguments: trigger.arguments,
+                    cursor,
+                  }, handlers));
+                })),
               ...eventCursor,
               deliver: deliverOccurrences('push'),
               ...eventPin,
@@ -847,16 +921,17 @@ export class SchedulerService {
           this.armed.set(
             execution.id,
             armMcpEventPoll({
-              poll: this.bindToWorkspace(async (cursor: string | null) => {
-                const { mcpService } = await import('@/backend/services/mcp');
-                if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before polling');
-                return withLiveConnection(mcpService, trigger.serverName, () => mcpService.pollServerEvent(trigger.serverName, {
-                  name: trigger.eventName,
-                  arguments: trigger.arguments,
-                  cursor,
-                  maxEvents: MCP_EVENT_POLL_BATCH,
-                }));
-              }),
+              poll: this.bindToWorkspace(async (cursor: string | null) =>
+                this.withAutomaticStarterPrincipal(execution, async () => {
+                  const { mcpService } = await import('@/backend/services/mcp');
+                  if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before polling');
+                  return withLiveConnection(mcpService, trigger.serverName, () => mcpService.pollServerEvent(trigger.serverName, {
+                    name: trigger.eventName,
+                    arguments: trigger.arguments,
+                    cursor,
+                    maxEvents: MCP_EVENT_POLL_BATCH,
+                  }));
+                })),
               ...eventCursor,
               deliver: deliverOccurrences('poll'),
               ...eventPin,
@@ -869,23 +944,24 @@ export class SchedulerService {
         this.armed.set(
           execution.id,
           armMcpEvent({
-            subscribe: this.bindToWorkspace(async (ttlMs: number) => {
-              const { mcpService } = await import('@/backend/services/mcp');
-              if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before subscribing');
-              const cursor = await eventCursor.loadCursor();
-              const granted = await withLiveConnection(mcpService, trigger.serverName, () => mcpService.subscribeServerEvent(trigger.serverName, {
-                name: trigger.eventName,
-                arguments: trigger.arguments,
-                url: mcpEventDeliveryUrl(execution.id, trigger, getCurrentWorkspace()),
-                secret: trigger.secret,
-                ttlMs,
-                cursor,
-              }));
-              // The answer carries a safe resume point, so a quiet subscription
-              // does not fall behind the server's history.
-              if (granted.cursor) await eventCursor.saveCursor(granted.cursor);
-              return granted;
-            }),
+            subscribe: this.bindToWorkspace(async (ttlMs: number) =>
+              this.withAutomaticStarterPrincipal(execution, async () => {
+                const { mcpService } = await import('@/backend/services/mcp');
+                if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before subscribing');
+                const cursor = await eventCursor.loadCursor();
+                const granted = await withLiveConnection(mcpService, trigger.serverName, () => mcpService.subscribeServerEvent(trigger.serverName, {
+                  name: trigger.eventName,
+                  arguments: trigger.arguments,
+                  url: mcpEventDeliveryUrl(execution.id, trigger, getCurrentWorkspace()),
+                  secret: trigger.secret,
+                  ttlMs,
+                  cursor,
+                }));
+                // The answer carries a safe resume point, so a quiet subscription
+                // does not fall behind the server's history.
+                if (granted.cursor) await eventCursor.saveCursor(granted.cursor);
+                return granted;
+              })),
             unsubscribe: this.bindToWorkspace(async () => {
               const { mcpService } = await import('@/backend/services/mcp');
               await mcpService.unsubscribeServerEvent(trigger.serverName, {
@@ -2821,20 +2897,82 @@ export class SchedulerService {
         error: 'Worker automatic schedule execution requires a local recovery admission',
       });
     }
-    // Multi-user mode (#574): automatic runs act for the workspace owner and
-    // pause while that owner is turned off. Nothing is stored, so the next
-    // tick after the owner is turned on again (also after a restart) runs.
+    // Multi-user mode (#574/#575): automatic runs act under the starter's
+    // principal when `startedBy` is recorded, or the workspace owner otherwise,
+    // and pause while that actor may not run work in this workspace.
     if (payload.kind !== 'manual') {
-      const pause = await backgroundWorkPause(this.workspace, Date.now(), currentExecution?.startedBy ?? execution.startedBy);
-      if (pause.paused) {
+      const starterAccess = await resolveScheduledStarterAccess(
+        this.workspace,
+        currentExecution?.startedBy ?? execution.startedBy,
+        Date.now(),
+      );
+      if (starterAccess.paused) {
         const record: RunRecord = {
           runId, executionGenerationId: this.executionGenerationId(execution), conversationId: '',
-          firedAt, finishedAt: firedAt, status: 'skipped', triggerSummary: payload.summary, error: pause.reason,
+          firedAt, finishedAt: firedAt, status: 'skipped', triggerSummary: payload.summary, error: starterAccess.reason,
         };
         admissionObserver?.resolve({ runId, record });
         return record;
       }
+      const releaseScheduledPrincipal = registerScheduledRunPrincipal(runId, starterAccess.principal);
+      const executeWithStarter = () => this.fireAdmittedExecution(
+        execution,
+        currentExecution,
+        payload,
+        runId,
+        firedAt,
+        stablePersonaDelivery,
+        bypassOverlap,
+        admissionObserver,
+      );
+      try {
+        return await (starterAccess.principal
+          ? runWithAccountPrincipal(starterAccess.principal, executeWithStarter)
+          : runWithoutAccountPrincipal(executeWithStarter));
+      } finally {
+        releaseScheduledPrincipal();
+      }
     }
+    return this.fireAdmittedExecution(
+      execution,
+      currentExecution,
+      payload,
+      runId,
+      firedAt,
+      stablePersonaDelivery,
+      bypassOverlap,
+      admissionObserver,
+    );
+  }
+
+  private async withAutomaticStarterPrincipal<T>(
+    execution: PlannedExecution,
+    task: () => Promise<T>,
+  ): Promise<T> {
+    const current = await this.get(execution.id);
+    const starterAccess = await resolveScheduledStarterAccess(
+      this.workspace,
+      current?.startedBy ?? execution.startedBy,
+      Date.now(),
+    );
+    if (starterAccess.paused) {
+      throw new Error(starterAccess.reason);
+    }
+    return starterAccess.principal
+      ? runWithAccountPrincipal(starterAccess.principal, task)
+      : runWithoutAccountPrincipal(task);
+  }
+
+  private async fireAdmittedExecution(
+    execution: PlannedExecution,
+    currentExecution: PlannedExecution | null,
+    payload: TriggerFirePayload,
+    runId: string,
+    firedAt: string,
+    stablePersonaDelivery: string | undefined,
+    bypassOverlap: boolean,
+    admissionObserver?: PersonaAdmissionObserver,
+  ): Promise<RunRecord> {
     if (
       execution.personaRetired
       || execution.personaArchived
@@ -2962,7 +3100,8 @@ export class SchedulerService {
         if (restrictions.emergency) {
           await prepareEmergency();
         } else if (restrictions.superExclusive) {
-          workspaceBarrierRelease = await acquireWorkspaceRunBarrierWhenAvailable(runId);
+          await waitForWorkspaceRunAdmission(runId);
+          workspaceBarrierRelease = registerDeferredWorkspaceRunBarrier(runId);
         } else {
           await waitForWorkspaceRunAdmission(runId);
         }

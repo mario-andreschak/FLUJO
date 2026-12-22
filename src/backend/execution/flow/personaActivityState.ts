@@ -104,6 +104,7 @@ export function installPersonaActivitySnapshot(
   sharedState.debugPendingAction = undefined;
   sharedState.debugPauseRequested = false;
   sharedState.debugResumeAfterDetach = false;
+  sharedState.approvalResumePending = false;
   sharedState.breakpoints = [];
   sharedState.lastBreakNodeId = undefined;
   sharedState.debugMode = debug;

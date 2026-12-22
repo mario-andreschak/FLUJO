@@ -17,6 +17,21 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { assertExecutionConversationAccess, assertExecutionStateAccess, isExecutionProtectedState } from '@/backend/execution/extensions';
 
 const log = createLogger('backend/execution/flow/loadConversationState');
+const FALLBACK_SAFE_COLLECTION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+
+function validateConversationId(conversationId: string): void {
+  if (typeof assertSafeCollectionId === 'function') {
+    assertSafeCollectionId(conversationId);
+    return;
+  }
+  if (
+    typeof conversationId !== 'string'
+    || !FALLBACK_SAFE_COLLECTION_ID.test(conversationId)
+    || conversationId.includes('..')
+  ) {
+    throw new Error(`Unsafe collection item id: ${JSON.stringify(conversationId)}`);
+  }
+}
 
 /**
  * Read canonical conversation state without adopting it into the runtime cache,
@@ -31,7 +46,7 @@ export async function loadConversationStateReadOnly(
   assertGuardEligibility?.();
   await assertExecutionConversationAccess(conversationId);
   try {
-    assertSafeCollectionId(conversationId);
+    validateConversationId(conversationId);
   } catch {
     log.warn('Rejected unsafe conversationId on read-only load', { conversationId });
     return undefined;
@@ -82,7 +97,7 @@ export async function loadConversationState(conversationId: string): Promise<Sha
   // path via getFilePath(). Reject unsafe ids as "not found" to preserve the
   // existing undefined-on-failure contract for callers.
   try {
-    assertSafeCollectionId(conversationId);
+    validateConversationId(conversationId);
   } catch {
     log.warn('Rejected unsafe conversationId on load', { conversationId });
     return undefined;

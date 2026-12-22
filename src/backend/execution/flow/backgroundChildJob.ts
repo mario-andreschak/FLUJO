@@ -55,6 +55,10 @@ export interface BackgroundJobSpec {
   canRestart?(): Promise<boolean>;
   /** Send the result to the parent conversation like any background child's. */
   deliverToParent: boolean;
+  /** Optional gate awaited before claiming a background place (false cancels). */
+  beforeStart?(signal: AbortSignal): Promise<boolean>;
+  /** True when an acquired place should be released to wait in beforeStart again. */
+  shouldWaitBeforeStart?(): boolean;
   onState?(state: BackgroundJobState, task: SubflowTaskRecord): void;
 }
 
@@ -84,22 +88,34 @@ export async function runBackgroundChildJob(spec: BackgroundJobSpec): Promise<Su
 
   let place: BackgroundPlace | undefined;
   try {
-    try {
-      place = await acquireBackgroundPlace({
-        owner: spec.owner,
-        provider: spec.provider,
-        signal: controller.signal,
-        onWaiting: () => {
-          report('waiting');
-          void patchTask(task.taskId, { statusMessage: WAITING_FOR_A_PLACE, waitingSince: Date.now() }, { ifStatus: 'working' })
-            .then(updated => { if (updated) current = updated; });
-        },
-      });
-    } catch (error) {
-      if (error instanceof BackgroundPlaceStopped) return await cancelledRecord();
-      throw error;
+    for (;;) {
+      if (spec.beforeStart && !await spec.beforeStart(controller.signal)) {
+        return await cancelledRecord();
+      }
+      try {
+        place = await acquireBackgroundPlace({
+          owner: spec.owner,
+          provider: spec.provider,
+          signal: controller.signal,
+          onWaiting: () => {
+            report('waiting');
+            void patchTask(task.taskId, { statusMessage: WAITING_FOR_A_PLACE, waitingSince: Date.now() }, { ifStatus: 'working' })
+              .then(updated => { if (updated) current = updated; });
+          },
+        });
+      } catch (error) {
+        if (error instanceof BackgroundPlaceStopped) return await cancelledRecord();
+        throw error;
+      }
+      if (stopped() || (await getTask(task.taskId))?.status === 'cancelled') return await cancelledRecord();
+      if (spec.beforeStart && spec.shouldWaitBeforeStart?.()) {
+        place.release();
+        place = undefined;
+        report('waiting');
+        continue;
+      }
+      break;
     }
-    if (stopped() || (await getTask(task.taskId))?.status === 'cancelled') return await cancelledRecord();
     if (place.waitedMs > 0) {
       const updated = await patchTask(task.taskId, { statusMessage: undefined, waitingSince: undefined }, { ifStatus: 'working' });
       if (updated) current = updated;
