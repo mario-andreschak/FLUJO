@@ -323,6 +323,25 @@ const FlowsPage = () => {
       leave();
     }
   }, [draftFlow, draftDescendants, selectedFlow, showSnackbar, t, historyGuard, router]);
+
+  const handleBackToSetup = useCallback(() => {
+    if (!returnTo) return;
+    const leave = () => {
+      setBuilderEntryMode(undefined);
+      if (draftFlow && draftFlow.id === selectedFlow) {
+        setDraftFlow(null);
+        setDraftDescendants([]);
+        setSelectedFlow(null);
+      }
+      historyGuard.suppressNext();
+      router.push(returnTo);
+    };
+    if (flowBuilderRef.current) {
+      flowBuilderRef.current.requestNavigation(leave);
+    } else {
+      leave();
+    }
+  }, [returnTo, draftFlow, selectedFlow, historyGuard, router]);
   
   // Handle banner close
   const handleSnackbarClose = useCallback(() => {
@@ -866,7 +885,7 @@ const FlowsPage = () => {
                 <Button
                   size="small"
                   startIcon={<ArrowBackIcon />}
-                  onClick={() => router.push(returnTo)}
+                  onClick={handleBackToSetup}
                 >
                   {t('personas.behaviors.backToSetup')}
                 </Button>

@@ -47,8 +47,11 @@ class MeetingsService {
     }));
   }
 
-  async get(id: string): Promise<MeetingDetailResponse> {
-    return parse<MeetingDetailResponse>(await fetch(withWorkspaceUrl(`${BASE}/${encodeURIComponent(id)}`)));
+  async get(id: string, options?: { signal?: AbortSignal }): Promise<MeetingDetailResponse> {
+    return parse<MeetingDetailResponse>(await fetch(
+      withWorkspaceUrl(`${BASE}/${encodeURIComponent(id)}`),
+      options?.signal ? { signal: options.signal } : undefined,
+    ));
   }
 
   async start(id: string): Promise<MeetingRecord> {

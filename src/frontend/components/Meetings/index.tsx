@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -69,6 +69,19 @@ export default function MeetingsManager() {
   const [streamConnected, setStreamConnected] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [wizardError, setWizardError] = useState<string | null>(null);
+  const selectedIdRef = useRef<string | null>(selectedId);
+  const selectionGenerationRef = useRef(0);
+  const foregroundDetailGenerationRef = useRef(0);
+  const detailAbortRef = useRef<AbortController | null>(null);
+
+  useLayoutEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
+
+  useEffect(() => () => {
+    detailAbortRef.current?.abort();
+    detailAbortRef.current = null;
+  }, []);
 
   useEffect(() => {
     if (!launchIntent || typeof window === 'undefined') return;
@@ -99,21 +112,51 @@ export default function MeetingsManager() {
   }, [fetchList]);
 
   /** `foreground` ends the loading state that choosing a meeting started. */
-  const loadDetail = useCallback((id: string, foreground = false) => meetingsService.get(id)
-    .then((next) => {
-      setDetail((current) => ({
-        meeting: next.meeting,
-        events: mergeEvents(current?.meeting.id === id ? current.events : [], next.events),
-      }));
-      setError(null);
-    })
-    .catch((loadError) => {
-      log.warn('Failed to load meeting', { id, loadError });
-      setError(loadError instanceof Error ? loadError.message : t('meetings.error.loadOne'));
-    })
-    .finally(() => {
-      if (foreground) setDetailLoading(false);
-    }), [t]);
+  const loadDetail = useCallback((id: string, foreground = false) => {
+    const selectionGeneration = selectionGenerationRef.current;
+    const foregroundGeneration = foreground
+      ? ++foregroundDetailGenerationRef.current
+      : foregroundDetailGenerationRef.current;
+    let controller: AbortController | null = null;
+    if (foreground) {
+      detailAbortRef.current?.abort();
+      controller = new AbortController();
+      detailAbortRef.current = controller;
+    }
+    const isStale = () => (
+      Boolean(controller?.signal.aborted)
+      || selectionGenerationRef.current !== selectionGeneration
+      || selectedIdRef.current !== id
+    );
+    return meetingsService.get(id, controller ? { signal: controller.signal } : undefined)
+      .then((next) => {
+        if (isStale()) return;
+        setDetail((current) => ({
+          meeting: next.meeting,
+          events: mergeEvents(current?.meeting.id === id ? current.events : [], next.events),
+        }));
+        setError(null);
+      })
+      .catch((loadError) => {
+        if (isStale() || (loadError instanceof DOMException && loadError.name === 'AbortError')) {
+          return;
+        }
+        log.warn('Failed to load meeting', { id, loadError });
+        setError(loadError instanceof Error ? loadError.message : t('meetings.error.loadOne'));
+      })
+      .finally(() => {
+        if (controller && detailAbortRef.current === controller) {
+          detailAbortRef.current = null;
+        }
+        if (
+          foreground
+          && !isStale()
+          && foregroundDetailGenerationRef.current === foregroundGeneration
+        ) {
+          setDetailLoading(false);
+        }
+      });
+  }, [t]);
 
   useEffect(() => {
     void fetchList();
@@ -125,6 +168,7 @@ export default function MeetingsManager() {
   useResetOnChange(selectedId, (id) => {
     if (!id) setDetail(null);
     setDetailLoading(Boolean(id));
+    setBusy(false);
   });
   useEffect(() => {
     if (selectedId) void loadDetail(selectedId, true);
@@ -157,7 +201,16 @@ export default function MeetingsManager() {
   }, [activeStatus, refreshDetailSoon, selectedId]);
 
   const selectMeeting = (id: string | null) => {
+    if (selectedIdRef.current !== id) {
+      selectionGenerationRef.current += 1;
+      foregroundDetailGenerationRef.current += 1;
+      detailAbortRef.current?.abort();
+      detailAbortRef.current = null;
+      refreshDetailSoon.cancel();
+    }
+    selectedIdRef.current = id;
     setSelectedId(id);
+    setBusy(false);
     setError(null);
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
@@ -175,13 +228,21 @@ export default function MeetingsManager() {
       setWizardOpen(false);
       setWizardSeed(null);
       selectMeeting(created.id);
+      const createdGeneration = selectionGenerationRef.current;
       setDetail({ meeting: created, events: [] });
       try {
         const started = await meetingsService.start(created.id);
-        setDetail((current) => ({ meeting: started, events: current?.events ?? [] }));
-        await loadDetail(created.id);
+        if (selectionGenerationRef.current === createdGeneration && selectedIdRef.current === created.id) {
+          setDetail((current) => ({
+            meeting: started,
+            events: current?.meeting.id === created.id ? current.events : [],
+          }));
+          await loadDetail(created.id);
+        }
       } catch (startError) {
-        setError(startError instanceof Error ? startError.message : t('meetings.error.start'));
+        if (selectionGenerationRef.current === createdGeneration && selectedIdRef.current === created.id) {
+          setError(startError instanceof Error ? startError.message : t('meetings.error.start'));
+        }
       }
       await loadList();
     } catch (createError) {
@@ -193,24 +254,34 @@ export default function MeetingsManager() {
 
   const runContinuation = async (steeringPrompt?: string) => {
     if (!selectedId || !selectedMeeting) return;
+    const targetId = selectedId;
+    const generation = selectionGenerationRef.current;
     setBusy(true);
     try {
-      const resumed = await meetingsService.resume(selectedId, steeringPrompt?.trim() || undefined);
-      setDetail((current) => current?.meeting.id === selectedId
-        ? { ...current, meeting: resumed }
-        : { meeting: resumed, events: [] });
-      await loadDetail(selectedId);
+      const resumed = await meetingsService.resume(targetId, steeringPrompt?.trim() || undefined);
+      if (selectionGenerationRef.current === generation && selectedIdRef.current === targetId) {
+        setDetail((current) => current?.meeting.id === targetId
+          ? { ...current, meeting: resumed }
+          : { meeting: resumed, events: [] });
+        await loadDetail(targetId);
+      }
       await loadList();
     } finally {
-      setBusy(false);
+      if (selectionGenerationRef.current === generation && selectedIdRef.current === targetId) {
+        setBusy(false);
+      }
     }
   };
 
   const continueMeeting = async () => {
+    const targetId = selectedId;
+    const generation = selectionGenerationRef.current;
     try {
       await runContinuation();
     } catch (continueError) {
-      setError(continueError instanceof Error ? continueError.message : t('meetings.error.create'));
+      if (selectionGenerationRef.current === generation && selectedIdRef.current === targetId) {
+        setError(continueError instanceof Error ? continueError.message : t('meetings.error.create'));
+      }
     }
   };
 
@@ -248,24 +319,34 @@ export default function MeetingsManager() {
 
   const addPrivateNote = async (content: string) => {
     if (!selectedId) return;
-    const event = await meetingsService.addPrivateNote(selectedId, content);
-    setDetail((current) => current?.meeting.id === selectedId ? { ...current, events: mergeEvents(current.events, [event]) } : current);
+    const targetId = selectedId;
+    const generation = selectionGenerationRef.current;
+    const event = await meetingsService.addPrivateNote(targetId, content);
+    if (selectionGenerationRef.current === generation && selectedIdRef.current === targetId) {
+      setDetail((current) => current?.meeting.id === targetId ? { ...current, events: mergeEvents(current.events, [event]) } : current);
+    }
   };
 
   const steerMeeting = async (content: string) => {
     if (!selectedId || !selectedMeeting) return;
+    const targetId = selectedId;
+    const generation = selectionGenerationRef.current;
     if (['completed', 'cancelled', 'error'].includes(selectedMeeting.status)) {
       try {
         await runContinuation(content);
       } catch (continueError) {
         const message = continueError instanceof Error ? continueError.message : t('meetings.error.create');
-        setError(message);
+        if (selectionGenerationRef.current === generation && selectedIdRef.current === targetId) {
+          setError(message);
+        }
         throw continueError instanceof Error ? continueError : new Error(message);
       }
       return;
     }
-    const event = await meetingsService.steer(selectedId, content);
-    setDetail((current) => current?.meeting.id === selectedId ? { ...current, events: mergeEvents(current.events, [event]) } : current);
+    const event = await meetingsService.steer(targetId, content);
+    if (selectionGenerationRef.current === generation && selectedIdRef.current === targetId) {
+      setDetail((current) => current?.meeting.id === targetId ? { ...current, events: mergeEvents(current.events, [event]) } : current);
+    }
   };
 
   const createMeetingLog = () => {
@@ -281,31 +362,47 @@ export default function MeetingsManager() {
 
   const startMeeting = async () => {
     if (!selectedId) return;
+    const targetId = selectedId;
+    const generation = selectionGenerationRef.current;
     setBusy(true);
     try {
-      const meeting = await meetingsService.start(selectedId);
-      setDetail((current) => current ? { ...current, meeting } : { meeting, events: [] });
-      await loadDetail(selectedId);
+      const meeting = await meetingsService.start(targetId);
+      if (selectionGenerationRef.current === generation && selectedIdRef.current === targetId) {
+        setDetail((current) => current?.meeting.id === targetId ? { ...current, meeting } : { meeting, events: [] });
+        await loadDetail(targetId);
+      }
       await loadList();
     } catch (startError) {
-      setError(startError instanceof Error ? startError.message : t('meetings.error.start'));
+      if (selectionGenerationRef.current === generation && selectedIdRef.current === targetId) {
+        setError(startError instanceof Error ? startError.message : t('meetings.error.start'));
+      }
     } finally {
-      setBusy(false);
+      if (selectionGenerationRef.current === generation && selectedIdRef.current === targetId) {
+        setBusy(false);
+      }
     }
   };
 
   const stopMeeting = async () => {
     if (!selectedId) return;
+    const targetId = selectedId;
+    const generation = selectionGenerationRef.current;
     setBusy(true);
     try {
-      const meeting = await meetingsService.cancel(selectedId);
-      setDetail((current) => current ? { ...current, meeting } : { meeting, events: [] });
-      await loadDetail(selectedId);
+      const meeting = await meetingsService.cancel(targetId);
+      if (selectionGenerationRef.current === generation && selectedIdRef.current === targetId) {
+        setDetail((current) => current?.meeting.id === targetId ? { ...current, meeting } : { meeting, events: [] });
+        await loadDetail(targetId);
+      }
       await loadList();
     } catch (stopError) {
-      setError(stopError instanceof Error ? stopError.message : t('meetings.error.stop'));
+      if (selectionGenerationRef.current === generation && selectedIdRef.current === targetId) {
+        setError(stopError instanceof Error ? stopError.message : t('meetings.error.stop'));
+      }
     } finally {
-      setBusy(false);
+      if (selectionGenerationRef.current === generation && selectedIdRef.current === targetId) {
+        setBusy(false);
+      }
     }
   };
 
@@ -341,6 +438,7 @@ export default function MeetingsManager() {
             </Stack>
           ) : selectedMeeting ? (
             <MeetingView
+              key={selectedMeeting.id}
               meeting={selectedMeeting}
               events={detail?.events ?? []}
               streamConnected={streamConnected}

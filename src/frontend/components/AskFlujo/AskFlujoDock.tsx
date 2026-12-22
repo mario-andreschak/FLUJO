@@ -154,7 +154,14 @@ function AskFlujoDockContent() {
   const [error, setError] = useState<string | null>(null);
   const [actionStatus, setActionStatus] = useState<Record<string, string>>({});
   const conversationIdRef = useRef<string | null>(null);
+  const sessionGenerationRef = useRef(0);
+  const sendAbortRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => () => {
+    sendAbortRef.current?.abort();
+    sendAbortRef.current = null;
+  }, []);
 
   /** Loads the models and tools; the caller shows the loading state first. */
   const loadSetup = useCallback(() => Promise.all([
@@ -221,8 +228,12 @@ function AskFlujoDockContent() {
   const unavailableTools = tools.filter(tool => !tool.enabled);
 
   const resetConversation = useCallback(async () => {
+    sessionGenerationRef.current += 1;
+    sendAbortRef.current?.abort();
+    sendAbortRef.current = null;
     const conversationId = conversationIdRef.current;
     conversationIdRef.current = null;
+    setSending(false);
     setMessages([]);
     setActionStatus({});
     setError(null);
@@ -235,7 +246,7 @@ function AskFlujoDockContent() {
     }
   }, []);
 
-  const ensureConversation = useCallback(async () => {
+  const ensureConversation = useCallback(async (generation: number) => {
     if (conversationIdRef.current) return conversationIdRef.current;
     if (!modelId) throw new Error(t('askFlujo.needsModel'));
     const conversationId = uuidv4();
@@ -245,6 +256,9 @@ function AskFlujoDockContent() {
       servers: enabledServers,
       systemPrompt: ASK_FLUJO_SYSTEM_PROMPT,
     });
+    if (sessionGenerationRef.current !== generation) {
+      return null;
+    }
     const now = Date.now();
     await chatService.createConversation({
       id: conversationId,
@@ -254,6 +268,10 @@ function AskFlujoDockContent() {
       createdAt: now,
       updatedAt: now,
     });
+    if (sessionGenerationRef.current !== generation) {
+      void chatService.deleteConversation(conversationId).catch(() => undefined);
+      return null;
+    }
     conversationIdRef.current = conversationId;
     return conversationId;
   }, [enabledServers, modelId, t]);
@@ -270,6 +288,12 @@ function AskFlujoDockContent() {
   const send = useCallback(async () => {
     const request = draft.trim();
     if (!request || sending) return;
+    const generation = sessionGenerationRef.current;
+    const controller = new AbortController();
+    sendAbortRef.current?.abort();
+    sendAbortRef.current = controller;
+    const isStale = () => controller.signal.aborted || sessionGenerationRef.current !== generation;
+
     const context = getPageContext();
     const visibleUserMessage: DockMessage = {
       id: uuidv4(),
@@ -284,8 +308,10 @@ function AskFlujoDockContent() {
     setError(null);
 
     try {
-      const conversationId = await ensureConversation();
+      const conversationId = await ensureConversation(generation);
+      if (!conversationId || isStale()) return;
       const conversation = await chatService.getConversation(conversationId);
+      if (isStale()) return;
        const canonicalMessages: AskWireMessage[] = (conversation.messages ?? [])
         .filter(message => !message.disabled && !((message.depth ?? 0) > 0))
         .map(message => {
@@ -307,6 +333,7 @@ function AskFlujoDockContent() {
       const response = await fetch('/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           model: 'flow-Ask FLUJO',
           messages: canonicalMessages,
@@ -314,12 +341,15 @@ function AskFlujoDockContent() {
           metadata: { flujo: 'true', conversationId },
         }),
       });
+      if (isStale()) return;
       const data = await response.json().catch(() => null);
+      if (isStale()) return;
       if (!response.ok) {
         throw new Error(data?.error?.message || data?.error || `Ask FLUJO failed (${response.status}).`);
       }
 
       const completed = await chatService.getConversation(conversationId);
+      if (isStale()) return;
       const turnStart = (completed.messages ?? []).findIndex(message => message.id === visibleUserMessage.id);
       const turnMessages = turnStart >= 0
         ? (completed.messages ?? []).slice(turnStart + 1)
@@ -360,17 +390,25 @@ function AskFlujoDockContent() {
         void runAction(action, context.scopeId);
       }
     } catch (sendError) {
+      if (isStale() || (sendError instanceof DOMException && sendError.name === 'AbortError')) {
+        return;
+      }
       setError(sendError instanceof Error ? sendError.message : 'Ask FLUJO failed.');
     } finally {
-      setSending(false);
+      if (sendAbortRef.current === controller) {
+        sendAbortRef.current = null;
+      }
+      if (!isStale()) {
+        setSending(false);
+      }
     }
-  }, [draft, ensureConversation, getPageContext, runAction, sending]);
+  }, [draft, ensureConversation, getPageContext, runAction, sending, t]);
 
   const handleModelChange = async (nextModelId: string) => {
     if (nextModelId === modelId) return;
-    await resetConversation();
     setModelId(nextModelId);
     window.localStorage.setItem(askFlujoModelStorageKey(), nextModelId);
+    await resetConversation();
   };
 
   return (

@@ -622,7 +622,6 @@ const Chat: React.FC = () => {
   // Inline conversation-title rename (issue #134, item 2).
   const [isEditingTitle, setIsEditingTitle] = useState<boolean>(false);
   const [titleDraft, setTitleDraft] = useState<string>('');
-  const [executeInDebugger, setExecuteInDebugger] = useState<boolean>(false); // State for debugger checkbox
   const [pendingToolCalls, setPendingToolCalls] = useState<OpenAI.ChatCompletionMessageFunctionToolCall[] | null>(null);
   const answeredToolCallIdsRef = useRef<Set<string>>(new Set());
   const [pendingElicitation, setPendingElicitation] = useState<PendingElicitation | null>(null);
@@ -638,8 +637,103 @@ const Chat: React.FC = () => {
   // bubble). null = not editing. Carries the message id, the in-progress text,
   // and the picked process node.
   const [editingMessage, setEditingMessage] = useState<{ messageId: string; content: string; nodeId: string | null } | null>(null);
-  const [isDebugPaused, setIsDebugPaused] = useState<boolean>(false); // State to control UI split
-  const [debugState, setDebugState] = useState<DebuggerStateView | null>(null); // State to hold debug data
+  const [debuggerSessions, setDebuggerSessions] = useState<Record<string, {
+    executeInDebugger: boolean;
+    isDebugPaused: boolean;
+    debugState: DebuggerStateView | null;
+    debugSessionActive: boolean;
+    debuggerRequested: boolean;
+    debugAttaching: boolean;
+    breakpoints: string[];
+  }>>({});
+  const debuggerSessionsRef = useRef(debuggerSessions);
+  useLayoutEffect(() => {
+    debuggerSessionsRef.current = debuggerSessions;
+  }, [debuggerSessions]);
+  const updateConversationDebugger = useCallback((
+    conversationId: string | null | undefined,
+    updater:
+      | Partial<{
+          executeInDebugger: boolean;
+          isDebugPaused: boolean;
+          debugState: DebuggerStateView | null;
+          debugSessionActive: boolean;
+          debuggerRequested: boolean;
+          debugAttaching: boolean;
+          breakpoints: string[];
+        }>
+      | ((current: {
+          executeInDebugger: boolean;
+          isDebugPaused: boolean;
+          debugState: DebuggerStateView | null;
+          debugSessionActive: boolean;
+          debuggerRequested: boolean;
+          debugAttaching: boolean;
+          breakpoints: string[];
+        }) => {
+          executeInDebugger: boolean;
+          isDebugPaused: boolean;
+          debugState: DebuggerStateView | null;
+          debugSessionActive: boolean;
+          debuggerRequested: boolean;
+          debugAttaching: boolean;
+          breakpoints: string[];
+        }),
+  ) => {
+    if (!conversationId) return;
+    const emptySession = {
+      executeInDebugger: false,
+      isDebugPaused: false,
+      debugState: null,
+      debugSessionActive: false,
+      debuggerRequested: false,
+      debugAttaching: false,
+      breakpoints: [] as string[],
+    };
+    setDebuggerSessions((prev) => {
+      const current = prev[conversationId] ?? emptySession;
+      const next = typeof updater === 'function'
+        ? updater(current)
+        : { ...current, ...updater };
+      if (
+        next.executeInDebugger === current.executeInDebugger
+        && next.isDebugPaused === current.isDebugPaused
+        && next.debugState === current.debugState
+        && next.debugSessionActive === current.debugSessionActive
+        && next.debuggerRequested === current.debuggerRequested
+        && next.debugAttaching === current.debugAttaching
+        && next.breakpoints === current.breakpoints
+      ) {
+        return prev;
+      }
+      return { ...prev, [conversationId]: next };
+    });
+  }, []);
+  const activeDebuggerSession = currentConversationId
+    ? (debuggerSessions[currentConversationId] ?? {
+        executeInDebugger: false,
+        isDebugPaused: false,
+        debugState: null,
+        debugSessionActive: false,
+        debuggerRequested: false,
+        debugAttaching: false,
+        breakpoints: [] as string[],
+      })
+    : {
+        executeInDebugger: false,
+        isDebugPaused: false,
+        debugState: null,
+        debugSessionActive: false,
+        debuggerRequested: false,
+        debugAttaching: false,
+        breakpoints: [] as string[],
+      };
+  const executeInDebugger = activeDebuggerSession.executeInDebugger;
+  const debugState = activeDebuggerSession.debugState;
+  const debugSessionActive = activeDebuggerSession.debugSessionActive;
+  const debuggerRequested = activeDebuggerSession.debuggerRequested;
+  const debugAttaching = activeDebuggerSession.debugAttaching;
+  const breakpoints = activeDebuggerSession.breakpoints;
   // The debugger publishes its selected trace row, while the regular chat owns
   // presentation of that row's exact model-facing conversation.
   const [debuggerSelectedStepIndex, setDebuggerSelectedStepIndex] = useState<number>(-1);
@@ -671,24 +765,11 @@ const Chat: React.FC = () => {
   const modelTurnDetailCacheRef = useRef(new ModelTurnDetailCache());
   const modelTurnIdsRef = useRef(new Set<string>());
   const modelTurnsRef = useRef<ModelTurnIndexEntry[]>([]);
-  // Whether a debug session is active (panel should stay open). Decoupled from
-  // isDebugPaused so the debugger panel does NOT vanish while a step is executing
-  // (between pauses) — it stays open and shows live progress, then re-populates
-  // when the next pause arrives. Cleared when the session ends or is closed.
-  const [debugSessionActive, setDebugSessionActive] = useState<boolean>(false);
-  // The single Debugger control (one button, replacing the old "run in
-  // debugger" checkbox + "attach to debugger" floater) opens the panel
-  // IMMEDIATELY, before there is any debugState to show. This flag keeps it
-  // open in that pending state: armed for the next run, or attaching to the
-  // run that is already in flight. Cleared when the debugger is closed.
-  const [debuggerRequested, setDebuggerRequested] = useState<boolean>(false);
-  // Armed for the next message: the final reply of a run started before the arming
-  // must not disarm it (#577).
-  const debuggerArmedForNextSendRef = useRef(false);
+  // Armed for the next message per conversation: the final reply of a run
+  // started before the arming must not disarm it (#577).
+  const debuggerArmedConversationIdsRef = useRef<Set<string>>(new Set());
+  const debugStepInFlightConversationIdsRef = useRef<Set<string>>(new Set());
   const runRequestsRef = useRef(new RunRequests());
-  // An attach is in flight (wildcard breakpoint armed, waiting for the loop to
-  // reach its next node) — drives the panel's spinner caption.
-  const [debugAttaching, setDebugAttaching] = useState<boolean>(false);
 
   // User-resizable debugger panel width in px (0 = default 50%). Persisted so
   // the preferred split survives reloads. Adjusted by dragging the divider
@@ -938,8 +1019,6 @@ const Chat: React.FC = () => {
   // Deliberately NOT cleared on run:done (it is the persistent post-run record)
   // — only reset when the viewed conversation changes (see effect below).
   const [sseVisitedNodeIds, setSseVisitedNodeIds] = useState<Set<string>>(new Set());
-  // Breakpoint node IDs for the visual debugger (mirrors server state).
-  const [breakpoints, setBreakpoints] = useState<string[]>([]);
   // Which conversation currently has an active run (so the live indicator only
   // shows for the conversation being viewed, not for background runs).
   const [loadingConversationId, setLoadingConversationId] = useState<string | null>(null);
@@ -955,6 +1034,7 @@ const Chat: React.FC = () => {
     }
   };
   const eventSourceRef = useRef<EventSource | null>(null);
+  const eventStreamConversationIdRef = useRef<string | null>(null);
   const eventStreamGenerationRef = useRef(0);
   // After the server resets a stream, reconnect a few seconds later from this position.
   const [streamRecovery, setStreamRecovery] = useState<{
@@ -1564,8 +1644,24 @@ const Chat: React.FC = () => {
     setPendingToolCalls(null);
     setPendingQuestion(null);
     setPendingElicitation(null);
-    // A manual node pick belongs to the conversation it was made in.
     setNodeOverride(null);
+    setEditingMessage(null);
+    setIsEditingTitle(false);
+    setPendingFlowSwitch(null);
+    setError(null);
+    setErrorInfo(null);
+    setLiveStats(null);
+    setLiveActivity(EMPTY_LIVE_ACTIVITY);
+    setLiveLanes(EMPTY_LIVE_LANES);
+    setCurrentTodos([]);
+    setSdkStatus(null);
+    setSseVisitedNodeIds(new Set());
+    setDebuggerEvents([]);
+    setRetryWait((prev) => (prev && prev.conversationId === currentConversationId ? prev : null));
+    if (loadingConversationId !== currentConversationId) {
+      setIsLoading(false);
+      setLoadingConversationId(null);
+    }
     if (!currentConversationId) {
       // Clear details if no conversation is selected
       setDetailedConversation(null);
@@ -1686,6 +1782,16 @@ const Chat: React.FC = () => {
   ) || null;
   // Details of the chat on screen, never those of the one shown before it.
   const viewedConversation = detailedConversation?.id === currentConversationId ? detailedConversation : null;
+  const isDebugPaused =
+    activeDebuggerSession.isDebugPaused
+    || (
+      !!currentConversationId
+      && !runningConvs.has(currentConversationId)
+      && (
+        currentConversationSummary?.status === 'paused_debug'
+        || viewedConversation?.status === 'paused_debug'
+      )
+    );
   const viewedFlowId = currentConversationSummary?.flowId || viewedConversation?.flowId || null;
   const viewedPersonaId = currentConversationSummary?.personaId || viewedConversation?.personaId || null;
   const viewingQuickChat = Boolean(currentConversationId) && isQuickChatFlowId(viewedFlowId);
@@ -2400,7 +2506,10 @@ const Chat: React.FC = () => {
   // --- Live execution event stream (SSE) ---
   // Tool progress commits at most every TOOL_PROGRESS_COMMIT_INTERVAL_MS; the newest event wins.
   const enqueueToolProgress = useBatchedCallback<Extract<ExecutionEvent, { type: 'tool:progress' }>>((events) => {
-    const event = events[events.length - 1];
+    const activeId = currentConversationIdRef.current;
+    const matching = events.filter((candidate) => !candidate.conversationId || candidate.conversationId === activeId);
+    const event = matching[matching.length - 1];
+    if (!event) return;
     if (event.laneIndex != null) {
       setLiveLanes(prev => applyLaneEvent(prev, event));
     }
@@ -2418,7 +2527,10 @@ const Chat: React.FC = () => {
   // the streamed response. The final/non-delta event flushes synchronously,
   // so this introduces no ordering gap at model or run completion.
   const enqueueModelDelta = useBatchedCallback<ModelDeltaEvent>((pending) => {
-    setDetailedConversation(prev => prev ? applyModelDeltaBatch(prev, pending) : prev);
+    const activeId = currentConversationIdRef.current;
+    const matching = pending.filter((candidate) => !candidate.conversationId || candidate.conversationId === activeId);
+    if (matching.length === 0) return;
+    setDetailedConversation(prev => (prev && prev.id === activeId ? applyModelDeltaBatch(prev, matching) : prev));
     setLiveStats(prev => ({
       totalTokens: prev?.totalTokens ?? 0,
       ...(prev?.tokensNotReported ? { tokensNotReported: true } : {}),
@@ -2430,11 +2542,15 @@ const Chat: React.FC = () => {
   const flushModelDeltas = enqueueModelDelta.flush;
 
   const closeEventStream = useCallback(() => {
+    const closingConversationId = eventStreamConversationIdRef.current;
+    eventStreamConversationIdRef.current = null;
     eventStreamGenerationRef.current++;
     setStreamRecovery(null);
-    // Preserve any final delta-only burst even when navigation/unmount closes
-    // the stream before a terminal non-delta event arrives.
-    flushModelDeltas();
+    if (!closingConversationId || closingConversationId === currentConversationIdRef.current) {
+      flushModelDeltas();
+    } else {
+      enqueueModelDelta.cancel();
+    }
     enqueueToolProgress.cancel();
     liveToolOutput.clear();
     if (eventSourceRef.current) {
@@ -2442,7 +2558,7 @@ const Chat: React.FC = () => {
       eventSourceRef.current.close();
       eventSourceRef.current = null;
     }
-  }, [enqueueToolProgress, flushModelDeltas]);
+  }, [enqueueModelDelta, enqueueToolProgress, flushModelDeltas]);
 
   // Take down the live view (indicator, stream, input gate) of a run that
   // ended, unless the view already follows another conversation's run.
@@ -2476,7 +2592,59 @@ const Chat: React.FC = () => {
   // Apply a single execution event from the SSE stream to local UI state.
   const chatWorkflows = useChatWorkflows(currentConversationId);
   const refreshWorkflows = chatWorkflows.refresh;
-  const applyExecutionEvent = useCallback((event: ExecutionEvent) => {
+  const applyExecutionEvent = useCallback((event: ExecutionEvent, streamConversationId?: string) => {
+    const eventConversationId = event.conversationId ?? streamConversationId ?? null;
+    const isViewedConversation =
+      eventConversationId !== null && eventConversationId === currentConversationIdRef.current;
+    if (!isViewedConversation) {
+      if (!eventConversationId) return;
+      switch (event.type) {
+        case 'run:start':
+          patchConversationStatus(eventConversationId, 'running');
+          markConversationStopped(eventConversationId, false);
+          break;
+        case 'run:awaiting_approval': {
+          const open = unansweredToolCalls(event.pendingToolCalls || [], answeredToolCallIdsRef.current);
+          patchConversationStatus(eventConversationId, open?.length ? 'awaiting_tool_approval' : 'running');
+          break;
+        }
+        case 'breakpoint:hit':
+        case 'run:paused':
+          markConvRunning(eventConversationId, false);
+          patchConversationStatus(eventConversationId, 'paused_debug');
+          updateConversationDebugger(eventConversationId, {
+            isDebugPaused: true,
+            debugSessionActive: true,
+            debugAttaching: false,
+          });
+          if (loadingConversationIdRef.current === eventConversationId) {
+            releaseLiveView(eventConversationId);
+          }
+          break;
+        case 'run:done':
+          markConvRunning(eventConversationId, false);
+          patchConversationStatus(eventConversationId, event.status);
+          releaseLiveView(eventConversationId);
+          fetchConversations(undefined, { silent: true });
+          break;
+        case 'recovery:transition': {
+          const cancelled = event.recovery.classification === 'cancelled';
+          if (cancelled) markConversationStopped(eventConversationId, true);
+          setConversationList(prev => {
+            const idx = prev.findIndex(c => c.id === eventConversationId);
+            if (idx === -1) return prev;
+            const next = [...prev];
+            next[idx] = { ...next[idx], recovery: event.recovery };
+            return next;
+          });
+          break;
+        }
+        default:
+          break;
+      }
+      return;
+    }
+
     // Ordered dedupe: ignore anything we've already applied (e.g. replayed on
     // reconnect). usage accumulation depends on this to avoid double counting.
     if (typeof event.seq === 'number') {
@@ -2484,7 +2652,7 @@ const Chat: React.FC = () => {
       lastSeqRef.current = event.seq;
     }
     lastEventAtRef.current = Date.now();
-    if (event.conversationId) serverConfirmedRunRef.current = event.conversationId;
+    serverConfirmedRunRef.current = eventConversationId;
     const inputControlEvent = event.type === 'run:awaiting_question' || event.type === 'run:question_resolved'
       || event.type === 'run:awaiting_elicitation' || event.type === 'run:elicitation_resolved'
       || event.type === 'run:elicitation_cancelled' || event.type === 'run:done';
@@ -2872,11 +3040,15 @@ const Chat: React.FC = () => {
         // Flip the UI to paused; the awaited POST response carries the full
         // debugState (trace + current node) and populates the debugger panel.
         setIsLoading(false);
-        if (event.conversationId) {
-          markConvRunning(event.conversationId, false);
-          patchConversationStatus(event.conversationId, 'paused_debug');
+        if (eventConversationId) {
+          markConvRunning(eventConversationId, false);
+          patchConversationStatus(eventConversationId, 'paused_debug');
+          updateConversationDebugger(eventConversationId, {
+            isDebugPaused: true,
+            debugSessionActive: true,
+            debugAttaching: false,
+          });
         }
-        setIsDebugPaused(true);
         break;
       case 'run:done':
         if (event.conversationId) {
@@ -2957,7 +3129,7 @@ const Chat: React.FC = () => {
         touch({});
         break;
     }
-  }, [enqueueModelDelta, enqueueToolProgress, fetchDetailedConversation, fetchConversations, flushModelDeltas, flushToolProgress, markConvRunning, patchConversationStatus, markConversationStopped, refreshPendingInputs, refreshWorkflows, releaseLiveView, t]);
+  }, [enqueueModelDelta, enqueueToolProgress, fetchDetailedConversation, fetchConversations, flushModelDeltas, flushToolProgress, markConvRunning, patchConversationStatus, markConversationStopped, refreshPendingInputs, refreshWorkflows, releaseLiveView, t, updateConversationDebugger]);
 
   // The stream lost its place (a reset, or the browser gave up reconnecting).
   // Reload the chat: a confirmed run the server reports finished is let go
@@ -2994,6 +3166,7 @@ const Chat: React.FC = () => {
     replayOptions?: { activityOnly?: boolean },
   ): Promise<void> => {
     closeEventStream();
+    eventStreamConversationIdRef.current = conversationId;
     const streamGeneration = eventStreamGenerationRef.current;
     // Accept events at/after the replay position (fromSeq) or everything (-1).
     lastSeqRef.current = fromSeq !== undefined ? fromSeq - 1 : -1;
@@ -3016,7 +3189,9 @@ const Chat: React.FC = () => {
           conversationId,
           {
             onEvent: (event) => {
-              if (eventStreamGenerationRef.current === streamGeneration) applyExecutionEvent(event);
+              if (eventStreamGenerationRef.current === streamGeneration) {
+                applyExecutionEvent(event, conversationId);
+              }
             },
             onOpen: () => {
               settle();
@@ -3070,8 +3245,24 @@ const Chat: React.FC = () => {
   // summary doesn't carry (would require the GET conversation route to return
   // them — tracked as a follow-up).
   useEffect(() => {
+    if (
+      eventStreamConversationIdRef.current
+      && eventStreamConversationIdRef.current !== currentConversationId
+    ) {
+      if (loadingConversationIdRef.current === eventStreamConversationIdRef.current) {
+        loadingConversationIdRef.current = null;
+      }
+      stopPolling();
+      closeEventStream();
+    }
+  }, [currentConversationId, closeEventStream]);
+
+  useEffect(() => {
     if (!currentConversationId) return;
-    if (currentConversationSummary?.status !== 'running') return;
+    const isConversationRunning =
+      currentConversationSummary?.status === 'running'
+      || runningConvs.has(currentConversationId);
+    if (!isConversationRunning) return;
     if (loadingConversationIdRef.current === currentConversationId) return; // already tracking
     // The user just Stopped this conversation: the server may briefly still
     // report 'running' while the live loop winds down. Re-attaching now would
@@ -3093,8 +3284,8 @@ const Chat: React.FC = () => {
     // The conversation GET already supplied the transcript. Rebuild only the
     // run controls/lanes/todos here; replaying every buffered message can push
     // megabytes through React before the live tail even attaches.
-    openEventStream(currentConversationId, 0, { activityOnly: true });
-  }, [currentConversationId, currentConversationSummary?.status, openEventStream]);
+    void openEventStream(currentConversationId, 0, { activityOnly: true });
+  }, [currentConversationId, currentConversationSummary?.status, runningConvs, markConvRunning, openEventStream]);
 
   // The sidebar reports the run on screen finished, yet its "done" never came
   // over this page's stream (lost in a reset, or the stream went quiet). After a
@@ -3140,6 +3331,14 @@ const Chat: React.FC = () => {
       setRetryWait(null); // #400: no countdown for a conversation being deleted
     }
     markConvRunning(conversationId, false);
+    debuggerArmedConversationIdsRef.current.delete(conversationId);
+    debugStepInFlightConversationIdsRef.current.delete(conversationId);
+    setDebuggerSessions((prev) => {
+      if (!(conversationId in prev)) return prev;
+      const next = { ...prev };
+      delete next[conversationId];
+      return next;
+    });
     // Drop any queued (not-yet-sent) messages for the deleted conversation (#177).
     setQueuedMessages(prev => clearMsgQueue(prev, conversationId));
 
@@ -3304,91 +3503,117 @@ const Chat: React.FC = () => {
 
   // Apply a flow change (Persists via PATCH and updates local state)
   const applyFlowSelect = async (flowId: string) => {
-    log.debug('Flow selected, attempting to update', { flowId, currentConversationId });
+    const targetConversationId = currentConversationId;
+    log.debug('Flow selected, attempting to update', { flowId, currentConversationId: targetConversationId });
     setError(null); // Clear previous errors
     setErrorInfo(null); // Issue #383: keep errorInfo in sync with error
 
-    if (!currentConversationId) {
+    if (!targetConversationId) {
       log.warn('Cannot update flow: No conversation selected.');
       setError(t('chat.page.selectFirst'));
       return;
     }
 
-    // Store previous state for potential rollback on error
-    const previousDetailedConversation = detailedConversation;
-    const previousConversationList = conversationList;
+    const targetDetailed = detailedConversation?.id === targetConversationId ? detailedConversation : null;
+    const previousSummary = conversationList.find((conv) => conv.id === targetConversationId) ?? null;
+    const previousFlowId = targetDetailed?.flowId ?? previousSummary?.flowId ?? null;
+    const previousQuickChatModelId = targetDetailed?.quickChatModelId;
+    const previousModelOverrides = targetDetailed?.modelOverrides;
+    const previousDetailedUpdatedAt = targetDetailed?.updatedAt;
+    const optimisticUpdatedAt = Date.now();
 
-    // --- Optimistic UI Update ---
-    // Update detailed view optimistically if it matches the current ID
-    if (detailedConversation && detailedConversation.id === currentConversationId) {
-      const optimisticallyUpdatedDetailed: Conversation = {
-        ...detailedConversation,
+    setDetailedConversation((prevDetailed) => {
+      if (!prevDetailed || prevDetailed.id !== targetConversationId) return prevDetailed;
+      return {
+        ...prevDetailed,
         flowId,
         ...(!isQuickChatFlowId(flowId)
           ? { quickChatModelId: undefined, modelOverrides: undefined }
           : {}),
-        updatedAt: Date.now(), // Update timestamp locally too
+        updatedAt: optimisticUpdatedAt,
       };
-      setDetailedConversation(optimisticallyUpdatedDetailed);
-    }
-    // Update summary list optimistically
-    setConversationList(prevList =>
-      prevList.map(conv =>
-        conv.id === currentConversationId
-          ? { ...conv, flowId: flowId, updatedAt: Date.now() } // Update flowId and timestamp
+    });
+    setConversationList((prevList) =>
+      prevList.map((conv) =>
+        conv.id === targetConversationId
+          ? {
+              ...conv,
+              flowId,
+              ...(!isQuickChatFlowId(flowId)
+                ? { quickChatModelId: undefined, modelOverrides: undefined }
+                : {}),
+              updatedAt: optimisticUpdatedAt,
+            }
           : conv
-      ).sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt)) // Keep sorted
+      ).sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt))
     );
-    // --- End Optimistic UI Update ---
+
+    if (localOnlyConversationIdsRef.current.has(targetConversationId)) {
+      return;
+    }
 
     try {
       // Call the backend PATCH endpoint
-      const updatedSummaryFromServer = await chatService.updateConversationFlow(currentConversationId, flowId);
-      log.info('Successfully updated flowId on backend', { conversationId: currentConversationId, flowId });
+      const updatedSummaryFromServer = await chatService.updateConversationFlow(targetConversationId, flowId);
+      log.info('Successfully updated flowId on backend', { conversationId: targetConversationId, flowId });
 
-      // --- Confirm UI Update with Server Data ---
-      // Use functional update to ensure we're acting on the latest state
       setDetailedConversation(prevDetailed => {
-        // Only update if the state we are setting belongs to the conversation ID that was just PATCHed
-        if (prevDetailed && prevDetailed.id === currentConversationId) {
-          log.debug('Confirming detailedConversation update from server response', { conversationId: currentConversationId, flowId: updatedSummaryFromServer.flowId });
+        if (prevDetailed && prevDetailed.id === targetConversationId) {
+          log.debug('Confirming detailedConversation update from server response', { conversationId: targetConversationId, flowId: updatedSummaryFromServer.flowId });
           return {
             ...prevDetailed,
-            flowId: updatedSummaryFromServer.flowId, // Use server's flowId
+            flowId: updatedSummaryFromServer.flowId,
             quickChatModelId: updatedSummaryFromServer.quickChatModelId,
             modelOverrides: updatedSummaryFromServer.modelOverrides,
-            updatedAt: updatedSummaryFromServer.updatedAt, // Use server's timestamp
+            updatedAt: updatedSummaryFromServer.updatedAt,
           };
         }
-        // Otherwise, return the previous state unchanged
-        log.debug('Skipping detailedConversation update, ID mismatch or null state', { currentDetailedId: prevDetailed?.id, targetId: currentConversationId });
+        log.debug('Skipping detailedConversation update, ID mismatch or null state', { currentDetailedId: prevDetailed?.id, targetId: targetConversationId });
         return prevDetailed;
       });
 
-      // Ensure summary list is consistent with server response
       setConversationList(prevList =>
         prevList.map(conv =>
-          conv.id === currentConversationId
-            ? updatedSummaryFromServer // Replace with the full summary from server
+          conv.id === targetConversationId
+            ? updatedSummaryFromServer
             : conv
-        ).sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt)) // Re-sort based on server timestamp
+        ).sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt))
       );
-      // --- End Confirm UI Update ---
 
     } catch (err) {
-      log.error('Error updating flowId on backend:', { conversationId: currentConversationId, flowId, err });
-      let errorMsg = t('chat.page.updateAgentFailed');
-      if (err instanceof ChatApiError) {
-        errorMsg += ` (${chatApiErrorMessage(err)})`;
-      } else if (err instanceof Error) {
-        errorMsg += ` (${err.message})`;
+      log.error('Error updating flowId on backend:', { conversationId: targetConversationId, flowId, err });
+      if (currentConversationIdRef.current === targetConversationId) {
+        let errorMsg = t('chat.page.updateAgentFailed');
+        if (err instanceof ChatApiError) {
+          errorMsg += ` (${chatApiErrorMessage(err)})`;
+        } else if (err instanceof Error) {
+          errorMsg += ` (${err.message})`;
+        }
+        setError(errorMsg);
       }
-      setError(errorMsg);
 
-      // --- Rollback Optimistic UI Update ---
-      setDetailedConversation(previousDetailedConversation);
-      setConversationList(previousConversationList);
-      // --- End Rollback ---
+      setDetailedConversation((prevDetailed) => {
+        if (!prevDetailed || prevDetailed.id !== targetConversationId) return prevDetailed;
+        return {
+          ...prevDetailed,
+          flowId: previousFlowId,
+          quickChatModelId: previousQuickChatModelId,
+          modelOverrides: previousModelOverrides,
+          ...(previousDetailedUpdatedAt !== undefined ? { updatedAt: previousDetailedUpdatedAt } : {}),
+        };
+      });
+      setConversationList((prevList) =>
+        prevList.map((conv) => {
+          if (conv.id !== targetConversationId || !previousSummary) return conv;
+          return {
+            ...conv,
+            flowId: previousSummary.flowId,
+            quickChatModelId: previousSummary.quickChatModelId,
+            modelOverrides: previousSummary.modelOverrides,
+            updatedAt: previousSummary.updatedAt,
+          };
+        }).sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt))
+      );
     }
   };
 
@@ -3424,12 +3649,18 @@ const Chat: React.FC = () => {
     const id = currentConversationId;
     setIsEditingTitle(false);
     if (!id) return;
-    const previousTitle = detailedConversation?.title ?? currentConversationSummary?.title ?? '';
+    const summaryTitle = conversationList.find((c) => c.id === id)?.title;
+    const previousTitle = (detailedConversation?.id === id ? detailedConversation.title : undefined)
+      ?? summaryTitle
+      ?? '';
     const newTitle = titleDraft.trim().slice(0, 200);
     if (!newTitle || newTitle === previousTitle) return;
 
     setDetailedConversation(prev => (prev && prev.id === id ? { ...prev, title: newTitle } : prev));
     setConversationList(prevList => prevList.map(c => (c.id === id ? { ...c, title: newTitle } : c)));
+    if (localOnlyConversationIdsRef.current.has(id)) {
+      return;
+    }
     try {
       const updated = await chatService.updateConversationTitle(id, newTitle);
       setDetailedConversation(prev => (prev && prev.id === id ? { ...prev, title: updated.title } : prev));
@@ -3438,7 +3669,9 @@ const Chat: React.FC = () => {
       log.warn('Failed to rename conversation', { conversationId: id, err });
       setDetailedConversation(prev => (prev && prev.id === id ? { ...prev, title: previousTitle } : prev));
       setConversationList(prevList => prevList.map(c => (c.id === id ? { ...c, title: previousTitle } : c)));
-      setError(t('chat.page.renameFailed'));
+      if (currentConversationIdRef.current === id) {
+        setError(t('chat.page.renameFailed'));
+      }
     }
   };
 
@@ -3674,12 +3907,17 @@ const Chat: React.FC = () => {
 
     // --- Check for Debug Paused State ---
     if (data.status === 'paused_debug' && data.debugState) {
-      const debugState = data.debugState;
+      const nextDebugState = data.debugState;
       log.info('API Response: Paused for debugging', { conversationId });
+      updateConversationDebugger(conversationId, (current) => ({
+        ...current,
+        debugState: nextDebugState,
+        isDebugPaused: true,
+        debugSessionActive: true,
+        debugAttaching: false,
+        breakpoints: nextDebugState.breakpoints ?? current.breakpoints,
+      }));
       if (!isViewed) {
-        // A background conversation pausing must not hijack the viewed one's
-        // debugger panel. Record its status in the sidebar, release the live
-        // tracking if this run held it (the pause parks the run), and stop.
         patchConversationStatus(conversationId, 'paused_debug');
         if (isTracked) {
           setIsLoading(false);
@@ -3689,20 +3927,16 @@ const Chat: React.FC = () => {
         }
         return true;
       }
-      setDebugState(debugState);
-      setIsDebugPaused(true);
-      setDebugSessionActive(true);
       setIsLoading(false); // Stop general loading indicator
       setLoadingConversationId(null);
       closeEventStream();
       stopPolling(); // Stop any active polling
       // Update detailed conversation from debug state if needed (e.g., messages)
       setDetailedConversation(prev => {
-        if (prev?.id === conversationId && debugState.messages) {
-          // Avoid unnecessary updates if messages haven't changed
-          if (JSON.stringify(prev.messages) !== JSON.stringify(debugState.messages)) {
+        if (prev?.id === conversationId && nextDebugState.messages) {
+          if (JSON.stringify(prev.messages) !== JSON.stringify(nextDebugState.messages) || prev.status !== 'paused_debug') {
              log.debug("Updating detailed conversation messages from debug state");
-             return { ...prev, messages: debugState.messages, updatedAt: debugState.updatedAt };
+             return { ...prev, status: 'paused_debug', messages: nextDebugState.messages, updatedAt: nextDebugState.updatedAt };
           }
         }
         return prev;
@@ -3712,32 +3946,32 @@ const Chat: React.FC = () => {
         c.id === conversationId
           ? {
               ...c,
-              title: debugState.title ?? c.title, // Use debug state title if available
-              flowId: debugState.flowId ?? c.flowId, // Use debug state flowId if available
-              status: 'paused_debug' as ConversationListItem['status'], // Set status specifically
-              updatedAt: debugState.updatedAt // Use debug state timestamp
+              title: nextDebugState.title ?? c.title,
+              flowId: nextDebugState.flowId ?? c.flowId,
+              status: 'paused_debug' as ConversationListItem['status'],
+              updatedAt: nextDebugState.updatedAt
             }
           : c
-      ).sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt))); // Re-sort
-      return true; // Indicate debug state was handled
-    } else if ((data.status === 'completed' || data.status === 'error') && isViewed) {
-      // Only hide the debugger panel if the execution is definitively finished
-      // or errored — and only when the finished conversation is the one on
-      // screen (a background run ending must not close the viewed debugger).
-      log.info(`API Response: Execution completed or errored (Status: ${data.status}). Hiding debugger panel.`, { conversationId });
-      if (!debuggerArmedForNextSendRef.current) {
-        setDebuggerRequested(false);
-        setExecuteInDebugger(false);
+      ).sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt)));
+      return true;
+    } else if (data.status === 'completed' || data.status === 'error') {
+      const keepArmed = debuggerArmedConversationIdsRef.current.has(conversationId);
+      updateConversationDebugger(conversationId, {
+        debuggerRequested: keepArmed,
+        executeInDebugger: keepArmed,
+        debugAttaching: false,
+        isDebugPaused: false,
+        debugState: null,
+        debugSessionActive: false,
+        breakpoints: [],
+      });
+      if (isViewed) {
+        log.info(`API Response: Execution completed or errored (Status: ${data.status}). Hiding debugger panel.`, { conversationId });
+        emitBigTutorialEvent({ type: 'chat-run-status', conversationId, status: data.status });
       }
-      setDebugAttaching(false);
-      setIsDebugPaused(false);
-      setDebugState(null);
-      setDebugSessionActive(false);
-      setBreakpoints([]);
-      emitBigTutorialEvent({ type: 'chat-run-status', conversationId, status: data.status });
     } else {
-       // For other statuses ('running', 'awaiting_tool_approval'), keep the debugger panel state as is.
-       log.debug(`API Response: Status is '${data.status}'. Debugger panel visibility unchanged (currently ${isDebugPaused ? 'visible' : 'hidden'}).`, { conversationId });
+       const targetPaused = Boolean(debuggerSessionsRef.current[conversationId]?.isDebugPaused);
+       log.debug(`API Response: Status is '${data.status}'. Debugger panel visibility unchanged (currently ${targetPaused ? 'visible' : 'hidden'}).`, { conversationId });
     }
 
     // --- Handle Standard Completion/Polling Response ---
@@ -3809,12 +4043,15 @@ const Chat: React.FC = () => {
          // (the "stopped" banner) rather than flashing a red failure.
          if (CANCELLED_MESSAGE_RE.test(errorMessage) || stoppedConversationIdsRef.current.has(conversationId)) {
            markConversationStopped(conversationId, true);
-           // Don't wipe an error banner that may belong to another conversation.
-           if (isTracked || isViewed) setError(null);
-           setErrorInfo(null); // Issue #383: keep errorInfo in sync with error
+           if (isViewed) {
+             setError(null);
+             setErrorInfo(null);
+           }
            log.info('API Response/Polling: Execution cancelled by user', { conversationId });
          } else {
-           setError(errorMessage);
+           if (isViewed) {
+             setError(errorMessage);
+           }
            log.error('API Response/Polling: Execution resulted in error', { conversationId, error: data.error || data.lastResponse });
          }
       }
@@ -3822,7 +4059,7 @@ const Chat: React.FC = () => {
       // conversation this resolves to a silent list refresh — the detail fetch
       // itself refuses to clobber the viewed conversation.)
       fetchDetailedConversation(conversationId);
-    } else if (data.status === 'running' && !isDebugPaused) {
+    } else if (data.status === 'running' && !debuggerSessionsRef.current[conversationId]?.isDebugPaused) {
        // If status is running and we are NOT paused for debug, clear pending calls and continue polling/loading
        if (isViewed) setPendingToolCalls(null);
        if (isTracked && !pollingIntervalRef.current) { // Restart polling if it stopped
@@ -3851,7 +4088,7 @@ const Chat: React.FC = () => {
 
 
     return false; // Indicate standard response was handled
-  }, [setDetailedConversation, setPendingToolCalls, setIsLoading, setError, setIsDebugPaused, setDebugState, setConversationList, fetchDetailedConversation, closeEventStream, markConvRunning, patchConversationStatus, markConversationStopped, t]);
+  }, [setDetailedConversation, setPendingToolCalls, setIsLoading, setError, setConversationList, fetchDetailedConversation, closeEventStream, markConvRunning, patchConversationStatus, markConversationStopped, t, updateConversationDebugger]);
 
 
   // Function to stop polling (legacy interval; live updates now use SSE)
@@ -3934,32 +4171,29 @@ const Chat: React.FC = () => {
     );
 
     const request = runRequestsRef.current.begin(conversation.id);
+    const shouldDebugConversation = Boolean(
+      debuggerSessionsRef.current[conversation.id]?.executeInDebugger
+      || debuggerArmedConversationIdsRef.current.has(conversation.id),
+    );
     // Reset pending calls and error before sending
-    setPendingToolCalls(null);
-    setError(null);
-    setErrorInfo(null); // Issue #383: keep errorInfo in sync with error
-    setIsLoading(true); // Set loading true for the API call itself
-    setLoadingConversationId(conversation.id); // Scope the live indicator to this conversation
+    if (currentConversationIdRef.current === conversation.id) {
+      setPendingToolCalls(null);
+      setError(null);
+      setErrorInfo(null); // Issue #383: keep errorInfo in sync with error
+      setIsLoading(true); // Set loading true for the API call itself
+      setLoadingConversationId(conversation.id); // Scope the live indicator to this conversation
+      loadingConversationIdRef.current = conversation.id;
+      setLiveStats({ totalTokens: 0, activeNode: null, startedAt: Date.now(), lastEventAt: Date.now() });
+    }
     markConvRunning(conversation.id, true);
     patchConversationStatus(conversation.id, 'running');
-    // A fresh run supersedes a prior Stop on this conversation (run:start does
-    // this too, but clear it before any event arrives so the re-attach guard
-    // and the cancel-classifying catches don't act on the stale flag).
     markConversationStopped(conversation.id, false);
-    // Sending is what creates a client-only conversation (an unsent split) on
-    // the backend — runFlow persists its initial state at run start — so from
-    // here on it is real: detail fetches and list refreshes may treat it
-    // normally. Restored in the catch below: if the send fails before the
-    // backend persisted anything, the split must stay client-only or the next
-    // list poll would silently wipe it.
     const wasLocalOnly = localOnlyConversationIdsRef.current.delete(conversation.id);
-    // Seed live stats immediately so the indicator shows 0 tokens / 0s right away.
-    setLiveStats({ totalTokens: 0, activeNode: null, startedAt: Date.now(), lastEventAt: Date.now() });
     await quickChatConfig.settled(conversation.id);
 
-    // Subscribe to live events BEFORE issuing the (blocking) POST so no early
-    // events are missed on a fast run.
-    await openEventStream(conversation.id);
+    if (currentConversationIdRef.current === conversation.id) {
+      await openEventStream(conversation.id);
+    }
 
     let success = false; // Track if API call itself succeeded
 
@@ -4067,7 +4301,7 @@ const Chat: React.FC = () => {
           } as OpenAI.ChatCompletionUserMessageParam & { id?: string; timestamp?: number; processNodeId?: string };
         });
 
-      debuggerArmedForNextSendRef.current = false;
+      debuggerArmedConversationIdsRef.current.delete(conversation.id);
       const completion = await openaiRef.current.chat.completions.create({
         model: modelName,
         messages,
@@ -4078,7 +4312,7 @@ const Chat: React.FC = () => {
             const meta: ChatCompletionMetadata = {
                 flujo: "true",
                 requireApproval: requireApproval ? "true" : undefined,
-                flujodebug: executeInDebugger ? "true" : undefined, // Add flujodebug flag
+                flujodebug: shouldDebugConversation ? "true" : undefined, // Add flujodebug flag
                 conversationId: conversation.id, // Pass the correct ID
                 compactToolPayloads: "true",
                 appendMessages: appendOnly ? "true" : undefined,
@@ -4194,7 +4428,9 @@ const Chat: React.FC = () => {
       } else if (err instanceof Error) {
         errorMessage = err.message;
       }
-      setError(errorMessage);
+      if (currentConversationIdRef.current === conversation.id) {
+        setError(errorMessage);
+      }
       markConvRunning(conversation.id, false);
       // Same scoping as the cancel branch: this conversation's failure must
       // not dismantle a live view that now belongs to another conversation.
@@ -4671,58 +4907,52 @@ const Chat: React.FC = () => {
 
   // Handle Approve/Reject Tool Call
   const handleToolResponse = async (action: 'approve' | 'reject', toolCallId: string) => {
-    if (!currentConversationId) return;
+    const conversationId = currentConversationId;
+    if (!conversationId) return;
     // A second click on the same call (a double click, or one before the card
     // closed) is the answer already on its way, not a new request (#1284).
     if (answeredToolCallIdsRef.current.has(toolCallId)) return;
-    log.info(`Handling tool response: ${action}`, { conversationId: currentConversationId, toolCallId });
+    log.info(`Handling tool response: ${action}`, { conversationId, toolCallId });
 
     rememberAnsweredToolCall(answeredToolCallIdsRef.current, toolCallId);
-    const request = runRequestsRef.current.begin(currentConversationId);
-    // Only this call leaves the card: the others of the batch stay open to be
-    // decided while this one runs (#1284). The card closes with the last one.
+    const request = runRequestsRef.current.begin(conversationId);
     setPendingToolCalls((calls) => unansweredToolCalls(calls, answeredToolCallIdsRef.current));
-    setIsLoading(true); // Indicate processing and potentially restart polling
-    setLoadingConversationId(currentConversationId);
-    markConvRunning(currentConversationId, true);
-    patchConversationStatus(currentConversationId, 'running');
+    setIsLoading(true);
+    setLoadingConversationId(conversationId);
+    loadingConversationIdRef.current = conversationId;
+    markConvRunning(conversationId, true);
+    patchConversationStatus(conversationId, 'running');
     setError(null);
-    setErrorInfo(null); // Issue #383: keep errorInfo in sync with error
-    await openEventStream(currentConversationId);
+    setErrorInfo(null);
+    await openEventStream(conversationId);
 
     try {
-      // The /respond endpoint processes the approved/rejected call, then resumes
-      // execution (re-invoking the model) once no calls remain pending. It
-      // returns the next natural stop point — another approval prompt, a debug
-      // pause, completion, or error — which we hand to the shared response
-      // handler. Live updates also arrive over the already-open SSE stream.
-      const data = await chatService.respondToToolCall(currentConversationId, action, toolCallId);
-      log.debug(`Tool response successful`, { conversationId: currentConversationId, action, toolCallId });
+      const data = await chatService.respondToToolCall(conversationId, action, toolCallId);
+      log.debug(`Tool response successful`, { conversationId, action, toolCallId });
       handleApiResponse(data, request);
 
     } catch (err) {
-      if (isCancellationError(err) || stoppedConversationIdsRef.current.has(currentConversationId)) {
-        log.info('Tool-response resume cancelled by user', { conversationId: currentConversationId });
-        markConversationStopped(currentConversationId, true);
-        if (loadingConversationIdRef.current === currentConversationId) setIsLoading(false);
-        markConvRunning(currentConversationId, false);
+      if (isCancellationError(err) || stoppedConversationIdsRef.current.has(conversationId)) {
+        log.info('Tool-response resume cancelled by user', { conversationId });
+        markConversationStopped(conversationId, true);
+        if (loadingConversationIdRef.current === conversationId) setIsLoading(false);
+        markConvRunning(conversationId, false);
         return;
       }
-      log.error(`Error sending tool response (${action})`, { conversationId: currentConversationId, toolCallId, err });
+      log.error(`Error sending tool response (${action})`, { conversationId, toolCallId, err });
       let errorMessage = action === 'approve' ? t('chat.page.approveFailed') : t('chat.page.rejectFailed');
       if (err instanceof ChatApiError) {
         errorMessage += ` (${chatApiErrorMessage(err)})`;
       } else if (err instanceof Error) {
         errorMessage += ` (${err.message})`;
       }
-      setError(errorMessage);
-      // Stop loading on error since polling won't restart — unless the live
-      // view has since moved on to another conversation's run.
-      if (loadingConversationIdRef.current === currentConversationId) setIsLoading(false);
-      markConvRunning(currentConversationId, false);
-      // The answer did not arrive, so the call may still be waiting: offer it again.
+      if (currentConversationIdRef.current === conversationId) {
+        setError(errorMessage);
+      }
+      if (loadingConversationIdRef.current === conversationId) setIsLoading(false);
+      markConvRunning(conversationId, false);
       answeredToolCallIdsRef.current.delete(toolCallId);
-      fetchDetailedConversation(currentConversationId);
+      fetchDetailedConversation(conversationId);
     }
   };
 
@@ -4854,154 +5084,155 @@ const Chat: React.FC = () => {
   };
 
   // --- Debugger Control Handlers ---
-  // A second Step while one runs was refused by the server and closed the paused debugger (#577).
-  const debugStepInFlightRef = useRef(false);
   // The live "paused"/"done" event of a step arrives before the step's own
   // reply, which brings the new stop; the step controls wait for the reply (#1647).
   const [stepRequestConversationId, setStepRequestConversationId] = useState<string | null>(null);
   const handleDebugStep = async () => {
-    if (!currentConversationId || !isDebugPaused || debugStepInFlightRef.current) return;
-    debugStepInFlightRef.current = true;
-    setStepRequestConversationId(currentConversationId);
-    const request = runRequestsRef.current.begin(currentConversationId);
-    log.info('Handling debug step request', { conversationId: currentConversationId });
-    setIsLoading(true); // Show loading during step
-    setLoadingConversationId(currentConversationId);
-    markConvRunning(currentConversationId, true);
+    const conversationId = currentConversationId;
+    if (!conversationId || !isDebugPaused || debugStepInFlightConversationIdsRef.current.has(conversationId)) return;
+    debugStepInFlightConversationIdsRef.current.add(conversationId);
+    setStepRequestConversationId(conversationId);
+    const request = runRequestsRef.current.begin(conversationId);
+    log.info('Handling debug step request', { conversationId });
+    setIsLoading(true);
+    setLoadingConversationId(conversationId);
+    loadingConversationIdRef.current = conversationId;
+    markConvRunning(conversationId, true);
     setError(null);
-    setErrorInfo(null); // Issue #383: keep errorInfo in sync with error
+    setErrorInfo(null);
     try {
-      await openEventStream(currentConversationId);
-      const data = await chatService.debugStep(currentConversationId);
-      handleApiResponse(data, request); // Process the response (updates state, status)
+      await openEventStream(conversationId);
+      const data = await chatService.debugStep(conversationId);
+      handleApiResponse(data, request);
     } catch (err) {
-      log.error('Error during debug step API call', { conversationId: currentConversationId, err });
-      setError(err instanceof Error ? err.message : t('chat.page.debugStepFailed'));
-      setIsLoading(false); // Stop loading on error
-      markConvRunning(currentConversationId, false);
-      setIsDebugPaused(false); // Exit debug mode on error? Or just show error?
-      setDebugState(null);
+      log.error('Error during debug step API call', { conversationId, err });
+      if (currentConversationIdRef.current === conversationId) {
+        setError(err instanceof Error ? err.message : t('chat.page.debugStepFailed'));
+      }
+      if (loadingConversationIdRef.current === conversationId) {
+        setIsLoading(false);
+      }
+      markConvRunning(conversationId, false);
+      updateConversationDebugger(conversationId, { isDebugPaused: false, debugState: null });
     } finally {
-      debugStepInFlightRef.current = false;
-      setStepRequestConversationId(null);
+      debugStepInFlightConversationIdsRef.current.delete(conversationId);
+      setStepRequestConversationId((prev) => (prev === conversationId ? null : prev));
     }
   };
 
   const handleDebugContinue = async () => {
-    if (!currentConversationId || !isDebugPaused) return;
-    const request = runRequestsRef.current.begin(currentConversationId);
-    log.info('Handling debug continue request', { conversationId: currentConversationId });
-    setIsLoading(true); // Show loading during continue
-    setLoadingConversationId(currentConversationId);
-    markConvRunning(currentConversationId, true);
-    patchConversationStatus(currentConversationId, 'running');
+    const conversationId = currentConversationId;
+    if (!conversationId || !isDebugPaused) return;
+    const request = runRequestsRef.current.begin(conversationId);
+    log.info('Handling debug continue request', { conversationId });
+    setIsLoading(true);
+    setLoadingConversationId(conversationId);
+    loadingConversationIdRef.current = conversationId;
+    markConvRunning(conversationId, true);
+    patchConversationStatus(conversationId, 'running');
+    setDetailedConversation((prev) => (
+      prev?.id === conversationId && prev.status === 'paused_debug'
+        ? { ...prev, status: 'running' }
+        : prev
+    ));
     setError(null);
-    setErrorInfo(null); // Issue #383: keep errorInfo in sync with error
-    // Continue means detach and run normally. Close every local debugger surface
-    // immediately; the route atomically clears debugMode and server breakpoints
-    // while preserving the pending action/tool batch that still has to finish.
-    setDebuggerRequested(false);
-    setDebugAttaching(false);
-    setExecuteInDebugger(false);
-    setIsDebugPaused(false);
-    setDebugState(null);
-    setDebugSessionActive(false);
-    setBreakpoints([]);
-    await openEventStream(currentConversationId);
+    setErrorInfo(null);
+    debuggerArmedConversationIdsRef.current.delete(conversationId);
+    updateConversationDebugger(conversationId, {
+      debuggerRequested: false,
+      debugAttaching: false,
+      executeInDebugger: false,
+      isDebugPaused: false,
+      debugState: null,
+      debugSessionActive: false,
+      breakpoints: [],
+    });
+    await openEventStream(conversationId);
     try {
-      const data = await chatService.debugContinue(currentConversationId);
-      handleApiResponse(data, request); // Process the response
-      // Polling might restart via useEffect if status is 'running'
+      const data = await chatService.debugContinue(conversationId);
+      handleApiResponse(data, request);
     } catch (err) {
-      log.error('Error during debug continue API call', { conversationId: currentConversationId, err });
-      setError(err instanceof Error ? err.message : t('chat.page.debugContinueFailed'));
-      setIsLoading(false); // Stop loading on error
-      markConvRunning(currentConversationId, false);
-    } finally {
-       // setIsLoading(false); // Loading is stopped by handleApiResponse or polling
+      log.error('Error during debug continue API call', { conversationId, err });
+      if (currentConversationIdRef.current === conversationId) {
+        setError(err instanceof Error ? err.message : t('chat.page.debugContinueFailed'));
+      }
+      if (loadingConversationIdRef.current === conversationId) {
+        setIsLoading(false);
+      }
+      markConvRunning(conversationId, false);
     }
   };
-
-  // Keep local breakpoints in sync with the authoritative debug state.
-  useKeyChange(debugState, () => {
-    if (debugState) setBreakpoints(debugState.breakpoints ?? []);
-  });
 
   // Replace the whole breakpoint set (context-menu actions: clear all, arm/
   // disarm the `tool:*` tool breakpoint, …). Optimistic, reverts on failure.
   const handleSetBreakpoints = useCallback(async (next: string[]) => {
-    if (!currentConversationId) return;
-    const previous = breakpoints;
-    setBreakpoints(next);
+    const conversationId = currentConversationId;
+    if (!conversationId) return;
+    const previous = debuggerSessionsRef.current[conversationId]?.breakpoints ?? [];
+    updateConversationDebugger(conversationId, { breakpoints: next });
     try {
-      await chatService.setBreakpoints(currentConversationId, next);
+      await chatService.setBreakpoints(conversationId, next);
     } catch (err) {
-      log.error('Failed to update breakpoints', { conversationId: currentConversationId, err });
-      setBreakpoints(previous);
+      log.error('Failed to update breakpoints', { conversationId, err });
+      updateConversationDebugger(conversationId, { breakpoints: previous });
     }
-  }, [breakpoints, currentConversationId]);
+  }, [currentConversationId, updateConversationDebugger]);
 
   // Toggle a breakpoint on a node and persist it to the server.
   const handleToggleBreakpoint = useCallback(async (nodeId: string) => {
-    if (!currentConversationId) return;
-    const next = breakpoints.includes(nodeId)
-      ? breakpoints.filter(id => id !== nodeId)
-      : [...breakpoints, nodeId];
-    setBreakpoints(next); // optimistic
+    const conversationId = currentConversationId;
+    if (!conversationId) return;
+    const currentBreakpoints = debuggerSessionsRef.current[conversationId]?.breakpoints ?? [];
+    const next = currentBreakpoints.includes(nodeId)
+      ? currentBreakpoints.filter(id => id !== nodeId)
+      : [...currentBreakpoints, nodeId];
+    updateConversationDebugger(conversationId, { breakpoints: next });
     try {
-      await chatService.setBreakpoints(currentConversationId, next);
+      await chatService.setBreakpoints(conversationId, next);
     } catch (err) {
-      log.error('Failed to update breakpoints', { conversationId: currentConversationId, err });
-      setBreakpoints(breakpoints); // revert on failure
+      log.error('Failed to update breakpoints', { conversationId, err });
+      updateConversationDebugger(conversationId, { breakpoints: currentBreakpoints });
     }
-  }, [breakpoints, currentConversationId]);
+  }, [currentConversationId, updateConversationDebugger]);
 
-  // Attach the debugger to an already-running conversation. Requests a one-shot
-  // pause at the next safe runtime boundary (after the active model/tool call,
-  // or before the next node) without replacing the user's breakpoints. When this client owns the run, the
-  // still-pending send POST resolves with debugState; otherwise the pause is
-  // picked up from the SSE stream and the state is pulled with getDebugState
-  // (see the hydration effect below), so attaching also works for background
-  // runs and after a reload.
-  const handleAttachDebugger = useCallback(async () => {
-    if (!currentConversationId) return;
-    log.info('Attaching debugger to running conversation', { conversationId: currentConversationId });
-    setDebugAttaching(true);
+  const handleAttachDebugger = useCallback(async (targetConversationId?: string) => {
+    const conversationId = targetConversationId ?? currentConversationId;
+    if (!conversationId) return;
+    log.info('Attaching debugger to running conversation', { conversationId });
+    updateConversationDebugger(conversationId, { debugAttaching: true });
     try {
-      await chatService.attachDebugger(currentConversationId);
+      await chatService.attachDebugger(conversationId);
     } catch (err) {
-      log.error('Failed to attach debugger', { conversationId: currentConversationId, err });
-      setDebugAttaching(false);
-      setError(err instanceof Error ? err.message : t('chat.page.attachDebuggerFailed'));
+      log.error('Failed to attach debugger', { conversationId, err });
+      updateConversationDebugger(conversationId, { debugAttaching: false });
+      if (currentConversationIdRef.current === conversationId) {
+        setError(err instanceof Error ? err.message : t('chat.page.attachDebuggerFailed'));
+      }
     }
-  }, [currentConversationId, t]);
+  }, [currentConversationId, t, updateConversationDebugger]);
 
-  // THE Debugger control (single button, see ChatInput). One toggle covers what
-  // used to be two separate controls:
-  //   closed + idle conversation  → open the panel now, armed: the next run
-  //                                 starts in debug mode (flujodebug).
-  //   closed + running conversation → open the panel now, attaching: arm the
-  //                                 one-shot breakpoint and wait for the pause.
-  //   open                        → close it (detach, never cancel).
-  // In both opening cases the panel appears IMMEDIATELY with a spinner and
-  // disabled controls; it swaps to the live debugger the moment a debugState
-  // exists.
   const handleToggleDebugger = useCallback(() => {
+    const conversationId = currentConversationId;
+    if (!conversationId) return;
     const open = debuggerRequested || debugSessionActive || isDebugPaused;
     if (open) {
       void handleDebugCloseRef.current?.();
       return;
     }
-    setDebuggerRequested(true);
-    setExecuteInDebugger(true); // the next turn runs in debug mode
-    debuggerArmedForNextSendRef.current = true;
+    debuggerArmedConversationIdsRef.current.add(conversationId);
+    updateConversationDebugger(conversationId, {
+      debuggerRequested: true,
+      executeInDebugger: true,
+    });
     const running =
-      (isLoading && loadingConversationId === currentConversationId) ||
-      (!!currentConversationId && runningConvs.has(currentConversationId)) ||
+      (isLoading && loadingConversationId === conversationId) ||
+      runningConvs.has(conversationId) ||
       currentConversationSummary?.status === 'running';
-    if (running && currentConversationId) {
-      if (!eventSourceRef.current) void openEventStream(currentConversationId);
-      void handleAttachDebugger();
+    if (running) {
+      if (!eventSourceRef.current || eventStreamConversationIdRef.current !== conversationId) {
+        void openEventStream(conversationId);
+      }
+      void handleAttachDebugger(conversationId);
     }
   }, [
     debuggerRequested,
@@ -5014,82 +5245,100 @@ const Chat: React.FC = () => {
     currentConversationSummary?.status,
     handleAttachDebugger,
     openEventStream,
+    updateConversationDebugger,
   ]);
 
-  // Step Over: advance one node at a time until the active node changes (i.e.
-  // skip a process node's internal tool-call iterations), or execution pauses
-  // elsewhere / finishes. Implemented client-side as a bounded loop of steps.
   const handleStepOver = async () => {
-    if (!currentConversationId || !isDebugPaused || debugStepInFlightRef.current) return;
-    debugStepInFlightRef.current = true;
-    setStepRequestConversationId(currentConversationId);
-    const request = runRequestsRef.current.begin(currentConversationId);
-    const startNodeId = debugState?.currentNodeId;
+    const conversationId = currentConversationId;
+    if (!conversationId || !isDebugPaused || debugStepInFlightConversationIdsRef.current.has(conversationId)) return;
+    debugStepInFlightConversationIdsRef.current.add(conversationId);
+    setStepRequestConversationId(conversationId);
+    const request = runRequestsRef.current.begin(conversationId);
+    const startNodeId = debuggerSessionsRef.current[conversationId]?.debugState?.currentNodeId ?? debugState?.currentNodeId;
     setIsLoading(true);
-    setLoadingConversationId(currentConversationId);
-    markConvRunning(currentConversationId, true);
+    setLoadingConversationId(conversationId);
+    loadingConversationIdRef.current = conversationId;
+    markConvRunning(conversationId, true);
     setError(null);
-    setErrorInfo(null); // Issue #383: keep errorInfo in sync with error
+    setErrorInfo(null);
     try {
-      await openEventStream(currentConversationId);
+      await openEventStream(conversationId);
       for (let i = 0; i < 50; i++) {
-        const data = await chatService.debugStep(currentConversationId);
+        const data = await chatService.debugStep(conversationId);
         const status = data?.status ?? data?.debugState?.status;
         const nodeId = data?.debugState?.currentNodeId;
-        // Stop once we leave the original node or are no longer paused for debug.
         if (status !== 'paused_debug' || (nodeId && nodeId !== startNodeId)) {
           handleApiResponse(data, request);
           return;
         }
       }
-      // Safety cap reached; surface whatever the last response was.
-      log.warn('Step Over hit iteration cap', { conversationId: currentConversationId });
-      setIsLoading(false);
-      markConvRunning(currentConversationId, false);
+      log.warn('Step Over hit iteration cap', { conversationId });
+      if (loadingConversationIdRef.current === conversationId) {
+        setIsLoading(false);
+      }
+      markConvRunning(conversationId, false);
     } catch (err) {
-      log.error('Error during step over', { conversationId: currentConversationId, err });
-      setError(err instanceof Error ? err.message : t('chat.page.stepOverFailed'));
-      setIsLoading(false);
-      markConvRunning(currentConversationId, false);
+      log.error('Error during step over', { conversationId, err });
+      if (currentConversationIdRef.current === conversationId) {
+        setError(err instanceof Error ? err.message : t('chat.page.stepOverFailed'));
+      }
+      if (loadingConversationIdRef.current === conversationId) {
+        setIsLoading(false);
+      }
+      markConvRunning(conversationId, false);
     } finally {
-      debugStepInFlightRef.current = false;
-      setStepRequestConversationId(null);
+      debugStepInFlightConversationIdsRef.current.delete(conversationId);
+      setStepRequestConversationId((prev) => (prev === conversationId ? null : prev));
     }
   };
 
   // Handle Cancel Request (Also used by Debugger)
   const handleCancelRequest = async () => {
-    if (!currentConversationId) return;
-    log.info('Cancelling request', { conversationId: currentConversationId });
+    const conversationId = currentConversationId;
+    if (!conversationId) return;
+    log.info('Cancelling request', { conversationId });
 
     stopPolling();
-    setIsLoading(false);
-    setLoadingConversationId(null);
-    markConvRunning(currentConversationId, false);
-    markConversationStopped(currentConversationId, true); // present the end as a Stop, not an error
-    setDebuggerRequested(false);
-    setDebugAttaching(false);
-    setExecuteInDebugger(false);
-    setIsDebugPaused(false);
-    setDebugState(null);
-    setDebugSessionActive(false);
-    setBreakpoints([]);
-    closeEventStream();
+    if (loadingConversationIdRef.current === conversationId || currentConversationIdRef.current === conversationId) {
+      setIsLoading(false);
+      setLoadingConversationId(null);
+      loadingConversationIdRef.current = null;
+      closeEventStream();
+    }
+    markConvRunning(conversationId, false);
+    markConversationStopped(conversationId, true);
+    patchConversationStatus(conversationId, 'error');
+    setDetailedConversation((prev) => (
+      prev?.id === conversationId && prev.status === 'paused_debug'
+        ? { ...prev, status: 'error' }
+        : prev
+    ));
+    debuggerArmedConversationIdsRef.current.delete(conversationId);
+    updateConversationDebugger(conversationId, {
+      debuggerRequested: false,
+      debugAttaching: false,
+      executeInDebugger: false,
+      isDebugPaused: false,
+      debugState: null,
+      debugSessionActive: false,
+      breakpoints: [],
+    });
     setPendingToolCalls(null);
     setPendingQuestion(null);
     setPendingElicitation(null);
-    setRetryWait(null); // #400: Stop during a session-limit wait ends the wait too
-    setError(null); // a deliberate Stop is not an error to surface
-    setErrorInfo(null); // Issue #383: keep errorInfo in sync with error
+    setRetryWait((prev) => (prev && prev.conversationId === conversationId ? null : prev));
+    setError(null);
+    setErrorInfo(null);
 
     try {
-      await chatService.cancel(currentConversationId);
-      log.debug('Cancel request sent successfully', { conversationId: currentConversationId });
-      // Fetch details again to get the potentially updated 'cancelled' status/message
-      await fetchDetailedConversation(currentConversationId);
+      await chatService.cancel(conversationId);
+      log.debug('Cancel request sent successfully', { conversationId });
+      await fetchDetailedConversation(conversationId);
     } catch (err) {
-      log.error('Error sending cancel request', { conversationId: currentConversationId, err });
-      setError(t('chat.page.cancelFailed'));
+      log.error('Error sending cancel request', { conversationId, err });
+      if (currentConversationIdRef.current === conversationId) {
+        setError(t('chat.page.cancelFailed'));
+      }
     }
   };
 
@@ -5162,105 +5411,95 @@ const Chat: React.FC = () => {
     const conversationId = currentConversationId;
     const wasPaused = isDebugPaused;
     log.info('Closing debugger panel (detach)', { conversationId, wasPaused });
-    debuggerArmedForNextSendRef.current = false;
-    setDebuggerRequested(false);
-    setDebugAttaching(false);
-    setExecuteInDebugger(false);
-    setIsDebugPaused(false);
-    setDebugState(null);
-    setDebugSessionActive(false);
     if (!conversationId) return;
+    debuggerArmedConversationIdsRef.current.delete(conversationId);
+    updateConversationDebugger(conversationId, (current) => ({
+      debuggerRequested: false,
+      debugAttaching: false,
+      executeInDebugger: false,
+      isDebugPaused: false,
+      debugState: null,
+      debugSessionActive: false,
+      breakpoints: current.breakpoints,
+    }));
     let pausedOnServer = false;
     try {
-      // Cancel an attach that has not paused yet and disarm every breakpoint,
-      // so the run does not stop again with nobody watching (#1648).
       ({ paused: pausedOnServer } = await chatService.detachDebugger(conversationId));
-      setBreakpoints([]);
+      updateConversationDebugger(conversationId, { breakpoints: [] });
     } catch (err) {
       log.error('Failed to detach the debugger', { conversationId, err });
     }
-    // The pause can land after this panel last heard from the server; resume it too.
     if (!wasPaused && !pausedOnServer) return;
-    // Resume the parked run in the background and keep tracking it in the
-    // normal chat live view.
     const request = runRequestsRef.current.begin(conversationId);
-    setIsLoading(true);
-    setLoadingConversationId(conversationId);
     markConvRunning(conversationId, true);
     patchConversationStatus(conversationId, 'running');
-    await openEventStream(conversationId);
+    setDetailedConversation((prev) => (
+      prev?.id === conversationId && prev.status === 'paused_debug'
+        ? { ...prev, status: 'running' }
+        : prev
+    ));
+    if (currentConversationIdRef.current === conversationId) {
+      setIsLoading(true);
+      setLoadingConversationId(conversationId);
+      loadingConversationIdRef.current = conversationId;
+      await openEventStream(conversationId);
+    }
     try {
       const data = await chatService.debugContinue(conversationId);
       handleApiResponse(data, request);
     } catch (err) {
-      setIsLoading(false);
+      if (loadingConversationIdRef.current === conversationId) {
+        setIsLoading(false);
+      }
       markConvRunning(conversationId, false);
-      // 409: the run is no longer paused (another tab resumed it), so there is nothing to report.
       if (err instanceof ChatApiError && err.status === 409) return;
       log.error('Failed to resume run while detaching the debugger', { conversationId, err });
-      setError(err instanceof Error ? err.message : t('chat.page.debugContinueFailed'));
+      if (currentConversationIdRef.current === conversationId) {
+        setError(err instanceof Error ? err.message : t('chat.page.debugContinueFailed'));
+      }
     }
-  }, [currentConversationId, isDebugPaused, openEventStream, handleApiResponse, markConvRunning, t]);
+  }, [currentConversationId, isDebugPaused, openEventStream, handleApiResponse, markConvRunning, patchConversationStatus, t, updateConversationDebugger]);
 
-  // handleToggleDebugger is declared earlier (it is passed down to the input);
-  // route its close branch through the latest handleDebugClose.
   useEffect(() => {
     handleDebugCloseRef.current = handleDebugClose;
   }, [handleDebugClose]);
 
-  // Attach hydration: a pause can arrive as an SSE event (breakpoint:hit /
-  // run:paused) for a run whose POST this tab does not own — a background run,
-  // another tab's run, or one resumed after a reload. In that case no
-  // debugState ever lands in state and the panel would spin forever, so pull it
-  // from the server once the conversation reports it is parked.
   useEffect(() => {
     if (!currentConversationId) return;
-    if (!debuggerRequested && !debugSessionActive) return;
     if (debugState) return;
-    const parked =
-      isDebugPaused || currentConversationSummary?.status === 'paused_debug';
-    if (!parked) return;
+    if (!isDebugPaused) return;
+    const targetConversationId = currentConversationId;
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
-        const data = await chatService.getDebugState(currentConversationId);
+        const data = await chatService.getDebugState(targetConversationId);
         if (cancelled || !data?.debugState) return;
-        setDebugState(data.debugState as DebuggerStateView);
-        setDebugSessionActive(true);
-        setIsDebugPaused(true);
-        setDebugAttaching(false);
-        setBreakpoints(data.breakpoints ?? []);
+        const hydratedDebugState = data.debugState as DebuggerStateView;
+        updateConversationDebugger(targetConversationId, {
+          debugState: hydratedDebugState,
+          debugSessionActive: true,
+          isDebugPaused: true,
+          debugAttaching: false,
+          breakpoints: data.breakpoints ?? hydratedDebugState.breakpoints ?? [],
+        });
       } catch (err) {
-        log.error('Failed to hydrate debug state', { conversationId: currentConversationId, err });
+        log.error('Failed to hydrate debug state', { conversationId: targetConversationId, err });
       }
     })();
     return () => { cancelled = true; };
   }, [
     currentConversationId,
-    debuggerRequested,
-    debugSessionActive,
     debugState,
     isDebugPaused,
-    currentConversationSummary?.status,
+    updateConversationDebugger,
   ]);
 
-  // The debugger panel stays open for the whole debug session (not just while
-  // paused), so it doesn't flicker shut while a step/continue is executing.
-  // It ALSO opens the instant the user presses the Debugger button — before any
-  // debugState exists (debuggerRequested) — and shows the pending panel until
-  // the first pause hands it a state to render.
   const debugPanelOpen =
     (debuggerRequested || debugSessionActive || isDebugPaused) && !!currentConversationId;
-  // While the panel is open but has no debugState yet (`!debugState`), the
-  // pending panel is rendered instead of the canvas — armed for the next run, or
-  // spinning while an attach lands.
-  const debugPendingMode: 'armed' | 'attaching' = debugAttaching ? 'attaching' : 'armed';
+  const debugPendingMode: 'armed' | 'attaching' = debugAttaching || isDebugPaused ? 'attaching' : 'armed';
   /** The Debugger button is "on" whenever the panel is showing in any form. */
   const debuggerOpen = debugPanelOpen;
-  // Armed and waiting for the next message: a full-screen debugger would cover the
-  // message box it asks for (#577), so it takes over the screen only once a run is
-  // paused or being attached to. The side panel leaves the chat usable.
-  const debuggerAwaitsMessage = !debugState && !debugAttaching;
+  const debuggerAwaitsMessage = !debugState && !debugAttaching && !isDebugPaused;
   const debuggerFullScreen = (debuggerExpanded || isCompactLayout) && !debuggerAwaitsMessage;
 
   const handleDebuggerStepSelectionChange = useCallback((index: number) => {
