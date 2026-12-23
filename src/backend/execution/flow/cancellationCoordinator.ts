@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
@@ -13,6 +14,7 @@ interface CancellableRun {
   identity: string;
   runId?: string;
   conversationId?: string;
+  admittedUnder?: string;
   controller: AbortController;
 }
 
@@ -26,12 +28,19 @@ const globalCoordinator = globalThis as typeof globalThis & {
   __flujoCancellableRuns?: Map<string, Map<string, CancellableRun>>;
   __flujoAdmissionBarriers?: Map<string, AdmissionBarrier>;
   __flujoAdmissionBarrierToken?: number;
+  __flujoAdmittedUnder?: AsyncLocalStorage<string | undefined>;
+  __flujoBarrierRunsToCome?: Map<string, Set<string>>;
 };
 
 const runRegistries = globalCoordinator.__flujoCancellableRuns
   ?? (globalCoordinator.__flujoCancellableRuns = new Map());
 const barriers = globalCoordinator.__flujoAdmissionBarriers
   ?? (globalCoordinator.__flujoAdmissionBarriers = new Map());
+/** The barrier holder a run was let in under. Everything that run starts belongs to the holder too. */
+const admittedUnder = globalCoordinator.__flujoAdmittedUnder
+  ?? (globalCoordinator.__flujoAdmittedUnder = new AsyncLocalStorage());
+const barrierRunsToCome = globalCoordinator.__flujoBarrierRunsToCome
+  ?? (globalCoordinator.__flujoBarrierRunsToCome = new Map());
 
 function runsKey(): string {
   return workspaceCacheKey('cancellable-runs');
@@ -39,6 +48,10 @@ function runsKey(): string {
 
 function barrierKey(): string {
   return workspaceCacheKey('run-admission-barrier');
+}
+
+function letsIn(barrier: AdmissionBarrier | undefined, runId?: string): boolean {
+  return !barrier || barrier.holderRunId === runId || barrier.holderRunId === admittedUnder.getStore();
 }
 
 function currentRuns(): Map<string, CancellableRun> {
@@ -74,7 +87,7 @@ export async function registerCancellableRun(input: {
       throw input.signal.reason ?? new Error('Run cancelled while waiting for admission.');
     }
     const barrier = barriers.get(barrierKey());
-    if (!barrier || (input.runId && barrier.holderRunId === input.runId)) {
+    if (letsIn(barrier, input.runId)) {
       const key = runsKey();
       let runs = runRegistries.get(key);
       if (!runs) {
@@ -91,6 +104,7 @@ export async function registerCancellableRun(input: {
         identity,
         runId: input.runId,
         conversationId: input.conversationId,
+        admittedUnder: admittedUnder.getStore(),
         controller,
       });
       return {
@@ -116,7 +130,8 @@ export function hasRegisteredRun(conversationId: string): boolean {
 
 /**
  * Wait until no Super-Exclusive/EMERGENCY run owns the workspace admission
- * barrier. The holder itself passes by presenting the same logical run id.
+ * barrier. The holder itself passes by presenting the same logical run id, and
+ * so does everything it started.
  */
 export async function waitForWorkspaceRunAdmission(
   runId?: string,
@@ -127,7 +142,7 @@ export async function waitForWorkspaceRunAdmission(
       throw signal.reason ?? new Error('Run cancelled while waiting for admission.');
     }
     const barrier = barriers.get(barrierKey());
-    if (!barrier || (runId && barrier.holderRunId === runId)) return;
+    if (!barrier || letsIn(barrier, runId)) return;
 
     await new Promise<void>((resolve, reject) => {
       const wake = () => {
@@ -161,7 +176,45 @@ export async function acquireWorkspaceRunBarrierWhenAvailable(
     if (!barrier || barrier.holderRunId === holderRunId) {
       return acquireWorkspaceRunBarrier(holderRunId);
     }
+    if (letsIn(barrier)) return () => undefined;
     await waitForWorkspaceRunAdmission(holderRunId, signal);
+  }
+}
+
+/**
+ * Let a run take the barrier itself when it starts. For a run that first waits
+ * in a Persona's mailbox: a barrier taken earlier would stop the work ahead of
+ * it, which it waits for. Returns how to take the announcement back.
+ */
+export function takeWorkspaceRunBarrierOnStart(runId: string): () => void {
+  const key = barrierKey();
+  const announced = barrierRunsToCome.get(key) ?? new Set<string>();
+  barrierRunsToCome.set(key, announced.add(runId));
+  return () => {
+    announced.delete(runId);
+    if (announced.size === 0 && barrierRunsToCome.get(key) === announced) barrierRunsToCome.delete(key);
+  };
+}
+
+/**
+ * Run `task` once the barrier lets this run in. A run that waits here has not
+ * taken a run place yet, so waiting runs cannot use up the places the holder
+ * needs for its own subflows.
+ */
+export async function withWorkspaceRunAdmission<T>(
+  input: { runId?: string; signal?: AbortSignal },
+  task: () => Promise<T>,
+): Promise<T> {
+  const { runId, signal } = input;
+  const release = runId && barrierRunsToCome.get(barrierKey())?.has(runId)
+    ? await acquireWorkspaceRunBarrierWhenAvailable(runId, signal)
+    : undefined;
+  try {
+    if (!letsIn(barriers.get(barrierKey()), runId)) await waitForWorkspaceRunAdmission(runId, signal);
+    const barrier = barriers.get(barrierKey());
+    return await admittedUnder.run(letsIn(barrier, runId) ? barrier?.holderRunId : undefined, task);
+  } finally {
+    release?.();
   }
 }
 
@@ -220,10 +273,15 @@ export async function cancelAllRunningConversations(input: {
     failures: [],
   };
   const timeoutMs = input.timeoutMs ?? 10_000;
-  const runs = Array.from(currentRuns().values());
+  const keepsGoing = (run: CancellableRun) => input.exceptRunId !== undefined
+    && (run.runId === input.exceptRunId || run.admittedUnder === input.exceptRunId);
+  const sparedConversations = new Set<string>();
 
-  for (const run of runs) {
-    if (run.runId && run.runId === input.exceptRunId) continue;
+  for (const run of Array.from(currentRuns().values())) {
+    if (keepsGoing(run)) {
+      if (run.conversationId) sparedConversations.add(run.conversationId);
+      continue;
+    }
     try {
       run.controller.abort(new Error(input.reason));
       if (run.runId) report.directRunIds.push(run.runId);
@@ -240,8 +298,9 @@ export async function cancelAllRunningConversations(input: {
   for (const [conversationId, state] of FlowExecutor.conversationStates) {
     if (!state || !ACTIVE_FLOW_STATUSES.has(state.status ?? '')) continue;
     if (state.logicalRunId && state.logicalRunId === input.exceptRunId) continue;
-    state.isCancelled = true;
     const scope = state.conversationId ?? conversationId;
+    if (sparedConversations.has(scope)) continue;
+    state.isCancelled = true;
     cancelAllToolCalls(scope);
     if (state.logicalRunId && state.logicalRunId !== scope) {
       cancelAllToolCalls(state.logicalRunId);
@@ -293,7 +352,7 @@ export async function cancelAllRunningConversations(input: {
 
   const deadline = Date.now() + timeoutMs;
   while (
-    Array.from(currentRuns().values()).some((run) => run.runId !== input.exceptRunId)
+    Array.from(currentRuns().values()).some((run) => !keepsGoing(run))
     && Date.now() < deadline
   ) {
     await new Promise<void>((resolve) => setTimeout(resolve, 25));
