@@ -34,8 +34,9 @@ out.
 
 **Check now** reads the card again. While the agent is answering in a chat, the check can
 fail after a short wait; the answer goes on, and you can check again when it is there.
-**Remove** also removes its model; while an agent still uses that model, nothing is
-removed and FLUJO says so.
+**Remove** also removes its model. While that model is answering, or while another model
+has it as a fallback, nothing is removed and FLUJO says so. It does not check whether a
+flow, chat or meeting still has the agent selected.
 
 A call ends with an answer or with a reason; when the agent gives a reason itself, you see
 that one. FLUJO waits while the other side is still working, for up to 30 minutes in a
