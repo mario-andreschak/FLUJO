@@ -24,6 +24,12 @@ You need Java 11 or newer. Install one (for example
 `JAVA_HOME`. GitHub's `ubuntu-24.04` runners already have it, and the `lint`
 job in CI runs this check.
 
+The result depends only on this folder and `scripts/check-formal.mjs`, not on
+FLUJO's source. Pull requests and main therefore pass `--unless-released`: the
+models are skipped while both are the same as in the last released version, for
+which they already passed. When something changed, or the last release cannot be
+read, they are checked. The nightly full check always checks them.
+
 The script downloads the official TLA+ tools (`tla2tools.jar` v1.7.4 from
 [github.com/tlaplus/tlaplus](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4))
 once into `~/.cache/flujo/tla2tools/` and refuses any file whose SHA-256 differs
