@@ -4,6 +4,7 @@ import React, { createContext, useContext, useCallback, useState, useEffect } fr
 import {
   saveItem,
   StorageKey,
+  StorageSaveError,
 } from '@/utils/storage';
 import { isSecretEnvVar } from '@/utils/shared/common';
 import { createLogger } from '@/utils/logger';
@@ -46,6 +47,8 @@ interface StorageContextType {
    */
   settingsHydrated: boolean;
   updateSettings: (newSettings: Settings) => Promise<void>; // Update settings
+  /** Why the last change was not saved: only an admin may make it, or saving failed. */
+  settingsSaveProblem?: 'admin' | 'failed';
 }
 
 const StorageContext = createContext<StorageContextType>({
@@ -516,16 +519,22 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, []);
   
+  const [settingsSaveProblem, setSettingsSaveProblem] = useState<'admin' | 'failed'>();
   // Update application settings
   const updateSettings = useCallback(async (newSettings: Settings) => {
     log.debug('updateSettings: Updating settings', { newSettings });
     try {
       await saveItem(StorageKey.SPEECH_SETTINGS, newSettings);
       setSettings(newSettings);
+      setSettingsSaveProblem(undefined);
     } catch (error) {
       log.error('updateSettings: Error updating settings:', error);
+      const adminOnly = error instanceof StorageSaveError && error.code === 'WORKSPACE_ADMIN_REQUIRED';
+      setSettingsSaveProblem(adminOnly ? 'admin' : 'failed');
+      // This page may hold settings an admin changed since; the next save starts from the saved ones.
+      if (adminOnly) await loadSettings();
     }
-  }, []);
+  }, [loadSettings]);
 
   return (
     <StorageContext.Provider
@@ -544,6 +553,7 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
         settings,
         settingsHydrated,
         updateSettings,
+        settingsSaveProblem,
       }}
     >
       {children}

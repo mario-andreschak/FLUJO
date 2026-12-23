@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   Box,
   Chip,
   FormControl,
@@ -57,6 +58,7 @@ import UserAccountsSettings from './UserAccountsSettings';
 import AgentCapacitySettings from './AgentCapacitySettings';
 import UltrateamSettings from './UltrateamSettings';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useStorage } from '@/frontend/contexts/StorageContext';
 import type { TranslationKey } from '@/frontend/i18n';
 
 type SettingsSectionId =
@@ -268,6 +270,7 @@ function showSectionInAddress(id: SettingsSectionId): void {
 export default function Settings({ initialSection }: { initialSection?: string } = {}) {
   const theme = useTheme();
   const { t } = useI18n();
+  const { settingsSaveProblem } = useStorage();
   const [activeSectionId, setActiveSection] = useState<SettingsSectionId>(isSectionId(initialSection) ? initialSection : 'language');
   const setActiveSectionId = (id: SettingsSectionId) => {
     setActiveSection(id);
@@ -607,6 +610,11 @@ export default function Settings({ initialSection }: { initialSection?: string }
             </Box>
 
             <Box sx={{ p: { xs: 2, sm: 3, lg: 4 } }}>
+              {settingsSaveProblem && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  {t(settingsSaveProblem === 'admin' ? 'settings.save.adminOnly' : 'settings.save.failed')}
+                </Alert>
+              )}
               {SETTINGS_SECTIONS.map((section) => {
                 const SectionComponent = section.component;
                 const selected = activeSection.id === section.id;

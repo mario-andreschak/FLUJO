@@ -6,16 +6,26 @@ import { createLogger } from '@/utils/logger';
 import { v4 as uuidv4 } from 'uuid';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { mcpFolderAccessOf } from '@/shared/config/mcpFolderAccess';
+import { settingsChangeRefused } from '@/backend/services/accounts/settingsReach';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/storage/route');
 
-// These files are authoritative state machines, not generic preferences. Raw
-// replacement would bypass scheduler target validation, Persona admission,
-// run-history invariants, approval lifecycle checks, and Persona conversation
-// ownership. They are accessible only through their dedicated typed
-// services/routes (or the preflighted backup/restore workflow).
+// These files hold secrets or are authoritative state machines, not generic
+// preferences. A raw read would hand out stored keys and passwords, and
+// replacing the encryption record would make every stored secret unreadable.
+// Raw replacement would also bypass scheduler target validation, Persona
+// admission, run-history invariants, approval lifecycle checks, and Persona
+// conversation ownership. They are accessible only through their dedicated
+// typed services/routes (or the preflighted backup/restore workflow).
 const RESERVED_INTERNAL_KEYS = new Set<StorageKey>([
+  StorageKey.ENCRYPTION_KEY,
+  StorageKey.GLOBAL_ENV_VARS,
+  StorageKey.MODELS,
+  StorageKey.MCP_SERVERS,
+  StorageKey.MCP_INTERNAL_OVERRIDES,
+  StorageKey.FLOWS,
+  StorageKey.REGISTRY_ACCOUNT,
   StorageKey.PLANNED_EXECUTIONS,
   StorageKey.PENDING_APPROVALS,
   StorageKey.HUMAN_TASKS,
@@ -35,6 +45,11 @@ function isGenericStorageKey(key: string | null | undefined): key is StorageKey 
     && Object.values(StorageKey).includes(key as StorageKey)
     && !RESERVED_INTERNAL_KEYS.has(key as StorageKey),
   );
+}
+
+/** The saved settings; undefined when they cannot be read, so a damaged file stays repairable by saving over it. */
+async function savedSettings(): Promise<{ value: unknown } | undefined> {
+  return loadItem<unknown>(StorageKey.SPEECH_SETTINGS, null).then(value => ({ value }), () => undefined);
 }
 
 async function GET_handler(request: NextRequest) {
@@ -79,20 +94,19 @@ async function POST_handler(request: NextRequest) {
     const { key, value } = jsonBody.value;
     log.debug(`Request body [${requestId}]`, { key });
 
-    if (!isGenericStorageKey(key) || key === StorageKey.MODELS) {
+    if (!isGenericStorageKey(key)) {
       log.error(`Invalid storage key: ${key} [${requestId}]`);
       return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
     }
 
     const settingsSave = key === StorageKey.SPEECH_SETTINGS;
-    // A damaged settings file must stay repairable by saving over it.
-    const folderAccessBefore = settingsSave
-      ? await loadItem(key, null).then(mcpFolderAccessOf, () => undefined)
-      : undefined;
+    const settingsBefore = settingsSave ? await savedSettings() : undefined;
+    const refused = settingsSave ? await settingsChangeRefused(settingsBefore, value) : null;
+    if (refused) return refused;
     log.debug(`Saving item with key: ${key} [${requestId}]`);
     await saveItem(key as StorageKey, value);
     log.info(`Successfully saved item with key: ${key} [${requestId}]`);
-    if (settingsSave && folderAccessBefore !== mcpFolderAccessOf(value)) {
+    if (settingsSave && (!settingsBefore || mcpFolderAccessOf(settingsBefore.value) !== mcpFolderAccessOf(value))) {
       // Connected servers ask for their folders again (Settings → Folder access).
       try {
         const { mcpService } = await import('@/backend/services/mcp');
@@ -120,12 +134,14 @@ async function DELETE_handler(request: NextRequest) {
   
   log.debug(`Request parameters [${requestId}]`, { key });
 
-  if (!isGenericStorageKey(key) || key === StorageKey.MODELS) {
+  if (!isGenericStorageKey(key)) {
     log.error(`Invalid storage key: ${key} [${requestId}]`);
     return NextResponse.json({ error: 'Invalid storage key' }, { status: 400 });
   }
 
   try {
+    const refused = key === StorageKey.SPEECH_SETTINGS ? await settingsChangeRefused(await savedSettings(), null) : null;
+    if (refused) return refused;
     log.debug(`Clearing item with key: ${key} [${requestId}]`);
     await clearItem(key as StorageKey);
     log.info(`Successfully cleared item with key: ${key} [${requestId}]`);
