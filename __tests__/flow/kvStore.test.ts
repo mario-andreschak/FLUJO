@@ -18,6 +18,12 @@ import {
   _setKvStoreDirForTests,
   _clearKvStoreSettingsCache,
 } from '@/backend/services/kvStore';
+import { ticketService } from '@/backend/services/ticket';
+import { writeFileAtomic } from '@/utils/storage/backend';
+
+jest.mock('@/backend/services/ticket', () => ({
+  ticketService: { createTicket: jest.fn(async () => ({ success: true })) },
+}));
 
 // Pin settings to defaults but with TIGHT caps so the cap paths are testable
 // without large payloads.
@@ -25,6 +31,7 @@ jest.mock('@/utils/storage/backend', () => {
   const actual = jest.requireActual('@/utils/storage/backend');
   return {
     ...actual,
+    writeFileAtomic: jest.fn(actual.writeFileAtomic),
     loadItem: jest.fn(async (_key: unknown, defaultValue: unknown) => ({
       ...(defaultValue as Record<string, unknown>),
       maxValueBytes: 16,
@@ -117,5 +124,66 @@ describe('delete + safety + persistence', () => {
     await kvSet('cold', 'k', 'persisted');
     _setKvStoreDirForTests(tmpDir); // re-point at the same dir → clears the cache
     expect(await kvGet('cold', 'k')).toBe('persisted');
+  });
+});
+
+describe('a file that cannot be read or saved never empties the store', () => {
+  const indexFile = (scope: string) => path.join(tmpDir, scope, 'index.json');
+  const failReads = (scope: string, code: string, times: number) => {
+    const readFile = fs.readFile.bind(fs);
+    let failed = 0;
+    return jest.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof fs.readFile>) => {
+      if (String(args[0]) === indexFile(scope) && failed < times) {
+        failed += 1;
+        throw Object.assign(new Error('held by a virus scanner'), { code });
+      }
+      return readFile(...args);
+    }) as typeof fs.readFile);
+  };
+  const forgetMemory = () => { _setKvStoreDirForTests(tmpDir); };
+
+  beforeEach(() => { jest.mocked(ticketService.createTicket).mockClear(); });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('waits out a short read error and keeps the other values', async () => {
+    await kvSet('blocked', 'kept', 'old');
+    forgetMemory();
+    failReads('blocked', 'EBUSY', 2);
+    await kvSet('blocked', 'added', 'new');
+    expect(JSON.parse(await fs.readFile(indexFile('blocked'), 'utf8'))).toHaveLength(2);
+    expect(await kvGet('blocked', 'kept')).toBe('old');
+  });
+
+  it('refuses a write it cannot base on the saved values, and works again afterwards', async () => {
+    await kvSet('unread', 'kept', 'old');
+    forgetMemory();
+    const reads = failReads('unread', 'EIO', Infinity);
+    await expect(kvSet('unread', 'added', 'new')).rejects.toMatchObject({ code: 'EIO' });
+    reads.mockRestore();
+    expect(await kvGet('unread', 'kept')).toBe('old');
+    await kvSet('unread', 'added', 'new');
+    expect(await loadKvSnapshot('unread')).toEqual({ kept: 'old', added: 'new' });
+  });
+
+  it.each(['{"half": ', '{"not":"a list"}'])('sets a damaged file aside once, tells the user and goes on: %s', async (damaged) => {
+    const scope = damaged.includes('not') ? 'wrong-shape' : 'cut-off';
+    await fs.mkdir(path.join(tmpDir, scope), { recursive: true });
+    await fs.writeFile(indexFile(scope), damaged);
+    const [value] = await Promise.all([kvGet(scope, 'k'), kvSet(scope, 'k', 'v'), kvGet(scope, 'k')]);
+    expect(value).toBeUndefined();
+    expect(await kvGet(scope, 'k')).toBe('v');
+    expect(JSON.parse(await fs.readFile(indexFile(scope), 'utf8'))).toHaveLength(1);
+    const kept = (await fs.readdir(path.join(tmpDir, scope))).filter(name => name.includes('.corrupted.'));
+    expect(kept).toHaveLength(1);
+    expect(await fs.readFile(path.join(tmpDir, scope, kept[0]), 'utf8')).toBe(damaged);
+    expect(ticketService.createTicket).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(ticketService.createTicket).mock.calls[0][0].message).toContain(kept[0]);
+  });
+
+  it('does not show a value that could not be saved', async () => {
+    await kvSet('unsaved', 'k', 'old');
+    jest.mocked(writeFileAtomic).mockRejectedValueOnce(Object.assign(new Error('disk full'), { code: 'ENOSPC' }));
+    await expect(kvSet('unsaved', 'k', 'new')).rejects.toMatchObject({ code: 'ENOSPC' });
+    expect(await kvGet('unsaved', 'k')).toBe('old');
   });
 });

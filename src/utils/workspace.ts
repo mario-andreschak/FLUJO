@@ -6,6 +6,8 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { getDataDir } from './paths';
 import { replaceFileWithRetry, retryTransientFileOperation } from './transientFileRetry';
 import { SharedFreshChecks } from './sharedFreshCheck';
+import { forgetCachedWorkspace } from './workspaceCaches';
+import { canonicalRealpath } from './realpath';
 
 /**
  * Workspaces (#406) — a logical namespace *beneath* the existing FLUJO data root.
@@ -691,8 +693,8 @@ async function resolveManagedWorkspace(workspace: string): Promise<string> {
   }
 
   const [canonicalRoot, canonicalWorkspace] = await Promise.all([
-    fs.realpath(root),
-    fs.realpath(dir),
+    canonicalRealpath(root),
+    canonicalRealpath(dir),
   ]);
   const relative = path.relative(canonicalRoot, canonicalWorkspace);
   if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
@@ -814,6 +816,7 @@ async function renameWorkspaceWithinNamespaceLock(workspace: string, newName: st
     }
     throw error;
   }
+  forgetCachedWorkspace(current);
   return workspaceInfo(next);
 }
 
@@ -852,9 +855,13 @@ async function removeWorkspaceWithinNamespaceLock(workspace: string, stopWorkspa
   }
   const dir = await resolveManagedWorkspace(name);
   await runWithWorkspace(name, stopWorkspace);
-  await retryTransientFileOperation(() => fs.rm(dir, { recursive: true, force: true }), {
-    label: 'workspace-delete', delaysMs: WORKSPACE_DELETE_RETRY_DELAYS_MS,
-  });
+  try {
+    await retryTransientFileOperation(() => fs.rm(dir, { recursive: true, force: true }), {
+      label: 'workspace-delete', delaysMs: WORKSPACE_DELETE_RETRY_DELAYS_MS,
+    });
+  } finally {
+    forgetCachedWorkspace(name);
+  }
 }
 
 /** Create the complete workspace-owned directory set if missing. Idempotent. */
@@ -879,8 +886,8 @@ async function checkWorkspaceDirs(dir: string): Promise<string> {
   }
 
   await ensureRealDirectory(dir, `Workspace ${expectedName}`);
-  const canonicalRoot = await fs.realpath(workspacesRoot);
-  const canonicalWorkspace = await fs.realpath(dir);
+  const canonicalRoot = await canonicalRealpath(workspacesRoot);
+  const canonicalWorkspace = await canonicalRealpath(dir);
   const rel = path.relative(canonicalRoot, canonicalWorkspace);
   if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) {
     throw new Error(`Workspace directory escapes the workspaces root: ${dir}`);
