@@ -54,6 +54,7 @@ describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', ()
   beforeEach(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-a2a-test-'));
     process.env.FLUJO_DATA_DIR = tmpDir;
+    process.env.FLUJO_PORT = '4200';
     states.clear();
     peerReceivedContexts.length = 0;
     runFlowMock.mockReset();
@@ -203,6 +204,7 @@ describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', ()
       peerServer = null;
     }
     delete process.env.FLUJO_DATA_DIR;
+    delete process.env.FLUJO_PORT;
     await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
   });
 

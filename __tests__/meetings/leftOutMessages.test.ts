@@ -155,6 +155,7 @@ async function turnOf(name: string, text: string): Promise<string> {
 beforeEach(async () => {
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-left-out-'));
   process.env.FLUJO_DATA_DIR = dataDir;
+  process.env.FLUJO_PORT = '4200';
   chatId = `chat-${randomUUID()}`;
   board.reset();
   teamTurn.mockReset();
@@ -177,6 +178,7 @@ afterEach(async () => {
   for (const id of teamIds) await stopUltrateam(id).catch(() => undefined);
   FlowExecutor.conversationStates.clear();
   delete process.env.FLUJO_DATA_DIR;
+  delete process.env.FLUJO_PORT;
   await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
 });
 

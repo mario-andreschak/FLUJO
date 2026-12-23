@@ -54,7 +54,7 @@ function leftOutProblem(ids: unknown): string | undefined {
 /** The status for an error whose words the person can act on; undefined for one that says nothing to them. */
 function statusOf(error: unknown): number | undefined {
   const message = error instanceof Error ? error.message : '';
-  if (/^Meeting already exists|already in use/i.test(message)) return 409;
+  if (/^Meeting already exists/i.test(message) || /already in use/i.test(message)) return 409;
   if (/not found/i.test(message)) return 404;
   if (/(?:requires|is required|must|invalid|unsafe|unsupported|duplicate|has no|has multiple|not linked|select|was not started|is not ready|is disabled|is pending deletion)/i.test(message)) return 400;
   return error instanceof UltrateamActionError ? error.status : undefined;
