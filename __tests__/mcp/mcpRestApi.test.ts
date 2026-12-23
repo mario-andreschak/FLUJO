@@ -28,6 +28,7 @@ afterEach(async () => { await privateFixture?.restore(); });
  * spawn a real server process.
  */
 import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
+import { MASKED_API_KEY } from '@/shared/types/constants';
 
 jest.mock('@/backend/utils/resolveDynamicReferences', () => ({
   resolvePromptDynamicReferences: jest.fn(async (value: unknown) => value),
@@ -141,6 +142,37 @@ describe('MCP REST API', () => {
     // Fields not present in the partial body are preserved.
     expect(updated.command).toBe('echo');
     expect(updated.disabled).toBe(true);
+  });
+
+  it('never sends a stored secret back, and saving the masked answer keeps it', async () => {
+    const remote = {
+      name: 'remote', transport: 'streamable', serverUrl: 'https://mcp.example.test/mcp', disabled: true, env: {},
+      oauthClientSecret: 'client-secret-value',
+      headers: {
+        Authorization: { value: 'Bearer header-secret', metadata: { isSecret: true } },
+        'X-Bound': { value: '${global:API_TOKEN}', metadata: { isSecret: true } },
+        'X-Public': { value: 'visible', metadata: { isSecret: false } },
+      },
+    };
+    const created = await createServer(req(remote));
+    const stored = () => {
+      const { headers, oauthClientSecret } = (store.mcp_servers as Record<string, { headers: unknown; oauthClientSecret: unknown }>).remote;
+      return JSON.stringify([headers, oauthClientSecret]);
+    };
+    const before = stored();
+    const answers = [created, await getServer(req(), ctx('remote')), await updateServer(req({ disabled: true }), ctx('remote')), await listServers()];
+    for (const response of answers) {
+      expect(response.status).toBeLessThan(300);
+      const body = await response.json();
+      const config = Array.isArray(body) ? body.find(server => server.name === 'remote') : body;
+      expect(config).toMatchObject({
+        oauthClientSecret: MASKED_API_KEY,
+        headers: { Authorization: { value: MASKED_API_KEY }, 'X-Bound': { value: '${global:API_TOKEN}' }, 'X-Public': { value: 'visible' } },
+      });
+      await updateServer(req(config), ctx('remote'));
+      expect(stored()).toBe(before);
+    }
+    expect(before).not.toContain(MASKED_API_KEY);
   });
 
   it('answers a broken body with 400, not 500, on save and tool call (#1556)', async () => {

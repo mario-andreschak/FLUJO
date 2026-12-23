@@ -3,38 +3,15 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
-import { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
+import { MCPServerConfig } from '@/shared/types/mcp';
 import { formatErrorResponse } from '@/utils/mcp/utils';
-import { MASKED_API_KEY } from '@/shared/types/constants';
-import { maskServerHeaders } from '@/utils/mcp/headers';
 import { currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
-import { json, validateServerName } from '../_helpers';
+import { json, redactServerConfig, validateServerName } from '../_helpers';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/mcp/servers/route');
-
-/**
- * Never let a stored OAuth client secret reach the browser. Mirrors how model API keys are
- * masked: a saved secret is replaced with MASKED_API_KEY (which the save path interprets as
- * "keep the existing secret"), while a "${global:VAR}" binding is left intact so the edit UI
- * can show that it's bound. Encrypted/plaintext secret material is never sent out.
- */
-function redactServerConfig(config: MCPServerConfig): MCPServerConfig {
-  if (config.transport !== 'streamable' && config.transport !== 'sse') {
-    return config;
-  }
-  const streamable = config as MCPStreamableConfig;
-  // Mask any secret custom headers (#84) — a saved secret header value never reaches the
-  // browser; global-variable bindings are left intact so the editor can show "bound".
-  const redacted = { ...streamable, headers: maskServerHeaders(streamable.headers) } as MCPStreamableConfig;
-  const secret = redacted.oauthClientSecret;
-  if (secret && !secret.startsWith('${global:')) {
-    redacted.oauthClientSecret = MASKED_API_KEY;
-  }
-  return redacted as MCPServerConfig;
-}
 
 /**
  * GET /api/mcp/servers
@@ -99,7 +76,7 @@ async function POST_handler(request: NextRequest) {
         after: await loadSharedItem('mcp-server', config.name) });
     }
     log.info(`Successfully created config for ${config.name}`);
-    return json(result, 201);
+    return json('transport' in result ? redactServerConfig(result) : result, 201);
   } catch (error) {
     log.error('Error handling POST request', error);
     return json(formatErrorResponse(error), 500);

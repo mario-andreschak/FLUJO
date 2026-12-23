@@ -1,6 +1,8 @@
 import { bundledFlujoWorkloadJsonResponse } from '@/backend/services/security/bundledFlujoWorkload';
 import { mcpService } from '@/backend/services/mcp';
-import { MCPServerConfig } from '@/shared/types/mcp';
+import { MCPServerConfig, MCPStreamableConfig } from '@/shared/types/mcp';
+import { MASKED_API_KEY } from '@/shared/types/constants';
+import { maskServerHeaders } from '@/utils/mcp/headers';
 
 /**
  * Shared helpers for the MCP REST routes.
@@ -38,6 +40,27 @@ export function validateServerName(name: unknown): string | null {
     return 'Server name cannot contain "/", "\\", or control characters';
   }
   return null;
+}
+
+/**
+ * Never let a stored OAuth client secret reach the browser. Mirrors how model API keys are
+ * masked: a saved secret is replaced with MASKED_API_KEY (which the save path interprets as
+ * "keep the existing secret"), while a "${global:VAR}" binding is left intact so the edit UI
+ * can show that it's bound. Encrypted/plaintext secret material is never sent out.
+ */
+export function redactServerConfig(config: MCPServerConfig): MCPServerConfig {
+  if (config.transport !== 'streamable' && config.transport !== 'sse') {
+    return config;
+  }
+  const streamable = config as MCPStreamableConfig;
+  // Mask any secret custom headers (#84) — a saved secret header value never reaches the
+  // browser; global-variable bindings are left intact so the editor can show "bound".
+  const redacted = { ...streamable, headers: maskServerHeaders(streamable.headers) } as MCPStreamableConfig;
+  const secret = redacted.oauthClientSecret;
+  if (secret && !secret.startsWith('${global:')) {
+    redacted.oauthClientSecret = MASKED_API_KEY;
+  }
+  return redacted as MCPServerConfig;
 }
 
 /**
