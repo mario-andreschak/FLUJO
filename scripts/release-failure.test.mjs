@@ -163,6 +163,12 @@ test('the job that only reports that another one failed does not turn its passin
   assert.equal(both.glitch, true);
   assert.deepEqual(both.jobs.map(({ name }) => name), ['candidate']);
   assert.equal((await readJob({ jobs: { jobs: [reporter] }, notes: [], log: exitCode(1) })).glitch, false, 'alone it is a failure like any other');
+  // The job that joins the test parts reports a failed part the same way, but what it finds itself is a real failure.
+  const joining = (step) => ({ id: 4, name: 'test', conclusion: 'failure', runner_name: 'r', steps: [{ name: step, conclusion: 'failure' }] });
+  const part = await readJob({ jobs: { jobs: [...jobs.jobs, joining('Refuse test parts that did not pass'), reporter] }, notes: [], log });
+  assert.deepEqual([part.glitch, part.jobs.map(({ name }) => name)], [true, ['candidate']]);
+  const lost = await readJob({ jobs: { jobs: [...jobs.jobs, joining('Join the parts and verify the published test baseline'), reporter] }, notes: [], log });
+  assert.deepEqual(lost.jobs.map(({ name }) => name), ['candidate', 'test']);
 });
 
 test('an outage the step already survived is not why it failed (#1823)', () => {

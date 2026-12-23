@@ -1,7 +1,8 @@
 import { assertRequiredCheckWorkflow } from './required-check-workflow.mjs';
-import { FULL_JOB_IDS as REQUIRED_JOB_IDS, FULL_CHECK_NAMES as REQUIRED_CHECK_NAMES, GATED_JOB_IDS, REQUIRED_CHECK_NAMES as MAIN_CHECK_NAMES } from './verification-contract.mjs';
+import { FULL_JOB_IDS as REQUIRED_JOB_IDS, FULL_CHECK_NAMES as REQUIRED_CHECK_NAMES, GATED_JOB_IDS, REQUIRED_CHECK_NAMES as MAIN_CHECK_NAMES, TEST_STAGES_IN_PARTS } from './verification-contract.mjs';
 import { CI_NODE_PROFILES } from './verify-ci-node.mjs';
 import { assertScannerWorkflowContract } from './scanner-workflow-contract.mjs';
+import { assertTestParts, isJoiningJob, isPartRun, partSteps } from './test-parts-contract.mjs';
 
 const APPLICATION_CHANGED = "steps.application-change.outputs.changed == 'true'";
 const isApplicationSelection = (file, id, condition) => file === 'verify.yml' && id === 'production-build' && condition === APPLICATION_CHANGED;
@@ -25,6 +26,10 @@ const PRODUCTION_BUILD_PATHS = Object.freeze(['.next/', '!.next/cache/', 'mcp-se
 const QUALIFICATION_IF = '${{ !cancelled() }}';
 const isQualificationJob = (file, id, job) => file === 'verify.yml' && PRODUCTION_QUALIFICATION_JOB_IDS.includes(id) && job?.if === QUALIFICATION_IF;
 const SMOKE_COMMAND = 'set -euo pipefail\nnpm run smoke:mcp-artifacts\n';
+const SUPPORTED_NODES = Object.freeze([...new Set(Object.values(CI_NODE_PROFILES))].slice(1));
+/** Main's build job checks both supported Nodes at the same time; the broad run has a job for each. */
+const SMOKE_EACH_NODE = `npm run smoke:mcp-artifacts:each-node -- ${SUPPORTED_NODES.join(' ')}`;
+const SMOKE_EACH_NODE_COMMAND = `set -euo pipefail\n${SMOKE_EACH_NODE}\n`;
 const ANTIGRAVITY_CONSUMER = 'node --test scripts/antigravity-cli-consumer.test.mjs';
 
 /** Jobs only the manual broad qualification runs; its verification gate needs them too. */
@@ -380,13 +385,12 @@ export function assertNodeRuntimeWorkflowContract(workflows, { mainIntegration =
   const keepsRuntimeEvidence = jobSteps => jobSteps.some((step) => step.uses?.startsWith('actions/upload-artifact@') && step.if === 'always()'
     && step.with?.path === 'ci-node-runtime/' && step.with['if-no-files-found'] === 'error');
   if (mainIntegration) {
-    for (const version of profiles.slice(1)) {
-      const index = steps.findIndex((step) => step.run === `node scripts/verify-ci-node.mjs ${version} --record` && step.if === APPLICATION_CHANGED);
-      const qualification = steps[index + 1];
-      if (index < 0 || qualification?.shell !== 'bash' || qualification.run !== SMOKE_COMMAND
-          || (qualification.if !== undefined && qualification.if !== APPLICATION_CHANGED) || qualification['continue-on-error'] || qualification.env?.NODE_OPTIONS) {
-        throw new Error(`Node ${version} must enforce actual packed-process acceptance of the built artifacts with shell failure propagation.`);
-      }
+    const verified = SUPPORTED_NODES.map((version) => steps.findIndex((step) => step.run === `node scripts/verify-ci-node.mjs ${version} --record` && step.if === APPLICATION_CHANGED));
+    const qualification = steps[Math.max(...verified) + 1];
+    if (verified.some((index) => index < 0) || qualification?.shell !== 'bash' || qualification.run !== SMOKE_EACH_NODE_COMMAND
+        || (qualification.if !== undefined && qualification.if !== APPLICATION_CHANGED) || qualification['continue-on-error'] || qualification.env !== undefined) {
+      throw new Error(`Node ${SUPPORTED_NODES.join(' and ')} must enforce actual packed-process acceptance of the built artifacts with shell failure propagation: `
+        + `after selecting and verifying each of them, run "${SMOKE_EACH_NODE_COMMAND.trim().replaceAll('\n', '; ')}".`);
     }
   } else {
     const smoke = workflows['verify.yml']?.jobs?.['mcp-artifact-smoke']?.steps ?? [];
@@ -863,12 +867,12 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
   }
   for (const id of [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS]) {
     const job = workflow.jobs[id];
-    if (!job || job.if !== undefined || job['continue-on-error']) throw new Error(`Required job ${id} cannot be conditional or optional.`);
+    if (!job || (job.if !== undefined && !isJoiningJob(id, job)) || job['continue-on-error']) throw new Error(`Required job ${id} cannot be conditional or optional.`);
     for (const step of job.steps ?? []) {
       if (!step.run) continue;
       if (step.if !== undefined && !isApplicationSelection('verify.yml', id, step.if)
           && !(id === 'release-safety' && step === installerDecisions)) throw new Error(`Required command in ${id} cannot be conditional.`);
-      if (step['continue-on-error'] && !['npm run test:ci', 'npm run test:isolated'].includes(step.run)) {
+      if (step['continue-on-error'] && !isPartRun(id, step)) {
         throw new Error(`Unapproved optional command in ${id}.`);
       }
     }
@@ -901,20 +905,18 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
     }
   }
   // The broad run's smoke has its own job; assertNodeRuntimeWorkflowContract checks it there.
-  for (const command of ['npm run build', 'npm run typecheck:mcp', 'npm run validate:mcp-release', ...(mainIntegration ? ['npm run smoke:mcp-artifacts'] : [])]) {
+  for (const command of ['npm run build', 'npm run typecheck:mcp', 'npm run validate:mcp-release', ...(mainIntegration ? [SMOKE_EACH_NODE] : [])]) {
     if (!build.some((step) => step.run?.split('\n').includes(command))) throw new Error(`Production checks omitted ${command}.`);
   }
-  for (const [id, stage, report] of [['test', 'ci', 'jest-results.json'], ['test-isolated', 'isolated', 'jest-results-isolated.json']]) {
-    const steps = workflow.jobs[id].steps;
-    const execute = steps.findIndex((step) => step.run === `npm run test:${stage}`);
-    const baseline = steps.findIndex((step) => step.run === `npm run verify:test-baseline -- --stage=${stage} --results=${report}`);
-    if (execute < 0 || baseline <= execute || steps[baseline]['continue-on-error']) {
-      throw new Error(`${id} must enforce completed assertions and explicit skip accounting after Jest.`);
-    }
+  assertTestParts(workflow);
+  const formal = workflow.jobs.lint.steps.filter((step) => step.run?.includes('check:formal'));
+  const formalCommand = mainIntegration ? 'npm run check:formal -- --unless-released' : 'npm run check:formal';
+  if (formal.length !== 1 || formal[0].run !== formalCommand || formal[0].if !== undefined || formal[0]['continue-on-error']) {
+    throw new Error(`The lint job must check the TLA+ models with \`${formalCommand}\`: verify.yml may skip them only while they are unchanged since the last release, and verify-full.yml always checks them.`);
   }
-  const mainTests = workflow.jobs.test.steps;
+  const mainTests = workflow.jobs[TEST_STAGES_IN_PARTS.test.job].steps;
   const isolation = mainTests.findIndex(step => step.name === 'Prepare real Linux MCP isolation image');
-  const suite = mainTests.findIndex(step => step.run === 'npm run test:ci');
+  const suite = mainTests.findIndex(step => step.run === partSteps('test').run);
   if (isolation < 0 || isolation >= suite || mainTests[isolation].if !== undefined
       || mainTests[isolation]['continue-on-error'] || mainTests[isolation].shell !== 'bash'
       || !mainTests[isolation].run?.includes('set -euo pipefail')
