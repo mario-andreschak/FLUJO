@@ -57,8 +57,8 @@ import {
 import { isCancelledByAncestry } from '../cancellation';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { getCurrentWorkspace } from '@/utils/workspace';
+import { loadConversationState } from '../loadConversationState';
 import {
-  loadConversationState as loadSubflowConversation,
   persistSubflowParent,
   readPersistedSubflowParent,
   syncLaneFromPersistedChild,
@@ -2099,7 +2099,7 @@ async function runSubflowLanesAdmitted(
         if (durableLane.status === 'waiting') {
           // The child stopped at a Human step. Ask again while it only waits; once its
           // step has an answer (or its own children's do), carry on from where it stopped.
-          const child = await loadSubflowConversation(durableLane.conversationId);
+          const child = await loadConversationState(durableLane.conversationId);
           const waits = childStillWaits(child) ? humanWaitOfChild(child, durableLane.conversationId) : undefined;
           if (waits) {
             markLaneWaiting(durableLane, waits);

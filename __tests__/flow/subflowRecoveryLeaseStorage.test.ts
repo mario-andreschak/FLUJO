@@ -2,9 +2,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { promises as fs, type BigIntStats } from 'node:fs';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { reportSubflowRunOutcome, type SubflowRunner, type SubflowRunOutcome } from '@/backend/execution/flow/subflowRecovery';
+import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { initializeRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
+import { getSubflowRecoveryOptions, reportSubflowRunOutcome, type SubflowRunner, type SubflowRunOutcome } from '@/backend/execution/flow/subflowRecovery';
 import { getCurrentWorkspace, getWorkspaceDbDir, runWithWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import type { SharedState, SubflowInvocation } from '@/backend/execution/flow/types';
+import type { StorageKey } from '@/shared/types/storage';
 
 const runFlowMock = jest.fn<Promise<SubflowRunOutcome>, [unknown]>();
 type Persistence = typeof import('@/backend/execution/flow/persistConversationState');
@@ -385,6 +388,61 @@ describe('parent resume lease with real storage', () => {
       expect(parent.subflowInvocations?.['lease-invocation'].resumeRequestedAt).toEqual(expect.any(Number));
       const saved = JSON.parse(await fs.readFile(target, 'utf8')) as SharedState;
       expect(saved.subflowInvocations?.['lease-invocation'].lanes[0].outputText).toBe(outcome.outputText);
+    });
+  });
+
+  it('goes on after a crash with the full history when three subflows report back at once', async () => {
+    await runWithWorkspace(workspaces[0], async () => {
+      const { parent } = family();
+      const invocation = parent.subflowInvocations!['lease-invocation'];
+      const message = (id: string, role: 'user' | 'assistant', content: string) => ({ id, role, content, timestamp: 1 });
+      const question = message('question', 'user', 'Ask all three.');
+      const plan = message('plan', 'assistant', 'I ask three helpers.');
+      invocation.status = 'running';
+      invocation.lanes = [0, 1, 2].map(index => ({ ...invocation.lanes[0], id: `lane-${index}`, index, count: 3,
+        conversationId: `lease-child-${index}`, status: 'running' as const }));
+      Object.assign(parent, { status: 'running', messages: [question] });
+      initializeRecovery(parent, parent.logicalRunId!).ownerId = 'a process that is gone';
+      await persist('conversations/lease-parent' as StorageKey, parent);
+      await appendRawForState(parent, [question, plan].map(entry => ({ type: 'message' as const, message: entry })));
+      FlowExecutor.conversationStates.clear();
+      runFlowMock.mockImplementation(async () => {
+        const sharedState = FlowExecutor.conversationStates.get('lease-parent')!;
+        sharedState.status = 'completed';
+        return { status: 'completed', conversationId: 'lease-parent', outputText: 'done', sharedState };
+      });
+
+      await Promise.all(invocation.lanes.map(lane => reportOutcome({
+        status: 'completed', conversationId: lane.conversationId, outputText: `answer of ${lane.id}`,
+        sharedState: { conversationId: lane.conversationId, parentConversationId: 'lease-parent', messages: [],
+          subflowLane: { invocationId: invocation.id, laneId: lane.id, conversationId: lane.conversationId } } as unknown as SharedState,
+      })));
+
+      const continued = FlowExecutor.conversationStates.get('lease-parent')!;
+      expect(continued.messages.map(({ id }) => id)).toEqual(['question', 'plan']);
+      expect(continued.subflowInvocations?.[invocation.id].lanes.map(lane => lane.outputText))
+        .toEqual(['answer of lane-0', 'answer of lane-1', 'answer of lane-2']);
+      expect(runFlowMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('shows the recovery choices of a family without touching an interrupted Persona run in it', async () => {
+    await runWithWorkspace(workspaces[0], async () => {
+      const { parent } = family();
+      initializeRecovery(parent, parent.logicalRunId!).ownerId = 'a process that is gone';
+      Object.assign(parent, { status: 'running',
+        personaAttribution: { personaId: 'persona_1', activityId: 'activity_1', behaviorRevisionId: 'revision_1' } });
+      FlowExecutor.conversationStates.clear();
+      const conversations = path.join(getWorkspaceDbDir(), 'conversations');
+      const file = path.join(conversations, 'lease-parent.json');
+      const saved = JSON.stringify(parent);
+      await fs.mkdir(conversations, { recursive: true });
+      await fs.writeFile(file, saved);
+
+      await expect(getSubflowRecoveryOptions('lease-parent')).resolves.toMatchObject({
+        hasRecoverableFamily: false, canRetryBranch: false,
+      });
+      expect(await fs.readFile(file, 'utf8')).toBe(saved);
     });
   });
 

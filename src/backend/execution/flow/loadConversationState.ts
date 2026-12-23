@@ -19,6 +19,15 @@ import { assertExecutionConversationAccess, assertExecutionStateAccess, isExecut
 const log = createLogger('backend/execution/flow/loadConversationState');
 
 /**
+ * A Persona run or a protected run is only repaired by its owner. Without that owner's authority
+ * its saved state may be read, but not replayed, reclassified or saved again.
+ */
+export function mayRepairSavedState(state: SharedState): boolean {
+  return (!state.personaAttribution || Boolean(state.executionAuthority))
+    && (!isExecutionProtectedState(state) || Boolean(state.executionExtensionContext));
+}
+
+/**
  * Read canonical conversation state without adopting it into the runtime cache,
  * replaying logs, reconciling recovery, repairing tool calls, or persisting.
  * Live state is returned as a readonly view; callers must snapshot the fields
@@ -118,7 +127,7 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
         // replacement snapshot without first reacquiring the owning Activity.
         // The Persona dispatcher installs authority before runFlow performs these
         // recovery steps.
-        if ((state.personaAttribution && !state.executionAuthority) || (isExecutionProtectedState(state) && !state.executionExtensionContext)) {
+        if (!mayRepairSavedState(state)) {
           FlowExecutor.conversationStates.set(conversationId, state);
           noteWrite(conversationId, state);
           return state;
