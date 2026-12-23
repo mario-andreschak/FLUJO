@@ -9,11 +9,13 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+// FLUJO refuses a data folder behind a link, which is what macOS gives as its temporary folder.
+const temporaryRoot = realpathSync.native(os.tmpdir());
 const repository = fileURLToPath(new URL('../', import.meta.url));
 function fixture(t) {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'flujo-bootstrap-launcher-'));
+  const root = mkdtempSync(path.join(temporaryRoot, 'flujo-bootstrap-launcher-'));
   t.after(() => {
-    assert.equal(path.dirname(root), path.resolve(os.tmpdir()));
+    assert.equal(path.dirname(root), temporaryRoot);
     assert.ok(path.basename(root).startsWith('flujo-bootstrap-launcher-'));
     rmSync(root, { recursive: true, force: true });
   });
