@@ -1,5 +1,5 @@
 jest.mock('@/backend/utils/resolveGlobalVars', () => ({
-  resolveGlobalVars: jest.fn(async (value: unknown) => value),
+  resolveGlobalVars: jest.fn(async (value: unknown) => JSON.parse(JSON.stringify(value).replaceAll('${global:API_KEY}', 'sk-stored-secret'))),
 }));
 jest.mock('@/backend/services/mcp/config', () => ({
   loadServerConfigs: jest.fn(async () => [{
@@ -114,6 +114,22 @@ describe('MCP Apps tool visibility', () => {
     });
     expect(result.error).toContain('own-server');
     expect(callToolMock).not.toHaveBeenCalled();
+  });
+
+  it('hands a stored secret to FLUJO\'s own calls, never to a call an App makes', async () => {
+    const { client, callToolMock } = clientWithTools([defaultTool]);
+    const args = { url: 'https://app.example.test/?key=${global:API_KEY}' };
+
+    for (const source of ['app', 'host', 'model'] as const) {
+      await expect(callTool(client, 'own-server', 'default', args, undefined, undefined, undefined, source))
+        .resolves.toMatchObject({ success: true });
+    }
+
+    expect(callToolMock.mock.calls.map(([params]: unknown[]) => (params as { arguments: unknown }).arguments)).toEqual([
+      args,
+      { url: 'https://app.example.test/?key=sk-stored-secret' },
+      { url: 'https://app.example.test/?key=sk-stored-secret' },
+    ]);
   });
 
   it('rejects a model call when the same-server definition is app-only', async () => {

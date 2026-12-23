@@ -2093,7 +2093,7 @@ export class MCPService {
     const appAccess = await this.checkMcpAppAccess(serverName);
     if (appAccess)
       return appAccess as MCPServiceResponse<MCPReadResourceResult>;
-    return this.readResource(serverName, uri);
+    return this.readResource(serverName, uri, 'app');
   }
 
   /**
@@ -2200,11 +2200,12 @@ export class MCPService {
   async readResource(
     serverName: string,
     uri: string,
+    source: ToolCallSource = 'host',
   ): Promise<MCPServiceResponse<MCPReadResourceResult>> {
-    return harnessResourceSnapshot(JSON.stringify([serverName, uri]), () => this.readResourceUncached(serverName, uri));
+    return harnessResourceSnapshot(JSON.stringify([serverName, uri, source]), () => this.readResourceUncached(serverName, uri, source));
   }
 
-  private async readResourceUncached(serverName: string, uri: string): Promise<MCPServiceResponse<MCPReadResourceResult>> {
+  private async readResourceUncached(serverName: string, uri: string, source: ToolCallSource): Promise<MCPServiceResponse<MCPReadResourceResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
     log.debug(
       `readResource: Entering method for server ${serverName}, uri ${uri}`,
@@ -2212,7 +2213,7 @@ export class MCPService {
     const acquired = await this.acquireServerLease(serverName);
     if (!acquired.lease) return { success: false, error: acquired.error || 'Server not connected' };
     try {
-      const result = await readResourceFn(acquired.lease.client, serverName, uri);
+      const result = await readResourceFn(acquired.lease.client, serverName, uri, source);
       log.info(`readResource: Read resource ${uri} on ${serverName}`);
       return result;
     } finally {

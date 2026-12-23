@@ -18,6 +18,8 @@ import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { issueOwnerCredential } from '@/backend/services/security/ownerCredentials';
 import { callTool } from '@/backend/services/mcp/tools';
+import { readResource } from '@/backend/services/mcp/resources';
+import { getPrompt } from '@/backend/services/mcp/prompts';
 import { resolveGlobalVars } from '@/backend/utils/resolveGlobalVars';
 import { getMcpAppRuntimeBrokerSnapshot, revokeMcpAppRuntimeBrokerForServer } from '@/backend/mcpApps/runtimeBroker';
 import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
@@ -380,6 +382,27 @@ test('actual tool dispatch keeps literal arguments, denies host-secret interpola
   expect(await callTool(client, config.name, 'probe', {}, 5))
     .toMatchObject({ success: false, error: 'ISOLATION_RECONSENT_REQUIRED', statusCode: 403 });
   expect(sdkCall).toHaveBeenCalledTimes(1);
+  expect(resolveGlobalVars).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalled();
+});
+
+test('resource reads and prompts keep values literal, deny host secrets and check the approval once per call', async () => {
+  const transport = await createStdioTransport(config);
+  const sdkRead = jest.fn().mockResolvedValue({ contents: [] });
+  const sdkPrompt = jest.fn().mockResolvedValue({ messages: [] });
+  const client = { transport, readResource: sdkRead, getPrompt: sdkPrompt } as unknown as Client;
+  configs.mockClear();
+  expect(await readResource(client, config.name, 'file:///approved')).toMatchObject({ success: true });
+  expect(await getPrompt(client, config.name, 'greet', { who: 'approved caller input' })).toMatchObject({ success: true });
+  expect(configs).toHaveBeenCalledTimes(2);
+  const denied = { success: false, error: 'ISOLATION_POLICY_INVALID', errorType: 'mcp-isolation', statusCode: 403 };
+  expect(await readResource(client, config.name, 'file:///${global:HOST_PRIVATE_KEY}')).toEqual(denied);
+  expect(await getPrompt(client, config.name, 'greet', { who: '${global:HOST_PRIVATE_KEY}' })).toEqual(denied);
+  approvals.approvals = []; persist();
+  expect(await readResource(client, config.name, 'file:///approved'))
+    .toMatchObject({ success: false, error: 'ISOLATION_RECONSENT_REQUIRED', statusCode: 403 });
+  expect(sdkRead.mock.calls).toEqual([[{ uri: 'file:///approved' }]]);
+  expect(sdkPrompt.mock.calls).toEqual([[{ name: 'greet', arguments: { who: 'approved caller input' } }]]);
   expect(resolveGlobalVars).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalled();
 });
