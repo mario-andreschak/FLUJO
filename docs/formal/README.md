@@ -24,8 +24,8 @@ You need Java 11 or newer. Install one (for example
 `JAVA_HOME`. GitHub's `ubuntu-24.04` runners already have it, and the `lint`
 job in CI runs this check.
 
-The result depends only on this folder and `scripts/check-formal.mjs`, not on
-FLUJO's source. Pull requests and main therefore pass `--unless-released`: the
+The result depends only on the models in this folder and
+`scripts/check-formal.mjs`, not on FLUJO's source. Pull requests and main therefore pass `--unless-released`: the
 models are skipped while both are the same as in the last released version, for
 which they already passed. When something changed, or the last release cannot be
 read, they are checked. The nightly full check always checks them.

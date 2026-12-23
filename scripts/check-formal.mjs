@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url';
 export const FORMAL_DIR = 'docs/formal';
 /** All that decides the result: the models with what TLC must find in them, and this script with the pinned tools. */
 export const FORMAL_INPUTS = [FORMAL_DIR, 'scripts/check-formal.mjs'];
+/** Text beside the models; no model reads it. */
+const NOT_AN_INPUT = `:(exclude)${FORMAL_DIR}/*.md`;
 export const UNLESS_RELEASED = '--unless-released';
 export const TLA_TOOLS = Object.freeze({
   version: 'v1.7.4',
@@ -113,7 +115,7 @@ export function releasedUnchanged({ git, log = console.log }) {
   try {
     const tag = `v${JSON.parse(git(['show', 'HEAD^1:package.json'])).version}`;
     git(['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', `refs/tags/${tag}:refs/tags/${tag}`]);
-    const changed = git(['diff', '--name-only', tag, 'HEAD', '--', ...FORMAL_INPUTS]).split(/\r?\n/).filter(Boolean);
+    const changed = git(['diff', '--name-only', tag, 'HEAD', '--', ...FORMAL_INPUTS, NOT_AN_INPUT]).split(/\r?\n/).filter(Boolean);
     if (changed.length === 0) return tag;
     log(`Changed since ${tag}: ${changed.join(', ')}.`);
   } catch (error) {

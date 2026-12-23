@@ -239,8 +239,8 @@
     },
     "isolated": {
       "description": "npm run test:isolated — child-process and intensive integration suites, serial, dedicated CI job.",
-      "minSuites": 16,
-      "minTests": 186,
+      "minSuites": 20,
+      "minTests": 240,
       "requiredSuites": [
         "__tests__/mcp/serverTasks.test.ts",
         "__tests__/mcp/protectedPackageRunner.test.ts",

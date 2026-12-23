@@ -65,6 +65,7 @@ function checkout(t, change, { tagged = true } = {}) {
 
 test('models unchanged since the last release are not checked again, also on the commit that names the next version', (t) => {
   assert.equal(releasedUnchanged({ git: checkout(t, { 'src/a.ts': 'three' }), log: () => {} }), 'v1.2.3');
+  assert.equal(releasedUnchanged({ git: checkout(t, { 'docs/formal/README.md': 'explained better' }), log: () => {} }), 'v1.2.3', 'no model reads its documentation');
   assert.equal(releasedUnchanged({ git: checkout(t, { 'package.json': '{"version":"1.2.4"}' }), log: () => {} }), 'v1.2.3');
 });
 
