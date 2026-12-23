@@ -6,12 +6,12 @@
 // operator provides (test data, a job that failed, a stand-in model, a local
 // registry that offers the release under test) and checks what each step
 // promises. See "How CI follows this page" in the runbook.
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { makeAcceptanceFolder } from './acceptance-folder.mjs';
 import { BACKGROUND_STEPS, OPERATOR_VARIABLES, parseRunbook } from './operator-runbook/parse.mjs';
 import { previousVersion, startRegistry } from './operator-runbook/registry.mjs';
 import { changeValues, createFlujoProbe, sendChanges } from './packaged-acceptance/flujo-probe.mjs';
@@ -210,7 +210,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (options.help) { console.log(USAGE); return 0; }
   const runbook = parseRunbook(await readFile(options.runbook, 'utf8'));
   const shell = process.platform === 'win32' ? 'powershell' : 'bash';
-  const sandbox = await realpath(await mkdtemp(path.join(os.tmpdir(), 'flujo-operator-run-')));
+  const sandbox = await makeAcceptanceFolder('flujo-operator-run-');
   const report = { schemaVersion: 1, kind: 'flujo-operator-runbook', runbook: path.relative(root, options.runbook), platform: process.platform,
     shell, node: process.version, startedAt: new Date().toISOString(), result: 'failed' };
   const cleanups = [];

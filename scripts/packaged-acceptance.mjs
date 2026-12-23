@@ -7,12 +7,12 @@
 // "Checks on the shipped forms" section of docs/operations/production-operations.md.
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { makeAcceptanceFolder } from './acceptance-folder.mjs';
 import { runAcceptance } from './packaged-acceptance/checks.mjs';
 import { createFlujoProbe } from './packaged-acceptance/flujo-probe.mjs';
 import { createDockerVolume, createHostVolume } from './packaged-acceptance/low-disk.mjs';
@@ -21,7 +21,7 @@ import { startStandIns } from './packaged-acceptance/stand-ins.mjs';
 import {
   DOCKER_HOST_NAME, OWNER_LABEL, assertHostIdentity, createDockerTarget, createHostTarget, dockerCommand, dockerStandInHost,
   hostEnvironment, hostLaunch, installNpmPackages, isImageReference, packCandidate, prepareDockerImage, prepareHostSandbox,
-  readCandidateTarballs, resolveNpmCli, unusedPort,
+  readCandidateTarballs, resolveNpmCli, unusedPort, versionBefore,
 } from './packaged-acceptance/targets.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,6 +36,10 @@ export const USAGE = `Usage:
 --app-root takes an installed package (npm) or an installed source checkout.
 --from adds the upgrade check: the previous release writes the data first.
 VERSION is "latest" or an exact version such as 3.48.10. Paths must be absolute.
+
+--from npm:previous is the newest published release older than the one under test, so a release is never upgraded to
+itself. --from npm:latest is the newest published one, whatever its number: on main that is the last release, to the
+code that will follow it under a new number.
 
 The data folder lives on a small volume that the disk-full check fills: a tmpfs
 on Linux (root or passwordless sudo), a virtual disk on Windows (an
@@ -87,7 +91,7 @@ export function parseOptions(argv) {
     const kind = form === 'docker' ? 'image' : 'npm';
     const match = /^(npm|image):(.+)$/.exec(values.from);
     if (!match || match[1] !== kind) fail(`--from must start with ${kind}: for --form ${form}.`);
-    if (kind === 'npm' && !/^(?:latest|\d+\.\d+\.\d+)$/.test(match[2])) fail('--from npm: needs "latest" or an exact version such as 3.48.10.');
+    if (kind === 'npm' && !/^(?:latest|previous|\d+\.\d+\.\d+)$/.test(match[2])) fail('--from npm: needs "previous", "latest" or an exact version such as 3.48.10.');
     if (kind === 'image' && !isImageReference(match[2])) fail('--from image: needs an image reference.');
     options.from = { kind, value: match[2] };
   }
@@ -141,7 +145,7 @@ async function hostTargets(options, sandbox, report, setup) {
     const { tarballs, revision } = await readCandidateTarballs(directory);
     const installed = await installNpmPackages({ consumer: path.join(sandbox, 'candidate'), specs: tarballs, npmCli });
     candidateRoot = installed.appRoot;
-    report.candidate = { package: `flujo-ai@${installed.version}`, revision, tarballs: tarballs.map(file => path.basename(file)) };
+    report.candidate = { package: `flujo-ai@${installed.version}`, version: installed.version, revision, tarballs: tarballs.map(file => path.basename(file)) };
   } else {
     candidateRoot = await realpath(options.appRoot);
     const { version } = JSON.parse(await readFile(path.join(candidateRoot, 'package.json'), 'utf8'));
@@ -150,10 +154,12 @@ async function hostTargets(options, sandbox, report, setup) {
   setup.candidate = host('release under test', options.form, candidateRoot);
   setup.appRoots = [candidateRoot];
   if (options.from) {
-    const installed = await installNpmPackages({ consumer: path.join(sandbox, 'previous'), specs: [`flujo-ai@${options.from.value}`], npmCli });
+    const from = options.from.value === 'previous' ? await versionBefore(report.candidate.version, { npmCli }) : options.from.value;
+    const installed = await installNpmPackages({ consumer: path.join(sandbox, 'previous'), specs: [`flujo-ai@${from}`], npmCli });
     setup.previous = host('previous release', 'npm', installed.appRoot);
     setup.appRoots.push(installed.appRoot);
     report.previous = { package: `flujo-ai@${installed.version}` };
+    console.log(`Upgrade: published flujo-ai@${installed.version} to the ${report.candidate.version} under test`);
   }
 }
 
@@ -198,7 +204,7 @@ async function cleanUp(setup, report) {
 export async function main(argv = process.argv.slice(2)) {
   const options = parseOptions(argv);
   if (options.help) { console.log(USAGE); return 0; }
-  const sandbox = await realpath(await mkdtemp(path.join(os.tmpdir(), 'flujo-packaged-acceptance-')));
+  const sandbox = await makeAcceptanceFolder('flujo-packaged-acceptance-');
   const report = { schemaVersion: 2, kind: 'flujo-packaged-acceptance', form: options.form, platform: process.platform,
     arch: process.arch, node: process.version, startedAt: new Date().toISOString(), candidate: null, previous: null,
     checks: [], result: 'failed' };
