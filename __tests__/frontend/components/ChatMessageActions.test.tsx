@@ -28,18 +28,21 @@ function injectedCss(): string {
   }).join('\n');
 }
 
-function renderChat(messages: FlujoChatMessage[]) {
-  return render(
+function chatView(messages: FlujoChatMessage[], keepFirstVisible = false) {
+  return (
     <ThemeProvider theme={createAppTheme('light')}>
       <ChatMessages
         messages={messages}
         conversationId="conversation-actions"
+        keepFirstVisible={keepFirstVisible}
         onToggleDisabled={() => undefined}
         onSplitConversation={() => undefined}
       />
-    </ThemeProvider>,
+    </ThemeProvider>
   );
 }
+
+const renderChat = (messages: FlujoChatMessage[]) => render(chatView(messages));
 
 describe('chat message header actions', () => {
   const writeText = jest.fn<Promise<void>, [string]>();
@@ -199,5 +202,26 @@ describe('inter-agent message provenance', () => {
     const bubble = sender.closest('[data-ask-flujo-message-id]') as HTMLElement;
     expect(within(bubble).getByText('Goal (round 3): Make every test pass')).toBeInTheDocument();
     expect(screen.queryByText(/^You •/)).not.toBeInTheDocument();
+  });
+});
+
+describe('the drawn part of a long chat', () => {
+  const messages = (count: number) => Array.from({ length: count }, (_, index) => ({
+    id: `m${index + 1}`, timestamp: index + 1, role: 'user', content: `Message ${index + 1}`,
+  } as FlujoChatMessage));
+  const firstDrawn = (container: HTMLElement) =>
+    container.querySelector('[data-ask-flujo-message-id]')?.getAttribute('data-ask-flujo-message-id');
+
+  it('keeps the first drawn message while the reader is further up, and moves on at the end', () => {
+    const { container, rerender } = renderChat(messages(100));
+    expect(firstDrawn(container)).toBe('m51');
+
+    rerender(chatView(messages(104), true));
+    expect(firstDrawn(container)).toBe('m51');
+    rerender(chatView(messages(110), true));
+    expect(firstDrawn(container)).toBe('m51');
+
+    rerender(chatView(messages(112), false));
+    expect(firstDrawn(container)).toBe('m53');
   });
 });

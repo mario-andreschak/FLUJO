@@ -101,11 +101,24 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => ({
   jsonUtf8ByteLength: () => 0,
 }));
 jest.mock('@/frontend/components/Chat/ChatHistory', () => ({ __esModule: true, default: () => null }));
-jest.mock('@/frontend/components/Chat/ChatMessages', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/ChatMessages', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  function ChatMessages({ messages, onLoadEarlierMessages }: { messages: { id: string; content: string }[]; onLoadEarlierMessages: () => void }) {
+    const [open, setOpen] = React.useState(false);
+    return (
+      <>
+        <button type="button" onClick={onLoadEarlierMessages}>Load full history</button>
+        <button type="button" aria-pressed={open} onClick={() => setOpen(true)}>Tool details</button>
+        {messages.map(message => <p key={message.id} data-testid="message">{message.content}</p>)}
+      </>
+    );
+  }
+  return { __esModule: true, default: ChatMessages };
+});
 jest.mock('@/frontend/components/Chat/ChatInput', () => ({
   __esModule: true,
-  default: ({ onSendMessage }: { onSendMessage: (content: string) => void }) => (
-    <button type="button" onClick={() => onSendMessage('Next question')}>Send message</button>
+  default: ({ onSendMessage, disabled }: { onSendMessage: (content: string) => void; disabled: boolean }) => (
+    <button type="button" disabled={disabled} onClick={() => onSendMessage('Next question')}>Send message</button>
   ),
 }));
 jest.mock('@/frontend/components/Chat/DebuggerCanvas', () => ({ __esModule: true, default: () => null }));
@@ -236,6 +249,130 @@ describe('a run whose end this page never heard about', () => {
       await waitFor(() => expect(mockStartCompletion).toHaveBeenCalledTimes(1));
 
       await waitSeconds(45);
+      expect(chatStatus()).toBe('running');
+    } finally { view.unmount(); }
+  });
+});
+
+const longChat = (from: number, to: number, status = 'running') => ({
+  ...running,
+  status,
+  messages: Array.from({ length: to - from + 1 }, (_, index) => ({
+    id: `m${from + index}`, role: 'assistant', content: `Message ${from + index}`, timestamp: from + index,
+  })),
+  transcriptWindow: { truncated: from > 1, loadedCount: to - from + 1, totalCount: to, source: 'durable-log' },
+});
+const shownMessages = () => screen.queryAllByTestId('message').map(message => message.textContent);
+const messageRange = (from: number, to: number) => longChat(from, to).messages.map(message => message.content);
+const finishRun = () => act(async () => latestStream().onEvent({
+  type: 'run:done', conversationId: CONVERSATION_ID, seq: 9, timestamp: 4, status: 'completed',
+} as Parameters<EventStreamHandlers['onEvent']>[0]));
+const answersLater = () => {
+  let answer!: (conversation: unknown) => void;
+  mockGetConversation.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+  return (conversation: unknown) => act(async () => answer(conversation));
+};
+
+describe('refreshing the chat on screen', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    Object.defineProperty(globalThis, 'TextDecoder', { value: TextDecoder, configurable: true });
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: jest.fn() });
+    mockSubscribeToEvents.mockReset().mockImplementation((_id: string, handlers: EventStreamHandlers) => {
+      queueMicrotask(() => handlers.onOpen?.());
+      return { close: jest.fn() };
+    });
+    mockStartCompletion.mockReset().mockReturnValue(new Promise(() => undefined));
+    mockListConversations.mockReset().mockResolvedValue([running]);
+    mockGetConversation.mockReset().mockResolvedValue(longChat(201, 400));
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('keeps every loaded message, what is open and the message box while a finished run is read again', async () => {
+    const view = await joinRunningChat();
+    try {
+      mockGetConversation.mockResolvedValue(longChat(1, 400));
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Load full history' })); });
+      fireEvent.click(screen.getByRole('button', { name: 'Tool details' }));
+      expect(shownMessages()).toEqual(messageRange(1, 400));
+
+      const answer = answersLater();
+      await finishRun();
+      expect(shownMessages()).toEqual(messageRange(1, 400));
+      expect(screen.queryByText('Loading chat…')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
+
+      await answer(longChat(203, 402, 'completed'));
+      expect(shownMessages()).toEqual(messageRange(1, 402));
+      expect(screen.getByRole('button', { name: 'Tool details' })).toHaveAttribute('aria-pressed', 'true');
+    } finally { view.unmount(); }
+  });
+
+  it('reads the whole history when messages between the loaded and the newest ones are missing', async () => {
+    const view = await joinRunningChat();
+    try {
+      mockGetConversation.mockImplementation(async (_id: string, options?: { messageLimit?: number }) =>
+        options?.messageLimit ? longChat(501, 700, 'completed') : longChat(1, 700, 'completed'));
+      await finishRun();
+      await waitFor(() => expect(shownMessages()).toEqual(messageRange(1, 700)));
+    } finally { view.unmount(); }
+  });
+
+  it('keeps the chat when a refresh fails, says so in one line and tries again by itself', async () => {
+    const view = await joinRunningChat();
+    try {
+      mockGetConversation.mockRejectedValue(new Error('offline'));
+      await finishRun();
+      expect(shownMessages()).toEqual(messageRange(201, 400));
+      expect(screen.getByText('The newest messages could not be loaded. FLUJO keeps trying.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
+
+      await waitSeconds(6);
+      mockGetConversation.mockResolvedValue(longChat(203, 402, 'completed'));
+      await waitSeconds(6);
+      expect(shownMessages()).toEqual(messageRange(201, 402));
+      expect(screen.queryByText('The newest messages could not be loaded. FLUJO keeps trying.')).not.toBeInTheDocument();
+    } finally { view.unmount(); }
+  });
+
+  it('opens a chat by itself once the server can be read again', async () => {
+    mockGetConversation.mockRejectedValue(new Error('offline'));
+    const view = render(<Chat />);
+    try {
+      expect(await screen.findByText(`Could not load conversation ${CONVERSATION_ID}.`)).toBeInTheDocument();
+      mockGetConversation.mockResolvedValue(longChat(201, 400, 'completed'));
+      await waitSeconds(6);
+      expect(shownMessages()).toEqual(messageRange(201, 400));
+    } finally { view.unmount(); }
+  });
+
+  it('keeps the loaded messages when the reply of a run has fewer of them', async () => {
+    mockListConversations.mockResolvedValue([{ ...running, status: 'completed' }]);
+    mockGetConversation.mockResolvedValue(longChat(201, 400, 'completed'));
+    mockStartCompletion.mockResolvedValue({
+      id: 'reply', status: 'completed', conversation_id: CONVERSATION_ID, messages: longChat(395, 402).messages,
+    });
+    const view = render(<Chat />);
+    try {
+      await waitFor(() => expect(shownMessages()).toEqual(messageRange(201, 400)));
+      const answer = answersLater();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })); });
+      await waitFor(() => expect(chatStatus()).toBe('completed'));
+      expect(shownMessages()).toEqual([...messageRange(201, 400), 'Next question']);
+
+      await answer(longChat(203, 402, 'completed'));
+      expect(shownMessages()).toEqual(messageRange(201, 402));
+    } finally { view.unmount(); }
+  });
+
+  it('keeps a message sent while the refresh is on its way', async () => {
+    const view = await joinRunningChat();
+    try {
+      const answer = answersLater();
+      await finishRun();
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send message' })); });
+      await answer(longChat(201, 400, 'completed'));
+      expect(shownMessages()).toEqual([...messageRange(201, 400), 'Next question']);
       expect(chatStatus()).toBe('running');
     } finally { view.unmount(); }
   });

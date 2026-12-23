@@ -152,6 +152,8 @@ interface ChatMessagesProps {
   availableNodes?: { id: string; label: string }[]; // Add available nodes for dropdown
   /** Resets the render window when the user switches conversations. */
   conversationId?: string;
+  /** The reader is not at the newest message: new ones must not push the first drawn message out. */
+  keepFirstVisible?: boolean;
   /** The server intentionally hydrated only a recent suffix. */
   hasEarlierMessages?: boolean;
   /** Explicitly request the durable transcript once the local window is open. */
@@ -1892,6 +1894,7 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
   pendingElicitation,
   availableNodes = [], // Destructure with default empty array
   conversationId,
+  keepFirstVisible = false,
   hasEarlierMessages = false,
   onLoadEarlierMessages,
   isLoadingEarlierMessages = false,
@@ -1950,6 +1953,13 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
   const anchorNeededVisible = anchorIndex === -1 ? 0 : totalCount - anchorIndex;
   if (anchorNeededVisible > visibleCount) setVisibleCount(anchorNeededVisible);
   const hiddenCount = Math.max(0, totalCount - visibleCount);
+  const firstVisibleId = totalCount > 0 ? messages[hiddenCount].id : undefined;
+  const [firstShownId, setFirstShownId] = useKeyedState<string | undefined>(conversationId, firstVisibleId);
+  if (firstShownId !== firstVisibleId) {
+    const firstShownIndex = keepFirstVisible ? messages.findIndex((message) => message.id === firstShownId) : -1;
+    if (firstShownIndex !== -1 && firstShownIndex < hiddenCount) setVisibleCount(totalCount - firstShownIndex);
+    else setFirstShownId(firstVisibleId);
+  }
   const visibleMessages = useMemo(
     () => (Array.isArray(messages) ? (hiddenCount > 0 ? messages.slice(hiddenCount) : messages) : []),
     [messages, hiddenCount]

@@ -163,6 +163,7 @@ import {
   observeNewMcpAppResultIds,
 } from './mcpAppProjection';
 import { applyModelDeltaBatch } from './modelDeltaBatch';
+import { mergeRefreshedChat, refreshLeavesGap } from './refreshedChat';
 import { rememberAnsweredToolCall, unansweredToolCalls } from './answeredToolCalls';
 import {
   getConversationMcpSkills,
@@ -375,6 +376,7 @@ const SIDEBAR_PAGE_SIZE = 50;
 const MODEL_DELTA_COMMIT_INTERVAL_MS = 125;
 const TOOL_PROGRESS_COMMIT_INTERVAL_MS = 100;
 const CHAT_HYDRATION_MESSAGE_LIMIT = 200;
+const CHAT_REFRESH_RETRY_MS = 5_000;
 // Once the server reports the shown run finished, how long the page waits for
 // that run's own "done" event before it reloads the chat to check.
 const MISSED_RUN_END_QUIET_MS = 10_000;
@@ -1303,18 +1305,16 @@ const Chat: React.FC = () => {
     }
     log.debug('Fetching detailed conversation', { conversationId: id });
     const inputSnapshotGeneration = pendingInputSnapshotGenerationRef.current;
-    setIsLoadingDetails(true);
-    setDetailsError(null);
-    // Do NOT eagerly null out detailedConversation here (#221): clearing it
-    // before the fetch resolves creates a gap where any optimistic user bubble
-    // pushed by the drain effect is lost. We replace it atomically below once
-    // the server response arrives.
+    const loadedWhenAsked = detailedConversation?.id === id ? detailedConversation : null;
+    const newestRunWhenAsked = runRequestsRef.current.newestSeq(id);
+    setIsLoadingDetails(!loadedWhenAsked);
     try {
-      // Hydrate from the materialized state snapshot. Durable JSONL history is
-      // loaded only when the user explicitly asks for it.
-      const conversation = await chatService.getConversation(id, {
+      let conversation = await chatService.getConversation(id, {
         messageLimit: CHAT_HYDRATION_MESSAGE_LIMIT,
       });
+      if (loadedWhenAsked && refreshLeavesGap(loadedWhenAsked, conversation)) {
+        conversation = await chatService.getConversation(id);
+      }
 
       // Guard against an out-of-order response: if the user switched to a
       // different conversation while this request was in flight, a late reply
@@ -1326,6 +1326,10 @@ const Chat: React.FC = () => {
         });
         return;
       }
+      setDetailsError(null);
+      // The person sent or edited something meanwhile: this answer is older
+      // than what they see, and the end of the new run refreshes the chat.
+      if (loadedWhenAsked && runRequestsRef.current.newestSeq(id) !== newestRunWhenAsked) return;
 
       if (
         conversation.mcpAppContexts !== undefined
@@ -1336,7 +1340,9 @@ const Chat: React.FC = () => {
           { ...conversation.mcpAppContexts },
         );
       }
-      setDetailedConversation(conversation);
+      setDetailedConversation(current => (
+        current?.id === id ? mergeRefreshedChat(current, conversation, loadedWhenAsked) : conversation
+      ));
       hydratePendingInputs(id, conversation.pendingInputs, inputSnapshotGeneration);
       // After a reload or a restart no live stream can show this prompt again, and
       // without it the person can only stop the run. A decision already on its way
@@ -1388,10 +1394,11 @@ const Chat: React.FC = () => {
           // Clear the invalid selection and refresh the list
           setCurrentConversationId(null);
           fetchConversations(); // Refresh list and auto-select valid one
+          setDetailedConversation(null);
        } else {
           setDetailsError(t('chat.page.detailsLoadFailed', { id }));
+          setDetailedConversation(current => (current?.id === id ? current : null));
        }
-      setDetailedConversation(null);
     } finally {
       // Only clear the loading flag if this fetch still owns the view; otherwise
       // a newer in-flight fetch manages its own loading state.
@@ -1449,11 +1456,11 @@ const Chat: React.FC = () => {
     setPendingElicitation(null);
     // A manual node pick belongs to the conversation it was made in.
     setNodeOverride(null);
+    setDetailsError(null);
     if (!currentConversationId) {
       // Clear details if no conversation is selected
       setDetailedConversation(null);
       setIsLoadingDetails(false);
-      setDetailsError(null);
     }
   });
   useEffect(() => {
@@ -1461,6 +1468,10 @@ const Chat: React.FC = () => {
     pendingInputPositionRef.current = { conversationId: currentConversationId, seq: -1 };
     if (currentConversationId) fetchDetailedConversation(currentConversationId);
   }, [currentConversationId, fetchDetailedConversation]); // Trigger fetch when selection changes
+  const retryLoadingChat = () => {
+    if (currentConversationId) void fetchDetailedConversation(currentConversationId);
+  };
+  useInterval(retryLoadingChat, detailsError ? CHAT_REFRESH_RETRY_MS : null);
 
   // Treat the first message snapshot for a conversation as passive hydration.
   // Only result ids appended after that baseline are eligible for the default
@@ -3229,10 +3240,11 @@ const Chat: React.FC = () => {
             content,
             timestamp: sentAt,
           };
-          updateDetailedConversationState({
-            ...detailedConversation,
-            messages: [...detailedConversation.messages, steeringMessage],
-          });
+          setDetailedConversation(current => (
+            current?.id === convId && !current.messages.some(message => message.id === messageId)
+              ? { ...current, messages: [...current.messages, steeringMessage] }
+              : current
+          ));
           log.debug('Run in progress — injected steering message into the live run', {
             conversationId: convId,
             messageId,
@@ -3472,41 +3484,6 @@ const Chat: React.FC = () => {
        log.debug(`API Response: Status is '${data.status}'. Debugger panel visibility unchanged (currently ${isDebugPaused ? 'visible' : 'hidden'}).`, { conversationId });
     }
 
-    // --- Handle Standard Completion/Polling Response ---
-    // Assuming 'data' might be a full Conversation object from polling or a completion response
-    if (data.messages && data.conversation_id === conversationId) {
-       // --- Timestamp Validation ---
-       const validatedMessages = data.messages.map((msg, index: number) => {
-         if (typeof msg.timestamp !== 'number' || isNaN(msg.timestamp)) {
-           log.warn(`Invalid timestamp found in message index ${index} from API response. Defaulting to Date.now().`, { conversationId, messageId: msg.id, invalidTimestamp: msg.timestamp });
-           return { ...msg, timestamp: Date.now() };
-         }
-         return msg;
-       });
-       // --- End Timestamp Validation ---
-
-       // Update detailed conversation state from standard response/polling
-       setDetailedConversation(prevDetailed => {
-         let newState = prevDetailed; // Start with the previous state
-         if (prevDetailed?.id === conversationId) {
-           // Compare validated messages
-           const messagesChanged = JSON.stringify(prevDetailed.messages) !== JSON.stringify(validatedMessages);
-           if (messagesChanged) {
-             log.info('API Response/Polling: Updating detailed conversation messages', { conversationId, newMessageCount: validatedMessages.length });
-             // Use updatedAt from response if available, otherwise keep existing
-             newState = { ...prevDetailed, messages: validatedMessages, updatedAt: data.updatedAt || prevDetailed.updatedAt }; // Use validated messages
-           }
-         }
-         // Log *after* determining the newState, whether it changed or not
-         log.debug('Polling: setDetailedConversation callback executed.', {
-           conversationId,
-           messagesChanged: newState !== prevDetailed, // Log if the state object reference changed
-           newMessageCount: newState?.messages?.length ?? 'N/A' // Log the message count of the state being set
-         });
-         return newState; // Return the determined state (either old or new)
-       });
-    }
-
     // Update pending tool calls based on standard response/polling data
     if (data.status === 'awaiting_tool_approval') {
       log.info('API Response/Polling: Pausing for tool approval', { conversationId });
@@ -3550,10 +3527,6 @@ const Chat: React.FC = () => {
            log.error('API Response/Polling: Execution resulted in error', { conversationId, error: data.error || data.lastResponse });
          }
       }
-      // Fetch final state one last time for completed/error. (For a background
-      // conversation this resolves to a silent list refresh — the detail fetch
-      // itself refuses to clobber the viewed conversation.)
-      fetchDetailedConversation(conversationId);
     } else if (data.status === 'running' && !isDebugPaused) {
        // If status is running and we are NOT paused for debug, clear pending calls and continue polling/loading
        if (isViewed) setPendingToolCalls(null);
@@ -3564,6 +3537,8 @@ const Chat: React.FC = () => {
        // Other statuses or conditions
        if (isViewed) setPendingToolCalls(null); // Clear pending calls for safety
     }
+    // The reply only has what the model was given, which can be less than the chat.
+    void fetchDetailedConversation(conversationId);
 
     // Update conversation list status, title, and flowId from standard response/polling with type assertion
     if (data.conversation_id === conversationId) { // Update if the ID matches, regardless of status presence
@@ -3855,7 +3830,6 @@ const Chat: React.FC = () => {
           // Ensure essential fields for handleApiResponse are present
           status: (completion as OpenAI.ChatCompletion & ChatApiResponse).status || 'completed',
           conversation_id: conversation.id,
-          messages: (completion as OpenAI.ChatCompletion & ChatApiResponse).messages || conversation.messages,
           pendingToolCalls: (completion as OpenAI.ChatCompletion & ChatApiResponse).pendingToolCalls,
           debugState: (completion as OpenAI.ChatCompletion & ChatApiResponse).debugState,
           error: (completion as OpenAI.ChatCompletion & ChatApiResponse).error,
@@ -5771,13 +5745,15 @@ const Chat: React.FC = () => {
             },
           }}
         >
-          {isLoadingHistory || isLoadingDetails ? (
+          {!viewedConversation && detailsError ? (
+             <Alert severity="error" sx={{ m: 2 }} action={<Button color="inherit" size="small" onClick={retryLoadingChat}>{t('chat.page.retry')}</Button>}>
+               {detailsError}
+             </Alert>
+          ) : !viewedConversation && (isLoadingHistory || isLoadingDetails) ? (
              <Box role="status" aria-live="polite" aria-atomic="true" sx={{ display: 'flex', flexDirection: 'column', gap: 1, justifyContent: 'center', alignItems: 'center', height: '100%' }}>
                <CircularProgress size={32} aria-hidden="true" />
                <Typography variant="body2" color="text.secondary">{t('chat.page.loadingChat')}</Typography>
              </Box>
-          ) : detailsError ? (
-             <Alert severity="error" sx={{ m: 2 }}>{detailsError}</Alert>
           ) : detailedConversation ? (
             <>
               {showingWireView ? (
@@ -5980,6 +5956,7 @@ const Chat: React.FC = () => {
                 pendingElicitation={pendingElicitation}
                 availableNodes={availableNodes} // Memoized nodes for the attribution pill
                 conversationId={detailedConversation.id} // Resets the render window on switch
+                keepFirstVisible={!chatScrollNav.disabled.bottom}
                 hasEarlierMessages={detailedConversation.transcriptWindow?.truncated === true}
                 isLoadingEarlierMessages={isLoadingFullTranscript}
                 onLoadEarlierMessages={loadFullTranscript}
@@ -6373,6 +6350,12 @@ const Chat: React.FC = () => {
             background: 'linear-gradient(to top, var(--background) 35%, transparent)',
           }}
         >
+          {viewedConversation && detailsError && (
+            <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1 }}>
+              <Typography variant="caption" color="text.secondary">{t('chat.page.refreshFailed')}</Typography>
+              <Button size="small" onClick={retryLoadingChat}>{t('chat.page.retry')}</Button>
+            </Box>
+          )}
           {/* Queued messages (issue #177): follow-ups submitted while a run is in
               flight. Shown as removable chips; auto-sent one at a time once the
               conversation is idle. */}
