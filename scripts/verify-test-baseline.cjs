@@ -14,12 +14,19 @@
  *   node scripts/verify-test-baseline.cjs --stage=ci --results=jest-results.json
  *   node scripts/verify-test-baseline.cjs --stage=isolated --results=... --update
  *
+ * CI runs a stage in parts on several machines. Each part judges itself, and one
+ * job joins them, where a missing part, a lost suite or a suite that ran twice
+ * fails, and the minimum counts and required suites are checked:
+ *   node scripts/verify-test-baseline.cjs --stage=ci --part=2/4 --results=jest-results.json
+ *   node scripts/verify-test-baseline.cjs --stage=ci --parts=4 --results-dir=jest-parts --output=jest-results.json
+ *
  * `--update` rewrites the stage entry in test-baseline.json with the observed
  * counts (used to record the first known-good run); it never lowers a value
  * unless `--allow-lower` is also passed.
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const { joinParts, parsePart, partProblems, planPathFor, readParts } = require('./test-parts.cjs');
 
 const REPOSITORY_ROOT = path.resolve(__dirname, '..');
 const DEFAULT_BASELINE_PATH = path.join(REPOSITORY_ROOT, 'test-baseline.json');
@@ -28,6 +35,10 @@ function parseArgs(argv) {
   const options = {
     stage: undefined,
     results: undefined,
+    resultsDir: undefined,
+    part: undefined,
+    parts: undefined,
+    output: undefined,
     baseline: DEFAULT_BASELINE_PATH,
     update: false,
     allowLower: false,
@@ -37,11 +48,19 @@ function parseArgs(argv) {
     else if (arg === '--allow-lower') options.allowLower = true;
     else if (arg.startsWith('--stage=')) options.stage = arg.slice('--stage='.length);
     else if (arg.startsWith('--results=')) options.results = arg.slice('--results='.length);
+    else if (arg.startsWith('--results-dir=')) options.resultsDir = arg.slice('--results-dir='.length);
+    else if (arg.startsWith('--part=')) options.part = parsePart(arg.slice('--part='.length));
+    else if (arg.startsWith('--parts=')) options.parts = parsePart(`1/${arg.slice('--parts='.length)}`).parts;
+    else if (arg.startsWith('--output=')) options.output = arg.slice('--output='.length);
     else if (arg.startsWith('--baseline=')) options.baseline = arg.slice('--baseline='.length);
     else throw baselineError(`Unsupported argument: ${arg}`);
   }
   if (!options.stage) throw baselineError('A --stage=<name> argument is required.');
-  if (!options.results) throw baselineError('A --results=<path> argument is required.');
+  if (options.parts === undefined && !options.results) throw baselineError('A --results=<path> argument is required.');
+  if ((options.parts === undefined) !== (options.resultsDir === undefined)) throw baselineError('Joining parts needs both --parts=<count> and --results-dir=<folder>.');
+  if (options.parts !== undefined && (options.results || options.part)) throw baselineError('--parts joins the files in --results-dir; leave out --results and --part.');
+  if (options.output && options.parts === undefined) throw baselineError('--output is the joined report; it needs --parts.');
+  if (options.part && options.update) throw baselineError('One part cannot record the baseline of a whole stage.');
   return options;
 }
 
@@ -72,10 +91,14 @@ function summarizeJestResults(results, root = REPOSITORY_ROOT) {
   const failedTests = [];
   const skippedTests = [];
   const invalidResults = results.wasInterrupted ? ['Jest run was interrupted.'] : [];
+  const passedSuites = [];
+  const seen = new Set();
   const suites = { total: suiteResults.length, passed: 0, failed: 0, executed: 0 };
   const tests = { total: 0, passed: 0, failed: 0, executed: 0 };
   for (const suite of suiteResults) {
     const relative = suite.name ? toPosixRelative(suite.name, root) : '<unknown suite>';
+    if (suite.name && seen.has(relative)) invalidResults.push(`Suite ran twice: ${relative}`);
+    seen.add(relative);
     const assertions = Array.isArray(suite.assertionResults) ? suite.assertionResults : [];
     const completed = assertions.filter((assertion) => ['passed', 'failed'].includes(assertion.status));
     tests.total += assertions.length;
@@ -99,6 +122,7 @@ function summarizeJestResults(results, root = REPOSITORY_ROOT) {
         failedTests.push(relative);
       } else {
         suites.passed += 1;
+        passedSuites.push(relative);
       }
     } else if (assertions.length === 0) {
       invalidResults.push(`Suite contains no assertion results: ${relative}`);
@@ -109,6 +133,7 @@ function summarizeJestResults(results, root = REPOSITORY_ROOT) {
     tests,
     failedToRun,
     failedTests,
+    passedSuites,
     skippedTests,
     invalidResults,
   };
@@ -145,9 +170,10 @@ function stageBaseline(baseline, stage) {
 
 /**
  * Apply the gate. Returns a structured verdict rather than exiting so the unit
- * tests can drive it with fixtures.
+ * tests can drive it with fixtures. One part of a stage is judged by its own
+ * suites alone: the counts and the required suites belong to the joined stage.
  */
-function compareToBaseline({ stage, baseline, summary }) {
+function compareToBaseline({ stage, baseline, summary, part }) {
   const entry = stageBaseline(baseline, stage);
   const quarantined = new Set([
     ...(Array.isArray(baseline.quarantined) ? baseline.quarantined : []),
@@ -165,16 +191,21 @@ function compareToBaseline({ stage, baseline, summary }) {
     if (!allowed) failures.push(`Unapproved skipped test: ${skip.suite} — ${skip.name}`);
   }
 
+  const passed = new Set(summary.passedSuites || []);
+  for (const suite of part ? [] : entry.requiredSuites || []) {
+    if (!passed.has(suite)) failures.push(`Required suite did not run and pass: ${suite}`);
+  }
+
   if (!Number.isInteger(entry.minSuites) || entry.minSuites < 1 || !Number.isInteger(entry.minTests) || entry.minTests < 1) {
     failures.push(`Stage "${stage}" must declare positive minSuites and minTests for executed work.`);
   }
-  if (typeof entry.minSuites === 'number' && executedSuites < entry.minSuites) {
+  if (!part && typeof entry.minSuites === 'number' && executedSuites < entry.minSuites) {
     failures.push(
       `Executed suite count dropped: ${executedSuites} < ${entry.minSuites} recorded for stage "${stage}". `
       + 'A test file stopped being collected or stopped existing.',
     );
   }
-  if (typeof entry.minTests === 'number' && executedTests < entry.minTests) {
+  if (!part && typeof entry.minTests === 'number' && executedTests < entry.minTests) {
     failures.push(
       `Executed test count dropped: ${executedTests} < ${entry.minTests} recorded for stage "${stage}". `
       + 'Tests were removed, skipped, or a suite failed to run.',
@@ -198,13 +229,14 @@ function compareToBaseline({ stage, baseline, summary }) {
     failures,
     warnings,
     observed: summary,
-    expected: { minSuites: entry.minSuites ?? null, minTests: entry.minTests ?? null },
+    ...(part ? { part } : {}),
+    expected: part ? { minSuites: null, minTests: null } : { minSuites: entry.minSuites ?? null, minTests: entry.minTests ?? null },
   };
 }
 
 function formatReport(verdict) {
   const lines = [
-    `### Test baseline — stage \`${verdict.stage}\`: ${verdict.ok ? 'PASS' : 'FAIL'}`,
+    `### Test baseline — stage \`${verdict.stage}\`${verdict.part ? `, part ${verdict.part.part} of ${verdict.part.parts}` : ''}: ${verdict.ok ? 'PASS' : 'FAIL'}`,
     '',
     '| Metric | Observed | Baseline minimum |',
     '| --- | --- | --- |',
@@ -247,11 +279,30 @@ function writeStepSummary(report) {
 
 function main(argv) {
   const options = parseArgs(argv);
-  const results = readJson(path.resolve(REPOSITORY_ROOT, options.results), 'Jest results JSON');
+  const at = (file) => path.resolve(REPOSITORY_ROOT, file);
+  let results;
+  let problems = [];
+  if (options.parts !== undefined) {
+    const directory = at(options.resultsDir);
+    if (!fs.existsSync(directory)) throw baselineError(`No part of stage "${options.stage}" was found: ${directory} does not exist.`);
+    const joined = joinParts(readParts(directory), options.parts, toPosixRelative);
+    results = joined.results;
+    problems = joined.failures;
+    if (options.output) fs.writeFileSync(at(options.output), `${JSON.stringify(results)}\n`, 'utf8');
+  } else {
+    results = readJson(at(options.results), 'Jest results JSON');
+    if (options.part) {
+      const plan = readJson(planPathFor(at(options.results)), 'The plan of this part');
+      const { part, parts } = options.part;
+      problems = plan.part === part && plan.parts === parts ? partProblems({ plan, results }, toPosixRelative)
+        : [`These are the results of part ${plan.part} of ${plan.parts}, not of part ${part} of ${parts}.`];
+    }
+  }
   const baselinePath = path.resolve(REPOSITORY_ROOT, options.baseline);
   const baseline = readJson(baselinePath, 'test-baseline.json');
   const summary = summarizeJestResults(results);
-  const verdict = compareToBaseline({ stage: options.stage, baseline, summary });
+  summary.invalidResults.push(...problems);
+  const verdict = compareToBaseline({ stage: options.stage, baseline, summary, part: options.part });
   const report = formatReport(verdict);
   process.stdout.write(report);
   writeStepSummary(report);

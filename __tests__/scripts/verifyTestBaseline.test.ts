@@ -27,6 +27,10 @@ const {
     baseline: string;
     update: boolean;
     allowLower: boolean;
+    part?: { part: number; parts: number };
+    parts?: number;
+    resultsDir?: string;
+    output?: string;
   };
   summarizeJestResults(results: unknown, root?: string): Summary;
   updatedBaseline(
@@ -105,6 +109,15 @@ describe('verify-test-baseline argument parsing', () => {
     expect(() => parseArgs([])).toThrow(/--stage/);
     expect(() => parseArgs(['--stage=ci'])).toThrow(/--results/);
     expect(() => parseArgs(['--stage=ci', '--nope'])).toThrow(/Unsupported argument/);
+  });
+
+  it('reads one part of a stage, or joins all of them, and refuses a mix', () => {
+    expect(parseArgs(['--stage=ci', '--results=out.json', '--part=2/4']).part).toEqual({ part: 2, parts: 4 });
+    expect(parseArgs(['--stage=ci', '--parts=4', '--results-dir=parts', '--output=out.json'])).toMatchObject({ parts: 4, resultsDir: 'parts', output: 'out.json' });
+    expect(() => parseArgs(['--stage=ci', '--results=out.json', '--part=5/4'])).toThrow(/written like 2\/4/);
+    expect(() => parseArgs(['--stage=ci', '--parts=4'])).toThrow(/--results-dir/);
+    expect(() => parseArgs(['--stage=ci', '--parts=4', '--results-dir=parts', '--results=out.json'])).toThrow(/leave out --results/);
+    expect(() => parseArgs(['--stage=ci', '--results=out.json', '--part=1/4', '--update'])).toThrow(/cannot record the baseline/);
   });
 
   it('reads the optional flags', () => {
