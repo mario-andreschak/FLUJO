@@ -4,6 +4,15 @@ import { createLogger } from '@/utils/logger';
 
 const log = createLogger('utils/process/killProcessTree');
 
+function isProcessGroupAlive(pgid: number): boolean {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 /**
  * Terminate a shell-wrapped child process AND its entire subtree, cross-platform.
  *
@@ -17,10 +26,10 @@ const log = createLogger('utils/process/killProcessTree');
  *                 leader; then `SIGTERM` reaches every descendant, escalating to
  *                 `SIGKILL` after a short grace window if the group is still alive.
  *
- * @returns a cleanup function that clears the pending SIGKILL escalation timer. Call it
- *          from the child's `close`/`exit` handler so a promptly-exiting group does not
- *          later receive a dangling SIGKILL (and the timer never keeps the event loop
- *          alive). On Windows / spawn-failure it is a harmless no-op.
+ * @returns a cleanup function that clears the pending SIGKILL escalation timer once
+ *          nothing of the group is left. Call it from the child's `close`/`exit` handler:
+ *          a shell often ends before the programs it started, so those still get their
+ *          SIGKILL. On Windows / spawn-failure it is a harmless no-op.
  */
 export function killProcessTree(
   child: ChildProcess,
@@ -66,7 +75,7 @@ export function killProcessTree(
   // Don't let the escalation backstop keep the process alive on its own.
   escalation.unref?.();
 
-  return () => clearTimeout(escalation);
+  return () => { if (!isProcessGroupAlive(pid)) clearTimeout(escalation); };
 }
 
 /**
@@ -108,7 +117,7 @@ export async function endProcessGroup(
   const group = -pgid!;
   const graceMs = options?.graceMs ?? 2000;
   const finalWaitMs = options?.finalWaitMs ?? 5000;
-  const signal = (name: NodeJS.Signals | 0): boolean => {
+  const signal = (name: NodeJS.Signals): boolean => {
     try {
       process.kill(group, name);
       return true;
@@ -118,7 +127,7 @@ export async function endProcessGroup(
   };
   const endedWithin = async (milliseconds: number): Promise<boolean> => {
     const deadline = Date.now() + milliseconds;
-    for (let pauseMs = 20; signal(0); pauseMs = Math.min(pauseMs * 2, 200)) {
+    for (let pauseMs = 20; isProcessGroupAlive(pgid!); pauseMs = Math.min(pauseMs * 2, 200)) {
       if (await onlyExitedMembersLeft(pgid!)) return true;
       if (Date.now() >= deadline) return false;
       await new Promise((resolve) => setTimeout(resolve, pauseMs));

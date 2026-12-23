@@ -49,6 +49,37 @@ describe('killProcessTreeAndWait', () => {
     return child;
   }
 
+  it('still kills what a shell left in its group when the shell itself is gone', () => {
+    jest.useFakeTimers();
+    try {
+      Object.defineProperty(process, 'platform', { value: 'linux' });
+      const child = runningChild(6140);
+      const kill = jest.spyOn(process, 'kill').mockImplementation((() => true) as never);
+      killProcessTree(child, 50)();
+      jest.advanceTimersByTime(50);
+      expect(kill).toHaveBeenLastCalledWith(-6140, 'SIGKILL');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('sends nothing more once the group is empty', () => {
+    jest.useFakeTimers();
+    try {
+      Object.defineProperty(process, 'platform', { value: 'linux' });
+      const child = runningChild(6141);
+      const kill = jest.spyOn(process, 'kill').mockImplementation(((_target: number, signal?: NodeJS.Signals | number) => {
+        if (signal === 0) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+        return true;
+      }) as never);
+      killProcessTree(child, 50)();
+      jest.advanceTimersByTime(50);
+      expect(kill).not.toHaveBeenCalledWith(-6141, 'SIGKILL');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('sends SIGTERM then SIGKILL to the POSIX process group when the tree does not exit', async () => {
     Object.defineProperty(process, 'platform', { value: 'linux' });
     const child = runningChild();
