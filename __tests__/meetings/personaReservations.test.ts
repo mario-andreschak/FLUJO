@@ -14,10 +14,21 @@ const pumpMock = jest.fn();
 
 jest.mock('@/backend/services/enduringAgents/activityRuntime', () => {
   class PersonaBusyError extends Error {}
-  class PersonaRuntimeUnavailableError extends Error {}
+  class PersonaProblem extends Error {
+    constructor(readonly personaId: string, message: string) { super(message); }
+  }
+  class PersonaRuntimeUnavailableError extends PersonaProblem {}
+  class PersonaLeaseLostError extends PersonaProblem {}
+  class PersonaRuntimeCorruptionError extends PersonaProblem {}
+  class PersonaRuntimeNotFoundError extends Error {
+    constructor(readonly recordKind: string, readonly recordId: string) { super(`${recordKind} ${recordId} not found`); }
+  }
   return {
     PersonaBusyError,
     PersonaRuntimeUnavailableError,
+    PersonaLeaseLostError,
+    PersonaRuntimeCorruptionError,
+    PersonaRuntimeNotFoundError,
     routePersonaMailboxItem: (...args: unknown[]) => routeMock(...args),
     claimPersonaMailboxItem: (...args: unknown[]) => claimMock(...args),
     releasePersonaActivityLease: (...args: unknown[]) => releaseMock(...args),
@@ -49,6 +60,12 @@ import {
   startMeetingPersonaHeartbeat,
   type MeetingPersonaReservation,
 } from '@/backend/execution/meeting/personaReservations';
+import {
+  PersonaLeaseLostError,
+  PersonaRuntimeCorruptionError,
+  PersonaRuntimeNotFoundError,
+  PersonaRuntimeUnavailableError,
+} from '@/backend/services/enduringAgents/activityRuntime';
 import { buildPersonaInstructionContext } from '@/backend/services/enduringAgents/personaInstructionContext';
 import type { MeetingRecord } from '@/shared/types/meeting';
 
@@ -512,14 +529,95 @@ describe('meeting Persona reservation coordinator', () => {
     }
   });
 
-  it('turns an authority assertion failure into meeting-wide lease loss and abort', async () => {
-    const failure = new Error('stale fence');
+  it('keeps the meeting going when a renewal fails for a moment', async () => {
+    jest.useFakeTimers();
+    try {
+      const abortController = new AbortController();
+      const heartbeat = startMeetingPersonaHeartbeat([reservation()], abortController);
+      renewMock.mockRejectedValueOnce(Object.assign(new Error('file is busy'), { code: 'EBUSY' }));
+
+      await jest.advanceTimersByTimeAsync(MEETING_PERSONA_LEASE_TTL_MS + 10_000);
+
+      expect(renewMock).toHaveBeenCalledTimes(8);
+      expect(heartbeat.lost()).toBe(false);
+      expect(abortController.signal.aborted).toBe(false);
+      await heartbeat.stop();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('ends the meeting once a reservation that cannot be renewed has run out', async () => {
+    jest.useFakeTimers();
+    try {
+      const abortController = new AbortController();
+      const heartbeat = startMeetingPersonaHeartbeat([reservation()], abortController);
+      const failure = Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+      renewMock.mockRejectedValue(failure);
+
+      await jest.advanceTimersByTimeAsync(MEETING_PERSONA_LEASE_TTL_MS - 1);
+      expect(heartbeat.lost()).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(heartbeat.lost()).toBe(true);
+      expect(abortController.signal.reason).toBe(failure);
+      await heartbeat.stop();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('ends the meeting at the next renewal when a Persona was taken away', async () => {
+    jest.useFakeTimers();
+    try {
+      const abortController = new AbortController();
+      const heartbeat = startMeetingPersonaHeartbeat([reservation('persona_a'), reservation('persona_z')], abortController);
+      const failure = new PersonaLeaseLostError('persona_z', 'taken over');
+      renewMock.mockImplementation(async ({ personaId }: { personaId: string }) => {
+        if (personaId === 'persona_z') throw failure;
+      });
+
+      await jest.advanceTimersByTimeAsync(5_000);
+      expect(heartbeat.lost()).toBe(true);
+      expect(abortController.signal.reason).toBe(failure);
+      await heartbeat.stop();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('gives a harmless failure to the caller and leaves the meeting alone', async () => {
+    const abortController = new AbortController();
+    const heartbeat = startMeetingPersonaHeartbeat([reservation()], abortController);
+    const authority = heartbeat.authorityFor('participant_a')!;
+
+    assertLeaseMock.mockRejectedValueOnce(Object.assign(new Error('file is busy'), { code: 'EBUSY' }));
+    await expect(authority.assertCurrent()).rejects.toThrow('file is busy');
+    await expect(authority.commitWhileCurrent!(async () => { throw new Error('the tool refused its input'); }))
+      .rejects.toThrow('the tool refused its input');
+    await expect(authority.commitWhileCurrent!(async () => {
+      throw new PersonaRuntimeNotFoundError('Persona', 'somebody_else');
+    })).rejects.toThrow('Persona somebody_else not found');
+
+    expect(heartbeat.lost()).toBe(false);
+    expect(abortController.signal.aborted).toBe(false);
+    await expect(authority.assertCurrent()).resolves.toBeUndefined();
+    await expect(authority.commitWhileCurrent!(async () => 'saved')).resolves.toBe('saved');
+    await heartbeat.stop();
+  });
+
+  it.each([
+    ['its lease was taken over', () => new PersonaLeaseLostError('persona_a', 'stale fence')],
+    ['the Persona cannot work', () => new PersonaRuntimeUnavailableError('persona_a', 'stale fence')],
+    ['its saved state is damaged', () => new PersonaRuntimeCorruptionError('persona_a', 'stale fence')],
+    ['the Persona was deleted', () => new PersonaRuntimeNotFoundError('Persona', 'persona_a')],
+  ])('ends the whole meeting when an authority check finds that %s', async (_reason, lost) => {
+    const failure = lost();
     assertLeaseMock.mockRejectedValue(failure);
     const abortController = new AbortController();
     const heartbeat = startMeetingPersonaHeartbeat([reservation()], abortController);
 
     await expect(heartbeat.authorityFor('participant_a')!.assertCurrent())
-      .rejects.toThrow('stale fence');
+      .rejects.toBe(failure);
     expect(heartbeat.lost()).toBe(true);
     expect(abortController.signal.aborted).toBe(true);
     expect(abortController.signal.reason).toBe(failure);

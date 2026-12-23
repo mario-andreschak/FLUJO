@@ -1,0 +1,64 @@
+import { createLogger } from '@/utils/logger';
+
+const log = createLogger('backend/execution/meeting/reservationHeartbeat');
+
+export interface ReservationHeartbeat {
+  lost(): boolean;
+  stop(): Promise<void>;
+}
+
+/**
+ * Keeps renewing something a meeting holds for `ttlMs`. A renewal that fails for
+ * another reason than the hold being gone (a disk or lock problem) is tried again
+ * at the next beat; the hold only ends when it is taken away or has run out.
+ */
+export function startReservationHeartbeat(options: {
+  holds: string;
+  intervalMs: number;
+  ttlMs: number;
+  renew: () => Promise<unknown>;
+  isLost: (error: unknown) => boolean;
+  onLost: (error: unknown) => void;
+}): ReservationHeartbeat {
+  let stopped = false;
+  let lost = false;
+  let heldUntil = Date.now() + options.ttlMs;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let inFlight: Promise<void> | undefined;
+
+  const beat = async () => {
+    const startedAt = Date.now();
+    try {
+      await options.renew();
+      heldUntil = startedAt + options.ttlMs;
+    } catch (error) {
+      if (!options.isLost(error) && Date.now() < heldUntil) {
+        log.warn(`Could not renew ${options.holds}; trying again`, error);
+        return;
+      }
+      lost = true;
+      options.onLost(error);
+    }
+  };
+  const schedule = () => {
+    if (stopped || lost) return;
+    timer = setTimeout(() => {
+      if (stopped) return;
+      inFlight = beat().finally(() => {
+        inFlight = undefined;
+        schedule();
+      });
+    }, options.intervalMs);
+    timer.unref?.();
+  };
+  schedule();
+
+  return {
+    lost: () => lost,
+    stop: async () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      if (inFlight) await inFlight;
+    },
+  };
+}
