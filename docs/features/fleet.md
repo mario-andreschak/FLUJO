@@ -1414,14 +1414,23 @@ like every other owner write.
   next one.
 - Problems and activity lines name a linked machine the way this machine
   calls it (its name here, else its own name).
+- The activity list keeps its newest 500 lines in `fleet/events.json`, with
+  the same ids after a restart so an event stream can continue from its last
+  line. It saves a burst at most once every two seconds and when Fleet stops.
+  Steps shown while making a machine stay in memory only. A damaged activity
+  file starts as an empty list and is repaired by the next saved line.
 - A machine no route reaches ("cannot be reached right now", or an open line
   this machine keeps there that cannot connect) is put on the activity list
   once, and once more as a `machine.reachable` event ("can be reached again")
   when any route reaches it, however often the page, the open lines or the
   relays try it in between (#1947). `FleetLinkRecord.unreachableSince` keeps
   that it is away, so a restart neither repeats the first line nor loses the
-  second; linking the machine again starts afresh. Every other problem with a
-  linked machine is put on the list once until the machine answers again.
+  second; linking the machine again starts afresh.
+- A machine that takes too long to answer is slow, not away. Its timeout is
+  listed once and its next answer adds one "answers again" line.
+  `FleetLinkRecord.slowSince` keeps that state across a restart. Every other
+  problem with a linked machine is put on the list once until the machine
+  answers again.
 - In multi-user mode a linked machine's loopback call acts as the
   installation's first active admin; without one, or with a damaged accounts
   file, the call is refused with `PEER_REFUSED` saying so.
