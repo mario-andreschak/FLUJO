@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { parseWorkflowScript } from '@/backend/execution/flow/ultracode/workflowScript';
-import { scanWorkflowMetaStart } from '@/shared/workflowScript';
+import { scanWorkflowCode, scanWorkflowMetaStart } from '@/shared/workflowScript';
 
 const ok = (script: string) => {
   const parsed = parseWorkflowScript(script);
@@ -13,6 +13,34 @@ const ok = (script: string) => {
 };
 
 const legacyMetaStart = (script: string) => /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*export\s+const\s+meta\s*=\s*/.exec(script)?.[0].length;
+const legacyCodeOnly = (script: string) => script.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|`(?:\\[\s\S]|[^\\`])*`|"(?:\\.|[^\\"\n])*"|'(?:\\.|[^\\'\n])*'/g,
+  (match) => match.replace(/[^\n]/g, ' '));
+
+describe('code scan', () => {
+  it('blanks the same generated strings and comments as the previous check', () => {
+    const fragments = [
+      '', 'code', '\n', '\r', '\u2028', '\u2029', '\\', '/**/', '/* block */', '/* unclosed', '*/', '// line\n', '// end',
+      '`text`', '`escaped \\` text`', '`unclosed', '"text"', '"escaped \\" text"', '"unclosed\n',
+      "'text'", "'escaped \\' text'", "'unclosed\n",
+    ];
+    for (const first of fragments) {
+      for (const second of fragments) {
+        for (const third of fragments) {
+          const script = first + second + third;
+          expect(scanWorkflowCode(script).code).toBe(legacyCodeOnly(script));
+        }
+      }
+    }
+  });
+
+  it('takes a linear number of steps on repeated unclosed comment openings', () => {
+    const script = '/*a'.repeat(66_000);
+    const scan = scanWorkflowCode(script);
+    expect(scan.code).toBe(script);
+    expect(scan.steps).toBeLessThanOrEqual(script.length * 4);
+    expect(parseWorkflowScript(script)).toMatchObject({ ok: false, error: expect.stringContaining('starts with') });
+  });
+});
 
 describe('script start', () => {
   it('accepts and refuses the same generated and checked-in starts as the previous check', () => {

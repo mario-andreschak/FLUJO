@@ -133,12 +133,74 @@ class LiteralReader {
   }
 }
 
-/** Strings and comments blanked out, so word checks do not trip over text inside them. */
-function codeOnly(script: string): string {
-  return script.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|`(?:\\[\s\S]|[^\\`])*`|"(?:\\.|[^\\"\n])*"|'(?:\\.|[^\\'\n])*'/g, (match) => match.replace(/[^\n]/g, ' '));
-}
-
 type ScanProgress = { steps: number };
+
+const isRegexDot = (char: string | undefined): boolean => char !== undefined
+  && char !== '\n' && char !== '\r' && char !== '\u2028' && char !== '\u2029';
+
+/** Strings and comments blanked out, so word checks do not trip over text inside them. */
+export function scanWorkflowCode(script: string): { code: string; steps: number } {
+  const singleQuoteEnds = new Uint32Array(script.length + 2);
+  const doubleQuoteEnds = new Uint32Array(script.length + 2);
+  const templateEnds = new Uint32Array(script.length + 2);
+  const blockCommentEnds = new Uint32Array(script.length + 2);
+  const progress = { steps: 0 };
+  let nextBlockCommentEnd = 0;
+
+  for (let index = script.length - 1; index >= 0; index--) {
+    progress.steps++;
+    const char = script[index];
+    const next = script[index + 1];
+    singleQuoteEnds[index] = char === "'" ? index + 2
+      : char === '\n' ? 0
+        : char === '\\' ? (isRegexDot(next) ? singleQuoteEnds[index + 2] : 0)
+          : singleQuoteEnds[index + 1];
+    doubleQuoteEnds[index] = char === '"' ? index + 2
+      : char === '\n' ? 0
+        : char === '\\' ? (isRegexDot(next) ? doubleQuoteEnds[index + 2] : 0)
+          : doubleQuoteEnds[index + 1];
+    templateEnds[index] = char === '`' ? index + 2
+      : char === '\\' ? (next === undefined ? 0 : templateEnds[index + 2])
+        : templateEnds[index + 1];
+    if (char === '*' && next === '/') nextBlockCommentEnd = index + 2;
+    blockCommentEnds[index] = nextBlockCommentEnd;
+  }
+
+  const output = script.split('');
+  const blank = (start: number, end: number) => {
+    for (let index = start; index < end; index++) {
+      progress.steps++;
+      if (script[index] !== '\n') output[index] = ' ';
+    }
+  };
+  let index = 0;
+  while (index < script.length) {
+    progress.steps++;
+    let end = 0;
+    if (script[index] === '/' && script[index + 1] === '*') {
+      end = blockCommentEnds[index + 2];
+    } else if (script[index] === '/' && script[index + 1] === '/') {
+      end = index + 2;
+      while (end < script.length && script[end] !== '\n') {
+        progress.steps++;
+        end++;
+      }
+    } else if (script[index] === "'") {
+      end = singleQuoteEnds[index + 1] - 1;
+    } else if (script[index] === '"') {
+      end = doubleQuoteEnds[index + 1] - 1;
+    } else if (script[index] === '`') {
+      end = templateEnds[index + 1] - 1;
+    }
+    if (end > index) {
+      blank(index, end);
+      index = end;
+    } else {
+      index++;
+    }
+  }
+  return { code: output.join(''), steps: progress.steps };
+}
 
 const isWhitespace = (char: string | undefined): boolean => char !== undefined && /\s/.test(char);
 
@@ -238,7 +300,7 @@ function readMeta(value: Literal): WorkflowMeta | string {
 export function parseWorkflowScript(script: unknown): ParsedWorkflow {
   if (typeof script !== 'string' || !script.trim()) return { ok: false, error: 'Give the workflow script.' };
   if (script.length > MAX_WORKFLOW_SCRIPT_CHARS) return { ok: false, error: `A workflow script may have at most ${MAX_WORKFLOW_SCRIPT_CHARS} characters.` };
-  const code = codeOnly(script);
+  const code = scanWorkflowCode(script).code;
   if (/(^|[^\w$.])import\s*\(/.test(code)) return { ok: false, error: 'import() is not available in workflows. Use agent(), tools and args instead.' };
   if (/(^|\n)\s*import[\s{*'"]/.test(code)) return { ok: false, error: 'import is not available in workflows. Use agent(), tools and args instead.' };
   if (/(^|[^\w$.])require\s*\(/.test(code)) return { ok: false, error: 'require() is not available in workflows.' };
