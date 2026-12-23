@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import * as nodeModule from 'node:module';
 import { stampedInspections, type InspectionRecorder } from './stampedInspection';
+import { canonicalRealpath } from '../../../utils/realpath';
 
 const MAX_FILES = 16_384;
 const MAX_BYTES = 256 * 1024 * 1024;
@@ -15,7 +16,7 @@ function within(root: string, candidate: string): boolean {
 }
 
 async function linkFree(filename: string): Promise<void> {
-  const resolved = path.resolve(filename), actual = await fs.promises.realpath(filename);
+  const resolved = path.resolve(filename), actual = await canonicalRealpath(filename);
   const canonical = (value: string) => process.platform === 'win32' ? value.toLowerCase() : value;
   if (canonical(actual) !== canonical(resolved)) throw new Error('Linked installation asset refused.');
 }
@@ -60,11 +61,9 @@ async function checkpoint(filename: string, identity: fs.BigIntStats, handle?: F
   if (!same(identity, named)) throw new Error(refusal);
 }
 
-const realpathOf = (filename: string) => fs.promises.realpath(filename);
-
 async function walkBundledMcpDependencyGraph(installationRoot: string, initialDirectories: readonly string[], recorder: InspectionRecorder) {
-  const installation = await fs.promises.realpath(installationRoot);
-  recorder.looked(installationRoot, installation, realpathOf);
+  const installation = await canonicalRealpath(installationRoot);
+  recorder.looked(installationRoot, installation, canonicalRealpath);
   await linkFree(installation);
   const pending = [...initialDirectories];
   const visited = new Set<string>();
@@ -99,8 +98,8 @@ async function walkBundledMcpDependencyGraph(installationRoot: string, initialDi
   };
   while (pending.length) {
     const requested = pending.shift()!;
-    const directory = await fs.promises.realpath(requested);
-    recorder.looked(requested, directory, realpathOf);
+    const directory = await canonicalRealpath(requested);
+    recorder.looked(requested, directory, canonicalRealpath);
     if (!within(installation, directory)) throw new Error('Dependency resolves outside the inspected installation.');
     if (visited.has(directory)) continue;
     visited.add(directory);
@@ -162,13 +161,13 @@ async function walkBundledMcpDependencyGraph(installationRoot: string, initialDi
       let target: string | undefined;
       for (const candidate of resolver.resolve.paths(name) ?? []) {
         const probe = path.join(candidate, name);
-        try { target = await fs.promises.realpath(probe); }
+        try { target = await canonicalRealpath(probe); }
         catch (error) {
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-          recorder.looked(probe, null, realpathOf);
+          recorder.looked(probe, null, canonicalRealpath);
           continue;
         }
-        recorder.looked(probe, target, realpathOf);
+        recorder.looked(probe, target, canonicalRealpath);
         break;
       }
       if (!target) {

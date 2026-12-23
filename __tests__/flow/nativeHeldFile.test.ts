@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readNativeHeldFile } from '@/backend/execution/flow/handlers/nativeHeldFile';
+import { answerWithExpandedPaths } from '../utils/expandedPaths';
 
 let directory: string;
 let file: string;
@@ -18,6 +19,10 @@ afterEach(async () => {
 test('returns exact admitted bytes and retains the regular single-link source', async () => {
   expect((await readNativeHeldFile(file, 64)).toString()).toBe('{"owned":true}');
   expect((await fs.stat(file)).nlink).toBe(1);
+});
+test('reads a file below a folder that is addressed by its Windows short name', async () => {
+  answerWithExpandedPaths();
+  expect((await readNativeHeldFile(file, 64)).toString()).toBe('{"owned":true}');
 });
 test('refuses oversized records before reading and preserves their bytes', async () => {
   await expect(readNativeHeldFile(file, 4)).rejects.toThrow();

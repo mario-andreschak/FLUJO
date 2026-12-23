@@ -9,6 +9,7 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 import { readCodexAuthForTransfer } from './codexAuth';
 import { admitCodexDirectory, writeCodexRuntimeFile } from './codexRuntimeFiles';
 import { readStableFile } from '@/utils/readStableFile';
+import { canonicalRealpath } from '@/utils/realpath';
 
 /** Evidence supplied by the trusted integration after exercising this exact binary. */
 export interface RestrictedCodexProfile {
@@ -154,7 +155,7 @@ function fileIdentity(stat: Stats): string {
 
 async function executableIdentity(requestedPath: string) {
   const requested = await fs.lstat(requestedPath);
-  const executable = await fs.realpath(requestedPath);
+  const executable = await canonicalRealpath(requestedPath);
   const resolved = await fs.lstat(executable);
   if ((!requested.isFile() && !requested.isSymbolicLink())
     || !resolved.isFile() || resolved.isSymbolicLink()) {

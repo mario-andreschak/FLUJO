@@ -19,6 +19,7 @@ import {
   getWorkspaceDbDir,
 } from '@/utils/workspace';
 import { testSetting } from '@/shared/testSetting';
+import { canonicalRealpath } from '@/utils/realpath';
 
 const runtimeClock = getPersonaRuntimeClock();
 const systemClock = getPersonaFilesystemClock();
@@ -363,8 +364,8 @@ async function ensureRuntimeLockRoot(): Promise<string> {
   await fs.mkdir(lockRoot, { recursive: true });
 
   const [canonicalDb, canonicalRoot] = await Promise.all([
-    fs.realpath(dbDir),
-    fs.realpath(lockRoot),
+    canonicalRealpath(dbDir),
+    canonicalRealpath(lockRoot),
   ]);
   const relative = path.relative(canonicalDb, canonicalRoot);
   if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
@@ -1232,13 +1233,14 @@ async function acquireFilesystemLock(
   personaId: string,
   timeoutMs = LOCK_ACQUIRE_TIMEOUT_MS,
   ownerExtras?: Pick<LockOwnerRecord, 'catalogModels'>,
+  sharedLockRoot?: string,
 ): Promise<{
   lock: PersonaRuntimeLock;
   release: () => Promise<void>;
   /** Canonical directory holding the lock file. */
   lockRoot: string;
 }> {
-  const lockRoot = await ensureRuntimeLockRoot();
+  const lockRoot = sharedLockRoot ?? await ensureRuntimeLockRoot();
   const lockPath = path.join(lockRoot, `${personaId}.lock`);
   const processBirthMarkerV2 = await getOwnProcessBirthMarkerV2();
   const owner: LockOwnerRecord = {
@@ -1451,6 +1453,23 @@ export function withWorkspaceRuntimeLock<T>(
       await acquired.release();
     }
   });
+}
+
+/**
+ * Serializes the writers of one file that several workspaces or installations
+ * share. The lock lives beside the file, so everyone who can write it sees it.
+ */
+export async function withSharedFileRuntimeLock<T>(
+  filename: string,
+  task: (lock: PersonaRuntimeLock) => Promise<T>,
+): Promise<T> {
+  const lockRoot = await canonicalRealpath(path.dirname(path.resolve(filename)));
+  const acquired = await acquireFilesystemLock(`.${path.basename(filename)}`, LOCK_ACQUIRE_TIMEOUT_MS, undefined, lockRoot);
+  try {
+    return await task(acquired.lock);
+  } finally {
+    await acquired.release();
+  }
 }
 
 /**
