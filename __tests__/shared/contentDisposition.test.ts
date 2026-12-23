@@ -1,4 +1,26 @@
-import { contentDisposition, contentDispositionFilename } from '@/shared/contentDisposition';
+import { contentDisposition, contentDispositionFilename, storedFileHeaders } from '@/shared/contentDisposition';
+
+describe('headers for a stored chat file', () => {
+  it.each([
+    'text/html', 'Text/HTML; charset=utf-8', 'application/xhtml+xml', 'image/svg+xml', 'text/xml', 'application/xml',
+    'text/xsl', 'application/rss+xml', 'multipart/x-mixed-replace; boundary=x', 'text/plain, text/html',
+  ])('downloads and sandboxes %s, because it can run scripts in a tab', type => {
+    expect(storedFileHeaders(type, 'page')).toEqual({
+      'Content-Type': type,
+      'Content-Disposition': 'attachment; filename="page"',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': 'sandbox',
+    });
+  });
+
+  it.each(['image/png', 'application/pdf', 'text/plain; charset=utf-8', 'text/markdown', 'video/mp4', undefined])('opens %s in place', type => {
+    expect(storedFileHeaders(type, 'file')).toEqual({
+      'Content-Type': type ?? 'application/octet-stream',
+      'Content-Disposition': 'inline; filename="file"',
+      'X-Content-Type-Options': 'nosniff',
+    });
+  });
+});
 
 describe('Content-Disposition for any file name', () => {
   it('shows why a raw name failed: headers refuse characters outside Latin-1', () => {

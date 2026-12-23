@@ -10,6 +10,29 @@ export function contentDisposition(kind: 'inline' | 'attachment', filename: stri
   return `${kind}; filename="${fallback}"; filename*=UTF-8''${encodeExtValue(filename)}`;
 }
 
+const MARKUP_TYPE = /^(?:text\/(?:html|xml|xsl)|application\/xml|multipart\/.+|.+\+xml)$/;
+
+/** Web pages, SVG and other markup can run scripts when a browser tab opens them. */
+function canRunScripts(mimeType: string): boolean {
+  return mimeType.toLowerCase().split(/[;,]/).some(part => MARKUP_TYPE.test(part.trim()));
+}
+
+/**
+ * Headers for a stored chat file, which a model or tool may have written. A file
+ * that can run scripts would act as FLUJO in its own tab, so it is downloaded and
+ * sandboxed; everything else (pictures, PDF, text) opens in place.
+ */
+export function storedFileHeaders(mimeType: string | undefined, filename: string): Record<string, string> {
+  const type = mimeType || 'application/octet-stream';
+  const active = canRunScripts(type);
+  return {
+    'Content-Type': type,
+    'Content-Disposition': contentDisposition(active ? 'attachment' : 'inline', filename),
+    'X-Content-Type-Options': 'nosniff',
+    ...(active ? { 'Content-Security-Policy': 'sandbox' } : {}),
+  };
+}
+
 /** The file name a `Content-Disposition` header names, preferring the UTF-8 one. */
 export function contentDispositionFilename(header: string | null | undefined): string | undefined {
   if (!header) return undefined;
