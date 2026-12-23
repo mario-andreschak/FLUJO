@@ -12,8 +12,8 @@ changing its own agent. The same guests can sit in a [meeting](../feature-map/me
 4. If the job is bigger, tick **Also commission an Ultrateam**.
 5. Press **Ask guests (1 round)**.
 
-Every guest reads the chat so far (the newest 24,000 characters; hidden messages
-and tool results are left out) and answers once, on its own. The answers show in a
+Every guest reads the chat so far, the newest 24,000 characters of it, and answers once,
+on its own. See [What the guests do not get](#what-the-guests-do-not-get). The answers show in a
 **Second opinion** card and are added to the chat as messages from that guest, so
 the chat's agent knows them from its next turn on. They do not start a turn. While
 the chat's agent is working, they reach it at its next step. When the chat is busy with
@@ -42,6 +42,36 @@ also works after a stop or a failure: a guest whose turn failed or was stopped t
 what it missed, including the question. **Open as Meeting** turns the second opinion into
 a full meeting; when it has only one guest, the chat's own agent or model joins as "Talk
 Host".
+
+### What the guests do not get
+
+- Messages marked **Disabled** (message menu, **Disable message**), with the names of the
+  tools they called. This holds for every round of this second opinion, for its Ultrateam
+  and for the meeting made from it. With any message disabled, a summary of earlier
+  messages that is saved in the chat stays out too.
+- The chat's name, which is made from its first message.
+- Results and inputs of tools, the steps of an agent inside the chat's agent, and FLUJO's
+  own notices.
+
+What counts is what the open page shows as **Disabled** when you ask:
+
+- The mark stays while you look at other chats. After you reload the page or go to another
+  page of FLUJO, such as with **Open as Meeting**, it is gone and the message goes out again.
+- Disabling a message later takes nothing back: later rounds go on with what the guests
+  already have.
+- Each message counts for itself. An answer that quotes or repeats a disabled message still
+  goes out, so disable that one too. In a chat you split off from this one, a saved summary
+  can still tell it, because the mark does not come along. Your question goes out as you
+  write it.
+- Tool steps that the chat draws together in one row count as one, together with the text
+  they belong to. Disable that row and all of them stay out.
+
+When FLUJO cannot make sure that a disabled message stays out, it asks nobody and says what
+to do.
+
+This is about what a second opinion hands over. On a normal turn the chat's own agent still
+reads disabled messages, and an agent on this computer whose tools can open your chats can
+read them there.
 
 ## Guests from your other machines
 
@@ -88,7 +118,7 @@ meeting.
 
 | Route | What it does |
 |---|---|
-| `POST /v1/meetings/consult` | Starts a second opinion: `{conversationId, participants, id?, ask?, upToMessageId?, ultrateam?, ultracode?}` |
+| `POST /v1/meetings/consult` | Starts a second opinion: `{conversationId, participants, id?, ask?, upToMessageId?, leftOutMessageIds?, ultrateam?, ultracode?}` |
 | `POST /v1/meetings/[meetingId]/participants` | Adds one guest between rounds |
 | `POST /v1/meetings/[meetingId]/resume` | One more round, with an optional `direction` |
 | `POST /v1/meetings/[meetingId]/promote` | Turns a second opinion into a meeting |
@@ -97,6 +127,12 @@ meeting.
 `ask` and `direction` take up to 12,000 characters. `upToMessageId` must be a message of
 that chat; the guests then read the chat up to it. An own `id` that is already taken gets
 409.
+
+`leftOutMessageIds` names the messages the guests must not get, up to 1,000 ids. The
+**Disabled** mark is only kept in the open page, so a program has to name them here. An id
+that FLUJO does not find in the chat gets 409 and nobody is asked, and so does one whose
+text is saved again under another id. An id of a message the chat shows but the guests never
+read, such as a step of an agent inside, is accepted.
 
 A participant names exactly one of `flowId`, `personaId`, `modelId`,
 `fleet: {machineId, target, targetKind}` (`target` is the `callAs` name of the

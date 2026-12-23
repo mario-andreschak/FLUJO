@@ -165,6 +165,7 @@ import {
   observeNewMcpAppResultIds,
 } from './mcpAppProjection';
 import { applyModelDeltaBatch } from './modelDeltaBatch';
+import { DisabledMessages } from './disabledMessages';
 import { rememberAnsweredToolCall, unansweredToolCalls } from './answeredToolCalls';
 import {
   getConversationMcpSkills,
@@ -685,6 +686,7 @@ const Chat: React.FC = () => {
   // must not disarm it (#577).
   const debuggerArmedForNextSendRef = useRef(false);
   const runRequestsRef = useRef(new RunRequests());
+  const disabledMessagesRef = useRef(new DisabledMessages<ChatMessage>());
   // An attach is in flight (wildcard breakpoint armed, waiting for the loop to
   // reach its next node) — drives the panel's spinner caption.
   const [debugAttaching, setDebugAttaching] = useState<boolean>(false);
@@ -1338,7 +1340,10 @@ const Chat: React.FC = () => {
           { ...conversation.mcpAppContexts },
         );
       }
-      setDetailedConversation(conversation);
+      setDetailedConversation({
+        ...conversation,
+        messages: disabledMessagesRef.current.mark(id, conversation.messages, conversation.transcriptWindow?.truncated),
+      });
       hydratePendingInputs(id, conversation.pendingInputs, inputSnapshotGeneration);
       // After a reload or a restart no live stream can show this prompt again, and
       // without it the person can only stop the run. A decision already on its way
@@ -3478,13 +3483,13 @@ const Chat: React.FC = () => {
     // Assuming 'data' might be a full Conversation object from polling or a completion response
     if (data.messages && data.conversation_id === conversationId) {
        // --- Timestamp Validation ---
-       const validatedMessages = data.messages.map((msg, index: number) => {
+       const validatedMessages = disabledMessagesRef.current.mark(conversationId, data.messages.map((msg, index: number) => {
          if (typeof msg.timestamp !== 'number' || isNaN(msg.timestamp)) {
            log.warn(`Invalid timestamp found in message index ${index} from API response. Defaulting to Date.now().`, { conversationId, messageId: msg.id, invalidTimestamp: msg.timestamp });
            return { ...msg, timestamp: Date.now() };
          }
          return msg;
-       });
+       }));
        // --- End Timestamp Validation ---
 
        // Update detailed conversation state from standard response/polling
@@ -3953,6 +3958,8 @@ const Chat: React.FC = () => {
   const toggleMessageDisabled = (messageId: string) => {
     if (!detailedConversation) return;
     log.debug('Toggling message disabled state', { messageId });
+    const toggled = detailedConversation.messages.find(msg => msg.id === messageId);
+    if (toggled) disabledMessagesRef.current.toggle(detailedConversation.id, toggled, detailedConversation.messages);
     const updatedMessages = detailedConversation.messages.map(msg =>
       msg.id === messageId ? { ...msg, disabled: !msg.disabled } : msg
     );
@@ -5289,8 +5296,12 @@ const Chat: React.FC = () => {
   const handleStartConsult = useStableCallback(async (payload: StartConsultPayload) => {
     const convId = currentConversationIdRef.current;
     if (!convId) return;
+    // Without the chat on the page nobody can tell which messages are disabled.
+    if (detailedConversation?.id !== convId) throw new Error(t('chat.consult.chatNotLoaded'));
+    const leftOut = disabledMessagesRef.current.leftOut(convId, detailedConversation.messages);
     await meetingsService.startConsult({
       conversationId: convId,
+      ...(leftOut.length ? { leftOutMessageIds: leftOut } : {}),
       ...(payload.ask ? { ask: payload.ask } : {}),
       participants: payload.participants,
       ...(payload.ultrateam ? { ultrateam: payload.ultrateam } : {}),
@@ -5787,7 +5798,7 @@ const Chat: React.FC = () => {
             },
           }}
         >
-          {isLoadingHistory || isLoadingDetails ? (
+          {isLoadingHistory || (isLoadingDetails && detailedConversation?.id !== currentConversationId) ? (
              <Box role="status" aria-live="polite" aria-atomic="true" sx={{ display: 'flex', flexDirection: 'column', gap: 1, justifyContent: 'center', alignItems: 'center', height: '100%' }}>
                <CircularProgress size={32} aria-hidden="true" />
                <Typography variant="body2" color="text.secondary">{t('chat.page.loadingChat')}</Typography>

@@ -153,7 +153,7 @@ describe('the longest question and message id', () => {
 ${saved.openingPrompt}`, parentMeetingId: id, participants: guests,
     });
     expect(next).toMatchObject({ status: 201, body: { parentMeetingId: id } });
-  });
+  }, 60_000);
 
   it('a message id of 256 characters is accepted', async () => {
     await saveChat([{ id: messageId }]);

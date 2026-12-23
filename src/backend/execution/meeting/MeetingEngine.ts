@@ -1801,6 +1801,7 @@ export class MeetingEngine {
     id?: string;
     conversationId: string;
     upToMessageId?: string;
+    leftOutMessageIds?: string[];
     ask?: string;
     participants: CreateMeetingParticipantInput[];
     ultrateam?: UltrateamStartRequest;
@@ -1809,6 +1810,7 @@ export class MeetingEngine {
   }): Promise<MeetingRecord> {
     const context = await buildConsultPromptFromConversation(input.conversationId, {
       upToMessageId: input.upToMessageId,
+      leftOutMessageIds: input.leftOutMessageIds,
       ask: input.ask,
     });
     const created = await this.create({

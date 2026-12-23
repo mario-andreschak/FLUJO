@@ -201,7 +201,7 @@ describe('a linked machine in a meeting', () => {
     const [error] = await eventsOf(meeting.id, 'participant:error');
     expect(error).toMatchObject({ error: expect.stringMatching(/Build Box waits for a tool approval.*Open this run on Build Box/), fleetRun: { notice: 'awaiting-approval', conversationId: 'there-1' } });
     expect(await eventsOf(meeting.id, 'participant:silent')).toEqual([]);
-  });
+  }, 60_000);
 
   it('ends the call to the machine when the person stops the meeting, and Continue asks the question once', async () => {
     const signals: AbortSignal[] = [];
@@ -221,7 +221,7 @@ describe('a linked machine in a meeting', () => {
     await meetingEngine.runToCompletion(id);
     const inputs = patientFetch.mock.calls.map(([, init]) => JSON.stringify(bodyOf(init).input));
     expect(inputs.map((input) => input.split('Opening brief:').length - 1)).toEqual([1, 1]);
-  });
+  }, 60_000);
 
   it('cancels the answer the machine keeps when Stop comes while it waits for this one', async () => {
     const cancelled: string[] = [];

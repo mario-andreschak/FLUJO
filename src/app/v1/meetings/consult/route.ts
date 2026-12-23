@@ -18,6 +18,7 @@ interface ConsultRequestBody {
   id?: string;
   conversationId: string;
   upToMessageId?: string;
+  leftOutMessageIds?: string[];
   ask?: string;
   participants: CreateMeetingParticipantInput[];
   ultrateam?: UltrateamStartRequest;
@@ -36,6 +37,18 @@ function textProblem(input: ConsultRequestBody): string | undefined {
     if (field === 'id' && !value.trim()) return 'id is empty. Leave it out to get a new one.';
   }
   return undefined;
+}
+
+/** How many messages one second opinion can leave out. */
+const MAX_LEFT_OUT_MESSAGES = 1000;
+
+/** A list that cannot be read is refused, never skipped: its messages would go out. */
+function leftOutProblem(ids: unknown): string | undefined {
+  const limit = MEETING_ORIGIN_LIMITS.upToMessageId;
+  if (ids === undefined) return undefined;
+  if (Array.isArray(ids) && ids.length <= MAX_LEFT_OUT_MESSAGES
+    && ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= limit)) return undefined;
+  return `leftOutMessageIds is a list of at most ${MAX_LEFT_OUT_MESSAGES} message ids, each a text of 1 to ${limit} characters.`;
 }
 
 /** The status for an error whose words the person can act on; undefined for one that says nothing to them. */
@@ -59,7 +72,7 @@ async function POST_handler(request: NextRequest) {
   if (typeof input.conversationId !== 'string' || !input.conversationId.trim()) {
     return NextResponse.json({ error: 'conversationId is required.' }, { status: 400 });
   }
-  const problem = textProblem(input);
+  const problem = textProblem(input) ?? leftOutProblem(input.leftOutMessageIds);
   if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   if (!Array.isArray(input.participants) || input.participants.length === 0) {
     return NextResponse.json({ error: 'Select at least one participant for a second opinion.' }, { status: 400 });

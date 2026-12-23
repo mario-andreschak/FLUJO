@@ -54,6 +54,8 @@ class MeetingsService {
   async startConsult(input: {
     conversationId: string;
     upToMessageId?: string;
+    /** The messages shown as "Disabled": the guests do not get them. */
+    leftOutMessageIds?: string[];
     ask?: string;
     participants: CreateMeetingParticipantInput[];
     ultrateam?: UltrateamStartRequest;

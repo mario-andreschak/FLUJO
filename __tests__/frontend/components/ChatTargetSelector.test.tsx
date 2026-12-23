@@ -349,6 +349,27 @@ describe('ChatTargetSelector', () => {
       ]);
     });
 
+    it('says why nobody was asked and keeps the question and the guests', async () => {
+      const refusal = 'FLUJO could not find a message you disabled in the saved chat, so nobody was asked.';
+      const { onStartConsult } = open();
+      onStartConsult.mockRejectedValueOnce(new Error(refusal));
+      fireEvent.click(screen.getByRole('button', { name: 'Second opinion' }));
+      const dialog = screen.getByRole('dialog');
+      const question = within(dialog).getByRole('textbox', { name: /Optional question for guests/ });
+      fireEvent.change(question, { target: { value: 'May we ship on Tuesday?' } });
+      fireEvent.click(within(dialog).getByRole('tab', { name: 'Agents' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Flow target' }));
+      const start = within(dialog).getByRole('button', { name: 'Ask guests (1 round)' });
+      fireEvent.click(start);
+
+      expect(await within(dialog).findByText(`This did not work: ${refusal}`)).toBeVisible();
+      expect(question).toHaveValue('May we ship on Tuesday?');
+      fireEvent.click(start);
+      await waitFor(() => expect(onStartConsult).toHaveBeenCalledTimes(2));
+      expect(onStartConsult.mock.calls[1]).toEqual(onStartConsult.mock.calls[0]);
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
     it('makes a machine\'s model usable here when it becomes the chat\'s model', async () => {
       const { onSelectModel } = open();
       fireEvent.click(screen.getByRole('button', { name: 'Select an agent' }));

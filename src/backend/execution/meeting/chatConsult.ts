@@ -4,11 +4,12 @@ import type { MeetingEvent, MeetingRecord } from '@/shared/types/meeting';
 import type { StorageKey } from '@/shared/types/storage';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { appendRawForState, recoverConversationTranscript } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
+import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
@@ -24,7 +25,6 @@ export interface ConsultOriginContext {
   openingPrompt: string;
   hostFlowId?: string;
   hostModelId?: string;
-  hostTitle?: string;
   isPersonaChat: boolean;
 }
 
@@ -36,19 +36,61 @@ function messagesUpTo(messages: FlujoChatMessage[], messageId: string | undefine
   return messages.slice(0, chosen + 1);
 }
 
+/** The messages the guests read: none that is left out, no step of an agent inside, no notice of FLUJO, no tool result. */
+function messagesForGuests(messages: FlujoChatMessage[], leftOut: ReadonlySet<string>): FlujoChatMessage[] {
+  return messages.filter((message) =>
+    (message.role === 'user' || message.role === 'assistant')
+    && !message.disabled && !leftOut.has(message.id) && !(message.depth && message.depth > 0) && !message.flujoNotice);
+}
+
+/** What `one` says goes out with `other`: the same text, also inside the result a sub-agent returned, or the same tool call. */
+function isRepeatedIn(one: FlujoChatMessage, other: FlujoChatMessage): boolean {
+  const text = textFromMessage(one);
+  return (text !== '' && `\n\n${textFromMessage(other)}\n\n`.includes(`\n\n${text}\n\n`))
+    || Boolean(one.tool_calls?.some((call) => other.tool_calls?.some((same) => same.id === call.id && same.function?.name === call.function?.name)));
+}
+
+/**
+ * Refuses when a message the person disabled could go out after all. The page names messages by the id it shows, and
+ * the chat can have the same message saved under another id or without one. So an id must be one of the saved messages,
+ * or one the page shows from the chat's log whose words are in nothing the guests get: a step of an agent inside, or
+ * an earlier message that left the chat's memory.
+ */
+async function assertStaysOut(state: SharedState, leftOut: ReadonlySet<string>, going: FlujoChatMessage[]): Promise<void> {
+  const saved = new Set(state.messages.map((message) => message.id));
+  const missing = [...leftOut].filter((id) => !saved.has(id));
+  if (missing.length === 0) return;
+  const shown = new Map((await recoverConversationTranscript(state)).messages.map((message) => [message.id, message]));
+  const isUnknown = missing.some((id) => !shown.has(id));
+  const isTwice = missing.some((id) => going.some((message) => shown.has(id) && isRepeatedIn(shown.get(id)!, message)));
+  if (!isUnknown && !isTwice) return;
+  // A message saved without an id gets another made-up one at each reload; the next turn of the chat saves one for it.
+  const first = going.some((message) => !message.id) ? 'Send a message in this chat, wait for its answer' : "Wait until the chat's answer is finished";
+  throw new MeetingActionError(
+    `FLUJO could not make sure that a message you disabled stays out, so nobody was asked. ${first}, reload the chat, `
+      + `disable ${isTwice ? 'every message with that text' : 'the message'} again and ask once more.`,
+    409,
+  );
+}
+
 export async function buildConsultPromptFromConversation(
   conversationId: string,
-  options: { upToMessageId?: string; ask?: string } = {},
+  options: { upToMessageId?: string; leftOutMessageIds?: readonly string[]; ask?: string } = {},
 ): Promise<ConsultOriginContext> {
   const state = await loadConversationState(conversationId);
   if (!state) {
     throw new Error(`Origin conversation "${conversationId}" was not found.`);
   }
 
+  const leftOut = new Set(options.leftOutMessageIds);
+  // A saved summary retells earlier messages without saying which, so with any message left out it stays out too.
+  const isAnyLeftOut = leftOut.size > 0 || state.messages.some((message) => message.disabled);
+  const going = messagesForGuests(messagesUpTo(state.messages, options.upToMessageId), leftOut)
+    .filter((message) => !isAnyLeftOut || !textFromMessage(message).startsWith(COMPACTION_SUMMARY_MARKER));
+  await assertStaysOut(state, leftOut, going);
+
   const lines: string[] = [];
-  for (const msg of messagesUpTo(state.messages, options.upToMessageId)) {
-    if (msg.disabled || (msg.depth && msg.depth > 0)) continue;
-    if (msg.flujoNotice) continue;
+  for (const msg of going) {
     if (msg.role === 'user') {
       const text = textFromMessage(msg);
       if (text) {
@@ -77,11 +119,11 @@ export async function buildConsultPromptFromConversation(
   const ask =
     options.ask?.trim()
     || 'Provide a concise, independent second opinion on the conversation above: point out blind spots, trade-offs, or better alternatives.';
-  const chatTitle = state.title?.trim() || 'Talk conversation';
-  const title = (options.ask?.trim() ? `Second opinion: ${options.ask.trim()}` : `Second opinion · ${chatTitle}`).slice(0, 160);
+  // Never the chat's name: it is made of words of its messages, also of one that is disabled or that a split left behind.
+  const title = (options.ask?.trim() ? `Second opinion: ${options.ask.trim()}` : 'Second opinion').slice(0, 160);
 
   const openingPrompt = [
-    `Conversation context ("${chatTitle}"):`,
+    'Conversation context:',
     transcript || '(No prior messages in the conversation yet.)',
     `Question / Request:\n${ask}`,
   ].join('\n\n');
@@ -93,7 +135,6 @@ export async function buildConsultPromptFromConversation(
     openingPrompt,
     ...(state.flowId && !quickModelId ? { hostFlowId: state.flowId } : {}),
     ...(quickModelId ? { hostModelId: quickModelId } : {}),
-    hostTitle: chatTitle,
     isPersonaChat: isPersonaOwnedConversationState(state),
   };
 }
