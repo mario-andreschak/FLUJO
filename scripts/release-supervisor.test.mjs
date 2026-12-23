@@ -995,7 +995,7 @@ test('while the rerun goes the issue keeps saying what it waits for, and the cha
 
 test('a full check whose test failed is never rerun: the first look at it reports the job, the step and the test (#2004)', async () => {
   const plan = await planAfter([redAttempt(1, 'Contributor guide (macos-latest)')], { log: TEST_LOG });
-  assert.equal(plan.rerun, undefined, 'the tag runs the same code again, and it took three more rounds of 50 minutes to say so for 3.51.4');
+  assert.equal(plan.rerun, undefined, 'the tag runs the same code again, and two more rounds said the same for 3.51.4');
   assert.match(plan.issue.problems.join('\n'), /after 1 attempt: .* It is not rerun: .*Contributor guide \(macos-latest\) › Run the check: not ok 630 - Jest suites/);
   const mixed = await planAfter(REAL_ATTEMPTS.slice(0, 1), { log: TEST_LOG });
   assert.equal(mixed.rerun, undefined, 'nor when other jobs of that attempt got no machine: one failed test already decides');

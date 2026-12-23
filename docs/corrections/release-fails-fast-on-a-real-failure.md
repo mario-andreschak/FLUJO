@@ -10,7 +10,7 @@ about 150 times in 27 hours, and two release runs started 20 seconds apart.
   and is never rerun, and neither is a job whose log cannot be read.
 - The same holds for the full check and Scorecard on the release tag. They were
   rerun up to three times whatever had failed: on Dec 23 the full check of
-  3.51.4 ran 169 minutes longer to fail in the same test three more times
+  3.51.4 was run twice more, 54 minutes in all, to fail in the same test
   (#2004). Only passing trouble or a missing machine is run again there.
 - A release run that finds another run of its version already going cancels
   itself in its first job, before any work, and the supervisor counts it as no
