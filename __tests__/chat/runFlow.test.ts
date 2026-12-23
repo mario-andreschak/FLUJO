@@ -171,7 +171,7 @@ import { saveItem } from '@/utils/storage/backend';
 import { promises as sequenceFs } from 'node:fs';
 import sequencePath from 'node:path';
 import sequenceOs from 'node:os';
-import { _setConversationLogDirForTests, flushConversationLog, allocateSeq, getConversationSequenceDiagnostics } from '@/backend/execution/flow/conversationLog';
+import { _setConversationLogDirForTests, flushConversationLog, allocateSeq } from '@/backend/execution/flow/conversationLog';
 import { ConversationSequenceSafetyError } from '@/backend/execution/flow/conversationLogSequence';
 import { ConversationPublicationError, publishConversation, getConversationPublicationDiagnostics,
 } from '@/backend/execution/flow/conversationPublication';
@@ -221,17 +221,6 @@ describe('Conversation sequence safety before execution', () => {
     expect(FlowExecutor.executeStep).not.toHaveBeenCalled();
     expect(persistedStates).toHaveLength(0);
     expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ activeRuns: 0, reservedBytes: 0 });
-  });
-
-  it('refuses a new key at registry capacity while allowing an existing owner to continue', async () => {
-    allocateSeq(id);
-    for (let index = 1; index < getConversationSequenceDiagnostics().maxKeys; index++) allocateSeq(`retained-${index}`);
-    await expect(runFlow({ flowId: FLOW_ID, conversationId: 'new-refused-run', prompt: 'new input' }))
-      .rejects.toMatchObject({ code: 'CONVERSATION_SEQUENCE_REGISTRY_FULL', status: 429 });
-    expect(FlowExecutor.executeStep).not.toHaveBeenCalled();
-    expect(conversationStates.has('new-refused-run')).toBe(false);
-    expect((await runFlow({ flowId: FLOW_ID, conversationId: id, prompt: 'continue existing' })).status).toBe('completed');
-    expect(getConversationSequenceDiagnostics().keys).toBe(getConversationSequenceDiagnostics().maxKeys);
   });
 
   it('finalizes an owned run when its initial running checkpoint exhausts after run:start', async () => {

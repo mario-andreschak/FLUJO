@@ -119,14 +119,6 @@ describe('Conversation sequence refusal in completion responses', () => {
     expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ activeRuns: 0, reservedBytes: 0 });
   });
 
-  it('maps nonstreaming typed refusal to its actionable status without a false short retry hint', async () => {
-    (runFlow as jest.Mock).mockRejectedValue(new ConversationSequenceSafetyError('CONVERSATION_SEQUENCE_REGISTRY_FULL', 'fixture registry capacity'));
-    const response = await processChatCompletion({ ...request, stream: false } as any, false, false, false, 'sequence-nonstream');
-    expect(response.status).toBe(429);
-    expect(response.headers.get('Retry-After')).toBeNull();
-    expect(await response.json()).toMatchObject({ error: { code: 'CONVERSATION_SEQUENCE_REGISTRY_FULL' } });
-  });
-
   it.each(['CONVERSATION_PUBLICATION_BUSY', 'CONVERSATION_PUBLICATION_IO'] as const)('maps %s to HTTP and late SSE without mutating the existing owner', async code => {
     const failure = new ConversationPublicationError(code, 'fixture');
     (runFlow as jest.Mock).mockRejectedValue(failure);

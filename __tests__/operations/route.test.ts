@@ -93,7 +93,7 @@ it('reports held output capacity with numeric values only', async () => {
 it('reports sequence ownership and descriptor pressure without exposing registry keys', async () => {
   const response = await GET(request('fixture-control'));
   const result = await response.json();
-  expect(result.conversationSequences).toMatchObject({ maxKeys: 4096, maxColdScans: 4, scanActive: 0, scanQuarantined: 0 });
+  expect(result.conversationSequences).toMatchObject({ keys: expect.any(Number), releasedKeys: expect.any(Number), maxColdScans: 4, scanActive: 0, scanQuarantined: 0 });
   expect(Object.values(result.conversationSequences).every(value => typeof value === 'number')).toBe(true);
   expect(JSON.stringify(result.conversationSequences)).not.toMatch(/PRIVATE|fixture-workspace/);
 });
