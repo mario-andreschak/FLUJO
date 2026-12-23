@@ -1,6 +1,7 @@
 import { FlowExecutor } from './FlowExecutor';
 import { ConversationLogReadPressureError } from './conversationLogReadAdmission';
-import { withConversationSnapshot, assertSafeCollectionId } from '@/utils/storage/backend';
+import { assertSafeCollectionId } from '@/utils/storage/backend';
+import { withConversationFile } from './conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
 import { SharedState } from './types';
 import { recoverMessagesFromLog, repairDanglingToolCalls, appendRawForState } from './conversationLog';
@@ -47,7 +48,7 @@ export async function loadConversationStateReadOnly(
 
   let guardEligibilityFailed = false;
   try {
-    return await withConversationSnapshot<SharedState, Readonly<SharedState> | undefined>(conversationId, async state => {
+    return await withConversationFile<SharedState, Readonly<SharedState> | undefined>(conversationId, async state => {
       try { assertGuardEligibility?.(state); }
       catch (error) { guardEligibilityFailed = true; throw error; }
       await assertExecutionStateAccess(state, conversationId);
@@ -105,7 +106,7 @@ export async function loadConversationState(conversationId: string): Promise<Sha
 async function loadFromDurableStorage(conversationId: string): Promise<SharedState | undefined> {
   const storageKey = `conversations/${conversationId}` as StorageKey;
   try {
-    return await withConversationSnapshot<SharedState, SharedState | undefined>(conversationId, async (state, reservation) => {
+    return await withConversationFile<SharedState, SharedState | undefined>(conversationId, async (state, reservation) => {
       await assertExecutionStateAccess(state, conversationId);
       if (state) {
         log.debug('Loaded state from storage', { conversationId });

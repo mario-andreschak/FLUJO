@@ -25,7 +25,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { createLogger } from '@/utils/logger';
-import { getWorkspaceDataDir } from '@/utils/workspace';
+import { conversationStateFiles } from '@/backend/execution/flow/conversationFiles';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
@@ -92,7 +92,7 @@ function projectedFlowName(
 }
 
 function conversationsDir(): string {
-  return path.join(getWorkspaceDataDir(), 'db', 'conversations');
+  return conversationStateFiles();
 }
 
 /**

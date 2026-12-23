@@ -1,7 +1,7 @@
 import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import type { SharedState } from '@/backend/execution/flow/types';
-import type { StorageKey } from '@/shared/types/storage';
-import { assertSafeCollectionId, loadItem as loadItemBackend } from '@/utils/storage/backend';
+import { assertSafeCollectionId } from '@/utils/storage/backend';
+import { loadConversationFile } from './conversationFiles';
 
 /**
  * Shared by everything that hands a message to a conversation that may be
@@ -13,8 +13,8 @@ export type PersonaRelatedAction = 'steer' | 'coalesce';
 export async function loadPersistedConversationState(conversationId: string): Promise<SharedState | undefined> {
   try {
     assertSafeCollectionId(conversationId);
-    return await loadItemBackend<SharedState>(
-      `conversations/${conversationId}` as StorageKey,
+    return await loadConversationFile<SharedState>(
+      conversationId,
       undefined as never,
     );
   } catch (error) {

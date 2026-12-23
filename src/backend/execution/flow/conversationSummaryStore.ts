@@ -1,7 +1,8 @@
 import path from 'path';
 import { constants, promises as fs } from 'fs';
 import { createLogger } from '@/utils/logger';
-import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { workspaceCacheKey } from '@/utils/workspace';
+import { conversationStateFiles, conversationSummaryFiles } from './conversationFiles';
 import { ConversationLogReadPressureError, withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import {
   assertSafeCollectionId,
@@ -82,11 +83,11 @@ interface IndexedConversationSummary extends ConversationSummary {
 }
 
 function conversationsDir(): string {
-  return path.join(getWorkspaceDataDir(), 'db', 'conversations');
+  return conversationStateFiles();
 }
 
 function summariesDir(): string {
-  return path.join(getWorkspaceDataDir(), 'db', 'conversation-summaries');
+  return conversationSummaryFiles();
 }
 
 function snapshotPath(id: string): string {

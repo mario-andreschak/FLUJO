@@ -1,4 +1,5 @@
-import { saveItem as saveItemBackend, assertSafeCollectionId } from '@/utils/storage/backend';
+import { assertSafeCollectionId } from '@/utils/storage/backend';
+import { saveConversationFile } from './conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
 import { SharedState } from './types';
 import { isConversationDeleted } from './cancellation';
@@ -73,7 +74,7 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
     // Persona-attributed work may persist only while its exact Activity fence is
     // current. The capability itself remains runtime-only and is stripped from
     // the durable snapshot below.
-    const writeSnapshot = () => saveItemBackend(key, snapshot);
+    const writeSnapshot = () => saveConversationFile(idFromKey, snapshot);
     if (extension) {
       await commitExecutionExtensionMutation(extension, async () => {
         await writeSnapshot();

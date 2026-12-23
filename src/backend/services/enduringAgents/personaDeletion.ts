@@ -16,12 +16,12 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import { deleteModelTurnArchive } from '@/backend/execution/flow/modelTurnArchive';
+import { deleteCollectionItem } from '@/utils/storage/backend';
 import {
-  deleteCollectionItem,
-  loadCollectionItem,
-  listCollectionItemEntriesStrict,
-  saveCollectionItem,
-} from '@/utils/storage/backend';
+  listConversationFileEntries,
+  loadConversationFile,
+  saveConversationFile,
+} from '@/backend/execution/flow/conversationFiles';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { ticketService } from '@/backend/services/ticket';
 import { anonymizeStatisticsPersonaAttribution } from '@/backend/services/statistics';
@@ -151,7 +151,7 @@ function anonymizePersonaConversationState(state: SharedState): void {
 }
 
 async function anonymizePersonaConversations(personaId: string): Promise<void> {
-  const entries = await listCollectionItemEntriesStrict<SharedState>('conversations');
+  const entries = await listConversationFileEntries<SharedState>();
   const liveStates = FlowExecutor.conversationStates;
   const durableIds = new Set<string>();
 
@@ -160,8 +160,7 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
     // same lease as every conversation writer; otherwise a stale scan could
     // erase a newer archive or a concurrent writer could restore its identity.
     await withConversationExecutionLock(id, async () => {
-      const current = await loadCollectionItem<SharedState | undefined>(
-        'conversations',
+      const current = await loadConversationFile<SharedState | undefined>(
         id,
         undefined,
       );
@@ -173,7 +172,7 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
       durableIds.add(id);
       const archived = structuredClone(current);
       anonymizePersonaConversationState(archived);
-      await saveCollectionItem('conversations', id, archived);
+      await saveConversationFile(id, archived);
       await persistConversationSummaryStrict(id, archived);
       // Provider-wire snapshots can contain rendered identity/Core Memory even
       // after the visible conversation has been anonymized. Keep the transcript

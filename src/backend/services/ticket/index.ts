@@ -4,6 +4,7 @@ import { StorageKey } from '@/shared/types/storage';
 import type { CreateTicketInput, Ticket, TicketPage, TicketPatch, TicketQuery } from '@/shared/types/ticket';
 import { normalizeTicketLabels } from '@/shared/types/ticket';
 import { assertSafeCollectionId, deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
+import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import {
   type PersonaRuntimeLock,
   withPersonaRuntimeLock,
@@ -18,7 +19,6 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 
 const log = createLogger('backend/services/ticket');
 const TICKETS_COLLECTION = StorageKey.TICKETS;
-const CONVERSATIONS_COLLECTION = 'conversations';
 const MAX_OPEN_TICKETS = 2000;
 const TICKET_MUTATION_LOCK_ID = 'ticket-mutations';
 
@@ -37,7 +37,7 @@ async function trustedConversationAttribution(conversationId?: string) {
   } catch (error) {
     log.warn('Failed to inspect live conversation attribution; falling back to storage', error);
   }
-  state ??= await loadCollectionItem<unknown>(CONVERSATIONS_COLLECTION, conversationId, null);
+  state ??= await loadConversationFile<unknown>(conversationId, null);
   if (!state || typeof state !== 'object') return undefined;
 
   const record = state as Record<string, unknown>;

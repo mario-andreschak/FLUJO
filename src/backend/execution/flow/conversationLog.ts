@@ -15,7 +15,8 @@ import { persistConversationState } from './persistConversationState';
 import type { StorageKey } from '@/shared/types/storage';
 import { isConversationDeleted } from './cancellation';
 import { createLogger } from '@/utils/logger';
-import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import { workspaceCacheKey } from '@/utils/workspace';
+import { conversationLogFiles } from './conversationFiles';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { scanConversationLogSequence, scanConversationLogSequenceAsync, requireAllocatableSequence, getConversationSequenceScanDiagnostics } from './conversationLogSequence';
 import { CONVERSATION_SEQUENCE_REGISTRY_LIMITS, admitSequenceRegistryKey, insertSequenceRegistryKey, newSequenceRegistryAccounting, refuseNewSequenceRegistryKey, sequenceRegistryDiagnostics,
@@ -88,7 +89,7 @@ const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 // (#406), so this must not be captured at import time.
 let logDirOverride: string | undefined;
 const logDir = () =>
-  logDirOverride ?? path.join(getWorkspaceDataDir(), 'db', 'conversation-logs');
+  logDirOverride ?? conversationLogFiles();
 
 /**
  * Cache/chain key for a conversation. Conversation ids are unique only WITHIN a

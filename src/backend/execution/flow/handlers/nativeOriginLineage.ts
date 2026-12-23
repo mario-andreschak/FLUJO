@@ -6,8 +6,8 @@ import { assertFlowExecutionCurrent } from '../executionAuthority';
 import { withExecutionParentConversationRead } from '../../extensions';
 import { getDetachedTaskLaunchOwner } from '@/backend/services/subflowTasks/ownership';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
-import { assertSafeCollectionId, loadItem as loadItemBackend } from '@/utils/storage/backend';
-import { StorageKey } from '@/shared/types/storage';
+import { assertSafeCollectionId } from '@/utils/storage/backend';
+import { loadConversationFile } from '../conversationFiles';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import type { NativeInvocationReceipt } from './nativeToolJournal';
 import { nativeInvocationStatus } from './nativeToolJournal';
@@ -107,7 +107,7 @@ async function readStateWithinScope(id: string, heldRead?: NativeHeldLineageRead
   const { loadConversationStateReadOnly } = await import('../loadConversationState');
   if (heldRead) assertNativeHeldLineageRead(heldRead);
   const live = await loadConversationStateReadOnly(safeId, heldRead?.assertGuardEligibility);
-  const state = await loadItemBackend<SharedState | undefined>(`conversations/${safeId}` as StorageKey, undefined);
+  const state = await loadConversationFile<SharedState | undefined>(safeId, undefined);
   if (!live || !state || state.conversationId !== id || live.conversationId !== id
     || state.ephemeral || live.ephemeral || state.isCancelled || live.isCancelled
     || state.status === 'error' || live.status === 'error'

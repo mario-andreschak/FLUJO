@@ -8,13 +8,15 @@ import { readPlainFile } from '@/utils/readPlainFile';
 import { createLogger } from '@/utils/logger';
 import { SharedState } from '@/backend/execution/flow/types';
 import { Flow } from '@/shared/types/flow';
+import { assertSafeCollectionId } from '@/utils/storage/backend';
 import {
-  saveCollectionItem,
-  assertSafeCollectionId,
-  deleteCollectionItem,
-  loadCollectionItem,
-} from '@/utils/storage/backend';
-import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+  conversationStateFile,
+  conversationStateFiles,
+  deleteConversationFile,
+  loadConversationFile,
+  saveConversationFile,
+} from '@/backend/execution/flow/conversationFiles';
+import { workspaceCacheKey } from '@/utils/workspace';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { ConversationLogReadPressureError, CONVERSATION_LOG_READ_CONCURRENCY } from '@/backend/execution/flow/conversationLogReadAdmission';
@@ -265,7 +267,7 @@ async function GET_handler(request: NextRequest) {
     pageLimit = parsed;
   }
 
-  const conversationsDir = path.join(getWorkspaceDataDir(), 'db', 'conversations');
+  const conversationsDir = conversationStateFiles();
   log.debug('Conversations directory path', { requestId, path: conversationsDir });
 
   try {
@@ -739,8 +741,7 @@ async function POST_handler(req: NextRequest) {
     // overwrite an archive nor race a Persona draft into existence after its
     // target was deleted.
     const existingState = FlowExecutor.conversationStates.get(conversationId)
-      ?? await loadCollectionItem<SharedState | undefined>(
-        'conversations',
+      ?? await loadConversationFile<SharedState | undefined>(
         conversationId,
         undefined,
       );
@@ -777,8 +778,8 @@ async function POST_handler(req: NextRequest) {
     // Explicitly creating a conversation under an id clears any deleted-id
     // tombstone (which would otherwise silently block its persistence).
     unmarkConversationDeleted(conversationId);
-    const conversationsDir = path.join(getWorkspaceDataDir(), 'db', 'conversations');
-    const filePath = path.join(conversationsDir, `${conversationId}.json`);
+    const conversationsDir = conversationStateFiles();
+    const filePath = conversationStateFile(conversationId);
 
     try {
     // Ensure the directory exists (storageService might handle this, but explicit check is safer)
@@ -832,7 +833,7 @@ async function POST_handler(req: NextRequest) {
     // Save the initial state via the collection API, which validates the id
     // intrinsically (assertSafeCollectionId) and resolves to the identical
     // on-disk path (db/conversations/<id>.json) — no data migration required.
-    await saveCollectionItem('conversations', conversationId, initialState);
+    await saveConversationFile(conversationId, initialState);
     await persistConversationSummary(conversationId, initialState);
     let targetDeletedAfterSave = false;
     if (hasPersonaTarget) {
@@ -861,7 +862,7 @@ async function POST_handler(req: NextRequest) {
         delete safeState.personaTargetId;
         delete safeState.personaBehaviorSlotKey;
       }
-      await saveCollectionItem('conversations', conversationId, safeState);
+      await saveConversationFile(conversationId, safeState);
       await persistConversationSummaryStrict(conversationId, safeState);
       return NextResponse.json(
         { error: 'Persona is being deleted or has been deleted.' },
@@ -954,7 +955,7 @@ async function DELETE_handler(req: NextRequest) {
     try {
       await withConversationExecutionLock(id, async () => {
         const existingState = FlowExecutor.conversationStates.get(id)
-          ?? await loadCollectionItem<SharedState | undefined>('conversations', id, undefined);
+          ?? await loadConversationFile<SharedState | undefined>(id, undefined);
         if (isPersonaOwnedConversationState(existingState)) {
           if (tombstonedBeforeLock) unmarkConversationDeleted(id);
           // Every Persona marker, including a pending target or anonymized
@@ -971,7 +972,7 @@ async function DELETE_handler(req: NextRequest) {
           // runFlow's final cleanup drops it (tombstoned ids never re-register).
           if (mem.status !== 'running') FlowExecutor.conversationStates.delete(id);
         }
-        await deleteCollectionItem('conversations', id);
+        await deleteConversationFile(id);
         await deleteConversationLog(id);
         await deleteRunResources(id);
         await deleteConversationSummary(id);

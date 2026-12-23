@@ -2,6 +2,7 @@
 // same mistake more than once. See "Corrections become checks" in AGENTS.md.
 import actionIconsFromTable from './rules/action-icons-from-table.mjs';
 import contentDispositionThroughHelper from './rules/content-disposition-through-helper.mjs';
+import conversationFilesThroughModule from './rules/conversation-files-through-module.mjs';
 import createRequireThroughReflect from './rules/create-require-through-reflect.mjs';
 import disableNeedsReason from './rules/disable-needs-reason.mjs';
 import fleetTargetFromFixedOrigin from './rules/fleet-target-from-fixed-origin.mjs';
@@ -26,11 +27,12 @@ import routeRequestRequired from './rules/route-request-required.mjs';
 import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
 import visuallyHiddenFromMui from './rules/visually-hidden-from-mui.mjs';
 
-export default {
+const flujoPlugin = {
   meta: { name: 'eslint-plugin-flujo' },
   rules: {
     'action-icons-from-table': actionIconsFromTable,
     'content-disposition-through-helper': contentDispositionThroughHelper,
+    'conversation-files-through-module': conversationFilesThroughModule,
     'create-require-through-reflect': createRequireThroughReflect,
     'disable-needs-reason': disableNeedsReason,
     'fleet-target-from-fixed-origin': fleetTargetFromFixedOrigin,
@@ -56,3 +58,5 @@ export default {
     'visually-hidden-from-mui': visuallyHiddenFromMui,
   },
 };
+
+export default flujoPlugin;

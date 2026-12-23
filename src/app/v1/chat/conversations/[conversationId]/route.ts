@@ -12,7 +12,6 @@ import {
   recoverConversationTranscript,
 } from '@/backend/execution/flow/conversationLog';
 import { SharedState } from '@/backend/execution/flow/types';
-import { loadItem as loadItemBackend, saveItem } from '@/utils/storage/backend'; // Import saveItem
 import { StorageKey } from '@/shared/types/storage';
 import { ConversationListItem } from '@/frontend/components/Chat'; // Import for response type
 import { buildContextInfo } from '@/backend/execution/flow/conversationContextInfo';
@@ -33,7 +32,11 @@ import { deleteRunResources } from '@/backend/services/runResources';
 import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
 import { deleteModelTurnArchive } from '@/backend/execution/flow/modelTurnArchive';
 import { markConversationDeleted, unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
-import { deleteCollectionItem } from '@/utils/storage/backend';
+import {
+  deleteConversationFile,
+  loadConversationFile,
+  saveConversationFile,
+} from '@/backend/execution/flow/conversationFiles';
 import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
@@ -141,7 +144,7 @@ async function GET_handler(
       // Use variable
       const storageKey = `conversations/${conversationId}` as StorageKey;
       try {
-        sharedState = await loadItemBackend<SharedState | undefined>(storageKey, undefined);
+        sharedState = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
         if (sharedState) {
           stateSource = 'storage';
           if (!isPersonaOwnedConversationState(sharedState)) {
@@ -434,7 +437,7 @@ async function PATCH_handler(
   return withConversationExecutionLock(conversationId, async () => {
     try {
     // 1. Load existing state from storage
-    const existingState = await loadItemBackend<SharedState | undefined>(storageKey, undefined);
+    const existingState = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
 
     if (!existingState) {
       log.warn(`Conversation state not found for PATCH`, { requestId, conversationId });
@@ -553,7 +556,7 @@ async function PATCH_handler(
     };
 
     // 3. Save updated state back to storage
-    await saveItem(storageKey, updatedState);
+    await saveConversationFile(conversationId, updatedState);
     await persistConversationSummary(conversationId, updatedState);
     let targetDeletedAfterSave = false;
     if (allowedUpdates.personaTargetId && !existingState.personaTargetId) {
@@ -566,7 +569,7 @@ async function PATCH_handler(
       }
     }
     if (targetDeletedAfterSave) {
-      await saveItem(storageKey, existingState);
+      await saveConversationFile(conversationId, existingState);
       await persistConversationSummaryStrict(conversationId, existingState);
       return NextResponse.json(
         { error: 'Persona is being deleted or has been deleted.' },
@@ -686,10 +689,7 @@ async function DELETE_handler(
   return withConversationExecutionLock(conversationId, async () => {
     try {
     const existingState = FlowExecutor.conversationStates.get(conversationId)
-      ?? await loadItemBackend<SharedState | undefined>(
-        `conversations/${conversationId}` as StorageKey,
-        undefined,
-      );
+      ?? await loadConversationFile<SharedState | undefined>(conversationId, undefined);
     if (existingState && isPersonaOwnedConversationState(existingState)) {
       if (tombstonedBeforeLock) unmarkConversationDeleted(conversationId);
       const personaNotLocal = assertLocalRequest(request, { strictLoopback: true });
@@ -722,7 +722,7 @@ async function DELETE_handler(
     // whenever FLUJO_DATA_DIR was set, so conversations "reappeared"), and the
     // per-key write chain serializes the unlink behind any in-flight persist of
     // the same conversation. A missing file is treated as already deleted.
-    await deleteCollectionItem('conversations', conversationId);
+    await deleteConversationFile(conversationId);
     await deleteConversationSummary(conversationId);
     await deleteChatProject(conversationId);
     log.info(`Deleted conversation state from storage`, { requestId, conversationId });

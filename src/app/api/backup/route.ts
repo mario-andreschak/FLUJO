@@ -2,7 +2,8 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server';
 import JSZip from 'jszip';
-import { assertSafeCollectionId, listCollectionItemEntriesStrict, loadItemForBackup } from '@/utils/storage/backend';
+import { assertSafeCollectionId, loadItemForBackup } from '@/utils/storage/backend';
+import { listConversationFileEntries } from '@/backend/execution/flow/conversationFiles';
 import { flowService } from '@/backend/services/flow';
 import { StorageKey } from '@/shared/types/';
 import { createLogger } from '@/utils/logger';
@@ -67,7 +68,7 @@ async function POST_handler(request: NextRequest) {
     if (selections.includes('chatHistory')) {
       const [historySnapshot, loadedConversations] = await Promise.all([
         loadItemForBackup<unknown>(StorageKey.CHAT_HISTORY, null),
-        listCollectionItemEntriesStrict<unknown>('conversations'),
+        listConversationFileEntries<unknown>(),
       ]);
       chatHistorySnapshot = historySnapshot;
       for (const { id, item: conversation } of loadedConversations) {

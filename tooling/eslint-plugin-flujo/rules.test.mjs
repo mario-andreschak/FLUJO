@@ -157,6 +157,27 @@ tester.run('no-endless-file-copy', rules['no-endless-file-copy'], {
   ],
 });
 
+
+tester.run('conversation-files-through-module', rules['conversation-files-through-module'], {
+  valid: [
+    { code: "const folder = 'conversation-messages';", filename: '/repo/src/backend/execution/flow/conversationFiles.ts' },
+    "import { conversationMessageFiles } from '@/backend/execution/flow/conversationFiles';",
+    "const route = '/v1/chat/conversations';",
+  ],
+  invalid: [
+    {
+      code: "const folder = path.join(db, 'conversation-messages', conversationId);",
+      filename: '/repo/src/backend/execution/flow/other.ts',
+      errors: [{ messageId: 'throughModule' }],
+    },
+    {
+      code: 'const folder = `db/conversation-messages/${id}`;',
+      filename: '/repo/src/app/api/backup/route.ts',
+      errors: [{ messageId: 'throughModule' }],
+    },
+  ],
+});
+
 tester.run('no-literal-output-cap', rules['no-literal-output-cap'], {
   valid: [
     'call({ maxTokens: internalOutputCap(model, 400) });',

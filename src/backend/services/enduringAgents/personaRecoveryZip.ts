@@ -3,6 +3,7 @@ import { inflateRawSync } from 'node:zlib';
 import JSZip from 'jszip';
 import { PERSONA_RECOVERY_MAX_ARCHIVE_BYTES } from '@/shared/types/personaRecovery';
 import { MODEL_TURN_OUTCOME_MAX_BYTES } from '@/shared/types/modelTurn';
+import { CONVERSATION_FILE_FOLDERS } from '@/backend/execution/flow/conversationFiles';
 
 /** ZIP32 intentionally bounds one recovery point; limits apply before and during inflation. */
 export const PERSONA_RECOVERY_ZIP_LIMITS = Object.freeze({
@@ -21,8 +22,8 @@ export const personaRecoveryFileByteLimit = (name: string, limits: Limits = PERS
     : name.startsWith('model-turns/') && name.endsWith('.outcome.json')
       ? Math.min(limits.fileBytes, MODEL_TURN_OUTCOME_MAX_BYTES) : limits.fileBytes
 );
-const ROOTS = new Set(['records', 'flows', 'flow-versions', 'conversations', 'conversation-logs',
-  'conversation-summaries', 'model-turns', 'home', 'evidence']);
+const ROOTS = new Set(['records', 'flows', 'flow-versions', CONVERSATION_FILE_FOLDERS.states,
+  CONVERSATION_FILE_FOLDERS.logs, CONVERSATION_FILE_FOLDERS.summaries, 'model-turns', 'home', 'evidence']);
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
   let value = index;

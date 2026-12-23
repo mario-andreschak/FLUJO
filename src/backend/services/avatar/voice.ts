@@ -8,8 +8,7 @@ import { assertExecutionConversationAccess, assertExecutionStateAccess } from '@
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { recoverConversationTranscript } from '@/backend/execution/flow/conversationLog';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { loadItem } from '@/utils/storage/backend';
-import type { StorageKey } from '@/shared/types/storage';
+import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { modelService } from '@/backend/services/model';
 import { discoverAvatarConnections } from './connectionDiscovery';
@@ -107,7 +106,7 @@ export async function canonicalVoiceResult(conversationId: string, messageId: st
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(conversationId) || !/^[A-Za-z0-9_-]{1,128}$/.test(messageId)) throw new PublicError(400, 'invalid_voice_request', 'Choose a recorded result.');
   await assertExecutionConversationAccess(conversationId);
   const state = FlowExecutor.conversationStates.get(conversationId)
-    ?? await loadItem<SharedState | undefined>(`conversations/${conversationId}` as StorageKey, undefined);
+    ?? await loadConversationFile<SharedState | undefined>(conversationId, undefined);
   if (!state || state.conversationId !== conversationId) throw new PublicError(404, 'result_unavailable', 'The result is unavailable.');
   await assertExecutionStateAccess(state, conversationId);
   if (!['completed', 'awaiting_tool_approval', 'paused_debug', 'capped', 'error'].includes(state.status ?? '')) throw new PublicError(409, 'result_not_ready', 'Work is still in progress.');
