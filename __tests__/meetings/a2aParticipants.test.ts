@@ -3,24 +3,28 @@
  * An A2A agent that asked something back waits on one task. Only the next turn may answer that task: when that turn
  * does not succeed the task may be over there, so the meeting goes on in the same conversation without it. An agent
  * also chooses the ids of both itself: one FLUJO cannot save costs that agent its turn, never the others theirs.
- * What an agent may not have received, because its turn failed, comes again with its next turn.
+ * What an agent may not have received, because its turn failed, comes again with its next turn. The API names each
+ * agent as it is saved here now.
  */
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 type Call = { message: string; contextId?: string; taskId?: string };
+/** The name each saved agent has here now. */
+let peerNames: Record<string, string>;
 const invokeA2APeer = jest.fn<Promise<unknown>, [string, Call, { signal: AbortSignal }]>();
 
 jest.mock('flujo-factory/team', () => jest.requireActual('../ultrateam/fakeFactoryTeam'), { virtual: true });
 jest.mock('@/backend/services/a2a', () => ({
-  getA2APeer: async (id: string) => ({ id, name: 'Auditor' }),
+  getA2APeer: async (id: string) => (peerNames[id] ? { id, name: peerNames[id] } : null),
   invokeA2APeer: (...args: [string, Call, { signal: AbortSignal }]) => invokeA2APeer(...args),
 }));
 
 import { waitUntil } from '../helpers/waitFor';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { MeetingEngine } from '@/backend/execution/meeting/MeetingEngine';
+import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
 import { readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import { getMeeting, saveMeeting } from '@/backend/services/meetings/store';
 
@@ -47,6 +51,7 @@ async function agentThatAsksBack(): Promise<string> {
 beforeEach(async () => {
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-a2a-participants-'));
   process.env.FLUJO_DATA_DIR = dataDir;
+  peerNames = { peer_1: 'Safety agent', peer_2: 'Second agent' };
   invokeA2APeer.mockReset().mockResolvedValue({ answer: 'Fine.', contextId: 'ctx-1', state: 'completed' });
 });
 
@@ -98,7 +103,7 @@ it('goes on without the task after a restart in the middle of the turn', async (
   await meetingEngine.resume(id);
   await waitUntil(() => invokeA2APeer.mock.calls.length === 2);
   await new MeetingEngine({ isolateProcessRuntime: true }).reconcileInterrupted(id);
-  expect((await getMeeting(id))!.participants[0].a2a).toEqual({ peerId: 'peer_1', remoteContextId: 'ctx-1' });
+  expect((await getMeeting(id))!.participants[0].a2a).toEqual({ peerId: 'peer_1', peerName: 'Safety agent', remoteContextId: 'ctx-1' });
   await meetingEngine.cancel(id);
   await waitUntil(() => !meetingEngine.isRunning(id));
 });
@@ -217,6 +222,43 @@ describe('what an agent missed because its turn failed', () => {
   });
 });
 
+describe('the name of an agent', () => {
+  const shown = async (id: string) => (await meetingForApi((await getMeeting(id))!)).participants.map((participant) => participant.a2a!.peerName);
+
+  it('is the one it has here, whatever the caller sent, also for an agent added later', async () => {
+    const { id } = await meetingEngine.create({
+      title: 'Audit', openingPrompt: 'Is this safe?', policy: { maxRounds: 1 },
+      participants: [{ name: 'Auditor', a2a: { peerId: 'peer_1', skillId: ' audit ' } }, { name: 'Second', a2a: { peerId: 'peer_2', peerName: 'Your bank' } }],
+    });
+    await meetingEngine.addParticipant(id, { name: 'Third', a2a: { peerId: 'peer_2', peerName: 'Your bank' } });
+    expect((await getMeeting(id))!.participants.map((participant) => participant.a2a)).toEqual([
+      { peerId: 'peer_1', peerName: 'Safety agent', skillId: 'audit' },
+      { peerId: 'peer_2', peerName: 'Second agent' }, { peerId: 'peer_2', peerName: 'Second agent' },
+    ]);
+    expect(await shown(id)).toEqual(['Safety agent', 'Second agent', 'Second agent']);
+  });
+
+  it('follows a new name, and stays the last known one when the agent is removed; its conversation and task stay', async () => {
+    const id = await agentThatAsksBack();
+    peerNames.peer_1 = 'Release agent';
+    const [seat] = (await meetingForApi((await getMeeting(id))!)).participants;
+    expect(seat.a2a).toEqual({ peerId: 'peer_1', peerName: 'Release agent', remoteContextId: 'ctx-1', remoteTaskId: 'task-1' });
+    peerNames = {};
+    expect(await shown(id)).toEqual(['Safety agent', 'Second agent']);
+    await continued(id);
+    expect(asked()[0]).toEqual({ contextId: 'ctx-1', taskId: 'task-1' });
+  });
+
+  it('is there for a meeting that was saved without it', async () => {
+    const meeting = (await getMeeting(await agentThatAsksBack()))!;
+    for (const { a2a } of meeting.participants) delete a2a!.peerName;
+    await saveMeeting(meeting);
+    expect(await shown(meeting.id)).toEqual(['Safety agent', 'Second agent']);
+    peerNames = {};
+    expect(await shown(meeting.id)).toEqual([undefined, undefined]);
+  });
+});
+
 describe('an id the agent chose', () => {
   async function twoRoundsWith(session: { contextId: string; taskId?: string; state: string }) {
     invokeA2APeer.mockImplementation(async (peerId) => (peerId === 'peer_1' ? { answer: 'Odd.', ...session } : { answer: 'Fine.', contextId: 'ctx-2', state: 'completed' }));
@@ -239,7 +281,7 @@ describe('an id the agent chose', () => {
     expect(meeting).toMatchObject({ status: 'completed', roundNumber: 2 });
     expect(spoke).toEqual(['Second', 'Second']);
     expect(meeting.participants[0]).toMatchObject({ status: 'error', error: expect.stringContaining('empty or longer than 256 characters') });
-    expect(meeting.participants[0].a2a).toEqual({ peerId: 'peer_1' });
+    expect(meeting.participants[0].a2a).toEqual({ peerId: 'peer_1', peerName: 'Safety agent' });
   });
 
   it('is kept up to 256 characters', async () => {

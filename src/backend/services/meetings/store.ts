@@ -127,7 +127,7 @@ function normalizeFleetTarget(
   };
 }
 
-function normalizeA2ATarget(
+export function normalizeA2ATarget(
   a2a: MeetingA2AParticipantTarget,
   label: string,
 ): MeetingA2AParticipantTarget {
@@ -632,10 +632,10 @@ export function sanitizeMeetingForApi(meeting: MeetingRecord): MeetingRecord {
   return structuredClone(visible) as MeetingRecord;
 }
 
-/** What the coordinator adds to a request: who started the meeting, and each seat's saved model (by seat order). */
+/** What the coordinator adds to a request: who started the meeting, and each seat's saved model or agent (by seat order). */
 export interface MeetingAdmission {
   startedByMachine?: string;
-  participantModels?: ReadonlyArray<Pick<MeetingParticipant, 'modelId' | 'fleet'> | undefined>;
+  participantModels?: ReadonlyArray<Pick<MeetingParticipant, 'modelId' | 'fleet' | 'a2a'> | undefined>;
 }
 
 export async function createMeeting(
