@@ -2,9 +2,8 @@
  * Ultracode workflow scripts (#1706): `export const meta = {…}` is read as a
  * pure literal without running anything, and import is refused.
  */
-import { readFileSync } from 'node:fs';
 import { parseWorkflowScript } from '@/backend/execution/flow/ultracode/workflowScript';
-import { scanWorkflowCode, scanWorkflowMetaStart } from '@/shared/workflowScript';
+import { MAX_WORKFLOW_SCRIPT_CHARS } from '@/shared/workflowScript';
 
 const ok = (script: string) => {
   const parsed = parseWorkflowScript(script);
@@ -12,72 +11,33 @@ const ok = (script: string) => {
   return parsed;
 };
 
-const legacyMetaStart = (script: string) => /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*export\s+const\s+meta\s*=\s*/.exec(script)?.[0].length;
-const legacyCodeOnly = (script: string) => script.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|`(?:\\[\s\S]|[^\\`])*`|"(?:\\.|[^\\"\n])*"|'(?:\\.|[^\\'\n])*'/g,
-  (match) => match.replace(/[^\n]/g, ' '));
+describe('reading a script', () => {
+  const meta = "export const meta = { name: 'x', description: 'y' };\n";
 
-describe('code scan', () => {
-  it('blanks the same generated strings and comments as the previous check', () => {
-    const fragments = [
-      '', 'code', '\n', '\r', '\u2028', '\u2029', '\\', '/**/', '/* block */', '/* unclosed', '*/', '// line\n', '// end',
-      '`text`', '`escaped \\` text`', '`unclosed', '"text"', '"escaped \\" text"', '"unclosed\n',
-      "'text'", "'escaped \\' text'", "'unclosed\n",
-    ];
-    for (const first of fragments) {
-      for (const second of fragments) {
-        for (const third of fragments) {
-          const script = first + second + third;
-          expect(scanWorkflowCode(script).code).toBe(legacyCodeOnly(script));
-        }
-      }
+  it('looks for import only in code, not in texts and comments', () => {
+    for (const text of ["// import('a')", "/* import('a') */", '"import(1)"', "'it\\'s import(1)'", '`\n import(1) \\` `']) {
+      expect(parseWorkflowScript(`${meta}${text}\nreturn 1;`)).toMatchObject({ ok: true });
+      expect(parseWorkflowScript(`${meta}${text}\nimport('a');`)).toMatchObject({ ok: false, error: expect.stringContaining('import()') });
     }
   });
 
-  it('takes a linear number of steps on repeated unclosed comment openings', () => {
-    const script = '/*a'.repeat(66_000);
-    const scan = scanWorkflowCode(script);
-    expect(scan.code).toBe(script);
-    expect(scan.steps).toBeLessThanOrEqual(script.length * 4);
-    expect(parseWorkflowScript(script)).toMatchObject({ ok: false, error: expect.stringContaining('starts with') });
-  });
-});
-
-describe('script start', () => {
-  it('accepts and refuses the same generated and checked-in starts as the previous check', () => {
-    const trivia = ['', ' ', '\n', '\t', '\r\n', '// note\n', '// note\r\n', '/**/', '/* block */', '/* */ ignored */', '/* unclosed', 'word'];
-    const declarations = [
-      "export const meta = { name: 'x' };",
-      "export\tconst\nmeta\r\n=\t{ name: 'x' };",
-      "export const metadata = { name: 'x' };",
-    ];
-    const generated: string[] = [];
-    for (const first of trivia) {
-      for (const second of trivia) {
-        for (const third of trivia) {
-          for (const declaration of declarations) generated.push(first + second + third + declaration);
-        }
-      }
-    }
-
-    const workflowEngine = readFileSync('__tests__/flow/workflowEngine.test.ts', 'utf8');
-    const firstJourney = readFileSync('scripts/first-journey/ultracode-check.mjs', 'utf8');
-    const guide = readFileSync('docs/features/ultracode.md', 'utf8');
-    const checkedIn = [workflowEngine, firstJourney]
-      .flatMap((source) => [...source.matchAll(/`(export const meta = [^`]+)`/g)].map((match) => match[1]))
-      .concat([...guide.matchAll(/```js\r?\n(export const meta = [\s\S]*?)```/g)].map((match) => match[1]));
-    expect(checkedIn.length).toBeGreaterThan(10);
-
-    for (const script of [...generated, ...checkedIn]) {
-      expect(scanWorkflowMetaStart(script).end).toBe(legacyMetaStart(script));
-    }
+  it('sees an import behind a quote that belongs to no text', () => {
+    expect(parseWorkflowScript(`${meta}const quote = /"/; import('a');`)).toMatchObject({ ok: false, error: expect.stringContaining('import()') });
   });
 
-  it('takes a linear number of steps on a long hostile comment', () => {
-    const script = `/*${'*//*'.repeat(40_000)}x`;
-    const scan = scanWorkflowMetaStart(script);
-    expect(scan.end).toBeUndefined();
-    expect(scan.steps).toBeLessThanOrEqual(script.length * 3);
-    expect(parseWorkflowScript(script)).toMatchObject({ ok: false, error: expect.stringContaining('starts with') });
+  it('allows blanks and comments before meta, nothing else', () => {
+    for (const before of ['', '\r\n\t ', '// note\r\n', '/* a */ /* b\n */\n// c\n']) expect(parseWorkflowScript(before + meta)).toMatchObject({ ok: true });
+    for (const before of ['word ', '/* open ', '/* */ text */', '// note ']) expect(parseWorkflowScript(before + meta)).toMatchObject({ ok: false, error: expect.stringContaining('starts with') });
+  });
+
+  it.each([
+    ['open comments', '/*a'], ['comment ends', '*//*'], ['quotes', '"'], ['escaped quotes', '\\"'], ['backticks', '\\`'],
+    ['mixed quotes', '"\'`\\'], ['blank lines', ' \n'], ['line comments', '//\n'],
+  ])('answers at once for a longest script full of %s', (_, piece) => {
+    const fill = (start: string) => (start + piece.repeat(MAX_WORKFLOW_SCRIPT_CHARS)).slice(0, MAX_WORKFLOW_SCRIPT_CHARS);
+    const started = performance.now();
+    for (const start of ['', '/*', '"', '`', meta]) parseWorkflowScript(fill(start));
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });
 

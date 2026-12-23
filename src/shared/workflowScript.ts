@@ -133,141 +133,57 @@ class LiteralReader {
   }
 }
 
-type ScanProgress = { steps: number };
+/** Where the comment that starts at `start` ends. */
+function endOfComment(script: string, start: number): number | undefined {
+  const opening = script.slice(start, start + 2);
+  const closing = opening === '//' ? '\n' : opening === '/*' ? '*/' : undefined;
+  if (!closing) return undefined;
+  const end = script.indexOf(closing, start + 2);
+  return end < 0 ? script.length : end + closing.length;
+}
 
-const isRegexDot = (char: string | undefined): boolean => char !== undefined
-  && char !== '\n' && char !== '\r' && char !== '\u2028' && char !== '\u2029';
-
-/** Strings and comments blanked out, so word checks do not trip over text inside them. */
-export function scanWorkflowCode(script: string): { code: string; steps: number } {
-  const singleQuoteEnds = new Uint32Array(script.length + 2);
-  const doubleQuoteEnds = new Uint32Array(script.length + 2);
-  const templateEnds = new Uint32Array(script.length + 2);
-  const blockCommentEnds = new Uint32Array(script.length + 2);
-  const progress = { steps: 0 };
-  let nextBlockCommentEnd = 0;
-
-  for (let index = script.length - 1; index >= 0; index--) {
-    progress.steps++;
-    const char = script[index];
-    const next = script[index + 1];
-    singleQuoteEnds[index] = char === "'" ? index + 2
-      : char === '\n' ? 0
-        : char === '\\' ? (isRegexDot(next) ? singleQuoteEnds[index + 2] : 0)
-          : singleQuoteEnds[index + 1];
-    doubleQuoteEnds[index] = char === '"' ? index + 2
-      : char === '\n' ? 0
-        : char === '\\' ? (isRegexDot(next) ? doubleQuoteEnds[index + 2] : 0)
-          : doubleQuoteEnds[index + 1];
-    templateEnds[index] = char === '`' ? index + 2
-      : char === '\\' ? (next === undefined ? 0 : templateEnds[index + 2])
-        : templateEnds[index + 1];
-    if (char === '*' && next === '/') nextBlockCommentEnd = index + 2;
-    blockCommentEnds[index] = nextBlockCommentEnd;
+/** Where the string or template that starts at `start` ends. A quote without its partner starts none. */
+function endOfText(script: string, start: number): number | undefined {
+  const quote = script[start];
+  if (quote !== '"' && quote !== "'" && quote !== '`') return undefined;
+  for (let index = start + 1; index < script.length; index++) {
+    if (script[index] === quote) return index + 1;
+    if (script[index] === '\n' && quote !== '`') return undefined;
+    if (script[index] === '\\') index++;
   }
+  return undefined;
+}
 
-  const output = script.split('');
-  const blank = (start: number, end: number) => {
-    for (let index = start; index < end; index++) {
-      progress.steps++;
-      if (script[index] !== '\n') output[index] = ' ';
-    }
-  };
+/** Strings and comments blanked out, so word checks do not trip over text inside them. Reads every character once. */
+function codeOnly(script: string): string {
+  const parts: string[] = [];
+  let copied = 0;
   let index = 0;
   while (index < script.length) {
-    progress.steps++;
-    let end = 0;
-    if (script[index] === '/' && script[index + 1] === '*') {
-      end = blockCommentEnds[index + 2];
-    } else if (script[index] === '/' && script[index + 1] === '/') {
-      end = index + 2;
-      while (end < script.length && script[end] !== '\n') {
-        progress.steps++;
-        end++;
-      }
-    } else if (script[index] === "'") {
-      end = singleQuoteEnds[index + 1] - 1;
-    } else if (script[index] === '"') {
-      end = doubleQuoteEnds[index + 1] - 1;
-    } else if (script[index] === '`') {
-      end = templateEnds[index + 1] - 1;
+    const end = endOfComment(script, index) ?? endOfText(script, index);
+    if (end === undefined) {
+      index += script[index] === '\\' ? 2 : 1;
+      continue;
     }
-    if (end > index) {
-      blank(index, end);
-      index = end;
-    } else {
-      index++;
-    }
+    parts.push(script.slice(copied, index), script.slice(index, end).replace(/[^\n]/g, ' '));
+    index = end;
+    copied = end;
   }
-  return { code: output.join(''), steps: progress.steps };
+  return parts.join('') + script.slice(copied);
 }
 
-const isWhitespace = (char: string | undefined): boolean => char !== undefined && /\s/.test(char);
-
-function skipWhitespace(script: string, start: number, progress: ScanProgress): number {
-  let index = start;
-  while (isWhitespace(script[index])) {
-    progress.steps++;
-    index++;
+/** Where the literal after `export const meta =` starts. Only blanks and comments may stand before it. */
+function startOfMeta(script: string): number | undefined {
+  let index = 0;
+  for (;;) {
+    while (/\s/.test(script[index] ?? '')) index++;
+    const end = endOfComment(script, index);
+    if (end === undefined) break;
+    index = end;
   }
-  return index;
-}
-
-function scanWord(script: string, start: number, word: string, progress: ScanProgress): number | undefined {
-  for (let offset = 0; offset < word.length; offset++) {
-    progress.steps++;
-    if (script[start + offset] !== word[offset]) return undefined;
-  }
-  return start + word.length;
-}
-
-function scanMetaDeclaration(script: string, start: number, progress: ScanProgress): number | undefined {
-  let index = scanWord(script, start, 'export', progress);
-  if (index === undefined || !isWhitespace(script[index])) return undefined;
-  index = skipWhitespace(script, index, progress);
-  index = scanWord(script, index, 'const', progress);
-  if (index === undefined || !isWhitespace(script[index])) return undefined;
-  index = skipWhitespace(script, index, progress);
-  index = scanWord(script, index, 'meta', progress);
-  if (index === undefined) return undefined;
-  index = skipWhitespace(script, index, progress);
-  progress.steps++;
-  if (script[index] !== '=') return undefined;
-  return skipWhitespace(script, index + 1, progress);
-}
-
-export function scanWorkflowMetaStart(script: string): { end: number | undefined; steps: number } {
-  const reachable = new Uint8Array(script.length + 1);
-  reachable[0] = 1;
-  let blockContentStart = Number.POSITIVE_INFINITY;
-  let lineComment = false;
-  const progress = { steps: 0 };
-
-  for (let index = 0; index < script.length; index++) {
-    progress.steps++;
-    const outside = reachable[index] === 1;
-    if (outside && script[index] === 'e') {
-      const end = scanMetaDeclaration(script, index, progress);
-      if (end !== undefined) return { end, steps: progress.steps };
-    }
-    if (lineComment && script[index] === '\n') {
-      reachable[index + 1] = 1;
-      lineComment = false;
-    }
-    if (index >= blockContentStart && script[index] === '*' && script[index + 1] === '/') {
-      reachable[index + 2] = 1;
-    }
-    if (!outside) continue;
-    if (isWhitespace(script[index])) {
-      reachable[index + 1] = 1;
-    } else if (script[index] === '/' && script[index + 1] === '/') {
-      lineComment = true;
-    } else if (script[index] === '/' && script[index + 1] === '*') {
-      blockContentStart = Math.min(blockContentStart, index + 2);
-    }
-  }
-
-  return { end: undefined, steps: progress.steps };
+  const declaration = /export\s+const\s+meta\s*=\s*/y;
+  declaration.lastIndex = index;
+  return declaration.test(script) ? declaration.lastIndex : undefined;
 }
 
 export type ParsedWorkflow =
@@ -300,11 +216,11 @@ function readMeta(value: Literal): WorkflowMeta | string {
 export function parseWorkflowScript(script: unknown): ParsedWorkflow {
   if (typeof script !== 'string' || !script.trim()) return { ok: false, error: 'Give the workflow script.' };
   if (script.length > MAX_WORKFLOW_SCRIPT_CHARS) return { ok: false, error: `A workflow script may have at most ${MAX_WORKFLOW_SCRIPT_CHARS} characters.` };
-  const code = scanWorkflowCode(script).code;
+  const code = codeOnly(script);
   if (/(^|[^\w$.])import\s*\(/.test(code)) return { ok: false, error: 'import() is not available in workflows. Use agent(), tools and args instead.' };
-  if (/(^|\n)\s*import[\s{*'"]/.test(code)) return { ok: false, error: 'import is not available in workflows. Use agent(), tools and args instead.' };
+  if (/(^|\n)[^\S\n]*import[\s{*'"]/.test(code)) return { ok: false, error: 'import is not available in workflows. Use agent(), tools and args instead.' };
   if (/(^|[^\w$.])require\s*\(/.test(code)) return { ok: false, error: 'require() is not available in workflows.' };
-  const start = scanWorkflowMetaStart(script).end;
+  const start = startOfMeta(script);
   if (start === undefined) return { ok: false, error: 'A workflow script starts with `export const meta = { name, description, phases }`.' };
   let reader: LiteralReader;
   let value: Literal;
@@ -316,8 +232,6 @@ export function parseWorkflowScript(script: unknown): ParsedWorkflow {
   }
   const meta = readMeta(value);
   if (typeof meta === 'string') return { ok: false, error: meta };
-  if (/(^|\n)\s*export\s/.test(code.slice(reader.index))) return { ok: false, error: 'Only `meta` may be exported from a workflow script.' };
-  const literalEnd = reader.index;
-  const body = `const meta = ${script.slice(start, literalEnd)}${script.slice(literalEnd)}`;
-  return { ok: true, meta, body };
+  if (/(^|\n)[^\S\n]*export\s/.test(code.slice(reader.index))) return { ok: false, error: 'Only `meta` may be exported from a workflow script.' };
+  return { ok: true, meta, body: `const meta = ${script.slice(start)}` };
 }
