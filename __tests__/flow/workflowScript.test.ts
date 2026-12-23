@@ -2,13 +2,56 @@
  * Ultracode workflow scripts (#1706): `export const meta = {…}` is read as a
  * pure literal without running anything, and import is refused.
  */
+import { readFileSync } from 'node:fs';
 import { parseWorkflowScript } from '@/backend/execution/flow/ultracode/workflowScript';
+import { scanWorkflowMetaStart } from '@/shared/workflowScript';
 
 const ok = (script: string) => {
   const parsed = parseWorkflowScript(script);
   if (!parsed.ok) throw new Error(parsed.error);
   return parsed;
 };
+
+const legacyMetaStart = (script: string) => /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*export\s+const\s+meta\s*=\s*/.exec(script)?.[0].length;
+
+describe('script start', () => {
+  it('accepts and refuses the same generated and checked-in starts as the previous check', () => {
+    const trivia = ['', ' ', '\n', '\t', '\r\n', '// note\n', '// note\r\n', '/**/', '/* block */', '/* */ ignored */', '/* unclosed', 'word'];
+    const declarations = [
+      "export const meta = { name: 'x' };",
+      "export\tconst\nmeta\r\n=\t{ name: 'x' };",
+      "export const metadata = { name: 'x' };",
+    ];
+    const generated: string[] = [];
+    for (const first of trivia) {
+      for (const second of trivia) {
+        for (const third of trivia) {
+          for (const declaration of declarations) generated.push(first + second + third + declaration);
+        }
+      }
+    }
+
+    const workflowEngine = readFileSync('__tests__/flow/workflowEngine.test.ts', 'utf8');
+    const firstJourney = readFileSync('scripts/first-journey/ultracode-check.mjs', 'utf8');
+    const guide = readFileSync('docs/features/ultracode.md', 'utf8');
+    const checkedIn = [workflowEngine, firstJourney]
+      .flatMap((source) => [...source.matchAll(/`(export const meta = [^`]+)`/g)].map((match) => match[1]))
+      .concat([...guide.matchAll(/```js\r?\n(export const meta = [\s\S]*?)```/g)].map((match) => match[1]));
+    expect(checkedIn.length).toBeGreaterThan(10);
+
+    for (const script of [...generated, ...checkedIn]) {
+      expect(scanWorkflowMetaStart(script).end).toBe(legacyMetaStart(script));
+    }
+  });
+
+  it('takes a linear number of steps on a long hostile comment', () => {
+    const script = `/*${'*//*'.repeat(40_000)}x`;
+    const scan = scanWorkflowMetaStart(script);
+    expect(scan.end).toBeUndefined();
+    expect(scan.steps).toBeLessThanOrEqual(script.length * 3);
+    expect(parseWorkflowScript(script)).toMatchObject({ ok: false, error: expect.stringContaining('starts with') });
+  });
+});
 
 describe('meta', () => {
   it('reads name, description and phases from a pure literal', () => {

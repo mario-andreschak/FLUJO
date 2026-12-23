@@ -138,6 +138,76 @@ function codeOnly(script: string): string {
   return script.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|`(?:\\[\s\S]|[^\\`])*`|"(?:\\.|[^\\"\n])*"|'(?:\\.|[^\\'\n])*'/g, (match) => match.replace(/[^\n]/g, ' '));
 }
 
+type ScanProgress = { steps: number };
+
+const isWhitespace = (char: string | undefined): boolean => char !== undefined && /\s/.test(char);
+
+function skipWhitespace(script: string, start: number, progress: ScanProgress): number {
+  let index = start;
+  while (isWhitespace(script[index])) {
+    progress.steps++;
+    index++;
+  }
+  return index;
+}
+
+function scanWord(script: string, start: number, word: string, progress: ScanProgress): number | undefined {
+  for (let offset = 0; offset < word.length; offset++) {
+    progress.steps++;
+    if (script[start + offset] !== word[offset]) return undefined;
+  }
+  return start + word.length;
+}
+
+function scanMetaDeclaration(script: string, start: number, progress: ScanProgress): number | undefined {
+  let index = scanWord(script, start, 'export', progress);
+  if (index === undefined || !isWhitespace(script[index])) return undefined;
+  index = skipWhitespace(script, index, progress);
+  index = scanWord(script, index, 'const', progress);
+  if (index === undefined || !isWhitespace(script[index])) return undefined;
+  index = skipWhitespace(script, index, progress);
+  index = scanWord(script, index, 'meta', progress);
+  if (index === undefined) return undefined;
+  index = skipWhitespace(script, index, progress);
+  progress.steps++;
+  if (script[index] !== '=') return undefined;
+  return skipWhitespace(script, index + 1, progress);
+}
+
+export function scanWorkflowMetaStart(script: string): { end: number | undefined; steps: number } {
+  const reachable = new Uint8Array(script.length + 1);
+  reachable[0] = 1;
+  let blockContentStart = Number.POSITIVE_INFINITY;
+  let lineComment = false;
+  const progress = { steps: 0 };
+
+  for (let index = 0; index < script.length; index++) {
+    progress.steps++;
+    const outside = reachable[index] === 1;
+    if (outside && script[index] === 'e') {
+      const end = scanMetaDeclaration(script, index, progress);
+      if (end !== undefined) return { end, steps: progress.steps };
+    }
+    if (lineComment && script[index] === '\n') {
+      reachable[index + 1] = 1;
+      lineComment = false;
+    }
+    if (index >= blockContentStart && script[index] === '*' && script[index + 1] === '/') {
+      reachable[index + 2] = 1;
+    }
+    if (!outside) continue;
+    if (isWhitespace(script[index])) {
+      reachable[index + 1] = 1;
+    } else if (script[index] === '/' && script[index + 1] === '/') {
+      lineComment = true;
+    } else if (script[index] === '/' && script[index + 1] === '*') {
+      blockContentStart = Math.min(blockContentStart, index + 2);
+    }
+  }
+
+  return { end: undefined, steps: progress.steps };
+}
+
 export type ParsedWorkflow =
   | { ok: true; meta: WorkflowMeta; body: string }
   | { ok: false; error: string };
@@ -172,12 +242,12 @@ export function parseWorkflowScript(script: unknown): ParsedWorkflow {
   if (/(^|[^\w$.])import\s*\(/.test(code)) return { ok: false, error: 'import() is not available in workflows. Use agent(), tools and args instead.' };
   if (/(^|\n)\s*import[\s{*'"]/.test(code)) return { ok: false, error: 'import is not available in workflows. Use agent(), tools and args instead.' };
   if (/(^|[^\w$.])require\s*\(/.test(code)) return { ok: false, error: 'require() is not available in workflows.' };
-  const start = /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*export\s+const\s+meta\s*=\s*/.exec(script);
-  if (!start) return { ok: false, error: 'A workflow script starts with `export const meta = { name, description, phases }`.' };
+  const start = scanWorkflowMetaStart(script).end;
+  if (start === undefined) return { ok: false, error: 'A workflow script starts with `export const meta = { name, description, phases }`.' };
   let reader: LiteralReader;
   let value: Literal;
   try {
-    reader = new LiteralReader(script, start[0].length);
+    reader = new LiteralReader(script, start);
     value = reader.value();
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -186,6 +256,6 @@ export function parseWorkflowScript(script: unknown): ParsedWorkflow {
   if (typeof meta === 'string') return { ok: false, error: meta };
   if (/(^|\n)\s*export\s/.test(code.slice(reader.index))) return { ok: false, error: 'Only `meta` may be exported from a workflow script.' };
   const literalEnd = reader.index;
-  const body = `${script.slice(0, start.index)}const meta = ${script.slice(start[0].length, literalEnd)}${script.slice(literalEnd)}`;
+  const body = `const meta = ${script.slice(start, literalEnd)}${script.slice(literalEnd)}`;
   return { ok: true, meta, body };
 }
