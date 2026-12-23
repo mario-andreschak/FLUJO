@@ -262,21 +262,23 @@ const FlowsPage = () => {
     onResolve: handleResolveFlowDeepLink,
   });
   
+  /** Every way out of the editor goes through here: the builder asks about unsaved changes first. */
+  const leaveEditor: NavigationGuard = useCallback((navigate) => {
+    if (flowBuilderRef.current) {
+      flowBuilderRef.current.requestNavigation(navigate);
+    } else {
+      navigate();
+    }
+  }, []);
+
   // While the editor is open, app-wide navigation (the top menu) must run
   // through the builder's guard too — otherwise switching to Models/MCP/Chat
   // unmounts the editor and silently discards unsaved changes.
   useEffect(() => {
     if (!(isEditing && selectedFlow)) return;
-    const guard: NavigationGuard = (navigate) => {
-      if (flowBuilderRef.current) {
-        flowBuilderRef.current.requestNavigation(navigate);
-      } else {
-        navigate();
-      }
-    };
-    setNavigationGuard(guard);
-    return () => clearNavigationGuard(guard);
-  }, [isEditing, selectedFlow]);
+    setNavigationGuard(leaveEditor);
+    return () => clearNavigationGuard(leaveEditor);
+  }, [isEditing, selectedFlow, leaveEditor]);
 
   // Browser Back must respect the same guard as top-nav clicks (#374) —
   // otherwise pressing Back while the editor has unsaved changes silently
@@ -290,7 +292,7 @@ const FlowsPage = () => {
   // guard so unsaved changes get a Save/Discard dialog first.
   const handleBackToDashboard = useCallback(() => {
     log.debug('Returning to dashboard');
-    const leave = () => {
+    leaveEditor(() => {
       setBuilderEntryMode(undefined);
       // Leaving a generated draft without saving discards it — the root AND any
       // auto-generated subflow descendants (the dashboard only shows saved flows, so a
@@ -316,13 +318,8 @@ const FlowsPage = () => {
       } else {
         router.replace('/flows');
       }
-    };
-    if (flowBuilderRef.current) {
-      flowBuilderRef.current.requestNavigation(leave);
-    } else {
-      leave();
-    }
-  }, [draftFlow, draftDescendants, selectedFlow, showSnackbar, t, historyGuard, router]);
+    });
+  }, [draftFlow, draftDescendants, selectedFlow, showSnackbar, t, historyGuard, router, leaveEditor]);
   
   // Handle banner close
   const handleSnackbarClose = useCallback(() => {
@@ -866,7 +863,7 @@ const FlowsPage = () => {
                 <Button
                   size="small"
                   startIcon={<ArrowBackIcon />}
-                  onClick={() => router.push(returnTo)}
+                  onClick={() => leaveEditor(() => router.push(returnTo))}
                 >
                   {t('personas.behaviors.backToSetup')}
                 </Button>
