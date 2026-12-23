@@ -6,7 +6,7 @@
 // operator provides (test data, a job that failed, a stand-in model, a local
 // registry that offers the release under test) and checks what each step
 // promises. See "How CI follows this page" in the runbook.
-import { mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
