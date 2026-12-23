@@ -4,7 +4,7 @@ import { noteIncomingCall, onFleetActivity } from './activity';
 import { noteLinkProblem, noteLinkSeen, passOn } from './client';
 import { runFleetRpc } from './dispatch';
 import { FleetError, problemFrom } from './errors';
-import { subscribeFleetEvents } from './events';
+import { startFleetEvents, stopFleetEvents, subscribeFleetEvents } from './events';
 import { getThisMachine, thisMachineId } from './identity';
 import {
   ensureInboxKeeper, inboxWanted, postReplyChunks, runningInboxKeepers, stopInboxKeeper, streamReply, wasNeverDelivered,
@@ -137,6 +137,7 @@ function reconsiderSoon(): void {
 export async function startFleetRuntime(): Promise<void> {
   const state = shared();
   if (state.started) return;
+  await startFleetEvents();
   const join = await registerJoinInvite();
   if (join === 'registered') log.info('Fleet: waiting for the machine that created this one to link (its join code works until FLUJO_FLEET_JOIN_EXPIRES_AT, 30 minutes at most)');
   state.started = true;
@@ -170,5 +171,6 @@ export function stopFleetRuntime(): void {
   for (const machineId of runningInboxKeepers()) stopInboxKeeper(machineId);
   stopIntroductions();
   void stopReach().catch(error => log.warn('Could not stop what lets other FLUJOs reach this one', error));
+  void stopFleetEvents().catch(error => log.warn('Could not save Fleet activity while stopping', error));
   state.started = false;
 }

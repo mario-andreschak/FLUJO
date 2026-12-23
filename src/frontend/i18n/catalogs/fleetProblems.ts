@@ -91,6 +91,7 @@ export const fleetProblemMessageRows = {
   'fleet.activity.deleted': ['{name} was deleted', 'Se borró {name}', '{name} wurde gelöscht', '{name} a été supprimée', '{name} è stata eliminata', '{name} foi apagada', '{name} 已删除'],
   'fleet.activity.state': ['Update from {name}', 'Novedad de {name}', 'Neues von {name}', 'Nouvelles de {name}', 'Aggiornamento da {name}', 'Novidade de {name}', '{name} 有更新'],
   'fleet.activity.reachable': ['{name} can be reached again', '{name} vuelve a estar accesible', '{name} ist wieder erreichbar', '{name} est de nouveau joignable', '{name} è di nuovo raggiungibile', '{name} está acessível de novo', '{name} 又可以连接了'],
+  'fleet.activity.answersAgain': ['{name} answers again', '{name} vuelve a responder', '{name} antwortet wieder', '{name} répond de nouveau', '{name} risponde di nuovo', '{name} voltou a responder', '{name} 又有响应了'],
   'fleet.activity.building': ['A new machine is being built', 'Se está creando una máquina nueva', 'Ein neuer Rechner wird gebaut', 'Une nouvelle machine est en cours de création', 'Si sta creando una nuova macchina', 'Uma nova máquina está sendo criada', '正在创建一台新机器'],
   'fleet.activity.copy': ['Copying with {name}', 'Copia con {name}', 'Kopieren mit {name}', 'Copie avec {name}', 'Copia con {name}', 'Cópia com {name}', '与 {name} 之间的复制'],
   'fleet.activity.swarm': ['Team work on {name}', 'Trabajo en equipo en {name}', 'Teamarbeit auf {name}', 'Travail d’équipe sur {name}', 'Lavoro di squadra su {name}', 'Trabalho em equipe em {name}', '{name} 上的团队工作'],

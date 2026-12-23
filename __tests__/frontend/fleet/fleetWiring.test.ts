@@ -70,6 +70,8 @@ describe('the activity list', () => {
     expect(eventLine(linked, 'Travel laptop', es, 'es', label)).toBe(es('fleet.activity.linked', { name: 'Travel laptop' }));
     const step = event({ kind: 'machine.step', creationId: 'cr-1', step: 'boot', text: 'Waiting for FLUJO' });
     expect(eventLine(step, 'Modal helper', es, 'es', label)).toBe(label('boot'));
+    const answered = event({ kind: 'machine.reachable', machineId: IDS.laptop, recoveredFrom: 'slow', text: 'Travel laptop answers again' });
+    expect(eventLine(answered, 'Travel laptop', es, 'es', label)).toBe(es('fleet.activity.answersAgain', { name: 'Travel laptop' }));
   });
 
   it('says who named a machine and its new name in the person\'s language', () => {
