@@ -12,6 +12,7 @@ import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shar
 import type { FlowRunInput, FlowRunMessageInput, FlowRunResult } from './runFlowContract';
 import type { RunStateSource } from './runStateLoading';
 import { stampTurnClock } from './messageClock';
+import { giveToolCallsOwnIds } from './conversationLog';
 
 const log = createLogger('backend/execution/flow/runTurnAdmission');
 
@@ -37,8 +38,9 @@ export type TurnAdmission = {
  * Admits this request's messages: a new conversation resolves and pins its
  * flow, takes the caller's messages and saves its first snapshot; an existing
  * one replaces or extends its transcript and resets per-turn debugger state.
- * A keyed follow-up of a finished child starts a new turn at Start. Returns
- * the finished error result when no flow can be resolved.
+ * A keyed follow-up of a finished child starts a new turn at Start. Repeated
+ * tool-call ids get their own. Returns the finished error result when no flow
+ * can be resolved.
  */
 export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowRunResult | undefined> {
   const { sharedState, stateSource, input, data, effectiveConvId, storageKey, userTurn, flujodebug, admittedMessageIds, finalizeRun } = admission;
@@ -221,5 +223,6 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
     sharedState.isCancelled = false;
   }
 
+  giveToolCallsOwnIds(sharedState);
   return undefined;
 }

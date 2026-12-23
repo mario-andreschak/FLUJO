@@ -26,7 +26,6 @@ import {
 import { releaseRunOwnedWork } from '@/backend/execution/flow/runOwnedWork';
 import {
   reconcileConversationLog,
-  giveToolCallsOwnIds,
   repairDanglingToolCalls,
   appendRawForState,
   prepareConversationSequence,
@@ -282,7 +281,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
 
   await resolveRunFlowRevision(sharedState);
   ensureRunStarted();
-  giveToolCallsOwnIds(sharedState);
 
   // --- Bring the append-only conversation log in line with this turn's input ---
   // Bootstraps the log for brand-new/legacy conversations and records the diff

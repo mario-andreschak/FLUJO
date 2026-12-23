@@ -61,7 +61,7 @@ import { registerToolCall, releaseToolCall } from '../toolCancelRegistry';
 import { mayFollowRetryPlan, noteRetryPlanFollowed, planAutomaticRetry, waitForRetryWindow } from '../retryAfter';
 import { executeRunResourceTool, nativeRunResourceResult, READ_RESOURCE_TOOL_NAME } from './runResourceTools';
 import { withSubflowOutputConsumption } from '../subflowOutputBudget';
-import type { ModelStreamDelta, ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
+import type { ModelToolProgress, SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { extractAssistantMedia } from '@/backend/services/model/adapters/messageUtils';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -90,10 +90,9 @@ import { contextCompactionStatus } from '@/shared/types/contextCompaction';
 import { applyWireCompactionResult, probeCliSessionResume } from './wireCompaction';
 import { buildWireContext } from '../context/wireContext';
 import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecutors';
-import { createLiveModelProjection } from './liveModelProjection';
+import { createAttemptDeltas, createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
 import { materializeModelTurn } from './modelTurnResult';
-import { createReplyToolCallIds } from '../toolCallIds';
 import { prepareProviderWire } from './providerWire';
 import { refitWireAfterContextOverflow } from './contextOverflowRetry';
 import { createProviderAttemptRecorder, usageFromProviderResult } from './providerAttemptStatistics';
@@ -818,31 +817,9 @@ export class ModelHandler {
         // Same guard for streamed deltas and for virtual tools executed in-loop
         // by self-orchestrating adapters: a side effect (or user-visible text)
         // means the call must fail terminally instead of being replayed.
-        // Blank leading deltas are not an answer. Withhold them until visible
-        // content arrives so an empty/length response can retry without leaving
-        // a blank assistant draft. Bound this transient buffer; the final message
-        // still retains the provider's complete content.
-        let pendingWhitespace: ModelStreamDelta | undefined;
-        const replyToolCallIds = createReplyToolCallIds(canonicalSource);
-        const onModelDelta = opts?.onModelDelta
-          ? (received: ModelStreamDelta) => {
-              const delta = replyToolCallIds.delta(received);
-              if (!attemptProducedOutput && !delta.mediaPart && !delta.toolCallDelta
-                && !delta.contentDelta?.trim()) {
-                const prefix = pendingWhitespace?.messageId === delta.messageId
-                  ? pendingWhitespace.contentDelta ?? '' : '';
-                pendingWhitespace = { messageId: delta.messageId,
-                  contentDelta: (prefix + (delta.contentDelta ?? '')).slice(0, 8192) };
-                return;
-              }
-              attemptProducedOutput = true;
-              if (pendingWhitespace?.messageId === delta.messageId && pendingWhitespace.contentDelta) {
-                opts.onModelDelta!(pendingWhitespace);
-              }
-              pendingWhitespace = undefined;
-              opts.onModelDelta!(delta);
-            }
-          : undefined;
+        const { onModelDelta, finishedToolCalls } = createAttemptDeltas(canonicalSource, {
+          started: () => attemptProducedOutput, start: () => { attemptProducedOutput = true; },
+        }, opts?.onModelDelta);
         const onToolProgress = opts?.onToolProgress
           ? (progress: ModelToolProgress) => {
               // A live tool has started; retrying this provider attempt could
@@ -1290,7 +1267,7 @@ export class ModelHandler {
           // nothing.
           const hasToolCalls = !!choice.message?.tool_calls?.length;
           if (hasToolCalls && !transcript?.length && !providerMetadata) {
-            choice.message.tool_calls = replyToolCallIds.finished(choice.message.tool_calls!, liveMessageId);
+            choice.message.tool_calls = finishedToolCalls(choice.message.tool_calls!, liveMessageId);
           }
           const fallbackMedia = extractAssistantMedia(choice.message);
           const generatedMedia = media?.length ? media : fallbackMedia;
