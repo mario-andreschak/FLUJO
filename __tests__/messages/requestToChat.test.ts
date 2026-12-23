@@ -141,6 +141,8 @@ describe('translateMessagesRequest', () => {
       [{ model: 'model-Test', messages: [{ role: 'system', content: 'x' }] }, 'messages'],
       [{ model: 'model-Test', messages: [] }, 'messages'],
       [{ model: 'model-Test', messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'file', file_id: 'f' } }] }] }, 'messages[0].content[0]'],
+      [{ model: 'model-Test', messages: [{ role: 'user', content: [{ type: 'document', source: { type: 'base64', media_type: 'text/plain', data: '%%%' } }] }] },
+        'messages[0].content[0].source.data'],
     ];
     for (const [body, param] of cases) {
       let caught: unknown;
