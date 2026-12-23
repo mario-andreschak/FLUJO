@@ -2207,9 +2207,6 @@ export class MCPService {
 
   private async readResourceUncached(serverName: string, uri: string, source: ToolCallSource): Promise<MCPServiceResponse<MCPReadResourceResult>> {
     if (isProtectedExecutionServer(serverName)) return { success: false, error: 'execution_protocol_surface_forbidden' };
-    log.debug(
-      `readResource: Entering method for server ${serverName}, uri ${uri}`,
-    );
     const acquired = await this.acquireServerLease(serverName);
     if (!acquired.lease) return { success: false, error: acquired.error || 'Server not connected' };
     try {
