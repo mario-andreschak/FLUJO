@@ -1933,7 +1933,7 @@ describe('Persona execution authority', () => {
       }],
       debugPendingAction: { action: 'old-edge', nodeId: PROCESS, phase: 'after-model' },
       debugPauseRequested: true,
-      debugResumeAfterDetach: true,
+      resumesPausedRun: true,
       breakpoints: [PROCESS, 'tool:old_tool'],
       lastBreakNodeId: PROCESS,
       debugMode: true,

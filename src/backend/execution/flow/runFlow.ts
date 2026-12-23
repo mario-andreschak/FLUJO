@@ -220,7 +220,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     && (
       loadedState.status === 'awaiting_tool_approval'
       || loadedState.status === 'paused_debug'
-      || loadedState.debugResumeAfterDetach
+      || (loadedState.status === 'running' && loadedState.resumesPausedRun)
     )
   );
 
