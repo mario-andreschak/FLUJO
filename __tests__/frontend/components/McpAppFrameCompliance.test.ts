@@ -35,6 +35,7 @@ import {
   sanitizeGrantedCsp,
   sanitizeGrantedPermissions,
   validateModelContext,
+  withBrowserAppOrigin,
 } from '@/frontend/components/Chat/McpAppFrame';
 import { canFullscreenCanvas } from '@/frontend/components/Chat/DevCanvasDock';
 import {
@@ -171,6 +172,42 @@ describe('loopback CSP grant mirror', () => {
       resourceDomains: [],
       frameDomains: ['http://127.0.0.1:4300', 'http://127.0.0.1:4301', 'http://localhost:4302'],
       baseUriDomains: [],
+    });
+  });
+});
+
+describe('the address an App is given', () => {
+  const app = 'http://appkey.localhost:4201';
+  const message = {
+    html: `<script src="${app}/ide/x.js"></script>`,
+    result: { url: `${app}/ide/`, socket: 'ws://appkey.localhost:4201/stream', other: 'http://127.0.0.1:4201/', at: 7 },
+  };
+
+  it('is the one the viewing browser can open', () => {
+    expect(withBrowserAppOrigin(message, app, 'http://192.168.1.20:4201')).toEqual({
+      html: '<script src="http://192.168.1.20:4201/ide/x.js"></script>',
+      result: {
+        url: 'http://192.168.1.20:4201/ide/', socket: 'ws://192.168.1.20:4201/stream',
+        other: 'http://127.0.0.1:4201/', at: 7,
+      },
+    });
+    expect(withBrowserAppOrigin(message, app, 'https://apps.example.test').result).toMatchObject({
+      url: 'https://apps.example.test/ide/', socket: 'wss://apps.example.test/stream',
+    });
+  });
+
+  it('stays the same on the computer FLUJO runs on', () => {
+    expect(withBrowserAppOrigin(message, app, app)).toBe(message);
+    expect(withBrowserAppOrigin(undefined, app, 'http://192.168.1.20:4201')).toBeUndefined();
+  });
+
+  it('may be loaded over plain HTTP on the home network, unlike any other address there', () => {
+    expect(sanitizeGrantedCsp({
+      frameDomains: ['http://192.168.1.20:4201', 'http://192.168.1.99:4201'],
+      connectDomains: ['http://192.168.1.20:4201', 'ws://192.168.1.20:4201', 'ws://192.168.1.99:4201'],
+    }, true, false, 'http://192.168.1.20:4201')).toMatchObject({
+      frameDomains: ['http://192.168.1.20:4201'],
+      connectDomains: ['http://192.168.1.20:4201', 'ws://192.168.1.20:4201'],
     });
   });
 });

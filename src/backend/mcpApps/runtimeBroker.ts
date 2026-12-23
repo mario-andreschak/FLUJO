@@ -109,8 +109,18 @@ export interface RuntimeBrokerEnvironment {
   env: Record<string, string>;
 }
 
-export interface RuntimeBrokerHttpOptions {
+/** Which App a browser request belongs to. */
+export interface RuntimeRequestScope {
   originKey?: string;
+  /**
+   * The request arrived at the address all Apps share and names no App, as every
+   * link inside a sidecar's own pages does. Its path then has to belong to
+   * exactly one registered runtime.
+   */
+  sharedOrigin?: boolean;
+}
+
+export interface RuntimeBrokerHttpOptions extends RuntimeRequestScope {
   publicUrlForOriginKey(originKey: string): string | undefined;
 }
 
@@ -502,23 +512,26 @@ function routeMatches(route: McpAppRuntimeRoute, pathname: string): boolean {
   return route.match === 'prefix' && pathname.startsWith(`${route.path}/`);
 }
 
-function findRegistrationRoute(
-  originKey: string | undefined,
+function findRegistration(
+  scope: RuntimeRequestScope,
   pathname: string,
   kind: 'http' | 'websocket',
   method?: string,
-): { registration: RuntimeRegistration; route: McpAppRuntimeRoute } | undefined {
-  if (!originKey) return undefined;
-  const registration = state().registrations.get(originKey);
-  if (!registration) return undefined;
+): RuntimeRegistration | undefined {
   const normalizedMethod = method?.toUpperCase() ?? '';
-  const route = registration.routes.find(candidate =>
+  const serves = (registration: RuntimeRegistration) => registration.routes.some(candidate =>
     routeMatches(candidate, pathname)
     && (kind === 'websocket'
       ? candidate.websocket
       : candidate.httpMethods.has(normalizedMethod)),
   );
-  return route ? { registration, route } : undefined;
+  if (scope.originKey) {
+    const registration = state().registrations.get(scope.originKey);
+    return registration && serves(registration) ? registration : undefined;
+  }
+  if (!scope.sharedOrigin) return undefined;
+  const candidates = [...state().registrations.values()].filter(serves);
+  return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 const HOP_BY_HOP_HEADERS = new Set([
@@ -612,14 +625,9 @@ export function handleMcpAppRuntimeHttpRequest(
     return true;
   }
 
-  const match = findRegistrationRoute(
-    options.originKey,
-    requestUrl.pathname,
-    'http',
-    req.method,
-  );
-  if (!match) return false;
-  forwardHttp(req, res, match.registration);
+  const registration = findRegistration(options, requestUrl.pathname, 'http', req.method);
+  if (!registration) return false;
+  forwardHttp(req, res, registration);
   return true;
 }
 
@@ -643,16 +651,16 @@ export function handleMcpAppRuntimeUpgrade(
   req: http.IncomingMessage,
   socket: Duplex,
   head: Buffer,
-  originKey: string | undefined,
+  scope: RuntimeRequestScope,
 ): boolean {
   const requestUrl = new URL(req.url || '/', 'http://runtime.invalid');
-  const match = findRegistrationRoute(originKey, requestUrl.pathname, 'websocket');
-  if (!match) return false;
+  const registration = findRegistration(scope, requestUrl.pathname, 'websocket');
+  if (!registration) return false;
 
   // The server stays running while the App's socket is open, until either side closes it.
-  const release = holdRuntime(match.registration.serverName, 'mcp-app-socket', match.registration.workspace);
+  const release = holdRuntime(registration.serverName, 'mcp-app-socket', registration.workspace);
   socket.once('close', release);
-  const target = new URL(match.registration.targetOrigin);
+  const target = new URL(registration.targetOrigin);
   const upstream = http.request({
     protocol: target.protocol,
     hostname: target.hostname,
@@ -674,7 +682,7 @@ export function handleMcpAppRuntimeUpgrade(
     response.once('end', () => socket.end());
   });
   upstream.once('error', (error) => {
-    log.warn(`MCP App runtime WebSocket proxy failed for ${match.registration.serverName}`, error);
+    log.warn(`MCP App runtime WebSocket proxy failed for ${registration.serverName}`, error);
     socket.destroy();
   });
   socket.once('error', () => upstream.destroy());

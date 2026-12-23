@@ -321,9 +321,27 @@ export function normalizeStableAppMessage<T extends JSONRPCMessage>(message: T):
   } as T;
 }
 
+const webSocketOrigin = (origin: string) => origin.replace(/^http/, 'ws');
+
+/**
+ * An App's own server knows one lasting address, `<app>.localhost`, which only
+ * the computer FLUJO runs on can open. A phone or a hosted dashboard reaches the
+ * same server through its own sandbox address, so everything the App gets here
+ * names that one instead.
+ */
+export function withBrowserAppOrigin<T>(value: T, appOrigin: string, browserOrigin: string): T {
+  if (appOrigin === browserOrigin) return value;
+  const text = JSON.stringify(value);
+  if (!text?.includes(appOrigin.slice('http:'.length))) return value;
+  return JSON.parse(text
+    .replaceAll(appOrigin, browserOrigin)
+    .replaceAll(webSocketOrigin(appOrigin), webSocketOrigin(browserOrigin))) as T;
+}
+
 function createStablePostMessageTransport(
   eventTarget: Window,
   eventSource: MessageEventSource,
+  outgoing: (message: JSONRPCMessage) => JSONRPCMessage,
 ): Transport {
   const inner = new PostMessageTransport(eventTarget, eventSource);
   const wrapper: Transport = {
@@ -339,7 +357,7 @@ function createStablePostMessageTransport(
       await inner.start();
     },
     send: (message: JSONRPCMessage, options?: TransportSendOptions) => (
-      inner.send(message, options)
+      inner.send(outgoing(message), options)
     ),
     close: () => inner.close(),
     setProtocolVersion: (version: string) => inner.setProtocolVersion?.(version),
@@ -353,8 +371,9 @@ interface AppResource {
   csp?: McpUiResourceCsp;
   /**
    * The resource's declared CSP before sanitization. Kept so the grant can be
-   * re-derived once sandbox discovery reports the server-side allow-all escape
-   * hatch (a literal '*' is otherwise dropped by the strict mirror).
+   * re-derived once sandbox discovery reports this browser's sandbox address and
+   * the server-side allow-all escape hatch (a literal '*' is otherwise dropped
+   * by the strict mirror).
    */
   rawCsp?: McpUiResourceCsp;
   permissions?: McpUiResourcePermissions;
@@ -445,7 +464,7 @@ async function resolveSandboxBaseUrl(
   serverName: string,
   uri: string,
   conversationId?: string,
-): Promise<{ href: string; allowAll: boolean }> {
+): Promise<{ href: string; allowAll: boolean; appOrigin: string }> {
   const workspace = getSelectedWorkspace();
   const cacheKey = mcpAppSandboxCacheKey(workspace, serverName, uri, conversationId);
   if (!sandboxEndpointCache.has(cacheKey)) {
@@ -484,6 +503,7 @@ async function resolveSandboxBaseUrl(
   return {
     href: buildSandboxUrl(response, window.location),
     allowAll: response.allowAll === true,
+    appOrigin: `http://${response.originKey}.localhost:${response.port}`,
   };
 }
 
@@ -497,6 +517,7 @@ function sanitizeCspOrigins(
   schemes: Array<'https' | 'wss'>,
   allowLoopback = false,
   allowStar = false,
+  ownOrigin?: string,
 ): string[] {
   const isSecureOrigin = (value: string): boolean => {
     const match = /^(https|wss):\/\/(\*\.)?([^/:?#]+)(?::(\d{1,5}))?$/i.exec(value);
@@ -531,7 +552,9 @@ function sanitizeCspOrigins(
     const loopback = allowLoopback
       ? canonicalizeLoopbackCspOrigin(value, schemes.includes('wss') ? ['http', 'ws'] : ['http'])
       : undefined;
-    if (!loopback && !isSecureOrigin(value)) continue;
+    const own = ownOrigin !== undefined
+      && (value === ownOrigin || (schemes.includes('wss') && value === webSocketOrigin(ownOrigin)));
+    if (!loopback && !own && !isSecureOrigin(value)) continue;
     const normalized = loopback ?? value;
     const dedupeKey = normalized.toLowerCase();
     if (seen.has(dedupeKey)) continue;
@@ -574,12 +597,13 @@ export function sanitizeGrantedCsp(
   csp: McpUiResourceCsp,
   allowLoopback: boolean = allowLoopbackCspGrant(),
   allowStar = false,
+  ownOrigin?: string,
 ): McpUiResourceCsp {
   return {
-    connectDomains: sanitizeCspOrigins(csp.connectDomains, ['https', 'wss'], allowLoopback, allowStar),
-    resourceDomains: sanitizeCspOrigins(csp.resourceDomains, ['https'], allowLoopback, allowStar),
-    frameDomains: sanitizeCspOrigins(csp.frameDomains, ['https'], allowLoopback, allowStar),
-    baseUriDomains: sanitizeCspOrigins(csp.baseUriDomains, ['https'], allowLoopback, allowStar),
+    connectDomains: sanitizeCspOrigins(csp.connectDomains, ['https', 'wss'], allowLoopback, allowStar, ownOrigin),
+    resourceDomains: sanitizeCspOrigins(csp.resourceDomains, ['https'], allowLoopback, allowStar, ownOrigin),
+    frameDomains: sanitizeCspOrigins(csp.frameDomains, ['https'], allowLoopback, allowStar, ownOrigin),
+    baseUriDomains: sanitizeCspOrigins(csp.baseUriDomains, ['https'], allowLoopback, allowStar, ownOrigin),
   };
 }
 
@@ -1251,11 +1275,17 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
       // workspace-scoped browser origin. The View never selects its own origin.
       const sandboxBase = await resolveSandboxBaseUrl(serverName, uri, conversationId);
       if (!isCurrentMount() || !containerRef.current) return;
-      // Re-derive the grant once discovery reports the server-side allow-all
-      // escape hatch: a declared literal '*' may then survive sanitization,
-      // matching exactly what the sandbox enforcer will apply.
-      if (sandboxBase.allowAll && app.rawCsp) {
-        app.csp = sanitizeGrantedCsp(app.rawCsp, allowLoopbackCspGrant(), true);
+      const sandboxUrl = new URL(sandboxBase.href);
+      const forThisBrowser = <T,>(value: T): T => (
+        withBrowserAppOrigin(value, sandboxBase.appOrigin, sandboxUrl.origin)
+      );
+      // Re-derive the grant now that discovery reported this browser's sandbox
+      // address and the server-side allow-all escape hatch (a declared literal
+      // '*' may then survive), matching exactly what the sandbox enforcer applies.
+      if (app.rawCsp) {
+        app.csp = sanitizeGrantedCsp(
+          forThisBrowser(app.rawCsp), allowLoopbackCspGrant(), sandboxBase.allowAll, sandboxUrl.origin,
+        );
       }
 
       // 3. Create the OUTER (sandbox-proxy) iframe.
@@ -1286,7 +1316,6 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
       // 4. Wait for the proxy to signal readiness, then point it at the sandbox.
       // Pin both WindowProxy and origin: a redirect (or a misconfigured public
       // endpoint) must not be able to impersonate FLUJO's trusted relay.
-      const sandboxUrl = new URL(sandboxBase.href);
       if (app.csp) sandboxUrl.searchParams.set('csp', JSON.stringify(app.csp));
       const expectedSandboxOrigin = sandboxUrl.origin;
       let onProxyMessage: ((ev: MessageEvent) => void) | undefined;
@@ -1624,6 +1653,7 @@ const McpAppFrame: React.FC<McpAppFrameProps> = ({
       await bridge.connect(createStablePostMessageTransport(
         iframe.contentWindow!,
         iframe.contentWindow!,
+        forThisBrowser,
       ));
       if (!isActiveBridge()) return;
       await bridge.sendSandboxResourceReady({ html: app.html, csp: app.csp, permissions: app.permissions });

@@ -246,7 +246,7 @@ describe('MCP App sidecar runtime broker', () => {
       }
     });
     broker.on('upgrade', (req, socket, head) => {
-      if (!handleMcpAppRuntimeUpgrade(req, socket, head, appKeyFromHost(req.headers.host))) {
+      if (!handleMcpAppRuntimeUpgrade(req, socket, head, { originKey: appKeyFromHost(req.headers.host) })) {
         socket.destroy();
       }
     });
@@ -345,6 +345,123 @@ describe('MCP App sidecar runtime broker', () => {
     expect((await request({
       host: '127.0.0.1', port: brokerPort, path: `/ide/${IDE_TOKEN}/`, headers: { host },
     })).status).toBe(404);
+  });
+
+  describe('for a phone on the home network', () => {
+    const SANDBOX_STATE = Symbol.for('flujo.mcpApps.sandboxRuntimeState.v2');
+    const LAN_ENV = ['FLUJO_EXPOSURE_MODE', 'FLUJO_EXPOSURE_MODE_SOURCE', 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL',
+      'FLUJO_MCP_APP_SANDBOX_HOST', 'FLUJO_CONTAINER'] as const;
+    const previous = new Map(LAN_ENV.map(name => [name, process.env[name]]));
+    let sandbox: typeof import('@/backend/mcpApps/sandboxServer');
+    let port: number;
+
+    async function startSandbox(mode: 'network' | 'localhost') {
+      const probe = http.createServer();
+      port = await listen(probe);
+      await close(probe);
+      for (const name of LAN_ENV) delete process.env[name];
+      Object.assign(process.env, {
+        FLUJO_EXPOSURE_MODE: mode, FLUJO_MCP_APP_SANDBOX_HOST: '127.0.0.1', FLUJO_MCP_APP_SANDBOX_PORT: String(port),
+      });
+      delete (globalThis as Record<symbol, unknown>)[SANDBOX_STATE];
+      jest.isolateModules(() => { sandbox = require('@/backend/mcpApps/sandboxServer'); });
+      await sandbox.ensureSandboxForOriginKey('');
+    }
+
+    afterEach(async () => {
+      await sandbox.stopAllSandboxListeners();
+      delete (globalThis as Record<symbol, unknown>)[SANDBOX_STATE];
+      for (const [name, value] of previous) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+
+    async function registerSidecar(serverName: string, routePath: string) {
+      const token = issueMcpAppRuntimeBrokerEnvironment(serverName).env[MCP_APP_RUNTIME_REGISTER_TOKEN_ENV];
+      const target = http.createServer((req, res) => {
+        if (req.url === MCP_APP_RUNTIME_PROOF_PATH) {
+          res.setHeader(MCP_APP_RUNTIME_PROOF_HEADER, createHmac('sha256', token)
+            .update(`${PROOF_PREFIX}${String(req.headers[MCP_APP_RUNTIME_PROOF_CHALLENGE_HEADER])}`, 'utf8')
+            .digest('base64url'));
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+        res.end(serverName);
+      });
+      target.on('upgrade', (_req, socket) => {
+        socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+        socket.on('end', () => socket.end()).resume();
+      });
+      servers.push(target);
+      const targetPort = await listen(target);
+      const registration = await request({
+        host: '127.0.0.1', port, path: '/_flujo/runtime/register', method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+      }, {
+        version: 1,
+        resourceUri: `ui://${serverName}/app`,
+        targetOrigin: `http://127.0.0.1:${targetPort}`,
+        routes: [{ path: routePath, match: 'prefix', httpMethods: ['GET'], websocket: true }],
+      });
+      expect(registration.status).toBe(201);
+      return JSON.parse(registration.body) as { originKey: string; publicOrigin: string };
+    }
+
+    const page = (host: string, path: string) =>
+      request({ host: '127.0.0.1', port, path, headers: { host: `${host}:${port}` } });
+
+    it('reaches the pages and the live connection of the one App that owns the path', async () => {
+      await startSandbox('network');
+      const { originKey, publicOrigin } = await registerSidecar('editor', `/ide/${IDE_TOKEN}`);
+      await registerSidecar('viewer', `/ide/${'B'.repeat(32)}`);
+      expect(publicOrigin).toBe(`http://${originKey}.localhost:${port}`);
+
+      for (const [host, query] of [
+        ['192.168.1.20', ''], ['192.168.1.20', `?originKey=${originKey}`], [`${originKey}.localhost`, ''],
+      ]) {
+        const path = `/ide/${IDE_TOKEN}/${query}`;
+        expect(await page(host, path)).toMatchObject({ status: 200, body: 'editor' });
+        await expect(websocketHandshake(port, `${host}:${port}`, path)).resolves.toMatch(/^HTTP\/1\.1 101 /);
+      }
+      expect((await page('192.168.1.20', '/other')).status).toBe(404);
+    });
+
+    it('does not guess between two Apps with the same path', async () => {
+      await startSandbox('network');
+      const first = await registerSidecar('first', '/live');
+      await registerSidecar('second', '/live');
+      expect((await page('192.168.1.20', '/live')).status).toBe(404);
+      expect(await page('192.168.1.20', `/live?originKey=${first.originKey}`)).toMatchObject({ body: 'first' });
+    });
+
+    it('keeps one address per App in Localhost mode', async () => {
+      await startSandbox('localhost');
+      const { originKey } = await registerSidecar('editor', '/live');
+      expect((await page('localhost', '/live')).status).toBe(404);
+      expect((await page('localhost', `/live?originKey=${originKey}`)).status).toBe(404);
+      expect(await page(`${originKey}.localhost`, '/live')).toMatchObject({ body: 'editor' });
+    });
+
+    it('lets an App load from the plain-HTTP address the phone uses, and from no other', async () => {
+      await startSandbox('network');
+      const { originKey } = await registerSidecar('editor', '/live');
+      const { token } = (await sandbox.ensureSandboxForOriginKey(originKey))!;
+      const own = `192.168.1.20:${port}`;
+      const csp = JSON.stringify({
+        frameDomains: [`http://${own}`, 'http://192.168.1.99:4201'],
+        connectDomains: [`http://${own}`, `ws://${own}`, 'ws://192.168.1.99:4201'],
+      });
+      const { headers, body, status } = await page('192.168.1.20',
+        `/sandbox.html?originKey=${originKey}&token=${token}&csp=${encodeURIComponent(csp)}`);
+      expect(status).toBe(200);
+      const policy = String(headers['content-security-policy']);
+      expect(policy).toContain(`frame-src 'self' http://${own};`);
+      expect(policy).toContain(`connect-src http://${own} ws://${own};`);
+      expect(body).toContain(`frame-src http://${own};`);
+      expect(body).not.toContain('192.168.1.99');
+    });
   });
 
   it('rejects a target that cannot prove possession of the child capability', async () => {
