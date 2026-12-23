@@ -1,10 +1,13 @@
 /** @jest-environment jsdom */
-/** "Follow-up" hands every participant of the finished meeting to the wizard, wherever it runs. */
-import { fireEvent, render, screen } from '@testing-library/react';
+/** The Meetings page: which meeting it opens with, and "Follow-up", which hands every participant to the wizard. */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import MeetingsManager from '@/frontend/components/Meetings';
+import { personaMeetingPath } from '@/frontend/components/Meetings/meetingLaunchIntent';
 import { DEFAULT_MEETING_POLICY, type CreateMeetingInput, type MeetingRecord } from '@/shared/types/meeting';
 
+const mockSearch = jest.fn(() => window.location.search);
+jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(mockSearch()) }));
 const mockGet = jest.fn();
 jest.mock('@/frontend/services/meetings', () => ({ meetingsService: { list: async () => [], get: (id: string) => mockGet(id) } }));
 jest.mock('@/frontend/components/Meetings/MeetingView', () => ({
@@ -14,6 +17,32 @@ const mockWizard = jest.fn();
 jest.mock('@/frontend/components/Meetings/MeetingWizard', () => ({
   __esModule: true, default: (props: { open: boolean; initialInput: CreateMeetingInput | null }) => { mockWizard(props); return null; },
 }));
+
+beforeEach(() => {
+  mockGet.mockReset();
+  mockWizard.mockReset();
+  mockSearch.mockReset().mockImplementation(() => window.location.search);
+});
+
+describe('reached by a click in the app, while the window still has the address of the last page', () => {
+  // Next writes the new address only after the first render of the new page (HistoryUpdater in its app-router.js).
+  beforeEach(() => { window.history.replaceState(null, '', '/chat?conversation=c-1'); });
+
+  it('opens the meeting of the link', async () => {
+    mockSearch.mockReturnValue('?meeting=m-1');
+    mockGet.mockReturnValue(new Promise(() => undefined));
+    render(<MeetingsManager />);
+    await waitFor(() => expect(mockGet).toHaveBeenCalledWith('m-1'));
+  });
+
+  it('opens the wizard for the Persona of the link', () => {
+    mockSearch.mockReturnValue(personaMeetingPath({ id: 'persona_1', name: 'Ada' }).split('?')[1]);
+    render(<MeetingsManager />);
+    const { open, initialInput } = mockWizard.mock.lastCall![0];
+    expect(open).toBe(true);
+    expect(initialInput.participants[0]).toEqual(expect.objectContaining({ personaId: 'persona_1' }));
+  });
+});
 
 it('keeps the model, Fleet and A2A participants in a follow-up meeting', async () => {
   const fleet = { machineId: 'm_fly', machineName: 'Fly.io 1', target: 'flow-Coder', targetKind: 'agent' as const };

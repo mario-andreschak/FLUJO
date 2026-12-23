@@ -21,7 +21,9 @@ something else for longer, such as shortening its history, they arrive with the 
 round or when the second opinion is next opened.
 
 Each second opinion has its own card with the question you asked, or the time when you
-asked none. It shows for every guest of the newest round:
+asked none. The newest five, and any that still runs, stand above the message box, the
+newest first. The newest and the running ones are open; the arrow on a card opens and
+closes it. A card shows for every guest of the newest round:
 
 | What happened | What the card shows |
 |---|---|

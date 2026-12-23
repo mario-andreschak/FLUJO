@@ -278,6 +278,61 @@ describe('reads that take their time', () => {
   });
 });
 
+describe('several second opinions in one chat', () => {
+  const at = (id: string, hour: number, over: Partial<MeetingRecord> = {}) => meeting({
+    id, createdAt: Date.UTC(2026, 11, 22, hour), origin: { conversationId: 'chat-1', ask: `Question ${id}?` }, ...over,
+  });
+  const serveAll = (items: MeetingRecord[]) => {
+    mockMeetings.listForConversation.mockResolvedValue(items);
+    mockMeetings.get.mockImplementation(async (id: string) => ({ meeting: items.find((item) => item.id === id), events: [round(1), spoke('g1', `Answer to ${id}.`)] }));
+  };
+  const cards = () => screen.getAllByRole('region', { name: /^Second opinion/ });
+  const open = () => cards().filter((item) => within(item).queryByRole('button', { name: 'Hide the answers' })).map((item) => item.dataset.consultMeeting);
+  const chat = (refreshKey: string) => <ChatConsultCard conversationId="chat-1" refreshKey={refreshKey} />;
+
+  it('stand newest first and show the newest five, in whatever order they were saved last', async () => {
+    serveAll([at('c3', 3), at('c1', 1), at('c6', 6), at('c2', 2), at('c5', 5), at('c4', 4)]);
+    show();
+    await screen.findAllByRole('region', { name: /^Second opinion/ });
+    expect(cards().map((item) => item.dataset.consultMeeting)).toEqual(['c6', 'c5', 'c4', 'c3', 'c2']);
+  });
+
+  it('keep an older one that still runs, beside the newest five', async () => {
+    serveAll([at('c7', 7), at('c6', 6), at('c5', 5), at('c4', 4), at('c3', 3), at('c2', 2), at('c1', 1, { status: 'running' })]);
+    show();
+    await screen.findAllByRole('region', { name: /^Second opinion/ });
+    expect(cards().map((item) => item.dataset.consultMeeting)).toEqual(['c7', 'c6', 'c5', 'c4', 'c3', 'c1']);
+    expect(within(cards()[5]).getByRole('button', { name: 'Stop' })).toBeEnabled();
+  });
+
+  it('start closed, except the newest and one that still runs', async () => {
+    serveAll([at('c4', 4), at('c3', 3), at('c2', 2, { status: 'running' }), at('c1', 1)]);
+    show();
+    await screen.findAllByRole('region', { name: /^Second opinion/ });
+    expect(open()).toEqual(['c4', 'c2']);
+    const old = within(cards()[3]);
+    expect(old.getByRole('status')).toHaveTextContent('Round 1');
+    fireEvent.click(old.getByRole('button', { name: 'Show the answers' }));
+    expect(open()).toEqual(['c4', 'c2', 'c1']);
+  });
+
+  it('do not close by themselves when their round ends or a newer one is asked', async () => {
+    const view = render(chat('1'));
+    serveAll([at('c2', 2), at('c1', 1, { status: 'running' })]);
+    view.rerender(chat('2'));
+    await waitFor(() => expect(open()).toEqual(['c2', 'c1']));
+    serveAll([at('c2', 2), at('c1', 1)]);
+    view.rerender(chat('3'));
+    await waitFor(() => expect(within(cards()[1]).getByRole('status')).toHaveTextContent('Round 1'));
+    expect(open()).toEqual(['c2', 'c1']);
+    fireEvent.click(within(cards()[1]).getByRole('button', { name: 'Hide the answers' }));
+    serveAll([at('c3', 3), at('c2', 2), at('c1', 1)]);
+    view.rerender(chat('4'));
+    await waitFor(() => expect(cards()).toHaveLength(3));
+    expect(open()).toEqual(['c3', 'c2']);
+  });
+});
+
 it('names each second opinion after its question, shortened when long, or after the time when it had none', async () => {
   const asked = (id: string, ask?: string) => meeting({ id, origin: { conversationId: 'chat-1', ...(ask ? { ask } : {}) } });
   const items = [asked('c1', 'Is this safe?'), asked('c2', `Why ${'so '.repeat(200)}long?`), asked('c3')];

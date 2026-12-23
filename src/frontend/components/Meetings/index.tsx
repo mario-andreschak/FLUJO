@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Alert,
   Box,
@@ -39,11 +40,6 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Meetings');
 
-function initialMeetingId(): string | null {
-  if (typeof window === 'undefined') return null;
-  return new URL(window.location.href).searchParams.get('meeting');
-}
-
 function mergeEvents(current: MeetingEvent[], incoming: MeetingEvent[]): MeetingEvent[] {
   const byId = new Map(current.map((event) => [event.eventId, event]));
   for (const event of incoming) byId.set(event.eventId, event);
@@ -51,17 +47,24 @@ function mergeEvents(current: MeetingEvent[], incoming: MeetingEvent[]): Meeting
 }
 
 export default function MeetingsManager() {
+  return (
+    <Suspense fallback={null}>
+      <MeetingsPage />
+    </Suspense>
+  );
+}
+
+/** Reads its address from Next: after a click in the app, `window.location` still names the last page while this first renders. */
+function MeetingsPage() {
   const { t } = useI18n();
-  const [launchIntent] = useState<CreateMeetingInput | null>(() => (
-    typeof window === 'undefined'
-      ? null
-      : parseMeetingLaunchIntent(new URL(window.location.href).search)
-  ));
+  const searchParams = useSearchParams();
+  const linkedMeetingId = searchParams.get('meeting');
+  const [launchIntent] = useState<CreateMeetingInput | null>(() => parseMeetingLaunchIntent(searchParams.toString()));
   const [meetings, setMeetings] = useState<MeetingSummary[]>([]);
   const [listLoading, setListLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(initialMeetingId);
+  const [selectedId, setSelectedId] = useState<string | null>(linkedMeetingId);
   const [detail, setDetail] = useState<MeetingDetailResponse | null>(null);
-  const [detailLoading, setDetailLoading] = useState(Boolean(initialMeetingId()));
+  const [detailLoading, setDetailLoading] = useState(Boolean(linkedMeetingId));
   const [wizardOpen, setWizardOpen] = useState(Boolean(launchIntent));
   const [wizardSeed, setWizardSeed] = useState<CreateMeetingInput | null>(launchIntent);
   const [submitting, setSubmitting] = useState(false);
