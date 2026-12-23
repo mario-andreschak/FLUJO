@@ -8,7 +8,7 @@
  * out-of-order results, handoff exclusion, and orphan-result detection.
  */
 
-import { pairToolCallsWithResults } from '@/frontend/components/Chat/toolCallPairing';
+import { groupToolCallsByAnchor, pairToolCallsWithResults } from '@/frontend/components/Chat/toolCallPairing';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { HANDOFF_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 
@@ -146,6 +146,18 @@ describe('pairToolCallsWithResults', () => {
     // Consumed even while pending so the standalone bubble is suppressed the
     // instant the result streams in.
     expect(consumedToolCallIds.has('call_pending')).toBe(true);
+  });
+
+  it('shows every call its own answer when ids repeat in earlier chats or in the steps of a sub-flow', () => {
+    const asked = [0, 0, 1, 1].map(depth => assistantWithToolCalls([{ id: 'call_0', name: 'run' }], { depth }));
+    const [first, second, stepOne, stepTwo] = asked;
+    const answer = (content: string, depth: number) => ({ ...toolResult('call_0', content), depth }) as FlujoChatMessage;
+    const messages = [
+      first, answer('first', 0), second, stepOne, answer('step one', 1), stepTwo, answer('step two', 1), answer('second', 0),
+    ];
+    const shown = (pairs: Map<string, Array<{ result?: FlujoChatMessage }>>) => [...pairs.values()].flat().map(pair => pair.result?.content);
+    expect(shown(pairToolCallsWithResults(messages).pairsByMessageId)).toEqual(['first', 'second', 'step one', 'step two']);
+    expect(shown(groupToolCallsByAnchor(messages).pairsByAnchorId)).toEqual(['first', 'second', 'step one', 'step two']);
   });
 
   it('pairs results that appear out of order (result listed before the call)', () => {
