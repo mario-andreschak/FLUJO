@@ -20,5 +20,5 @@ Approval requests fail the A2A turn instead of leaving work parked to execute la
 Enforced by:
 - `__tests__/a2a/a2aTaskStore.test.ts`
 - `__tests__/a2a/a2aRoutes.test.ts`
-- `callerIdForA2ARequest` in `src/app/v1/a2a/route.ts`
+- `callerIdForA2ARequest` in `src/backend/services/a2a/access.ts`
 - `callerTaskId` in `src/backend/services/a2a/taskStore.ts`

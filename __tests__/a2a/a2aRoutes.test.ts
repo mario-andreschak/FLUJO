@@ -1232,7 +1232,7 @@ describe('A2A protocol server, peer registry, loopback relay, and Fleet A2A', ()
   });
 
   it('gives each signed-in person a distinct A2A caller identity', async () => {
-    const { callerIdForA2ARequest } = await import('@/app/v1/a2a/route');
+    const { callerIdForA2ARequest } = await import('@/backend/services/a2a/access');
     const { runWithAccountPrincipal } = await import('@/backend/services/accounts/context');
     const request = new NextRequest('http://localhost:4200/v1/a2a', { method: 'POST' });
     const first = runWithAccountPrincipal(

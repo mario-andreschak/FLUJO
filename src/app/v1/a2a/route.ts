@@ -1,11 +1,9 @@
-import { createHash } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { buildLocalAgentCard, handleA2AJsonRpc } from '@/backend/services/a2a';
-import { currentAccountPrincipal } from '@/backend/services/accounts/context';
+import { callerIdForA2ARequest } from '@/backend/services/a2a/access';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
-import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 export const dynamic = 'force-dynamic';
@@ -33,18 +31,6 @@ async function GET_handler(request: NextRequest) {
     const message = error instanceof Error ? error.message : 'A2A agent not found.';
     return NextResponse.json({ error: message }, { status: 404, headers: corsHeaders });
   }
-}
-
-export function callerIdForA2ARequest(request: NextRequest): string {
-  const fleetCaller = linkedMachineCaller();
-  if (fleetCaller) return `fleet:${fleetCaller}`;
-  const principal = currentAccountPrincipal();
-  if (principal) return `account:${principal.userId}`;
-  const authorization = request.headers.get('authorization')?.trim();
-  if (authorization) {
-    return `bearer:${createHash('sha256').update(authorization).digest('hex')}`;
-  }
-  return 'local-owner';
 }
 
 async function POST_handler(request: NextRequest) {
