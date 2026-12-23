@@ -2,14 +2,18 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { promises as fs, type BigIntStats } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { createLogger } from '@/utils/logger';
 import { PlainFileReadError, readPlainFile } from '@/utils/readPlainFile';
+import { fileErrorCode, isTransientFileError, replaceFileWithRetry } from '@/utils/transientFileRetry';
 import type { RuntimeProcessIdentity } from '../enduringAgents/runtimeLock';
+
+const log = createLogger('backend/services/snapshot/snapshotLock');
 
 export type SnapshotOperationKind = 'capture' | 'read' | 'revert' | 'cleanup' | 'migration';
 type ClosedOwnerField = 'shape' | 'dev' | 'ino' | 'mode' | 'uid' | 'gid' | 'nlink' | 'size';
 export type SnapshotLeaseFailure = `closed-owner:${ClosedOwnerField}`
   | 'candidate-directory' | 'authored-owner-bytes' | 'published-owner' | 'release-owner'
-  | 'retirement-owner' | 'retirement-directory' | 'retirement-record' | 'contended' | 'queued'
+  | 'retirement-owner' | 'contended' | 'queued'
   | 'owner-directory' | 'owner-schema' | 'owner-unavailable'
   | `owner-read:${PlainFileReadError['code']}` | `owner-read:${NonNullable<PlainFileReadError['detail']>}`;
 
@@ -35,6 +39,7 @@ declare global {
   var __flujoSnapshotOperationTails: Map<string, Promise<void>> | undefined;
   var __flujoSnapshotOperationContext: AsyncLocalStorage<SnapshotLeaseContext> | undefined;
   var __flujoSnapshotOperationActivity: Map<string, Map<SnapshotOperationKind, number>> | undefined;
+  var __flujoSnapshotReleasedOwners: Set<string> | undefined;
 }
 
 const tails = globalThis.__flujoSnapshotOperationTails
@@ -43,6 +48,8 @@ const context = globalThis.__flujoSnapshotOperationContext
   ?? (globalThis.__flujoSnapshotOperationContext = new AsyncLocalStorage());
 const activity = globalThis.__flujoSnapshotOperationActivity
   ?? (globalThis.__flujoSnapshotOperationActivity = new Map());
+const releasedOwners = globalThis.__flujoSnapshotReleasedOwners
+  ?? (globalThis.__flujoSnapshotReleasedOwners = new Set());
 
 export class SnapshotLeaseBusyError extends Error {
   readonly code = 'SNAPSHOT_STORE_BUSY';
@@ -126,51 +133,94 @@ async function withLeaseTransition<T>(root: string, task: (assertOwned: () => Pr
   });
 }
 
-async function retireOwner(root: string, observed: ObservedOwner, requireDead = false): Promise<boolean> {
+async function ownerIsGone(root: string, { owner, digest }: ObservedOwner): Promise<boolean> {
+  if (owner.ownerId && releasedOwners.has(owner.ownerId)) return true;
+  try {
+    const release = JSON.parse((await readPlainFile(path.join(lockDirectory(root), 'retire.json'), { maxBytes: 4096, ownerOnly: true })).toString('utf8'));
+    if (release?.targetDigest === digest) return true;
+  } catch { /* No release is recorded, so only the owner's process can tell. */ }
+  if (!owner.identity) return !processAlive(owner.pid);
+  const { isRuntimeProcessIdentityAlive } = await import('../enduringAgents/runtimeLock');
+  return !await isRuntimeProcessIdentityAlive(owner.identity);
+}
+
+function sameGeneration(first: ObservedOwner, second: ObservedOwner | undefined): boolean {
+  return first.digest === second?.digest && sameDirectory(first.directory, second.directory);
+}
+
+/** Tells other processes that this owner is done while its folder cannot be moved yet. */
+async function recordRelease(lock: string, targetDigest: string): Promise<void> {
+  const record = path.join(lock, 'retire.json');
+  try {
+    await fs.rm(record, { force: true });
+    await fs.writeFile(record, JSON.stringify({ targetDigest }), { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    log.debug('The release of the snapshot lock could not be recorded for other processes', { code: fileErrorCode(error) });
+  }
+}
+
+/** Whatever cannot be removed now, also from earlier runs, is tried again with the next retirement. Unknown files stay. */
+async function removeRetiredFolders(lock: string): Promise<void> {
+  const parent = path.dirname(lock);
+  const names = await fs.readdir(parent).catch(() => []);
+  for (const name of names.filter(candidate => candidate.startsWith(`${path.basename(lock)}.retired-`))) {
+    const retired = path.join(parent, name);
+    try {
+      await fs.rm(path.join(retired, 'owner.json'), { force: true });
+      await fs.rm(path.join(retired, 'retire.json'), { force: true });
+      await fs.rmdir(retired);
+    } catch (error) {
+      log.debug('A retired snapshot lock folder stays for now', { code: fileErrorCode(error) });
+    }
+  }
+}
+
+async function retireOwner(root: string, observed: ObservedOwner): Promise<boolean> {
   return withLeaseTransition(root, async assertOwned => {
-    const admitted = await readOwner(root);
-    if (!admitted || admitted.digest !== observed.digest || !sameDirectory(observed.directory, admitted.directory)) return false;
-    if (requireDead) {
-      const { isRuntimeProcessIdentityAlive } = await import('../enduringAgents/runtimeLock');
-      if (admitted.owner.identity ? await isRuntimeProcessIdentityAlive(admitted.owner.identity) : processAlive(admitted.owner.pid)) return false;
-    }
+    if (!sameGeneration(observed, await readOwner(root)) || !await ownerIsGone(root, observed)) return false;
     const lock = lockDirectory(root);
-    const retirementPath = path.join(lock, 'retire.json');
-    const nonce = randomUUID();
-    let handle;
-    await assertOwned();
-    try { handle = await fs.open(retirementPath, 'wx', 0o600); }
-    catch (error) {
-      if (['EEXIST', 'ENOENT'].includes((error as NodeJS.ErrnoException).code ?? '')) return false;
-      throw error;
-    }
-    try { await handle.writeFile(JSON.stringify({ nonce, targetDigest: observed.digest })); }
-    finally { await handle.close(); }
-    const current = await readOwner(root);
-    if (!current || current.digest !== observed.digest || !sameDirectory(observed.directory, current.directory)) {
-      // Do not unlink a pathname that may now belong to a successor.
-      return false;
-    }
-    // Only one retire.json can be installed in a published generation. The winner
-    // moves that complete directory away before a successor can publish. Competing
-    // reapers must re-read the owner after their exclusive claim, not reuse a PID.
-    const retired = `${lock}.retired-${nonce}`;
-    await assertOwned();
-    await fs.rename(lock, retired);
-    const moved = await fs.lstat(retired, { bigint: true });
-    if (!sameDirectory(observed.directory, moved)) throw new SnapshotLeaseBusyError('retirement-directory');
-    const ownerBytes = await readPlainFile(path.join(retired, 'owner.json'), { maxBytes: 4096, ownerOnly: true });
-    const retirement = JSON.parse((await readPlainFile(path.join(retired, 'retire.json'), { maxBytes: 4096, ownerOnly: true })).toString('utf8'));
-    if (createHash('sha256').update(ownerBytes).digest('hex') !== observed.digest || retirement.nonce !== nonce) {
-      throw new SnapshotLeaseBusyError('retirement-record');
-    }
-    // Never recursively delete a raced pathname or unexpected entries.
-    await assertOwned();
-    await fs.unlink(path.join(retired, 'owner.json'));
-    await fs.unlink(path.join(retired, 'retire.json'));
-    await fs.rmdir(retired);
+    await replaceFileWithRetry(lock, `${lock}.retired-${randomUUID()}`, {
+      label: 'snapshot-lock-retire',
+      beforeAttempt: async () => {
+        await assertOwned();
+        if (!sameGeneration(observed, await readOwner(root))) throw new SnapshotLeaseBusyError('retirement-owner');
+      },
+    });
+    if (observed.owner.ownerId) releasedOwners.delete(observed.owner.ownerId);
+    await removeRetiredFolders(lock);
     return true;
   });
+}
+
+/** Makes room when the last owner is done or its process has ended. While its folder is still blocked, the lock counts as taken. */
+async function retireGoneOwner(root: string): Promise<boolean> {
+  const previous = await readOwner(root);
+  if (!previous || !await ownerIsGone(root, previous)) return false;
+  try { return await retireOwner(root, previous); }
+  catch (error) {
+    if (error instanceof SnapshotLeaseBusyError || isTransientFileError(error)) return false;
+    throw error;
+  }
+}
+
+async function releaseOwner(root: string, admitted: ObservedOwner, ownerId: string): Promise<void> {
+  const current = await readOwner(root);
+  const directory = await fs.lstat(lockDirectory(root), { bigint: true }).catch(error => {
+    if (fileErrorCode(error) === 'ENOENT') return undefined;
+    return admitted.directory;
+  });
+  if (!directory || !sameDirectory(admitted.directory, directory) || (current && !sameGeneration(admitted, current))) {
+    throw new SnapshotLeaseBusyError('release-owner');
+  }
+  releasedOwners.add(ownerId);
+  try {
+    if (!await retireOwner(root, admitted)) throw new SnapshotLeaseBusyError('retirement-owner');
+  } catch (error) {
+    log.warn('The snapshot lock could not be removed yet; the next snapshot removes it', {
+      reason: error instanceof SnapshotLeaseBusyError ? error.detail : fileErrorCode(error),
+    });
+    await recordRelease(lockDirectory(root), admitted.digest);
+  }
 }
 
 async function acquireFilesystemLease(
@@ -179,10 +229,11 @@ async function acquireFilesystemLease(
 ): Promise<() => Promise<void>> {
   const lock = lockDirectory(root);
   await fs.mkdir(path.dirname(lock), { recursive: true });
-  const { getRuntimeProcessIdentity, isRuntimeProcessIdentityAlive } = await import('../enduringAgents/runtimeLock');
+  const { getRuntimeProcessIdentity } = await import('../enduringAgents/runtimeLock');
+  const ownerId = randomUUID();
   const owner: SnapshotLeaseOwner = {
     pid: process.pid, startedAt: new Date().toISOString(), operation,
-    ownerId: randomUUID(), identity: await getRuntimeProcessIdentity(),
+    ownerId, identity: await getRuntimeProcessIdentity(),
   };
   const ownerBytes = Buffer.from(JSON.stringify(owner), 'utf8');
   const ownerDigest = createHash('sha256').update(ownerBytes).digest('hex');
@@ -238,24 +289,15 @@ async function acquireFilesystemLease(
             const admitted = await readOwner(root, true);
             if (!admitted || admitted.owner.ownerId !== owner.ownerId || admitted.digest !== ownerDigest
                 || !sameDirectory(candidateDirectory, admitted.directory)) throw new SnapshotLeaseBusyError('published-owner');
-            return async () => {
-              const current = await readOwner(root);
-              if (!current || current.owner.ownerId !== owner.ownerId || current.digest !== admitted.digest
-                  || !sameDirectory(admitted.directory, current.directory)) throw new SnapshotLeaseBusyError('release-owner');
-              if (!await retireOwner(root, current)) throw new SnapshotLeaseBusyError('retirement-owner');
-            };
+            return () => releaseOwner(root, admitted, ownerId);
           });
           if (release) return release;
         } catch (error) {
+          if (published) releasedOwners.add(ownerId);
           if (published || !['EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
         }
       }
-      const previous = await readOwner(root);
-      if (previous && !(previous.owner.identity
-        ? await isRuntimeProcessIdentityAlive(previous.owner.identity)
-        : processAlive(previous.owner.pid))) {
-        if (await retireOwner(root, previous, true)) continue;
-      }
+      if (await retireGoneOwner(root)) continue;
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, 50);
         timer.unref?.();

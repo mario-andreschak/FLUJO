@@ -76,11 +76,74 @@ describe('snapshot lease publication and generation ownership', () => {
   it('retires a proven dead generation and preserves unknown extra files', async () => {
     await plantOwner({ pid: 99999999, identity: { pid: 99999999, processInstanceId: 'dead-fixture' } });
     await fs.writeFile(path.join(lock, 'unexpected'), 'preserve');
-    const task = jest.fn(async () => undefined);
-    await expect(withSnapshotStoreLease(root, 'read', task)).rejects.toMatchObject({ code: 'ENOTEMPTY' });
-    expect(task).not.toHaveBeenCalled();
+    await expect(withSnapshotStoreLease(root, 'read', async () => 'next')).resolves.toBe('next');
     const retained = (await fs.readdir(directory)).find(name => name.includes('.retired-'))!;
     expect(await fs.readFile(path.join(directory, retained, 'unexpected'), 'utf8')).toBe('preserve');
+  });
+
+  function refuseToMoveLock(refusals: number) {
+    const rename = fs.rename.bind(fs);
+    let refused = 0;
+    jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+      if (String(from) === lock && refused < refusals) {
+        refused += 1;
+        throw Object.assign(new Error('held by a virus scanner'), { code: 'EPERM' });
+      }
+      return rename(from, to);
+    });
+    return () => refused;
+  }
+
+  it('waits out a scanner that holds the lock folder when the work is done', async () => {
+    const refused = refuseToMoveLock(3);
+    await expect(withSnapshotStoreLease(root, 'capture', async () => 'saved')).resolves.toBe('saved');
+    expect(refused()).toBe(3);
+    expect(await fs.readdir(directory)).toEqual([]);
+  });
+
+  it('keeps a finished snapshot and frees the lock with the next one when the folder stays blocked', async () => {
+    refuseToMoveLock(Infinity);
+    await expect(withSnapshotStoreLease(root, 'capture', async () => 'saved')).resolves.toBe('saved');
+    expect((await fs.lstat(lock)).isDirectory()).toBe(true);
+    jest.restoreAllMocks();
+    await expect(withSnapshotStoreLease(root, 'read', async () => 'next')).resolves.toBe('next');
+    expect(await fs.readdir(directory)).toEqual([]);
+  });
+
+  it('lets another process take over a lock whose living owner could not remove it', async () => {
+    refuseToMoveLock(Infinity);
+    await withSnapshotStoreLease(root, 'capture', async () => undefined);
+    jest.restoreAllMocks();
+    globalThis.__flujoSnapshotReleasedOwners!.clear();
+    await expect(withSnapshotStoreLease(root, 'read', async () => 'next')).resolves.toBe('next');
+    expect(await fs.readdir(directory)).toEqual([]);
+  });
+
+  it('takes over the lock of a dead owner although an earlier attempt left its note', async () => {
+    await plantOwner({ pid: 99999999, identity: { pid: 99999999, processInstanceId: 'dead-fixture' } });
+    await fs.writeFile(path.join(lock, 'retire.json'), JSON.stringify({ nonce: randomUUID(), targetDigest: 'a'.repeat(64) }), { mode: 0o600 });
+    await expect(withSnapshotStoreLease(root, 'read', async () => 'next')).resolves.toBe('next');
+    expect(await fs.readdir(directory)).toEqual([]);
+  });
+
+  it('frees a lock it published but could not confirm', async () => {
+    const open = fs.open.bind(fs);
+    const unconfirmed = jest.spyOn(fs, 'open').mockImplementation(async (...args) => {
+      if (String(args[0]) === path.join(lock, 'owner.json')) throw Object.assign(new Error('disk trouble'), { code: 'EIO' });
+      return open(...args);
+    });
+    await expect(withSnapshotStoreLease(root, 'capture', async () => undefined)).rejects.toMatchObject({ code: 'SNAPSHOT_STORE_BUSY' });
+    unconfirmed.mockRestore();
+    await expect(withSnapshotStoreLease(root, 'read', async () => 'next')).resolves.toBe('next');
+    expect(await fs.readdir(directory)).toEqual([]);
+  });
+
+  it('removes a retired folder that stayed behind', async () => {
+    const leftover = `${lock}.retired-${randomUUID()}`;
+    await fs.mkdir(leftover);
+    await fs.writeFile(path.join(leftover, 'owner.json'), '{}');
+    await withSnapshotStoreLease(root, 'read', async () => undefined);
+    expect(await fs.readdir(directory)).toEqual([]);
   });
 
   it('allows nested leases without replacing the admitted generation', async () => {
