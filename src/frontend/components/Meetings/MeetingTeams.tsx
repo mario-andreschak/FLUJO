@@ -22,6 +22,8 @@ interface MeetingTeamsProps {
   meeting: Pick<MeetingRecord, 'id' | 'teamIds' | 'status' | 'lastEventSeq'>;
   /** The teams moved on: one started, changed its state or has its result. Messages inside a team do not count. */
   onProgress?: () => void;
+  /** A team the person has just started here: once it is drawn, it is brought into view. */
+  revealTeam?: string;
 }
 
 /** The Ultrateams working for one meeting or second opinion, with their result and pause, stop and open. */
@@ -29,11 +31,12 @@ export default function MeetingTeams(props: MeetingTeamsProps) {
   return <TeamsOfMeeting key={props.meeting.id} {...props} />;
 }
 
-function TeamsOfMeeting({ meeting, onProgress }: MeetingTeamsProps) {
+function TeamsOfMeeting({ meeting, onProgress, revealTeam }: MeetingTeamsProps) {
   const { t } = useI18n();
   const [teams, setTeams] = useState<UltrateamView[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const mark = useRef<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const attached = meeting.teamIds?.join('|') ?? '';
   const running = meeting.status === 'running';
   // Stop pauses the teams and continuing resumes them, so each start and end of the meeting is a reason to look again.
@@ -53,13 +56,20 @@ function TeamsOfMeeting({ meeting, onProgress }: MeetingTeamsProps) {
 
   useEffect(() => { if (attached) void readNow(); }, [attached, phase, readNow]);
 
+  const drawn = teams.some((team) => team.teamId === revealTeam);
+  useEffect(() => {
+    if (!drawn) return;
+    const cards = [...box.current?.querySelectorAll<HTMLElement>('[data-ultrateam]') ?? []];
+    cards.find((card) => card.dataset.ultrateam === revealTeam)?.scrollIntoView({ block: 'nearest' });
+  }, [drawn, revealTeam]);
+
   // The meeting runs again a moment before its teams do, so a paused team is followed for as long as the meeting runs.
   const busy = Boolean(attached) && (running || Boolean(problem) || teams.some((team) => team.status === 'working'));
   useInterval(() => { if (document.visibilityState === 'visible') readWhenIdle(); }, busy ? REFRESH_MS : null);
 
   if (!attached) return null;
   return (
-    <Box>
+    <Box ref={box}>
       {problem && <Alert severity="warning" sx={{ mb: 1 }}>{t('ultrateam.card.readFailed', { error: problem })}</Alert>}
       {teams.map((team) => (
         <TeamHeader key={team.teamId} team={team} onChanged={() => { void readNow(); }}>
@@ -76,7 +86,7 @@ interface CommissionTeamDialogProps {
   /** The goal the field starts with. */
   suggestedGoal: string;
   onClose: () => void;
-  onStarted: () => void;
+  onStarted: (teamId: string) => void;
 }
 
 export function CommissionTeamDialog({ open, onClose, ...form }: CommissionTeamDialogProps) {
@@ -102,12 +112,12 @@ function CommissionTeamForm({ meeting, suggestedGoal, busy, setBusy, onClose, on
     setBusy(true);
     setFailure(null);
     try {
-      await meetingsService.commissionTeam(meeting.id, {
+      const { teamId } = await meetingsService.commissionTeam(meeting.id, {
         goal: goal.trim(),
         title: t('meetings.team.defaultTitle', { title: meeting.title.slice(0, 50) }),
         members: [...SMALL_TEAM],
       });
-      onStarted();
+      onStarted(teamId);
       onClose();
     } catch (error) {
       setFailure(errorText(error));

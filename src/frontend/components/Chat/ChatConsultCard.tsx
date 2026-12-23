@@ -35,7 +35,7 @@ import { consultRound, type GuestOutcome } from './consultRound';
 import FleetRunNote from './FleetRunNote';
 
 const POLL_MS = 2_500;
-/** A chat shows its newest second opinions and every running one; the answers of older ones stay in the chat itself. */
+/** A chat shows its newest second opinions, every running one and any with unsent text; the answers of older ones stay in the chat itself. */
 const SHOWN_CONSULTS = 5;
 const QUESTION_CHARS = 120;
 /** What all cards together may take of the window, so the chat above and the message box below always stay in view. */
@@ -91,8 +91,10 @@ const SingleConsultCard: React.FC<{
   newest: boolean;
   /** Reads the new state; settles when that read has ended. */
   onChanged: () => Promise<void>;
+  /** Whether the follow-up field holds text that was not sent. */
+  onDraft: (unsent: boolean) => void;
   onProgress?: () => void;
-}> = ({ bundle, newest, onChanged, onProgress }) => {
+}> = ({ bundle, newest, onChanged, onDraft, onProgress }) => {
   const { t, formatDate } = useI18n();
   const onScreen = useOnScreen();
   const router = useRouter();
@@ -104,15 +106,18 @@ const SingleConsultCard: React.FC<{
   const [startedOpen, setStartedOpen] = useState(false);
   const [followUp, setFollowUp] = useState('');
   const [teamOpen, setTeamOpen] = useState(false);
+  const [startedTeam, setStartedTeam] = useState<string>();
+  const [opening, setOpening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
   const question = shortQuestion(meeting.origin?.ask ?? '')
     || t('chat.consult.noQuestion', { time: formatDate(meeting.createdAt, { dateStyle: 'medium', timeStyle: 'short' }) });
   const running = meeting.status === 'running';
-  // The newest and a running one open by themselves, and stay open when that ends: its answers have just arrived.
-  if (!startedOpen && (newest || running)) setStartedOpen(true);
-  const expanded = chosen ?? (startedOpen || newest || running);
+  // The newest, a running one and one with a team open by themselves, and stay open when that ends: the answers have just arrived.
+  const opensItself = newest || running || Boolean(meeting.teamIds?.length);
+  if (!startedOpen && opensItself) setStartedOpen(true);
+  const expanded = chosen ?? (startedOpen || opensItself);
   const round = consultRound(meeting, events);
   const count = Math.max(1, meeting.roundNumber);
   const status = (() => {
@@ -132,12 +137,16 @@ const SingleConsultCard: React.FC<{
     finally { setBusy(false); }
   };
 
+  const write = (text: string) => {
+    setFollowUp(text);
+    onDraft(Boolean(text.trim()));
+  };
   const nextRound = (event: React.FormEvent) => {
     event.preventDefault();
     if (running) return;
     void run(async () => {
       await meetingsService.resume(meeting.id, followUp.trim() || undefined);
-      setFollowUp('');
+      write('');
       await onChanged();
     });
   };
@@ -158,7 +167,7 @@ const SingleConsultCard: React.FC<{
       data-consult-meeting={meeting.id}
       sx={{ borderRadius: 3, px: 1.5, py: 1, mb: 1 }}
     >
-      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', position: 'sticky', top: 0, zIndex: 1, bgcolor: 'background.paper' }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', position: 'sticky', top: 0, zIndex: 2, bgcolor: 'background.paper' }}>
         <ForumOutlinedIcon fontSize="small" color="primary" aria-hidden />
         <Typography id={titleId} variant="subtitle2" sx={{ fontWeight: 700 }}>{t('chat.consult.cardTitle')}</Typography>
         <Box role="status" sx={{ display: 'inline-flex' }}><Chip size="small" color={status.color} label={status.label} /></Box>
@@ -172,24 +181,24 @@ const SingleConsultCard: React.FC<{
         {!running && (
           <Button size="small" variant="outlined" endIcon={<OpenInNewRoundedIcon fontSize="small" />} disabled={busy} onClick={promote}>{t('chat.consult.promote')}</Button>
         )}
-        <IconButton size="small" onClick={() => setChosen(!expanded)} aria-expanded={expanded} aria-controls={bodyId} aria-label={t(expanded ? 'chat.consult.hideAnswers' : 'chat.consult.showAnswers')}>
+        <IconButton size="small" onClick={() => { setChosen(!expanded); setStartedTeam(undefined); }} aria-expanded={expanded} aria-controls={bodyId} aria-label={t(expanded ? 'chat.consult.hideAnswers' : 'chat.consult.showAnswers')}>
           {expanded ? <ExpandLessRoundedIcon fontSize="small" /> : <ExpandMoreRoundedIcon fontSize="small" />}
         </IconButton>
       </Stack>
       <Typography id={questionId} variant="body2" color="text.secondary" sx={{ mt: 0.25, overflowWrap: 'anywhere' }}>{question}</Typography>
       {failure && <Alert severity="warning" sx={{ mt: 1 }} onClose={() => setFailure(null)}>{t('chat.remote.failed', { error: failure })}</Alert>}
 
-      <Collapse in={expanded} id={bodyId}>
+      <Collapse in={expanded} id={bodyId} onEnter={() => setOpening(true)} onEntered={() => setOpening(false)} onExit={() => setOpening(false)}>
         <Stack spacing={1} sx={{ mt: 1 }}>
           {meeting.error && <Alert severity="error">{meeting.error}</Alert>}
           {meeting.participants.map((guest) => (
             <GuestAnswer key={guest.id} guest={guest} outcome={round.outcomes.get(guest.id) ?? { kind: 'waiting' }} />
           ))}
-          <MeetingTeams meeting={meeting} onProgress={onProgress} />
+          <MeetingTeams meeting={meeting} onProgress={onProgress} revealTeam={opening ? undefined : startedTeam} />
         </Stack>
         {!running && (
           <Stack component="form" onSubmit={nextRound} direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mt: 1.25, alignItems: { sm: 'center' } }}>
-            <TextField size="small" fullWidth label={t('chat.consult.followUpPlaceholder')} value={followUp} onChange={(event) => setFollowUp(event.target.value)} disabled={busy} slotProps={{ htmlInput: { maxLength: 12_000 } }} />
+            <TextField size="small" fullWidth label={t('chat.consult.followUpPlaceholder')} value={followUp} onChange={(event) => write(event.target.value)} disabled={busy} slotProps={{ htmlInput: { maxLength: 12_000 } }} />
             <Button type="submit" size="small" variant="contained" endIcon={<SendRoundedIcon fontSize="small" />} disabled={busy} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}>{t('chat.consult.sendRound')}</Button>
           </Stack>
         )}
@@ -199,7 +208,11 @@ const SingleConsultCard: React.FC<{
         meeting={meeting}
         suggestedGoal={followUp.trim() || meeting.origin?.ask || meeting.title}
         onClose={() => setTeamOpen(false)}
-        onStarted={() => { void onChanged(); }}
+        onStarted={(teamId) => {
+          setChosen(true);
+          setStartedTeam(teamId);
+          void onChanged();
+        }}
       />
     </Paper>
   );
@@ -216,21 +229,26 @@ const ConsultsOfChat: React.FC<ChatConsultCardProps> = ({ conversationId, refres
   const [consults, setConsults] = useState<ConsultBundle[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const lastGood = useRef(new Map<string, ConsultBundle>());
+  const drafts = useRef(new Set<string>());
   const markRef = useRef<string | null>(null);
 
   const { readNow, readWhenIdle } = useFreshRead(
     async () => {
       const summaries = (await meetingsService.listForConversation(conversationId))
         .toSorted((left, right) => right.createdAt - left.createdAt)
-        .filter(({ status }, index) => index < SHOWN_CONSULTS || status === 'running');
+        .filter(({ id, status }, index) => index < SHOWN_CONSULTS || status === 'running' || drafts.current.has(id));
       const details = await Promise.allSettled(summaries.map((summary) => meetingsService.get(summary.id)));
       return summaries.map(({ id }, index) => ({ id, detail: details[index] }));
     },
     (reads) => {
-      const items = reads.flatMap(({ id, detail }) => {
+      const read = reads.flatMap(({ id, detail }) => {
         const bundle = detail.status === 'fulfilled' ? detail.value : lastGood.current.get(id);
         return bundle ? [{ meeting: bundle.meeting, events: bundle.events }] : [];
       });
+      // Text typed while this read was under way must not go with its card.
+      const typedMeanwhile = [...lastGood.current.values()]
+        .filter(({ meeting }) => drafts.current.has(meeting.id) && !reads.some(({ id }) => id === meeting.id));
+      const items = [...read, ...typedMeanwhile].toSorted((left, right) => right.meeting.createdAt - left.meeting.createdAt);
       lastGood.current = new Map(items.map((item) => [item.meeting.id, item]));
       setConsults(items);
       const failed = reads.map(({ detail }) => detail).find((detail) => detail.status === 'rejected');
@@ -252,7 +270,14 @@ const ConsultsOfChat: React.FC<ChatConsultCardProps> = ({ conversationId, refres
     <Box data-testid="chat-second-opinions" sx={{ px: { xs: 1, md: 2 }, maxHeight: CARDS_MAX_HEIGHT, overflowY: 'auto', overscrollBehavior: 'contain', scrollPaddingTop: { xs: 96, md: 56 } }}>
       {problem && <Alert severity="warning" sx={{ mb: 1 }}>{problem}</Alert>}
       {consults.map((bundle, index) => (
-        <SingleConsultCard key={bundle.meeting.id} bundle={bundle} newest={index === 0} onChanged={readNow} onProgress={onProgress} />
+        <SingleConsultCard
+          key={bundle.meeting.id}
+          bundle={bundle}
+          newest={index === 0}
+          onChanged={readNow}
+          onDraft={(unsent) => { drafts.current[unsent ? 'add' : 'delete'](bundle.meeting.id); }}
+          onProgress={onProgress}
+        />
       ))}
     </Box>
   );

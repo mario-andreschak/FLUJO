@@ -2,7 +2,7 @@
 /** The card of a team that works for a meeting follows the team, also after the meeting was stopped and continued. */
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import MeetingTeams from '@/frontend/components/Meetings/MeetingTeams';
+import MeetingTeams, { CommissionTeamDialog } from '@/frontend/components/Meetings/MeetingTeams';
 import type { MeetingRecord } from '@/shared/types/meeting';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 
@@ -10,7 +10,10 @@ jest.mock('@/frontend/components/Chat/ChatMarkdown', () => ({
   ChatMarkdownContent: ({ children }: { children: React.ReactNode }) => <p>{children}</p>,
 }));
 const mockListTeams = jest.fn();
-jest.mock('@/frontend/services/meetings', () => ({ meetingsService: { listTeams: (id: string) => mockListTeams(id) } }));
+const mockCommission = jest.fn();
+jest.mock('@/frontend/services/meetings', () => ({
+  meetingsService: { listTeams: (id: string) => mockListTeams(id), commissionTeam: (...args: unknown[]) => mockCommission(...args) },
+}));
 const mockActOnTeam = jest.fn();
 jest.mock('@/frontend/components/Ultrateam/api', () => ({
   ...jest.requireActual('@/frontend/components/Ultrateam/api'),
@@ -114,4 +117,24 @@ it('tells its owner about a new state or result, not about messages inside the t
   mockListTeams.mockResolvedValue([team({ status: 'finished', result: 'It is built.' })]);
   await wait(REFRESH_MS);
   expect(onProgress).toHaveBeenCalledTimes(1);
+});
+
+it('starts one team, however often the start is pressed while it is on its way, and stays open meanwhile', async () => {
+  let started!: (answer: { teamId: string }) => void;
+  mockCommission.mockReturnValue(new Promise((resolve) => { started = resolve; }));
+  const onClose = jest.fn();
+  const onStarted = jest.fn();
+  render(<CommissionTeamDialog open meeting={meeting({ title: 'Release day' })} suggestedGoal="Build it" onClose={onClose} onStarted={onStarted} />);
+  const form = screen.getByRole('textbox').closest('form')!;
+  fireEvent.submit(form);
+  fireEvent.submit(form);
+  fireEvent.click(screen.getByRole('button', { name: 'Commission Ultrateam' }));
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  await wait(0);
+  expect(mockCommission).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+  started({ teamId: 'team-9' });
+  await wait(0);
+  expect(onStarted.mock.calls).toEqual([['team-9']]);
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
