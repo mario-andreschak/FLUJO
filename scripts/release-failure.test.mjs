@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyFailure, classifyJob, describeFailure, readAttemptFailure, sameFailure } from './release-failure.mjs';
+import { classifyFailure, classifyJob, describeFailure, readAttemptFailure, rerunCanHelp, sameFailure } from './release-failure.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
 
@@ -20,6 +20,17 @@ test('a failure is only a missing machine when that is what every failed job say
   assert.equal(classifyFailure([lacked]).noMachine, true);
   assert.equal(classifyFailure([lacked, lost]).noMachine, false, 'a machine that went away had started the job');
   assert.equal(classifyFailure([]).noMachine, false);
+});
+
+test('a rerun can help only when every failed job met a passing glitch or never started', () => {
+  const lost = classifyJob({ name: 'build', notes: ['The runner has received a shutdown signal.'] });
+  const waited = classifyJob({ name: 'mac', notes: ['No hosted runner was available for this job'], unread: 'it never started, so it has none', started: false });
+  const unread = classifyJob({ name: 'lint', unread: 'HTTP 404' });
+  const red = classifyJob({ name: 'test', log: 'not ok 630 - a test' });
+  assert.equal(rerunCanHelp(classifyFailure([lost, waited])), true);
+  assert.equal(rerunCanHelp(classifyFailure([waited])), true, 'no FLUJO code ran in it');
+  for (const jobs of [[red], [lost, red], [waited, red], [unread], []]) assert.equal(rerunCanHelp(classifyFailure(jobs)), false);
+  assert.equal(rerunCanHelp(undefined), false);
 });
 
 test('an image upload the registry lost is a passing glitch; an upload it refuses is not', () => {

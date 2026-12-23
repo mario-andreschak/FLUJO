@@ -97,7 +97,7 @@ const tellingIn = (lines) => lines.map((text) => text.trim()).filter((text) => T
  * notes repeat errors of every step, so they count only for what no step can say: that GitHub lost the machine, and then
  * only while the step had not already failed by itself. `times` are the failed step's, from GitHub's jobs data.
  */
-export function classifyJob({ name, step = null, times = null, notes = [], log = '', unread = null }) {
+export function classifyJob({ name, step = null, times = null, notes = [], log = '', unread = null, started = true }) {
   const lines = timedLines(log);
   const own = linesOfStep(lines, times);
   const real = REAL_FAILURE.test([...own, ...(unread ? notes : [])].join('\n'));
@@ -107,7 +107,7 @@ export function classifyJob({ name, step = null, times = null, notes = [], log =
   const newNotes = notes.map((note) => note.trim()).filter((note) => !lines.some(({ text }) => isError(text) && text.includes(note.split('\n')[0])));
   const telling = [...new Set([...redLines(lines, own, glitch ? '' : words), ...newNotes])]
     .filter((text) => !ONLY_EXIT_CODE.test(text)).slice(0, MAX_TELLING).map((text) => text.slice(0, TELLING_LENGTH));
-  return { name, step, glitch: Boolean(glitch), telling, why: glitch?.[0] ?? null, unread: real || glitch ? null : unread };
+  return { name, step, glitch: Boolean(glitch), telling, why: glitch?.[0] ?? null, unread: real || glitch ? null : unread, ...(started ? {} : { started }) };
 }
 
 /**
@@ -121,6 +121,10 @@ export function classifyFailure(jobs) {
   const noMachine = glitch && jobs.every((job) => NO_MACHINE.test(job.why));
   return { glitch, undecided, noMachine, jobs, summary: describeFailure(jobs) };
 }
+
+/** Whether running the failed jobs again can help: each of them met a passing glitch, or never started and so ran no FLUJO code. */
+export const rerunCanHelp = (failure) => failure?.glitch === true
+  || (failure?.jobs?.length > 0 && failure.jobs.every((job) => job.glitch || job.started === false));
 
 /** One line per failed job, saying where it failed and what is red. */
 export function describeFailure(jobs) {
@@ -154,7 +158,8 @@ export async function readAttemptFailure({ run, repository, runId, attempt, jobs
     if (job.conclusion === 'cancelled' && !neverRan && !failedStep && !ranOutOfTime(job, notes)) continue;
     const step = failedStep ?? (job.steps ?? []).find((entry) => entry.conclusion === 'cancelled') ?? null;
     let log = '';
-    let unread = neverStarted(job) ? 'it never started, so it has none' : null;
+    const started = !neverStarted(job);
+    let unread = started ? null : 'it never started, so it has none';
     if (!neverRan) {
       try {
         log = await readJobLog({ run, repository, jobId: job.id, wait, now });
@@ -163,7 +168,7 @@ export async function readAttemptFailure({ run, repository, runId, attempt, jobs
         unread = reasonAndOutlook(error).replace(ADDRESS, '<address>');
       }
     }
-    failed.push({ job, found: classifyJob({ name: job.name, step: step?.name ?? null, times: step, notes, log, unread }) });
+    failed.push({ job, found: classifyJob({ name: job.name, step: step?.name ?? null, times: step, notes, log, unread, started }) });
   }
   const causes = failed.filter(({ job }) => !onlyReports(job));
   return classifyFailure((causes.length > 0 ? causes : failed).map(({ found }) => found));
