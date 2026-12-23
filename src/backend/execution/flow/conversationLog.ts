@@ -24,6 +24,7 @@ import { publishConversation, publishConversationBatch, flushConversationPublica
   fenceConversationPublication, conversationPublicationIsFenced, ConversationPublicationError } from './conversationPublication';
 import { withConversationLogWriter, withConversationPublicationIntent } from './conversationPublicationIO';
 import { traceSpan } from './turnTrace';
+import { withOwnToolCallIds } from './toolCallIds';
 
 const log = createLogger('backend/execution/flow/conversationLog');
 
@@ -718,6 +719,7 @@ function messageSignature(m: FlujoChatMessage): string {
     m.role,
     m.content,
     (m as { tool_calls?: unknown }).tool_calls ?? null,
+    (m as { tool_call_id?: string }).tool_call_id ?? null,
     m.disabled ?? false,
     m.processNodeId ?? null,
   ]);
@@ -772,6 +774,46 @@ export async function reconcileConversationLog(
 }
 
 /**
+ * An approval/debug pause intentionally persists an unanswered assistant
+ * tool-call turn. It is not crash damage: the parked state carries the exact
+ * calls/action that resume must process. Repairing it would insert fake
+ * "interrupted" results before Step/Continue and either duplicate execution
+ * or erase the approval boundary.
+ */
+function answersOpenToolCallsItself(state: SharedState): boolean {
+  return (state.status === 'paused_debug'
+      && (!!state.debugPendingAction || !!state.debugPendingToolCalls?.length))
+    || (state.status === 'awaiting_tool_approval' && !!state.pendingToolCalls?.length)
+    // A mixed tool batch keeps its handoff unanswered until all ordinary calls
+    // finish. runFlow resumes this persisted staged operation deterministically.
+    || !!state.handoffRequested
+    // A person decided on a Static node's wait. The node answers the call when it
+    // resumes, and a crash before that leaves this decision to be picked up.
+    || !!state.staticHold?.decision
+    // The same for a Human step: the node applies the saved answer when it resumes.
+    || !!state.humanTask?.decision;
+}
+
+/**
+ * Continue leaves the debugger before the run picks up its parked calls, so
+ * the run is already `running` then. Those calls are still waiting, not lost
+ * (#1649). A stopped run never runs them, so it answers them like any other.
+ */
+function parkedToolCallIds(state: SharedState): Set<string> {
+  return new Set(state.status === 'running' ? (state.debugPendingToolCalls ?? []).map((call) => call.id) : []);
+}
+
+/**
+ * Turn start: a saved chat or a history another app sent may repeat a tool-call
+ * id. Later calls get their own, so a call that lost its answer is found again.
+ * Open calls a paused run answers itself keep the ids it saved.
+ */
+export function giveToolCallsOwnIds(state: SharedState): void {
+  if (answersOpenToolCallsItself(state) || parkedToolCallIds(state).size > 0) return;
+  state.messages = withOwnToolCallIds(state.messages ?? []);
+}
+
+/**
  * Default synthetic result wording for a tool call that was emitted but never
  * answered because FLUJO died mid-tool (crash, dev-server restart, deploy).
  * Kept as one exported const so the run-start, load, cancel and resume paths
@@ -804,28 +846,8 @@ export function repairDanglingToolCalls(
   state: SharedState,
   content: string = INTERRUPTED_TOOL_RESULT_CONTENT,
 ): FlujoChatMessage[] {
-  // An approval/debug pause intentionally persists an unanswered assistant
-  // tool-call turn. It is not crash damage: the parked state carries the exact
-  // calls/action that resume must process. Repairing it here would insert fake
-  // "interrupted" results before Step/Continue and either duplicate execution
-  // or erase the approval boundary.
-  const intentionallyPending =
-    (state.status === 'paused_debug'
-      && (!!state.debugPendingAction || !!state.debugPendingToolCalls?.length))
-    || (state.status === 'awaiting_tool_approval' && !!state.pendingToolCalls?.length)
-    // A mixed tool batch keeps its handoff unanswered until all ordinary calls
-    // finish. runFlow resumes this persisted staged operation deterministically.
-    || !!state.handoffRequested
-    // A person decided on a Static node's wait. The node answers the call when it
-    // resumes, and a crash before that leaves this decision to be picked up.
-    || !!state.staticHold?.decision
-    // The same for a Human step: the node applies the saved answer when it resumes.
-    || !!state.humanTask?.decision;
-  if (intentionallyPending) return [];
-  // Continue leaves the debugger before the run picks up its parked calls, so
-  // the run is already `running` here. Those calls are still waiting, not lost
-  // (#1649). A stopped run never runs them, so it answers them like any other.
-  const parked = new Set(state.status === 'running' ? (state.debugPendingToolCalls ?? []).map((call) => call.id) : []);
+  if (answersOpenToolCallsItself(state)) return [];
+  const parked = parkedToolCallIds(state);
 
   const messages = state.messages ?? [];
   if (messages.length === 0) return [];

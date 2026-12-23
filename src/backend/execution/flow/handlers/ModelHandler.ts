@@ -93,6 +93,7 @@ import { buildSelfOrchestratedToolExecutors } from './selfOrchestratedToolExecut
 import { createLiveModelProjection } from './liveModelProjection';
 import { createModelSteering } from './modelSteering';
 import { materializeModelTurn } from './modelTurnResult';
+import { createReplyToolCallIds } from '../toolCallIds';
 import { prepareProviderWire } from './providerWire';
 import { refitWireAfterContextOverflow } from './contextOverflowRetry';
 import { createProviderAttemptRecorder, usageFromProviderResult } from './providerAttemptStatistics';
@@ -822,8 +823,10 @@ export class ModelHandler {
         // a blank assistant draft. Bound this transient buffer; the final message
         // still retains the provider's complete content.
         let pendingWhitespace: ModelStreamDelta | undefined;
+        const replyToolCallIds = createReplyToolCallIds(canonicalSource);
         const onModelDelta = opts?.onModelDelta
-          ? (delta: ModelStreamDelta) => {
+          ? (received: ModelStreamDelta) => {
+              const delta = replyToolCallIds.delta(received);
               if (!attemptProducedOutput && !delta.mediaPart && !delta.toolCallDelta
                 && !delta.contentDelta?.trim()) {
                 const prefix = pendingWhitespace?.messageId === delta.messageId
@@ -1286,6 +1289,9 @@ export class ModelHandler {
           // instead of a silent empty message keeps the flow from advancing on
           // nothing.
           const hasToolCalls = !!choice.message?.tool_calls?.length;
+          if (hasToolCalls && !transcript?.length && !providerMetadata) {
+            choice.message.tool_calls = replyToolCallIds.finished(choice.message.tool_calls!, liveMessageId);
+          }
           const fallbackMedia = extractAssistantMedia(choice.message);
           const generatedMedia = media?.length ? media : fallbackMedia;
           const hasGeneratedMedia = generatedMedia.length > 0;

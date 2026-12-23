@@ -50,7 +50,9 @@ jest.mock('@/backend/services/mcp', () => {
 });
 
 import { runFlow } from '@/backend/execution/flow/runFlow';
+import { INTERRUPTED_TOOL_RESULT_CONTENT, projectMessages, readConversationLog } from '@/backend/execution/flow/conversationLog';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
@@ -85,16 +87,20 @@ function leadFlow(id: string, chatProperties: Record<string, unknown> = {}): Flo
 
 type WireBody = {
   stream?: boolean;
-  messages?: Array<{ role: string; content: unknown }>;
+  messages?: Array<{ role: string; content: unknown; tool_call_id?: string; tool_calls?: Array<{ id: string }> }>;
   tools?: Array<{ function: { name: string } }>;
 };
 
 /** The model asks for these calls once, then answers in text. */
 let firstCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+/** Or: what the model asks for in each request, with the id its server gives the call; text where nothing is listed. */
+let replies: Array<(typeof firstCalls)[number] & { id: string } | undefined> = [];
 
 function answer(response: ServerResponse, body: WireBody, requestNumber: number) {
-  const toolCalls = requestNumber === 1 && firstCalls.length
-    ? firstCalls.map((call, index) => ({ id: `call_${index}`, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }))
+  const reply = replies[requestNumber - 1];
+  const asked = reply ? [reply] : requestNumber === 1 ? firstCalls.map((call, index) => ({ ...call, id: `call_${index}` })) : [];
+  const toolCalls = asked.length
+    ? asked.map(({ id, name, args }) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }))
     : undefined;
   const message = toolCalls
     ? { role: 'assistant', content: '', refusal: null, tool_calls: toolCalls }
@@ -138,6 +144,7 @@ afterAll(async () => {
 beforeEach(() => {
   requests.length = 0;
   firstCalls = [];
+  replies = [];
   FlowExecutor.clearFlowCache();
   callToolMock.mockReset().mockImplementation(async (_server: string, tool: string, args: Record<string, unknown>) =>
     ({ success: true, data: { content: [{ type: 'text', text: `${tool}: ${String(args.command ?? '')} done` }] } }));
@@ -227,4 +234,91 @@ describe('a self-hosted model in a run started by another app (#1802)', () => {
     expect(requests).toHaveLength(2);
     expect(result.status).toBe('completed');
   });
+});
+
+describe.each(['counts on', 'starts from zero in every reply'])('a model server whose tool call ids: %s', (numbering) => {
+  const key = numbering.replaceAll(' ', '-');
+  const sentId = (n: number) => numbering === 'counts on' ? `call_${n}` : 'call_0';
+  const run = (n: number) => ({ id: sentId(n), name: encodeToolName('bash', 'run'), args: { command: `probe-${n}` } });
+  const transfer = (n: number) => ({ id: sentId(n), name: 'handoff_to_writer', args: { prompt: 'Deliver the brief' } });
+  const turn = (conversationId: string, input: Partial<Parameters<typeof runFlow>[0]>) => settles(runFlow({
+    conversationId, flowId: conversationId, source: 'chat', mode: 'conversation', userTurn: true, ...input,
+  } as Parameters<typeof runFlow>[0]), 20_000);
+  const answersOf = (messages: NonNullable<WireBody['messages']>) =>
+    messages.flatMap(message => message.role === 'tool' ? [[message.tool_call_id, message.content]] : []);
+
+  function withWriter(id: string) {
+    const flow = leadFlow(id);
+    flow.nodes.push(node('writer', 'process', { boundModel: 'qwen-model', promptTemplate: 'Write.' }));
+    const [, finish, tools] = flow.edges;
+    flow.edges[1] = { ...finish, id: 'chat-writer', target: 'writer', targetHandle: 'process-top' };
+    flow.edges.push({ ...finish, id: 'writer-end', source: 'writer' }, { ...tools, id: 'writer-bash', source: 'writer' });
+  }
+
+  it('runs the call of every turn and gives the model each answer', async () => {
+    const id = `each-turn-${key}`;
+    leadFlow(id);
+    replies = [run(0), undefined, run(1)];
+    const first = await turn(id, { prompt: 'first' });
+    expect(first.status).toBe('completed');
+    const liveIds = new Set<string | undefined>();
+    const stopListening = executionEventBus.subscribe(id, (event) => {
+      if (event.type === 'model:delta' && event.toolCallDelta) liveIds.add(event.toolCallDelta.id);
+    });
+    const result = await turn(id, { messages: [...first.messages, { role: 'user', content: 'second' }] });
+    stopListening();
+    expect(result.status).toBe('completed');
+    expect(bashCalls().map(args => args.command)).toEqual(['probe-0', 'probe-1']);
+    expect(requests).toHaveLength(4);
+    expect(answersOf(requests[3].messages!)).toEqual([
+      ['call_0', expect.stringContaining('probe-0 done')], ['call_1', expect.stringContaining('probe-1 done')],
+    ]);
+    expect(liveIds).toEqual(new Set(['call_1']));
+  });
+
+  it('answers a hand-off that follows a tool call', async () => {
+    const id = `hand-off-after-${key}`;
+    withWriter(id);
+    replies = [run(0), transfer(1)];
+    const result = await turn(id, { prompt: 'delegate' });
+    expect(result.status).toBe('completed');
+    expect(answersOf(result.messages).map(([callId]) => callId)).toEqual(['call_0', 'call_1']);
+    expect(requests).toHaveLength(3);
+    expect(JSON.stringify(requests[2].messages)).toContain('Write.');
+  });
+
+  it('runs a tool call that follows a hand-off', async () => {
+    const id = `tool-after-${key}`;
+    withWriter(id);
+    replies = [transfer(0), run(1)];
+    const result = await turn(id, { prompt: 'delegate' });
+    expect(result.status).toBe('completed');
+    expect(bashCalls().map(args => args.command)).toEqual(['probe-1']);
+    expect(requests).toHaveLength(3);
+    expect(JSON.stringify(requests[2].messages)).toContain('probe-1 done');
+  });
+});
+
+it('answers a call an earlier FLUJO left open because another call had the same id, and keeps the ids apart from then on', async () => {
+  const conversationId = 'heals-repeated-ids';
+  leadFlow(conversationId);
+  const asked = (id: string, command: string) => ({ id, role: 'assistant', content: '', timestamp: 1,
+    tool_calls: [{ id: 'call_0', type: 'function', function: { name: encodeToolName('bash', 'run'), arguments: JSON.stringify({ command }) } }] });
+  const history = [
+    { id: 'u1', role: 'user', content: 'first', timestamp: 1 }, asked('a1', 'one'),
+    { id: 't1', role: 'tool', tool_call_id: 'call_0', content: 'one done', timestamp: 1 }, asked('a2', 'two'),
+  ];
+  const send = (text: string) => settles(runFlow({
+    conversationId, flowId: conversationId, source: 'chat', mode: 'conversation', userTurn: true,
+    messages: [...history, { id: text, role: 'user', content: text, timestamp: 2 }],
+  } as Parameters<typeof runFlow>[0]), 20_000);
+
+  expect((await send('go on')).status).toBe('completed');
+  const wire = requests[0].messages!;
+  expect(wire.flatMap(message => (message.tool_calls ?? []).map(call => call.id))).toEqual(['call_0', 'call_1']);
+  expect(wire.flatMap(message => message.role === 'tool' ? [[message.tool_call_id, message.content]] : [])).toEqual([
+    ['call_0', 'one done'], ['call_1', INTERRUPTED_TOOL_RESULT_CONTENT],
+  ]);
+  const logged = projectMessages((await readConversationLog(conversationId))!);
+  expect(logged.flatMap(message => (message.tool_calls ?? []).map(call => call.id))).toEqual(['call_0', 'call_1']);
 });
