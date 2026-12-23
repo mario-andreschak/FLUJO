@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
@@ -17,7 +18,7 @@ function fixture(t) {
     rmSync(root, { recursive: true, force: true });
   });
   const app = path.join(root, 'package');
-  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/node-runtime.mjs',
+  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/node-runtime.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
     'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs']) {
@@ -244,3 +245,27 @@ test('FLUJO stops cleanly when the desktop app is gone', async (t) => {
   assert.deepEqual(await closed, [0, null]);
   assert.match(output(), /SERVER_TOLD flujo:stop/);
 });
+
+test('a server that does not react to the end of FLUJO is ended with the tools it started',
+  { skip: process.platform === 'win32' && 'Windows ends the launcher itself at once.' }, async (t) => {
+    const f = fixture(t);
+    writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+      const deaf = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);";
+      const tool = require('node:child_process').spawn(process.execPath, ['-e', deaf], { detached: true, stdio: 'ignore' });
+      eval(deaf);
+      console.log('STARTED ' + process.pid + ' ' + tool.pid);
+    `);
+    const launcher = spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', '43552'], {
+      cwd: f.app, env: f.env, stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    let output = '';
+    launcher.stdout.on('data', (data) => { output += data; });
+    while (!output.includes('STARTED')) await once(launcher.stdout, 'data');
+    const started = /STARTED (\d+) (\d+)/.exec(output).slice(1).map(Number);
+    const runs = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
+    t.after(() => { for (const pid of started) if (runs(pid)) process.kill(pid, 'SIGKILL'); });
+    const ended = once(launcher, 'exit');
+    launcher.kill('SIGTERM');
+    assert.deepEqual(await ended, [null, 'SIGTERM']);
+    while (started.some(runs)) await delay(20);
+  });

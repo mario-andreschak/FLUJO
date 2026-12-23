@@ -33,6 +33,7 @@ import { createRequire } from 'node:module';
 import nextEnv from '@next/env';
 import { bootstrapDirectory, defaultDataDirectory, loadBootstrapEnvironment } from '../scripts/bootstrap-directory.mjs';
 import { launcherPort, nextFreePort } from './launcher-port.mjs';
+import { endProcessTree } from './process-tree.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -197,6 +198,11 @@ let requestedSignal;
 let forceKillTimer;
 let openerTimer;
 
+function endServer() {
+  endProcessTree(child.pid);
+  child.kill('SIGKILL');
+}
+
 function forwardShutdown(signal) {
   requestedSignal ??= signal;
   instance.cleanup();
@@ -207,11 +213,10 @@ function forwardShutdown(signal) {
   } catch {
     child.kill();
   }
-  // A packaged launcher must never leave `next start` orphaned. Give Next a
-  // conservative grace period for its own MCP cleanup, then force termination.
-  forceKillTimer ??= setTimeout(() => {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-  }, 10_000);
+  // A packaged launcher must never leave `next start` or its tool servers
+  // orphaned. Give Next a conservative grace period for its own MCP cleanup,
+  // then force termination.
+  forceKillTimer ??= setTimeout(endServer, 10_000);
   forceKillTimer.unref();
 }
 
@@ -226,7 +231,7 @@ function stopForDesktop() {
   instance.cleanup();
   if (child.exitCode !== null || child.signalCode !== null || forceKillTimer) return;
   if (child.connected) child.send({ type: 'flujo:stop' }, () => {});
-  forceKillTimer = setTimeout(() => child.kill('SIGKILL'), DESKTOP_STOP_GRACE_MS);
+  forceKillTimer = setTimeout(endServer, DESKTOP_STOP_GRACE_MS);
   forceKillTimer.unref();
 }
 
