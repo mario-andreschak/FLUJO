@@ -8,11 +8,11 @@
  * aborts further diagnostics after the first fatal syntax error — so the
  * second broken file stayed invisible even when someone did run it locally.
  *
- * This guard transpiles *every* file the Jest projects collect and reports all
+ * This guard parses *every* file the Jest projects collect and reports all
  * syntax errors at once, in a single fast suite, so a non-executing test file
  * can never hide behind another one's failure.
  *
- * It deliberately uses the TypeScript transpiler (no type-checking): the
+ * It deliberately uses only the TypeScript parser (no type-checking): the
  * question here is only "does this file parse", which is exactly what decides
  * whether Jest can execute it.
  */
@@ -43,27 +43,13 @@ async function walk(dir: string): Promise<string[]> {
 }
 
 function syntaxErrorsIn(source: string, fileName: string): string[] {
-  const transpiled = ts.transpileModule(source, {
-    fileName,
-    reportDiagnostics: true,
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-      jsx: ts.JsxEmit.Preserve,
-      esModuleInterop: true,
-      isolatedModules: true,
-    },
+  const kind = fileName.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  // The parser already keeps what it could not read; asking a program for the same list takes four times as long.
+  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.ES2022, false, kind) as ts.SourceFile & { parseDiagnostics: ts.Diagnostic[] };
+  return file.parseDiagnostics.map((diagnostic) => {
+    const { line, character } = file.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
+    return `${line + 1}:${character + 1} TS${diagnostic.code}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')}`;
   });
-  return (transpiled.diagnostics ?? [])
-    .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error)
-    .map((diagnostic) => {
-      const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ');
-      if (diagnostic.file && typeof diagnostic.start === 'number') {
-        const { line, character } = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start);
-        return `${line + 1}:${character + 1} TS${diagnostic.code}: ${message}`;
-      }
-      return `TS${diagnostic.code}: ${message}`;
-    });
 }
 
 describe('every collected test file parses', () => {
@@ -102,7 +88,7 @@ describe('every collected test file parses', () => {
       'const a = 1;\nconst a = 2;\n',
       path.join(TESTS_DIR, 'virtual', 'duplicate.test.ts'),
     );
-    // A duplicate declaration is a *semantic* error (ts2451): the transpiler
+    // A duplicate declaration is a *semantic* error (ts2451): the parser
     // cannot see it, which is why `npm run typecheck` remains part of CI.
     expect(duplicated).toEqual([]);
   });

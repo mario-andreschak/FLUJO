@@ -24,7 +24,7 @@ if (process.argv.slice(2).some(argument => !['--production', '--snapshot-v1'].in
 const packageJson = JSON.parse(await fs.readFile(path.join(application, 'package.json'), 'utf8'));
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-cloud-worker-smoke-'));
 const runtimeApplication = production ? application : path.join(root, 'application');
-const overlayLinks = ['public', 'mcp-servers', 'node_modules', 'scripts', 'bin', 'githubpages'];
+const overlayLinks = ['public', 'node_modules', 'scripts', 'bin', 'githubpages'];
 const workspace = 'cloud-smoke';
 const conversationId = 'cloud-smoke-conversation';
 const answer = 'cloud-worker-smoke-response';
@@ -181,9 +181,9 @@ try {
   // concurrently running user server, without copying dependencies or secrets.
   if (!production) {
     await fs.mkdir(runtimeApplication);
-    // Next's route discovery does not walk a junctioned src directory on Windows.
-    // Copy only repository source code; runtime workspaces and .env files are absent.
-    await fs.cp(path.join(application, 'src'), path.join(runtimeApplication, 'src'), { recursive: true });
+    // Next's route discovery does not walk a junctioned src directory on Windows, and a worker installs the tool
+    // servers only from real folders. Only repository code is copied; runtime workspaces and .env files are absent.
+    for (const name of ['src', 'mcp-servers']) await fs.cp(path.join(application, name), path.join(runtimeApplication, name), { recursive: true });
     for (const name of ['package.json', 'package-lock.json', 'next.config.mjs', 'tsconfig.json', 'tsconfig.build.json', 'next-env.d.ts',
       'postcss.config.mjs', 'postcss.config.js', 'tailwind.config.ts', 'tailwind.config.js']) {
       try { await fs.copyFile(path.join(application, name), path.join(runtimeApplication, name)); }
