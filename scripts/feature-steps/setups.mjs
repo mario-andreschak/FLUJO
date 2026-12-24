@@ -110,6 +110,18 @@ function improvingPlan({ messages = [], tools = [] }) {
   return answer(`${system.includes(POLITE) ? 'Here you are, please.' : 'Here.'} ${result ?? ''}`);
 }
 
+/** The checks share a FLUJO: a Persona goes away after its own check, so the next one finds a single "Open desk". */
+const deletePersona = (baseUrl, id) => api(baseUrl, `/v1/personas/${id}`, undefined, 'DELETE');
+
+async function withMia({ baseUrl, stub }) {
+  await connectStubModel({ baseUrl, stub });
+  const role = await api(baseUrl, '/v1/roles', { name: 'Reader', prompt: 'You read books aloud.' });
+  const { persona } = await api(baseUrl, '/v1/personas', {
+    name: 'Mia', mission: 'Reads books aloud.', roleVersionId: role.currentVersionId, idempotencyKey: `feature-steps-mia-${Date.now()}`,
+  });
+  return { personaId: persona.id, cleanup: () => deletePersona(baseUrl, persona.id) };
+}
+
 const WEATHER_PACKAGE = 'feature-check/weather';
 
 /** An agent with an app that needs a key, on the stand-in model. */
@@ -259,6 +271,22 @@ export const SETUPS = {
       return { cleanup: () => api(baseUrl, '/api/flow/live-output-helper', undefined, 'DELETE') };
     },
   },
+  'personas-memory-bring-back.json': {
+    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    before: withMia,
+  },
+  'personas-task-bring-back.json': {
+    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    before: withMia,
+  },
+  'personas-delete-bring-back.json': {
+    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    before: withMia,
+    async after({ baseUrl, prepared }) {
+      const { persona } = await api(baseUrl, `/v1/personas/${prepared.personaId}`);
+      expect(persona.name === 'Mia', 'Mia should be back after "Bring back".');
+    },
+  },
   'agents-delete-in-use.json': {
     provides: 'the stand-in model, an agent "Research", an agent "Coordinator" that asks "Research", '
       + 'a switched-on automation "Morning research" that runs it, and a Persona "Jim" made from a Role "Researcher"',
@@ -272,7 +300,7 @@ export const SETUPS = {
       });
       const role = await api(baseUrl, '/v1/roles', { name: 'Researcher', prompt: 'You research topics carefully and report back.' });
       const { persona } = await api(baseUrl, '/v1/personas', { name: 'Jim', roleVersionId: role.currentVersionId, idempotencyKey: 'feature-steps-jim' });
-      return { executionId: execution.id, personaId: persona.id };
+      return { executionId: execution.id, personaId: persona.id, cleanup: () => deletePersona(baseUrl, persona.id) };
     },
     async after({ baseUrl, prepared }) {
       expect(await flowById(baseUrl, 'research'), 'The agent "Research" did not come back after "Restore".');

@@ -1,10 +1,10 @@
-import PersonasDesk from '@/frontend/components/Personas';
+import AgentWithMemory from '@/frontend/components/AgentWithMemory';
 
-export default async function PersonaDetailPage({
+export default async function AgentWithMemoryPage({
   params,
 }: {
   params: Promise<{ personaId: string }>;
 }) {
   const { personaId } = await params;
-  return <PersonasDesk initialPersonaId={personaId} />;
+  return <AgentWithMemory key={personaId} agentId={personaId} />;
 }

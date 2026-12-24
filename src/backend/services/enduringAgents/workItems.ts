@@ -20,6 +20,7 @@ import {
   type PersonaWorkItemStatus,
   type UpdatePersonaWorkItemInput,
 } from '@/shared/types/enduringAgent';
+import { putInTrash, type TrashEntry } from '@/backend/services/trash';
 import { getCurrentWorkspace } from '@/utils/workspace';
 
 import { isTaskInterrupted } from '@/backend/services/originalOwner/interrupted';
@@ -41,6 +42,7 @@ import {
   type PersonaDomainMutationOptions,
   withPersonaDomainMutation,
 } from './domainMutation';
+import { PersonaRuntimeUnavailableError } from './activityRuntime';
 import { randomEnduringAgentId, stableEnduringAgentId } from './ids';
 import { normalizeMemorySourceRefs } from './provenance';
 import {
@@ -99,6 +101,8 @@ export interface PromoteRunTodoInput {
   deadline?: number;
 }
 
+const PERSONA_WORK_ITEM_CIRCLE = 'PERSONA_WORK_ITEM_CIRCLE';
+
 const PRIORITY_RANK: Record<PersonaPriority, number> = {
   urgent: 0,
   high: 1,
@@ -117,6 +121,7 @@ function assertDependencyGraph(
   personaId: string,
   candidate: PersonaWorkItem,
   records: readonly PersonaWorkItem[],
+  { ownerDecides = false }: { ownerDecides?: boolean } = {},
 ): void {
   const graph = new Map(records.map((item) => [item.id, item]));
   graph.set(candidate.id, candidate);
@@ -142,7 +147,7 @@ function assertDependencyGraph(
   const visited = new Set<string>();
   const visit = (id: string): void => {
     if (visiting.has(id)) {
-      throw new PersonaDomainConflictError('WorkItem dependencies must remain acyclic, including ongoing goal completion and inherited prerequisites.');
+      throw new PersonaDomainConflictError('WorkItem dependencies must remain acyclic, including ongoing goal completion and inherited prerequisites.', PERSONA_WORK_ITEM_CIRCLE);
     }
     if (visited.has(id)) return;
     visiting.add(id);
@@ -158,7 +163,7 @@ function assertDependencyGraph(
   };
   visit(candidate.id);
 
-  if (candidate.status === 'in_progress' || candidate.status === 'completed') {
+  if (candidate.status === 'in_progress' || (candidate.status === 'completed' && !ownerDecides)) {
     const unfinished = candidate.dependencyIds.filter(
       (id) => graph.get(id)?.status !== 'completed',
     );
@@ -277,7 +282,7 @@ export async function updatePersonaWorkItem(
     if (parsed.expectedUpdatedAt !== undefined && parsed.expectedUpdatedAt !== existing.updatedAt) {
       throw new PersonaDomainConflictError('WorkItem changed since it was inspected.', 'PERSONA_WORK_ITEM_CHANGED');
     }
-    if (existing.parentGoalId && existing.goalControlState && parsed.status !== undefined && parsed.status !== existing.status) {
+    if (options.executionAuthority && existing.parentGoalId && existing.goalControlState && parsed.status !== undefined && parsed.status !== existing.status) {
       throw new PersonaDomainConflictError(
         `This goal Task was ${existing.goalControlState} by its owner. Only an explicit owner control can change its lifecycle.`,
         'PERSONA_GOAL_TASK_OWNER_CONTROLLED',
@@ -345,11 +350,14 @@ export async function updatePersonaWorkItem(
       ...(parsed.dependencyIds !== undefined ? { dependencyIds: parsed.dependencyIds } : {}),
       nextAction: parsed.nextAction === null ? undefined : parsed.nextAction ?? existing.nextAction,
       deadline: parsed.deadline === null ? undefined : parsed.deadline ?? existing.deadline,
-      ...(parsed.status !== undefined ? { deferredUntil: undefined } : {}),
+      ...(parsed.status !== undefined ? {
+        deferredUntil: undefined,
+        goalControlState: !options.executionAuthority && parsed.status === 'blocked' && !existing.goal ? 'paused' : undefined,
+      } : {}),
       updatedAt: now,
       completedAt: status === 'completed' ? existing.completedAt ?? now : undefined,
     }) as PersonaWorkItem;
-    assertDependencyGraph(personaId, candidate, records);
+    assertDependencyGraph(personaId, candidate, records, { ownerDecides: !options.executionAuthority });
     return savePersonaWorkItem(candidate);
   });
   if (parsed.priority !== undefined) {
@@ -507,6 +515,9 @@ export async function assignPersonaWorkItem(
     if (current.parentGoalId && records.find((item) => item.id === current.parentGoalId)?.goal?.state !== 'active') {
       throw new PersonaDomainConflictError('This Task belongs to a goal that is not active.');
     }
+    if ((await getPersona(personaId))?.lifecycleState === 'disabled') {
+      throw new PersonaRuntimeUnavailableError(personaId, 'This agent is turned off and takes no new work.');
+    }
     workItem = current;
   };
 
@@ -621,13 +632,12 @@ async function persistWorkItemControlStatus(
     const root = existing.parentGoalId ? await getPersonaWorkItem(personaId, existing.parentGoalId) : null;
     const revokedDispatchId = (status === 'blocked' || status === 'cancelled') && root?.goal?.pendingTaskId === existing.id
       ? root.goal.pendingDispatchId : undefined;
-    const goalControlState = existing.parentGoalId
-      ? status === 'blocked' ? 'paused' : status === 'cancelled' ? 'stopped' : undefined
-      : existing.goalControlState;
+    const goalControlState = status === 'blocked' ? 'paused'
+      : status === 'cancelled' && existing.parentGoalId ? 'stopped' : undefined;
     const interrupted = again !== undefined && await isTaskInterrupted(personaId, workItemId);
     if (existing.status === status && !revokedDispatchId && existing.goalControlState === goalControlState
       && !interrupted && (again !== 'restart' || existing.nextAction === undefined)) return existing;
-    if (existing.status !== status && (existing.status === 'completed' || existing.status === 'cancelled')) {
+    if (existing.status !== status && (existing.status === 'completed' || (existing.status === 'cancelled' && !again))) {
       throw new PersonaDomainConflictError(
         'This Task is already finished and cannot be changed with a work control.',
         'PERSONA_WORK_ITEM_NOT_ACTIONABLE',
@@ -725,8 +735,8 @@ export async function controlPersonaWorkItem(
           'PERSONA_GOAL_CONTROL_PENDING',
         );
       }
-      if ((current.goal.state === 'completed' || current.goal.state === 'stopped')
-        && !(action === 'stop' && current.goal.state === 'stopped')) {
+      const mayGoOn = current.goal.state === 'stopped' && (action === 'stop' || (action === 'retry' && !fence));
+      if ((current.goal.state === 'completed' || current.goal.state === 'stopped') && !mayGoOn) {
         throw new PersonaDomainConflictError('A completed or stopped goal cannot be resumed.');
       }
       const records = await listStoredPersonaWorkItems(personaId);
@@ -844,9 +854,9 @@ export async function controlPersonaWorkItem(
     return { action, workItem };
   }
 
-  if (inspected.status === 'completed' || inspected.status === 'cancelled') {
+  if (inspected.status === 'completed') {
     throw new PersonaDomainConflictError(
-      'Only paused or blocked Tasks can be started again.',
+      'A completed Task cannot be started again.',
       'PERSONA_WORK_ITEM_NOT_ACTIONABLE',
       { reason: 'terminal' },
     );
@@ -1016,40 +1026,93 @@ export async function synchronizeAssignedWorkItemFromActivityWithinRuntimeLock(
   return synchronizeAssignedWorkItemRecord(activity);
 }
 
+export interface DeletedPersonaTasks {
+  personaId: string;
+  tasks: PersonaWorkItem[];
+  /** Tasks that waited for one of them, and for which. */
+  waiting: Array<{ taskId: string; dependencyIds: string[] }>;
+}
+
+async function isBeingWorkedOn(personaId: string, item: PersonaWorkItem): Promise<boolean> {
+  if (item.goal?.state === 'active') return true;
+  const goal = item.parentGoalId ? (await getPersonaWorkItem(personaId, item.parentGoalId))?.goal : undefined;
+  return goal?.pendingTaskId === item.id || (await listActiveWorkItemDispatches(personaId, item.id)).length > 0;
+}
+
+/** Works at once: what is being worked on is paused first, and the task waits in the trash with the tasks of its goal. */
 export async function deletePersonaWorkItem(
   personaId: string,
   workItemId: string,
-  options: PersonaDomainMutationOptions = {},
-): Promise<void> {
+): Promise<TrashEntry> {
   EnduringAgentIdSchema.parse(personaId);
   EnduringAgentIdSchema.parse(workItemId);
-  await withPersonaDomainMutation(personaId, options, async () => {
-    const existing = requireOwnedWorkItem(await getPersonaWorkItem(personaId, workItemId), personaId);
-    const root = existing.goal ? existing : existing.parentGoalId
-      ? await getPersonaWorkItem(personaId, existing.parentGoalId) : null;
-    if (existing.goal?.state === 'active' || root?.goal?.pendingTaskId === workItemId) {
-      throw new PersonaDomainConflictError(
-        'Stop this ongoing goal before deleting its active or reserved Task.',
-        'PERSONA_WORK_ITEM_ACTIVE',
-        { reason: 'active_goal_round' },
-      );
+  const inspected = requireOwnedWorkItem(await getPersonaWorkItem(personaId, workItemId), personaId);
+  if (await isBeingWorkedOn(personaId, inspected)) {
+    try {
+      await controlPersonaWorkItem(personaId, workItemId, 'pause');
+    } catch (error) {
+      const settled = requireOwnedWorkItem(await getPersonaWorkItem(personaId, workItemId), personaId);
+      if (await isBeingWorkedOn(personaId, settled)) throw error;
     }
-    if ((await listActiveWorkItemDispatches(personaId, workItemId)).length > 0) {
-      throw new PersonaDomainConflictError(
-        'This Task is still active. Stop it before deleting it.',
-        'PERSONA_WORK_ITEM_ACTIVE',
-        { reason: 'active_assignment' },
-      );
+  }
+  const entry = await withPersonaDomainMutation(personaId, { whileWorking: true }, async () => {
+    const item = requireOwnedWorkItem(await getPersonaWorkItem(personaId, workItemId), personaId);
+    const records = await listStoredPersonaWorkItems(personaId);
+    const tasks = [item, ...records.filter(({ parentGoalId }) => parentGoalId === workItemId)];
+    const deletedIds = new Set(tasks.map(({ id }) => id));
+    const waiting = records.filter(({ id, dependencyIds }) => (
+      !deletedIds.has(id) && dependencyIds.some((dependencyId) => deletedIds.has(dependencyId))
+    ));
+    const trashed = await putInTrash<DeletedPersonaTasks>({
+      kind: 'persona-task',
+      itemId: workItemId,
+      label: item.title,
+      ownerId: personaId,
+      payload: {
+        personaId,
+        tasks,
+        waiting: waiting.map(({ id, dependencyIds }) => ({
+          taskId: id,
+          dependencyIds: dependencyIds.filter((dependencyId) => deletedIds.has(dependencyId)),
+        })),
+      },
+    });
+    for (const task of waiting) {
+      await savePersonaWorkItem({
+        ...task,
+        dependencyIds: task.dependencyIds.filter((dependencyId) => !deletedIds.has(dependencyId)),
+        updatedAt: Math.max(Date.now(), task.updatedAt + 1),
+      });
     }
-    const dependent = (await listStoredPersonaWorkItems(personaId)).find(
-      (item) => item.id !== workItemId && (item.dependencyIds.includes(workItemId) || item.parentGoalId === workItemId),
-    );
-    if (dependent) {
-      throw new PersonaDomainConflictError(
-        `WorkItem is still a dependency of ${JSON.stringify(dependent.id)}.`,
-      );
+    for (const id of deletedIds) await deletePersonaWorkItemRecord(personaId, id);
+    return trashed;
+  });
+  if (inspected.goal || inspected.parentGoalId) notifyPersonaGoalChanged(personaId);
+  return entry;
+}
+
+export async function restorePersonaWorkItems({ personaId, tasks, waiting }: DeletedPersonaTasks): Promise<void> {
+  await withPersonaDomainMutation(personaId, { whileWorking: true }, async () => {
+    const records = new Map((await listStoredPersonaWorkItems(personaId)).map((record) => [record.id, record]));
+    const present = new Set([...records.keys(), ...tasks.map(({ id }) => id)]);
+    const now = Date.now();
+    for (const task of tasks) {
+      if (records.has(task.id)) continue;
+      const { parentGoalId, ...rest } = task;
+      await savePersonaWorkItem({
+        ...rest,
+        ...(parentGoalId && present.has(parentGoalId) ? { parentGoalId } : {}),
+        dependencyIds: [],
+        updatedAt: Math.max(now, task.updatedAt),
+      });
     }
-    await deletePersonaWorkItemRecord(personaId, workItemId);
+    const links = [...tasks.map(({ id, dependencyIds }) => ({ taskId: id, dependencyIds })), ...waiting];
+    for (const { taskId, dependencyIds } of links) {
+      const task = await getPersonaWorkItem(personaId, taskId);
+      const linked = [...new Set([...task?.dependencyIds ?? [], ...dependencyIds])].filter((id) => present.has(id));
+      if (!task || linked.length === task.dependencyIds.length) continue;
+      await savePersonaWorkItem({ ...task, dependencyIds: linked, updatedAt: Math.max(Date.now(), task.updatedAt + 1) });
+    }
   });
 }
 
