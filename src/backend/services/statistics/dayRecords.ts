@@ -193,14 +193,14 @@ export class DayFolder {
     head.chat ??= context?.conversationId;
     head.person ??= context?.personId;
     head.parentRunId ??= context?.parentRunId;
-    head.revision ??= context?.flowRevisionId;
     head.startedOn ??= context?.startedAt?.slice(0, 10);
     head.plannedExecution ??= this.name('plannedExecutions', context?.plannedExecution);
-    const flow = this.name('flows', 'flow' in event ? event.flow : context?.flow);
+    const agent = 'flow' in event ? event.flow : context?.flow;
+    const flow = this.name('flows', agent);
     head.flow ??= flow;
-    if ('revisions' in event && event.type !== 'model.attempt' && event.type !== 'tool.invocation') {
-      head.revision ??= revisionOf(event.revisions);
-    }
+    const isAboutRun = 'revisions' in event && event.type !== 'model.attempt' && event.type !== 'tool.invocation';
+    const revision = context?.flowRevisionId ?? (isAboutRun ? revisionOf(event.revisions) : undefined);
+    if (revision) head.revision ??= this.name('revisions', { id: revision, name: agent?.name });
 
     switch (event.type) {
       case 'run.started':

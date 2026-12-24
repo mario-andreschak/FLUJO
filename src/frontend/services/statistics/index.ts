@@ -1,4 +1,10 @@
 import {
+  STATISTICS_CACHE_OUTCOMES,
+  STATISTICS_CONTENT_CATEGORIES,
+  STATISTICS_RUN_SOURCES,
+  STATISTICS_SORT_FIELDS,
+  STATISTICS_STATUSES,
+  STATISTICS_SUBFLOW_MODES,
   StatisticsAggregateResponse,
   StatisticsCacheOutcome,
   StatisticsComparisonResponse,
@@ -12,6 +18,7 @@ import {
   StatisticsSort,
   StatisticsStatusFilter,
   StatisticsSubflowMode,
+  StatisticsUsageResponse,
 } from '@/shared/types/statistics';
 
 export interface StatisticsDashboardFilters extends StatisticsFilters {
@@ -58,18 +65,37 @@ const QUERY_KEYS: Array<{
 /** The days of this page are the days of the person looking at it. */
 export const ownTimeZone = (): string => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/** Today and the six days before it. */
-export function createDefaultStatisticsFilters(
-  now = new Date(),
-  timeZone = ownTimeZone(),
-): StatisticsDashboardFilters {
-  const to = new Intl.DateTimeFormat('en-CA', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(now);
-  const from = new Date(`${to}T00:00:00Z`);
-  from.setUTCDate(from.getUTCDate() - 6);
-  return { range: { from: from.toISOString().slice(0, 10), to } };
+export const todayIn = (timeZone: string, now = new Date()): string => new Intl.DateTimeFormat('en-CA', {
+  timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(now);
+
+export function dayAfter(day: string, count: number): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + count);
+  return date.toISOString().slice(0, 10);
 }
+
+const KNOWN_ANSWERS: Partial<Record<StatisticsArrayFilterKey, readonly string[]>> = {
+  sources: STATISTICS_RUN_SOURCES,
+  statuses: STATISTICS_STATUSES,
+  subflowModes: STATISTICS_SUBFLOW_MODES,
+  cacheOutcomes: STATISTICS_CACHE_OUTCOMES,
+  contentCategories: STATISTICS_CONTENT_CATEGORIES,
+};
+
+/** The filters an address names, with the names the API uses. What nothing is called does not count. */
+export function readStatisticsFilters(address: URLSearchParams): Omit<StatisticsDashboardFilters, 'range'> {
+  const named = QUERY_KEYS.flatMap(({ field, query }) => {
+    const values = [...new Set(address.getAll(query))].filter(value => value && (KNOWN_ANSWERS[field]?.includes(value) ?? true));
+    return values.length > 0 ? [[field, values]] : [];
+  });
+  const sort = STATISTICS_SORT_FIELDS.find(field => field === address.get('sort'));
+  const direction = address.get('direction') === 'asc' ? 'asc' : 'desc';
+  return { ...Object.fromEntries(named), ...(sort ? { sort: { field: sort, direction } } : {}) };
+}
+
+export const addressNameOf = (field: StatisticsArrayFilterKey): string =>
+  QUERY_KEYS.find((entry) => entry.field === field)!.query;
 
 function baseQuery(filters: StatisticsDashboardFilters): URLSearchParams {
   const query = new URLSearchParams();
@@ -103,6 +129,14 @@ function sortedQuery(filters: StatisticsDashboardFilters): URLSearchParams {
 /** Serializes the shared contract's repeated, singular query-string keys. */
 export function buildStatisticsUrl(filters: StatisticsDashboardFilters): string {
   return `/api/statistics?${sortedQuery(filters).toString()}`;
+}
+
+/** Everything the page Usage shows. */
+export function buildUsageUrl(range: StatisticsDashboardFilters['range'], by: StatisticsDimension, sort: StatisticsSort): string {
+  const query = sortedQuery({ range, sort });
+  query.set('view', 'usage');
+  query.set('by', by);
+  return `/api/statistics?${query.toString()}`;
 }
 
 /** The rows of one ranking that follow after a cursor. */
@@ -182,6 +216,12 @@ function isStatisticsAggregateResponse(
   );
 }
 
+function isUsageResponse(value: unknown): value is StatisticsUsageResponse {
+  const answer = value as Partial<StatisticsUsageResponse> | null;
+  return !!answer && typeof answer === 'object' && !!answer.total
+    && Array.isArray(answer.daily) && Array.isArray(answer.costs) && Array.isArray(answer.rows);
+}
+
 function isStatisticsRankingResponse(value: unknown): value is StatisticsRankingResponse {
   return !!value && typeof value === 'object' && Array.isArray((value as Record<string, unknown>).rows);
 }
@@ -242,6 +282,15 @@ class StatisticsService {
     signal?: AbortSignal,
   ): Promise<StatisticsAggregateResponse> {
     return request(buildStatisticsUrl(filters), isStatisticsAggregateResponse, signal);
+  }
+
+  async getUsage(
+    range: StatisticsDashboardFilters['range'],
+    by: StatisticsDimension,
+    sort: StatisticsSort,
+    signal?: AbortSignal,
+  ): Promise<StatisticsUsageResponse> {
+    return request(buildUsageUrl(range, by, sort), isUsageResponse, signal);
   }
 
   async getRanking(
