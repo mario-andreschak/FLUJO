@@ -147,7 +147,7 @@ describe('ChatTargetSelector', () => {
 
     fireEvent.click(within(dialog).getByRole('tab', { name: 'Personas' }));
     expect(await within(dialog).findByText('Ada')).toBeInTheDocument();
-    expect(within(dialog).queryByText('Disabled Persona')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('Disabled Persona')).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByText('Ada'));
     expect(onSelectPersona).not.toHaveBeenCalled();

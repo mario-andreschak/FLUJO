@@ -174,7 +174,7 @@ export default function PersonaRecoverySettings() {
         {preview && <>
           <Typography>{source(preview)}</Typography>
           <Typography sx={{ my: 2 }}>{contents(preview.sourceCounts)}</Typography>
-          <Typography sx={{ mb: 2 }}>{t('settings.personaRecovery.destination')}: <strong>{preview.destinationWorkspace}</strong></Typography>
+          <Typography sx={{ mb: 2 }}>{t('settings.personaRecovery.destination')} <strong>{preview.destinationWorkspace}</strong></Typography>
           {preview.destinationExists && <Typography sx={{ mb: 2 }}>{t('settings.personaRecovery.addsMissing')}</Typography>}
           {preview.keptPersonas.length > 0 && <Typography sx={{ mb: 2 }}>{t('settings.personaRecovery.kept', { names: formatList(preview.keptPersonas) })}</Typography>}
           <Alert severity="info">{t('settings.personaRecovery.frozen')}</Alert>

@@ -10,11 +10,13 @@ jest.mock('@/backend/services/fleet/links', () => ({
   listLinks: jest.fn(async () => []), updateLink: jest.fn(), linkName: (link: { card: { name: string } }) => link.card.name,
 }));
 
+import { claimNextPersonaActivity, enqueuePersonaMailboxItem } from '@/backend/services/enduringAgents/activityRuntime';
 import { forgetMemory } from '@/backend/services/enduringAgents/memoryKernel';
 import { deletePersona, previewPersonaDeletion } from '@/backend/services/enduringAgents/personaDeletion';
 import { grantPersonaAppAccess, replacePersonaAppAccess } from '@/backend/services/enduringAgents/personaAppGrants';
 import { updatePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
 import { readPersonaComposition } from '@/backend/services/enduringAgents/personaComposition';
+import { listVersions } from '@/backend/services/enduringAgents/personaVersions';
 import { resolveEffectiveBehaviorRevision } from '@/backend/services/enduringAgents/behaviorFlowResolver';
 import {
   getPersona, listBehaviorBindings, listMemoryItems, listPersonaAppGrants, listPersonas, saveMemoryItem, saveMemoryItems,
@@ -122,13 +124,22 @@ describe('copying an agent with memory', () => {
     });
   });
 
-  it('updates the copy the next time instead of making a second one', async () => {
+  it('updates the copy the next time instead of making a second one, also while it works there', async () => {
     await copy();
+    const versions = () => onStudio(async () => (await listVersions('persona', persona.id)).versions.map(({ fields }) => fields));
+    expect(await versions()).toEqual([]);
+    await onStudio(async () => {
+      await enqueuePersonaMailboxItem({
+        personaId: persona.id, idempotencyKey: 'work', kind: 'assignment', source: { kind: 'assignment', sourceId: 'work' }, summary: 'Work',
+      });
+      expect(await claimNextPersonaActivity({ personaId: persona.id, ttlMs: 30_000 })).not.toBeNull();
+    });
     const before = await onLaptop(() => getPersona(persona.id));
-    await onLaptop(() => updatePersonaSettings(persona.id, { name: `Ada Two ${sequence}`, expectedUpdatedAt: before!.updatedAt } as never));
+    await onLaptop(() => updatePersonaSettings(persona.id, { name: `Grace ${sequence}`, expectedUpdatedAt: before!.updatedAt } as never));
     expect((await copy()).problem).toBeUndefined();
+    expect(await versions()).toEqual([[{ field: 'name', text: persona.name }]]);
     const all = await onStudio(listPersonas);
-    expect(all.filter(({ id }) => id === persona.id).map(({ name }) => name)).toEqual([`Ada Two ${sequence}`]);
+    expect(all.filter(({ id }) => id === persona.id).map(({ name }) => name)).toEqual([`Grace ${sequence}`]);
     expect(await onStudio(async () => (await listBehaviorBindings(persona.id)).length)).toBe(await onLaptop(async () => (await listBehaviorBindings(persona.id)).length));
   });
 
