@@ -1,4 +1,5 @@
 import path from 'node:path';
+import isEqual from 'lodash/isEqual';
 import { promises as fs } from 'node:fs';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import { createLogger } from '@/utils/logger';
@@ -64,13 +65,24 @@ function snapshotRoot(): string {
   return path.join(getWorkspaceDataDir(), 'snapshots');
 }
 
-async function directoryBytes(directory: string): Promise<number> {
-  let total = 0;
-  const entries = await fs.readdir(directory, { withFileTypes: true });
-  for (const entry of entries) {
+interface DirectoryState { bytes: number; changedAt: number }
+
+/** The bytes below a folder, and when something in it changed last. */
+async function directoryState(directory: string): Promise<DirectoryState> {
+  const total: DirectoryState = { bytes: 0, changedAt: (await fs.stat(directory)).mtimeMs };
+  const add = (bytes: number, changedAt: number) => {
+    total.bytes += bytes;
+    total.changedAt = Math.max(total.changedAt, changedAt);
+  };
+  for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
     const child = path.join(directory, entry.name);
-    if (entry.isDirectory()) total += await directoryBytes(child);
-    else if (entry.isFile()) total += (await fs.stat(child)).size;
+    if (entry.isDirectory()) {
+      const { bytes, changedAt } = await directoryState(child);
+      add(bytes, changedAt);
+    } else if (entry.isFile()) {
+      const { size, mtimeMs } = await fs.stat(child);
+      add(size, mtimeMs);
+    }
   }
   return total;
 }
@@ -106,7 +118,7 @@ async function usageFor(root: string, id: string): Promise<SnapshotRepositoryUsa
     health: 'healthy',
   };
   try {
-    base.onDiskBytes = await directoryBytes(gitDir);
+    base.onDiskBytes = (await directoryState(gitDir)).bytes;
     const git = gitForSnapshot(gitDir);
     // Reject stores with broken refs, missing reachable objects, or invalid
     // packs before presenting them as usable snapshot history.
@@ -131,6 +143,20 @@ async function usageFor(root: string, id: string): Promise<SnapshotRepositoryUsa
     log.warn('Could not validate shadow repository', { id, error });
   }
   return base;
+}
+
+/** The last answer for each repository, with how its files were then. */
+const looked = new Map<string, { state: DirectoryState; usage: SnapshotRepositoryUsage }>();
+
+/** The same for a page: Git only looks again at a repository in which something changed. */
+async function knownUsageFor(root: string, id: string): Promise<SnapshotRepositoryUsage> {
+  const gitDir = path.join(root, id, 'git');
+  const state = await directoryState(gitDir).catch(() => undefined);
+  const before = looked.get(gitDir);
+  if (state && isEqual(before?.state, state)) return before!.usage;
+  const usage = await usageFor(root, id);
+  if (state) looked.set(gitDir, { state, usage });
+  return usage;
 }
 
 interface CaptureRef {
@@ -305,7 +331,7 @@ export class SnapshotStore {
   private async onDiskBytes(): Promise<number> {
     let total = 0;
     for (const id of await this.repositoryIds(snapshotRoot())) {
-      total += await directoryBytes(path.join(snapshotRoot(), id, 'git')).catch(() => 0);
+      total += await directoryState(path.join(snapshotRoot(), id, 'git')).then(({ bytes }) => bytes, () => 0);
     }
     return total;
   }
@@ -332,13 +358,13 @@ export class SnapshotStore {
     return false;
   }
 
-  async usageAt(root: string = snapshotRoot()): Promise<SnapshotUsage> {
+  async usageAt(root: string = snapshotRoot(), look = usageFor): Promise<SnapshotUsage> {
     const ids = await this.repositoryIds(root);
     // Keep Git subprocess lifetime bounded. A large workspace may contain many
     // repositories; serial inventory avoids process spikes and makes every child
     // settle before the status request returns.
     const repositories: SnapshotRepositoryUsage[] = [];
-    for (const id of ids) repositories.push(await usageFor(root, id));
+    for (const id of ids) repositories.push(await look(root, id));
     return {
       logicalBytes: repositories.reduce((sum, repository) => sum + repository.logicalBytes, 0),
       onDiskBytes: repositories.reduce((sum, repository) => sum + repository.onDiskBytes, 0),
@@ -356,7 +382,9 @@ export class SnapshotStore {
     const root = snapshotRoot();
     const activityBeforeInventory = snapshotOperationActivity(root);
     const folderAccessBeforeInventory = snapshotFolderAccessActivity(root);
-    const [policy, usage] = await Promise.all([this.policy(), this.usage()]);
+    const [policy, usage] = await Promise.all([
+      this.policy(), this.withAccess('read', () => this.usageAt(root, knownUsageFor)),
+    ]);
     const activityAfterInventory = snapshotOperationActivity(root);
     const folderAccessAfterInventory = snapshotFolderAccessActivity(root);
     const operationWasActive = (operation: SnapshotOperationKind): boolean => (

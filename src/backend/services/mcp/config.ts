@@ -1,6 +1,7 @@
 import path from 'path';
 import { simpleGit } from 'simple-git';
 import { loadItem, saveItem } from '@/utils/storage/backend';
+import { rememberedItem } from '@/utils/storage/collectionIndex';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { EnvVarValue, MCPLaunchSpec, MCPServerConfig, MCPServerSource, MCPStdioConfig, MCPWebSocketConfig, MCPServiceResponse, MCPSSEConfig, MCPStreamableConfig } from '@/shared/types/mcp';
@@ -92,15 +93,24 @@ function isFilesystemRootPath(rootPath: unknown): boolean {
   return trimmed === '/' || trimmed === '\\' || /^[A-Za-z]:[\\/]?$/.test(trimmed);
 }
 
+type StoredServerConfig = Partial<MCPServerConfig> & Record<string, unknown>;
+
+/** The record of one server, without reading the file of all servers again. */
+async function storedServer(name: string): Promise<Record<string, StoredServerConfig>> {
+  const saved = await rememberedItem<Record<string, StoredServerConfig>>(StorageKey.MCP_SERVERS, {});
+  return Object.hasOwn(saved, name) ? { [name]: structuredClone(saved[name]) } : {};
+}
+
 /**
- * Load MCP server configurations from storage
+ * Load MCP server configurations from storage: all of them, or the one called `only`.
  */
-export async function loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse> {
+export async function loadServerConfigs(only?: string): Promise<MCPServerConfig[] | MCPServiceResponse> {
   log.debug('Entering loadServerConfigs method');
   try {
-    type StoredServerConfig = Partial<MCPServerConfig> & Record<string, unknown>;
-    const mcpServers = await loadItem<Record<string, StoredServerConfig>>(StorageKey.MCP_SERVERS, {});
-    
+    const mcpServers = only === undefined
+      ? await loadItem<Record<string, StoredServerConfig>>(StorageKey.MCP_SERVERS, {})
+      : await storedServer(only);
+
     const configs = await Promise.all(Object.entries(mcpServers).map(async ([name, serverConfig]) => {
       // Legacy records may omit this tag; explicit malformed tags never mean stdio.
       const transport = storedMcpTransport(serverConfig.transport);
@@ -297,7 +307,7 @@ export async function loadServerConfigs(): Promise<MCPServerConfig[] | MCPServic
 
 /** Load the persisted roots for one ordinary server record. */
 export async function loadServerRoots(serverName: string): Promise<string[]> {
-  const configs = await loadServerConfigs();
+  const configs = await loadServerConfigs(serverName);
   if (!Array.isArray(configs)) return [];
   const roots = configs.find((config) => config.name === serverName)?.roots;
   return Array.isArray(roots) ? roots.filter((root): root is string => typeof root === 'string') : [];

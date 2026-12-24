@@ -21,6 +21,8 @@ import { restoreTrashItem } from '@/backend/services/trash';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { waitingSaves } from '@/utils/durableSave';
 import { waitUntil } from '../helpers/waitFor';
+import { loadItem } from '@/utils/storage/backend';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import type {
   PlannedExecutionsFile,
   PlannedExecutionState,
@@ -94,6 +96,35 @@ describe('SchedulerService', () => {
     scheduler = new SchedulerService();
     privateFixture = await installPrivateProfileFixture(metadata => { store.set('encryption_key', metadata); });
 });
+
+  it('lists the automations with their next run before it has started, and tells the pages once they are armed', async () => {
+    const { execution } = await scheduler.create(scheduleInput());
+    await scheduler.create(scheduleInput({ name: 'Off', enabled: false }));
+    const restarted = new SchedulerService();
+    const [daily, off] = await restarted.list();
+    expect(daily.status).toMatchObject({ armed: false, notArmedReason: 'starting', nextRun: scheduler.getStatus(execution!).nextRun });
+    expect(off.status).toMatchObject({ armed: false, notArmedReason: 'disabled' });
+
+    const heard: string[] = [];
+    const stop = followWorkspaceChanges((topic) => heard.push(topic));
+    await restarted.start();
+    stop();
+    expect(heard).toContain('automations');
+    const [armed] = await restarted.list();
+    expect(armed.status).toMatchObject({ armed: true, notArmedReason: undefined });
+
+    await restarted.setPaused(true);
+    expect((await new SchedulerService().list())[0].status.notArmedReason).toBe('paused');
+  });
+
+  it('starts many automations with a few looks at their file, not one for each', async () => {
+    for (let number = 0; number < 40; number++) await scheduler.create(scheduleInput({ name: `Automation ${number}` }));
+    jest.mocked(loadItem).mockClear();
+    const restarted = new SchedulerService();
+    await restarted.start();
+    expect((await restarted.list()).filter(({ status }) => status.armed)).toHaveLength(40);
+    expect(jest.mocked(loadItem).mock.calls.filter(([key]) => key === 'planned_executions').length).toBeLessThan(15);
+  });
 
   it('creates an execution, persists the envelope, and arms the schedule', async () => {
     const { execution, error } = await scheduler.create(scheduleInput());

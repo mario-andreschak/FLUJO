@@ -135,7 +135,7 @@ async function pollResumedRecord(
   const generation = record.generation ?? '2025-11-25';
   const stillCurrent = async () => {
     const { mcpService } = await import('@/backend/services/mcp');
-    const configs = await mcpService.loadServerConfigs();
+    const configs = await mcpService.loadServerConfigs(record.serverName);
     const config = Array.isArray(configs) ? serverConfigInUse(configs, record.serverName) : undefined;
     if (!config || serverIdentityFingerprint(config) !== record.serverIdentity) {
       await patchRemoteTaskRecord(record.recordId, { status: 'failed', diagnostic: 'identity-mismatch' });

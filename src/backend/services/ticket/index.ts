@@ -3,7 +3,8 @@ import { createLogger } from '@/utils/logger';
 import { StorageKey } from '@/shared/types/storage';
 import type { CreateTicketInput, Ticket, TicketEvent, TicketPage, TicketPatch, TicketQuery } from '@/shared/types/ticket';
 import { normalizeTicketLabels } from '@/shared/types/ticket';
-import { assertSafeCollectionId, deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
+import { assertSafeCollectionId, deleteCollectionItem, listCollectionItems, loadCollectionItem, readCollectionItems, saveCollectionItem } from '@/utils/storage/backend';
+import { collectionIndex } from '@/utils/storage/collectionIndex';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
 import {
   type PersonaRuntimeLock,
@@ -65,21 +66,36 @@ export type TicketSearchTexts = (ticket: Ticket) => Array<string | undefined>;
 
 const savedTexts: TicketSearchTexts = (ticket) => [ticket.title, ticket.message, ...ticket.labels];
 
+/** What tickets are looked for by, so only those that are wanted are opened. */
+const ticketMarks = collectionIndex(TICKETS_COLLECTION, (ticket: Ticket | null) =>
+  ticket && SAFE_TICKET_ID_RE.test(ticket.id) && typeof ticket.message === 'string' && Array.isArray(ticket.labels)
+    ? { status: ticket.status, labels: ticket.labels, createdAt: ticket.createdAt, conversationId: ticket.conversationId }
+    : undefined);
+
+async function readTickets(ids: string[]): Promise<Ticket[]> {
+  const tickets: Ticket[] = [];
+  for await (const { item } of readCollectionItems<Ticket>(TICKETS_COLLECTION, ids)) if (item) tickets.push(item);
+  return tickets;
+}
+
 export class TicketService {
   async listTickets(query: TicketQuery = {}, searchTexts = savedTexts): Promise<TicketPage> {
-    const items = (await listCollectionItems<Ticket>(TICKETS_COLLECTION))
-      .filter((ticket) => ticket && SAFE_TICKET_ID_RE.test(ticket.id) && typeof ticket.message === 'string')
-      .filter((ticket) => !query.status || ticket.status === query.status)
-      .filter((ticket) => !query.label || ticket.labels.some((label) => label.toLocaleLowerCase() === query.label!.toLocaleLowerCase()))
-      .filter((ticket) => {
-        if (!query.search?.trim()) return true;
-        const search = query.search.trim().toLocaleLowerCase();
-        return searchTexts(ticket).some((value) => value?.toLocaleLowerCase().includes(search));
-      })
-      .sort((a, b) => b.createdAt - a.createdAt);
+    const label = query.label?.toLocaleLowerCase();
+    const search = query.search?.trim().toLocaleLowerCase();
+    const ids = [...await ticketMarks()]
+      .filter(([, mark]) => (!query.status || mark.status === query.status) && (!label || mark.labels.some((own) => own.toLocaleLowerCase() === label)))
+      .sort(([, left], [, right]) => right.createdAt - left.createdAt)
+      .map(([id]) => id);
+    const found = search
+      ? (await readTickets(ids)).filter((ticket) => searchTexts(ticket).some((text) => text?.toLocaleLowerCase().includes(search)))
+      : undefined;
+    const total = (found ?? ids).length;
     const offset = Math.max(0, query.offset ?? 0);
     const limit = Math.min(100, Math.max(1, query.limit ?? 20));
-    return { items: items.slice(offset, offset + limit), total: items.length, hasMore: offset + limit < items.length };
+    return {
+      items: found?.slice(offset, offset + limit) ?? await readTickets(ids.slice(offset, offset + limit)),
+      total, hasMore: offset + limit < total,
+    };
   }
 
   async getTicket(id: string): Promise<Ticket | null> {
@@ -138,10 +154,9 @@ export class TicketService {
     if (!parsed.success) return { success: false, error: 'Ticket message or context is invalid.' };
     try {
       return await withTicketMutationLock(async (lock) => {
-        const existing = (await listCollectionItems<Ticket>(TICKETS_COLLECTION)).find((ticket) => ticket
-          && SAFE_TICKET_ID_RE.test(ticket.id)
-          && ticket.conversationId === input.conversationId
-          && Array.isArray(ticket.labels) && ticket.labels.includes(input.label));
+        const known = [...await ticketMarks()].find(([, mark]) =>
+          mark.conversationId === input.conversationId && mark.labels.includes(input.label));
+        const existing = known && await this.getTicket(known[0]);
         if (!existing) return this.createUnderLock(lock, parsed.data, event);
         const updated: Ticket = {
           ...existing,

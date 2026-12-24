@@ -177,7 +177,6 @@ const InspectorMcpServers: React.FC<InspectorMcpServersProps> = ({
         path={server.rootPath || server.serverUrl || server.websocketUrl || ''}
         enabled={!server.disabled}
         transport={cardTransport(server.transport)}
-        pickerMode
         onClick={() => { void pickServer(server.name); }}
       />
     )}</Box>,

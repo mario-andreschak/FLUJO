@@ -4,7 +4,7 @@ import { rootsOfDeletedServers } from '@/backend/services/mcp/retiringServers';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { flowService } from '@/backend/services/flow';
 import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
-import { personaUsesApp, releasePersonaApp } from '@/backend/services/enduringAgents/personaAppGrants';
+import { appsOfPersona, releasePersonaApp } from '@/backend/services/enduringAgents/personaAppGrants';
 import {
   getPersonaDeletionTombstone,
   listPersonaAppGrants,
@@ -31,7 +31,7 @@ import {
 } from '@/shared/types/plannedExecution';
 import { resolveAutoNodeLabel } from '@/shared/utils/nodeLabel';
 import { shownNameOf } from '@/backend/services/fleet/shownServerName';
-import { stepUsesApp } from '@/utils/shared/whereUsed';
+import { appsOfStep, stepUsesApp } from '@/utils/shared/whereUsed';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/services/mcp/serverDeletion');
@@ -83,19 +83,17 @@ const flowKey = (flowId: string) => `flow:${flowId}`;
 const personaKey = (personaId: string) => `persona:${personaId}:app`;
 const automationKey = (executionId: string, role: McpServerAutomationRole) => `automation:${executionId}:${role}`;
 
-/** Every place that uses `serverName`, or `null` when no such app is configured. */
-export async function findMcpServerUsage(serverName: string): Promise<McpServerUsage | null> {
-  const configs = await readConfigs();
-  if (!configs) throw new Error('Connected Apps could not be read right now. Try again in a moment.');
-  if (!configs.some((config) => config.name === serverName)) return null;
-  const uses: McpServerUse[] = [];
+/** Every place that uses an app, by the name of the app. */
+export async function findUsesOfApps(): Promise<Map<string, McpServerUse[]>> {
+  const uses = new Map<string, McpServerUse[]>();
+  const add = (serverName: string, use: McpServerUse) => uses.set(serverName, [...uses.get(serverName) ?? [], use]);
 
   const personaNames = new Map<string, string>();
   for (const persona of await listPersonas()) {
     if (await getPersonaDeletionTombstone(persona.id)) continue;
     personaNames.set(persona.id, persona.name);
-    if (personaUsesApp(persona, await listPersonaAppGrants(persona.id), serverName)) {
-      uses.push({
+    for (const serverName of appsOfPersona(persona, await listPersonaAppGrants(persona.id))) {
+      add(serverName, {
         key: personaKey(persona.id),
         place: { kind: 'persona-app', personaId: persona.id, personaName: persona.name },
         canRemove: true,
@@ -104,20 +102,25 @@ export async function findMcpServerUsage(serverName: string): Promise<McpServerU
   }
 
   for (const flow of await flowService.loadFlows()) {
-    const steps = boundSteps(flow, serverName);
-    if (steps === 0) continue;
-    const personaName = flow.personaOwnership ? personaNames.get(flow.personaOwnership.personaId) : undefined;
-    uses.push({
-      key: flowKey(flow.id),
-      place: { kind: 'flow', flowId: flow.id, flowName: flow.name || flow.id, steps, ...(personaName ? { personaName } : {}) },
-      canRemove: true,
-    });
+    const personaId = flow.personaOwnership?.personaId;
+    const personaName = personaId && personaNames.get(personaId);
+    for (const serverName of new Set(flow.nodes.flatMap(appsOfStep))) {
+      add(serverName, {
+        key: flowKey(flow.id),
+        place: {
+          kind: 'flow', flowId: flow.id, flowName: flow.name || flow.id, steps: boundSteps(flow, serverName),
+          ...(personaName ? { personaId, personaName } : {}),
+        },
+        canRemove: true,
+      });
+    }
   }
 
   for (const execution of await (await schedulerService()).listConfigs()) {
-    const role = automationRole(execution, serverName);
+    const serverName = 'serverName' in execution.trigger ? execution.trigger.serverName : undefined;
+    const role = serverName && automationRole(execution, serverName);
     if (!role) continue;
-    uses.push({
+    add(serverName, {
       key: automationKey(execution.id, role),
       place: {
         kind: 'automation',
@@ -130,7 +133,15 @@ export async function findMcpServerUsage(serverName: string): Promise<McpServerU
     });
   }
 
-  return { serverName, uses };
+  return uses;
+}
+
+/** Every place that uses `serverName`, or `null` when no such app is configured. */
+export async function findMcpServerUsage(serverName: string): Promise<McpServerUsage | null> {
+  const configs = await readConfigs();
+  if (!configs) throw new Error('The apps could not be read right now. Try again in a moment.');
+  if (!configs.some((config) => config.name === serverName)) return null;
+  return { serverName, uses: (await findUsesOfApps()).get(serverName) ?? [] };
 }
 
 /** Whether carrying out this delete changes Personas, which their own pages allow only from this computer. */
@@ -278,7 +289,7 @@ export async function deleteMcpServerAndMoveUses(
   trashParentId?: string,
 ): Promise<McpServerDeleteOutcome> {
   const configs = await readConfigs();
-  if (!configs) return { status: 'refused', error: 'Connected Apps could not be read right now. Nothing was deleted. Try again in a moment.' };
+  if (!configs) return { status: 'refused', error: 'The apps could not be read right now. Nothing was deleted. Try again in a moment.' };
   const config = configs.find((candidate) => candidate.name === serverName);
   if (!config) return { status: 'not-found' };
   if (!plan) {

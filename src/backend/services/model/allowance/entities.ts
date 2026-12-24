@@ -29,14 +29,11 @@ export function allowanceFlowModelIds(flow: Flow, authoredFlows: Flow[] = []): s
 export async function allowanceEntityModels(): Promise<{ flows: Record<string, string[]>; personas: Record<string, string[]> }> {
   const [flows, personas] = await Promise.all([flowService.loadFlows(), listPersonasStrict()]);
   const flowModels = Object.fromEntries(flows.map(flow => [flow.id, allowanceFlowModelIds(flow, flows)]));
-  const personaModels: Record<string, string[]> = {};
-  for (const persona of personas) {
-    const ids = new Set(flowModels[authoredCoreFlowRef(persona) ?? ''] ?? []);
-    for (const binding of await listBehaviorBindings(persona.id)) {
-      const revision = await getBehaviorRevision(binding.activeRevisionId);
-      if (revision?.personaId === persona.id) allowanceFlowModelIds(revision.flowSnapshot).forEach(id => ids.add(id));
-    }
-    personaModels[persona.id] = [...ids];
-  }
+  const modelsOf = async (persona: (typeof personas)[number]) => {
+    const revisions = await Promise.all((await listBehaviorBindings(persona.id)).map(binding => getBehaviorRevision(binding.activeRevisionId)));
+    const own = revisions.flatMap(revision => (revision?.personaId === persona.id ? allowanceFlowModelIds(revision.flowSnapshot) : []));
+    return [...new Set([...flowModels[authoredCoreFlowRef(persona) ?? ''] ?? [], ...own])];
+  };
+  const personaModels = Object.fromEntries(await Promise.all(personas.map(async persona => [persona.id, await modelsOf(persona)] as const)));
   return { flows: flowModels, personas: personaModels };
 }

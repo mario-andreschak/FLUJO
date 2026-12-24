@@ -2,7 +2,7 @@ const assertLocalRequestMock = jest.fn<
   Response | null,
   [Request, { strictLoopback?: boolean; ownerGate?: boolean }?]
 >();
-const ensureBackendInitializedMock = jest.fn();
+const startBackendInBackgroundMock = jest.fn();
 const schedulerListMock = jest.fn();
 const schedulerIsPausedMock = jest.fn();
 const loadFlowsMock = jest.fn();
@@ -22,7 +22,7 @@ jest.mock('@/utils/http/localRequest', () => ({
 }));
 
 jest.mock('@/backend/init', () => ({
-  ensureBackendInitialized: (...args: unknown[]) => ensureBackendInitializedMock(...args),
+  startBackendInBackground: () => startBackendInBackgroundMock(),
 }));
 
 jest.mock('@/backend/services/scheduler', () => ({
@@ -67,7 +67,6 @@ const personaEntry = plannedExecutionEntry('persona-plan', 'persona-1');
 beforeEach(() => {
   jest.clearAllMocks();
   assertLocalRequestMock.mockReturnValue(new Response('forbidden', { status: 403 }));
-  ensureBackendInitializedMock.mockResolvedValue(undefined);
   schedulerListMock.mockResolvedValue([legacyEntry, personaEntry]);
   schedulerIsPausedMock.mockResolvedValue(false);
   loadFlowsMock.mockResolvedValue([{ id: 'flow-1', name: 'Flow 1', nodes: [], edges: [] }]);
@@ -89,7 +88,7 @@ describe('Waves Persona boundary', () => {
       { strictLoopback: true, ownerGate: true },
     );
     expect(schedulerListMock).toHaveBeenCalledTimes(1);
-    expect(ensureBackendInitializedMock).not.toHaveBeenCalled();
+    expect(startBackendInBackgroundMock).not.toHaveBeenCalled();
     expect(resolveWavesMock).toHaveBeenCalledWith(expect.objectContaining({
       executions: [expect.objectContaining({
         execution: expect.objectContaining({ id: 'legacy-plan' }),
@@ -98,19 +97,14 @@ describe('Waves Persona boundary', () => {
     await expect(response.json()).resolves.toMatchObject({ waves: [{ id: 'legacy-plan' }] });
   });
 
-  it('preflights before initialization and includes Persona plans for a strict caller', async () => {
+  it('includes Persona plans for a strict caller, and starts what waits for the start without waiting for it', async () => {
     assertLocalRequestMock.mockReturnValue(null);
-    schedulerListMock
-      .mockResolvedValueOnce([legacyEntry, personaEntry])
-      .mockResolvedValueOnce([legacyEntry, personaEntry]);
 
     const response = await GET(new Request('http://localhost/api/waves'));
 
     expect(response.status).toBe(200);
-    expect(schedulerListMock).toHaveBeenCalledTimes(2);
-    expect(ensureBackendInitializedMock).toHaveBeenCalledTimes(1);
-    expect(schedulerListMock.mock.invocationCallOrder[0])
-      .toBeLessThan(ensureBackendInitializedMock.mock.invocationCallOrder[0]);
+    expect(schedulerListMock).toHaveBeenCalledTimes(1);
+    expect(startBackendInBackgroundMock).toHaveBeenCalledTimes(1);
     expect(resolveWavesMock).toHaveBeenCalledWith(expect.objectContaining({
       executions: [
         expect.objectContaining({ execution: expect.objectContaining({ id: 'legacy-plan' }) }),
@@ -119,15 +113,13 @@ describe('Waves Persona boundary', () => {
     }));
   });
 
-  it('preserves initialization for legacy-only scheduler state', async () => {
-    schedulerListMock
-      .mockResolvedValueOnce([legacyEntry])
-      .mockResolvedValueOnce([legacyEntry]);
+  it('starts FLUJO for anybody when no Persona has an automation', async () => {
+    schedulerListMock.mockResolvedValue([legacyEntry]);
 
     const response = await GET(new Request('https://flujo.example.com/api/waves'));
 
     expect(response.status).toBe(200);
-    expect(ensureBackendInitializedMock).toHaveBeenCalledTimes(1);
+    expect(startBackendInBackgroundMock).toHaveBeenCalledTimes(1);
     expect(resolveWavesMock).toHaveBeenCalledWith(expect.objectContaining({
       executions: [expect.objectContaining({
         execution: expect.objectContaining({ id: 'legacy-plan' }),

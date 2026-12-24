@@ -17,8 +17,8 @@ separate full source SHA and lockfile identity. The scripts are source-side test
 equipment and are not included in the app's npm distribution.
 
 The fixture checkout needs its own complete lockfile dependency installation and
-the candidate's supported Node runtime. In **Connected Apps → Connect App**, use
-stdio with the absolute Node executable as command and one separate argument:
+the candidate's supported Node runtime. In **Apps → Add an app →
+Enter everything myself**, enter the absolute Node executable as command and one argument:
 
 ```text
 C:/absolute/fixture-checkout/scripts/product-fit-pilot/reference-server.mjs

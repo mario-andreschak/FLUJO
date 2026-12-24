@@ -1,20 +1,20 @@
 import { NextRequest } from 'next/server';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { Flow } from '@/shared/types/flow';
-import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
+import { loadConversationMetadataReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { flowService } from '@/backend/services/flow';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { GET } from '@/app/v1/chat/conversations/[conversationId]/flow/route';
 
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
-jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationStateReadOnly: jest.fn() }));
+jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationMetadataReadOnly: jest.fn() }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { getFlow: jest.fn(), getFlowAsOf: jest.fn() } }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn() }));
 
 const agent = (id: string, name: string) => ({ id, name, nodes: [], edges: [] }) as unknown as Flow;
 const chat = (state: Partial<SharedState> | undefined) =>
-  jest.mocked(loadConversationStateReadOnly).mockResolvedValue(state as SharedState | undefined);
+  jest.mocked(loadConversationMetadataReadOnly).mockResolvedValue(state as SharedState | undefined);
 const read = (host = 'localhost') => GET(
   new NextRequest(`http://${host}/v1/chat/conversations/chat-1/flow`, { headers: { host } }),
   { params: Promise.resolve({ conversationId: 'chat-1' }) },
@@ -95,6 +95,6 @@ describe('GET /v1/chat/conversations/{conversationId}/flow', () => {
     expect((await read('evil.example')).status).toBe(403);
     jest.mocked(assertUnlocked).mockResolvedValue(new Response(null, { status: 423 }) as never);
     expect((await read()).status).toBe(423);
-    expect(loadConversationStateReadOnly).not.toHaveBeenCalled();
+    expect(loadConversationMetadataReadOnly).not.toHaveBeenCalled();
   });
 });

@@ -462,6 +462,11 @@ export function ensureBackendInitialized(): Promise<void> {
   return promise;
 }
 
+/** For a page that shows what is known already: it starts what waits for the start, and does not wait for it. */
+export function startBackendInBackground(): void {
+  void ensureBackendInitialized().catch(error => log.warn('The start failed and is tried again with the next request:', error));
+}
+
 /**
  * Initialize a specific workspace (#406). The default workspace is initialized
  * at process startup; any other workspace is initialized lazily the first time a
