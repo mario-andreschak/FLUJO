@@ -157,14 +157,13 @@ async function steps(a, b, c, ids, stub) {
 
 /** What a person sees: C on B's page Machines, and the switch in A's own details. */
 async function photographs(a, b) {
-  const { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } = await import('./flujo-drive.mjs');
+  const { gotoWithRetry, loadChromium, settle } = await import('./flujo-drive.mjs');
   const log = (line) => console.log(`  ${line}`);
   const browser = await loadChromium();
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US', colorScheme: 'dark' });
     const open = async (instance) => {
       const page = await context.newPage();
-      await closeSharingNoticeWhenShown(page);
       await gotoWithRetry(page, `${instance.baseUrl}/fleet`, log);
       await settle(page, log);
       await page.getByRole('heading', { name: 'Machines', level: 1 }).waitFor({ timeout: WAIT });

@@ -90,7 +90,7 @@ describe('the fleet tools reach the guarded routes as the owner', () => {
     const result = await callFleetTool('fleet_ask', { machine: 'GPU Box', message: 'Run the tests' });
     expect(result.isError).toBeUndefined();
     expect(JSON.parse(textOf(result))).toMatchObject({ answer: 'Done.', conversationId: 'c-1' });
-    expect(mockWork.ask).toHaveBeenCalledWith(MACHINE, expect.objectContaining({ message: 'Run the tests' }));
+    expect(mockWork.ask).toHaveBeenCalledWith(MACHINE, expect.objectContaining({ message: 'Run the tests' }), expect.any(AbortSignal));
   });
 
   it('fleet_start_team starts a team with a lead, a builder and a reviewer', async () => {
@@ -109,6 +109,9 @@ describe('the fleet tools reach the guarded routes as the owner', () => {
       [{ action: 'message', text: 'Focus on tests' }, { action: 'message', text: 'Focus on tests' }],
       [{ action: 'message', text: 'Too long', taskId: 'part-1' }, { action: 'message', text: 'Too long', taskId: 'part-1' }],
       [{ action: 'add-task', name: 'ana', text: 'Fix the login page' }, { action: 'add-task', name: 'ana', text: 'Fix the login page' }],
+      [{ action: 'change-task', taskId: 'part-1', text: 'Shorter', acceptance: 'One page' }, { action: 'change-task', taskId: 'part-1', text: 'Shorter', acceptance: 'One page' }],
+      [{ action: 'change-task', taskId: 'part-1', name: '' }, { action: 'change-task', taskId: 'part-1', name: null }],
+      [{ action: 'change-task', taskId: 'part-1', takenBack: true }, { action: 'change-task', taskId: 'part-1', takenBack: true }],
       [{ action: 'add-member', name: 'cy', model: 'Qwen', instructions: 'Docs' }, { action: 'add-member', member: { name: 'cy', role: 'builder', model: 'Qwen', instructions: 'Docs' } }],
       [{ action: 'set-member', name: 'ana', effort: 'high', memberMachineId: '' }, { action: 'set-member', name: 'ana', effort: 'high', machineId: '' }],
       [{ action: 'replace-member', name: 'ana', model: 'Qwen', instructions: 'ignored' }, { action: 'replace-member', name: 'ana', model: 'Qwen' }],

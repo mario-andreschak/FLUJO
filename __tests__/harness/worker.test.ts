@@ -245,14 +245,22 @@ describe('the background worker', () => {
   });
 });
 
-it('keeps the newest tasks when more wait than it gets to', async () => {
-  for (let task = 0; task < 130; task += 1) await observeHarnessConversation(turn(`task ${task}`), { source: 'chat' });
-  const queue = mockData.get('harness-queues/profile') as { pending: string[] };
-  expect(queue.pending).toHaveLength(128);
+it('keeps every task that waits, and tests the newest ones first', async () => {
+  for (let index = 0; index < 300; index += 1) {
+    const task = `task ${index}`;
+    mockTurns.set(task, { input: task, tools: [], messages: turn(task).messages.slice(0, 1) });
+    await observeHarnessConversation(turn(task), { source: 'chat' });
+  }
+  const queue = mockData.get('harness-queues/profile') as { pending: string[]; nextRunAt: number };
+  expect(queue.pending).toHaveLength(300);
   const kept = [...mockData.entries()].filter(([key]) => key.startsWith('harness-observations/')).map(([, value]) => (value as { input: string }).input);
-  expect(kept).toHaveLength(128);
-  expect(kept).toContain('task 129');
-  expect(kept).not.toContain('task 1');
+  expect(kept).toHaveLength(300);
+  expect(kept).toContain('task 0');
+  queue.nextRunAt = 0;
+  await drainHarnessProfile(mockProfile);
+  const [request] = jest.mocked(createHarnessRun).mock.calls[0];
+  expect((request as { input: HarnessRun['input'] }).input.cases.map(item => item.input).sort()).toEqual(['task 296', 'task 297', 'task 298', 'task 299']);
+  expect((mockData.get('harness-queues/profile') as { pending: string[] }).pending).toHaveLength(296);
 });
 
 it('wakes the background worker only when a turn queues new evidence', async () => {

@@ -15,7 +15,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { decideHumanTask, findDelegatedHumanTask, receiptOf, type HumanTaskReceipt } from '@/backend/execution/flow/humanTask';
 import type { HumanTaskDecision, SharedState } from '@/backend/execution/flow/types';
 import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
@@ -96,7 +96,7 @@ function appliedRepeat(state: SharedState, conversationId: string, input: HumanT
 function guard(state: SharedState, input: HumanTaskAnswerInput): HumanTaskAnswerResult | undefined {
   if (isPersonaOwnedConversationState(state) && !input.fromThisComputer) return notLocal();
   if (state.personaArchived) return { kind: 'refused', status: 409, error: 'An anonymized Persona archive is read-only.' };
-  if (isPersonaOwnedConversationState(state) && !state.personaAttribution) {
+  if (isAnsweredByPersona(state) && !state.personaAttribution) {
     return { kind: 'refused', status: 409, error: 'Persona conversation attribution is incomplete; refusing an unfenced answer.' };
   }
   return undefined;
@@ -146,7 +146,7 @@ export async function answerHumanTask(input: HumanTaskAnswerInput): Promise<Huma
   }
   const refusedEarly = guard(preview, input);
   if (refusedEarly) return refusedEarly;
-  if (isPersonaOwnedConversationState(preview)) return answerThroughDispatcher(conversationId, input);
+  if (isAnsweredByPersona(preview)) return answerThroughDispatcher(conversationId, input);
 
   return withConversationExecutionLock(conversationId, async (): Promise<HumanTaskAnswerResult> => {
     const state = await loadConversationState(conversationId);

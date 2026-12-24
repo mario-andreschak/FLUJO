@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // "Require tool approvals" (#1284) as one repeatable browser check, in place of the eleven steps a
 // person used to click through: off runs tools unasked; on asks per call with mixed decisions;
-// each conversation keeps its own box; unticking keeps a waiting card; a reload brings the card
-// back and a double click runs a tool once; Stop drops the card; a failed save puts the box back;
-// a sub-flow asks in the parent chat, its card survives a reload, shows in the approval inbox and
-// unticking mid-run lets its next call run; the card works by keyboard; a Claude subscription model
-// asks on the same card; and an automation that pauses is answered once through the inbox.
+// each conversation keeps its own box; unticking keeps a waiting card and lets the next call run; a
+// reload brings the card back and a double click runs a tool once; Stop drops the card; a failed
+// save puts the box back; a sub-flow asks in the parent chat, its card survives a reload, shows in
+// the approval inbox and unticking mid-run lets its next call run; the card works by keyboard; a
+// Claude subscription model asks on the same card; and an automation that pauses is answered once
+// through the inbox.
 // It drives a throwaway FLUJO from the production build with local stand-ins for an OpenAI-style
 // model and for Anthropic's service, so it needs no account or key. Proof: screenshots, page
 // snapshots and report.json per stage. How to run it: docs/feature-map/talk.md.
@@ -295,16 +296,18 @@ export const STAGES = [
   },
   {
     id: 'untick-keeps-card',
-    title: 'Step 4: unticking the box keeps the waiting card, and nothing runs until a click',
+    title: 'Step 4: unticking the box keeps the waiting card, nothing runs until a click, and the next call then runs without a card',
     async run({ page, folder }) {
-      await ask(page, 'WRITE-FILE untick.txt');
+      await ask(page, 'TWO-ROUNDS untick.txt untick-next.txt');
       await seeText(page, CARD_TITLE);
       await setApproval(page, false);
       await staysFor(async () => (await card(page).isVisible()) && !existsSync(path.join(folder, 'untick.txt')),
         'Unticking the box released or hid the waiting call.');
       await approveButtons(page).first().click();
-      await seeText(page, 'Finished WRITE-FILE untick.txt');
-      if (!existsSync(path.join(folder, 'untick.txt'))) throw new Error('The approved write did not run.');
+      await seeText(page, 'Finished TWO-ROUNDS untick.txt');
+      for (const name of ['untick.txt', 'untick-next.txt']) {
+        if (!existsSync(path.join(folder, name))) throw new Error(`${name} was not written.`);
+      }
       await setApproval(page, true);
     },
   },

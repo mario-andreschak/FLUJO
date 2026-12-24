@@ -561,16 +561,17 @@ it('holds other work back from the approved tool to the end of a Super-Exclusive
 
 it('shows why an answered chat cannot go on, instead of waiting for nothing', async () => {
   script = { 'Ask main.': [[question('Which colour?')]] };
-  void start('too-large', chatFlow('too-large', 'Ask main.'));
+  void start('cannot-go-on', chatFlow('cannot-go-on', 'Ask main.'));
   const [open] = await matters();
+  const admission = '@/backend/execution/flow/runAdmission';
+  jest.doMock(admission, () => ({
+    ...jest.requireActual(admission), withFlowRunAdmission: async () => { throw new Error('This computer has no room for another run.'); },
+  }));
   await restart();
-  process.env.FLUJO_RUN_ADMISSION_MAX_INPUT_BYTES = '1';
-  try {
-    await answer(open.id, pick('Red'));
-    expect((await finished('too-large', 'error')).lastError?.message).toContain('Reduce the input');
-  } finally {
-    delete process.env.FLUJO_RUN_ADMISSION_MAX_INPUT_BYTES;
-  }
+  jest.dontMock(admission);
+  await answer(open.id, pick('Red'));
+  expect((await finished('cannot-go-on', 'error')).lastError?.message).toContain('no room for another run');
+  await restart();
 });
 
 describe('a helper that asks', () => {

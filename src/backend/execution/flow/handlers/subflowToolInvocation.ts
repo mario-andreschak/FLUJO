@@ -8,6 +8,7 @@ import {
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import { isSubflowToolName, SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow/index';
 import {
   classifyStatisticsError,
@@ -23,7 +24,6 @@ import { pinnedSubflowDefinition } from '../subflowDependencies';
 import { subflowExecutionAuthority } from '../executionAuthority';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { normalizeSessionKey, normalizeSessionTurnCap } from '../sessionManagement';
-import { retainConsumedSubflowOutput, isSubflowOutputPressureError } from '../subflowOutputBudget';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { emptyBriefError } from '../handoffArgumentCheck';
 import { requireApprovalOf } from '../toolApprovalGate';
@@ -217,8 +217,7 @@ export async function executeSubflowToolCall(
     if (!targetNodeId) {
       return { success: false, error: `Unknown call_subflow tool "${name}" — no matching target node.` };
     }
-    const flow = sharedState.flowSnapshot
-      ?? await flowService.getFlow(sharedState.flowId);
+    const flow = await agentOfChat(sharedState);
     const flowNode = flow?.nodes.find((n) => n.id === targetNodeId);
     const props = flowNode?.data?.properties as SubflowNodeProperties | undefined;
     const subflowId = props?.subflowId;
@@ -328,7 +327,6 @@ export async function executeSubflowToolCall(
       nodeRef,
       isolatedMessage ? { prompt: isolatedMessage } : { prompt: '' },
     );
-    retainConsumedSubflowOutput(result);
     for (const lane of result.lanes ?? []) {
       for (const report of lane.problemReports ?? []) addProblemReport(sharedState, { ...report, nodeId: report.nodeId ?? targetNodeId });
     }
@@ -357,6 +355,6 @@ export async function executeSubflowToolCall(
     const message = err instanceof Error ? err.message : String(err);
     recordSubflowOutcome('error', { error: err });
     log.warn('call_subflow tool execution failed', { toolName: name, err: message });
-    return { success: false, error: message, ...(isSubflowOutputPressureError(err) ? { errorDetails: err.details } : {}) };
+    return { success: false, error: message };
   }
 }

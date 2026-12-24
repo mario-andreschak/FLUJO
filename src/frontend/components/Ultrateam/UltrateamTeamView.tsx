@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Alert, Box, Button, Dialog, DialogContent, Stack, Typography } from '@mui/material';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { DetailsHead, Fold, MoreMenu, QuietButton, Section, StatusLabel, type MoreMenuItem } from '@/frontend/components/ui';
@@ -13,6 +13,7 @@ import Messages from './Messages';
 import TalkGraph from './TalkGraph';
 import { TEAM_STATES, isTeamLive, teamStatusText } from './teamText';
 import { useTeam } from './useTeam';
+import { offerToastPlace } from '@/frontend/components/ui/toastPlace';
 
 export interface UltrateamTeamViewProps {
   teamId: string;
@@ -38,9 +39,10 @@ export function UltrateamTeamView({ teamId, workspace, machineId, isUntitled = f
   const id = useId();
   const now = useTeam({ teamId, workspace, machineId, onChanged });
   const { team, messages, machines, act, isBusy } = now;
+  const [toLead, setToLead] = useState('');
   const name = team ? team.title ?? team.goal : t('ultrateam.card.label');
   const isLive = Boolean(team && isTeamLive(team));
-  const stop = () => { if (onStop) onStop(() => act({ action: 'pause' })); else void act({ action: 'stop' }); };
+  const stop = () => { if (onStop) onStop(async () => Boolean(await act({ action: 'pause' }))); else void act({ action: 'stop' }); };
   const members = team && t('machines.has.count', { kind: t('ultrateam.members'), count: formatNumber(team.members.length) });
   return (
     <Stack component="section" {...(isUntitled ? { 'aria-label': name } : { 'aria-labelledby': id })} data-ultrateam-view={teamId} spacing={2.5}>
@@ -65,8 +67,8 @@ export function UltrateamTeamView({ teamId, workspace, machineId, isUntitled = f
               <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{team.result}</Typography>
             </Section>
           )}
-          <Board team={team} act={act} busy={isBusy} />
-          {isLive && <LeadMessage act={act} busy={isBusy} />}
+          <Board team={team} act={act} busy={isBusy} machines={machines} />
+          {isLive && <LeadMessage act={act} busy={isBusy} text={toLead} onText={setToLead} />}
           <div>
             <Fold title={members}><Members team={team} act={act} busy={isBusy} machines={machines} machinesProblem={now.machinesProblem} /></Fold>
             <Fold title={t('machines.has.count', { kind: t('ultrateam.tab.messages'), count: formatNumber(messages.length) })}><Messages team={team} messages={messages} /></Fold>
@@ -84,6 +86,7 @@ export function UltrateamTeamDialog({ open, onClose, ...props }: UltrateamTeamVi
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="lg" slotProps={{ paper: { 'aria-label': t('ultrateam.card.label') } }}>
       <DialogContent>{open && <UltrateamTeamView {...props} onClose={onClose} />}</DialogContent>
+      {open && <div ref={offerToastPlace} />}
     </Dialog>
   );
 }

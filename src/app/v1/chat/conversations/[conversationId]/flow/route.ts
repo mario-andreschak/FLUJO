@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { loadConversationMetadataReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -18,12 +19,10 @@ function isFinished(conversationId: string, status: SharedState['status']): bool
 }
 
 /** A finished chat shows the agent as its last run used it; an open one goes on with the agent of today. */
-async function agentOfChat(conversationId: string, state: Omit<SharedState, 'messages'>): Promise<Flow | null> {
-  if (state.flowSnapshot) return state.flowSnapshot;
-  if (!state.flowId) return null;
-  return isFinished(conversationId, state.status)
+async function shownAgent(conversationId: string, state: Omit<SharedState, 'messages'>): Promise<Flow | null> {
+  return !state.flowSnapshot && state.flowId && isFinished(conversationId, state.status)
     ? flowService.getFlowAsOf(state.flowId, state.updatedAt)
-    : flowService.getFlow(state.flowId);
+    : agentOfChat(state);
 }
 
 /** The agent this chat works with, also when it is not a saved one (#1973). */
@@ -44,7 +43,7 @@ async function GET_handler(
     if (notLoopback) return notLoopback;
   }
 
-  const flow = await agentOfChat(conversationId, state);
+  const flow = await shownAgent(conversationId, state);
   if (!flow) return NextResponse.json({ error: 'The agent of this conversation no longer exists.' }, { status: 404 });
   return NextResponse.json(flow, { headers: { 'Cache-Control': 'private, no-store' } });
 }

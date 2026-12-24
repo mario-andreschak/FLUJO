@@ -306,18 +306,19 @@ const CURATED_GROUPS: ApiGroup[] = [
         alsoMethods: ['PATCH', 'DELETE'],
         path: '/v1/chat/conversations/{conversationId}',
         summary:
-          'GET the displayed conversation (messages + metadata); PATCH updates its flow, or the model and settings of a Quick Chat; DELETE removes the conversation and its event log.',
+          'GET the displayed conversation (messages + metadata); PATCH renames it or changes who answers (the setup route changes every part); DELETE removes the conversation and its event log.',
         paramsLabel: 'Body',
         params: [
-          { name: 'flowId', type: 'string', description: 'New flow id (PATCH only).' },
-          { name: 'quickChatModelId', type: 'string', description: 'New model of a Quick Chat (PATCH only). Settings the new model does not have are dropped.' },
-          { name: 'modelOverrides', type: 'object', description: 'Settings for this Quick Chat only (PATCH only): `reasoningEffort`, `thinkingLevel`, `serviceTier`, `temperature`, `maxTokens`. Replaces the earlier ones; null goes back to the saved model settings.' },
+          { name: 'flowId', type: 'string', description: 'The saved agent that answers from the next message on (PATCH only).' },
+          { name: 'quickChatModelId', type: 'string', description: 'The model that answers from the next message on (PATCH only). Settings the new model does not have are dropped.' },
+          { name: 'modelOverrides', type: 'object', description: 'Settings for this chat only, when a model answers in it (PATCH only): `reasoningEffort`, `thinkingLevel`, `serviceTier`, `temperature`, `maxTokens`. Replaces the earlier ones; null goes back to the saved model settings.' },
         ],
         response:
           'Conversation with messages, plus usage (accumulated input/output totals, including cached input, and per-node breakdown), status, and contextInfo (latest individual model request and context limit, when available). contextWindowSource distinguishes runtime-reported limits from model settings. Context counts are omitted when unknown; accumulated agent usage is never a context measurement.',
         notes: [
           'Messages are a projection of the append-only conversation log when one exists (legacy conversations without a log are served as stored). Node system prompts are never included.',
           'Subflow steps appear inline as depth-tagged, display-only messages (nested in the chat UI); they are never part of the parent\'s model context.',
+          '`setup` says who and what answers next: answerer, instructions, apps, folder, level and options; `newerVersion` when the saved agent changed since, `missing` when the one who should answer is gone. The first message of every answer carries `answeredBy`: who and what made it, written once when the answer started.',
         ],
       },
       {
@@ -392,6 +393,32 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'limit', type: 'number', description: 'How many messages (60 when omitted).' },
         ],
         response: 'ChatSnapshot · 404 · 410. Follow it from the numbers in `at` with /v1/chat/stream.',
+      },
+      {
+        method: 'PATCH',
+        path: '/v1/chat/conversations/{conversationId}/setup',
+        summary: 'Change who and what answers in a conversation. Counts from the next answer; one that is being written keeps what it started with.',
+        paramsLabel: 'Body',
+        params: [
+          { name: 'answerer', type: '{ kind, id, version? }', description: "Who answers: kind 'ai', 'agent', 'memory' (an agent with memory) or 'choice' (a choice list of AIs). Without version an agent answers in its newest one." },
+          { name: 'instructions', type: 'string | null', description: 'For an agent they come on top of its own.' },
+          { name: 'apps', type: 'Array<{ server, tools? }>', description: 'Connected apps; every tool of an app when tools is left out. An agent with memory has only the apps of its own.' },
+          { name: 'folder', type: '{ path } | null', description: 'A project folder of this workspace or one of its worktrees.' },
+          { name: 'level', type: "'ask' | 'matters' | 'never'", description: 'When a person is asked before a tool runs.' },
+          { name: 'options', type: 'object | null', description: '`effort`, `speed`, `temperature` and `maxTokens` of an AI, or `startAt`: the step of an agent.' },
+        ],
+        response: '{ at, setup } · 400 · 403 · 404 unknown conversation, or somebody or something chosen is not there · 409 apps for an agent with memory · 503 an added app does not answer',
+        notes: [
+          'Send only the parts that change; null takes one away. A body with answerer, apps and level is a whole setup: what it leaves out is taken away.',
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/v1/chat/conversations/{conversationId}/save-as-agent',
+        summary: 'Make a saved agent of the setup of a conversation, with its instructions, apps, first step and options. The conversation goes on as it is.',
+        paramsLabel: 'Body',
+        params: [{ name: 'name', type: 'string', required: true, description: 'Name of the agent; a number is added when the name is taken.' }],
+        response: '201 { agent: { id, name } } · 400 · 404 · 409 an agent with memory answers, or nobody',
       },
       {
         method: 'POST',

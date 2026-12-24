@@ -4,10 +4,10 @@ import { useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { Field, MainButton, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { ULTRATEAM_GOAL_TASK, type UltrateamView } from '@/shared/types/ultrateam';
+import { ULTRATEAM_GOAL_TASK } from '@/shared/types/ultrateam';
 import BoardColumns from './BoardColumns';
-import { LeadMessage } from './LeadMessage';
 import Task from './Task';
+import { useTaskChanges, type TaskChangesProps } from './TaskChanges';
 import { isTeamLive } from './teamText';
 import type { Act } from './useTeam';
 
@@ -30,9 +30,10 @@ function AddTask({ builders, onClose, act, busy }: { builders: string[]; onClose
   );
 }
 
-/** The team's tasks by how far they are. A person adds one for a builder, or tells the lead what should be different (#1918). */
-export default function Board({ team, act, busy }: { team: UltrateamView; act: Act; busy: boolean }) {
+/** The team's tasks by how far they are. A person adds one for a builder, changes one, or tells the lead what should be different (#1918). */
+export default function Board({ team, act, busy, machines }: TaskChangesProps) {
   const { t } = useI18n();
+  const changes = useTaskChanges({ team, act, busy, machines });
   const [isAdding, setIsAdding] = useState(false);
   const isLive = isTeamLive(team);
   const wholeJob = team.tasks.find(({ taskId }) => taskId === ULTRATEAM_GOAL_TASK);
@@ -43,8 +44,9 @@ export default function Board({ team, act, busy }: { team: UltrateamView; act: A
       {takesTasks && isAdding && <AddTask builders={builders} onClose={() => setIsAdding(false)} act={act} busy={busy} />}
       {team.tasks.length === 0 && <Typography variant="body2" color="textSecondary">{t('ultrateam.column.empty')}</Typography>}
       <BoardColumns items={(column) => team.tasks.filter((task) => task.column === column)}>
-        {(task) => <Task key={task.taskId} task={task}>{isLive && <LeadMessage act={act} busy={busy} taskId={task.taskId} />}</Task>}
+        {(task) => <Task key={task.taskId} task={task} menu={changes.menu(task)} form={changes.form(task)}>{changes.about(task)}</Task>}
       </BoardColumns>
+      {changes.rest}
     </Section>
   );
 }

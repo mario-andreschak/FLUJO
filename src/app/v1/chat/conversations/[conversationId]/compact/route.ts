@@ -5,7 +5,7 @@ import { previewManualCompaction } from '@/backend/execution/flow/compaction/man
 import { buildContextInfo } from '@/backend/execution/flow/conversationContextInfo';
 import { isConversationExecutionLocked, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
@@ -20,7 +20,7 @@ type Refusal = { error: string; reason: 'persona_owned' | 'read_only' | 'protect
 
 function refusal(state: SharedState): Refusal | null {
   if (state.personaArchived) return { error: 'This conversation is read-only.', reason: 'read_only' };
-  if (isPersonaOwnedConversationState(state)) {
+  if (isAnsweredByPersona(state)) {
     return { error: 'A Persona manages the memory of its own conversations.', reason: 'persona_owned' };
   }
   if (isExecutionProtectedState(state)) {
@@ -53,6 +53,8 @@ async function POST_handler(
   const respond = async (state: SharedState, running: boolean, apply: () => Promise<void>) => {
     const denied = refusal(state);
     if (denied) return NextResponse.json(denied, { status: 409 });
+    const notThisComputer = isPersonaOwnedConversationState(state) ? assertLocalRequest(request, { strictLoopback: true }) : null;
+    if (notThisComputer) return notThisComputer;
     const contextInfo = await buildContextInfo(state).catch(() => undefined);
     const preview = previewManualCompaction(state.messages ?? [], state.contextCheckpoints, contextInfo?.contextWindow);
     await apply();

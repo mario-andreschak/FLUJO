@@ -14,7 +14,7 @@ import { FleetError } from '@/backend/services/fleet/errors';
 import { fleetFetch, fleetJson, fleetReachability, setFleetTransportForTests } from '@/backend/services/fleet/client';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
 import { getThisMachine, thisMachineId } from '@/backend/services/fleet/identity';
-import { hasOpenInbox } from '@/backend/services/fleet/inbox';
+import { answeringCall, hasOpenInbox } from '@/backend/services/fleet/inbox';
 import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { createInvite, getLink, linkWithInvite, previewInvite, setPairingTransportForTests, unlink, updateLink } from '@/backend/services/fleet/links';
 import type { FleetFetch } from '@/backend/services/fleet/patientFetch';
@@ -386,6 +386,16 @@ describe('reverse inbox', () => {
     expect(models.principal.peerId).toBe(ids.b);
     await fleetSavesSettled();
     expect(await b.run(() => getLink(ids.a).then(link => link?.lastRoute))).toBe('reverse');
+  });
+
+  it('tells the asking machine which calls it is working on, and stops one nobody waits for', async () => {
+    jest.useFakeTimers({ doNotFake: ['Date', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout'] });
+    const forgotten = new AbortController();
+    const done = a.run(() => answeringCall('nobody-asked', { machineId: ids.b, address: ADDRESS.b }, forgotten, route));
+    a.run(() => jest.advanceTimersByTime(15_000));
+    jest.useRealTimers();
+    await until(() => forgotten.signal.aborted, 'the forgotten call to be stopped');
+    done();
   });
 
   it('streams answers through the line as they are produced', async () => {

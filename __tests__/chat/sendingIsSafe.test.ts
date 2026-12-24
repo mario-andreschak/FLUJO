@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
+import type { SharedState } from '@/backend/execution/flow/types';
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
 import { RealChatServer, realSetup, type Cut } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -81,13 +82,13 @@ describe('the connection', () => {
   });
 });
 
-it.each([
-  ['ask', 'ask'], ['matters', 'ask'], ['never', 'never'],
-] as const)('sets a chat with an AI of its own up as its first message says, and never asks less than wanted (%s)', async (level, asks) => {
-  const setup: ChatSetup = { answerer: { kind: 'ai', id: 'played', name: '' }, instructions: 'Answer in one word.', apps: [], level };
+it.each(['ask', 'matters', 'never'] as const)('sets a chat up as its first message says (%s)', async level => {
+  const setup: ChatSetup = {
+    answerer: { kind: 'ai', id: 'played', name: '' }, instructions: 'Answer in one word.', apps: [], level, options: { temperature: 0.3 },
+  };
   await send('first', { setup });
   await isSaid('first');
-  expect((await open()).setup).toMatchObject({ answerer: { kind: 'ai', id: 'played', name: 'played' }, instructions: 'Answer in one word.', level: asks });
+  expect((await open()).setup).toEqual({ ...setup, answerer: { kind: 'ai', id: 'played', name: 'played' } });
 });
 
 it('gives a chat its first words as a name, and later the one its AI thinks of', async () => {
@@ -198,7 +199,8 @@ describe('a message for now', () => {
     await isWorkingOn('first');
     await send('with-app', { when: 'now', appContexts });
     await theAiAsks('first');
-    await waitUntil(async () => (await open()).matters.length === 1, { waitingFor: 'the question' });
+    const saved = async () => JSON.parse(await fs.readFile(flujo.inDb('conversations', `${chat}.json`), 'utf8')) as SharedState;
+    await waitUntil(async () => (await saved()).pendingInputs?.length === 1, { waitingFor: 'the question to be saved' });
     await flujo.restart();
     expect(await waiting()).toEqual(['with-app waiting']);
     expect((await open()).matters).toHaveLength(1);

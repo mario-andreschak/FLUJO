@@ -8,7 +8,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { EVIDENCE_DIR, closeSharingNoticeWhenShown, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
+import { EVIDENCE_DIR, loadChromium, parseArgs, parseViewport, runStep, save } from '../flujo-drive.mjs';
 import { startProductionFlujo } from '../first-journey/production.mjs';
 import { startStubModel } from '../first-journey/stub-model.mjs';
 import { loadPlan, slug } from '../release-sweep/steps.mjs';
@@ -49,16 +49,21 @@ export function stepFileChecks(plan, setups = SETUPS) {
   return { checks, problems };
 }
 
-/** Checks that need the same launch settings share one FLUJO; the plain one comes first. */
+/**
+ * Checks that need the same launch settings share one FLUJO; the plain one comes first. A check that needs nothing
+ * prepared is written for a FLUJO without an AI or chats, so it never shares one with checks that prepare something.
+ */
 export function instanceGroups(checks) {
   const groups = new Map();
   for (const check of checks) {
     const env = check.setup.env ?? {};
-    const key = JSON.stringify(Object.entries(env).sort());
-    if (!groups.has(key)) groups.set(key, { env, checks: [] });
+    const prepared = Boolean(check.setup.before);
+    const key = JSON.stringify([prepared, Object.entries(env).sort()]);
+    if (!groups.has(key)) groups.set(key, { env, prepared, checks: [] });
     groups.get(key).checks.push(check);
   }
-  return [...groups.values()].sort((left, right) => Object.keys(left.env).length - Object.keys(right.env).length);
+  return [...groups.values()].sort((left, right) => Object.keys(left.env).length - Object.keys(right.env).length
+    || Number(left.prepared) - Number(right.prepared));
 }
 
 async function runOne(browser, check, context) {
@@ -69,7 +74,6 @@ async function runOne(browser, check, context) {
   const browserContext = await browser.newContext({ viewport, locale: 'en-US' });
   await browserContext.addInitScript(() => { try { localStorage.setItem('flujo.locale', 'en'); } catch { /* storage blocked */ } });
   const page = await browserContext.newPage();
-  await closeSharingNoticeWhenShown(page);
   page.on('pageerror', (error) => result.problems.push(`page error: ${error.message.split('\n')[0]}`));
   page.on('console', (message) => { if (message.type() === 'error') result.problems.push(`console error: ${message.text().slice(0, 300)}`); });
   let index = 0;
@@ -114,7 +118,7 @@ export async function runChecks({ only, viewport, log = console.log, start = sta
     opened.browser = await loadChromium();
     for (const [number, group] of instanceGroups(checks).entries()) {
       const env = Object.fromEntries(Object.entries(group.env).map(([key, value]) => [key, typeof value === 'function' ? value({ root: ROOT }) : value]));
-      log(`\nFLUJO ${number + 1}${Object.keys(env).length ? ` with ${Object.keys(env).join(', ')}` : ''}: ${group.checks.length} check(s)`);
+      log(`\nFLUJO ${number + 1}${group.prepared ? '' : ', nothing prepared'}${Object.keys(env).length ? ` with ${Object.keys(env).join(', ')}` : ''}: ${group.checks.length} check(s)`);
       const instance = await start({ logFile: path.join(evidenceDir, `flujo-${number + 1}.log`), log, env });
       try {
         for (const check of group.checks) {

@@ -1,5 +1,6 @@
 import { DiskFullError } from '@/backend/services/uploads';
 import { fileErrorCode } from '@/utils/transientFileRetry';
+import { refusedSetup } from './chatSetup/refusedSetup';
 
 /** A request about a chat that cannot be carried out, with the words for the person. */
 export class ChatRequestError extends Error {
@@ -21,6 +22,6 @@ export async function answerChatRequest(work: () => Promise<Response>): Promise<
     if (isDiskFull(error)) {
       return Response.json({ error: 'The disk of the computer FLUJO runs on is full. Nothing was saved.' }, { status: 507 });
     }
-    throw error;
+    return refusedSetup(error);
   }
 }

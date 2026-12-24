@@ -24,22 +24,22 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** One task: who has it and how far it is; opened, everything the board knows about it. */
-export default function Task({ task, children }: { task: UltrateamViewTask; children?: ReactNode }) {
+export default function Task({ task, menu, form, children }: { task: UltrateamViewTask; menu?: ReactNode; form?: ReactNode; children?: ReactNode }) {
   const { t } = useI18n();
   const { taskId, title, assignee, reviewer, round, checklist, checklistItems, tests, problem, acceptance, reviewNote, reviewAccepted, parentTask, column } = task;
   const about = [
     taskName(taskId, t),
-    t('ultrateam.task.by', { name: assignee }),
+    assignee ? t('ultrateam.task.by', { name: assignee }) : t('ultrateam.task.nobody'),
     round && round > 1 && t('ultrateam.task.round', { count: round }),
     checklist,
     column === 'review' && t('ultrateam.task.reviewer', { name: reviewer }),
   ].filter(Boolean).join(' · ');
   const testState = tests && TEST_STATES[tests];
   return (
-    <Box component="li" data-task={taskId}>
+    <Box component="li" data-task={taskId} sx={{ position: 'relative' }}>
       <Fold
         title={(
-          <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+          <Box component="span" sx={{ minWidth: 0, pr: 4.5, overflowWrap: 'anywhere' }}>
             {title}
             <Typography component="span" variant="body2" color="textSecondary" sx={{ display: 'block' }}>{about}</Typography>
             {tests && (testState
@@ -69,6 +69,8 @@ export default function Task({ task, children }: { task: UltrateamViewTask; chil
           {children}
         </Stack>
       </Fold>
+      <Box sx={{ position: 'absolute', top: 0, right: 0 }}>{menu}</Box>
+      {form}
     </Box>
   );
 }

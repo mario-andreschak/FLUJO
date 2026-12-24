@@ -26,7 +26,7 @@ The `model` is an id from `GET /v1/models`:
 | `policy/<name>` | A fallback policy. |
 | `flow-<name>` | The flow, with its own tools and checks. |
 
-Direct models and policies need **Allow direct model calls** (Settings > Model access), the same as `/v1/chat/completions`.
+Direct models and policies need **Other programs may use your AI models directly** (Settings → Privacy and access), the same as `/v1/chat/completions`.
 
 ## What works
 

@@ -10,8 +10,8 @@ import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { executionEventBus } from '../engine/ExecutionEventBus';
 import { getConversationStates } from '../conversationStateRegistry';
 import { loadConversationState } from '../loadConversationState';
-import { createChatBeside } from '../chatSetup';
-import { isPersonaOwnedConversationState } from '../personaConversationOwnership';
+import { createChatBeside } from '../chatSetup/createChat';
+import { isAnsweredByPersona } from '../personaConversationOwnership';
 import { runToolScript, type ScriptCallReply } from '../codeMode/sandbox';
 import { allowedStepToolNames, scriptBindingsFor } from '../toolLoading/toolLoadingExecutors';
 import { invokeStepTool } from '../toolLoading/stepToolInvoker';
@@ -547,7 +547,7 @@ export async function startWorkflowRun(input: StartWorkflowInput): Promise<Start
   }
   const now = Date.now();
   const runId = randomUUID();
-  const helpersChat = isPersonaOwnedConversationState(parent) ? randomUUID() : undefined;
+  const helpersChat = isAnsweredByPersona(parent) ? randomUUID() : undefined;
   if (helpersChat) await createChatBeside(parent, helpersChat, `Workflow: ${parsed.meta.name}`);
   const task = await createTask({
     status: 'working',

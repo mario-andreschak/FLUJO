@@ -15,11 +15,11 @@ jest.mock('@/backend/services/subflowTasks', () => ({
   getTask: jest.fn(async (id: string) => tasks.get(`${getCurrentWorkspace()}:${id}`) ?? null),
   listTasks: jest.fn(async ({ conversationId }: { conversationId: string }) =>
     [...tasks.entries()].filter(([key, task]) => key.startsWith(`${getCurrentWorkspace()}:`) && task.originConversationId === conversationId).map(([, task]) => task)),
-  patchTask: jest.fn(async (id: string, patch: Partial<SubflowTaskRecord>) => {
+  patchTask: jest.fn(async (id: string, patch: Partial<SubflowTaskRecord> | ((current: SubflowTaskRecord) => Partial<SubflowTaskRecord>)) => {
     const key = `${getCurrentWorkspace()}:${id}`;
     const current = tasks.get(key);
     if (!current) return null;
-    const next = { ...current, ...patch };
+    const next = { ...current, ...(typeof patch === 'function' ? patch(current) : patch) };
     tasks.set(key, next);
     return next;
   }),

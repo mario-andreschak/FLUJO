@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import path from 'path';
 import { FactoryTeam, type BoardAction, type FactoryTeamMember, type TeamBatch, type TeamEvent, type WaitResult } from 'flujo-factory/team';
+import { classifyAttachment, looksLikeText } from '@/shared/chatAttachments/formats';
+import { writeRunResource } from '@/backend/services/runResources';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { startHelper, type HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
@@ -9,6 +11,7 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { registerToolSet } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
+import { goalAcceptance } from '@/shared/types/ultrateam';
 import { factoryAgentsFor, type UltrateamProposal, type UltrateamRole } from './teamSpec';
 import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
 import { tellChange } from '@/utils/workspaceChanges';
@@ -21,7 +24,7 @@ import { TEST_COMMANDS, TeamGates, unusableHandIn, unusableTests, type GatedTask
 import { linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { fleetSummaryOf, readUltrateamSummaryView } from './teamFleetSummary';
 import {
-  ULTRATEAM_GOAL_TASK, createUltrateamRecord, hasUltrateamEnded, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
+  ULTRATEAM_GOAL_TASK, createUltrateamRecord, hasUltrateamEnded, keepUltrateamGoal, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
   type TeamChatMessage, type UltrateamFleetSummary, type UltrateamMemberRecord, type UltrateamRecord, type UltrateamReplaceReason, type UltrateamSink,
 } from './teamStore';
 
@@ -39,6 +42,10 @@ import {
  * member, its AI or machine changes, or its turns fail again and again. The
  * board keeps everything the seat owns, so the fresh agent goes on with it.
  * A member on another machine (#1889) runs its turns there (remoteMembers.ts).
+ *
+ * A task can change while a member works on it (#1918). When somebody else's change ends the member's work (a new text,
+ * another owner, taken back), its running turn ends too, and it goes on with what the board says now: a helper in the
+ * same conversation, an outside member with a new start of its program.
  */
 
 const log = createLogger('backend/services/ultrateam/teamRunner');
@@ -59,11 +66,13 @@ export const UNREACHABLE_NOTE_MS = 30 * 60_000;
 const LOOP_END_WAIT_MS = 30_000;
 /** Events kept per team for its card; older ones are still on the board (teamEvents.ts pages through all of them). */
 const RECENT_EVENTS = 300;
-const RESULT_CHARACTERS = 60_000;
+/** How much of the team's files its answer shows in the chat; a file beyond it comes along as a file. */
+const SHOWN_CHARACTERS = 60_000;
 const CLOSED_TASKS = new Set(['accepted', 'delivered', 'cancelled']);
 
 interface RunningTurn {
-  token: symbol;
+  /** Ends only this turn; the member goes on with the next one. */
+  end: AbortController;
   machineId?: string;
 }
 
@@ -74,7 +83,7 @@ interface LiveTeam {
   loops: Map<string, AbortController>;
   /** Each member loop's end, so a finished team lets running turns end before it lets go of the board. */
   ended: Map<string, Promise<void>>;
-  /** Members whose turn is running right now: each turn's own token, and the machine it runs on. */
+  /** Members whose turn is running right now: how to end each turn, and the machine it runs on. */
   busy: Map<string, RunningTurn>;
   /** Open tasks of members who left that the lead was already told about. */
   toldAboutRetired: Set<string>;
@@ -133,16 +142,17 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 /**
  * One board tool call of a member, here or through the relay of a member on another machine. Members who left the
- * team get no new work (#1894): `factory_assign` to one is refused in plain words, and `factory_status` shows its
+ * team get no new work (#1894): giving one a task is refused in plain words, and `factory_status` shows its
  * seat as retired, so the lead does not mistake it for a builder that can take work. A task whose tests could never
  * run is refused with what to write instead (#1965).
  */
 export async function callMemberBoardTool(teamId: string, handle: Pick<FactoryTeamMember, 'call'>, toolName: string, args: Record<string, unknown>): Promise<unknown> {
   const unusable = await unusableTests(toolName, args) ?? await unusableHandIn(handle, toolName, args);
   if (unusable) throw new Error(unusable);
-  if (toolName !== 'factory_assign' && toolName !== 'factory_status') return handle.call(toolName, args);
+  const givesWork = toolName === 'factory_assign' || toolName === 'factory_change_task';
+  if (!givesWork && toolName !== 'factory_status') return handle.call(toolName, args);
   const retired = new Set((await loadUltrateam(teamId))?.members.filter((member) => member.retired).map((member) => member.name) ?? []);
-  if (toolName === 'factory_assign' && typeof args.assignee === 'string' && retired.has(args.assignee)) {
+  if (givesWork && typeof args.assignee === 'string' && retired.has(args.assignee)) {
     throw new Error(`${args.assignee} left the team and takes no new work. Give the task to a builder who is on the team: factory_status shows who.`);
   }
   const answer = await handle.call(toolName, args);
@@ -235,6 +245,7 @@ export async function giveSeatFreshAgent(teamId: string, name: string, reason: U
       conversationModel: undefined,
       conversationMachineId: undefined,
       instructionsSeen: undefined,
+      conversationBegun: undefined,
       failures: 0,
       failed: undefined,
       stopped: false,
@@ -243,12 +254,12 @@ export async function giveSeatFreshAgent(teamId: string, name: string, reason: U
   }));
 }
 
-async function runTurn(live: LiveTeam, record: UltrateamRecord, member: UltrateamMemberRecord, handle: FactoryTeamMember, wait: WaitResult, first: boolean, signal: AbortSignal): Promise<RemoteTurnResult | HelperResult> {
+async function runTurn(live: LiveTeam, record: UltrateamRecord, member: UltrateamMemberRecord, handle: FactoryTeamMember, wait: WaitResult, first: boolean, continueConversation: boolean, signal: AbortSignal): Promise<RemoteTurnResult | HelperResult> {
   const prompt = first ? firstPrompt(record, member, handle, wait.actions) : nextPrompt(member, wait.actions);
   if (member.machineId) {
     return runRemoteTurn(member.machineId, {
       teamId: live.teamId, member: member.name, homeWorkspace: getCurrentWorkspace(), goal: record.goal, label: memberLabel(member), prompt,
-      childConversationId: member.childConversationId, continueConversation: !first,
+      childConversationId: member.childConversationId, continueConversation,
       ...(member.model ? { model: member.model } : {}), ...(member.effort ? { effort: member.effort } : {}),
     }, signal);
   }
@@ -262,7 +273,7 @@ async function runTurn(live: LiveTeam, record: UltrateamRecord, member: Ultratea
     toolSets: [ultrateamToolSetName(live.teamId, member.name)],
     deliverToParent: false,
     childConversationId: member.childConversationId,
-    ...(first ? {} : { continueConversation: true }),
+    ...(continueConversation ? { continueConversation: true } : {}),
     signal,
   });
 }
@@ -342,14 +353,15 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     if (change) member = (await giveSeatFreshAgent(live.teamId, name, change))?.members.find((candidate) => candidate.name === name) ?? member;
     const first = occupantTurnsOf(member) === 0;
     const seat = member;
-    const turn: RunningTurn = { token: Symbol(name), ...(seat.machineId ? { machineId: seat.machineId } : {}) };
+    const turn: RunningTurn = { end: new AbortController(), ...(seat.machineId ? { machineId: seat.machineId } : {}) };
     live.busy.set(name, turn);
     tellChange('teams');
-    const result = await runTurn(live, record, seat, handle, wait, first, signal).finally(() => {
+    const result = await runTurn(live, record, seat, handle, wait, first, !first || Boolean(seat.conversationBegun), AbortSignal.any([signal, turn.end.signal])).finally(() => {
       if (live.busy.get(name) === turn) live.busy.delete(name);
       tellChange('teams');
     });
-    if (result.status === 'failed' && 'unreachable' in result && result.unreachable && !signal.aborted) {
+    const taskChanged = turn.end.signal.aborted && result.status !== 'completed';
+    if (!taskChanged && result.status === 'failed' && 'unreachable' in result && result.unreachable && !signal.aborted) {
       unreachableInARow += 1;
       unreachableSince ??= Date.now();
       if (!toldUnreachable && Date.now() - unreachableSince >= UNREACHABLE_NOTE_MS) {
@@ -370,7 +382,7 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     unreachableInARow = 0;
     unreachableSince = undefined;
     toldUnreachable = false;
-    const failed = result.status === 'failed' || (result.status === 'cancelled' && Boolean(seat.machineId) && !signal.aborted);
+    const failed = !taskChanged && (result.status === 'failed' || (result.status === 'cancelled' && Boolean(seat.machineId) && !signal.aborted));
     const error = result.status === 'failed' ? result.error ?? 'The turn failed.' : 'The turn was stopped on the member\'s machine.';
     const updated = await mutateUltrateam(live.teamId, (current) => ({
       ...current,
@@ -386,6 +398,7 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
         };
         // A turn of an agent that was replaced meanwhile still counts for the seat, never for the new agent.
         if (candidate.childConversationId !== seat.childConversationId) return counted;
+        if (taskChanged) return { ...counted, occupantTurns: occupantTurnsOf(candidate), conversationBegun: true };
         return {
           ...counted,
           occupantTurns: occupantTurnsOf(candidate) + (result.status === 'completed' ? 1 : 0),
@@ -399,6 +412,10 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     }));
     live.team.notify();
     if (signal.aborted) return;
+    if (taskChanged) {
+      again = stillWaiting();
+      continue;
+    }
     if (result.status === 'cancelled' && !failed) {
       // The chat was stopped: the team holds instead of spending more, until the person resumes it.
       await pauseUltrateam(live.teamId, 'chat-stopped');
@@ -459,21 +476,55 @@ export function releaseMember(teamId: string, name: string): void {
   if (live) releaseMemberToolSet(live, name);
 }
 
-async function readResult(team: FactoryTeam): Promise<string> {
+type BoardReader = ReturnType<FactoryTeam['supervisor']>;
+
+async function readBoardFile(root: BoardReader, candidateId: string, filePath: string): Promise<Buffer> {
+  const pieces: Buffer[] = [];
+  for (let offset = 0; ;) {
+    const read = await root.call('factory_candidate_files', { candidateId, path: filePath, offset });
+    pieces.push(Buffer.from(read.base64, 'base64'));
+    if (read.done) return Buffer.concat(pieces);
+    offset = read.nextOffset;
+  }
+}
+
+async function boardFiles(root: BoardReader, candidateId: string): Promise<string[]> {
+  const paths: string[] = [];
+  for (let after: number | null = 0; after !== null;) {
+    const page: { files?: Array<{ path: string }>; next?: number | null } = await root.call('factory_candidate_files', { candidateId, after });
+    paths.push(...(page.files ?? []).map((file) => file.path));
+    after = page.next ?? null;
+  }
+  return paths;
+}
+
+async function readResult(team: FactoryTeam, teamId: string): Promise<string> {
   const root = team.supervisor();
+  const conversationId = (await loadUltrateam(teamId))?.conversationId;
   const task = await root.call('factory_workflow', { action: 'get', taskId: ULTRATEAM_GOAL_TASK });
   const candidate = task?.candidate;
   if (!candidate) return '';
   const parts = [String(candidate.summary ?? '').trim()];
-  let used = parts[0].length;
-  const listing = await root.call('factory_candidate_files', { candidateId: candidate.id }).catch(() => ({ files: [] }));
-  for (const file of (listing.files ?? []) as Array<{ path: string; size: number }>) {
-    if (used >= RESULT_CHARACTERS) { parts.push(`(${file.path} and more files are on the team's board.)`); break; }
-    const read = await root.call('factory_candidate_files', { candidateId: candidate.id, path: file.path, length: Math.min(65_536, RESULT_CHARACTERS - used) }).catch(() => null);
-    const text = typeof read?.text === 'string' ? read.text : '';
-    const whole = typeof read?.done === 'boolean' ? read.done : Buffer.byteLength(text) >= file.size;
-    parts.push(`--- ${file.path} ---\n${text}${whole ? '' : '\n(cut short; the whole file is on the team\'s board)'}`);
-    used += text.length;
+  let shown = parts[0].length;
+  const files = await boardFiles(root, candidate.id).catch((error) => { log.warn('The files of a team could not be listed', { teamId, error }); return null; });
+  if (!files) parts.push('(The files of this result could not be listed; they are on the team\'s board.)');
+  for (const filePath of files ?? []) {
+    const bytes = await readBoardFile(root, candidate.id, filePath).catch(() => null);
+    if (!bytes) { parts.push(`(${filePath} could not be read; it is on the team's board.)`); continue; }
+    const isText = looksLikeText(bytes);
+    const fitsHere = isText && shown + bytes.length <= SHOWN_CHARACTERS;
+    if (!fitsHere && conversationId) {
+      const saved = await writeRunResource({
+        conversationId, name: path.posix.basename(filePath), kind: isText ? 'text' : 'blob', mimeType: classifyAttachment(filePath).mimeType,
+        idempotencyKey: `ultrateam-result:${teamId}:${candidate.id}:${filePath}`,
+        data: { base64: bytes.toString('base64') }, producedBy: { source: 'capture' },
+      }).catch((error) => { log.warn('A file of a team could not be saved for its chat', { teamId, error }); return null; });
+      if (saved && !('skipped' in saved)) { parts.push(`--- ${filePath} ---\n${saved.uri}`); continue; }
+    }
+    if (!isText) { parts.push(`(${filePath} could not be saved here; it is on the team's board.)`); continue; }
+    const text = bytes.toString('utf8');
+    parts.push(`--- ${filePath} ---\n${text}`);
+    shown += text.length;
   }
   return parts.filter(Boolean).join('\n\n');
 }
@@ -511,7 +562,7 @@ async function keepFleetSummary(record: UltrateamRecord | null): Promise<void> {
 
 async function finish(live: LiveTeam): Promise<void> {
   live.finishing ??= (async () => {
-    const result = await readResult(live.team).catch((error) => { log.warn('Could not read the team\'s accepted work', { teamId: live.teamId, error }); return ''; });
+    const result = await readResult(live.team, live.teamId).catch((error) => { log.warn('Could not read the team\'s accepted work', { teamId: live.teamId, error }); return ''; });
     // The answer is saved as undelivered together with the team's end, so a restart in between still delivers it.
     const record = await mutateUltrateam(live.teamId, (current) => current.status === 'finished' ? undefined
       : { ...current, status: 'finished', finishedAt: Date.now(), result, outbox: [...(current.outbox ?? []), completionOf(current, result)] });
@@ -522,17 +573,36 @@ async function finish(live: LiveTeam): Promise<void> {
   await live.finishing;
 }
 
+/** Ends the turn of a member whose work ended with a change of its task; it goes on with what the board says now. */
+async function endTurn(live: LiveTeam, name: string): Promise<void> {
+  live.busy.get(name)?.end.abort();
+  const before = await loadUltrateam(live.teamId);
+  if (!before?.members.some((member) => member.name === name && member.outside)) return;
+  await stopOutsideWorker(live.teamId, name);
+  const record = await loadUltrateam(live.teamId);
+  if (record?.status === 'working') await startOutsideMembers(live, record);
+}
+
 /** Messages to root (the chat) go into the chat; everything is kept for the team card. */
 function onBatch(live: LiveTeam, batch: TeamBatch): void {
   tellChange('teams');
+  const workEnded = new Set<string>();
   live.recent.push(...batch.events);
   if (live.recent.length > RECENT_EVENTS) live.recent.splice(0, live.recent.length - RECENT_EVENTS);
   void executionEventBus.announce(live.conversationId, { type: 'team:update', teamId: live.teamId });
   for (const event of batch.events) {
     if (event.topic === 'review' && event.type === 'review_recorded') live.gates.look();
     if (event.topic === 'team' && event.type === 'resumed') live.gates.lookAgain();
+    if (event.topic === 'task' && event.type === 'task_changed') {
+      live.gates.look();
+      if (event.agentId && event.details.ended && event.details.by !== event.agentId) workEnded.add(event.agentId);
+    }
     if (event.topic === 'review' && event.type === 'candidate_accepted' && event.taskId === ULTRATEAM_GOAL_TASK) void bindToCurrentWorkspace(() => finish(live))();
     if (event.topic === 'message' && event.type === 'message_sent' && event.to === 'root') void bindToCurrentWorkspace(() => forwardToChat(live, event))();
+  }
+  for (const name of workEnded) {
+    void bindToCurrentWorkspace(() => endTurn(live, name))()
+      .catch((error) => log.warn('A member could not be stopped after its task changed; what it hands in for the old text does not count', { teamId: live.teamId, member: name, error }));
   }
 }
 
@@ -600,8 +670,9 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
     // A helper turn FLUJO picks up again after a restart needs its member's tools before the member's loop starts.
     for (const member of record.members) if (!member.outside && !member.retired) ensureMemberToolSet(current, member.name);
     current.release.push(team.subscribe(bindToCurrentWorkspace((batch: TeamBatch) => onBatch(current, batch))));
-    // The job may have been accepted while FLUJO was not running.
+    // The job may have been accepted, or its text changed, just before FLUJO was closed.
     const goal = await team.supervisor().call('factory_workflow', { action: 'get', taskId: ULTRATEAM_GOAL_TASK }).catch(() => null);
+    if (goal?.changedAt) await keepUltrateamGoal(record.teamId, goal.problem);
     if (goal?.status === 'accepted') { await finish(current); return; }
   }
   if (record.status === 'working') {
@@ -629,13 +700,13 @@ async function tellLeadAboutRetiredWork(live: LiveTeam, record: UltrateamRecord)
   const retired = new Set(record.members.filter((member) => member.retired).map((member) => member.name));
   const lead = record.members.find((member) => member.role === 'lead');
   if (retired.size === 0 || !lead) return;
-  const listed = await live.team.supervisor().call('factory_workflow', { action: 'list' }).catch(() => null) as { tasks?: Array<{ taskId: string; assignee: string; status: string }> } | null;
+  const listed = await live.team.supervisor().call('factory_workflow', { action: 'list' }).catch(() => null) as { tasks?: Array<{ taskId: string; assignee: string | null; status: string }> } | null;
   for (const task of listed?.tasks ?? []) {
-    if (!retired.has(task.assignee) || CLOSED_TASKS.has(task.status) || live.toldAboutRetired.has(task.taskId)) continue;
+    if (!task.assignee || !retired.has(task.assignee) || CLOSED_TASKS.has(task.status) || live.toldAboutRetired.has(task.taskId)) continue;
     live.toldAboutRetired.add(task.taskId);
     await live.team.supervisor().call('factory_message', {
       recipient: lead.name, kind: 'progress',
-      text: `${task.taskId} is still given to ${task.assignee}, who left the team, so nobody will do it. Give that work to a builder who is on the team (factory_status shows who).`,
+      text: `${task.taskId} is still given to ${task.assignee}, who left the team, so nobody will do it. Give it to a builder who is on the team with factory_change_task (factory_status shows who).`,
     }).catch((error) => log.warn('Could not tell the lead about work given to a member who left', { teamId: live.teamId, taskId: task.taskId, error }));
   }
 }
@@ -683,7 +754,7 @@ export async function startUltrateam(
       taskId: ULTRATEAM_GOAL_TASK,
       assignee: lead.name,
       problem: team.goal,
-      acceptance: team.checklist?.length ? `Every part is done: ${team.checklist.join('; ')}.` : `The goal is met in full: ${team.goal}`,
+      acceptance: team.checklist?.length ? `Every part is done: ${team.checklist.join('; ')}.` : goalAcceptance(team.goal),
       verificationPolicy: { mode: 'review-only', reason: 'The team\'s reviewer judges the work against the goal.' },
       ...(team.checklist?.length ? { checklist: team.checklist } : {}),
     });

@@ -14,7 +14,6 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { recheckFlowRunAdmission, withClaimedFlowRunAdmission, type FlowRunAdmissionPermit } from './runAdmission';
 import { traceMark, traceSpan } from './turnTrace';
-import { assertSubflowLaneCount, preflightSubflowHandoffArguments, subflowWorkerLimit, withSubflowPreparationBudget, type SubflowPreparationBudget } from './subflowPreparationBudget';
 import {
   forget as forgetConversationCacheEntry,
   markTerminal as markConversationTerminal,
@@ -49,7 +48,9 @@ import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { waitForActiveSubflows } from './subflowCommunication';
 import { splitCallerToolCalls, callerToolCallsXml } from '@/backend/execution/flow/callerToolCalls';
 import { emitErrorOnce, emitNormalizedErrorOnce, deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
-import { flowService } from '@/backend/services/flow/index';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
+import { afterAnswer, takeNextSetup } from '@/backend/execution/flow/chatSetup/changeSetup';
+import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswer';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
 import { createRunAbortGuard, endsWithoutError, isConversationDeleted } from '@/backend/execution/flow/cancellation';
@@ -70,7 +71,6 @@ import {
   setRecoveryTransition,
 } from '@/backend/execution/flow/recoveryCheckpoint';
 import { acknowledgeSubflowContinuation } from '@/backend/execution/flow/subflowRecovery';
-import { withSubflowOutputConsumption } from '@/backend/execution/flow/subflowOutputBudget';
 import { normalizeSessionKey } from '@/backend/execution/flow/sessionManagement';
 import { hydrateLazyToolPayloads } from '@/backend/execution/flow/lazyToolPayloads';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
@@ -88,7 +88,7 @@ import { createRunStatistics, resolveRunFlowRevision } from './runStatistics';
 import { admitTurnMessages } from './runTurnAdmission';
 import { routeTurnStart } from './runTurnRouting';
 import { runPreflightChecks, withFlowRunCaller } from './runPreflight';
-import { installRunInputs, openRunState } from './runStateSetup';
+import { installRunInputs, isPausedRunContinued, openRunState } from './runStateSetup';
 import {
   consumeAttachRequest, hasAttachRequest, latestModelInput, matchedToolBreakpointName, pauseForAttachAtSafePoint,
   pauseForDebug, previewNextModelInput, toolNodeIdsFor, type BoundaryDetails,
@@ -121,7 +121,7 @@ export async function runFlow(input: FlowRunInput): Promise<FlowRunResult> {
     abortSignal: getHarnessExecution()!.signal };
   const signal = combineAbortSignals(input.abortSignal, input.executionAuthority?.signal);
   return withWorkspaceRunAdmission({ runId: input.runId, superExclusive: input.superExclusive, signal }, () => withClaimedFlowRunAdmission(input,
-    (admission) => withFlowRunCaller(() => runFlowAdmitted(input, admission))));
+    (admission) => withFlowRunCaller(() => runFlowAdmitted(input, admission)), signal));
 }
 
 async function runFlowAdmitted(input: FlowRunInput, admission: FlowRunAdmissionPermit): Promise<FlowRunResult> {
@@ -142,12 +142,10 @@ async function runFlowAdmitted(input: FlowRunInput, admission: FlowRunAdmissionP
     abortSignal: combineAbortSignals(ownerSignal, registration.signal),
   };
   try {
-    const execute = () => {
+    const execute = async () => {
       traceMark('runFlow.locked');
-      // A lock/barrier can outlive the original input estimate or process
-      // headroom. Recheck before touching the conversation it protects.
       recheckFlowRunAdmission(admission, registeredInput);
-      return runFlowUnlocked(registeredInput);
+      return afterAnswer(await runFlowUnlocked(registeredInput));
     };
     if (!registeredInput.conversationId) return await execute();
     const run = () => withConversationExecutionLock(registeredInput.conversationId!, execute);
@@ -207,24 +205,15 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const { loadedState, stateSource } = await loadRunState(input, effectiveConvId, storageKey, ephemeral);
 
   traceMark('state.loaded');
+  const goesOnAfterPause = isPausedRunContinued(loadedState, userTurn);
+  if (loadedState && !goesOnAfterPause && (!input.flowDefinition || input.personaAttribution)) {
+    await takeNextSetup(effectiveConvId, loadedState, input.personaAttribution?.personaId);
+  }
   const resetPersonaPromptPrefix = await assertLoadedStateMayRun(
     loadedState, input, effectiveConvId, personaInstructionContext,
   );
 
-  // Approval/debug resumes are continuations of the same logical run. A new
-  // user turn on a completed/error conversation receives a fresh id below.
-  const resumingPausedLogicalRun = Boolean(
-    !resetPersonaPromptPrefix
-    &&
-    !userTurn
-    &&
-    loadedState?.logicalRunId
-    && (
-      loadedState.status === 'awaiting_tool_approval'
-      || loadedState.status === 'paused_debug'
-      || (loadedState.status === 'running' && loadedState.resumesPausedRun)
-    )
-  );
+  const resumingPausedLogicalRun = !resetPersonaPromptPrefix && goesOnAfterPause;
 
   const opened = openRunState({
     loadedState, stateSource, effectiveConvId, processNodeId: data.processNodeId, input, flujodebug,
@@ -279,6 +268,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   if (flowNotResolved) return flowNotResolved;
 
   await resolveRunFlowRevision(sharedState);
+  if (!resumingPausedLogicalRun && !ephemeral && !input.parentRunId) await noteWhoAnswers(effectiveConvId, sharedState);
   ensureRunStarted();
 
   // --- Bring the append-only conversation log in line with this turn's input ---
@@ -415,7 +405,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const elicitationServerNames: string[] = [];
   if (sharedState.flowId) {
     try {
-      const elicitFlow = sharedState.flowSnapshot ?? await flowService.getFlow(sharedState.flowId);
+      const elicitFlow = await agentOfChat(sharedState);
       if (elicitFlow) {
         for (const node of elicitFlow.nodes || []) {
           const serverName = node.data?.properties?.boundServer as string | undefined;
@@ -458,7 +448,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   const processToolCallsRecoverably = async (
     args: Parameters<typeof ModelHandler.processToolCalls>[0],
     persistAfter = false,
-  ): ReturnType<typeof ModelHandler.processToolCalls> => withSubflowOutputConsumption(async () => {
+  ): ReturnType<typeof ModelHandler.processToolCalls> => {
     await commitToolCheckpoint(storageKey, sharedState, args.toolCalls, 'before', recoveryEmit);
     const markUnknown = async () => {
       try {
@@ -494,8 +484,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     }
     if (!result.success) await markUnknown();
     else {
-      // Own inline subflow output through its actual transcript publication,
-      // including the new serialized tool strings in the parent checkpoint.
       const messages: FlujoChatMessage[] = withoutWaitingCalls(result.value.toolCallMessages, sharedState, runtimeAbortSignal).map(msg => ({
         ...msg, id: crypto.randomUUID(), timestamp: Date.now(), processNodeId: sharedState.currentNodeId,
       }));
@@ -514,7 +502,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
       }
     }
     return result;
-  });
+  };
 
   const singleStep = !!sharedState.debugMode && !continueDebug;
   if (!userTurn && sharedState.status === 'paused_debug') {
@@ -1270,13 +1258,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
               ? findStagedHandoffAssistant(sharedState)
               : [...sharedState.messages].reverse().find((message) => message.role === 'assistant');
             const isSubflowHandoff = sharedState.handoffTargetTypes?.[nextNodeId] === 'subflow';
-            const prepareHandoff = async (budget?: SubflowPreparationBudget) => {
-            if (budget) {
-              // Losing targets also allocate acknowledgements. Admit the complete
-              // original batch before filtering it into winning/losing calls.
-              assertSubflowLaneCount(lastAssistantMsg?.tool_calls?.length ?? 0);
-              preflightSubflowHandoffArguments(requireFunctionToolCalls(lastAssistantMsg?.tool_calls), budget);
-            }
             // A later deterministic edge can follow a completed handoff turn,
             // for example when a user resumes after Finish. Its existing result
             // must not be duplicated or its old caller brief captured again.
@@ -1325,10 +1306,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
               let signalBody = '';
               let callerFlows: string[] | undefined;
               let callerConcurrency: number | undefined;
-              // Reject excessive argument work before any JSON allocation or
-              // tool acknowledgement. The defensive parse catch below must
-              // never swallow a capacity refusal and silently discard jobs.
-              const captureHandoffCalls = () => callsToAnswer.forEach((call, laneIdx) => {
+              sharedState.handoffInput = undefined;
+              callsToAnswer.forEach((call, laneIdx) => {
                 if (call.type === 'function') {
                   try {
                     const parsedArgs = JSON.parse(call.function.arguments || '{}');
@@ -1382,17 +1361,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                   processNodeId: sharedState.currentNodeId,
                 });
               });
-              if (isSubflowHandoff) {
-                  for (const call of callsToAnswer) {
-                    let args: { concurrencyLimit?: unknown; parallelFlows?: unknown };
-                    try { args = JSON.parse(call.function.arguments || '{}'); }
-                    catch { continue; }
-                    if (typeof args?.concurrencyLimit === 'number') subflowWorkerLimit(args.concurrencyLimit);
-                    if (Array.isArray(args?.parallelFlows)) assertSubflowLaneCount(args.parallelFlows.length);
-                  }
-                  sharedState.handoffInput = undefined;
-                  captureHandoffCalls();
-              } else { sharedState.handoffInput = undefined; captureHandoffCalls(); }
               // Handoff calls that targeted a DIFFERENT node lost the route (one
               // successor wins per turn). Answer them too — a tool_call id
               // without a result corrupts the persisted transcript — with an
@@ -1443,8 +1411,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                 // an empty prompt and stall silently. Surface a clear, actionable
                 // warning instead of proceeding quietly.
                 try {
-                  const handoffFlow = sharedState.flowSnapshot
-                    ?? await flowService.getFlow(sharedState.flowId);
+                  const handoffFlow = await agentOfChat(sharedState);
                   const targetNode = handoffFlow?.nodes?.find(n => n.id === nextNodeId);
                   const targetProps = targetNode?.data?.properties as { inputMode?: string; allowCallerPrompt?: boolean; allowCallerFanout?: boolean; promptTemplate?: string; isolatedPrompt?: string } | undefined;
                   // The target's authored isolated message: promptTemplate for a
@@ -1478,10 +1445,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
               sharedState.handoffInput = undefined;
               log.warn(`Handoff action received for edge ${currentAction}, but the last message was not an assistant message with tool calls.`);
             }
-            return handoffCallsForBoundary;
-            };
-            const handoffCallsForBoundary = isSubflowHandoff
-              ? await withSubflowPreparationBudget(prepareHandoff) : await prepareHandoff();
 
             // #1419: a hand-off to Finish with no answer would end the run with
             // an empty reply. Take the answer from the call's arguments, or ask

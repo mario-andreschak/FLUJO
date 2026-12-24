@@ -45,9 +45,3 @@ export async function placesOfFirstVisible(page, happens) {
   await page.evaluate(() => window.look.pictures(10));
   return page.evaluate(() => window.stopLooking());
 }
-
-/** FLUJO's note about the daily count comes when it wants to and covers the lower part of a small page. */
-export async function closeNotices(page) {
-  const notice = page.getByRole('alert').filter({ hasText: /Anonymous daily activity|anonyme Teilen der täglichen Aktivität/ });
-  await page.addLocatorHandler(notice, () => notice.getByRole('button').last().click());
-}

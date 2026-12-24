@@ -201,26 +201,21 @@ A silent Native turn rechecks its current owner every 30 seconds. Silence alone
 does not certify failure or terminate a model that is still reasoning; process
 closure, cancellation and revoked ownership still terminate the turn.
 
-Oversized tool arguments retain the 256 KiB broker limit. The broker records a
-bounded error receipt without approval or execution, allowing the model to
-reduce the request and issue a new callback. Reusing the old callback with
-different arguments remains forbidden. Unconsumed Codex diagnostic/delta frames
-are discarded before the bounded Native output queue.
+Tool arguments and answers may have any size. An answer longer than the step's
+own limit for tool answers is saved whole as a private run resource and shown
+shortened, with the address the AI reads the rest from. Reusing an old callback
+with different arguments remains forbidden. Unconsumed Codex diagnostic/delta
+frames are discarded before the bounded Native output queue.
 
-Terminal reconciliation reads tool receipts with a separate 2 MiB limit, covering
-the broker's permitted 1 MiB response and 64 KiB transcript plus JSON encoding and
-receipt identity. Invocation, scope and hold metadata retain their 64 KiB limit.
-File identity, directory, hard-link and terminal-effect checks remain unchanged.
-A permitted response must not become an unsafe-file error merely because its
-durable receipt includes both the result and its transcript.
+Terminal reconciliation reads tool receipts of any size. File identity,
+directory, hard-link and terminal-effect checks remain unchanged.
 
-Returned results beyond Native's output limits are saved as private run resources
-and represented by bounded previews. If storage fails, the preview identifies
-that loss. Terminal receipts cache the returned representation without repeating
-the tool effect. A handled `read_resource` failure, such as searching a response
-that is not a compaction tree, is returned as a tool error so the model can
-correct its read. Transport failures, unclassified executor exceptions and
-revoked ownership still retain their existing holds and delivery fences.
+If an answer cannot be saved, the shortened form says so. Terminal receipts
+cache the returned representation without repeating the tool effect. A handled
+`read_resource` failure, such as searching a response that is not a compaction
+tree, is returned as a tool error so the model can correct its read. Transport
+failures, unclassified executor exceptions and revoked ownership still retain
+their existing holds and delivery fences.
 
 Model-catalog leases are shared only while the creating call is active. A
 deferred callback can inherit its async context after that call has returned;

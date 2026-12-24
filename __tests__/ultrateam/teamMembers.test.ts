@@ -206,7 +206,7 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
 
     it('says to replace a member that owns open work, and keeps the lead, the reviewer and the last builder', async () => {
       board.tasks.push({ taskId: 'part-2', assignee: 'bea', status: 'running' }, { taskId: 'part-3', assignee: 'bea', status: 'review' });
-      await refused(retireUltrateamMember(TEAM, 'bea'), /bea still owns open work \(part-2, part-3\)\. Replace it instead/, 409);
+      await refused(retireUltrateamMember(TEAM, 'bea'), /bea still owns open work \(part-2, part-3\)\. Give those tasks to another member first, or replace bea/, 409);
       await refused(retireUltrateamMember(TEAM, 'boss'), /leads the team and stays\. Replace it/, 409);
       await refused(retireUltrateamMember(TEAM, 'rita'), /the team's one reviewer and stays/, 409);
       records.set(TEAM, record());

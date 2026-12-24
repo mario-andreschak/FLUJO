@@ -40,6 +40,13 @@ async function openSetup(setup: Partial<ChatSetup> = {}, services: Partial<Setup
 
 const agent = { kind: 'agent', id: 'agent-mail', name: 'Mail helper', version: '3' } as const;
 
+it('offers no apps for an agent with memory, which has its own', async () => {
+  const { sheet } = await openSetup({ answerer: { kind: 'memory', id: 'jim', name: 'Jim' } });
+  expect(sheet.queryByRole('button', { name: /^Apps/ })).toBeNull();
+  const other = await openSetup();
+  expect(other.sheet.getByRole('button', { name: /^Apps/ })).toBeTruthy();
+});
+
 const choose = async (combobox: HTMLElement, option: string) => {
   fireEvent.mouseDown(combobox);
   fireEvent.click(await screen.findByRole('option', { name: option }));

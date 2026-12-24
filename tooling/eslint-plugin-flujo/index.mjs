@@ -3,6 +3,7 @@
 import actionIconsFromTable from './rules/action-icons-from-table.mjs';
 import chatFolderImports from './rules/chat-folder-imports.mjs';
 import contentDispositionThroughHelper from './rules/content-disposition-through-helper.mjs';
+import agentOfChatThroughHelper from './rules/agent-of-chat-through-helper.mjs';
 import conversationFilesThroughModule from './rules/conversation-files-through-module.mjs';
 import createRequireThroughReflect from './rules/create-require-through-reflect.mjs';
 import disableNeedsReason from './rules/disable-needs-reason.mjs';
@@ -44,6 +45,7 @@ const flujoPlugin = {
     'action-icons-from-table': actionIconsFromTable,
     'chat-folder-imports': chatFolderImports,
     'content-disposition-through-helper': contentDispositionThroughHelper,
+    'agent-of-chat-through-helper': agentOfChatThroughHelper,
     'conversation-files-through-module': conversationFilesThroughModule,
     'create-require-through-reflect': createRequireThroughReflect,
     'disable-needs-reason': disableNeedsReason,

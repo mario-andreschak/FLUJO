@@ -157,6 +157,7 @@ export function createSetupServices(): SetupServices {
         name,
         servers: setup.apps.map(({ server, tools }) => ({ name: server, ...(tools ? { enabledTools: tools } : {}) })),
         ...(setup.instructions ? { systemPrompt: setup.instructions } : {}),
+        ...(setup.options ? { options: setup.options } : {}),
       });
       return { id: flowId, name: savedAs };
     },

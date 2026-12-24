@@ -74,11 +74,12 @@ const TourProvider = lazyEssential(() => import('../contexts/TourContext').then(
 
 const EncryptionAuthDialog = lazyOptional(() => import('./EncryptionAuthDialog'), { name: 'EncryptionAuthDialog' });
 const TourOverlay = lazyOptional(() => import('./Tour/TourOverlay'), { name: 'TourOverlay' });
-const TelemetryNotice = lazyOptional(() => import('./TelemetryNotice'), { name: 'TelemetryNotice' });
 const StorageNotice = lazyOptional(() => import('./StorageNotice'), { name: 'StorageNotice' });
 const WorkspaceElsewhereNotice = lazyOptional(() => import('./WorkspaceElsewhereNotice'), { name: 'WorkspaceElsewhereNotice' });
 const BigTutorialOverlay = lazyOptional(() => import('./Tour/BigTutorialOverlay'), { name: 'BigTutorialOverlay' });
 const AskFlujoDock = lazyOptional(() => import('./AskFlujo/AskFlujoDock'), { name: 'AskFlujoDock' });
+const UsageSignal = lazyOptional(() => import('./UsageSignal'), { name: 'UsageSignal' });
+const ChatNotifier = lazyOptional(() => import('@/frontend/notifications/ChatNotifier'), { name: 'ChatNotifier' });
 const GlobalMcpAppsHost = lazyOptional(() => import('./mcp/GlobalMcpAppsHost'), { name: 'GlobalMcpAppsHost' });
 
 interface ErrorBoundaryState {
@@ -186,10 +187,11 @@ function LocalizedAppShell({ children }: { children: React.ReactNode }) {
   const notices = (
     <>
       <EncryptionAuthDialog />
-      {!alone && <TelemetryNotice />}
       {!alone && <StorageNotice />}
       {!embedded && <WorkspaceElsewhereNotice />}
       {!alone && <AskFlujoDock />}
+      {!embedded && <UsageSignal />}
+      {!embedded && <ChatNotifier />}
     </>
   );
   return (

@@ -5,7 +5,7 @@ import { RUNTIME_ENVIRONMENT_DEFINITIONS } from './runtimeEnvironment';
  * reason it exists (#1449). A feature is on by default and falls back by
  * itself; it never waits behind a variable.
  *
- * - `operator`: where and how FLUJO runs; edited in Settings > Runtime environment
+ * - `operator`: where and how FLUJO runs; edited in Settings, "How FLUJO is started"
  *   (`RUNTIME_ENVIRONMENT_DEFINITIONS`).
  * - `security`: a secret, a policy file or a hard limit the host owner sets.
  * - `install`: copied once into a new bundled tool server's own settings, where
