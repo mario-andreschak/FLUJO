@@ -1139,6 +1139,8 @@ export interface SharedState extends DebuggerStateView {
     compactionRequest?: ManualCompactionRequest;
     /** Folded history per node and view; what each request sends before its newest messages (#1877). */
     contextCheckpoints?: import('./context/checkpoint').ContextCheckpoints;
+    /** Summaries written ahead for the next folds, with the same keys (#1877). */
+    preparedFolds?: import('./context/checkpoint').PreparedFolds;
     /** Codex SDK threads persisted with the conversation, keyed by Process node id. */
     codexSessions?: Record<string, CodexSessionMetadata>;
     /** Bounded native Responses windows; never replace canonical messages. */

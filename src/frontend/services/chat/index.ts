@@ -329,6 +329,14 @@ class ChatService {
     return (await parse<ChatGoalResponse>(response)).goal;
   }
 
+  /** The agent this chat works with, also when it is not a saved one. Null when it is gone or the chat is not stored yet. */
+  async getConversationFlow(conversationId: string): Promise<Flow | null> {
+    const response = await getWithPressureRetry(
+      withWorkspaceUrl(`${BASE}/${encodeURIComponent(conversationId)}/flow`),
+    );
+    return response.status === 404 ? null : parse<Flow>(response);
+  }
+
   /** Durable, exact SDK-dispatch markers for the Chat model-turn timeline. */
   async getModelTurns(
     conversationId: string,

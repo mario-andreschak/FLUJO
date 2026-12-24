@@ -96,6 +96,11 @@ export function isQuickChatFlowId(flowId: string | null | undefined): boolean {
   return typeof flowId === 'string' && flowId.startsWith('quickchat-');
 }
 
+/** The conversation a Quick-Chat flow id belongs to; undefined for a saved agent. */
+export function quickChatConversationId(flowId: string): string | undefined {
+  return isQuickChatFlowId(flowId) ? flowId.slice('quickchat-'.length) : undefined;
+}
+
 /** Return the bound model id of a Quick-Chat snapshot's process node, if present. */
 export function getQuickChatModelId(flow: Flow | null | undefined): string | undefined {
   if (!flow || !Array.isArray(flow.nodes)) return undefined;

@@ -1807,6 +1807,12 @@ async function scanConflictingCatalogReaders(
   return { activeReaders, blockingModelIds: [...blocking] };
 }
 
+/** Whether an edit in this process waits for calls that use one of these models; background calls give way to it. */
+export function isModelCatalogEditWaiting(modelIds: readonly string[]): boolean {
+  const waiting = PENDING_LOCAL_CATALOG_WRITERS.get(getWorkspaceDbDir());
+  return [...waiting?.values() ?? []].some(scope => catalogScopesOverlap(scope, [...modelIds]));
+}
+
 function setLocalPendingWriter(key: string, token: string, scope: ModelCatalogScope): void {
   let map = PENDING_LOCAL_CATALOG_WRITERS.get(key);
   if (!map) {
