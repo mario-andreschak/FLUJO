@@ -37,6 +37,7 @@ export default function Progress({ chatId }: PartProps) {
   const helpers = useHelpers(chatId);
   const parent = useChatStore(state => state.rows.get(chatId)?.parentConversationId);
   const hasTodos = useChatStore(state => Boolean(state.chats.get(chatId)?.todos?.length));
+  const isConnected = Boolean(parent || helpers.value?.length);
   const copies = [goal, teams, workflows, helpers];
   /** What stands below the to-do list comes at once, so nothing moves away from somebody who has begun to read. */
   const isLoaded = copies.every(({ value, problem }) => value !== undefined || problem !== undefined);
@@ -51,7 +52,7 @@ export default function Progress({ chatId }: PartProps) {
           <Workflows copy={workflows} />
           <Helpers copy={helpers} />
           {!hasTodos && copies.every(hasNothing) && <Quiet>{t('chat.details.nothingYet')}</Quiet>}
-          <div className={styles.last}>
+          {isConnected && <div className={styles.last}>
             <Section title={t('chat.details.connected')}>
               {parent && (
                 <QuietButton
@@ -65,7 +66,7 @@ export default function Progress({ chatId }: PartProps) {
                 {t('chat.details.openMap')}
               </QuietButton>
             </Section>
-          </div>
+          </div>}
         </>
       ) : <Quiet>{t('chat.details.loading')}</Quiet>}
     </div>

@@ -93,6 +93,7 @@ export const chatListMessageRows = {
   'chat.list.filter.state': ['State', 'Estado', 'Zustand', 'État', 'Stato', 'Estado', '状态'],
   'chat.list.filter.ai': ['AI model', 'Modelo de IA', 'KI-Modell', 'Modèle d’IA', 'Modello di IA', 'Modelo de IA', 'AI 模型'],
   'chat.list.filter.machine': ['Machine', 'Máquina', 'Rechner', 'Machine', 'Macchina', 'Máquina', '机器'],
+  'chat.list.filter.withHelpers': ['Only chats with helpers', 'Solo chats con ayudantes', 'Nur Chats mit Helfern', 'Seulement les discussions avec assistants', 'Solo chat con aiutanti', 'Só chats com ajudantes', '仅显示有助手的聊天'],
   'chat.list.filter.from': ['From', 'Desde', 'Von', 'Du', 'Dal', 'De', '从'],
   'chat.list.filter.to': ['To', 'Hasta', 'Bis', 'Au', 'Al', 'Até', '到'],
   'chat.list.filter.any': ['All', 'Todos', 'Alle', 'Tous', 'Tutti', 'Todos', '全部'],

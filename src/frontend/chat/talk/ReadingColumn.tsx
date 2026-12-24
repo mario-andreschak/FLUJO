@@ -147,16 +147,16 @@ export function ReadingColumn(props: ReadingColumnProps) {
     const block = wished !== undefined && blockOfMessage(shown, wished);
     if (block && !opened.has(block)) openBlock(block, true);
   }, [latest]);
-  const goTo = useCallback((messageId: string, offset = ROOM_ABOVE) => {
+  const goTo = useCallback((messageId: string, offset = ROOM_ABOVE, isShown = false) => {
     if (!messageElement(content.current!, messageId)) latest.current.props.onReadAround(messageId);
-    scroll.current?.goTo({ messageId, offset });
+    scroll.current?.goTo({ messageId, offset }, isShown);
     unfoldWished();
   }, [latest, unfoldWished]);
   const goToEnd = useCallback(() => {
     if (!latest.current.hasEnd) latest.current.props.onReadNewest();
     scroll.current?.goToEnd();
   }, [latest]);
-  useImperativeHandle(ref, () => ({ goTo, goToEnd }), [goTo, goToEnd]);
+  useImperativeHandle(ref, () => ({ goTo: messageId => goTo(messageId, ROOM_ABOVE, true), goToEnd }), [goTo, goToEnd]);
 
   const [cameBack] = useState(isCatchingUp);
   useLayoutEffect(() => {

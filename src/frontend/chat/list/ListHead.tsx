@@ -8,6 +8,7 @@ import SearchRounded from '@mui/icons-material/SearchRounded';
 import { useGoing } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useAnimationFrame } from '@/frontend/hooks/timing';
+import { chatAddress, CONNECTED_CHATS } from '../addresses';
 import { useChatStore } from '../store/react';
 import { FilterPanel } from './FilterPanel';
 import type { ListView } from './listView';
@@ -128,7 +129,7 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
         {item(t('chat.list.menu.archived'), () => view.setFilter({ view: 'archived' }))}
         {item(t('chat.list.menu.deleted'), () => view.setFilter({ view: 'deleted' }))}
         {page(t('chat.list.menu.meetings'), '/meetings')}
-        {page(t('chat.list.menu.connected'), '/chain-chat')}
+        {page(t('chat.list.menu.connected'), chatAddress(undefined, CONNECTED_CHATS))}
         <Divider />
         {isTrash
           ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash, isEmpty)

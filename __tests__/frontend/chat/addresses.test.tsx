@@ -1,0 +1,109 @@
+/** @jest-environment ./jest.environment.jsdom.cjs */
+import '@testing-library/jest-dom';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { ChatPage } from '@/frontend/chat/ChatPage';
+import { NEW_CHAT } from '@/frontend/chat/store';
+import { completeWindow } from '../components/chatBox/boxWindow';
+import { showPart } from './setup/setupPage';
+import { StandInServer } from './standInServer';
+import { letTheBrowserMeasure } from '../../helpers/browserParts';
+
+// These ship ESM, which Jest cannot load. The browser checks show real Markdown.
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+jest.mock('next/navigation', () => jest.requireActual('../components/chatList/navigation'));
+
+beforeAll(completeWindow);
+beforeAll(letTheBrowserMeasure);
+beforeEach(() => window.localStorage.clear());
+
+function server() {
+  const stand = new StandInServer();
+  const said = (id: string, content: string, timestamp: number) => ({ id, role: 'user' as const, content, timestamp });
+  stand.addChat({ id: 'garden', title: 'Garden', messages: [said('g1', 'Plan the garden', 10), said('g2', 'And the fence', 20)] });
+  stand.addChat({ id: 'boss', title: 'Boss', messages: [said('b1', 'Ask others', 5)], helpers: { total: 1, working: 0, waiting: 0 } });
+  stand.addChat({ id: 'reader', title: 'Reader', parentConversationId: 'boss', rootConversationId: 'boss' });
+  return stand;
+}
+
+const openAt = (address: string, stand = server()) => {
+  window.history.replaceState(null, '', address);
+  return showPart(<ChatPage />, { server: stand });
+};
+const here = () => window.location.pathname + window.location.search;
+const question = () => screen.queryByRole('heading', { name: 'What should we do?' });
+const details = () => within(screen.getByRole('complementary', { name: 'Details' }));
+
+test.each(['/', '/chat', '/chat?new=qa-1'])('%s is the page where a new chat begins', async address => {
+  await openAt(address);
+  expect(question()).toBeInTheDocument();
+  expect(screen.getByLabelText('Message')).toHaveFocus();
+});
+
+test('the address of a chat opens it, and going back and forward changes the chat', async () => {
+  await openAt('/chat?conversation=garden');
+  expect(await screen.findByText('Plan the garden')).toBeInTheDocument();
+  act(() => window.history.pushState(null, '', '/chat?conversation=boss'));
+  expect(await screen.findByText('Ask others')).toBeInTheDocument();
+  expect(screen.queryByText('Plan the garden')).toBeNull();
+  act(() => window.history.pushState(null, '', '/'));
+  expect(question()).toBeInTheDocument();
+});
+
+test('a link to a message shows which one is meant', async () => {
+  const coloured: Element[] = [];
+  jest.spyOn(Element.prototype, 'animate').mockImplementation(function colour(this: Element) {
+    coloured.push(this);
+    return {} as Animation;
+  });
+  await openAt('/chat?conversation=garden&message=g2');
+  const message = (await screen.findByText('And the fence')).closest('[data-message]');
+  await waitFor(() => expect(coloured).toEqual([message]));
+});
+
+test('a link to an agent begins a chat with it, and shows its steps when it asks for them', async () => {
+  const { store, server: stand } = await openAt('/chat?flow=tidy&details=steps');
+  await waitFor(() => expect(store.getState().drafts.get(NEW_CHAT)?.setup?.answerer).toMatchObject({ kind: 'agent', id: 'tidy' }));
+  expect(new URLSearchParams(window.location.search).get('flow')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Begin' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(stand.gotText('Begin')).toBe(true));
+  expect(await screen.findByRole('tab', { name: 'Steps', selected: true })).toBeInTheDocument();
+});
+
+describe('the address of the connected chats', () => {
+  it('opens the newest chat with helpers, and all that belong to it', async () => {
+    await openAt('/?details=map');
+    await waitFor(() => expect(here()).toBe('/chat?conversation=boss&details=map'));
+    await waitFor(() => expect(details().getByText('Main chat', { exact: false })).toBeVisible());
+    expect(details().getByRole('button', { name: /Reader/ })).toBeVisible();
+  });
+
+  it('says so when no chats are connected', async () => {
+    const stand = new StandInServer();
+    stand.addChat({ id: 'alone', title: 'Alone' });
+    await openAt('/?details=map', stand);
+    expect(await screen.findByText(/^No chats are connected yet/)).toBeInTheDocument();
+    expect(question()).toBeInTheDocument();
+  });
+});
+
+test('Ctrl+F finds in the talk that has the keyboard, else in the opened chat', async () => {
+  const stand = server();
+  const pages = (name: string) => Array.from({ length: 300 }, (_, index) => (
+    { id: `${name}${index}`, role: 'user' as const, content: `${name} ${index}`, timestamp: index }
+  ));
+  stand.addChat({ id: 'long', title: 'Long', messages: pages('long'), helpers: { total: 1, working: 0, waiting: 0 } });
+  stand.addChat({ id: 'helper', title: 'Helper', messages: pages('helper'), parentConversationId: 'long', rootConversationId: 'long' });
+  await openAt('/chat?conversation=long&details=progress', stand);
+  await screen.findByText('long 299');
+  fireEvent.click(await screen.findByRole('button', { name: /^Done.*Helper/ }));
+  const inPanel = await details().findByText('helper 299');
+  const talks = [...document.querySelectorAll('[data-talk]')];
+  const finding = () => talks.map(talk => within(talk as HTMLElement).queryByRole('search') !== null);
+  fireEvent.keyDown(document.body, { key: 'f', ctrlKey: true });
+  await waitFor(() => expect(finding()).toEqual([true, false]));
+  act(() => inPanel.closest<HTMLElement>('[data-testid="talk-scroller"]')!.focus());
+  fireEvent.keyDown(document.activeElement!, { key: 'f', ctrlKey: true });
+  await waitFor(() => expect(finding()).toEqual([true, true]));
+});

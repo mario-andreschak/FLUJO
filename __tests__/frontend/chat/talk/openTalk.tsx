@@ -10,19 +10,14 @@ import type { Matter } from '@/shared/types/chatPage';
 import { settle } from '../chatWindow';
 import { StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
 import { answers, asks } from './talkFixtures';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
 beforeAll(() => {
-  global.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  Element.prototype.scrollIntoView = () => {};
-  global.CSS = { escape: (text: string) => text } as typeof CSS;
+  letTheBrowserMeasure();
   window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
 });
 beforeEach(() => jest.useFakeTimers());

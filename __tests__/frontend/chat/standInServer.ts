@@ -15,6 +15,7 @@ import {
   compareChats,
   isInChatList,
   isUnread,
+  type ChatFilterChoices,
   type ChatHelper,
   type ChatListQuery,
   type ChatPageWord,
@@ -605,6 +606,24 @@ export class StandInServer {
     return { at: { list: this.listVersion } };
   }
 
+  deleteForGood(ids: readonly string[]) {
+    for (const id of ids) if (this.row(id)?.deletedAt !== undefined) this.purge(id);
+    return { at: { list: this.listVersion } };
+  }
+
+  filterChoices(): ChatFilterChoices {
+    const rows = [...this.wholeList({ view: 'all' }), ...this.wholeList({ view: 'deleted' })].map(id => this.row(id));
+    const of = (read: (row: ConversationListItem) => string | undefined) =>
+      [...new Set(rows.map(read))].flatMap(name => name ? [{ value: name, name }] : []);
+    return {
+      agent: of(row => row.agentName),
+      ai: of(row => row.ai),
+      machine: of(row => row.machine),
+      folder: of(row => row.folder?.path)
+        .map(({ value }) => ({ value, name: rows.find(row => row.folder?.path === value)!.folder!.name })),
+    };
+  }
+
   needsYou() {
     return { version: this.mattersVersion, matters: [...this.matters.values()] };
   }
@@ -872,6 +891,7 @@ export class StandInNetwork {
     const ask = <Value>(route: Route, work: () => Value) => this.travel(route, work);
     return {
       list: query => ask('list', () => server.list(query)),
+      filterChoices: () => ask('filterChoices', () => server.filterChoices()),
       helpers: id => ask('helpers', () => server.helpers(id)),
       openChat: (id, query) => ask('openChat', () => server.openChat(id, query)),
       messages: (id, query) => ask('messages', () => server.messages(id, query)),
@@ -893,6 +913,7 @@ export class StandInNetwork {
         return server.changeRows(ids, row => ({ ...row, ...given }));
       }),
       deleteChats: ids => ask('deleteChats', () => server.delete(ids)),
+      deleteForGood: ids => ask('deleteForGood', () => server.deleteForGood(ids)),
       restoreChats: ids => ask('restoreChats', () => server.restore(ids)),
       emptyTrash: query => ask('emptyTrash', () => server.emptyTrash(query)),
       needsYou: () => ask('needsYou', () => server.needsYou()),

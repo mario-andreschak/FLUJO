@@ -7,8 +7,9 @@ import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import { completeWindow } from '../../components/chatBox/boxWindow';
-import { heldAnswer, letTheBrowserMeasure, showPart, tryAgainNow } from './setupPage';
+import { heldAnswer, showPart, tryAgainNow } from './setupPage';
 import { StandInServer } from '../standInServer';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));

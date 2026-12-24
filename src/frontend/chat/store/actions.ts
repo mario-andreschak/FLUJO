@@ -11,6 +11,7 @@ import {
   chatNewsAt,
   isInChatList,
   isUnread,
+  type ChangeAnswer,
   type ChatListQuery,
   type ChatMarks,
   type ChatRun,
@@ -74,6 +75,19 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       byItself,
     });
     return answer ? [] : chatIds;
+  };
+
+  const throwAway = async (chatIds: readonly string[], request: () => Promise<ChangeAnswer>) => {
+    const answer = await changes.make({
+      chats: new Set(chatIds),
+      row: () => undefined,
+      lanes: chatIds.map(lifeLane),
+      request,
+      about: 'delete',
+      id: '',
+      refused: 'chat.page.notDeleted',
+    });
+    if (answer) list.copy.reset();
   };
 
   return {
@@ -152,20 +166,12 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       }
     },
     /** Deletes the deleted chats that fit for good, also those that are not loaded here. */
-    async emptyTrash(query: ChatListQuery) {
+    emptyTrash(query: ChatListQuery) {
       const fits = (row: ConversationListItem) => isInChatList(row, { ...query, view: 'deleted' });
       const deleted = [...core.state.getState().rows.values()].filter(fits).map(row => row.id);
-      const answer = await changes.make({
-        chats: new Set(deleted),
-        row: () => undefined,
-        lanes: deleted.map(lifeLane),
-        request: () => api.emptyTrash(query),
-        about: 'delete',
-        id: '',
-        refused: 'chat.page.notDeleted',
-      });
-      if (answer) list.copy.reset();
+      return throwAway(deleted, () => api.emptyTrash(query));
     },
+    deleteForGood: (chatIds: readonly string[]) => throwAway(chatIds, () => api.deleteForGood(chatIds)),
     /** Makes a chat with the same talk and returns its id. */
     async copyChat(chatId: string, title: string): Promise<string | undefined> {
       const say = (key?: TranslationKey, error?: unknown) =>

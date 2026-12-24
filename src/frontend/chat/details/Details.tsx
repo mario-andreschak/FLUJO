@@ -35,7 +35,7 @@ const Apps = lazyOptional(() => import('./Apps'), options('DetailsApps'));
 const items: Record<Exclude<DetailsItem['kind'], 'chat'>, ComponentType<ItemProps>> = {
   team: lazyOptional(() => import('./progress/TeamDetails'), options('DetailsTeam')),
   workflow: lazyOptional(() => import('./progress/WorkflowDetails'), options('DetailsWorkflow')),
-  map: lazyOptional(() => import('./progress/ChatMap'), options('DetailsMap')),
+  map: lazyOptional(() => import('./progress/ConnectedChats'), options('DetailsConnected')),
   file: lazyOptional(() => import('./files/FileChanges'), options('DetailsFile')),
   request: lazyOptional(() => import('./requests/RequestDetails'), options('DetailsRequest')),
 };
@@ -47,7 +47,7 @@ function OpenedItem({ item, chatId, talk }: PartProps & { item: DetailsItem }) {
 }
 
 /** Items that fill the panel to its edges and scroll by themselves. */
-const fills: ReadonlySet<DetailsItem['kind']> = new Set(['chat', 'map']);
+const fills: ReadonlySet<DetailsItem['kind']> = new Set(['chat']);
 
 /** The keyboard follows what is shown: into the panel, to what was opened, and back to where the person came from. */
 function useFocus(panel: { current: HTMLElement | null }, coversTalk: boolean) {

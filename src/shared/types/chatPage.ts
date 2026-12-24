@@ -132,10 +132,14 @@ export interface ChatListQuery {
   ai?: string;
   folder?: string;
   machine?: string;
+  only?: 'with-helpers';
   from?: number;
   to?: number;
   q?: string;
 }
+
+/** What the chats have that a list can be filtered by. `name` is what a person reads. */
+export type ChatFilterChoices = Record<'agent' | 'ai' | 'folder' | 'machine', Array<{ value: string; name: string }>>;
 
 /** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
 export function isInChatList(row: ConversationListItem, query: ChatListQuery): boolean {
@@ -150,6 +154,7 @@ export function isInChatList(row: ConversationListItem, query: ChatListQuery): b
   if (query.ai !== undefined && row.ai !== query.ai) return false;
   if (query.folder !== undefined && row.folder?.path !== query.folder) return false;
   if (query.machine !== undefined && row.machine !== query.machine) return false;
+  if (query.only === 'with-helpers' && !row.helpers) return false;
   if (query.from !== undefined && chatTimeOf(row) < query.from) return false;
   if (query.to !== undefined && chatTimeOf(row) > query.to) return false;
   return !query.q || holdsWords(row.title, searchWords(query.q));

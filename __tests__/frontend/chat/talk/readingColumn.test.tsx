@@ -7,20 +7,14 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import type { OwnMessage } from '@/frontend/chat/store';
 import type { Matter } from '@/shared/types/chatPage';
 import { answers, asks, calls, pagesOf, results } from './talkFixtures';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
 const markdown = jest.fn(({ children }: { children: string }) => children);
 jest.mock('react-markdown', () => ({ __esModule: true, default: (props: { children: string }) => markdown(props) }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 
-beforeAll(() => {
-  global.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  global.CSS = { escape: (text: string) => text } as typeof CSS;
-});
+beforeAll(letTheBrowserMeasure);
 
 const worked = [
   asks('1', 'Look at it'), calls('2', 'a', 'bash__run', { command: 'npm test' }, 'I run the tests.'), results('3', 'a'),

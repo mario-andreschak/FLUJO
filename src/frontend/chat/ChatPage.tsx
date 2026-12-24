@@ -7,6 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useIsVisible } from '@/frontend/hooks/useIsVisible';
 import type { TranslationKey } from '@/frontend/i18n';
 import { chatNewsAt } from '@/shared/types/chatPage';
+import { CONNECTED_CHATS } from './addresses';
 import { MessageBox, type MessageBoxHandle } from './box/MessageBox';
 import { useKeyboardHeight } from './box/useKeyboardHeight';
 import { ChatHead } from './ChatHead';
@@ -60,7 +61,10 @@ function Problem({ chatId, own }: { chatId: string; own: TranslationKey | undefi
   );
 }
 
-function Page({ place: { chatId, messageId, details: wish }, onOpen, onBecome }: Ways & { place: OpenedPlace }) {
+function Page({ place: { chatId, messageId, details: wish }, noneConnected, onOpen, onBecome }: Ways & {
+  place: OpenedPlace;
+  noneConnected: boolean;
+}) {
   const { t } = useI18n();
   const isStart = chatId === undefined;
   const box = useRef<MessageBoxHandle>(null);
@@ -77,7 +81,7 @@ function Page({ place: { chatId, messageId, details: wish }, onOpen, onBecome }:
 
   useEffect(() => { if (isStart) box.current?.focus(); }, [isStart]);
   useEffect(() => { if (messageId !== undefined && isLoaded) talk.current?.goTo(messageId); }, [messageId, isLoaded]);
-  const mapOf = wish === 'map' ? chatId : undefined;
+  const mapOf = wish === CONNECTED_CHATS ? chatId : undefined;
   useEffect(() => {
     if (mapOf) openDetails({ part: 'progress', item: { kind: 'map', id: mapOf, title: t('chat.details.connected') } });
   }, [mapOf, openDetails, t]);
@@ -95,6 +99,7 @@ function Page({ place: { chatId, messageId, details: wish }, onOpen, onBecome }:
         />
       )}
       {!isStart && <Problem chatId={chatId} own={notExported} />}
+      {noneConnected && <p className={styles.problem} role="status">{t('chat.page.noneConnected')}</p>}
       {isStart ? start.above : (
         <div className={styles.talk}>
           <TalkHere ref={talk} chatId={chatId} onOpen={onOpen} onMoved={onBecome} onWriteOn={writeOn} />
@@ -123,7 +128,7 @@ function Page({ place: { chatId, messageId, details: wish }, onOpen, onBecome }:
 /** Start, where a new chat begins, or the chat the address names. */
 export function ChatPage() {
   const { openChat } = useChatActions();
-  const { place, open, becomes } = useOpenedChat();
+  const { place, noneConnected, open, becomes } = useOpenedChat();
   const { chatId, details } = place;
   const keyboardHeight = useKeyboardHeight();
   useEffect(() => openChat(chatId), [openChat, chatId]);
@@ -131,7 +136,7 @@ export function ChatPage() {
   return (
     <div className={styles.page} style={{ '--keyboard-height': `${keyboardHeight}px` } as CSSProperties}>
       <ChatWithDetails chatId={chatId} startsAt={partOf(details)} renderTalk={renderTalk}>
-        <Page place={place} onOpen={open} onBecome={becomes} />
+        <Page place={place} noneConnected={noneConnected} onOpen={open} onBecome={becomes} />
       </ChatWithDetails>
     </div>
   );

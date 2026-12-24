@@ -58,7 +58,6 @@ export const morePlaces: Place[] = [
 
 const otherPages: Page[] = [
   { name: 'meetings.title', path: '/meetings' },
-  { name: 'chat.list.menu.connected', path: '/chain-chat' },
   { name: 'settings.world', path: '/world' },
 ];
 

@@ -6,7 +6,7 @@ import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { settle } from '../../chat/chatWindow';
-import { letTheBrowserMeasure } from '../../chat/setup/setupPage';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 import { StandInDevice, StandInNetwork, StandInServer } from '../../chat/standInServer';
 import { stubMatchMedia } from '../../../helpers/scrollStub';
 

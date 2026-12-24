@@ -251,7 +251,7 @@ const FlowsPage = () => {
   // a normal chat without reopening the unsaved-changes guard.
   const handleOpenSelectedFlowInChat = useCallback(() => {
     if (!selectedFlow) return;
-    router.push(`/chat?flow=${encodeURIComponent(selectedFlow)}`);
+    router.push(`/chat?flow=${encodeURIComponent(selectedFlow)}&details=steps`);
   }, [selectedFlow, router]);
 
   // Deep link: ?flow=<id> opens that flow straight in the editor (used by the

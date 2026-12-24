@@ -7,6 +7,7 @@ import type {
   AnsweredMatter,
   ChangeAnswer,
   ChatHelper,
+  ChatFilterChoices,
   ChatListAnswer,
   ChatListQuery,
   ChatMarks,
@@ -64,6 +65,7 @@ export type * from './talk';
 
 export interface ChatPageApi extends TalkApi {
   list(query: ListPageQuery): Promise<ChatListAnswer>;
+  filterChoices(): Promise<ChatFilterChoices>;
   helpers(chatId: string): Promise<ChatHelper[]>;
   openChat(chatId: string, query: Pick<MessagePageQuery, 'around' | 'limit'>): Promise<ChatSnapshot>;
   messages(chatId: string, query: MessagePageQuery): Promise<MessagePageAnswer>;
@@ -78,6 +80,8 @@ export interface ChatPageApi extends TalkApi {
   markChats(chatIds: readonly string[], marks: ChatMarks): Promise<ChangeAnswer>;
   deleteChats(chatIds: readonly string[]): Promise<DeleteAnswer>;
   restoreChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
+  /** Deletes chats that are in the trash already. */
+  deleteForGood(chatIds: readonly string[]): Promise<ChangeAnswer>;
   /** Deletes the deleted chats that fit for good. */
   emptyTrash(query: ChatListQuery): Promise<ChangeAnswer>;
   /** Makes a chat with everything up to this message. */
@@ -186,6 +190,7 @@ export function createChatPageApi(): ChatPageApi {
   return {
     ...createTalkApi(ask, chat),
     list: query => ask(withQuery(`${chats}/list`, query)),
+    filterChoices: () => ask(`${chats}/filters`),
     helpers: async chatId => (await ask<{ children: ChatHelper[] }>(`${chat(chatId)}/helpers`)).children,
     openChat: (chatId, query) => ask(withQuery(`${chat(chatId)}/open`, query)),
     messages: (chatId, query) => ask(withQuery(`${chat(chatId)}/messages`, query)),
@@ -199,6 +204,7 @@ export function createChatPageApi(): ChatPageApi {
     markChats: (ids, marks) => ask(`${chats}/marks`, 'PATCH', { updates: ids.map(id => ({ id, marks })) }),
     deleteChats: ids => ask(`${chats}/delete`, 'POST', { ids }),
     restoreChats: ids => ask(`${chats}/restore`, 'POST', { ids }),
+    deleteForGood: ids => ask(`${chats}/delete`, 'POST', { ids, forGood: true }),
     emptyTrash: query => ask(`${chats}/delete`, 'POST', { filter: { ...query, view: 'deleted' } }),
     needsYou: () => ask('/api/needs-you'),
     answerMatter: (matterId, answer) => ask(`/api/needs-you/${encodeURIComponent(matterId)}`, 'POST', answer),

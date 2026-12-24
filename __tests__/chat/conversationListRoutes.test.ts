@@ -113,6 +113,16 @@ describe('deleting and bringing back', () => {
     expect((await call('conversations/restore', 'POST', { ids: ['chat-a'] })).status).toBe(404);
   });
 
+  it('deletes single chats of the trash for good, and only those', async () => {
+    for (const id of ['chat-a', 'chat-b', 'chat-c']) await saveChat(server, id);
+    await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a' });
+    await remove({ ids: ['chat-a', 'chat-b'] });
+    const { status, json } = await remove({ ids: ['chat-a', 'chat-c'], forGood: true });
+    expect([status, json.deleted.sort()]).toEqual([200, ['chat-a', 'chat-helper']]);
+    expect([await listed(), await listed('?view=deleted')]).toEqual([['chat-c'], ['chat-b']]);
+    expect((await remove({ ids: ['chat-a'], forGood: true })).status).toBe(200);
+  });
+
   it('works the same from the old page and moves the chat to the trash', async () => {
     for (const id of ['chat-a', 'chat-b', 'chat-c']) await saveChat(server, id);
     expect((await call('conversations/chat-a', 'DELETE')).status).toBe(204);
@@ -120,6 +130,26 @@ describe('deleting and bringing back', () => {
     expect((await call('conversations', 'DELETE', { ids: ['chat-b', '../x'] })).json).toMatchObject({ deleted: 1, errors: 1 });
     expect([await listed(), await listed('?view=deleted')]).toEqual([['chat-c'], ['chat-a', 'chat-b']]);
   });
+});
+
+it('says what the chats can be filtered by, and gives the ones with helpers', async () => {
+  await fs.mkdir(inDb('chat-projects'), { recursive: true });
+  for (const [id, folder] of [['chat-a', '/work/shop'], ['chat-b', '/old/shop']]) {
+    await fs.writeFile(inDb('chat-projects', `${id}.json`), JSON.stringify({ project: folder, path: folder }));
+  }
+  await saveChat(server, 'chat-a', { flowId: 'f', flowSnapshot: { id: 'f', name: 'Gardener', nodes: [], edges: [] }} as never);
+  await saveChat(server, 'chat-b');
+  await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a', statisticsFlowName: 'Digger', flowId: 'd' } as never);
+  for (const id of ['chat-a', 'chat-b']) await server.index.refreshConversationInIndex(id);
+  await remove({ ids: ['chat-b'] });
+  const { json } = await call('conversations/filters', 'GET');
+  expect(json).toEqual({
+    agent: [{ value: 'Gardener', name: 'Gardener' }],
+    ai: [],
+    folder: [{ value: '/work/shop', name: 'shop' }, { value: '/old/shop', name: 'shop' }],
+    machine: [],
+  });
+  expect(await listed('?only=with-helpers')).toEqual(['chat-a']);
 });
 
 it('keeps the helpers when the old page deletes only the chat itself', async () => {

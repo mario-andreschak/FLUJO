@@ -300,7 +300,7 @@ describe('the trash', () => {
     await choose('Deleted chats');
     expect(shownNames().sort()).toEqual(['Gone 1', 'Gone 2']);
     await menuOf('Gone 1');
-    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Restore']);
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Restore', 'Delete for good']);
     await choose('Restore');
     expect(server.row('Gone 1').deletedAt).toBeUndefined();
     expect(shownNames()).toEqual(['Gone 2']);
@@ -329,15 +329,34 @@ describe('the trash', () => {
     expect(server.wholeList({ view: 'deleted' })).toEqual(['Holiday']);
   });
 
-  it('has no key that deletes or renames', async () => {
+  it('gives back or deletes for good only the chosen ones', async () => {
+    const { server } = await openPage(serverWith(...['One', 'Two', 'Three', 'Four'].map(id => ({ id, deletedAt: 5 }))));
+    await chooseMore('Deleted chats');
+    const chooseTwo = (first: string, second: string) => {
+      for (const name of [first, second]) fireEvent.click(linkOf(name), { ctrlKey: true });
+      return within(screen.getByRole('group', { name: '2 chosen' }));
+    };
+    fireEvent.click(chooseTwo('One', 'Two').getByRole('button', { name: 'Restore' }));
+    await pass();
+    expect(server.wholeList().sort()).toEqual(['One', 'Two']);
+    fireEvent.click(chooseTwo('Three', 'Four').getByRole('button', { name: 'Delete for good' }));
+    expect(server.wholeList({ view: 'deleted' })).toHaveLength(2);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete 2 chats for good?' })).getByRole('button', { name: 'Delete for good' }));
+    await pass();
+    expect(server.wholeList({ view: 'deleted' })).toEqual([]);
+    expect(shownNames()).toEqual([]);
+  });
+
+  it('asks when a key deletes, and has no key that renames', async () => {
     const { server, network } = await openPage(serverWith({ id: 'Gone', deletedAt: 5 }));
     await chooseMore('Deleted chats');
     act(() => linkOf('Gone').focus());
-    fireEvent.keyDown(linkOf('Gone'), { key: 'Delete' });
     fireEvent.keyDown(linkOf('Gone'), { key: 'F2' });
     await pass();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(network.count('deleteChats')).toBe(0);
+    fireEvent.keyDown(linkOf('Gone'), { key: 'Delete' });
+    expect(screen.getByRole('dialog', { name: 'Delete 1 chat for good?' })).toBeInTheDocument();
+    expect(network.count('deleteChats') + network.count('deleteForGood')).toBe(0);
     expect(server.wholeList({ view: 'deleted' })).toEqual(['Gone']);
   });
 });
@@ -464,6 +483,35 @@ describe('filter and groups', () => {
     view.unmount();
     await openPage(server);
     expect(Object.keys(shownGroups())).toEqual(['shop', 'site', 'Without a folder']);
+  });
+});
+
+describe('what one can filter by', () => {
+  it('comes from the server, without reading the whole list', async () => {
+    const chats = Array.from({ length: 400 }, (_, index) => ({ id: `Chat ${index}`, createdAt: hoursAgo(1) - index }));
+    const { network } = await openPage(serverWith(
+      ...chats, { id: 'Oldest', createdAt: 1, agentName: 'Gardener', folder: { name: 'shop', path: '/old/shop' } },
+      { id: 'Archived', createdAt: 2, archivedAt: 3, folder: { name: 'shop', path: '/new/shop' } },
+    ));
+    await chooseMore('Filter and group…');
+    const choicesOf = (name: string) =>
+      within(screen.getByRole('combobox', { name })).getAllByRole('option').map(option => option.textContent);
+    expect(choicesOf('Agent')).toEqual(['All', 'Gardener']);
+    expect(choicesOf('Folder')).toEqual(['All', 'shop (/new/shop)', 'shop (/old/shop)']);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Agent' }), { target: { value: 'Gardener' } });
+    await pass();
+    expect(shownNames()).toEqual(['Oldest']);
+    expect(network.count('list')).toBeLessThan(4);
+  });
+
+  it('is also whether a chat has helpers', async () => {
+    await openPage(serverWith(
+      { id: 'Alone' }, { id: 'Boss', helpers: { working: 0, total: 1, waiting: 0 } }, { id: 'Reader', parentConversationId: 'Boss' },
+    ));
+    await chooseMore('Filter and group…');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only chats with helpers' }));
+    await pass();
+    expect(shownNames()).toEqual(['Boss']);
   });
 });
 

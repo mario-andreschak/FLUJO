@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
 import { chatWithDetails, click, doing, press } from './detailsPage';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
@@ -38,8 +39,7 @@ beforeEach(() => {
   window.matchMedia = (query: string) => ({
     matches: phone && query.includes('599'), media: query, addEventListener() {}, removeEventListener() {},
   }) as unknown as MediaQueryList;
-  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
-  Element.prototype.scrollIntoView = jest.fn();
+  letTheBrowserMeasure();
 });
 
 const button = () => screen.getByRole('button', { name: 'Details' });
@@ -50,7 +50,7 @@ const shownTab = () => screen.getByRole('tab', { selected: true }).textContent;
 function openedChat() {
   const chat = chatWithDetails();
   chat.reads.give('goal', { goal: null });
-  for (const id of ['helper', 'one', 'two']) chat.server.addChat({ id, parentConversationId: 'a' });
+  for (const id of ['helper', 'one', 'two']) chat.server.addChat({ id, parentConversationId: 'a', rootConversationId: 'a' });
   return chat;
 }
 
@@ -164,12 +164,12 @@ describe('the keyboard', () => {
     const page = await show();
     await doing(() => button().focus());
     await click(button());
-    const opener = await screen.findByRole('button', { name: 'Open the whole map' });
+    const opener = await screen.findByRole('button', { name: 'Show all of them' });
     await doing(() => opener.focus());
     await doing(() => page.details().openItem({ kind: 'chat', id: 'one', title: 'First' }));
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' }));
     await press('Escape');
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open the whole map' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show all of them' }));
     await press('Escape');
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(button());

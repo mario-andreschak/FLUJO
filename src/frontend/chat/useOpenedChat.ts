@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
-import { AT_MESSAGE, chatAddress, DETAILS, WITH_AGENT } from './addresses';
+import { AT_MESSAGE, chatAddress, CONNECTED_CHATS, DETAILS, WITH_AGENT } from './addresses';
 import { NEW_CHAT } from './store';
 import { useChatActions } from './store/react';
 
@@ -9,13 +9,13 @@ export interface OpenedPlace {
   chatId?: string;
   /** A link leads to this message. */
   messageId?: string;
-  /** What the details show at first: one of their parts, or `map` for the connected chats. */
+  /** What the details show at first: one of their parts, or the connected chats. */
   details?: string;
 }
 
 /** The chat the address names, and the ways to another one. */
 export function useOpenedChat() {
-  const { changeDraft } = useChatActions();
+  const { ask, changeDraft, findConnected } = useChatActions();
   const params = useSearchParams();
   const named = useMemo((): OpenedPlace => ({
     chatId: params.get('conversation') ?? undefined,
@@ -37,9 +37,25 @@ export function useOpenedChat() {
     window.history.pushState(null, '', chatAddress(chatId));
   }, [setPlace]);
   /** The first message made this chat out of the page the person is on, so there is no way back to it. */
+  const { details } = place;
   const becomes = useCallback((chatId?: string) => {
-    setPlace(({ details }) => ({ chatId, details }));
-    window.history.replaceState(null, '', chatAddress(chatId));
-  }, [setPlace]);
-  return { place, open, becomes };
+    setPlace({ chatId, details });
+    window.history.replaceState(null, '', chatAddress(chatId, details));
+  }, [setPlace, details]);
+
+  const wantsConnected = place.chatId === undefined && place.details === CONNECTED_CHATS;
+  const [noneConnected, setNoneConnected] = useState(false);
+  useEffect(() => {
+    if (!wantsConnected) return undefined;
+    const left = new AbortController();
+    ask(findConnected, { signal: left.signal }).then(chat => {
+      if (chat) becomes(chat.id);
+      else setNoneConnected(true);
+    }, () => undefined);
+    return () => {
+      left.abort();
+      setNoneConnected(false);
+    };
+  }, [wantsConnected, ask, findConnected, becomes]);
+  return { place, noneConnected, open, becomes };
 }

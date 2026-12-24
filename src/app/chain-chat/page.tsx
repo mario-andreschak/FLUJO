@@ -1,16 +1,7 @@
-'use client';
+import { redirect } from 'next/navigation';
+import { chatAddress, CONNECTED_CHATS } from '@/frontend/chat/addresses';
 
-import { Box } from '@mui/material';
-import ConversationChainGraph from '@/frontend/components/ConversationChainGraph';
-import ClientOnly from '@/frontend/components/ClientOnly';
-
-/** Chain Chat page (issue #405), view-only. */
-export default function ChainChatPage() {
-  return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <ClientOnly>
-        <ConversationChainGraph />
-      </ClientOnly>
-    </Box>
-  );
+/** The map of connected chats is in the details of a chat now. */
+export default function ConnectedChatsPage() {
+  redirect(chatAddress(undefined, CONNECTED_CHATS));
 }

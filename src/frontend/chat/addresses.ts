@@ -6,6 +6,8 @@ const CHATS = '/chat';
 export const AT_MESSAGE = 'message';
 export const WITH_AGENT = 'flow';
 export const DETAILS = 'details';
+/** The part of the details with all chats that belong together. */
+export const CONNECTED_CHATS = 'map';
 
 export function chatAddress(chatId?: string, details?: string): string {
   const query = new URLSearchParams({

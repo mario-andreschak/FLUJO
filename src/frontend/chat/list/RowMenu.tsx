@@ -113,7 +113,7 @@ export function RowMenu({ place, rows, actions, onRename, onClose, before = [] }
       {link && item(link)}
       {can.has('delete') && <Divider />}
       {can.has('delete') && item({
-        key: 'delete', name: t('chat.list.delete'), icon: <ActionIcon.Delete />, act: () => actions.delete(ids),
+        key: 'delete', name: t(can.has('restore') ? 'trash.deleteForGood' : 'chat.list.delete'), icon: <ActionIcon.Delete />, act: () => actions.delete(ids),
       })}
     </Menu>
   );

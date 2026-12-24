@@ -6,6 +6,7 @@ import type { ChatHelper } from '@/shared/types/chatPage';
 import { aWhile } from '../../chat/chatWindow';
 import { StandInApiError } from '../../chat/standInServer';
 import { chatWithDetails, click, doing } from './detailsPage';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
 jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
@@ -32,17 +33,17 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   window.matchMedia = (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
-  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  letTheBrowserMeasure();
 });
 
 const section = (name: string | RegExp) => within(screen.getByRole('region', { name }));
 const press = (name: string | RegExp, inside: Pick<typeof screen, 'getByRole'> = screen) =>
   click(inside.getByRole('button', { name }));
 
-async function openedAt(part: DetailsPart, prepare: (chat: ReturnType<typeof chatWithDetails>) => void) {
+async function openedAt(part: DetailsPart, prepare?: (chat: ReturnType<typeof chatWithDetails>) => void) {
   const chat = chatWithDetails();
   chat.reads.give('goal', { goal: null });
-  prepare(chat);
+  prepare?.(chat);
   const page = await chat.show();
   await doing(() => page.details().open({ part }));
   return { ...chat, page };
@@ -159,8 +160,7 @@ describe('Progress', () => {
   it('shows the to-do list while the rest is still on its way, and leads nobody away once all of it is there', async () => {
     const goal = slowly(() => ({ goal: null }));
     goal.isSlow = true;
-    Element.prototype.scrollIntoView = jest.fn();
-    const chat = await openedAt('progress', ({ server, reads }) => {
+      const chat = await openedAt('progress', ({ server, reads }) => {
       server.event('a', { type: 'todo:update', todos: [{ id: '1', content: 'Measure', status: 'pending', createdAt: 1, updatedAt: 1 }] });
       reads.give('goal', goal.answers);
     });
@@ -264,52 +264,59 @@ describe('Progress', () => {
   });
 });
 
-describe('The map of all chats that belong together', () => {
+describe('The chats that belong together', () => {
   /** The opened chat is a helper of another one, and has a helper itself. */
-  async function openedMap() {
-    const family = ['top', 'a', 'one'];
-    const chat = await openedAt('progress', ({ server, reads }) => {
+  async function openedFamily() {
+    const chat = await openedAt('progress', ({ server }) => {
       server.addChat({ id: 'top', title: 'The first chat', helpers: { total: 2, working: 0, waiting: 0 } });
       server.changeRow('a', { parentConversationId: 'top', rootConversationId: 'top' });
       server.addChat({ id: 'one', title: 'Helper one', parentConversationId: 'a', rootConversationId: 'top' });
-      reads.give('/v1/chat/conversation-chains', () => ({ chains: [{
-        rootId: 'top',
-        nodes: family.map(id => server.row(id)).map(({ parentConversationId = null, rootConversationId = null, ...row }) => ({
-          ...row, parentConversationId, rootConversationId, active: row.status === 'running', lastMessage: null,
-        })),
-      }] }));
     });
-    await press('Open the whole map');
-    return { ...chat, family };
+    await press('Show all of them');
+    return chat;
   }
-  const card = (title: string) => screen.getByRole('button', { name: `Open conversation: ${title}` });
+  const row = (title: string) => screen.getByRole('button', { name: new RegExp(title) }).closest('li')!;
 
-  it('leads from the card of the opened chat back to its talk, and shows the others in the panel', async () => {
-    const chat = await openedMap();
-    await waitFor(() => card('My chat'));
-    await click(card('My chat'));
+  it('stand as one list, each with its helpers below it, and say which one is open', async () => {
+    await openedFamily();
+    await waitFor(() => row('The first chat'));
+    expect(row('The first chat').textContent).toContain('Main chat');
+    expect(row('The first chat').contains(row('My chat'))).toBe(true);
+    expect(row('My chat').getAttribute('aria-current')).toBe('true');
+    expect(row('My chat').textContent).toContain('This chat');
+    expect(row('My chat').contains(row('Helper one'))).toBe(true);
+  });
+
+  it('lead from the opened chat back to its talk, and show the others in the panel', async () => {
+    const chat = await openedFamily();
+    await waitFor(() => row('My chat'));
+    await press(/My chat/);
     expect(screen.queryByText('Talk of a')).toBeNull();
     expect(chat.page.details().isOpen).toBe(false);
     await doing(() => chat.page.details().open());
-    await click(card('The first chat'));
+    await press(/The first chat/);
     expect(await screen.findByText('Talk of top')).toBeVisible();
   });
 
-  it('shows helpers that start and finish in the background', async () => {
-    const { server, family } = await openedMap();
-    await waitFor(() => card('Helper one'));
+  it('follow helpers that start and finish in the background', async () => {
+    const { server } = await openedFamily();
+    await waitFor(() => row('Helper one'));
     await doing(() => {
       server.addChat({ id: 'two', title: 'Helper two', status: 'running', parentConversationId: 'top', rootConversationId: 'top' });
-      family.push('two');
       server.changeRow('top', { helpers: { total: 3, working: 1, waiting: 0 } });
     });
-    const two = () => card('Helper two').closest('[data-branch-active]')!;
-    expect(two().getAttribute('data-branch-active')).toBe('true');
+    expect(row('Helper two').textContent).toContain('Working');
     await doing(() => {
       server.changeRow('two', { status: 'completed' });
       server.changeRow('top', { helpers: { total: 3, working: 0, waiting: 0 } });
     });
-    expect(two().getAttribute('data-branch-active')).toBe('false');
+    expect(row('Helper two').textContent).toContain('Done');
+  });
+
+  it('are named only where there are some', async () => {
+    await openedAt('progress');
+    expect(await screen.findByText(/you see them here/)).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Connected chats' })).toBeNull();
   });
 });
 

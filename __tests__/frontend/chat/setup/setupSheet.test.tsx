@@ -10,8 +10,9 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import type { ModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import { StandInServer } from '../standInServer';
-import { heldAnswer, letTheBrowserMeasure, showPart, tryAgainNow } from './setupPage';
+import { heldAnswer, showPart, tryAgainNow } from './setupPage';
 import { standInServices } from './standInServices';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 beforeAll(letTheBrowserMeasure);
 beforeEach(() => window.localStorage.clear());

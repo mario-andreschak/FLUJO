@@ -26,6 +26,7 @@ import { useHelperTalks } from './useHelperTalks';
 import styles from './ChatTalk.module.css';
 
 const SAYS_COPIED = 2000;
+const TALK = 'data-talk';
 
 export interface ChatTalkHandle extends TalkHandle {
   find(): void;
@@ -98,6 +99,8 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== 'f' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
       if (event.defaultPrevented || document.activeElement?.closest('[aria-modal="true"]')) return;
+      const meant = document.activeElement?.closest(`[${TALK}]`) ?? document.querySelector(`[${TALK}]`);
+      if (meant !== element.current) return;
       event.preventDefault();
       find();
     };
@@ -170,7 +173,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkP
   } : undefined, [opened, chatId, goToBranch, close]);
 
   return (
-    <div ref={element} className={styles.talk}>
+    <div ref={element} className={styles.talk} {...{ [TALK]: '' }}>
       {isFinding && (
         <FindPanel
           chatId={chatId}

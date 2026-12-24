@@ -123,7 +123,7 @@ export type TalkTarget =
   | { kind: 'request'; messageId: string };
 
 export interface TalkHandle {
-  /** Shows this message at the top. Loads it first when it is far away. */
+  /** Shows this message at the top, for a moment with a colour. Loads it first when it is far away. */
   goTo(messageId: string): void;
   goToEnd(): void;
 }

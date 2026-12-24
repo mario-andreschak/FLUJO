@@ -1,3 +1,4 @@
+import mapValues from 'lodash/mapValues';
 import { exposeExecutionConversationInList } from '@/backend/execution/extensions';
 import { listAllPendingQuestions } from '@/backend/services/questionRegistry';
 import { listAllPendingElicitations, listPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
@@ -6,6 +7,7 @@ import {
   compareChats,
   chatGroupOf,
   isInChatList,
+  type ChatFilterChoices,
   type ChatHelper,
   type ChatListAnswer,
   type ChatListQuery,
@@ -308,6 +310,23 @@ export async function readChatList(
   };
 }
 
+/** Everything the chats can be filtered by, also of those in the archive and in the trash. */
+export async function readChatFilterChoices(personas: boolean): Promise<ChatFilterChoices> {
+  const [live, { chats: deleted }] = await Promise.all([openChats(personas), openDeletedChats(personas)]);
+  const found = { agent: new Map<string, string>(), ai: new Map<string, string>(), folder: new Map<string, string>(), machine: new Map<string, string>() };
+  for (const chats of [live, deleted]) {
+    for (const id of chats.ids()) {
+      if (rootOf(chats, id) !== id) continue;
+      const { agentName, ai, folder, machine } = chats.get(id)!;
+      if (agentName) found.agent.set(agentName, agentName);
+      if (ai) found.ai.set(ai, ai);
+      if (folder) found.folder.set(folder.path, folder.name);
+      if (machine) found.machine.set(machine, machine);
+    }
+  }
+  return mapValues(found, choices => [...choices].map(([value, name]) => ({ value, name })));
+}
+
 export async function readChatHelpers(id: string, personas: boolean): Promise<ChatHelper[]> {
   const [chats, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
   const rowOf = rowMaker(chats, marks);
@@ -323,6 +342,7 @@ const CHOICES = {
   view: ['active', 'archived', 'all', 'deleted'],
   state: ['needs-you', 'working', 'paused', 'done', 'failed'],
   source: ['chat', 'api', 'schedule', 'subflow', 'meeting'],
+  only: ['with-helpers'],
 } as const;
 const TEXTS = ['agent', 'ai', 'folder', 'machine', 'q'];
 const TIMES = ['from', 'to'];

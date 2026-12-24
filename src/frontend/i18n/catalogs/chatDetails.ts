@@ -40,7 +40,9 @@ export const chatDetailsMessageRows = {
   'chat.details.onMachine': ['on {machine}', 'en {machine}', 'auf {machine}', 'sur {machine}', 'su {machine}', 'em {machine}', '在 {machine} 上'],
   'chat.details.nothingYet': ['When the agent makes a list of tasks or calls helpers, you see them here.', 'Cuando el agente haga una lista de tareas o llame a ayudantes, los verás aquí.', 'Wenn der Agent eine Aufgabenliste anlegt oder Helfer ruft, siehst du sie hier.', 'Quand l’agent dresse une liste de tâches ou appelle des assistants, vous les voyez ici.', 'Quando l’agente crea un elenco di attività o chiama aiutanti, li vedi qui.', 'Quando o agente cria uma lista de tarefas ou chama ajudantes, você os vê aqui.', '当智能体列出任务或调用助手时，你会在这里看到它们。'],
   'chat.details.connected': ['Connected chats', 'Chats conectados', 'Verbundene Chats', 'Discussions liées', 'Chat collegate', 'Chats conectados', '关联的聊天'],
-  'chat.details.openMap': ['Open the whole map', 'Abrir el mapa completo', 'Ganze Karte öffnen', 'Ouvrir la carte complète', 'Apri la mappa completa', 'Abrir o mapa completo', '打开完整地图'],
+  'chat.details.openMap': ['Show all of them', 'Mostrarlos todos', 'Alle zeigen', 'Toutes les afficher', 'Mostrale tutte', 'Mostrar todos', '全部显示'],
+  'chat.details.mainChat': ['Main chat', 'Chat principal', 'Haupt-Chat', 'Discussion principale', 'Chat principale', 'Chat principal', '主聊天'],
+  'chat.details.thisChat': ['This chat', 'Este chat', 'Dieser Chat', 'Cette discussion', 'Questa chat', 'Este chat', '此聊天'],
   'chat.details.openStarter': ['Open the chat that started this one', 'Abrir el chat que inició este', 'Den Chat öffnen, der diesen gestartet hat', 'Ouvrir la discussion à l’origine de celle-ci', 'Apri la chat che ha avviato questa', 'Abrir o chat que iniciou este', '打开启动此聊天的聊天'],
   'chat.details.startedBy': ['Started this chat', 'Inició este chat', 'Hat diesen Chat gestartet', 'À l’origine de cette discussion', 'Ha avviato questa chat', 'Iniciou este chat', '启动了此聊天'],
 

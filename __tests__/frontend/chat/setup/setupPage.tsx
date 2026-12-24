@@ -7,14 +7,6 @@ import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
 import { standInServices } from './standInServices';
 
-export function letTheBrowserMeasure() {
-  global.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-}
-
 /** A part of the page that sets up chats, with a server that keeps the agreement and an installation that is made up. */
 export async function showPart(part: ReactNode, { server = new StandInServer(), isNew = false, services = {} }: {
   server?: StandInServer;

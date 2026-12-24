@@ -7,14 +7,14 @@ import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { StandInDevice, StandInNetwork, StandInServer, standInSetup } from '../../chat/standInServer';
+import { letTheBrowserMeasure } from '../../../helpers/browserParts';
 
 /** What a browser has and jsdom does not. */
 export function completeWindow() {
   window.matchMedia = jest.fn(query => ({ matches: false, media: query, addEventListener: jest.fn(), removeEventListener: jest.fn() }) as never);
-  Element.prototype.scrollIntoView = jest.fn();
   URL.createObjectURL = jest.fn(() => 'blob:picture');
   URL.revokeObjectURL = jest.fn();
-  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  letTheBrowserMeasure();
 }
 
 const answers: Record<string, unknown> = {

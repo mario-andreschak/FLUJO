@@ -1,7 +1,7 @@
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
 import { holdLock } from '@/frontend/utils/windowLock';
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
-import type { ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
+import type { ChatHelper, ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf } from './asking';
 import { createChanges } from './changes';
@@ -252,6 +252,16 @@ export function createChatStore(
     helpersOf: list.helpersOf,
     /** Asks for the helpers of a chat once, for a part that says by itself when they do not come. */
     readHelpers: list.readHelpers,
+    async readWithHelpers(chatId: string): Promise<ChatHelper> {
+      const [{ row }, children] = await Promise.all([api.openChat(chatId, { limit: 1 }), list.readHelpers(chatId)]);
+      return { ...row, children };
+    },
+    filterChoices: () => api.filterChoices(),
+    /** The newest chat with helpers. */
+    async findConnected(): Promise<ConversationListItem | undefined> {
+      const { groups, rows } = await api.list({ only: 'with-helpers', limit: 1 });
+      return [...groups.needsYou, ...groups.working, ...rows].at(0);
+    },
     async findChats(q: string): Promise<ConversationListItem[]> {
       const { groups, rows } = await api.list({ q });
       return [...groups.needsYou, ...groups.working, ...rows];
@@ -298,6 +308,7 @@ export function createChatStore(
     deleteChats: actions.deleteChats,
     restoreChats: actions.restoreChats,
     emptyTrash: actions.emptyTrash,
+    deleteForGood: actions.deleteForGood,
     copyChat: actions.copyChat,
     stopChat: actions.stopChat,
     answerMatter: actions.answerMatter,

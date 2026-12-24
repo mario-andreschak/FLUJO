@@ -13,6 +13,7 @@ const WITHOUT_QUESTION = 10;
 
 export type ListQuestion =
   | { about: 'delete'; ids: readonly string[] }
+  | { about: 'delete-for-good'; ids: readonly string[] }
   | { about: 'empty-trash'; query: ChatListQuery; count: number };
 
 export interface ListPlace {
@@ -83,7 +84,9 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
       },
       delete(ids: readonly string[]) {
         if (!ids.length) return;
-        if (ids.length > WITHOUT_QUESTION) setQuestion({ about: 'delete', ids });
+        const { rows } = store.getState();
+        if (ids.some(id => rows.get(id)?.deletedAt !== undefined)) setQuestion({ about: 'delete-for-good', ids });
+        else if (ids.length > WITHOUT_QUESTION) setQuestion({ about: 'delete', ids });
         else void deleteNow(ids);
       },
       restore(ids: readonly string[]) {
@@ -97,7 +100,11 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
       agree(asked: ListQuestion) {
         setQuestion(undefined);
         if (asked.about === 'delete') void deleteNow(asked.ids);
-        else void store.emptyTrash(asked.query);
+        else if (asked.about === 'empty-trash') void store.emptyTrash(asked.query);
+        else {
+          void store.deleteForGood(asked.ids);
+          done(asked.ids);
+        }
       },
       doNothing: () => setQuestion(undefined),
       stop(id: string) {
