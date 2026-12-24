@@ -9,30 +9,22 @@ import { totalmem } from 'os';
  *   handed over together, at most `maxBatch` at a time.
  * - A busy batch is retried exactly as it was, with growing waits, so a
  *   steered message keeps its id and is never added twice.
- * - Memory is bounded by count and by bytes (scaled with the machine). When
- *   full, the oldest waiting item is dropped, or, for a source that can replay
- *   from its cursor, `push` refuses and the source re-reads later instead.
- * - Without replay, an item may wait `maxWaitMs`; with replay it waits as long
- *   as it takes, because nothing more than the batch is held.
+ * - A replayable source reconnects from its cursor before the process uses too
+ *   much memory. A source that cannot replay is kept until its durable start is
+ *   written, with no count or age cutoff.
  */
 export type HeldDeliveryOutcome = 'accepted' | 'duplicate' | 'busy' | 'gone';
 
 export interface HeldEventQueueOptions<T> {
   deliver: (batch: T[]) => Promise<HeldDeliveryOutcome>;
-  receivedAt: (item: T) => number;
   size: (item: T) => number;
-  /** Items dropped because the queue was full or they waited too long. */
-  onDropped: (count: number, reason: 'full' | 'late') => void;
   /** Nothing is waiting or being delivered any more. */
   onIdle?: () => void;
   /** True when the source can send the same items again from its cursor. */
   replayable?: () => boolean;
-  now?: () => number;
   batchDelayMs?: number;
   maxBatch?: number;
-  maxPending?: number;
   maxPendingBytes?: number;
-  maxWaitMs?: number;
   retryDelaysMs?: number[];
 }
 
@@ -48,19 +40,14 @@ export interface HeldEventQueue<T> {
 
 const BATCH_DELAY_MS = 250;
 const MAX_BATCH = 50;
-const MAX_PENDING = 500;
 /** 1/512 of the machine's memory (64 MB on 32 GB), at least 8 MB. */
 const MAX_PENDING_BYTES = Math.max(8 * 1024 * 1024, Math.floor(totalmem() / 512));
-const MAX_WAIT_MS = 30 * 60_000;
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 
 export function createHeldEventQueue<T>(options: HeldEventQueueOptions<T>): HeldEventQueue<T> {
-  const now = options.now ?? Date.now;
   const batchDelay = options.batchDelayMs ?? BATCH_DELAY_MS;
   const maxBatch = options.maxBatch ?? MAX_BATCH;
-  const maxPending = options.maxPending ?? MAX_PENDING;
   const maxPendingBytes = options.maxPendingBytes ?? MAX_PENDING_BYTES;
-  const maxWait = options.maxWaitMs ?? MAX_WAIT_MS;
   const retryDelays = options.retryDelaysMs ?? RETRY_DELAYS_MS;
   const replayable = options.replayable ?? (() => false);
   const pending: T[] = [];
@@ -100,12 +87,6 @@ export function createHeldEventQueue<T>(options: HeldEventQueueOptions<T>): Held
         }
         if (disposed) return;
         if (outcome === 'busy') {
-          if (!replayable() && now() - options.receivedAt(inFlight[0]) > maxWait) {
-            options.onDropped(inFlight.length, 'late');
-            inFlight = null;
-            busyAttempts = 0;
-            continue;
-          }
           schedule(retryDelays[Math.min(busyAttempts, retryDelays.length - 1)]);
           busyAttempts++;
           return;
@@ -123,14 +104,7 @@ export function createHeldEventQueue<T>(options: HeldEventQueueOptions<T>): Held
     push(item) {
       if (disposed) return true;
       const itemSize = options.size(item);
-      const full = () => pending.length > 0 && (pending.length >= maxPending || pendingBytes + itemSize > maxPendingBytes);
-      if (full() && replayable()) return false;
-      let dropped = 0;
-      while (full()) {
-        pendingBytes -= options.size(pending.shift()!);
-        dropped++;
-      }
-      if (dropped > 0) options.onDropped(dropped, 'full');
+      if (pending.length > 0 && replayable() && pendingBytes + itemSize > maxPendingBytes) return false;
       pending.push(item);
       pendingBytes += itemSize;
       if (!inFlight) schedule(batchDelay);

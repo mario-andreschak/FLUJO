@@ -53,6 +53,8 @@ export interface UltrateamViewTask {
   /** "3 of 5 done" */
   checklist?: string;
   round?: number;
+  /** The task's own tests on the current hand-in: FLUJO runs them once the reviewer accepted it. */
+  tests?: 'waiting' | 'asking' | 'declined' | 'running' | 'passed' | 'failed';
   /** The whole task as the board has it, for the task's details. */
   problem?: string;
   acceptance?: string;
@@ -94,6 +96,8 @@ export interface UltrateamView {
   members: UltrateamViewMember[];
   tasks: UltrateamViewTask[];
   messages: UltrateamViewMessage[];
+  /** The tool calls and tests the team's chat asks the person about right now, by id. */
+  waitingCalls?: string[];
 }
 
 export interface UltrateamSettings {

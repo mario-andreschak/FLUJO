@@ -40,13 +40,15 @@ export interface ExternalChatTurn {
   conversationId?: string;
   /** What to run: only the new messages when continuing, otherwise the full request. */
   messages: ChatMessage[];
+  /** The request this turn answers: all that is needed to record its end, also after a restart. */
+  request: ExternalChatRequest;
   /** Records a finished turn so the client's next message can find it. Never throws. */
   remember(reply: string, conversationId: string, lastMessageId: string | undefined): Promise<void>;
   /** Gives the link back when the turn was refused before it could change anything. Never throws. */
   release(): Promise<void>;
 }
 
-interface ExternalChatRequest {
+export interface ExternalChatRequest {
   model: string;
   user?: unknown;
   messages: ChatMessage[];
@@ -163,13 +165,10 @@ async function canContinue(link: ExternalChatLink): Promise<boolean> {
   );
 }
 
-export async function beginExternalChatTurn(request: ExternalChatRequest): Promise<ExternalChatTurn> {
-  const { model, user, messages } = request;
-  let claimed: { key: string; link: ExternalChatLink } | undefined;
-
-  // The turn can finish outside the request's async scope (a streamed reply),
-  // so both callbacks stay bound to the workspace it started in.
-  const remember = bindToCurrentWorkspace(async (reply: string, conversationId: string, lastMessageId: string | undefined) => {
+// The turn can finish outside the request's async scope (a streamed reply),
+// so its callbacks stay bound to the workspace it started in.
+function rememberTurnOf({ model, user, messages }: ExternalChatRequest): ExternalChatTurn['remember'] {
+  return bindToCurrentWorkspace(async (reply: string, conversationId: string, lastMessageId: string | undefined) => {
     try {
       if (!lastMessageId || !comparableText(reply)) return;
       const key = fingerprint(model, user, [...messages, { role: 'assistant', content: reply }]);
@@ -178,6 +177,18 @@ export async function beginExternalChatTurn(request: ExternalChatRequest): Promi
       log.warn('Could not save an external chat link', { error });
     }
   });
+}
+
+/** The turn of a kept response, for the request that goes on with it. Its conversation has moved on, so no link is given back. */
+export function resumeExternalChatTurn(request: ExternalChatRequest): ExternalChatTurn {
+  return { messages: request.messages, request, remember: rememberTurnOf(request), release: async () => undefined };
+}
+
+export async function beginExternalChatTurn(request: ExternalChatRequest): Promise<ExternalChatTurn> {
+  const { model, user, messages } = request;
+  let claimed: { key: string; link: ExternalChatLink } | undefined;
+
+  const remember = rememberTurnOf(request);
   const release = bindToCurrentWorkspace(async () => {
     const taken = claimed;
     claimed = undefined;
@@ -188,7 +199,7 @@ export async function beginExternalChatTurn(request: ExternalChatRequest): Promi
       log.warn('Could not restore an external chat link', { error });
     }
   });
-  const fresh: ExternalChatTurn = { messages, remember, release };
+  const fresh: ExternalChatTurn = { messages, request, remember, release };
 
   let lastAssistant = messages.length - 1;
   while (lastAssistant >= 0 && messages[lastAssistant].role !== 'assistant') lastAssistant--;
@@ -213,5 +224,5 @@ export async function beginExternalChatTurn(request: ExternalChatRequest): Promi
   }
 
   claimed = { key, link };
-  return { conversationId: link.conversationId, messages: newMessages, remember, release };
+  return { conversationId: link.conversationId, messages: newMessages, request, remember, release };
 }

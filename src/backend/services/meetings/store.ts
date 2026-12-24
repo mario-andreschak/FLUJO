@@ -20,12 +20,9 @@ import {
 } from '@/shared/types/meeting';
 import {
   assertSafeCollectionId,
-  deleteCollectionItem,
   listCollectionItemEntriesStrict,
-  listCollectionItems,
-  loadCollectionItem,
-  saveCollectionItem,
 } from '@/utils/storage/backend';
+import { HeldCollection } from '@/utils/storage/heldRecords';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import {
@@ -38,6 +35,12 @@ import { ARCHIVED_MEETING_PARTICIPANT_NAME } from '@/shared/types/meeting';
 const log = createLogger('backend/services/meetings/store');
 
 export const MEETINGS_COLLECTION = 'meetings';
+const meetingRecords = new HeldCollection<MeetingRecord>(MEETINGS_COLLECTION, 'meeting', (meeting) => meeting.id);
+
+/** Removing a persona from a meeting counts only once it is stored; its owner tries again otherwise. */
+async function storeErasure(meeting: MeetingRecord): Promise<void> {
+  if (!await meetingRecords.save(meeting.id, meeting)) throw new Error(`Meeting ${meeting.id} could not be stored yet`);
+}
 export const MIN_MEETING_PARTICIPANTS = 2;
 export const MAX_MEETING_PARTICIPANTS = 16;
 
@@ -502,7 +505,7 @@ export async function retireMeetingPersonaParticipants(
       throw new Error(`Meeting snapshot ${id} contains mismatched id ${item.id}`);
     }
     await withMeetingControlLock(id, async () => {
-      const current = await loadCollectionItem<MeetingRecord | null>(MEETINGS_COLLECTION, id, null);
+      const current = await meetingRecords.load(id);
       if (!current) return;
       assertMeetingRecord(current);
       if (current.id !== id || isTerminalMeeting(current)) return;
@@ -519,7 +522,7 @@ export async function retireMeetingPersonaParticipants(
       // MeetingEngine handle fail assertOwnedStartIntent before its next commit.
       fenceMeetingRuntime(retired);
       assertMeetingRecord(retired);
-      await saveCollectionItem(MEETINGS_COLLECTION, id, retired);
+      await storeErasure(retired);
       result.meetings += 1;
       result.participants += changed;
     });
@@ -548,7 +551,7 @@ export async function anonymizeMeetingPersonaAttribution(
       throw new Error(`Meeting snapshot ${id} contains mismatched id ${item.id}`);
     }
     await withMeetingControlLock(id, async () => {
-      const current = await loadCollectionItem<MeetingRecord | null>(MEETINGS_COLLECTION, id, null);
+      const current = await meetingRecords.load(id);
       if (!current) return;
       assertMeetingRecord(current);
       if (current.id !== id) {
@@ -579,7 +582,7 @@ export async function anonymizeMeetingPersonaAttribution(
         result.participants += 1;
       }
       assertMeetingRecord(archived);
-      await saveCollectionItem(MEETINGS_COLLECTION, id, archived);
+      await storeErasure(archived);
       result.meetings += 1;
     });
   }
@@ -650,29 +653,21 @@ export async function createMeeting(
     throw new Error('A meeting Behavior revision pin must reference a Persona participant');
   }
   assertMeetingRecord(record);
-  const existing = await loadCollectionItem<MeetingRecord | null>(
-    MEETINGS_COLLECTION,
-    record.id,
-    null,
-  );
+  const existing = await meetingRecords.load(record.id);
   if (existing) throw new Error(`Meeting already exists: ${record.id}`);
-  await saveCollectionItem(MEETINGS_COLLECTION, record.id, record);
+  await meetingRecords.save(record.id, record);
   noteMeeting(record);
   return record;
 }
 
 /** True only when the meeting was deleted, not when its saved copy cannot be read. */
 export async function isMeetingGone(meetingId: string): Promise<boolean> {
-  return await loadCollectionItem<MeetingRecord | null>(MEETINGS_COLLECTION, meetingId, null) === null;
+  return await meetingRecords.load(meetingId) === null;
 }
 
 export async function getMeeting(meetingId: string): Promise<MeetingRecord | null> {
   assertSafeCollectionId(meetingId);
-  const meeting = await loadCollectionItem<MeetingRecord | null>(
-    MEETINGS_COLLECTION,
-    meetingId,
-    null,
-  );
+  const meeting = await meetingRecords.load(meetingId);
   if (!meeting) return null;
   try {
     assertMeetingRecord(meeting);
@@ -687,7 +682,7 @@ export async function getMeeting(meetingId: string): Promise<MeetingRecord | nul
 export async function saveMeeting(record: MeetingRecord): Promise<MeetingRecord> {
   assertMeetingRecord(record);
   const persisted = { ...record, updatedAt: Date.now() };
-  await saveCollectionItem(MEETINGS_COLLECTION, persisted.id, persisted);
+  await meetingRecords.save(persisted.id, persisted);
   noteMeeting(persisted);
   return persisted;
 }
@@ -735,7 +730,7 @@ export async function meetingsToHeal(): Promise<string[]> {
 }
 
 export async function listMeetings(): Promise<MeetingRecord[]> {
-  const meetings = await listCollectionItems<MeetingRecord>(MEETINGS_COLLECTION);
+  const meetings = await meetingRecords.list();
   const valid: MeetingRecord[] = [];
   for (const meeting of meetings) {
     try {
@@ -759,7 +754,7 @@ export async function listMeetingSummaries(): Promise<MeetingSummary[]> {
 export async function deleteMeeting(meetingId: string): Promise<void> {
   assertSafeCollectionId(meetingId);
   await Promise.all([
-    deleteCollectionItem(MEETINGS_COLLECTION, meetingId),
+    meetingRecords.delete(meetingId),
     deleteMeetingEventLog(meetingId),
   ]);
   await globals.__flujoMeetingNotes?.get(workspaceCacheKey('meeting-notes'))?.then((notes) => notes.delete(meetingId));

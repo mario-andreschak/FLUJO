@@ -9,4 +9,4 @@ still writing is read on the next pass.
 
 Enforced by:
 - `scripts/turn-trace-lines.test.mjs`
-- `finishedLines` in `scripts/turn-trace-lines.mjs`
+- `readTraceLines` in `scripts/turn-trace-lines.mjs`

@@ -28,7 +28,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
   const lock = await assertUnlocked(); if (lock) return lock;
   const result = await ticketService.deleteTicket((await params).id);
-  return result.success ? new Response(null, { status: 204 }) : json({ error: result.error }, 404);
+  return result.success ? json({ undoId: result.undoId }) : json({ error: result.error }, 404);
 }
 
 export const GET = withWorkspaceRoute(GET_handler);

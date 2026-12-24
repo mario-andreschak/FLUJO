@@ -73,6 +73,44 @@ describe('standalone stdio MCP packages', () => {
     }
   });
 
+  it('offers each project chat the files of its own project and still reads every other one', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-mcp-filesystem-chats-'));
+    const [shop, blog, elsewhere] = ['shop', 'blog', 'elsewhere'].map((name) => path.join(root, name));
+    const client = await connectPackage('filesystem', { FLUJO_DATA_DIR: root }, [root]);
+    const projectChat = (cwd: string) => ({ flujo: { cwd, roots: [shop, blog] } });
+    const uriOf = (file: string) => {
+      const normalized = file.replaceAll('\\', '/');
+      return normalized.startsWith('/') ? `file://${normalized}` : `file:///${normalized}`;
+    };
+    const filesOffered = async (meta?: Record<string, unknown>) => (
+      await client.listResources(meta ? { _meta: meta } : undefined)
+    ).resources.map((resource) => resource.uri).filter((uri) => uri.startsWith('file:'));
+    try {
+      const write = (file: string, meta?: Record<string, unknown>) => client.callTool({
+        name: 'write_file', arguments: { path: file, content: path.basename(file) }, ...(meta ? { _meta: meta } : {}),
+      });
+      const [cart, post, shared, note] = [
+        path.join(shop, 'cart.txt'), path.join(blog, 'post.txt'), path.join(blog, 'shared.txt'), path.join(elsewhere, 'note.txt'),
+      ];
+      await write(cart, projectChat(shop));
+      await write(post, projectChat(blog));
+      await write(shared, projectChat(shop));
+      await write(note);
+
+      expect(await filesOffered(projectChat(shop))).toEqual([uriOf(shared), uriOf(cart)]);
+      expect(await filesOffered(projectChat(blog))).toEqual([uriOf(shared), uriOf(post)]);
+      expect(await filesOffered({ flujo: { cwd: shop } })).toEqual([uriOf(shared), uriOf(cart)]);
+      expect(await filesOffered()).toEqual([uriOf(note), uriOf(shared), uriOf(post), uriOf(cart)]);
+
+      for (const file of [cart, post, shared, note]) {
+        await expect(client.readResource({ uri: uriOf(file) })).resolves.toMatchObject({ contents: [{ text: path.basename(file) }] });
+      }
+    } finally {
+      await client.close();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('serves bash tool schemas and fixed-duration sleep from an independent child process', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-mcp-bash-'));
     const client = await connectPackage('bash', { FLUJO_BASH_ROOTS: root, FLUJO_DATA_DIR: root }, [root]);

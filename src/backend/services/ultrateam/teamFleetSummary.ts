@@ -1,6 +1,7 @@
 import type { FactoryTeam } from 'flujo-factory/team';
 import type { FleetSwarmMemberState, FleetSwarmMemberSummary } from '@/shared/types/fleet';
 import type { UltrateamView, UltrateamViewMember, UltrateamViewMemberState, UltrateamViewTask } from '@/shared/types/ultrateam';
+import type { GatedTask } from './teamGates';
 import { ULTRATEAM_GOAL_TASK, type UltrateamFleetSummary, type UltrateamRecord } from './teamStore';
 
 const COLUMN: Record<string, UltrateamViewTask['column']> = {
@@ -11,7 +12,7 @@ const COLUMN: Record<string, UltrateamViewTask['column']> = {
 };
 const NOTE_CHARACTERS = 2_000;
 
-interface BoardTask {
+interface BoardTask extends Pick<GatedTask, 'gates' | 'verifications'> {
   taskId: string;
   problem: string;
   acceptance?: string;
@@ -26,8 +27,21 @@ interface BoardTask {
 
 const ENDED_MEMBER: Partial<Record<UltrateamRecord['status'], UltrateamViewMemberState>> = { finished: 'done', stopped: 'stopped', failed: 'failed' };
 
+type TestsState = NonNullable<UltrateamViewTask['tests']>;
+
+/** Where a task's tests stand for its current hand-in; undefined without tests, or while they are not due yet. */
+function testsOf(task: BoardTask, stateNow: () => TestsState): TestsState | undefined {
+  const results = task.verifications ?? [];
+  if (!task.gates?.length || !task.candidate) return undefined;
+  if (results.some((result) => result.outcome !== 'passed')) return 'failed';
+  if (results.length >= task.gates.length) return 'passed';
+  return task.status === 'verification' ? stateNow() : undefined;
+}
+
 /** A team without its messages, read from its board. `boardRead` is false when the tasks could not be read and are missing. */
-export async function readUltrateamSummaryView(record: UltrateamRecord, team: FactoryTeam, busy: Set<string>): Promise<{ view: UltrateamView; boardRead: boolean }> {
+export async function readUltrateamSummaryView(
+  record: UltrateamRecord, team: FactoryTeam, busy: Set<string>, testsNow: (teamId: string, task: GatedTask) => TestsState,
+): Promise<{ view: UltrateamView; boardRead: boolean }> {
   const root = team.supervisor();
   const listed = await root.call('factory_workflow', { action: 'list' }).catch(() => null) as { tasks: BoardTask[] } | null;
   const tasks = listed?.tasks ?? [];
@@ -62,6 +76,7 @@ export async function readUltrateamSummaryView(record: UltrateamRecord, team: Fa
     taskId: task.taskId, title: String(task.problem ?? '').split('\n')[0].slice(0, 200), assignee: task.assignee, reviewer: task.reviewerId,
     status: task.status, column: COLUMN[task.status] ?? 'todo', ...(task.parentTask ? { parentTask: task.parentTask } : {}),
     ...(task.checklist ? { checklist: task.checklist.summary } : {}), ...(task.candidate?.round ? { round: task.candidate.round } : {}),
+    tests: testsOf(task, () => testsNow(record.teamId, task)),
     ...(task.problem ? { problem: String(task.problem).slice(0, NOTE_CHARACTERS) } : {}),
     ...(task.acceptance ? { acceptance: String(task.acceptance).slice(0, NOTE_CHARACTERS) } : {}),
     ...(task.checklist?.items?.length ? { checklistItems: task.checklist.items.map((item) => ({ content: item.content, status: item.status })) } : {}),

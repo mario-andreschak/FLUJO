@@ -292,7 +292,7 @@ async function startMeetingTeam(raw: Record<string, unknown>, motionId: string |
     const model = await resolveTeamModel(wanted);
     if (model) {
       await createTeamChat({
-        conversationId, title: (title.set && title.value) || `Meeting team · ${meeting.title.slice(0, 72)}`, modelId: model.id,
+        conversationId, title: (title.set && title.value) || `Meeting team · ${meeting.title.slice(0, 72)}`, modelId: model.id, agentTools: true,
       });
     } else if (here.length > 0) {
       throw noTeamModel(wanted);
@@ -335,7 +335,7 @@ export async function startUltrateamTeam(input: unknown, options: { motionId?: s
     const wanted = lead.model ?? team.members.find((member) => member.model && !member.machineId)?.model;
     const model = await resolveTeamModel(wanted);
     if (!model) throw noTeamModel(wanted);
-    conversationId = await createTeamChat({ title: (title.set && title.value) || `Team: ${team.goal.split('\n')[0].slice(0, 80)}`, modelId: model.id });
+    conversationId = await createTeamChat({ title: (title.set && title.value) || `Team: ${team.goal.split('\n')[0].slice(0, 80)}`, modelId: model.id, agentTools: true });
   }
   const record = await startUltrateam(conversationId, team, title.set && title.value ? { title: title.value } : {});
   enableUltrateamChat(conversationId);

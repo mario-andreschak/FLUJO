@@ -8,6 +8,7 @@ import {
   type PersonaRuntimeLock,
   withPersonaRuntimeLock,
 } from '@/backend/services/enduringAgents/runtimeLock';
+import { putInTrash, readTrashItems, updateTrashItem } from '@/backend/services/trash';
 import {
   CreateTicketInputSchema,
   SAFE_TICKET_ID_RE,
@@ -19,8 +20,15 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 const log = createLogger('backend/services/ticket');
 const TICKETS_COLLECTION = StorageKey.TICKETS;
 const CONVERSATIONS_COLLECTION = 'conversations';
-const MAX_OPEN_TICKETS = 2000;
 const TICKET_MUTATION_LOCK_ID = 'ticket-mutations';
+
+function withoutPersonaAttribution(ticket: Ticket): Ticket {
+  const anonymized = { ...ticket };
+  delete anonymized.personaId;
+  delete anonymized.activityId;
+  delete anonymized.behaviorRevisionId;
+  return anonymized;
+}
 
 function withTicketMutationLock<T>(
   task: (lock: PersonaRuntimeLock) => Promise<T>,
@@ -90,8 +98,6 @@ export class TicketService {
   }
 
   private async createUnderLock(lock: PersonaRuntimeLock, data: CreateTicketInput & { labels?: string | string[] }): Promise<TicketServiceResponse> {
-    const openCount = (await this.listTickets({ status: 'open', limit: 1 })).total;
-    if (openCount >= MAX_OPEN_TICKETS) return { success: false, error: 'Open ticket limit reached.' };
     const now = Date.now();
     const ticket: Ticket = {
       id: uuidv4(),
@@ -197,34 +203,60 @@ export class TicketService {
     }
   }
 
-  async deleteTicket(id: string): Promise<{ success: boolean; error?: string }> {
+  private async trashTicketsUnderLock(
+    lock: PersonaRuntimeLock,
+    ids: string[],
+  ): Promise<{ deleted: number; errors: number; undoId?: string }> {
+    const tickets = (await Promise.all([...new Set(ids)].map((id) => this.getTicket(id))))
+      .filter((ticket): ticket is Ticket => ticket !== null);
+    if (tickets.length === 0) return { deleted: 0, errors: ids.length };
+    const [first] = tickets;
+    await lock.assertOwned();
+    const { id: undoId } = await putInTrash({
+      kind: 'ticket',
+      itemId: first.id,
+      label: first.title ?? first.message.trim().split('\n')[0].slice(0, 200),
+      counts: { more: tickets.length - 1 },
+      payload: tickets,
+    });
+    let deleted = 0;
+    for (const ticket of tickets) {
+      try {
+        await lock.assertOwned();
+        await deleteCollectionItem(TICKETS_COLLECTION, ticket.id);
+        deleted += 1;
+      } catch (error) {
+        log.error(`Failed to delete ticket ${ticket.id}`, error);
+      }
+    }
+    return { deleted, errors: ids.length - deleted, undoId };
+  }
+
+  async deleteTicket(id: string): Promise<{ success: boolean; error?: string; undoId?: string }> {
     try {
       assertSafeCollectionId(id);
       return await withTicketMutationLock(async (lock) => {
-        if (!await this.getTicket(id)) return { success: false, error: 'Ticket not found.' };
-        await lock.assertOwned();
-        await deleteCollectionItem(TICKETS_COLLECTION, id);
-        return { success: true };
+        const result = await this.trashTicketsUnderLock(lock, [id]);
+        return result.deleted === 1
+          ? { success: true, undoId: result.undoId }
+          : { success: false, error: 'Ticket not found.' };
       });
     } catch {
       return { success: false, error: 'Ticket not found.' };
     }
   }
 
-  async deleteTickets(ids: string[]): Promise<{ deleted: number; errors: number }> {
-    return withTicketMutationLock(async (lock) => {
-      let deleted = 0;
-      let errors = 0;
-      for (const id of ids) {
-        if (!SAFE_TICKET_ID_RE.test(id) || !await this.getTicket(id)) {
-          errors += 1;
-          continue;
-        }
+  async deleteTickets(ids: string[]): Promise<{ deleted: number; errors: number; undoId?: string }> {
+    return withTicketMutationLock((lock) => this.trashTicketsUnderLock(lock, ids));
+  }
+
+  /** Puts deleted tickets back, for the trash. */
+  async restoreTickets(tickets: Ticket[]): Promise<void> {
+    await withTicketMutationLock(async (lock) => {
+      for (const ticket of tickets) {
         await lock.assertOwned();
-        await deleteCollectionItem(TICKETS_COLLECTION, id);
-        deleted += 1;
+        await saveCollectionItem(TICKETS_COLLECTION, ticket.id, ticket);
       }
-      return { deleted, errors };
     });
   }
 
@@ -241,14 +273,17 @@ export class TicketService {
       let cleared = 0;
       for (const ticket of tickets) {
         if (!ticket || ticket.personaId !== personaId || !SAFE_TICKET_ID_RE.test(ticket.id)) continue;
-        const anonymized = { ...ticket };
-        delete anonymized.personaId;
-        delete anonymized.activityId;
-        delete anonymized.behaviorRevisionId;
         assertSafeCollectionId(ticket.id);
         await lock.assertOwned();
-        await saveCollectionItem(TICKETS_COLLECTION, ticket.id, anonymized);
+        await saveCollectionItem(TICKETS_COLLECTION, ticket.id, withoutPersonaAttribution(ticket));
         cleared += 1;
+      }
+      for (const deleted of await readTrashItems<Ticket[]>({ kind: 'ticket' })) {
+        if (!deleted.payload.some((ticket) => ticket.personaId === personaId)) continue;
+        await updateTrashItem({
+          ...deleted,
+          payload: deleted.payload.map((ticket) => ticket.personaId === personaId ? withoutPersonaAttribution(ticket) : ticket),
+        });
       }
       return cleared;
     });

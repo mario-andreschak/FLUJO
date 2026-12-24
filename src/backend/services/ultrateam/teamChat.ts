@@ -13,6 +13,8 @@ import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { modelService } from '@/backend/services/model';
 import { runsElsewhere } from '@/shared/a2aModels';
 import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
+import { DEFAULT_FLUJO_AGENT_SERVERS, DEFAULT_FLUJO_AGENT_TOOLS } from '@/backend/services/flow/defaultAgent';
+import { mcpService } from '@/backend/services/mcp';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { persistConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
@@ -89,6 +91,19 @@ export async function resolveTeamModel(ref: string | undefined): Promise<Model |
     ?? null;
 }
 
+/**
+ * The chat of a team that started without one gets the tools of the built-in FLUJO agent, and its members get the
+ * chat's tools: a shell and files, so they can do the work and run it (#1965). A Fleet model brings its machine's own.
+ */
+async function agentChatFlow(conversationId: string, modelId: string): Promise<Flow | undefined> {
+  const [models, configs] = await Promise.all([storedModels(), mcpService.loadServerConfigs()]);
+  if (!Array.isArray(configs) || runsElsewhere(models.find((model) => model.id === modelId))) return undefined;
+  const servers = DEFAULT_FLUJO_AGENT_SERVERS
+    .filter((name) => configs.some((config) => config.name === name && !config.disabled))
+    .map((name) => ({ name, enabledTools: [...DEFAULT_FLUJO_AGENT_TOOLS[name]] }));
+  return synthesizeQuickChatFlow({ conversationId, modelId, servers }, { models, servers }).flow ?? undefined;
+}
+
 /** A one-model chat flow, for a team's chat or a meeting participant. */
 export async function modelChatFlow(conversationId: string, modelId: string): Promise<Flow> {
   const built = await buildQuickChatFlow({ conversationId, modelId });
@@ -99,12 +114,15 @@ export async function modelChatFlow(conversationId: string, modelId: string): Pr
   return plain.flow;
 }
 
-/** Creates a chat for a team (a Quick Chat with the given AI); with a `conversationId` that exists, keeps it. */
-export async function createTeamChat(options: { title: string; modelId: string; conversationId?: string }): Promise<string> {
+/**
+ * Creates a chat for a team (a Quick Chat with the given AI); with a `conversationId` that exists, keeps it. With
+ * `agentTools` it has the built-in agent's tools; members of another machine's team work with their board tools only.
+ */
+export async function createTeamChat(options: { title: string; modelId: string; conversationId?: string; agentTools?: boolean }): Promise<string> {
   const conversationId = options.conversationId ?? randomUUID();
   return withConversationExecutionLock(conversationId, async () => {
     if (options.conversationId && await loadConversationState(conversationId).catch(() => undefined)) return conversationId;
-    const flow = await modelChatFlow(conversationId, options.modelId);
+    const flow = (options.agentTools ? await agentChatFlow(conversationId, options.modelId) : undefined) ?? await modelChatFlow(conversationId, options.modelId);
     const now = Date.now();
     const state: SharedState = {
       conversationId,

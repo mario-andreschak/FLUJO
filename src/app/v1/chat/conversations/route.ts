@@ -31,6 +31,7 @@ import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { collectPinnedConversationIds } from '@/utils/shared/conversationPins';
 import { deleteConversationLog } from '@/backend/execution/flow/conversationLog';
 import { forgetA2AChat } from '@/backend/services/a2a/chatMemory';
+import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
 import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import type { StorageKey } from '@/shared/types/storage';
 import {
@@ -975,6 +976,7 @@ async function DELETE_handler(req: NextRequest) {
         await deleteCollectionItem('conversations', id);
         await deleteConversationLog(id);
         await forgetA2AChat(id);
+        await forgetWaitingResponsesOf(id);
         await deleteRunResources(id);
         await deleteConversationSummary(id);
         await deleteChatProject(id);

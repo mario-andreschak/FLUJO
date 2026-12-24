@@ -1,7 +1,8 @@
 import type { TeamEvent } from 'flujo-factory/team';
 import type { UltrateamView } from '@/shared/types/ultrateam';
+import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { readUltrateamSummaryView } from './teamFleetSummary';
-import { busyUltrateamMembers, recentUltrateamEvents, withUltrateamBoard } from './teamRunner';
+import { busyUltrateamMembers, recentUltrateamEvents, runningTestsState, withUltrateamBoard } from './teamRunner';
 import type { UltrateamRecord } from './teamStore';
 
 /**
@@ -15,7 +16,7 @@ const MESSAGES_SHOWN = 50;
 export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamView> {
   const { view } = await withUltrateamBoard(
     record.teamId,
-    (team) => readUltrateamSummaryView(record, team, busyUltrateamMembers(record.teamId)),
+    (team) => readUltrateamSummaryView(record, team, busyUltrateamMembers(record.teamId), runningTestsState),
   );
   const messages = (await recentUltrateamEvents(record.teamId))
     .filter((event): event is Extract<TeamEvent, { type: 'message_sent' }> => event.topic === 'message' && event.type === 'message_sent')
@@ -32,5 +33,5 @@ export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamV
       ...(event.replyTo ? { replyTo: event.replyTo } : {}),
       at: event.at,
     }));
-  return { ...view, messages };
+  return { ...view, messages, waitingCalls: listPendingToolCalls(record.conversationId).map((call) => call.id) };
 }

@@ -231,10 +231,14 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/snapshots/open-folder': 'host', // opens a folder window on the server
   '/api/statistics': 'workspace',
   '/api/storage': 'workspace',
+  '/api/storage-status': 'workspace', // what could not be saved yet, for the notice on every page
   '/api/team-copy': 'workspace', // copy into another workspace without secrets; checks the target too (#575)
   '/api/telemetry/daily-active': 'admin', // installation-wide usage heartbeat
   '/api/tickets': 'workspace',
   '/api/tickets/[id]': 'workspace',
+  '/api/trash': 'workspace',
+  '/api/trash/[id]': 'workspace',
+  '/api/trash/[id]/restore': 'workspace',
   '/api/tool-result-limit': 'workspace', // the workspace's tool result size limit (#1226)
   '/api/transcription': 'workspace',
   '/api/ultrateam': 'workspace', // a chat's teams of agents and their boards (#1706)
