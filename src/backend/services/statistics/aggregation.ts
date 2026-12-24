@@ -20,7 +20,7 @@ import {
 } from '@/shared/types/statistics';
 import { clipRun, SLOT_MS, type DayRecords } from './dayRecords';
 import { dayRecords, readWholeDay } from './days';
-import { dayNumber, listDays, statisticsDir, utcToday, type DayFiles } from './files';
+import { dayName, dayNumber, listDays, statisticsDir, utcToday, type DayFiles } from './files';
 import { emptyTotals, numbersOf, round, sortValue, summaryOf } from './numbers';
 import { RangeTotals } from './rangeTotals';
 import {
@@ -38,8 +38,8 @@ const DAY_MS = 86_400_000;
 const CACHE_TTL_MS = 5 * 60_000;
 const CACHE_MAX_ENTRIES = 32;
 const DAYS_AT_ONCE = 8;
-/** FLUJO kept no records before; a range that starts earlier has no days to show there. */
-const BEFORE_ALL_RECORDS = '2025-01-01';
+/** Before FLUJO; a range that starts earlier shows its days from here on, or from the first record. */
+const BEFORE_FLUJO = '2025-01-01';
 
 /** Below this sample size a comparison cohort is flagged as unreliable. */
 export const STATISTICS_MIN_COMPARISON_SAMPLES = 10;
@@ -73,8 +73,9 @@ export async function openRange(
   const directory = statisticsDir();
   const all = await listDays(directory);
   const last = [localDay(Date.now(), timeZone), all.at(-1)?.day ?? ''].sort().at(-1)!;
+  const first = [BEFORE_FLUJO, dayName(dayNumber(all[0]?.day ?? BEFORE_FLUJO) - 1)].sort()[0];
   const local = localDays({
-    from: range.from > BEFORE_ALL_RECORDS ? range.from : BEFORE_ALL_RECORDS,
+    from: range.from > first ? range.from : first,
     to: range.to < last ? range.to : last,
   }, timeZone);
   const days = all.flatMap((files) => {

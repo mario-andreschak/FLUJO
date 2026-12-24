@@ -14,7 +14,7 @@ export interface HarnessExecutionScope {
   failureKind?: 'tool-evidence' | 'dispatch';
   resourceSnapshots?: Record<string, unknown>;
   resourceReads?: Map<string, Promise<unknown>>;
-  kvBoards?: Record<string, import('@/shared/types/kvStore').KvEntry[]>;
+  kvBoards?: Record<string, import('@/shared/types/kvStore').KvRecord[]>;
   personaToolPolicy?: HarnessPersonaToolPolicy;
   prompts: Array<{ nodeId: string; hash: string; text: string }>;
   trace: Array<{ name: string; arguments: Record<string, unknown>; matched: boolean }>;

@@ -151,8 +151,6 @@ beforeEach(() => {
   getRunResourceSettingsMock.mockReset().mockResolvedValue({
     autoCaptureEnabled: true,
     textThresholdChars: 8192,
-    maxResourceBytes: 50 * 1024 * 1024,
-    maxConversationBytes: 256 * 1024 * 1024,
     replaceLargeTextWithStub: false,
   });
   writeRunResourceMock.mockReset().mockResolvedValue({

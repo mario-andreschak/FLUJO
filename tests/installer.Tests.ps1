@@ -422,7 +422,7 @@ Describe 'Windows installer entry-point contracts' {
     It 'gates tag publishing on Pester and package version consistency' {
         $source = Get-Content -LiteralPath $script:WorkflowPath -Raw
         $source | Should -Match 'installer-build:[\s\S]+needs: \[powershell-tests, unix-installer-tests\]'
-        $source | Should -Match 'installer-attest:[\s\S]+needs: \[installer-build, artifact-smoke, installer-acceptance\]'
+        $source | Should -Match 'installer-attest:[\s\S]+needs: \[installer-build, installer-acceptance\]'
         $source | Should -Match '/DMyPackageVersion=\$packageVersionToInstall'
         $source | Should -Match '\$expectedTag = "v\$packageVersion"'
         $source | Should -Match "if: startsWith\(github\.ref, 'refs/tags/v'\)"

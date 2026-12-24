@@ -4,16 +4,17 @@
  * The pure policy (settings shape, consent decision, audit-entry builder) lives
  * in `@/utils/mcp/autoInstallConsent`; this module is only its backend IO:
  *   - load/save the `mcpAutoInstall` settings blob through the storage chokepoint,
- *   - append install decisions to a bounded audit log (db/mcp-install-audit.json),
- *     a ring buffer of the newest records, using the same read-modify-write chain
- *     idiom as the scheduler's run history.
+ *   - append install decisions to the audit log: db/mcp-install-audit.json holds
+ *     the newest records, db/mcp-install-audit.pages the older ones, packed.
  *
  * The audit log is the SEP-1024 accountability guarantee: on EVERY install path
  * (trusted or not, resolve-only or actually installed), a record of the exact
  * command + args + required env NAMES + verification status is written BEFORE any
  * spawn. It never contains secret values.
  */
+import path from 'node:path';
 import { saveItem, loadItem } from '@/utils/storage/backend';
+import { packEntries } from '@/utils/storage/packedPages';
 import { StorageKey } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import {
@@ -22,7 +23,7 @@ import {
   normalizeAutoInstallSettings,
   InstallAuditEntry,
 } from '@/utils/mcp/autoInstallConsent';
-import { bindToCurrentWorkspace, getCurrentWorkspace } from '@/utils/workspace';
+import { bindToCurrentWorkspace, getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 
 const log = createLogger('backend/services/mcp/autoInstall');
 
@@ -50,11 +51,13 @@ export async function saveAutoInstallSettings(settings: McpAutoInstallSettings):
 }
 
 // ---------------------------------------------------------------------------
-// Audit log (bounded ring buffer, oldest first)
+// Audit log (oldest first)
 // ---------------------------------------------------------------------------
 
 const AUDIT_KEY = 'mcp-install-audit' as StorageKey;
-const MAX_AUDIT_RECORDS = 300;
+const AUDIT_RECORDS_PER_PAGE = 300;
+const auditPagesDir = () => path.join(getWorkspaceDataDir(), 'db', 'mcp-install-audit.pages');
+const auditIdOf = (entry: InstallAuditEntry) => JSON.stringify(entry);
 
 // Append is a read-modify-write, so serialize appends behind a single chain
 // (saveItem already serializes same-key WRITES, but not the read+write pair).
@@ -79,8 +82,10 @@ export async function appendInstallAudit(entry: InstallAuditEntry): Promise<void
   const append = bindToCurrentWorkspace(async () => {
     const records = await loadInstallAudit();
     records.push(entry);
-    const trimmed = records.slice(-MAX_AUDIT_RECORDS);
-    await saveItem(AUDIT_KEY, trimmed);
+    await saveItem(AUDIT_KEY, records);
+    if (records.length < 2 * AUDIT_RECORDS_PER_PAGE) return;
+    await packEntries(auditPagesDir(), records.slice(0, AUDIT_RECORDS_PER_PAGE), auditIdOf);
+    await saveItem(AUDIT_KEY, records.slice(AUDIT_RECORDS_PER_PAGE));
   });
   const run = (appendChains.get(workspace) ?? Promise.resolve())
     .catch(() => { /* prior append's error already logged */ })

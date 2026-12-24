@@ -11,7 +11,7 @@ A finished UTC day is added up once:
 | File | Holds | Kept |
 | --- | --- | --- |
 | `YYYY-MM-DD.jsonl` | every record of the day | until the hourly clean-up packs it |
-| `YYYY-MM-DD.jsonl.gz` | the same records, packed | as long as all packed records take less room than the disk has left; then the oldest go first |
+| `YYYY-MM-DD.jsonl.gz` | the same records, packed | until the disk is nearly full; then the oldest go first, as many as it needs |
 | `runs/YYYY-MM-DD.json.gz` | every run of the day with its calls added up per quarter of an hour | for good |
 | `totals/YYYY-MM-DD.jsonl` | the totals of the day, then one line of rows per dimension | for good |
 

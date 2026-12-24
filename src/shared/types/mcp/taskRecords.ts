@@ -34,8 +34,7 @@ export type McpRemoteTaskDiagnostic =
   | 'transport-error'
   | 'input-required-unattended'
   | 'process-restart-resumed'
-  | 'owner-unavailable'
-  | 'poll-limit';
+  | 'owner-unavailable';
 
 export interface McpRemoteTaskOwnership {
   /** Conversation that owns the originating run, when known. */
@@ -93,8 +92,6 @@ export interface McpRemoteTaskRecord {
 }
 
 export interface McpRemoteTaskSettings {
-  /** Retention for terminal/expired records, in days. 0 disables sweeping. */
-  retentionAgeDays: number;
   /** Fallback poll interval when the server does not suggest one. */
   defaultPollIntervalMs: number;
   minPollIntervalMs: number;
@@ -103,30 +100,20 @@ export interface McpRemoteTaskSettings {
   requestedTtlMs: number;
   /** Fallback expiry applied when a server omits ttl. */
   fallbackTtlMs: number;
-  /** Global cap on concurrently polled remote tasks. */
-  maxConcurrentPolls: number;
-  /** Per-server cap on concurrently polled remote tasks. */
-  maxConcurrentPollsPerServer: number;
   /** Consecutive transient transport failures tolerated before failing closed. */
   maxTransientPollFailures: number;
   /** How long a task may sit in `input_required` before FLUJO cancels it. */
   inputRequiredTimeoutMs: number;
-  /** Records resumed per startup sweep. */
-  maxResumePerStartup: number;
 }
 
 export const DEFAULT_MCP_REMOTE_TASK_SETTINGS: McpRemoteTaskSettings = {
-  retentionAgeDays: 7,
   defaultPollIntervalMs: 5_000,
   minPollIntervalMs: 1_000,
   maxPollIntervalMs: 60_000,
   requestedTtlMs: 60 * 60 * 1_000,
   fallbackTtlMs: 60 * 60 * 1_000,
-  maxConcurrentPolls: 16,
-  maxConcurrentPollsPerServer: 4,
   maxTransientPollFailures: 5,
   inputRequiredTimeoutMs: 5 * 60 * 1_000,
-  maxResumePerStartup: 25,
 };
 
 const TERMINAL = new Set<McpTaskStatus>(['completed', 'failed', 'cancelled']);

@@ -19,7 +19,7 @@ jest.mock('@/backend/services/sharedItems/guard', () => ({
 }));
 jest.mock('@/backend/services/sharedItems/history', () => ({
   ...jest.requireActual('@/backend/services/sharedItems/history'),
-  listHistory: (...args: unknown[]) => listHistory(...args),
+  loadHistoryPage: async (...args: unknown[]) => ({ entries: await listHistory(...args), older: null }),
   getHistoryEntry: (...args: unknown[]) => getHistoryEntry(...args),
 }));
 jest.mock('@/backend/services/sharedItems/load', () => ({ loadSharedItem: (...args: unknown[]) => loadSharedItem(...args) }));

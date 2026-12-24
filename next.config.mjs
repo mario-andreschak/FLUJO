@@ -140,11 +140,11 @@ const nextConfig = {
         [`${defaultAdapterModule}.ts$`]: adapterModule,
       };
     }
-    // Failed/partial production compiles can leave multi-gigabyte filesystem
-    // caches (the workspace route fan-out once produced a 2.8 GB server cache).
-    // Loading that cache alone can exhaust Node's normal heap on the next build.
-    // Production builds favor deterministic bounded memory over incremental
-    // speed; development keeps Next's cache for fast HMR.
+    // Production builds keep no webpack cache. Measured again in December 2026:
+    // it is 2.9 GB after one build and grows with every further one, and the
+    // compiler then holds up to 8.3 GB of memory instead of 5.6 GB, more than
+    // many computers that update FLUJO have. It is also too large for GitHub's
+    // cache. Development keeps Next's cache for fast HMR.
     if (!dev) {
       config.cache = false;
     }

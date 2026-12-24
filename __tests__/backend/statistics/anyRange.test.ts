@@ -75,9 +75,10 @@ describe('usage numbers for any range of days', () => {
   });
 
   it('answers a range from the beginning of time to its end', async () => {
-    await write(...run('only', '2026-07-30'));
-    const answer = await ask({ range: { from: '0001-01-01', to: '9999-12-31' } });
-    expect(answer.summary.runs).toBe(1);
+    await write(...run('early', '2024-07-30'), ...run('late', '2026-07-30'));
+    const answer = await ask({ range: { from: '0001-01-01', to: '9999-12-31' }, timeZone: 'Pacific/Kiritimati' });
+    expect(answer.summary.runs).toBe(2);
+    expect(answer.daily.reduce((total, day) => total + day.summary.runs, 0)).toBe(2);
   });
 
   it('leads through a ranking to its last row, each row once', async () => {
@@ -237,18 +238,21 @@ describe('usage numbers for any range of days', () => {
       expect(rankings.models[0].providerAttempts).toBe(4022);
     });
 
-    it('give the oldest records away when the disk has less room left than all of them take', async () => {
+    const diskMissing = (missing: number) => {
+      const [blocks, bsize] = [1_000_000, 1];
+      jest.spyOn(fs, 'statfs').mockResolvedValue({ blocks, bsize, bavail: blocks / 10 - missing } as Awaited<ReturnType<typeof fs.statfs>>);
+    };
+
+    it('give only as many of the oldest records away as a nearly full disk needs', async () => {
       await write(...run('a', '2026-07-10'), ...run('b', '2026-07-11'), ...run('c', '2026-07-12'));
       const before = await numbers();
-      jest.spyOn(fs, 'statfs').mockResolvedValue({ bavail: 300, bsize: 1 } as Awaited<ReturnType<typeof fs.statfs>>);
+      diskMissing(1);
       await packStatistics();
-      const left = (await files(folder)).filter(file => file.endsWith('.gz'));
-      expect(left.length).toBeLessThan(3);
-      expect(left).not.toContain('2026-07-10.jsonl.gz');
+      expect((await files(folder)).filter(file => file.endsWith('.gz'))).toEqual(['2026-07-11.jsonl.gz', '2026-07-12.jsonl.gz']);
       expect(await numbers()).toEqual(before);
 
       const calls = await statisticsDetails({ range, kind: 'tools' });
-      expect(calls.recordsFrom).toBe(left[0]?.slice(0, 10) ?? range.to);
+      expect(calls.recordsFrom).toBe('2026-07-11');
       expect((await statisticsDetails({ range, kind: 'runs' })).rows).toHaveLength(3);
     });
 
@@ -258,7 +262,7 @@ describe('usage numbers for any range of days', () => {
       await write(...run('b', '2026-07-11'), ...run('c', '2026-07-12'));
       const before = await numbers();
       await fs.mkdir(path.join(folder, '2026-07-11.jsonl.gz.tmp'));
-      jest.spyOn(fs, 'statfs').mockResolvedValue({ bavail: 0, bsize: 4096 } as Awaited<ReturnType<typeof fs.statfs>>);
+      diskMissing(100_000);
       expect(await packStatistics()).toEqual({ packed: 1 });
       expect(await files(folder)).toEqual(expect.arrayContaining(['2026-07-11.jsonl']));
       expect(await files(folder)).not.toContain('2026-07-10.jsonl.gz');

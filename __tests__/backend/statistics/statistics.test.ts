@@ -165,6 +165,12 @@ describe('metadata-only statistics store', () => {
     ]));
   });
 
+  it('keeps the numbers of every day since the first one', async () => {
+    await appendStatisticsEvent(runStarted('first', '2024-01-02T12:00:00.000Z'));
+    await appendStatisticsEvent(runStarted('today', '2026-07-30T12:00:00.000Z'));
+    expect(await readStatisticsEvents('2024-01-02')).toHaveLength(1);
+  });
+
   it('keeps a queued append bound to the data root resolved at enqueue time', async () => {
     const originalDataDir = process.env.FLUJO_DATA_DIR;
     const firstRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-statistics-root-a-'));

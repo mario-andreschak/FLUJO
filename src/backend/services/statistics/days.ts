@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
+import { missingDiskSpace } from '@/backend/services/storageCare/diskSpace';
 import { sanitizeStatisticsEvent, type StatisticsEvent, type StatisticsFilters } from '@/shared/types/statistics';
 import { createLogger } from '@/utils/logger';
 import { DayFolder, type DayRecords, type RunPart } from './dayRecords';
@@ -232,22 +233,14 @@ async function packDay(directory: string, day: string): Promise<void> {
   if ((await dayFiles(directory, day)).recordStamp === files.recordStamp) await fs.rm(recordsFile(directory, day));
 }
 
-/**
- * Packed records stay as long as they take less room than the disk has left;
- * then the oldest go first. The numbers of those days stay.
- */
+/** While the disk is nearly full the oldest packed records go; the numbers of those days stay. */
 async function makeRoom(directory: string): Promise<void> {
-  const days = (await listDays(directory)).filter(files => files.packed);
-  if (days.length === 0) return;
-  const sizes = await Promise.all(days.map(async ({ day }) => (await fs.stat(packedFile(directory, day))).size));
-  const disk = await fs.statfs(directory);
-  let free = disk.bavail * disk.bsize;
-  let used = sizes.reduce((total, size) => total + size, 0);
-  for (const [index, { day }] of days.entries()) {
-    if (used <= free) return;
-    await fs.rm(packedFile(directory, day), { force: true });
-    used -= sizes[index];
-    free += sizes[index];
+  let missing = await missingDiskSpace();
+  for (const { day, packed } of missing > 0 ? await listDays(directory) : []) {
+    if (missing <= 0) return;
+    if (!packed) continue;
+    missing -= (await fs.stat(packedFile(directory, day))).size;
+    await fs.rm(packedFile(directory, day));
   }
 }
 

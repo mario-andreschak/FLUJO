@@ -14,6 +14,7 @@ import {
 import { drillEnvironment } from '../maintainer-drill.mjs';
 import { problemsFromReport, runnerCause, runnerNotes } from './problems.mjs';
 import { loadPlan, slug } from './steps.mjs';
+import { UNCOUNTED_INSTANCE } from '../uncounted-instance.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SANDBOX_PREFIX = 'flujo-sweep-';
@@ -208,7 +209,7 @@ async function startInstance(target, options, log, deadline) {
     let cwd;
     let env;
     if (target.kind === 'release') {
-      env = { ...drillEnvironment(process.env, sandbox), NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1' };
+      env = { ...drillEnvironment(process.env, sandbox), NODE_ENV: 'production' };
       for (const dir of [env.HOME, env.TEMP]) mkdirSync(dir, { recursive: true });
       cwd = await installRelease(target.version, sandbox, env, log, deadline);
       args = [path.join(cwd, 'bin', 'flujo.mjs'), '--no-open', '--port', String(port)];
@@ -217,7 +218,7 @@ async function startInstance(target, options, log, deadline) {
         throw new UsageError(`${target.appDir} has no production build. Run "npm run build" there first, or use --mode dev.`);
       }
       cwd = target.appDir;
-      env = { ...process.env, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port), NEXT_TELEMETRY_DISABLED: '1' };
+      env = { ...process.env, FLUJO_DATA_DIR: dataDir, FLUJO_PORT: String(port), ...UNCOUNTED_INSTANCE };
       args = ['scripts/launch-next.mjs', target.mode, ...(target.mode === 'dev' ? ['--webpack'] : []), '-p', String(port), '-H', '127.0.0.1'];
     }
     const out = openSync(handle.logFile, 'a');
