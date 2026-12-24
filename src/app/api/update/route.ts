@@ -4,10 +4,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import path from 'path';
 import fs from 'fs/promises';
-import { execSync, ExecSyncOptionsWithStringEncoding, spawn } from 'child_process';
+import { spawn } from 'child_process';
+import { performance } from 'node:perf_hooks';
 import { createLogger } from '@/utils/logger';
 import { getInstallMode, type InstallMode } from '@/utils/paths';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { createProgressSignal } from '@/utils/progressWait';
+import { settleChildProcess, type ChildExit } from '@/utils/process/settleChildProcess';
 
 // FLUJO_INSTALLATION_WIDE_ROUTE: updates the FLUJO installation itself.
 
@@ -35,6 +38,30 @@ const NON_GIT_UPDATE_MESSAGE: Record<Exclude<InstallMode, 'git'>, string> = {
 // Long-running build steps must not be cached or prematurely cut off.
 export const dynamic = 'force-dynamic';
 export const maxDuration = 600;
+
+async function runUpdateCommand(command: string, cwd: string): Promise<void> {
+  const startedAt = performance.now();
+  const child = spawn(command, { cwd, shell: true, env: process.env, detached: process.platform !== 'win32' });
+  const progress = createProgressSignal();
+  let output = '';
+  let spawnError: unknown;
+  child.stdout?.on('data', (data: Buffer) => { output += data.toString(); progress.advance(); });
+  child.stderr?.on('data', (data: Buffer) => { output += data.toString(); progress.advance(); });
+  const exit = new Promise<ChildExit>(resolve => {
+    child.once('exit', (code, signal) => { progress.advance(); resolve({ code, signal }); });
+    child.once('error', error => { spawnError = error; progress.advance(); resolve({ code: null, signal: null }); });
+  });
+  const close = new Promise<void>(resolve => { child.once('close', () => resolve()); });
+  const settled = await settleChildProcess(child, {
+    what: command,
+    exit,
+    close,
+    startupMs: performance.now() - startedAt,
+    progress,
+  });
+  if (spawnError) throw spawnError;
+  if (settled.code !== 0) throw Object.assign(new Error(`${command} exited with code ${settled.code}`), { output });
+}
 
 async function getCurrentPackage(): Promise<{ name: string; version: string }> {
   try {
@@ -214,12 +241,6 @@ export async function POST(request: NextRequest) {
   }
 
   const cwd = process.cwd();
-  const execOptions: ExecSyncOptionsWithStringEncoding = {
-    cwd,
-    stdio: 'pipe',
-    encoding: 'utf8',
-    env: { ...process.env },
-  };
 
   try {
     const git = simpleGit(cwd);
@@ -308,9 +329,9 @@ export async function POST(request: NextRequest) {
     // installs that exact tree and, unlike `npm install`, never updates the
     // dependency manifests as a side effect.
     log.info('Applying update: npm ci');
-    execSync('npm ci --include=dev', execOptions);
+    await runUpdateCommand('npm ci --include=dev', cwd);
     log.info('Applying update: npm run build');
-    execSync('npm run build', execOptions);
+    await runUpdateCommand('npm run build', cwd);
     log.info('Update build complete');
 
     return NextResponse.json({
@@ -319,9 +340,7 @@ export async function POST(request: NextRequest) {
       message: 'Update applied. Please restart FLUJO (npm start) to use the new version.',
     });
   } catch (error) {
-    // execSync errors carry stdout/stderr buffers with the real failure output.
-    const execError = error as { stdout?: Buffer; stderr?: Buffer };
-    const output = (execError.stdout?.toString() || '') + (execError.stderr?.toString() || '');
+    const output = error && typeof error === 'object' && 'output' in error ? String(error.output) : '';
     log.error('Update failed', error);
     return NextResponse.json({
       success: false,

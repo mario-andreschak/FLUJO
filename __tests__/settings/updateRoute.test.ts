@@ -13,7 +13,18 @@ jest.mock('simple-git', () => {
 jest.mock('child_process', () => ({
   ...jest.requireActual('child_process'),
   execSync: jest.fn(),
-  spawn: jest.fn(() => ({ on: jest.fn(), unref: jest.fn() })),
+  spawn: jest.fn(() => {
+    const { EventEmitter } = jest.requireActual('events');
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.unref = jest.fn();
+    setImmediate(() => {
+      child.emit('exit', 0, null);
+      child.emit('close', 0);
+    });
+    return child;
+  }),
 }));
 
 import { GET, POST } from '@/app/api/update/route';
@@ -134,8 +145,8 @@ describe('safe branch checks', () => {
     expect(response.status).toBe(200);
     expect(mockGit.raw).toHaveBeenCalledWith(['merge', '--ff-only', upstreamRevision]);
     expect(mockGit.pull).not.toHaveBeenCalled();
-    expect(mockExecSync).toHaveBeenNthCalledWith(1, 'npm ci --include=dev', expect.objectContaining({ cwd: process.cwd() }));
-    expect(mockExecSync).toHaveBeenNthCalledWith(2, 'npm run build', expect.anything());
+    expect(mockSpawn).toHaveBeenNthCalledWith(1, 'npm ci --include=dev', expect.objectContaining({ cwd: process.cwd(), shell: true }));
+    expect(mockSpawn).toHaveBeenNthCalledWith(2, 'npm run build', expect.objectContaining({ cwd: process.cwd(), shell: true }));
   });
 
   it('only launches the Windows updater after both preflights pass', async () => {

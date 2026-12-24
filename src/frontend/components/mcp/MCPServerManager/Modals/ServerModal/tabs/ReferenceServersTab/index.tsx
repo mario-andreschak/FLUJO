@@ -29,6 +29,7 @@ import {
 } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import { buildServer, installDependencies } from '../../utils/buildUtils';
 
 // Define types for server data
 interface ServerInfo {
@@ -158,54 +159,27 @@ const ReferenceServersTab: React.FC<TabProps> = ({
         setIsCloning(false);
       }
       
-      // Install dependencies and build
       updateConsole(`${t('mcp.reference.installing')}\n`);
-      
-      const installResponse = await fetch('/api/git', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'install',
-          savePath: savePath,
-          // --include=dev so the workspace build (tsc) has its devDependencies
-          // even when FLUJO runs with NODE_ENV=production.
-          installCommand: 'npm install --include=dev',
-        }),
-      });
-      
-      const installResult = await installResponse.json();
-      
+      const installResult = await installDependencies(
+        savePath,
+        'npm install --include=dev',
+        updateConsole,
+        t,
+      );
+
       if (installResult.success) {
         updateConsole(`${installResult.output || t('mcp.reference.dependenciesInstalled')}\n`);
-        
-        // Build the servers
         updateConsole(`${t('mcp.reference.building')}\n`);
-        
-        const buildResponse = await fetch('/api/git', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            action: 'build',
-            savePath: savePath,
-            buildCommand: 'npm run build',
-          }),
-        });
-        
-        const buildResult = await buildResponse.json();
-        
+        const buildResult = await buildServer(savePath, 'npm run build', updateConsole, t);
         if (buildResult.success) {
           updateConsole(`${buildResult.output || t('mcp.reference.buildComplete')}\n`);
         } else {
-          updateConsole(`${t('mcp.reference.buildWarning', { error: buildResult.error || t('mcp.server.unknownError') })}\n`);
+          updateConsole(`${t('mcp.reference.buildWarning', { error: buildResult.output || t('mcp.server.unknownError') })}\n`);
         }
       } else {
-        updateConsole(`${t('mcp.reference.installWarning', { error: installResult.error || t('mcp.server.unknownError') })}\n`);
+        updateConsole(`${t('mcp.reference.installWarning', { error: installResult.output || t('mcp.server.unknownError') })}\n`);
       }
-      
+
       // Fetch server info
       await fetchServerInfo(savePath);
       
