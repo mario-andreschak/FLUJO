@@ -49,6 +49,19 @@ export function findProblems(files, isReferenced, debt = {}) {
   return problems;
 }
 
+const TEST_SCRIPT = /\.test\.[cm]?js$/;
+
+/**
+ * Tests that leave their folder behind in the temp folder of the person who runs them. Jest's own runs clean up
+ * after themselves (scripts/private-test-temp.cjs); a `node --test` file has to do it.
+ * @param {{ path: string, text: string }[]} sources
+ */
+export function findKeptTestFolders(sources) {
+  return sources
+    .filter(({ path: file, text }) => TEST_SCRIPT.test(file) && /\bmkdtemp(?:Sync)?\([^\n]*tmpdir\(\)/.test(text) && !/\brm(?:Sync)?\(/.test(text))
+    .map(({ path: file }) => ({ file, problem: 'a test that never removes the folder it makes in the temp folder. Remove it in t.after().' }));
+}
+
 const SCRIPT_FILE = /(?:^|[\s=])(?:\.\/)?((?:scripts|tooling|e2e)\/[^\s"'`;&|]+\.(?:mjs|cjs|js|ts))(?=$|[\s"'`;&|])/g;
 
 /**
@@ -74,21 +87,21 @@ export function run({ cwd = process.cwd(), log = console.log, error = console.er
     const [meta, file] = line.split('\t');
     return { path: file, blob: meta.split(' ')[1] };
   });
-  const corpus = files
+  const sources = files
     .filter(({ path: file }) => TEXT.test(file) && file !== DEBT_FILE)
     .map(({ path: file }) => {
       try {
-        return readFileSync(path.join(cwd, file), 'utf8');
+        return { path: file, text: readFileSync(path.join(cwd, file), 'utf8') };
       } catch {
-        return '';
+        return { path: file, text: '' };
       }
-    })
-    .join('\n');
+    });
+  const corpus = sources.map(({ text }) => text).join('\n');
   const isReferenced = (file) => corpus.includes(path.posix.basename(file));
   const debt = JSON.parse(readFileSync(path.join(cwd, DEBT_FILE), 'utf8'));
   const tracked = new Set(files.map(({ path: file }) => file));
   const { scripts } = JSON.parse(readFileSync(path.join(cwd, 'package.json'), 'utf8'));
-  const problems = [...findProblems(files, isReferenced, debt), ...findMissingScriptFiles(scripts, (file) => tracked.has(file))];
+  const problems = [...findProblems(files, isReferenced, debt), ...findMissingScriptFiles(scripts, (file) => tracked.has(file)), ...findKeptTestFolders(sources)];
   if (problems.length) {
     error(['Repository hygiene (AGENTS.md) found tracked files that do not belong:', ...problems.map(({ file, problem }) => `  ${file}: ${problem}`)].join('\n'));
     return 1;

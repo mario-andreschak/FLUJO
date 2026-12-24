@@ -313,6 +313,15 @@ describe('bash shell selection (issues #225, #327)', () => {
     });
   });
 
+  it('says with each answer whether a command of the caller goes on', async () => {
+    const goesOn = (answer: Awaited<ReturnType<typeof bashCallTool>>) => (answer._meta?.flujo as { running?: boolean } | undefined)?.running;
+    const started = await bashCallTool('start', { command: 'node -e "setInterval(() => {}, 1000)"' }, undefined, 'run:one');
+    expect(goesOn(started)).toBe(true);
+    expect(goesOn(await bashCallTool('list_sessions', {}, undefined, 'run:one'))).toBe(true);
+    expect(goesOn(await bashCallTool('list_sessions', {}, undefined, 'run:other'))).toBeUndefined();
+    expect(goesOn(await bashCallTool('release_owner', {}, undefined, 'run:one'))).toBeUndefined();
+  });
+
   it('rejects a noncanonical foreground shell before starting a child process', async () => {
     const r = await bashCallTool('run', {
       command: 'echo must-not-run',

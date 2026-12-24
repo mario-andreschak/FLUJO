@@ -14,6 +14,11 @@
  * The same view hides git metadata and every checkout nested in the project
  * (agent worktrees under .claude/worktrees, for example). A busy machine keeps
  * dozens of full checkouts there, and walking them exhausted the default heap.
+ *
+ * nft drops every file below a node_modules folder from the result of such a
+ * glob, but only after walking all of them, once per glob. That was half of the
+ * whole production build, so its view does not list node_modules at all. Files
+ * of a package are still found: those globs start inside the package.
  */
 const path = require('node:path');
 const Module = require('node:module');
@@ -45,10 +50,8 @@ const PROJECT_ROOT = path.resolve(process.cwd());
 if (path.relative(CODEX_RUNTIME_ROOT, PROJECT_ROOT) === '') {
   throw new Error('The Codex runtime home cannot be the build project.');
 }
-const TRACE_MODULES = new Set([
-  require.resolve('next/dist/compiled/@vercel/nft'),
-  require.resolve('next/dist/compiled/glob'),
-]);
+const NFT = require.resolve('next/dist/compiled/@vercel/nft');
+const NEXT_GLOB = require.resolve('next/dist/compiled/glob');
 
 function directoryPath(candidate) {
   return candidate instanceof URL ? fileURLToPath(candidate) : String(candidate);
@@ -88,39 +91,41 @@ function isInsideWorkspaces(candidate) {
       && (inside(PROJECT_ROOT, target) || inside(target, PROJECT_ROOT)));
 }
 
-function withoutWorkspaces(candidate, entries) {
-  return entries.filter((entry) => {
-    const name = typeof entry === 'string' || Buffer.isBuffer(entry) ? entry : entry.name;
-    return !isInsideWorkspaces(path.join(directoryPath(candidate), String(name)));
+function prunedFs(hiddenName) {
+  const visible = (candidate, entries) => entries.filter((entry) => {
+    const name = String(typeof entry === 'string' || Buffer.isBuffer(entry) ? entry : entry.name);
+    return name !== hiddenName && !isInsideWorkspaces(path.join(directoryPath(candidate), name));
   });
+  return {
+    ...fs,
+    readdir(candidate, ...args) {
+      const callback = args.pop();
+      if (isInsideWorkspaces(candidate)) {
+        queueMicrotask(() => callback(null, []));
+        return;
+      }
+      return fs.readdir(candidate, ...args, (error, entries) => {
+        callback(error, error ? entries : visible(candidate, entries));
+      });
+    },
+    readdirSync(candidate, ...args) {
+      return isInsideWorkspaces(candidate) ? [] : visible(candidate, fs.readdirSync(candidate, ...args));
+    },
+    promises: {
+      ...fs.promises,
+      async readdir(candidate, ...args) {
+        return isInsideWorkspaces(candidate) ? [] : visible(candidate, await fs.promises.readdir(candidate, ...args));
+      },
+    },
+  };
 }
 
-const tracingFs = {
-  ...fs,
-  readdir(candidate, ...args) {
-    const callback = args.pop();
-    if (isInsideWorkspaces(candidate)) {
-      queueMicrotask(() => callback(null, []));
-      return;
-    }
-    return fs.readdir(candidate, ...args, (error, entries) => {
-      callback(error, error ? entries : withoutWorkspaces(candidate, entries));
-    });
-  },
-  readdirSync(candidate, ...args) {
-    return isInsideWorkspaces(candidate) ? [] : withoutWorkspaces(candidate, fs.readdirSync(candidate, ...args));
-  },
-  promises: {
-    ...fs.promises,
-    async readdir(candidate, ...args) {
-      return isInsideWorkspaces(candidate) ? [] : withoutWorkspaces(candidate, await fs.promises.readdir(candidate, ...args));
-    },
-  },
-};
+const TRACING_FS = new Map([[NFT, prunedFs('node_modules')], [NEXT_GLOB, prunedFs()]]);
 
 const originalLoad = Module._load;
 Module._load = function loadWithWorkspaceExclusion(request, parent, isMain) {
-  if (TRACE_MODULES.has(parent?.filename)) {
+  const tracingFs = TRACING_FS.get(parent?.filename);
+  if (tracingFs) {
     if (request === 'fs' || request === 'node:fs') return tracingFs;
     if (request === 'fs/promises' || request === 'node:fs/promises') return tracingFs.promises;
   }

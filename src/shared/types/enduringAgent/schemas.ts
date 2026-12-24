@@ -1555,6 +1555,7 @@ export const PersonaMailboxItemSchema = z.object({
   status: z.enum(PERSONA_MAILBOX_STATUSES),
   source: PersonaActivitySourceSchema,
   behaviorSlotKey: BehaviorSlotKeySchema.optional(),
+  linkedMachine: z.string().regex(/^m_[A-Za-z0-9]{26}$/).optional(),
   relationKey: z.string().trim().max(512).optional(),
   relatedAction: z.enum(PERSONA_MAILBOX_RELATED_ACTIONS).optional(),
   routingDecision: z.enum(PERSONA_MAILBOX_ROUTING_DECISIONS).optional(),
