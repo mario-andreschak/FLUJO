@@ -29,6 +29,10 @@ import { stopBackgroundWorkers } from '../helpers/backgroundWorkers';
 import { waitUntil } from '../helpers/waitFor';
 import { startAnthropicStandIn, systemTextOf, textOf } from '../../scripts/anthropic-stand-in.mjs';
 
+// Naming the chat asks the model once more, in the background (chatNames.test.ts); here only the turns count.
+jest.mock('@/backend/execution/flow/chatName', () => ({
+  ...jest.requireActual('@/backend/execution/flow/chatName'), nameChatByItsAi: () => undefined,
+}));
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
 const queryMock = jest.fn();
 jest.mock('@anthropic-ai/claude-agent-sdk', () => ({

@@ -7,7 +7,7 @@ export async function* newSkillPages(serverName: string, signal?: AbortSignal): 
   let cursor: string | undefined;
   do {
     signal?.throwIfAborted();
-    const page = await mcpService.listServerSkills(serverName, cursor);
+    const page = await mcpService.listServerSkills(serverName, cursor, signal);
     const before = seen.size;
     const skills = page.skills.filter(({ uri }) => !seen.has(uri) && seen.add(uri));
     yield { ...page, skills };

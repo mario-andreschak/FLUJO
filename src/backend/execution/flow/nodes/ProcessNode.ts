@@ -434,6 +434,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       throw Object.assign(new Error(message), { details: { code: MODEL_NOT_ALLOWED_CODE, status: 403, type: 'invalid_request_error' } });
     }
     const recordModelUsed = (modelId: string) => {
+      sharedState.answeringModelId = modelId;
       if (sharedState.modelsUsed?.includes(modelId)) return;
       sharedState.modelsUsed = [...(sharedState.modelsUsed ?? []), modelId];
     };
@@ -688,6 +689,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
         const mcpResult = await traceSpan('prep.mcpTools', () => ToolHandler.processMCPNodes({
           mcpNodes,
+          contextWindow: admission.model.contextWindow,
           signal: sharedState.abortSignal,
           executionExtensionContext,
         }));

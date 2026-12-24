@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import type { Edge } from '@xyflow/react';
 import type { Flow, FlowNode } from '@/shared/types/flow';
+import { NEW_SUBFLOW_PROPERTIES } from '@/shared/utils/subflowSessions';
 import { isAttachmentEdge } from '@/utils/shared/connectionRules';
 import type { TranslationValues, Translator } from '@/frontend/i18n/core';
 import type { PluralTranslationKey, TranslationKey } from '@/frontend/i18n/messages';
@@ -394,6 +395,7 @@ export function buildProcessToSubflowDraft({
       type: 'subflow',
       description: `Runs the ${trimmedName} subflow`,
       properties: {
+        ...NEW_SUBFLOW_PROPERTIES,
         subflowId: childId,
         inputMode: 'isolated',
         outputMode: 'final-only',

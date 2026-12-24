@@ -97,10 +97,10 @@ async function seeText(page, wanted, timeout = WAIT) {
   await page.getByText(wanted).filter({ visible: true }).first().waitFor({ timeout });
 }
 
-async function openSettingsAdvanced(page, baseUrl, log) {
+async function openRunningAndLimits(page, baseUrl, log) {
   await gotoWithRetry(page, routeUrl(baseUrl, 'settings'), log);
   await settle(page, log);
-  await button(page, 'Advanced', true).click();
+  await button(page, 'Running and limits', true).click();
   await visible(page.getByRole('slider', { name: 'Move large tool results to a resource' })).waitFor({ timeout: WAIT });
 }
 
@@ -164,7 +164,7 @@ export const STAGES = [
     id: 'default-off',
     title: 'Settings: a new workspace sends tool results whole (the slider is at "Off")',
     async run({ page, baseUrl, log }) {
-      await openSettingsAdvanced(page, baseUrl, log);
+      await openRunningAndLimits(page, baseUrl, log);
       const shown = await sliderText(page);
       if (shown !== 'Off') throw new Error(`A new workspace shows "${shown}"; the limit must be off by default.`);
       await seeText(page, 'Off: every tool result goes to the model whole.');
@@ -220,12 +220,12 @@ export const STAGES = [
     id: 'settings-limit',
     title: 'Settings: slide to "Automatic", then to 32 KB, and keep it after a reload',
     async run({ page, baseUrl, log }) {
-      await openSettingsAdvanced(page, baseUrl, log);
+      await openRunningAndLimits(page, baseUrl, log);
       await chooseStop(page, 1, 'Automatic (based on the model)', { toolResultTruncationEnabled: true, toolResultLimitMode: 'auto' });
       await seeText(page, 'Between 16 KB and 64 KB');
       await chooseStop(page, 1, '32 KB', { toolResultTruncationEnabled: true, toolResultLimitMode: 'custom', toolResultMaxBytes: 32 * 1024 });
       await seeText(page, 'Results larger than 32 KB are moved to a resource.');
-      await openSettingsAdvanced(page, baseUrl, log);
+      await openRunningAndLimits(page, baseUrl, log);
       const kept = await sliderText(page);
       if (kept !== '32 KB') throw new Error(`After a reload the slider shows "${kept}".`);
     },
@@ -278,7 +278,7 @@ export const STAGES = [
     id: 'settings-after-reload',
     title: 'Reopen Settings: the slider still shows 32 KB',
     async run({ page, baseUrl, log }) {
-      await openSettingsAdvanced(page, baseUrl, log);
+      await openRunningAndLimits(page, baseUrl, log);
       const shown = await sliderText(page);
       if (shown !== '32 KB') throw new Error(`After reopening Settings the slider shows "${shown}".`);
     },
