@@ -1172,7 +1172,9 @@ jobs:
       # The reading column of the next chat page: nothing moves what a person reads
       # (0 px), and no pause above 50 ms while an answer is written. Its cards: every
       # answer with the keyboard alone, finding words, going back, German at 200 %.
-      - name: Test the tool tester, the reading column and its cards on the same build
+      # Its message box: a message goes out once, whatever happens to keys, files,
+      # windows and connection.
+      - name: Test the tool tester and the next chat page on the same build
         env:
           FEATURE_BROWSER_APP_DIR: ${{ github.workspace }}
         run: npx playwright test --config=playwright.features.config.mjs

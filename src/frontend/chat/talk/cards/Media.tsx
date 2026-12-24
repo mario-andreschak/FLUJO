@@ -13,7 +13,7 @@ export function Media({ part }: { part: ModelMediaPart }) {
   const { t } = useI18n();
   const picture = useRef<HTMLImageElement>(null);
   const url = mediaDataUrl(part);
-  if (!url) return null;
+  if (!url) return part.name ? <span className={styles.file}>{part.name}</span> : null;
   const name = part.name ?? t('chat.talk.picture');
   if (part.type === 'audio') return <audio className={styles.sound} controls src={url} aria-label={part.name} />;
   if (part.type === 'video') return <video className={styles.picture} controls src={url} aria-label={part.name} />;

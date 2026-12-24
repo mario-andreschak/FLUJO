@@ -8,7 +8,7 @@ import { useTimeout } from '@/frontend/hooks/timing';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { isFromPerson } from '@/shared/utils/talkTurns';
-import { messageOf, problemOf, type ChatPageState, type ChatProblem } from '../store';
+import { messageOf, NEW_CHAT, problemOf, type ChatPageState, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import type { AppContext } from './cards/AppCard';
 import { SlotCard } from './cards/SlotCard';
@@ -117,11 +117,9 @@ function Talk({ ref, chatId, onOpenChat, onShow, onAppContext, ...rest }: ChatTa
   const act = useCallback((action: MessageAction, messageId: string) => {
     const message = messageOf(store.getState(), chatId, messageId);
     if (!message) {
-      if (action === 'edit') {
-        void store.editMessage(chatId, messageId).then(box => {
-          if (box !== undefined && box !== chatId) onOpenChat(undefined);
-        });
-      }
+      const onMove = (box: string) => onOpenChat(box === NEW_CHAT ? undefined : box);
+      if (action === 'edit') void store.editMessage(chatId, messageId, onMove);
+      if (action === 'take-back') void store.removeMessage(chatId, messageId, onMove);
       return;
     }
     const copy = async (text: string) => {

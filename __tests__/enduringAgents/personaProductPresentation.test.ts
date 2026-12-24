@@ -197,6 +197,7 @@ describe('Persona product Task ordering', () => {
 
     const presentation = projectPersonaPresentation(bundle, {
       resultByActivityId: new Map([['activity_newer', 'The requested report is ready.']]),
+      memoryUpkeepByActivityId: new Map([['activity_newer', { status: 'saved', createdCount: 2 }]]),
     });
 
     expect(presentation.tasks.map((task) => task.id)).toEqual(['newer', 'older']);
@@ -207,6 +208,7 @@ describe('Persona product Task ordering', () => {
     expect(presentation.history[0]).toMatchObject({
       summary: 'newer',
       resultSummary: 'The requested report is ready.',
+      memoryUpkeep: { status: 'saved', createdCount: 2 },
       recordLinks: [{ kind: 'conversation', id: 'conversation_result' }],
     });
   });

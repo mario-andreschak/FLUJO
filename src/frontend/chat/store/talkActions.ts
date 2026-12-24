@@ -13,7 +13,7 @@ import type { Core } from './core';
 import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
 import { findMessage, messageBeside, placeMessage } from './messagePages';
-import { workLane, type SendingMessages } from './sending';
+import { draftFileOf, workLane, type SendingMessages } from './sending';
 import type { ChatProblem, NewWords, WentBack } from './state';
 import type { ChatWorkReader } from './work';
 
@@ -122,17 +122,18 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
       { signal, onTrouble }: Waiting = {},
     ) {
       const operationId = uuid();
+      const written = words && { words: words.text, files: words.files?.map(draftFileOf) };
       const takeWordsAway = once(() => {
-        if (words) drafts.takeAway(chat, words);
+        if (written) drafts.takeFromFront(chat, written);
       });
-      if (words) drafts.bringBack(chat, words);
+      if (written) drafts.putInFront(chat, written);
       signal?.addEventListener('abort', takeWordsAway);
       await lanes.run([workLane(chat)], async () => {
         try {
           await asking.until(
             () => api.goBack(chat, messageId, previewId, mode, operationId), { isFinal: isRefusal, onTrouble, signal },
           );
-          if (!signal?.aborted) setWentBack(all => all.set(operationId, { chat, operationId, words }));
+          if (!signal?.aborted) setWentBack(all => all.set(operationId, { chat, operationId, written }));
         } catch (error) {
           takeWordsAway();
           if (!signal?.aborted) throw error;
@@ -146,7 +147,7 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     },
     async undoGoBack(operationId: string) {
       const wentBack = core.state.getState().wentBack.get(operationId)!;
-      const { chat, words } = wentBack;
+      const { chat, written } = wentBack;
       goBackSays(operationId, chat);
       try {
         await lanes.run([workLane(chat)], () => askToUndo(chat, operationId, error => goBackSays(operationId, chat, error
@@ -156,7 +157,7 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
         notUndone(wentBack, error);
         return;
       }
-      if (words) drafts.takeAway(chat, words);
+      if (written) drafts.takeFromFront(chat, written);
       setWentBack(all => all.delete(operationId));
     },
     /** The person does not want to undo it. */
@@ -176,7 +177,7 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
     /** The changed message and its answer stand in a chat of their own. This one stays as it is. */
     async sendInBranch(chatId: string, messageId: string, words: NewWords, title: string, waiting: Waiting = {}) {
       const setup = core.server.content(chatId)?.setup;
-      const message = { text: words.text, ...(words.files?.length ? { files: [...words.files] } : {}) };
+      const message = { ...words, files: words.files?.map(draftFileOf) };
       const last = await beside(chatId, messageId, 'before', ({ role, depth }) => role !== 'system' && !depth);
       waiting.signal?.throwIfAborted();
       if (last === undefined) {

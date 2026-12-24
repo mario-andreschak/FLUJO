@@ -7,6 +7,7 @@ import {
   approveBehaviorProposal,
   BehaviorLearningPolicyError,
   getBehaviorProposal,
+  reopenBehaviorProposal,
 } from '@/backend/services/enduringAgents';
 import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -31,6 +32,12 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
     let proposal = await getBehaviorProposal(proposalId);
     if (!proposal || proposal.personaId !== personaId) {
       return NextResponse.json({ error: 'Improvement not found.' }, { status: 404 });
+    }
+    if (proposal.status === 'rejected' || proposal.status === 'rolled_back') {
+      proposal = await reopenBehaviorProposal(proposal.id, {
+        actor: 'persona-owner',
+        reason: 'Chosen again on the page of the agent.',
+      });
     }
     if (proposal.status === 'awaiting_approval') {
       proposal = await approveBehaviorProposal(proposal.id, {

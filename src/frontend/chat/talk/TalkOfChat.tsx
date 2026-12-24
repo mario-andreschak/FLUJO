@@ -3,7 +3,7 @@
 import { useMemo } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { mattersOf, messagesAtTheEnd, problemId } from '../store';
-import { useChatActions, useChatStore } from '../store/react';
+import { useChatActions, useChatStore, useWithUploads } from '../store/react';
 import { ReadingColumn } from './ReadingColumn';
 import type { ReadingColumnProps } from './types';
 import styles from './ReadingColumn.module.css';
@@ -24,9 +24,8 @@ export function TalkOfChat({ chatId, onAction, ...rest }: TalkOfChatProps) {
   const unfolded = useChatStore(state => state.unfolded.get(chatId)) ?? nothing;
   const matters = useChatStore(state => mattersOf(state, chatId));
   const hasProblem = useChatStore(state => state.problems.has(problemId('chat', chatId)));
+  const own = useWithUploads(useChatStore(state => messagesAtTheEnd(state.chats.get(chatId))));
   const { t } = useI18n();
-  const outbox = chat?.outbox;
-  const own = useMemo(() => outbox && messagesAtTheEnd({ outbox }), [outbox]);
   const actions = useMemo(() => ({
     onReadBefore: (messageId: string) => void store.readBefore(chatId, messageId),
     onReadAfter: (messageId: string) => void store.readAfter(chatId, messageId),
@@ -38,10 +37,10 @@ export function TalkOfChat({ chatId, onAction, ...rest }: TalkOfChatProps) {
     onUnfold: (id: string, open: boolean) => store.unfold(chatId, id, open),
     onAction: ((action, messageId) => {
       if (action === 'try-again') void store.tryAgain(chatId, messageId);
-      else onAction(action, messageId);
+      onAction(action, messageId);
     }) satisfies ReadingColumnProps['onAction'],
   }), [store, chatId, onAction]);
-  if (!chat || (!chat.setup && !own?.length)) {
+  if (!chat || (!chat.setup && !own.length)) {
     return hasProblem ? null : <p role="status" className={`${styles.loading} ${styles.late}`}>{t('chat.talk.loading')}</p>;
   }
   return (

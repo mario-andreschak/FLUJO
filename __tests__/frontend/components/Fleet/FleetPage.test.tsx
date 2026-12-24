@@ -346,6 +346,52 @@ describe('what another machine has', () => {
     expect(screen.queryByRole('button', { name: t('fleet.resources.openThere', { name: 'Claude Opus', machine: 'Travel laptop' }) })).not.toBeInTheDocument();
   });
 
+  it('starts a meeting there: "New meeting" opens that machine with the setup of a meeting', async () => {
+    showPage();
+    fireEvent.click(await within(await showResources()).findByRole('tab', { name: /^Meetings/ }));
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.resources.opensMachine', { name: t('meetings.new'), machine: 'Travel laptop' }) }));
+    await waitFor(() => expect(opened()).toEqual([{ path: '/meetings?new=1' }]));
+    await waitFor(() => expect(window.open).toHaveBeenCalledWith(expect.stringContaining('/fleet-open/'), '_blank', 'noopener'));
+  });
+
+  it('shows what the person did there when they come back, without waking a machine that went to sleep', async () => {
+    showPage();
+    const tabs = await showResources();
+    fireEvent.click(await within(tabs).findByRole('tab', { name: 'Meetings (1)' }));
+    const reads = () => mock.calls.filter((call) => call.path === `/api/fleet/machines/${IDS.laptop}/resources`).map((call) => call.search);
+    fireEvent.focus(window);
+    expect(reads()).toEqual(['']);
+    fireEvent.click(screen.getByRole('button', { name: t('fleet.resources.opensMachine', { name: t('meetings.new'), machine: 'Travel laptop' }) }));
+    await waitFor(() => expect(opened()).toHaveLength(1));
+    fixture.resources.meetings!.unshift({ id: 'mt-2', title: 'Launch plan', running: true });
+    await waitFor(() => {
+      fireEvent.focus(window);
+      expect(reads().at(-1)).toBe('?wake=0');
+    });
+    expect(await screen.findByRole('button', { name: /Launch plan/ })).toBeInTheDocument();
+    expect(within(tabs).getByRole('tab', { name: 'Meetings (2)' })).toBeInTheDocument();
+  });
+
+  it.each([['Chats', 'chats', '/chat'], ['Meetings', 'meetings', '/meetings']] as const)('counts all %s and leads to the older ones there', async (label, kind, path) => {
+    showPage();
+    fixture.resources.older = { chats: 0, meetings: 0, [kind]: 1_800 };
+    const tabs = await showResources();
+    const total = (fixture.resources[kind]!.length + 1_800).toLocaleString('en-US');
+    fireEvent.click(await within(tabs).findByRole('tab', { name: `${label} (${total})` }));
+    fireEvent.click(await screen.findByRole('button', { name: t('fleet.resources.opensMachine', { name: t('fleet.resources.older', { count: '1,800' }), machine: 'Travel laptop' }) }));
+    await waitFor(() => expect(opened()).toEqual([{ path }]));
+  });
+
+  it('names a second opinion that became a meeting in the language of this page', async () => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de');
+    const de: Translator = (key, values) => translate('de', key, values);
+    showPage();
+    fixture.resources.meetings = [{ id: 'mt-9', title: 'Second opinion' }];
+    fireEvent.click(await waitFor(() => within(screen.getByRole('navigation', { name: de('fleet.tree.label') })).getByRole('button', { name: 'Travel laptop' })));
+    fireEvent.click(await screen.findByRole('tab', { name: `${de('fleet.resources.meetings')} (1)` }));
+    expect(await screen.findByText(de('chat.consult.cardTitle'))).toBeInTheDocument();
+  });
+
   it('shows no Meetings tab for a machine on a FLUJO from before meetings were listed', async () => {
     showPage();
     delete fixture.resources.meetings;

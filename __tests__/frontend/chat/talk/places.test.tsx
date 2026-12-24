@@ -318,9 +318,27 @@ describe('a place in the talk', () => {
     const files = () => (store.getState().drafts.get('chat')?.files ?? []).map(({ name, reference }) => [name, reference?.uri]);
     await click('Go back', await goBackTo('3'));
     expect(files()).toEqual([['plan.png', image]]);
-    act(() => store.changeDraft('chat', { text: 'Look at this, and this' }));
+    act(() => store.changeDraft('chat', { text: 'Look at this\n\nAnd something new' }));
     await click('Undo');
     expect(files()).toEqual([]);
+    expect(store.getState().drafts.get('chat')?.text).toBe('And something new');
+    await click('Go back', await goBackTo('3'));
+    act(() => store.changeDraft('chat', { text: 'Look at this too' }));
+    await click('Undo');
+    expect(store.getState().drafts.get('chat')?.text).toBe('Look at this too');
+    expect(files()).toEqual([['plan.png', image]]);
+  });
+
+  it('shows the name of what a message points to, and sends the whole of it again', async () => {
+    const words = 'Read [@Shop plan](/chat?conversation=plan) first';
+    const { store, server, onOpenChat } = await openTalk([asks('1'), answers('2'), asks('3', words), answers('4')]);
+    await click('Edit', await actionsOf('3'));
+    expect(fieldOf('Change your message').value).toBe('Read @Shop plan first');
+    write('Change your message', 'Read @Shop plan now');
+    await click('Send');
+    expect(server.talk(onOpenChat.mock.calls[0][0]).messages.at(-1)?.content).toBe('Read [@Shop plan](/chat?conversation=plan) now');
+    await click('Go back', await goBackTo('3'));
+    expect(store.getState().drafts.get('chat')?.text).toBe('Read @Shop plan first');
   });
 
   it('is gone back to while the agent works: the person stops it first', async () => {

@@ -1,10 +1,10 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { createChatStore, type ChatStore } from '.';
-import type { ChatPageState, ChatWork } from './state';
+import { uploadedShare, type ChatPageState, type ChatWork, type OwnMessage } from './state';
 
 const ChatStoreContext = createContext<ChatStore | undefined>(undefined);
 
@@ -34,4 +34,13 @@ export function useChatWork<Topic extends keyof ChatWork>(chatId: string, topic:
   const { followWork } = useChatActions();
   useEffect(() => followWork(chatId, topic), [followWork, chatId, topic]);
   return useChatStore(state => state.work.get(chatId)?.[topic]);
+}
+
+/** These messages, with how far their files are. */
+export function useWithUploads(messages: readonly OwnMessage[]): readonly OwnMessage[] {
+  const shares = useChatStore(({ uploads }) => messages.map(message => uploadedShare(message, uploads)));
+  return useMemo(
+    () => messages.map((message, index) => shares[index] === undefined ? message : { ...message, uploaded: shares[index] }),
+    [messages, shares],
+  );
 }

@@ -111,7 +111,8 @@ export type MessageAction =
   | 'stop-reading'
   | 'compare'
   | 'open-request'
-  | 'try-again';
+  | 'try-again'
+  | 'take-back';
 
 /** Something of the talk that is shown in full beside it. */
 export type TalkTarget =

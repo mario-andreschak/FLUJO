@@ -47,7 +47,8 @@ function messagesAtWork({ outbox, pages }: ChatContent): string[] {
   const last = pages.at(-1)?.messages.findLast(({ role, depth }) => role === 'user' && !depth);
   return [
     ...(last ? [last.id] : []),
-    ...outbox.filter(({ state }) => state === 'sending' || state === 'delivered').map(({ clientId }) => clientId),
+    ...outbox.filter(({ state, when }) => state !== 'failed' && !(state === 'waiting' && when === 'after'))
+      .map(({ clientId }) => clientId),
   ];
 }
 
