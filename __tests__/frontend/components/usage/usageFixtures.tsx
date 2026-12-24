@@ -20,7 +20,7 @@ export const row = (id: string, known: Partial<StatisticsRankingRow> = {}): Stat
   ({ ...(numbersOf(emptyTotals()) as StatisticsNumbers), id, name: id, ...known });
 
 export const usage = (known: Partial<StatisticsUsageResponse> = {}): StatisticsUsageResponse => ({
-  range, timeZone: ownTimeZone(), filters: {}, firstDay: '2026-01-05', plans: [], today: summary(), week: summary(), month: summary(),
+  range, timeZone: ownTimeZone(), filters: {}, firstDay: '2026-01-05',
   total: summary({ runs: 3, successes: 3, usage: tokens(1_200_000) }), daily: [], costs: [], by: 'models', rows: [], ...known,
 });
 
@@ -31,7 +31,7 @@ const RANKINGS = {
 export const aggregate = (
   { rankings, ...known }: Partial<Omit<StatisticsAggregateResponse, 'rankings'>> & { rankings?: Partial<StatisticsAggregateResponse['rankings']> } = {},
 ): StatisticsAggregateResponse => ({
-  range, timeZone: ownTimeZone(), filters: {}, summary: summary({ runs: 3, successes: 2, errors: 1 }), daily: [], ...known, rankings: { ...RANKINGS, ...rankings },
+  range, timeZone: ownTimeZone(), filters: {}, firstDay: '2026-01-05', summary: summary({ runs: 3, successes: 2, errors: 1 }), daily: [], ...known, rankings: { ...RANKINGS, ...rankings },
 });
 
 export const plan = (modelId: string, known: Partial<ModelAllowance> = {}): ModelAllowance => ({
@@ -39,13 +39,14 @@ export const plan = (modelId: string, known: Partial<ModelAllowance> = {}): Mode
   source: 'claude-oauth-usage', windows: [], ...known,
 } as ModelAllowance);
 
-/** Answers the page's requests: `statistics` for its numbers, `plans` for what is left. */
-export function answers(statistics: (address: URL) => unknown, plans: ModelAllowance[] | 'unreadable' = []) {
+/** Answers the page's requests: `statistics` for its numbers, `plans` for what is left, `checked` for what a new check of the plans finds. */
+export function answers(statistics: (address: URL) => unknown, plans: ModelAllowance[] | 'unreadable' = [], checked: Promise<ModelAllowance[]> | ModelAllowance[] | 'unreadable' = plans) {
   const asked: URL[] = [];
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = jest.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
     const address = new URL(String(input), 'http://localhost');
     if (address.pathname === '/api/model/allowance') {
-      return { ok: plans !== 'unreadable', status: 200, json: async () => ({ models: plans, observedAt: new Date().toISOString() }) } as Response;
+      const models = await (options?.method === 'POST' ? checked : plans);
+      return { ok: models !== 'unreadable', status: 200, json: async () => ({ models, observedAt: new Date().toISOString() }) } as Response;
     }
     asked.push(address);
     const answer = statistics(address);
@@ -54,11 +55,16 @@ export function answers(statistics: (address: URL) => unknown, plans: ModelAllow
   return asked;
 }
 
-export function renderAt(address: string, page: ReactElement) {
-  window.history.replaceState(null, '', address);
+/** Shows a page at the address and with the history the window has. */
+export function renderAgain(page: ReactElement) {
   return render(
     <I18nProvider>
       <ThemeProvider theme={createAppTheme('light')}><AllowanceProvider>{page}</AllowanceProvider></ThemeProvider>
     </I18nProvider>,
   );
+}
+
+export function renderAt(address: string, page: ReactElement) {
+  window.history.replaceState(null, '', address);
+  return renderAgain(page);
 }

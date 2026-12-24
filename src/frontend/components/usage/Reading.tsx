@@ -19,11 +19,12 @@ export function ReadingBar({ isReading }: { isReading: boolean }) {
   );
 }
 
-export function ReadingFailed({ onRetry }: { onRetry: () => void }) {
+/** `isOld`: the numbers on the page answer what was asked before. */
+export function ReadingFailed({ isOld = false, onRetry }: { isOld?: boolean; onRetry: () => void }) {
   const { t } = useI18n();
   return (
     <Alert severity="error" action={<QuietButton size="small" onClick={onRetry}>{t('common.tryAgain')}</QuietButton>}>
-      {t('usage.failed')}
+      {t('usage.failed')}{isOld ? ` ${t('usage.failed.old')}` : ''}
     </Alert>
   );
 }

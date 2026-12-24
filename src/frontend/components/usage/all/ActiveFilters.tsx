@@ -4,33 +4,30 @@ import { Chip, Stack } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { StatisticsArrayFilterKey } from '@/frontend/services/statistics';
-import type { StatisticsAggregateResponse, StatisticsFilters } from '@/shared/types/statistics';
-import { CHOICES, FILTER_FIELDS, type ChoiceField } from './words';
-
-const ROWS_OF = {
-  flowIds: 'flows', plannedExecutionIds: 'plannedExecutions', modelIds: 'models', providerIds: 'providers', credentialIds: 'credentials',
-  nodeIds: 'nodes', toolIds: 'tools', subflowIds: 'subflows', revisionIds: 'revisions', appIds: 'apps', machineIds: 'machines',
-} as const satisfies Partial<Record<StatisticsArrayFilterKey, keyof StatisticsAggregateResponse['rankings']>>;
+import type { StatisticsFilters, StatisticsRankings } from '@/shared/types/statistics';
+import { useRowNames } from '../useRowNames';
+import { CHOICES, FILTER_FIELDS, ROWS_OF, type ChoiceField } from './words';
 
 const isChoice = (field: StatisticsArrayFilterKey): field is ChoiceField => field in CHOICES;
-const hasRows = (field: StatisticsArrayFilterKey): field is keyof typeof ROWS_OF => field in ROWS_OF;
 
 export interface ActiveFiltersProps {
   filters: StatisticsFilters;
-  answer?: StatisticsAggregateResponse;
+  rankings?: StatisticsRankings;
   onChange: (field: StatisticsArrayFilterKey, values: readonly string[]) => void;
   onClear: () => void;
 }
 
 /** What the numbers are limited to. Taking one away widens them again. */
-export default function ActiveFilters({ filters, answer, onChange, onClear }: ActiveFiltersProps) {
+export default function ActiveFilters({ filters, rankings, onChange, onClear }: ActiveFiltersProps) {
   const { t } = useI18n();
+  const namesOf = useRowNames();
   const nameOf = (field: StatisticsArrayFilterKey, value: string) => {
     if (isChoice(field)) {
       const word = CHOICES[field].find(([known]) => known === value)?.[1];
       return word ? t(word) : value;
     }
-    return (hasRows(field) && answer?.rankings[ROWS_OF[field]].find(({ id }) => id === value)?.name) || value;
+    const kind = ROWS_OF[field];
+    return (kind && rankings && namesOf(kind, rankings[kind]).get(value)) ?? value;
   };
   const active = FILTER_FIELDS.flatMap(field => (filters[field] ?? []).map(value => ({ field, value })));
   if (active.length === 0) return null;

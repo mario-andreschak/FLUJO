@@ -65,6 +65,30 @@ test('2,000 AI models can be read to the last one, and other days are one choice
   await expect(page.getByRole('list', { name: 'Read and written per day' })).toBeVisible();
 });
 
+test('a name far down opens the next page at its top, and Back returns to that name', async ({ page }) => {
+  await closeNotice(page);
+  await open(page, '/statistics?period=90');
+  await page.getByRole('button', { name: 'Show more' }).click();
+  const far = page.getByRole('table', { name: 'By AI' }).getByRole('rowheader').nth(170).getByRole('link');
+  await far.scrollIntoViewIfNeeded();
+  const name = await far.textContent();
+  const { y } = await far.boundingBox();
+  await far.click();
+  await expect(page.getByText(`AI: ${name}`)).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await page.goBack();
+  const again = page.getByRole('link', { name, exact: true });
+  await expect(again).toBeFocused();
+  await expect.poll(async () => Math.abs((await again.boundingBox()).y - y)).toBeLessThan(3);
+});
+
+test('services have the names people know, also in older records', async ({ page }) => {
+  await closeNotice(page);
+  await open(page, '/statistics/all?show=services&period=90');
+  const services = page.getByRole('table', { name: 'AI services' }).getByRole('rowheader');
+  for (const name of ['Claude', 'OpenRouter', 'Ollama']) await expect(services.getByText(name, { exact: true })).toBeVisible();
+});
+
 test('all numbers can be limited, listed one by one and compared', async ({ page }) => {
   await closeNotice(page);
   await open(page, '/statistics/all');

@@ -52,7 +52,7 @@ test.each(['codex', 'claude'] as const)('saving the first %s subscription reveal
   await act(async () => { expect((await getModelService().addModel(model)).success).toBe(true); });
   await screen.findByRole('button', { name: /Subscription allowance/ });
   if (provider === 'codex') expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '30');
-  else expect(screen.getByText('Usage not exposed')).toBeInTheDocument();
+  else expect(screen.getByText('Claude does not say what is left')).toBeInTheDocument();
   expect(fetchMock.mock.calls.filter(call => call[0].startsWith('/api/model/allowance')).map(call => call[1].method)).toEqual(['GET', 'GET']);
 });
 
@@ -164,7 +164,7 @@ test('an old reading keeps its number and says how old it is, also while a new c
   let finishCheck = (_: unknown) => {};
   fetchMock.mockImplementation(async (_url: string, options?: RequestInit) => options?.method === 'POST'
     ? new Promise(resolve => { finishCheck = resolve; }) : respond(snapshot([old])));
-  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  render(<AllowanceProvider><AllowanceBar modelIds={['one']} /></AllowanceProvider>);
   expect(await screen.findByText('30% left')).toBeInTheDocument();
   expect(screen.getByText('Checked 2 hours ago')).toBeInTheDocument();
   await waitFor(() => expect(fetchMock.mock.calls.some(call => call[1].method === 'POST')).toBe(true));
@@ -172,15 +172,15 @@ test('an old reading keeps its number and says how old it is, also while a new c
   await act(async () => finishCheck({ ok: false }));
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '30');
   expect(screen.getByText('Checked 2 hours ago')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /^Subscription allowance/ }));
-  expect(screen.getByText('Codex 30% left (Checked 2 hours ago)')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Subscription allowance$/ }));
+  expect(screen.getAllByText('30% left')).toHaveLength(2);
 });
 
 test('an old reading shows the smallest number still known after its short window has reset', async () => {
   const [short, long] = row().windows;
   fetchMock.mockImplementation(async (_url: string, options?: RequestInit) => options?.method === 'POST' ? { ok: false } : respond(snapshot([
     row('one', { observedAt: new Date(now - 6 * hour).toISOString(), windows: [{ ...short, resetAt: new Date(now - hour).toISOString() }, { ...long, remainingPercent: 19 }] })])));
-  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  render(<AllowanceProvider><AllowanceBar modelIds={['one']} /></AllowanceProvider>);
   expect(await screen.findByText('19% left')).toBeInTheDocument();
   expect(screen.getByText('Checked 6 hours ago')).toBeInTheDocument();
   expect(screen.getByText(/^Weekly · /)).toBeInTheDocument();
@@ -197,11 +197,11 @@ test('recursive policies preserve primary/fallback order and deduplicate shared 
   expect(groupAllowances([row(), row('two', { status: 'unknown', windows: [] })], now)[0].status).toBe('unknown');
 });
 
-test('partly observed and denied accounts never invent a numeric summary', async () => {
+test('accounts without any known limit never invent a number', async () => {
   fetchMock.mockResolvedValue(respond(snapshot([row('one', { provider: 'claude', reason: 'usage-permission', retryAt: permissionRecheck(), source: null, status: 'unknown', windows: [] }), row('two', { windows: [{ id: 'unknown', label: 'Unknown window', remainingPercent: null, resetAt: null }] })])));
   render(<AllowanceProvider><AllowanceBar modelIds={['missing', 'one', 'two']} /></AllowanceProvider>);
   await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-  await screen.findByText('Partial reading');
+  await screen.findByText('No reading yet');
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   fireEvent.click(screen.getAllByRole('button', { name: /Subscription allowance/ })[0]);
   expect(screen.getByText(/Your Claude setup-token can run models/)).toBeInTheDocument();
@@ -335,7 +335,7 @@ test('an Antigravity login is named, says FLUJO cannot read it, and never asks f
 test('a usage-permission refusal keeps Refresh available and is not shown as a provider pause', async () => {
   fetchMock.mockResolvedValue(respond(snapshot([row('claude', { provider: 'claude', reason: 'usage-permission', retryAt: permissionRecheck(), status: 'unknown', observedAt: null, windows: [] })])));
   render(<AllowanceProvider><AllowanceBar modelIds={['claude']} /></AllowanceProvider>);
-  await screen.findByText('Usage not exposed');
+  await screen.findByText('Claude does not say what is left');
   expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled();
   expect(screen.queryByText(/Try again/)).not.toBeInTheDocument();
 });

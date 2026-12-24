@@ -859,6 +859,8 @@ export interface StatisticsAggregateResponse {
   timeZone?: string;
   filters: StatisticsFilters;
   sort?: StatisticsSort;
+  /** The first day there are numbers for. */
+  firstDay: string | null;
   summary: StatisticsSummary;
   /** One entry per day, from the first day there are records of. */
   daily: StatisticsDailyBucket[];

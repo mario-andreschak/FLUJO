@@ -46,5 +46,7 @@ export function useNumbers<Question, Answer>(
     return () => document.removeEventListener('visibilitychange', again);
   }, [again]);
 
-  return { shown, isWaiting: shown?.key !== key && failedKey !== key, hasFailed: failedKey === key, again };
+  const isOld = shown !== undefined && shown.key !== key;
+  const hasFailed = failedKey === key;
+  return { shown, isWaiting: shown?.key !== key && !hasFailed, hasFailed, isOld, again };
 }

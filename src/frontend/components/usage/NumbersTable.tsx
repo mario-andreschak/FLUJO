@@ -1,28 +1,28 @@
 'use client';
 
-import { useState } from 'react';
+import type { MouseEvent } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
   Box, Link as TextLink, Table, TableBody, TableCell, TableHead, TableRow, TableSortLabel, Typography,
 } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { StatisticsRankingRow, StatisticsSort, StatisticsSortField } from '@/shared/types/statistics';
+import type { StatisticsDimension, StatisticsRankingRow, StatisticsSort, StatisticsSortField } from '@/shared/types/statistics';
+import { useKeptPlace, useReturnTo } from './useKeptPlace';
 import { useNumbersColumns, type NumbersColumn, type NumbersColumnName } from './useNumbersColumns';
+import { useOpenPages, type NumbersPage } from './useOpenPages';
+import { useRowNames } from './useRowNames';
 
 /** Too narrow for its columns: every row becomes a small block with the name of each number before it. */
 const narrowerThan = (columns: number) => `@container (max-width: ${180 + columns * 100}px)`;
 
-export interface NumbersPage {
-  rows: StatisticsRankingRow[];
-  nextCursor?: string;
-}
-
 export interface NumbersTableProps extends NumbersPage {
+  /** What the rows are. */
+  kind: StatisticsDimension;
   label: string;
   /** Heads the column with the names. */
   nameLabel: string;
-  nameOf?: (row: StatisticsRankingRow) => string;
   columns: readonly NumbersColumnName[];
   hrefOf: (row: StatisticsRankingRow) => string;
   /** The rows after a cursor. Give the table a `key` for each question, so rows of another one never stay. */
@@ -32,27 +32,15 @@ export interface NumbersTableProps extends NumbersPage {
 }
 
 export default function NumbersTable({
-  label, nameLabel, nameOf = row => row.name || row.id, columns, hrefOf, rows, nextCursor, readMore, sort, onSort,
+  kind, label, nameLabel, columns, hrefOf, rows, nextCursor, readMore, sort, onSort,
 }: NumbersTableProps) {
   const { t } = useI18n();
   const all: Record<NumbersColumnName, NumbersColumn> = useNumbersColumns();
-  const [more, setMore] = useState<NumbersPage>();
-  const [state, setState] = useState<'reading' | 'failed'>();
-  const first = new Set(rows.map(({ id }) => id));
-  const shown = [...rows, ...(more?.rows ?? []).filter(({ id }) => !first.has(id))];
-  const cursor = more ? more.nextCursor : nextCursor;
-
-  const showMore = async () => {
-    if (!cursor || state === 'reading') return;
-    setState('reading');
-    try {
-      const next = await readMore(cursor);
-      setMore(known => ({ ...next, rows: [...(known?.rows ?? []), ...next.rows] }));
-      setState(undefined);
-    } catch {
-      setState('failed');
-    }
-  };
+  const page = usePathname();
+  const place = useKeptPlace(kind);
+  const { rows: shown, pages, hasMore, hasFailed, isReading, showMore } = useOpenPages({ rows, nextCursor }, readMore, place.pages);
+  const table = useReturnTo(place.kept, !isReading);
+  const names = useRowNames()(kind, shown);
   const headOf = (field: StatisticsSortField | undefined, text: string) => {
     if (!field || !onSort) return text;
     const isSorted = sort?.field === field;
@@ -68,6 +56,7 @@ export default function NumbersTable({
   return (
     <Box sx={{ containerType: 'inline-size' }}>
       <Table
+        ref={table}
         aria-label={label}
         role="table"
         sx={{
@@ -94,24 +83,36 @@ export default function NumbersTable({
           </TableRow>
         </TableHead>
         <TableBody role="rowgroup">
-          {shown.map((row) => (
-            <TableRow key={row.id} role="row">
-              <TableCell component="th" scope="row" role="rowheader">
-                <TextLink component={Link} href={hrefOf(row)} scroll={false} color="inherit" underline="hover" sx={{ display: 'inline-block', minWidth: 140, py: 0.25 }}>
-                  {nameOf(row)}
-                </TextLink>
-              </TableCell>
-              {columns.map((name) => (
-                <TableCell key={name} role="cell" align="right" data-label={all[name].label}>{all[name].text(row)}</TableCell>
-              ))}
-            </TableRow>
-          ))}
+          {shown.map((row) => {
+            const href = hrefOf(row);
+            return (
+              <TableRow key={row.id} role="row">
+                <TableCell component="th" scope="row" role="rowheader">
+                  <TextLink
+                    component={Link}
+                    href={href}
+                    scroll={href.split('?')[0] !== page}
+                    data-row={row.id}
+                    onClick={({ currentTarget }: MouseEvent<HTMLElement>) => place.keep(row.id, pages, currentTarget.getBoundingClientRect().top)}
+                    color="inherit"
+                    underline="hover"
+                    sx={{ display: 'inline-block', minWidth: 140, py: 0.25 }}
+                  >
+                    {names.get(row.id)}
+                  </TextLink>
+                </TableCell>
+                {columns.map((name) => (
+                  <TableCell key={name} role="cell" align="right" data-label={all[name].label}>{all[name].text(row)}</TableCell>
+                ))}
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
-      {cursor ? (
+      {hasMore ? (
         <Box sx={{ mt: 1 }}>
-          <QuietButton onClick={() => void showMore()} loading={state === 'reading'}>{t('usage.table.more')}</QuietButton>
-          {state === 'failed' ? <Typography component="span" role="alert" variant="body2" color="error" sx={{ ml: 1 }}>{t('usage.failed')}</Typography> : null}
+          <QuietButton onClick={showMore} loading={isReading}>{t('usage.table.more')}</QuietButton>
+          {hasFailed ? <Typography component="span" role="alert" variant="body2" color="error" sx={{ ml: 1 }}>{t('usage.failed')}</Typography> : null}
         </Box>
       ) : null}
     </Box>

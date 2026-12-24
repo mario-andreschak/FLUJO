@@ -1,6 +1,6 @@
 import type { Flow } from '@/shared/types/flow';
 import { serviceNameOf } from '@/shared/types/model/serviceNames';
-import { STATISTICS_THIS_MACHINE, type StatisticsDimension, type StatisticsRankingRow } from '@/shared/types/statistics';
+import { STATISTICS_THIS_MACHINE, type StatisticsDetailRow, type StatisticsDimension, type StatisticsRankingRow } from '@/shared/types/statistics';
 import { createLogger } from '@/utils/logger';
 import { distinctFlowNames, distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
 
@@ -42,16 +42,29 @@ const KNOWN: Partial<Record<StatisticsDimension, () => Promise<Map<string, Known
   },
 };
 
+async function knownNow(dimension: StatisticsDimension): Promise<Map<string, Known>> {
+  try {
+    return await KNOWN[dimension]?.() ?? new Map();
+  } catch (error) {
+    log.warn('The names things have now could not be read', { dimension, error });
+    return new Map();
+  }
+}
+
 /** Adds what the records do not hold: the name a thing has now, and how an AI model is paid. What is gone keeps its recorded name. */
 export async function describedRows(dimension: StatisticsDimension, rows: StatisticsRankingRow[]): Promise<StatisticsRankingRow[]> {
   if (dimension === 'providers') return rows.map(row => ({ ...row, name: serviceNameOf(row.id) ?? row.name }));
-  const read = KNOWN[dimension];
-  if (!read || rows.every(({ id }) => id === STATISTICS_THIS_MACHINE)) return rows;
-  try {
-    const known = await read();
-    return rows.map(row => ({ ...row, ...known.get(row.id) }));
-  } catch (error) {
-    log.warn('The names things have now could not be read', { dimension, error });
-    return rows;
-  }
+  if (rows.every(({ id }) => id === STATISTICS_THIS_MACHINE)) return rows;
+  const known = await knownNow(dimension);
+  return rows.map(row => ({ ...row, ...known.get(row.id) }));
+}
+
+/** Single runs and helper calls carry the same names as the tables. */
+export async function describedDetails(rows: StatisticsDetailRow[]): Promise<StatisticsDetailRow[]> {
+  if (rows.every(({ kind }) => kind === 'tool')) return rows;
+  const agents = await knownNow('flows');
+  return rows.map((row) => {
+    if (row.kind === 'run') return { ...row, flowName: agents.get(row.flowId ?? '')?.name ?? row.flowName };
+    return row.kind === 'subflow' ? { ...row, subflowName: agents.get(row.subflowId)?.name ?? row.subflowName } : row;
+  });
 }

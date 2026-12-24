@@ -1,7 +1,7 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import UsagePage from '@/frontend/components/usage/UsagePage';
 import { dayAfter } from '@/frontend/services/statistics';
-import { answers, plan, renderAt, row, summary, TODAY, tokens, usage } from './usageFixtures';
+import { answers, plan, renderAgain, renderAt, row, summary, TODAY, tokens, usage } from './usageFixtures';
 
 jest.mock('next/navigation', () => jest.requireActual('../../navigationOfTheWindow').navigationOfTheWindow());
 
@@ -62,6 +62,10 @@ it('keeps the days and the table in the address, so Back returns to them', async
   await waitFor(() => expect(Object.fromEntries(asked.at(-1)!.searchParams)).toMatchObject({ by: 'apps', sort: 'toolCalls', from: dayAfter(TODAY, -29) }));
   await waitFor(() => expect(screen.getByRole('link', { name: 'github' })).toHaveAttribute('href', '/statistics/all?period=30&appId=github'));
   expect(screen.getAllByRole('cell').map(cell => cell.textContent)).toEqual(['5', '80%', '0 ms']);
+  act(() => window.history.back());
+  await waitFor(() => expect(window.location.search).toBe('?by=apps'));
+  expect(await screen.findByRole('button', { name: 'Days: Last 7 days' })).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'By app', selected: true })).toBeInTheDocument();
 });
 
 it('takes chosen days in any order', async () => {
@@ -115,6 +119,72 @@ it('shows 2,000 rows page by page', async () => {
   expect(asked.at(-1)!.searchParams.get('cursor')).toBe('after-999');
 }, 30_000);
 
+it('loses no row when one changes its place between two pages', async () => {
+  let isLater = false;
+  const line = (from: number) => ['Claude', 'GPT', 'Qwen', 'Llama'].slice(from, from + 2);
+  const laterLine = (from: number) => ['Claude', 'Qwen', 'GPT', 'Llama'].slice(from, from + 2);
+  const rows = (from: number) => (isLater ? laterLine(from) : line(from)).map(name => row(name));
+  answers(address => (address.searchParams.get('view') === 'ranking' ? { dimension: 'models', rows: rows(2) } : usage({ rows: rows(0), nextCursor: 'after-2' })));
+  open();
+  const names = () => screen.getAllByRole('rowheader').map(cell => cell.textContent);
+  fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+  await waitFor(() => expect(names()).toEqual(['Claude', 'GPT', 'Qwen', 'Llama']));
+  isLater = true;
+  fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(names()).toEqual(['Claude', 'Qwen', 'GPT', 'Llama']));
+});
+
+it('returns to the row that led away, with all rows a person had opened', async () => {
+  answers(address => (address.searchParams.get('view') === 'ranking' ? { dimension: 'models', rows: [row('Qwen')] } : usage({ rows: [row('Claude')], nextCursor: 'after-1' })));
+  const { unmount } = open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+  const link = await screen.findByRole('link', { name: 'Qwen' });
+  link.addEventListener('click', event => event.preventDefault());
+  fireEvent.click(link);
+  const kept: unknown = window.history.state;
+  unmount();
+  window.history.replaceState(kept, '');
+  const scroll = jest.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+  renderAgain(<UsagePage />);
+  expect(await screen.findByRole('link', { name: 'Qwen' })).toHaveFocus();
+  expect(scroll).toHaveBeenCalledTimes(1);
+  scroll.mockRestore();
+});
+
+it('keeps the last number of a plan while it is read again, and offers no excuse for one', async () => {
+  const windows = [{ id: 'week', label: 'Weekly' as const, remainingPercent: 41, resetAt: null }];
+  let finish: (plans: ReturnType<typeof plan>[]) => void = () => undefined;
+  const checked = new Promise<ReturnType<typeof plan>[]>(resolve => { finish = resolve; });
+  answers(() => usage(), [
+    plan('claude', { windows, status: 'stale', observedAt: new Date(Date.now() - 3_600_000).toISOString() }),
+    plan('codex', { provider: 'codex', status: 'unknown', observedAt: null }),
+  ], checked);
+  open();
+  expect(await screen.findByText('41% left')).toBeInTheDocument();
+  expect(screen.getByText('Checking…')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Why\?$/ })).not.toBeInTheDocument();
+  expect(screen.queryByText('Outdated')).not.toBeInTheDocument();
+  await act(async () => finish([
+    plan('claude', { windows: [{ ...windows[0], remainingPercent: 38 }] }), plan('codex', { provider: 'codex', status: 'unknown', reason: 'collection-failed', refreshFailed: true, observedAt: null }),
+  ]));
+  expect(await screen.findByText('38% left')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Your ChatGPT plan: Why?' })).toBeInTheDocument();
+});
+
+it('shows every limit of a plan in the words of its card', async () => {
+  answers(() => usage(), [plan('claude', { modelName: 'Claude Opus', windows: [
+    { id: 'week', label: 'Weekly', remainingPercent: 41, resetAt: new Date(Date.now() + 3 * 86_400_000).toISOString() },
+    { id: 'short', label: 'Five hours', remainingPercent: null, resetAt: null },
+  ] })]);
+  open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Your Claude plan: All limits' }));
+  const sheet = within(screen.getByRole('dialog', { name: 'Your Claude plan' }));
+  const limits = within(sheet.getByRole('list', { name: 'All limits' })).getAllByRole('listitem');
+  expect(limits[0]).toHaveTextContent(/41% left.*full again on /);
+  expect(limits[1]).not.toHaveTextContent('%');
+  expect(sheet.getByText('Claude Opus')).toBeInTheDocument();
+});
+
 it('keeps the numbers it has when reading again fails, and tries again', async () => {
   let isDown = false;
   answers(() => (isDown ? undefined : usage({ rows: [row('Claude')] })));
@@ -123,6 +193,7 @@ it('keeps the numbers it has when reading again fails, and tries again', async (
   isDown = true;
   fireEvent.click(screen.getByRole('tab', { name: 'By agent' }));
   expect(await screen.findByText(/could not be read. FLUJO keeps trying/)).toBeInTheDocument();
+  expect(screen.getByText(/Below are still the numbers from before\./)).toBeInTheDocument();
   expect(screen.getByText('Claude')).toBeInTheDocument();
   isDown = false;
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }));

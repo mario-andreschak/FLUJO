@@ -3,6 +3,7 @@ import type { StatisticsNumbers, StatisticsRankingRow, StatisticsUsageTotals } f
 import type { Period } from './period';
 
 const MINUTE_MS = 60_000;
+const CENT = 0.01;
 const DURATION_UNITS = [
   ['day', 24 * 60 * MINUTE_MS], ['hour', 60 * MINUTE_MS], ['minute', MINUTE_MS], ['second', 1_000],
 ] as const;
@@ -21,6 +22,7 @@ export const workedCallsShare = ({ toolCalls, toolFailures }: StatisticsNumbers)
 export function useUsageWords() {
   const { t, formatDate, formatNumber } = useI18n();
   const nothing = '–';
+  const dollars = (usd: number) => formatNumber(usd, { style: 'currency', currency: 'USD', currencyDisplay: 'code' });
   const inUnit = (value: number, units: ReadonlyArray<readonly [string, number]>, smallest: string) => {
     const [unit, size] = units.find(([, size]) => value >= size) ?? [smallest, 1];
     const amount = value / size;
@@ -44,7 +46,7 @@ export function useUsageWords() {
     })),
     duration: (milliseconds: number) => inUnit(milliseconds, DURATION_UNITS, 'millisecond'),
     size: (bytes: number) => inUnit(bytes, SIZE_UNITS, 'byte'),
-    money: (usd: number) => formatNumber(usd, { style: 'currency', currency: 'USD', currencyDisplay: 'code' }),
+    money: (usd: number) => (usd > 0 && usd < CENT ? t('usage.cost.below', { sum: dollars(CENT) }) : dollars(usd)),
     tokens: (usage: StatisticsUsageTotals) => (isNotReported(usage) ? t('usage.notReported') : words.short(usage.totalTokens)),
     cost: ({ billing, cost }: Pick<StatisticsRankingRow, 'billing' | 'cost'>) => {
       if (billing === 'subscription') return t('usage.cost.plan');

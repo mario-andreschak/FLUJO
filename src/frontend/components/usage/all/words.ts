@@ -2,6 +2,7 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { StatisticsArrayFilterKey } from '@/frontend/services/statistics';
 import {
   STATISTICS_CACHE_OUTCOMES, STATISTICS_CONTENT_CATEGORIES, STATISTICS_RUN_SOURCES, STATISTICS_STATUSES, STATISTICS_SUBFLOW_MODES,
+  type StatisticsRankings,
 } from '@/shared/types/statistics';
 
 /** Filters with a fixed set of answers, and the word for each. */
@@ -15,10 +16,16 @@ export const CHOICES = {
 export type ChoiceField = keyof typeof CHOICES;
 export const CHOICE_FIELDS = Object.keys(CHOICES) as ChoiceField[];
 
-/** Filters that name one thing by its ID. */
-export const ID_FIELDS = [
+/** Filters for things there is a table of, and that table. */
+export const ROWS_OF: Partial<Record<StatisticsArrayFilterKey, keyof StatisticsRankings>> = {
+  flowIds: 'flows', personaIds: 'personas', plannedExecutionIds: 'plannedExecutions', modelIds: 'models', providerIds: 'providers', credentialIds: 'credentials',
+  appIds: 'apps', toolIds: 'tools', machineIds: 'machines', nodeIds: 'nodes', subflowIds: 'subflows', revisionIds: 'revisions', personIds: 'people',
+};
+
+/** Filters that name one thing. */
+export const THING_FIELDS = [
   'flowIds', 'personaIds', 'plannedExecutionIds', 'modelIds', 'providerIds', 'credentialIds', 'appIds', 'toolIds', 'machineIds', 'nodeIds',
   'subflowIds', 'revisionIds', 'conversationIds', 'personIds', 'parentRunIds', 'activityIds', 'behaviorRevisionIds',
 ] as const satisfies readonly StatisticsArrayFilterKey[];
 
-export const FILTER_FIELDS: readonly StatisticsArrayFilterKey[] = [...ID_FIELDS, ...CHOICE_FIELDS];
+export const FILTER_FIELDS: readonly StatisticsArrayFilterKey[] = [...THING_FIELDS, ...CHOICE_FIELDS];

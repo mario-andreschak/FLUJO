@@ -212,6 +212,7 @@ export async function aggregateStatistics(request: StatisticsAggregateRequest): 
     ...(request.timeZone ? { timeZone: request.timeZone } : {}),
     filters: canonicalFilters(request.filters),
     ...(request.sort ? { sort: { ...request.sort } } : {}),
+    firstDay: range.firstDay,
     summary: summaryOf(range.totals.total),
     daily: dailyOf(range),
     rankings: Object.fromEntries(pages.map(([dimension, { rows }]) => [dimension, rows])) as StatisticsRankings,

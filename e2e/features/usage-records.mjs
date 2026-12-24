@@ -5,10 +5,11 @@ import path from 'node:path';
 const DAY_MS = 86_400_000;
 const AGENTS = [['newsletter', 'Newsletter for the bakery'], ['invoices', 'Invoice check'], ['talk', 'Chat'], ['prices', 'Price watch']];
 const APPS = [['github', 'GitHub'], ['files', 'Files in the workshop'], ['mail', 'E-mail']];
+/** Services carry the name of the connection, as FLUJO recorded them before it wrote their own name. */
 const AIS = [
-  { id: 'claude', name: 'Claude', provider: { id: 'anthropic', name: 'Anthropic' }, tokens: 180_000 },
-  { id: 'gpt', name: 'GPT', provider: { id: 'openrouter', name: 'OpenRouter' }, tokens: 60_000, usd: 0.08 },
-  { id: 'qwen', name: 'Qwen in the workshop with a rather long name that nobody shortened', provider: { id: 'local', name: 'Workshop' }, tokens: 25_000 },
+  { id: 'claude', name: 'Claude', provider: { id: 'claude-subscription', name: 'claude-cli' }, tokens: 180_000 },
+  { id: 'gpt', name: 'GPT', provider: { id: 'openrouter', name: 'openai-responses' }, tokens: 60_000, usd: 0.08 },
+  { id: 'qwen', name: 'Qwen in the workshop with a rather long name that nobody shortened', provider: { id: 'ollama', name: 'openai' }, tokens: 25_000 },
 ];
 const ERRORS = ['timeout', 'rate_limit', 'network'];
 

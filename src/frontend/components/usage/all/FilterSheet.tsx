@@ -1,34 +1,80 @@
 'use client';
 
-import { MenuItem, Stack, Typography } from '@mui/material';
+import { useState } from 'react';
+import { Autocomplete, MenuItem, Stack, Typography } from '@mui/material';
 import { Field, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
-import type { StatisticsArrayFilterKey, StatisticsDashboardFilters } from '@/frontend/services/statistics';
+import { statisticsService, type StatisticsArrayFilterKey, type StatisticsDashboardFilters } from '@/frontend/services/statistics';
 import { STATISTICS_SORT_FIELDS, type StatisticsSort, type StatisticsSortField } from '@/shared/types/statistics';
-import { CHOICE_FIELDS, CHOICES, ID_FIELDS } from './words';
+import type { Period } from '../period';
+import { useNumbers } from '../useNumbers';
+import { useRowNames } from '../useRowNames';
+import { CHOICE_FIELDS, CHOICES, ROWS_OF, THING_FIELDS } from './words';
 
-function IdField({ label, values, onChange }: { label: string; values: readonly string[]; onChange: (values: string[]) => void }) {
-  const [draft, setDraft] = useStateFromProp(values.join(', '));
-  const commit = () => {
-    const wanted = [...new Set(draft.split(',').map(item => item.trim()).filter(Boolean))];
-    if (wanted.join() !== values.join()) onChange(wanted);
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+
+interface ThingFieldProps {
+  label: string;
+  values: readonly string[];
+  /** The name of each thing there are numbers for, by its ID. */
+  names: ReadonlyMap<string, string>;
+  onChange: (values: string[]) => void;
+}
+
+/** Takes names of the list and IDs, also several with commas between them. */
+function ThingField({ label, values, names, onChange }: ThingFieldProps) {
+  const [typed, setTyped] = useState('');
+  const idsOf = (text: string): string[] => {
+    if (names.has(text) || values.includes(text)) return [text];
+    const named = [...names].find(([, name]) => name.toLowerCase() === text.trim().toLowerCase());
+    return named ? [named[0]] : text.split(',').map(item => item.trim()).filter(Boolean);
+  };
+  const choose = (chosen: readonly string[]) => {
+    setTyped('');
+    onChange([...new Set(chosen.flatMap(idsOf))]);
   };
   return (
-    <Field
-      label={label}
-      value={draft}
-      onChange={event => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') commit();
+    <Autocomplete
+      multiple
+      freeSolo
+      filterSelectedOptions
+      inputValue={typed}
+      onInputChange={(_event, text) => setTyped(text)}
+      onBlur={() => {
+        if (typed.trim()) choose([...values, typed]);
       }}
+      options={[...names.keys()]}
+      value={[...values]}
+      getOptionLabel={id => names.get(id) ?? id}
+      onChange={(_event, chosen) => choose(chosen)}
+      renderInput={params => <Field {...params} label={label} />}
     />
   );
 }
 
+const readAll = ({ from, to }: Period, signal: AbortSignal) => statisticsService.get({ range: { from, to } }, signal);
+
+function ThingFields({ period, filters, onChange }: Pick<FilterSheetProps, 'period' | 'filters' | 'onChange'>) {
+  const { t } = useI18n();
+  const namesOf = useRowNames();
+  const rankings = useNumbers(period, readAll).shown?.answer.rankings;
+  return THING_FIELDS.map((field) => {
+    const kind = ROWS_OF[field];
+    return (
+      <ThingField
+        key={field}
+        label={t(`usage.field.${field}`)}
+        values={filters[field] ?? []}
+        names={kind && rankings ? namesOf(kind, rankings[kind]) : NO_NAMES}
+        onChange={values => onChange(field, values)}
+      />
+    );
+  });
+}
+
 export interface FilterSheetProps {
   open: boolean;
+  period: Period;
   filters: Omit<StatisticsDashboardFilters, 'range'>;
   onChange: (field: StatisticsArrayFilterKey, values: readonly string[]) => void;
   onSort: (sort: StatisticsSort) => void;
@@ -36,7 +82,7 @@ export interface FilterSheetProps {
 }
 
 /** Everything the numbers can be limited to. Each choice counts at once. */
-export default function FilterSheet({ open, filters, onChange, onSort, onClose }: FilterSheetProps) {
+export default function FilterSheet({ open, period, filters, onChange, onSort, onClose }: FilterSheetProps) {
   const { t } = useI18n();
   const sort = filters.sort ?? { field: 'activity', direction: 'desc' };
   return (
@@ -65,12 +111,10 @@ export default function FilterSheet({ open, filters, onChange, onSort, onClose }
           <MenuItem value="asc">{t('usage.sort.asc')}</MenuItem>
         </Field>
         <div>
-          <Typography component="h3" variant="h3">{t('usage.filter.ids')}</Typography>
-          <Typography variant="body2" color="textSecondary">{t('usage.filter.idsHelp')}</Typography>
+          <Typography component="h3" variant="h3">{t('usage.filter.things')}</Typography>
+          <Typography variant="body2" color="textSecondary">{t('usage.filter.thingsHelp')}</Typography>
         </div>
-        {ID_FIELDS.map(field => (
-          <IdField key={field} label={t(`usage.field.${field}`)} values={filters[field] ?? []} onChange={values => onChange(field, values)} />
-        ))}
+        <ThingFields period={period} filters={filters} onChange={onChange} />
       </Stack>
     </Sheet>
   );

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import AllNumbersPage from '@/frontend/components/usage/all/AllNumbersPage';
 import { aggregate, answers, renderAt, row, summary } from './usageFixtures';
 
@@ -60,11 +60,42 @@ it('filters in a sheet; each choice counts at once', async () => {
   fireEvent.click(screen.getByRole('option', { name: 'A time plan' }));
   expect(window.location.search).toBe('?source=schedule');
   fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
-  const chat = await sheet.findByRole('textbox', { name: 'Chat' });
+  const chat = await sheet.findByRole('combobox', { name: 'Chat' });
   fireEvent.change(chat, { target: { value: 'chat-1, chat-2,, chat-1' } });
   fireEvent.blur(chat);
   expect(window.location.search).toBe('?source=schedule&conversationId=chat-1&conversationId=chat-2');
   await waitFor(() => expect(asked.at(-1)!.searchParams.getAll('conversationId')).toEqual(['chat-1', 'chat-2']));
+});
+
+it('finds things by their name, also among all that the filters hide', async () => {
+  answers(address => (address.searchParams.has('modelId')
+    ? aggregate({ rankings: { models: [row('ai-1', { name: 'Claude' })] } })
+    : aggregate({ rankings: { models: [row('ai-1', { name: 'Claude' })], flows: [row('flow-1', { name: 'Newsletter' }), row('flow-2', { name: 'Talk' })] } })));
+  open('/statistics/all?modelId=ai-1');
+  await screen.findByText('AI: Claude');
+  fireEvent.click(screen.getByRole('button', { name: 'Filter and sort' }));
+  const agent = within(screen.getByRole('dialog', { name: 'Filter and sort' })).getByRole('combobox', { name: 'Agent' });
+  await waitFor(() => {
+    fireEvent.change(agent, { target: { value: '' } });
+    fireEvent.change(agent, { target: { value: 'news' } });
+    expect(screen.getByRole('option', { name: 'Newsletter' })).toBeInTheDocument();
+  });
+  expect(screen.queryByRole('option', { name: 'Talk' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('option', { name: 'Newsletter' }));
+  expect(window.location.search).toBe('?modelId=ai-1&flowId=flow-1');
+  fireEvent.change(agent, { target: { value: 'talk' } });
+  fireEvent.blur(agent);
+  expect(window.location.search).toBe('?modelId=ai-1&flowId=flow-1&flowId=flow-2');
+});
+
+it('says in the chips what the tables say', async () => {
+  answers(() => aggregate({ rankings: { machines: [row('this', { name: 'this' })], personas: [row('p-1', { name: 'Lisa' })],
+    models: [row('ai-aaaaaa', { name: 'Claude' }), row('ai-bbbbbb', { name: 'Claude' })] } }));
+  open('/statistics/all?show=models&machineId=this&personaId=p-1&modelId=ai-bbbbbb');
+  expect(await screen.findByText('Machine: This machine')).toBeInTheDocument();
+  expect(screen.getByText('Agent with memory: Lisa')).toBeInTheDocument();
+  expect(screen.getByText('AI: Claude (bbbbbb)')).toBeInTheDocument();
+  expect(screen.getAllByRole('rowheader').map(cell => cell.textContent)).toEqual(['Claude (aaaaaa)', 'Claude (bbbbbb)']);
 });
 
 it('lists single tool uses page by page and says from which day on there are any', async () => {
@@ -106,4 +137,20 @@ it('offers everything when nothing fits the filters', async () => {
   open('/statistics/all?status=error&period=today');
   expect(await screen.findByRole('heading', { name: 'Nothing fits these filters' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Show everything since the first day' })).toHaveAttribute('href', '/statistics/all?period=all');
+});
+
+it('leads to a first chat when there are no numbers at all', async () => {
+  answers(() => aggregate({ summary: summary(), firstDay: null }));
+  open('/statistics/all?period=all');
+  expect(await screen.findByRole('heading', { name: 'No numbers yet' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Start a chat' })).toHaveAttribute('href', '/chat');
+  expect(screen.queryByRole('link', { name: 'Show everything since the first day' })).not.toBeInTheDocument();
+});
+
+it('says so when the numbers below are not those of the last choice', async () => {
+  answers(address => (address.searchParams.has('flowId') ? undefined : aggregate({ rankings: { flows: [row('flow-1', { name: 'Newsletter' })] } })));
+  open('/statistics/all?show=flows');
+  await screen.findByRole('link', { name: 'Newsletter' });
+  act(() => window.history.pushState(null, '', '/statistics/all?show=flows&flowId=flow-1'));
+  expect(await screen.findByText(/Below are still the numbers from before\./)).toBeInTheDocument();
 });

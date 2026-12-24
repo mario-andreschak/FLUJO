@@ -3,14 +3,13 @@
 import { useMemo, useState } from 'react';
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import { Stack } from '@mui/material';
-import { EmptyState, PageHead, QuietButton, Section, TabbedContent } from '@/frontend/components/ui';
+import { PageHead, QuietButton, Section, TabbedContent } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   addressNameOf, ownTimeZone, statisticsService, todayIn, type StatisticsArrayFilterKey, type StatisticsDashboardFilters,
 } from '@/frontend/services/statistics';
-import {
-  STATISTICS_THIS_MACHINE, type StatisticsAggregateResponse, type StatisticsDetailKind, type StatisticsRankings, type StatisticsSort,
-} from '@/shared/types/statistics';
+import type { StatisticsAggregateResponse, StatisticsDetailKind, StatisticsSort } from '@/shared/types/statistics';
+import NothingUsed from '../NothingUsed';
 import NumbersTable from '../NumbersTable';
 import { addressOfPeriod, periodNamed, type Period } from '../period';
 import PeriodChoice from '../PeriodChoice';
@@ -26,18 +25,19 @@ import SingleCalls from './SingleCalls';
 import { FILTER_FIELDS } from './words';
 
 interface Table {
-  rows: keyof StatisticsRankings & ('flows' | 'plannedExecutions' | 'models' | 'providers' | 'credentials' | 'nodes' | 'tools' | 'subflows' | 'apps' | 'machines');
+  rows: 'flows' | 'personas' | 'plannedExecutions' | 'models' | 'providers' | 'credentials' | 'nodes' | 'tools' | 'subflows' | 'apps' | 'machines';
   field: StatisticsArrayFilterKey;
   columns: NumbersColumnName[];
 }
 
+const RUNS: NumbersColumnName[] = ['runs', 'worked', 'failed', 'tokens', 'cost', 'runTime', 'toolsFailed'];
 const REQUESTS: NumbersColumnName[] = ['requests', 'requestsFailed', 'tokens', 'cost', 'requestTime', 'fullest'];
 const USES: NumbersColumnName[] = ['uses', 'usesWorked', 'usesFailed', 'useTime', 'sent', 'received', 'fromMemory'];
 /** What can be looked at besides the overview, and the tables it shows. */
 const VIEWS = {
   overview: [],
   models: [{ rows: 'models', field: 'modelIds', columns: REQUESTS }],
-  flows: [{ rows: 'flows', field: 'flowIds', columns: ['runs', 'worked', 'failed', 'tokens', 'cost', 'runTime', 'toolsFailed'] }],
+  flows: [{ rows: 'flows', field: 'flowIds', columns: RUNS }, { rows: 'personas', field: 'personaIds', columns: RUNS }],
   automations: [{ rows: 'plannedExecutions', field: 'plannedExecutionIds', columns: ['runs', 'worked', 'failed', 'skipped', 'tokens', 'runTime'] }],
   apps: [{ rows: 'apps', field: 'appIds', columns: USES }, { rows: 'tools', field: 'toolIds', columns: USES }],
   services: [{ rows: 'providers', field: 'providerIds', columns: REQUESTS }, { rows: 'credentials', field: 'credentialIds', columns: REQUESTS }],
@@ -64,7 +64,7 @@ const isEmpty = ({ summary }: StatisticsAggregateResponse): boolean =>
 export default function AllNumbersPage() {
   const { t } = useI18n();
   const { params, period, filters, hrefWith, hrefOfPeriod, change, choosePeriod } = useUsageAddress(ALL_NUMBERS_PAGE);
-  const { shown, isWaiting, hasFailed, again } = useNumbers({ period, filters }, read);
+  const { shown, isWaiting, hasFailed, isOld, again } = useNumbers({ period, filters }, read);
   const [isFiltering, setIsFiltering] = useState(false);
   const [list, setList] = useState<StatisticsDetailKind>();
   const today = todayIn(ownTimeZone());
@@ -79,9 +79,9 @@ export default function AllNumbersPage() {
     <Section key={rows} title={t(`usage.table.${rows}`)} description={t('usage.table.help')}>
       <NumbersTable
         key={JSON.stringify(question)}
+        kind={rows}
         label={t(`usage.table.${rows}`)}
         nameLabel={t('usage.column.name')}
-        nameOf={row => (row.id === STATISTICS_THIS_MACHINE && rows === 'machines' ? t('usage.thisMachine') : row.name || row.id)}
         columns={columns}
         hrefOf={row => hrefWith({ [addressNameOf(field)]: row.id })}
         rows={answer.rankings[rows]}
@@ -96,8 +96,14 @@ export default function AllNumbersPage() {
     if (!shown) return null;
     const { answer, question } = shown;
     if (isEmpty(answer)) {
-      const isFiltered = FILTER_FIELDS.some(field => question.filters[field]);
-      return <EmptyState title={t(isFiltered ? 'usage.nothing.filtered' : 'usage.nothing.title')} action={<QuietButton href={hrefWith({ ...withoutFilters, ...addressOfPeriod(periodNamed('all', today)) })}>{t('usage.nothing.action')}</QuietButton>} />;
+      return (
+        <NothingUsed
+          firstDay={answer.firstDay}
+          period={question.period}
+          isFiltered={FILTER_FIELDS.some(field => question.filters[field])}
+          everythingHref={hrefWith({ ...withoutFilters, ...addressOfPeriod(periodNamed('all', today)) })}
+        />
+      );
     }
     return (
       <TabbedContent label={t('usage.view')} tabs={VIEW_NAMES.map(key => ({ key, label: t(`usage.view.${key}`) }))} selected={view} onSelect={key => change({ show: key === 'overview' ? null : key })}>
@@ -129,14 +135,14 @@ export default function AllNumbersPage() {
           )}
         />
       </div>
-      <ActiveFilters filters={filters} answer={shown?.answer} onChange={setFilter} onClear={() => change(withoutFilters)} />
-      {hasFailed && <ReadingFailed onRetry={again} />}
+      <ActiveFilters filters={filters} rankings={shown?.answer.rankings} onChange={setFilter} onClear={() => change(withoutFilters)} />
+      {hasFailed && <ReadingFailed isOld={isOld} onRetry={again} />}
       <TimeZoneNote used={shown?.answer.timeZone} />
       <div>
         <ReadingBar isReading={isWaiting} />
         {content()}
       </div>
-      <FilterSheet open={isFiltering} filters={filters} onChange={setFilter} onSort={setSort} onClose={() => setIsFiltering(false)} />
+      <FilterSheet open={isFiltering} period={period} filters={filters} onChange={setFilter} onSort={setSort} onClose={() => setIsFiltering(false)} />
       <SingleCalls kind={list} filters={request} onClose={() => setList(undefined)} />
     </Stack>
   );

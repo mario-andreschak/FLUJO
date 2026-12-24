@@ -90,8 +90,8 @@ export default function Overview({ answer, period, today, hrefOf, onList }: Over
       </Box>
       {(summary.runsIncomplete > 0 || cache.unknown > 0) && (
         <Typography variant="body2" color="textSecondary">
-          {summary.runsIncomplete > 0 && t('usage.note.incomplete', { count: words.count(summary.runsIncomplete) })}{' '}
-          {cache.unknown > 0 && t('usage.note.cacheUnknown', { count: words.count(cache.unknown) })}
+          {summary.runsIncomplete > 0 && tp('usage.note.incomplete', summary.runsIncomplete, { count: words.count(summary.runsIncomplete) })}{' '}
+          {cache.unknown > 0 && tp('usage.note.cacheUnknown', cache.unknown, { count: words.count(cache.unknown) })}
         </Typography>
       )}
     </Stack>

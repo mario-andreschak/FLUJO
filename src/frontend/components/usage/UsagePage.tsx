@@ -1,10 +1,11 @@
 'use client';
 
 import { Alert, Stack } from '@mui/material';
-import { EmptyState, MainButton, PageHead, QuietButton, Section, TabbedContent } from '@/frontend/components/ui';
+import { PageHead, QuietButton, Section, TabbedContent } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { ownTimeZone, statisticsService, todayIn } from '@/frontend/services/statistics';
+import { addressNameOf, ownTimeZone, statisticsService, todayIn, type StatisticsArrayFilterKey } from '@/frontend/services/statistics';
 import type { StatisticsSort } from '@/shared/types/statistics';
+import NothingUsed from './NothingUsed';
 import NumberCard, { NumberCards } from './NumberCard';
 import NumbersTable from './NumbersTable';
 import { addressOfPeriod, barsOf, periodNamed, type Period, type UsageBar } from './period';
@@ -18,15 +19,15 @@ import { isNotReported, useUsageWords } from './useUsageWords';
 import { ReadingBar, ReadingFailed, TimeZoneNote } from './Reading';
 
 interface Table {
-  filter: string;
+  filter: StatisticsArrayFilterKey;
   sort: StatisticsSort;
   columns: NumbersColumnName[];
 }
 
 const TABLES = {
-  models: { filter: 'modelId', sort: { field: 'tokens', direction: 'desc' }, columns: ['runs', 'worked', 'tokens', 'cost'] },
-  flows: { filter: 'flowId', sort: { field: 'tokens', direction: 'desc' }, columns: ['runs', 'worked', 'tokens', 'runTime'] },
-  apps: { filter: 'appId', sort: { field: 'toolCalls', direction: 'desc' }, columns: ['uses', 'usesWorked', 'useTime'] },
+  models: { filter: 'modelIds', sort: { field: 'tokens', direction: 'desc' }, columns: ['runs', 'worked', 'tokens', 'cost'] },
+  flows: { filter: 'flowIds', sort: { field: 'tokens', direction: 'desc' }, columns: ['runs', 'worked', 'tokens', 'runTime'] },
+  apps: { filter: 'appIds', sort: { field: 'toolCalls', direction: 'desc' }, columns: ['uses', 'usesWorked', 'useTime'] },
 } satisfies Record<string, Table>;
 type By = keyof typeof TABLES;
 const BY = Object.keys(TABLES) as By[];
@@ -45,8 +46,9 @@ export default function UsagePage() {
   const words = useUsageWords();
   const { params, period, hrefWith, hrefOfPeriod, change, choosePeriod } = useUsageAddress(USAGE_PAGE);
   const by = BY.find(name => name === params.get('by')) ?? 'models';
-  const { shown, isWaiting, hasFailed, again } = useNumbers({ period, by }, read);
-  const { isKnown, haveFailed, ...plans } = usePlans();
+  const { shown, isWaiting, hasFailed, isOld, again } = useNumbers({ period, by }, read);
+  const plans = usePlans();
+  const isKnown = plans.isRead || !plans.loading;
   const today = todayIn(ownTimeZone());
 
   const tokensOf = (bar: UsageBar) => bar.days.reduce((sum, { summary }) => sum + summary.usage.totalTokens, 0);
@@ -62,12 +64,12 @@ export default function UsagePage() {
     const allNumbers = (changes = {}) => hrefWith({ ...addressOfPeriod(question.period), by: null, ...changes }, ALL_NUMBERS_PAGE);
     return (
       <Stack spacing={3} aria-busy={isWaiting}>
-        {hasFailed && <ReadingFailed onRetry={again} />}
+        {hasFailed && <ReadingFailed isOld={isOld} onRetry={again} />}
         <TimeZoneNote used={answer.timeZone} />
-        {haveFailed && <Alert severity="error">{t('models.allowance.failed')}</Alert>}
+        {plans.failed && !plans.isRead && <Alert severity="error">{t('models.allowance.failed')}</Alert>}
         {(plans.plans.length > 0 || answer.costs.length > 0) && (
           <NumberCards label={t('usage.cards')}>
-            <PlanCards {...plans} />
+            <PlanCards plans={plans.plans} rows={plans.rows} now={plans.now} loading={plans.loading} />
             {answer.costs.map(cost => (
               <NumberCard
                 key={cost.id}
@@ -78,15 +80,9 @@ export default function UsagePage() {
             ))}
           </NumberCards>
         )}
-        {isNothing && (answer.firstDay ? (
-          <EmptyState
-            title={t('usage.nothing.title')}
-            action={<QuietButton href={hrefOfPeriod(periodNamed('all', today))}>{t('usage.nothing.action')}</QuietButton>}
-          />
+        {isNothing ? (
+          <NothingUsed firstDay={answer.firstDay} period={question.period} everythingHref={hrefOfPeriod(periodNamed('all', today))} />
         ) : (
-          <EmptyState title={t('usage.empty.title')} description={t('usage.empty.text')} action={<MainButton href="/chat">{t('usage.empty.action')}</MainButton>} />
-        ))}
-        {!isNothing && (
           <>
             <Section
               title={bars.length > 1 ? t(`usage.chart.${step}`) : words.period(question.period)}
@@ -108,10 +104,11 @@ export default function UsagePage() {
               >
                 <NumbersTable
                   key={JSON.stringify(question)}
+                  kind={question.by}
                   label={t(`usage.by.${question.by}`)}
                   nameLabel={t(`usage.kind.${question.by}`)}
                   columns={table.columns}
-                  hrefOf={row => allNumbers({ [table.filter]: row.id })}
+                  hrefOf={row => allNumbers({ [addressNameOf(table.filter)]: row.id })}
                   rows={answer.rows}
                   nextCursor={answer.nextCursor}
                   readMore={cursor => statisticsService.getRanking({ range: question.period, sort: table.sort }, { dimension: question.by, cursor })}

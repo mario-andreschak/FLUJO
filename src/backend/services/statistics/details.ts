@@ -10,6 +10,7 @@ import { cutToRange, totalsOf, type Range, type RangeDay } from './aggregation';
 import { DayFolder, joinRun, runMoment, slotOf, type DayRecords, type RunPart } from './dayRecords';
 import { dayRecords, eventsOf } from './days';
 import { utcToday, type DayFiles } from './files';
+import { describedDetails } from './names';
 import { addTally, emptyTotals, numbersOf, summaryOf } from './numbers';
 import { matchingCells, runMatches, type RangeTotals } from './rangeTotals';
 import {
@@ -200,7 +201,7 @@ export async function statisticsDetails(request: StatisticsDetailRequest): Promi
     filters,
     kind,
     limit,
-    rows: page.map(({ row }) => row),
+    rows: await describedDetails(page.map(({ row }) => row)),
     ...(last && entries.length > limit ? { nextCursor: cursorAt(last.timestamp, last.id) } : {}),
     total: COUNT_OF[kind](summaryOf(range.totals.total)),
     ...(completeFrom ? { recordsFrom: completeFrom } : {}),

@@ -64,12 +64,11 @@ export default function UsageChart({ label, bars, step, today, valueOf, describe
           const text = `${days(bar.from, bar.to)}: ${describe(bar)}`;
           return (
             <Box component="li" key={bar.from} sx={{ flex: '1 1 0', minWidth: 0, height: '100%' }}>
-              <Tooltip title={text} describeChild>
+              <Tooltip title={text}>
                 <ButtonBase
                   component={Link}
                   href={hrefOf(bar)}
                   scroll={false}
-                  aria-label={text}
                   tabIndex={index === current ? 0 : -1}
                   onFocus={() => setReached(index)}
                   sx={{
@@ -95,12 +94,12 @@ export default function UsageChart({ label, bars, step, today, valueOf, describe
         })}
       </Box>
       <Box aria-hidden="true" sx={{ display: 'grid', gridTemplateColumns: `repeat(${bars.length}, minmax(0, 1fr))`, px: { xs: 0, sm: 1 }, mt: 0.75 }}>
-        {bars.map((bar, index) => ({ bar, index })).filter(({ index }) => index % every === 0).map(({ bar, index }) => (
+        {bars.map((bar, index) => ({ bar, index })).filter(({ index }) => index % every === 0 && index + every <= bars.length).map(({ bar, index }) => (
           <Typography
             key={bar.from}
             variant="body2"
             color="textSecondary"
-            sx={{ gridColumn: `${index + 1} / span ${Math.min(every, bars.length - index)}`, textAlign: every === 1 ? 'center' : 'left' }}
+            sx={{ gridColumn: `${index + 1} / span ${every}`, textAlign: every === 1 ? 'center' : 'left', whiteSpace: 'nowrap' }}
           >
             {nameOf(bar)}
           </Typography>

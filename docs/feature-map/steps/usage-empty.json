@@ -12,6 +12,8 @@
   { "do": "wait-for", "role": "heading", "name": "No numbers yet" },
   { "do": "goto", "route": "/statistics/all" },
   { "do": "wait-for", "role": "heading", "name": "All numbers" },
+  { "do": "wait-for", "role": "heading", "name": "No numbers yet" },
+  { "do": "wait-for", "role": "link", "name": "Start a chat" },
   { "do": "click", "role": "link", "name": "Usage", "exact": true },
   { "do": "wait-for", "role": "heading", "name": "No numbers yet" },
   { "do": "aria", "out": "usage/empty.yml" }

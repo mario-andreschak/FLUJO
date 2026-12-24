@@ -1,91 +1,69 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { LinearProgress } from '@mui/material';
-import AllowanceBar, { groupAllowances } from '@/frontend/components/shared/AllowanceBar';
-import { useAllowanceWords } from '@/frontend/components/shared/allowanceWords';
+import { useState } from 'react';
+import { groupAllowances } from '@/frontend/components/shared/AllowanceBar';
+import { usePlanReadings } from '@/frontend/components/shared/planReadings';
 import { QuietButton, Sheet } from '@/frontend/components/ui';
-import { useAllowance } from '@/frontend/contexts/AllowanceContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { isSubscriptionAllowance, modelAllowancePercent, type ModelAllowance } from '@/shared/types/model/allowance';
+import { tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
+import LeftBar from './LeftBar';
 import NumberCard from './NumberCard';
+import PlanLimits from './PlanLimits';
+import { usePlanWords } from './usePlanWords';
 
-const DAY_MS = 86_400_000;
-const PLANS: Partial<Record<string, 'claude' | 'chatgpt' | 'google'>> = { claude: 'claude', codex: 'chatgpt', antigravity: 'google' };
-
-/** The plans the AI models use, kept current while they are on screen. Several AI models can share one. */
+/** The plans the AI models use. Several AI models can share one. */
 export function usePlans() {
-  const { snapshot, loading, failed, now, observe, ensureFresh } = useAllowance();
-  const rows = (snapshot?.models ?? []).filter(row => !row.policyModelIds && isSubscriptionAllowance(row));
-  const ids = JSON.stringify(rows.map(({ modelId }) => modelId));
-  useEffect(() => observe(), [observe]);
-  useEffect(() => {
-    const modelIds = JSON.parse(ids) as string[];
-    if (modelIds.length > 0) void ensureFresh(modelIds);
-  }, [ids, now, ensureFresh]);
-  return { plans: groupAllowances(rows, now), rows, now, isKnown: snapshot !== null || !loading, haveFailed: snapshot === null && failed };
+  const readings = usePlanReadings();
+  return { ...readings, plans: groupAllowances(readings.rows, readings.now) };
 }
 
-export default function PlanCards({ plans, rows, now }: Omit<ReturnType<typeof usePlans>, 'isKnown' | 'haveFailed'>) {
-  const { t, formatDate, formatNumber } = useI18n();
-  const words = useAllowanceWords(plans, now);
+export default function PlanCards({ plans, rows, now, loading }: Pick<ReturnType<typeof usePlans>, 'plans' | 'rows' | 'now' | 'loading'>) {
+  const { t } = useI18n();
+  const words = usePlanWords(plans, now);
   const [openKey, setOpenKey] = useState<string>();
   const [title, setTitle] = useState('');
-
-  const nameOf = (plan: ModelAllowance) => {
-    const kind = PLANS[plan.provider];
-    const number = words.accountNumber(plan);
-    return [kind ? t(`aiModels.line.plan.${kind}`) : plan.provider, ...(number ? [number] : [])].join(' · ');
-  };
-  const fullAgain = (resetAt: string) => {
-    const away = Date.parse(resetAt) - now;
-    if (away < DAY_MS) return t('usage.plan.fullAt', { time: formatDate(resetAt, { timeStyle: 'short' }) });
-    return t('usage.plan.fullOn', {
-      day: formatDate(resetAt, { ...(away < 6 * DAY_MS ? { weekday: 'long' } : { day: 'numeric', month: 'long' }), hour: 'numeric', minute: '2-digit' }),
-    });
-  };
+  const openPlan = plans.find(plan => words.accountKey(plan) === openKey);
+  const canChange = ({ reason, retryAt }: ModelAllowance) => reason !== 'unsupported' && !(retryAt && Date.parse(retryAt) > now);
 
   return (
     <>
       {plans.map((plan) => {
-        const name = nameOf(plan);
+        const name = words.planName(plan);
         const key = words.accountKey(plan);
-        const percent = modelAllowancePercent(plan);
-        const resetAt = plan.windows.find(({ remainingPercent }) => remainingPercent === percent)?.resetAt;
-        const share = percent === null ? '' : formatNumber(percent / 100, { style: 'percent', maximumFractionDigits: 0 });
+        const limit = tightestLimit(plan);
+        const isChecking = !limit && loading && canChange(plan);
+        const action = t(limit || isChecking ? 'usage.plan.limits' : 'usage.plan.why');
+        const lines = limit ? [words.fullAgain(limit), loading ? null : words.outdatedSince(plan)].filter(line => typeof line === 'string') : [];
         return (
           <NumberCard
             key={key}
             title={name}
-            isText={percent === null}
-            value={percent === null ? words.stateOf(plan) : t(percent > 0 ? 'aiModels.state.left' : 'aiModels.state.usedUp', { percent: share })}
+            isText={!limit && !isChecking}
+            value={limit ? words.left(limit.remainingPercent) : isChecking ? t('models.allowance.checking') : words.stateOf(plan)}
             note={(
               <>
-                {percent !== null && resetAt ? <div>{fullAgain(resetAt)}</div> : null}
+                {lines.map(line => <div key={line}>{line}</div>)}
+                {isChecking && <div>{'\u00a0'}</div>}
                 <QuietButton
                   size="small"
                   sx={{ ml: -1.25, minWidth: 0 }}
-                  aria-label={`${name}: ${t(percent === null ? 'usage.plan.why' : 'usage.plan.limits')}`}
+                  aria-label={`${name}: ${action}`}
                   onClick={() => {
                     setTitle(name);
                     setOpenKey(key);
                   }}
                 >
-                  {t(percent === null ? 'usage.plan.why' : 'usage.plan.limits')}
+                  {action}
                 </QuietButton>
               </>
             )}
           >
-            {percent === null ? null : (
-              <LinearProgress variant="determinate" value={percent} aria-hidden="true" sx={{ height: 6, my: 1, bgcolor: 'action.hover' }} />
-            )}
+            {limit || isChecking ? <LeftBar percent={limit?.remainingPercent ?? 0} /> : null}
           </NumberCard>
         );
       })}
-      <Sheet open={openKey !== undefined} title={title} onClose={() => setOpenKey(undefined)}>
-        {openKey !== undefined && (
-          <AllowanceBar modelIds={rows.filter(row => words.accountKey(row) === openKey).map(({ modelId }) => modelId)} startsOpen />
-        )}
+      <Sheet open={openPlan !== undefined} title={title} onClose={() => setOpenKey(undefined)}>
+        {openPlan && <PlanLimits plan={openPlan} models={rows.filter(row => words.accountKey(row) === openKey)} words={words} />}
       </Sheet>
     </>
   );
