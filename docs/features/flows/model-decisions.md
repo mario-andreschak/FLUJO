@@ -57,7 +57,7 @@ The main model does not see the question, the answer or the reason. Nothing is a
 
 Rules and edges read it with a path, such as `check.value` or `check.probability`. Each answer is also listed in `flujo_decisions`, with its probability and reason.
 
-A chat model reports its probability about itself, so it is not a measured value. Try a threshold on your own examples before relying on it, for instance with [Harness Lab comparisons](../harness-lab.md).
+A chat model reports its probability about itself, so it is not a measured value. Try a threshold on your own examples before relying on it, for instance with [comparisons](../improve-agents.md#compare-models-or-flows).
 
 ## When the model gives no usable answer
 

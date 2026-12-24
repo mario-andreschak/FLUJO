@@ -6,17 +6,18 @@ import type { HarnessRuntimeSnapshot } from '@/shared/types/harnessIntegration';
 import { FLOW_INVOCATION_SOURCES, isUnattendedFlowInvocation } from '@/shared/types/execution/invocation';
 
 jest.mock('@/backend/execution/flow/runFlow', () => ({ runFlow: jest.fn(async () => ({ status: 'completed', outputText: 'Result' })) }));
-jest.mock('@/backend/services/harness/targets', () => ({ assertHarnessTargetCurrent: jest.fn(), harnessCandidateFlow: jest.fn(runtime => runtime.flow) }));
+jest.mock('@/backend/services/harness/targets', () => ({ harnessCandidateFlow: jest.fn(runtime => runtime.flow) }));
 jest.mock('@/backend/services/harness/model', () => ({ getHarnessModel: jest.fn() }));
 jest.mock('@/backend/services/enduringAgents/behaviorRevisions', () => ({ hashBehaviorFlow: () => 'candidate' }));
 jest.mock('@/backend/services/enduringAgents/personaCoreApps', () => ({ authorizePersonaCoreAppAccess: jest.fn() }));
 
 const example: HarnessCase = { id: 'task', split: 'train', input: 'Task', required: [], forbidden: [] };
 const runtime: HarnessRuntimeSnapshot = { flow: { id: 'flow', name: 'Flow', nodes: [], edges: [] }, invocation: 'flow', modelFingerprints: {},
-  target: { kind: 'flow', flowId: 'flow', nodeId: 'agent' }, baseRevision: 'revision', contextHash: 'context', maxModelCallsPerProbe: 4 };
-const makeRun = () => ({ runtime, origin: 'manual' } as HarnessRun);
+  target: { kind: 'flow', flowId: 'flow', nodeId: 'agent' }, baseRevision: 'revision'  };
+const makeRun = () => ({ runtime, origin: 'manual', input: {} } as HarnessRun);
 const probe = (run: HarnessRun, task = example) => probeHarnessRuntime(run, { kind: 'probe', key: 'probe', candidateId: 'baseline',
-  system: 'Instructions', user: task.input, example: task }, new AbortController().signal, async () => {}, async () => {});
+  system: 'Instructions', user: task.input, example: task },
+  { signal: new AbortController().signal, quiet: { longestMs: 0 }, beforeCall: async () => {}, afterCall: async () => {} });
 beforeEach(() => jest.clearAllMocks());
 
 it.each(FLOW_INVOCATION_SOURCES)('retains %s invocation semantics independently from ephemeral storage', async source => {

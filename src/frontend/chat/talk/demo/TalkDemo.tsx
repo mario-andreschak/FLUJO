@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { createChatStore, NEW_CHAT } from '../../store';
+import { createDeviceStorage } from '../../store/deviceStorage';
 import { ChatStoreProvider, useChatActions } from '../../store/react';
 import { ChatTalk } from '../ChatTalk';
 import type { TalkTarget } from '../types';
@@ -32,7 +33,7 @@ function OpenedDemo({ name }: { name: DemoName }) {
 /** Made-up chats for looking at the reading column and measuring it. Goes away when the new chat page takes over. */
 export function TalkDemo({ name }: { name: DemoName }) {
   const [server] = useState(() => createDemoServer(name, demoChats[name]()));
-  const [createStore] = useState(() => () => createChatStore(server.api));
+  const [createStore] = useState(() => () => createChatStore(server.api, createDeviceStorage('flujo-talk-demo')));
   return (
     <div className={styles.page}>
       {/* eslint-disable-next-line flujo/ui-text-from-catalogs -- this page is for tests and goes away with them */}

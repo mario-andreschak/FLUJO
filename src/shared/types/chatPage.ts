@@ -7,6 +7,7 @@ import type { HumanTaskView } from '@/utils/shared/humanStep';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, RecoveryRecord } from './execution/events';
+import type { StepSentence } from '../utils/stepLineOf';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
 export type ChatWaitingFor = 'question' | 'form' | 'approval' | 'decision';
@@ -17,6 +18,9 @@ export type ChatRunStatus =
   | 'completed'
   | 'error'
   | 'capped';
+
+/** The last step of a working chat: a sentence of the catalogs, or the words of the program that works. */
+export type ChatActivity = string | StepSentence;
 
 export interface ConversationListItem {
   id: string;
@@ -37,7 +41,7 @@ export interface ConversationListItem {
   waitingFor?: ChatWaitingFor;
   waitingSince?: number;
   waitingText?: string;
-  activity?: string;
+  activity?: ChatActivity;
   finishedAt?: number;
   helpers?: {
     total: number;
@@ -101,6 +105,11 @@ export function chatTimeOf(row: ConversationListItem): number {
   return row.lastUserMessageAt ?? row.updatedAt;
 }
 
+/** Where a chat comes from. Old chats that do not say it were started by the person. */
+export function sourceOf(row: ConversationListItem): NonNullable<ConversationListItem['source']> {
+  return row.source ?? 'chat';
+}
+
 /** The one order of the chat list. The server cuts its pages by it and the page places changed rows by it. */
 export function compareChats(left: ConversationListItem, right: ConversationListItem): number {
   const group = chatGroupOf(left);
@@ -135,7 +144,7 @@ export function isInChatList(row: ConversationListItem, query: ChatListQuery): b
   if (view === 'active' && row.archivedAt !== undefined) return false;
   if (view === 'archived' && row.archivedAt === undefined) return false;
   if (query.state !== undefined && chatStateOf(row) !== query.state) return false;
-  if (query.source !== undefined && row.source !== query.source) return false;
+  if (query.source !== undefined && sourceOf(row) !== query.source) return false;
   if (query.agent !== undefined && row.agentName !== query.agent) return false;
   if (query.ai !== undefined && row.ai !== query.ai) return false;
   if (query.folder !== undefined && row.folder?.path !== query.folder) return false;

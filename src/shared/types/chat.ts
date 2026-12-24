@@ -168,6 +168,13 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   depth?: number;
 
   /**
+   * On a `role: 'tool'` message: the tool did not do its work. Taken from the tool's own error flag or from a call
+   * that failed, was refused or never ran, never from the words of the answer. Display-only: stripped from provider
+   * wire messages.
+   */
+  toolFailed?: true;
+
+  /**
    * MCP Apps (SEP-1865, #97): a `role: 'tool'` result may carry a link to an
    * interactive `ui://` UI resource the originating server wants rendered for
    * this tool call. Present only when the server has MCP Apps opt-in enabled

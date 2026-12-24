@@ -20,6 +20,8 @@ export interface ChangeOrder<Answer extends ChangeAnswer> extends OwnChange {
   whenGone?: Answer;
   /** The change also stays until this is so. */
   isIn?: () => boolean;
+  /** The page made this change, not the person: nobody is told when it does not work. */
+  byItself?: true;
 }
 
 interface Options {
@@ -60,8 +62,9 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
     /** Returns the server's answer, or nothing when it said no. */
     async make<Answer extends ChangeAnswer>(order: ChangeOrder<Answer>): Promise<Answer | undefined> {
       const { about, id, saidIn } = order;
-      const say = (problem?: ChatProblem) =>
-        core.setProblem(about, id, problem && { ...problem, ...(saidIn ? { chats: saidIn } : {}) });
+      const say = (problem?: ChatProblem) => {
+        if (!order.byItself) core.setProblem(about, id, problem && { ...problem, ...(saidIn ? { chats: saidIn } : {}) });
+      };
       say();
       core.addChange(order);
       core.publish();

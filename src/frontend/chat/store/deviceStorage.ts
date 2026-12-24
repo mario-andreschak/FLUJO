@@ -1,6 +1,6 @@
 import { signedInPerson } from '@/frontend/services/sharedItems';
 import { workspaceStorageKey } from '@/frontend/utils/workspaceSelection';
-import type { SendMessage } from '@/shared/types/chatPage';
+import type { ConversationListItem, SendMessage } from '@/shared/types/chatPage';
 import {
   isEmptyDraft,
   type ChatDraft,
@@ -27,6 +27,12 @@ export interface SavedPlace extends ReadingPlace {
   chat: string;
 }
 
+/** The beginning of the chat list as the last visit showed it. */
+export interface SavedList {
+  rows: ConversationListItem[];
+  total: number;
+}
+
 /** What another window of this device changed. A draft without text and files is one that is gone. */
 export type DeviceNews = { draft: ChatDraft } | { sent: string };
 
@@ -43,6 +49,9 @@ export interface DeviceStorage {
   putPlace(chat: string, place: ReadingPlace | undefined): Promise<void>;
   /** The person deleted these chats at that time. What was written for them later stays. */
   forgetChats(chatIds: readonly string[], deletedAt: number): Promise<void>;
+  /** At once, so that the first picture of the page has it. Without this storage there is just no such copy. */
+  readList(): SavedList | undefined;
+  putList(list: SavedList | undefined): void;
   /** Tells what other windows change. Returns what ends it. */
   listen(onNews: (news: DeviceNews) => void): () => void;
 }
@@ -93,7 +102,9 @@ async function nameOfThisPerson(): Promise<string> {
 }
 
 export function createDeviceStorage(named: string | (() => Promise<string>) = nameOfThisPerson): DeviceStorage {
-  let name: string | undefined;
+  const shared = typeof named === 'string' ? named : workspaceStorageKey('flujo-chat-page');
+  const listKey = `${shared}:list`;
+  let name = typeof named === 'string' ? named : undefined;
   let opening: Promise<IDBDatabase> | undefined;
   const listeners = new Set<BroadcastChannel>();
 
@@ -147,6 +158,21 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = na
   };
 
   return {
+    readList() {
+      try {
+        return JSON.parse(window.localStorage.getItem(listKey) ?? 'null') as SavedList | null ?? undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    putList(list) {
+      try {
+        if (!list || (name !== undefined && name !== shared)) window.localStorage.removeItem(listKey);
+        else if (name === shared) window.localStorage.setItem(listKey, JSON.stringify(list));
+      } catch {
+        return;
+      }
+    },
     readAll: () => transact(['drafts', 'unsent', 'places'], 'readonly', async transaction => {
       const [drafts, unsent, places] = await Promise.all([
         resultOf<ChatDraft[]>(transaction.objectStore('drafts').getAll()),

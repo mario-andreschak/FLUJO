@@ -142,6 +142,9 @@ export interface ReadingPlace {
   offset: number;
 }
 
+/** What the person asked for a whole chat and is not done yet. */
+export type ChatDoing = 'stopping' | 'copying';
+
 /** The draft and the setup of the chat that does not exist yet. */
 export const NEW_CHAT = 'new';
 
@@ -163,6 +166,7 @@ export interface ChatPageState {
   rows: ReadonlyMap<string, ConversationListItem>;
   list: ChatList;
   chats: ReadonlyMap<string, ChatContent>;
+  doing: ReadonlyMap<string, ChatDoing>;
   openedChat?: string;
   matters: ReadonlyMap<string, Matter>;
   drafts: ReadonlyMap<string, ChatDraft>;
@@ -187,7 +191,9 @@ export type ProblemAbout =
   | 'marks'
   | 'delete'
   | 'restore'
+  | 'copy'
   | 'stop'
+  | 'helpers'
   | 'setup'
   | 'message'
   | 'go-back'

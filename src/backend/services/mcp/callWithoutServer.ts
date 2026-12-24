@@ -1,14 +1,14 @@
 import type { MCPServerConfig, MCPServiceResponse } from '@/shared/types/mcp';
-import { getHarnessExecution, replayHarnessTool } from '@/backend/services/harness/executionScope';
+import { answerHarnessTool, getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { fleetToolRefusal, isBuiltInFlujoServer, linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
 import { administratorChoice, isShippedBrowser, permissionRefusal } from '@/backend/services/agentPermissions';
 import type { ToolCallSource } from './appsProtocol';
 import { SYSTEM_SCREENSHOT_TOOL, systemScreenshotHandler } from './systemScreenshot';
 
 /**
- * The answer to a tool call that never reaches its server, or null when the call goes on: a harness run replays the
- * recorded output, work a linked machine started may not use this machine's fleet tools (#1894), and an agent uses the
- * browser or sees the screen only when the person allowed it.
+ * The answer to a tool call that never reaches its server, or null when the call goes on: a test gives the recorded
+ * or given answer unless the person lets this tool really run, work a linked machine started may not use this machine's
+ * fleet tools (#1894), and an agent uses the browser or sees the screen only when the person allowed it.
  */
 export async function answerWithoutServer(
   serverName: string,
@@ -20,9 +20,12 @@ export async function answerWithoutServer(
   signal?: AbortSignal,
 ): Promise<MCPServiceResponse | null> {
   if (getHarnessExecution()) {
-    const output = replayHarnessTool(`${serverName}::${toolName}`, args);
-    try { return { success: true, data: JSON.parse(output) }; }
-    catch { return { success: true, data: { content: [{ type: 'text', text: output }] } }; }
+    const output = answerHarnessTool(`${serverName}::${toolName}`, args);
+    if (output !== null) {
+      let recorded: unknown;
+      try { recorded = JSON.parse(output); } catch { /* a plain text answer */ }
+      return { success: true, data: recorded && typeof recorded === 'object' ? recorded : { content: [{ type: 'text', text: output }] } };
+    }
   }
   if (linkedMachineCaller()) {
     const refusal = fleetToolRefusal(toolName, await loadConfig().catch(() => null));

@@ -1,11 +1,11 @@
-import { HarnessInputSchema, harnessCallLimit, type HarnessCandidate, type HarnessInput, type HarnessRun } from '@/shared/types/harness';
-import { acceptHarnessProposal, nextHarnessOperation, promptHash } from '@/backend/services/harness/engine';
+import { HarnessInputSchema, harnessRequestCount, harnessSplitAt, harnessUnprovenShare, type HarnessCandidate, type HarnessInput, type HarnessRun } from '@/shared/types/harness';
+import { acceptHarnessProposal, fitted, nextHarnessOperation, promptHash } from '@/backend/services/harness/engine';
 import { decideHarnessAdoption, harnessFrontier, scoreHarnessOutput, selectHarnessCandidate } from '@/backend/services/harness/evaluation';
-import { harnessModelRoute } from '@/shared/harnessModelPolicy';
+import { harnessModelUsable } from '@/shared/harnessModelPolicy';
 import type { Model } from '@/shared/types/model';
 
 const input: HarnessInput = {
-  name: 'Support', domain: 'support', modelId: 'luna', basePrompt: 'Very long original baseline instructions', rounds: 1, reuseLessons: true,
+  name: 'Support', domain: 'support', modelId: 'luna', basePrompt: 'Very long original baseline instructions', rounds: 1, reuseLessons: true, realTools: [], realReads: true,
   cases: [
     { id: 't1', split: 'train', input: 'First training request', required: ['problem'], forbidden: ['done'] },
     { id: 't2', split: 'train', input: 'Second training request', required: ['action'], forbidden: ['sent'] },
@@ -25,7 +25,7 @@ function candidate(id: string, prompt: string, quality: number, compliance = 1):
 
 function run(): HarnessRun {
   return { schemaVersion: 1, id: 'run', createdAt: 1, updatedAt: 1, status: 'pending', input: structuredClone(input),
-    model: { id: 'luna', name: 'gpt-6-luna', adapter: 'codex-cli', authentication: 'codex-subscription' }, modelFingerprint: 'fixed',
+    model: { id: 'luna', name: 'gpt-6-luna', adapter: 'codex-cli' }, modelFingerprint: 'fixed',
     candidates: [candidate('baseline', input.basePrompt, 0.5)], lessons: [], frontierIds: [], callsStarted: 0, callsCompleted: 0,
     totalTokens: 0, unknownUsageCalls: 0, modelTimeMs: 0 };
 }
@@ -51,7 +51,7 @@ describe('Harness experiment evidence boundary', () => {
     expect(evidence.round).toBe(2);
     expect(evidence.parent.id).toBe('baseline');
     expect(evidence.improvementHistory).toHaveLength(3);
-    expect(evidence.improvementHistory[0]).toMatchObject({ id: 'general:1', trainingChoice: 'baseline', rationale: { text: 'general hypothesis' } });
+    expect(evidence.improvementHistory[0]).toMatchObject({ id: 'general:1', trainingChoice: 'baseline', rationale: 'general hypothesis' });
     expect(next.user).toContain('FAILED_TRAINING_EVIDENCE');
     expect(next.user).not.toContain('HOLDOUT_');
     const winner = { ...candidate('winner', 'Short successful strategy', 1), parentId: 'baseline', round: 2 };
@@ -129,17 +129,50 @@ describe('Harness experiment evidence boundary', () => {
     expect(experiment.candidates).toHaveLength(1);
   });
 
-  it('requires complete held-out evidence and refuses a single held-out regression', () => {
+  it('decides with whatever new examples there are and refuses a single one that got worse', () => {
     const baseline = candidate('baseline', 'Long baseline', 0.5), selected = candidate('selected', 'Short', 1);
-    expect(decideHarnessAdoption(baseline, selected).eligible).toBe(false);
+    expect(decideHarnessAdoption(baseline, selected)).toEqual({ eligible: true, reasons: ['better'], checked: 0 });
     for (const c of [baseline, selected]) {
       for (const example of input.cases.filter(item => item.split === 'holdout')) {
         c.probes.push({ ...c.probes[0], caseId: example.id, split: 'holdout', quality: 1 });
       }
     }
-    expect(decideHarnessAdoption(baseline, selected).eligible).toBe(true);
+    expect(decideHarnessAdoption(baseline, selected)).toEqual({ eligible: true, reasons: ['better'], checked: 2 });
     selected.probes.at(-1)!.quality = 0.5;
-    expect(decideHarnessAdoption(baseline, selected).eligible).toBe(false);
+    expect(decideHarnessAdoption(baseline, selected)).toMatchObject({ eligible: false, reasons: ['worse-on-new'] });
+    selected.probes.pop();
+    expect(decideHarnessAdoption(baseline, selected)).toMatchObject({ eligible: false, reasons: ['worse-on-new'] });
+  });
+
+  it('says how little a few examples prove', () => {
+    expect([1, 2, 10, 100].map(harnessUnprovenShare)).toEqual([95, 78, 26, 3]);
+    expect([0, 1, 2, 3].map(harnessSplitAt)).toEqual(['train', 'holdout', 'train', 'holdout']);
+  });
+
+  it('stops after the training when nothing was better, without trying the examples kept back', () => {
+    const experiment = run();
+    for (const scope of ['general', 'domain', 'composed'] as const) {
+      experiment.candidates.push({ ...candidate(scope, 'Different and longer than the original baseline', 0), scope });
+    }
+    expect(nextHarnessOperation(experiment)).toBeUndefined();
+    expect(experiment).toMatchObject({ status: 'completed', decision: { eligible: false, reasons: ['present-is-best'] } });
+  });
+
+  it.each([200_000, 1_000_000])('fits any amount of evidence into an AI that reads %s tokens and keeps all instructions', contextWindow => {
+    const experiment = run();
+    experiment.model.contextWindow = contextWindow;
+    experiment.input.cases = Array.from({ length: 400 }, (_, index) => ({ ...input.cases[0], id: `case ${index}`, input: `${index} ${'x'.repeat(20_000)}` }));
+    const long = 'Instruction. '.repeat(5_000);
+    experiment.candidates = [candidate('baseline', long, 0.5)];
+    experiment.candidates[0].probes = experiment.input.cases.map((item, index) => ({ ...experiment.candidates[0]?.probes[0], caseId: item.id, split: 'train', promptHash: '',
+      output: 'y'.repeat(50_000), quality: index === 399 ? 0 : 1, compliance: 1, missing: [], violations: [], durationMs: 1, tokens: 1 }));
+    const operation = nextHarnessOperation(experiment)!;
+    expect(operation.user.length).toBeLessThan(contextWindow * 1.5);
+    const evidence = JSON.parse(operation.user);
+    expect(evidence.parent.prompt).toBe(long);
+    expect(evidence.parent.probes[0].caseId).toBe('case 399');
+    expect(evidence.parent.probes.length + evidence.parent.omittedProbes).toBe(400);
+    expect(fitted(experiment, () => 'small')).toBe('"small"');
   });
 
   it('scores explicit text checks without calling a model judge', () => {
@@ -150,27 +183,23 @@ describe('Harness experiment evidence boundary', () => {
     expect(scoreHarnessOutput(counted, 'Final count: **4,182**; total 1\u202f234\u202f567.')).toMatchObject({ quality: 1, compliance: 1 });
     expect(scoreHarnessOutput(counted, "Indexed 98'311 documents, count 4182, total 1,234,567")).toMatchObject({ quality: 1, compliance: 0, violations: ['98311'] });
     expect(scoreHarnessOutput(counted, 'Steps 41, 82 and 1234.567')).toMatchObject({ missing: ['4182', '1234567'] });
-    expect(harnessCallLimit(input)).toBe(16);
+    expect(harnessRequestCount(input)).toBe(16);
   });
 });
 
-describe('Harness model routing policy', () => {
-  const base: Model = { id: 'm', name: 'gpt-6-luna', ApiKey: '', provider: 'codex', adapter: 'codex-cli' };
-  it.each(['gpt-6-luna', 'gpt-6-sol', 'gpt-5.6-terra'])('allows %s only through keyless Codex', name => {
-    expect(harnessModelRoute({ ...base, name })).toBe('codex-subscription');
-    expect(harnessModelRoute({ ...base, name, ApiKey: 'api-key' })).toBeNull();
-    expect(harnessModelRoute({ ...base, name, baseUrl: 'https://proxy.example' })).toBeNull();
+describe('which AIs can take part in a test', () => {
+  const base: Model = { id: 'm', name: 'gpt-6-luna', ApiKey: 'key', provider: 'openai', adapter: 'openai' };
+  it.each([
+    [{ name: 'claude-opus' }, true], [{ name: 'gemini-4-argon', provider: 'openrouter' as const }, true], [{ adapter: 'codex-cli' as const, ApiKey: '' }, true],
+    [{ outputModalities: ['image' as const] }, false], [{ adapter: 'antigravity-cli' as const }, false],
+  ])('%j: %s', (extra, usable) => {
+    expect(harnessModelUsable({ ...base, ...extra } as Model, [])).toBe(usable);
   });
-  it.each(['gpt-6-astra', 'claude-sonnet', 'claude-opus', 'gemini-4-argon'])('blocks %s', name => {
-    expect(harnessModelRoute({ ...base, name })).toBeNull();
-    expect(harnessModelRoute({ ...base, name: `vendor/${name}:free`, provider: 'openrouter', adapter: 'openai' })).toBeNull();
-  });
-  it('blocks opaque routing and paid Sol/Terra while accepting explicit approved OpenRouter models', () => {
-    const router: Model = { ...base, provider: 'openrouter', adapter: 'openai', ApiKey: 'key', baseUrl: 'https://openrouter.ai/api/v1' };
-    for (const name of ['openrouter/free', 'openrouter/auto', 'openai/gpt-6-sol', 'openai/gpt-5.6-terra']) expect(harnessModelRoute({ ...router, name })).toBeNull();
-    expect(harnessModelRoute({ ...router, name: 'deepseek/deepseek-chat' })).toBe('openrouter');
-    expect(harnessModelRoute({ ...router, name: 'deepseek/deepseek-chat:free' })).toBe('openrouter');
-    expect(harnessModelRoute({ ...router, name: 'deepseek/deepseek-chat', baseUrl: 'https://other.example/api/v1' })).toBeNull();
-    expect(harnessModelRoute({ ...router, name: 'deepseek/deepseek-chat', adapter: 'openrouter-agent' })).toBeNull();
+  it('takes a choice between several AIs when each of them can take part', () => {
+    const models: Model[] = [base, { ...base, id: 'pictures', outputModalities: ['image'] }];
+    const choice = (...modelIds: string[]) => ({ ...base, id: 'choice', fallbackPolicy: { modelIds } }) as Model;
+    expect(harnessModelUsable(choice('m'), models)).toBe(true);
+    expect(harnessModelUsable(choice('m', 'pictures'), models)).toBe(false);
+    expect(harnessModelUsable(choice('m', 'gone'), models)).toBe(false);
   });
 });
