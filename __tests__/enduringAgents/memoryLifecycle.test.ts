@@ -334,9 +334,10 @@ describe('memory candidate lifecycle', () => {
         const open = jest.spyOn(fs, 'open');
         try {
           await sweepMemoryCandidates();
+          await sweepMemoryCandidates(Date.now() + 23 * 60 * 60 * 1000);
           expect(read).not.toHaveBeenCalled();
           expect(open).not.toHaveBeenCalled();
-          await sweepMemoryCandidates(Date.now() + 2 * 60 * 60 * 1000);
+          await sweepMemoryCandidates(Date.now() + 25 * 60 * 60 * 1000);
           expect(read.mock.calls.map(([file]) => String(file)).filter(file => file.includes(personaId))).toEqual([]);
           expect(open).not.toHaveBeenCalled();
         } finally {
@@ -347,7 +348,7 @@ describe('memory candidate lifecycle', () => {
       });
     });
 
-    it('leaves a working Persona alone and catches up once it is done', async () => {
+    it('expires the notes of a Persona that works as well', async () => {
       await inFreshWorkspace(async (personaId) => {
         const otherId = await secondPersona();
         const busyNote = await storeMemoryCandidate(userCandidate(personaId));
@@ -362,21 +363,10 @@ describe('memory candidate lifecycle', () => {
         const claim = (await claimNextPersonaActivity({ personaId, ttlMs: 60_000 }))!;
         const later = otherNote.expiresAt! + 1;
 
-        expect((await sweepMemoryCandidates(later)).expired).toBe(1);
-        expect((await getPersonaMemory(personaId, busyNote.id)).status).toBe('candidate');
-        expect((await getPersonaMemory(otherId, otherNote.id)).status).toBe('forgotten');
-
-        await completePersonaActivity({
-          workspaceId: claim.lease.workspaceId,
-          personaId,
-          activityId: claim.activity.id,
-          leaseId: claim.lease.id,
-          holderId: claim.lease.holderId,
-          fencingToken: claim.lease.fencingToken,
-          status: 'completed',
-        });
-        expect((await sweepMemoryCandidates(later)).expired).toBe(1);
+        expect((await sweepMemoryCandidates(later)).expired).toBe(2);
         expect((await getPersonaMemory(personaId, busyNote.id)).status).toBe('forgotten');
+        expect((await getPersonaMemory(otherId, otherNote.id)).status).toBe('forgotten');
+        expect(claim.activity.personaId).toBe(personaId);
       });
     });
 
@@ -473,7 +463,7 @@ describe('memory candidate lifecycle', () => {
         let now = Date.now();
         for (const damaged of ['{', 'null', '{"version":1,"personas":{"x":null}}', `{"version":1,"personas":{"${personaId}":null}}`]) {
           await fs.writeFile(path.join(getWorkspaceDbDir(), 'persona-memory-upkeep.json'), damaged);
-          await expect(sweepMemoryCandidates(now += 2 * 60 * 60 * 1000)).resolves.toMatchObject({ expired: 0 });
+          await expect(sweepMemoryCandidates(now += 25 * 60 * 60 * 1000)).resolves.toMatchObject({ expired: 0 });
         }
         expect((await sweepMemoryCandidates(candidate.expiresAt!)).expired).toBe(1);
       });

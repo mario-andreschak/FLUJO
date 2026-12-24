@@ -84,6 +84,14 @@ it('lists what was deleted, restores one thing and deletes another for good', as
   expect(mockFetch).toHaveBeenCalledWith('/api/trash/two', { method: 'DELETE' });
 });
 
+it('lists several kinds together, the last deleted first, and names a draft without a name', async () => {
+  mockFetch.mockImplementation(async (url: string) => answer(url.includes('draft') ? [{ ...item(''), id: 'draft', deletedAt: 5 }] : [item('Ada')]));
+  render(<RecentlyDeletedMenu kind={['persona', 'persona-draft']} onRestored={jest.fn()} />);
+  await openList();
+  const [draft, ada] = [await screen.findByText(/personas\.create\.untitledDraft/), screen.getByText(/Ada/)];
+  expect(draft.compareDocumentPosition(ada)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
 it('says when the list could not be loaded instead of calling it empty', async () => {
   mockFetch.mockResolvedValue(answer({}, false));
   render(<RecentlyDeletedMenu kind="ticket" onRestored={jest.fn()} />);

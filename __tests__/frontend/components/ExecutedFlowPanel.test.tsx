@@ -128,3 +128,12 @@ it('never shows the agent of the chat that was open before', async () => {
   expect(screen.queryByText('first')).not.toBeInTheDocument();
   expect(screen.getByText('second')).toBeInTheDocument();
 });
+
+it('stands without a title and a way to hide it in a panel that has its own', async () => {
+  ofChat.mockResolvedValue(agent('quickchat-chat-1', 'answer'));
+  const { rerender } = render(panel());
+  await screen.findByText('answer');
+  const { length } = screen.getAllByRole('button');
+  rerender(panel({ onClose: undefined }));
+  expect(screen.queryAllByRole('button')).toHaveLength(length - 1);
+});

@@ -119,6 +119,13 @@ it('opens a broken or silent connection again with longer pauses, and reads for 
   expect(read).not.toHaveBeenCalled();
 });
 
+it('reads what has no topic until it worked once, also while the connection is silent', async () => {
+  const read = jest.fn().mockResolvedValue(true).mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+  render(<Piece topics={[]} read={read} />);
+  await passTime(30 * 60_000);
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
 it('tries a failed read again with longer pauses, but not while nobody sees the window', async () => {
   const read = jest.fn(async () => { throw new Error('not now'); });
   render(<Piece topics={['chats']} read={read} />);

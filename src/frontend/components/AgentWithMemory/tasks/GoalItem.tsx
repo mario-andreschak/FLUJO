@@ -8,6 +8,7 @@ import { useReachedAt } from '@/frontend/hooks/timing';
 import type { PersonaGoalState, PersonaTaskSummary, PersonaWorkItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 import { GOAL_STATUS, interruptedWork } from '../agentStatus';
+import EarlierVersions from '../EarlierVersions';
 import RecordLinks from '../RecordLinks';
 import SavedChoice from '../SavedChoice';
 import SavedField from '../SavedField';
@@ -132,6 +133,7 @@ export default function GoalItem({ item, task }: { item: PersonaWorkItem; task?:
         <RecordLinks links={summary?.recordLinks} />
       </Box>
       {ended ? null : <Fold title={t('agentPage.goal.limits')}><GoalLimits item={item} goal={goal} /></Fold>}
+      <EarlierVersions taskId={item.id} updatedAt={item.updatedAt} />
     </Stack>
   );
 }

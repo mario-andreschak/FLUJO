@@ -9,6 +9,7 @@ import { dayInputValue } from '@/frontend/utils/dayInput';
 import { PERSONA_PRIORITIES, type PersonaWorkItem } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 import { goalOf, taskStatus } from '../agentStatus';
+import EarlierVersions from '../EarlierVersions';
 import RecordLinks from '../RecordLinks';
 import SavedChoice from '../SavedChoice';
 import SavedField from '../SavedField';
@@ -106,6 +107,7 @@ function TaskFields({ item }: { item: PersonaWorkItem }) {
         save={(priority) => save(item.id, { priority })}
       />
       <WaitsFor item={item} />
+      <EarlierVersions taskId={item.id} updatedAt={item.updatedAt} />
     </Stack>
   );
 }

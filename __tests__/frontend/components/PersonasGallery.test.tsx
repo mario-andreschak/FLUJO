@@ -30,7 +30,7 @@ it('refreshes externally changed statuses without dropping cards from already lo
   loadPageMock.mockResolvedValueOnce({ items: cards(0, 24), nextCursor: 'page_2', hasMore: true });
   loadPageMock.mockResolvedValueOnce({ items: cards(24, 48), nextCursor: null, hasMore: false });
   loadPageMock.mockResolvedValueOnce({ items: cards(0, 48, ' working'), nextCursor: null, hasMore: false });
-  render(<PersonasGallery busy={false} onCreate={() => {}} onTalk={async () => {}} />);
+  render(<PersonasGallery busy={false} onCreate={() => {}} onTalk={async () => {}} onRestored={() => {}} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
   expect(await screen.findByText('Persona 47')).toBeInTheDocument();
   await changePersonas();
@@ -43,7 +43,7 @@ it('lets a slow background refresh finish instead of aborting it on another chan
   let finish!: (value: unknown) => void;
   loadPageMock.mockResolvedValueOnce({ items: cards(0, 1), nextCursor: null, hasMore: false });
   loadPageMock.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
-  render(<PersonasGallery busy={false} onCreate={() => {}} onTalk={async () => {}} />);
+  render(<PersonasGallery busy={false} onCreate={() => {}} onTalk={async () => {}} onRestored={() => {}} />);
   expect(await screen.findByText('Persona 0')).toBeInTheDocument();
   await changePersonas();
   await waitFor(() => expect(loadPageMock).toHaveBeenCalledTimes(2));
