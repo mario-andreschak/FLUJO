@@ -7,6 +7,9 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 
 const AT_FIRST = 5;
 
+/** Room for a list that is still being read, so what stands below it does not jump away under the pointer. */
+export const roomFor = (count: number): string => `${Math.min(count, AT_FIRST) * 4.5}rem`;
+
 export interface AbilityItem {
   id: string;
   name: string;

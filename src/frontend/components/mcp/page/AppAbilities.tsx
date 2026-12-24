@@ -6,7 +6,7 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { mcpAppsEnabled, mcpSkillsEnabled } from '@/shared/utils/mcpClientFeatures';
-import AbilityList from './AbilityList';
+import AbilityList, { roomFor } from './AbilityList';
 import AppFile from './AppFile';
 import { isInTrouble, type AppConfig, type AppState } from './appFacts';
 import AppPrompt from './AppPrompt';
@@ -50,7 +50,7 @@ export default function AppAbilities({ app, state, status, tool, onTool }: {
         <QuietButton sx={{ alignSelf: 'flex-start' }} onClick={() => setIsWanted(true)}>{t('apps.abilities.show')}</QuietButton>
       )}
       {isOff && <Typography color="textSecondary">{t('apps.abilities.off')}</Typography>}
-      {isAsked && !value && <Typography role="status" color="textSecondary">{t('common.loading')}</Typography>}
+      {isAsked && !value && <Typography role="status" color="textSecondary" sx={{ minHeight: roomFor(status?.toolCount ?? 0) }}>{t('common.loading')}</Typography>}
       {value?.failed && (
         <div role="alert">
           <Typography color="textSecondary">{t('apps.abilities.failed')}</Typography>
