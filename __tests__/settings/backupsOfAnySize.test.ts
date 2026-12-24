@@ -310,9 +310,11 @@ describe('backups of any size', () => {
     await fs.writeFile(record, JSON.stringify({ ...JSON.parse(await fs.readFile(record, 'utf8')), state: 'failed' }));
     const read = fs.readFile.bind(fs) as (...args: unknown[]) => Promise<string>;
     let reads = 0;
+    let goOn = () => {};
+    const bothRead = new Promise<void>(resolve => { goOn = resolve; });
     jest.spyOn(fs, 'readFile').mockImplementation((async (...args: unknown[]) => {
       const text = await read(...args);
-      if (args[0] === record) { reads++; await waitUntil(() => reads >= 2); }
+      if (args[0] === record) { if (++reads === 2) goOn(); await bothRead; }
       return text;
     }) as never);
     const starting = jest.spyOn(host.__flujoBackupWork!, 'set');

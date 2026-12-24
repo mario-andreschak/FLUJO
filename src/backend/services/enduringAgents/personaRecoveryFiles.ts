@@ -1,5 +1,6 @@
 import { constants, createReadStream, promises as fs, type Stats } from 'node:fs';
 import path from 'node:path';
+import { copyChangingFile } from '@/utils/copyChangingFile';
 import { canonicalRealpath } from '@/utils/realpath';
 import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { PersonaRecoveryChangedError, PersonaRecoveryError } from './personaRecoveryError';
@@ -128,7 +129,7 @@ export class PersonaRecoveryFileReader {
     for (const [index, target] of [...this.given.keys()].entries()) {
       if (this.growing.has(target) || since.get(target) === stampOf(this.files.get(target)!)) continue;
       const copy = path.join(folder, String(index));
-      await fs.copyFile(target, copy, constants.COPYFILE_FICLONE).catch(error => {
+      await copyChangingFile(target, copy).catch(error => {
         throw isNotThere(error) ? new PersonaRecoveryChangedError('Recovery file disappeared during capture.') : error;
       });
       this.given.set(target, copy);
