@@ -1,5 +1,6 @@
 [
-  { "do": "click", "role": "link", "name": "Open desk" },
+  { "do": "click", "role": "link", "name": "Mia" },
+  { "do": "click", "role": "link", "name": "Open", "exact": true },
   { "do": "wait-for", "role": "tab", "name": "Tasks", "timeout": 120000 },
   { "do": "click", "role": "tab", "name": "Tasks" },
   { "do": "click", "role": "button", "name": "New task" },

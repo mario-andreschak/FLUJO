@@ -49,5 +49,5 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - The page refreshes itself every 10 seconds (every 3 seconds while a run is going), so wait for text instead of taking a snapshot straight away.
 - Clicks match accessible names loosely and take the first match, so with several cards "Run now", "Edit" and "Delete" hit the first card. Filter with "Search automations…" first, or keep one trigger per test.
 - With no flows, the "What should it run?" tab shows "No agents available. Create an agent first." instead of the "Select an agent" button.
-- "A Persona" as the target needs a Persona, and Personas live under the Experimental menu.
+- "A Persona" as the target needs an agent with memory (see [Agents with memory](personas.md)).
 - "3 · Start restrictions" is folded away for a new trigger: "Show advanced options" next to the tabs brings the tab and section back, and FLUJO remembers that choice. A trigger that already uses a restriction, an "Already running" choice other than waiting in order, or an exclusive or emergency start always shows it.

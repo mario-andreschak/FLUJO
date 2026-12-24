@@ -11,8 +11,8 @@ explains how to launch a throwaway FLUJO and drive these steps.
   data folder. Never drive the everyday FLUJO on port 4200.
 - `node scripts/flujo-drive.mjs doctor` must pass before you trust a result.
 - A fresh instance has the built-in agent "FLUJO" and four built-in Connected
-  Apps (bash, browser, filesystem, flujo), but no AI model, chats, triggers,
-  Roles or Personas. Each entry's Preconditions line says what it needs first.
+  Apps (bash, browser, filesystem, flujo), but no AI model, chats, triggers
+  or agents with memory. Each entry's Preconditions line says what it needs first.
 - Run `node scripts/flujo-drive.mjs warm` once after `launch`, so dev mode has
   compiled every page before you time anything.
 - Below 1200 px wide the top navigation sits behind "Open navigation menu", and
@@ -74,7 +74,7 @@ fails when an entry has no bullet the sweep can run.
 `npm run journey:first-use` walks the path a new user takes, in one browser
 session on a throwaway instance: Home → connect an AI by hand → test it (with
 its tool round-trip) → inspect the built-in `filesystem` app and test one tool →
-build an agent in the simple builder and try it → run it with tool approval on
+build an agent on its page and try it → run it with tool approval on
 and approve the call → open the executed steps → call the agent through `/v1`
 → expose the app and call it through the MCP proxy from an outside MCP client.
 It starts a free local stub model (`scripts/first-journey/stub-model.mjs`), so
@@ -110,9 +110,9 @@ the production build and removes it afterwards. Evidence lands in
 ## Human step journey
 
 `npm run journey:human-step` checks a step that waits for a person (#1095) the
-way a user meets it, with the same free local stand-in model: add a Human step in
-the Simple view and on the Expert canvas, run Draft → Review and edit → Send in the
-chat and answer the card, then answer a Fill-in step at phone width with wrong
+way a user meets it, with the same free local stand-in model: add a step that
+asks a person in the list and a way after its no on the map, run Draft →
+Review and edit → Send in the chat and answer the card, then answer a Fill-in step at phone width with wrong
 answers first and open the conversation again. Like the first-use journey it
 drives a `launch` instance while one runs, or else starts its own FLUJO from the
 production build and removes it afterwards. Evidence lands in
@@ -124,7 +124,7 @@ production build and removes it afterwards. Evidence lands in
 the entries name, on throwaway FLUJOs from the production build, in the order
 of the feature list. A bullet marked `(needs …)` gets its precondition from
 `scripts/feature-steps/setups.mjs` first (the local stand-in model, a launch
-setting such as `NODE_EXTRA_CA_CERTS`, saved agents, a Persona, a package
+setting such as `NODE_EXTRA_CA_CERTS`, saved agents, one with memory, a package
 from a local stand-in registry); the run fails when a step file needs
 something no setup provides. Each check saves a screenshot and an ARIA
 snapshot, plus `report.json`, under `feature-steps/` in the evidence folder.
@@ -133,8 +133,8 @@ snapshot, plus `report.json`, under `feature-steps/` in the evidence folder.
 browser checks of `scripts/check-multi-user.mjs` on one fresh FLUJO, then a
 team in two browsers at once on another (sign-in turned on in Settings, a
 person added, a team with a team workspace and an agent, both editing it,
-"Someone else saved first", "Who changed what", copying into the team,
-removing a member, sign-in turned off again). Evidence goes to `multi-user/`.
+what both change is put together, "Versions" says who changed what, copying into
+the team, removing a member, sign-in turned off again). Evidence goes to `multi-user/`.
 
 The `First-use journey` job of `verify-full.yml` runs both on the production
 build; `scripts/workflow-contract.mjs` refuses removing, skipping or
@@ -182,15 +182,15 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Home](home.md): the three first steps (connect an AI, create an agent, talk to it).
 - [AI models](ai-setup.md): connect and manage the AI models every agent uses.
 - [Connected Apps](connected-apps.md): connect apps (MCP tool servers) that give agents extra abilities.
-- [Agents](agents.md): the agent (flow) list and the visual builder.
+- [Agents](agents.md): the list of all agents, making a new one, and the page of one agent.
 - [Chats](talk.md): chat with a saved agent, or Quick Chat straight with a model.
 - [Fleet](fleet.md): every FLUJO you can reach on one map: link machines, start cloud FLUJOs, watch swarms.
 - [Automations](automations.md): triggers that run agents on their own (also at `/executions`).
 - [Waves](waves.md): a read-only picture of what automations will run and how they connect.
 - [Meetings](meetings.md): several agents discussing a question in rounds.
-- [Personas](personas.md): long-lived AI teammates built from a Role.
-- [Roles](roles.md): reusable job descriptions that Personas start from.
-- [Packages](packages.md): build, install and share bundles of agents, models and servers.
+- [Agents with memory](personas.md): agents that stay, remember and work on their own tasks.
+- [Templates for agents](roles.md): written descriptions an agent starts from.
+- [Packages](packages.md): install agents other people made, and share your own.
 - [Chain Chat](chain-chat.md): a read-only map of a conversation and the chats its sub-agents started.
 - [Statistics](statistics.md): how agents have been behaving: runs, success, tokens and time.
 - [World](world.md): a full-screen, playful front door with an animated companion.

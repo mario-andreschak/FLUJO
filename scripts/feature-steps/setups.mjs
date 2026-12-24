@@ -172,23 +172,6 @@ const appNames = async (baseUrl) => {
   return (Array.isArray(servers) ? servers : servers?.servers ?? []).map((server) => server.name);
 };
 
-const POLITE = 'Always say please.';
-/** An AI for tests of agents: it calls the agent's tool, is polite when told to, and writes, judges and learns when asked to. */
-function improvingPlan({ messages = [], tools = [] }) {
-  const system = messages.filter((message) => message.role === 'system').map((message) => message.content).join('\n');
-  const answer = (content) => ({ role: 'assistant', content });
-  if (system.startsWith('You improve')) return answer(JSON.stringify({ prompt: POLITE, rationale: 'The answers were not polite.' }));
-  if (system.startsWith('Extract one')) return answer('{"lesson":"Ask for polite words."}');
-  if (system.startsWith('You are a fixed')) {
-    const polite = JSON.stringify(messages.at(-1)).includes('please.');
-    return answer(JSON.stringify({ quality: polite ? 4 : 1, compliant: true, explanation: polite ? 'Polite and complete.' : 'Not polite.' }));
-  }
-  const result = messages.filter((message) => message.role === 'tool').at(-1)?.content;
-  const hello = tools.find((tool) => tool.function.name.endsWith('hello'))?.function.name;
-  if (hello && !result) return { ...answer(null), tool_calls: [{ id: 'call_hello', type: 'function', function: { name: hello, arguments: '{"name":"Ana"}' } }] };
-  return answer(`${system.includes(POLITE) ? 'Here you are, please.' : 'Here.'} ${result ?? ''}`);
-}
-
 export const SETUPS = {
   'improve-agents-journey.json': {
     provides: 'an AI stand-in that can improve instructions, a local app "greeter" and an agent "Shop helper" with three answered chats that used it',
@@ -288,16 +271,29 @@ export const SETUPS = {
       return { cleanup: () => api(baseUrl, '/api/flow/live-output-helper', undefined, 'DELETE') };
     },
   },
+  'personas-create.json': {
+    provides: 'the stand-in model',
+    async before({ baseUrl, stub }) {
+      await connectStubModel({ baseUrl, stub });
+      return {};
+    },
+    async after({ baseUrl }) {
+      const { personas } = await api(baseUrl, '/v1/personas');
+      const bea = personas.find(({ name }) => name === 'Bea');
+      expect(bea?.mission === 'Keeps the garden notes.', `"Bea" should keep the garden notes, but there is ${JSON.stringify(bea)}`);
+      await deletePersona(baseUrl, bea.id);
+    },
+  },
   'personas-memory-bring-back.json': {
-    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    provides: 'the stand-in model and an agent with memory "Mia" made from the template "Reader"',
     before: withMia,
   },
   'personas-task-bring-back.json': {
-    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    provides: 'the stand-in model and an agent with memory "Mia" made from the template "Reader"',
     before: withMia,
   },
   'personas-version-bring-back.json': {
-    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    provides: 'the stand-in model and an agent with memory "Mia" made from the template "Reader"',
     before: withMia,
     async after({ baseUrl, prepared }) {
       const { persona } = await api(baseUrl, `/v1/personas/${prepared.personaId}`);
@@ -305,7 +301,7 @@ export const SETUPS = {
     },
   },
   'personas-delete-bring-back.json': {
-    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    provides: 'the stand-in model and an agent with memory "Mia" made from the template "Reader"',
     before: withMia,
     async after({ baseUrl, prepared }) {
       const { persona } = await api(baseUrl, `/v1/personas/${prepared.personaId}`);
@@ -314,7 +310,7 @@ export const SETUPS = {
   },
   'agents-delete-in-use.json': {
     provides: 'the stand-in model, an agent "Research", an agent "Coordinator" that asks "Research", '
-      + 'a switched-on automation "Morning research" that runs it, and a Persona "Jim" made from a Role "Researcher"',
+      + 'a switched-on automation "Morning research" that runs it, and an agent with memory "Jim" made from the template "Researcher"',
     async before({ baseUrl, stub }) {
       await connectStubModel({ baseUrl, stub });
       await api(baseUrl, '/api/flow', aiAgent('research', 'Research'));
