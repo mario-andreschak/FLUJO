@@ -130,6 +130,9 @@ function keepForGoingOn(state: SharedState): void {
   state.pendingInputs ??= [];
   if (recovery.currentCheckpoint?.answered && last?.role === 'assistant' && !last.tool_calls?.length) {
     state.debugPendingAction = { action: FINAL_RESPONSE_ACTION, nodeId: state.currentNodeId, phase: 'after-model' };
+    state.wasClosed = undefined;
+  } else {
+    recovery.currentCheckpoint = recovery.lastSafeCheckpoint;
   }
   const waits = new Set([...state.pendingInputs.map(({ toolCallId }) => toolCallId), ...Object.keys(state.helperCalls ?? {})]);
   const began = new Map(recovery.startedTools?.map((tool) => [tool.toolCallId, tool.startedAt ?? recovery.updatedAt]));
@@ -138,7 +141,6 @@ function keepForGoingOn(state: SharedState): void {
     if (startedAt !== undefined && !waits.has(call.id)) askWhetherItHappened(state, call, startedAt);
   }
   recovery.startedTools = undefined;
-  recovery.currentCheckpoint = recovery.lastSafeCheckpoint;
 }
 
 /** Each helper it waited for goes on with it, from where that one stopped. What a helper asks is asked here too. */
@@ -187,6 +189,7 @@ async function holdForPerson(storageKey: StorageKey, state: SharedState): Promis
 export function tellAboutRestart(state: SharedState): boolean {
   if (!state.wasClosed) return false;
   state.wasClosed = undefined;
+  if (state.messages.at(-1)?.flujoNotice === 'restarted') return false;
   pushStepNotice(state, 'restarted', GO_ON_TEXT);
   return true;
 }
