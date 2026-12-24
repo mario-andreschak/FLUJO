@@ -18,6 +18,7 @@ const SERVER_BLOCKED_MS = 1_000;
 const QUIET_MS = 1_000;
 const PATIENCE_MS = 60_000;
 const MESSAGES_TO_PASS = 2_000;
+const SCROLL_MS = 5 * 60_000;
 
 const USAGE = `Usage: node scripts/lots-of-data-acceptance.mjs [--size little|much|huge] [--seed N] [--only /route,/route] [--out DIR]
 
@@ -127,10 +128,12 @@ async function measurePage(session, screenshot) {
   }
 }
 
-/** The part of the page that scrolls the messages: the largest one that can scroll. Runs in the page. */
+/** The part of the page that scrolls the messages: the largest one that can scroll. It is looked for once: that takes long in a long chat. Runs in the page. */
 const scrollMessages = (to) => {
-  const scrollers = [...document.querySelectorAll('main *')].filter((element) => /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 10);
-  const largest = scrollers.sort((left, right) => right.clientWidth * right.clientHeight - left.clientWidth * left.clientHeight)[0];
+  const find = () => [...document.querySelectorAll('main *')].filter((element) => /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 10)
+    .sort((left, right) => right.clientWidth * right.clientHeight - left.clientWidth * left.clientHeight)[0];
+  const largest = window.__scroller?.isConnected ? window.__scroller : find();
+  window.__scroller = largest;
   if (!largest) return undefined;
   if (to !== undefined) largest.scrollTop = to;
   const box = largest.getBoundingClientRect();
@@ -179,14 +182,16 @@ const passedMessages = (selector) => {
   return { count: messages.size, longestGapMs, lostPlace };
 };
 
+const chatBeginsWith = ([selector, words]) => document.querySelector(selector)?.textContent.includes(words) ?? false;
 const showsWords = (words) => document.querySelector('main')?.innerText.includes(words) ?? false;
 
 /** What somebody does in a chat, on the page at `route`. Each step runs in a fresh session. */
 function chatSteps(route, seeded, baseUrl) {
   const longest = `${route}?conversation=${seeded.chats.longest}`;
   let opened;
+  const atFirstMessage = (page) => page.evaluate(chatBeginsWith, [MESSAGES, seeded.words.first]);
   const showEarlier = async (page) => {
-    const earlier = page.getByRole('button', { name: /earlier messages|load full history/i }).first();
+    const earlier = page.locator('main button', { hasText: /earlier messages|load full history/i }).first();
     const more = await earlier.isVisible();
     if (more) await earlier.click({ timeout: 5_000 }).catch(() => undefined);
     return more;
@@ -202,7 +207,7 @@ function chatSteps(route, seeded, baseUrl) {
       await untilQuiet(page);
       const asked = Date.now();
       while (Date.now() - asked < PATIENCE_MS) {
-        if (await page.evaluate(showsWords, seeded.words.first)) return { reached: true, waitMs: Date.now() - asked };
+        if (await atFirstMessage(page)) return { reached: true, waitMs: Date.now() - asked };
         await page.evaluate(scrollMessages, 0);
         await showEarlier(page);
         await page.waitForTimeout(50);
@@ -215,10 +220,11 @@ function chatSteps(route, seeded, baseUrl) {
       await page.mouse.move(x, y);
       await page.evaluate(watchMessagesPass);
       let seen = { count: 0 };
-      let newestAt = Date.now();
+      const started = Date.now();
+      let newestAt = started;
       let waitMs = 0;
       let atStart = false;
-      while (seen.count < MESSAGES_TO_PASS && !atStart && Date.now() - newestAt < PATIENCE_MS) {
+      while (seen.count < MESSAGES_TO_PASS && !atStart && Date.now() - started < SCROLL_MS) {
         await page.mouse.wheel(0, -600);
         await page.waitForTimeout(16);
         const now = await page.evaluate(passedMessages, MESSAGES);
@@ -228,9 +234,9 @@ function chatSteps(route, seeded, baseUrl) {
         }
         seen = now;
         const { fromStart } = await page.evaluate(scrollMessages);
-        atStart = fromStart < 1 && !(await showEarlier(page)) && await page.evaluate(showsWords, seeded.words.first);
+        atStart = fromStart < 1 && !(await showEarlier(page)) && await atFirstMessage(page);
       }
-      return { reached: seen.count >= MESSAGES_TO_PASS || atStart, waitMs, longestGapMs: Math.round(seen.longestGapMs), note: `${seen.count} messages passed${atStart ? ', then the chat began' : ''}; the page lost the place ${seen.lostPlace} times` };
+      return { reached: seen.count >= MESSAGES_TO_PASS || atStart, waitMs, longestGapMs: Math.round(seen.longestGapMs), note: `${seen.count} messages passed in ${Math.round((Date.now() - started) / 1000)} s${atStart ? ', then the chat began' : ''}; the page lost the place ${seen.lostPlace} times` };
     } },
     { name: 'find a word that occurs once', route: `${route}?conversation=${seeded.chats.pictures}`, async work(page) {
       await untilQuiet(page);
