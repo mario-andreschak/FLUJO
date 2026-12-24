@@ -12,6 +12,7 @@ import {
   useTheme,
 } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { offerToastPlace } from './toastPlace';
 
 export interface SheetProps {
   open: boolean;
@@ -56,6 +57,7 @@ export default function Sheet({ open, title, onClose, children }: SheetProps) {
       <Box sx={{ minHeight: 0, flex: 1, overflow: 'auto', p: 2 }}>
         {children}
       </Box>
+      {open ? <div ref={offerToastPlace} /> : null}
     </Drawer>
   );
 }
