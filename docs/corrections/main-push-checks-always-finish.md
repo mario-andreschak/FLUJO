@@ -14,9 +14,14 @@ What is guaranteed now:
 - A running main check is never cancelled.
 - All other main pushes share one group, so at most one of them waits. A newer
   merge replaces only the waiting one. Only main's newest commit needs a check.
-- A pull request's newer push still replaces its older run.
-- No pull request can reach a main-side group. A pull request's group is its
-  branch name, and run numbers are public, so a branch named like one used to
+- A pull request's newer push still replaces its older run. Merging or closing it
+  ends its check, running or waiting: `end-closed-pull-request-checks.yml` takes
+  its place in the group and needs no machine. On Dec 24 nine checks of merged
+  pull requests held main back for hours.
+- A pull request's group is its number. Two forks can use the same branch name,
+  and must not end each other's checks.
+- No pull request can reach a main-side group. A pull request's group used to be
+  its branch name, and run numbers are public, so a branch named like one used to
   take that run's group and cancel a release's check (#1685). Every main-side
   group name now holds a space (`main run 48400000000`, `main push`), which no
   branch name can contain. This holds for every pull request that leaves
@@ -33,4 +38,5 @@ The check plays the group through each kind of run with
 
 Enforced by:
 - `assertMainCheckConcurrency` in `scripts/required-check-workflow.mjs`
+- `assertClosedPullRequestsEndTheirChecks` in `scripts/required-check-workflow.mjs`
 - `scripts/required-check-workflow.test.mjs`

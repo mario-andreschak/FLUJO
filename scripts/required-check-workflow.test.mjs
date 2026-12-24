@@ -60,7 +60,9 @@ test('every critical suite exists, is named once and belongs to the stage that m
 });
 
 const MAIN_CHECKS = /Main-check concurrency: /;
-const RELEASE_SAFE_GROUP = "verify-${{ github.workflow }}-${{ github.head_ref || ((github.event_name != 'push' || github.run_attempt != '1' || startsWith(github.event.head_commit.message, 'Bump version to ')) && format('main run {0}', github.run_id)) || 'main push' }}";
+const BY_NUMBER = "(github.event_name == 'pull_request' && format('pull request {0}', github.event.pull_request.number)) ||";
+const RELEASE_SAFE_GROUP = "verify-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && format('pull request {0}', github.event.pull_request.number)) || ((github.event_name != 'push' || github.run_attempt != '1' || startsWith(github.event.head_commit.message, 'Bump version to ')) && format('main run {0}', github.run_id)) || 'main push' }}";
+const NAMED_BY_BRANCH = RELEASE_SAFE_GROUP.replace(BY_NUMBER, 'github.head_ref ||');
 for (const [label, mutate, why] of [
   // #1659: a newer merge cut the version commit's check short.
   ['main pushes that cancel each other', value => { value.concurrency = { group: 'verify-${{ github.workflow }}-${{ github.head_ref || github.ref }}', 'cancel-in-progress': true }; }, /version run shares its group/],
@@ -74,19 +76,20 @@ for (const [label, mutate, why] of [
   ['a version check found by a word anywhere in the message', value => { value.concurrency = { group: "verify-${{ github.head_ref || ((github.event_name != 'push' || github.run_attempt != '1' || contains(github.event.head_commit.message, 'Bump version to ')) && format('main run {0}', github.run_id)) || 'main push' }}" }; }, /ordinary main pushes need one shared group/],
   ['a rerun that a newer merge can replace', value => { value.concurrency = { group: "verify-${{ github.head_ref || ((github.event_name != 'push' || startsWith(github.event.head_commit.message, 'Bump version to ')) && format('main run {0}', github.run_id)) || 'main push' }}" }; }, /rerun run shares its group/],
   ['pull requests in the main group', value => { value.concurrency = { group: "verify-${{ ((github.event_name != 'push' || github.run_attempt != '1' || startsWith(github.event.head_commit.message, 'Bump version to ')) && github.event_name != 'pull_request' && format('main run {0}', github.run_id)) || 'main push' }}" }; }, /a pull request would share the merge group/],
-  ['a main group a branch could be named after', value => { value.concurrency = { group: RELEASE_SAFE_GROUP.replace("'main push'", "'main-push'"), 'cancel-in-progress': "${{ github.event_name == 'pull_request' }}" }; }, /from a branch named "main-push" would share the merge group/],
+  ['a main group a branch could be named after', value => { value.concurrency = { group: NAMED_BY_BRANCH.replace("'main push'", "'main-push'"), 'cancel-in-progress': "${{ github.event_name == 'pull_request' }}" }; }, /from a branch named "main-push" would share the merge group/],
   // Git refuses only the plain space, so a non-breaking space still makes a valid branch name.
-  ['a main group named with a non-breaking space', value => { value.concurrency.group = RELEASE_SAFE_GROUP.replace("'main push'", "'main push'"); }, /would share the merge group/],
+  ['a main group named with a non-breaking space', value => { value.concurrency.group = NAMED_BY_BRANCH.replace("'main push'", "'main push'"); }, /would share the merge group/],
   ['own groups keyed on the commit, which a manual run on the version commit shares', value => { value.concurrency = { group: RELEASE_SAFE_GROUP.replace('github.run_id))', 'github.sha))') }; }, /version run shares its group with dispatch/],
   ['a cancel setting that is on in other words', value => { value.concurrency = { group: RELEASE_SAFE_GROUP, 'cancel-in-progress': "${{ github.event_name == 'pull_request' || 'yes' }}" }; }, /cancels the running check/],
   ['a job with its own concurrency', value => { value.jobs.test.concurrency = { group: 'test-${{ github.run_id }}' }; }, /job test sets its own concurrency/],
   ['a group this check cannot read', value => { value.concurrency.group = "verify-${{ hashFiles('package.json') }}"; }, /cannot evaluate/],
   // #1685: run numbers are public, so a pull request from a branch named "101" took the version check's group.
-  ['groups named by the bare run number', value => { value.concurrency.group = RELEASE_SAFE_GROUP.replace("format('main run {0}', github.run_id)", 'github.run_id'); }, /from a branch named "101" would share the version group/],
-  ['a group that uses the branch name twice', value => { value.concurrency.group = RELEASE_SAFE_GROUP + '-${{ github.head_ref }}'; }, /uses the branch name more than once/],
-  ['a group chosen by a test on the branch name', value => { value.concurrency.group = RELEASE_SAFE_GROUP.replace('github.head_ref ||', "(startsWith(github.head_ref, 'zz') && 'main push') || github.head_ref ||"); }, /from a branch named "zz" would share the merge group/],
-  ['a main group a branch with a leading dash could have', value => { value.concurrency.group = RELEASE_SAFE_GROUP.replace("'main push'", "'-mainpush'"); }, /from a branch named "-mainpush" would share the merge group/],
-  ['run groups whose name a branch can have', value => { value.concurrency.group = RELEASE_SAFE_GROUP.replace("'main run {0}'", "'main-run-{0}'"); }, /from a branch named "main-run-101" would share the version group/],
+  ['groups named by the bare run number', value => { value.concurrency.group = NAMED_BY_BRANCH.replace("format('main run {0}', github.run_id)", 'github.run_id'); }, /from a branch named "101" would share the version group/],
+  ['a group that uses the branch name twice', value => { value.concurrency.group = NAMED_BY_BRANCH + '-${{ github.head_ref }}'; }, /uses the branch name more than once/],
+  ['a group chosen by a test on the branch name', value => { value.concurrency.group = NAMED_BY_BRANCH.replace('github.head_ref ||', "(startsWith(github.head_ref, 'zz') && 'main push') || github.head_ref ||"); }, /from a branch named "zz" would share the merge group/],
+  ['a main group a branch with a leading dash could have', value => { value.concurrency.group = NAMED_BY_BRANCH.replace("'main push'", "'-mainpush'"); }, /from a branch named "-mainpush" would share the merge group/],
+  ['run groups whose name a branch can have', value => { value.concurrency.group = NAMED_BY_BRANCH.replace("'main run {0}'", "'main-run-{0}'"); }, /from a branch named "main-run-101" would share the version group/],
+  ['groups named after the branch, which two forks can share', value => { value.concurrency.group = NAMED_BY_BRANCH; }, /in two forks, share a group/],
 ]) test('reject ' + label, () => {
   const value = actual(); mutate(value);
   assert.throws(() => assertRequiredCheckWorkflow(value), why);
@@ -108,4 +111,20 @@ test('a second PR workflow is refused even when integration verification passes'
  const files = Object.fromEntries(fs.readdirSync(directory).filter(file => /\.ya?ml$/.test(file)).map(file => [file, YAML.parse(fs.readFileSync(new URL(file, directory), 'utf8'))]));
  files['scorecard-source.yml'].on.pull_request = {};
  assert.throws(() => assertWorkflowContract(files), /Only main integration verification/);
+});
+
+const allWorkflows = () => Object.fromEntries(fs.readdirSync(directory).filter(file => /\.ya?ml$/.test(file)).map(file => [file, YAML.parse(fs.readFileSync(new URL(file, directory), 'utf8'))]));
+for (const [label, mutate, why] of [
+  ['another group than the checks', value => { value.concurrency.group = 'verify-verify-${{ github.event.pull_request.number }}'; }, /the one verify\.yml gives/],
+  ['the group of whatever pull request comes along', value => { value.concurrency.group = 'verify-verify-pull request 8'; }, /the one verify\.yml gives/],
+  ['a run that lets the running check finish', value => { value.concurrency['cancel-in-progress'] = false; }, /end the running check too/],
+  ['a run for every push', value => { value.on.pull_request.types.push('synchronize'); }, /only then/],
+  ['a job that waits for a machine', value => { delete value.jobs.ended.if; }, /not wait for a machine/],
+]) test('a closed pull request ends its checks: reject ' + label, () => {
+  const files = allWorkflows(); mutate(files['end-closed-pull-request-checks.yml']);
+  assert.throws(() => assertWorkflowContract(files), why);
+});
+test('the workflow that ends checks of closed pull requests cannot be lost', () => {
+  const files = allWorkflows(); delete files['end-closed-pull-request-checks.yml'];
+  assert.throws(() => assertWorkflowContract(files), /Checks of closed pull requests/);
 });

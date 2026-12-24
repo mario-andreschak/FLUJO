@@ -25,6 +25,8 @@ const MAIN_CHECK_CASES = {
   rerun: push('103', 'Fix the chat list (#1680)', { attempt: '2' }),
   pullRequest: pullRequest('105', 'feature-a'),
   laterPullRequest: pullRequest('106', 'feature-a'),
+  // Two forks can both use the branch name "patch-1" or "main".
+  sameBranchElsewhere: pullRequest('110', 'feature-a', 8),
   // A manual run on the version commit must not take the version check's group either.
   dispatch: { ...push('107', 'Bump version to 3.49.5 (#1677)', { sha: 'sha-101' }), event_name: 'workflow_dispatch', event: { inputs: {} } },
 };
@@ -41,7 +43,7 @@ const MAIN_SIDE = ['version', 'localVersion', 'merge', 'laterMerge', 'rerun', 'd
  * and every other main push shares one group, so at most one waits and a newer merge replaces only that one.
  */
 export function assertMainCheckConcurrency(workflow) {
-  const fix = 'Use `group: verify-${{ github.workflow }}-${{ github.head_ref || ((github.event_name != \'push\' || github.run_attempt != \'1\' || startsWith(github.event.head_commit.message, \'Bump version to \')) && format(\'main run {0}\', github.run_id)) || \'main push\' }}` with `cancel-in-progress: ${{ github.event_name == \'pull_request\' }}`.';
+  const fix = 'Use `group: verify-${{ github.workflow }}-${{ (github.event_name == \'pull_request\' && format(\'pull request {0}\', github.event.pull_request.number)) || ((github.event_name != \'push\' || github.run_attempt != \'1\' || startsWith(github.event.head_commit.message, \'Bump version to \')) && format(\'main run {0}\', github.run_id)) || \'main push\' }}` with `cancel-in-progress: ${{ github.event_name == \'pull_request\' }}`.';
   const fail = (why) => { throw new Error(`Main-check concurrency: ${why}. ${fix}`); };
   for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
     if (job?.concurrency !== undefined) fail(`job ${id} sets its own concurrency; set it once for the whole workflow`);
@@ -90,6 +92,26 @@ export function assertMainCheckConcurrency(workflow) {
   for (const name of ['version', 'localVersion', 'merge', 'laterMerge', 'rerun', 'dispatch']) {
     if (runs[name].cancels) fail(`a ${name} run cancels the running check in its group; a running main check must always finish`);
   }
+  if (runs.pullRequest.group === runs.sameBranchElsewhere.group) fail('two pull requests whose branches have the same name, in two forks, share a group, so one ends the checks of the other; name the group after the pull request number');
+}
+
+const CLOSED_ONLY = JSON.stringify({ branches: ['main'], types: ['closed'] });
+
+/**
+ * GitHub keeps running and queueing the checks of a pull request that is merged or closed. This workflow takes the
+ * pull request's place in verify.yml's group and ends them. It needs no machine and leaves verify.yml's own check
+ * names alone: a skipped "verification" on the branch would read as a passed one.
+ */
+export function assertClosedPullRequestsEndTheirChecks(ending, verify) {
+  const fail = (why) => { throw new Error(`Checks of closed pull requests: ${why}. See .github/workflows/end-closed-pull-request-checks.yml.`); };
+  if (JSON.stringify(Object.keys(ending?.on ?? {})) !== '["pull_request"]' || JSON.stringify(ending.on.pull_request) !== CLOSED_ONLY) fail('it runs when a pull request into main closes, and only then');
+  const github = { ...pullRequest('111', 'feature-a'), workflow: ending.name };
+  github.event = { ...github.event, action: 'closed' };
+  if (evaluateWorkflowValue(ending.concurrency?.group, { github }).toLowerCase() !== evaluateWorkflowValue(verify.concurrency.group, { github: MAIN_CHECK_CASES.pullRequest }).toLowerCase()) {
+    fail('its group must be the one verify.yml gives the same pull request');
+  }
+  if (ending.concurrency['cancel-in-progress'] !== true) fail('it must end the running check too, not only the waiting one');
+  if (Object.values(ending.jobs ?? {}).some((job) => job.if !== "github.event.action != 'closed'")) fail('its job must not wait for a machine');
 }
 
 export function assertRequiredCheckWorkflow(workflow) {
