@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServers';
+import type { FileWatch } from '@/backend/services/snapshot/toolCallFiles';
 
 /**
  * Work a linked machine set going on this FLUJO (#1894): a call it made through the fleet link and everything that
@@ -10,6 +11,9 @@ import { shippedDescriptorForConfig } from '@/backend/services/mcp/shippedServer
  *
  * The mark only ever takes power away, so any request may carry it: the FLUJO tool server sends it back
  * (`FLEET_CALLER_HEADER`) on every call it makes for such work, and a tool it dispatches stays that machine's work.
+ *
+ * A machine whose link allows "impersonate" acts as the person, so its work keeps every tool. Its mark ends in
+ * `ACTS_AS_PERSON` and only says who set the work going, for the changes that work makes here (#1926).
  */
 
 export const FLEET_TOOL_NAMES = ['fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_power'] as const;
@@ -47,25 +51,66 @@ export const A2A_TOOL_NAMES = ['a2a_agents', 'a2a_invoke'] as const;
 /** The header with which a call FLUJO makes to itself says which linked machine's work it does. */
 export const FLEET_CALLER_HEADER = 'x-flujo-fleet-caller';
 
-const MACHINE_ID = /^m_[A-Za-z0-9]{26}$/;
+const ACTS_AS_PERSON = '+person';
 
-const host = globalThis as typeof globalThis & { __flujoFleetCaller?: AsyncLocalStorage<string | undefined> };
-const callers = (): AsyncLocalStorage<string | undefined> => (host.__flujoFleetCaller ??= new AsyncLocalStorage<string | undefined>());
+/** A linked machine's id, with `+person` when its link lets it act as the person here. */
+export const LINKED_MACHINE_MARK = /^m_[A-Za-z0-9]{26}(?:\+person)?$/;
 
-/** Runs `work` as work the linked machine `peerId` set going, or as this machine's own work when `peerId` is undefined. */
-export function runForLinkedMachine<T>(peerId: string | undefined, work: () => T): T {
-  return callers().run(peerId, work);
+/** One piece of work a linked machine set going. */
+export interface LinkedWork {
+  readonly mark: string;
+  /** The project folders it works in right now (`snapshot/toolCallFiles.ts`). */
+  watch?: FileWatch;
 }
 
-/** The linked machine whose call set the current work going, if any. */
-export function linkedMachineCaller(): string | undefined {
+const host = globalThis as typeof globalThis & { __flujoFleetCaller?: AsyncLocalStorage<LinkedWork | undefined> };
+const callers = (): AsyncLocalStorage<LinkedWork | undefined> => (host.__flujoFleetCaller ??= new AsyncLocalStorage<LinkedWork | undefined>());
+
+/** Runs `work` as work a linked machine set going (its mark), or as this machine's own work when `mark` is undefined. */
+export function runForLinkedMachine<T>(mark: string | undefined, work: () => T): T {
+  return callers().run(mark === undefined ? undefined : { mark }, work);
+}
+
+/** The current work, when a linked machine set it going. */
+export function linkedWork(): LinkedWork | undefined {
   return callers().getStore();
 }
 
-/** The linked machine a request says it works for (`FLEET_CALLER_HEADER`), if it names one. */
+/** The mark of the current work, to hand on to work it starts elsewhere or later. */
+export function linkedMachineMark(): string | undefined {
+  return linkedWork()?.mark;
+}
+
+/** Goes on with a run that waited, as the work of the linked machine that set it going, whoever lets it go on. */
+export function continueLinkedWork<T>(run: { linkedMachine?: string }, work: () => T): T {
+  return runForLinkedMachine(run.linkedMachine ?? linkedMachineMark(), work);
+}
+
+/** The mark of a machine whose link lets it act as the person here. */
+export function actingAsPerson(peerId: string): string {
+  return `${peerId}${ACTS_AS_PERSON}`;
+}
+
+/** The machine `mark` names when its work is limited, or undefined when it acts as the person. */
+export function limitedMachine(mark: string | undefined): string | undefined {
+  return mark?.endsWith(ACTS_AS_PERSON) ? undefined : mark;
+}
+
+/** The linked machine whose call set the current work going, if that work is limited. */
+export function linkedMachineCaller(): string | undefined {
+  return limitedMachine(linkedMachineMark());
+}
+
+/** The linked machine that set the current work going, whatever its link allows. */
+export function linkedMachineAtWork(): string | undefined {
+  const mark = linkedMachineMark();
+  return mark?.endsWith(ACTS_AS_PERSON) ? mark.slice(0, -ACTS_AS_PERSON.length) : mark;
+}
+
+/** The mark of the linked machine a request says it works for (`FLEET_CALLER_HEADER`), if it names one. */
 export function declaredLinkedMachine(request: Pick<Request, 'headers'>): string | undefined {
   const declared = request.headers?.get?.(FLEET_CALLER_HEADER)?.trim();
-  return declared && MACHINE_ID.test(declared) ? declared : undefined;
+  return declared && LINKED_MACHINE_MARK.test(declared) ? declared : undefined;
 }
 
 /** FLUJO's own tool server (the shipped `flujo` package), whatever it is called here. */

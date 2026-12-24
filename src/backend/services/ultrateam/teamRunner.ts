@@ -16,7 +16,7 @@ import { isMeetingGone } from '@/backend/services/meetings/store';
 import { withMeetingControlLock } from '@/backend/services/meetings/controlLock';
 import { pauseTeamOfStoppedMeeting, unpauseTeamOfContinuedMeeting, wasMissedByStop, type MeetingBefore } from './meetingSink';
 import { TEST_COMMANDS, TeamGates, unusableHandIn, unusableTests, type GatedTask } from './teamGates';
-import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { linkedMachineMark, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { fleetSummaryOf, readUltrateamSummaryView } from './teamFleetSummary';
 import {
   ULTRATEAM_GOAL_TASK, createUltrateamRecord, hasUltrateamEnded, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
@@ -685,7 +685,7 @@ export async function startUltrateam(
     status: 'working',
     members: team.members.map((member) => ({ ...member, childConversationId: randomUUID(), turns: 0, occupantTurns: 0 })),
     createdAt: now, updatedAt: now,
-    ...(linkedMachineCaller() ? { startedByMachine: linkedMachineCaller() } : {}),
+    ...(linkedMachineMark() ? { startedByMachine: linkedMachineMark() } : {}),
   };
   await createUltrateamRecord(record);
   const { sink } = record;

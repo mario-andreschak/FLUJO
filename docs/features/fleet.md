@@ -90,6 +90,12 @@ From the map the person can:
    each other" under This FLUJO switches it off. A name given to a machine
    here becomes that machine's own name too (#1946), so every machine shows
    it.
+10. **See and take back what another machine's work changed here** (#1926):
+    an agent, AI model, app or agent with memory says "Changed by Studio PC,
+    10:42" on its card; the Fleet page lists all such changes, also deleted
+    items and files in project folders. One click shows the difference, one
+    more puts it back ("Undo"). Nothing waits for an approval; see "Changes
+    by another machine's work".
 
 ## Architecture
 
@@ -318,8 +324,11 @@ A scope never lends this machine's own links to the caller (#1894). Work a
 linked machine starts here runs marked as that machine's
 (`runForLinkedMachine` in `src/backend/services/fleet/fleetCaller.ts`):
 
-- any request with its fleet pass, unless the link has `impersonate` (that
-  caller already has the whole interface, so its work is the person's own);
+- any request with its fleet pass. A link with `impersonate` already has the
+  whole interface, so nothing is refused to it; its AI work (requests that
+  need `chat`, `models`, `tools` or `operate`) still carries the machine's id
+  with `+person` behind it, which only notes where changes and messages come
+  from. The person's own clicks in the opened machine carry no mark;
 - every member turn of a team it started (`startedByMachine`) and every chat
   turn a message of that team starts, whoever brought the message; a team
   the person started stays the person's own even when a linked machine's
@@ -327,7 +336,7 @@ linked machine starts here runs marked as that machine's
 - a Persona dispatch it submitted (`linkedMachine` on the dispatch record);
   the dispatcher's pump itself and every other dispatch run unmarked.
 
-In such work the fleet tools of the built-in FLUJO tool server (`fleet_ask`,
+In such work, unless its mark ends in `+person`, the fleet tools of the built-in FLUJO tool server (`fleet_ask`,
 `fleet_start_team`, `fleet_team`, `fleet_power`, `fleet_machines`) answer
 403 with a plain refusal instead of running (`answerWithoutServer` in
 `src/backend/services/mcp/callWithoutServer.ts`), so text a linked machine
@@ -344,6 +353,57 @@ another machine there. The owner routes of Fleet answer marked work 403
 `SCOPE_DENIED` ("only the person on this machine can use its Fleet").
 `/mcp-proxy/flujo` and `GET /api/fleet/offers` leave the built-in FLUJO tool
 server out for a caller without `impersonate`.
+
+### Changes by another machine's work (#1926)
+
+An AI that another machine set to work here may change this FLUJO's agents,
+AI models, apps, agents with memory and project files, as it always could.
+FLUJO notes each change (`machineChanges.ts`), so the person sees who made it
+and can take it back:
+
+- The note keeps the item as it was before the first change the person has
+  not looked at yet, and every machine that changed it since. It ends when
+  the person changes the item, presses "Keep it" or "Undo", or when the item is
+  back to how it was. Running a changed item later is the person's own work;
+  nothing is refused or held back.
+- Notes lie beside the items (`db/machine-changes/` of the workspace), so
+  copies, exports and packages never carry them. Keys inside a note stay as
+  they are stored, and the difference shows them masked.
+- The activity list gets one line when a machine first changes an item, not
+  one per save. An agent's version history says which machine saved a version.
+- "Undo" on an item that work added deletes it, also where it is used; on a
+  deleted one it brings it back with its key. An app that work installed is
+  taken out of the list; its downloaded files stay.
+- Files are noted for each app call that can change them (`toolCallFiles.ts`),
+  with apps that keep saved states of the project folder (the built-in files
+  and terminal apps in a git folder). An allowed folder may hold many projects: the ones a call
+  names are looked at. Between two calls nothing is compared, so what the
+  person does there stays theirs. Only while a command that work started goes
+  on (an app says so with `_meta.flujo.running` in its answer) does
+  everything up to the next look, or up to the end of the run, count as that
+  work's. A command that outlives its run is no longer watched.
+- "Undo" puts each noted file back to how it was just before that work first
+  touched it. A file the person changed between two such touches starts
+  anew: how they left it is what comes back. What was done to a noted file
+  after the last touch goes too; the difference shows it, and the window says
+  so.
+- One saved state per folder holds only the noted files. It stays until the
+  note is settled, however many other states are made in between, and counts
+  towards nothing but the storage space set in Settings, where it is the last
+  to go. If it does go, the change can be seen but no longer undone.
+- A run that waited for the person's answer goes on as the work of the
+  machine that set it going (`continueLinkedWork`).
+- A message joins an agent with memory's running work only when both come
+  from the same machine. Otherwise it waits and becomes the next piece of
+  work, so neither sender's text steers the other's work.
+
+`machineChangeActions.ts` compares and undoes. The routes are the owner's:
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /api/fleet/changes` | | `{ changes: MachineChangeView[] }`, newest first |
+| `GET /api/fleet/changes/[changeId]` | | `MachineChangeDetail`: the values that differ, or the file difference, and `canUndo` |
+| `POST /api/fleet/changes/[changeId]` | `{ action: 'undo' \| 'keep' }` | `{ ok: true }` |
 
 ### Introductions (#1945)
 
@@ -1027,6 +1087,7 @@ not on this computer, with how to install it.
 | `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `relayHolders.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
 | `swarms.ts`, `swarmActions.ts` + `services/ultrateam/*` | swarm summaries, pausing, resuming and stopping swarms on any machine, members across machines | #1889, #1894 |
 | `challenge.ts`, `addressKinds.ts`, `routes.ts`, `machineCertificate.ts`, `listener.ts`, `pull.ts`, `tailscale.ts`, `cloudflared.ts`, `programRun.ts`, `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | routes between machines: the address check, the home-network listener, Tailscale, Cloudflare tunnels, telling linked machines about new addresses | #1894 |
+| `machineChanges.ts`, `machineChangeActions.ts` | what another machine's work changed here, comparing it and taking it back | #1926 |
 | `introductions.ts`, `introductionStore.ts` | introducing linked machines to each other, telling them to forget a removed one, giving machines their names | #1945, #1946 |
 | `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
 | `src/frontend/components/Fleet/*`, `src/app/fleet/*`, `src/frontend/i18n/catalogs/fleet.ts` | the Fleet page | #1888 |

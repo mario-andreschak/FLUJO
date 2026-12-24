@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { FLOW_INVOCATION_SOURCES } from '@/backend/execution/flow/types';
+import { LINKED_MACHINE_MARK } from '@/backend/services/fleet/fleetCaller';
 import {
   EnduringAgentIdSchema,
   PERSONA_ACTIVITY_KINDS,
@@ -199,7 +200,7 @@ export const PersonaFlowDispatchRecordSchema = z.object({
   activityId: EnduringAgentIdSchema.optional(),
   behaviorRevisionId: EnduringAgentIdSchema.optional(),
   instructionContext: PersonaInstructionContextSchema.optional(),
-  linkedMachine: z.string().regex(/^m_[A-Za-z0-9]{26}$/).optional(),
+  linkedMachine: z.string().regex(LINKED_MACHINE_MARK).optional(),
   startedBy: z.string().regex(USER_ID_PATTERN).optional(),
   maintenancePlan: MemoryMaintenancePlanSchema.optional(),
   maintenanceResult: MemoryMaintenanceResultSchema.optional(),
