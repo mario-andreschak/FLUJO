@@ -133,8 +133,20 @@ up in `thread/turns/list` before doing anything else:
 - A steer lost with the connection is acknowledged if Codex has it and returned
   to the inbox if it does not.
 
-Nothing is sent when Codex cannot confirm, or after two lost connections in one
-turn; the next turn starts fresh.
+Nothing is sent when Codex cannot confirm, or after two lost connections in a row
+without a finished message or tool call in between; the next turn starts fresh.
+When the connection ends right after the final answer, that answer counts and
+nothing is looked up.
+
+A finished answer always counts. A tool call Codex never reported as ended does not
+fail the run: FLUJO's own record of the call decides, and a call FLUJO has no answer
+for is written down as "not known, it may already have taken effect". Messages, item
+types and statuses this FLUJO does not know are skipped with one log line for each
+kind. A Codex conversation that is incomplete, or that Codex cannot resume or branch,
+is given up for the next turn, which starts from the saved chat instead. Only an
+action of Codex past FLUJO's tools still ends the run (see
+[the rule](../../corrections/a-finished-answer-always-counts.md)). While FLUJO is
+behind with reading, Codex waits; one message may take a sixteenth of FLUJO's memory.
 
 Cancelling a run, or Codex dropping a tool call, ends the FLUJO tool call: a tool
 still waiting for approval stops waiting and records why, and running tool work
@@ -172,11 +184,14 @@ questions through its existing question executor and tool-approval policy.
 Questions requiring secret-entry semantics are refused. MCP servers with
 elicitation explicitly enabled continue to present their form schemas.
 Current models can publish an asynchronous question instead of a blocking RPC.
-FLUJO interrupts that exact turn and requires its matching terminal before
-presenting the question. Only the actual answer and a fresh execution-authority
-check permit continuation. An explicit decline ends without another provider
-turn and invalidates session reuse so later input includes canonical history.
-Stop, connection loss and missing terminal proof prohibit continuation.
+FLUJO interrupts that exact turn, or lets it end by itself while a tool call still
+runs, and presents the question once the turn is over. A Codex that does not end its
+turn is ended, and a connection lost meanwhile is made again with the answer. Only
+the actual answer and a fresh execution-authority check permit continuation. An
+explicit decline ends without another provider turn and invalidates session reuse
+so later input includes canonical history. Stop prohibits continuation. A question
+FLUJO cannot present, or one the step does not allow, is shown as a normal message
+that the person can answer in the chat.
 Pending questions and forms belong to the current workspace and conversation.
 A browser reload or reconnect restores prompts while the application is still
 waiting. Invalid answers retain the prompt for correction; resolved, stopped or

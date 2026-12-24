@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
+import { getHeapStatistics } from 'node:v8';
 import { endProcessGroup, killProcessTree } from '@/utils/process/killProcessTree';
 import { endWindowsOrphans } from '@/utils/process/windowsPrograms';
 import { createProgressSignal } from '@/utils/progressWait';
@@ -50,7 +51,8 @@ export class CodexAppServerRequestError extends Error {
   constructor(readonly code: number, message: string) { super(message); }
 }
 export type CodexAppServerRequest = Readonly<{ id: number | string; method: string; params: unknown }>;
-const MAX_FRAME_BYTES = 8 * 1024 * 1024;
+/** One message, such as a tool result Codex repeats, may take this much of the memory FLUJO has. */
+const MAX_FRAME_BYTES = Math.max(8 * 1024 * 1024, Math.floor(getHeapStatistics().heap_size_limit / 16));
 const MAX_PENDING = 32;
 const METHODS = new Set(['initialize', 'account/read', 'account/rateLimits/read', 'model/list', 'thread/start', 'thread/resume', 'thread/read', 'thread/fork', 'thread/turns/list', 'thread/compact/start', 'turn/start', 'turn/steer', 'turn/interrupt']);
 
@@ -79,7 +81,7 @@ export async function startOwnedCodexAppServer(input: {
     env: input.env, cwd: input.cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32',
   });
   let exited = false, closed = false, stopping = false, registered = false, sequence = 0, chunks = 0, startupMs = 0;
-  let frame = Buffer.alloc(0);
+  let unfinished: Buffer[] = [], unfinishedBytes = 0;
   const pending = new Map<number, Pending>();
   const incoming = new Map<number | string, { controller: AbortController; threadId: unknown; turnId: unknown }>();
   const clearIncoming = () => {
@@ -92,7 +94,7 @@ export async function startOwnedCodexAppServer(input: {
     pending.clear();
   };
   const exit = new Promise<ChildExit>(resolve => {
-    child.once('exit', (code, signal) => {exited=true;progress.advance();resolve(Object.freeze({code,signal}));});
+    child.once('exit', (code, signal) => {exited=true;child.stdout.resume();progress.advance();resolve(Object.freeze({code,signal}));});
   });
   // A program that could not be started never sends 'exit', only 'error' and
   // 'close', and leaves nothing behind.
@@ -148,12 +150,11 @@ export async function startOwnedCodexAppServer(input: {
       if (!registered) requestStop();
       return;
     }
-    if (frame.length+chunk.length > MAX_FRAME_BYTES) {rejectPending(unavailable());requestStop();return;}
-    frame=Buffer.concat([frame,chunk]);
-    let newline;
-    while ((newline=frame.indexOf(10)) >= 0) {
+    let rest=chunk,newline;
+    while ((newline=rest.indexOf(10)) >= 0) {
       if (!registered || closed || stopping || input.signal?.aborted) return;
-      const line=frame.subarray(0,newline);frame=frame.subarray(newline+1);
+      const line=Buffer.concat([...unfinished,rest.subarray(0,newline)]);
+      unfinished=[];unfinishedBytes=0;rest=rest.subarray(newline+1);
       let message: Message;
       try {message=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(line));}
       catch {rejectPending(unavailable());requestStop();return;}
@@ -176,8 +177,10 @@ export async function startOwnedCodexAppServer(input: {
           && (typeof message.id !== 'number' || !Number.isSafeInteger(message.id))) {
           rejectPending(unavailable());requestStop();return;
         }
-        if (typeof message.method !== 'string' || Object.hasOwn(message, 'result') || Object.hasOwn(message, 'error')
-          || incoming.has(message.id) || incoming.size >= 8) { rejectPending(unavailable());requestStop();return; }
+        if (typeof message.method !== 'string' || Object.hasOwn(message, 'result') || Object.hasOwn(message, 'error')) {
+          rejectPending(unavailable());requestStop();return;
+        }
+        if (incoming.has(message.id)) continue;
         // Native admission hosts do not install this optional ordinary-input callback.
         if (!input.onRequest) {
           try {write({id:message.id,error:{code:-32601,message:'Server action is not authorized by this transport'}});}
@@ -198,8 +201,8 @@ export async function startOwnedCodexAppServer(input: {
           if (incoming.get(requestId) === entry && !controller.signal.aborted) write({ id: requestId, result });
         }, error => {
           if (incoming.get(requestId) !== entry || controller.signal.aborted) return;
-          if (error instanceof CodexAppServerRequestError) write({ id: requestId, error: { code: error.code, message: error.message } });
-          else { rejectPending(unavailable()); requestStop(); }
+          write({ id: requestId, error: error instanceof CodexAppServerRequestError ? { code: error.code, message: error.message }
+            : { code: -32603, message: 'FLUJO could not answer this request.' } });
         }).catch(() => { rejectPending(unavailable()); requestStop(); }).finally(() => {
           if (incoming.get(requestId) === entry) incoming.delete(requestId);
         });
@@ -222,6 +225,9 @@ export async function startOwnedCodexAppServer(input: {
         catch {rejectPending(unavailable());requestStop();return;}
       } else {rejectPending(unavailable());requestStop();return;}
     }
+    if (!rest.length) return;
+    unfinished.push(rest);unfinishedBytes+=rest.length;
+    if (unfinishedBytes > MAX_FRAME_BYTES) {rejectPending(unavailable());requestStop();}
   });
   const endsWithin = async (milliseconds: number) => {
     let timer: NodeJS.Timeout | undefined;
@@ -231,7 +237,7 @@ export async function startOwnedCodexAppServer(input: {
   /** Ends Codex. What it left running ends behind it: `registration.settle()` waits for that too. */
   const stop = async () => {
     if (!closed) {
-      stopping=true;clearIncoming();child.stdin.end();
+      stopping=true;clearIncoming();child.stdout.resume();child.stdin.end();
       // The pinned app-server drains RPC/session work after stdin EOF and bounds
       // its own shutdown at 45s. Do not kill a successful normal drain at 2s.
       // Cancellation still calls requestStop immediately through the abort hook.
@@ -263,12 +269,14 @@ export async function startOwnedCodexAppServer(input: {
     registered=true;
     return Object.freeze({registration,stop,
       notify(method: 'initialized') {write({method,params:{}});},
+      /** Lets Codex wait while FLUJO is behind with its messages. An answer FLUJO waits for is always read. */
+      holdOutput(hold: boolean) {if(hold && !pending.size && !exited && !stopping)child.stdout.pause();else child.stdout.resume();},
       request(method: string, params: unknown, timeoutMs=30000): Promise<unknown> {
         if (!METHODS.has(method) || pending.size >= MAX_PENDING || !Number.isInteger(timeoutMs) || timeoutMs<1 || timeoutMs>120000) return Promise.reject(unavailable());
         return new Promise((resolve,reject)=>{
           const id=++sequence;
           const timer=setTimeout(()=>{pending.delete(id);reject(unavailable());requestStop();},timeoutMs);
-          pending.set(id,{resolve,reject,timer});
+          pending.set(id,{resolve,reject,timer});child.stdout.resume();
           try {write({id,method,params});}catch(error){pending.delete(id);clearTimeout(timer);reject(error);}
         });
       },

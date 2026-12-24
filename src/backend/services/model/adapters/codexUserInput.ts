@@ -1,7 +1,7 @@
 import { observeQuestionResolution } from '@/backend/execution/flow/handlers/runQuestionTool';
 import type { QuestionResolution } from '@/backend/services/questionRegistry';
 import { CodexAppServerRequestError } from './codexAppServerProcess';
-import { codexRecord } from './codexProtocol';
+import { codexFields } from './codexProtocol';
 
 /** Translate only the released question shape; execution still uses the flow's
  * existing question executor, including unattended policy and approval/fences. */
@@ -15,14 +15,14 @@ async function resolveCodexUserInput(raw: unknown, signal: AbortSignal,
   if (!Array.isArray(raw) || !raw.length || raw.length > 3 || Buffer.byteLength(JSON.stringify(raw)) > 48 * 1024) throw invalid();
   const ids = new Set<string>();
   const questions = raw.map(value => {
-    const question = codexRecord(value);
+    const question = codexFields(value);
     const questionId = text(question.id, 128);
     if (ids.has(questionId) || question.isSecret === true
       || typeof question.isOther !== 'boolean' || typeof question.isSecret !== 'boolean') throw invalid();
     ids.add(questionId);
     const options = question.options === null ? [] : question.options;
     if (!Array.isArray(options) || options.length > 12) throw invalid();
-    const labels = options.map(option => text(codexRecord(option).label, 512));
+    const labels = options.map(option => text(codexFields(option).label, 512));
     if (new Set(labels).size !== labels.length || (!labels.length && !question.isOther)) throw invalid();
     return { id: questionId, prompt: `${text(question.header, 256)}: ${text(question.question, 4096)}`,
       options: labels, custom: question.isOther, multiple: false };
@@ -58,7 +58,7 @@ export async function answerCodexAsyncUserInput(raw: unknown, signal: AbortSigna
     throw new CodexAppServerRequestError(-32602, 'Codex requested unsupported user input.');
   }
   const questions = raw.map((value, index) => {
-    const question = codexRecord(value);
+    const question = codexFields(value);
     if (question.options !== null && (!Array.isArray(question.options) || !question.options.length)) {
       throw new CodexAppServerRequestError(-32602, 'Codex requested unsupported user input.');
     }

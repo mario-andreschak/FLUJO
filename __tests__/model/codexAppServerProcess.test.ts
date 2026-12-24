@@ -56,6 +56,13 @@ readline.createInterface({input:process.stdin}).on('line',line=>{
     process.stdout.write(JSON.stringify({id:m.id,result:{}})+'\\n'+Array.from({length:200},(_,line)=>
       JSON.stringify({method:'last',params:{line,text:'x'.repeat(1000)}})+'\\n').join(''),()=>process.exit(0));return;
   }
+  if(mode==='big'){
+    process.stdout.write(JSON.stringify({method:'big',params:{text:'x'.repeat(20*1024*1024)}})+'\\n'+JSON.stringify({id:m.id,result:{}})+'\\n');return;
+  }
+  if(mode==='many-requests' && m.method==='initialize'){
+    process.stdout.write(Array.from({length:20},(_,index)=>JSON.stringify({id:'ask-'+index,method:'item/tool/call',params:{index}})+'\\n').join('')+
+      JSON.stringify({id:m.id,result:{}})+'\\n');return;
+  }
   if(mode==='silent')return;
   if(mode==='malformed'){process.stdout.write('{invalid\\n');return;}
   if(mode==='unknown'){process.stdout.write(JSON.stringify({id:m.id+100,result:{}})+'\\n');return;}
@@ -170,6 +177,28 @@ it('responds once through the explicitly installed ordinary input callback',asyn
   await waitUntil(async()=>(await wire()).includes('input-1'));
   expect(callback).toHaveBeenCalledTimes(1);
   expect((await wire()).trim().split('\n').map(line=>JSON.parse(line)).at(-1)).toEqual({id:'input-1',result:{answers:{choice:{answers:['Blue']}}}});
+});
+
+it('reads a message of any size this computer can hold',async()=>{
+  const sizes:number[]=[];
+  const child=await startOwnedCodexAppServer({...options('big'),onNotification:message=>{sizes.push((message.params as {text:string}).text.length);}});
+  children.push(child);
+  await expect(child.request('initialize',{})).resolves.toEqual({});
+  expect(sizes).toEqual([20*1024*1024]);
+},60_000);
+
+it('answers every one of many requests, and one it cannot answer ends nothing',async()=>{
+  const callback=jest.fn(async(request:{params:unknown})=>{
+    if((request.params as {index:number}).index===3)throw new Error('private details');
+    return {success:true};
+  });
+  const child=await startOwnedCodexAppServer({...options('many-requests'),onRequest:callback});children.push(child);
+  await child.request('initialize',{});
+  const answers=async()=>(await wire()).trim().split('\n').map(line=>JSON.parse(line)).filter(message=>typeof message.id==='string');
+  await waitUntil(async()=>(await answers()).length>=20);
+  await expect(child.request('thread/start',{})).resolves.toBeDefined();
+  expect((await answers()).map(answer=>answer.id).sort()).toEqual(Array.from({length:20},(_,index)=>'ask-'+index).sort());
+  expect((await answers()).find(answer=>answer.id==='ask-3')).toEqual({id:'ask-3',error:{code:-32603,message:'FLUJO could not answer this request.'}});
 });
 
 it('does not dispatch or answer an input already cleared in the same frame batch',async()=>{

@@ -1,12 +1,17 @@
 import type { ThreadEvent, ThreadOptions, UserInput } from '@openai/codex-sdk';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { performance } from 'node:perf_hooks';
+import { createLogger } from '@/utils/logger';
+import { childQuietAllowanceMs } from '@/utils/process/settleChildProcess';
 import { startOwnedCodexAppServer, assertCodexOwnedProcessRegistration, CodexAppServerRpcError, CodexAppServerRequestError } from './codexAppServerProcess';
-import { codexRecord as record, codexId as id, parseCodexProtocolUsage, assertSupportedCodexServer, codexApprovalAnswer, describeCodexTurnError, CODEX_DECLINED_ELICITATION } from './codexProtocol';
+import { codexRecord as record, codexFields as fields, codexId as id, parseCodexProtocolUsage, assertSupportedCodexServer, assertCodexActsThroughFlujo, codexApprovalAnswer, describeCodexTurnError, CODEX_DECLINED_ELICITATION } from './codexProtocol';
 import type { CodexUsageLike } from './codexUsage';
 import type { ModelContextUsage } from '@/shared/types/model/contextUsage';
 import type { CodexAsyncUserInputResult } from './codexUserInput';
 import { roundLimit } from '@/shared/types/model/model';
+
+const log = createLogger('backend/services/model/adapters/codexAppServerThread');
 
 type Notification = { method?: string; params?: unknown };
 type Child = Awaited<ReturnType<typeof startOwnedCodexAppServer>>;
@@ -15,22 +20,20 @@ const STREAM_METHODS = new Set(['turn/completed', 'item/started', 'item/complete
 /** Sent instead of the original input when Codex already has it but its
  * answer was cut off by a lost connection. */
 export const CODEX_CONTINUE_AFTER_DROP = 'Continue the interrupted response from exactly where it stopped. Do not repeat content or tool calls already completed.';
-/** Lost connections one FLUJO turn reconnects after. Each reconnect first
- * confirms what Codex received; the next FLUJO turn starts with a fresh count. */
+/** Lost connections in a row, without a finished message or tool call in between,
+ * that a turn reconnects after. Each reconnect first confirms what Codex received. */
 const MAX_RECONNECTS = 2;
+/** From here on Codex waits until FLUJO caught up with reading. */
+const READ_AHEAD_BYTES = 8 * 1024 * 1024;
 const DROPPED = Symbol('codex-connection-dropped');
 function wireInput(prompt: string | UserInput[]) {
-  const entries = typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : prompt.map(entry =>
+  return typeof prompt === 'string' ? [{ type: 'text', text: prompt }] : prompt.map(entry =>
     entry.type === 'local_image' ? { type: 'localImage', path: entry.path } : entry);
-  if (!entries.length || entries.length > 128 || Buffer.byteLength(JSON.stringify(entries)) > 8 * 1024 * 1024) {
-    throw new Error('Codex input exceeds the supported request size.');
-  }
-  return entries;
 }
-function listedTurn(value: unknown): ListedTurn {
-  const turn = record(value);
-  return { id: id(turn.id), status: String(turn.status), error: turn.error,
-    items: Array.isArray(turn.items) ? turn.items.map(record) : [] };
+function listedTurn(value: unknown): ListedTurn[] {
+  const turn = fields(value);
+  return typeof turn.id !== 'string' || !turn.id ? [] : [{ id: turn.id, status: String(turn.status), error: turn.error,
+    items: Array.isArray(turn.items) ? turn.items.map(fields) : [] }];
 }
 const transportUnavailable = (error: unknown) => error instanceof Error && error.message === 'Owned Codex app-server transport is unavailable.';
 
@@ -39,6 +42,12 @@ const transportUnavailable = (error: unknown) => error instanceof Error && error
  * input may have reached Codex, the thread reconnects and looks that id up
  * before deciding anything: an input Codex has is never sent again, an input
  * it lacks is sent once more, and anything unconfirmable ends the turn.
+ *
+ * A finished answer always counts. Whatever else Codex sends that FLUJO does
+ * not expect is skipped with a note in the log; only an action past FLUJO's
+ * tools stops the run. Where Codex's own record of the conversation can then
+ * differ from FLUJO's, `onNotResumable` makes the next turn start from the
+ * saved chat.
  */
 export function createCodexAppServerThread(input: {
   executable: string; env: NodeJS.ProcessEnv; config: Record<string, unknown>; options: ThreadOptions;
@@ -55,8 +64,8 @@ export function createCodexAppServerThread(input: {
   /** What FLUJO re-sends word for word whenever Codex compacts this
    * conversation: standing user instructions and receipts (#1091). */
   compactionCarry?(): string | undefined;
-  /** Codex compacted but did not take the carry; the thread must not be reused. */
-  onCompactionCarryLost?(): void;
+  /** Codex's record of this conversation can differ from FLUJO's: the next turn must start from the saved chat. */
+  onNotResumable?(): void;
   /** Codex started or finished shortening the conversation by itself. */
   onCompacting?(active: boolean): void;
   maxTurns?: number;
@@ -72,7 +81,15 @@ export function createCodexAppServerThread(input: {
   const lifecycle = new AbortController();
   const queue: Notification[] = [];
   let queueBytes = 0, wake: (() => void) | undefined;
-  let streamFailure: Error | undefined;
+  /** How long Codex may stay silent on this machine once its turn has to end. */
+  let patienceMs = childQuietAllowanceMs(0);
+  let inputSent = false;
+  const noted = new Set<string>();
+  const note = (kind: string) => {
+    if (noted.has(kind)) return;
+    noted.add(kind);
+    log.warn('Codex sent something FLUJO cannot use; the run goes on', { kind, codex: runtimeVersion });
+  };
   const messageText = new Map<string, string>();
   let totalUsage: CodexUsageLike | undefined;
   let usageUnknown = false;
@@ -89,28 +106,27 @@ export function createCodexAppServerThread(input: {
     // let their duplicate output exhaust the bounded application-event queue.
     if (!STREAM_METHODS.has(message.method ?? '')) return;
     const previous = queue.at(-1);
-    const params = record(message.params), prior = previous ? record(previous.params) : {};
+    const params = fields(message.params), prior = fields(previous?.params);
+    let next = message;
     if (message.method === 'item/agentMessage/delta' && previous?.method === message.method
       && params.threadId === prior.threadId && params.turnId === prior.turnId && params.itemId === prior.itemId
       && typeof params.delta === 'string' && typeof prior.delta === 'string') {
-      const combined = { ...message, params: { ...params, delta: prior.delta + params.delta } };
-      const bytes = Buffer.byteLength(JSON.stringify(combined));
-      const nextBytes = queueBytes - Buffer.byteLength(JSON.stringify(previous)) + bytes;
-      if (nextBytes > 8 * 1024 * 1024) {
-        streamFailure = new Error('Codex output exceeded the stream buffer.');
-        throw streamFailure;
-      }
-      queue[queue.length - 1] = combined;
-      queueBytes = nextBytes;
-      wake?.();
-      return;
+      next = { ...message, params: { ...params, delta: prior.delta + params.delta } };
+      queue.pop();
+      queueBytes -= Buffer.byteLength(JSON.stringify(previous));
     }
-    const bytes = Buffer.byteLength(JSON.stringify(message));
-    if (queue.length >= 2048 || queueBytes + bytes > 8 * 1024 * 1024) {
-      streamFailure = new Error('Codex output exceeded the stream buffer.');
-      throw streamFailure;
-    }
-    queue.push(message); queueBytes += bytes; wake?.();
+    queue.push(next);
+    queueBytes += Buffer.byteLength(JSON.stringify(next));
+    if (queueBytes > READ_AHEAD_BYTES) child?.holdOutput(true);
+    wake?.();
+  };
+  const dequeue = (): Notification | undefined => {
+    const message = queue.shift();
+    if (!message) return undefined;
+    const waited = queueBytes > READ_AHEAD_BYTES;
+    queueBytes -= Buffer.byteLength(JSON.stringify(message));
+    if (waited && queueBytes <= READ_AHEAD_BYTES) child?.holdOutput(false);
+    return message;
   };
   /** The newest turns, oldest first. Codex 0.164+ pages history through
    * thread/turns/list; a Codex that still returns full history inline (it
@@ -118,7 +134,7 @@ export function createCodexAppServerThread(input: {
   const latestTurns = async (current: Child, thread: string, response: Record<string, unknown>,
     limit: number, itemsView: 'summary' | 'full'): Promise<ListedTurn[]> => {
     const inline = record(response.thread).turns;
-    if (Array.isArray(inline) && inline.length) return inline.slice(-limit).map(listedTurn);
+    if (Array.isArray(inline) && inline.length) return inline.slice(-limit).flatMap(listedTurn);
     let page: Record<string, unknown>;
     try {
       page = record(await current.request('thread/turns/list', { threadId: thread, limit, sortDirection: 'desc', itemsView }));
@@ -127,8 +143,8 @@ export function createCodexAppServerThread(input: {
       if (error instanceof CodexAppServerRpcError && Array.isArray(inline)) return [];
       throw error;
     }
-    if (!Array.isArray(page.data) || page.data.length > limit) throw new Error('Invalid Codex turn list.');
-    return page.data.map(listedTurn).reverse();
+    if (!Array.isArray(page.data)) throw new Error('Invalid Codex turn list.');
+    return page.data.slice(0, limit).flatMap(listedTurn).reverse();
   };
   const startChild = async () => {
     // Features that create the CLI's code host are selected at process startup;
@@ -154,21 +170,20 @@ export function createCodexAppServerThread(input: {
         if (message.method === 'account/rateLimits/updated') {
           // Account telemetry, not conversation output: it has no thread or
           // turn, and a failing reader must never end the user's run.
-          try { input.onRateLimits?.(record(message.params).rateLimits); } catch { /* Telemetry only. */ }
+          try { input.onRateLimits?.(fields(message.params).rateLimits); } catch { /* Telemetry only. */ }
           return;
         }
         if (message.method === 'turn/completed') {
-          const params = record(message.params);
-          if (params.threadId === threadId) {
-            endedTurns.add(id(record(params.turn).id));
-            if (endedTurns.size > 128) throw new Error('Codex exceeded the supported turn count.');
-            if (endedTurns.has(activeTurnId!)) activeTurnId = undefined;
+          const params = fields(message.params), endedId = fields(params.turn).id ?? activeTurnId;
+          if (params.threadId === threadId && typeof endedId === 'string') {
+            endedTurns.add(endedId);
+            if (endedId === activeTurnId) activeTurnId = undefined;
           }
         }
         enqueue(message);
       },
       onRequest: async (request, signal) => {
-        const params = record(request.params);
+        const params = fields(request.params);
         const expectedTurnId = activeTurnId, expectedThreadId = threadId;
         const owned = !closed && !signal.aborted && Boolean(expectedTurnId) && !endedTurns.has(expectedTurnId!)
           && params.threadId === expectedThreadId;
@@ -187,7 +202,6 @@ export function createCodexAppServerThread(input: {
         if (request.method !== 'item/tool/requestUserInput' || !input.onQuestion) {
           throw new CodexAppServerRequestError(-32601, 'This server action is not enabled in the FLUJO flow.');
         }
-        id(params.itemId);
         const result = await input.onQuestion(params.questions, signal);
         if (closed || signal.aborted || activeTurnId !== expectedTurnId || threadId !== expectedThreadId || endedTurns.has(expectedTurnId)) {
           throw new CodexAppServerRequestError(-32602, 'The FLUJO turn ended before this answer.');
@@ -203,6 +217,7 @@ export function createCodexAppServerThread(input: {
     if (child) return;
     if (opening) return opening;
     opening = (async () => {
+    const startedAt = performance.now();
     const started = await startChild();
     child = started;
     if (closed) { await started.stop(); throw new Error('Codex conversation was cancelled during startup.'); }
@@ -211,6 +226,7 @@ export function createCodexAppServerThread(input: {
     });
     // A too-old program is refused before any thread exists, so no input is sent.
     runtimeVersion = assertSupportedCodexServer(initialized);
+    patienceMs = childQuietAllowanceMs(performance.now() - startedAt);
     started.notify('initialized');
     const params = { model: input.options.model, cwd: input.options.workingDirectory,
       approvalPolicy: 'never', sandbox: 'read-only', config: input.config,
@@ -292,9 +308,11 @@ export function createCodexAppServerThread(input: {
     /** Settles once Codex and everything it left running ended; undefined when it never started. */
     whenClosed: () => childCloseProof ?? child?.registration.close,
     usage: () => totalUsage,
-    /** True when a turn recovered after a lost connection never reported its totals. */
+    /** True when Codex never reported this turn's totals, or reported some FLUJO cannot read. */
     usageUnknown: () => usageUnknown,
     completedTurnId: () => completedTurnId,
+    /** False while Codex cannot have received any input of this run. */
+    inputSent: () => inputSent,
     nativeSessionId: () => nativeSessionId,
     /** Version the running app-server reported, once it has started. */
     runtimeVersion: () => runtimeVersion,
@@ -305,8 +323,7 @@ export function createCodexAppServerThread(input: {
       if (!child || !threadId || !activeTurnId || closed || awaitingAsyncInput || reconnecting) return false;
       const expectedTurnId = activeTurnId, clientUserMessageId = randomUUID();
       try {
-        const response = record(await child.request('turn/steer', { threadId, expectedTurnId, input: wireInput(prompt), clientUserMessageId }));
-        if (response.turnId !== expectedTurnId) throw new Error('Codex steering acknowledgement did not match the active turn.');
+        await child.request('turn/steer', { threadId, expectedTurnId, input: wireInput(prompt), clientUserMessageId });
         return true;
       } catch (error) {
         if (error instanceof CodexAppServerRpcError) return false;
@@ -327,6 +344,8 @@ export function createCodexAppServerThread(input: {
         let stopNow!: (reason: unknown) => void;
         const stopped = new Promise<never>((_resolve, reject) => { stopNow = reject; });
         stopped.catch(() => {});
+        const closedMeanwhile = () => stopNow(new Error('Codex conversation closed before completion.'));
+        lifecycle.signal.addEventListener('abort', closedMeanwhile);
         const abort = () => {
           stopNow(options.signal!.reason);
           // Interrupt targets exactly the owned turn, then close even if RPC fails.
@@ -346,9 +365,18 @@ export function createCodexAppServerThread(input: {
         let reconnects = 0;
         const cancelled = () => Boolean(closed || options.signal?.aborted || lifecycle.signal.aborted);
         /** A lost connection FLUJO did not cause, while input may be in flight. */
-        const isDrop = (error: unknown) => !(error instanceof CodexAppServerRpcError) && !cancelled() && !streamFailure
+        const isDrop = (error: unknown) => !(error instanceof CodexAppServerRpcError) && !cancelled()
           && transportUnavailable(error);
-        const yieldedItems = new Set<string>();
+        /** Items that already ended, by turn: a repeated or late message about one changes nothing. */
+        const endedItems = new Set<string>();
+        const readUsage = (value: unknown) => {
+          let usage: ReturnType<typeof parseCodexProtocolUsage>;
+          try { usage = parseCodexProtocolUsage(value); } catch { usageUnknown = true; note('token count'); return; }
+          totalUsage = usage.total;
+          usageUnknown = false;
+          input.onUsage(usage.total, usage.context);
+        };
+        const completed = () => ({ type: 'turn.completed', usage: totalUsage ?? { input_tokens: 0, output_tokens: 0 } }) as ThreadEvent;
         try {
           options.signal?.throwIfAborted();
           for (let attempt = 0; ; attempt++) {
@@ -393,14 +421,18 @@ export function createCodexAppServerThread(input: {
             turnCount++;
             completedTurnId = undefined;
             const clientUserMessageId = randomUUID();
-            const turnStart = () => child!.request('turn/start', { threadId,
-              model: input.options.model, effort: input.options.modelReasoningEffort,
-              input: wireInput(nextInput), clientUserMessageId, ...(input.outputSchema ? { outputSchema: input.outputSchema } : {}),
-            });
+            const turnStart = () => {
+              const turnInput = wireInput(nextInput);
+              inputSent = true;
+              return child!.request('turn/start', { threadId,
+                model: input.options.model, effort: input.options.modelReasoningEffort,
+                input: turnInput, clientUserMessageId, ...(input.outputSchema ? { outputSchema: input.outputSchema } : {}),
+              });
+            };
             let currentTurnId: string | undefined;
             let recovered: ListedTurn | undefined;
             let carry: { clientId: string } | undefined;
-            const carryLost = () => { if (carry) { carry = undefined; input.onCompactionCarryLost?.(); } };
+            const carryLost = () => { if (carry) { carry = undefined; input.onNotResumable?.(); } };
             /** Resolve a drop: the turn Codex holds for this input, or one
              * resend of an input Codex confirmed it does not have. */
             const settleDrop = async (): Promise<void> => {
@@ -421,9 +453,18 @@ export function createCodexAppServerThread(input: {
             }
             if (!recovered) activeTurnId = endedTurns.has(currentTurnId!) ? undefined : currentTurnId;
             const activeTools = new Set<string>();
-            let pendingQuestion: { questions: unknown } | undefined;
-            let questionTerminalDeadline: number | undefined;
-            const questionItems = new Set<string>();
+            let pendingQuestion: { text: string; questions: unknown[] } | undefined;
+            /** Codex wrote its final answer, and nothing it did since says otherwise. */
+            let answered = false;
+            let usageSeen = false;
+            let reportedError: unknown;
+            /** The turn has to end now: Codex was told so, or reported an error it does not retry. */
+            let mustEnd = false;
+            const endedItem = (itemId: string) => `${currentTurnId}:${itemId}`;
+            const messageItem = (type: 'item.started' | 'item.completed', itemId: string, text: string, phase: unknown) => ({
+              type, item: { id: itemId, type: 'agent_message', text,
+                ...(phase === 'commentary' || phase === 'final_answer' ? { phase } : {}) },
+            }) as ThreadEvent;
             yield { type: 'turn.started' };
             while (true) {
               options.signal?.throwIfAborted();
@@ -436,26 +477,23 @@ export function createCodexAppServerThread(input: {
                 resumedTurnIds.add(turn.id);
                 for (const item of turn.items) {
                   if (item.type !== 'agentMessage' || typeof item.text !== 'string' || item.questions != null) continue;
-                  const itemId = id(item.id);
-                  if (yieldedItems.has(itemId)) continue;
-                  yieldedItems.add(itemId);
+                  if (item.phase === 'final_answer') answered = true;
+                  const itemId = typeof item.id === 'string' && item.id ? item.id : randomUUID();
+                  if (endedItems.has(endedItem(itemId))) continue;
+                  endedItems.add(endedItem(itemId));
                   messageText.delete(itemId);
-                  yield { type: 'item.completed', item: { id: itemId, type: 'agent_message', text: item.text,
-                    ...(item.phase === 'commentary' || item.phase === 'final_answer' ? { phase: item.phase } : {}),
-                  } };
+                  yield messageItem('item.completed', itemId, item.text, item.phase);
                 }
-                if (turn.status === 'completed') {
-                  completedTurnId = turn.id;
+                if (turn.status === 'completed' || answered) {
+                  if (turn.status === 'completed') completedTurnId = turn.id;
+                  else input.onNotResumable?.();
                   // The reconnect replays this turn's totals when Codex has them;
                   // otherwise its usage is unknown, never guessed.
                   const replayed = queue.find(message => message.method === 'thread/tokenUsage/updated'
-                    && record(message.params).turnId === turn.id);
-                  if (replayed) {
-                    const usage = parseCodexProtocolUsage(record(replayed.params).tokenUsage);
-                    totalUsage = usage.total;
-                    input.onUsage(usage.total, usage.context);
-                  } else usageUnknown = true;
-                  yield { type: 'turn.completed', usage: totalUsage ?? { input_tokens: 0, output_tokens: 0 } } as ThreadEvent;
+                    && fields(message.params).turnId === turn.id);
+                  if (replayed) readUsage(fields(replayed.params).tokenUsage);
+                  else usageUnknown = true;
+                  yield completed();
                   finished = true;
                   break turns;
                 }
@@ -472,170 +510,136 @@ export function createCodexAppServerThread(input: {
                 messageText.clear();
                 continue turns;
               }
-              if (questionTerminalDeadline && !endedTurns.has(currentTurnId!) && Date.now() >= questionTerminalDeadline) {
-                throw new Error('Codex question interrupt had no confirmed terminal; no answer was submitted.');
-              }
+              /** How the turn ended; `lost` when the connection ended first. */
+              let end: Record<string, unknown> | undefined;
               if (!queue.length) {
-                let terminalTimer: ReturnType<typeof setTimeout> | undefined;
+                const silence = mustEnd ? setTimeout(() => child!.registration.requestStop(), patienceMs) : undefined;
                 let woke: unknown;
                 try {
                   woke = await Promise.race([
                     new Promise<void>(resolve => { wake = resolve; if (queue.length || options.signal?.aborted || closed) resolve(); }),
                     child!.registration.ended.then(() => DROPPED),
-                    ...(questionTerminalDeadline ? [new Promise<never>((_resolve, reject) => {
-                      terminalTimer = setTimeout(() => reject(new Error('Codex question interrupt had no confirmed terminal; no answer was submitted.')),
-                        Math.max(1, questionTerminalDeadline! - Date.now()));
-                    })] : []),
                   ]);
-                } finally { if (terminalTimer) clearTimeout(terminalTimer); }
+                } finally { clearTimeout(silence); }
                 wake = undefined;
                 options.signal?.throwIfAborted();
                 if (closed) throw new Error('Codex conversation closed before completion.');
                 if (woke === DROPPED && !queue.length) {
-                  if (streamFailure) throw streamFailure;
-                  // A question already asked is the user's turn now; never
-                  // confirm and continue it on a new connection.
-                  if (pendingQuestion || awaitingAsyncInput) throw new Error('Codex connection closed; the user answer was not submitted.');
-                  await settleDrop();
-                  activeTools.clear();
-                  if (!recovered) activeTurnId = endedTurns.has(currentTurnId!) ? undefined : currentTurnId;
-                  continue;
-                }
-              }
-              const message = queue.shift();
-              if (!message) continue;
-              queueBytes -= Buffer.byteLength(JSON.stringify(message));
-              const method = message.method;
-              if (!STREAM_METHODS.has(method ?? '')) continue;
-              const params = record(message.params);
-              if (params.threadId !== threadId) throw new Error('Codex emitted output for a different conversation.');
-              const turnId = method === 'turn/completed' ? record(params.turn).id : params.turnId;
-              // Resume can publish the last committed turn's usage before turn/start.
-              // Its identity is established by the canonical resume response.
-              if (method === 'thread/tokenUsage/updated' && typeof turnId === 'string' && resumedTurnIds.has(turnId)) continue;
-              if (turnId !== currentTurnId) throw new Error('Codex emitted output for a different turn.');
-              if (method === 'thread/tokenUsage/updated') {
-                const usage = parseCodexProtocolUsage(params.tokenUsage);
-                totalUsage = usage.total;
-                input.onUsage(usage.total, usage.context);
-              } else if (method === 'item/agentMessage/delta') {
-                const itemId = id(params.itemId);
-                if (typeof params.delta !== 'string') throw new Error('Invalid Codex message delta.');
-                const text = (messageText.get(itemId) ?? '') + params.delta;
-                if (Buffer.byteLength(text) > 8 * 1024 * 1024) throw new Error('Codex message exceeded the supported size.');
-                messageText.set(itemId, text);
-                yield { type: 'item.updated', item: { id: itemId, type: 'agent_message', text } };
-              } else if (method === 'item/started' || method === 'item/completed') {
-                const item = record(params.item), itemId = id(item.id);
-                const type = method === 'item/started' ? 'item.started' : 'item.completed';
-                if (item.type === 'agentMessage') {
-                  if (typeof item.text !== 'string') throw new Error('Invalid Codex message.');
-                  if (item.questions != null) {
-                    if (!input.onAsyncQuestion || item.delivery !== 'async' || !Array.isArray(item.questions)) {
-                      throw new Error('Codex requested user input that is not enabled in this FLUJO flow.');
-                    }
-                    // The generated question prose is represented by the local
-                    // canonical question call/result, rather than a second final answer.
-                    if (method === 'item/started') continue;
-                    if (pendingQuestion || questionItems.has(itemId) || activeTools.size) {
-                      throw new Error('Codex requested overlapping user input or tool execution.');
-                    }
-                    if (turnCount >= maxTurns) throw new Error('Codex reached the flow turn limit before user input could continue.');
-                    questionItems.add(itemId);
-                    awaitingAsyncInput = true;
-                    questionController = new AbortController();
-                    if (options.signal?.aborted || lifecycle.signal.aborted) questionController.abort();
-                    // An interrupt acknowledgement is insufficient to start a new
-                    // turn. The matching typed terminal is consumed below first.
-                    if (!endedTurns.has(currentTurnId!)) {
-                      try { await child!.request('turn/interrupt', { threadId, turnId: currentTurnId }, 5000); }
-                      catch (error) {
-                        // A received rejection can race natural completion.
-                        // Only a matching valid terminal below permits input.
-                        if (!(error instanceof CodexAppServerRpcError)) throw error;
-                      }
-                    }
-                    questionController.signal.throwIfAborted();
-                    pendingQuestion = { questions: item.questions };
-                    questionTerminalDeadline = Date.now() + 5000;
+                  if (pendingQuestion || reportedError !== undefined || (answered && !unconfirmedSteers.size)) end = { status: 'lost' };
+                  else {
+                    await settleDrop();
+                    activeTools.clear();
+                    if (!recovered) activeTurnId = endedTurns.has(currentTurnId!) ? undefined : currentTurnId;
                     continue;
                   }
-                  messageText.set(itemId, item.text);
-                  if (type === 'item.completed') yieldedItems.add(itemId);
-                  yield { type, item: { id: itemId, type: 'agent_message', text: item.text,
-                    ...(item.phase === 'commentary' || item.phase === 'final_answer' ? { phase: item.phase } : {}),
-                  } };
-                  if (type === 'item.completed') messageText.delete(itemId);
-                } else if (item.type === 'mcpToolCall') {
-                  // Codex's built-in cross-server discovery uses the synthetic
-                  // server name "codex". It only lists the MCP servers in this
-                  // isolated runtime; it is not an invocation of another tool
-                  // server. In particular this exception must not admit reads,
-                  // arbitrary tools, or discovery targeting an unbound server.
-                  const discovery = item.server === 'codex'
-                    && ['list_mcp_resources', 'list_mcp_resource_templates'].includes(String(item.tool))
-                    && (item.arguments == null || (typeof item.arguments === 'object'
-                      && !Array.isArray(item.arguments) && record(item.arguments).server == null));
-                  if ((!discovery && item.server !== 'flujo') || typeof item.tool !== 'string'
-                    || !['inProgress', 'completed', 'failed'].includes(String(item.status))) throw new Error('Unexpected Codex tool execution.');
-                  if (pendingQuestion) throw new Error('Codex continued tool execution while awaiting user input.');
-                  if (item.status === 'inProgress') activeTools.add(itemId); else activeTools.delete(itemId);
-                  yield { type, item: { ...item, id: itemId, type: 'mcp_tool_call', status: item.status === 'inProgress' ? 'in_progress' : item.status } } as ThreadEvent;
-                } else if (item.type === 'contextCompaction') {
-                  input.onCompacting?.(method === 'item/started');
-                  // Codex's own summary decides alone what it keeps. Re-send
-                  // FLUJO's standing instructions and receipts into this turn,
-                  // where Codex adds them right after the compacted history.
-                  const text = method === 'item/started' && !carry ? input.compactionCarry?.() : undefined;
-                  if (text) {
-                    carry = { clientId: randomUUID() };
-                    try {
-                      const accepted = record(await child!.request('turn/steer', { threadId, expectedTurnId: currentTurnId,
-                        input: wireInput(text), clientUserMessageId: carry.clientId }));
-                      if (accepted.turnId !== currentTurnId) carryLost();
-                    } catch (error) {
-                      if (error instanceof CodexAppServerRpcError) carryLost();
-                      else if (!isDrop(error)) throw error;
-                    }
-                  }
-                } else if (item.type === 'userMessage') {
-                  if (carry && item.clientId === carry.clientId && method === 'item/started') carry = undefined;
-                } else if (item.type !== 'reasoning') {
-                  const itemType = typeof item.type === 'string' && /^[a-zA-Z][a-zA-Z0-9]{0,63}$/.test(item.type) ? ` (${item.type})` : '';
-                  throw new Error(`Codex emitted an unsupported item${itemType}. Update the FLUJO integration before continuing.`);
                 }
-              } else if (method === 'error') {
-                if (params.willRetry !== true) throw new Error(describeCodexTurnError(params.error));
-              } else {
-                const turn = record(params.turn);
-                activeTurnId = undefined;
-                // Codex dropped the carry it accepted: never reuse this thread.
-                carryLost();
-                if (pendingQuestion) {
-                  if (turn.status !== 'completed' && turn.status !== 'interrupted') {
-                    throw new Error('Codex question turn did not reach a valid terminal; no answer was submitted.');
+              }
+              if (!end) {
+                const message = dequeue();
+                if (!message) continue;
+                const method = message.method, params = fields(message.params), item = fields(params.item);
+                const starts = method === 'item/started';
+                if (starts || method === 'item/completed') assertCodexActsThroughFlujo(item);
+                const turnId = method === 'turn/completed' ? fields(params.turn).id : params.turnId;
+                if (params.threadId !== threadId || (turnId != null && turnId !== currentTurnId)) {
+                  // Late totals of an earlier turn are expected; nothing of another turn belongs to this answer.
+                  if (!resumedTurnIds.has(String(turnId))) note('message of another turn');
+                  continue;
+                }
+                if (method === 'thread/tokenUsage/updated') {
+                  usageSeen = true;
+                  readUsage(params.tokenUsage);
+                } else if (method === 'item/agentMessage/delta') {
+                  const { itemId, delta } = params;
+                  if (typeof itemId !== 'string' || typeof delta !== 'string') { note('piece of a message'); continue; }
+                  if (endedItems.has(endedItem(itemId))) continue;
+                  const text = (messageText.get(itemId) ?? '') + delta;
+                  messageText.set(itemId, text);
+                  yield { type: 'item.updated', item: { id: itemId, type: 'agent_message', text } };
+                } else if (starts || method === 'item/completed') {
+                  const itemId = typeof item.id === 'string' && item.id ? item.id : randomUUID();
+                  if (endedItems.has(endedItem(itemId))) continue;
+                  if (!starts) endedItems.add(endedItem(itemId));
+                  const type = starts ? 'item.started' : 'item.completed';
+                  if (!starts && (item.type === 'agentMessage' || item.type === 'mcpToolCall')) reconnects = 0;
+                  if (item.type === 'agentMessage') {
+                    if (typeof item.text !== 'string') { note('message without text'); continue; }
+                    // Where FLUJO cannot ask, the question is a normal message: the person answers it in the chat.
+                    if (item.questions != null && input.onAsyncQuestion && item.delivery === 'async' && Array.isArray(item.questions)
+                      && !pendingQuestion && turnCount < maxTurns) {
+                      // The generated question prose is represented by the local
+                      // canonical question call/result, rather than a second final answer.
+                      if (starts) continue;
+                      pendingQuestion = { text: item.text, questions: item.questions };
+                      awaitingAsyncInput = true;
+                      questionController = new AbortController();
+                      if (options.signal?.aborted || lifecycle.signal.aborted) questionController.abort();
+                      // The person is asked once this turn has ended, and Codex is told to
+                      // end it, unless a tool call still runs: that one ends first.
+                      if (!activeTools.size) {
+                        mustEnd = true;
+                        if (!endedTurns.has(currentTurnId!)) {
+                          try { await child!.request('turn/interrupt', { threadId, turnId: currentTurnId }, 5000); }
+                          catch (error) {
+                            // A received rejection can race natural completion. Anything else
+                            // leaves the turn unclear, and ending Codex ends it for certain.
+                            if (!(error instanceof CodexAppServerRpcError)) child!.registration.requestStop();
+                          }
+                        }
+                      }
+                      questionController.signal.throwIfAborted();
+                      continue;
+                    }
+                    if (!starts && item.phase === 'final_answer') answered = true;
+                    if (starts) messageText.set(itemId, item.text); else messageText.delete(itemId);
+                    yield messageItem(type, itemId, item.text, item.phase);
+                  } else if (item.type === 'mcpToolCall') {
+                    if (starts) { activeTools.add(itemId); answered = false; } else activeTools.delete(itemId);
+                    yield { type, item: { ...item, id: itemId, type: 'mcp_tool_call',
+                      status: starts ? 'in_progress' : item.status === 'failed' ? 'failed' : 'completed' } } as ThreadEvent;
+                  } else if (item.type === 'contextCompaction') {
+                    input.onCompacting?.(starts);
+                    // Codex's own summary decides alone what it keeps. Re-send
+                    // FLUJO's standing instructions and receipts into this turn,
+                    // where Codex adds them right after the compacted history.
+                    const text = starts && !carry ? input.compactionCarry?.() : undefined;
+                    if (text) {
+                      carry = { clientId: randomUUID() };
+                      try {
+                        await child!.request('turn/steer', { threadId, expectedTurnId: currentTurnId,
+                          input: wireInput(text), clientUserMessageId: carry.clientId });
+                      } catch (error) {
+                        if (error instanceof CodexAppServerRpcError) carryLost();
+                        else if (!isDrop(error)) throw error;
+                      }
+                    }
+                  } else if (item.type === 'userMessage') {
+                    // Codex answers new input again; the carry is no question.
+                    if (carry && item.clientId === carry.clientId) { if (starts) carry = undefined; }
+                    else if (starts) answered = false;
+                  } else if (item.type !== 'reasoning') {
+                    note(`item ${typeof item.type === 'string' && /^[a-zA-Z]\w{0,63}$/.test(item.type) ? item.type : 'without a name'}`);
                   }
-                  questionTerminalDeadline = undefined;
-                  options.signal?.throwIfAborted();
-                  lifecycle.signal.throwIfAborted();
-                  const questionAnswer = input.onAsyncQuestion!(pendingQuestion.questions, questionController!.signal)
-                    .then(result => ({ result }), error => ({ error }));
-                  const answered = await Promise.race([questionAnswer,
-                    child!.registration.ended.then(() => { throw new Error('Codex connection closed; the user answer was not submitted.'); }),
-                  ]);
-                  options.signal?.throwIfAborted();
-                  lifecycle.signal.throwIfAborted();
-                  if ('error' in answered) throw answered.error;
-                  if (answered.result.action === 'decline') {
-                    finished = true;
-                    yield { type: 'turn.completed', usage: totalUsage ?? { input_tokens: 0, output_tokens: 0 } } as ThreadEvent;
-                    break turns;
-                  }
-                  if (!['answer', 'unanswered'].includes(answered.result.action) || typeof answered.result.text !== 'string' || !answered.result.text.trim()) {
-                    throw new Error('Codex user input had no response.');
-                  }
-                  nextInput = answered.result.text;
-                  // Late totals for this confirmed turn are expected on the same
+                } else if (method === 'error') {
+                  // The turn's own end follows and decides: Codex can still answer.
+                  if (params.willRetry !== true) { reportedError = params.error ?? {}; mustEnd = true; }
+                } else end = fields(params.turn);
+                if (!end) continue;
+              }
+              activeTurnId = undefined;
+              // Codex dropped the carry it accepted: never reuse this thread.
+              carryLost();
+              if (activeTools.size) { input.onNotResumable?.(); note('tool call without an end'); }
+              if (pendingQuestion && end.status !== 'failed') {
+                options.signal?.throwIfAborted();
+                lifecycle.signal.throwIfAborted();
+                const outcome = await Promise.race([stopped,
+                  input.onAsyncQuestion!(pendingQuestion.questions, questionController!.signal).then(result => ({ result }), (error: unknown) => ({ error }))]);
+                options.signal?.throwIfAborted();
+                lifecycle.signal.throwIfAborted();
+                if ('result' in outcome && outcome.result.action !== 'decline') {
+                  nextInput = outcome.result.text;
+                  // Late totals for this ended turn are expected on the same
                   // connection. Its other output still cannot enter the new turn.
                   resumedTurnIds.add(currentTurnId!);
                   questionController = undefined;
@@ -643,23 +647,39 @@ export function createCodexAppServerThread(input: {
                   messageText.clear();
                   continue turns;
                 }
-                if (turn.status === 'completed') {
-                  if (activeTools.size) throw new Error('Codex completed with unresolved MCP work; this turn cannot be a fork checkpoint.');
-                  completedTurnId = currentTurnId;
-                  // Usage can be absent; absence must not erase protocol totals or fabricate entitlement.
-                  yield { type: 'turn.completed', usage: totalUsage ?? { input_tokens: 0, output_tokens: 0 } } as ThreadEvent;
-                } else if (turn.status === 'failed' || turn.status === 'interrupted') {
-                  yield { type: 'turn.failed', error: { message: turn.status === 'interrupted' ? 'Codex turn was interrupted.'
-                    : turn.error != null ? describeCodexTurnError(turn.error) : 'Codex turn failed.' } };
-                } else throw new Error('Invalid Codex terminal status.');
+                if ('error' in outcome) {
+                  if (!(outcome.error instanceof CodexAppServerRequestError)) throw outcome.error;
+                  note('question');
+                  input.onNotResumable?.();
+                  yield messageItem('item.completed', randomUUID(), pendingQuestion.text, 'final_answer');
+                }
+                yield completed();
                 finished = true;
                 break turns;
               }
+              const known = ['completed', 'failed', 'interrupted', 'lost'].includes(String(end.status));
+              if (end.status === 'completed' || answered || (!known && end.error == null)) {
+                if (end.status === 'completed') { if (!activeTools.size) completedTurnId = currentTurnId; }
+                else {
+                  input.onNotResumable?.();
+                  if (end.status === 'lost' && !usageSeen) usageUnknown = true;
+                  note(`end of a turn (${known ? end.status : 'unknown status'})`);
+                }
+                // Usage can be absent; absence must not erase protocol totals or fabricate entitlement.
+                yield completed();
+              } else {
+                const error = end.error ?? reportedError;
+                yield { type: 'turn.failed', error: { message: error != null ? describeCodexTurnError(error)
+                  : end.status === 'interrupted' ? 'Codex turn was interrupted.' : 'Codex turn failed.' } };
+              }
+              finished = true;
+              break turns;
             }
           }
         } finally {
           cancelQuestion();
           lifecycle.signal.removeEventListener('abort', cancelQuestion);
+          lifecycle.signal.removeEventListener('abort', closedMeanwhile);
           options.signal?.removeEventListener('abort', cancelQuestion);
           options.signal?.removeEventListener('abort', abort);
           running = false;

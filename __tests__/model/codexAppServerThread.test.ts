@@ -1,6 +1,6 @@
 import { createCodexAppServerThread } from '@/backend/services/model/adapters/codexAppServerThread';
 import path from 'node:path';
-import { startOwnedCodexAppServer, CodexAppServerRpcError } from '@/backend/services/model/adapters/codexAppServerProcess';
+import { startOwnedCodexAppServer, CodexAppServerRequestError, CodexAppServerRpcError } from '@/backend/services/model/adapters/codexAppServerProcess';
 import { parseCodexProtocolUsage } from '@/backend/services/model/adapters/codexProtocol';
 import { mapCodexUsage, subtractCodexUsage } from '@/backend/services/model/adapters/codexUsage';
 import { watchSteering, UncertainSteeringSubmissionError } from '@/backend/services/model/adapters/liveSteering';
@@ -27,7 +27,7 @@ beforeEach(() => {
   });
   jest.mocked(startOwnedCodexAppServer).mockReset().mockImplementation(async input => {
     emit = input.onNotification;
-    return { request, stop, notify: jest.fn(), registration: { ended: closed, close: closed } } as unknown as Awaited<ReturnType<typeof startOwnedCodexAppServer>>;
+    return { request, stop, notify: jest.fn(), holdOutput: jest.fn(), registration: { ended: closed, close: closed, requestStop: () => close() } } as unknown as Awaited<ReturnType<typeof startOwnedCodexAppServer>>;
   });
 });
 const make = (extra: Partial<Parameters<typeof createCodexAppServerThread>[0]> = {}) => createCodexAppServerThread({
@@ -96,15 +96,6 @@ it('closes an uncertain fork acknowledgement without replay or a fresh-thread fa
   expect(stop).toHaveBeenCalledTimes(1);
 });
 
-it('does not expose a completed fork checkpoint while MCP work is unresolved', async () => {
-  const thread = make(), events = await begin(thread);
-  send('item/started', { item: { id: 'tool-1', type: 'mcpToolCall', server: 'flujo', tool: 'write', status: 'inProgress' } });
-  send('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
-  await events.next();
-  await expect(events.next()).rejects.toThrow('unresolved MCP work');
-  expect(thread.completedTurnId()).toBeUndefined();
-  expect(stop).toHaveBeenCalledTimes(1);
-});
 it('applies native-tool denial before the app-server child starts', async () => {
   const thread = make({ config: { features: { shell_tool: false, code_mode_host: false, multi_agent: false } }, onQuestion: jest.fn() });
   const events = await begin(thread);
@@ -159,16 +150,13 @@ it('interrupts and closes the owned turn on cancellation after partial output', 
   expect(request).toHaveBeenCalledWith('turn/interrupt', { threadId: 'thread-1', turnId: 'turn-1' }, 5000);
   expect(stop).toHaveBeenCalled();
 });
-it('does not classify failed or interrupted terminals as completion and rejects cross-turn output', async () => {
+it('does not classify failed or interrupted terminals as completion', async () => {
   for (const status of ['failed', 'interrupted']) {
     const thread = make(), events = await begin(thread);
     send('turn/completed', { turn: { id: 'turn-1', status } });
     expect((await events.next()).value?.type).toBe('turn.failed');
     await events.return(undefined); await thread.close();
   }
-  const thread = make(), events = await begin(thread);
-  send('item/agentMessage/delta', { turnId: 'other-turn', itemId: 'wrong', delta: 'bad' });
-  await expect(events.next()).rejects.toThrow('different turn');
 });
 it('reconciles resumed totals including reasoning without counting subsets twice', () => {
   const parsed = parseCodexProtocolUsage(usage);
@@ -217,7 +205,7 @@ it.each([
 ])('does not broaden discovery into other tool authority (%j)', async item => {
   const thread = make(), events = await begin(thread);
   send('item/started', { item: { id: 'denied', type: 'mcpToolCall', status: 'inProgress', ...item } });
-  await expect(events.next()).rejects.toThrow('Unexpected Codex tool execution');
+  await expect(events.next()).rejects.toThrow('act on its own (mcpToolCall)');
   expect(thread.completedTurnId()).toBeUndefined();
   expect(stop).toHaveBeenCalledTimes(1);
 });
@@ -366,17 +354,18 @@ it('requires a matching terminal and fresh ownership before submitting the actua
   await thread.close();
 });
 
-it.each(['failed', 'invalid'])('refuses asynchronous input after a %s terminal', async status => {
+it('explains a turn that failed instead of asking its question', async () => {
   const interrupted = trackInterrupt(), onAsyncQuestion = jest.fn();
   const thread = make({ onAsyncQuestion }), events = await begin(thread);
   send('item/completed', { item: asyncQuestion }); const next = events.next(); await interrupted;
-  send('turn/completed', { turn: { id: 'turn-1', status } });
-  await expect(next).rejects.toThrow('valid terminal'); expect(onAsyncQuestion).not.toHaveBeenCalled();
+  send('turn/completed', { turn: { id: 'turn-1', status: 'failed', error: { message: 'Quota.' } } });
+  expect((await next).value).toMatchObject({ type: 'turn.failed', error: { message: expect.stringContaining('Quota.') } });
+  expect(onAsyncQuestion).not.toHaveBeenCalled();
   expect(request.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1);
-  expect(stop).toHaveBeenCalledTimes(1);
+  await events.return(undefined); await thread.close();
 });
 
-it.each(['stop', 'connection'])('drains an asynchronous question on %s after its interrupted terminal', async reason => {
+it('a stopped run closes its open question', async () => {
   const interrupted = trackInterrupt();
   let entered!: () => void, questionSignal!: AbortSignal;
   const ready = new Promise<void>(resolve => { entered = resolve; });
@@ -385,7 +374,7 @@ it.each(['stop', 'connection'])('drains an asynchronous question on %s after its
   const events = await begin(thread, controller.signal);
   send('item/completed', { item: asyncQuestion }); const next = events.next(); await interrupted;
   send('turn/completed', { turn: { id: 'turn-1', status: 'interrupted' } }); await ready;
-  if (reason === 'stop') controller.abort(); else close();
+  controller.abort();
   await expect(next).rejects.toBeDefined(); expect(questionSignal.aborted).toBe(true);
   expect(request.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1);
 });
@@ -395,7 +384,7 @@ it('rejects an unapproved native operation before admitting the asynchronous que
   const thread = make({ onAsyncQuestion }), events = await begin(thread);
   send('item/completed', { item: asyncQuestion }); const next = events.next(); await interrupted;
   send('item/started', { item: { id: 'native-wait', type: 'collabAgentToolCall', tool: 'wait' } });
-  await expect(next).rejects.toThrow('unsupported item (collabAgentToolCall)');
+  await expect(next).rejects.toThrow('act on its own (collabAgentToolCall)');
   expect(onAsyncQuestion).not.toHaveBeenCalled();
   expect(request.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1);
 });
@@ -421,19 +410,6 @@ it.each(['superseded', 'stop-after-fence'])('refuses answer continuation on %s a
   expect(request.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1);
 });
 
-it('bounds an acknowledged interrupt without matching terminal proof', async () => {
-  jest.useFakeTimers();
-  try {
-    const interrupted = trackInterrupt(), onAsyncQuestion = jest.fn();
-    const thread = make({ onAsyncQuestion }), events = await begin(thread);
-    send('item/completed', { item: asyncQuestion }); const next = events.next(); await interrupted;
-    const failure = expect(next).rejects.toThrow('no confirmed terminal');
-    await jest.advanceTimersByTimeAsync(5000); await failure;
-    expect(onAsyncQuestion).not.toHaveBeenCalled(); expect(stop).toHaveBeenCalledTimes(1);
-    expect(request.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1);
-  } finally { jest.useRealTimers(); }
-});
-
 it('accepts matching completed proof after a received interrupt race rejection', async () => {
   distinctTurnIds();
   const original = request.getMockImplementation()!;
@@ -448,30 +424,42 @@ it('accepts matching completed proof after a received interrupt race rejection',
   await events.return(undefined); await thread.close();
 });
 
-it('does not submit an answer after an uncertain interrupt acknowledgement', async () => {
-  const original = request.getMockImplementation()!;
-  request.mockImplementation((method, ...args) => method === 'turn/interrupt' ? Promise.reject(new Error('lost interrupt acknowledgement')) : original(method, ...args));
-  const onAsyncQuestion = jest.fn(), thread = make({ onAsyncQuestion }), events = await begin(thread);
+it('shows a question as a normal message where FLUJO cannot ask it', async () => {
+  const second = { ...asyncQuestion, id: 'second-question', text: 'Which size?' };
+  for (const extra of [{}, { onAsyncQuestion: jest.fn(), maxTurns: 1 }]) {
+    const thread = make(extra), events = await begin(thread);
+    send('item/completed', { item: second });
+    expect((await events.next()).value).toMatchObject({ type: 'item.completed', item: { type: 'agent_message', text: 'Which size?' } });
+    send('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
+    expect((await events.next()).value?.type).toBe('turn.completed');
+    expect(request.mock.calls.some(([method]) => method === 'turn/interrupt')).toBe(false);
+    await events.return(undefined); await thread.close();
+  }
+  const refuse = async () => { throw new CodexAppServerRequestError(-32602, 'Codex requested unsupported user input.'); };
+  const thread = make({ onAsyncQuestion: refuse }), events = await begin(thread);
   send('item/completed', { item: asyncQuestion });
-  await expect(events.next()).rejects.toThrow('lost interrupt acknowledgement'); expect(onAsyncQuestion).not.toHaveBeenCalled();
-  expect(request.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1); expect(stop).toHaveBeenCalledTimes(1);
+  send('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
+  expect((await events.next()).value).toMatchObject({ type: 'item.completed', item: { text: asyncQuestion.text } });
+  expect((await events.next()).value?.type).toBe('turn.completed');
+  await events.return(undefined); await thread.close();
 });
 
-it('enforces the configured turn limit before creating another question continuation', async () => {
-  const onAsyncQuestion = jest.fn(), thread = make({ onAsyncQuestion, maxTurns: 1 }), events = await begin(thread);
-  send('item/completed', { item: asyncQuestion }); await expect(events.next()).rejects.toThrow('flow turn limit');
-  expect(onAsyncQuestion).not.toHaveBeenCalled(); expect(request.mock.calls.filter(([method]) => method === 'turn/start')).toHaveLength(1);
+it('asks once a running tool call has ended, without interrupting it', async () => {
+  distinctTurnIds();
+  const onAsyncQuestion = jest.fn(async () => blueAnswer), thread = make({ onAsyncQuestion }), events = await begin(thread);
+  const effect = { id: 'effect', type: 'mcpToolCall', server: 'flujo', tool: 'example' };
+  send('item/started', { item: { ...effect, status: 'inProgress' } });
+  send('item/completed', { item: asyncQuestion }); send('item/completed', { item: asyncQuestion });
+  send('item/completed', { item: { ...effect, status: 'completed' } });
+  expect((await events.next()).value?.type).toBe('item.started');
+  expect((await events.next()).value?.type).toBe('item.completed');
+  expect(request.mock.calls.some(([method]) => method === 'turn/interrupt')).toBe(false);
+  expect(onAsyncQuestion).not.toHaveBeenCalled();
+  send('turn/completed', { turn: { id: 'turn-1', status: 'completed' } });
+  expect((await events.next()).value?.type).toBe('turn.started');
+  expect(onAsyncQuestion).toHaveBeenCalledTimes(1);
+  await events.return(undefined); await thread.close();
 });
-
-it('refuses async questions with an unresolved MCP effect and without a bound local executor', async () => {
-  const onAsyncQuestion = jest.fn(), thread = make({ onAsyncQuestion }), events = await begin(thread);
-  send('item/started', { item: { id: 'effect', type: 'mcpToolCall', server: 'flujo', tool: 'example', status: 'inProgress' } });
-  expect((await events.next()).value?.type).toBe('item.started'); send('item/completed', { item: asyncQuestion });
-  await expect(events.next()).rejects.toThrow('overlapping'); expect(onAsyncQuestion).not.toHaveBeenCalled();
-  const unbound = make(), otherEvents = await begin(unbound); send('item/completed', { item: asyncQuestion });
-  await expect(otherEvents.next()).rejects.toThrow('not enabled');
-});
-
 
 it('bounds a long streamed reply without queueing ignored diagnostic notifications', async () => {
   const thread = make(), events = await begin(thread);

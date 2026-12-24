@@ -27,6 +27,7 @@ import { hidePresetParameters } from '@/utils/shared/toolParameterPresets';
 import { executeQuestionTool } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { declinePendingQuestion } from '@/backend/services/questionRegistry';
 import { codexConfigArguments, expectCodexAcceptsOverrides } from './fixtures/codexAcceptsOverrides';
+import { waitForCalls } from '../helpers/waitFor';
 
 const codexCtorMock = jest.fn();
 jest.mock('@/backend/services/model/adapters/codexRuntimeUpdate', () => ({
@@ -89,7 +90,7 @@ const resumeThreadMock = jest.fn();
 const runStreamedMock = jest.fn();
 const appServerThreadMock = jest.fn();
 jest.mock('@/backend/services/model/adapters/codexAppServerThread', () => ({
-  createCodexAppServerThread: (...args: unknown[]) => ({ usageUnknown: () => false, ...appServerThreadMock(...args) }),
+  createCodexAppServerThread: (...args: unknown[]) => ({ usageUnknown: () => false, inputSent: () => true, ...appServerThreadMock(...args) }),
 }));
 const readTokenSnapshotMock = jest.fn();
 jest.mock('@/backend/services/model/adapters/codexContextUsage', () => ({
@@ -393,6 +394,38 @@ describe('CodexAdapter — catalog snapshot lifetime', () => {
     closed();
     await new Promise<void>(resolve => setImmediate(resolve));
     expect(modelCatalogCleanupMock).toHaveBeenCalledTimes(1); expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['resume', 'branch'])('starts from the saved chat when Codex cannot %s its own conversation and has no input yet', async start => {
+    process.env.FLUJO_CODEX_APP_SERVER = '1';
+    let persisted: CompletionInput['codexSession'];
+    const totals = { input_tokens: 10, output_tokens: 2 };
+    const running = (events: () => AsyncGenerator<AnyEvent>, inputSent: boolean) => ({ runStreamed: async () => ({ events: events() }),
+      close: jest.fn(async () => {}), canSteer: () => false, usage: () => totals, completedTurnId: () => 'turn-1',
+      nativeSessionId: () => 'session-1', inputSent: () => inputSent });
+    const answers = (thread: string, text: string) => async function* () {
+      yield threadStarted(thread); yield agentMessage(text); yield turnCompleted(totals);
+    };
+    appServerThreadMock.mockImplementationOnce(options => { options.onUsage(totals); return running(answers('thread-1', 'first answer'), true); });
+    const identity = { apiKey: '', conversationId: `unusable-${start}`, nodeId: 'process', sessionResume: true,
+      onCodexSessionChange: (session: CompletionInput['codexSession']) => { persisted = session; } };
+    await new CodexAdapter().createCompletion(baseInput(identity));
+    if (start === 'branch') { persisted = requestCodexSessionFork({ process: persisted! })!.process; _clearCodexSessionsForTests(); }
+    const next = baseInput({ ...identity, codexSession: persisted, messages: [{ role: 'user', content: 'hi' },
+      { role: 'assistant', content: 'first answer' }, { role: 'user', content: 'do not lose this' }] });
+    const refused = async function* (): AsyncGenerator<AnyEvent> { throw new Error('Codex rejected the request (-32600).'); };
+    appServerThreadMock.mockReturnValueOnce(running(refused, false)).mockReturnValueOnce(running(answers('thread-2', 'second answer'), true));
+    const result = await new CodexAdapter().createCompletion(next);
+    expect(result.completion.choices[0].message.content).toBe('second answer');
+    const [, unusable, fresh] = appServerThreadMock.mock.calls.map(([options]) => options);
+    expect(start === 'branch' ? unusable.fork : unusable.resumeThreadId).toBeTruthy();
+    expect(fresh.fork).toBeUndefined(); expect(fresh.resumeThreadId).toBeUndefined();
+    expect(persisted?.threadId).toBe('thread-2');
+
+    appServerThreadMock.mockReturnValueOnce(running(refused, true));
+    await expect(new CodexAdapter().createCompletion({ ...next, codexSession: persisted, messages: [...next.messages,
+      { role: 'assistant', content: 'second answer' }, { role: 'user', content: 'sent already' }] })).rejects.toThrow('Codex rejected');
+    expect(appServerThreadMock).toHaveBeenCalledTimes(4);
   });
 
   it('passes the current model-dispatch fence into ordinary answer continuations', async () => {
@@ -922,6 +955,20 @@ describe('CodexAdapter — transcript & usage', () => {
     expect(runStreamedMock).toHaveBeenCalledTimes(1);
   });
 
+  it('counts the finished answer when the CLI fails after it, and starts the next turn from the saved chat', async () => {
+    const onCodexSessionChange = jest.fn();
+    runStreamedMock.mockImplementationOnce(async () => ({ events: (async function* () {
+      yield threadStarted('thread-1');
+      yield agentMessage('Everything is done.');
+      yield turnCompleted({ input_tokens: 1, output_tokens: 1 });
+      throw new Error('Codex Exec exited with code 1');
+    })() }));
+    const result = await new CodexAdapter().createCompletion(baseInput({
+      conversationId: 'late-exit', nodeId: 'process', sessionResume: true, onCodexSessionChange }));
+    expect(result.completion.choices[0].message.content).toBe('Everything is done.');
+    expect(onCodexSessionChange).toHaveBeenLastCalledWith(undefined);
+  });
+
   it('does not fail a successful turn because of a non-fatal error item', async () => {
     runStreamedMock.mockImplementationOnce(async () => ({
       events: eventStream([
@@ -1142,6 +1189,62 @@ describe('CodexAdapter — tool bridging', () => {
     const roles = transcript!.map(m => m.role);
     // assistant(tool_call) + tool(result) + final assistant answer.
     expect(roles).toEqual(['assistant', 'tool', 'assistant']);
+  });
+
+  it('a finished answer counts although a tool call has no answer, and the next turn is told so', async () => {
+    let finishLate!: (value: unknown) => void;
+    callToolMock.mockResolvedValueOnce({ success: true, data: { content: [{ type: 'text', text: 'ok' }] } })
+      .mockImplementationOnce(() => new Promise(resolve => { finishLate = resolve; }));
+    const onCodexSessionChange = jest.fn(), onTranscriptMessage = jest.fn();
+    let late: Promise<unknown> | undefined;
+    runStreamedMock.mockImplementationOnce(async () => ({
+      events: (async function* () {
+        yield threadStarted('thread-1');
+        await capturedBridgeTools[0].handler({ q: 'answered' });
+        late = capturedBridgeTools[0].handler({ q: 'open' });
+        await waitForCalls(callToolMock, 2);
+        yield agentMessage('Everything is done.');
+        yield turnCompleted({ input_tokens: 1, output_tokens: 1 });
+      })(),
+    }));
+    const { completion, transcript } = await new CodexAdapter().createCompletion(baseInput({
+      conversationId: 'open-call', nodeId: 'process', sessionResume: true, onCodexSessionChange, onTranscriptMessage,
+      tools: [mcpTool], toolNameMap: { mcp_hashed_name: { server: 'my-server', tool: 'list_things' } },
+    }));
+    expect(completion.choices[0].message.content).toBe('Everything is done.');
+    expect(transcript!.map(message => message.role)).toEqual(['assistant', 'tool', 'assistant', 'tool', 'assistant']);
+    const [answered, open] = transcript!.filter(message => message.role === 'tool');
+    expect(answered.content).toContain('ok');
+    expect(open.content).toMatch(/not known.*may already have taken effect/);
+    expect(open).toMatchObject({ tool_call_id: (transcript![2] as { tool_calls: { id: string }[] }).tool_calls[0].id });
+    expect(onTranscriptMessage).toHaveBeenCalledWith(open);
+    expect(onCodexSessionChange).toHaveBeenLastCalledWith(undefined);
+
+    const recorded = transcript!.length;
+    finishLate({ success: true, data: { content: [{ type: 'text', text: 'late' }] } });
+    await late;
+    expect(transcript).toHaveLength(recorded);
+  });
+
+  it('tells a running tool when Codex gave up its call', async () => {
+    const giveUp = new AbortController();
+    callToolMock.mockImplementationOnce((...args: unknown[]) => new Promise(resolve => {
+      (args[6] as AbortSignal).addEventListener('abort', () => resolve({ success: false, error: 'cancelled' }));
+    }));
+    runStreamedMock.mockImplementationOnce(async () => ({
+      events: (async function* () {
+        yield { type: 'turn.started' };
+        const call = capturedBridgeTools[0].handler({ q: 'x' }, undefined, giveUp.signal);
+        await waitForCalls(callToolMock);
+        giveUp.abort();
+        await call;
+        yield agentMessage('done');
+        yield turnCompleted({ input_tokens: 1, output_tokens: 1 });
+      })(),
+    }));
+    const { transcript } = await new CodexAdapter().createCompletion(baseInput({
+      tools: [mcpTool], toolNameMap: { mcp_hashed_name: { server: 'my-server', tool: 'list_things' } } }));
+    expect(transcript!.map(message => message.content)).toEqual(['', 'Error: cancelled', 'done']);
   });
 
   it('forwards MCP progress from a bridged tool to FLUJO live progress', async () => {
