@@ -99,7 +99,7 @@ function normalizeFleetTarget(
   label: string,
 ): MeetingFleetParticipantTarget {
   if (!fleet || typeof fleet !== 'object') throw new Error(`${label} must be an object`);
-  const machineId = requireNonEmpty(fleet.machineId, `${label}.machineId`, 120);
+  const machineId = requireNonEmpty(fleet.machineId, `${label}.machineId`);
   const target = requireNonEmpty(fleet.target, `${label}.target`);
   if (fleet.targetKind !== 'agent' && fleet.targetKind !== 'model') {
     throw new Error(`${label}.targetKind must be "agent" or "model"`);
@@ -108,7 +108,7 @@ function normalizeFleetTarget(
     machineId,
     target,
     targetKind: fleet.targetKind,
-    ...(fleet.machineName ? { machineName: requireNonEmpty(fleet.machineName, `${label}.machineName`, 120) } : {}),
+    ...(fleet.machineName ? { machineName: requireNonEmpty(fleet.machineName, `${label}.machineName`) } : {}),
   };
 }
 
@@ -120,7 +120,7 @@ export function normalizeA2ATarget(
   const peerId = requireSafeId(a2a.peerId, `${label}.peerId`);
   return {
     peerId,
-    ...(a2a.peerName ? { peerName: requireNonEmpty(a2a.peerName, `${label}.peerName`, 120) } : {}),
+    ...(a2a.peerName ? { peerName: requireNonEmpty(a2a.peerName, `${label}.peerName`) } : {}),
     ...(a2a.skillId ? { skillId: requireNonEmpty(a2a.skillId, `${label}.skillId`) } : {}),
   };
 }

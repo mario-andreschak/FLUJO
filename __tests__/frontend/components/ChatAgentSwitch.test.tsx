@@ -97,6 +97,7 @@ jest.mock('@/frontend/services/chat', () => {
       updateConversationApproval: (...args: unknown[]) => mockUpdateConversationApproval(...args),
       updateConversationTitle: jest.fn(),
       setMessagesDisabled: (...args: unknown[]) => mockSetMessagesDisabled(...args),
+      takeFilesAlong: async (_id: string, messages: unknown) => messages,
       createConversation: (...args: unknown[]) => mockCreateConversation(...args),
       updateConversationPersonaTarget: (...args: unknown[]) => mockUpdateConversationPersonaTarget(...args),
       deleteConversation: jest.fn(),
