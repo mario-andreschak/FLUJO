@@ -58,4 +58,8 @@ test('versions are read from image tags and put in order', () => {
   expect(compareVersions('3.51.0', '3.50.9')).toBeGreaterThan(0);
   expect(compareVersions('3.9.0', '3.10.0')).toBeLessThan(0);
   expect(compareVersions('3.50.4', '3.50.4')).toBe(0);
+  expect(compareVersions('1.0.0-beta.2', '1.0.0-beta.10')).toBeLessThan(0);
+  expect(compareVersions('1.0.0-rc.1', '1.0.0-beta.3')).toBeGreaterThan(0);
+  expect(compareVersions('1.0.0', '1.0.0-rc.1')).toBeGreaterThan(0);
+  expect(compareVersions('1.0.0-beta.1+build.7', '1.0.0-beta.1')).toBe(0);
 });
