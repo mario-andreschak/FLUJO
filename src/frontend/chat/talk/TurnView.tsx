@@ -9,35 +9,34 @@ import { MessageView } from './MessageView';
 import { saysSomething } from './messageContent';
 import { FoldLine, LastSteps, Steps, useDuration, useUnfold } from './Steps';
 import { useTalk } from './talkContext';
-import { answersOf, canFold, stepsOf } from './turns';
+import { answersOf, canFold, idsToOpen, stepsOf } from './turns';
 import type { TalkPart, TalkTurn } from './types';
 import styles from './ReadingColumn.module.css';
 
-function filesOf(turn: TalkTurn): number {
-  return new Set(turn.messages.flatMap(message => message.changedFiles ?? []).map(file => file.path)).size;
+/** The turn was opened, or a block of it while the agent worked. */
+function idsOfWork(turn: TalkTurn): string[] {
+  return [turn.key, ...turn.parts.flatMap(part => part.kind === 'steps' ? [part.id] : [])];
 }
 
-function WorkLine({ turn, steps }: { turn: TalkTurn; steps: number }) {
-  const { t, tp } = useI18n();
+function WorkLine({ turn }: { turn: TalkTurn }) {
+  const { t, tp, formatNumber } = useI18n();
   const duration = useDuration();
-  const ids = [...turn.messages.map(message => message.id), ...stepsOf(turn).map(step => step.id)];
-  const [isOpen, toggle] = useUnfold(ids);
+  const [isOpen, toggle] = useUnfold(idsOfWork(turn));
+  const { stepCount, files, isCounted } = turn;
   const took = turn.endedAt - turn.startedAt;
-  const files = filesOf(turn);
-  const isWhole = turn.hasBegin && turn.hasEnd;
   return (
     <FoldLine isOpen={isOpen} onToggle={toggle}>
       {[
-        ...(isWhole && took >= 1000 ? [t('chat.talk.worked', { duration: duration(took) })] : []),
-        isWhole ? tp('chat.talk.stepCount', steps) : t('chat.talk.stepsAtLeast', { count: steps }),
-        ...(files ? [tp('chat.talk.filesChanged', files)] : []),
+        ...(isCounted && took >= 1000 ? [t('chat.talk.worked', { duration: duration(took) })] : []),
+        isCounted ? tp('chat.talk.stepCount', stepCount) : t('chat.talk.stepsAtLeast', { count: formatNumber(stepCount) }),
+        ...(files.length ? [tp('chat.talk.filesChanged', files.length)] : []),
       ].join(' · ')}
     </FoldLine>
   );
 }
 
 /** What the AI does when no step and no text says it. */
-function WorkNow({ run, isStopping }: { run: ChatRun; isStopping: boolean }) {
+function WorkNow({ run, isStopping, isAfterText }: { run: ChatRun; isStopping: boolean; isAfterText: boolean }) {
   const { t, formatDate } = useI18n();
   const words = isStopping
     ? t('chat.talk.stopping')
@@ -45,7 +44,10 @@ function WorkNow({ run, isStopping }: { run: ChatRun; isStopping: boolean }) {
       ? t('chat.talk.retry', { time: formatDate(run.retryAt, { hour: 'numeric', minute: '2-digit' }) })
       : t('chat.talk.thinking');
   return (
-    <div role="listitem" className={`${styles.step} ${styles.now}`}>
+    <div
+      role="listitem"
+      className={`${styles.step} ${styles.now} ${isAfterText && !isStopping && !run.retryAt ? styles.late : ''}`}
+    >
       <span className={styles.mark} aria-hidden="true"><span className={styles.ring} /></span>
       {words}
     </div>
@@ -72,13 +74,13 @@ export const TurnView = memo(function TurnView({
   turn, open, run, isStopping, isWaiting, isFollowing, own, mark,
 }: TurnViewProps) {
   const { unfolded, renderSlot } = useTalk();
+  const isOpen = idsOfWork(turn).some(id => unfolded.has(id));
   const [isFolded, setFolded] = useState(!turn.live);
   if (turn.live && isFolded) setFolded(false);
-  if (!turn.live && !isFolded && isFollowing) setFolded(true);
+  if (!turn.live && !isFolded && isFollowing && !isOpen) setFolded(true);
 
   const steps = useMemo(() => stepsOf(turn), [turn]);
   const answers = useMemo(() => answersOf(turn.parts), [turn]);
-  const isOpen = [...turn.messages, ...steps].some(({ id }) => unfolded.has(id));
   const isWriting = open !== undefined && saysSomething(open) && !turn.parts.some(part => part.id === open.id);
   const parts: readonly TalkPart[] = isWriting
     ? [...turn.parts, { kind: 'text', id: open.id, message: open }]
@@ -87,13 +89,20 @@ export const TurnView = memo(function TurnView({
   const isBusy = isWriting || isWaiting || steps.some(step => step.state === 'working');
   const saysNow = run !== undefined && (isStopping || run.retryAt !== undefined || !isBusy);
   const isInWork = (part: TalkPart) => canFold(part) && !answers.has(part.id);
+  const endsWithText = run !== undefined && parts.at(-1)?.kind === 'text';
+  const workNow = saysNow && <WorkNow run={run} isStopping={isStopping} isAfterText={endsWithText} />;
 
   const show = (part: TalkPart): ReactNode => {
     if (part.kind === 'slot') return renderSlot?.(part.slot);
     if (part.kind === 'steps') {
       return isFolded
-        ? <Steps steps={part.steps} />
-        : <LastSteps steps={part.steps} isLast={part === lastSteps} isThinking={saysNow && part === parts.at(-1)} />;
+        ? <Steps {...part} />
+        : <LastSteps
+            {...part}
+            idsToOpen={idsToOpen(turn, part)}
+            isLast={part === lastSteps}
+            isThinking={saysNow && part === parts.at(-1)}
+          />;
     }
     const isAnswer = part.kind === 'text' && (isFolded ? !isInWork(part) : !turn.live && answers.has(part.id));
     return <MessageView message={part.message} as={isAnswer ? 'answer' : 'words'} isOpen={part.message === open} />;
@@ -107,10 +116,10 @@ export const TurnView = memo(function TurnView({
           <MessageView message={turn.request} as="request" own={own} />
         </>
       )}
-      {isFolded && steps.length > 0 && (
-        <div role="listitem" className={styles.work}><WorkLine turn={turn} steps={steps.length} /></div>
+      {isFolded && turn.stepCount > 0 && (
+        <div role="listitem" className={styles.work}><WorkLine turn={turn} /></div>
       )}
-      {parts.filter(part => !isFolded || steps.length === 0 || isOpen || !isInWork(part)).map(part => {
+      {parts.filter(part => !isFolded || turn.stepCount === 0 || isOpen || !isInWork(part)).map(part => {
         const shown = show(part);
         const isMessage = part.kind === 'text' || part.kind === 'note';
         return shown && (
@@ -120,7 +129,7 @@ export const TurnView = memo(function TurnView({
           </div>
         );
       })}
-      {saysNow && <WorkNow run={run} isStopping={isStopping} />}
+      {endsWithText ? <div className={styles.below}>{workNow}</div> : workNow}
     </div>
   );
 });

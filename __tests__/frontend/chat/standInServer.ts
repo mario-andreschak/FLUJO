@@ -24,10 +24,12 @@ import {
   type MessagePage,
   type OutboxEntry,
   type Positions,
+  type SeenMessage,
   type SendMessage,
   type StopChat,
 } from '../../../src/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
+import { turnsCutBy } from '@/shared/utils/talkTurns';
 
 export class StandInApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -52,6 +54,7 @@ interface ServerChat {
   messages: FlujoChatMessage[];
   open?: FlujoChatMessage;
   run?: ChatRun;
+  seen?: SeenMessage;
   /** The messages of the person the run works on. */
   worksOn: Set<string>;
   outbox: OutboxEntry[];
@@ -166,6 +169,12 @@ export class StandInServer {
       kind: 'text',
       delta: text,
     }, false);
+  }
+
+  /** The person saw everything up to this message, at another device. */
+  setSeen(chatId: string, messageId: string): void {
+    const chat = this.chat(chatId);
+    chat.seen = { messageId, at: chat.messages.find(({ id }) => id === messageId)!.timestamp };
   }
 
   addMessage(chatId: string, message: Partial<FlujoChatMessage> & { id: string }): void {
@@ -345,6 +354,7 @@ export class StandInServer {
       setup: chat.setup,
       ...(chat.open ? { open: { message: chat.open } } : {}),
       ...(chat.run ? { run: chat.run } : {}),
+      ...(chat.seen ? { seen: chat.seen } : {}),
       outbox: chat.outbox,
       matters: [...this.matters.values()].filter(matter => matter.chat === chatId || matter.helper === chatId),
     };
@@ -506,10 +516,11 @@ export class StandInServer {
       dead ||= this.silent;
       if (!dead) say(word);
     };
-    const pings = setInterval(() => {
+    const ping = () => {
       const said = request.chat === undefined ? undefined : this.chats.get(request.chat)?.seq;
       deliver({ type: 'ping', data: { from: { list: this.listVersion, matters: this.mattersVersion, chat: said } } });
-    }, this.pingEvery);
+    };
+    const pings = setInterval(ping, this.pingEvery);
     const goOn = <Item extends Word>(position: number | undefined, now: number, words: Array<Kept<Item>>) => {
       const missed = position === undefined ? [] : words.filter(({ to }) => to > position);
       const canGoOn = position !== undefined && missed.length > 0 && missed[0].word.data.from <= position;
@@ -528,6 +539,7 @@ export class StandInServer {
       },
     });
     for (const word of [...list.words, ...matters.words, ...talk?.words ?? []]) deliver(word);
+    ping();
     const listener: Listener = {
       chat: request.chat,
       deliver,
@@ -594,6 +606,7 @@ export class StandInServer {
       messages: page,
       ...(start > 0 && page.length ? { before: page[0].id } : {}),
       ...(end < messages.length && page.length ? { after: page.at(-1)!.id } : {}),
+      ...turnsCutBy(index => messages[index], messages.length, start, end),
     };
   }
 

@@ -64,12 +64,16 @@ function useMessageTime(timestamp: number): { time: string; when: string } {
 function SendingState({ own }: { own: OwnMessage }) {
   const { t, formatNumber } = useI18n();
   const { onAction } = useTalk();
-  if (own.state === 'delivered' || own.state === 'waiting') return null;
-  if (own.state === 'sending' && !own.problem) {
-    const sending = own.uploaded === undefined
-      ? t('chat.talk.sending')
-      : t('chat.talk.uploading', { share: formatNumber(own.uploaded, { style: 'percent', maximumFractionDigits: 0 }) });
-    return <p className={styles.sending}>{sending}</p>;
+  if (own.state !== 'failed' && !own.problem) {
+    const isUploading = own.uploaded !== undefined;
+    const words = isUploading
+      ? t('chat.talk.uploading', { share: formatNumber(own.uploaded!, { style: 'percent', maximumFractionDigits: 0 }) })
+      : t('chat.talk.sending');
+    return (
+      <div className={styles.below}>
+        {own.state === 'sending' && <p className={`${styles.sending} ${isUploading ? '' : styles.late}`}>{words}</p>}
+      </div>
+    );
   }
   return (
     <div className={own.state === 'failed' ? styles.failed : styles.sending} role="status">
@@ -101,6 +105,9 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
   const isMine = as === 'request' && speaker === undefined;
   const hasActions = as !== 'words' && !isOpen && !own;
 
+  const comeWithMouse = ({ pointerType }: PointerEvent<HTMLElement>) => {
+    if (pointerType === 'mouse') setActive(true);
+  };
   const leaveWithMouse = ({ pointerType, currentTarget }: PointerEvent<HTMLElement>) => {
     if (pointerType === 'mouse') setActive(currentTarget.matches(':focus-visible, :has(:focus-visible)'));
   };
@@ -121,7 +128,7 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
         styles.message, isMine ? styles.mine : styles[as === 'request' ? 'said' : as],
         message.disabled ? styles.leftOut : '',
       ].join(' ')}
-      onPointerEnter={() => setActive(true)}
+      onPointerEnter={comeWithMouse}
       onPointerLeave={leaveWithMouse}
       onFocus={() => setActive(true)}
       onBlur={leave}
