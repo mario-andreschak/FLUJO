@@ -12,7 +12,6 @@ import { randomBytes } from 'node:crypto';
 import { getHeapStatistics } from 'node:v8';
 import type { Flow } from '@/shared/types/flow';
 import type { SharedState } from '@/backend/execution/flow/types';
-import type { StorageKey } from '@/shared/types/storage';
 
 interface Span { phase: string; conversationId?: string; start: number; admitted?: number; end: number }
 const mockSpans: Span[] = [];
@@ -57,7 +56,8 @@ jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, ver
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { _setConversationLogDirForTests, flushConversationLog, readConversationLog } from '@/backend/execution/flow/conversationLog';
-import { loadItem, saveCollectionItem } from '@/utils/storage/backend';
+import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { saveCollectionItem } from '@/utils/storage/backend';
 import { getArchiveWritePressure } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { ensureWorkspaceDirs, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { withWorkspaceRecoveryCapture } from '@/backend/services/workspace/workspaceMutationGate';
@@ -266,7 +266,7 @@ it.each([[1, 0], [16, 1], [16, 2]])('profiles real saved-model dispatch (concurr
       const start = events.find(event => event.type === 'run:start'); const dispatch = events.find(event => event.type === 'model:dispatch');
       expect(start).toBeDefined(); expect(dispatch).toBeDefined(); expect(events.filter(event => event.type === 'run:done')).toHaveLength(1);
       preDispatch.push(dispatch!.timestamp - start!.timestamp); afterStartToHttp.push(requests.get(id)![0].epoch - start!.timestamp);
-      const state = await loadItem<SharedState | null>(`conversations/${id}` as StorageKey, null);
+      const state = await loadConversationFile<SharedState | null>(id, null);
       expect(state?.status).toBe('completed'); expect(state?.messages.some(message => message.content === `answer ${id}`)).toBe(true);
       const sidebar = JSON.parse(await fs.readFile(path.join(getWorkspaceDataDir(), 'db', 'conversation-summaries', `${id}.json`), 'utf8'));
       expect(sidebar).toMatchObject({ id, status: 'completed' });
