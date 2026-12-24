@@ -31,6 +31,7 @@ import { CARD_PATH, PAIR_PATH, RPC_PATH, UNLINK_PATH } from '@/backend/services/
 import {
   buildFleetInviteLink, FLEET_INTRODUCED_SCOPES, FLEET_SCOPES, type FleetIntroducer, type FleetIntroductionAnswer, type FleetLinkRecord, type FleetScope,
 } from '@/shared/types/fleet';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import { makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine } from './fleetMachines';
 
 const LOOPBACK = 'http://127.0.0.1:4997';
@@ -205,6 +206,23 @@ beforeEach(() => {
   calls.length = 0;
   reached.length = 0;
   for (const machine of byOrigin.values()) machine.run(() => forgetRouteChecks());
+});
+
+it('open Fleet pages hear of a new name, new rights and the switch for introductions', async () => {
+  const { hub, members: [x] } = await fleet(1);
+  const told = jest.fn();
+  const stop = followWorkspaceChanges(told);
+  const edits: Record<string, () => Promise<unknown>> = {
+    'a linked machine': () => updateLink(x.id, link => ({ ...link, localName: 'Studio', scopesGranted: ['read'] })),
+    'this machine': async () => announceOwnName((await renameThisMachine('Main PC')).card.name, null),
+    'the switch': () => changeIntroductionSettings({ enabled: false }),
+  };
+  for (const [what, change] of Object.entries(edits)) {
+    told.mockClear();
+    await hub.machine.run(change);
+    expect([what, told.mock.calls]).toEqual([what, [['fleet']]]);
+  }
+  stop();
 });
 
 describe('introductions', () => {
