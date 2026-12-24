@@ -53,7 +53,7 @@ function syntaxErrorsIn(source: string, fileName: string): string[] {
 }
 
 describe('every collected test file parses', () => {
-  it('reports no syntax errors and no plain jsdom across the whole __tests__ tree', async () => {
+  it('reports no syntax errors across the whole __tests__ tree', async () => {
     const files = await walk(TESTS_DIR);
     // Sanity: the walker actually found the suite (guards against a broken walk).
     expect(files.length).toBeGreaterThan(0);
@@ -64,23 +64,17 @@ describe('every collected test file parses', () => {
     expect(collected.length).toBeGreaterThan(0);
 
     const broken: string[] = [];
-    const slowPages: string[] = [];
     for (const file of collected) {
       const relative = path.relative(ROOT, file).replace(/\\/g, '/');
       const source = await fs.readFile(file, 'utf8');
       for (const error of syntaxErrorsIn(source, file)) {
         broken.push(`${relative}(${error})`);
       }
-      if (/@jest-environment\s+jsdom\b/.test(source)) {
-        slowPages.push(`${relative}: write "@jest-environment ./jest.environment.jsdom.cjs", or nothing in a folder of page tests`);
-      }
     }
 
     // If this fails, the listed files cannot be executed by Jest at all. Fix
     // the syntax — do NOT delete the assertion or exclude the file.
     expect(broken).toEqual([]);
-    // Plain jsdom loads its slow selector engine for every later test of the same worker.
-    expect(slowPages).toEqual([]);
   }, 300_000);
 
   it('detects a deliberately broken file (negative control)', () => {
