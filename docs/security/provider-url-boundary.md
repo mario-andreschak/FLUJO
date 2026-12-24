@@ -70,6 +70,10 @@ Tests:
 - `__tests__/model/providerModelService.test.ts`: the model list
 - `__tests__/model/keyStaysAtItsOrigin.test.ts`: redirects, with real servers
 - `__tests__/frontend/components/ModelModalKeyStaysHome.test.tsx`: the form
+- `__tests__/fleet/fleetReceive.test.ts` and
+  `__tests__/packages/installPackage.test.ts`: a copied or installed model says
+  that it needs a key
+- `docs/feature-map/steps/ai-setup-key-stays-home.json`: the running app
 
 Not covered: the command-line tools (Codex, Claude Code, Antigravity) and
 Google's SDK make their own requests, to addresses their vendors choose or, for
