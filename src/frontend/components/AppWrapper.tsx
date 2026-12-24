@@ -14,7 +14,7 @@ import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
 import PhoneHostBoundary from './PhoneHostBoundary';
 import AvatarPanelBridge from './AvatarWorld/AvatarPanelBridge';
 import './AvatarWorld/embed.css';
-import { isChatPage } from '@/frontend/chat/addresses';
+import { isChatPage } from '@/frontend/utils/chatAddresses';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import AppLoading from './AppLoading';
 import { WORLD } from './ui/columnWidth';

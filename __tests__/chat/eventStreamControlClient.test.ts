@@ -19,17 +19,15 @@ const original = globalThis.EventSource;
 beforeEach(() => { globalThis.EventSource = Source as unknown as typeof EventSource; });
 afterAll(() => { globalThis.EventSource = original; });
 
-it.each(['conversation', 'sidebar'])('closes %s before snapshot recovery and keeps controls out of onEvent', kind => {
+it('closes before snapshot recovery and keeps controls out of onEvent', () => {
   const onEvent = jest.fn();
   const onReset = jest.fn(() => { expect(Source.latest.close).toHaveBeenCalledTimes(1); });
-  if (kind === 'conversation') chatService.subscribeToEvents('c', { onEvent, onReset }, 0, { activityOnly: true });
-  else chatService.subscribeToSidebarEvents({ onEvent, onReset });
+  chatService.subscribeToEvents('c', { onEvent, onReset }, 0, { activityOnly: true });
   Source.latest.reset(JSON.stringify(control));
   Source.latest.reset(JSON.stringify(control));
   expect(onReset).toHaveBeenCalledTimes(1);
   expect(onReset).toHaveBeenCalledWith(control);
   expect(onEvent).not.toHaveBeenCalled();
-  if (kind === 'sidebar') expect(Source.latest.url).toContain('cursorVersion=1');
 });
 
 it.each([null, {}, { ...control, version: 2 }, { ...control, nextSeq: -1 }, { ...control, nextSeq: 1.5 }, { ...control, epoch: 'bad:epoch' }])('refuses invalid control %p without closing the event source', value => {

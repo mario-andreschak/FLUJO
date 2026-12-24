@@ -53,15 +53,10 @@ import {
   paginateConversationSummaries,
 } from '@/backend/execution/flow/conversationListPage';
 import { SESSION_KEY_MAX_LENGTH } from '@/backend/execution/flow/sessionManagement';
-// Use frontend type for response structure, maybe rename for clarity?
-import { ConversationListItem as FrontendConversationListItem } from '@/frontend/components/Chat';
+import type { ConversationOverview } from '@/shared/types/conversation';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/v1/chat/conversations/route');
-
-// Define the structure for the list item returned by GET.
-// Keep it as an alias so it stays exactly aligned with the frontend contract.
-type ConversationListItem = FrontendConversationListItem;
 
 // Parsed-summary cache for the list GET, keyed by workspace + file name. The sidebar now
 // polls this endpoint every few seconds, and conversation files carry the FULL
@@ -71,10 +66,10 @@ type ConversationListItem = FrontendConversationListItem;
 // timestamps, including equal-size/equal-mtime replacements. Conversation ids/file
 // names are only unique within a workspace; a process-wide filename-only cache
 // can otherwise return one workspace's title/status/flow metadata in another.
-type CachedConversationListItem = ConversationListItem & { personaOwned?: true };
+type CachedOverview = ConversationOverview & { personaOwned?: true };
 const listSummaryCache = new Map<string, {
   snapshotIdentity: string;
-  item: CachedConversationListItem;
+  item: CachedOverview;
 }>();
 
 const listSummaryCachePrefix = () => workspaceCacheKey('conversation-list-summary');
@@ -96,7 +91,7 @@ const ORIGIN_SEARCH_TERMS: Record<string, string> = {
  *  receives the requested result page. Match the current Persona or Flow name
  *  presented by the sidebar without persisting another copy of that name. */
 function sidebarMetadataMatches(
-  item: ConversationListItem,
+  item: ConversationOverview,
   query: string,
   flowNames: ReadonlyMap<string, string>,
   personaNames: ReadonlyMap<string, string>,
@@ -119,17 +114,17 @@ function sidebarMetadataMatches(
   ].join(' ').toLocaleLowerCase().includes(query);
 }
 
-const newestFirst = (left: ConversationListItem, right: ConversationListItem) =>
+const newestFirst = (left: ConversationOverview, right: ConversationOverview) =>
   (right.lastUserMessageAt ?? right.updatedAt) - (left.lastUserMessageAt ?? left.updatedAt);
 
-function conversationOrigin(item: ConversationListItem): string {
+function conversationOrigin(item: ConversationOverview): string {
   return item.source
     ?? (item.parentConversationId ? 'subflow' : item.plannedExecutionId ? 'schedule' : 'unknown');
 }
 
 /** Resolve a complete transitive descendant set from durable parent links.
  *  Cycle guarded so corrupt lineage cannot loop forever. */
-function descendantIds(items: ConversationListItem[], ancestorId: string): Set<string> {
+function descendantIds(items: ConversationOverview[], ancestorId: string): Set<string> {
   const childrenByParent = new Map<string, string[]>();
   for (const item of items) {
     const parentId = item.parentConversationId;
@@ -244,7 +239,7 @@ async function GET_handler(request: NextRequest) {
       const flowNames = query
         ? new Map((await flowService.loadFlows()).map((flow) => [flow.id, flow.name]))
         : new Map<string, string>();
-      let visible = [...chats.ids()].map((id): ConversationListItem => {
+      let visible = [...chats.ids()].map((id): ConversationOverview => {
         const { personaOwned: _personaOwned, ...item } = conversationNow(chats.get(id)!);
         return item;
       });
@@ -286,7 +281,7 @@ async function GET_handler(request: NextRequest) {
     }
     log.debug(`Found ${jsonFiles.length} JSON files`, { requestId });
 
-    const readConversation = async (file: string): Promise<ConversationListItem | null> => {
+    const readConversation = async (file: string): Promise<ConversationOverview | null> => {
       const filePath = path.join(conversationsDir, file);
       const conversationIdFromFile = file.replace('.json', ''); // Extract ID from filename
 
@@ -299,7 +294,7 @@ async function GET_handler(request: NextRequest) {
         ].join(':');
         const summaryCacheKey = listSummaryCacheKey(file);
         const cached = listSummaryCache.get(summaryCacheKey);
-        let base: CachedConversationListItem;
+        let base: CachedOverview;
         const cacheHit = !!cached && cached.snapshotIdentity === snapshotIdentity;
         if (cacheHit) {
           base = cached!.item;
@@ -448,7 +443,7 @@ async function GET_handler(request: NextRequest) {
       }
     };
 
-    const results: Array<ConversationListItem | null> = Array(jsonFiles.length).fill(null);
+    const results: Array<ConversationOverview | null> = Array(jsonFiles.length).fill(null);
     let nextFile = 0;
     await Promise.all(Array.from({ length: Math.min(CONVERSATION_LOG_READ_CONCURRENCY, jsonFiles.length) }, async () => {
       while (nextFile < jsonFiles.length && !request.signal.aborted) {
@@ -464,7 +459,7 @@ async function GET_handler(request: NextRequest) {
     for (const key of workspaceCacheEntries) {
       if (!present.has(key)) listSummaryCache.delete(key);
     }
-    let validConversations = results.filter((conv): conv is ConversationListItem => conv !== null);
+    let validConversations = results.filter((conv): conv is ConversationOverview => conv !== null);
     if (requestedSessionKey) {
       validConversations = validConversations.filter(
         (conversation) => conversation.sessionKey === requestedSessionKey,
@@ -723,8 +718,8 @@ async function POST_handler(req: NextRequest) {
     log.info(`Successfully saved initial state for conversation`, { requestId, conversationId, filePath });
 
     const quickChatModelId = getQuickChatModelId(initialState.flowSnapshot);
-    // Prepare the response body (matching ConversationListItem)
-    const responseItem: ConversationListItem = {
+    // Prepare the response body (matching ConversationOverview)
+    const responseItem: ConversationOverview = {
       id: initialState.conversationId!, // Assert non-null as it's validated from payload.id
       title: initialState.title,
       flowId: initialState.flowId || null,

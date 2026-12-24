@@ -26,7 +26,6 @@ import {
   mcpAppOwnerScopeFromResult,
   resolveMcpAppOwnerScope,
 } from '@/shared/utils/mcpAppOwnerScope';
-import { groupMcpAppOccurrences } from '@/frontend/components/Chat/mcpAppProjection';
 import { emptyCanvasState, openCanvasApp, updateCanvasApp } from '@/frontend/components/Chat/canvasState';
 import { openSession, shutdownBrowserRuntime } from '../../mcp-servers/browser/src/runtime';
 
@@ -72,16 +71,9 @@ it('reattaches the App to a model-owned browser after transcript hydration and a
   expect(first.success).toBe(true);
   const link = await resolveInvokedToolUiLink('browser', 'browser_open', view.uri, first.data);
   expect(link?.toolOwnerScope).toBe('run:first');
-  const message = JSON.parse(JSON.stringify({
-    id: 'result-1', timestamp: 1, role: 'tool', tool_call_id: 'call-1',
-    // Actual large snapshots can be replaced by a non-JSON spill preview.
-    content: 'Large tool result saved as a run resource.', ui: link,
-  }));
-  const historical = groupMcpAppOccurrences([{
-    toolCall: { id: 'call-1', type: 'function', function: { name: 'browser_open', arguments: '{}' } },
-    result: message,
-  }])[0].latest;
-  const canvas = openCanvasApp(emptyCanvasState, historical).state;
+  // Actual large snapshots can be replaced by a non-JSON spill preview.
+  const saved = JSON.parse(JSON.stringify({ id: 'result-1', content: 'Large tool result saved as a run resource.', ui: link }));
+  const canvas = openCanvasApp(emptyCanvasState, { ...saved.ui, updateId: saved.id, resultContent: saved.content }).state;
   const entry = canvas.entries[canvas.activeKey!];
 
   await invoke(client, 'run:second', 'model', 'session-2');

@@ -29,29 +29,6 @@ jest.mock('@/frontend/services/model', () => ({
   },
 }));
 
-jest.mock('@/frontend/components/Chat/ChatInput', () => ({
-  __esModule: true,
-  default: ({ onSendMessage, disabled, placeholder }: {
-    onSendMessage: (content: string) => void;
-    disabled?: boolean;
-    placeholder?: string;
-  }) => (
-    <>
-      <span>{placeholder}</span>
-      <button disabled={disabled} onClick={() => onSendMessage('Build the requested flow')}>
-        Send request
-      </button>
-    </>
-  ),
-}));
-
-jest.mock('@/frontend/components/Chat/ChatMessages', () => ({
-  __esModule: true,
-  default: ({ messages }: { messages: Array<{ content: string }> }) => (
-    <div>{messages.map((entry) => entry.content).join('\n')}</div>
-  ),
-}));
-
 import GenerateFlowDialog from '@/frontend/components/Flow/FlowManager/GenerateFlowDialog';
 
 const validation = {
@@ -82,6 +59,14 @@ const visualAgent = {
   }],
   status: 'ready' as const,
 };
+
+/** Writes the wish and sends it, once an AI can take it. */
+async function ask() {
+  fireEvent.change(screen.getByRole('textbox', { name: 'What should your agent help with?' }), { target: { value: 'Build the requested flow' } });
+  const send = screen.getByRole('button', { name: 'Send' });
+  await waitFor(() => expect(send).toBeEnabled());
+  fireEvent.click(send);
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -132,13 +117,11 @@ describe('GenerateFlowDialog generation contract', () => {
 
     expect(screen.getByText('Create an agent')).toBeInTheDocument();
     expect(screen.getByText('What should your agent help with?')).toBeInTheDocument();
-    expect(screen.getByText('Describe the helper you want…')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Describe the helper you want…')).toHaveFocus();
     const advancedOptions = screen.getByText('Advanced options');
     expect(advancedOptions.closest('details')).not.toHaveAttribute('open');
 
-    const send = await screen.findByRole('button', { name: 'Send request' });
-    await waitFor(() => expect(send).toBeEnabled());
-    fireEvent.click(send);
+    await ask();
 
     await waitFor(() => expect(startVisualGenerationMock).toHaveBeenCalledWith(
       {
@@ -155,7 +138,7 @@ describe('GenerateFlowDialog generation contract', () => {
     expect((await screen.findAllByText('Draft')).length).toBeGreaterThan(0);
     expect(screen.getByText('Write answer')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await ask();
     await waitFor(() => expect(improveFlowMock).toHaveBeenCalledWith(
       root,
       'Build the requested flow',
@@ -191,7 +174,7 @@ describe('GenerateFlowDialog generation contract', () => {
     });
     expect(consent).not.toBeChecked();
     fireEvent.click(consent);
-    fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+    await ask();
 
     await waitFor(() => expect(startVisualGenerationMock).toHaveBeenCalledWith(
       expect.objectContaining({ allowInstall: true, maxDepth: 12 }),

@@ -40,10 +40,9 @@ describe('big tutorial — Stage 1', () => {
 
   it('can restore modal steps and keeps the same tutorial conversation', () => {
     const progress = { status: 'active' as const, stepId: 'choose-chat', conversationId: 'conversation-1' };
-    expect(BIG_TUTORIAL_STEP_BY_ID.get('choose-chat')?.onEnter).toBe('open-chat-flow-picker');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('connect-app')?.onEnter).toBe('prepare-app-picker');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('install-app-search')?.onEnter).toBe('open-app-marketplace');
-    expect(BIG_TUTORIAL_STEP_BY_ID.get('flow-picker-explain')?.route?.(progress)).toBe('/chat?conversation=conversation-1');
+    expect(BIG_TUTORIAL_STEP_BY_ID.get('plain-chat')?.route?.(progress)).toBe('/chat?conversation=conversation-1');
     expect(BIG_TUTORIAL_STEP_BY_ID.get('agents-navigation')?.route?.(progress)).toBe('/chat?conversation=conversation-1');
   });
 

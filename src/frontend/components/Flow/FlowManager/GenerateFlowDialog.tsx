@@ -5,7 +5,7 @@
  *
  * A UI layer over the proven deterministic generate and improve endpoints.
  */
-import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import {
   Alert,
   Box,
@@ -26,18 +26,14 @@ import {
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
 import BugReportButton from '@/frontend/components/BugReport/BugReportButton';
-import { v4 as uuidv4 } from 'uuid';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { Model } from '@/shared/types/model';
-import type { ChatMessage } from '@/frontend/components/Chat';
-import ChatInput from '@/frontend/components/Chat/ChatInput';
-import ChatMessages from '@/frontend/components/Chat/ChatMessages';
+import { MainButton } from '@/frontend/components/ui';
 import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
 import { startVisualGeneration } from '@/frontend/services/flow/visualGeneration';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { Translator } from '@/frontend/i18n/core';
 import { DEFAULT_VISUAL_GENERATION_DEPTH } from '@/shared/types/flow/visualGeneration';
 import VisualGenerationCanvas, {
   initialVisualGenerationState,
@@ -73,54 +69,11 @@ interface GenerateFlowDialogProps {
 
 type DraftPayload = GeneratedFlowInfo;
 
-function message(role: 'user' | 'assistant', content: string): Record<string, unknown> {
-  return {
-    id: uuidv4(),
-    role,
-    content,
-    timestamp: Date.now(),
-  };
-}
-
-function displayMessages(messages: Array<Record<string, unknown>>): ChatMessage[] {
-  return messages
-    .filter((entry) => (
-      (entry.role === 'user' || entry.role === 'assistant') &&
-      typeof entry.content === 'string' &&
-      entry.content.trim()
-    ))
-    .map((entry, index) => ({
-      id: typeof entry.id === 'string' ? entry.id : `flow-generator-${index}`,
-      role: entry.role,
-      content: entry.content,
-      timestamp: typeof entry.timestamp === 'number' ? entry.timestamp : Date.now() + index,
-      processNodeId: entry.processNodeId,
-    })) as ChatMessage[];
-}
-
-function draftSummary(
-  draft: DraftPayload,
-  revised: boolean,
-  t: Translator,
-  tp: ReturnType<typeof useI18n>['tp'],
-): string {
-  const action = revised
-    ? t('flows.generator.updated', { name: draft.flow.name })
-    : t('flows.generator.readyNamed', { name: draft.flow.name });
-  const helperCount = Math.max(0, draft.flows.length - 1);
-  const helperNote = helperCount ? tp('flows.generator.helper', helperCount) : '';
-  const reviewCount = draft.errorCount + draft.warningCount;
-  const reviewNote = reviewCount
-    ? tp('flows.generator.review', reviewCount)
-    : t('flows.generator.readyReview');
-  return [action, helperNote, reviewNote].filter(Boolean).join(' ');
-}
-
 const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogProps) => {
   const { t, tp } = useI18n();
   const [models, setModels] = useState<Model[]>([]);
   const [modelId, setModelId] = useState('');
-  const [wireMessages, setWireMessages] = useState<Array<Record<string, unknown>>>([]);
+  const [wish, setWish] = useState('');
   const [draft, setDraft] = useState<DraftPayload | null>(null);
   const [allowInstall, setAllowInstall] = useState(false);
   const [maxDepth, setMaxDepth] = useState(DEFAULT_VISUAL_GENERATION_DEPTH);
@@ -156,7 +109,7 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setWireMessages([]);
+      setWish('');
       setDraft(null);
       setAllowInstall(false);
       setMaxDepth(DEFAULT_VISUAL_GENERATION_DEPTH);
@@ -165,15 +118,11 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
     }
   }
 
-  const visibleMessages = useMemo(() => displayMessages(wireMessages), [wireMessages]);
-
-  const handleSend = useCallback(async (content: string) => {
-    const trimmed = content.trim();
+  const handleSend = useCallback(async () => {
+    const trimmed = wish.trim();
     if (!trimmed || isWorking || !modelId) return;
 
-    const userMessage = message('user', trimmed);
-    const nextMessages = [...wireMessages, userMessage];
-    setWireMessages(nextMessages);
+    setWish('');
     setError(null);
     setIsWorking(true);
 
@@ -220,7 +169,6 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
           installedServers: generated.installedServers.length,
         });
         setDraft(generated);
-        setWireMessages([...nextMessages, message('assistant', draftSummary(generated, false, t, tp))]);
         return;
       }
 
@@ -253,7 +201,6 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
         installedServers: revised.installedServers.length,
       });
       setDraft(revised);
-      setWireMessages([...nextMessages, message('assistant', draftSummary(revised, true, t, tp))]);
     } catch (cause) {
       if ((cause as { name?: string } | null)?.name === 'AbortError') {
         setError(t('flows.generator.cancelled'));
@@ -271,8 +218,7 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
     maxDepth,
     modelId,
     t,
-    tp,
-    wireMessages,
+    wish,
   ]);
 
   const handleOpenDraft = useCallback(() => {
@@ -281,7 +227,7 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
 
   const handleClose = useCallback(() => {
     if (isWorking) return;
-    setWireMessages([]);
+    setWish('');
     setDraft(null);
     setAllowInstall(false);
     setMaxDepth(DEFAULT_VISUAL_GENERATION_DEPTH);
@@ -400,22 +346,11 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
             onSelectAgent={(agentId) => dispatchVisual({ type: 'focus', agentId })}
           />
         ) : (
-          <Box sx={{ minHeight: 360, maxHeight: '55vh', overflowY: 'auto', p: 2 }}>
-            {visibleMessages.length === 0 ? (
-            <Box sx={{ py: 8, textAlign: 'center', color: 'text.secondary' }}>
-              <Typography variant="h6">{t('flows.generator.question')}</Typography>
-              <Typography variant="body2">
-                {t('flows.generator.example')}
-              </Typography>
-            </Box>
-            ) : (
-              <ChatMessages
-                messages={visibleMessages}
-                conversationId="new-flow-generator"
-                onToggleDisabled={() => undefined}
-                onSplitConversation={() => undefined}
-              />
-            )}
+          <Box sx={{ py: 10, px: 2, textAlign: 'center', color: 'text.secondary' }}>
+            <Typography variant="h6">{t('flows.generator.question')}</Typography>
+            <Typography variant="body2">
+              {t('flows.generator.example')}
+            </Typography>
           </Box>
         )}
 
@@ -427,14 +362,32 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
           </Alert>
         )}
 
-        <Box sx={{ p: 1.5, borderTop: 1, borderColor: 'divider' }}>
-          <ChatInput
-            onSendMessage={(content) => { void handleSend(content); }}
-            disabled={isWorking || !modelId}
+        <Box
+          component="form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleSend();
+          }}
+          sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 1, p: 1.5, borderTop: 1, borderColor: 'divider' }}
+        >
+          <TextField
+            multiline
+            autoFocus
+            maxRows={8}
+            value={wish}
+            onChange={(event) => setWish(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              void handleSend();
+            }}
             placeholder={t('flows.generator.placeholder')}
+            slotProps={{ htmlInput: { 'aria-label': t('flows.generator.question') } }}
+            sx={{ flex: '1 1 260px', minWidth: 0 }}
           />
+          <MainButton type="submit" disabled={!wish.trim() || isWorking || !modelId}>{t('chat.box.send')}</MainButton>
           {isWorking && (
-            <Typography variant="caption" color="text.secondary">
+            <Typography variant="caption" color="text.secondary" sx={{ flexBasis: '100%' }}>
               {draft
                 ? t('flows.generator.applying')
                 : t('flows.generator.building')}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Alert,
@@ -29,7 +29,6 @@ import {
   type BigTutorialStep,
 } from './bigTutorialSteps';
 import { emitBigTutorialEvent } from './bigTutorialEvents';
-import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useInterval, useLater, useTimeout } from '@/frontend/hooks/timing';
 import { followLayout, SPOTLIGHT_PADDING, useCardPlacement, visibleTargets, type Rect } from './cardPlacement';
 import { useColumnInView } from './useColumnInView';
@@ -52,7 +51,6 @@ export default function BigTutorialOverlay() {
     bigTutorialProgress,
     bigTutorialBusy,
     bigTutorialError,
-    bigTutorialRunStatus,
     bigTutorialConnectedServer,
     nextBigTutorial,
     backBigTutorial,
@@ -65,18 +63,12 @@ export default function BigTutorialOverlay() {
   const router = useRouter();
   const [rect, setRect] = useState<Rect | null>(null);
   const [confirmRestart, setConfirmRestart] = useState(false);
-  const [failedRunStep, setFailedRunStep] = useState<string | null>(null);
+  const [isAnswerMissing, setAnswerMissing] = useState(false);
   const step = isBigTutorialActive ? BIG_TUTORIAL_STEP_BY_ID.get(bigTutorialProgress.stepId) : undefined;
   const target = step ? resolveBigTutorialTarget(step, bigTutorialProgress) : undefined;
 
   const mainSteps = useMemo(() => BIG_TUTORIAL_STEPS.filter(candidate => !candidate.nested), []);
   const mainIndex = step ? Math.max(0, mainSteps.findIndex(candidate => candidate.id === step.id)) : 0;
-
-  useResetOnChange(step?.id, () => setFailedRunStep(null));
-  // A failed answer run stays failed for its step, even if the live status moves on.
-  const waitingForAnswer = Boolean(step?.waitFor) && pathname === step?.path
-    && (step.id === 'wait-for-first-answer' || step.id === 'wait-for-second-answer');
-  if (waitingForAnswer && step && bigTutorialRunStatus === 'error' && failedRunStep !== step.id) setFailedRunStep(step.id);
 
   useEffect(() => {
     if (!step) return;
@@ -91,8 +83,6 @@ export default function BigTutorialOverlay() {
     if (!step?.onEnter) return;
       if (step.onEnter === 'filter-chat-agent') {
         emitBigTutorialEvent({ type: 'filter-agent-search', query: 'Chat' });
-      } else if (step.onEnter === 'open-chat-flow-picker') {
-        emitBigTutorialEvent({ type: 'open-chat-flow-picker', query: 'Chat' });
       } else if (
         step.onEnter === 'prepare-app-picker'
         && bigTutorialProgress.processNodeId
@@ -156,73 +146,20 @@ export default function BigTutorialOverlay() {
     return () => document.removeEventListener('click', handler, { capture: true });
   }, [advanceLater, nextBigTutorial, pathname, step, target]);
 
-  // Waiting steps look again every 200 ms until what they wait for shows up.
-  // Live events own app connections and in-flight or finished answer runs.
-  const recheckWait = useRef<(() => void) | undefined>(undefined);
-  const answerStep = step?.id === 'wait-for-first-answer' || step?.id === 'wait-for-second-answer';
-  const waitPolling = Boolean(step?.waitFor) && pathname === step?.path && step?.id !== 'wait-for-app-connection'
-    && !(answerStep && bigTutorialRunStatus !== null);
-  useInterval(() => recheckWait.current?.(), waitPolling ? 200 : null);
-
-  useEffect(() => {
-    if (!step?.waitFor || pathname !== step.path) return;
-    const stopWaiting = () => { recheckWait.current = undefined; };
-    const waitFor = (check: () => void) => {
-      recheckWait.current = check;
-      check();
-      return stopWaiting;
-    };
-    if (
-      step.id === 'wait-for-app-connection'
-      && bigTutorialConnectedServer === bigTutorialProgress.recommendedServerName
-    ) {
-      void nextBigTutorial();
-      return;
-    }
-    if (step.id === 'wait-for-app-connection') return;
-    if (
-      (step.id === 'wait-for-first-answer' || step.id === 'wait-for-second-answer')
-      && bigTutorialRunStatus === 'completed'
-    ) {
-      void nextBigTutorial();
-      return;
-    }
-    if (step.id === 'wait-for-first-answer' || step.id === 'wait-for-second-answer') {
-      if (bigTutorialRunStatus === 'error') return;
-      // Live events own an in-flight run. Only use durable DOM status when
-      // restoring a tutorial; a previous answer must not finish the new run.
-      if (bigTutorialRunStatus === 'running') return;
-      // A completion event can be missed when the tutorial is restored after a
-      // reload or when settings persistence and the chat response finish in the
-      // same render. The Chat root exposes its durable status, so use that as a
-      // fallback instead of leaving the tutorial on "Waiting" forever.
-      const checkChat = () => {
-        const chat = Array.from(document.querySelectorAll('[data-tutorial-chat-status]')).find(element =>
-          element.getAttribute('data-tutorial-conversation-id') === bigTutorialProgress.conversationId,
-        );
-        const status = chat?.getAttribute('data-tutorial-chat-status');
-        if (status !== 'completed' && status !== 'error') return;
-        stopWaiting();
-        if (status === 'completed') void nextBigTutorial();
-        else setFailedRunStep(step.id);
-      };
-      return waitFor(checkChat);
-    }
-    const check = () => {
-      if (!document.querySelector(step.waitFor!)) return;
-      stopWaiting();
-      void nextBigTutorial();
-    };
-    return waitFor(check);
-  }, [
-    bigTutorialConnectedServer,
-    bigTutorialProgress.recommendedServerName,
-    bigTutorialProgress.conversationId,
-    bigTutorialRunStatus,
-    nextBigTutorial,
-    pathname,
-    step,
-  ]);
+  // Waiting steps look every 200 ms until what they wait for shows up. An app that connects says so itself.
+  const waits = Boolean(step?.waitFor ?? step?.waitsForAnswer) && pathname === step?.path;
+  const { conversationId, recommendedServerName } = bigTutorialProgress;
+  const lookIfDone = useCallback(() => {
+    if (!step || !waits) return;
+    if (step.id === 'wait-for-app-connection') {
+      if (bigTutorialConnectedServer === recommendedServerName) void nextBigTutorial();
+    } else if (step.waitsForAnswer) {
+      const chat = [...document.querySelectorAll<HTMLElement>('[data-chat]')].find(({ dataset }) => dataset.chat === conversationId);
+      if (chat?.dataset.state === 'done') void nextBigTutorial();
+      setAnswerMissing(chat?.dataset.state === 'failed');
+    } else if (document.querySelector(step.waitFor!)) void nextBigTutorial();
+  }, [step, waits, bigTutorialConnectedServer, recommendedServerName, conversationId, nextBigTutorial]);
+  useInterval(lookIfDone, waits ? 200 : null);
 
   // The measured spotlight only belongs to a step whose target is on this page.
   const showSpotlight = spotlightActive && rect !== null;
@@ -231,8 +168,8 @@ export default function BigTutorialOverlay() {
   if (!isBigTutorialActive || !step) return null;
 
   const hasBack = !!step.back;
-  const waiting = !!step.waitFor;
-  const runFailed = waiting && (failedRunStep === step.id || bigTutorialRunStatus === 'error');
+  const runFailed = Boolean(step.waitsForAnswer) && isAnswerMissing;
+  const waiting = waits;
   const titleText = resolveBigTutorialText(step.title, bigTutorialProgress);
   const bodyText = resolveBigTutorialText(step.body, bigTutorialProgress);
   const title = t(titleText.key, titleText.values);

@@ -16,7 +16,6 @@ import FlowCard, { FlowCardSkeleton } from '@/frontend/components/Flow/FlowDashb
 import { useCardPicker } from '@/frontend/hooks/useCardPicker';
 import { CardGroup } from '@/utils/shared/cardGrouping';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { BIG_TUTORIAL_EVENT, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 
 interface FlowSelectorProps {
   selectedFlowId: string | null;
@@ -108,16 +107,6 @@ const FlowSelector: React.FC<FlowSelectorProps> = ({
   // Flows page's saved search/sort/folder settings; favorites-first (#120) is
   // preserved by the hook's flows adapter.
   const flowPicker = useCardPicker<Flow>('flows', flows);
-
-  useEffect(() => {
-    const listener = (event: Event) => {
-      if (!isBigTutorialEvent(event) || event.detail.type !== 'open-chat-flow-picker') return;
-      setPickerOpen(true);
-      flowPicker.setSearchTerm(event.detail.query);
-    };
-    window.addEventListener(BIG_TUTORIAL_EVENT, listener);
-    return () => window.removeEventListener(BIG_TUTORIAL_EVENT, listener);
-  }, [flowPicker]);
 
   useEffect(() => {
     if (externalSearchTerm !== undefined) flowPicker.setSearchTerm(externalSearchTerm);

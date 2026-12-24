@@ -22,7 +22,7 @@ import {
   ChevronRightRounded,
 } from '@mui/icons-material';
 
-import { chatAddress } from '@/frontend/chat/addresses';
+import { chatAddress } from '@/frontend/utils/chatAddresses';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import {
   useMcpAppsDiscovery,

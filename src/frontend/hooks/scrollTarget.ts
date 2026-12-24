@@ -52,11 +52,6 @@ export function getScrollMetrics(el: HTMLElement | null): ScrollMetrics {
   };
 }
 
-/** True when the resolved surface has more content than viewport. */
-export function isScrollable(metrics: ScrollMetrics): boolean {
-  return metrics.scrollHeight > metrics.clientHeight + 1;
-}
-
 /**
  * Move the resolved surface to `top`. Omit `behavior` for an instant jump
  * (used by restoration, where animating would fight the user).
@@ -89,17 +84,4 @@ export function prefersReducedMotion(): boolean {
  */
 export function resolveScrollBehavior(behavior: ScrollBehavior = 'smooth'): ScrollBehavior {
   return prefersReducedMotion() ? 'auto' : behavior;
-}
-
-/**
- * Offset of `anchor` expressed in the coordinate space of the scroll surface
- * (i.e. the `scrollTop` value that puts the anchor at the top of the viewport).
- */
-export function getAnchorOffset(anchor: HTMLElement, container: HTMLElement | null): number {
-  const rect = anchor.getBoundingClientRect();
-  if (container) {
-    return rect.top - container.getBoundingClientRect().top + container.scrollTop;
-  }
-  const scrollY = typeof window === 'undefined' ? 0 : window.scrollY || 0;
-  return rect.top + scrollY;
 }

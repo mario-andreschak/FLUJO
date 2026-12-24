@@ -26,7 +26,6 @@ function tutorialState(overrides: Record<string, unknown> = {}) {
     },
     bigTutorialBusy: false,
     bigTutorialError: null,
-    bigTutorialRunStatus: null,
     bigTutorialConnectedServer: null,
     nextBigTutorial: mockNextBigTutorial,
     backBigTutorial: jest.fn(async () => {}),
@@ -45,15 +44,8 @@ describe('BigTutorialOverlay', () => {
   });
 
   it('continues from a restored waiting step when Chat already finished', async () => {
-    const chat = document.createElement('div');
-    chat.dataset.tutorialChatStatus = 'completed';
-    chat.dataset.tutorialConversationId = 'conversation-1';
-    document.body.appendChild(chat);
-
-    render(<BigTutorialOverlay />);
-
-    await waitFor(() => expect(mockNextBigTutorial).toHaveBeenCalledTimes(1));
-    chat.remove();
+    render(<><div data-chat="conversation-1" data-state="done" /><BigTutorialOverlay /></>);
+    await waitFor(() => expect(mockNextBigTutorial).toHaveBeenCalled());
   });
 
   it('skips only the current step', () => {
@@ -70,9 +62,9 @@ describe('BigTutorialOverlay', () => {
     const back = jest.fn();
     mockUseTour.mockReturnValue(tutorialState({
       bigTutorialProgress: { status: 'active', stepId, conversationId: 'conversation-1' },
-      bigTutorialRunStatus: 'error', backBigTutorial: back,
+      backBigTutorial: back,
     }));
-    render(<BigTutorialOverlay />);
+    render(<><div data-chat="conversation-1" data-state="failed" /><BigTutorialOverlay /></>);
     expect(screen.getByRole('alert')).toHaveTextContent('could not finish');
     expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Retry question' }));
@@ -80,15 +72,17 @@ describe('BigTutorialOverlay', () => {
     expect(mockNextBigTutorial).not.toHaveBeenCalled();
   });
 
-  it('recovers a persisted error after reload without advancing', async () => {
-    render(<><div data-tutorial-conversation-id="conversation-1" data-tutorial-chat-status="error" /><BigTutorialOverlay /></>);
+  it('goes on when a question that failed was answered after all', async () => {
+    const chat = (state: string) => <><div data-chat="conversation-1" data-state={state} /><BigTutorialOverlay /></>;
+    const { rerender } = render(chat('failed'));
     expect(await screen.findByRole('button', { name: 'Retry question' })).toBeEnabled();
     expect(mockNextBigTutorial).not.toHaveBeenCalled();
+    rerender(chat('done'));
+    await waitFor(() => expect(mockNextBigTutorial).toHaveBeenCalled());
   });
 
   it('does not mistake an old or unrelated completed conversation for the new answer', () => {
-    mockUseTour.mockReturnValue(tutorialState({ bigTutorialRunStatus: 'running' }));
-    render(<><div data-tutorial-conversation-id="conversation-1" data-tutorial-chat-status="completed" /><BigTutorialOverlay /></>);
+    render(<><div data-chat="conversation-1" data-state="working" /><div data-chat="other" data-state="done" /><BigTutorialOverlay /></>);
     expect(mockNextBigTutorial).not.toHaveBeenCalled();
   });
 

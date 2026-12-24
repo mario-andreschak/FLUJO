@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState, type MouseEvent } from 'react';
+import Link from 'next/link';
 import { Divider, IconButton, Menu, MenuItem, Stack } from '@mui/material';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
@@ -17,8 +18,8 @@ export interface ModelActions {
   moveUp?: () => void;
   moveDown?: () => void;
   test?: () => void;
-  /** Missing where a chat without an agent is switched off. */
-  startChat?: () => void;
+  /** Where a chat with it begins. Missing where a chat without an agent is switched off. */
+  chatHref?: string;
   makeAgent: () => void;
   duplicate?: () => void;
   star: () => void;
@@ -54,7 +55,7 @@ export default function ModelMenu({ model, folders, actions }: { model: Model; f
         {item(t('aiModels.do.up'), actions.moveUp)}
         {item(t('aiModels.do.down'), actions.moveDown)}
         {item(t('aiModels.do.test'), actions.test)}
-        {item(t('aiModels.do.chat'), actions.startChat)}
+        {actions.chatHref && <MenuItem component={Link} href={actions.chatHref}>{t('aiModels.do.chat')}</MenuItem>}
         {item(t('aiModels.do.agent'), actions.makeAgent)}
         <Divider />
         {item(t(model.favorite ? 'aiModels.do.unstar' : 'aiModels.do.star'), actions.star)}

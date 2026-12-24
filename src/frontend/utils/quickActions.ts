@@ -1,36 +1,24 @@
 /**
  * Quick-actions intents (#396).
  *
- * The bottom-left quick-actions menu lives in `Navigation`, but the work it
- * triggers belongs to feature pages that own the established flows:
+ * The quick-actions menu opens an `MCP App` through the MCP Apps dashboard / Tool Tester on `/mcp` instead of reading
+ * or invoking anything itself.
  *
- * - `New Chat` must go through `Chat`'s existing `createNewConversation`
- *   (flow-selection priority, conversation list/current/detail updates and
- *   error handling included) rather than re-implementing the POST.
- * - `MCP App` must go through the existing MCP Apps dashboard / Tool Tester on
- *   `/mcp` rather than reading or invoking anything itself.
+ * Two transports are needed because that page can be either *not mounted yet* (the menu was used from another route)
+ * or *already on screen* (where a `router.push` of the same pathname does not remount anything):
  *
- * Two transports are needed because a page can be either *not mounted yet*
- * (the menu was used from another route) or *already on screen* (the menu was
- * used while the target page is mounted, where a `router.push` of the same
- * pathname does not remount anything):
- *
- * - a one-shot **route intent** (`/chat?new=<token>`, `/mcp?app=…`) consumed on
- *   mount, and
+ * - a one-shot **route intent** (`/mcp?app=…`) consumed on mount, and
  * - a one-shot **window event** for the already-mounted case.
  *
- * Both funnel through {@link consumeQuickActionToken}, so a request is honored
- * exactly once even if both transports were to reach the same page (React
- * Strict Mode double effects, Back/Forward replay, a failed URL cleanup, …).
+ * Both funnel through {@link consumeQuickActionToken}, so a request is honored exactly once even if both transports
+ * were to reach the same page (React Strict Mode double effects, Back/Forward replay, a failed URL cleanup, …).
  */
 
-export const NEW_CHAT_PARAM = 'new';
 export const MCP_APP_PARAM = 'app';
 export const MCP_APP_URI_PARAM = 'appUri';
 /** Param carrying the one-shot token of an `?app=` route intent. */
 export const MCP_APP_TOKEN_PARAM = 'appToken';
 
-export const NEW_CHAT_EVENT = 'flujo:quick-action-new-chat';
 export const OPEN_MCP_APP_EVENT = 'flujo:quick-action-open-mcp-app';
 
 /** Target of an `MCP App` quick action: an app to preview, or a linked tool. */
@@ -62,12 +50,6 @@ const CONSUMED_LIMIT = 100;
 const consumedTokens = new Set<string>();
 const consumedOrder: string[] = [];
 
-/** Mints a token identifying one user request (one click). */
-export function createQuickActionToken(): string {
-  const random = Math.random().toString(36).slice(2, 10);
-  return `qa-${Date.now().toString(36)}-${random}`;
-}
-
 /** True when `token` looks like a token that has not been honored yet. */
 export function isQuickActionTokenPending(token: string | null | undefined): boolean {
   return typeof token === 'string' && token.length > 0 && !consumedTokens.has(token);
@@ -75,8 +57,7 @@ export function isQuickActionTokenPending(token: string | null | undefined): boo
 
 /**
  * Claims a token. Returns true for the first caller only, so a request that
- * arrives over both transports still produces exactly one conversation / one
- * dashboard open.
+ * arrives over both transports still opens the dashboard exactly once.
  */
 export function consumeQuickActionToken(token: string | null | undefined): boolean {
   if (!isQuickActionTokenPending(token)) return false;
@@ -88,11 +69,6 @@ export function consumeQuickActionToken(token: string | null | undefined): boole
     if (evicted) consumedTokens.delete(evicted);
   }
   return true;
-}
-
-/** Route intent for `New Chat` when the chat page is not mounted yet. */
-export function newChatPath(token: string): string {
-  return `/chat?${NEW_CHAT_PARAM}=${encodeURIComponent(token)}`;
 }
 
 /** Route intent that opens the MCP Apps dashboard on a specific app. */
@@ -119,16 +95,6 @@ function subscribe<T>(name: string, handler: (detail: T) => void): () => void {
   const listener = (event: Event) => handler((event as CustomEvent<T>).detail);
   window.addEventListener(name, listener);
   return () => window.removeEventListener(name, listener);
-}
-
-export function emitNewChatRequest(token: string): void {
-  emit(NEW_CHAT_EVENT, { token });
-}
-
-export function subscribeNewChatRequests(handler: (token: string) => void): () => void {
-  return subscribe<{ token?: string } | undefined>(NEW_CHAT_EVENT, (detail) => {
-    if (detail?.token) handler(detail.token);
-  });
 }
 
 export function emitOpenMcpApp(request: McpAppQuickAction, token: string): void {

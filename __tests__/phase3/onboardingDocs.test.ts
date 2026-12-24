@@ -23,67 +23,17 @@ describe('onboarding tour steps (#4)', () => {
     }
   });
 
-  it('takes a paced path through AI setup before the simple builder and Talk', () => {
-    expect(TOUR_STEPS.map(({ id, path, route, target }) => ({ id, path, route, target }))).toEqual([
-      {
-        id: 'manage-ai-setup',
-        path: '/',
-        route: undefined,
-        target: '[data-tour="manage-ai-setup"]',
-      },
-      {
-        id: 'nav-models',
-        path: '/',
-        route: undefined,
-        target: '[data-tour="nav-models"]',
-      },
-      {
-        id: 'models-overview',
-        path: '/models',
-        route: undefined,
-        target: '[data-tour="models-overview"]',
-      },
-      {
-        id: 'add-model',
-        path: '/models',
-        route: undefined,
-        target: '[data-tour="add-model"]',
-      },
-      {
-        id: 'ai-setup-wizard',
-        path: '/models',
-        route: '/models?add=1',
-        target: '[data-tour="ai-setup-wizard"]',
-      },
-      {
-        id: 'dashboard-create-flow',
-        path: '/',
-        route: undefined,
-        target: '[data-tour="dashboard-create-flow"]',
-      },
-      {
-        id: 'new-flow',
-        path: '/flows',
-        route: undefined,
-        target: '[data-tour="new-flow"]',
-      },
-      {
-        id: 'chat-input',
-        path: '/chat',
-        route: undefined,
-        target: '[data-tour="chat-input"]',
-      },
+  it('goes through AI setup, the agents and the message box', () => {
+    expect(TOUR_STEPS.map(({ id, path, route }) => [id, path, route])).toEqual([
+      ['nav-models', '/', undefined],
+      ['models-overview', '/models', undefined],
+      ['add-model', '/models', undefined],
+      ['ai-setup-wizard', '/models', '/models?add=1'],
+      ['nav-flows', '/', undefined],
+      ['new-flow', '/flows', undefined],
+      ['chat-input', '/', undefined],
     ]);
-    expect(TOUR_STEPS.map((step) => step.title)).toEqual([
-      'tour.manageAi.title',
-      'tour.aiNav.title',
-      'tour.aiOverview.title',
-      'tour.connectAi.title',
-      'tour.aiWizard.title',
-      'tour.backDashboard.title',
-      'tour.createAgent.title',
-      'tour.talk.title',
-    ]);
+    expect(TOUR_STEPS.map(({ target }) => target)).toEqual(TOUR_STEPS.map(({ id }) => `[data-tour="${id}"]`));
   });
 });
 

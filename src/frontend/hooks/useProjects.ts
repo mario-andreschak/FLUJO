@@ -81,17 +81,6 @@ export function switchableBranches(git: ProjectGitInfo | null): string[] {
   return [...names].sort((a, b) => a.localeCompare(b));
 }
 
-/** Goes up each time a project, or the folder of a chat, was changed in this window. */
-export function useProjectChanges(): number {
-  const [changes, setChanges] = useState(0);
-  useEffect(() => {
-    const onChanged = () => setChanges((count) => count + 1);
-    window.addEventListener(CHANGED_EVENT, onChanged);
-    return () => window.removeEventListener(CHANGED_EVENT, onChanged);
-  }, []);
-  return changes;
-}
-
 /**
  * Projects of the selected workspace, plus the folder of one chat.
  *

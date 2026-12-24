@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
 import { v4 as uuid } from 'uuid';
+import { newChatWithAi } from '@/frontend/utils/chatAddresses';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { forgetLastAnswerer } from '@/frontend/chat/setup/lastSetup';
 import { useSetupServices } from '@/frontend/chat/setup/services';
@@ -27,7 +28,7 @@ import { modelUsage } from '@/utils/shared/whereUsed';
 import AddModelSheet, { isSignInOf } from './AddModelSheet';
 import type { ConnectionDraft } from './connectionDraft';
 import { ChosenBar, ListTools } from './ListTools';
-import { MakeAgentDialog, StartChatDialog } from './ModelChatDialogs';
+import MakeAgentDialog from './MakeAgentDialog';
 import ModelDetails, { type Repairing } from './ModelDetails';
 import { connectionLine, connectionOf } from './modelFacts';
 import ModelList from './ModelList';
@@ -75,7 +76,7 @@ export default function AiModelsPage() {
   const [drafts, setDrafts] = useState<Record<string, ConnectionDraft | undefined>>({});
   const [chosen, setChosen] = useState<ReadonlySet<string>>();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
-  const [dialog, setDialog] = useState<{ kind: 'chat' | 'agent'; model: Model }>();
+  const [aiOfAgent, setAiOfAgent] = useState<Model>();
 
   // FLUJO adds a found sign-in by itself while it has no AI at all, so look again once the search is over.
   const hasNone = isLoaded && models.length === 0;
@@ -162,9 +163,9 @@ export default function AiModelsPage() {
       moveUp: step(-1),
       moveDown: step(1),
       test: model.fallbackPolicy ? undefined : test.openTest,
-      startChat: settings?.modelAccess?.quickChat === false || !canAnswerChats(model, models)
-        ? undefined : () => setDialog({ kind: 'chat', model }),
-      makeAgent: () => setDialog({ kind: 'agent', model }),
+      chatHref: settings?.modelAccess?.quickChat === false || !canAnswerChats(model, models)
+        ? undefined : newChatWithAi(model.id),
+      makeAgent: () => setAiOfAgent(model),
       duplicate: model.fallbackPolicy ? undefined : () => void duplicate(model),
       star: () => change(model.id, { favorite: model.favorite ? null : true }),
       setFolder: folder => change(model.id, { folder: folder ?? null }),
@@ -292,8 +293,7 @@ export default function AiModelsPage() {
         onAdded={id => void load().then(() => { found.readAgain(); address.openModel(id); })}
       />
       <RecentlyDeletedDialog kind="model" open={isTrashOpen} onClose={() => { setIsTrashOpen(false); if (gone) forgetMissing(); }} onRestored={load} />
-      {dialog?.kind === 'chat' && <StartChatDialog model={dialog.model} onClose={() => setDialog(undefined)} />}
-      {dialog?.kind === 'agent' && <MakeAgentDialog model={dialog.model} onClose={() => setDialog(undefined)} />}
+      {aiOfAgent && <MakeAgentDialog model={aiOfAgent} onClose={() => setAiOfAgent(undefined)} />}
       {test.dialog}
       <UndoToast
         items={[...deletion.toasts, ...undos]}

@@ -1,6 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ComputerPermissions from '@/frontend/components/mcp/MCPServerManager/ComputerPermissions';
-import PermissionQuestion from '@/frontend/components/Chat/PermissionQuestion';
 
 const view = {
   browser: { everyone: false, agents: [{ id: 'a', name: 'Research' }] },
@@ -23,12 +22,4 @@ it('takes a permission back and shows why the other one is not possible here', a
   fireEvent.keyUp(screen.getByText('Research').closest('.MuiChip-root')!, { key: 'Delete' });
   await waitFor(() => expect(screen.queryByText('Research')).not.toBeInTheDocument());
   expect(saved).toEqual([{ capability: 'browser', everyone: false, agents: [] }]);
-});
-
-it('answers the question in the chat with one click', () => {
-  const onAnswer = jest.fn();
-  render(<PermissionQuestion permission="screen" onAnswer={onAnswer} />);
-  expect(screen.getByText(/picture of everything on it/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Allow for this agent' }));
-  expect(onAnswer).toHaveBeenCalledWith('Allow for this agent');
 });
