@@ -1,4 +1,3 @@
-import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render } from '@testing-library/react';
 import { useEffect, type ReactNode } from 'react';
 import { ChatWithDetails } from '@/frontend/chat/ChatWithDetails';
@@ -7,8 +6,8 @@ import { useDetails, type DetailsControls } from '@/frontend/chat/details/place'
 import { createChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider, useChatActions } from '@/frontend/chat/store/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
-import { settle } from '../chatWindow';
-import { StandInApiError, StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
+import { settle } from '../../chat/chatWindow';
+import { StandInApiError, StandInDevice, StandInNetwork, StandInServer } from '../../chat/standInServer';
 
 export const CHAT = 'a';
 

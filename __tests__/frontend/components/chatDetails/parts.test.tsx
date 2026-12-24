@@ -1,11 +1,10 @@
-/** @jest-environment jsdom */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { DetailsPart } from '@/frontend/chat/details/place';
 import { chatService } from '@/frontend/services/chat';
 import type { ModelTurnInspection } from '@/frontend/services/chat/modelTurnInspection';
 import type { ChatHelper } from '@/shared/types/chatPage';
-import { aWhile } from '../chatWindow';
-import { StandInApiError } from '../standInServer';
+import { aWhile } from '../../chat/chatWindow';
+import { StandInApiError } from '../../chat/standInServer';
 import { chatWithDetails, click, doing } from './detailsPage';
 
 jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
