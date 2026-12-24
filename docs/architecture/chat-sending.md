@@ -68,6 +68,9 @@ depend on this file.
   or takes it back.
 - After a restart the messages that waited go out by themselves, unless the chat
   was stopped or its work had failed.
+- A message goes to whoever is chosen for the chat when its turn comes
+  (`chat-setup.md`). When the agent with memory of the chat was deleted,
+  everything waits until somebody else is chosen, and then goes out by itself.
 
 When every place for work is taken, a message waits for one, without an end. A
 message the agent could not take is `failed`; what went wrong stands in the log.
@@ -81,7 +84,8 @@ anywhere (`personaChatDelivery.ts`). A message goes there when its turn in the
 chat has come, and stands in both until it stands in the talk. So Stop, a change
 and taking it back work until the agent begins with it, also while it works
 elsewhere or is switched off. A message sent again after a failure gets a new
-place there. Whether such an agent hears a message for `now` while it works is
+place there. When somebody else is chosen for the chat while a message lies
+there, the agent still answers that one. Whether such an agent hears a message for `now` while it works is
 set at the agent; when it does not, the message goes first afterwards.
 
 The work is done for the person who sent the message and with the rights of the
@@ -114,7 +118,7 @@ person's own words beside it (`written`), and every page shows those.
 | Answer | Meaning |
 | --- | --- |
 | 400 | The message is not complete, or a file named in it never arrived |
-| 404 | No such chat, and nothing that says how to make it; or no such message |
+| 404 | No such chat, and nothing that says how to make it; or no such message; or the `setup` names an AI, agent or app that is gone |
 | 409 | The agent has the message, so it can no longer be changed or taken back |
 | 410 | The chat was deleted. Also when it was deleted before its first message came |
 | 507 | The disk is full. Nothing was saved |
@@ -133,11 +137,8 @@ only at the computer that runs FLUJO.
 with very many lines is one word, `chat-reset`.
 
 `GET …/open` listens while it reads the parts of the chat. What happens
-meanwhile goes into the answer, so its numbers hold for all of it. How a chat is
-set up is told as FLUJO carries it out: a chat that is to ask when it matters
-asks before every tool, as long as FLUJO does not tell the two apart. `options`
-of a setup (effort, speed, where to begin) are not carried out yet, and `apps`
-and `instructions` only for a chat with an AI of its own.
+meanwhile goes into the answer, so its numbers hold for all of it. When the setup
+of a chat changes, the windows that show it get the whole new one (`tellSetup`).
 
 A page of messages may cut a turn with thousands of steps. Every message file
 notes what it adds to its turn, so the page can say how that turn began and ends

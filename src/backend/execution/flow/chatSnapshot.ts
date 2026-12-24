@@ -20,6 +20,7 @@ import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { displayedMessage } from './shownMessages';
+import type { SharedState } from './types';
 
 export function messagePageOf({ messages, hasMoreBefore, begin, hasMoreAfter, end }: ConversationMessagePage): MessagePage {
   return {
@@ -95,7 +96,7 @@ export async function readChatSnapshot(
       news = [];
       const page = await readTalkPage(chat, query);
       if (!page) throw new ChatRequestError(404, 'There is no such chat.');
-      const setup = await setupOfChat(chat, page.state);
+      const setup = await setupOfChat(chat, page.state as SharedState);
       const matters = await followMatters(personas);
       const marks = await loadConversationMarks();
       const seen = await lastSeen(chat, page.state, rowMaker(await visibleChats(chat, personas), marks)(chat));

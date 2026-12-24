@@ -6,17 +6,13 @@ import { setupOfChat } from './setupOfChat';
 
 const log = createLogger('backend/execution/flow/chatSetup/tellSetup');
 
-/**
- * Who or what answers next changed. Windows that show the chat hear of it. The change is made by now, so nobody hears it
- * failed because the windows could not be told.
- */
-export async function tellSetup(chat: string): Promise<void> {
+/** The setup of a chat changed, and that is saved. Windows that show the chat hear of it, or see it when they open it again. */
+export async function tellSetup(conversationId: string): Promise<void> {
   try {
-    const state = await loadConversationStateReadOnly(chat);
-    if (!state) return;
-    await warmConversationSequence(chat);
-    executionEventBus.change(chat, { type: 'setup', setup: await setupOfChat(chat, state) });
+    const chat = await loadConversationStateReadOnly(conversationId);
+    await warmConversationSequence(conversationId);
+    if (chat) executionEventBus.change(conversationId, { type: 'setup', setup: await setupOfChat(conversationId, chat) });
   } catch (error) {
-    log.warn('Could not tell the open windows that the setup of a chat changed', { chat, error });
+    log.warn(`The windows that show chat ${conversationId} did not hear how it is set up now.`, error);
   }
 }

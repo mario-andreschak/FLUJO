@@ -1,6 +1,7 @@
 /** An agent with memory has an inbox of its own. Its chat takes messages in the same safe step as every other chat. */
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
-import { RealChatServer } from '../helpers/realChatServer';
+import type { StorageKey } from '@/shared/types/storage';
+import { RealChatServer, realSetup } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.setTimeout(120_000);
@@ -204,7 +205,49 @@ it('gets the result of a workflow whose helpers work in a chat beside it', async
   expect(beside).toMatchObject({ title: 'Workflow: Look around' });
 });
 
-it('leaves no message waiting when he is deleted', async () => {
+const answeredBy = async () => (await open()).messages.flatMap(message => message.answeredBy?.kind ?? []);
+const choose = (next: ChatSetup) => flujo.api().changeSetup(chat, next);
+
+it('gets what waits when he was chosen while somebody else answered, and leaves the next to whoever is chosen then', async () => {
+  chat = 'chosen-meanwhile';
+  setup = realSetup;
+  flujo.ai.thinks = true;
+  await send('first');
+  await isThinkingAbout('first for Jim');
+  setup = setups.queue;
+  await choose(setup);
+  await send('second');
+  await flujo.ai.goOn('first for Jim');
+  await isThinkingAbout('second for Jim');
+  await choose(realSetup);
+  await send('third');
+  flujo.ai.finishAll();
+  await isSaid('first', 'second', 'third');
+  await flujo.rest();
+  expect(await answeredBy()).toEqual(['agent', 'memory', 'agent']);
+});
+
+it('gets a new message although an answer waited for the person when he was chosen', async () => {
+  chat = 'waited-for-the-person';
+  setup = realSetup;
+  await send('first');
+  await isSaid('first');
+  await flujo.rest();
+  const { loadConversationState } = flujo.part<typeof import('@/backend/execution/flow/loadConversationState')>('backend/execution/flow/loadConversationState');
+  const { persistConversationState } = flujo.part<typeof import('@/backend/execution/flow/persistConversationState')>('backend/execution/flow/persistConversationState');
+  const state = (await loadConversationState(chat))!;
+  state.status = 'awaiting_tool_approval';
+  state.pendingToolCalls = [{ id: 'call', type: 'function', function: { name: 'write_it', arguments: '{}' } }];
+  await persistConversationState(`conversations/${chat}` as StorageKey, state);
+  setup = setups.queue;
+  await choose(setup);
+  await send('now', { when: 'now' });
+  await isSaid('first', 'now');
+  await flujo.rest();
+  expect(await answeredBy()).toEqual(['agent', 'memory']);
+});
+
+it('leaves what waits for him, when he is deleted, to whoever is chosen instead', async () => {
   chat = 'left-behind';
   setup = setups.allow_urgent;
   await send('hello');
@@ -214,10 +257,18 @@ it('leaves no message waiting when he is deleted', async () => {
   await turn('disabled');
   await send('too-late');
   await isInHisInbox();
+  await send('second');
   const preview = await fetch(`/v1/personas/${setup.answerer.id}/deletion-preview`);
   const { previewToken } = await preview.json() as { previewToken: string };
   await change('DELETE', { previewToken, archivePolicy: 'anonymize', confirmation: 'DELETE' });
   await flujo.rest();
-  expect(await waiting()).toEqual([]);
-  await expect(send('later-still')).rejects.toMatchObject({ status: 400 });
+  expect((await open()).setup.missing).toMatchObject({ kind: 'memory' });
+  expect(await waiting()).toEqual(['too-late failed', 'second waiting']);
+  await flujo.api().patchMessage(chat, 'too-late', {});
+  await flujo.rest();
+  expect(await waiting()).toEqual(['too-late waiting', 'second waiting']);
+  await choose(realSetup);
+  await isSaid('hello', 'too-late', 'second');
+  await flujo.rest();
+  expect(await answeredBy()).toEqual(['memory', 'agent', 'agent']);
 });

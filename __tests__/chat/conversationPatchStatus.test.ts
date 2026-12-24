@@ -82,7 +82,6 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
   warmConversationSequence: jest.fn(async () => undefined),
   currentSequence: () => 0,
 }));
-jest.mock('@/backend/execution/flow/chatSetup/tellSetup', () => ({ tellSetup: jest.fn(async () => undefined) }));
 jest.mock('@/backend/services/runResources', () => ({
   listRunResources: jest.fn(async () => []),
 }));

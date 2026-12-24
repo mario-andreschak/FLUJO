@@ -13,7 +13,6 @@ import { inOutboxLane, type WaitingMessage } from './chatOutboxStore';
 import { ChatRequestError } from './chatRequestError';
 import { createChat } from './chatSetup/createChat';
 import { requestedSetup } from './chatSetup/requestedSetup';
-import { memoryAgentIsDeleted } from './chatSetup/types';
 import { skillSelectionsOf } from './chatSkills';
 import { chatRunOf, isWorkingOn } from './chatWork';
 import { withConversationExecutionLock } from './conversationExecutionLock';
@@ -41,11 +40,11 @@ export function isMessageId(value: unknown): value is string {
 /** Reads a message a person sent. What does not fit is refused before anything is saved. */
 export function sentMessageOf(value: unknown): SendMessage {
   const message = (value ?? {}) as SendMessage;
-  const { clientId, text, files, when, skills, appContexts } = message;
-  const setup = message.setup === undefined ? undefined : requestedSetup(message.setup);
+  const { clientId, text, files, when, setup, skills, appContexts } = message;
+  const chosen = setup && requestedSetup(setup);
   if (!isMessageId(clientId) || !isText(text) || !isWhen(when)
     || (files !== undefined && !(Array.isArray(files) && files.every(isFile)))
-    || (message.setup !== undefined && !setup)
+    || (setup !== undefined && !chosen)
     || (skills !== undefined && !(Array.isArray(skills) && skills.every(isText)))) {
     throw new ChatRequestError(400, 'This message is not complete.');
   }
@@ -55,7 +54,7 @@ export function sentMessageOf(value: unknown): SendMessage {
   return {
     clientId, text, when,
     ...(files?.length ? { files } : {}),
-    ...(setup ? { setup } : {}),
+    ...(chosen ? { setup: chosen } : {}),
     ...(skills?.length ? { skills } : {}),
     ...(contexts.contexts ? { appContexts: contexts.contexts } : {}),
   };
@@ -75,12 +74,6 @@ async function livingChat(chat: string): Promise<SharedState | undefined> {
   return state;
 }
 
-async function chatToWriteIn(chat: string): Promise<SharedState | undefined> {
-  const state = await livingChat(chat);
-  if (state?.personaArchived && !state.nextSetup) throw memoryAgentIsDeleted();
-  return state;
-}
-
 const textOf = ({ content, written }: FlujoChatMessage): string => written ?? (isText(content) ? content : '');
 
 function deliveredEntry(sent: SendMessage, message: FlujoChatMessage): OutboxEntry {
@@ -93,7 +86,7 @@ async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<Wait
   const { clientId, text, files, when, skills, appContexts } = sent;
   const outbox = await openOutbox(chat);
   const known = outbox.messages.find(message => message.clientId === clientId);
-  const existing = await chatToWriteIn(chat);
+  const existing = await livingChat(chat);
   if (!existing && !sent.setup) throw noSuchChat();
   if (existing && known) return { at: positionsOf(chat), entry: entryOf(known) };
   const inTalk = existing && shownMessage(existing, clientId);
@@ -168,11 +161,11 @@ export async function patchMessage(chat: string, clientId: string, patch: Messag
   const change = async () => {
     const outbox = await openOutbox(chat);
     const waiting = outbox.messages.find(message => message.clientId === clientId);
-    const state = await chatToWriteIn(chat);
+    const state = await livingChat(chat);
     if (!state) throw noSuchChat();
     const isRewritten = patch.text !== undefined && patch.text !== waiting?.text;
     if (outbox.given.get(clientId) === 'run' && !isRewritten) return { at: positionsOf(chat) };
-    const isBack = waiting !== undefined && await takeFromAgent(chat, state, clientId);
+    const isBack = waiting !== undefined && await takeFromAgent(chat, clientId);
     if (!waiting || !outbox.messages.includes(waiting)) {
       const delivered = shownMessage(state, clientId);
       if (!delivered) throw noSuchMessage();
@@ -203,7 +196,7 @@ export async function deleteMessage(chat: string, clientId: string): Promise<Cha
     if (!state) throw noSuchChat();
     if (!outbox.takenBack.includes(clientId)) {
       if (!waiting) throw shownMessage(state, clientId) ? agentHasIt() : noSuchMessage();
-      if (!await takeFromAgent(chat, state, clientId) || !outbox.messages.includes(waiting)) throw agentHasIt();
+      if (!await takeFromAgent(chat, clientId) || !outbox.messages.includes(waiting)) throw agentHasIt();
       await changeOutbox(chat, outbox, { messages: now => now.filter(message => message.clientId !== clientId), takenBack: [clientId] });
     }
     return { at: positionsOf(chat) };

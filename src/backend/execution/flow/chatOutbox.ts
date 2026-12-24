@@ -116,16 +116,6 @@ export function failMessage(chat: string, message: WaitingMessage): Promise<void
   });
 }
 
-/** The chat is only there to be read from now on. What waited in it is gone. */
-export function dropOutbox(chat: string): Promise<void> {
-  return inOutboxLane(chat, async () => {
-    const isShown = outboxOf(chat) !== undefined;
-    await saveOutbox(chat, { messages: [], takenBack: [] });
-    forgetOutbox(chat);
-    if (isShown) tell(chat);
-  });
-}
-
 async function saveDelivery(chat: string, outbox: Outbox): Promise<void> {
   if (outboxOf(chat) !== outbox) return;
   try {

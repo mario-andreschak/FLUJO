@@ -23,17 +23,21 @@ const RequestedSetup = z.object({
   options: RequestedOptions.nullable(),
 }).partial();
 
-/** The setup a new chat begins with: who answers, the apps and the level at least. */
+const WholeSetup = RequestedSetup.required({ answerer: true, apps: true, level: true });
+
+const setupWith = ({ answerer, apps, level, instructions, folder, options }: z.infer<typeof WholeSetup>): ChatSetup => ({
+  answerer,
+  apps,
+  level,
+  ...(instructions?.trim() ? { instructions } : {}),
+  ...(folder ? { folder } : {}),
+  ...(options ? { options } : {}),
+});
+
+/** The setup a chat begins with. `undefined` when it does not say who answers, with which apps, and when a person is asked. */
 export function requestedSetup(body: unknown): ChatSetup | undefined {
-  const read = RequestedSetup.required({ answerer: true, apps: true, level: true }).safeParse(body);
-  if (!read.success) return undefined;
-  const { instructions, folder, options, ...rest } = read.data;
-  return {
-    ...rest,
-    ...(instructions?.trim() ? { instructions } : {}),
-    ...(folder ? { folder } : {}),
-    ...(options ? { options } : {}),
-  };
+  const { data } = WholeSetup.safeParse(body);
+  return data?.answerer.id ? setupWith(data) : undefined;
 }
 
 /**
@@ -43,17 +47,6 @@ export function requestedSetup(body: unknown): ChatSetup | undefined {
 export function requestedSetupChange(body: unknown): ((now: ChatSetup) => ChatSetup) | undefined {
   const read = RequestedSetup.safeParse(body);
   if (!read.success || Object.keys(read.data).length === 0) return undefined;
-  const { answerer, apps, level, ...rest } = read.data;
-  const isWhole = answerer && apps && level;
-  return now => {
-    const { instructions, folder, options } = isWhole ? rest : { ...now, ...rest };
-    return {
-      answerer: answerer ?? now.answerer,
-      apps: apps ?? now.apps,
-      level: level ?? now.level,
-      ...(instructions?.trim() ? { instructions } : {}),
-      ...(folder ? { folder } : {}),
-      ...(options ? { options } : {}),
-    };
-  };
+  const whole = WholeSetup.safeParse(read.data);
+  return now => setupWith(whole.data ?? { ...now, ...read.data });
 }

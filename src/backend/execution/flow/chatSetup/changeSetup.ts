@@ -221,7 +221,7 @@ async function endWaitingAnswer(conversationId: string, chat: SharedState): Prom
     return;
   }
   const { stopConversationRun } = await import('../stopConversationRun');
-  await stopConversationRun(conversationId, chat, `setup-${conversationId}`);
+  await stopConversationRun(conversationId, chat, `setup-${conversationId}`, 'new-message');
 }
 
 /**

@@ -8,8 +8,8 @@ import { isConversationDurabilityError } from '@/backend/execution/flow/conversa
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { readLogLines, tellChatReaders, type ChatChange, type FollowedEvent } from '../chatNews';
-import { noteChatWork } from '../chatWork';
 import { withRecordOfAnswer } from '../chatSetup/recordOnMessage';
+import { noteChatWork } from '../chatWork';
 import { tellConversationIndex } from '../conversationNews';
 import { boundedEventSnapshot, type EventSnapshot } from './boundedEventSnapshot';
 
