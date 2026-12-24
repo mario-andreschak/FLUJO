@@ -33,7 +33,7 @@ function Chats() {
                     state={state}
                     label={t(key)}
                     detail={[
-                      t(`agentPage.origin.${chat.origin}`),
+                      chat.origin === 'user_chat' ? '' : t('agentPage.startedBy', { origin: t(`agentPage.origin.${chat.origin}`) }),
                       chat.queuedInputCount > 0 ? tp('agentPage.messagesWait', chat.queuedInputCount) : '',
                     ].filter(Boolean).join(' · ')}
                   />
@@ -47,9 +47,21 @@ function Chats() {
   );
 }
 
+function useResult(): (entry: PersonaHistoryEntry) => string | undefined {
+  const { t, tp } = useI18n();
+  return ({ memoryUpkeep, resultSummary }) => {
+    if (!memoryUpkeep) return resultSummary;
+    if (memoryUpkeep.createdCount > 0) return tp('agentPage.wroteDown', memoryUpkeep.createdCount);
+    if (memoryUpkeep.status === 'disabled') return t('agentPage.wroteDown.mayNot');
+    return t(memoryUpkeep.status === 'invalid_output' || memoryUpkeep.status === 'rejected'
+      ? 'agentPage.wroteDown.unusable' : 'agentPage.wroteDown.nothingNew');
+  };
+}
+
 function Entry({ entry }: { entry: PersonaHistoryEntry }) {
   const { t, formatDate } = useI18n();
   const { state, key } = OUTCOME_STATUS[entry.outcome];
+  const result = useResult()(entry);
   const unsure = entry.outcome === 'needs_attention' && entry.advanced.status === 'completed';
   return (
     <ItemRow
@@ -61,7 +73,7 @@ function Entry({ entry }: { entry: PersonaHistoryEntry }) {
             label={t(key)}
             detail={formatDate(entry.occurredAt, { dateStyle: 'medium', timeStyle: 'short' })}
           />
-          {entry.resultSummary ? <Box sx={{ color: 'text.primary' }}>{entry.resultSummary}</Box> : null}
+          {result ? <Box sx={{ color: 'text.primary' }}>{result}</Box> : null}
           {unsure ? <div>{t('agentPage.history.unsure')}</div> : null}
           {entry.outcome === 'progress' ? <div>{t('agentPage.history.progress')}</div> : null}
           <Fold title={t('ui.details')}>

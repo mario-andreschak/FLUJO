@@ -109,10 +109,10 @@ export default function GoalItem({ item, task }: { item: PersonaWorkItem; task?:
         </Typography>
       ) : null}
       <Typography variant="body2" color="textSecondary">{facts.join(' · ')}</Typography>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, ml: -1.5 }}>
-        {goal.state === 'active' ? <QuietButton onClick={() => void control(item, 'pause')}>{t('agentPage.pause')}</QuietButton> : null}
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, ml: -1.25 }}>
+        {goal.state === 'active' ? <QuietButton size="small" onClick={() => void control(item, 'pause')}>{t('agentPage.pause')}</QuietButton> : null}
         {goal.state !== 'active' && goal.state !== 'completed'
-          ? <QuietButton onClick={() => void control(item, 'retry')}>{t('agentPage.goOn')}</QuietButton> : null}
+          ? <QuietButton size="small" onClick={() => void control(item, 'retry')}>{t('agentPage.goOn')}</QuietButton> : null}
         <RecordLinks links={summary?.recordLinks} />
       </Box>
       {ended ? null : <Fold title={t('agentPage.goal.limits')}><GoalLimits item={item} goal={goal} /></Fold>}

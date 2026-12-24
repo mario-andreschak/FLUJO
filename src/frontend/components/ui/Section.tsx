@@ -28,7 +28,7 @@ export default function Section({ title, description, action, anchor, children }
         <Typography id={id} component="h2" variant="h2" sx={{ minWidth: 0, flex: '1 1 200px', overflowWrap: 'anywhere' }}>
           {title}
         </Typography>
-        {action}
+        {action ? <Box sx={{ mx: -1.5 }}>{action}</Box> : null}
       </Box>
       {description ? <Typography color="textSecondary" sx={{ mb: 1 }}>{description}</Typography> : null}
       {children}

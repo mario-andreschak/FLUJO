@@ -27,7 +27,7 @@ export default function Tasks({ section }: { section?: string }) {
   const ended = detail.presentation.tasks.filter(hasEnded);
   const selected = section ? items.get(section) : undefined;
   const newTask = <QuietButton onClick={() => setAdding('task')}>{t('agentPage.task.new')}</QuietButton>;
-  const newGoal = <QuietButton onClick={() => setAdding('goal')}>{t('agentPage.goal.give')}</QuietButton>;
+  const newGoal = <QuietButton onClick={() => setAdding('goal')}>{t(goals.length > 0 ? 'agentPage.goal.another' : 'agentPage.goal.give')}</QuietButton>;
   const row = (task: PersonaTaskSummary) => {
     const item = items.get(task.id);
     return item?.goal ? <GoalItem item={item} task={task} /> : <TaskRow task={task} />;

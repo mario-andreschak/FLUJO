@@ -186,6 +186,7 @@ it('lists chats and what the agent did, and filters the list', async () => {
         entry('Wrote the report', { resultSummary: 'Two pages' }),
         entry('Interactive Chat', { kind: 'interactive_chat', summaryKind: 'interactive_chat', outcome: 'needs_attention' }),
         entry('One step', { outcome: 'progress' }),
+        entry('Maintenance', { kind: 'maintenance', summaryKind: 'maintenance', resultSummary: 'Saved 2 of 3', memoryUpkeep: { status: 'saved', createdCount: 2 } }),
       ],
     },
   });
@@ -197,6 +198,8 @@ it('lists chats and what the agent did, and filters the list', async () => {
   expect(did).toHaveTextContent('Two pages');
   expect(did).toHaveTextContent('whether it reached what was asked for is not confirmed');
   expect(did).toHaveTextContent('One step towards a goal.');
+  expect(did).toHaveTextContent('2 notes written down.');
+  expect(did).not.toHaveTextContent('Saved 2 of 3');
   fireEvent.mouseDown(within(did).getByRole('combobox', { name: 'Kind' }));
   fireEvent.click(await screen.findByRole('option', { name: 'Chat' }));
   expect(did).not.toHaveTextContent('Wrote the report');

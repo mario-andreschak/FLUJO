@@ -31,7 +31,7 @@ export default function SavedChoice<Value extends string>({ label, description, 
             }}
             SelectDisplayProps={{ 'aria-describedby': descriptionId }}
             MenuProps={{ slotProps: { paper: { sx: { maxWidth: 'min(480px, calc(100vw - 32px))' } } } }}
-            sx={{ width: 320, maxWidth: '100%', '& .MuiSelect-select': { whiteSpace: 'normal', overflowWrap: 'anywhere' } }}
+            sx={{ width: 320, maxWidth: '100%', '& .MuiSelect-select.MuiSelect-select': { whiteSpace: 'normal', overflowWrap: 'anywhere' } }}
           >
             {options.map((option) => (
               <MenuItem key={option.value} value={option.value} sx={{ whiteSpace: 'normal' }}>{option.label}</MenuItem>

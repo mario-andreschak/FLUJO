@@ -544,6 +544,18 @@ describe('ongoing Persona goal runtime', () => {
     });
   });
 
+  it('keeps the last progress the Persona named when a round ends without a word about it', async () => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      await reconcilePersonaGoals(task.personaId);
+      await finish(task, { summary: 'Twelve mails answered' });
+      now = (await current(task)).goal!.nextRunAt!;
+      await reconcilePersonaGoals();
+      await finish(task, { resolution: 'unknown', decisionSource: 'engine', summary: 'Completed without an outcome claim.' });
+      expect((await current(task)).goal!.progressSummary).toBe('Twelve mails answered');
+    });
+  });
+
   it('works on a stopped goal again when somebody lets it go on', async () => {
     await inWorkspace(async () => {
       const { task } = await goal();

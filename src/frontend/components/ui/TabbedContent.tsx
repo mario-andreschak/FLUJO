@@ -28,7 +28,7 @@ export default function TabbedContent<Key extends string>({ label, tabs, selecte
           pb: 1,
           '& .MuiTabs-list': { flexWrap: 'wrap', gap: 0.5 },
           '& .MuiTabs-indicator': { display: 'none' },
-          '& .MuiTab-root': { minWidth: 0, maxWidth: '100%', px: 1.5, py: 0.75, borderRadius: 1 },
+          '& .MuiTab-root': { minWidth: 0, maxWidth: '100%', px: { xs: 1, sm: 1.5 }, py: 0.75, borderRadius: 1 },
           '& .MuiTab-root:hover': { bgcolor: 'action.hover' },
           '& .MuiTab-root.Mui-selected': { bgcolor: 'action.selected' },
         }}

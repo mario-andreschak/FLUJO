@@ -91,6 +91,16 @@ async function addHelloApp(baseUrl, root, name) {
   });
 }
 
+/** A Persona of its own for one check, gone again afterwards so the next one finds a single "Open desk". */
+async function withMia({ baseUrl, stub }) {
+  await connectStubModel({ baseUrl, stub });
+  const role = await api(baseUrl, '/v1/roles', { name: 'Reader', prompt: 'You read books aloud.' });
+  const { persona } = await api(baseUrl, '/v1/personas', {
+    name: 'Mia', mission: 'Reads books aloud.', roleVersionId: role.currentVersionId, idempotencyKey: `feature-steps-mia-${Date.now()}`,
+  });
+  return { personaId: persona.id, cleanup: () => api(baseUrl, `/v1/personas/${persona.id}`, undefined, 'DELETE') };
+}
+
 export const SETUPS = {
   'connected-apps-bundle-install.json': {
     async after({ dataDir }) {
@@ -144,6 +154,18 @@ export const SETUPS = {
       await connectStubModel({ baseUrl, stub });
       await api(baseUrl, '/api/flow', codeModeAgent('live-output-helper', 'Live output helper', 'bash', ['run']));
       return { cleanup: () => api(baseUrl, '/api/flow/live-output-helper', undefined, 'DELETE') };
+    },
+  },
+  'personas-memory-bring-back.json': {
+    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    before: withMia,
+  },
+  'personas-delete-bring-back.json': {
+    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    before: withMia,
+    async after({ baseUrl, prepared }) {
+      const { persona } = await api(baseUrl, `/v1/personas/${prepared.personaId}`);
+      expect(persona.name === 'Mia', 'Mia should be back after "Bring back".');
     },
   },
   'agents-delete-in-use.json': {

@@ -1036,6 +1036,12 @@ export interface PersonaTaskSummary {
   expectedUpdatedAt: number;
 }
 
+/** What tidying the memory led to; the words for it are the client's. */
+export interface PersonaMemoryUpkeepResult {
+  status: 'saved' | 'no_proposals' | 'invalid_output' | 'rejected' | 'disabled';
+  createdCount: number;
+}
+
 export interface PersonaHistoryEntry {
   /** Opaque presentation key; never a raw Activity/runtime identifier. */
   key: string;
@@ -1048,6 +1054,7 @@ export interface PersonaHistoryEntry {
   summaryKind?: PersonaActivityKind;
   /** Bounded, user-facing result; raw execution envelopes remain private. */
   resultSummary?: string;
+  memoryUpkeep?: PersonaMemoryUpkeepResult;
   recordLinks: PersonaPresentationRecordLink[];
   /** Safe diagnostics only. Control-plane ids, tokens, payloads, and errors are excluded. */
   advanced: {

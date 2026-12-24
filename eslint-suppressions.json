@@ -948,12 +948,6 @@
     }
   },
   "src/frontend/components/Personas/index.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 2
-    },
     "flujo/no-floating-over-content": {
       "count": 1
     }

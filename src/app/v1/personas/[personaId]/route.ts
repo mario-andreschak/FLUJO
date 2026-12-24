@@ -16,7 +16,7 @@ import {
   type MemoryMaintenanceResult,
   updatePersonaSettings,
 } from '@/backend/services/enduringAgents';
-import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
+import { EnduringAgentIdSchema, type PersonaMemoryUpkeepResult } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
@@ -71,10 +71,13 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
       listPersonaRuntimeRecordsStrict(personaId),
     ]);
     const resultByActivityId = new Map<string, string>();
+    const memoryUpkeepByActivityId = new Map<string, PersonaMemoryUpkeepResult>();
     for (const dispatch of dispatches) {
       if (dispatch.state === 'completed' && dispatch.admission.kind === 'maintenance') {
         const activityId = dispatch.activityId ?? dispatch.outcome?.activityId;
         if (activityId && dispatch.maintenanceResult) {
+          const { status, createdCount } = dispatch.maintenanceResult;
+          memoryUpkeepByActivityId.set(activityId, { status, createdCount });
           resultByActivityId.set(activityId, maintenanceResultSummary(dispatch.maintenanceResult));
         }
         continue;
@@ -135,7 +138,8 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
           runtime: snapshot.runtime,
           presentation: projectPersonaPresentation(snapshot.bundle, {
             activeActivityId: snapshot.runtime.projection.active?.activityId,
-            ...(resultByActivityId.size > 0 ? { resultByActivityId } : {}),
+            resultByActivityId,
+            memoryUpkeepByActivityId,
           }),
         })
       : NextResponse.json({ error: 'Persona not found.' }, { status: 404 });
