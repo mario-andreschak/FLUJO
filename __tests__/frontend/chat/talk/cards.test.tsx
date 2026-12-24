@@ -255,9 +255,9 @@ describe('what waits for the person', () => {
   it('hides a password while it is typed, and keeps it when the server says no', async () => {
     const { network } = await withMatter({
       kind: 'form', text: 'Sign in', actions: ['submit', 'decline'], options: { app: 'Parcels' },
-      schema: { type: 'object', properties: { password: { type: 'string', title: 'Password' } } },
+      schema: { type: 'object', properties: { password: { type: 'string', title: 'Password' }, keywords: { type: 'string', title: 'Keywords' } } },
     });
-    expect((fieldOf(/^Password/) as HTMLInputElement).type).toBe('password');
+    expect([/^Password/, /^Keywords/].map(label => (fieldOf(label) as HTMLInputElement).type)).toEqual(['password', 'text']);
     write(/^Password/, 'secret');
     network.refuseNext('answerMatter', 400);
     await click('Send');

@@ -11,17 +11,19 @@ const inputTypes: Partial<Record<ElicitationField['kind'], string>> = {
   email: 'email', uri: 'url', date: 'date', 'date-time': 'datetime-local', number: 'number', integer: 'number',
 };
 
+/** Nobody else should read this from the screen. "Key" alone is also a keyword or a key on a map. */
+const isPassword = /password|secret|token|(api|access|private)[ _-]?key/i;
+
 interface FormFieldProps {
   field: ElicitationField;
   isLong: boolean;
-  isSecret: boolean;
   value: ElicitationValue;
   error?: string;
   onChange: (value: ElicitationValue) => void;
 }
 
-export function FormField({ field, isLong, isSecret, value, error, onChange }: FormFieldProps) {
-  const { kind, label, description, required, options = [] } = field;
+export function FormField({ field, isLong, value, error, onChange }: FormFieldProps) {
+  const { key, kind, label, description, required, options = [] } = field;
   if (kind === 'boolean') {
     return (
       <div>
@@ -65,7 +67,7 @@ export function FormField({ field, isLong, isSecret, value, error, onChange }: F
       multiline={isLong}
       minRows={isLong ? 3 : undefined}
       maxRows={isLong ? 14 : undefined}
-      type={isSecret ? 'password' : inputTypes[kind]}
+      type={kind === 'text' && isPassword.test(`${key} ${label}`) ? 'password' : inputTypes[kind]}
       value={typeof value === 'string' ? value : ''}
       slotProps={{
         htmlInput: {
