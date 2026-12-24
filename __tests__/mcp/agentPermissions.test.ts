@@ -66,7 +66,7 @@ describe('pictures of the screen', () => {
 
   it('takes "Not now" for the whole run and asks again in the next one', async () => {
     const first = picture('chat-a'); await reply('chat-a', 'no'); await first;
-    expect(await picture('chat-a')).toMatchObject({ success: false, error: expect.stringContaining('Not now') });
+    expect(await picture('chat-a')).toMatchObject({ success: false, errorType: 'not-allowed', error: expect.stringContaining('Not now') });
     FlowExecutor.conversationStates.get('chat-a')!.logicalRunId = 'run-2';
     const next = picture('chat-a'); await reply('chat-a', 'everyone');
     expect(await next).toMatchObject({ success: true });

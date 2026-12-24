@@ -23,6 +23,7 @@ import { readAvatarWorkModel } from '@/backend/services/avatar/workModel';
 import { avatarVoiceKey, chooseAvatarVoice, readAvatarVoiceChoice } from '@/backend/services/avatar/voiceConnection';
 import { createHash } from 'node:crypto';
 import { nextTurn } from '../helpers/waitFor';
+import { loadItem } from '@/utils/storage/backend';
 
 const request = (body: object, id = crypto.randomUUID()) => new Request('http://localhost/api/avatar/native-turn', { method: 'POST', headers: { 'x-flujo-avatar-client': id, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const state = (status = 'completed') => ({ conversationId: 'conversation', status, messages: [] });
