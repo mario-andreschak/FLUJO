@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 
 import { waitFor } from '@testing-library/dom';
 import { ModelsStore } from '@/frontend/components/models/page/modelsStore';
