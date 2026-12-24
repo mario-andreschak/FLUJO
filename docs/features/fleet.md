@@ -29,8 +29,7 @@ From the map the person can:
      reach this one", which switches on the home network and makes the
      invite again with the address shown; "Other ways: Tailscale or a tunnel"
      opens those under This FLUJO. Beside the button it says that Windows
-     may ask about the firewall and that home-network calls are not
-     encrypted. When the home network is on but this computer has no
+     may ask about the firewall. When the home network is on but this computer has no
      address there (a phone hotspot, a guest network), it says so and points
      to Tailscale or a tunnel instead of offering the button again. A link
      with a home-network (`http://`) address says what to check when the
@@ -547,7 +546,8 @@ reply.
   (`/api/fleet/protocol/inbox?encrypted=1` for https and this computer
   itself; nobody can add it without the keeper's key). Calls that can carry
   keys or logins (`carriesSecrets`) only go down such a line; a line kept
-  over plain http on the home network carries everything else. The keeper
+  over plain http on the home network (one of the two FLUJOs is older, see
+  "Encrypted on the home network") carries everything else. The keeper
   tries encrypted addresses first.
 - **Relay** (two desktops behind NAT): both keep an inbox open on a shared
   always-on machine; requests carry `relayTo` and stay signed end to end by
@@ -1026,7 +1026,7 @@ not on this computer, with how to install it.
 | `copy.ts`, `receive.ts`, `loginRoaming.ts`, `use.ts` | copying items and logins, using another machine's models and tools | #1887, #1884 |
 | `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `relayHolders.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
 | `swarms.ts`, `swarmActions.ts` + `services/ultrateam/*` | swarm summaries, pausing, resuming and stopping swarms on any machine, members across machines | #1889, #1894 |
-| `challenge.ts`, `addressKinds.ts`, `routes.ts`, `listener.ts`, `pull.ts`, `tailscale.ts`, `cloudflared.ts`, `programRun.ts`, `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | routes between machines: the address check, the home-network listener, Tailscale, Cloudflare tunnels, telling linked machines about new addresses | #1894 |
+| `challenge.ts`, `addressKinds.ts`, `routes.ts`, `machineCertificate.ts`, `listener.ts`, `pull.ts`, `tailscale.ts`, `cloudflared.ts`, `programRun.ts`, `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | routes between machines: the address check, the home-network listener, Tailscale, Cloudflare tunnels, telling linked machines about new addresses | #1894 |
 | `introductions.ts`, `introductionStore.ts` | introducing linked machines to each other, telling them to forget a removed one, giving machines their names | #1945, #1946 |
 | `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
 | `src/frontend/components/Fleet/*`, `src/app/fleet/*`, `src/frontend/i18n/catalogs/fleet.ts` | the Fleet page | #1888 |
@@ -1110,7 +1110,7 @@ sends anything that matters, and uses the fastest route that works.
 | Route | What sits in between | Needs |
 |---|---|---|
 | Direct | nothing (cloud FLUJOs have a public HTTPS address) | — |
-| Home network | nothing; an opt-in listener that answers only the signed `/api/fleet/protocol/*` routes on the local network | "Let FLUJOs on my network reach this one" |
+| Home network | nothing; an opt-in listener that answers only the signed `/api/fleet/protocol/*` routes on the local network, encrypted with the machine's own key | "Let FLUJOs on my network reach this one" |
 | Tailscale | the person's tailnet (`tailscale serve` pointing the machine's tailnet HTTPS name at the protocol-only listener, never at FLUJO's own port) | Tailscale on both machines (free personal plan) |
 | Cloudflare tunnel | Cloudflare's edge via `cloudflared` started by FLUJO; it points at the protocol-only listener, so only the signed protocol routes answer outside requests | `cloudflared` on this computer; nothing else for a quick tunnel, or the person's own Cloudflare named tunnel |
 | Reverse inbox / relay | one of the person's own cloud FLUJOs | a linked cloud FLUJO |
@@ -1178,16 +1178,17 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
 - An address where another machine answers is skipped for 10 minutes and
   reported once as `ROUTE_MISMATCH` (status 502) on the fleet event stream;
   a learned address that did so is forgotten.
-- Plain-http home-network addresses are not encrypted. Calls that can carry
-  keys or logins never use them (`carriesSecrets`: `/api/fleet/receive`,
+- Plain-http home-network addresses, the only ones an older FLUJO offers, are
+  not encrypted. Calls that can carry keys or logins never use them (`carriesSecrets`: `/api/fleet/receive`,
   `/api/fleet/logins/**`, every path that needs `logins` or `manage`, and the
   whole interface, which needs `impersonate`); those calls use an https route,
   an encrypted open line or a relay instead. A copy that carries no keys or
-  logins goes to `/api/fleet/receive?keys=none` and may use the home network.
+  logins goes to `/api/fleet/receive?keys=none` and may use them.
   When only plain routes of the machine itself were left for such a call (or
   of a relay, when the machine has no encrypted address of its own), the
   problem says so: keys, logins and screens only travel over an encrypted
-  route, so turn on Tailscale on both machines (in the same tailnet: a
+  route, so update the machine that runs an older FLUJO, turn on Tailscale on
+  both machines (in the same tailnet: a
   Tailscale address only answers devices in it), or a Cloudflare tunnel on
   either one.
 - A machine that sleeps when idle and cannot reach another one says why when
@@ -1200,6 +1201,36 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   `read`). Their answers are hints: each new address is checked as above
   before use and kept on the link as `learnedAddresses` (at most 8). Those
   calls never start another such search.
+
+### Encrypted on the home network (#1915)
+
+- Calls to `https://<private address>:<port>` run over TLS 1.3 with the
+  machine's own Ed25519 key as its certificate (`machineCertificate.ts`). There
+  is no certificate authority, no other secret and nothing to set up. The
+  caller already has the other machine's public key: it trusts one issuer
+  only, made on the spot from that key, so TLS itself ends the connection
+  before the first byte of the call when whoever answers does not hold the
+  key. Names and dates in the certificate mean nothing, so a wrong clock
+  breaks nothing. Every machine has its own connections (`peerKey` in
+  `patientFetch.ts`), never shared with another one.
+- The listener answers both ways on its one port: the first byte tells an
+  encrypted connection from a plain one, so Windows asks its firewall question
+  once and older FLUJOs and the programs on this computer keep working.
+- The signed card names these addresses in `encryptedAddresses`, apart from
+  `addresses`, which stay `http://` for older FLUJOs. Once a card has them, a
+  FLUJO uses the plain addresses of that machine no more (`linkAddresses` in
+  `inbox.ts`; `knownAddresses` is the full list, for what is told to others).
+- Machines that were linked before the update move over by themselves: the
+  changed card is sent like any other change of address, and an open line is
+  opened again encrypted within a minute. An invite still names the
+  `http://` address; the joining FLUJO first reads the signed card there and
+  sends the pairing request encrypted when the card offers it.
+- Someone else at an encrypted address counts as `ROUTE_MISMATCH`, and nothing
+  is sent there. When nobody answers encrypted there, only the signed card is
+  read from the plain side, so a machine that went back to an older version is
+  found again; keys, logins and screens wait for an encrypted route.
+- While a machine offers no encrypted way at home, `FleetMachineView` says
+  `homeNetworkNotEncrypted`, and its panel tells the person so and what to do.
 
 ### Home-network listener (#1894)
 
@@ -1233,7 +1264,8 @@ tool calls and screens never pass through it, so it keeps scaling to zero.
   else any free port; a port where another program already answers on
   127.0.0.1 is skipped. With the home-network setting on it listens on every
   address (`0.0.0.0`); when only Tailscale or a tunnel need it, on 127.0.0.1.
-- The card offers `http://<address>:<port>` for each private IPv4 address
+- The card offers `http://<address>:<port>`, and the same address with `https`
+  in `encryptedAddresses`, for each private IPv4 address
   (10/8, 172.16/12, 192.168/16) of an interface that is up; link-local and
   Tailscale's 100.64/10 addresses are left out. Real adapters come first, then
   other Hyper-V switches; switches that only reach this computer's own virtual
@@ -1364,6 +1396,7 @@ The this-machine panel of the Fleet page shows these settings
 | Module (`src/backend/services/fleet/`) | What |
 |---|---|
 | `challenge.ts`, `addressKinds.ts`, `routes.ts`, `patientFetch.ts` | the address check, kinds of address, which address a call uses, finding a machine again, the transport without a fixed time limit |
+| `machineCertificate.ts` | the certificate a machine makes from its own key, and the one issuer a caller trusts for it |
 | `listener.ts`, `pull.ts` | the protocol-only listener, reading answers through quick tunnels in pieces |
 | `tailscale.ts`, `cloudflared.ts`, `programRun.ts` | the Tailscale and Cloudflare parts, running their command lines with a bounded wait |
 | `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | the reach settings and what runs for them, the addresses on the card, telling linked machines |
