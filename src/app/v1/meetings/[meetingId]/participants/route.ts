@@ -34,10 +34,10 @@ async function POST_handler(
     const notLocal = assertLocalRequest(request, { strictLoopback: true });
     if (notLocal) return notLocal;
   }
-  const denied = await participantsDenied(request, participant);
-  if (denied) return denied;
 
   try {
+    const denied = await participantsDenied(request, participant);
+    if (denied) return denied;
     const updated = await meetingEngine.addParticipant(meetingId, participant);
     return NextResponse.json({ meeting: await meetingForApi(updated) }, { status: 201 });
   } catch (error) {
@@ -46,7 +46,7 @@ async function POST_handler(
     const message = error instanceof Error ? error.message : 'Failed to add participant.';
     const status = /not found/i.test(message)
       ? 404
-      : /wait for the current|already in use|duplicate|at most/i.test(message)
+      : /wait for the current|duplicate/i.test(message)
         ? 409
         : 400;
     return NextResponse.json({ error: message }, { status });

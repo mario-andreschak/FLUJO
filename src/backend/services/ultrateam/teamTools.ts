@@ -4,8 +4,8 @@ import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { createLogger } from '@/utils/logger';
 import { checkUltrateamProposal, ULTRATEAM_EFFORTS } from './teamSpec';
 import { attachTeamToMeeting } from './meetingSink';
-import { listChatUltrateams, type UltrateamRecord } from './teamStore';
-import { startUltrateam, stopUltrateam, stopUltrateamMember, withUltrateamBoard } from './teamRunner';
+import { hasUltrateamEnded, listChatUltrateams, type UltrateamRecord } from './teamStore';
+import { recentUltrateamEvents, startUltrateam, stopUltrateam, stopUltrateamMember, withUltrateamBoard } from './teamRunner';
 import { addUltrateamMember, checkMemberMachine, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember } from './teamMembers';
 import { enableUltrateamChat, isUltrateamChat, loadUltrateamSettings, withOutsideFolders } from './teamSettings';
 import { viewUltrateam } from './teamView';
@@ -52,6 +52,8 @@ const memberSchema = {
   required: ['name', 'role'],
 };
 
+const teamIdSchema = { type: 'string', description: 'The team you mean, as its messages name it. Needed when several teams are at work in this chat; default: the one at work, else the latest.' };
+
 export function buildUltrateamTools(): ToolDefinition[] {
   return [
     {
@@ -70,7 +72,7 @@ export function buildUltrateamTools(): ToolDefinition[] {
     {
       name: 'team_status',
       description: 'See your team now: each member (working, waiting or done), the board\'s tasks by column, checklists and the latest messages.',
-      inputSchema: { type: 'object', properties: { teamId: { type: 'string', description: 'Optional; default: this chat\'s latest team.' } } },
+      inputSchema: { type: 'object', properties: { teamId: teamIdSchema } },
     },
     {
       name: 'team_message',
@@ -82,7 +84,7 @@ export function buildUltrateamTools(): ToolDefinition[] {
           text: { type: 'string' },
           kind: { type: 'string', enum: ['question', 'answer', 'progress', 'blocker', 'handoff'] },
           replyTo: { type: 'string', description: 'The messageId you answer.' },
-          teamId: { type: 'string' },
+          teamId: teamIdSchema,
         },
         required: ['recipient', 'text'],
       },
@@ -99,7 +101,7 @@ export function buildUltrateamTools(): ToolDefinition[] {
           effort: { type: 'string', description: `One of ${ULTRATEAM_EFFORTS.join(', ')}, if the member's AI offers it.` },
           machineId: { type: 'string', description: 'A linked machine\'s id; "" for this computer.' },
           instructions: { type: 'string', description: 'For add and set: what the member should focus on.' },
-          teamId: { type: 'string' },
+          teamId: teamIdSchema,
         },
         required: ['action', 'name'],
       },
@@ -107,15 +109,34 @@ export function buildUltrateamTools(): ToolDefinition[] {
     {
       name: 'team_stop',
       description: 'Stop one member (member) or the whole team. A stopped team keeps its board.',
-      inputSchema: { type: 'object', properties: { member: { type: 'string' }, teamId: { type: 'string' } } },
+      inputSchema: { type: 'object', properties: { member: { type: 'string' }, teamId: teamIdSchema } },
     },
   ];
 }
 
-async function chatTeam(conversationId: string, teamId: unknown): Promise<UltrateamRecord | { error: string }> {
+async function sentMessage(team: UltrateamRecord, messageId: unknown): Promise<boolean> {
+  const events = await recentUltrateamEvents(team.teamId).catch(() => []);
+  return events.some((event) => event.topic === 'message' && event.type === 'message_sent' && (event.messageId === messageId || event.groupId === messageId));
+}
+
+/** The team a call is about: the one it names, else the only one at work that its message or member belongs to. */
+async function chatTeam(name: string, args: Record<string, unknown>, conversationId: string): Promise<UltrateamRecord | { error: string }> {
   const teams = await listChatUltrateams(conversationId);
-  const team = typeof teamId === 'string' && teamId ? teams.find((candidate) => candidate.teamId === teamId) : teams.at(-1);
-  return team ?? { error: teams.length ? `This chat has no team ${String(teamId)}.` : 'This chat has no team yet. Start one with team_start.' };
+  if (!teams.length) return { error: 'This chat has no team yet. Start one with team_start.' };
+  if (args.teamId) return teams.find((team) => team.teamId === args.teamId) ?? { error: `This chat has no team ${String(args.teamId)}.` };
+  const atWork = teams.filter((team) => !hasUltrateamEnded(team));
+  if (atWork.length < 2) return atWork[0] ?? teams.at(-1)!;
+
+  if (args.replyTo) {
+    const askedBy = await Promise.all(atWork.map((team) => sentMessage(team, args.replyTo)));
+    const asking = atWork.filter((_, index) => askedBy[index]);
+    if (asking.length === 1) return asking[0];
+  }
+  const member = name === 'team_message' ? args.recipient : name === 'team_stop' ? args.member : args.action === 'add' ? undefined : args.name;
+  const withMember = atWork.filter((team) => team.members.some((candidate) => candidate.name === member));
+  if (withMember.length === 1) return withMember[0];
+  const list = atWork.map((team) => `- ${team.teamId}: ${team.goal.slice(0, 200)} (members: ${team.members.map((candidate) => candidate.name).join(', ')})`);
+  return { error: `Several teams are at work in this chat. Call ${name} again with the teamId of the one you mean:\n${list.join('\n')}` };
 }
 
 export async function executeUltrateamTool(name: string, args: Record<string, unknown>, conversationId: string): Promise<ToolSetOutcome> {
@@ -123,8 +144,6 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
     const settings = await loadUltrateamSettings();
     const checked = checkUltrateamProposal(withOutsideFolders(args, settings.outsideFolder), { outsideAllowed: settings.outsideAllowed });
     if (!checked.ok) return { success: false, error: `The team was not started:\n- ${checked.errors.join('\n- ')}` };
-    const working = (await listChatUltrateams(conversationId)).find((team) => team.status === 'working' || team.status === 'paused');
-    if (working) return { success: false, error: `This chat already has a team at work (${working.teamId}). Message it with team_message, or stop it with team_stop first.` };
     try {
       for (const member of checked.team.members) if (member.machineId) await checkMemberMachine(member.machineId);
     } catch (error) {
@@ -146,7 +165,7 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
         ? 'The team is at work. Its members\' questions reach you at your next turn in this meeting (answer with team_message), and everyone in the meeting gets the lead\'s accepted answer. You can end your turn now.'
         : 'The team is at work. Its members wait without using the AI when they have nothing to do. Members\' questions arrive in this chat; the lead\'s accepted answer comes back here when the reviewer accepted the whole job. You can end your turn now.' } };
   }
-  const team = await chatTeam(conversationId, args.teamId);
+  const team = await chatTeam(name, args, conversationId);
   if ('error' in team) return { success: false, error: team.error };
   if (name === 'team_status') return { success: true, data: await viewUltrateam(team) };
   if (name === 'team_message') {

@@ -3,9 +3,14 @@ const listMeetingsMock = jest.fn();
 const summarizeMeetingMock = jest.fn((meeting: unknown) => meeting);
 const assertLocalRequestMock = jest.fn();
 const assertUnlockedMock = jest.fn();
+const readChatMock = jest.fn();
 
 jest.mock('@/backend/execution/meeting', () => ({
   meetingEngine: { create: (...args: unknown[]) => createMeetingMock(...args) },
+}));
+
+jest.mock('@/backend/execution/flow/loadConversationState', () => ({
+  loadConversationStateReadOnly: (...args: unknown[]) => readChatMock(...args),
 }));
 
 jest.mock('@/backend/services/meetings/store', () => ({
@@ -56,6 +61,7 @@ describe('POST /v1/meetings Persona targeting', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     assertUnlockedMock.mockResolvedValue(null);
+    readChatMock.mockResolvedValue(undefined);
     assertLocalRequestMock.mockReturnValue(null);
     createMeetingMock.mockResolvedValue({ id: 'meeting_1', status: 'draft', participants: [] });
     listMeetingsMock.mockResolvedValue([]);
@@ -98,6 +104,23 @@ describe('POST /v1/meetings Persona targeting', () => {
     expect(response.status).toBe(201);
     expect(assertLocalRequestMock).not.toHaveBeenCalled();
     expect(createMeetingMock).toHaveBeenCalledWith(input);
+  });
+
+  it.each([
+    ['any chat', { conversationId: 'chat' }, false],
+    ['the chat of an agent with memory', { conversationId: 'chat', personaAttribution: { personaId: 'persona_jim' } }, true],
+  ])('starts from %s only for a caller who may read it', async (_name, chat, strictLoopback) => {
+    readChatMock.mockImplementation(async (id: string) => id === 'chat' ? chat : undefined);
+    const input = { title: 'Go on', participants: [{ name: 'New', flowId: 'flow', conversationId: 'not-there-yet' }, { name: 'Copy', flowId: 'flow', conversationId: 'chat' }] };
+    assertLocalRequestMock.mockReturnValue(new Response('forbidden', { status: 403 }));
+
+    expect((await POST(request(input))).status).toBe(403);
+    expect(createMeetingMock).not.toHaveBeenCalled();
+    expect(assertLocalRequestMock).toHaveBeenCalledTimes(1);
+    expect(assertLocalRequestMock).toHaveBeenCalledWith(expect.anything(), { strictLoopback });
+
+    assertLocalRequestMock.mockReturnValue(null);
+    expect((await POST(request(input))).status).toBe(201);
   });
 
   it('filters Persona meetings from remote summaries while preserving legacy meetings', async () => {

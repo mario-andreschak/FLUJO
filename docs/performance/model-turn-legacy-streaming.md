@@ -22,16 +22,15 @@ snapshots and small outcome companions are unchanged.
 
 Object-returning inspection reads separately reserve a conservative allocation
 allowance while incrementally inflating JSON, before retaining each chunk and
-before `JSON.parse`. The shared reservation ceiling is **128 MiB**, with
+before `JSON.parse`. The shared ceiling is a quarter of the process' memory, at least **128 MiB**, with
 **64 MiB heap headroom** below V8's configured heap limit. Charges include eight
 bytes per decoded byte, two per compressed byte, and structural charges for
 strings, containers, properties and scalar values. These are admission estimates,
 not a measured whole-process RSS guarantee or an exact V8 object-size formula.
 Structural charges prevent tiny encodings of many objects from bypassing byte
-accounting. A single input or the aggregate of readers that cannot fit returns
-the existing typed `MODEL_TURN_ARCHIVE_READ_LIMIT` / HTTP 413 for an individual
-input that cannot fit, or `MODEL_TURN_ARCHIVE_READ_BUSY` / HTTP 429 for aggregate
-pressure that can be retried after another reader finishes, without changing
+accounting. An input that cannot fit even alone returns the typed
+`MODEL_TURN_ARCHIVE_READ_LIMIT` / HTTP 413; one that only has to wait for other
+readers [waits](model-turn-archive-inspection-bounds.md). Neither changes
 persisted archives. Native decoder closure completes before reservation release.
 Original JSON/gzip/storage errors and abort reasons remain
 available. Reservations remain held through the admitted callback's awaits;

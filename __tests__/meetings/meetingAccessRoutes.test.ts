@@ -82,7 +82,6 @@ it.each([
 
 it.each([
   [409, new Error('Meeting already exists: mine')],
-  [409, new Error('Conversation chat-2 is already in use.')],
   [409, new UltrateamActionError('There is no AI called "big" here.', 409)],
   [404, new Error('Participant flow f was not found.')],
   [400, new Error('Participant flow f has no Start node.')],

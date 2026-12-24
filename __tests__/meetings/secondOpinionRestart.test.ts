@@ -206,6 +206,20 @@ describe('a guest that was answering', () => {
   }, 60_000);
 });
 
+describe('a guest that starts from another chat', () => {
+  it.each([['AI', MODEL], ['agent', AGENT]])('has what was said there when it is an %s, also when it joins later, and the chat stays as it is', async (_kind, guest) => {
+    answers = true;
+    const id = await ask([{ ...guest, conversationId: CHAT }], false);
+    await meetingEngine.addParticipant(id, { ...guest, name: 'Later', conversationId: CHAT });
+    await meetingEngine.runToCompletion(id);
+    const own = (await getMeeting(id))!.participants.map(({ conversationId }) => conversationId);
+    expect(new Set([CHAT, ...own]).size).toBe(3);
+    for (const chat of own) expect((await loadConversationState(chat))!.messages[0]).toMatchObject({ id: 'u-1', content: QUESTION });
+    expect(sent).toHaveLength(2);
+    expect((await loadConversationState(CHAT))!.messages.filter((message) => !message.agentMessage)).toHaveLength(1);
+  }, 60_000);
+});
+
 describe('a second opinion nobody was asked for yet', () => {
   it('starts when the power went between saving and starting it, and one that is to wait for the person waits', async () => {
     answers = true;

@@ -26,8 +26,10 @@ import { latestMeetingSequence, readMeetingEvents } from '@/backend/services/mee
 import {
   createMeeting,
   createMeetingRecord,
+  deleteCopiedChat,
   deleteMeeting,
   getMeeting,
+  keepCopiedChat,
   meetingsToHeal,
   normalizeSingleParticipantInput,
   saveMeeting,
@@ -57,6 +59,7 @@ import { MeetingActionError, meetingWorkCaller } from './meetingAccess';
 import { holdMeetingTeams, resumeMeetingTeams, startAcceptedTeams } from './meetingTeams';
 import { resolveParticipantModel, type ParticipantModel } from './participantTargets';
 import {
+  copiedChatIsUsed,
   participantTurnOutcome,
   runModelParticipantTurn,
   turnBeforeRestart,
@@ -720,6 +723,21 @@ async function buildTurnMessages(
   return [contextMessage, ...participantMessages];
 }
 
+/** A chat that exists already is never taken over or refused: its participant gets a chat of its own that starts from this copy. */
+async function copyExistingChats(participants: CreateMeetingInput['participants']) {
+  const copies = new Map<string, FlujoChatMessage[]>();
+  if (!Array.isArray(participants)) return { participants, copies };
+  const withOwnChats = await Promise.all(participants.map(async (participant) => {
+    if (typeof participant?.conversationId !== 'string') return participant;
+    const chat = await loadConversationState(participant.conversationId, { throwOnReadError: true });
+    if (!chat) return participant;
+    const conversationId = randomUUID();
+    copies.set(conversationId, structuredClone(chat.messages ?? []));
+    return { ...participant, conversationId };
+  }));
+  return { participants: withOwnChats, copies };
+}
+
 async function runParticipantTurn(
   meeting: MeetingRecord,
   participant: MeetingParticipant,
@@ -798,7 +816,7 @@ async function runParticipantTurn(
           );
         }
       }
-      const before = turnBeforeRestart(existing, contextMessageId(round, participant), { participantId: participant.id, turnId });
+      const before = await turnBeforeRestart(existing, participant, contextMessageId(round, participant), turnId);
       if (before.answer) return before.answer;
       const previousMessages = before.messages;
       const previousIds = new Set(previousMessages.map((message) => message.id));
@@ -855,7 +873,9 @@ async function runParticipantTurn(
       if (runtimeOwnershipLost(handle)) {
         throw new Error('Meeting execution authority was lost.');
       }
-      return participantTurnOutcome(result, previousIds, { participantId: participant.id, turnId });
+      const outcome = participantTurnOutcome(result, previousIds, { participantId: participant.id, turnId });
+      if (!existing) await copiedChatIsUsed(participant);
+      return outcome;
     } catch (error) {
       return {
         participantId: participant.id,
@@ -1328,8 +1348,9 @@ export class MeetingEngine {
     // Validate/normalize the request before deriving a filesystem lock id. When
     // the caller omitted an id, carry this generated id into the eventual
     // persisted constructor so the admission lock protects the exact record.
-    const meetingId = createMeetingRecord(input).id;
-    const creationInput = input.id ? input : { ...input, id: meetingId };
+    const { participants, copies } = await copyExistingChats(input.participants);
+    const meetingId = createMeetingRecord({ ...input, participants }).id;
+    const creationInput = { ...input, participants, id: meetingId };
     const seenPersonaIds = new Set<string>();
     for (const participant of input.participants) {
       if (!participant.personaId) continue;
@@ -1354,12 +1375,6 @@ export class MeetingEngine {
         throw new Error(`Participant flow ${participant.flowId} has no Start node.`);
       }
     }));
-    for (const participant of input.participants) {
-      if (!participant.conversationId) continue;
-      if (await loadConversationState(participant.conversationId)) {
-        throw new Error(`Conversation ${participant.conversationId} is already in use.`);
-      }
-    }
     const participantModels: Array<ParticipantModel | undefined> = [];
     for (const participant of input.participants) participantModels.push(await resolveParticipantModel(participant));
     await this.failpoints.afterCreateValidationBeforePersist?.();
@@ -1375,10 +1390,14 @@ export class MeetingEngine {
         const personaBehaviorRevisionPins = await resolvePersonaBehaviorRevisionPins(
           input.participants,
         );
+        await Promise.all([...copies].map(([conversationId, messages]) => keepCopiedChat(conversationId, messages)));
         let meeting = await createMeeting(creationInput, personaBehaviorRevisionPins, {
           startedByMachine: linkedMachineCaller(),
           participantModels,
           startsByItself,
+        }).catch(async (error) => {
+          await Promise.allSettled([...copies.keys()].map(deleteCopiedChat));
+          throw error;
         });
         const event = await meetingEventBus.emit(meeting.id, {
           type: 'meeting:created',
@@ -1887,7 +1906,8 @@ export class MeetingEngine {
     meetingId: string,
     participantInput: CreateMeetingParticipantInput,
   ): Promise<MeetingRecord> {
-    const normalized = normalizeSingleParticipantInput(participantInput);
+    const { participants: [ownInput], copies } = await copyExistingChats([participantInput]);
+    const normalized = normalizeSingleParticipantInput(ownInput);
     const admitted = await getMeeting(meetingId);
     if (!admitted) throw new Error(`Meeting ${meetingId} not found.`);
     const workOfMachine = meetingWorkCaller(admitted);
@@ -1904,9 +1924,6 @@ export class MeetingEngine {
           throw new Error(`Participant flow ${normalized.flowId} has no Start node.`);
         }
       }
-    }
-    if (await loadConversationState(normalized.conversationId)) {
-      throw new Error(`Conversation ${normalized.conversationId} is already in use.`);
     }
     const personaIds = normalized.personaId ? [normalized.personaId] : [];
     return withControlLock(meetingId, () =>
@@ -1933,6 +1950,7 @@ export class MeetingEngine {
         }
         normalized.lastDeliveredSeq = -1;
         normalized.role = 'participant';
+        await Promise.all([...copies].map(([conversationId, messages]) => keepCopiedChat(conversationId, messages)));
         meeting.participants.push(normalized);
         const joined = await this.emit(meeting, {
           type: 'participant:joined',

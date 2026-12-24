@@ -1,7 +1,7 @@
 import { constants, promises as fs } from 'fs';
 import path from 'path';
 import { StringDecoder } from 'node:string_decoder';
-import { withConversationLogReadAdmission, ConversationLogReadPressureError, type ConversationReadReservation } from './conversationLogReadAdmission';
+import { withConversationLogReadAdmission, type ConversationReadReservation } from './conversationLogReadAdmission';
 import {
   ExecutionEvent,
   ExecutionEventType,
@@ -535,7 +535,6 @@ export async function withConversationLogEvents<T>(conversationId: string,
       return consume(events);
     }, reservation);
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     // Retain legacy storage-I/O fallback, but never swallow consumer or changed-history errors.
     if (!consuming && (error as NodeJS.ErrnoException).code) {
       log.error(`Error reading conversation log ${conversationId}:`, error);

@@ -49,9 +49,9 @@ async function POST_handler(request: NextRequest) {
   // Persona identity is a trusted local execution target, not part of the
   // remotely compatible meeting surface. Keep legacy Flow-only meeting calls
   // unchanged while preventing a remote body from selecting a Persona.
-  const denied = await participantsDenied(request, input?.participants);
-  if (denied) return denied;
   try {
+    const denied = await participantsDenied(request, input?.participants);
+    if (denied) return denied;
     const meeting = await meetingEngine.create(input);
     return NextResponse.json(await meetingForApi(meeting), { status: 201 });
   } catch (error) {

@@ -72,20 +72,15 @@ release admission when they return the parsed snapshot; retained caller state is
 then outside this temporary-read reservation. Snapshot reads retain the existing
 no-follow file identity checks and close the descriptor before recovery writes.
 
-Admission never truncates history or evicts live state. A read waits (up to 30
-seconds) for one of four slots and for other reads to free heap; it refuses for
-memory at once only when it cannot fit even with no other read running. The
-reservation is six times the log size plus 128 KiB. After the wait, HTTP callers
-receive `CONVERSATION_LOG_READ_BUSY` (429) or `CONVERSATION_LOG_READ_MEMORY`
-(503), with `Retry-After: 5` and private/no-store caching, and the chat UI
-retries those briefly before showing an error. Loader failures of these types propagate instead of becoming a false
-404. The compatibility `readConversationLog` API releases admission when it
-returns its events; callers retaining or projecting events should use
-`withConversationLogEvents` to keep the temporary allocation covered. Bulk
-conversation deletion uses at most four workers so a large request does not
-refuse its own fifth read. A partial result preserves `deleted` and `errors`,
-adds `retryableIds` and `retryAfterSeconds: 5` for pressure refusals, and sends
-`Retry-After: 5`. Those refused conversations remain untouched.
+Admission never truncates history or evicts live state. Reads take turns in the
+shared line `conversation history: reading` (`src/utils/waitingLine.ts`): one per
+processor, at least four, and together no more than the heap that is free now. A
+read is expected to need six times the log size plus 128 KiB. It waits until it
+is its turn or until the caller leaves; a log larger than the free heap is read
+as soon as no other read runs. The compatibility `readConversationLog` API gives
+its place back when it returns its events; callers retaining or projecting
+events should use `withConversationLogEvents` to keep the temporary allocation
+covered.
 
 ## Diagnostics
 

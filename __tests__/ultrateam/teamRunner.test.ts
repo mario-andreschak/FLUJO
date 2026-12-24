@@ -163,7 +163,7 @@ describe('the Ultrateam runner (#1706)', () => {
         formerOccupants: [expect.objectContaining({ childConversationId: 'c-ana', reason: 'failed', turns: 0 })],
       });
       expect(deliverTeamMessageToChat).toHaveBeenCalledWith(expect.objectContaining({ teamId: 'team-f' }), expect.objectContaining({
-        kind: 'message', content: expect.stringMatching(/ana paused its work[\s\S]*The model is down\.[\s\S]*tries again by itself in 15 minutes[\s\S]*team_member \{action:"replace", name:"ana"\}/),
+        kind: 'message', content: expect.stringMatching(/ana paused its work[\s\S]*The model is down\.[\s\S]*tries again by itself in 15 minutes[\s\S]*team_member \{teamId:"[^"]+", action:"replace", name:"ana"\}/),
       }));
       expect(records.get('team-f')!.status).toBe('working');
       expect(member('team-f', 'boss')).toMatchObject({ turns: 1, occupantTurns: 1 });
@@ -213,7 +213,7 @@ describe('the Ultrateam runner (#1706)', () => {
       const notes = (deliverTeamMessageToChat.mock.calls as unknown as Array<[unknown, { content: string }]>)
         .filter(([, message]) => message.content.includes('has not reached its machine'));
       expect(notes).toHaveLength(1);
-      expect(notes[0][1].content).toMatch(/^ana has not reached its machine laptop-2 for 3\d minutes: laptop-2 cannot be reached right now\.[\s\S]*team_member \{action:"replace", name:"ana", machineId:""\}/);
+      expect(notes[0][1].content).toMatch(/^ana has not reached its machine laptop-2 for 3\d minutes: laptop-2 cannot be reached right now\.[\s\S]*team_member \{teamId:"[^"]+", action:"replace", name:"ana", machineId:""\}/);
       expect(member('team-q', 'ana')).toMatchObject({ failures: 0, childConversationId: 'c-ana' });
       expect(member('team-q', 'ana').failed).toBeUndefined();
       await stopUltrateam('team-q');
@@ -905,7 +905,7 @@ describe('the Ultrateam runner (#1706)', () => {
     for (const listener of board.listeners) listener({ events: [{ topic: 'message', type: 'message_sent', messageId: 'm1', from: 'ana', to: 'root', audience: 'direct', text: 'Which style?', kind: 'question', at: '' }] });
     await until(() => board.supervisorCalls.some(([name]) => name === 'factory_inbox'));
     expect(deliverTeamMessageToChat).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      id: 'ultrateam-message-team-d-m1', kind: 'message', senderConversationId: 'c-ana', content: expect.stringMatching(/\(question\) Which style\?[\s\S]*team_message/),
+      id: 'ultrateam-message-team-d-m1', kind: 'message', senderConversationId: 'c-ana', content: expect.stringMatching(/\(question\) Which style\?[\s\S]*team_message \(teamId team-d, recipient ana, replyTo m1\)/),
     }));
     expect(board.supervisorCalls).toContainEqual(['factory_inbox', { markRead: ['m1'] }]);
     await stopUltrateam('team-d');

@@ -21,7 +21,6 @@ import {
 } from '@/backend/services/security/bundledFlujoWorkload';
 import { isRequestHostAllowed, isLocalRequest } from '@/utils/http/localRequest';
 import { assertSnapshotBearer } from '@/backend/services/workspace/snapshotControlAuth';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { gateAccountRequest } from '@/backend/services/accounts/requestAccess';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { bindAccountStream } from '@/backend/services/accounts/stream';
@@ -188,22 +187,11 @@ export async function withWorkspace<T>(
 export function withWorkspaceRoute<A extends unknown[]>(
   handler: (...args: A) => Promise<Response> | Response,
 ): (...args: A) => Promise<Response> {
-  const invoke = async (...args: A): Promise<Response> => {
-    try {
-      return await handler(...args);
-    } catch (error) {
-      if (!(error instanceof ConversationLogReadPressureError)) throw error;
-      return Response.json({ error: error.message, code: error.code }, {
-        status: error.status,
-        headers: { 'Retry-After': '5', 'Cache-Control': 'private, no-store' },
-      });
-    }
-  };
   return async (...args: A): Promise<Response> => {
     const [request, ...rest]: unknown[] = args;
     // The handler receives the caller's own arguments, with only a missing
     // request filled in.
-    const callHandler = (first: unknown) => invoke(...([first, ...rest] as A));
+    const callHandler = async (first: unknown) => handler(...([first, ...rest] as A));
     // A number of route unit tests (and a few internal callers) invoke handlers
     // such as GET()/PUT() with no argument. Normalize before workspace parsing
     // so compatibility calls cannot crash at request.headers.

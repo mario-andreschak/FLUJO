@@ -10,6 +10,7 @@ import { finalAnswerOfTurn } from '@/backend/execution/flow/finishAnswer';
 import { runFlow, type FlowRunResult } from '@/backend/execution/flow/runFlow';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { FlowExecutionAuthority, SharedState } from '@/backend/execution/flow/types';
+import { deleteCopiedChat, loadCopiedChat } from '@/backend/services/meetings/store';
 import { modelService } from '@/backend/services/model';
 import { A2A_UNREACHABLE_STATUS } from '@/shared/a2aModels';
 import type { FleetRunInfo, FleetRunNotice } from '@/shared/fleetModels';
@@ -17,7 +18,10 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { UsageTotals } from '@/shared/types/execution/events';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { MeetingParticipant, MeetingRecord, MeetingRound, MeetingToolAction } from '@/shared/types/meeting';
+import { createLogger } from '@/utils/logger';
 import { getStartNodeId } from '@/utils/shared/getStartNode';
+
+const log = createLogger('backend/execution/meeting/remoteAndModelParticipants');
 
 export interface ParticipantTurnOutcome {
   participantId: string;
@@ -94,21 +98,26 @@ export function participantTurnOutcome(
  * What the conversation of a guest holds when its turn begins. After a restart the question can be there already
  * (`isAsked`), and so can the whole answer the meeting did not get any more. Half an answer at the end is written anew.
  */
-export function turnBeforeRestart(
+export async function turnBeforeRestart(
   saved: SharedState | undefined,
+  participant: MeetingParticipant,
   contextMessageId: string,
-  seat: { participantId: string; turnId: string },
-): { messages: FlujoChatMessage[]; isAsked: boolean; answer?: ParticipantTurnOutcome } {
-  const messages = saved?.messages ?? [];
+  turnId: string,
+): Promise<{ messages: FlujoChatMessage[]; isAsked: boolean; answer?: ParticipantTurnOutcome }> {
+  const messages = saved?.messages ?? await loadCopiedChat(participant.conversationId);
   const asked = messages.findIndex(({ id }) => id === contextMessageId);
   if (!saved || asked < 0) return { messages, isAsked: false };
   if (saved.status === 'completed') {
     const before = new Set(messages.slice(0, asked + 1).map(({ id }) => id));
-    return { messages, isAsked: true, answer: participantTurnOutcome({ status: 'completed', messages, sharedState: saved }, before, seat) };
+    return { messages, isAsked: true, answer: participantTurnOutcome({ status: 'completed', messages, sharedState: saved }, before, { participantId: participant.id, turnId }) };
   }
   const last = messages.findLastIndex((message, index) => index === asked || message.role !== 'assistant' || Boolean(message.tool_calls?.length));
   return { messages: messages.slice(0, last + 1), isAsked: true };
 }
+
+/** After its first turn a participant has a chat of its own, which begins with the copy it started from. */
+export const copiedChatIsUsed = (participant: MeetingParticipant): Promise<void> => deleteCopiedChat(participant.conversationId)
+  .catch((error) => log.warn('A copied chat that is no longer needed could not be deleted', { conversationId: participant.conversationId, error }));
 
 /**
  * Runs a turn on another machine or in an outside agent. When nothing comes from it, FLUJO asks whether it is still
@@ -259,7 +268,7 @@ export async function runModelParticipantTurn(params: {
     }
   }
 
-  const before = turnBeforeRestart(existing, contextMessageId, { participantId: participant.id, turnId });
+  const before = await turnBeforeRestart(existing, participant, contextMessageId, turnId);
   if (before.answer) return before.answer;
   const previousMessages = before.messages;
   const previousIds = new Set(previousMessages.map((message) => message.id));
@@ -302,5 +311,7 @@ export async function runModelParticipantTurn(params: {
         ...(meeting.mode === 'consult' ? {} : { goOnAfterMs: GONE_BEFORE_GOING_ON_MS }),
       }, (signal, report) => (fleet ? runOnMachine(fleet.machineId, () => run(signal), signal, report) : run(signal)))
     : await run(abortSignal);
-  return participantTurnOutcome(result, previousIds, { participantId: participant.id, turnId });
+  const outcome = participantTurnOutcome(result, previousIds, { participantId: participant.id, turnId });
+  if (!existing) await copiedChatIsUsed(participant);
+  return outcome;
 }
