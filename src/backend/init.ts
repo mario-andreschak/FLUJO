@@ -325,15 +325,14 @@ function armRetentionSweep(): void {
     log.info('Armed snapshot storage cleanup sweep (hourly)');
   }
   // Memory upkeep (#452, #465): expiry, auto-promotion, conflict repair and merging duplicates.
-  // A working Persona is left alone, so the passes drift through the hour instead of always
-  // meeting the same hourly job.
+  // A working Persona is left alone and gets its turn with one of the next passes.
   if (!global.__flujo_memory_lifecycle_cron) {
     global.__flujo_memory_lifecycle_cron = new Cron(
-      '* * * * *',
-      { unref: true, protect: true, interval: 47 * 60 },
+      '*/10 * * * *',
+      { unref: true, protect: true },
       () => sweepEveryWorkspace('memory upkeep', () => sweepMemoryCandidates()),
     );
-    log.info('Armed memory upkeep (every 47 minutes)');
+    log.info('Armed memory upkeep (every 10 minutes)');
   }
   // Lease-history pruning (issue #478) deletes only while the workspace's
   // measured Persona cleanup (#481) is active, rechecked before every delete.

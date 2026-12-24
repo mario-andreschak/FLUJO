@@ -1,7 +1,6 @@
 import { performance } from 'perf_hooks';
 
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
-import { findMemoryDuplicateComponents } from '@/backend/services/enduringAgents/memoryDeduplication';
 import { sweepMemoryCandidates } from '@/backend/services/enduringAgents/memoryLifecycle';
 import { _clearPersonaRecordCache } from '@/backend/services/enduringAgents/personaRecordCache';
 import {
@@ -48,43 +47,6 @@ async function seedInBatches(
 
 describePerf('Persona record index performance (opt-in)', () => {
   jest.setTimeout(600_000);
-
-  it('compares 5k different notes of one Persona without holding up other work', async () => {
-    const words = 'release branch customer invoice folder weekly summary deploy server budget green water table paper'.split(' ');
-    let seed = 7;
-    const word = () => { seed = (seed * 48271) % 0x7fffffff; return words[seed % words.length]; };
-    const notes = Array.from({ length: 5_000 }, (_, index): MemoryItem => ({
-      schemaVersion: ENDURING_AGENT_SCHEMA_VERSION,
-      id: `note_${index}`,
-      personaId: 'persona_0',
-      kind: 'semantic',
-      scope: 'persona',
-      status: 'active',
-      content: Array.from({ length: 12 }, word).join(' '),
-      confidence: 1,
-      importance: 0.5,
-      sourceRefs: [{ kind: 'user_statement', id: 'source' }],
-      trust: 'explicit_user',
-      createdAt: 1,
-      updatedAt: index,
-    }));
-    let longestWait = 0;
-    let lastTurn = performance.now();
-    const ticker = setInterval(() => {
-      longestWait = Math.max(longestWait, performance.now() - lastTurn);
-      lastTurn = performance.now();
-    }, 1);
-    const startedAt = performance.now();
-    await findMemoryDuplicateComponents(notes);
-    const all = Math.round(performance.now() - startedAt);
-    clearInterval(ticker);
-    const onlyNewStartedAt = performance.now();
-    await findMemoryDuplicateComponents(notes, 4_998);
-    const oneNew = Math.round(performance.now() - onlyNewStartedAt);
-    process.stdout.write(`duplicate search: ${JSON.stringify({ all, longestWait: Math.round(longestWait), oneNew })}\n`);
-    expect(longestWait).toBeLessThan(250);
-    expect(oneNew).toBeLessThan(2_000);
-  });
 
   it('looks after 20k notes of 200 Personas in short steps and costs almost nothing when nothing changed', async () => {
     await runWithWorkspace(`memory-upkeep-perf-${process.pid}`, async () => {

@@ -1,18 +1,10 @@
-import { setImmediate } from 'node:timers/promises';
-
 import type {
   MemoryItem,
   MemorySourceRef,
   MemoryTrust,
 } from '@/shared/types/enduringAgent';
 
-import {
-  contentShingles,
-  jaccardSimilarity,
-  MEMORY_DEDUP_SETTINGS,
-  normaliseMemoryContent,
-} from './memoryRanking';
-import { lexicalRelationScorer } from './memorySimilarity';
+import { MEMORY_DEDUP_SETTINGS } from './memoryRanking';
 import { normalizeMemorySourceRefs } from './provenance';
 
 export const MEMORY_BACKFILL_VERSION = 1 as const;
@@ -112,74 +104,38 @@ export function buildReinforcedMemoryItem(
   };
 }
 
-function saysTheSame(left: MemoryItem, right: MemoryItem): boolean {
-  return !left.conflictsWith?.includes(right.id)
-    && !right.conflictsWith?.includes(left.id)
-    && lexicalRelationScorer.score(left.content, right.content, 0).relation !== 'contradict';
-}
-
-/** jaccardSimilarity(a, b) >= threshold, given up as soon as too many shingles of `a` are missing in `b`. */
-function reachesThreshold(a: Set<string>, b: Set<string>, threshold: number): boolean {
-  if (a.size === 0 || b.size === 0) return false;
-  let mayMiss = a.size - (threshold * (a.size + b.size)) / (1 + threshold) + 1e-9;
-  if (mayMiss < 0) return false;
-  for (const shingle of a) {
-    if (!b.has(shingle) && (mayMiss -= 1) < 0) return false;
-  }
-  return jaccardSimilarity(a, b) >= threshold;
-}
-
 /**
- * Find connected components of active near-duplicates. Components never cross
- * Persona, kind, or scope boundaries, and never join notes that contradict
- * each other. Pairs in which neither note changed after `comparedUntil` were
- * compared before and are skipped; other work gets its turn in between.
+ * Equal only for notes that say the same with the same words in the same order,
+ * for the same time. One other word can be another customer, place or number, so
+ * a note is never given up for one that is merely similar.
  */
-export async function findMemoryDuplicateComponents(
-  memories: readonly MemoryItem[],
-  comparedUntil = -1,
-): Promise<MemoryItem[][]> {
-  const active = memories.filter((item) => item.status === 'active');
-  const isNew = (note: MemoryItem) => note.updatedAt > comparedUntil;
-  if (!active.some(isNew)) return [];
+export function memoryStatementKey(note: MemoryItem): string {
+  const words = note.content
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[.,;:!?。]+(?=\s|$)/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  return JSON.stringify([note.personaId, note.kind, note.scope, note.validFrom, note.validUntil, words]);
+}
 
-  let turnStartedAt = performance.now();
-  const giveWay = async () => {
-    if (performance.now() - turnStartedAt < 20) return;
-    await setImmediate();
-    turnStartedAt = performance.now();
-  };
-  const groups = new Map<string, Array<{ note: MemoryItem; shingles: Set<string> }>>();
+/** Groups of active notes that say the same; notes stored as contradicting each other never share one. */
+export function findMemoryDuplicateGroups(memories: readonly MemoryItem[]): MemoryItem[][] {
+  const groupsByStatement = new Map<string, MemoryItem[][]>();
+  const active = memories
+    .filter((item) => item.status === 'active')
+    .sort((left, right) => left.id.localeCompare(right.id));
   for (const note of active) {
-    const key = JSON.stringify([note.personaId, note.kind, note.scope]);
-    const entry = { note, shingles: contentShingles(normaliseMemoryContent(note.content)) };
-    const group = groups.get(key);
-    if (group) group.push(entry);
-    else groups.set(key, [entry]);
-    await giveWay();
+    const key = memoryStatementKey(note);
+    const groups = groupsByStatement.get(key) ?? [];
+    const group = groups.find((members) => members.every((member) => (
+      !member.conflictsWith?.includes(note.id) && !note.conflictsWith?.includes(member.id)
+    )));
+    if (group) group.push(note);
+    else groups.push([note]);
+    groupsByStatement.set(key, groups);
   }
-
-  const componentOf = new Map<MemoryItem, MemoryItem[]>();
-  for (const group of groups.values()) {
-    for (const { note, shingles } of group) {
-      if (!isNew(note)) continue;
-      for (const other of group) {
-        if (other.note === note || (isNew(other.note) && other.note.id > note.id)) continue;
-        const own = componentOf.get(note) ?? [note];
-        if (
-          own.includes(other.note)
-          || !reachesThreshold(shingles, other.shingles, MEMORY_DEDUP_SETTINGS.nearDuplicateThreshold)
-          || !saysTheSame(note, other.note)
-        ) continue;
-        const joined = [...own, ...(componentOf.get(other.note) ?? [other.note])];
-        for (const member of joined) componentOf.set(member, joined);
-      }
-      await giveWay();
-    }
-  }
-  return [...new Set(componentOf.values())]
-    .map((component) => component.sort((a, b) => a.id.localeCompare(b.id)))
-    .sort((a, b) => a[0].id.localeCompare(b[0].id));
+  return [...groupsByStatement.values()].flat().filter((group) => group.length > 1);
 }
 
 /** Pick the same survivor regardless of input or filesystem enumeration order. */

@@ -425,6 +425,44 @@ describe('memory candidate lifecycle', () => {
       });
     });
 
+    it.each([
+      ['stored as a contradiction', true],
+      ['that only name other numbers', false],
+    ])('never settles two confirmed notes %s through a third one that resembles both', async (_name, linked) => {
+      await inFreshWorkspace(async (personaId) => {
+        const invoice = (time: string) => `Every invoice of this customer is archived after ${time} days in the shared folder of the office.`;
+        const confirmed = { status: 'active' as const, reviewedAt: 1 };
+        const seven = storedNote(personaId, 'seven', { ...confirmed, content: invoice('7') });
+        const eight = storedNote(personaId, 'eight', { ...confirmed, content: invoice('8') });
+        const some = storedNote(personaId, 'some', { ...confirmed, content: invoice('some'), confidence: 1 });
+        await saveMemoryItems(personaId, [seven, eight, some]);
+        if (linked) {
+          await saveMemoryItems(personaId, [{ ...seven, conflictsWith: ['eight'] }, { ...eight, conflictsWith: ['seven'] }]);
+        }
+
+        for (let pass = 0; pass < 3; pass += 1) expect((await sweepMemoryCandidates()).merged).toBe(0);
+
+        const active = await listMemoryItems(personaId, { statuses: ['active'] });
+        expect(active.map(note => note.id).sort()).toEqual(['eight', 'seven', 'some']);
+        expect(active.find(note => note.id === 'seven')?.conflictsWith).toEqual(linked ? ['eight'] : undefined);
+      });
+    });
+
+    it('merges a large group of equal notes in steps until one is left', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        await saveMemoryItems(personaId, Array.from({ length: 120 }, (_, index) => storedNote(personaId, `equal-${index}`, {
+          status: 'active',
+          content: 'The release branch is stable.',
+          sourceRefs: [{ kind: 'user_statement', id: 'source' }],
+        })));
+
+        expect((await sweepMemoryCandidates()).merged).toBe(117);
+        expect((await sweepMemoryCandidates()).merged).toBe(2);
+        expect((await sweepMemoryCandidates()).merged).toBe(0);
+        expect(await listMemoryItems(personaId, { statuses: ['active'] })).toHaveLength(1);
+      });
+    });
+
     it('looks at everything again when its stored progress is damaged', async () => {
       await inFreshWorkspace(async (personaId) => {
         const candidate = await storeMemoryCandidate(userCandidate(personaId));
@@ -543,6 +581,22 @@ describe('memory candidate lifecycle', () => {
         await seeInFourConversations(personaId);
         await updatePersona({ ...(await getPersona(personaId))!, autonomyLevel: 'locked', updatedAt: Date.now() + 1 });
         expect((await sweepMemoryCandidates(Date.now() + 2 * DAY_MS)).promoted).toBe(0);
+      });
+    });
+
+    it('keeps two waiting notes that differ in one name', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        const say = (customer: string, conversation: string) => storeMemoryCandidate(userCandidate(personaId, {
+          ...seenIn(conversation),
+          content: `The customer ${customer} wants all invoices as PDF by mail to the office every Monday morning.`,
+        }));
+        const meyer = await say('Meyer', 'one');
+        const huber = await say('Huber', 'two');
+
+        expect(huber.id).not.toBe(meyer.id);
+        expect((await say('Huber', 'three')).id).toBe(huber.id);
+        expect((await getPersonaMemory(personaId, meyer.id)).sourceRefs).toEqual(meyer.sourceRefs);
+        expect(await listMemoryItems(personaId)).toHaveLength(2);
       });
     });
 

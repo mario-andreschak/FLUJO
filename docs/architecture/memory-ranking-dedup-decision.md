@@ -21,7 +21,9 @@ The defaults live in `src/backend/services/enduringAgents/memoryRanking.ts`. Exp
 
 Reinforcing the existing memory preserves stable IDs, prevents generic sibling proliferation, and combines provenance without weakening the activation policy. The selector is restricted to active memories owned by the same Persona with the same kind and scope, then chooses the highest qualifying similarity deterministically.
 
-When no active memory matches, an incoming candidate reinforces a waiting candidate of the same trust in the same way: one waiting note gains a source and its time to expire starts anew. The number of different conversations among its sources is what the memory upkeep counts before it confirms a note by itself. Two candidates that contradict each other (other numbers, a negation, an opposite) are never taken for the same note.
+When no active memory matches, an incoming candidate reinforces a waiting candidate of the same trust in the same way, but only when both say the same with the same words: one waiting note gains a source and its time to expire starts anew. The number of different conversations among its sources is what the memory upkeep counts before it confirms a note by itself. Similar wording is not enough there: "The customer Meyer wants invoices as PDF" and the same sentence about Huber are far above 0.82, and a suggestion folded into the other one would never reach the person who reviews it.
+
+The memory upkeep merges stored active memories by the same strict rule and never by similarity. These notes were confirmed and the app cannot bring a retired one back. Similarity is also not transitive: "after 7 days" and "after 8 days" can both resemble a note that says "after some days", and merging through it would settle an open contradiction without asking.
 
 Explicit `supersedes` and `conflictsWith` relationships represent corrections or known disagreement, not generic duplication. Those writes, and internal writes using `skipNearDuplicateMerge`, bypass reinforcement so the intentional relationship remains visible.
 

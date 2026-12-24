@@ -31,7 +31,7 @@ import {
   withPersonaDomainMutation,
 } from './domainMutation';
 import { randomEnduringAgentId } from './ids';
-import { buildReinforcedMemoryItem } from './memoryDeduplication';
+import { buildReinforcedMemoryItem, memoryStatementKey } from './memoryDeduplication';
 import {
   buildSemanticMemoryScores,
   listPersonaEmbeddings,
@@ -181,14 +181,14 @@ async function findNearDuplicateCandidate(
   const active = selectNearDuplicateCandidate(notes, record, MEMORY_DEDUP_SETTINGS);
   if (active || record.status !== 'candidate') return active;
   // Seen again before anybody confirmed it: the same waiting note, with one more source.
-  let waiting = notes.filter(note => note.trust === record.trust && !note.supersedes?.length);
-  for (;;) {
-    const again = selectNearDuplicateCandidate(waiting, record, MEMORY_DEDUP_SETTINGS, 'candidate');
-    if (!again || lexicalRelationScorer.score(again.candidate.content, record.content, 0).relation !== 'contradict') {
-      return again;
-    }
-    waiting = waiting.filter(note => note !== again.candidate);
-  }
+  const statement = memoryStatementKey(record);
+  const again = notes.find(note => (
+    note.status === 'candidate'
+    && note.trust === record.trust
+    && !note.supersedes?.length
+    && memoryStatementKey(note) === statement
+  ));
+  return again ? { candidate: again, similarity: 1 } : null;
 }
 
 function requireOwnedMemory(item: MemoryItem | null, personaId: string, requestedId: string): MemoryItem {

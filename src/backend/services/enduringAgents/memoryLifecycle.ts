@@ -20,7 +20,7 @@ import {
 } from './domainMutation';
 import { getMemoryIndex } from './indexing';
 import { mergeDuplicateMemories } from './memoryBackfill';
-import { countMemorySightings, findMemoryDuplicateComponents } from './memoryDeduplication';
+import { countMemorySightings, findMemoryDuplicateGroups } from './memoryDeduplication';
 import { assertActivationPolicy } from './memoryKernel';
 import { getMemorySettings } from './memorySettings';
 import { PersonaRuntimeLockTimeoutError } from './runtimeLock';
@@ -56,8 +56,6 @@ interface UpkeepPlan {
 interface PersonaProgress {
   seen: string;
   dueAt: number | null;
-  /** The newest change among the active notes already compared with each other. */
-  comparedUntil: number;
 }
 
 type UpkeepState = Record<string, PersonaProgress>;
@@ -205,9 +203,8 @@ async function sweepPersona(
   personaId: string,
   now: number,
   settings: Required<MemorySettings>,
-  comparedUntil: number | undefined,
   stats: SweepStatistics,
-): Promise<Omit<PersonaProgress, 'seen'> | undefined> {
+): Promise<Pick<PersonaProgress, 'dueAt'> | undefined> {
   const persona = await getPersona(personaId);
   if (!persona) return undefined;
   const { changes, dueAt } = planUpkeep(
@@ -233,15 +230,15 @@ async function sweepPersona(
       }
     });
   }
-  const active = await listMemoryItems(personaId, { statuses: ['active'] });
-  for (const same of await findMemoryDuplicateComponents(active, comparedUntil)) {
-    await attempt(async () => {
-      stats.merged += await mergeDuplicateMemories(personaId, same, now);
-    }, error => failures.push(error));
+  for (const same of findMemoryDuplicateGroups(await listMemoryItems(personaId, { statuses: ['active'] }))) {
+    // What remains of a larger group is a change, so the next pass merges it further.
+    for (let start = 0; start + 1 < same.length; start += NOTES_PER_LOCK) {
+      await attempt(async () => {
+        stats.merged += await mergeDuplicateMemories(personaId, same.slice(start, start + NOTES_PER_LOCK), now);
+      }, error => failures.push(error));
+    }
   }
-  if (failures.length === 0) {
-    return { dueAt, comparedUntil: active.reduce((latest, note) => Math.max(latest, note.updatedAt), 0) };
-  }
+  if (failures.length === 0) return { dueAt };
   log.warn(`Memory upkeep left ${failures.length} note(s) aside that could not be saved.`, {
     personaId,
     error: failures[0],
@@ -268,7 +265,7 @@ export async function sweepMemoryCandidates(now = Date.now()): Promise<SweepStat
     const last = state[personaId];
     if (last?.seen === seen && (last.dueAt === null || last.dueAt > now)) continue;
     try {
-      const progress = await sweepPersona(personaId, now, settings, last?.comparedUntil, stats);
+      const progress = await sweepPersona(personaId, now, settings, stats);
       if (!progress) continue;
       state[personaId] = { seen, ...progress };
       await writeFileAtomic(statePath(), JSON.stringify({ version: 1, personas: state }));
