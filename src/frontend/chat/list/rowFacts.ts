@@ -7,13 +7,16 @@ import {
   type ChatActivity,
   type ChatState,
   type ConversationListItem,
+  type MatterMachine,
 } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
+import { clock, sayMachine, startOfDay, timeWords } from '../store/timeWords';
 
 type I18n = ReturnType<typeof useI18n>;
 
 /** What the second line of a row says. A chat about which there is nothing to say has no second line. */
 type RowFact =
+  | { kind: 'elsewhere'; machine: MatterMachine }
   | { kind: 'asks' | 'wants' | 'failed'; text?: string }
   | { kind: 'paused'; until?: number }
   | { kind: 'step'; step: ChatActivity }
@@ -40,6 +43,7 @@ function stateFact(row: ConversationListItem, state: ChatState): RowFact | undef
 function factsOf(row: ConversationListItem, worthSaying: WorthSaying): RowFact[] {
   const state = stateFact(row, chatStateOf(row));
   return [
+    ...(row.elsewhere ? [{ kind: 'elsewhere', machine: row.elsewhere } as const] : []),
     ...(state ? [state] : []),
     ...(worthSaying.archived && row.archivedAt !== undefined ? [{ kind: 'archived' } as const] : []),
     ...(worthSaying.folder && row.folder ? [{ kind: 'folder', name: row.folder.name } as const] : []),
@@ -50,17 +54,10 @@ export function hasTwoLines(row: ConversationListItem, worthSaying: WorthSaying)
   return Boolean(row.helpers?.total) || factsOf(row, worthSaying).length > 0;
 }
 
-/** When the day began that was so many days ago. */
-export function startOfDay(time: number, daysAgo = 0): number {
-  const day = new Date(time);
-  day.setDate(day.getDate() - daysAgo);
-  return day.setHours(0, 0, 0, 0);
-}
-
-const clock = { hour: 'numeric', minute: '2-digit' } as const;
-
-function sayFact(fact: RowFact, today: number, { t, formatDate }: I18n): string {
+function sayFact(fact: RowFact, today: number, i18n: I18n): string {
+  const { t } = i18n;
   switch (fact.kind) {
+    case 'elsewhere': return sayMachine(fact.machine, today, i18n);
     case 'asks': return fact.text ? t('chat.list.asks', { text: fact.text }) : t('chat.list.asksYou');
     case 'wants': return fact.text
       ? t('chat.list.wants', { tool: fact.text.replaceAll('_', ' ') })
@@ -68,9 +65,7 @@ function sayFact(fact: RowFact, today: number, { t, formatDate }: I18n): string 
     case 'failed': return fact.text ? t('chat.list.notFinished', { text: fact.text }) : t('chat.list.stoppedEarly');
     case 'paused':
       if (fact.until === undefined) return t('chat.list.state.paused');
-      return startOfDay(fact.until) === today
-        ? t('chat.list.goesOn', { time: formatDate(fact.until, clock) })
-        : t('chat.list.goesOnLater', { time: formatDate(fact.until, { ...clock, day: 'numeric', month: 'short' }) });
+      return t(startOfDay(fact.until) === today ? 'chat.list.goesOn' : 'chat.list.goesOnLater', { time: timeWords(fact.until, today, i18n) });
     case 'step': return sayStep(fact.step, t);
     case 'archived': return t('chat.list.archivedMark');
     case 'folder': return fact.name;

@@ -237,8 +237,10 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         refused: 'chat.page.answerNotTaken',
         refusedWith: { 404: 'chat.page.nobodyWaits' },
       });
-      const { answer } = answered ?? {};
-      if (answer && !isEqual(answer, pick(JSON.parse(JSON.stringify(given)), Object.keys(answer)))) {
+      const { answer, by } = answered ?? {};
+      if (by) {
+        core.setProblem('matter', matterId, { key: 'chat.page.answeredOn', values: { machine: by }, chats: saidIn });
+      } else if (answer && !isEqual(answer, pick(JSON.parse(JSON.stringify(given)), Object.keys(answer)))) {
         core.setProblem('matter', matterId, { key: 'chat.page.answeredElsewhere', chats: saidIn });
       }
     },

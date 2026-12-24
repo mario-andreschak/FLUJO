@@ -25,8 +25,8 @@ function toldHere(state: ChatPageState, chatId: string): Told | undefined {
 export function TalkNotice({ chatId, problem: own, onClose }: {
   chatId: string;
   /** Said before everything else, until `onClose`. */
-  problem: ChatProblem | undefined;
-  onClose: () => void;
+  problem?: ChatProblem;
+  onClose?: () => void;
 }) {
   const { t } = useI18n();
   const { dismissProblem } = useChatActions();

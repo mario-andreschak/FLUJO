@@ -8,6 +8,7 @@ import { chatStateOf, type ConversationListItem, type Matter } from '@/shared/ty
 import { sayStep } from '@/shared/utils/stepLineOf';
 import type { ChatPageState } from '../store';
 import { useChatStore } from '../store/react';
+import { sayMachine, useStartOfToday } from '../store/timeWords';
 import styles from './Setup.module.css';
 
 /** More would turn the first page into a list, and the list stands beside it. */
@@ -27,7 +28,9 @@ export function WhatGoesOn({ renderMatter, onOpenChat }: {
   renderMatter?: (matter: Matter) => ReactNode;
   onOpenChat: (chatId: string) => void;
 }) {
-  const { t, tp } = useI18n();
+  const i18n = useI18n();
+  const { t, tp } = i18n;
+  const today = useStartOfToday();
   const waiting = useChatStore(longestWaitingFirst);
   const working = useChatStore(workingChats).slice(0, AT_MOST - waiting.length);
   const total = useChatStore(({ matters, list }) => matters.size + list.working);
@@ -40,7 +43,7 @@ export function WhatGoesOn({ renderMatter, onOpenChat }: {
         <ItemRow
           key={matter.id}
           primary={matter.title}
-          secondary={<StatusLabel state="needs-you" label={t('chat.start.needsYou')} detail={matter.text} />}
+          secondary={<StatusLabel state="needs-you" label={t('chat.start.needsYou')} detail={[matter.machine && sayMachine(matter.machine, today, i18n), matter.text].filter(Boolean).join(' · ')} />}
           onSelect={() => onOpenChat(matter.chat)}
         />
       ))}

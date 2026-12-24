@@ -203,6 +203,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     const parts = path.split('/').filter(Boolean);
     const record = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
 
+    if (path === '/api/needs-you' && method === 'GET') return { status: 200, body: { version: 1, matters: [] } };
     if (path === '/api/model' && method === 'GET') return { status: 200, body: LOCAL_MODELS };
     if (path === '/v1/personas' && method === 'GET') return { status: 200, body: [{ id: 'p-travel', name: 'Travel planner' }] };
     if (path === '/api/flow' && method === 'GET') return { status: 200, body: LOCAL_FLOWS };

@@ -8,6 +8,7 @@ import {
   type ConversationListItem,
   type Matter,
 } from '@/shared/types/chatPage';
+import { rowsElsewhere } from './elsewhere';
 import { findMessage } from './messagePages';
 import {
   problemId,
@@ -48,6 +49,7 @@ const emptyState: ChatPageState = {
   chats: new Map(),
   doing: new Map(),
   matters: new Map(),
+  mattersLoaded: false,
   drafts: new Map(),
   uploads: new Map(),
   unfolded: new Map(),
@@ -112,6 +114,7 @@ export function createCore() {
   const rows = new Map<string, ConversationListItem>();
   const contents = new Map<string, ChatContent>();
   let matters: ReadonlyMap<string, Matter> = new Map();
+  let elsewhere: Rows = new Map();
   let list: LoadedList = { query: {}, total: 0, loaded: false };
   const ownChanges = new Set<OwnChange>();
 
@@ -131,7 +134,7 @@ export function createCore() {
     const shown = new Map(before);
     let same = true;
     for (const id of changedRows) {
-      const row = changesOf(id).reduce((value, change) => change.row ? change.row(value) : value, rows.get(id));
+      const row = changesOf(id).reduce((value, change) => change.row ? change.row(value) : value, rows.get(id) ?? elsewhere.get(id));
       if (isEqual(row, before.get(id))) continue;
       same = false;
       if (row) shown.set(id, row);
@@ -186,11 +189,20 @@ export function createCore() {
     [...ownChanges].flatMap(({ chats, doing }) => doing ? [...chats].map(id => [id, doing] as const) : []),
   );
 
+  /** The rows of chats on other machines come from what waits there. */
+  const lookElsewhere = (shown: ChatPageState['matters']) => {
+    const before = elsewhere;
+    elsewhere = rowsElsewhere(shown.values());
+    for (const id of [...before.keys(), ...elsewhere.keys()]) changedRows.add(id);
+  };
+
   /** Shows everything that changed since the last time, all at once. */
   const publish = () => {
     cancelFrame?.();
     cancelFrame = undefined;
     const before = state.getState();
+    const open = shownMatters(before.matters);
+    if (open !== before.matters) lookElsewhere(open);
     const now = shownRows(before.rows);
     const next: ChatPageState = {
       ...before,
@@ -199,7 +211,7 @@ export function createCore() {
       list: shownList(before, now),
       chats: shownChats(before.chats),
       doing: shownDoing(before.doing),
-      matters: shownMatters(before.matters),
+      matters: open,
     };
     changedRows = new Set();
     changedContents = new Set();

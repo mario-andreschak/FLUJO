@@ -6,6 +6,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FleetMachineView } from '@/shared/types/fleet';
 import EntryRow from './EntryRow';
 import { SHOWN_PARTS, keyOf, openedOf, type Entry, type EntrySection, type ShownPart } from './machineOrder';
+import type { PageParts } from './pageParts';
 import type { Opened } from './useMachinesAddress';
 
 type Line = { heading: Exclude<EntrySection['key'], 'machines'> } | { entry: Entry };
@@ -15,6 +16,7 @@ export interface MachineListProps {
   thisMachine: FleetMachineView;
   thisNote?: string;
   nameOf: (machineId: string) => string | null;
+  mattersOf: PageParts['mattersOf'];
   /** The entry whose details stand beside the list. */
   openKey?: string;
   hrefOf: (opened: Opened) => string;
@@ -26,7 +28,7 @@ export interface MachineListProps {
   more: MoreMenuItem[];
 }
 
-export default function MachineList({ sections, thisMachine, thisNote, nameOf, openKey, hrefOf, onOpen, search, onSearch, show, onShow, more }: MachineListProps) {
+export default function MachineList({ sections, thisMachine, thisNote, nameOf, mattersOf, openKey, hrefOf, onOpen, search, onSearch, show, onShow, more }: MachineListProps) {
   const { t } = useI18n();
   const lines = sections.flatMap(({ key, entries }): Line[] => [...(key === 'machines' ? [] : [{ heading: key }]), ...entries.map((entry) => ({ entry }))]);
   const openedIn = (line: Line) => ('entry' in line ? openedOf(line.entry, thisMachine.machineId) : undefined);
@@ -55,7 +57,7 @@ export default function MachineList({ sections, thisMachine, thisNote, nameOf, o
             const opened = openedOf(line.entry, thisMachine.machineId);
             return (
               <li key={keyOf(opened)}>
-                <EntryRow entry={line.entry} thisMachine={thisMachine} thisNote={thisNote} nameOf={nameOf} href={hrefOf(opened)} isOpen={isOpen(opened)} onOpen={() => onOpen(opened)} />
+                <EntryRow entry={line.entry} thisMachine={thisMachine} thisNote={thisNote} nameOf={nameOf} mattersOf={mattersOf} href={hrefOf(opened)} isOpen={isOpen(opened)} onOpen={() => onOpen(opened)} />
               </li>
             );
           }}

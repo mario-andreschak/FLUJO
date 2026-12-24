@@ -23,6 +23,7 @@ import {
 
 jest.mock('next/navigation', () => jest.requireActual('./navigation'));
 jest.mock('@/frontend/chat/talk/TalkOfChat', () => ({ TalkOfChat: () => null }));
+jest.mock('@/frontend/chat/ChatElsewhere', () => ({ ChatElsewhere: () => null }));
 jest.mock('@/frontend/chat/list/rowFacts', () => {
   const real = jest.requireActual('@/frontend/chat/list/rowFacts');
   return { ...real, signOf: jest.fn(real.signOf) };

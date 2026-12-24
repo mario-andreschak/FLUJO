@@ -29,6 +29,38 @@
   color: var(--text-2);
 }
 
+.quiet,
+.elsewhere {
+  color: var(--text-2);
+}
+
+.quiet,
+.elsewhere > p {
+  margin: 0;
+}
+
+.elsewhere {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--line);
+}
+
+.elsewhere > p {
+  flex: 1 1 260px;
+  overflow-wrap: anywhere;
+}
+
+.elsewhere > [role="alert"] {
+  flex: 1 1 100%;
+}
+
 .question {
   margin: auto 0 28px;
   padding: 0 24px;
@@ -40,6 +72,11 @@
 }
 
 @media (max-width: 999px) {
+  .elsewhere {
+    width: auto;
+    margin-inline: 24px;
+  }
+
   .head {
     padding: 0 8px;
   }

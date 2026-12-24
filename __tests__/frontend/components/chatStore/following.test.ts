@@ -495,6 +495,36 @@ describe('what needs the person', () => {
     expect(mattersOf(page.state(), 'helper')).toHaveLength(1);
   });
 
+  it('has a row for each chat on a linked machine that waits, and no row when nothing waits there', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    const studio = { id: 'm_studio', name: 'Studio' };
+    const page = await openWindow(server);
+    server.askElsewhere(studio, 'trip', 'day', { text: 'Which day?' });
+    server.askElsewhere(studio, 'trip', 'place', { kind: 'task', text: 'Which place?', options: { mode: 'approval' } });
+    await settle();
+    expect(page.state().rows.get('m_studio~trip')).toMatchObject({
+      title: 'trip', waitingFor: 'question', waitingText: 'Which day?', machine: 'Studio', elsewhere: studio,
+    });
+    await page.store.answerMatter('m_studio~day', { action: 'answer', answers: [['Friday']] });
+    expect(page.state().rows.get('m_studio~trip')).toMatchObject({ waitingFor: 'approval', waitingText: 'Which place?' });
+    await page.store.answerMatter('m_studio~place', { action: 'approve' });
+    expect([...page.state().rows.keys()]).toEqual(['a']);
+  });
+
+  it('says on which machine the person answered already, also when the answer was the same', async () => {
+    const server = new StandInServer();
+    server.addChat({ id: 'a' });
+    server.ask('a', 'question');
+    const page = await openWindow(server, { chat: 'a' });
+    page.network.heldWords = [];
+    const yes = { action: 'answer', answers: [['Yes']] } as const;
+    server.answer('question', yes as never, 'Laptop');
+    await page.store.answerMatter('question', yes as never);
+    await settle();
+    expect(page.state().problems.get('matter:question')).toMatchObject({ key: 'chat.page.answeredOn', values: { machine: 'Laptop' } });
+  });
+
   it('says when another window answered first', async () => {
     const server = new StandInServer();
     server.addChat({ id: 'a' });

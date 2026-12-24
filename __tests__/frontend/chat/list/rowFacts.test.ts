@@ -1,4 +1,5 @@
-import { hasTwoLines, secondLineOf, signOf, startOfDay, timeOf } from '@/frontend/chat/list/rowFacts';
+import { hasTwoLines, secondLineOf, signOf, timeOf } from '@/frontend/chat/list/rowFacts';
+import { startOfDay } from '@/frontend/chat/store/timeWords';
 import { groupNameOf } from '@/frontend/chat/list/groupName';
 import { formatDate, formatNumber, translate, translatePlural } from '@/frontend/i18n';
 import type { ConversationListItem } from '@/shared/types/chatPage';
@@ -49,6 +50,14 @@ describe('what a row says', () => {
     const more = { archivedAt: 5, folder: { name: 'work', path: '/work' }, status: 'error' } as const;
     expect(say(more, { folder: true, archived: true })).toBe('Could not finish · Archived · work');
     expect(say(more, nothing)).toBe('Could not finish');
+  });
+
+  it('names the machine of a chat that is not here first, and since when nothing was heard of it', () => {
+    const more = { waitingFor: 'question', waitingText: 'Which day?' } as const;
+    const elsewhere = { id: 'm', name: 'Studio' };
+    expect(say({ ...more, elsewhere })).toBe('Studio · Asks: Which day?');
+    expect(say({ ...more, elsewhere: { ...elsewhere, knownAt: now } })).toMatch(/^Studio, as of 3:00\sPM · Asks: Which day\?$/);
+    expect(say({ ...more, elsewhere: { ...elsewhere, knownAt: now - 24 * 60 * 60 * 1000 } }, nothing, 'de')).toMatch(/^Studio, Stand 22\. Dez\., 15:00 · /);
   });
 
   it('has a sign for a new answer, and otherwise the time in a short form', () => {

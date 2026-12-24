@@ -12,6 +12,7 @@ import ReachSettings from '../ReachSettings';
 import { machineWhat } from './machineWords';
 import { OthersMayUse } from './MayDo';
 import NameField from './NameField';
+import NeedsYou from './NeedsYou';
 import type { PageParts } from './pageParts';
 import { useMachineActions } from './useMachineActions';
 import { useMachineResources } from './useMachineResources';
@@ -68,6 +69,7 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
         </DetailsHead>
       )}
       {problem && <FleetProblemAlert dense problem={problem} />}
+      <NeedsYou matters={page.mattersOf(thisMachine.machineId)} />
       <WorkingThere machine={thisMachine} page={page} actions={actions} there={there} />
       <OthersMayUse page={page} />
       <MachineChangesList onNotice={page.say} />

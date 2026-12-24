@@ -1,0 +1,33 @@
+import { useState } from 'react';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useInterval } from '@/frontend/hooks/timing';
+import type { MatterMachine } from '@/shared/types/chatPage';
+
+type I18n = ReturnType<typeof useI18n>;
+
+const LOOK_AT_THE_CLOCK_MS = 60_000;
+
+export const clock = { hour: 'numeric', minute: '2-digit' } as const;
+
+/** When the day began that was so many days ago. */
+export function startOfDay(time: number, daysAgo = 0): number {
+  const day = new Date(time);
+  day.setDate(day.getDate() - daysAgo);
+  return day.setHours(0, 0, 0, 0);
+}
+
+export function useStartOfToday(): number {
+  const [today, setToday] = useState(() => startOfDay(Date.now()));
+  useInterval(() => setToday(startOfDay(Date.now())), LOOK_AT_THE_CLOCK_MS);
+  return today;
+}
+
+/** The clock for today, with the day for any other day. */
+export function timeWords(time: number, today: number, { formatDate }: Pick<I18n, 'formatDate'>): string {
+  return formatDate(time, startOfDay(time) === today ? clock : { ...clock, day: 'numeric', month: 'short' });
+}
+
+/** The name of a linked machine, and how old its words are while it does not answer. */
+export function sayMachine({ name, knownAt }: MatterMachine, today: number, i18n: Pick<I18n, 't' | 'formatDate'>): string {
+  return knownAt === undefined ? name : i18n.t('chat.elsewhere.asOf', { machine: name, time: timeWords(knownAt, today, i18n) });
+}
