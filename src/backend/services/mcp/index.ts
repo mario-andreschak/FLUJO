@@ -1443,7 +1443,8 @@ export class MCPService {
     const serverNames = Array.from(new Set(Array.from(this.clients.keys())));
     log.info(`disconnectAll: tearing down ${serverNames.length} MCP server(s) (${reason})`);
 
-    for (const serverName of serverNames) {
+    // All at once: FLUJO's own end leaves every server the same time to finish, however many there are.
+    const outcomes = await Promise.allSettled(serverNames.map(async (serverName) => {
       // Retry timers must die first, or a pending retry fires mid-shutdown and
       // re-forks the very server we just closed.
       this.clearRetryTimer(serverName);
@@ -1454,13 +1455,14 @@ export class MCPService {
         if (result.success) closed.push(serverName);
         else failed.push(serverName);
       } catch (error) {
-      if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
+        if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
         log.warn(
           `disconnectAll: teardown of ${serverName} threw: ${error instanceof Error ? error.message : String(error)}`,
         );
         failed.push(serverName);
       }
-    }
+    }));
+    for (const outcome of outcomes) if (outcome.status === 'rejected') throw outcome.reason;
 
     // Any record still holding a retry timer (a server that was cold but
     // scheduled to retry) must be silenced too, or the process cannot exit.

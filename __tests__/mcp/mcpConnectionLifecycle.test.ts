@@ -18,10 +18,10 @@
  * whether it actually died. These tests therefore assert the tree-teardown contract:
  * stdin-first grace, exactly one awaited tree kill, no direct child signalling, and a
  * bounded close that still tears the client down when the tree refuses to die. The
- * platform-specific ladder itself (taskkill /T /F vs negative-pid SIGTERM/SIGKILL) is
- * covered in __tests__/process/killProcessTree.test.ts.
+ * ladder itself runs against real programs in "a tool server behind a wrapper".
  */
-import { EventEmitter } from "events";
+import type { ChildProcess } from "child_process";
+import { EventEmitter, once } from "events";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 let mockCurrentConfig: MCPStdioConfig | undefined;
@@ -37,6 +37,7 @@ jest.mock("@/utils/process/killProcessTree", () => {
   };
 });
 
+import { createBetaTransport } from "@/backend/services/mcp/betaClient";
 import {
   createStdioTransport,
   shouldRecreateClient,
@@ -44,9 +45,11 @@ import {
   capabilityKey,
 } from "@/backend/services/mcp/connection";
 import { MCPServerConfig, type MCPStdioConfig } from "@/shared/types/mcp";
+import { endStdioServersNow } from "@/backend/services/mcp/stdioProcess";
 import { killProcessTreeAndWait } from "@/utils/process/killProcessTree";
 import { installTrustedHostProfile } from './fixtures/trustedHostProfile';
 import { PRIVATE_READ_TEST_MS } from '../helpers/privateReadTime';
+import { waitUntil } from '../helpers/waitFor';
 
 const killProcessTreeAndWaitMock = jest.mocked(killProcessTreeAndWait);
 let approved: ReturnType<typeof installTrustedHostProfile>;
@@ -161,7 +164,8 @@ interface FakeStdin {
 }
 
 class FakeChild extends EventEmitter {
-  pid = 4242;
+  /** Above the highest id Linux gives to a program, so it can never name a real one. */
+  pid = 4_194_305;
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
   killed = false;
@@ -240,76 +244,6 @@ describe("safelyCloseClient graceful shutdown", () => {
     expect(child.kill).not.toHaveBeenCalled();
   });
 
-  it("escalates the whole POSIX process group through SIGTERM then SIGKILL when the child never exits", async () => {
-    const events: string[] = [];
-    const child = new FakeChild();
-    child.stdin.end.mockImplementation(() => events.push("stdin.end"));
-    const client = clientWithChild(child, events);
-    const platform = Object.getOwnPropertyDescriptor(process, "platform");
-    const kill = jest.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
-      if (signal !== 0) events.push(String(signal));
-      return true;
-    }) as never);
-    let killCalls: unknown[][] = [];
-
-    Object.defineProperty(process, "platform", { value: "linux" });
-    try {
-      await safelyCloseClient(client, "wa-test", undefined, {
-        gracePeriodMs: 30,
-        killEscalationMs: 30,
-      });
-    } finally {
-      killCalls = kill.mock.calls.filter(([, signal]) => signal !== 0).map(call => [...call]);
-      kill.mockRestore();
-      Object.defineProperty(process, "platform", platform!);
-    }
-
-    // A shell wrapper must never be signalled directly: escalation targets its
-    // descendant process group, and client.close waits until that bounded ladder ends.
-    expect(child.kill).not.toHaveBeenCalled();
-    expect(events).toEqual(["stdin.end", "SIGTERM", "SIGKILL", "client.close"]);
-    expect(killCalls).toEqual([
-      [-child.pid, "SIGTERM"],
-      [-child.pid, "SIGKILL"],
-    ]);
-  });
-
-  it("does not SIGKILL when tree SIGTERM makes the child exit", async () => {
-    const events: string[] = [];
-    const child = new FakeChild();
-    child.stdin.end.mockImplementation(() => events.push("stdin.end"));
-    const client = clientWithChild(child, events);
-    const platform = Object.getOwnPropertyDescriptor(process, "platform");
-    const kill = jest.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
-      if (signal === 0) {
-        if (child.exitCode === null) return true;
-        throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
-      }
-      events.push(String(signal));
-      if (signal === "SIGTERM") {
-        setTimeout(() => child.exitNow(1), 5);
-      }
-      return true;
-    }) as never);
-    let killCalls: unknown[][] = [];
-
-    Object.defineProperty(process, "platform", { value: "linux" });
-    try {
-      await safelyCloseClient(client, "wa-test", undefined, {
-        gracePeriodMs: 30,
-        killEscalationMs: 1000,
-      });
-    } finally {
-      killCalls = kill.mock.calls.filter(([, signal]) => signal !== 0).map(call => [...call]);
-      kill.mockRestore();
-      Object.defineProperty(process, "platform", platform!);
-    }
-
-    expect(child.kill).not.toHaveBeenCalled();
-    expect(events).toEqual(["stdin.end", "SIGTERM", "client.close"]);
-    expect(killCalls).toEqual([[-child.pid, "SIGTERM"]]);
-  });
-
   it("accepts a successful descendant-aware tree termination", async () => {
     const events: string[] = [];
     const child = new FakeChild();
@@ -326,10 +260,10 @@ describe("safelyCloseClient graceful shutdown", () => {
       killEscalationMs: 1000,
     });
 
-    expect(killProcessTreeAndWaitMock).toHaveBeenCalledWith(child, {
+    expect(killProcessTreeAndWaitMock).toHaveBeenCalledWith(child, expect.objectContaining({
       graceMs: 1000,
       finalWaitMs: 1000,
-    });
+    }));
     expect(result).toMatchObject({ exited: true, forced: true });
     expect(child.kill).not.toHaveBeenCalled();
     expect(events).toContain("client.close");
@@ -389,3 +323,91 @@ describe("safelyCloseClient graceful shutdown", () => {
     expect(events).toEqual(["client.close"]);
   });
 });
+
+/**
+ * Like `npx`: this wrapper starts the real server (`tool`) and hands it its own input and output. The tool ignores
+ * every request to stop and has opened a program in a process group of its own, as browser libraries do.
+ */
+const WRAPPED_DEAF_TOOL = `
+const { spawn } = require('node:child_process');
+const start = (role, options) => spawn(process.execPath, [__filename, role], { windowsHide: true, ...options });
+const role = process.argv[2];
+if (role === 'browser' || role === 'tool') {
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => {});
+  setInterval(() => {}, 1000);
+}
+if (role === 'tool') {
+  const browser = start('browser', { detached: process.platform !== 'win32', stdio: 'ignore' });
+  console.log(JSON.stringify({ jsonrpc: '2.0', method: 'started', params: { pids: [process.pid, browser.pid] } }));
+}
+if (role === 'stays' || role === 'leaves') {
+  start('tool', { stdio: 'inherit' });
+  if (role === 'leaves') { process.stdin.on('end', () => process.exit(0)).resume(); }
+}
+`;
+
+describe.each([["v1", createStdioTransport], ["v2", createBetaTransport]] as const)(
+  "a tool server behind a wrapper (%s)", (_generation, createStdio) => {
+    const patience = { gracePeriodMs: 300, killEscalationMs: 300 };
+    let pids: number[] = [];
+
+    const runs = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    const endsEverything = () => waitUntil(() => !pids.some(runs), { waitingFor: "the wrapper, the tool and its browser to end" });
+
+    async function startWrapped(role: "stays" | "leaves") {
+      const wrapped = installTrustedHostProfile({ name: "wrapped", nodeSource: WRAPPED_DEAF_TOOL, args: [role] });
+      const { restore } = approved;
+      approved = { ...wrapped, restore: () => { wrapped.restore(); restore(); } };
+      mockCurrentConfig = wrapped.config;
+      const transport = await createStdio(wrapped.config);
+      const started = new Promise<number[]>((resolve) => {
+        transport.onmessage = (message: unknown) => resolve((message as { params: { pids: number[] } }).params.pids);
+      });
+      await transport.start();
+      const wrapper = (transport as unknown as { _process: ChildProcess })._process;
+      pids = [wrapper.pid!, ...await started];
+      expect(pids.filter(runs)).toHaveLength(3);
+      return { transport, wrapper, client: { transport, close: () => transport.close() } as unknown as Client };
+    }
+
+    afterEach(() => { for (const pid of pids.splice(0)) if (runs(pid)) process.kill(pid, "SIGKILL"); });
+
+    it("ends the tool and what it opened when the server is switched off", async () => {
+      const { client } = await startWrapped("stays");
+      await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
+      expect(pids.filter(runs)).toEqual([]);
+    }, PRIVATE_READ_TEST_MS);
+
+    it("ends them too when the SDK closes the connection itself, as after a failed connect", async () => {
+      const { transport, client } = await startWrapped("stays");
+      const closed = transport.close();
+      await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
+      expect(pids.filter(runs)).toEqual([]);
+      await closed;
+    }, PRIVATE_READ_TEST_MS);
+
+    it("ends everything at once when FLUJO itself ends", async () => {
+      await startWrapped("stays");
+      await endStdioServersNow();
+      await endsEverything();
+    }, PRIVATE_READ_TEST_MS);
+
+    // Windows forgets who started a program once that one has ended.
+    const itFollows = process.platform === "win32" ? it.skip : it;
+
+    itFollows("ends the tool when only its wrapper leaves on request", async () => {
+      const { client } = await startWrapped("leaves");
+      await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
+      expect(pids.filter(runs)).toEqual([]);
+    }, PRIVATE_READ_TEST_MS);
+
+    itFollows("ends the tool when its wrapper was already gone", async () => {
+      const { client, wrapper } = await startWrapped("stays");
+      const gone = once(wrapper, "exit");
+      wrapper.kill("SIGKILL");
+      await gone;
+      await expect(safelyCloseClient(client, "wrapped", undefined, patience)).resolves.toMatchObject({ exited: true, forced: true });
+      expect(pids.filter(runs)).toEqual([]);
+    }, PRIVATE_READ_TEST_MS);
+  },
+);

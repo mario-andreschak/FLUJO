@@ -1,0 +1,91 @@
+import type { ChildProcess } from 'node:child_process';
+import { ProcessTree } from '../../../../bin/process-tree.mjs';
+import { createLogger } from '@/utils/logger';
+import { killProcessTreeAndWait, treeProgramsEnd, waitForExit, type KillTreeResult } from '@/utils/process/killProcessTree';
+
+const log = createLogger('backend/services/mcp/stdioProcess');
+
+interface StdioServer {
+  /** Mac and Linux only; Windows keeps the tree itself. */
+  tree?: ProcessTree;
+  ending?: Promise<KillTreeResult>;
+}
+
+interface StdioTransport {
+  start(): Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface StdioPatience {
+  /** How long the server may take to end by itself once its input is closed. */
+  gracePeriodMs: number;
+  /** How long it may take after SIGTERM before SIGKILL. */
+  killEscalationMs: number;
+}
+
+/** The waits of the SDK's own close, which reaches only the first program. */
+const SDK_PATIENCE: StdioPatience = { gracePeriodMs: 2000, killEscalationMs: 2000 };
+
+const runtime = globalThis as typeof globalThis & { __flujoStdioServers?: Map<ChildProcess, StdioServer> };
+const servers = runtime.__flujoStdioServers ??= new Map<ChildProcess, StdioServer>();
+
+const hasExited = (child: ChildProcess) => child.exitCode !== null || child.signalCode !== null;
+
+function follow(child: ChildProcess): StdioServer {
+  const known = servers.get(child);
+  if (known) return known;
+  const server: StdioServer = process.platform === 'win32' || !child.pid ? {} : { tree: new ProcessTree(child.pid) };
+  servers.set(child, server);
+  child.once('close', () => { if (!server.ending) servers.delete(child); });
+  return server;
+}
+
+async function closeInputThenEnd(child: ChildProcess, { tree }: StdioServer, patience: StdioPatience): Promise<KillTreeResult> {
+  const startedAt = Date.now();
+  await tree?.look();
+  if (child.stdin && !child.stdin.destroyed) child.stdin.end();
+  // What the server put in a process group of its own is meant to outlive it, such as the person's browser.
+  const endedByItself = await waitForExit(child, patience.gracePeriodMs)
+    && (!tree || await treeProgramsEnd(tree, startedAt + patience.gracePeriodMs - Date.now(), ({ group }) => group === tree.group));
+  if (endedByItself) return { exited: true, forced: false, durationMs: Date.now() - startedAt, pid: child.pid };
+  log.warn(`Tool server ${child.pid} still runs ${patience.gracePeriodMs} ms after its input was closed; ending it with everything it started.`);
+  const ended = await killProcessTreeAndWait(child, { graceMs: patience.killEscalationMs, finalWaitMs: patience.killEscalationMs, tree });
+  return { ...ended, durationMs: Date.now() - startedAt };
+}
+
+/**
+ * Closes the input of a tool server, lets it finish, and then ends it with every program behind it. Many servers run
+ * behind a wrapper such as `npx`. Whoever asks first sets the waits; everyone else waits for the same end.
+ */
+export function endStdioServer(child: ChildProcess, patience: StdioPatience): Promise<KillTreeResult> {
+  if (hasExited(child) && !servers.has(child)) return Promise.resolve({ exited: true, forced: false, durationMs: 0, pid: child.pid });
+  const server = follow(child);
+  server.ending ??= closeInputThenEnd(child, server, patience).finally(() => servers.delete(child));
+  return server.ending;
+}
+
+/** FLUJO itself ends now: so does whatever still runs of its tool servers. */
+export async function endStdioServersNow(): Promise<void> {
+  await Promise.all([...servers].map(([child, { tree }]) => tree ? tree.kill() : killProcessTreeAndWait(child)));
+}
+
+/** Makes every close of the transport, also the SDK's own after a failed connect, end the programs behind a wrapper too. */
+export function attachWholeServerEnd(transport: StdioTransport): void {
+  const start = transport.start.bind(transport);
+  const close = transport.close.bind(transport);
+  const currentChild = () => (transport as { _process?: ChildProcess })._process;
+  transport.start = async () => {
+    await start();
+    const child = currentChild();
+    if (!child) return;
+    const { tree } = follow(child);
+    void tree?.look();
+    // Whoever answers runs by now, so it stays known when the wrapper before it ends.
+    child.stdout?.once('data', () => { void tree?.look(); });
+  };
+  transport.close = async () => {
+    const child = currentChild();
+    if (child) await endStdioServer(child, SDK_PATIENCE);
+    await close();
+  };
+}
