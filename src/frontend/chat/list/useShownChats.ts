@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react';
 import { useInterval } from '@/frontend/hooks/timing';
 import { chatGroupOf, isInChatList, type ConversationListItem } from '@/shared/types/chatPage';
 import { useChatStore } from '../store/react';
-import { entriesOf } from './listEntries';
+import { entriesOf, heldEntries, isSameList } from './listEntries';
 import type { ListView } from './listView';
 import { hasTwoLines, startOfDay, type WorthSaying } from './rowFacts';
-import { useHeldEntries } from './useHeldEntries';
+import { useHeld } from './useHeld';
 
 const LOOK_AT_THE_CLOCK_MS = 60_000;
 
@@ -44,9 +44,9 @@ export function useShownChats(view: ListView, held: boolean) {
     hasTwoLines: row => doing.has(row.id) || hasTwoLines(row, worthSaying),
   }), [list.order, rows, doing, view.by, startOfToday, worthSaying]);
   const name = `${view.by} ${JSON.stringify(list.query)}`;
-  const entries = useHeldEntries(newest, held, name);
+  const entries = useHeld(newest, { held, of: name, hold: heldEntries, isSame: isSameList });
   const ids = useMemo(() => entries.map(entry => entry.id), [entries]);
-  return { list, name, isWhole: !Object.keys(list.query).length, entries, ids, startOfToday, worthSaying };
+  return { list, name, isWhole: !Object.keys(list.query).length, held, entries, ids, startOfToday, worthSaying };
 }
 
 export type ShownChats = ReturnType<typeof useShownChats>;

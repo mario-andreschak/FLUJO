@@ -1,13 +1,15 @@
+import isEqual from 'lodash/isEqual';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConversationListItem } from '@/shared/types/chatPage';
 import { useChatActions, useChatStore } from '../store/react';
-import type { OpenHelpers } from './listLayout';
+import { heldHelpers, type OpenHelpers } from './listLayout';
+import { useHeld } from './useHeld';
 
 /**
  * The helpers of the chats that were opened in the list. They are read again when their chat has news: one request per
- * chat at a time, and one more behind it when there was news meanwhile.
+ * chat at a time, and one more behind it when there was news meanwhile. While `held` none changes its place.
  */
-export function useOpenHelpers() {
+export function useOpenHelpers(held: boolean) {
   const { helpersOf } = useChatActions();
   const [helpers, setHelpers] = useState<OpenHelpers>(new Map());
   const chats = useChatStore(state => [...helpers.keys()].map(id => state.rows.get(id)));
@@ -48,5 +50,5 @@ export function useOpenHelpers() {
     return next;
   }), []);
 
-  return { helpers, toggle };
+  return { helpers: useHeld(helpers, { held, hold: heldHelpers, isSame: isEqual }), toggle };
 }

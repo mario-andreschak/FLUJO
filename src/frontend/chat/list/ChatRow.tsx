@@ -52,7 +52,7 @@ export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
   const { id, helper } = placed;
   const i18n = useI18n();
   const { t, tp } = i18n;
-  const row = useChatStore(state => state.rows.get(id)) ?? helper?.row;
+  const row = useChatStore(state => state.rows.get(id));
   const doing = useChatStore(state => state.doing.get(id));
   const place = {
     top,

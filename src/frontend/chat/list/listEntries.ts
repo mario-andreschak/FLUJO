@@ -1,6 +1,6 @@
 import groupBy from 'lodash/groupBy';
 import partition from 'lodash/partition';
-import { chatGroupOf, chatTimeOf, type ConversationListItem } from '@/shared/types/chatPage';
+import { chatGroupOf, chatTimeOf, sourceOf, type ConversationListItem } from '@/shared/types/chatPage';
 import { startOfDay } from './rowFacts';
 
 export type GroupBy = 'day' | 'folder' | 'agent' | 'source';
@@ -56,7 +56,7 @@ function namedGroups(kind: Exclude<GroupBy, 'day'>): (row: ConversationListItem)
     const [id, name] = {
       folder: [row.folder?.path, row.folder?.name],
       agent: [row.agentName, row.agentName],
-      source: [row.source ?? 'chat', row.source ?? 'chat'],
+      source: [sourceOf(row), sourceOf(row)],
     }[kind];
     const key = `${kind} ${id ?? ''}`;
     if (!groups.has(key)) groups.set(key, { key, kind, ...(name ? { name } : {}) });

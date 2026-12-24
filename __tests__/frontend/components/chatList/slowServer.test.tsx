@@ -73,6 +73,23 @@ describe('when the server is slow', () => {
     await pass();
     expect(rowOf('Works')).not.toHaveTextContent('Stopping');
   });
+
+  it('a chat that was open before is stopped at what it does now', async () => {
+    const server = serverWith({ id: 'Works' }, { id: 'Other' });
+    server.startRun('Works');
+    const { store } = await openPage(server);
+    for (const chat of ['Works', 'Other']) {
+      act(() => store.openChat(chat));
+      await pass();
+    }
+    server.finishRun('Works');
+    server.startRun('Works');
+    await pass();
+    await menuOf('Works');
+    await choose('Stop');
+    expect(server.talk('Works').run).toBeUndefined();
+    expect(rowOf('Works')).not.toHaveTextContent(/Working|Stopping/);
+  });
 });
 
 describe('when the server refuses', () => {
@@ -91,6 +108,21 @@ describe('when the server refuses', () => {
     const reason = screen.getByRole('alert');
     expect(reason).toHaveTextContent('SecondThe chat was not deleted. It is back in the list.');
     expect(reason.closest('.scroller')).toBeNull();
+  });
+
+  it('a chat it did not delete is back at once, also under the pointer', async () => {
+    const server = threeChats();
+    server.undeletable.add('Second');
+    const { network } = await openPage(server);
+    network.held = [];
+    await menuOf('Second');
+    await choose('Delete');
+    fireEvent.pointerMove(screen.getByRole('region', { name: 'Chats' }));
+    expect(shownNames()).toEqual(['First', 'Third']);
+    act(() => network.release());
+    await pass();
+    expect(screen.getByRole('alert')).toHaveTextContent('It is back in the list.');
+    expect(shownNames()).toEqual(['First', 'Second', 'Third']);
   });
 
   it('Undo is for the chats that were really deleted', async () => {

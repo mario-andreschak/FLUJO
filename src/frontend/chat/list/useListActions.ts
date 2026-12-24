@@ -1,4 +1,5 @@
 import difference from 'lodash/difference';
+import isEqual from 'lodash/isEqual';
 import { useMemo, useState } from 'react';
 import { copyText } from '@/frontend/components/shared/CopyLinkButton';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -52,6 +53,7 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
       const change = offerUndo(offer(ids));
       const kept = await answer;
       if (!kept.length) return;
+      done(kept);
       const deleted = difference(ids, kept);
       change(deleted.length ? offer(deleted) : undefined);
       if (left !== undefined && kept.includes(left)) goBack();
@@ -123,7 +125,7 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
         const { query } = store.getState().list;
         await store.showAll();
         const { list } = store.getState();
-        return list.loaded && list.query === query ? list.order : [];
+        return list.loaded && isEqual(list.query, query) ? list.order : [];
       },
     };
   }, [store, latest]);

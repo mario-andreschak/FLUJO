@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { heldEntries, isSameList, type ListEntry } from './listEntries';
 
 /**
  * Whether the person is about to click in this place: the pointer is over it, and the person neither writes somewhere
@@ -30,16 +29,25 @@ export function usePointerIsHere() {
   }, [isHere, letGo, ref]);
 }
 
+interface Holding<T> {
+  held: boolean;
+  /** Names what is shown: something else shows at once. */
+  of?: unknown;
+  hold: (shown: T, next: T) => T;
+  /** Whether everything stands where it stood. */
+  isSame: (shown: T, next: T) => boolean;
+}
+
 /**
- * The newest entries, or while `held` the ones that were shown. `of` names the list: another one shows at once. As long
- * as every chat stands where it stood it is the same array, so that only the rows that changed are painted.
+ * The newest value, or while `held` what `hold` keeps of the one that was shown. As long as everything stands where it
+ * stood it is the same object, so that only the rows that changed are painted.
  */
-export function useHeldEntries(newest: readonly ListEntry[], held: boolean, of: unknown): readonly ListEntry[] {
-  const [kept, setKept] = useState({ entries: newest, of });
+export function useHeld<T>(newest: T, { held, of, hold, isSame }: Holding<T>): T {
+  const [kept, setKept] = useState({ value: newest, of });
   const shown = useMemo(() => {
-    const next = held && kept.of === of ? heldEntries(kept.entries, newest) : newest;
-    return isSameList(kept.entries, next) ? kept.entries : next;
-  }, [held, kept, newest, of]);
-  if (shown !== kept.entries || of !== kept.of) setKept({ entries: shown, of });
+    const next = held && kept.of === of ? hold(kept.value, newest) : newest;
+    return isSame(kept.value, next) ? kept.value : next;
+  }, [held, hold, isSame, kept, newest, of]);
+  if (shown !== kept.value || of !== kept.of) setKept({ value: shown, of });
   return shown;
 }

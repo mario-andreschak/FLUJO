@@ -4,7 +4,7 @@ import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
 import type { TranslationKey } from '@/frontend/i18n';
-import type { ChatState, ConversationListItem } from '@/shared/types/chatPage';
+import { sourceOf, type ChatState, type ConversationListItem } from '@/shared/types/chatPage';
 import { useChatActions, useChatStore } from '../store/react';
 import type { GroupBy } from './listEntries';
 import type { ListFilter, ListView } from './listView';
@@ -110,11 +110,10 @@ function FilterFields({ view }: { view: ListView }) {
   const more = useChatStore(state => state.list.more);
   const { filter, setFilter } = view;
   const known = useMemo(() => {
-    const all = [...rows.values()];
+    const all = [...rows.values()].filter(row => !row.parentConversationId);
     const named = (name: string | undefined): Choice | undefined => name ? [name, name] : undefined;
     return {
-      source: choicesOf(all, row => row.source && !row.parentConversationId
-        ? [row.source, t(sourceName[row.source])] : undefined),
+      source: choicesOf(all, row => [sourceOf(row), t(sourceName[sourceOf(row)])]),
       agent: choicesOf(all, row => named(row.agentName)),
       ai: choicesOf(all, row => named(row.ai)),
       folder: choicesOf(all, row => row.folder && [row.folder.path, row.folder.name]),

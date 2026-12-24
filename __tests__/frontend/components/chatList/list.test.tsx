@@ -140,6 +140,10 @@ describe('under the pointer', () => {
     server.changeRow('Third', { lastUserMessageAt: today });
     await pass();
     expect(shownNames()).toEqual(['Third', 'First']);
+    server.changeRow('Second', { deletedAt: undefined });
+    await pass();
+    expect(shownNames()).toEqual(['Third', 'First', 'Second']);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
   it('a chat that comes behind the held ones gets its own heading', async () => {
@@ -152,6 +156,35 @@ describe('under the pointer', () => {
     expect([...document.querySelectorAll('section h3')].map(heading => heading.textContent)).toEqual(['Today', 'Yesterday', 'Today']);
     expect(said).not.toHaveBeenCalled();
     said.mockRestore();
+  });
+
+  it('the helpers of an opened chat stay where they are, and what they do shows', async () => {
+    const { server } = await openPage(serverWith(
+      { id: 'Boss', helpers: { working: 2, total: 2, waiting: 0 } },
+      { id: 'Reader', parentConversationId: 'Boss', status: 'running' },
+      { id: 'Tester', parentConversationId: 'Boss', status: 'running' },
+      { id: 'Other', createdAt: hoursAgo(2) },
+    ));
+    const list = screen.getByRole('region', { name: 'Chats' });
+    fireEvent.pointerMove(list);
+    fireEvent.click(screen.getByRole('button', { name: /^2 helpers/ }));
+    await pass();
+    const before = ['Boss', 'Reader', 'Tester', 'Other'];
+    expect(shownNames()).toEqual(before);
+    const place = (name: string) => rowOf(name).style.top;
+    const placeOfOther = place('Other');
+    server.addChat({ id: 'Writer', title: 'Writer', parentConversationId: 'Boss' });
+    server.changeRow('Reader', { waitingFor: 'question', parentConversationId: 'Boss' });
+    server.changeRow('Tester', { parentConversationId: 'Reader', title: 'Second tester' });
+    server.changeRow('Boss', { helpers: { working: 2, total: 3, waiting: 1 } });
+    await pass();
+    expect(shownNames()).toEqual(['Boss', 'Reader', 'Second tester', 'Other']);
+    expect(place('Other')).toBe(placeOfOther);
+    expect(rowOf('Reader')).toHaveTextContent('Needs you');
+    fireEvent.pointerLeave(list);
+    await pass();
+    expect(shownNames()).toEqual(['Boss', 'Reader', 'Second tester', 'Writer', 'Other']);
+    expect(rowOf('Second tester')).toHaveAttribute('aria-level', '3');
   });
 
   it('what the person did shows at once', async () => {
@@ -221,13 +254,14 @@ describe('what is done with a chat', () => {
     await choose('Archive');
     expect(shownNames()).toEqual(['Second', 'Third']);
     expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'More for the chat list' }));
-    await choose('Archived chats');
-    expect(shownNames()).toEqual(['First']);
-    expect(screen.getByText('Archived chats · 1 chat')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show all chats' }));
-    await pass();
-    expect(shownNames()).toEqual(['Second', 'Third']);
+    for (let visit = 0; visit < 2; visit += 1) {
+      await chooseMore('Archived chats');
+      expect(shownNames()).toEqual(['First']);
+      expect(screen.getByText('Archived chats · 1 chat')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Show all chats' }));
+      await pass();
+      expect(shownNames()).toEqual(['Second', 'Third']);
+    }
   });
 
   it('a copy gets its own name and opens', async () => {
@@ -395,7 +429,25 @@ describe('the search', () => {
   });
 });
 
+it('a search says how many it found, also when a letter is typed and taken back', async () => {
+  await openPage(serverWith({ id: 'Invoice March' }, { id: 'Invoice May' }, { id: 'Holiday' }));
+  for (const [text, found] of [['invoice', '2 chats'], ['invoice mar', '1 chat'], ['invoice', '2 chats']]) {
+    await searchFor(text);
+    expect(screen.getByText(found)).toBeInTheDocument();
+  }
+});
+
 describe('filter and groups', () => {
+  it('a chat that does not say who started it counts as started by the person, in the groups and in the filter', async () => {
+    await openPage(serverWith({ id: 'Old', source: null }, { id: 'Nightly', source: 'schedule' }));
+    await chooseMore('Filter and group…');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Group by' }), { target: { value: 'source' } });
+    expect(shownGroups()).toEqual({ 'Started by you': ['Old'], Automations: ['Nightly'] });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Started by' }), { target: { value: 'chat' } });
+    await pass();
+    expect(shownNames()).toEqual(['Old']);
+  });
+
   it('shows the chats of an automation, grouped by folder, and remembers the grouping', async () => {
     const folder = (name: string) => ({ folder: { name, path: `/work/${name}` } });
     const { view, server } = await openPage(serverWith(
@@ -494,6 +546,35 @@ describe('helpers', () => {
     await pass();
     expect(shownNames()).toEqual(expect.arrayContaining(['Reader', 'Writer']));
     expect(network.count('helpers')).toBe(3);
+  });
+
+  it('can be stopped', async () => {
+    const server = twoBosses();
+    server.startRun('Reader');
+    await openPage(server);
+    fireEvent.click(openerOf('Boss'));
+    await pass();
+    await menuOf('Reader');
+    await choose('Stop');
+    expect(server.talk('Reader').run).toBeUndefined();
+    expect(rowOf('Reader')).not.toHaveTextContent(/Working|Stopping/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('show what they do now, also one whose chat was open before', async () => {
+    const server = twoBosses();
+    server.startRun('Reader');
+    const { store } = await openPage(server);
+    fireEvent.click(openerOf('Boss'));
+    for (const chat of ['Reader', 'Chief']) {
+      act(() => store.openChat(chat));
+      await pass();
+    }
+    expect(rowOf('Reader')).toHaveTextContent('Working');
+    server.finishRun('Reader');
+    server.changeRow('Boss', { helpers: { working: 0, total: 1, waiting: 0 } });
+    await pass();
+    expect(rowOf('Reader')).not.toHaveTextContent('Working');
   });
 
   it('that cannot be loaded are talked about, and the next click asks again', async () => {

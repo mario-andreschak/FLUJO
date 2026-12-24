@@ -188,13 +188,16 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
     },
     /**
      * Ends the work the person sees, and the work on a message that is still on its way. Stop never waits in line: with
-     * such a message the server is asked at once and again behind it.
+     * such a message the server is asked at once and again behind it. Only the talk of the opened chat follows its work;
+     * of the others the row knows it.
      */
     async stopChat(chatId: string) {
       const { rows, chats: shown } = core.state.getState();
       const content = shown.get(chatId);
+      const row = rows.get(chatId);
+      const isOpened = () => core.openedChat() === chatId;
       const work: StopChat = {
-        run: content?.run?.id ?? rows.get(chatId)?.run,
+        run: (isOpened() ? content?.run?.id : undefined) ?? row?.run,
         messages: content ? messagesAtWork(content) : [],
       };
       const request = () => api.stopChat(chatId, work);
@@ -202,7 +205,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         asking.until(request, { isFinal: isRefusal }).catch(() => undefined);
       }
       const isMeant = (run: ChatRun | undefined) => run !== undefined && (work.run === undefined || run.id === work.run);
-      await changes.make({
+      const answer = await changes.make({
         chats: new Set([chatId]),
         content: now => now && isMeant(now.run) ? { ...now, stopping: true } : now,
         doing: 'stopping',
@@ -212,8 +215,9 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         id: chatId,
         refused: 'chat.page.notStopped',
         isIn: () => work.run === undefined
-          || (!isMeant(core.server.content(chatId)?.run) && core.server.row(chatId)?.run !== work.run),
+          || (!(isOpened() && isMeant(core.server.content(chatId)?.run)) && core.server.row(chatId)?.run !== work.run),
       });
+      if (answer && row?.parentConversationId) await list.helpersOf(row.parentConversationId);
     },
     async answerMatter(matterId: string, given: MatterAnswer) {
       const answered = await changes.make({

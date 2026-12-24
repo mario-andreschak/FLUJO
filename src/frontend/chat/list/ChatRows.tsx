@@ -49,7 +49,7 @@ export function ChatRows(props: ChatRowsProps) {
   const { entries, startOfToday, worthSaying } = shown;
   const { t, formatDate } = useI18n();
   const { showMore, getState } = useChatActions();
-  const { helpers, toggle } = useOpenHelpers();
+  const { helpers, toggle } = useOpenHelpers(shown.held);
   const heights = useMediaQuery('(pointer: coarse)', { noSsr: true }) ? forFingers : forMouse;
   const layout = useMemo(() => layoutOf(entries, helpers, heights), [entries, helpers, heights]);
   const { list, setList, drawn, showRow } = useListWindow(scroller, { name: shown.name, isWhole: shown.isWhole, layout });
@@ -77,9 +77,6 @@ export function ChatRows(props: ChatRowsProps) {
     onChooseAll: props.onChooseAll,
   });
 
-  const openMenu = (id: string, anchor: RowMenuPlace['anchor']) =>
-    props.onMenu({ id, anchor, helper: layout.byId.get(id)?.helper?.row });
-
   const onClick = (event: React.MouseEvent) => {
     const id = chatAt(event.target);
     const control = (event.target as Element).closest<HTMLElement>('a, [data-part]');
@@ -87,7 +84,7 @@ export function ChatRows(props: ChatRowsProps) {
     const { part } = control.dataset;
     const isHelper = layout.byId.get(id)?.helper !== undefined;
     if (part === 'helpers') toggle(id);
-    else if (part === 'more') openMenu(id, control);
+    else if (part === 'more') props.onMenu({ id, anchor: control });
     else if (part === 'check') choosing.toggle(id);
     else {
       event.preventDefault();
@@ -105,7 +102,7 @@ export function ChatRows(props: ChatRowsProps) {
     if (id === undefined || renaming === id) return;
     event.preventDefault();
     reach(id);
-    openMenu(id, { left: event.clientX, top: event.clientY });
+    props.onMenu({ id, anchor: { left: event.clientX, top: event.clientY } });
   };
 
   const groups = [...new Set(rows.map(row => row.group))].map(index => {

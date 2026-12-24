@@ -1,3 +1,4 @@
+import isEqual from 'lodash/isEqual';
 import { useState } from 'react';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -54,7 +55,7 @@ export function ListProblems() {
 export function FoundNote({ view }: { view: ListView }) {
   const { t, tp } = useI18n();
   const list = useChatStore(state => state.list);
-  const isKnown = list.loaded && list.query === view.query;
+  const isKnown = list.loaded && isEqual(list.query, view.query);
   const found = isKnown ? tp('chat.list.found', list.total) : t('chat.list.reading');
   const name = { active: '', all: '', archived: t('chat.list.menu.archived'), deleted: t('chat.list.menu.deleted') };
 

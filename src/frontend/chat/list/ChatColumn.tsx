@@ -11,7 +11,7 @@ import { ListQuestions } from './ListQuestions';
 import type { ListView } from './listView';
 import { RowMenu, type RowMenuPlace } from './RowMenu';
 import { useChoosing } from './useChoosing';
-import { usePointerIsHere } from './useHeldEntries';
+import { usePointerIsHere } from './useHeld';
 import { useListActions, type ListPlace } from './useListActions';
 import { useListFocus } from './useListFocus';
 import { useShownChats } from './useShownChats';
@@ -31,9 +31,10 @@ export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
   const [menu, setMenu] = useState<RowMenuPlace>();
   const [renaming, setRenaming] = useState<string>();
   const focus = useListFocus();
-  const isAtWork = useChatStore(({ list: { order } }) => menu?.helper !== undefined
-    || [menu?.id, renaming].some(id => id !== undefined && order.includes(id)));
+  const isAtWork = useChatStore(({ list: { order }, rows }) => [menu?.id, renaming]
+    .some(id => id !== undefined && (order.includes(id) || rows.get(id)?.parentConversationId)));
   const shown = useShownChats(view, pointer.isHere || isAtWork);
+  if (renaming !== undefined && !shown.ids.includes(renaming)) setRenaming(undefined);
   const choosing = useChoosing(shown.ids);
   const { actions, question } = useListActions(place, ids => {
     pointer.letGo();
@@ -41,10 +42,10 @@ export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
   });
   const menuRows = useChatStore(state => {
     if (!menu) return [];
-    if (menu.helper) return [state.rows.get(menu.id) ?? menu.helper];
     const ids = choosing.chosen.has(menu.id) ? [...choosing.chosen] : [menu.id];
     return ids.flatMap(id => state.rows.get(id) ?? []);
   });
+  if (menu && !menuRows.length) setMenu(undefined);
   const start = {
     href: newChat,
     onClick(event: React.MouseEvent) {
@@ -117,7 +118,7 @@ export function ChatColumn({ view, newChat, ...place }: ChatColumnProps) {
         )}
       </Sidebar>
       <div {...focus.handlers}>
-        {menu && menuRows.length > 0 && (
+        {menu && (
           <RowMenu
             place={menu}
             rows={menuRows}

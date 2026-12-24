@@ -144,6 +144,14 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     return page;
   };
 
+  /** The rows of helpers come only from here. The server itself tells the row of the opened chat. */
+  const keepHelpers = (helpers: readonly ChatHelper[]) => {
+    for (const { children, ...row } of helpers) {
+      if (row.id !== openedChat() || !server.row(row.id)) server.setRow(row.id, row);
+      keepHelpers(children);
+    }
+  };
+
   const readOn = async (isEnough: () => boolean) => {
     const key = keyOf(query);
     const isRead = () => lists.get(key)?.loaded && lists.get(key)?.cursor === undefined;
@@ -170,7 +178,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       for (const id of server.rowIds()) {
         if (rows.has(id)) continue;
         if (id === openedChat()) oldRows.add(id);
-        else server.setRow(id, undefined);
+        else if (!server.row(id)?.parentConversationId) server.setRow(id, undefined);
       }
       for (const [id, row] of rows) server.setRow(id, row);
       answers.forEach(keep);
@@ -225,7 +233,7 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     },
     /** Shows the whole list, however long it is. */
     showAll: () => readOn(() => false),
-    /** The helpers of a chat, or nothing when the server said no. */
+    /** The helpers of a chat, or nothing when the server said no. Their rows are in the state then. */
     async helpersOf(chatId: string): Promise<ChatHelper[] | undefined> {
       const say = (key?: string, error?: unknown) =>
         core.setProblem('helpers', chatId, key ? { key, detail: detailOf(error) } : undefined);
@@ -235,6 +243,9 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
           onTrouble: error => say(error ? 'chat.page.listNotLoaded' : undefined, error),
         });
         say();
+        keepHelpers(helpers);
+        onMoved();
+        core.publish();
         return helpers;
       } catch (error) {
         say('chat.page.helpersNotLoaded', error);

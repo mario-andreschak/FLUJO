@@ -99,6 +99,20 @@ describe('the list with the keyboard', () => {
     expect(linkOf('Chat 2')).toHaveFocus();
   });
 
+  it('Delete held down deletes one chat, and Backspace with the Command key deletes too', async () => {
+    await openWithFive();
+    press('Delete');
+    press('Delete', { repeat: true });
+    await pass();
+    press('Delete', { repeat: true });
+    press('Backspace');
+    await pass();
+    expect(shownNames()).toEqual(['Chat 2', 'Chat 3', 'Chat 4', 'Chat 5']);
+    press('Backspace', { metaKey: true });
+    await pass();
+    expect(shownNames()).toEqual(['Chat 3', 'Chat 4', 'Chat 5']);
+  });
+
   it('a key at the end of the list does not take the focus back later', async () => {
     const { server } = await openWithFive();
     press('End');

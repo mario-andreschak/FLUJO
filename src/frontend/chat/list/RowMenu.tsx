@@ -26,8 +26,6 @@ export interface RowMenuPlace {
   /** The chat it was opened at. */
   id: string;
   anchor: Element | { left: number; top: number };
-  /** Set at the chat of a helper. */
-  helper?: ConversationListItem;
 }
 
 export interface RowMenuProps {

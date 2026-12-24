@@ -1,3 +1,4 @@
+import minBy from 'lodash/minBy';
 import type { ChatHelper } from '@/shared/types/chatPage';
 import type { ListEntry, ListGroup } from './listEntries';
 
@@ -17,7 +18,7 @@ export interface PlacedRow {
   group: number;
   twoLines: boolean;
   /** Set for the chat of a helper, which stands under its chat. */
-  helper?: { row: ChatHelper; parent: string; depth: number };
+  helper?: { parent: string; depth: number };
 }
 
 export interface PlacedGroup {
@@ -41,6 +42,11 @@ export interface ListLayout {
 /** The opened chats with their helpers, or without while they are read for the first time. */
 export type OpenHelpers = ReadonlyMap<string, readonly ChatHelper[] | undefined>;
 
+/** While the pointer is over the list, the helpers that stand there stay. What the person opens or closes shows at once. */
+export function heldHelpers(shown: OpenHelpers, next: OpenHelpers): OpenHelpers {
+  return new Map([...next].map(([id, helpers]) => [id, shown.get(id) ?? helpers]));
+}
+
 export function layoutOf(entries: readonly ListEntry[], openHelpers: OpenHelpers, heights: ListHeights): ListLayout {
   const rows: PlacedRow[] = [];
   const groups: PlacedGroup[] = [];
@@ -53,7 +59,7 @@ export function layoutOf(entries: readonly ListEntry[], openHelpers: OpenHelpers
   };
   const placeHelpers = (helpers: readonly ChatHelper[], parent: string, depth: number) => {
     for (const helper of helpers) {
-      place({ id: helper.id, twoLines: false, helper: { row: helper, parent, depth } });
+      place({ id: helper.id, twoLines: false, helper: { parent, depth } });
       placeHelpers(helper.children, helper.id, depth + 1);
     }
   };
@@ -96,12 +102,14 @@ export function rowsBetween(layout: ListLayout, from: number, to: number, always
 }
 
 /**
- * How far the rows a person looks at moved. A single chat that went somewhere else does not count: the middle of all
- * moves is what the eye sees.
+ * How far to scroll so that what a person looks at stands still: as little as keeps one of these rows at its place. A
+ * row with another one before it does not count, because it may have gone somewhere else itself.
  */
 export function shiftOf(before: ListLayout, after: ListLayout, from: number, to: number): number {
-  const moves = rowsBetween(before, from, to)
-    .flatMap(row => after.byId.has(row.id) ? after.byId.get(row.id)!.top - row.top : [])
-    .sort((left, right) => left - right);
-  return moves[Math.floor(moves.length / 2)] ?? 0;
+  const moves = rowsBetween(before, from, to).flatMap(row => {
+    const now = after.byId.get(row.id);
+    const isBehindTheSame = now && before.rows[row.place - 1]?.id === after.rows[now.place - 1]?.id;
+    return isBehindTheSame ? now.top - row.top : [];
+  });
+  return minBy(moves, Math.abs) ?? 0;
 }

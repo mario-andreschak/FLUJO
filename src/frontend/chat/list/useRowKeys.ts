@@ -97,7 +97,7 @@ export function useRowKeys(options: Options) {
       takes(choosing.end);
     } else if (event.key === 'F2' && options.actionsOf([row.id]).has('rename')) {
       takes(() => options.onRename(row.id));
-    } else if (event.key === 'Delete') {
+    } else if (!event.repeat && (event.key === 'Delete' || (event.key === 'Backspace' && event.metaKey))) {
       const ids = choosing.chosen.has(row.id) ? [...choosing.chosen] : [row.id];
       if (options.actionsOf(ids).has('delete')) takes(() => options.onDelete(ids));
     }

@@ -141,9 +141,14 @@ own language.
 
 The parts in `src/frontend/chat/list` place the rows by known heights without
 asking the browser and draw only those near the view. While the pointer rests over
-the list `heldEntries` keeps every chat at its place; what changed shows inside
-the rows. The order follows when the pointer leaves, when the person writes
-somewhere or goes to another window, and when an action was done with a chat.
+the list every chat and every opened helper keeps its place (`heldEntries`,
+`heldHelpers`); what changed shows inside the rows. The order follows when the
+pointer leaves, when the person writes somewhere or goes to another window, and
+when an action was done with a chat.
+
+The rows of helpers are not in the list. They come when a person opens the helpers
+of a chat (`helpersOf`) and stand among the other rows of the state, so that a
+row, its menu and "Stop" know a helper the same way as a chat.
 
 A chat that is being stopped or duplicated says so in its row (`state.doing`,
 taken from the own changes on top of the server's copy). What can be done with

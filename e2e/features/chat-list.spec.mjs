@@ -20,12 +20,15 @@ async function writeChats(dataDir) {
     const file = path.join(folder, `${id}.json`);
     await fs.writeFile(file, JSON.stringify({ conversationId: id, messages: [], ...facts, ...more }));
     const { mtimeMs, size } = await fs.stat(file);
-    if (!more.status) saved[id] = { summary: { id, ...facts }, file: { mtimeMs, size } };
+    if (!more.status) saved[id] = { summary: { id, ...facts, ...more }, file: { mtimeMs, size } };
   };
   await write('waiting', 'Publish the release notes of version 3.52 on every page', now - MINUTE, {
     status: 'awaiting_tool_approval',
     pendingToolCalls: [{ id: 'call-1', type: 'function', function: { name: 'publish_page', arguments: '{}' } }],
   });
+  for (const name of ['Reader', 'Writer', 'Tester']) {
+    await write(`helper-${name}`, name, now - 30 * MINUTE * 61, { parentConversationId: 'chat-60', rootConversationId: 'chat-60' });
+  }
   for (let start = 0; start < CHATS; start += 500) {
     await Promise.all(Array.from({ length: 500 }, (_, index) => {
       const number = start + index;
@@ -142,6 +145,28 @@ test('no chat moves away under the pointer, and it stands where it belongs when 
   }
 });
 
+test('a chat stands still while its helpers open and close, however far down the list is', async ({ page }) => {
+  await open(page);
+  const row = rowOf(page, 'chat-60');
+  await scroller(page).evaluate(async node => {
+    while (!document.querySelector('[data-chat="chat-60"]')) {
+      node.scrollTop += 200;
+      await new Promise(resolve => { requestAnimationFrame(resolve); });
+    }
+    const place = document.querySelector('[data-chat="chat-60"]').getBoundingClientRect().top;
+    node.scrollTop += place - node.getBoundingClientRect().top - 100;
+  });
+  const helpers = row.getByRole('button', { name: /^3 helpers/ });
+  await helpers.hover();
+  const before = await row.boundingBox();
+  await helpers.click();
+  await expect(rowOf(page, 'helper-Reader')).toBeVisible();
+  expect(await row.boundingBox()).toEqual(before);
+  await helpers.click();
+  await expect(rowOf(page, 'helper-Reader')).toHaveCount(0);
+  expect(await row.boundingBox()).toEqual(before);
+});
+
 test('the list of the last visit is in the first picture, before the server answers', async ({ page }) => {
   await open(page);
   await page.goto('about:blank');
@@ -203,7 +228,14 @@ test('a chat is renamed, chosen, deleted and brought back', async ({ page }) => 
 test('the search finds a chat far below, and the arrows open it', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Search chats' }).click();
-  await page.keyboard.type('chat 9876');
+  await page.keyboard.type('chat 987');
+  const found = list(page).getByRole('status');
+  await expect(found).toHaveText('11 chats');
+  await page.keyboard.type('6');
+  await expect(found).toHaveText('1 chat');
+  await page.keyboard.press('Backspace');
+  await expect(found).toHaveText('11 chats');
+  await page.keyboard.type('6');
   await expect(rows(page)).toHaveCount(1);
   await expect(rowOf(page, 'chat-9876')).toBeVisible();
   await rowOf(page, 'chat-9876').getByRole('link').focus();
