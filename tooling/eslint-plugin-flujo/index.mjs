@@ -19,6 +19,7 @@ import noDoubleCast from './rules/no-double-cast.mjs';
 import noEndlessFileCopy from './rules/no-endless-file-copy.mjs';
 import noFixedSleepInTests from './rules/no-fixed-sleep-in-tests.mjs';
 import noFloatingOverContent from './rules/no-floating-over-content.mjs';
+import oneFrameAroundPages from './rules/one-frame-around-pages.mjs';
 import noHandRolledFileRetry from './rules/no-hand-rolled-file-retry.mjs';
 import noLiteralOutputCap from './rules/no-literal-output-cap.mjs';
 import noNodeVm from './rules/no-node-vm.mjs';
@@ -60,6 +61,7 @@ const flujoPlugin = {
     'no-endless-file-copy': noEndlessFileCopy,
     'no-fixed-sleep-in-tests': noFixedSleepInTests,
     'no-floating-over-content': noFloatingOverContent,
+    'one-frame-around-pages': oneFrameAroundPages,
     'no-hand-rolled-file-retry': noHandRolledFileRetry,
     'no-literal-output-cap': noLiteralOutputCap,
     'no-node-vm': noNodeVm,
