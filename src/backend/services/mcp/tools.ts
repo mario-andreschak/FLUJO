@@ -43,10 +43,13 @@ import { getManagedTrustedHost } from './trustedHost';
 import type { ToolCallFolders } from './roots';
 import { toolTimeoutMessage } from './toolTimeout';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
+import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
+import { workerToolPlaces } from './workerToolPlaces';
 import {
   assertExecutionToolDispatch,
   assertExecutionExtensionCurrent,
   executionToolRequestMeta,
+  executionExtensionSignal,
   normalizeExecutionToolArguments,
   validateExecutionToolResult,
   isProtectedExecutionServer,
@@ -169,6 +172,7 @@ export async function callTool(
   const isolated = Boolean(getManagedMcpIsolation(client.transport));
   const trustedHost = Boolean(getManagedTrustedHost(client.transport));
   let modernTaskCall = false;
+  let giveBackPlace: (() => void) | undefined;
 
   try {
     const privateExecution = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
@@ -267,6 +271,9 @@ export async function callTool(
     // the timeout and progress forwarding.
     // This hook sees finalized business arguments. Authority never enters tool maps
     // or transcript payloads, and every actual dispatch receives fresh metadata.
+    if (privateExecution) {
+      giveBackPlace = await workerToolPlaces().take(combineAbortSignals(signal, executionExtensionSignal(executionExtensionContext!)));
+    }
     const privateMeta = privateExecution
       ? await executionToolRequestMeta(executionExtensionContext!, serverName, toolName, normalizedArgs) : undefined;
     const dispatchIdentity = taskDecision.request ? await resolveServerIdentity(serverName) : undefined;
@@ -529,5 +536,7 @@ export async function callTool(
       statusCode,
       ...(protocolError ? { protocolError } : {}),
     };
+  } finally {
+    giveBackPlace?.();
   }
 }

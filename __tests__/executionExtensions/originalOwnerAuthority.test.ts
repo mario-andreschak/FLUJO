@@ -4,6 +4,7 @@ import type { BehaviorRevision, Persona, PersonaActivity, PersonaLease, PersonaW
 import type { FlowExecutionAuthority } from '@/backend/execution/flow/types';
 import type { PersonaFlowDispatchRecord } from '@/backend/services/enduringAgents/personaDispatcher';
 import type { OriginalOwnerBook } from '@/backend/services/originalOwner/types';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { promises as fs } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -20,10 +21,27 @@ let model: Model;
 let workspace = 'workspace';
 let approvalCurrent = true;
 let fenceCurrent = true;
-let inCommit = false;
+/** Callers take turns, as at the real Persona lock and at the lock of the owner's book. */
+function heldInTurn() {
+  const held = new AsyncLocalStorage<{ active: boolean }>();
+  let last = Promise.resolve();
+  return {
+    isHeld: () => held.getStore()?.active === true,
+    async take<T>(task: () => Promise<T>): Promise<T> {
+      const previous = last;
+      let done!: () => void;
+      last = new Promise<void>(resolve => { done = resolve; });
+      await previous;
+      const turn = { active: true };
+      try { return await held.run(turn, task); }
+      finally { turn.active = false; done(); }
+    },
+  };
+}
+const personaFence = heldInTurn();
+const bookLock = heldInTurn();
 let controller: AbortController;
 let roots: WeakSet<object>;
-let inBook = false;
 let nativeSettlement = false;
 let nativeAuthenticationCurrent = true;
 let beforeBookMutation: (() => Promise<void>) | undefined;
@@ -63,18 +81,20 @@ jest.mock('@/backend/services/model', () => ({ modelService: { getModel: async (
 jest.mock('@/backend/services/originalOwner/store', () => ({
   readOriginalOwnerBook: async () => book,
   mutateOriginalOwnerBook: async <T>(task: (value: OriginalOwnerBook) => Promise<T>): Promise<T> => {
-    if (!nativeSettlement) expect(inCommit).toBe(true);
-    expect(inBook).toBe(false);
-    inBook = true; bookWitness('acquired');
-    try {
-      await beforeBookMutation?.();
-      const result = await task(book);
-      bookWitness('store-flushed');
-      return result;
-    } finally { inBook = false; bookWitness('released'); }
+    if (!nativeSettlement) expect(personaFence.isHeld()).toBe(true);
+    expect(bookLock.isHeld()).toBe(false);
+    return bookLock.take(async () => {
+      bookWitness('acquired');
+      try {
+        await beforeBookMutation?.();
+        const result = await task(book);
+        bookWitness('store-flushed');
+        return result;
+      } finally { bookWitness('released'); }
+    });
   },
   flushOriginalOwnerBook: async () => {
-    expect(inCommit).toBe(true); expect(inBook).toBe(true);
+    expect(personaFence.isHeld()).toBe(true); expect(bookLock.isHeld()).toBe(true);
     bookWitness('explicit-flush');
     await atBookFlush?.();
   },
@@ -98,31 +118,33 @@ import {
   type OriginalOwnerCaptureInput,
 } from '@/backend/services/originalOwner/authority';
 import { captureOriginalOwnerAuthority } from '@/backend/services/originalOwner/producer';
-import { createOriginalOwnerNativeParent } from '@/backend/services/originalOwner/nativeParent';
+import { createOriginalOwnerNativeParent, runOriginalOwnerNativeFlow } from '@/backend/services/originalOwner/nativeParent';
 import { createNativeSourceComposition } from '@/backend/execution/extensions/nativeSourceComposition';
 import { registerExecutionExtension, validateExecutionExtensionRun, executionProtectedServerConfig, executionExtensionSignal,
-  executionExtensionSharesPersonaAuthority, prepareExecutionSubflowInput } from '@/backend/execution/extensions';
+  executionExtensionSharesPersonaAuthority, prepareExecutionSubflowInput, type ExecutionExtensionContext } from '@/backend/execution/extensions';
 import { nativeDigest } from '@/backend/execution/flow/handlers/nativeDigest';
 import { subflowExecutionAuthority } from '@/backend/execution/flow/executionAuthority';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { nextTurn } from '../helpers/waitFor';
+import { nextTurn, waitUntil } from '../helpers/waitFor';
+import type { MCPService } from '@/backend/services/mcp';
 
 function genuineRoot(capturedInput = input()): FlowExecutionAuthority {
   const root = Object.freeze({ signal: controller.signal,
     assertCurrent: async () => {
-      if (inCommit) throw new Error('Persona lock was recursively acquired');
+      if (personaFence.isHeld()) throw new Error('Persona lock was recursively acquired');
       controller.signal.throwIfAborted();
       if (!fenceCurrent) throw new Error('Persona lease lost');
     },
     commitWhileCurrent: async <T>(task: () => Promise<T>): Promise<T> => {
-      if (inCommit) throw new Error('Persona lock was recursively acquired');
+      if (personaFence.isHeld()) throw new Error('Persona lock was recursively acquired');
       if (!fenceCurrent) throw new Error('Persona lease lost');
       controller.signal.throwIfAborted();
-      inCommit = true;
-      commitWitness('acquired');
-      try { return await task(); }
-      finally { inCommit = false; commitWitness('released'); }
+      return personaFence.take(async () => {
+        commitWitness('acquired');
+        try { return await task(); }
+        finally { commitWitness('released'); }
+      });
     },
   });
   roots.add(root);
@@ -151,9 +173,9 @@ async function capture() {
 }
 
 beforeEach(() => {
-  workspace = 'workspace'; approvalCurrent = true; fenceCurrent = true; inCommit = false;
+  workspace = 'workspace'; approvalCurrent = true; fenceCurrent = true;
   controller = new AbortController(); roots = new WeakSet(); identities = new WeakMap(); commitWitness.mockClear();
-  inBook = false; beforeBookMutation = undefined; atBookFlush = undefined; bookWitness.mockClear();
+  beforeBookMutation = undefined; atBookFlush = undefined; bookWitness.mockClear();
   nativeSettlement = false; nativeAuthenticationCurrent = true;
   model = { id: 'model', name: 'saved-model', adapter: 'openai', provider: 'openai', ApiKey: '',
     ownerCredentialBinding: { ownerId: 'owner', credentialId: 'account' } } as Model;
@@ -325,6 +347,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
   const profile = { verifiedCliVersion: '0.157.1', verifiedCliSha256: 'a'.repeat(64),
     verifiedCliPath: path.resolve('private-codex'), verifiedModelCatalogPath: path.resolve('private-catalog'),
     verifiedModelCatalogSha256: 'b'.repeat(64) };
+  const sleeping = 'node -e "setTimeout(() => {}, 25000)"';
   let directory: string;
   let parent: ReturnType<typeof createOriginalOwnerNativeParent>;
   let root: FlowExecutionAuthority;
@@ -340,7 +363,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
       nativeAccountScope: 'd'.repeat(64), modelDigest: ownerDigest(accountModelPlan(model)) });
     Object.assign(book.enrollments[0], { workerAuthorizationDigest: bytesDigest(authorization), directory,
       allowedTools: ['worker_read_file','worker_write_file','worker_list_dir','worker_command'],
-      commands: ['node -e "process.stdout.write(\'native-parent-ok\')"'] });
+      commands: ['node -e "process.stdout.write(\'native-parent-ok\')"', sleeping] });
     const childNode = (id: string, type: string) => ({ id, type, position: { x: 0, y: 0 },
       data: { label: id, type, properties: type === 'process' ? { boundModel: model.id } : {} } });
     installedChild = { id: 'native-child', name: 'Installed child',
@@ -353,12 +376,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
       flows: [{ flowId: installedChild.id,contentHash: hashBehaviorFlow(installedChild),flowSnapshot: installedChild }] };
     verifyBehaviorDependencies(runtime.revision.flowSnapshot);
     root = genuineRoot(); await captureOriginalOwnerAuthority(root,input());
-    const probe = http.createServer();
-    await new Promise<void>(resolve => probe.listen(0,'127.0.0.1',resolve));
-    const address = probe.address(); if (!address || typeof address === 'string') throw new Error('missing test port');
-    await new Promise<void>(resolve => probe.close(() => resolve()));
-    parent = createOriginalOwnerNativeParent({ sourceOrigin: 'http://127.0.0.1:4200',
-      toolOrigin: `http://127.0.0.1:${address.port}`, codexProfile: profile });
+    parent = await newParent();
   });
   afterEach(async () => {
     controller.abort();
@@ -367,6 +385,19 @@ describe('production Native Parent using captured dispatcher authority', () => {
     const failures = results.filter(result => result.status === 'rejected');
     if (failures.length) throw new AggregateError(failures.map(value => (value as PromiseRejectedResult).reason));
   });
+  async function newParent() {
+    const probe = http.createServer();
+    await new Promise<void>(resolve => probe.listen(0,'127.0.0.1',resolve));
+    const address = probe.address(); if (!address || typeof address === 'string') throw new Error('missing test port');
+    await new Promise<void>(resolve => probe.close(() => resolve()));
+    return createOriginalOwnerNativeParent({ sourceOrigin: 'http://127.0.0.1:4200',
+      toolOrigin: `http://127.0.0.1:${address.port}`, codexProfile: profile });
+  }
+  function dispatcherInput() {
+    return { source: 'internal' as const, flowId: 'flow', conversationId: 'conversation', runId: 'run',
+      flowDefinition: input().flow, executionAuthority: root,
+      personaAttribution: { personaId: 'persona', activityId: 'activity', behaviorRevisionId: 'revision' } };
+  }
   async function admit() {
     context = await parent.transport.admit(authorization,claim);
     await parent.transport.bindRun(context,'conversation','run');
@@ -441,9 +472,9 @@ describe('production Native Parent using captured dispatcher authority', () => {
   it('holds both real capability fences throughout awaited Source commits and checks revocation', async () => {
     await admit();
     await parent.transport.commit(context,async () => {
-      expect(inCommit).toBe(true); expect(inBook).toBe(true);
+      expect(personaFence.isHeld()).toBe(true); expect(bookLock.isHeld()).toBe(true);
       await nextTurn();
-      expect(inCommit).toBe(true); expect(inBook).toBe(true);
+      expect(personaFence.isHeld()).toBe(true); expect(bookLock.isHeld()).toBe(true);
     });
     approvalCurrent = false;
     await expect(parent.transport.commit(context,async () => { throw new Error('must not run'); })).rejects.toThrow('approval_revoked');
@@ -459,6 +490,33 @@ describe('production Native Parent using captured dispatcher authority', () => {
     expect(await fs.readFile(path.join(directory,'result.txt'),'utf8')).toBe('native-parent-evidence');
     expect((await connected.callTool({ name: 'worker_write_file',arguments: args,_meta: { seagulledNative: issued } })).isError).toBe(true);
     expect(book.steps.filter(step => step.kind === 'tool')).toEqual([expect.objectContaining({ state: 'completed',argsDigest: ownerDigest(args) })]);
+  });
+  it('keeps more than 100 tool calls of one run open and finishes every one', async () => {
+    await admit(); const connected = await connect();
+    const calls = Array.from({ length: 150 }, (_, index) => ({ path: `result-${index}.txt`, content: `evidence ${index}` }));
+    const issue = (some: typeof calls) => Promise.all(some.map(args => parent.transport.issueTool(context,'worker_write_file',args)));
+    const issued = [...await issue(calls.slice(0,100)), ...await issue(calls.slice(100))];
+    expect(book.steps.filter(step => step.kind === 'tool' && step.state === 'issued')).toHaveLength(150);
+    const responses = await Promise.all(calls.map((args, index) => connected.callTool({ name: 'worker_write_file',arguments: args,
+      _meta: { seagulledNative: issued[index] } })));
+    expect(responses.filter(response => response.isError)).toEqual([]);
+    expect(await Promise.all(calls.map(args => fs.readFile(path.join(directory,args.path),'utf8')))).toEqual(calls.map(args => args.content));
+    expect(book.steps.filter(step => step.kind === 'tool' && step.state === 'completed')).toHaveLength(150);
+  });
+  it('sets no number of parents: with six of them the dispatcher still runs through the connected one', async () => {
+    const others: Array<ReturnType<typeof createOriginalOwnerNativeParent>> = [];
+    let composition: ReturnType<typeof createNativeSourceComposition> | undefined, restore: (() => void) | undefined;
+    try {
+      while (others.length < 5) others.push(await newParent());
+      const chosen = others[2];
+      composition = createNativeSourceComposition(chosen); restore = registerExecutionExtension(composition.adapter);
+      const headers = await runOriginalOwnerNativeFlow(dispatcherInput(), async selected => {
+        await validateExecutionExtensionRun(selected);
+        const config = executionProtectedServerConfig('seagulled-worker');
+        return config && 'headers' in config ? config.headers : undefined;
+      });
+      expect(headers).toEqual(chosen.transport.toolConfig.headers);
+    } finally { restore?.(); await composition?.close(); await Promise.all(others.map(other => other.close())); }
   });
   it('spends altered-argument tickets and refuses missing tickets and revoked accounts', async () => {
     await admit(); const connected = await connect();
@@ -504,7 +562,9 @@ describe('production Native Parent using captured dispatcher authority', () => {
       expect(book.steps.find(step => step.kind === 'native')).toMatchObject({ state: 'completed',operation: 'source-terminal-observed' });
     } finally { FlowExecutor.conversationStates.delete('conversation'); restore(); await composition.close(); }
   });
-  it('dispatches a private Worker through MCPService with no public catalog row and a real Parent receipt', async () => {
+  /** One dispatcher run whose Worker tools are reached through MCPService, as every model call reaches them. */
+  async function withWorkerService(task: (service: MCPService, extensionContext: ExecutionExtensionContext,
+    serviceClient: Client) => Promise<void>) {
     const composition = createNativeSourceComposition(parent), restore = registerExecutionExtension(composition.adapter);
     const { MCPService } = await import('@/backend/services/mcp');
     const service = new MCPService();
@@ -512,10 +572,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
     let connected = false;
     let serviceClient: Client | undefined;
     try {
-      const runInput = { source: 'internal' as const, flowId: 'flow', conversationId: 'conversation', runId: 'run',
-        flowDefinition: input().flow, executionAuthority: root,
-        personaAttribution: { personaId: 'persona', activityId: 'activity', behaviorRevisionId: 'revision' } };
-      await parent.withCapturedRun(runInput, async selected => {
+      await parent.withCapturedRun(dispatcherInput(), async selected => {
         const extensionContext = selected.executionExtensionContext;
         if (!extensionContext) throw new Error('Native Source did not install its execution context.');
         FlowExecutor.conversationStates.set('conversation', { conversationId: 'conversation', logicalRunId: 'run',
@@ -537,18 +594,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
         connected = true;
         const reused = await service.connectServer('seagulled-worker', extensionContext);
         expect(reused.success).toBe(true);
-        const listed = await service.listServerTools('seagulled-worker', 'model', extensionContext);
-        expect(listed.error).toBeUndefined();
-        expect(listed.tools.map(tool => tool.name)).toContain('worker_write_file');
-
-        const args = { path: 'mcp-service-private-dispatch.txt', content: 'service-to-parent-evidence' };
-        const result = await service.callTool('seagulled-worker', 'worker_write_file', args, 10_000, undefined,
-          undefined, executionExtensionSignal(extensionContext), 'model', undefined, undefined, extensionContext);
-        expect(result.success).toBe(true);
-        expect(await fs.readFile(path.join(directory, args.path), 'utf8')).toBe(args.content);
-        expect(book.steps.filter(step => step.kind === 'tool')).toEqual([
-          expect.objectContaining({ state: 'completed', tool: 'worker_write_file', argsDigest: ownerDigest(args) }),
-        ]);
+        await task(service, extensionContext, serviceClient);
       });
       expect(publicCatalog).toHaveBeenCalled();
     } finally {
@@ -561,7 +607,64 @@ describe('production Native Parent using captured dispatcher authority', () => {
       restore();
       await composition.close();
     }
+  }
+  it('dispatches a private Worker through MCPService with no public catalog row and a real Parent receipt', async () => {
+    await withWorkerService(async (service, extensionContext) => {
+      const listed = await service.listServerTools('seagulled-worker', 'model', extensionContext);
+      expect(listed.error).toBeUndefined();
+      expect(listed.tools.map(tool => tool.name)).toContain('worker_write_file');
+
+      const args = { path: 'mcp-service-private-dispatch.txt', content: 'service-to-parent-evidence' };
+      const result = await service.callTool('seagulled-worker', 'worker_write_file', args, 10_000, undefined,
+        undefined, executionExtensionSignal(extensionContext), 'model', undefined, undefined, extensionContext);
+      expect(result.success).toBe(true);
+      expect(await fs.readFile(path.join(directory, args.path), 'utf8')).toBe(args.content);
+      expect(book.steps.filter(step => step.kind === 'tool')).toEqual([
+        expect.objectContaining({ state: 'completed', tool: 'worker_write_file', argsDigest: ownerDigest(args) }),
+      ]);
+    });
   });
+  it('lets more than 100 commands of one run take turns by the size of the machine, and refuses none', async () => {
+    const processors = jest.spyOn(os, 'availableParallelism').mockReturnValue(6);
+    try {
+      await withWorkerService(async (service, extensionContext, serviceClient) => {
+        let working = 0, most = 0;
+        const send = serviceClient.callTool.bind(serviceClient);
+        serviceClient.callTool = async (...call: Parameters<typeof send>) => {
+          most = Math.max(most, ++working);
+          try { return await send(...call); } finally { working--; }
+        };
+        const results = await Promise.all(Array.from({ length: 120 }, () => service.callTool('seagulled-worker', 'worker_command',
+          { command: book.enrollments[0].commands[0] }, 300, undefined, undefined, executionExtensionSignal(extensionContext),
+          'model', undefined, undefined, extensionContext)));
+        expect(results.filter(result => !result.success)).toEqual([]);
+        expect(most).toBe(6);
+        expect(book.steps.filter(step => step.kind === 'tool' && step.state === 'completed')).toHaveLength(120);
+      });
+    } finally { processors.mockRestore(); }
+  }, 120_000);
+  it('ends every waiting tool call with the run, and the next run starts at once', async () => {
+    const command = (service: MCPService, extensionContext: ExecutionExtensionContext, text: string) => service.callTool(
+      'seagulled-worker', 'worker_command', { command: text }, 300, undefined, undefined, undefined, 'model', undefined,
+      undefined, extensionContext);
+    let stopped: Array<{ success: boolean }> = [];
+    await expect(withWorkerService(async (service, extensionContext) => {
+      const calls = Array.from({ length: 120 }, () => command(service, extensionContext, sleeping));
+      await waitUntil(() => book.steps.some(step => step.kind === 'tool' && step.state === 'sending'));
+      controller.abort(new Error('the owner stopped this run'));
+      stopped = await Promise.all(calls);
+    })).rejects.toThrow();
+    expect(stopped.map(result => result.success)).toEqual(Array(120).fill(false));
+    expect(book.steps.filter(step => step.kind === 'tool' && ['issued', 'sending'].includes(step.state))).toEqual([]);
+
+    controller = new AbortController(); book.steps = []; book.runs = [];
+    root = genuineRoot(); await captureOriginalOwnerAuthority(root, input());
+    parent = await newParent();
+    await withWorkerService(async (service, extensionContext) => {
+      const result = await command(service, extensionContext, book.enrollments[0].commands[0]);
+      expect(result.success).toBe(true);
+    });
+  }, 60_000);
 });
 
 it('does not let a genuine root claim a different saved task, run, flow or lease', async () => {
@@ -638,7 +741,7 @@ it('keeps bounded callbacks under the real Persona commit without recursively ac
   const { authority } = await capture();
   commitWitness.mockClear();
   await expect(authority.commitWhileCurrent(async binding => {
-    expect(inCommit).toBe(true);
+    expect(personaFence.isHeld()).toBe(true);
     expect(binding).toBe(authority.binding);
     return 42;
   })).resolves.toBe(42);

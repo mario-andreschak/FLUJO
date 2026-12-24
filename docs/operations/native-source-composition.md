@@ -28,8 +28,15 @@ decisions per import.
 
 Source retires a known Parent observer even when revocation arrives between
 admission and observer setup. This prevents cancelled admissions from retaining
-observers and exhausting the client admission limit. A failed observer close
-remains an independent error alongside the original revocation.
+observers. A failed observer close remains an independent error alongside the
+original revocation.
+
+No number of open tool calls, runs or Parents is refused. Worker tool calls take
+turns: as many run at once as the computer has processors, at least four, all
+runs together. A call waits for its turn before its Parent ticket is issued and
+before its time limit starts, and gives its place back when it ends in any way.
+The end of a run also ends the waits of its calls. When several Parents exist,
+the dispatcher uses the one whose Source is the active execution adapter.
 
 At build time set `FLUJO_NATIVE_PARENT_MODULE` to the absolute existing trusted
 producer module. The server build selects `configuredNativeSource.ts`, aliases

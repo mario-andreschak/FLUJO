@@ -2,8 +2,10 @@ import os from 'node:os';
 import path from 'node:path';
 import * as nodeModule from 'node:module';
 import { Worker } from 'node:worker_threads';
+import { combineAbortSignals } from '../combineAbortSignals';
 import { SANDBOX_WORKER_SOURCE } from './sandboxWorkerSource';
 import type { ScriptBinding } from './codeModeTool';
+import { WorkPlaces } from '@/utils/workPlaces';
 
 /**
  * Runs one code-mode program in a QuickJS sandbox on a worker thread (#1448).
@@ -94,59 +96,7 @@ export interface ScriptRunOutcome {
   durationMs: number;
 }
 
-interface Waiter {
-  grant: () => void;
-}
-
-/** Program slots. A slot is always given back in `finally`, so a failure never keeps one. */
-class ScriptSlots {
-  private used = 0;
-  private readonly waiters: Waiter[] = [];
-
-  constructor(private readonly capacity: () => number) {}
-
-  async acquire(waitMs: number, signal?: AbortSignal): Promise<() => void> {
-    if (this.used < this.capacity()) return this.take();
-    return new Promise<() => void>((resolve, reject) => {
-      const waiter: Waiter = {
-        grant: () => {
-          cleanup();
-          resolve(this.take());
-        },
-      };
-      const cleanup = () => {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', onAbort);
-        const index = this.waiters.indexOf(waiter);
-        if (index >= 0) this.waiters.splice(index, 1);
-      };
-      const onAbort = () => {
-        cleanup();
-        reject(new Error('The run stopped before the program started.'));
-      };
-      const timer = Number.isFinite(waitMs) ? setTimeout(() => {
-        cleanup();
-        reject(new Error(`FLUJO is running ${this.capacity()} programs already and none finished within ${Math.round(waitMs / 1000)} seconds. Try again shortly.`));
-      }, waitMs) : undefined;
-      timer?.unref?.();
-      signal?.addEventListener('abort', onAbort, { once: true });
-      this.waiters.push(waiter);
-    });
-  }
-
-  private take(): () => void {
-    this.used++;
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      this.used--;
-      this.waiters[0]?.grant();
-    };
-  }
-}
-
-const slots = new ScriptSlots(() => scriptSlotCount());
+const slots = new WorkPlaces(() => scriptSlotCount());
 
 /**
  * Workflow scripts (#1706) mostly wait for their helpers, so they have their
@@ -157,7 +107,7 @@ const slots = new ScriptSlots(() => scriptSlotCount());
 export function workflowSlotCount(totalMemory = os.totalmem()): number {
   return Math.max(4, Math.floor(totalMemory / (512 * MB)));
 }
-const workflowSlots = new ScriptSlots(() => workflowSlotCount());
+const workflowSlots = new WorkPlaces(() => workflowSlotCount());
 
 interface SandboxModulePaths {
   corePath: string;
@@ -202,15 +152,16 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
   const failed = (error: string): ScriptRunOutcome => ({
     ok: false, error, logs: '', logsTrimmed: false, calls, durationMs: Date.now() - started,
   });
-  if (input.signal?.aborted) return failed('The run stopped before the program started.');
 
   let release: () => void;
   try {
     release = input.slotPool === 'workflow'
-      ? await workflowSlots.acquire(Number.POSITIVE_INFINITY, input.signal)
-      : await slots.acquire(SCRIPT_SLOT_WAIT_MS, input.signal);
-  } catch (error) {
-    return failed(error instanceof Error ? error.message : String(error));
+      ? await workflowSlots.take(input.signal)
+      : await slots.take(combineAbortSignals(input.signal, AbortSignal.timeout(SCRIPT_SLOT_WAIT_MS)));
+  } catch {
+    return failed(input.signal?.aborted
+      ? 'The run stopped before the program started.'
+      : `FLUJO is running ${scriptSlotCount()} programs already and none finished within ${Math.round(SCRIPT_SLOT_WAIT_MS / 1000)} seconds. Try again shortly.`);
   }
 
   let paths: SandboxModulePaths;
