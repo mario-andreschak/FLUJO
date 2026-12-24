@@ -21,6 +21,55 @@ const tester = new RuleTester({
 });
 const { rules } = plugin;
 
+tester.run('chat-folder-imports', rules['chat-folder-imports'], {
+  valid: [
+    { code: "import { useChatStore } from '../store';", filename: '/repo/src/frontend/chat/talk/Message.tsx' },
+    { code: "import type { ChatPageApi } from '../api';", filename: '/repo/src/frontend/chat/box/send.ts' },
+    { code: "import { createChatPageApi } from './client';", filename: '/repo/src/frontend/chat/api/index.ts' },
+    { code: "import { createChatPageApi } from '../api';", filename: '/repo/src/frontend/chat/store/index.ts' },
+    { code: "export type { ChatPageApi } from '@/frontend/chat/api';", filename: '/repo/src/frontend/chat/talk/types.ts' },
+    { code: "import Composer from './box/Composer';", filename: '/repo/src/frontend/chat/ChatPage.tsx' },
+    { code: "import Message from './Message';", filename: '/repo/src/frontend/chat/talk/Turn.tsx' },
+  ],
+  invalid: [
+    {
+      code: "import Composer from '../box/Composer';",
+      filename: '/repo/src/frontend/chat/talk/Turn.tsx',
+      errors: [{ messageId: 'siblingFeature' }],
+    },
+    {
+      code: "export { default } from '../box/Composer';",
+      filename: '/repo/src/frontend/chat/talk/Composer.ts',
+      errors: [{ messageId: 'siblingFeature' }],
+    },
+    {
+      code: "export * from '@/frontend/chat/talk';",
+      filename: '/repo/src/frontend/chat/details/index.ts',
+      errors: [{ messageId: 'siblingFeature' }],
+    },
+    {
+      code: "const Sheet = lazy(() => import('../setup/Sheet'));",
+      filename: '/repo/src/frontend/chat/box/Choosers.tsx',
+      errors: [{ messageId: 'siblingFeature' }],
+    },
+    {
+      code: "import Card from '../a-folder-made-later/Card';",
+      filename: 'C:\\repo\\src\\frontend\\chat\\talk\\Turn.tsx',
+      errors: [{ messageId: 'siblingFeature' }],
+    },
+    {
+      code: "import { createChatPageApi } from '../api';",
+      filename: '/repo/src/frontend/chat/details/Panel.tsx',
+      errors: [{ messageId: 'apiTypesOnly' }],
+    },
+    {
+      code: "import { createChatStore } from '../store';",
+      filename: '/repo/src/frontend/chat/api/client.ts',
+      errors: [{ messageId: 'apiOwnsServerOnly' }],
+    },
+  ],
+});
+
 tester.run('no-workaround-comment', rules['no-workaround-comment'], {
   valid: [
     '// Keep the newest event first so the list reads top-down.',
