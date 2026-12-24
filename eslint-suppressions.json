@@ -499,11 +499,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/Flow/FlowDashboard/FlowDeleteDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Flow/FlowDashboard/QuickChangeModelsDialog.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -919,11 +914,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/Packages/PackageUninstallDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Packages/PackageWizard.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -1266,11 +1256,6 @@
       "count": 2
     }
   },
-  "src/frontend/components/mcp/MCPServerManager/McpServerDeleteDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/mcp/MCPServerManager/Modals/ServerModal/components/InstallOptionPicker.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -1458,11 +1443,6 @@
       "count": 1
     }
   },
-  "src/frontend/components/shared/ConfirmDeleteDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/shared/CopyToTeamButton.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -1522,11 +1502,6 @@
       "count": 1
     },
     "flujo/ui-text-from-catalogs": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/shared/UseChoiceRow.tsx": {
-    "flujo/no-cut-text-without-full-text": {
       "count": 1
     }
   },

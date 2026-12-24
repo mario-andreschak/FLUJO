@@ -1,4 +1,5 @@
 import { mcpService } from '@/backend/services/mcp';
+import { removeMcpbServerFiles } from '@/backend/services/mcp/mcpb/files';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { flowService } from '@/backend/services/flow';
 import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
@@ -340,4 +341,11 @@ export async function deleteMcpServerAndMoveUses(
     automations: summary.automations.length,
   });
   return { ...outcome, summary };
+}
+
+/** The trash let go of an app: the unpacked files of its MCP bundle go too (#1230), unless another app uses them. */
+export async function forgetDeletedMcpServer(deleted: MCPServerConfig): Promise<void> {
+  const configs = await mcpService.loadServerConfigs();
+  if (!Array.isArray(configs)) throw new Error(configs.error);
+  if (!configs.some((config) => config.rootPath === deleted.rootPath)) await removeMcpbServerFiles(deleted);
 }
