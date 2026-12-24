@@ -9,6 +9,7 @@ import { isEncryptionLocked } from '@/utils/encryption/secure';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { workspaceMutationStatus } from '@/backend/services/workspace/workspaceMutationGate';
+import { interruptedTasks, isTaskInterrupted } from '@/backend/services/originalOwner/interrupted';
 import { PersonaDomainConflictError } from './domainMutation';
 import { stableEnduringAgentId } from './ids';
 import { appendPersonaRuntimeEvent } from './runtimeEvents';
@@ -180,7 +181,7 @@ interface RoundLimits { round: number; maxRounds?: number; today: number; perDay
  * failed approaches, task list and the owner, repeat and human-input lines stay
  * word for word.
  */
-function roundPrompt(root: PersonaWorkItem, task: PersonaWorkItem, records: PersonaWorkItem[], limits: RoundLimits, light = false): string {
+function roundPrompt(root: PersonaWorkItem, task: PersonaWorkItem, listed: PersonaWorkItem[], interrupted: ReadonlySet<string>, limits: RoundLimits, light = false): string {
   return [
     light ? '' : 'Advance this ongoing Persona goal autonomously. Perform concrete useful work, verify results, and preserve the next step.',
     light
@@ -203,11 +204,12 @@ function roundPrompt(root: PersonaWorkItem, task: PersonaWorkItem, records: Pers
     ...(root.goal!.recoveryNotes?.length ? ['Previous failed approaches (inspect the evidence and choose alternatives):', ...root.goal!.recoveryNotes.slice(-5)] : []),
     `Next step: ${(task.nextAction ?? root.nextAction ?? 'Inspect existing work, then choose and execute the next useful action.').slice(0, 2_000)}`,
     'Existing goal tasks (reuse these IDs; do not duplicate existing commitments):',
-    ...records.filter((item) => item.parentGoalId === root.id).slice(0, 40).map((item) => (
-      `- ${item.id} [${item.status}${item.goalControlState ? `; owner ${item.goalControlState}` : ''}${item.deferredUntil ? `; retry after ${new Date(item.deferredUntil).toISOString()}` : ''}] ${item.title}; next: ${item.nextAction?.slice(0, 500) ?? ''}`
+    ...listed.map((item) => (
+      `- ${item.id} [${item.status}${interrupted.has(item.id) ? '; interrupted, its owner decides how it goes on' : ''}${item.goalControlState ? `; owner ${item.goalControlState}` : ''}${item.deferredUntil ? `; retry after ${new Date(item.deferredUntil).toISOString()}` : ''}] ${item.title}; next: ${item.nextAction?.slice(0, 500) ?? ''}`
     )),
     'When available, use work_item_list to inspect the complete backlog and any shortened task details. New tasks you create inherit this goal and will run automatically after this Activity.',
     'Respect owner-paused and owner-stopped Tasks. Do not reopen them or create replacement Tasks to bypass that choice; continue independent work instead.',
+    interrupted.size > 0 ? 'What an interrupted Task had already done is not certain. Do not do its work here and do not reopen or replace it.' : '',
     'Resolve ordinary blockers yourself and try alternatives. Ask for human input only when required information, authorization, or an external decision is genuinely unavailable; keep independent work moving.',
     'Before repeating an interrupted or failed operation, inspect persisted artifacts and external state to avoid duplicate side effects.',
   ].filter(Boolean).join('\n').slice(0, 100_000);
@@ -405,8 +407,16 @@ async function reserveRound(personaId: string): Promise<PersonaWorkItem | null> 
       }
       const children = records.filter((item) => item.parentGoalId === root.id && ready(item, records))
         .sort((a, b) => PRIORITY[a.priority] - PRIORITY[b.priority] || a.createdAt - b.createdAt);
-      const task = children[0] ?? root;
-      if (task === root && !ready(root, records)) continue;
+      let task: PersonaWorkItem | undefined;
+      for (const candidate of [...children, ...(ready(root, records) ? [root] : [])]) {
+        if (!await isTaskInterrupted(personaId, candidate.id)) { task = candidate; break; }
+        await lock.assertOwned();
+        await savePersonaWorkItem({ ...candidate, status: 'blocked', updatedAt: Math.max(now, candidate.updatedAt + 1),
+          ...(candidate === root ? { goal: { ...goal, state: 'needs_input' as const, nextRunAt: undefined } } : {}) });
+      }
+      if (!task) continue;
+      const listed = records.filter((item) => item.parentGoalId === root.id).slice(0, 40);
+      const interrupted = await interruptedTasks(personaId, listed.filter((item) => !TERMINAL_TASKS.has(item.status)).map((item) => item.id));
       const round = goal.rounds + 1;
       const attemptKey = stableEnduringAgentId('goalround', { workspaceId: getCurrentWorkspace(), personaId, goalId: root.id, round });
       const roundCause = goal.pendingRoundCause ?? 'autonomous';
@@ -420,7 +430,7 @@ async function reserveRound(personaId: string): Promise<PersonaWorkItem | null> 
           pendingTaskId: task.id,
           pendingAttemptKey: attemptKey,
           pendingDispatchId: personaFlowDispatchId(personaId, attemptKey),
-          pendingPrompt: roundPrompt(root, task, records,
+          pendingPrompt: roundPrompt(root, task, listed, interrupted,
             { round, maxRounds: goal.maxRounds, today: goal.roundsInWindow + 1, perDay: goal.maxRoundsPerDay },
             await personaGuidanceIsLight(personaId)),
           pendingPriority: task.priority,

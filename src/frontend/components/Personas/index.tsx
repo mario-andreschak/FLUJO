@@ -57,6 +57,7 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import PersonaCreationWizard from './PersonaCreationWizard';
 import PersonaGoalDialog from './PersonaGoalDialog';
 import PersonaGoalCard from './PersonaGoalCard';
+import InterruptedWork from './InterruptedWork';
 import PersonaAppToolsDialog from './PersonaAppToolsDialog';
 import PersonaDetailShell from './PersonaDetailShell';
 import PersonaFlowsArea from './PersonaFlowsArea';
@@ -604,7 +605,9 @@ function NowArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boolea
         </Stack>
       </Paper>
       {detail.workItems.filter((item) => item.goal && item.goal.state !== 'completed' && item.goal.state !== 'stopped').map((item) => (
-        <PersonaGoalCard key={item.id} item={item} busy={busy} mutate={mutate}>
+        <PersonaGoalCard key={item.id} item={item} busy={busy} mutate={mutate}
+          interrupted={detail.presentation.tasks.filter((task) => task.interrupted && (task.id === item.id
+            || detail.workItems.find((candidate) => candidate.id === task.id)?.parentGoalId === item.id))}>
           {detail.presentation.tasks.find((task) => task.id === item.id) && <TaskRecordLinks task={detail.presentation.tasks.find((task) => task.id === item.id)!} />}
         </PersonaGoalCard>
       ))}
@@ -987,8 +990,8 @@ function WorkArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boole
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(2, minmax(0, 1fr))' }, gap: 1.5 }}>
             {tasks.map((task) => {
               const item = detail.workItems.find((candidate) => candidate.id === task.id);
-              if (item?.goal) return <PersonaGoalCard key={item.id} item={item} busy={busy} mutate={mutate}><TaskRecordLinks task={task} /></PersonaGoalCard>;
-              const assignable = task.state === 'ready' || task.state === 'overdue';
+              if (item?.goal) return <PersonaGoalCard key={item.id} item={item} interrupted={task.interrupted ? [task] : []} busy={busy} mutate={mutate}><TaskRecordLinks task={task} /></PersonaGoalCard>;
+              const assignable = !task.interrupted && (task.state === 'ready' || task.state === 'overdue');
               const active = task.state === 'waiting' || task.state === 'in_progress';
               const samePriorityWaiting = tasks.filter((candidate) => (
                 candidate.state === 'waiting' && candidate.priority === task.priority
@@ -1015,6 +1018,7 @@ function WorkArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boole
                     {task.nextAction && <Typography variant="body2" sx={{ mt: 1.5 }}><strong>{t('personas.tasks.nextAction')}:</strong> {task.nextAction}</Typography>}
                     <TaskRecordLinks task={task} />
                     {task.deadline && <Typography variant="caption" color={task.state === 'overdue' ? 'error.main' : 'text.secondary'}>{t('personas.tasks.deadline', { date: formatDate(task.deadline, { dateStyle: 'medium' }) })}</Typography>}
+                    {task.interrupted && <Box sx={{ mt: 1.5 }}><InterruptedWork personaId={detail.persona.id} taskId={task.id} busy={busy} mutate={mutate} /></Box>}
                     {task.blockerTitles.length > 0 && <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: "wrap",  mt: 1 }}>{task.blockerTitles.map((title) => <Chip key={title} size="small" color="warning" label={title} />)}</Stack>}
                   </CardContent>
                   <CardActions sx={{ flexWrap: 'wrap' }}>
@@ -1066,7 +1070,7 @@ function WorkArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boole
                         {t('personas.tasks.moveLater')}
                       </Button>
                     )}
-                    {task.state === 'blocked' && task.blockerTitles.length === 0 && item && (
+                    {task.state === 'blocked' && !task.interrupted && task.blockerTitles.length === 0 && item && (
                       <Button
                         disabled={busy}
                         startIcon={<ActionIcon.Retry />}

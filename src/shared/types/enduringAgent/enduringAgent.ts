@@ -1027,6 +1027,8 @@ export interface PersonaTaskSummary {
   nextAction?: string;
   deadline?: number;
   blockerTitles: string[];
+  /** Its last run was stopped or lost, and it waits for a person to say how it goes on. */
+  interrupted?: true;
   completedAt?: number;
   /** Bounded, user-facing result from the Task's latest Activity. */
   resultSummary?: string;

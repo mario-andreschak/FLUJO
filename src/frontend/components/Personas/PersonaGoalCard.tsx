@@ -7,11 +7,13 @@ import { useState, type ReactNode } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useReachedAt } from '@/frontend/hooks/timing';
 import { personasService } from '@/frontend/services/personas';
-import type { PersonaWorkItem } from '@/shared/types/enduringAgent';
+import type { PersonaTaskSummary, PersonaWorkItem } from '@/shared/types/enduringAgent';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import InterruptedWork from './InterruptedWork';
 
-export default function PersonaGoalCard({ item, busy, mutate, children }: {
+export default function PersonaGoalCard({ item, interrupted = [], busy, mutate, children }: {
   item: PersonaWorkItem;
+  interrupted?: readonly PersonaTaskSummary[];
   busy: boolean;
   mutate: (action: () => Promise<unknown>, success?: string) => Promise<boolean>;
   children?: ReactNode;
@@ -40,6 +42,7 @@ export default function PersonaGoalCard({ item, busy, mutate, children }: {
     }
   }
   if (!goal) return null;
+  const goalInterrupted = interrupted.some(({ id }) => id === item.id);
   const terminal = goal.state === 'completed' || goal.state === 'stopped';
   const currentSession = Boolean(goal.pendingTaskId) && (goal.nextRunAt === undefined || nextRunReached);
   const criteriaValid = criteria.trim().length > 0;
@@ -67,19 +70,20 @@ export default function PersonaGoalCard({ item, busy, mutate, children }: {
         {goal.state === 'active' && <Typography variant="subtitle2">{t('personas.goal.workingAroundDependency')}</Typography>}
         {goal.interventionReason}
       </Alert>}
+      {!terminal && interrupted.map(({ id, title }) => <InterruptedWork key={id} personaId={item.personaId} taskId={id} title={id === item.id ? undefined : title} busy={busy} mutate={mutate} />)}
       <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }} useFlexGap>
         {goal.completionPolicy === 'until_stopped' && <Chip size="small" variant="outlined" label={t('personas.goal.untilStopped')} />}
         <Chip size="small" label={t('personas.goal.rounds', { count: goal.rounds })} />
         <Typography variant="body2" color="text.secondary">{t('personas.goal.dailyUsage', { count: goal.roundsInWindow, limit: goal.maxRoundsPerDay })}</Typography>
         {goal.recoveryCount !== undefined && goal.recoveryCount > 0 && <Chip size="small" variant="outlined" label={t('personas.goal.recoveries', { count: goal.recoveryCount })} />}
-        {goal.state === 'active' && (currentSession
+        {goal.state === 'active' && !goalInterrupted && (currentSession
           ? <Typography variant="body2">{t('personas.goal.currentSession')}</Typography>
           : goal.nextRunAt !== undefined && <Typography variant="body2">{t(goal.pendingTaskId ? 'personas.goal.nextAttempt' : 'personas.goal.nextWake', { date: formatDate(goal.nextRunAt, { dateStyle: 'medium', timeStyle: 'short' }) })}</Typography>)}
         {goal.lastProgressAt !== undefined && <Typography variant="body2" color="text.secondary">{t('personas.goal.lastProgress', { date: formatDate(goal.lastProgressAt, { dateStyle: 'medium', timeStyle: 'short' }) })}</Typography>}
       </Stack>
       <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }} useFlexGap>
         {goal.state === 'active' && <Button disabled={busy} startIcon={<PauseCircleOutlineRounded />} onClick={() => void mutate(() => personasService.controlWorkItem(item.personaId, item.id, 'pause'), t('personas.tasks.paused'))}>{t('personas.tasks.pause')}</Button>}
-        {(goal.state === 'paused' || goal.state === 'needs_input') && <Button disabled={busy || dirty} startIcon={<ActionIcon.Resume />} onClick={() => void mutate(() => personasService.controlWorkItem(item.personaId, item.id, 'retry'), t('personas.tasks.restarted'))}>{t('personas.goal.continue')}</Button>}
+        {(goal.state === 'paused' || goal.state === 'needs_input') && !goalInterrupted && <Button disabled={busy || dirty} startIcon={<ActionIcon.Resume />} onClick={() => void mutate(() => personasService.controlWorkItem(item.personaId, item.id, 'retry'), t('personas.tasks.restarted'))}>{t('personas.goal.continue')}</Button>}
         {!terminal && <Button color="error" disabled={busy} startIcon={<ActionIcon.Stop />} onClick={() => void mutate(() => personasService.controlWorkItem(item.personaId, item.id, 'stop'), t('personas.tasks.stopped'))}>{t('personas.tasks.stop')}</Button>}
       </Stack>
       {children}
