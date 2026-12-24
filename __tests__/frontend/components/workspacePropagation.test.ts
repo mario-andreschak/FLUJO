@@ -14,7 +14,7 @@ import {
 import {
   workspaceAwareEndpointPath,
   workspaceHeaderForReference,
-} from '@/frontend/components/Docs/apiReference';
+} from '@/frontend/components/Docs/apiEndpoints';
 import {
   FLOW_CLIPBOARD_STORAGE_KEY,
   flowClipboardStorageKey,

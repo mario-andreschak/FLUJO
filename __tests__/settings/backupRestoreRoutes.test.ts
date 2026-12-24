@@ -76,6 +76,9 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
 
 import { POST as backupPost } from '@/app/api/backup/route';
 import { POST as restorePost } from '@/app/api/restore/route';
+import { registerCancellableRun } from '@/backend/execution/flow/cancellationCoordinator';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import type { SharedState } from '@/backend/execution/flow/types';
 import { invalidSyntheticStateArchives } from '../../scripts/maintainer-synthetic-state.mjs';
 const mayStartHostProgramMock = jest.fn();
 jest.mock('@/backend/services/accounts/hostAccess', () => ({
@@ -735,6 +738,39 @@ describe('backup → restore round-trip', () => {
     expect((await callRestore(await zip.generateAsync({ type: 'arraybuffer' }), ['chatHistory'])).status).toBe(200);
     expect(conversationFiles.get('live')).toEqual(live);
     expect(conversationFiles.size).toBe(before);
+  });
+
+  const zipWithChat = async (chat: { conversationId: string; title: string; messages: [] }) => {
+    const zip = new JSZip();
+    zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['chatHistory'] }));
+    zip.file(`storage/conversations/${chat.conversationId}.json`, JSON.stringify(chat));
+    return zip.generateAsync({ type: 'arraybuffer' });
+  };
+
+  it('replaces a chat that is open in memory too, so nobody sees or saves its newer text again', async () => {
+    getConversationStates().set('open-chat', { conversationId: 'open-chat', title: 'Renamed after the backup', messages: [] } as unknown as SharedState);
+
+    expect((await callRestore(await zipWithChat({ conversationId: 'open-chat', title: 'As it was', messages: [] }), ['chatHistory'])).status).toBe(200);
+    expect(getConversationStates().has('open-chat')).toBe(false);
+    expect(conversationFiles.get('open-chat')).toMatchObject({ title: 'As it was' });
+  });
+
+  it('restores a chat beside one that is being answered', async () => {
+    const working = { conversationId: 'working-chat', title: 'Working', messages: [], status: 'running' };
+    conversationFiles.set('working-chat', working);
+    getConversationStates().set('working-chat', working as unknown as SharedState);
+    const run = await registerCancellableRun({ conversationId: 'working-chat' });
+    try {
+      const before = new Set(conversationFiles.keys());
+      expect((await callRestore(await zipWithChat({ conversationId: 'working-chat', title: 'As it was', messages: [] }), ['chatHistory'])).status).toBe(200);
+      expect(getConversationStates().get('working-chat')).toBe(working);
+      expect(conversationFiles.get('working-chat')).toBe(working);
+      const added = [...conversationFiles.entries()].filter(([id]) => !before.has(id));
+      expect(added).toEqual([[expect.any(String), expect.objectContaining({ title: 'As it was' })]]);
+    } finally {
+      run.release();
+      getConversationStates().delete('working-chat');
+    }
   });
 
   it('restores a chat beside a Persona conversation that has the same id', async () => {

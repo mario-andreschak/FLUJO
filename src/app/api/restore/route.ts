@@ -10,6 +10,7 @@ import {
 } from '@/utils/storage/backend';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { loadConversationFileMetadata, restoreConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
 import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';
@@ -251,7 +252,8 @@ async function POST_handler(request: NextRequest) {
       for (const plan of conversationRestorePlan) {
         // Failure to inspect the destination is an authority failure, not a
         // malformed archive entry that may be skipped before other writes.
-        if (!await belongsToPersona(plan.conversationId)) continue;
+        // A chat that is being answered keeps going; the restored one is added beside it.
+        if (!hasRegisteredRun(plan.conversationId) && !await belongsToPersona(plan.conversationId)) continue;
         const newId = uuidv4();
         newIds.set(plan.conversationId, newId);
         plan.conversationId = newId;

@@ -3,7 +3,7 @@ import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 import { NextRequest } from 'next/server';
-import { API_GROUPS } from '@/frontend/components/Docs/apiReference';
+import { API_GROUPS } from '@/frontend/components/Docs/apiEndpoints';
 import { synthesizeQuickChatFlow, type QuickChatSelection } from '@/utils/shared/quickChat';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: jest.fn(async () => undefined) }));
