@@ -384,7 +384,7 @@ export async function buildWireContext(
       ...(result.rolled ? { measurement: {
         engine: 'flujo' as const,
         reused: false,
-        latencyMs: Date.now() - startedAt + (result.adopted?.cost.latencyMs ?? 0),
+        latencyMs: cost.latencyMs,
         summarizerCalls: cost.calls,
         ...(cost.usage ? { usage: cost.usage } : {}),
         estimatedTokensBefore: tokensOf(source),
