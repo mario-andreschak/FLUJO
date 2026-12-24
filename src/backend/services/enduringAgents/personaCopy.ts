@@ -135,7 +135,7 @@ export async function readPersonaCopy(personaId: string): Promise<PersonaCopy> {
 export async function readPersonaMemories(personaId: string, size: number): Promise<PersonaMemoryCopy[]> {
   const [persona, all] = await Promise.all([getPersona(personaId), listMemoryItems(personaId)]);
   const live = new Map(all.filter(({ status }) => status === 'active' || status === 'candidate').map(memory => [memory.id, memory]));
-  const core = (persona?.composition?.memoryRefs ?? persona?.coreMemoryItemIds ?? []).filter(id => live.has(id));
+  const core = (persona?.coreMemoryItemIds ?? persona?.composition?.memoryRefs ?? []).filter(id => live.has(id));
   const links = linksBetween(live);
   const sent = new Set<string>();
   const memories = [...new Set([...core, ...live.keys()])].map(id => {
@@ -290,7 +290,7 @@ export async function storePersonaCopy(sentId: string, sent: PersonaCopy, memory
     const memories = await Promise.all((memory?.core ?? []).map(id => getMemoryItem(personaId, ownedId(sentId, personaId, id))));
     const memoryRefs = memory
       ? memories.flatMap(item => item?.status === 'active' ? [item.id] : [])
-      : persona.composition?.memoryRefs ?? persona.coreMemoryItemIds ?? [];
+      : persona.coreMemoryItemIds ?? persona.composition?.memoryRefs ?? [];
     return updatePersona(PersonaSchema.parse({
       ...persona,
       ...settings,

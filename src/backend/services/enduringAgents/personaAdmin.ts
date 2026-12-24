@@ -118,7 +118,7 @@ export async function restorePersonaSettings(personaId: string, settings: Person
     async ({ persona, updatePersona }) => {
       if (parts) await restorePersonaParts(personaId, parts);
       const chosen = settings.composition?.memoryRefs;
-      const memories = chosen ? new Set((await listMemoryItems(personaId)).map(item => item.id)) : null;
+      const memories = chosen ? new Set((await listMemoryItems(personaId)).filter(item => item.status === 'active').map(item => item.id)) : null;
       return updatePersona(PersonaSchema.parse({
         ...persona,
         ...Object.fromEntries(Object.keys(personaSettings(persona)).map(key => [key, undefined])),

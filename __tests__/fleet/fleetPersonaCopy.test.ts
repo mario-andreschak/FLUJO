@@ -10,6 +10,7 @@ jest.mock('@/backend/services/fleet/links', () => ({
   listLinks: jest.fn(async () => []), updateLink: jest.fn(), linkName: (link: { card: { name: string } }) => link.card.name,
 }));
 
+import { forgetMemory } from '@/backend/services/enduringAgents/memoryKernel';
 import { deletePersona, previewPersonaDeletion } from '@/backend/services/enduringAgents/personaDeletion';
 import { grantPersonaAppAccess, replacePersonaAppAccess } from '@/backend/services/enduringAgents/personaAppGrants';
 import { updatePersonaSettings } from '@/backend/services/enduringAgents/personaAdmin';
@@ -200,13 +201,15 @@ describe('copying an agent with memory', () => {
     expect(await onStudio(listMachineChanges)).not.toContainEqual(expect.objectContaining({ itemId: persona.id }));
 
     await onLaptop(async () => {
+      await forgetMemory(persona.id, persona.coreMemoryItemIds![0]);
       await saveMemoryItem({ ...facts[0], status: 'forgotten', updatedAt: 9000 });
       await saveMemoryItem({ ...facts[1], content: 'Corrected on the laptop', updatedAt: 9000 });
       await saveMemoryItem({ ...facts[2], id: `memory_${sequence}_new`, content: 'New on the laptop' });
       const [grant] = await listPersonaAppGrants(persona.id);
       await replacePersonaAppAccess(persona.id, grant.id, { mcpServerName: 'notes', enabledTools: ['read', 'write'], expectedUpdatedAt: grant.updatedAt });
     });
-    await copy({ agent: {} });
+    expect((await copy({ agent: {} })).problem).toBeUndefined();
+    expect(await remembered()).not.toContain('The person likes short answers.');
     await onLaptop(() => saveMemoryItem({ ...facts[1], content: 'Corrected again', updatedAt: 9500 }));
     await copy({ agent: {} });
     expect(await remembered()).toEqual(expect.arrayContaining(['Corrected again', 'New on the laptop']));
@@ -222,6 +225,19 @@ describe('copying an agent with memory', () => {
     await onStudio(() => undoMachineChange(change!.id));
     expect((await remembered()).sort()).toEqual(before.sort());
     expect(await onStudio(() => listPersonaAppGrants(persona.id))).toMatchObject([{ mcpServerName: 'notes', enabledTools: ['read'] }]);
+    expect((await onStudio(() => readPersonaComposition(persona.id)))!.memories).toMatchObject([{ content: 'The person likes short answers.' }]);
+  });
+
+  it('is taken back also when the person made it forget something it always had in mind', async () => {
+    await copy();
+    await onStudio(() => forgetMemory(persona.id, persona.coreMemoryItemIds![0]));
+    await onLaptop(() => saveMemoryItems(persona.id, memories(0, 1)));
+    await copy({ agent: {} });
+    expect(await remembered()).toEqual(['Fact number 0']);
+    const change = (await onStudio(listMachineChanges)).find(entry => entry.itemId === persona.id);
+    await onStudio(() => undoMachineChange(change!.id));
+    expect(await remembered()).toEqual([]);
+    expect((await onStudio(() => readPersonaComposition(persona.id)))!.memories).toEqual([]);
   });
 
   it('keeps the agents it is made of out of what another machine can name', async () => {

@@ -303,7 +303,7 @@ async function projectBundle(bundle: PersonaBundle): Promise<PersonaComposition>
   const appRefs = preferences?.appRefs ?? bundle.appGrants.map((grant) => grant.mcpServerName);
   const unavailableApps = await appIssues(appRefs);
 
-  const memoryRefs = preferences?.memoryRefs ?? persona.coreMemoryItemIds ?? [];
+  const memoryRefs = persona.coreMemoryItemIds ?? preferences?.memoryRefs ?? [];
   await requireMemories(persona, memoryRefs);
 
   const rawBehaviors = await Promise.all(
