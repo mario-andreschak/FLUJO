@@ -49,6 +49,20 @@ it('returns the newly persisted cancellation record through the real shard loade
   expect(await loadShardedCollectionItem(collection, personaId, recordId, null)).toEqual(cancelled);
   expect(JSON.parse(await fs.readFile(file, 'utf8'))).toEqual(cancelled);
 });
+it('looks at the folders once for all records that are read at the same time', async () => {
+  const ids = Array.from({ length: 24 }, (_, index) => `record-${index}`);
+  for (const id of ids) await saveShardedCollectionItem(collection, personaId, id, { ...original, id });
+  const looks = jest.spyOn(fs, 'lstat');
+  const looksAtFolder = async (read: () => Promise<unknown>) => {
+    looks.mockClear();
+    await read();
+    return looks.mock.calls.filter(([looked]) => looked === path.dirname(file)).length;
+  };
+  const load = (id: string) => loadShardedCollectionItem<{ id: string } | null>(collection, personaId, id, null);
+  const forOne = await looksAtFolder(() => load(recordId));
+  const forAll = await looksAtFolder(async () => expect((await Promise.all(ids.map(load))).map((record) => record?.id)).toEqual(ids));
+  expect(forAll).toBeLessThan(forOne * 4);
+});
 it('reports metadata from the fresh accepted record rather than the obsolete snapshot', async () => {
   replaceBeforeOpen(cancelled);
   expect(await getShardedCollectionItemStats(collection, personaId, recordId)).toEqual(expect.objectContaining({
