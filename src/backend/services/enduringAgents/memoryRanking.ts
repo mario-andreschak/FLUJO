@@ -3,7 +3,7 @@
  * All functions are pure: experiment configuration and time are explicit inputs.
  */
 
-import type { MemoryTrust } from '@/shared/types/enduringAgent';
+import type { MemoryStatus, MemoryTrust } from '@/shared/types/enduringAgent';
 
 import type {
   IncomingMemoryDedupCandidate,
@@ -106,9 +106,9 @@ export function contentShingles(
 export function jaccardSimilarity(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 && b.size === 0) return 1;
   if (a.size === 0 || b.size === 0) return 0;
-  const intersection = new Set([...a].filter((value) => b.has(value)));
-  const union = new Set([...a, ...b]);
-  return intersection.size / union.size;
+  let shared = 0;
+  for (const value of a) if (b.has(value)) shared += 1;
+  return shared / (a.size + b.size - shared);
 }
 
 export function recencyMultiplier(
@@ -240,12 +240,13 @@ export function selectNearDuplicateCandidate<T extends MemoryDedupCandidate>(
   candidates: readonly T[],
   incoming: IncomingMemoryDedupCandidate,
   settings: MemoryDedupSettings = MEMORY_DEDUP_SETTINGS,
+  status: MemoryStatus = 'active',
 ): { readonly candidate: T; readonly similarity: number } | null {
   if (!settings.enabled) return null;
 
   const eligible = candidates
     .filter((candidate) => (
-      candidate.status === 'active'
+      candidate.status === status
       && candidate.kind === incoming.kind
       && candidate.scope === incoming.scope
     ))

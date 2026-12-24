@@ -14,7 +14,6 @@ import { describeWorkerEncryptionLock, getEncryptionStatus, hasUnlockStep, isEnc
 import { createLogger } from '@/utils/logger';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import {
-  backfillStoredMemoryDuplicates,
   inspectAndReconcilePersonaRuntime,
   listPersonas,
   pruneWorkspacePersonaLeaseHistories,
@@ -33,7 +32,6 @@ import {
   toolServersWaitForFirstUse,
 } from '@/backend/services/mcp/workspaceToolServerStart';
 import { migrateEnduringAgentDirectoryShards } from '@/backend/services/enduringAgents/directoryShardingMigration';
-import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { sweepOldMcpRemoteTasks } from '@/backend/services/mcp/remoteTaskStore';
 import { resumeRemoteMcpTasks } from '@/backend/services/mcp/remoteTaskResume';
 import { migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
@@ -77,7 +75,7 @@ declare global {
   // Next.js hot-reload / duplicate module instantiation can't arm it twice.
   // The cleanup respects the retention policy and automatically compacts git history.
   var __flujo_snapshot_cleanup_cron: Cron | undefined;
-  // Hourly memory candidate lifecycle sweep (issue #452): expiry, auto-promotion, and conflict repair.
+  // Memory upkeep of every Persona (issues #452 and #465).
   var __flujo_memory_lifecycle_cron: Cron | undefined;
   // Default-off, irreversible Persona lease-history pruning sweep (issue #478).
   var __flujo_persona_lease_history_pruning_cron: Cron | undefined;
@@ -85,9 +83,6 @@ declare global {
   var __flujo_persona_runtime_retention_cron: Cron | undefined;
   // Closed Persona runtime-event segment retention (issue #482).
   var __flujo_persona_runtime_event_retention_cron: Cron | undefined;
-  // Hourly stored-memory duplicate backfill (issue #465).
-  var __flujo_memory_backfill_cron: Cron | undefined;
-  var __flujo_memory_backfill_in_flight: Promise<void> | undefined;
   // Workspaces (#406): per-workspace copies of the two memos above, for every
   // workspace OTHER than the default. The default workspace keeps using the
   // original globals, so existing callers and tests are untouched.
@@ -323,12 +318,16 @@ function armRetentionSweep(): void {
     });
     log.info('Armed snapshot storage cleanup sweep (hourly)');
   }
-  // Memory candidate lifecycle sweep (issue #452): hourly expiry, auto-promotion, and conflict repair.
+  // Memory upkeep (#452, #465): expiry, auto-promotion, conflict repair and merging duplicates.
+  // A working Persona is left alone, so the passes drift through the hour instead of always
+  // meeting the same hourly job.
   if (!global.__flujo_memory_lifecycle_cron) {
-    global.__flujo_memory_lifecycle_cron = new Cron('0 * * * *', { unref: true }, () => {
-      void sweepEveryWorkspace('memory candidate lifecycle', () => sweepMemoryCandidates());
-    });
-    log.info('Armed memory candidate lifecycle sweep (hourly)');
+    global.__flujo_memory_lifecycle_cron = new Cron(
+      '* * * * *',
+      { unref: true, protect: true, interval: 47 * 60 },
+      () => sweepEveryWorkspace('memory upkeep', () => sweepMemoryCandidates()),
+    );
+    log.info('Armed memory upkeep (every 47 minutes)');
   }
   // Lease-history pruning (issue #478) deletes only while the workspace's
   // measured Persona cleanup (#481) is active, rechecked before every delete.
@@ -375,28 +374,6 @@ function armRetentionSweep(): void {
       },
     );
     log.info('Armed Persona runtime event segment retention sweep (hourly)');
-  }
-  // Historical memory deduplication (issue #465). The process-local promise
-  // prevents hot-reload callbacks from overlapping, while the workspace lock
-  // serializes separate local processes sharing the same workspace storage.
-  if (!global.__flujo_memory_backfill_cron) {
-    global.__flujo_memory_backfill_cron = new Cron('17 * * * *', { unref: true }, () => {
-      if (global.__flujo_memory_backfill_in_flight) return;
-      const sweep = sweepEveryWorkspace(
-        'stored memory duplicate backfill',
-        () => withWorkspaceRuntimeLock(
-          'memory-backfill-v1',
-          () => backfillStoredMemoryDuplicates(),
-        ),
-      ).finally(() => {
-        if (global.__flujo_memory_backfill_in_flight === sweep) {
-          global.__flujo_memory_backfill_in_flight = undefined;
-        }
-      });
-      global.__flujo_memory_backfill_in_flight = sweep;
-      void sweep;
-    });
-    log.info('Armed stored memory duplicate backfill (hourly)');
   }
 }
 

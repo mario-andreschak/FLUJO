@@ -175,16 +175,20 @@ function stableSourceRefValue(memory: MemoryItem): string {
  * Storage adapter for the pure selector used by production and experiments.
  */
 async function findNearDuplicateCandidate(
-  personaId: string,
-  kind: MemoryKind,
-  scope: MemoryScope,
-  content: string,
+  record: MemoryItem,
 ): Promise<{ candidate: MemoryItem; similarity: number } | null> {
-  return selectNearDuplicateCandidate(
-    await listMemoryItems(personaId),
-    { kind, scope, content },
-    MEMORY_DEDUP_SETTINGS,
-  );
+  const notes = await listMemoryItems(record.personaId);
+  const active = selectNearDuplicateCandidate(notes, record, MEMORY_DEDUP_SETTINGS);
+  if (active || record.status !== 'candidate') return active;
+  // Seen again before anybody confirmed it: the same waiting note, with one more source.
+  let waiting = notes.filter(note => note.trust === record.trust && !note.supersedes?.length);
+  for (;;) {
+    const again = selectNearDuplicateCandidate(waiting, record, MEMORY_DEDUP_SETTINGS, 'candidate');
+    if (!again || lexicalRelationScorer.score(again.candidate.content, record.content, 0).relation !== 'contradict') {
+      return again;
+    }
+    waiting = waiting.filter(note => note !== again.candidate);
+  }
 }
 
 function requireOwnedMemory(item: MemoryItem | null, personaId: string, requestedId: string): MemoryItem {
@@ -328,27 +332,30 @@ async function createMemoryWithinMutation(
     && !options.skipNearDuplicateMerge
     && !record.supersedes?.length
   ) {
-    const nearDup = await findNearDuplicateCandidate(record.personaId, record.kind, record.scope, record.content);
+    const nearDup = await findNearDuplicateCandidate(record);
     if (nearDup) {
       const { candidate: survivor, similarity } = nearDup;
-      const reinforced = await saveMemoryItem(buildReinforcedMemoryItem(survivor, {
-        now,
-        incomingTrust: record.trust,
-        incomingSourceRefs: record.sourceRefs,
-        canUpgradeTrust: (nextTrust) => {
-          try {
-            assertActivationPolicy(
-              nextTrust,
-              survivor.status,
-              options,
-              record.sourceRefs.map((ref) => ref.kind),
-            );
-            return true;
-          } catch {
-            return false;
-          }
-        },
-      }));
+      const reinforced = await saveMemoryItem({
+        ...buildReinforcedMemoryItem(survivor, {
+          now,
+          incomingTrust: record.trust,
+          incomingSourceRefs: record.sourceRefs,
+          canUpgradeTrust: (nextTrust) => {
+            try {
+              assertActivationPolicy(
+                nextTrust,
+                survivor.status,
+                options,
+                record.sourceRefs.map((ref) => ref.kind),
+              );
+              return true;
+            } catch {
+              return false;
+            }
+          },
+        }),
+        ...(survivor.status === 'candidate' ? { expiresAt: record.expiresAt } : {}),
+      });
       log.debug('Dedup merged near-duplicate', {
         survivorId: survivor.id,
         similarity: similarity.toFixed(3),

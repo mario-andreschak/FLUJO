@@ -4,22 +4,42 @@
  * Issue 452, PR A (candidate lifecycle).
  */
 
+import { promises as fs } from 'fs';
+import path from 'path';
+
+import {
+  claimNextPersonaActivity,
+  completePersonaActivity,
+  routePersonaMailboxItem,
+} from '@/backend/services/enduringAgents';
+import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
+import { saveIndexedCollectionItem } from '@/backend/services/enduringAgents/indexing';
 import {
   activateMemory,
   getPersonaMemory,
   searchPersonaMemory,
   storeMemoryCandidate,
 } from '@/backend/services/enduringAgents/memoryKernel';
-import {
-  promoteMemoryCandidate,
-  sweepMemoryCandidates,
-} from '@/backend/services/enduringAgents/memoryLifecycle';
+import { sweepMemoryCandidates } from '@/backend/services/enduringAgents/memoryLifecycle';
 import {
   getMemorySettings,
   setMemorySettings,
 } from '@/backend/services/enduringAgents/memorySettings';
-import type { CreateMemoryItemInput } from '@/shared/types/enduringAgent';
-import { runWithWorkspace } from '@/utils/workspace';
+import { _clearPersonaRecordCache } from '@/backend/services/enduringAgents/personaRecordCache';
+import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
+import {
+  getPersona,
+  listMemoryItems,
+  saveMemoryItem,
+  saveMemoryItems,
+  updatePersona,
+} from '@/backend/services/enduringAgents/store';
+import {
+  ENDURING_AGENT_SCHEMA_VERSION,
+  type CreateMemoryItemInput,
+  type MemoryItem,
+} from '@/shared/types/enduringAgent';
+import { getWorkspaceDbDir, runWithWorkspace } from '@/utils/workspace';
 
 import { createPersonaFromRole } from './fixtures/personaFactory';
 
@@ -152,7 +172,6 @@ describe('memory candidate lifecycle', () => {
         expect(candidate.expiresAt).toBeDefined();
 
         const stats = await sweepMemoryCandidates(
-          personaId,
           candidate.expiresAt! + 60 * 60 * 1000,
         );
 
@@ -168,7 +187,6 @@ describe('memory candidate lifecycle', () => {
         const candidate = await storeMemoryCandidate(userCandidate(personaId));
 
         const stats = await sweepMemoryCandidates(
-          personaId,
           candidate.expiresAt! - 60 * 60 * 1000,
         );
 
@@ -184,34 +202,11 @@ describe('memory candidate lifecycle', () => {
         const expiresAt = candidate.expiresAt!;
         await activateMemory(personaId, candidate.id);
 
-        const stats = await sweepMemoryCandidates(personaId, expiresAt + 365 * DAY_MS);
+        const stats = await sweepMemoryCandidates(expiresAt + 365 * DAY_MS);
 
         expect(stats.expired).toBe(0);
         const reviewed = await getPersonaMemory(personaId, candidate.id);
         expect(reviewed.status).toBe('active');
-      });
-    });
-  });
-
-  describe('scheduled upkeep', () => {
-    it('expires overdue notes of every Persona when the scheduled call names none', async () => {
-      await inFreshWorkspace(async (personaId) => {
-        const { persona: other } = await createPersonaFromRole({
-          name: 'Second',
-          idempotencyKey: 'memory-lifecycle-second',
-        });
-        const first = await storeMemoryCandidate(userCandidate(personaId));
-        const second = await storeMemoryCandidate(userCandidate(other.id));
-
-        jest.useFakeTimers({ now: second.expiresAt! + 1, doNotFake: ['setImmediate', 'setTimeout', 'nextTick'] });
-        try {
-          await sweepMemoryCandidates();
-        } finally {
-          jest.useRealTimers();
-        }
-
-        expect((await getPersonaMemory(personaId, first.id)).status).toBe('forgotten');
-        expect((await getPersonaMemory(other.id, second.id)).status).toBe('forgotten');
       });
     });
   });
@@ -254,7 +249,7 @@ describe('memory candidate lifecycle', () => {
               ...(day === 27 ? { conflictsWith: [approved.id] } : {}),
             }));
             if (day === 27) unresolvedConflictId = pending.id;
-            await sweepMemoryCandidates(personaId, now);
+            await sweepMemoryCandidates(now);
           }
 
           const asOf = start + 27 * DAY_MS;
@@ -280,25 +275,279 @@ describe('memory candidate lifecycle', () => {
     });
   });
 
-  describe('auto-promotion gate', () => {
+  describe('scheduled upkeep', () => {
+    /** A note exactly as stored, without going through the write path. */
+    function storedNote(personaId: string, id: string, overrides: Partial<MemoryItem> = {}): MemoryItem {
+      return {
+        schemaVersion: ENDURING_AGENT_SCHEMA_VERSION,
+        id,
+        personaId,
+        kind: 'semantic',
+        scope: 'persona',
+        status: 'candidate',
+        content: `Note ${id}`,
+        confidence: 0.8,
+        importance: 0.7,
+        sourceRefs: [{ kind: 'user_statement', id: `source-${id}` }],
+        trust: 'explicit_user',
+        createdAt: 1,
+        updatedAt: 1,
+        ...overrides,
+      };
+    }
+
+    async function secondPersona(): Promise<string> {
+      return (await createPersonaFromRole({ name: 'Second', idempotencyKey: 'memory-lifecycle-second' })).persona.id;
+    }
+
+    it('expires overdue notes of every Persona when the scheduled call names none', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        const otherId = await secondPersona();
+        const first = await storeMemoryCandidate(userCandidate(personaId));
+        const second = await storeMemoryCandidate(userCandidate(otherId));
+
+        await sweepMemoryCandidates(second.expiresAt! + 1);
+
+        expect((await getPersonaMemory(personaId, first.id)).status).toBe('forgotten');
+        expect((await getPersonaMemory(otherId, second.id)).status).toBe('forgotten');
+      });
+    });
+
+    it('opens no note and stores nothing while no note changed or is due', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        const candidate = await storeMemoryCandidate(userCandidate(personaId));
+        await sweepMemoryCandidates();
+        _clearPersonaRecordCache();
+        const read = jest.spyOn(fs, 'readFile');
+        const open = jest.spyOn(fs, 'open');
+        try {
+          await sweepMemoryCandidates();
+          expect(read.mock.calls.map(([file]) => String(file)).filter(file => file.includes(personaId))).toEqual([]);
+          expect(open).not.toHaveBeenCalled();
+        } finally {
+          read.mockRestore();
+          open.mockRestore();
+        }
+        expect((await sweepMemoryCandidates(candidate.expiresAt!)).expired).toBe(1);
+      });
+    });
+
+    it('leaves a working Persona alone and catches up once it is done', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        const otherId = await secondPersona();
+        const busyNote = await storeMemoryCandidate(userCandidate(personaId));
+        const otherNote = await storeMemoryCandidate(userCandidate(otherId));
+        await routePersonaMailboxItem({
+          personaId,
+          idempotencyKey: 'work',
+          kind: 'assignment',
+          source: { kind: 'assignment', sourceId: 'work', idempotencyKey: 'work' },
+          summary: 'work',
+        });
+        const claim = (await claimNextPersonaActivity({ personaId, ttlMs: 60_000 }))!;
+        const later = otherNote.expiresAt! + 1;
+
+        expect((await sweepMemoryCandidates(later)).expired).toBe(1);
+        expect((await getPersonaMemory(personaId, busyNote.id)).status).toBe('candidate');
+        expect((await getPersonaMemory(otherId, otherNote.id)).status).toBe('forgotten');
+
+        await completePersonaActivity({
+          workspaceId: claim.lease.workspaceId,
+          personaId,
+          activityId: claim.activity.id,
+          leaseId: claim.lease.id,
+          holderId: claim.lease.holderId,
+          fencingToken: claim.lease.fencingToken,
+          status: 'completed',
+        });
+        expect((await sweepMemoryCandidates(later)).expired).toBe(1);
+        expect((await getPersonaMemory(personaId, busyNote.id)).status).toBe('forgotten');
+      });
+    });
+
+    it('never overwrites a note a person confirms while the upkeep waits for its turn', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        const candidate = await storeMemoryCandidate(userCandidate(personaId));
+        let release!: () => void;
+        const opened = new Promise<void>((resolve) => { release = resolve; });
+        let entered!: () => void;
+        const held = new Promise<void>((resolve) => { entered = resolve; });
+        const holder = withPersonaRuntimeLock(personaId, async () => { entered(); await opened; });
+        await held;
+        const sweep = sweepMemoryCandidates(candidate.expiresAt! + 1);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        const now = Date.now();
+        await saveMemoryItem({ ...candidate, status: 'active', reviewedAt: now, updatedAt: now + 1 });
+        release();
+        await Promise.all([holder, sweep]);
+
+        expect((await getPersonaMemory(personaId, candidate.id)).status).toBe('active');
+      });
+    });
+
+    it('handles more notes than fit into one step and leaves only the one aside that cannot be saved', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        const notes = Array.from({ length: 120 }, (_, index) => storedNote(personaId, `overdue-${index}`, { expiresAt: 2 }));
+        await saveMemoryItems(personaId, notes);
+        const broken = storedNote(personaId, 'overdue-broken', { expiresAt: 2, supersedes: ['gone'] });
+        await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, broken);
+
+        expect((await sweepMemoryCandidates()).expired).toBe(120);
+        expect((await listMemoryItems(personaId, { statuses: ['candidate'] })).map(note => note.id)).toEqual([broken.id]);
+
+        await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, storedNote(personaId, 'gone', { status: 'superseded' }));
+        expect((await sweepMemoryCandidates()).expired).toBe(1);
+      });
+    });
+
+    it('merges stored notes that say the same and keeps those that contradict each other', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        const invoice = (days: number) => `Every invoice of this customer is archived after ${days} days in the shared folder.`;
+        await saveMemoryItems(personaId, [
+          storedNote(personaId, 'seven-a', { status: 'active', content: invoice(7) }),
+          storedNote(personaId, 'seven-b', { status: 'active', content: invoice(7), createdAt: 2, updatedAt: 2 }),
+          storedNote(personaId, 'eight', { status: 'active', content: invoice(8) }),
+        ]);
+
+        expect((await sweepMemoryCandidates()).merged).toBe(1);
+
+        const active = await listMemoryItems(personaId, { statuses: ['active'] });
+        expect(active.map(note => note.id).sort()).toEqual(['eight', 'seven-a']);
+        expect((await sweepMemoryCandidates()).merged).toBe(0);
+      });
+    });
+
+    it('looks at everything again when its stored progress is damaged', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        const candidate = await storeMemoryCandidate(userCandidate(personaId));
+        for (const damaged of ['{', 'null', '{"version":1,"personas":{"x":null}}', `{"version":1,"personas":{"${personaId}":null}}`]) {
+          await fs.writeFile(path.join(getWorkspaceDbDir(), 'persona-memory-upkeep.json'), damaged);
+          await expect(sweepMemoryCandidates()).resolves.toMatchObject({ expired: 0 });
+        }
+        expect((await sweepMemoryCandidates(candidate.expiresAt!)).expired).toBe(1);
+      });
+    });
+
+    it('ends a contradiction when one side is gone and completes a link stored on one side only', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        await saveMemoryItems(personaId, [
+          storedNote(personaId, 'kept', { status: 'active' }),
+          storedNote(personaId, 'left', { status: 'active' }),
+          storedNote(personaId, 'right', { status: 'active' }),
+        ]);
+        await saveMemoryItems(personaId, [
+          storedNote(personaId, 'unconfirmed', { expiresAt: 2, conflictsWith: ['kept'] }),
+          storedNote(personaId, 'kept', { status: 'active', conflictsWith: [] }),
+          storedNote(personaId, 'left', { status: 'active', conflictsWith: ['right'] }),
+        ]);
+        await saveMemoryItem(storedNote(personaId, 'kept', { status: 'active', conflictsWith: ['unconfirmed'] }));
+
+        await expect(sweepMemoryCandidates()).resolves.toEqual({ promoted: 0, expired: 1, repaired: 2, merged: 0 });
+
+        expect((await getPersonaMemory(personaId, 'kept')).conflictsWith).toBeUndefined();
+        expect(await getPersonaMemory(personaId, 'unconfirmed')).toMatchObject({ status: 'forgotten', conflictsWith: ['kept'] });
+        expect((await getPersonaMemory(personaId, 'left')).conflictsWith).toEqual(['right']);
+        expect((await getPersonaMemory(personaId, 'right')).conflictsWith).toEqual(['left']);
+        await expect(sweepMemoryCandidates()).resolves.toEqual({ promoted: 0, expired: 0, repaired: 0, merged: 0 });
+      });
+    });
+  });
+
+  describe('auto-promotion', () => {
+    const seenIn = (conversation: string, activity = conversation): Partial<CreateMemoryItemInput> => ({
+      trust: 'model_inference',
+      sourceRefs: [
+        { kind: 'conversation', id: conversation, uri: `flujo://conversation/${conversation}` },
+        { kind: 'activity', id: `upkeep-${activity}` },
+      ],
+    });
+
+    async function seeInFourConversations(personaId: string, overrides: Partial<CreateMemoryItemInput> = {}) {
+      let note = await storeMemoryCandidate(userCandidate(personaId, { ...seenIn('one'), ...overrides }));
+      for (const conversation of ['two', 'three', 'four']) {
+        note = await storeMemoryCandidate(userCandidate(personaId, { ...seenIn(conversation), ...overrides }));
+      }
+      return note;
+    }
+
     it('is inert while the memory setting keeps auto-promotion off', async () => {
       // The memory setting is the only switch (#1449).
       await inFreshWorkspace(async (personaId) => {
-        await setMemorySettings({
-          autoPromoteEnabled: false,
-          autoPromoteMinAgeHours: 0,
-          autoPromoteMinCorroborations: 1,
+        const note = await seeInFourConversations(personaId);
+        const tomorrow = Date.now() + 2 * DAY_MS;
+
+        expect((await sweepMemoryCandidates(tomorrow)).promoted).toBe(0);
+
+        await setMemorySettings({ autoPromoteEnabled: true });
+        expect((await sweepMemoryCandidates(tomorrow)).promoted).toBe(1);
+        expect(await getPersonaMemory(personaId, note.id)).toMatchObject({
+          status: 'active', lifecycleReason: 'auto_promoted',
         });
-        const candidate = await storeMemoryCandidate(userCandidate(personaId));
+      });
+    });
 
-        await expect(
-          promoteMemoryCandidate(personaId, candidate.id),
-        ).resolves.toBeNull();
+    it('keeps one waiting note per thing seen and starts its time anew', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        const first = await storeMemoryCandidate(userCandidate(personaId, seenIn('one')));
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        const again = await storeMemoryCandidate(userCandidate(personaId, seenIn('two')));
 
-        const stats = await sweepMemoryCandidates(personaId, Date.now());
-        expect(stats.promoted).toBe(0);
-        const stillCandidate = await getPersonaMemory(personaId, candidate.id);
-        expect(stillCandidate.status).toBe('candidate');
+        expect(again.id).toBe(first.id);
+        expect(again.expiresAt).toBeGreaterThan(first.expiresAt!);
+        expect(await listMemoryItems(personaId)).toHaveLength(1);
+      });
+    });
+
+    it('waits for the minimum age and counts a conversation once, however often it repeats the note', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        await setMemorySettings({ autoPromoteEnabled: true });
+        await storeMemoryCandidate(userCandidate(personaId, seenIn('one')));
+        for (const activity of ['a', 'b', 'c', 'd']) {
+          await storeMemoryCandidate(userCandidate(personaId, seenIn('one', activity)));
+        }
+        expect((await sweepMemoryCandidates(Date.now() + 2 * DAY_MS)).promoted).toBe(0);
+
+        await seeInFourConversations(personaId);
+        expect((await sweepMemoryCandidates()).promoted).toBe(0);
+        expect((await sweepMemoryCandidates(Date.now() + 2 * DAY_MS)).promoted).toBe(1);
+      });
+    });
+
+    it('never confirms text from outside', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        await setMemorySettings({ autoPromoteEnabled: true });
+        const note = await seeInFourConversations(personaId, { trust: 'external_untrusted' });
+        expect(note.trust).toBe('external_untrusted');
+        expect((await sweepMemoryCandidates(Date.now() + 2 * DAY_MS)).promoted).toBe(0);
+      });
+    });
+
+    it('never confirms for a Persona that must not learn by itself, nor a correction', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        await setMemorySettings({ autoPromoteEnabled: true });
+        const original = await storeMemoryCandidate(userCandidate(personaId, { status: 'active', content: 'Deploy on Mondays.' }));
+        const refs = ['one', 'two', 'three', 'four'].map(id => ({ kind: 'conversation' as const, id }));
+        await storeMemoryCandidate(userCandidate(personaId, {
+          content: 'Deploy on Tuesdays.', trust: 'model_inference', sourceRefs: refs, supersedes: [original.id],
+        }));
+        expect((await sweepMemoryCandidates(Date.now() + 2 * DAY_MS)).promoted).toBe(0);
+
+        await seeInFourConversations(personaId);
+        await updatePersona({ ...(await getPersona(personaId))!, autonomyLevel: 'locked', updatedAt: Date.now() + 1 });
+        expect((await sweepMemoryCandidates(Date.now() + 2 * DAY_MS)).promoted).toBe(0);
+      });
+    });
+
+    it('never takes two waiting notes that contradict each other for the same one', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        const say = (days: number, conversation: string) => storeMemoryCandidate(userCandidate(personaId, {
+          ...seenIn(conversation),
+          content: `The customer wants every invoice to be archived after ${days} days in the shared folder.`,
+        }));
+        const seven = await say(7, 'one');
+        const eight = await say(8, 'two');
+        expect(eight.id).not.toBe(seven.id);
+        expect((await say(7, 'three')).id).toBe(seven.id);
       });
     });
   });
