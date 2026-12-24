@@ -40,12 +40,12 @@ export const plan = (modelId: string, known: Partial<ModelAllowance> = {}): Mode
 } as ModelAllowance);
 
 /** Answers the page's requests: `statistics` for its numbers, `plans` for what is left. */
-export function answers(statistics: (address: URL) => unknown, plans: ModelAllowance[] = []) {
+export function answers(statistics: (address: URL) => unknown, plans: ModelAllowance[] | 'unreadable' = []) {
   const asked: URL[] = [];
   global.fetch = jest.fn(async (input: RequestInfo | URL) => {
     const address = new URL(String(input), 'http://localhost');
     if (address.pathname === '/api/model/allowance') {
-      return { ok: true, status: 200, json: async () => ({ models: plans, observedAt: new Date().toISOString() }) } as Response;
+      return { ok: plans !== 'unreadable', status: 200, json: async () => ({ models: plans, observedAt: new Date().toISOString() }) } as Response;
     }
     asked.push(address);
     const answer = statistics(address);

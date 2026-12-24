@@ -46,7 +46,7 @@ export default function UsagePage() {
   const { params, period, hrefWith, hrefOfPeriod, change, choosePeriod } = useUsageAddress(USAGE_PAGE);
   const by = BY.find(name => name === params.get('by')) ?? 'models';
   const { shown, isWaiting, hasFailed, again } = useNumbers({ period, by }, read);
-  const { isKnown, ...plans } = usePlans();
+  const { isKnown, haveFailed, ...plans } = usePlans();
   const today = todayIn(ownTimeZone());
 
   const tokensOf = (bar: UsageBar) => bar.days.reduce((sum, { summary }) => sum + summary.usage.totalTokens, 0);
@@ -64,6 +64,7 @@ export default function UsagePage() {
       <Stack spacing={3} aria-busy={isWaiting}>
         {hasFailed && <ReadingFailed onRetry={again} />}
         <TimeZoneNote used={answer.timeZone} />
+        {haveFailed && <Alert severity="error">{t('models.allowance.failed')}</Alert>}
         {(plans.plans.length > 0 || answer.costs.length > 0) && (
           <NumberCards label={t('usage.cards')}>
             <PlanCards {...plans} />

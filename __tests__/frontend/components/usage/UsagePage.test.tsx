@@ -134,3 +134,10 @@ it('says when days are counted in world time', async () => {
   open();
   expect(await screen.findByText(/^Days are counted in world time/)).toBeInTheDocument();
 });
+
+it('shows the numbers and says so when the plans cannot be read', async () => {
+  answers(() => usage({ rows: [row('Claude')] }), 'unreadable');
+  open();
+  expect(await screen.findByText(/^What is left of the plan could not be read/)).toBeInTheDocument();
+  expect(screen.getByText('Claude')).toBeInTheDocument();
+});

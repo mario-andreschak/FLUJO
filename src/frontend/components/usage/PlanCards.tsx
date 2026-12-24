@@ -15,7 +15,7 @@ const PLANS: Partial<Record<string, 'claude' | 'chatgpt' | 'google'>> = { claude
 
 /** The plans the AI models use, kept current while they are on screen. Several AI models can share one. */
 export function usePlans() {
-  const { snapshot, loading, now, observe, ensureFresh } = useAllowance();
+  const { snapshot, loading, failed, now, observe, ensureFresh } = useAllowance();
   const rows = (snapshot?.models ?? []).filter(row => !row.policyModelIds && isSubscriptionAllowance(row));
   const ids = JSON.stringify(rows.map(({ modelId }) => modelId));
   useEffect(() => observe(), [observe]);
@@ -23,10 +23,10 @@ export function usePlans() {
     const modelIds = JSON.parse(ids) as string[];
     if (modelIds.length > 0) void ensureFresh(modelIds);
   }, [ids, now, ensureFresh]);
-  return { plans: groupAllowances(rows, now), rows, now, isKnown: snapshot !== null || !loading };
+  return { plans: groupAllowances(rows, now), rows, now, isKnown: snapshot !== null || !loading, haveFailed: snapshot === null && failed };
 }
 
-export default function PlanCards({ plans, rows, now }: Omit<ReturnType<typeof usePlans>, 'isKnown'>) {
+export default function PlanCards({ plans, rows, now }: Omit<ReturnType<typeof usePlans>, 'isKnown' | 'haveFailed'>) {
   const { t, formatDate, formatNumber } = useI18n();
   const words = useAllowanceWords(plans, now);
   const [openKey, setOpenKey] = useState<string>();
