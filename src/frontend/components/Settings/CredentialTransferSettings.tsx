@@ -5,7 +5,7 @@ import { Alert, Box, Checkbox, FormControlLabel, TextField } from '@mui/material
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, isValidWorkspaceName, onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
-import { saveAsFile } from './saveAsFile';
+import { saveAsFile } from '@/frontend/utils/saveAsFile';
 
 export default function CredentialTransferSettings() {
   const { t } = useI18n();

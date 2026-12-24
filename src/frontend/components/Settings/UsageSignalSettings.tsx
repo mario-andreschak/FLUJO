@@ -3,7 +3,7 @@
 import React from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
-import { useReading } from './api';
+import { useReading } from '@/frontend/hooks/useReading';
 import { SwitchRow } from './SavedRow';
 
 /** The anonymous signal that counts how many FLUJOs are in use. */
@@ -22,7 +22,7 @@ export default function UsageSignalSettings() {
         </>
       )}
       stored={settings.telemetry?.enabled !== false}
-      save={(enabled) => updateSettings({ ...settings, telemetry: { ...settings.telemetry, enabled } })}
+      save={(enabled) => updateSettings((now) => ({ ...now, telemetry: { ...now.telemetry, enabled } }))}
     />
   );
 }

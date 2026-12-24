@@ -3,11 +3,13 @@
 import React, { useId, useState } from 'react';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { Box } from '@mui/material';
+import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import QuietButton from './QuietButton';
 
 export interface FoldProps {
   title: React.ReactNode;
   children: React.ReactNode;
+  /** Opens it at the start, and later when it becomes true. */
   defaultOpen?: boolean;
 }
 
@@ -15,6 +17,7 @@ export interface FoldProps {
 export default function Fold({ title, children, defaultOpen = false }: FoldProps) {
   const id = useId();
   const [open, setOpen] = useState(defaultOpen);
+  useResetOnChange(defaultOpen, (isWanted) => { if (isWanted) setOpen(true); });
   return (
     <Box sx={{ minWidth: 0 }}>
       <QuietButton

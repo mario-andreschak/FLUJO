@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import { Alert, Box, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
-import { Question, QuietButton } from '@/frontend/components/ui';
+import { Box, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography } from '@mui/material';
+import { Question, QuietButton, UndoToast } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { TEAM_ROLES, type TeamRole } from '@/shared/types/accounts';
 import { createdFolder, isTeamRole } from './accountsApi';
@@ -66,9 +66,9 @@ export default function TeamCard({ team, people, isAdmin, reload, announce }: Te
     if (await changeMember(member.userId, { remove: true }, null)) setRemoved(member);
   };
   const bringBack = async ({ userId, role: earlier, state, displayName }: TeamMemberRow) => {
-    setRemoved(null);
-    await changeMember(userId, { role: earlier, ...(state === 'invited' ? { invite: true } : {}) },
+    const isBack = await changeMember(userId, { role: earlier, ...(state === 'invited' ? { invite: true } : {}) },
       t('settings.users.team.addedDone', { name: displayName, team: team.name }));
+    if (isBack) setRemoved(null);
   };
   const add = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -239,11 +239,14 @@ export default function TeamCard({ team, people, isAdmin, reload, announce }: Te
             />
           </Box>
         )}
-        {removed && !busy && !notice && (
-          <Alert severity="success" role="status" action={<QuietButton onClick={() => void bringBack(removed)}>{t('ui.undo')}</QuietButton>}>
-            {t('settings.users.team.removed', { name: removed.displayName, team: team.name })}
-          </Alert>
-        )}
+        <UndoToast
+          items={removed ? [{
+            id: removed.userId,
+            message: t('settings.users.team.removed', { name: removed.displayName, team: team.name }),
+            onUndo: () => void bringBack(removed),
+          }] : []}
+          onDismiss={() => setRemoved(null)}
+        />
         <NoticeAlert notice={notice} />
       </Stack>
     </Box>

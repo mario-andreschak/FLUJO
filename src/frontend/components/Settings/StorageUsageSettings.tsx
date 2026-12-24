@@ -6,7 +6,9 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { StorageKind, StorageUsage, TidyResult } from '@/shared/types/storageUsage';
-import { request, useReading } from './api';
+import WhenRead from '@/frontend/components/shared/WhenRead';
+import { useReading } from '@/frontend/hooks/useReading';
+import { request } from '@/frontend/utils/request';
 import { useSize } from './useSize';
 
 const ADDRESS = '/api/storage-usage';
@@ -38,7 +40,7 @@ function Size({ name, bytes, isTotal = false }: { name: string; bytes: number; i
 export default function StorageUsageSettings() {
   const { t } = useI18n();
   const size = useSize();
-  const { value: usage, failed, readAgain } = useReading<StorageUsage>(ADDRESS);
+  const reading = useReading<StorageUsage>(ADDRESS);
   const [notice, setNotice] = useState<{ severity: 'success' | 'info' | 'error'; text: string } | null>(null);
   const [isTidying, setIsTidying] = useState(false);
 
@@ -49,7 +51,7 @@ export default function StorageUsageSettings() {
       setNotice(removed
         ? { severity: 'success', text: t('settings.storageUsage.freed', { size: size(freedBytes) }) }
         : { severity: 'info', text: t('settings.storageUsage.nothing') });
-      await readAgain();
+      await reading.readAgain();
     } catch {
       setNotice({ severity: 'error', text: t('settings.storageUsage.tidyFailed') });
     } finally {
@@ -59,14 +61,17 @@ export default function StorageUsageSettings() {
 
   return (
     <>
-      {!usage && <Typography role="status" color="textSecondary">{t(failed ? 'settings.storageUsage.failed' : 'settings.storageUsage.counting')}</Typography>}
-      {usage && (
-        <Box component="dl" sx={{ m: 0, mb: 1.5, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 2, rowGap: 1 }}>
-          {usage.kinds.map(({ kind, bytes }) => <Size key={kind} name={t(NAMES[kind])} bytes={bytes} />)}
-          <Size name={t('settings.storageUsage.free')} bytes={usage.disk.free} isTotal />
-        </Box>
-      )}
-      {usage?.disk.short && <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.storageUsage.short')}</Alert>}
+      <WhenRead from={reading} waiting={t('settings.storageUsage.counting')}>
+        {({ kinds, disk }) => (
+          <>
+            <Box component="dl" sx={{ m: 0, mb: 1.5, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: 2, rowGap: 1 }}>
+              {kinds.map(({ kind, bytes }) => <Size key={kind} name={t(NAMES[kind])} bytes={bytes} />)}
+              <Size name={t('settings.storageUsage.free')} bytes={disk.free} isTotal />
+            </Box>
+            {disk.short && <Alert severity="warning" sx={{ mb: 1 }}>{t('settings.storageUsage.short')}</Alert>}
+          </>
+        )}
+      </WhenRead>
       <QuietButton onClick={() => void tidy()} disabled={isTidying} sx={{ ml: -1.5 }}>
         {t(isTidying ? 'settings.storageUsage.tidying' : 'settings.storageUsage.tidy')}
       </QuietButton>

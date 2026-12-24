@@ -57,7 +57,7 @@ import SubscriptionShortcuts from './SubscriptionShortcuts';
 import { antigravityProblemSentence } from './antigravityProblemText';
 import { antigravityProblemReply } from '@/shared/types/model/antigravitySignInFlow';
 import type { Translator } from '@/frontend/i18n/core';
-import ServerAddressRow from '@/frontend/components/Settings/ServerAddressRow';
+import ServerAddressField from '@/frontend/components/Settings/ServerAddressField';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { useSetupStepFocus } from '@/frontend/hooks/useSetupStepFocus';
@@ -917,7 +917,7 @@ export default function ModelConnectionWizard({
             </Box>
           ) : null}
           <Box sx={{ mb: 2.5 }}>
-            <ServerAddressRow
+            <ServerAddressField
               name="FLUJO_OLLAMA_URL"
               label={t('models.wizard.ollamaAddress')}
               help={t('models.wizard.ollamaAddressHelp')}

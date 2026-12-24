@@ -23,7 +23,7 @@ export default function FolderAccessSettings() {
       label={t('settings.folderAccess.label')}
       description={t(EXPLANATIONS[access])}
       stored={access}
-      save={(folderAccess) => updateSettings({ ...settings, mcp: { ...settings.mcp, folderAccess } })}
+      save={(folderAccess) => updateSettings((now) => ({ ...now, mcp: { ...now.mcp, folderAccess } }))}
       options={[
         { value: 'off', label: t('settings.folderAccess.off') },
         { value: 'auto', label: t('settings.folderAccess.auto') },

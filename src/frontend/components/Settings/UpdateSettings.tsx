@@ -104,7 +104,7 @@ export default function UpdateSettings() {
         name="check-for-updates"
         label={t('settings.update.checkStartup')}
         stored={settings.update?.checkOnStartup === true}
-        save={(checkOnStartup) => updateSettings({ ...settings, update: { ...settings.update, checkOnStartup } })}
+        save={(checkOnStartup) => updateSettings((now) => ({ ...now, update: { ...now.update, checkOnStartup } }))}
       />
       <SettingRow label={t('settings.update.version')} description={t('settings.update.versionHelp')}>
         {({ labelId, descriptionId }) => (

@@ -7,7 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { createLogger } from '@/utils/logger';
 import BackupParts, { BACKUP_PARTS } from './BackupParts';
-import { saveAsFile } from './saveAsFile';
+import { saveAsFile } from '@/frontend/utils/saveAsFile';
 
 const log = createLogger('frontend/components/Settings/CreateBackupSettings');
 

@@ -3,12 +3,13 @@
 import React from 'react';
 import { Alert } from '@mui/material';
 import { sandboxEndpointCache } from '@/frontend/components/Chat/appViewEndpoints';
+import WhenRead from '@/frontend/components/shared/WhenRead';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
+import { useReading } from '@/frontend/hooks/useReading';
 import type { ExposureMode } from '@/shared/types/storage';
-import { useReading } from './api';
 import { ChoiceRow, SwitchRow } from './SavedRow';
-import ServerAddressRow from './ServerAddressRow';
+import ServerAddressField from './ServerAddressField';
 
 interface RunningExposure {
   active: ExposureMode;
@@ -27,8 +28,10 @@ const EXPLANATIONS = {
 export default function NetworkExposureSettings() {
   const { settings, updateSettings } = useStorage();
   const { t } = useI18n();
-  const { value: running } = useReading<RunningExposure>('/api/network-exposure');
-  const saved = settings.network?.exposure ?? running?.active ?? 'localhost';
+  const reading = useReading<RunningExposure>('/api/network-exposure');
+  const running = reading.value;
+  const saved = settings.network?.exposure ?? running?.active;
+  if (!saved) return <WhenRead from={reading}>{() => null}</WhenRead>;
   const isOpen = saved !== 'localhost';
   const acceptsAllPages = settings.network?.allowAllMcpAppContent === true;
   const needsAppViewAddress = running && (running.appViewAddressSet || window.location.protocol === 'https:'
@@ -41,7 +44,7 @@ export default function NetworkExposureSettings() {
         label={t('settings.network.aria')}
         description={t(EXPLANATIONS[saved])}
         stored={saved}
-        save={(exposure) => updateSettings({ ...settings, network: { ...settings.network, exposure } })}
+        save={(exposure) => updateSettings((now) => ({ ...now, network: { ...now.network, exposure } }))}
         options={[
           { value: 'localhost', label: t('settings.network.localhost') },
           { value: 'network', label: t('settings.network.localNetwork') },
@@ -51,7 +54,7 @@ export default function NetworkExposureSettings() {
       {running && running.active !== saved && <Alert severity="info">{t('settings.network.restartRequired')}</Alert>}
       {running?.installMode === 'container' && isOpen && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.network.containerPorts')}</Alert>}
       {needsAppViewAddress && (
-        <ServerAddressRow
+        <ServerAddressField
           name="FLUJO_MCP_APP_SANDBOX_PUBLIC_URL"
           label={t('settings.network.appViewAddress')}
           help={t('settings.network.appViewAddressHelp', { port: running.appViewPort })}
@@ -65,10 +68,10 @@ export default function NetworkExposureSettings() {
           label={t('settings.network.allowAllMcpAppContent')}
           description={t('settings.network.allowAllMcpAppContentDescription')}
           stored={acceptsAllPages}
-          save={(allowAllMcpAppContent) => updateSettings({
-            ...settings,
-            network: { ...settings.network, exposure: saved, allowAllMcpAppContent },
-          })}
+          save={(allowAllMcpAppContent) => updateSettings((now) => ({
+            ...now,
+            network: { ...now.network, exposure: now.network?.exposure ?? saved, allowAllMcpAppContent },
+          }))}
         />
       )}
     </>

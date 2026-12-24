@@ -23,7 +23,9 @@ export default function SpeechRecognitionSettings() {
   const { localeInfo, t } = useI18n();
   const [models, setModels] = useState<Model[]>();
   const speech = settings.speech;
-  const save = (change: Partial<SpeechSettings>) => updateSettings({ ...settings, speech: { ...speech, ...change } });
+  const save = (change: Partial<SpeechSettings>) => (
+    updateSettings((now) => ({ ...now, speech: { ...now.speech, ...change } }))
+  );
 
   useEffect(() => {
     let isGone = false;
@@ -37,8 +39,8 @@ export default function SpeechRecognitionSettings() {
   const first = models?.[0]?.id;
   useEffect(() => {
     if (!settingsHydrated || chosen || !first) return;
-    void updateSettings({ ...settings, speech: { ...settings.speech, transcriptionModelId: first } }).catch(() => undefined);
-  }, [chosen, first, settings, settingsHydrated, updateSettings]);
+    updateSettings((now) => ({ ...now, speech: { ...now.speech, transcriptionModelId: first } })).catch(() => undefined);
+  }, [chosen, first, settingsHydrated, updateSettings]);
 
   const languages = useMemo(() => {
     const names = new Intl.DisplayNames([localeInfo.languageTag], { type: 'language' });

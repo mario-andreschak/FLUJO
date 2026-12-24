@@ -10,7 +10,9 @@ import {
   type ToolResultLimitChoice,
   type ToolResultLimitSettings as Limit,
 } from '@/shared/toolResultLimit';
-import { request, useReading } from './api';
+import WhenRead from '@/frontend/components/shared/WhenRead';
+import { useReading } from '@/frontend/hooks/useReading';
+import { request } from '@/frontend/utils/request';
 import { ChoiceRow } from './SavedRow';
 
 const ADDRESS = '/api/tool-result-limit';
@@ -20,10 +22,13 @@ const keyOf = (choice: ToolResultLimitChoice) => (choice.kind === 'size' ? Strin
 
 /** From which size on the AI gets a link to the result of a tool instead of all of it. */
 export default function ToolResultLimitSettings() {
+  const reading = useReading<{ settings: Limit }>(ADDRESS);
+  return <WhenRead from={reading}>{({ settings }) => <LimitChoice settings={settings} show={reading.show} />}</WhenRead>;
+}
+
+function LimitChoice({ settings, show }: { settings: Limit; show: (answer: { settings: Limit }) => void }) {
   const { t, formatNumber } = useI18n();
-  const { value: answer, show } = useReading<{ settings: Limit }>(ADDRESS);
-  if (!answer) return null;
-  const stored = toolResultLimitChoice(answer.settings);
+  const stored = toolResultLimitChoice(settings);
   const choices = toolResultLimitChoices(stored);
 
   const nameOf = (choice: ToolResultLimitChoice) => {

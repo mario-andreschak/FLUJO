@@ -23,7 +23,7 @@ import {
   workspaceAwareEndpointPath,
   workspaceHeaderForReference,
 } from './apiReference';
-import { saveAsFile } from '@/frontend/components/Settings/saveAsFile';
+import { saveAsFile } from '@/frontend/utils/saveAsFile';
 import { PageHead, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';

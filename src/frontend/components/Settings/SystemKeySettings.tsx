@@ -6,7 +6,7 @@ import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { TranslationKey } from '@/frontend/i18n';
-import { saveAsFile } from './saveAsFile';
+import { saveAsFile } from '@/frontend/utils/saveAsFile';
 
 export type SystemKeyStoreKind = 'windows' | 'macos' | 'linux';
 

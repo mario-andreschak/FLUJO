@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { createChatStore } from '@/frontend/chat/store';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
+import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
 import { createChatNews, type ChatNews } from './chatNews';
 import { useNotificationPreferences } from './preferences';
 
@@ -59,7 +60,7 @@ async function isAnyWindowInFront(): Promise<boolean> {
   return held.some(({ name }) => name === IN_FRONT);
 }
 
-/** Of all open windows of FLUJO, one follows the chats and tells about them while the person is elsewhere. */
+/** Of all open windows of a workspace, one follows its chats and tells about them while the person is elsewhere. */
 export default function ChatNotifier() {
   const { permission, wanted } = useNotificationPreferences();
   return permission === 'granted' && wanted && 'locks' in navigator ? <Follow /> : null;
@@ -84,7 +85,7 @@ function Follow() {
   });
 
   useEffect(() => sayWhileInFront(), []);
-  useEffect(() => hold(TELLS, 'exclusive', () => {
+  useEffect(() => hold(workspaceLocalStorageKey(TELLS), 'exclusive', () => {
     const store = createChatStore();
     const newsIn = createChatNews();
     const look = () => {

@@ -11,7 +11,9 @@ export default function ModelAccessSettings() {
   const { settings, updateSettings } = useStorage();
   const { t } = useI18n();
   const access = settings.modelAccess;
-  const save = (change: Settings['modelAccess']) => updateSettings({ ...settings, modelAccess: { ...access, ...change } });
+  const save = (change: Settings['modelAccess']) => (
+    updateSettings((now) => ({ ...now, modelAccess: { ...now.modelAccess, ...change } }))
+  );
   return (
     <>
       <SwitchRow

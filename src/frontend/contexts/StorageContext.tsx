@@ -13,8 +13,6 @@ import {
   ENCRYPTION_UNLOCKED_EVENT,
   encryptionSessionStorageKey,
 } from '@/frontend/utils/encryptionLock';
-import { useLatest } from '@/frontend/hooks/useLatest';
-import { reapplyChange } from '@/frontend/utils/reapplyChange';
 
 // Create a logger instance for this file
 const log = createLogger('frontend/contexts/StorageContext');
@@ -47,8 +45,8 @@ interface StorageContextType {
    * (post-unlock) read.
    */
   settingsHydrated: boolean;
-  /** Saves what differs from the shown settings, on top of what is saved by then. Fails when it could not be saved. */
-  updateSettings: (newSettings: Settings) => Promise<void>;
+  /** Runs `change` on the settings saved by then and saves the result. Fails when it could not be saved. */
+  updateSettings: (change: (current: Settings) => Settings) => Promise<void>;
 }
 
 const StorageContext = createContext<StorageContextType>({
@@ -521,20 +519,19 @@ export const StorageProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, []);
   
-  const shownSettings = useLatest(settings);
   const earlierSaves = useRef<Promise<unknown>>(Promise.resolve());
-  const updateSettings = useCallback((newSettings: Settings) => {
-    const before = shownSettings.current;
+  const updateSettings = useCallback((change: (current: Settings) => Settings) => {
     const save = earlierSaves.current.then(async () => {
       const saved = await loadSettings();
       if (!saved) throw new Error('The saved settings could not be read');
-      const changed = reapplyChange(before, newSettings, saved);
+      const changed = change(saved);
+      if (changed === saved) return;
       await saveItem(StorageKey.SPEECH_SETTINGS, changed);
       setSettings(changed);
     });
     earlierSaves.current = save.catch(() => undefined);
     return save;
-  }, [loadSettings, shownSettings]);
+  }, [loadSettings]);
 
   return (
     <StorageContext.Provider

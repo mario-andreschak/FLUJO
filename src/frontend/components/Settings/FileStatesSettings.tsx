@@ -5,14 +5,18 @@ import { Alert, Box, Typography } from '@mui/material';
 import { Question, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { SnapshotStatus } from '@/shared/types/snapshot';
-import { request, useReading } from './api';
+import WhenRead from '@/frontend/components/shared/WhenRead';
+import { useReading } from '@/frontend/hooks/useReading';
+import { request } from '@/frontend/utils/request';
+import { EarlierFileStateValues } from './EarlierValues';
 import { useSize } from './useSize';
 
 /** The earlier states of files that agents changed. FLUJO clears old ones away by itself. */
 export default function FileStatesSettings() {
   const { t, formatNumber } = useI18n();
   const size = useSize();
-  const { value: status, readAgain } = useReading<SnapshotStatus>('/api/snapshots');
+  const reading = useReading<SnapshotStatus>('/api/snapshots');
+  const status = reading.value;
   const [isAsking, setIsAsking] = useState(false);
   const [isWorking, setIsWorking] = useState(false);
   const [notice, setNotice] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
@@ -22,7 +26,7 @@ export default function FileStatesSettings() {
     setNotice(null);
     try {
       setNotice({ severity: 'success', text: await work() });
-      await readAgain();
+      await reading.readAgain();
     } catch {
       setNotice({ severity: 'error', text: failed });
     } finally {
@@ -43,11 +47,13 @@ export default function FileStatesSettings() {
   const count = status?.usage.repositories.reduce((total, { commitCount }) => total + commitCount, 0) ?? 0;
   return (
     <>
-      <Typography role="status">
-        {!status ? t('settings.fileStates.counting')
-          : count === 0 ? t('settings.fileStates.none')
-            : t('settings.fileStates.usage', { count: formatNumber(count), size: size(status.usage.onDiskBytes) })}
-      </Typography>
+      <WhenRead from={reading} waiting={t('settings.fileStates.counting')}>
+        {({ usage }) => (
+          <Typography role="status">
+            {count === 0 ? t('settings.fileStates.none') : t('settings.fileStates.usage', { count: formatNumber(count), size: size(usage.onDiskBytes) })}
+          </Typography>
+        )}
+      </WhenRead>
       {status?.overBudget && <Alert severity="warning" sx={{ mt: 1 }}>{t('settings.fileStates.full')}</Alert>}
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, ml: -1.5, mt: 0.5 }}>
         {status?.localFolderAccessSupported && (
@@ -58,6 +64,7 @@ export default function FileStatesSettings() {
         )}
       </Box>
       {notice && <Alert severity={notice.severity} role={notice.severity === 'error' ? 'alert' : 'status'} sx={{ mt: 1 }}>{notice.text}</Alert>}
+      <EarlierFileStateValues />
       <Question
         open={isAsking}
         title={t('settings.fileStates.question')}

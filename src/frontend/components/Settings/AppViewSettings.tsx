@@ -1,10 +1,13 @@
 "use client";
 
 import React from 'react';
-import { LongList, SettingRow } from '@/frontend/components/ui';
+import { Box, Typography } from '@mui/material';
+import { LongList } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useStorage } from '@/frontend/contexts/StorageContext';
-import { request, useReading } from './api';
+import WhenRead from '@/frontend/components/shared/WhenRead';
+import { useReading } from '@/frontend/hooks/useReading';
+import { request } from '@/frontend/utils/request';
 import { ChoiceRow, SwitchRow } from './SavedRow';
 
 const ADDRESS = '/api/mcp/app-consent';
@@ -21,17 +24,17 @@ const keyOf = ({ serverName, uri }: Decision) => `${serverName} ${uri}`;
 /** What was decided for the views of each app. */
 function Decisions() {
   const { t } = useI18n();
-  const { value, readAgain } = useReading<{ entries?: Decision[] }>(`${ADDRESS}?manage=true`);
-  const entries = value?.entries ?? [];
+  const reading = useReading<{ entries?: Decision[] }>(`${ADDRESS}?manage=true`);
   const save = async ({ serverName, uri }: Decision, decision: string) => {
     if (decision === ASK_AGAIN) await request(`${ADDRESS}?${new URLSearchParams({ serverName, uri })}`, 'DELETE');
     else await request(ADDRESS, 'POST', { serverName, uri, decision });
-    await readAgain();
+    await reading.readAgain();
   };
-  if (value && entries.length === 0) {
-    return <SettingRow label={t('settings.appViews.decisions')} description={t('settings.appViews.none')}>{() => null}</SettingRow>;
-  }
   return (
+    <Box sx={{ borderTop: 1, borderColor: 'divider', pt: 1.75 }}>
+      <Typography component="h3" sx={{ fontWeight: 570 }}>{t('settings.appViews.decisions')}</Typography>
+      <WhenRead from={reading}>
+        {({ entries = [] }) => (entries.length === 0 ? <Typography variant="body2" color="textSecondary">{t('settings.appViews.none')}</Typography> : (
     <LongList items={entries} itemKey={keyOf} label={t('settings.appViews.decisions')}>
       {(entry) => (
         <ChoiceRow
@@ -48,6 +51,9 @@ function Decisions() {
         />
       )}
     </LongList>
+        ))}
+      </WhenRead>
+    </Box>
   );
 }
 
@@ -62,7 +68,7 @@ export default function AppViewSettings() {
         label={t('settings.appViews.ask')}
         description={t('settings.appViews.askHelp')}
         stored={asksFirst}
-        save={(requireAppLaunchClick) => updateSettings({ ...settings, mcp: { ...settings.mcp, requireAppLaunchClick } })}
+        save={(requireAppLaunchClick) => updateSettings((now) => ({ ...now, mcp: { ...now.mcp, requireAppLaunchClick } }))}
       />
       {asksFirst && <Decisions />}
     </>

@@ -5,6 +5,7 @@ import { Box, MenuItem, Select, Switch, TextField, type TextFieldProps, Typograp
 import { SettingRow, type SettingRowIds, type SettingRowProps } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
+import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { mayWorkLater } from '@/frontend/services/personas/unsavedValues';
 
@@ -18,17 +19,16 @@ interface SavedRowProps<Value> extends Pick<SettingRowProps, 'label' | 'descript
 }
 
 interface RowProps<Value> extends SavedRowProps<Value> {
-  /** What was typed stays when FLUJO says no, so it can be corrected. A choice goes back to what counts. */
-  keepsRefused?: boolean;
+  /** Text is saved when the field is left, and stays when FLUJO says no, so it can be corrected. A choice goes back to what counts. */
+  isTyped?: boolean;
   problemOf?: (value: Value) => string | undefined;
   children: (row: { value: Value; change: (value: Value) => void; flush: () => void; hasProblem: boolean } & SettingRowIds) => React.ReactNode;
 }
 
-const codeOf = (cause: unknown) => (cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined);
-
 /** A setting that saves itself and says so where it stands. */
-function SavedRow<Value>({ name, label, description, stored, save, keepsRefused = false, problemOf, children }: RowProps<Value>) {
+function SavedRow<Value>({ name, label, description, stored, save, isTyped = false, problemOf, children }: RowProps<Value>) {
   const { t } = useI18n();
+  const wordsOf = useRefusalWords();
   const [isSaved, setIsSaved] = useState(false);
   const [refusal, setRefusal] = useState<unknown>();
   useTimeout(() => setIsSaved(false), isSaved ? SAVED_SHOWS_MS : null);
@@ -38,17 +38,15 @@ function SavedRow<Value>({ name, label, description, stored, save, keepsRefused 
       await save(next);
       setIsSaved(true);
     } catch (cause) {
-      if (keepsRefused || mayWorkLater(cause)) throw cause;
+      if (isTyped || mayWorkLater(cause)) throw cause;
       setRefusal(cause);
     }
-  }, (next) => !problemOf?.(next));
+  }, (next) => !problemOf?.(next), isTyped);
 
   const wentWrong = failure ?? refusal;
-  const reasonOf = (cause: unknown) => {
-    if (mayWorkLater(cause)) return t('settings.save.later');
-    if (codeOf(cause) === 'WORKSPACE_ADMIN_REQUIRED') return t('settings.save.adminOnly');
-    return t('settings.save.refused', { reason: cause instanceof Error ? cause.message : String(cause) });
-  };
+  const reasonOf = (cause: unknown) => (
+    mayWorkLater(cause) ? t('settings.save.later') : t('settings.save.refused', { reason: wordsOf(cause) })
+  );
   const problem = problemOf?.(value) ?? (wentWrong ? reasonOf(wentWrong) : undefined);
 
   return (
@@ -144,7 +142,7 @@ export type TextRowProps = SavedRowProps<string>
 
 export function TextRow({ placeholder, disabled, type, inputMode, width = 320, ...row }: TextRowProps) {
   return (
-    <SavedRow {...row} keepsRefused>
+    <SavedRow {...row} isTyped>
       {({ value, change, flush, hasProblem, id, descriptionId }) => (
         <TextField
           id={id}

@@ -1,19 +1,18 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Typography } from '@mui/material';
+import React from 'react';
+import { Typography } from '@mui/material';
+import WhenRead from '@/frontend/components/shared/WhenRead';
 import { Fold } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useInterval } from '@/frontend/hooks/timing';
-import { request } from './api';
+import { useReading } from '@/frontend/hooks/useReading';
+import { request } from '@/frontend/utils/request';
 import CredentialMigrationSettings from './CredentialMigrationSettings';
 import { ChangePasswordForm, SetPasswordForm } from './PasswordForms';
 import SystemKeySettings, { parseSystemKeyStatus, STORE_NAME_KEYS, type SystemKeyStatus } from './SystemKeySettings';
 
 const PROTECTIONS = ['uninitialized', 'legacy-default', 'passphrase', 'operator-file', 'os-store'] as const;
 type Protection = typeof PROTECTIONS[number];
-
-const TRY_AGAIN_MS = 5_000;
 
 interface Status {
   initialized: boolean;
@@ -22,8 +21,8 @@ interface Status {
   systemKey: SystemKeyStatus | null;
 }
 
-async function readStatus(): Promise<Status> {
-  const answer = await request<Record<string, unknown>>('/api/encryption/secure', 'POST', { action: 'status' });
+async function readStatus(address: string): Promise<Status> {
+  const answer = await request<Record<string, unknown>>(address, 'POST', { action: 'status' });
   const protection = PROTECTIONS.find((known) => known === answer.protection);
   if (typeof answer.initialized !== 'boolean' || !protection) throw new Error('Encryption status unavailable');
   return {
@@ -36,21 +35,12 @@ async function readStatus(): Promise<Status> {
 
 /** How the keys of this workspace are protected, and the password that protects them. */
 export default function EncryptionSettings({ open }: { open: boolean }) {
-  const { t } = useI18n();
-  const [status, setStatus] = useState<Status | null>(null);
-  const [hasFailed, setHasFailed] = useState(false);
-  const read = useCallback(() => readStatus().then(
-    (answer) => {
-      setStatus(answer);
-      setHasFailed(false);
-    },
-    () => setHasFailed(true),
-  ), []);
-  useEffect(() => { void read(); }, [read]);
-  useInterval(() => void read(), hasFailed ? TRY_AGAIN_MS : null);
+  const reading = useReading('/api/encryption/secure', readStatus);
+  return <WhenRead from={reading}>{(status) => <Protected {...status} open={open} />}</WhenRead>;
+}
 
-  if (!status) return hasFailed ? <Alert severity="error">{t('encryption.unlock.error')}</Alert> : null;
-  const { initialized, protection, locked, systemKey } = status;
+function Protected({ initialized, protection, locked, systemKey, open }: Status & { open: boolean }) {
+  const { t } = useI18n();
   const store = t(STORE_NAME_KEYS[systemKey?.keptIn ?? systemKey?.available ?? 'windows']);
   const names: Readonly<Record<Protection, string>> = {
     uninitialized: t('settings.encryption.statusNone'),

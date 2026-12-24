@@ -2,11 +2,11 @@
 
 import React, { useState } from 'react';
 import { Alert, Box, TextField, Typography } from '@mui/material';
-import { request } from '@/frontend/components/Settings/api';
-import { saveAsFile } from '@/frontend/components/Settings/saveAsFile';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
+import { request } from '@/frontend/utils/request';
+import { saveAsFile } from '@/frontend/utils/saveAsFile';
 import { formatDiagnosticReport } from '@/shared/types/diagnosticReport';
 
 /** A report the person reads and shares themselves. Nothing is sent. */

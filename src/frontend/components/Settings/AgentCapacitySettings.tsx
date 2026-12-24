@@ -11,7 +11,9 @@ import {
   type AgentCapacitySettings as SavedCapacity,
 } from '@/shared/agentCapacity';
 import type { WorkflowSizeGuide } from '@/shared/types/workflow';
-import { request, useReading } from './api';
+import WhenRead from '@/frontend/components/shared/WhenRead';
+import { useReading } from '@/frontend/hooks/useReading';
+import { request } from '@/frontend/utils/request';
 import { ChoiceRow, TextRow } from './SavedRow';
 
 const ADDRESS = '/api/agent-capacity';
@@ -24,10 +26,12 @@ interface Capacity {
 
 /** How much FLUJO does at once (#1706). It follows the computer; a number typed here counts instead. */
 export default function AgentCapacitySettings({ open }: { open: boolean }) {
+  const reading = useReading<Capacity>(ADDRESS);
+  return <WhenRead from={reading}>{(capacity) => <Capacities {...capacity} show={reading.show} open={open} />}</WhenRead>;
+}
+
+function Capacities({ saved, automatic, show, open }: Capacity & { show: (capacity: Capacity) => void; open: boolean }) {
   const { t, formatNumber } = useI18n();
-  const { value, show } = useReading<Capacity>(ADDRESS);
-  if (!value) return null;
-  const { saved, automatic } = value;
   const save = async (patch: AgentCapacityPatch) => show(await request<Capacity>(ADDRESS, 'PATCH', patch));
   const hasOwnNumbers = AGENT_CAPACITY_FIELDS.some((field) => saved[field] !== undefined);
 
