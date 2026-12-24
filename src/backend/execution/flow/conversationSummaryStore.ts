@@ -1,14 +1,13 @@
-import path from 'path';
 import { promises as fs } from 'fs';
 import { createLogger } from '@/utils/logger';
-import { getWorkspaceDataDir } from '@/utils/workspace';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
 import { commitExecutionExtensionMutation, isExecutionProtectedState } from '@/backend/execution/extensions';
+import { conversationStateFile } from './conversationFiles';
 import { indexSavedConversation } from './conversationIndex';
 import type { SharedState } from './types';
 
 export type { ConversationStatus, ConversationSummary } from '@/shared/types/conversationSummary';
-export { conversationSidebarTitle, summarizeConversation } from './summarizeConversation';
+export { conversationSidebarTitle, summarizeConversation, withSummaryMessages } from './summarizeConversation';
 export { listConversationSummaries } from './conversationIndex';
 
 const log = createLogger('backend/execution/flow/conversationSummaryStore');
@@ -22,8 +21,7 @@ async function writeSummary(id: string, state: SharedState): Promise<void> {
     );
   }
   const write = async () => {
-    const file = path.join(getWorkspaceDataDir(), 'db', 'conversations', `${id}.json`);
-    await indexSavedConversation(id, state, await fs.stat(file));
+    await indexSavedConversation(id, state, await fs.stat(conversationStateFile(id)));
   };
   if (state.executionExtensionContext) {
     await commitExecutionExtensionMutation(state.executionExtensionContext, write);

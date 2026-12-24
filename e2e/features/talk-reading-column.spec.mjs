@@ -88,6 +88,28 @@ test('older messages that load above never move what the person reads: 5,000 of 
   await expect(focused).toHaveAttribute('data-message', id);
 });
 
+test('messages the person sees never leave the page while they scroll up unevenly', async ({ page }) => {
+  await open(page, 'pages');
+  await turnWheel(page, -600);
+  const lost = await page.evaluate(async () => {
+    const { scroller, pictures } = window.look;
+    const visible = () => [...scroller().querySelectorAll('[data-message]')].filter(element => {
+      const { top, bottom } = element.getBoundingClientRect();
+      const view = scroller().getBoundingClientRect();
+      return bottom > view.top && top < view.bottom;
+    }).map(element => element.dataset.message);
+    const gone = [];
+    for (let step = 0; step < 600; step += 1) {
+      const seen = visible();
+      scroller().scrollTop -= 250 + step * 37 % 120;
+      await pictures(1);
+      gone.push(...seen.filter(id => !scroller().querySelector(`[data-message="${id}"]`)));
+    }
+    return gone;
+  });
+  expect(lost).toEqual([]);
+});
+
 test('opening and folding work keeps the line the person pressed', async ({ page }) => {
   await open(page, 'pages');
   await turnWheel(page, -700);
@@ -208,6 +230,71 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
   await expect(page.locator('ul:has(> li:nth-child(400))')).toHaveCount(1);
 });
 
+const messagesOnThePage = page => talk(page).locator('[data-message]').count();
+
+test('10,000 steps for one question: the question and the answer at once, and the steps as the person comes to them', async ({ page }) => {
+  await open(page, 'long');
+  await isAtEnd(page);
+  await expect(page.getByText('Go through all of the files.')).toBeVisible();
+  await expect(page.getByText('I went through all of them.')).toBeVisible();
+  await expect(page.getByText('Loading messages')).toHaveCount(0);
+  const line = page.getByRole('button', { name: /10,000 steps/ });
+  await expect(line).toHaveAttribute('aria-expanded', 'false');
+  expect(await messagesOnThePage(page)).toBe(2);
+
+  const work = await workWithoutBreak(page, async () => {
+    const { scroller, pictures, watch } = window.look;
+    const button = [...scroller().querySelectorAll('button')].find(({ textContent }) => textContent.includes('10,000 steps'));
+    window.stopLooking = watch(button);
+    button.click();
+    await pictures(60);
+    window.places = window.stopLooking();
+    scroller().scrollTop = scroller().scrollHeight;
+    for (let step = 0; step < 200; step += 1) {
+      scroller().scrollTop -= 300;
+      await pictures(1);
+    }
+  });
+  test.info().annotations.push({ type: 'pauses', description: `opening 10,000 steps: longest ${work.slice(0, 5).join(', ')} ms` });
+  expect(await page.evaluate(() => window.places)).toHaveLength(1);
+  expect(work[0]).toBeLessThanOrEqual(50);
+  expect(await messagesOnThePage(page)).toBeGreaterThan(200);
+  expect(await messagesOnThePage(page)).toBeLessThan(1500);
+});
+
+test('2,000 more steps in live work that has 10,000: no pause, and only the last ones on the page', async ({ page }) => {
+  await open(page, 'work');
+  await isAtEnd(page);
+  await expect(page.getByText('Go through all of the files.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /9,99\d earlier steps/ })).toBeVisible();
+  const work = await workWithoutBreak(page, async () => {
+    document.querySelector('[aria-label="Go on"]').click();
+    const isDone = () => window.look.scroller().textContent.includes('I went through all of them.');
+    while (!isDone()) await new Promise(resolve => setTimeout(resolve, 250));
+  });
+  test.info().annotations.push({ type: 'pauses', description: `2,000 live steps: ${work.length} tasks, longest ${work.slice(0, 5).join(', ')} ms` });
+  expect(work[0]).toBeLessThanOrEqual(50);
+  await expect(page.getByRole('button', { name: /12,000 steps/ })).toBeVisible();
+  await isAtEnd(page);
+  expect(await messagesOnThePage(page)).toBe(2);
+});
+
+test('the answer stands still when it is finished', async ({ page }) => {
+  await open(page, 'stream');
+  await goOn(page);
+  const places = await page.evaluate(async () => {
+    const { scroller, pictures, watch } = window.look;
+    const last = () => [...scroller().querySelectorAll('p')].at(-1);
+    while (!last()?.textContent.includes('That is all of it.')) await pictures(1);
+    const stop = watch(last());
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    return stop();
+  });
+  await expect(page.getByRole('button', { name: /steps/ }).last()).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('Thinking')).toHaveCount(0);
+  expect(places).toHaveLength(1);
+});
+
 test('the talk follows until the person looks further up, and again from the end on', async ({ page }) => {
   await open(page, 'stream');
   await goOn(page);
@@ -224,10 +311,13 @@ test('the talk follows until the person looks further up, and again from the end
   await page.evaluate(() => getSelection().selectAllChildren(window.look.firstVisible('p, li, tr')));
   expect(await placesOfFirstVisible(page, () => page.waitForTimeout(1000))).toHaveLength(1);
   await expect(button).toBeVisible();
-  await page.evaluate(() => getSelection().empty());
 
-  await page.mouse.wheel(0, 100_000);
+  await button.evaluate(node => node.click());
+  expect(await page.evaluate(() => getSelection().isCollapsed)).toBe(false);
   await expect(button).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await isAtEnd(page);
+  await page.evaluate(() => getSelection().empty());
   await page.waitForTimeout(500);
   await isAtEnd(page);
 });
@@ -282,6 +372,18 @@ test('every message has its actions with the mouse, the keyboard and a finger', 
     await answer.tap();
     await answer.getByRole('button', { name: 'Copy' }).tap();
     await expect(screen.getByTestId('demo-action')).toHaveText('copy short-8');
+
+    await open(screen, 'pages');
+    const finger = await phone.newCDPSession(screen);
+    const before = await talk(screen).evaluate(node => node.scrollTop);
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 180, y: 200 }] });
+    for (let y = 220; y <= 760; y += 20) {
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 180, y }] });
+      await screen.waitForTimeout(16);
+    }
+    await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    expect(await talk(screen).evaluate(node => node.scrollTop)).toBeLessThan(before - 300);
+    await expect(screen.getByRole('group', { name: 'Message actions' })).toHaveCount(0);
   } finally {
     await phone.close();
   }
@@ -293,6 +395,10 @@ test('helpers show their work inside the step that asked them, as deep as it goe
   await page.getByRole('button', { name: /^Asked helper researcher/ }).click();
   await page.getByRole('button', { name: /^Asked helper tester/ }).click();
   await expect(page.getByText('Ran npm test')).toBeVisible();
+
+  await page.getByRole('button', { name: /^Asked helper writer/ }).click();
+  await expect(page.getByText('Ran npm test')).toHaveCount(2);
+  await expect(page.getByText('stopped')).toHaveCount(0);
 });
 
 for (const colorScheme of ['light', 'dark']) {

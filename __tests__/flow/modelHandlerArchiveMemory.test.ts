@@ -251,14 +251,14 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
       // A synchronous capture refusal (allocation pressure) on the next required publication.
       if (failurePoint === 'capture') for (const name of ['publishConversation', 'publishConversationBatch'] as const) {
         refusals.push(jest.spyOn(publicationModule, name).mockImplementation(() => {
-          throw new ConversationPublicationError('CONVERSATION_PUBLICATION_MEMORY', 'publication allocation capacity is occupied');
+          throw new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'publication allocation capacity is occupied');
         }));
       }
     };
     try {
       const result = await invoke(canonical, canonical, { conversationId });
       expect(result).toMatchObject({ success: false, error: {
-        code: failurePoint === 'capture' ? 'CONVERSATION_PUBLICATION_MEMORY' : 'CONVERSATION_PUBLICATION_UNCERTAIN',
+        code: failurePoint === 'capture' ? 'CONVERSATION_PUBLICATION_IO' : 'CONVERSATION_PUBLICATION_UNCERTAIN',
       } });
       expect(requests).toHaveLength(0);
       if (failurePoint === 'capture') {

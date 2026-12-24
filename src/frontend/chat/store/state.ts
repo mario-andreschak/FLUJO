@@ -7,6 +7,7 @@ import type {
   Matter,
   MessagePage,
   OutboxEntry,
+  SeenMessage,
 } from '@/shared/types/chatPage';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { FlujoChatMessage } from '@/shared/types/chat';
@@ -39,7 +40,9 @@ export interface ChatContent {
   /** The person asked the chat to stop and it is still working. */
   stopping?: true;
   outbox: readonly OwnMessage[];
-  seen?: { messageId: string; at: number };
+  seen?: SeenMessage;
+  /** The chat was opened again, and what happened meanwhile may still be on its way. */
+  catchingUp?: true;
   todos?: readonly TodoEventItem[];
   /** Counts how often each topic changed. Whoever shows a topic reads it again when its number is another one. */
   changes?: Readonly<Record<ChatTopic, number>>;
@@ -134,7 +137,7 @@ function standsInTalk(message: OwnMessage): boolean {
 }
 
 /** Own messages at the end of the talk, until the server has placed them. */
-export function messagesAtTheEnd(chat: ChatContent): OwnMessage[] {
+export function messagesAtTheEnd(chat: Pick<ChatContent, 'outbox'>): OwnMessage[] {
   return chat.outbox.filter(standsInTalk);
 }
 

@@ -367,9 +367,9 @@ describe('Steps', () => {
     expect(asked().length).toBeGreaterThan(before.length);
     expect(asked().slice(0, before.length)).toEqual(before);
     const all = asked();
-    const { keepPages, getState } = chat.page.store;
-    const pages = getState().chats.get('a')!.pages;
-    await doing(() => keepPages('a', pages.slice(-1)));
+    const { letGo, getState } = chat.page.store;
+    const older = getState().chats.get('a')!.pages.slice(0, -1).flatMap(({ messages }) => messages.map(({ id }) => id));
+    await doing(() => letGo('a', new Set(older)));
     await doing(() => chat.server.addMessage('a', { id: 'new', role: 'user', content: 'Text new' }));
     expect(asked()).toEqual(['Text new', ...all]);
     await doing(() => { chat.server.forgetWords(); chat.server.breakStreams(); });
