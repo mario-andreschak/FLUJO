@@ -222,7 +222,7 @@ async function freePlace(chat: string, message: FlujoChatMessage, signal: AbortS
       return await acquireFlowRunAdmissionWhenAvailable(
         { conversationId: chat, messages: [message] }, { deadline: Date.now() + chatAdmissionWaitMs(), signal });
     } catch (error) {
-      if (signal.aborted || !isFlowRunPressureError(error) || error.code === 'FLOW_RUN_INPUT_TOO_LARGE') throw error;
+      if (signal.aborted || !isFlowRunPressureError(error) || error.code === 'FLOW_RUN_INPUT_INVALID') throw error;
     }
   }
 }
@@ -277,7 +277,7 @@ async function deliver(chat: string): Promise<void> {
     try {
       reason = await startWith(chat, next, stop.signal);
     } catch (error) {
-      if (isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_TOO_LARGE') continue;
+      if (isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_INVALID') continue;
       log.warn(`The work on a message of chat ${chat} ended with an error.`, error);
       reason = reasonOf(error);
     } finally {

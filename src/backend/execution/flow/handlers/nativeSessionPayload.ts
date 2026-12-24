@@ -6,7 +6,6 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 import type { NativeInvocationSessionPayload, NativeInvocationSessionPayloadRef } from './nativeInvocationSession';
 import { readNativeHeldFile } from './nativeHeldFile';
 
-const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
 let rootOverride: string | undefined;
 export function _setNativeSessionPayloadRootForTests(root: string | undefined): void { rootOverride = root; }
 const root = (workspace?: string) => rootOverride ?? path.join(getWorkspaceDataDir(workspace), 'db', 'native-session-payloads');
@@ -17,13 +16,10 @@ const fileFor = (invocationId: string, sha256: string, workspace?: string) => {
 };
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-/** Immutable, bounded private material. The reference digest never replaces
+/** Immutable private material. The reference digest never replaces
  * the receipt's model-input or inventory digest. */
 export async function saveNativeSessionPayload(payload: NativeInvocationSessionPayload): Promise<NativeInvocationSessionPayloadRef> {
   const bytes = Buffer.from(JSON.stringify(payload), 'utf8');
-  if (bytes.length === 0 || bytes.length > MAX_PAYLOAD_BYTES) {
-    throw new Error('Native session payload exceeds its private archive bound.');
-  }
   const sha256 = hash(bytes);
   const target = fileFor(payload.invocationId, sha256);
   await fs.mkdir(path.dirname(target), { recursive: true });
@@ -45,9 +41,9 @@ export async function saveNativeSessionPayload(payload: NativeInvocationSessionP
 
 export async function readNativeSessionPayload(ref: NativeInvocationSessionPayloadRef, workspace?: string): Promise<NativeInvocationSessionPayload> {
   if (ref.kind !== 'private-native-session-payload' || !Number.isSafeInteger(ref.byteLength)
-    || ref.byteLength < 1 || ref.byteLength > MAX_PAYLOAD_BYTES) throw new Error('Invalid native session payload reference.');
+    || ref.byteLength < 1) throw new Error('Invalid native session payload reference.');
   const file = fileFor(ref.invocationId, ref.sha256, workspace);
-    const bytes = await readNativeHeldFile(file, ref.byteLength);
+    const bytes = await readNativeHeldFile(file);
     if (bytes.length !== ref.byteLength || hash(bytes) !== ref.sha256) {
       throw new Error('Native session payload digest changed.');
     }

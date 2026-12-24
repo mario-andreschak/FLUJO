@@ -4,7 +4,7 @@ import { FleetError, problemFrom } from './errors';
 import { lastCallWith } from './activity';
 import { encryptedHomeAddress, fleetAddressKind, isEncryptedRoute, isPlainHomeAddress, peerReachesUs } from './addressKinds';
 import { fleetAddress } from './identity';
-import type { FleetFetch } from './patientFetch';
+import { FIRST_SIGN_MS, type FleetFetch } from './patientFetch';
 import { signFleetRequest } from './signing';
 import { installState } from './store';
 import { urlOn } from './targetUrl';
@@ -25,6 +25,10 @@ const log = createLogger('backend/services/fleet/inbox');
  *
  * The keeper says in the signed request whether it opened the stream over an encrypted route (https, or this
  * computer itself): `?encrypted=1`. Calls that can carry keys or logins only go down such a stream.
+ *
+ * An open line does not prove that a call is still worked on: the other FLUJO may have restarted. The keeper says
+ * `working=1` in the same path and posts every 15 seconds which calls it is working on; a call it stops naming fails
+ * after two minutes. An older FLUJO names none.
  */
 
 export const INBOX_WINDOW_MS = 50_000;
@@ -32,7 +36,7 @@ const INBOX_CLIENT_GUARD_MS = 60_000;
 const KEEPALIVE_MS = 15_000;
 /** How long after an inbox stream ended a new call still waits for the next one. */
 const REOPEN_GRACE_MS = 10_000;
-/** An answer in progress fails when its machine has not been heard from for this long. */
+/** An answer in progress fails when its machine, or the call itself, has not been heard from for this long. */
 const STALE_MS = 120_000;
 const SWEEP_MS = 30_000;
 const KEEPER_MAX_BACKOFF_MS = 120_000;
@@ -65,6 +69,8 @@ interface InboxState {
   lastClosedAt: number;
   lastEncryptedClosedAt: number;
   lastHeardAt: number;
+  /** The machine posts which calls it is working on. */
+  namesCalls: boolean;
 }
 
 const undelivered = new WeakSet<FleetError>();
@@ -83,6 +89,8 @@ const fits = (encrypted: boolean, need: InboxNeed): boolean => encrypted || !nee
 
 interface PendingAnswer {
   peerId: string;
+  /** Since the call was last heard of, counted by the sweep: time this computer slept is not silence of the other. */
+  quietMs: number;
   nextSeq: number;
   early: Map<number, FleetRpcReplyChunk>;
   headDone: boolean;
@@ -104,7 +112,7 @@ function inboxOf(holding: Holder, peerId: string): InboxState {
   const inboxes = holding.inboxes;
   let state = inboxes.get(peerId);
   if (!state) {
-    state = { streams: [], queue: [], lastClosedAt: 0, lastEncryptedClosedAt: 0, lastHeardAt: 0 };
+    state = { streams: [], queue: [], lastClosedAt: 0, lastEncryptedClosedAt: 0, lastHeardAt: 0, namesCalls: false };
     inboxes.set(peerId, state);
   }
   return state;
@@ -165,10 +173,16 @@ export function inboxRequestEncrypted(url: URL): boolean {
   return url.searchParams.get('encrypted') === '1';
 }
 
+/** Whether a keeper said it posts which calls it is working on (`?working=1` in the signed path). */
+export function inboxRequestNamesCalls(url: URL): boolean {
+  return url.searchParams.get('working') === '1';
+}
+
 /** The SSE answer to a verified `GET /api/fleet/protocol/inbox` from `peerId`. */
-export function openInboxStream(peerId: string, signal: AbortSignal, options: { encrypted: boolean } = { encrypted: false }): Response {
+export function openInboxStream(peerId: string, signal: AbortSignal, options: { encrypted: boolean; namesCalls?: boolean } = { encrypted: false }): Response {
   const encoder = new TextEncoder();
   const state = inboxOf(holder(), peerId);
+  state.namesCalls = options.namesCalls === true;
   let finished = false;
   let keepalive: ReturnType<typeof setInterval> | undefined;
   let window: ReturnType<typeof setTimeout> | undefined;
@@ -225,16 +239,24 @@ export function openInboxStream(peerId: string, signal: AbortSignal, options: { 
   });
 }
 
+/** How long nothing was heard of a call, when that is long enough to give it up. */
+function silenceOf(pending: PendingAnswer, inbox: InboxState | undefined, now: number): number | undefined {
+  const heard = inbox ? (inbox.streams.length > 0 ? now : inbox.lastHeardAt) : 0;
+  if (now - heard >= STALE_MS) return STALE_MS;
+  if (inbox?.namesCalls) return pending.quietMs >= STALE_MS ? STALE_MS : undefined;
+  return !pending.headDone && pending.quietMs >= FIRST_SIGN_MS ? FIRST_SIGN_MS : undefined;
+}
+
 function startSweep(state: Holder): void {
   if (state.sweep) return;
   state.sweep = setInterval(() => {
     const now = Date.now();
     for (const [id, pending] of state.pending) {
-      const inbox = state.inboxes.get(pending.peerId);
-      const heard = inbox ? (inbox.streams.length > 0 ? now : inbox.lastHeardAt) : 0;
-      if (now - heard < STALE_MS) continue;
+      pending.quietMs += SWEEP_MS;
+      const silence = silenceOf(pending, state.inboxes.get(pending.peerId), now);
+      if (silence === undefined) continue;
       const error = FleetError.of('PEER_UNREACHABLE', 'The other machine went away while answering.', {
-        detail: `Nothing was heard from ${pending.peerId} for ${Math.round(STALE_MS / 1000)} seconds.`,
+        detail: `Nothing was heard of this call from ${pending.peerId} for ${silence / 60_000} minutes.`,
       });
       fail(state, id, pending, error);
     }
@@ -299,6 +321,7 @@ export function sendThroughInbox(peerId: string, envelope: FleetRpcEnvelope, opt
     }, options.timeoutMs);
     const pending: PendingAnswer = {
       peerId,
+      quietMs: 0,
       nextSeq: 0,
       early: new Map(),
       headDone: false,
@@ -367,20 +390,26 @@ function applyChunk(state: Holder, id: string, pending: PendingAnswer, chunk: Fl
 }
 
 /**
- * Pieces of answers posted by `from`. Answers nobody waits for any more (the caller gave up or went away) come back
- * in `unknown`, so the answering machine stops producing them.
+ * Pieces of answers posted by `from`, and the ids of the calls it is `working` on. Answers nobody waits for any more
+ * (the caller gave up or went away) come back in `unknown`, so the answering machine stops producing them.
  */
-export function acceptReplyChunks(from: string, chunks: FleetRpcReplyChunk[]): { unknown: string[] } {
+export function acceptReplyChunks(from: string, chunks: FleetRpcReplyChunk[], working: string[] = []): { unknown: string[] } {
   const state = holder();
   const unknown: string[] = [];
   const inbox = state.inboxes.get(from);
   if (inbox) inbox.lastHeardAt = Date.now();
+  for (const id of working) {
+    const pending = state.pending.get(id);
+    if (pending?.peerId === from) pending.quietMs = 0;
+    else unknown.push(id);
+  }
   for (const chunk of chunks) {
     const pending = state.pending.get(chunk.id);
     if (!pending || pending.peerId !== from) {
       if (!unknown.includes(chunk.id)) unknown.push(chunk.id);
       continue;
     }
+    pending.quietMs = 0;
     if (chunk.seq < pending.nextSeq) continue;
     if (chunk.seq > pending.nextSeq) {
       pending.early.set(chunk.seq, chunk);
@@ -477,24 +506,51 @@ export interface InboxKeeperDeps {
   onProblem?(machineId: string, error: FleetError): void;
 }
 
-interface Keepers { running: Map<string, AbortController>; answering: Map<string, number> }
+interface AnsweredCall { id: string; target: ReplyTarget; abort: AbortController }
+interface Answering { calls: Set<AnsweredCall>; timer: ReturnType<typeof setInterval> }
+interface Keepers { running: Map<string, AbortController>; answering: Map<string, Answering> }
 const keepers = (): Keepers => installState<Keepers>('inbox-keepers', () => ({ running: new Map(), answering: new Map() }));
 
 /** Calls that arrived through the open line on `machineId` and are still being answered. */
 export function answeringThrough(machineId: string): number {
-  return keepers().answering.get(machineId) ?? 0;
+  return keepers().answering.get(machineId)?.calls.size ?? 0;
 }
 
-function countAnswer(machineId: string, change: 1 | -1): void {
-  const answering = keepers().answering;
-  const next = (answering.get(machineId) ?? 0) + change;
-  if (next > 0) answering.set(machineId, next);
-  else answering.delete(machineId);
+/** Tells the holder which of its calls are worked on here; the ones it no longer waits for are stopped. */
+async function nameCalls(calls: AnsweredCall[], fetcher: FleetFetch): Promise<void> {
+  const target = calls[calls.length - 1].target;
+  const response = await postToHolder(target, { chunks: [], working: calls.map(call => call.id) }, fetcher, AbortSignal.timeout(KEEPALIVE_MS));
+  const { unknown = [] } = await response.json() as { unknown?: string[] };
+  for (const call of calls) if (unknown.includes(call.id)) call.abort.abort();
 }
 
-/** The signed inbox path: it says whether the keeper reached the holder over an encrypted route. */
+/** Names a call to its holder every 15 seconds until the returned function is called; `abort` stops it when nobody waits for it. */
+export function answeringCall(id: string, target: ReplyTarget, abort: AbortController, fetcher: FleetFetch): () => void {
+  const { answering } = keepers();
+  const call: AnsweredCall = { id, target, abort };
+  let entry = answering.get(target.machineId);
+  if (!entry) {
+    const calls = new Set<AnsweredCall>();
+    const timer = setInterval(() => {
+      void nameCalls([...calls], fetcher).catch(error => log.debug(`${target.machineId} was not told which calls are worked on; the next try is in 15 seconds`, error));
+    }, KEEPALIVE_MS);
+    timer.unref?.();
+    entry = { calls, timer };
+    answering.set(target.machineId, entry);
+  }
+  const { calls, timer } = entry;
+  calls.add(call);
+  return () => {
+    calls.delete(call);
+    if (calls.size > 0) return;
+    clearInterval(timer);
+    answering.delete(target.machineId);
+  };
+}
+
+/** The signed inbox path: it says whether the keeper reached the holder over an encrypted route, and that it names the calls it works on. */
 export function inboxPathFor(address: string): string {
-  return isEncryptedRoute(address) ? `${INBOX_PATH}?encrypted=1` : INBOX_PATH;
+  return `${INBOX_PATH}?${isEncryptedRoute(address) ? 'encrypted=1&' : ''}working=1`;
 }
 
 export function keeperBackoffMs(failures: number): number {
@@ -569,10 +625,9 @@ export async function readInboxOnce(link: FleetLinkRecord, address: string, deps
           log.warn(`An unreadable call arrived through the inbox on ${link.machineId}; it is left out.`);
           continue;
         }
-        countAnswer(link.machineId, 1);
         void deps.handleCall(envelope, { machineId: link.machineId, address, peerKey }).catch(error => {
           log.warn(`A call through the inbox on ${link.machineId} failed`, error);
-        }).finally(() => countAnswer(link.machineId, -1));
+        });
       }
     }
   } finally {
@@ -654,17 +709,21 @@ export interface ReplyTarget {
   peerKey?: string;
 }
 
+async function postToHolder(target: ReplyTarget, message: { chunks: FleetRpcReplyChunk[]; working?: string[] }, fetcher: FleetFetch, signal?: AbortSignal): Promise<Response> {
+  const body = JSON.stringify(message);
+  const headers = await signFleetRequest({ method: 'POST', path: REPLY_PATH, to: target.machineId, body });
+  return fetcher(urlOn(target.address, REPLY_PATH).href, {
+    method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body, cache: 'no-store', peerKey: target.peerKey, signal,
+  });
+}
+
 /** Posts answer pieces to the holder; false when nobody waits for this answer any more. Retries short network failures. */
 export async function postReplyChunks(target: ReplyTarget, chunks: FleetRpcReplyChunk[], fetcher: FleetFetch): Promise<boolean> {
-  const body = JSON.stringify({ chunks });
   let lastError: unknown;
   for (let attempt = 0; attempt < 4; attempt += 1) {
     if (attempt > 0) await new Promise(resolve => { setTimeout(resolve, [0, 200, 1000, 3000][attempt]).unref?.(); });
     try {
-      const headers = await signFleetRequest({ method: 'POST', path: REPLY_PATH, to: target.machineId, body });
-      const response = await fetcher(urlOn(target.address, REPLY_PATH).href, {
-        method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body, cache: 'no-store', peerKey: target.peerKey,
-      });
+      const response = await postToHolder(target, { chunks }, fetcher);
       if (response.status === 404 || response.status === 410) return false;
       if (response.ok) {
         const answer = await response.json().catch(() => ({})) as { unknown?: string[] };

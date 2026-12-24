@@ -11,7 +11,6 @@ import {
   Box,
   Button,
   Checkbox,
-  Chip,
   Dialog,
   DialogActions,
   DialogContent,
@@ -21,8 +20,7 @@ import {
   InputLabel,
   MenuItem,
   Select,
-  Slider,
-  Stack,
+  TextField,
   Typography,
 } from '@mui/material';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
@@ -40,14 +38,13 @@ import { startVisualGeneration } from '@/frontend/services/flow/visualGeneration
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
-import { MAX_VISUAL_GENERATION_DEPTH } from '@/shared/types/flow/visualGeneration';
+import { DEFAULT_VISUAL_GENERATION_DEPTH } from '@/shared/types/flow/visualGeneration';
 import VisualGenerationCanvas, {
   initialVisualGenerationState,
   visualGenerationReducer,
 } from './VisualGenerationCanvas';
 
 const log = createLogger('frontend/components/Flow/FlowManager/GenerateFlowDialog');
-const DEFAULT_SUBFLOW_DEPTH = MAX_VISUAL_GENERATION_DEPTH;
 
 interface InstalledServerInfo {
   name: string;
@@ -126,7 +123,7 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
   const [wireMessages, setWireMessages] = useState<Array<Record<string, unknown>>>([]);
   const [draft, setDraft] = useState<DraftPayload | null>(null);
   const [allowInstall, setAllowInstall] = useState(false);
-  const [maxDepth, setMaxDepth] = useState(DEFAULT_SUBFLOW_DEPTH);
+  const [maxDepth, setMaxDepth] = useState(DEFAULT_VISUAL_GENERATION_DEPTH);
   const [isWorking, setIsWorking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [visualState, dispatchVisual] = useReducer(
@@ -162,7 +159,7 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
       setWireMessages([]);
       setDraft(null);
       setAllowInstall(false);
-      setMaxDepth(DEFAULT_SUBFLOW_DEPTH);
+      setMaxDepth(DEFAULT_VISUAL_GENERATION_DEPTH);
       dispatchVisual({ type: 'reset' });
       setError(null);
     }
@@ -287,7 +284,7 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
     setWireMessages([]);
     setDraft(null);
     setAllowInstall(false);
-    setMaxDepth(DEFAULT_SUBFLOW_DEPTH);
+    setMaxDepth(DEFAULT_VISUAL_GENERATION_DEPTH);
     dispatchVisual({ type: 'reset' });
     setError(null);
     onClose();
@@ -377,34 +374,17 @@ const GenerateFlowDialog = ({ open, onClose, onGenerated }: GenerateFlowDialogPr
             <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
               {t('flows.generator.allowToolsHelp')}
             </Typography>
-            <Box sx={{ mt: 2, px: 0.5 }}>
-              <Stack direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
-                <Typography variant="body2" sx={{ fontWeight: 750 }}>
-                  {t('flows.generator.maxDepth')}
-                </Typography>
-                <Chip
-                  size="small"
-                  color="primary"
-                  variant="outlined"
-                  label={t('flows.generator.levelCount', { count: maxDepth })}
-                />
-              </Stack>
-              <Slider
-                aria-label={t('flows.generator.maxDepth')}
-                value={maxDepth}
-                min={1}
-                max={MAX_VISUAL_GENERATION_DEPTH}
-                step={1}
-                marks
-                valueLabelDisplay="auto"
-                disabled={isWorking}
-                onChange={(_event, value) => setMaxDepth(Array.isArray(value) ? value[0] : value)}
-                sx={{ mt: 0.5 }}
-              />
-              <Typography variant="caption" color="text.secondary">
-                {t('flows.generator.maxDepthHelp')}
-              </Typography>
-            </Box>
+            <TextField
+              type="number"
+              label={t('flows.generator.maxDepth')}
+              helperText={t('flows.generator.maxDepthHelp')}
+              value={maxDepth || ''}
+              onChange={(event) => setMaxDepth(Math.floor(Number(event.target.value)))}
+              onBlur={() => setMaxDepth((depth) => depth >= 1 ? depth : DEFAULT_VISUAL_GENERATION_DEPTH)}
+              disabled={isWorking}
+              slotProps={{ htmlInput: { min: 1, step: 1 } }}
+              sx={{ mt: 2 }}
+            />
             {allowInstall && (
               <Alert severity="warning" sx={{ mt: 1 }}>
                 {t('flows.generator.installWarning')}

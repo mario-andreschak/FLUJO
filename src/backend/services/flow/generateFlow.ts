@@ -40,8 +40,6 @@ import {
   flowToSpec,
   FlowSpec,
   FlowSpecNode,
-  MAX_SUBFLOW_DEPTH,
-  MAX_GENERATED_FLOWS,
 } from '@/utils/shared/flowSpecCompiler';
 import { validateFlow, FlowValidationResult } from '@/utils/shared/flowValidation';
 import { FLOWSPEC_DOC } from '@/utils/shared/flowSpecDoc';
@@ -62,12 +60,12 @@ const DEFAULT_MAX_REPAIRS = 1;
 const MAX_REPAIRS_CAP = 2;
 /** Search/install tool-calling turns allowed within one attempt. */
 const MAX_TOOL_TURNS = 8;
-/** Default nesting depth for multi-level generation (issue #94); hard cap is MAX_SUBFLOW_DEPTH. */
+/** Default nesting depth for multi-level generation (issue #94). */
 const DEFAULT_MAX_DEPTH = DEFAULT_GENERATED_SUBFLOW_DEPTH;
 
 function clampDepth(value: number | undefined): number {
   if (typeof value !== 'number' || Number.isNaN(value)) return DEFAULT_MAX_DEPTH;
-  return Math.max(0, Math.min(MAX_SUBFLOW_DEPTH, Math.floor(value)));
+  return Math.max(0, Math.floor(value));
 }
 
 export interface GenerateFlowInput {
@@ -91,7 +89,7 @@ export interface GenerateFlowInput {
    * explicitly disabled, subflows may only reference existing flows.
    */
   allowSubflows?: boolean;
-  /** Max subflow nesting depth (default 2, hard cap MAX_SUBFLOW_DEPTH). Only used with allowSubflows. */
+  /** Max subflow nesting depth (default 2). Only used with allowSubflows. */
   maxDepth?: number;
 }
 
@@ -164,7 +162,7 @@ function buildSystemPrompt(
 - A subflow node normally references an EXISTING flow via "flow". To instead create a NEW child flow, use ONE of these on the subflow node (not "flow"):
   - "subflowSpec": an inline nested FlowSpec (you author the whole child now), or
   - "generateSubflow": a short natural-language description of the child — FLUJO will generate that child flow for you.
-- Nest only when a self-contained sub-task genuinely deserves its own flow. Nesting is bounded: at most ${maxDepth} level(s) deep and ${MAX_GENERATED_FLOWS} flows total. Keep it minimal.`
+- Nest only when a self-contained sub-task genuinely deserves its own flow. Nesting is bounded: at most ${maxDepth} level(s) deep. Keep it minimal.`
     : `SUBFLOWS: a subflow node's "flow" must reference an EXISTING flow (by name or id). Do NOT use "subflowSpec" or "generateSubflow" — multi-level generation is off for this run.`;
 
   const acquisition = allowInstall
@@ -444,7 +442,7 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
     return { success: false, error: 'Could not resolve the generator model API key', statusCode: 500 };
   }
 
-  let context: GenerationContext = await gatherGenerationContext();
+  let context: GenerationContext = await gatherGenerationContext(model.contextWindow);
   const adapter = getCompletionAdapter(model);
   const tools = generatorTools(allowInstall);
   const state: ToolLoopState = { installedServers: [], contextDirty: false };
@@ -453,10 +451,6 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
     typeof input.maxRepairs === 'number' && input.maxRepairs >= 0 ? input.maxRepairs : DEFAULT_MAX_REPAIRS,
     MAX_REPAIRS_CAP
   );
-
-  // Total flows authored this attempt (root + generated descendants) — bounds the recursive
-  // LLM calls independently of the compiler's own cap. Reset per attempt.
-  let generatedFlowCount = 1;
 
   /**
    * Generate a child FlowSpec from a natural-language description on its OWN message thread
@@ -484,7 +478,7 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
   /**
    * Walk a spec's subflow nodes and turn every `generateSubflow` instruction into an inline
    * `subflowSpec` (recursively), so the deterministic compiler can wire the whole bundle.
-   * Bounded by depth and the total-flow budget; also descends into author-supplied inline
+   * Bounded by depth; also descends into author-supplied inline
    * subflowSpecs to expand any `generateSubflow` nested within them.
    */
   async function expandSubflowSpecs(levelSpec: FlowSpec, depth: number): Promise<void> {
@@ -501,15 +495,14 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
       }
       const childDescription = typeof node.generateSubflow === 'string' ? node.generateSubflow.trim() : '';
       if (!childDescription) continue;
-      // Out of budget/depth: drop the instruction. The compiler then reports the subflow as
+      // Too deep: drop the instruction. The compiler then reports the subflow as
       // targetless (a visible, repairable error) rather than silently doing nothing.
-      if (depth + 1 > maxDepth || generatedFlowCount >= MAX_GENERATED_FLOWS) {
-        log.info(`Not expanding generateSubflow (depth ${depth + 1}, ${generatedFlowCount} flows so far): budget/depth reached`);
+      if (depth + 1 > maxDepth) {
+        log.info(`Not expanding generateSubflow at depth ${depth + 1}: at most ${maxDepth} level(s) were asked for`);
         continue;
       }
       const childSpec = await generateChildSpec(childDescription, depth + 1);
       if (childSpec) {
-        generatedFlowCount++;
         node.subflowSpec = childSpec;
         delete node.generateSubflow;
         await expandSubflowSpecs(childSpec, depth + 1);
@@ -529,7 +522,6 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
 
   for (let round = 0; round <= maxRepairs; round++) {
     attempts++;
-    generatedFlowCount = 1;
     let raw: string;
     try {
       raw = await runModelTurn(adapter, model, apiKey, messages, tools, allowInstall, state);
@@ -550,7 +542,7 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
       // A mid-turn install still counts: refresh the context so the next attempt sees it.
       if (state.contextDirty) {
         try {
-          context = await gatherGenerationContext();
+          context = await gatherGenerationContext(model.contextWindow);
         } catch (err) {
           log.warn('Re-gathering context after install failed; keeping the stale catalog', err);
         }
@@ -578,7 +570,7 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
     // on fresh installs).
     if (state.contextDirty) {
       try {
-        context = await gatherGenerationContext();
+        context = await gatherGenerationContext(model.contextWindow);
       } catch (err) {
         log.warn('Re-gathering context after install failed; validating with the stale catalog', err);
       }
@@ -588,10 +580,7 @@ export async function generateFlow(input: GenerateFlowInput): Promise<GenerateFl
     // The production and editable Flow-based generators share this exact deterministic
     // hardening pipeline. Prompt tuning can change the authored design without losing
     // scratchpad safety, structural repair, generated defaults, or bundle validation.
-    const compiled = compileGeneratedDraft(spec, context, {
-      maxDepth,
-      maxFlows: MAX_GENERATED_FLOWS,
-    });
+    const compiled = compileGeneratedDraft(spec, context, { maxDepth });
     if (!compiled.success) {
       messages.push(
         { role: 'assistant', content: raw },
@@ -733,7 +722,7 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
   }
 
   const allowInstall = input.allowInstall === true;
-  let context: GenerationContext = await gatherGenerationContext();
+  let context: GenerationContext = await gatherGenerationContext(model.contextWindow);
   const adapter = getCompletionAdapter(model);
   const tools = generatorTools(allowInstall);
   const state: ToolLoopState = { installedServers: [], contextDirty: false };
@@ -803,7 +792,7 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
     // An install (if any) changed what exists — re-gather before compile/validate.
     if (state.contextDirty) {
       try {
-        context = await gatherGenerationContext();
+        context = await gatherGenerationContext(model.contextWindow);
       } catch (err) {
         log.warn('Re-gathering context after install failed; using the stale catalog', err);
       }
@@ -820,7 +809,7 @@ export async function improveFlow(input: ImproveFlowInput): Promise<GenerateFlow
       continue;
     }
 
-    const compiled = compileFlowSpec(spec, compileContextFor(context), { maxDepth: 0, maxFlows: 1, positions });
+    const compiled = compileFlowSpec(spec, compileContextFor(context), { maxDepth: 0, positions });
     if (!compiled.flow) {
       messages.push(
         { role: 'assistant', content: raw },

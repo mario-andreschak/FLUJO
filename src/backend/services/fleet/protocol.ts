@@ -7,7 +7,7 @@ import { earlyAnswer, wantsEarlyAnswer } from './earlyAnswer';
 import { FleetError } from './errors';
 import { challengedCard } from './challenge';
 import { thisMachineId } from './identity';
-import { acceptReplyChunks, inboxRequestEncrypted, openInboxStream, wasNeverDelivered } from './inbox';
+import { acceptReplyChunks, inboxRequestEncrypted, inboxRequestNamesCalls, openInboxStream, wasNeverDelivered } from './inbox';
 import { acceptPairRequest, acceptUnlinkNotice } from './links';
 import { verifyFleetRequest, type FleetSignatureHeaders } from './signing';
 import { fleetProblemResponse, isFleetProblem, parseRpcRequest, UNDELIVERED_MARK } from './wire';
@@ -104,7 +104,8 @@ export async function handleInbox(request: Request): Promise<Response> {
   try {
     const verified = await verifyFleetRequest({ method: request.method, path: pathOf(request), headers: request.headers });
     noteLinkSeen(verified.link, 'reverse');
-    return openInboxStream(verified.from, request.signal, { encrypted: inboxRequestEncrypted(new URL(request.url)) });
+    const url = new URL(request.url);
+    return openInboxStream(verified.from, request.signal, { encrypted: inboxRequestEncrypted(url), namesCalls: inboxRequestNamesCalls(url) });
   } catch (error) {
     return fleetProblemResponse(error);
   }
@@ -123,19 +124,21 @@ function validChunk(value: unknown): value is FleetRpcReplyChunk {
     && (chunk.undelivered === undefined || typeof chunk.undelivered === 'boolean');
 }
 
-/** `POST /api/fleet/protocol/reply`: pieces of answers to calls this machine sent through an inbox. */
+/** `POST /api/fleet/protocol/reply`: pieces of answers to calls this machine sent through an inbox, and which of them are worked on. */
 export async function handleReply(request: Request): Promise<Response> {
   try {
     const text = await request.text();
     const verified = await verifyFleetRequest({ method: request.method, path: pathOf(request), headers: request.headers, body: text });
     let chunks: unknown;
+    let working: unknown;
     try {
-      chunks = (JSON.parse(text) as { chunks?: unknown }).chunks;
+      ({ chunks, working = [] } = JSON.parse(text) as { chunks?: unknown; working?: unknown });
     } catch {
       throw FleetError.of('INVALID_REQUEST', 'The answer pieces are not readable.');
     }
     if (!Array.isArray(chunks) || !chunks.every(validChunk)) throw FleetError.of('INVALID_REQUEST', 'The answer pieces are not complete.');
-    const { unknown } = acceptReplyChunks(verified.from, chunks);
+    if (!Array.isArray(working) || !working.every(id => typeof id === 'string')) throw FleetError.of('INVALID_REQUEST', 'The names of the calls are not readable.');
+    const { unknown } = acceptReplyChunks(verified.from, chunks, working);
     const everyUnknown = chunks.length > 0 && chunks.every(chunk => unknown.includes(chunk.id));
     return Response.json({ unknown }, { status: everyUnknown ? 404 : 200, headers: NO_STORE });
   } catch (error) {

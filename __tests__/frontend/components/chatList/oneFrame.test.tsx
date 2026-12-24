@@ -105,7 +105,7 @@ describe('the title of the window', () => {
   it('says how many chats need you and what is open', async () => {
     const server = serverWith({ id: 'a', title: 'Garden' }, { id: 'b', title: 'Taxes', waitingFor: 'question' });
     await openPage(server);
-    expect(document.title).toBe('(1) New chat · FLUJO');
+    expect(document.title).toBe('(1) FLUJO');
     await go('/automation/triggers');
     expect(document.title).toBe('(1) Automations · FLUJO');
     await go('/chat?conversation=a');

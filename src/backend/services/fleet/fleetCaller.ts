@@ -21,14 +21,13 @@ export const FLEET_TOOL_NAMES = ['fleet_machines', 'fleet_ask', 'fleet_start_tea
 type FleetToolName = (typeof FLEET_TOOL_NAMES)[number];
 
 /**
- * The seconds a fleet tool may take: fleet_ask waits up to an hour for the other machine's answer (plus its own
- * minute), fleet_power as long as FLUJO works on a wake (`fleetActionLimitMs`) plus a minute. The tool server waits as
- * long (`POWER_WAIT_MS` in mcp-servers/flujo).
+ * The seconds a fleet tool may take: fleet_power as long as FLUJO works on a wake (`fleetActionLimitMs`) plus a minute. The tool server waits
+ * as long (`POWER_WAIT_MS` in mcp-servers/flujo).
  */
-export const FLEET_TOOL_SECONDS: Partial<Record<FleetToolName, number>> = { fleet_ask: 3600 + 120, fleet_power: 20 * 60 };
+export const FLEET_TOOL_SECONDS: Partial<Record<FleetToolName, number>> = { fleet_power: 20 * 60 };
 
-/** Tools that wait for an outside agent, which may work for hours, or for the person to allow keys; Stop ends them. */
-const TOOLS_WITHOUT_TIME_LIMIT: ReadonlySet<string> = new Set(['a2a_invoke', 'fleet_copy']);
+/** Tools that wait for another agent, which may work for hours, or for the person to allow keys; Stop ends them. */
+const TOOLS_WITHOUT_TIME_LIMIT: ReadonlySet<string> = new Set(['a2a_invoke', 'fleet_ask', 'fleet_copy']);
 
 /**
  * The time limit of a tool call, in seconds: the agent's own limit for its tools (`toolTimeout`; none by default, and

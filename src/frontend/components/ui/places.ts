@@ -57,7 +57,6 @@ export const morePlaces: Place[] = [
 ];
 
 const otherPages: Page[] = [
-  { name: 'chat.list.new', path: '/chat' },
   { name: 'meetings.title', path: '/meetings' },
   { name: 'chat.list.menu.connected', path: '/chain-chat' },
   { name: 'settings.world', path: '/world' },
@@ -66,7 +65,7 @@ const otherPages: Page[] = [
 export const isAt = ({ path, others = [] }: Page, pathname: string): boolean =>
   [path, ...others].some(address => pathname === address || pathname.startsWith(`${address}/`));
 
-/** Start has no name of its own. */
+/** Start and the chats have no name of their own. */
 export const nameOfPage = (pathname: string): TranslationKey | undefined =>
   [...places, ...morePlaces, ...otherPages]
     .flatMap((page: Place | Page) => [page, ...('within' in page ? page.within ?? [] : [])])

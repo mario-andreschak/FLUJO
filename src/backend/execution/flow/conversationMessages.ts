@@ -1,3 +1,4 @@
+import { messageText } from '@/utils/shared/edgeConditions';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 
 /** A finished message never changes in place. Only this function freezes one, always as a whole. */
@@ -66,4 +67,15 @@ export function upsertMessagesById(messages: readonly FlujoChatMessage[], update
     updated[place] = update;
   }
   return updated;
+}
+
+/** The last words of an AI that did not call a tool with them. */
+export function latestAssistantText(messages: readonly FlujoChatMessage[]): string {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message.role !== 'assistant' || message.tool_calls?.length) continue;
+    const text = messageText(message.content).trim();
+    if (text) return text;
+  }
+  return '';
 }

@@ -15,7 +15,6 @@ import type { NativeInvocationSession, NativeInvocationSessionDescriptor } from 
 import type { ModelTurnSnapshot } from '@/shared/types/modelTurn';
 import { readNativeHeldFile } from './nativeHeldFile';
 
-const MAX_ORIGIN_BYTES = 32 * 1024;
 const processGeneration = randomUUID();
 let rootOverride: string | undefined;
 export function _setNativeSavedOriginRootForTests(root: string | undefined): void { rootOverride = root; }
@@ -39,7 +38,7 @@ export function assertNativeArchiveFormat(snapshot: ModelTurnSnapshot | undefine
 
 async function readSaved(id: string, workspace: string): Promise<SavedOrigin> {
   const file = fileFor(id, workspace);
-    const bytes = await readNativeHeldFile(file, MAX_ORIGIN_BYTES);
+    const bytes = await readNativeHeldFile(file);
     const record = JSON.parse(bytes.toString('utf8')) as SavedOrigin;
     if (record?.version !== 1 || record.invocationId !== id
       || typeof record.processGeneration !== 'string' || !record.processGeneration
@@ -53,12 +52,10 @@ export async function saveNativeSessionOrigin(descriptor: NativeInvocationSessio
   const id = descriptor?.receipt?.invocationId;
   if (!id || descriptor.receipt.state !== 'begin-may-have-been-sent'
     || descriptor.archive?.dispatchId !== id || descriptor.payloadRef?.invocationId !== id
-    || descriptor.lineage?.invocationId !== id
-    || Buffer.byteLength(JSON.stringify(descriptor), 'utf8') > 16 * 1024) return held();
+    || descriptor.lineage?.invocationId !== id) return held();
   const record: SavedOrigin = { version: 1, invocationId: id, processGeneration,
     descriptor: structuredClone(descriptor) };
   const bytes = Buffer.from(JSON.stringify(record), 'utf8');
-  if (bytes.length > MAX_ORIGIN_BYTES) return held();
   await withWorkspaceMutation(async () => {
     await fs.mkdir(root(descriptor.lineage.workspace), { recursive: true, mode: 0o700 });
     const directory = await fs.lstat(root(descriptor.lineage.workspace));
