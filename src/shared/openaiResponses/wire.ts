@@ -47,6 +47,15 @@ export interface CustomToolCallOutputItem {
   status: ResponseItemStatus;
 }
 
+/** A call of a tool OpenAI defines and the caller runs (providerTools.ts); the fields besides these belong to its type. */
+export interface ProviderToolCallOutputItem {
+  type: 'shell_call' | 'local_shell_call' | 'apply_patch_call' | 'computer_call';
+  id: string;
+  call_id: string;
+  status: ResponseItemStatus;
+  [field: string]: unknown;
+}
+
 /** A tool the answering FLUJO ran itself, with its own tool server (a Fleet model's step on the machine that runs it). */
 export interface McpCallOutputItem {
   type: 'mcp_call';
@@ -70,8 +79,14 @@ export interface McpApprovalRequestOutputItem {
   arguments: string;
 }
 
-export type ResponseOutputItem = MessageOutputItem | FunctionCallOutputItem | CustomToolCallOutputItem
-  | McpCallOutputItem | McpApprovalRequestOutputItem;
+/** A call the caller runs and answers. */
+export type ToolCallOutputItem = FunctionCallOutputItem | CustomToolCallOutputItem | ProviderToolCallOutputItem;
+
+export type ResponseOutputItem = MessageOutputItem | ToolCallOutputItem | McpCallOutputItem | McpApprovalRequestOutputItem;
+
+export function isToolCallItem(item: ResponseOutputItem): item is ToolCallOutputItem {
+  return 'call_id' in item;
+}
 
 export interface ResponseUsage {
   input_tokens: number;

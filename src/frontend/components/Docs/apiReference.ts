@@ -69,6 +69,8 @@ export function workspaceHeaderForReference(workspace: string): string | null {
     : `x-flujo-workspace: ${workspace}`;
 }
 
+const KEY_STAYS_HOME = 'A stored key, also a workspace variable that saved models use, stays at the address and provider it was saved for: at another one the rest is saved and ApiKey comes back empty. Send keyChosenHere: true when the person chose the variable for this address.';
+
 const CURATED_GROUPS: ApiGroup[] = [
   {
     id: 'workspaces',
@@ -144,10 +146,10 @@ const CURATED_GROUPS: ApiGroup[] = [
         paramsLabel: 'Body',
         params: [
           { name: 'model', type: 'string', required: true, description: 'flow-<NAME>, model-<NAME> or policy/<NAME>, as listed by /v1/models.' },
-          { name: 'input', type: 'string | InputItem[]', required: true, description: 'Text, or messages, function_call, function_call_output, custom_tool_call and custom_tool_call_output items. Reasoning items are skipped.' },
+          { name: 'input', type: 'string | InputItem[]', required: true, description: 'Text, or messages, function_call, function_call_output, custom_tool_call and custom_tool_call_output items, and the call and output items of shell, local_shell, apply_patch and computer. Reasoning items are skipped.' },
           { name: 'instructions', type: 'string', description: 'System prompt placed first.' },
-          { name: 'tools', type: 'Tool[]', description: 'function, custom and namespace tools, also when they arrive as additional_tools or tool_search_output input items. The model\'s calls come back as function_call / custom_tool_call items for the client to run. A flow runs its own tools and hands out only the calls of the tools the client offered. Hosted tools such as web_search are ignored.' },
-          { name: 'tool_choice', type: 'string | object', description: '"none" offers no tools; other values are ignored and the model decides.' },
+          { name: 'tools', type: 'Tool[]', description: 'function, custom and namespace tools, also when they arrive as additional_tools or tool_search_output input items. The model\'s calls come back as function_call / custom_tool_call items for the client to run. A flow runs its own tools and hands out only the calls of the tools the client offered. The tools OpenAI defines and the client runs (shell with a local environment, local_shell, apply_patch, computer, computer_use_preview) go to every model too, and their calls come back as shell_call, local_shell_call, apply_patch_call and computer_call items. Hosted tools such as web_search are left out: the response header x-flujo-ignored-tools names them, and a model asked directly (not through a flow) is told.' },
+          { name: 'tool_choice', type: 'string | object', description: '"none" offers no tools. A demand for a tool that is left out is refused with 400 unsupported_tool_type. Other values are ignored and the model decides.' },
           { name: 'previous_response_id', type: 'string', description: 'Continues a response that ended with function_call items: send only their function_call_output items in input. FLUJO keeps such a response until its calls are answered or cancelled; anything else is refused with 400 previous_response_not_found, so send the whole conversation in input.' },
           { name: 'stream', type: 'boolean', description: 'Stream response.* events as SSE.' },
           { name: 'temperature, top_p, max_output_tokens', type: 'number', description: 'Passed to the model. Reaching max_output_tokens ends the response as incomplete.' },
@@ -176,8 +178,8 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'model', type: 'string', required: true, description: 'flow-<NAME>, model-<NAME> or policy/<NAME>, as listed by /v1/models.' },
           { name: 'messages', type: 'Message[]', required: true, description: 'user, assistant and system messages with text, image, document, tool_use and tool_result blocks. Thinking blocks are skipped.' },
           { name: 'system', type: 'string | TextBlock[]', description: 'System prompt placed first.' },
-          { name: 'tools', type: 'Tool[]', description: 'Client tools with an input_schema. The model\'s calls come back as tool_use blocks for the client to run. Only model- and policy/ ids expose them: a flow runs its own tools. Anthropic server tools such as web_search are ignored.' },
-          { name: 'tool_choice', type: 'object', description: '{ type: "none" } offers no tools; other values are ignored and the model decides.' },
+          { name: 'tools', type: 'Tool[]', description: 'Client tools with an input_schema. The tools Anthropic defines and the client runs (bash, text_editor, memory, computer, computer_toolset, browser_toolset) go to every model too. The model\'s calls come back as tool_use blocks for the client to run, with toolset_name for a toolset. A flow runs its own tools and hands out only the calls of the tools the client offered. Tools Anthropic runs itself, such as web_search, are left out: the response header x-flujo-ignored-tools names them, and a model asked directly (not through a flow) is told.' },
+          { name: 'tool_choice', type: 'object', description: '{ type: "none" } offers no tools. A demand for a tool that is left out is refused with an error that names it. Other values are ignored and the model decides.' },
           { name: 'stream', type: 'boolean', description: 'Stream message_start, content_block_*, message_delta and message_stop events as SSE.' },
           { name: 'max_tokens, temperature, top_p', type: 'number', description: 'Passed to the model. Reaching max_tokens ends the message with stop_reason max_tokens.' },
         ],
@@ -232,6 +234,13 @@ const CURATED_GROUPS: ApiGroup[] = [
           'Messages are a projection of the append-only conversation log when one exists (legacy conversations without a log are served as stored). Node system prompts are never included.',
           'Subflow steps appear inline as depth-tagged, display-only messages (nested in the chat UI); they are never part of the parent\'s model context.',
         ],
+      },
+      {
+        method: 'GET',
+        path: '/v1/chat/conversations/{conversationId}/flow',
+        summary:
+          'The agent a conversation works with: its own copy when it has one (Quick Chats, helpers, runs started through the API), otherwise the saved agent. A finished conversation gets the saved agent as its last run used it.',
+        response: 'Flow · 404 unknown conversation or deleted agent',
       },
       {
         method: 'GET',
@@ -314,13 +323,14 @@ const CURATED_GROUPS: ApiGroup[] = [
         summary: 'GET lists all models; POST creates a model (409 on duplicate name, 201 on success).',
         paramsLabel: 'Body',
         params: [{ name: 'model', type: 'Model', required: true, description: 'Model config (POST). Secrets are stored encrypted.' }],
-        notes: ['Stored API keys are masked before reaching the frontend — never expect a clear-text key in a response.'],
+        notes: ['Stored API keys are masked before reaching the frontend — never expect a clear-text key in a response.', KEY_STAYS_HOME],
       },
       {
         method: 'GET',
         alsoMethods: ['PUT', 'DELETE'],
         path: '/api/model/{id}',
         summary: 'GET / PUT / DELETE a single model. The path id is authoritative on PUT. DELETE returns 204.',
+        notes: [KEY_STAYS_HOME],
       },
       {
         method: 'POST',
@@ -678,7 +688,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         summary: 'GET loads an item by StorageKey (with optional default); POST saves; DELETE clears.',
         paramsLabel: 'Query',
         params: [
-          { name: 'key', type: 'StorageKey', required: true, description: 'Storage key.' },
+          { name: 'key', type: 'StorageKey', required: true, description: 'Storage key. Keys that hold secrets or have their own route (models, mcp_servers, flows, global_env_vars, encryption_key) are rejected.' },
           { name: 'defaultValue', type: 'JSON', description: 'Returned when the key is missing (GET).' },
         ],
       },
@@ -767,7 +777,8 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'PATCH /v1/chat/conversations/{conversationId}/edit-state': { paramsLabel: 'Body', params: [p('messageId', 'string', 'Message to edit (send with content).'), p('content', 'string', 'New message text.'), p('currentNodeId', 'string', 'Node to run next.')], response: '{ success, debugState } · 400 nothing to apply · 404 · 409 not paused' },
   'GET /api/model': { response: 'Model[] (credentials masked)' },
   'GET /api/model/{id}': { response: 'Model (credentials masked) · 404' },
-  'POST /api/model/provider': { paramsLabel: 'Body', params: [p('baseUrl', 'string', 'Provider URL (not needed for native CLI/SDK profiles).'), p('modelId', 'string', 'Saved model whose stored key should be used.'), p('searchTerm', 'string', 'Filter (max 200).'), p('apiKey', 'string', 'Key for a model that is not saved yet; never echoed back.'), p('profileId', 'string', 'Provider profile id.')], response: '{ models: [{ id, name, description?, contextWindow?, maxTokens?, reasoningEfforts?, serviceTiers? }] } · 400 · 500' },
+  'POST /api/model/provider': { paramsLabel: 'Body', params: [p('baseUrl', 'string', 'Provider URL (not needed for native CLI/SDK profiles).'), p('modelId', 'string', 'Saved model whose stored key should be used.'), p('searchTerm', 'string', 'Filter (max 200).'), p('apiKey', 'string', 'Key for a model that is not saved yet; never echoed back.'), p('profileId', 'string', 'Provider profile id.'), p('keyChosenHere', 'boolean', 'The person chose the workspace variable in apiKey for this address. Otherwise a stored key is used only at the address and provider it was saved for.')], response: '{ models: [{ id, name, description?, contextWindow?, maxTokens?, reasoningEfforts?, serviceTiers? }] } · 400 · 500' },
+  'POST /api/model/test': { paramsLabel: 'Body', params: [p('modelId', 'string', 'Saved model to test. The other fields replace its values.'), p('name', 'string', 'Technical name; needed without modelId.'), p('baseUrl', 'string', 'Address to test.'), p('provider', 'string', 'Provider to test.'), p('apiKey', 'string', 'Key for this test; never echoed back.'), p('keyChosenHere', 'boolean', 'The person chose the workspace variable in apiKey for this address. Otherwise a stored key is tested only at the address and provider it was saved for.')] },
   'GET /api/flow': { response: 'Flow[]' },
   'GET /api/flow/{id}': { response: 'Flow · 404' },
   'POST /api/flow/prompt-renderer': { paramsLabel: 'Body', params: [p('flowId', 'string', 'Agent id.', true), p('nodeId', 'string', 'Node to render.', true), p('options', 'object', '{ renderMode?, includeConversationHistory?, excludeModelPrompt?, excludeStartNodePrompt?, excludeSystemPrompt?, excludeSystemPromptSections? }')], response: '{ prompt } · 400 · 500' },
@@ -787,7 +798,7 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'POST /api/oauth/reset': { paramsLabel: 'Body', params: [p('serverName', 'string', 'Server whose stored OAuth tokens are removed.', true)], response: '{ success, message } · 400 · 404' },
   'GET /api/env': { paramsLabel: 'Query', params: [p('key', 'string', 'One variable.'), p('includeSecrets', 'boolean', 'Unmask secret values (local owner only).')], response: '{ variables: { [name]: { value, metadata } } } or { value, metadata } for one key; secrets masked by default' },
   'POST /api/encryption/secure': { paramsLabel: 'Body', params: [p('action', "'status' | 'initialize' | 'initialize_default' | 'change_password' | 'authenticate' | 'logout' | 'encrypt' | 'verify_password' | 'check_initialized' | 'check_user_encryption' | 'get_encryption_type'", 'Operation; password-bearing actions take their password fields in the body.', true)], response: 'Depends on action, e.g. { initialized, locked, protection } for status, { success, token } for authenticate · 400 · 401 · 409 · 423' },
-  'GET /api/storage': { paramsLabel: 'Query', params: [p('key', 'string', 'Storage key (reserved keys are rejected).', true), p('defaultValue', 'string', 'JSON value returned when the key is unset.')], response: '{ value } · 400 · 500' },
+  'GET /api/storage': { paramsLabel: 'Query', params: [p('key', 'string', 'Storage key (reserved keys are rejected).', true), p('defaultValue', 'string', 'JSON value returned when the key is unset.')], response: '{ value } · 400 · 423 · 500' },
   'POST /api/backup': { paramsLabel: 'Body', params: [p('selections', 'string[]', "Any of 'models', 'mcpServers', 'flows', 'chatHistory', 'settings', 'globalEnvVars'.", true)], response: 'application/zip (flujo-backup.zip), X-Flujo-Backup-Status: complete | partial; credentials omitted · 400 · 403' },
   'POST /api/restore': { paramsLabel: 'Form data', params: [p('file', 'file', 'The backup zip.', true), p('selections', 'string', 'JSON array of sections to restore.', true)], response: "{ success, status: 'complete' | 'partial' | 'failed' | 'empty', selectionResults } · 400 · 409 · 500" },
   'GET /api/init': { response: '{ success, message } · 500 { success: false, error }' },

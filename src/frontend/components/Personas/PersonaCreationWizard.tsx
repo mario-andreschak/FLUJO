@@ -196,6 +196,7 @@ export default function PersonaCreationWizard({
     return [...preferred].filter((ref) => eligible.has(ref));
   }, [appServers, selectedRole]);
   const appRefs = appsEdited ? pickedAppRefs : suggestedAppRefs;
+  const shownAppName = (name: string) => appServers.find(server => server.name === name)?.config?.shownName || name;
   const draftPinnedRoleVersionId = draft?.payload.roleVersionId === roleVersionId
     ? roleVersionId
     : '';
@@ -753,7 +754,7 @@ export default function PersonaCreationWizard({
                       {appRefs.map((ref) => (
                         <Chip
                           key={ref}
-                          label={ref}
+                          label={shownAppName(ref)}
                           color="default"
                           onDelete={() => toggleApp(ref)}
                           sx={{ bgcolor: 'background.paper', color: 'text.primary', fontWeight: 650 }}
@@ -779,9 +780,9 @@ export default function PersonaCreationWizard({
                   emptyMessage={t('personas.apps.noEligible')}
                   items={appServers.map((server) => ({
                     key: server.name,
-                    label: server.name,
+                    label: server.config?.shownName || server.name,
                     selected: appRefs.includes(server.name),
-                    searchText: `${server.name} ${server.config?.rootPath ?? ''}`,
+                    searchText: `${server.config?.shownName || ''} ${server.name} ${server.config?.rootPath ?? ''}`,
                     onSelect: () => toggleApp(server.name),
                     content: <ServerCard name={server.name} status={server.error ? 'error' : 'connected'} path={server.config?.rootPath ?? ''} enabled={server.config ? !server.config.disabled : true} transport={server.config?.transport ?? 'stdio'} pickerMode selectionManaged selected={appRefs.includes(server.name)} serverConfig={server.config} onClick={() => {}} />,
                   }))}
@@ -823,7 +824,7 @@ export default function PersonaCreationWizard({
                 </Typography>
                 <Typography>{selectedBehaviors.length ? t('personas.create.reviewSupplementalBehaviors', { count: selectedBehaviors.length, flows: selectedBehaviors.map((flow) => flow.name).join(', ') }) : t('personas.create.reviewNoSupplementalBehaviors')}</Typography>
                 <Typography>{t('personas.create.reviewBehaviorTotal', { count: requiredBehaviorCount + selectedBehaviors.length })}</Typography>
-                <Typography>{appRefs.length ? t('personas.create.reviewApps', { apps: appRefs.join(', ') }) : t('personas.create.reviewNoApps')}</Typography>
+                <Typography>{appRefs.length ? t('personas.create.reviewApps', { apps: appRefs.map(shownAppName).join(', ') }) : t('personas.create.reviewNoApps')}</Typography>
                 <Typography color="text.secondary">{t('personas.create.memoryPostCreate')}</Typography>
                 <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }} useFlexGap>
                   {avatarUrl && <Chip avatar={<Avatar src={avatarUrl} />} label={t('personas.create.pictureChosen')} />}

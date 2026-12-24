@@ -475,34 +475,50 @@ async function mutateIndex<T extends IndexEntry>(
   });
 }
 
-export async function saveIndexedCollectionItem(
+export function saveIndexedCollectionItem(
   collection: IndexedCollection,
   record: IndexedRecord,
 ): Promise<void> {
+  return saveIndexedCollectionItems(collection, record.personaId, [record]);
+}
+
+/** Save several records of one Persona with a single rewrite of the index. */
+export async function saveIndexedCollectionItems(
+  collection: IndexedCollection,
+  personaId: string,
+  records: readonly IndexedRecord[],
+): Promise<void> {
   const config = CONFIGS[collection];
-  const entry = config.buildEntry(record);
-  if (!entry) throw new Error(`Cannot index ${collection} record.`);
+  const saved = new Map(records.map(record => {
+    const entry = config.buildEntry(record);
+    if (!entry) throw new Error(`Cannot index ${collection} record.`);
+    return [entry.id, entry] as const;
+  }));
   try {
     await mutateIndex(
       config,
-      () => saveShardedCollectionItem(collection, record.personaId, record.id, record),
+      async () => {
+        for (const record of records) {
+          await saveShardedCollectionItem(collection, personaId, record.id, record);
+        }
+      },
       entries => {
-        const indexedOwner = entries.find(candidate => candidate.id === entry.id)?.personaId;
-        if (indexedOwner && indexedOwner !== record.personaId) {
+        const foreign = entries.find(entry => saved.has(entry.id) && entry.personaId !== personaId);
+        if (foreign) {
           throw new Error(
-            `Indexed ${collection} record ${JSON.stringify(record.id)} belongs to another Persona.`,
+            `Indexed ${collection} record ${JSON.stringify(foreign.id)} belongs to another Persona.`,
           );
         }
-        return [...entries.filter(candidate => candidate.id !== entry.id), entry];
+        return [...entries.filter(entry => !saved.has(entry.id)), ...saved.values()];
       },
       (previousRevision, revision) => advancePersonaRecordCache(
-        collection, record.personaId, record.id, previousRevision, revision,
+        collection, personaId, [...saved.keys()], previousRevision, revision,
       ),
     );
   } catch (error) {
     // A record may have committed before a later index write failed. The dirty
     // generation guarantees rebuild; dropping cached records completes recovery.
-    invalidatePersonaRecordCache(collection, record.personaId);
+    invalidatePersonaRecordCache(collection, personaId);
     throw error;
   }
 }

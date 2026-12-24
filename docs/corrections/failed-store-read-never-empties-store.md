@@ -2,3 +2,4 @@
 
 Enforced by:
 - `__tests__/scheduler/pendingApprovalsStore.test.ts`
+- `__tests__/flow/kvStore.test.ts`

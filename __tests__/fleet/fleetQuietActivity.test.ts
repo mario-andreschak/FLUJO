@@ -37,6 +37,7 @@ const CLOUD_AT_HOME = 'http://192.168.88.3:4210';
 let home: TestMachine, desktop: TestMachine, cloud: TestMachine;
 let ids: Record<'home' | 'desktop' | 'cloud', string>;
 const offline = new Set<string>();
+const slow = new Set<string>();
 /** Origins where a change is sent and then the connection breaks. */
 const resetting = new Set<string>();
 const byOrigin = new Map<string, TestMachine>();
@@ -72,6 +73,9 @@ const route = (async (input: string | URL | Request, init?: RequestInit) => {
   }
   const target = byOrigin.get(url.origin);
   if (!target || offline.has(url.origin)) notFound(url.origin);
+  if (slow.has(url.origin) && url.pathname === RPC_PATH && request.method === 'POST') {
+    return new Response('gateway timeout', { status: 504 });
+  }
   if (resetting.has(url.origin) && url.pathname === RPC_PATH && request.method === 'POST') {
     throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }) });
   }
@@ -100,6 +104,7 @@ const useDesktop = (): Promise<string> => codeOf(() => home.run(() => fleetJson(
 
 const desktopEvents = (since: number) => recentFleetEvents(500).slice(since).filter(event => event.machineId === ids.desktop);
 const awayLines = (since: number) => desktopEvents(since).filter(event => event.kind === 'problem' && event.problem?.code === 'PEER_UNREACHABLE');
+const slowLines = (since: number) => desktopEvents(since).filter(event => event.kind === 'problem' && event.problem?.code === 'PEER_TIMEOUT');
 const backLines = (since: number) => desktopEvents(since).filter(event => event.kind === 'machine.reachable');
 
 /** What a FLUJO restart forgets: everything a fleet install keeps in memory. Only the files stay. */
@@ -156,6 +161,7 @@ afterAll(async () => {
 beforeEach(() => {
   forgetFleetNonces();
   offline.clear();
+  slow.clear();
   resetting.clear();
 });
 
@@ -218,6 +224,30 @@ describe('a linked machine that is switched off', () => {
 });
 
 describe('what is not counted as away', () => {
+  it('a slow machine is said once and once more when it answers, also across a restart', async () => {
+    expect(await readDesktop()).toBe('OK');
+    const since = recentFleetEvents(500).length;
+    slow.add(ADDRESS.desktop);
+    for (let read = 0; read < 4; read += 1) expect(await readDesktop()).toBe('PEER_TIMEOUT');
+    expect(slowLines(since)).toHaveLength(1);
+    expect(awayLines(since)).toHaveLength(0);
+    await fleetSavesSettled();
+    expect(await homeLinkToDesktop()).toMatchObject({ slowSince: expect.any(String) });
+    expect((await homeLinkToDesktop())?.unreachableSince).toBeUndefined();
+
+    await restartEveryFlujo();
+    for (let read = 0; read < 3; read += 1) expect(await readDesktop()).toBe('PEER_TIMEOUT');
+    expect(slowLines(since)).toHaveLength(1);
+
+    slow.delete(ADDRESS.desktop);
+    expect(await readDesktop()).toBe('OK');
+    expect(await readDesktop()).toBe('OK');
+    expect(backLines(since)).toHaveLength(1);
+    expect(backLines(since)[0]).toMatchObject({ recoveredFrom: 'slow', text: expect.stringContaining('answers again') });
+    await fleetSavesSettled();
+    expect((await homeLinkToDesktop())?.slowSince).toBeUndefined();
+  });
+
   it('a change whose connection broke after sending is said once, and the machine is not away', async () => {
     expect(await readDesktop()).toBe('OK');
     const since = recentFleetEvents(500).length;

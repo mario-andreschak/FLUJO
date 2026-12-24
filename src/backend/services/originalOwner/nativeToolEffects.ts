@@ -63,7 +63,7 @@ function normalizedArguments(name: string, args: Record<string, unknown>) {
 async function plainDirectory(filename: string): Promise<BigIntStats> {
   let stats: BigIntStats;
   try { stats = await fs.lstat(filename, { bigint: true }); } catch { return refused(); }
-  if (stats.isSymbolicLink() || !stats.isDirectory() || canonical(await fs.realpath(filename)) !== canonical(filename)) {
+  if (stats.isSymbolicLink() || !stats.isDirectory() || canonical(await realpath(filename)) !== canonical(filename)) {
     return refused();
   }
   return stats;
@@ -77,7 +77,7 @@ async function plainFile(filename: string): Promise<BigIntStats | undefined> {
     return refused();
   }
   if (stats.isSymbolicLink() || !stats.isFile() || stats.nlink !== BigInt(1)
-    || canonical(await fs.realpath(filename)) !== canonical(filename)) {
+    || canonical(await realpath(filename)) !== canonical(filename)) {
     return refused();
   }
   return stats;
@@ -111,7 +111,7 @@ function sameIdentity(left: PathIdentity, right: PathIdentity): boolean {
 async function captureIdentity(filename: string): Promise<PathIdentity | null> {
   try {
     const stats = await fs.lstat(filename, { bigint: true });
-    if (canonical(await fs.realpath(filename)) !== canonical(filename)) return refused();
+    if (canonical(await realpath(filename)) !== canonical(filename)) return refused();
     return pathIdentity(stats);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;

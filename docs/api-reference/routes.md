@@ -248,6 +248,7 @@ Route files: 318.
 | `/v1/chat/conversations/{conversationId}/debug/step` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/debug/step/route.ts) |
 | `/v1/chat/conversations/{conversationId}/edit-state` | PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/edit-state/route.ts) |
 | `/v1/chat/conversations/{conversationId}/events` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/events/route.ts) |
+| `/v1/chat/conversations/{conversationId}/flow` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/flow/route.ts) |
 | `/v1/chat/conversations/{conversationId}/goal` | DELETE, GET, PATCH, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/goal/route.ts) |
 | `/v1/chat/conversations/{conversationId}/inject` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/inject/route.ts) |
 | `/v1/chat/conversations/{conversationId}/messages` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/messages/route.ts) |

@@ -12,6 +12,7 @@ jest.mock('@/backend/execution/flow/persistConversationState', () => ({
   persistConversationState: (...args: unknown[]) => persistConversationStateMock(...args),
 }));
 jest.mock('@/utils/storage/backend', () => ({
+  assertSafeCollectionId: jest.fn(),
   listCollectionItems: (...args: unknown[]) => listCollectionItemsMock(...args),
   loadCollectionItem: (...args: unknown[]) => loadCollectionItemMock(...args),
   withConversationSnapshot: async (id: string, consume: (state: unknown) => Promise<unknown>) => consume(await loadCollectionItemMock('conversations', id, undefined)),

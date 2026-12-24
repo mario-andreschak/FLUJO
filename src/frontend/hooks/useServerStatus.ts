@@ -267,6 +267,7 @@ export function useServerStatus() {
           server.name === targetName
             ? {
                 ...config,
+                shownName: isRename ? undefined : config.shownName,
                 path: getServerPath(config),
                 status: server.status, // Keep current status until we know more
                 error: server.error, // Keep current error until we know more

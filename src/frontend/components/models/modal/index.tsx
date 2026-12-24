@@ -47,6 +47,7 @@ import {
   supportsLocalModelAuth,
   getAntigravityCliModelLabel,
 } from '@/shared/types/model/provider';
+import { keyDestinationName, sameKeyDestination, type KeyDestination } from '@/shared/types/model/keyDestination';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { FLEET_MODEL_PROVIDER, isFleetModel } from '@/shared/fleetModels';
 import { profileLabel } from '../providerLabel';
@@ -85,7 +86,7 @@ const discoveredModelMetadata = (model: NormalizedModel, changed = false): Parti
 export interface ModelModalProps {
   open: boolean;
   model: Model;  // Never null: edit mode passes the loaded model, add mode an in-memory draft
-  onSave: (model: Model) => Promise<ModelResult>;
+  onSave: (model: Model & { keyChosenHere?: boolean }) => Promise<ModelResult>;
   onClose: () => void;
   /** Multi-user mode (#575): load the newest models again (after "Load their version" or a restore). */
   onReload?: () => void | Promise<void>;
@@ -104,15 +105,12 @@ const NEW_MODEL_FORM: Partial<Model> = {
 };
 
 /** The form for `model` as the dialog opens: a bound key stays bound, a stored key is masked. */
-function formForModel(open: boolean, model: Model): { form: Partial<Model>; boundToGlobalVar: string | null } {
-  if (!open) return { form: NEW_MODEL_FORM, boundToGlobalVar: null };
+function formForModel(open: boolean, model: Model): { form: Partial<Model>; usesGlobalVar: boolean } {
+  if (!open) return { form: NEW_MODEL_FORM, usesGlobalVar: false };
   const adapter = resolveModelAdapter(model.provider, model.adapter);
   const form = { ...model, adapter, displayName: model.displayName || model.name };
-  const bindingMatch = (model.ApiKey || '').match(/\$\{global:([^}]+)\}/);
-  if (bindingMatch) return { form, boundToGlobalVar: bindingMatch[1] };
-  // A preliminary model (empty name) leaves the API key empty; otherwise the existing key is masked.
-  const emptyKey = !model.name || (supportsLocalModelAuth(adapter) && !model.ApiKey?.trim());
-  return { form: { ...form, ApiKey: emptyKey ? '' : MASKED_API_KEY }, boundToGlobalVar: null };
+  if (/\$\{global:[^}]+\}/.test(model.ApiKey || '')) return { form, usesGlobalVar: true };
+  return { form: { ...form, ApiKey: model.name && model.ApiKey?.trim() ? MASKED_API_KEY : '' }, usesGlobalVar: false };
 }
 
 export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModalProps) => {
@@ -121,7 +119,8 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const router = useRouter();
   const { globalEnvVars } = useStorage();
-  const [formState, setFormState] = useState<Partial<Model>>(() => formForModel(open, model).form);
+  const saved = formForModel(open, model);
+  const [formState, setFormState] = useState<Partial<Model>>(saved.form);
   const [effortOptionsText, setEffortOptionsText] = useState<string>(() => (open ? (model.reasoningEffortOptions ?? []).join(', ') : ''));
   // Multi-user mode (#575): "Anna is editing" notes, "someone else saved
   // first", and who changed what. All stay off (no request) while it is off.
@@ -133,8 +132,13 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   const [changeHistoryOpen, setChangeHistoryOpen] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [info, setInfo] = useState<string | null>(null);
-  const [isApiKeyBound, setIsApiKeyBound] = useState(() => formForModel(open, model).boundToGlobalVar !== null);
-  const [boundToGlobalVar, setBoundToGlobalVar] = useState<string | null>(() => formForModel(open, model).boundToGlobalVar);
+  const [isApiKeyBound, setIsApiKeyBound] = useState(saved.usesGlobalVar);
+  // A stored key stays with the address and provider it was saved or chosen for; a typed key goes where the form says.
+  const [chosenKeyFor, setChosenKeyFor] = useState<KeyDestination | null>(null);
+  const storedKeyFor = chosenKeyFor ?? (formState.ApiKey && formState.ApiKey === saved.form.ApiKey ? model : null);
+  const keyNeededAgain = storedKeyFor !== null && !sameKeyDestination(storedKeyFor, formState);
+  const usesGlobalVar = isApiKeyBound && !keyNeededAgain;
+  const usableKey = keyNeededAgain ? '' : formState.ApiKey ?? '';
   const [showBindModal, setShowBindModal] = useState(false);
   const [openRouterModels, setOpenRouterModels] = useState<NormalizedModel[]>([]);
   const [isLoadingModels, setIsLoadingModels] = useState(false);
@@ -148,17 +152,18 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   // Ollama ignores keys; like the guided setup, an empty key is stored as the placeholder "ollama".
   const keylessProvider = currentProfile.provider === 'ollama';
   const apiKeyOptional = keylessProvider || supportsLocalModelAuth(currentProfile.adapter);
+  const asksForKeyAgain = keyNeededAgain && !apiKeyOptional;
+  /** A saved model may be saved again without a key, so that a new address is kept while the key is looked up. */
+  const keyMayBeMissing = apiKeyOptional || keyNeededAgain || Boolean(model.name && !model.ApiKey?.trim());
   const canDiscoverProviderModels =
     supportsProviderModelDiscovery(currentProfile, formState.baseUrl);
-  const discoveryCredential = isApiKeyBound && boundToGlobalVar
-    ? `\${global:${boundToGlobalVar}}`
-    : currentProfile.id === 'antigravity-cli' && formState.ApiKey !== MASKED_API_KEY
-      ? formState.ApiKey ?? ''
-      : (formState.ApiKey && formState.ApiKey !== MASKED_API_KEY ? formState.ApiKey : undefined);
+  const discoveryCredential = usableKey === MASKED_API_KEY || (!usableKey && currentProfile.id !== 'antigravity-cli')
+    ? undefined
+    : usableKey;
   const hasDiscoveryCredential =
     currentProfile.id !== 'gemini-native' ||
     Boolean(discoveryCredential) ||
-    Boolean(model.name);
+    Boolean(model.name && !keyNeededAgain);
 
   const askEditableFields = useMemo(() => [
     'displayName',
@@ -267,6 +272,8 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
         searchTerm,
         apiKeyForFetch,
         profileId,
+        false,
+        chosenKeyFor !== null,
       );
       if (requestId !== discoveryRequestIdRef.current) return;
       log.debug("Models fetched successfully", {
@@ -307,7 +314,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
         setIsLoadingModels(false);
       }
     }
-  }, [currentProfile.id, model.id]);
+  }, [chosenKeyFor, currentProfile.id, model.id]);
 
   // Opening or closing the modal, or a new discovery identity, clears provider
   // results and invalidates any response still in flight (in the commit, before
@@ -316,8 +323,6 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
     open,
     formState.baseUrl ?? null,
     discoveryCredential ?? null,
-    isApiKeyBound,
-    boundToGlobalVar,
     currentProfile.id,
     canDiscoverProviderModels,
   ]);
@@ -364,18 +369,17 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
   const reloadAntigravityModels = () => void fetchModels('', undefined, currentProfile.id, discoveryCredential);
   // Without a key the model runs on the Google sign-in of Antigravity on the
   // computer running FLUJO; its model list says whether that sign-in works.
-  const usesAccountSignIn = currentProfile.adapter === 'antigravity-cli' && !isApiKeyBound && !formState.ApiKey?.trim();
+  const usesAccountSignIn = currentProfile.adapter === 'antigravity-cli' && !usableKey.trim();
   const accountStatus: AntigravityAccountStatus = isLoadingModels ? { kind: 'loading' }
     : catalogUnavailable ? { kind: 'failed', error: catalogError }
       : openRouterModels.length ? { kind: 'signed_in' } : { kind: 'loading' };
 
   // Reset form when modal opens/closes or model changes
   const resetForm = () => {
-    const next = formForModel(open, model);
-    setFormState(next.form);
+    setFormState(saved.form);
     setEffortOptionsText(open ? (model.reasoningEffortOptions ?? []).join(', ') : '');
-    setIsApiKeyBound(next.boundToGlobalVar !== null);
-    setBoundToGlobalVar(next.boundToGlobalVar);
+    setIsApiKeyBound(saved.usesGlobalVar);
+    setChosenKeyFor(null);
     setErrors({});
     setInfo(null);
   };
@@ -444,19 +448,20 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
     setErrors(prev => ({ ...prev, [field]: '' }));
   };
 
+  const handleKeyTyped = (value: string) => {
+    const backToSavedKey = !value && !sameKeyDestination(model, formState);
+    setIsApiKeyBound(backToSavedKey && saved.usesGlobalVar);
+    setChosenKeyFor(null);
+    handleChange('ApiKey', backToSavedKey ? saved.form.ApiKey ?? '' : value);
+  };
+
   const handleBindApiKey = () => {
     setShowBindModal(true);
   };
 
-  const handleUnbindApiKey = () => {
-    setIsApiKeyBound(false);
-    setBoundToGlobalVar(null);
-    setFormState(prev => ({ ...prev, ApiKey: '' }));
-  };
-
   const handleSelectGlobalVar = (globalVarKey: string) => {
     setIsApiKeyBound(true);
-    setBoundToGlobalVar(globalVarKey);
+    setChosenKeyFor({ provider: formState.provider, adapter: formState.adapter, baseUrl: formState.baseUrl });
     setFormState(prev => ({ 
       ...prev, 
       ApiKey: `\${global:${globalVarKey}}`
@@ -513,7 +518,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
       }
     }
     // Local-auth CLI profiles can use the login on the host running FLUJO.
-    if (!isApiKeyBound && !formState.ApiKey?.trim() && !apiKeyOptional) {
+    if (!usableKey.trim() && !keyMayBeMissing) {
       newErrors.ApiKey = t('models.modal.apiKeyRequired');
     }
 
@@ -534,7 +539,8 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
         name: formState.name!,
         displayName: formState.displayName!,
         description: formState.description,
-        ApiKey: keylessProvider && !isApiKeyBound && !formState.ApiKey?.trim() ? 'ollama' : formState.ApiKey,
+        ApiKey: keylessProvider && !usableKey.trim() ? 'ollama' : usableKey,
+        ...(usesGlobalVar && chosenKeyFor ? { keyChosenHere: true } : {}),
         baseUrl: formState.baseUrl,
         azureApiVersion: currentProfile.adapter === 'azure' ? formState.azureApiVersion : '',
         provider: formState.provider!,
@@ -577,7 +583,7 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
         maxTokens: configurationCapabilities.maxOutputTokens ? formState.maxTokens : undefined,
         guidance: formState.guidance ?? 'automatic',
         reasoningSchema: formState.reasoningSchema,
-      } as Model;
+      } as Model & { keyChosenHere?: boolean };
       const result: ModelResult = await onSave(submitted);
 
       if (!result.success && result.conflict) {
@@ -794,25 +800,29 @@ export const ModelModal = ({ open, model, onSave, onClose, onReload }: ModelModa
                     margin="dense"
                     label={t('models.modal.apiKey')}
                     fullWidth
-                    required={!isApiKeyBound && !apiKeyOptional}
-                    type={isApiKeyBound ? "text" : "password"}
-                    value={formState.ApiKey || ''}
-                    onChange={(e) => handleChange('ApiKey', e.target.value)}
+                    required={!usesGlobalVar && !keyMayBeMissing}
+                    type={usesGlobalVar ? "text" : "password"}
+                    value={usableKey}
+                    onChange={(e) => handleKeyTyped(e.target.value)}
                     error={!!errors.ApiKey}
-                    helperText={errors.ApiKey || (currentProfile.adapter === 'codex-cli'
-                      ? t('models.modal.apiKeyOptionalCodex')
-                      : currentProfile.adapter === 'antigravity-cli'
-                        ? t('models.modal.apiKeyOptionalAntigravityCli')
-                        : keylessProvider
-                          ? t('models.modal.apiKeyOptionalOllama')
-                          : t('models.modal.apiKeyRequiredProvider'))}
+                    color={asksForKeyAgain ? 'warning' : undefined}
+                    focused={asksForKeyAgain || undefined}
+                    helperText={errors.ApiKey || (asksForKeyAgain
+                      ? t('models.modal.apiKeyNeededAgain', { place: keyDestinationName(storedKeyFor) })
+                      : currentProfile.adapter === 'codex-cli'
+                        ? t('models.modal.apiKeyOptionalCodex')
+                        : currentProfile.adapter === 'antigravity-cli'
+                          ? t('models.modal.apiKeyOptionalAntigravityCli')
+                          : keylessProvider
+                            ? t('models.modal.apiKeyOptionalOllama')
+                            : t('models.modal.apiKeyRequiredProvider'))}
                     slotProps={{ input: {
-                      readOnly: isApiKeyBound,
+                      readOnly: usesGlobalVar,
                       endAdornment: (
                         <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                          {isApiKeyBound ? (
+                          {usesGlobalVar ? (
                             <IconButton
-                              onClick={handleUnbindApiKey}
+                              onClick={() => handleKeyTyped('')}
                               size="small"
                               title={t('models.modal.unbindGlobal')}
                             >

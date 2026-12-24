@@ -4,6 +4,7 @@ import { listConversationSummaries } from './conversationSummaryStore';
 import type { StorageKey } from '@/shared/types/storage';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { FlowExecutor } from './FlowExecutor';
+import { loadConversationState, mayRepairSavedState } from './loadConversationState';
 import { persistConversationState } from './persistConversationState';
 import { reconcileInterruptedRecovery } from './recoveryCheckpoint';
 import type {
@@ -14,6 +15,7 @@ import type {
   SubflowInvocationLaneStatus,
 } from './types';
 import { bindToCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { latestSubflowAssistantText, SubflowOutputBudget } from './subflowOutputBudget';
 import { publishConversation } from './conversationPublication';
@@ -70,15 +72,6 @@ export interface SubflowRecoveryResult {
 
 function storageKey(conversationId: string): StorageKey {
   return `conversations/${conversationId}` as StorageKey;
-}
-
-export async function loadConversationState(conversationId: string): Promise<SharedState | undefined> {
-  const live = FlowExecutor.conversationStates.get(conversationId);
-  if (live) return live;
-  return withConversationSnapshot<SharedState, SharedState | undefined>(conversationId, async stored => {
-    if (stored) FlowExecutor.conversationStates.set(conversationId, stored);
-    return stored;
-  });
 }
 
 type ParentCheckpoint = { key: string; dirty: boolean; promise: Promise<void>;
@@ -184,7 +177,7 @@ export function completedOutputFromState(state: SharedState, outputBudget?: Subf
 }
 
 export async function syncLaneFromPersistedChild(lane: SubflowInvocationLane, outputBudget?: SubflowOutputBudget): Promise<boolean> {
-  const child = await loadConversationState(lane.conversationId);
+  const child = await loadConversationState(lane.conversationId, { throwOnReadError: true });
   if (!child || (child.status !== 'completed' && child.status !== 'capped')) return false;
   const output = completedOutputFromState(child, outputBudget);
   lane.status = 'completed';
@@ -308,7 +301,8 @@ export async function reportSubflowRunOutcome(result: SubflowRunOutcome, runFlow
   const parentId = child.parentRunId ?? child.parentConversationId;
   if (!parentId || !laneRef?.invocationId || !laneRef.laneId) return;
 
-  const parent = await loadConversationState(parentId);
+  const parent = await retryTransientFileOperation(
+    () => loadConversationState(parentId, { throwOnReadError: true }), { label: 'subflow-parent-read' });
   if (!parent) return;
   const invocation = findInvocation(parent, laneRef.invocationId);
   if (!invocation || invocation.status === 'folded') return;
@@ -423,7 +417,7 @@ async function familyConversationStates(conversationId: string, signal?: AbortSi
     const projected = live ? recoveryProjection(live) : await withConversationSnapshot<SharedState, RecoveryConversation | undefined>(id, async state => {
       signal?.throwIfAborted();
       if (!state) return undefined;
-      await reconcileInterruptedRecovery(storageKey(id), state);
+      if (mayRepairSavedState(state)) await reconcileInterruptedRecovery(storageKey(id), state);
       signal?.throwIfAborted();
       return recoveryProjection(state);
     }, { signal });

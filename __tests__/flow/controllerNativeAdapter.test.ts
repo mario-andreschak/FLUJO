@@ -272,3 +272,64 @@ test('request cancellation revokes the Source capability while its awaited handl
     })).rejects.toThrow();
   }finally{e.restore();await e.composed.close();}
 });
+
+function manyWorkers(){
+  const remotes=new WeakMap<object,string>();
+  const transport:ControllerNativeTransport={bindingId:randomBytes(32).toString('hex'),
+    async admit(_authorization,received){const remote=Object.freeze({});remotes.set(remote,received.rootConversationId);return remote;},
+    async readPlan(){return {...plan};},
+    async assertRun(context){if(!remotes.has(context))throw new Error('unknown admission');},
+    async bindRun(){},
+    async readRoot(){throw new Error('not used');},
+    async commit(_context,task){return task();},
+    async observe(){return {signal:new AbortController().signal,async close(){}};},
+  };
+  const guards=equipment();
+  const {gateway}=guards;guards.restore();
+  const composed=createControllerNativeSourceAdapter(transport,gateway);
+  const restore=registerExecutionExtension(composed.adapter);
+  const run=<T>(conversation:string,task:()=>Promise<T>)=>composed.withWorkerRun('Bearer synthetic-worker-only',
+    {...claim,runId:`run-${conversation}`,rootConversationId:conversation},task);
+  const listed=(conversation:string)=>composed.adapter.exposeConversationInList!(conversation);
+  return {run,listed,composed,async close(){restore();await composed.close();await guards.composed.close();}};
+}
+
+test('a worker keeps taking work however many chats it has already finished',async()=>{
+  const workers=manyWorkers();
+  try {
+    for(let index=0;index<300;index++){
+      const conversation=`chat-${index}`;
+      expect(await workers.run(conversation,()=>workers.listed(conversation))).toBe(false);
+      expect(await workers.listed(conversation)).toBe(true);
+    }
+  }finally{await workers.close();}
+});
+
+test('a chat stays closed to others until the last run on it has ended',async()=>{
+  const workers=manyWorkers();
+  try {
+    let finishFirst!:()=>void;
+    const firstMayEnd=new Promise<void>(resolve=>{finishFirst=resolve;});
+    await workers.run('shared-chat',async()=>{
+      const first=workers.run('shared-chat',()=>firstMayEnd);
+      finishFirst();await first;
+      expect(await workers.listed('shared-chat')).toBe(false);
+      await expect(workers.composed.adapter.assertConversationAccess!('shared-chat')).rejects.toThrow();
+    });
+    expect(await workers.listed('shared-chat')).toBe(true);
+  }finally{await workers.close();}
+});
+
+test('the number of running chats and of worker connections has no ceiling of its own',async()=>{
+  const connections=Array.from({length:20},manyWorkers);
+  const workers=connections[0];
+  try {
+    let waiting=0,release!:()=>void;
+    const everyoneRuns=new Promise<void>(resolve=>{release=resolve;});
+    await Promise.all(Array.from({length:120},(_,index)=>workers.run(`parallel-${index}`,async()=>{
+      if(++waiting===120)release();
+      await everyoneRuns;
+    })));
+    expect(waiting).toBe(120);
+  }finally{for(const connection of connections)await connection.close();}
+});

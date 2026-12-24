@@ -34,6 +34,7 @@ import {
   noteConversationLogPosition,
   restoreConversationLogPosition,
 } from './conversationLogPosition';
+import { answersOpenToolCallsItself, parkedToolCallIds } from './toolCallIds';
 
 const log = createLogger('backend/execution/flow/conversationLog');
 
@@ -885,6 +886,7 @@ function messageSignature(m: FlujoChatMessage): string {
     m.role,
     m.content,
     (m as { tool_calls?: unknown }).tool_calls ?? null,
+    (m as { tool_call_id?: string }).tool_call_id ?? null,
     m.disabled ?? false,
     m.processNodeId ?? null,
   ]);
@@ -971,28 +973,8 @@ export function repairDanglingToolCalls(
   state: SharedState,
   content: string = INTERRUPTED_TOOL_RESULT_CONTENT,
 ): FlujoChatMessage[] {
-  // An approval/debug pause intentionally persists an unanswered assistant
-  // tool-call turn. It is not crash damage: the parked state carries the exact
-  // calls/action that resume must process. Repairing it here would insert fake
-  // "interrupted" results before Step/Continue and either duplicate execution
-  // or erase the approval boundary.
-  const intentionallyPending =
-    (state.status === 'paused_debug'
-      && (!!state.debugPendingAction || !!state.debugPendingToolCalls?.length))
-    || (state.status === 'awaiting_tool_approval' && !!state.pendingToolCalls?.length)
-    // A mixed tool batch keeps its handoff unanswered until all ordinary calls
-    // finish. runFlow resumes this persisted staged operation deterministically.
-    || !!state.handoffRequested
-    // A person decided on a Static node's wait. The node answers the call when it
-    // resumes, and a crash before that leaves this decision to be picked up.
-    || !!state.staticHold?.decision
-    // The same for a Human step: the node applies the saved answer when it resumes.
-    || !!state.humanTask?.decision;
-  if (intentionallyPending) return [];
-  // Continue leaves the debugger before the run picks up its parked calls, so
-  // the run is already `running` here. Those calls are still waiting, not lost
-  // (#1649). A stopped run never runs them, so it answers them like any other.
-  const parked = new Set(state.status === 'running' ? (state.debugPendingToolCalls ?? []).map((call) => call.id) : []);
+  if (answersOpenToolCallsItself(state)) return [];
+  const parked = parkedToolCallIds(state);
 
   const messages = state.messages ?? [];
   if (messages.length === 0) return [];

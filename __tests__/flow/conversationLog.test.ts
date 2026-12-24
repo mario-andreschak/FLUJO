@@ -32,6 +32,7 @@ import {
   _setConversationLogDirForTests,
   prepareConversationSequence,
 } from '@/backend/execution/flow/conversationLog';
+import { giveToolCallsOwnIds } from '@/backend/execution/flow/toolCallIds';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -862,6 +863,34 @@ describe('repairDanglingToolCalls (issue #256)', () => {
     state.debugPendingToolCalls = asstToolCall('a1', ['parked_1']).tool_calls!;
 
     expect(repairDanglingToolCalls(state).map((m) => (m as any).tool_call_id)).toEqual(['parked_1']);
+  });
+
+  it('gives a repeated id of a saved chat back to its own call and result, in the log too', async () => {
+    const state = makeState('conv-repeated-ids');
+    FlowExecutor.conversationStates.set(state.conversationId!, state);
+    const answer = (id: string) => ({ ...msg(id, 'tool'), tool_call_id: 'call_0' }) as FlujoChatMessage;
+    const saved = [asstToolCall('a1', ['call_0']), answer('t1'), asstToolCall('lost', ['call_0']), asstToolCall('a3', ['call_0']), answer('t3')];
+    state.messages = saved;
+    await reconcileConversationLog(state, saved);
+
+    giveToolCallsOwnIds(state);
+    await reconcileConversationLog(state, saved);
+
+    const logged = projectMessages((await readConversationLog(state.conversationId!))!);
+    expect(logged.map(message => message.role === 'tool' ? message.tool_call_id : message.tool_calls?.[0].id)).toEqual(['call_0', 'call_0', 'call_1', 'call_2', 'call_2']);
+    expect(repairDanglingToolCalls(state).map(result => result.role === 'tool' && result.tool_call_id)).toEqual(['call_1']);
+  });
+
+  it('keeps the ids of calls a paused run still has to answer', () => {
+    const state = makeState('conv-repeated-ids-parked');
+    state.messages = [asstToolCall('a1', ['call_0']), asstToolCall('a2', ['call_0'])];
+    state.status = 'awaiting_tool_approval';
+    state.pendingToolCalls = state.messages[1].tool_calls;
+    const parked = state.messages;
+
+    giveToolCallsOwnIds(state);
+
+    expect(state.messages).toBe(parked);
   });
 
   it('does not repair a persisted handoff staged behind ordinary tools', () => {

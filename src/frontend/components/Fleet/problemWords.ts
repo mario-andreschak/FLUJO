@@ -85,7 +85,7 @@ export function eventLine(event: FleetEvent, name: string | null, t: Translator,
     case 'machine.created': return t('fleet.activity.created', { name: who });
     case 'machine.deleted': return t('fleet.activity.deleted', { name: who });
     case 'machine.state': return t('fleet.activity.state', { name: who });
-    case 'machine.reachable': return t('fleet.activity.reachable', { name: who });
+    case 'machine.reachable': return t(event.recoveredFrom === 'slow' ? 'fleet.activity.answersAgain' : 'fleet.activity.reachable', { name: who });
     case 'machine.step': return event.problem ? problemWords(event.problem, t, locale).title : event.step ? stepLabel(event.step) : t('fleet.activity.building');
     case 'copy': return t('fleet.activity.copy', { name: who });
     case 'swarm': return t('fleet.activity.swarm', { name: who });

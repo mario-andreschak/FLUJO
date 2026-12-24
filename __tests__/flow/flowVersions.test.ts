@@ -99,6 +99,26 @@ describe('flow version history', () => {
     expect(record?.flow.name).toBe('one');
   });
 
+  it('finds the agent as it was at a given time', async () => {
+    const svc = new FlowService();
+    const now = jest.spyOn(Date, 'now');
+    try {
+      now.mockReturnValue(1_000);
+      await svc.saveFlow(flowFixture('f1', 'first'));
+      now.mockReturnValue(2_000);
+      await svc.saveFlow(flowFixture('f1', 'second'));
+      now.mockReturnValue(3_000);
+      await svc.saveFlow(flowFixture('f1', 'third'));
+    } finally {
+      now.mockRestore();
+    }
+
+    expect((await svc.getFlowAsOf('f1', 1_500))?.name).toBe('first');
+    expect((await svc.getFlowAsOf('f1', 2_500))?.name).toBe('second');
+    expect((await svc.getFlowAsOf('f1', 3_500))?.name).toBe('third');
+    expect(await svc.getFlowAsOf('unknown', 1_500)).toBeNull();
+  });
+
   it('a no-op save (identical definition) archives nothing', async () => {
     const svc = new FlowService();
     await svc.saveFlow(flowFixture('f1', 'one'));
