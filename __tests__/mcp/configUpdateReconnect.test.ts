@@ -25,9 +25,10 @@ jest.mock('@/backend/services/mcp/config', () => ({
   saveConfig: (configs: unknown) => saveConfigMock(configs),
 }));
 
+const callToolMock = jest.fn();
 jest.mock('@/backend/services/mcp/tools', () => ({
   listServerTools: jest.fn(async () => ({ tools: [] })),
-  callTool: jest.fn(),
+  callTool: (...a: unknown[]) => callToolMock(...a),
 }));
 
 const createNewClientMock = jest.fn();
@@ -40,6 +41,7 @@ jest.mock('@/backend/services/mcp/connection', () => ({
   settleMcpRuntimeAuthorityRetirement: jest.requireActual('@/backend/services/mcp/connection').settleMcpRuntimeAuthorityRetirement,
   createNewClient: (...a: unknown[]) => createNewClientMock(...a),
   createTransport: jest.fn(() => ({})),
+  assertMcpIsolationDispatch: jest.fn(async () => undefined),
   resolveConfigHeaders: jest.fn(async (config: unknown) => config),
   shouldRecreateClient: (...a: unknown[]) => shouldRecreateClientMock(...a),
   safelyCloseClient: (...a: unknown[]) => safelyCloseClientMock(...a),
@@ -111,6 +113,33 @@ describe('updateServerConfig on a connected, still-enabled server', () => {
     safelyCloseClientMock.mockClear();
     running!.release();
     expect(safelyCloseClientMock).not.toHaveBeenCalled();
+  });
+
+  it('never starts an isolated app beside a connection it still has', async () => {
+    const isolated = { name: 'srv', transport: 'stdio', command: 'x', args: [], env: {}, disabled: false, isolation: { mode: 'container' } };
+    loadServerConfigsMock.mockResolvedValue([isolated]);
+    const svc = new MCPService();
+    createNewClientMock.mockImplementation(makeClient);
+    const { lease: running } = await svc.acquireServerLease('srv');
+
+    await svc.updateServerConfig('srv', { name: 'renamed' } as any);
+
+    expect(safelyCloseClientMock.mock.calls.map(([client]) => client)).toContain(running!.client);
+    running!.release();
+  });
+
+  it('a run that began before an app was renamed still reaches it by the old name', async () => {
+    const svc = new MCPService();
+    createNewClientMock.mockImplementation(makeClient);
+    await svc.connectServer('srv');
+    saveConfigMock.mockImplementation(async (configs: unknown) => {
+      loadServerConfigsMock.mockResolvedValue(configs);
+      return { success: true };
+    });
+    callToolMock.mockResolvedValue({ success: true, data: 'done' });
+
+    await svc.updateServerConfig('srv', { name: 'files' } as any);
+    expect(await svc.callTool('srv', 'read', {})).toEqual({ success: true, data: 'done' });
   });
 
   it('does NOT rebuild when nothing meaningful changed (cheap no-op)', async () => {

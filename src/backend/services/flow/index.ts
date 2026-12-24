@@ -132,6 +132,21 @@ function stripTimestamps(flow: Flow): string {
   return JSON.stringify(rest);
 }
 
+/**
+ * Agents that got equal names before each had a name for programs get theirs once,
+ * in their file, so it stays when one of the others is renamed or deleted.
+ */
+async function storeMissingProgramNames(): Promise<void> {
+  const stored = await listCollectionItemsWithStats<Flow>(FLOWS_COLLECTION);
+  const named = withApiNames(stored.map(({ item }) => item), flow => flow.name);
+  await Promise.all(named.map((flow, index) => {
+    const { item, mtimeMs } = stored[index];
+    if (flow === item) return undefined;
+    const savedAt = Math.floor(mtimeMs);
+    return saveCollectionItem(FLOWS_COLLECTION, flow.id, { createdAt: savedAt, updatedAt: savedAt, ...flow });
+  }));
+}
+
 // Run the one-time migration from the legacy single-file array to per-flow
 // files. Guarded by a global promise so concurrent callers share one run; on
 // failure the guard is cleared so a later call can retry (the migration is
@@ -147,6 +162,7 @@ async function ensureFlowsMigrated(): Promise<void> {
   const migration = (async () => {
       try {
         await migrateArrayFileToCollection<Flow>(StorageKey.FLOWS, FLOWS_COLLECTION, (f) => f.id);
+        await storeMissingProgramNames();
       } catch (error) {
       if (error instanceof BundledFlujoWorkloadError) throw error;
         log.error('Flow storage migration failed', error);
@@ -439,6 +455,19 @@ export class FlowService { // Add export keyword here
       if (error instanceof BundledFlujoWorkloadError) throw error;
       return { success: false, found: true, error: error instanceof Error ? error.message : 'Failed to save flow' };
     }
+  }
+
+  /**
+   * Save the agents of a backup. Their names for programs are settled for all of them at once:
+   * each gets back the one it had, whatever the order in the backup.
+   */
+  async restoreFlows(flows: readonly Flow[]): Promise<FlowServiceResponse[]> {
+    const restored = new Set(flows.map(flow => flow.id));
+    const staying = (await this.loadFlows()).filter(flow => !restored.has(flow.id));
+    const named = withApiNames([...staying, ...flows], flow => flow.name).slice(staying.length);
+    const results: FlowServiceResponse[] = [];
+    for (const flow of named) results.push(await this.saveFlow(flow));
+    return results;
   }
 
   private async saveFlowWithinMutation(

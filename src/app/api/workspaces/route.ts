@@ -222,12 +222,15 @@ export async function PATCH(request: Request) {
     const refused = workspaceChangeRefused(person, body.name, Object.prototype.hasOwnProperty.call(body, 'roots'));
     if (refused) return refused;
     const currentName = body.name as string;
-    if (Object.prototype.hasOwnProperty.call(body, 'roots')) assertWorkspaceRoots(body.roots);
-    const renamed = await renameWorkspace(currentName, body.newName);
-    const workspace = Object.prototype.hasOwnProperty.call(body, 'roots')
+    const changesRoots = Object.prototype.hasOwnProperty.call(body, 'roots');
+    if (changesRoots) assertWorkspaceRoots(body.roots);
+    const { newName = currentName } = body;
+    const onlyRoots = changesRoots && body.title === undefined && newName === currentName;
+    const renamed = onlyRoots ? { name: currentName } : await renameWorkspace(currentName, body.title ?? newName);
+    const workspace = changesRoots
       ? await updateWorkspaceRoots(renamed.name, body.roots)
       : renamed;
-    if (Object.prototype.hasOwnProperty.call(body, 'roots')) {
+    if (changesRoots) {
       runWithWorkspace(workspace.name, () => mcpService.notifyAllRootsChanged());
     }
     return NextResponse.json({ workspace, workspaces: await visibleWorkspaces(request, person) });

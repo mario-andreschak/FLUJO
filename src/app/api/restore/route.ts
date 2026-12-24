@@ -95,14 +95,14 @@ function isSafeConversationId(id: string): boolean {
   }
 }
 
-async function historyBesidePersonaConversations(restored: unknown): Promise<unknown> {
+async function historyBesidePersonaConversations(restored: unknown, newIds: Map<string, string>): Promise<unknown> {
   const existing = await loadItem<unknown>(StorageKey.CHAT_HISTORY, null);
   const kept = (Array.isArray(existing) ? existing : [existing]).filter(isPersonaConversationSnapshot);
   const keptIds = new Set(kept.map(historyEntryId));
   const entries = await Promise.all((Array.isArray(restored) ? restored : [restored]).map(async entry => {
     const id = historyEntryId(entry);
     if (!id || !(keptIds.has(id) || isSafeConversationId(id) && await belongsToPersona(id))) return entry;
-    return { ...entry, [entry.conversationId === id ? 'conversationId' : 'id']: uuidv4() };
+    return { ...entry, [entry.conversationId === id ? 'conversationId' : 'id']: newIds.get(id) ?? uuidv4() };
   }));
   return Array.isArray(restored) || kept.length ? [...kept, ...entries] : entries[0];
 }
@@ -218,6 +218,7 @@ async function POST_handler(request: NextRequest) {
     }
 
     const conversationRestorePlan: ConversationRestorePlan[] = [];
+    const newIds = new Map<string, string>();
     if (selections.includes('chatHistory')) {
       const conversationPrefix = 'storage/conversations/';
       const conversationEntries = Object.keys(zip.files).filter((entryPath) =>
@@ -257,13 +258,15 @@ async function POST_handler(request: NextRequest) {
         // Failure to inspect the destination is an authority failure, not a
         // malformed archive entry that may be skipped before other writes.
         if (!await belongsToPersona(plan.conversationId)) continue;
-        plan.conversationId = uuidv4();
+        const newId = uuidv4();
+        newIds.set(plan.conversationId, newId);
+        plan.conversationId = newId;
         plan.conversation = { ...plan.conversation, conversationId: plan.conversationId };
       }
     }
 
     for (const plan of storageRestorePlan) {
-      if (plan.storageKey === StorageKey.CHAT_HISTORY) plan.data = await historyBesidePersonaConversations(plan.data);
+      if (plan.storageKey === StorageKey.CHAT_HISTORY) plan.data = await historyBesidePersonaConversations(plan.data, newIds);
     }
 
     // Persona safety preflight is complete; ordinary tolerant restore semantics
@@ -272,19 +275,15 @@ async function POST_handler(request: NextRequest) {
     for (const { selection, storageKey, archivePath, data } of storageRestorePlan) {
       try {
         if (storageKey === StorageKey.FLOWS) {
-          const flows = data as Flow[];
-          for (const flow of flows) {
-            try {
-              const result = await flowService.saveFlow(flow);
-              if (!result.success) {
-                selectionResults[selection].failed++;
-                log.warn(`Skipped restoring a flow [${requestId}]:`, result.error);
-              } else {
-                selectionResults[selection].restored++;
-              }
-            } catch (error) {
+          const entries = data as unknown[];
+          const flows = entries.filter(isRecord) as unknown as Flow[];
+          selectionResults[selection].failed += entries.length - flows.length;
+          for (const result of await flowService.restoreFlows(flows)) {
+            if (result.success) {
+              selectionResults[selection].restored++;
+            } else {
               selectionResults[selection].failed++;
-              log.error(`Error restoring a flow [${requestId}]:`, error);
+              log.warn(`Skipped restoring a flow [${requestId}]:`, result.error);
             }
           }
           // A backup from an older release brings back its older built-in Agent. Apply the same

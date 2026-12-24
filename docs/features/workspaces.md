@@ -263,10 +263,10 @@ there after its own reloads too (remembered per tab in `sessionStorage` under
 
 Use the **Workspaces** menu to create, edit or delete a workspace. The API supports
 `POST /api/workspaces` with `{"name":"research"}`, `PATCH` with
-`{"name":"research","newName":"Our research"}`, and `DELETE` with
+`{"name":"research","title":"Our research"}`, and `DELETE` with
 `{"name":"research"}`. Creation prepares workspace directories and independent
 copies of the shipped MCP packages. Editing can also update the workspace's
-shared folder roots. FLUJO makes a free folder name from the given one, and a
+shared folder roots (`roots`; leave out `title` to change only these). FLUJO makes a free folder name from the given one, and a
 rename changes only the title, so it works for every workspace, also while
 something runs in it. The default workspace cannot be deleted;
 deleting another workspace permanently removes its files. Creating or switching

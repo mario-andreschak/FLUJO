@@ -60,12 +60,14 @@ import {
 import {
   acquireLease,
   closeAfterRunningCalls,
+  mayRunBeside,
   getPoolDiagnostics,
   pinServer,
   unpinServer,
   type AcquireResult,
 } from "./mcpLeasePool";
 import { disconnectAllServers, type DisconnectAllResult } from "./disconnectAll";
+import { currentServerName } from "./renamedServers";
 import { observeHostRequests } from "./runtimeActivity";
 import { forgetServerBusy } from "./serverBusy";
 import {
@@ -791,9 +793,8 @@ export class MCPService {
         this.deregisterClient(config.name);
         const replaced = client;
         const close = () => safelyCloseClient(replaced, config.name, config);
-        const mayRunBeside = !protectedServer && config.isolation === undefined;
         try {
-          if (!mayRunBeside || !closeAfterRunningCalls(replaced, config.name, close)) {
+          if (!closeAfterRunningCalls(replaced, config.name, config, close)) {
             const closed = await close();
             if (closed.isolation?.cleanupOutcome === 'unknown') throw new McpIsolationError('ISOLATION_UNAVAILABLE');
           }
@@ -1385,7 +1386,7 @@ export class MCPService {
         // Cleanup owns the client now and must finish even after request revocation.
         try {
           const close = () => safelyCloseClient(closingClient, serverName, config);
-          if (options.afterRunningCalls && !teardownFailure && closeAfterRunningCalls(closingClient, serverName, close)) return;
+          if (options.afterRunningCalls && !teardownFailure && closeAfterRunningCalls(closingClient, serverName, config, close)) return;
           const observation = await close();
           if (teardownFailure) throw teardownFailure;
           return observation;
@@ -1535,8 +1536,8 @@ export class MCPService {
       const unused = await waitUntilUnused(serverName);
       const current = this.getClient(serverName);
       if (current !== expectedClient) return current ? { success: true } : this.connectServer(serverName);
-      // An open App keeps its session in this connection, so it is asked again instead of replaced.
-      if (!unused && hasPinnedWork(serverName)) return { success: true };
+      // An open App keeps its session in this connection, and some apps may not run twice: they are asked again instead of replaced.
+      if (!unused && (hasPinnedWork(serverName) || !mayRunBeside(serverName, await this.getServerConfig(serverName)))) return { success: true };
     }
     log.info(
       `forceReconnect: Forcing fresh connection for server ${serverName}`,
@@ -1550,7 +1551,7 @@ export class MCPService {
       const config = await this.getServerConfig(serverName);
       const close = () => safelyCloseClient(existing, serverName, config || undefined);
       try {
-        if (!expectedClient || !closeAfterRunningCalls(existing, serverName, close)) await close();
+        if (!expectedClient || !closeAfterRunningCalls(existing, serverName, config, close)) await close();
       } catch (closeError) {
           if (closeError instanceof McpRuntimeAuthorityRetirementError || closeError instanceof BundledFlujoWorkloadError) throw closeError;
         log.debug(
@@ -1746,6 +1747,7 @@ export class MCPService {
     trustedContext?: TrustedMcpToolInvocationContext,
     executionExtensionContext?: ExecutionExtensionContext,
   ): Promise<MCPServiceResponse> {
+    serverName = await currentServerName(serverName, async name => Boolean(await this.getServerConfig(name)));
     const protectedDispatch = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
     const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName));
     if (answered) return answered;

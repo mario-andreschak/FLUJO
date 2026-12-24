@@ -428,7 +428,7 @@ export async function authoringCallTool(
         ...(include.includes('models')
           ? {
               models: context.blocks.models.filter((model) =>
-                !query || `${model.id} ${model.name} ${model.displayName ?? ''} ${model.description ?? ''}`.toLocaleLowerCase().includes(query)),
+                !query || `${model.id} ${model.name} ${model.displayName ?? ''} ${model.apiName ?? ''} ${model.description ?? ''}`.toLocaleLowerCase().includes(query)),
             }
           : {}),
         ...(include.includes('servers')
@@ -441,7 +441,7 @@ export async function authoringCallTool(
         ...(include.includes('flows')
           ? {
               flows: context.blocks.flows.filter((flow) =>
-                !query || `${flow.id} ${flow.name} ${flow.description ?? ''}`.toLocaleLowerCase().includes(query)),
+                !query || `${flow.id} ${flow.name} ${flow.apiName ?? ''} ${flow.description ?? ''}`.toLocaleLowerCase().includes(query)),
             }
           : {}),
       });

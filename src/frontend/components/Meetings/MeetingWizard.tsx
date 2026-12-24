@@ -47,6 +47,7 @@ import {
   PersonRounded,
   ShieldRounded,
 } from '@mui/icons-material';
+import { distinctFlowNames } from '@/utils/shared/distinctNames';
 import type { Flow } from '@/shared/types/flow';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type { Persona, PersonaComposition } from '@/shared/types/enduringAgent';
@@ -175,6 +176,7 @@ export default function MeetingWizard({
   const [personaSkills, setPersonaSkills] = useState<Record<string, PersonaSkillsState>>({});
   const startedSkillLoads = useRef(new WeakSet<PersonaSkillsState>());
   const [flows, setFlows] = useState<Flow[]>([]);
+  const flowNames = useMemo(() => distinctFlowNames(flows), [flows]);
   const [flowsLoading, setFlowsLoading] = useState(open);
   const [flowLoadError, setFlowLoadError] = useState<string | null>(null);
   const [title, setTitle] = useState(openingDraft.title);
@@ -704,7 +706,7 @@ export default function MeetingWizard({
                     const selected = participants.some((person) => person.flowId === flow.id);
                     return {
                       key: flow.id,
-                      label: flow.name,
+                      label: flowNames.get(flow.id)!,
                       selected,
                       searchText: `${flow.name} ${flow.description ?? ''}`,
                       onSelect: () => toggleFlow(flow),

@@ -135,7 +135,7 @@ export function useWorkspaces(): {
   }, [mutate, select]);
 
   const edit = useCallback(async (workspace: string, title: string, roots: string[]) => {
-    await mutate('PATCH', { name: workspace, newName: title, roots });
+    await mutate('PATCH', { name: workspace, title, roots });
   }, [mutate]);
 
   const remove = useCallback(async (workspace: string) => {

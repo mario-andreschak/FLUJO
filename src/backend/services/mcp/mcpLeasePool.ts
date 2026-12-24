@@ -19,6 +19,8 @@
  */
 import os from 'node:os';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { isProtectedExecutionServer } from '@/backend/execution/extensions';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import { createLogger } from '@/utils/logger';
 import { DEFAULT_IDLE_CLOSE_MINUTES } from '@/shared/config/mcpIdleClose';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace } from '@/utils/workspace';
@@ -150,10 +152,19 @@ function callEnded(client: Client): void {
   void running.close?.();
 }
 
-/** False when nothing runs on `client`, so the caller closes it now; otherwise its last call closes it. */
-export function closeAfterRunningCalls(client: Client, serverName: string, close: () => Promise<unknown>): boolean {
+/** An isolated or protected app is never started a second time beside its first connection. */
+export const mayRunBeside = (serverName: string, config: MCPServerConfig | null | undefined): boolean =>
+  config?.isolation === undefined && !isProtectedExecutionServer(serverName);
+
+/** False when the caller closes `client` now: nothing runs on it, or it may not stay beside a new one. Otherwise its last call closes it. */
+export function closeAfterRunningCalls(
+  client: Client,
+  serverName: string,
+  config: MCPServerConfig | null | undefined,
+  close: () => Promise<unknown>,
+): boolean {
   const running = runningCalls().get(client);
-  if (!running) return false;
+  if (!running || !mayRunBeside(serverName, config)) return false;
   log.info(`The replaced connection of ${serverName} closes when its ${running.calls} running call(s) finish.`);
   running.close = async () => {
     try { await close(); }

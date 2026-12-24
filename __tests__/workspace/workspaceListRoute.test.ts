@@ -197,6 +197,21 @@ describe('installation-wide workspace discovery route', () => {
     expect(mockNotifyAllRootsChanged).toHaveBeenCalledTimes(1);
   });
 
+  it.each([{}, { newName: 'research' }])('changes only the roots and leaves the name people see (%j)', async (sent) => {
+    mockRenameWorkspace.mockClear();
+    const change = (body: object) => PATCH(new Request('http://localhost/api/workspaces', {
+      method: 'PATCH',
+      body: JSON.stringify({ name: 'research', roots: ['/projects/one'], ...body }),
+    }));
+
+    expect((await change(sent)).status).toBe(200);
+    expect(mockRenameWorkspace).not.toHaveBeenCalled();
+    expect(mockUpdateWorkspaceRoots).toHaveBeenLastCalledWith('research', ['/projects/one']);
+
+    await change({ title: 'research' });
+    expect(mockRenameWorkspace).toHaveBeenCalledWith('research', 'research');
+  });
+
   it('reports the protected default workspace as forbidden', async () => {
     mockDeleteWorkspace.mockRejectedValueOnce(new WorkspaceMutationError(
       'DEFAULT_WORKSPACE_PROTECTED',

@@ -11,7 +11,8 @@ import { freeName } from '@/shared/apiNames';
 import { saveConfig } from "./config";
 import { noteItemSave } from "@/backend/services/fleet/machineChanges";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
-import { pinServer, unpinServer } from "./mcpLeasePool";
+import { mayRunBeside, pinServer, unpinServer } from "./mcpLeasePool";
+import { rememberServerRename } from "./renamedServers";
 import { removeMcpbServerFiles } from "./mcpb/files";
 import {
   hasMaskedStoredHeaders,
@@ -79,6 +80,7 @@ export async function updateServerConfig(
   await host.ensureManagedServerRootDir(updatedConfig);
 
   if (isRename) {
+    rememberServerRename(serverName, updatedConfig.name);
     // Flow nodes persist MCP bindings by server name (`properties.boundServer`).
     // Once the config has been safely re-keyed, cascade the rename through every
     // saved flow so those references do not become dangling. Keep this import lazy:
@@ -121,7 +123,7 @@ export async function updateServerConfig(
     // under the NEW name.
     const wasRunning = host.clients().has(serverName);
     if (wasRunning) {
-      const disconnected = await host.disconnectServer(serverName, { afterRunningCalls: true });
+      const disconnected = await host.disconnectServer(serverName, { afterRunningCalls: mayRunBeside(serverName, config) });
       if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') {
         throw new McpRuntimeAuthorityRetirementError([], 'MCP authority retirement remains uncertain.');
       }
