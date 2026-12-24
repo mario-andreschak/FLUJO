@@ -56,6 +56,12 @@ describe('POST /v1/meetings/:meetingId/interventions', () => {
     });
   });
 
+  it('sends a message of any length', async () => {
+    const content = 'Read the whole report. '.repeat(20_000).trim();
+    expect((await POST(request({ content }), context)).status).toBe(202);
+    expect(messageParticipantsMock).toHaveBeenCalledWith('meeting_1', content);
+  });
+
   it('sends the submitted text through the participant-message engine path', async () => {
     const response = await POST(request({
       content: '  Compare the two launch dates.  ',
