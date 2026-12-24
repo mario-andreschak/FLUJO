@@ -1,4 +1,6 @@
 import type OpenAI from 'openai';
+import { demandedToolMessage, leftOutToolLabels, withLeftOutToolsNote, type LeftOutTool } from '../leftOutTools';
+import { providerCallOf, providerCallOutput, providerToolKind, providerToolName, providerToolSchema } from './providerTools';
 import { customToolArguments, ToolBindings } from './toolBindings';
 import { ResponsesRequestError, type ResponseEcho } from './wire';
 
@@ -30,6 +32,7 @@ export interface TranslatedResponsesRequest {
    * with caller tools hands out only their calls, never its own steps).
    */
   exposesClientTools: boolean;
+  /** The request's tools the model was not offered, by name. */
   ignoredTools: string[];
   /** The person's answers to the approvals a Fleet run here asked for (`mcp_approval_response` items, #1954). */
   approvalResponses: ApprovalResponse[];
@@ -44,10 +47,6 @@ export interface ApprovalResponse {
 const SKIPPED_HISTORY_ITEMS = new Set([
   'reasoning', 'compaction', 'tool_search_call', 'web_search_call', 'file_search_call', 'image_generation_call', 'code_interpreter_call',
   'mcp_call', 'mcp_list_tools', 'mcp_approval_request',
-]);
-const HOSTED_TOOL_TYPES = new Set([
-  'web_search', 'web_search_preview', 'web_search_2025_08_26', 'file_search', 'code_interpreter', 'image_generation',
-  'computer_use_preview', 'computer', 'local_shell', 'shell', 'apply_patch', 'mcp', 'tool_search',
 ]);
 const EMPTY_OBJECT_SCHEMA = { type: 'object', properties: {} };
 
@@ -204,8 +203,18 @@ function appendInputItem(
     approvals.push(approvalResponseOf(item, param));
     return;
   }
+  const answered = providerCallOutput(item);
+  if (answered) {
+    appendToolResult(messages, pending, callIdOf({ call_id: answered.callId }, param), answered.output, param);
+    return;
+  }
   if (type && SKIPPED_HISTORY_ITEMS.has(type)) return;
   flushToolImages(messages, pending);
+  const called = providerCallOf(item);
+  if (called) {
+    appendToolCall(messages, callIdOf(item, param), bindings.chatNameFor({ kind: called.kind, name: providerToolName(called.kind) }), called.argumentsJson);
+    return;
+  }
   switch (type) {
     case 'message':
       appendMessage(messages, item, param);
@@ -222,7 +231,7 @@ function appendInputItem(
       return;
     default:
       throw new ResponsesRequestError('unsupported_input_item',
-        `Input item type "${type ?? 'unknown'}" is not supported. FLUJO accepts messages, function calls, custom tool calls, their outputs and mcp_approval_response.`, param);
+        `Input item type "${type ?? 'unknown'}" is not supported. FLUJO accepts messages, tool calls the app runs, their outputs and mcp_approval_response.`, param);
   }
 }
 
@@ -267,19 +276,23 @@ function registerTool(tool: JsonObject, namespace: string | undefined, bindings:
 
 interface ToolSink {
   tools: ChatFunctionTool[];
-  ignored: string[];
+  leftOut: LeftOutTool[];
 }
 
 function convertTools(tools: unknown, bindings: ToolBindings, sink: ToolSink, listParam: string): void {
   const out = sink.tools;
-  const ignored = sink.ignored;
   if (tools === undefined || tools === null) return;
   if (!Array.isArray(tools)) throw invalid(listParam, `${listParam} must be an array.`);
   tools.forEach((tool, index) => {
     const param = `${listParam}[${index}]`;
     if (!isObject(tool)) throw invalid(param, 'Each tool must be an object.');
     const type = text(tool.type);
-    if (type === 'function' || type === 'custom') {
+    if (!type) throw invalid(`${param}.type`, 'A tool needs a type.');
+    const providerKind = providerToolKind(tool);
+    if (providerKind) {
+      const name = bindings.register({ kind: providerKind, name: providerToolName(providerKind) });
+      out.push({ type: 'function', function: { name, ...providerToolSchema(providerKind, tool) } });
+    } else if (type === 'function' || type === 'custom') {
       registerTool(tool, undefined, bindings, out, param);
     } else if (type === 'namespace') {
       const namespace = text(tool.name);
@@ -291,12 +304,20 @@ function convertTools(tools: unknown, bindings: ToolBindings, sink: ToolSink, li
         }
         registerTool(child, namespace, bindings, out, childParam);
       });
-    } else if (type && HOSTED_TOOL_TYPES.has(type)) {
-      ignored.push(type);
     } else {
-      throw new ResponsesRequestError('unsupported_tool_type', `Tool type "${type ?? 'unknown'}" is not supported by FLUJO.`, param);
+      sink.leftOut.push({ type, name: text(tool.server_label) ?? (isObject(tool.environment) ? text(tool.environment.type) : undefined) });
     }
   });
+}
+
+/** Refuses a request that demands a tool the model cannot be given: any answer would pretend that tool had run. */
+function refuseDemandedLeftOutTool(toolChoice: unknown, sink: ToolSink): void {
+  const choice = isObject(toolChoice) ? toolChoice : {};
+  const wanted = text(choice.type);
+  const demanded = toolChoice === 'required' || choice.mode === 'required'
+    ? (sink.tools.length === 0 ? sink.leftOut : [])
+    : sink.leftOut.filter(({ type }) => wanted !== undefined && (type.startsWith(wanted) || wanted.startsWith(type)));
+  if (demanded.length > 0) throw new ResponsesRequestError('unsupported_tool_type', demandedToolMessage(leftOutToolLabels(demanded)), 'tool_choice');
 }
 
 function echoOf(body: JsonObject, instructions: string | undefined): ResponseEcho {
@@ -333,7 +354,7 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
   }
 
   const bindings = new ToolBindings();
-  const converted: ToolSink = { tools: [], ignored: [] };
+  const converted: ToolSink = { tools: [], leftOut: [] };
   const sink = body.tool_choice === 'none' ? undefined : converted;
   if (sink) convertTools(body.tools, bindings, sink, 'tools');
 
@@ -348,6 +369,8 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
     flushToolImages(messages, pending);
   }
   if (messages.length === 0 && approvalResponses.length === 0) throw invalid('input', 'input produced no messages.');
+  refuseDemandedLeftOutTool(body.tool_choice, converted);
+  const ignoredTools = leftOutToolLabels(converted.leftOut);
 
   const temperature = finiteNumber(body.temperature);
   const topP = finiteNumber(body.top_p);
@@ -356,7 +379,7 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
   return {
     chat: {
       model,
-      messages,
+      messages: withLeftOutToolsNote(messages, ignoredTools),
       stream: body.stream === true,
       ...(temperature !== undefined ? { temperature } : {}),
       ...(topP !== undefined ? { top_p: topP } : {}),
@@ -367,7 +390,7 @@ export function translateResponsesRequest(body: JsonObject): TranslatedResponses
     bindings,
     echo: echoOf(body, instructions),
     exposesClientTools: model.startsWith('model-') || model.startsWith('policy/') || converted.tools.length > 0,
-    ignoredTools: converted.ignored,
+    ignoredTools,
     approvalResponses,
   };
 }

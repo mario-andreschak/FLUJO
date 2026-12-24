@@ -192,12 +192,13 @@ describe('translateResponsesRequest', () => {
     expect(bindings.resolve(name)).toEqual({ kind: 'function', name: 'list issues!', namespace: 'mcp__github__' });
   });
 
-  it('drops hosted tools, honours tool_choice none and rejects unknown tools', () => {
+  it('leaves out hosted and unknown tools by name and honours tool_choice none', () => {
     const hosted = translateResponsesRequest({ model: 'model-Test', input: 'x', tools: [weather, { type: 'web_search' }] });
     expect(hosted.ignoredTools).toEqual(['web_search']);
     expect(hosted.chat.tools).toHaveLength(1);
     expect(translateResponsesRequest({ model: 'model-Test', input: 'x', tools: [weather], tool_choice: 'none' }).chat.tools).toBeUndefined();
-    expect(failure({ model: 'model-Test', input: 'x', tools: [{ type: 'teleport' }] }).code).toBe('unsupported_tool_type');
+    expect(translateResponsesRequest({ model: 'model-Test', input: 'x', tools: [weather, { type: 'teleport' }] }).ignoredTools).toEqual(['teleport']);
+    expect(failure({ model: 'model-Test', input: 'x', tools: [{ name: 'untyped' }] })).toMatchObject({ code: 'invalid_request', param: 'tools[0].type' });
   });
 
   it('offers tools that arrive as additional_tools or tool_search_output input items', () => {
@@ -218,7 +219,7 @@ describe('translateResponsesRequest', () => {
     });
     expect(chat.tools?.map(tool => tool.function.name)).toEqual(['get_weather', 'late_tool', 'mcp__srv__inner']);
     expect(bindings.chatNameFor({ name: 'inner', namespace: 'mcp__srv__' })).toBe('mcp__srv__inner');
-    expect(chat.messages).toEqual([{ role: 'user', content: 'hi' }]);
+    expect(chat.messages).toEqual([{ role: 'system', content: expect.stringContaining('web_search') }, { role: 'user', content: 'hi' }]);
   });
 
   it('drops additional_tools when tool_choice is none', () => {
@@ -230,8 +231,8 @@ describe('translateResponsesRequest', () => {
   });
 
   it('names the failing additional_tools entry', () => {
-    expect(failure({ model: 'm', input: [{ type: 'additional_tools', role: 'developer', tools: [{ type: 'teleport' }] }] }))
-      .toMatchObject({ code: 'unsupported_tool_type', param: 'input[0].tools[0]' });
+    expect(failure({ model: 'm', input: [{ type: 'additional_tools', role: 'developer', tools: [{ type: 'function' }] }] }))
+      .toMatchObject({ code: 'invalid_request', param: 'input[0].tools[0].name' });
   });
 
   it('explains what it cannot accept', () => {
@@ -241,5 +242,112 @@ describe('translateResponsesRequest', () => {
     expect(failure({ model: 'm', input: [{ type: 'message', role: 'user', content: [{ type: 'input_file', file_id: 'f' }] }] }).code)
       .toBe('unsupported_input_content');
     expect(failure({ model: 'm', input: [{ type: 'function_call', name: 'x' }] })).toMatchObject({ param: 'input[0].call_id' });
+  });
+});
+
+describe('tools OpenAI defines and the app runs (#1980)', () => {
+  const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+  const tools = [{ type: 'shell', environment: { type: 'local' } }, { type: 'local_shell' }, { type: 'apply_patch' }, { type: 'computer' }];
+
+  it('offers each one with the shape OpenAI documents', () => {
+    const { chat, ignoredTools } = translateResponsesRequest({ model: 'model-Test', input: 'x', tools });
+    expect(chat.tools?.map(tool => [tool.function.name, tool.function.parameters?.required])).toEqual([
+      ['shell', ['commands']], ['local_shell', ['command']], ['apply_patch', ['type', 'path']], ['computer', ['actions']],
+    ]);
+    expect(ignoredTools).toEqual([]);
+    expect(chat.messages).toEqual([{ role: 'user', content: 'x' }]);
+  });
+
+  it('tells the model the screen of computer_use_preview and the skills of a local shell', () => {
+    const { chat } = translateResponsesRequest({ model: 'model-Test', input: 'x', tools: [
+      { type: 'computer_use_preview', environment: 'browser', display_width: 1024, display_height: 768 },
+      { type: 'shell', environment: { type: 'local', skills: [{ name: 'pdf', description: 'Reads PDFs', path: '/skills/pdf' }] } },
+    ] });
+    expect(chat.tools?.[0].function).toMatchObject({ name: 'computer', description: expect.stringContaining('browser x 1024 x 768'), parameters: { required: ['type'] } });
+    expect(chat.tools?.[1].function.description).toContain('- pdf: Reads PDFs (/skills/pdf)');
+  });
+
+  it('keeps a function of the app apart from an OpenAI tool with the same name', () => {
+    const { chat, bindings } = translateResponsesRequest({
+      model: 'model-Test',
+      tools: [{ type: 'function', name: 'shell', parameters: {} }, { type: 'shell' }],
+      input: [
+        { type: 'function_call', call_id: 'a', name: 'shell', arguments: '{}' },
+        { type: 'shell_call', call_id: 'b', action: { commands: ['ls'] } },
+      ],
+    });
+    expect(chat.tools?.map(tool => tool.function.name)).toEqual(['shell', 'shell_2']);
+    expect(bindings.resolve('shell_2').kind).toBe('shell');
+    expect(chat.messages[0]).toMatchObject({ tool_calls: [{ id: 'a', function: { name: 'shell' } }, { id: 'b', function: { name: 'shell_2' } }] });
+  });
+
+  it('reads their calls and results in a conversation, results right after the calls and the screenshot after them', () => {
+    const { chat } = translateResponsesRequest({
+      model: 'model-Test',
+      tools,
+      input: [
+        { type: 'shell_call', id: 'sh_1', call_id: 'c1', status: 'completed', action: { commands: ['ls', 'false'], timeout_ms: 1000, max_output_length: null } },
+        { type: 'local_shell_call', id: 'c2', call_id: 'c2', status: 'completed', action: { type: 'exec', command: ['pwd'], env: {} } },
+        { type: 'apply_patch_call', call_id: 'c3', status: 'completed', operation: { type: 'update_file', path: 'a.txt', diff: '@@\n-a\n+b' } },
+        { type: 'computer_call', call_id: 'c4', status: 'completed', pending_safety_checks: [], actions: [{ type: 'screenshot' }] },
+        { type: 'shell_call_output', call_id: 'c1', max_output_length: null, output: [
+          { stdout: 'a.txt', stderr: '', outcome: { type: 'exit', exit_code: 0 } },
+          { stdout: '', stderr: 'slow', outcome: { type: 'timeout' } },
+        ] },
+        { type: 'local_shell_call_output', id: 'c2', output: '/home' },
+        { type: 'computer_call_output', call_id: 'c4', output: { type: 'computer_screenshot', image_url: PNG, detail: 'original' } },
+        { type: 'apply_patch_call_output', call_id: 'c3', status: 'failed', output: 'File not found' },
+        { role: 'user', content: 'Go on' },
+      ],
+    });
+    expect(chat.messages).toEqual([
+      { role: 'assistant', content: null, tool_calls: [
+        { id: 'c1', type: 'function', function: { name: 'shell', arguments: '{"commands":["ls","false"],"timeout_ms":1000}' } },
+        { id: 'c2', type: 'function', function: { name: 'local_shell', arguments: '{"command":["pwd"],"env":{}}' } },
+        { id: 'c3', type: 'function', function: { name: 'apply_patch', arguments: '{"type":"update_file","path":"a.txt","diff":"@@\\n-a\\n+b"}' } },
+        { id: 'c4', type: 'function', function: { name: 'computer', arguments: '{"actions":[{"type":"screenshot"}]}' } },
+      ] },
+      { role: 'tool', tool_call_id: 'c1', content: 'a.txt\nExit code: 0\n\nstderr:\nslow\nThe command ran out of time.' },
+      { role: 'tool', tool_call_id: 'c2', content: '/home' },
+      { role: 'tool', tool_call_id: 'c4', content: '(image)' },
+      { role: 'tool', tool_call_id: 'c3', content: '[tool error] File not found' },
+      { role: 'user', content: [{ type: 'text', text: 'Image returned by tool call c4:' }, { type: 'image_url', image_url: { url: PNG } }] },
+      { role: 'user', content: 'Go on' },
+    ]);
+  });
+
+  it('names a screenshot it cannot read and a result without a call id', () => {
+    expect(failure({ model: 'm', input: [{ type: 'computer_call_output', call_id: 'c', output: { type: 'computer_screenshot', file_id: 'file_1' } }] }).code)
+      .toBe('unsupported_input_content');
+    expect(failure({ model: 'm', input: [{ type: 'shell_call_output', output: [] }] })).toMatchObject({ param: 'input[0].call_id' });
+  });
+});
+
+describe('tools only OpenAI can run (#1980)', () => {
+  it('names them to the app and to the model, and keeps the instructions the app sent', () => {
+    const { chat, ignoredTools, echo } = translateResponsesRequest({
+      model: 'model-Test', instructions: 'Be kind', input: 'x',
+      tools: [weather, { type: 'web_search' }, { type: 'web_search' }, { type: 'mcp', server_label: 'github' }, { type: 'shell', environment: { type: 'container_auto' } }],
+    });
+    expect(ignoredTools).toEqual(['web_search', 'mcp (github)', 'shell (container_auto)']);
+    expect(chat.tools).toHaveLength(1);
+    expect(chat.messages[0].content).toMatch(/^Be kind\n\n.*web_search, mcp \(github\), shell \(container_auto\)/);
+    expect(echo.instructions).toBe('Be kind');
+  });
+
+  it('refuses a request that demands one, because an answer without it would only pretend', () => {
+    const demand = (tool_choice: unknown, tools: unknown[] = [weather, { type: 'web_search' }]) => ({ model: 'model-Test', input: 'x', tools, tool_choice });
+    for (const body of [
+      demand({ type: 'web_search_preview' }),
+      demand('required', [{ type: 'web_search' }]),
+      demand({ type: 'allowed_tools', mode: 'required', tools: [{ type: 'web_search' }] }, [{ type: 'web_search' }]),
+    ]) {
+      const error = failure(body);
+      expect(error).toMatchObject({ code: 'unsupported_tool_type', param: 'tool_choice' });
+      expect(error.message).toContain('web_search');
+    }
+    for (const choice of ['auto', 'required', { type: 'function', name: 'get_weather' }]) {
+      expect(translateResponsesRequest(demand(choice)).ignoredTools).toEqual(['web_search']);
+    }
   });
 });
