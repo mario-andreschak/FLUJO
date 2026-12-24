@@ -4,7 +4,8 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const sourceRoot = path.resolve(process.argv[2] || path.join(__dirname, '../..'));
-const fixtureBase = path.resolve(process.argv[3] || process.env.RUNNER_TEMP || require('node:os').tmpdir());
+// Temp folders and other drives often let other accounts replace what is in them; the home folder does not.
+const fixtureBase = path.resolve(process.argv[3] || require('node:os').homedir());
 if (process.platform !== 'win32') { console.log('Only Windows has these permissions, so there is nothing to check here.'); process.exit(0); }
 const Module = require('node:module');
 const originalResolve = Module._resolveFilename;
