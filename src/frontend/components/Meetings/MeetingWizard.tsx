@@ -683,7 +683,7 @@ export default function MeetingWizard({
                       return {
                         key: model.id,
                         searchText: `${pick.name} ${model.name}`,
-                        content: <ModelCard model={model} selectable selected={selected} selectionMode="multiple" onSelect={() => togglePick(pick)} />,
+                        content: <ModelCard model={model} selected={selected} selectionMode="multiple" onSelect={() => togglePick(pick)} />,
                       };
                     })}
                   />
