@@ -409,7 +409,7 @@ describe('ExecutionModal Persona targets', () => {
       startRestriction: 'singleton',
       superExclusive: true,
       emergency: true,
-      overlapStrategy: 'skip',
+      overlapStrategy: 'queue',
     })));
   });
 

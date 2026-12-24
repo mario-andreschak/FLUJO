@@ -6,6 +6,7 @@ function clone<T>(value: T): T {
 }
 
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => mockStorage),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (
     mockStorage.has(key) ? clone(mockStorage.get(key)) : clone(fallback)
   )),

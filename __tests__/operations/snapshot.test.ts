@@ -28,7 +28,7 @@ function source(overrides: Partial<OperationsSources> = {}): OperationsSources {
   return { observationProcessId: '11111111-1111-4111-8111-111111111111', workspace: 'default-workspace', compatibility: { ...snapshotTransfer, applicationVersion: 'fixture', snapshotFormatVersion: 2, layoutVersion: 2, workerProtocolVersion: 1, workerSnapshotSourceVersion: 1 },
     worker: { mode: 'local', state: 'not-started' }, actor: { kind: 'owner', ownerId: 'owner-a', credentialId: 'grant-a' },
     read: boundedJsonReader(root), scheduler: plans => ({ workspace: 'default-workspace', started: true, pausedAtLastReconcile: false, armedTriggers: 0,
-      runningRuns: 0, overlapQueued: 0, maxOverlapDepth: 0, exclusiveWaiting: 0, blockedByExclusive: 0, queueCap: 50,
+      runningRuns: 0, overlapQueued: 0, maxOverlapDepth: 0, exclusiveWaiting: 0, blockedByExclusive: 0,
       ownedWorkerRunIds: new Set(), statuses: plans.map(plan => ({ id: plan.id, status: { armed: false, running: false } })) }),
     workerRecovery: async () => undefined, active: [], mcp: [], memory: { rss: 100, heapUsed: 50, heapTotal: 80 }, ...overrides };
 }

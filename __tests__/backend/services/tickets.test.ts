@@ -12,6 +12,8 @@ import { normalizeTicketLabels } from '@/shared/types/ticket';
 import type { Ticket } from '@/shared/types/ticket';
 
 const store = new Map<string, unknown>();
+const trash = new Map<string, unknown>();
+const mockItems = (collection: string) => collection === 'trash' ? trash : store;
 const mockDeletionTombstones = new Set<string>();
 const mockLockTails = new Map<string, Promise<void>>();
 let mockBeforeSave: ((id: string, value: unknown) => Promise<void>) | undefined;
@@ -32,6 +34,7 @@ jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
   },
 }));
 
+jest.mock('@/backend/services/scheduler', () => ({ getSchedulerService: jest.fn() }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({
   getPersonaDeletionTombstone: jest.fn(async (personaId: string) =>
     mockDeletionTombstones.has(personaId) ? { personaId } : null),
@@ -43,16 +46,17 @@ jest.mock('@/utils/storage/backend', () => ({
       throw new Error(`Unsafe collection item id: ${JSON.stringify(id)}`);
     }
   },
-  listCollectionItems: jest.fn(async () => Array.from(store.values())),
-  loadCollectionItem: jest.fn(async (_collection: string, id: string, fallback: unknown) =>
-    store.has(id) ? store.get(id) : fallback),
-  saveCollectionItem: jest.fn(async (_collection: string, id: string, value: unknown) => {
+  listCollectionItems: jest.fn(async (collection: string) => Array.from(mockItems(collection).values())),
+  loadCollectionItem: jest.fn(async (collection: string, id: string, fallback: unknown) =>
+    mockItems(collection).has(id) ? mockItems(collection).get(id) : fallback),
+  saveCollectionItem: jest.fn(async (collection: string, id: string, value: unknown) => {
     await mockBeforeSave?.(id, value);
-    store.set(id, value);
+    mockItems(collection).set(id, value);
   }),
-  deleteCollectionItem: jest.fn(async (_collection: string, id: string) => {
-    store.delete(id);
+  deleteCollectionItem: jest.fn(async (collection: string, id: string) => {
+    mockItems(collection).delete(id);
   }),
+  runInWriteChain: (_key: string, task: () => Promise<unknown>) => task(),
 }));
 
 jest.mock('@/utils/logger', () => ({
@@ -68,6 +72,8 @@ jest.mock('@/backend/execution/flow/conversationStateRegistry', () => ({
 }));
 
 import { ticketService } from '@/backend/services/ticket';
+import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
+import { deleteCollectionItem } from '@/utils/storage/backend';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 
 const conversationStates = FlowExecutor.conversationStates as Map<string, unknown>;
@@ -87,6 +93,7 @@ const seed = (ticket: Partial<Ticket> & { id: string }) => {
 
 beforeEach(() => {
   store.clear();
+  trash.clear();
   conversationStates.clear();
   mockDeletionTombstones.clear();
   mockLockTails.clear();
@@ -115,6 +122,17 @@ describe('ticketService.createTicket', () => {
       expect(result.error).toMatch(/invalid/i);
     }
     expect(store.size).toBe(0);
+  });
+
+  it('keeps accepting tickets after the former 2,000-ticket ceiling', async () => {
+    for (let index = 0; index < 2_000; index += 1) {
+      seed({ id: `existing_${index}`, message: `ticket ${index}` });
+    }
+
+    const result = await ticketService.createTicket({ message: 'one more' });
+
+    expect(result).toMatchObject({ success: true, ticket: { message: 'one more' } });
+    expect(store.size).toBe(2_001);
   });
 
   it('rejects unsafe provenance ids rather than persisting them', async () => {
@@ -315,15 +333,43 @@ describe('ticketService.updateTicket / deleteTicket', () => {
     await expect(ticketService.updateTicket('ticket1', {})).resolves.toMatchObject({ success: false });
   });
 
-  it('deletes one ticket and reports bulk results', async () => {
+  it('moves deleted tickets to trash and restores each delete with its Undo id', async () => {
     seed({ id: 'one', message: '1' });
     seed({ id: 'two', message: '2' });
 
-    await expect(ticketService.deleteTicket('one')).resolves.toEqual({ success: true });
+    const one = await ticketService.deleteTicket('one');
+    expect(one).toMatchObject({ success: true, undoId: expect.any(String) });
     expect(store.has('one')).toBe(false);
+    await restoreDeletedEntity(one.undoId!);
+    expect(store.get('one')).toMatchObject({ id: 'one', message: '1' });
 
-    await expect(ticketService.deleteTickets(['two', 'missing'])).resolves.toEqual({ deleted: 1, errors: 1 });
+    const bulk = await ticketService.deleteTickets(['one', 'two', 'missing']);
+    expect(bulk).toMatchObject({ deleted: 2, errors: 1, undoId: expect.any(String) });
     expect(store.size).toBe(0);
+    await restoreDeletedEntity(bulk.undoId!);
+    expect([...store.keys()].sort()).toEqual(['one', 'two']);
+    expect(trash.size).toBe(0);
+  });
+
+  it('offers Undo also when one of the tickets could not be deleted', async () => {
+    seed({ id: 'one' });
+    seed({ id: 'two' });
+    jest.mocked(deleteCollectionItem).mockRejectedValueOnce(new Error('EPERM'));
+    const result = await ticketService.deleteTickets(['one', 'two']);
+    expect(result).toEqual({ deleted: 1, errors: 1, undoId: expect.any(String) });
+    await restoreDeletedEntity(result.undoId!);
+    expect([...store.keys()].sort()).toEqual(['one', 'two']);
+  });
+
+  it('forgets a deleted Persona also in tickets that wait in the trash', async () => {
+    seed({ id: 'one', personaId: 'persona-1', activityId: 'activity-1' });
+    seed({ id: 'two', personaId: 'persona-2' });
+    const { undoId } = await ticketService.deleteTickets(['one', 'two']);
+    await ticketService.clearPersonaAttributionByPersonaId('persona-1');
+    await restoreDeletedEntity(undoId!);
+    expect(store.get('one')).not.toHaveProperty('personaId');
+    expect(store.get('one')).not.toHaveProperty('activityId');
+    expect(store.get('two')).toMatchObject({ personaId: 'persona-2' });
   });
 });
 

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { LOCALE_STORAGE_KEY, translate, type TranslationKey } from '@/frontend/i18n';
@@ -6,6 +6,7 @@ import { LOCALE_STORAGE_KEY, translate, type TranslationKey } from '@/frontend/i
 const mockList = jest.fn();
 const mockPause = jest.fn();
 const mockDelete = jest.fn();
+const mockRestore = jest.fn();
 
 jest.mock('@/frontend/services/plannedExecutions', () => ({
   plannedExecutionsService: {
@@ -13,6 +14,9 @@ jest.mock('@/frontend/services/plannedExecutions', () => ({
     setPaused: (...args: unknown[]) => mockPause(...args),
     delete: (...args: unknown[]) => mockDelete(...args),
   },
+}));
+jest.mock('@/frontend/services/trash', () => ({
+  trashService: { restore: (...args: unknown[]) => mockRestore(...args) },
 }));
 jest.mock('@/frontend/components/PlannedExecutions/ExecutionModal', () => ({
   __esModule: true, default: () => null,
@@ -47,7 +51,8 @@ beforeEach(() => {
   window.localStorage.clear();
   mockList.mockReset().mockResolvedValue(saved);
   mockPause.mockReset().mockResolvedValue({ success: true });
-  mockDelete.mockReset().mockResolvedValue({ success: true });
+  mockDelete.mockReset().mockResolvedValue({ success: true, undoId: 'undo-1' });
+  mockRestore.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => { window.localStorage.clear(); jest.useRealTimers(); });
 
@@ -125,27 +130,21 @@ describe.each(['en', 'es'] as const)('schedule recovery in %s', (locale) => {
     expect(screen.queryByText(t('automations.list.pauseFailed'))).not.toBeInTheDocument();
   });
 
-  it('keeps failed deletion open, prevents duplicate deletes, and removes the card only after success', async () => {
-    const pending = deferred<{ success: boolean }>();
-    mockDelete.mockReturnValueOnce(pending.promise).mockResolvedValue({ success: true });
+  it('moves an automation to trash immediately and restores it with Undo', async () => {
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'remove Morning report' }));
-    const dialog = screen.getByRole('dialog');
-    const deleteButton = within(dialog).getByRole('button', { name: t('automations.list.delete') });
-    fireEvent.click(deleteButton);
-    fireEvent.click(deleteButton);
-    expect(within(dialog).getByRole('button', { name: t('automations.list.cancel') })).toBeDisabled();
-    fireEvent.keyDown(dialog, { key: 'Escape' });
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(mockDelete).toHaveBeenCalledTimes(1);
-    await act(async () => pending.resolve({ success: false }));
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(t('automations.list.deleteFailed'));
-    expect(screen.getByRole('article', { hidden: true })).toBeInTheDocument();
+    const remove = await screen.findByRole('button', { name: 'remove Morning report' });
     mockList.mockResolvedValue({ paused: true, executions: [] });
-    fireEvent.click(within(dialog).getByRole('button', { name: t('common.tryAgain') }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    fireEvent.click(remove);
+    await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('morning'));
+    expect(await screen.findByText(t('trash.deleted'))).toBeInTheDocument();
     expect(screen.queryByRole('article')).not.toBeInTheDocument();
-    expect(mockDelete).toHaveBeenLastCalledWith('morning');
+
+    // A click anywhere else keeps the offer.
+    fireEvent.click(document.body);
+    mockList.mockResolvedValue(saved);
+    fireEvent.click(screen.getByRole('button', { name: t('trash.undo') }));
+    await waitFor(() => expect(mockRestore).toHaveBeenCalledWith('undo-1'));
+    expect(await screen.findByRole('article')).toHaveTextContent('Morning report');
   });
 
   it('ignores a list response begun before a successful pause change', async () => {
@@ -207,38 +206,27 @@ describe.each(['en', 'es'] as const)('schedule recovery in %s', (locale) => {
     expect(mockPause).toHaveBeenCalledWith(nextPaused);
   });
 
-  it('recognizes a committed deletion when its response was lost and the next read confirms removal', async () => {
+  it('keeps the automation visible when moving it to trash fails', async () => {
     mockDelete.mockResolvedValue({ success: false, error: 'Network connection lost' });
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'remove Morning report' }));
-    mockList.mockResolvedValue({ paused: true, executions: [] });
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('automations.list.delete') }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.queryByRole('article')).not.toBeInTheDocument();
+    expect(await screen.findByText(t('automations.list.deleteFailed'))).toBeInTheDocument();
+    expect(screen.getByRole('article')).toHaveTextContent('Morning report');
     expect(mockDelete).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(t('automations.list.noTriggers'))).toBeInTheDocument();
   });
 
-  it('does not restore a deleted schedule from a read started before deletion', async () => {
-    const deleteWrite = deferred<{ success: boolean }>();
+  it('does not restore a trashed automation from a stale read', async () => {
+    const deleteWrite = deferred<{ success: boolean; undoId?: string }>();
     mockDelete.mockReturnValueOnce(deleteWrite.promise);
     mount();
     await screen.findByRole('article');
     const oldRead = deferred<typeof saved>();
-    const newRead = deferred<typeof saved>();
-    mockList.mockReturnValueOnce(oldRead.promise).mockReturnValueOnce(newRead.promise);
+    mockList.mockReturnValueOnce(oldRead.promise).mockResolvedValue({ paused: true, executions: [] });
     fireEvent.click(screen.getByRole('button', { name: t('automations.list.refreshAria') }));
     fireEvent.click(screen.getByRole('button', { name: 'remove Morning report' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('automations.list.delete') }));
-    expect(mockDelete).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('article', { hidden: true })).toBeInTheDocument();
-    await act(async () => deleteWrite.resolve({ success: true }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.queryByRole('article')).not.toBeInTheDocument();
-    expect(mockList).toHaveBeenCalledTimes(3);
+    await act(async () => deleteWrite.resolve({ success: true, undoId: 'undo-1' }));
+    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument());
     await act(async () => oldRead.resolve(saved));
-    expect(screen.queryByRole('article', { hidden: true })).not.toBeInTheDocument();
-    await act(async () => newRead.resolve({ paused: true, executions: [] }));
     expect(screen.queryByRole('article')).not.toBeInTheDocument();
   });
 });
