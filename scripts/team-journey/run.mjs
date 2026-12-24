@@ -28,8 +28,8 @@ stage passed.`;
 
 const visible = (locator) => locator.filter({ visible: true }).first();
 const seeText = (scope, text, timeout = WAIT) => scope.getByText(text).filter({ visible: true }).first().waitFor({ timeout });
-const card = (page) => visible(page.getByRole('region', { name: 'Ultrateam' }));
-const teamView = (page) => visible(page.getByRole('dialog', { name: 'Ultrateam' }));
+const card = (page) => visible(page.getByRole('region', { name: 'AI team' }));
+const teamView = (page) => visible(page.getByRole('dialog', { name: 'AI team' }));
 const unfold = (page, name) => visible(teamView(page).getByRole('button', { name, expanded: false })).click({ timeout: WAIT });
 
 async function postJson(baseUrl, route, body, log, attempts = 3) {

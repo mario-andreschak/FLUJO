@@ -104,12 +104,6 @@ export async function resolveFleetsConfig(env: Env = process.env): Promise<Facto
   return { source: 'environment', url, viewerToken, controlToken: controlToken || null, by: cleanBy(env.FACTORY_FLEETS_BY), fleets: {} };
 }
 
-/** Whether there is anything to show (a quick check for the view's status). */
-export async function fleetsConfigured(env: Env = process.env): Promise<boolean> {
-  if (await readStored().catch(() => null)) return true;
-  return Boolean(env.FACTORY_FLEETS_URL && env.FACTORY_FLEETS_TOKEN);
-}
-
 /** The settings form's view: never the tokens. */
 export async function readFleetSettings(env: Env = process.env): Promise<FactoryFleetSettingsView> {
   const stored = await readStored();
