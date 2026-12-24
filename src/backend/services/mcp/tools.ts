@@ -44,7 +44,8 @@ import type { ToolCallFolders } from './roots';
 import { serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
 import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
-import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
+import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
+import { watchToolCallFiles, type WatchedToolCall } from '@/backend/services/snapshot/toolCallFiles';
 import { workerToolPlaces } from './workerToolPlaces';
 import {
   assertExecutionToolDispatch,
@@ -176,6 +177,7 @@ export async function callTool(
   let giveBackPlace: (() => void) | undefined;
   const serverGone = new AbortController();
   let life: ReturnType<typeof watchServerLife> | undefined;
+  let watched: WatchedToolCall | undefined;
 
   try {
     const privateExecution = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
@@ -281,7 +283,7 @@ export async function callTool(
     const privateMeta = privateExecution
       ? await executionToolRequestMeta(executionExtensionContext!, serverName, toolName, normalizedArgs) : undefined;
     const dispatchIdentity = taskDecision.request ? await resolveServerIdentity(serverName) : undefined;
-    const fleetCaller = isolated || trustedHost ? undefined : linkedMachineCaller();
+    const fleetCaller = isolated || trustedHost ? undefined : linkedMachineMark();
     const requestParams = {
       name: toolName,
       arguments: normalizedArgs,
@@ -312,6 +314,11 @@ export async function callTool(
     const modernTasks = taskDecision.request && taskDecision.negotiation.generation === '2026-07-28'
       ? getTasksExtensionSession(client) : undefined;
     if (modernTaskCall && !modernTasks) throw new Error('Modern MCP Tasks session retired before submission');
+    watched = await watchToolCallFiles({
+      serverName, callerNodeId, chatFolder: folders.cwd, args: normalizedArgs,
+      changesNothing: async () => (await listServerTools(client, serverName, 'all')).tools
+        .find(tool => tool.name === toolName)?.annotations?.readOnlyHint === true,
+    });
     life = watchServerLife(client, () => serverGone.abort());
     const response = modernTasks
       ? await modernTasks.callTool(JSON.parse(JSON.stringify(requestParams)), { ...extensionDispatchOptions(callOptions), expectedConversationId: trustedConversationId })
@@ -325,6 +332,7 @@ export async function callTool(
         ).call(client, requestParams, callOptions)
       : await client.callTool(requestParams, undefined, callOptions);
     life.stop();
+    watched?.answered(response);
 
     if (privateExecution) {
       await assertExecutionExtensionCurrent(executionExtensionContext);
@@ -550,5 +558,6 @@ export async function callTool(
     };
   } finally {
     giveBackPlace?.();
+    await watched?.end();
   }
 }
