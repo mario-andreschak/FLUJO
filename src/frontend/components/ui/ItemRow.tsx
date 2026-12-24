@@ -18,7 +18,7 @@ interface ItemRowContent {
 }
 
 /**
- * With both, a plain click selects and the address is for a new tab.
+ * With both, a plain click selects and the address is for a new tab, so nothing is fetched ahead for it.
  * With neither, nothing opens: the row is text, with its buttons in `trailing`.
  */
 export type ItemRowProps = ItemRowContent & { href?: string; onSelect?: () => void };
@@ -51,7 +51,7 @@ export default function ItemRow({ primary, secondary, leading, state, trailing, 
     >
       {opens ? (
         <ListItemButton
-          {...(href ? { component: Link, href, onClick: onSelect && ((event: React.MouseEvent) => {
+          {...(href ? { component: Link, href, prefetch: onSelect ? false : undefined, onClick: onSelect && ((event: React.MouseEvent) => {
             if (event.ctrlKey || event.metaKey || event.shiftKey) return;
             event.preventDefault();
             onSelect();

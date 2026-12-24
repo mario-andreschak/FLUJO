@@ -9,19 +9,22 @@ const REFRESH_MS = 30_000;
 export const FACTORY_TREE = 'factory';
 
 export interface FactoryTreeState {
-  /** Missing until it was read, and where no FACTORY is set up. */
-  snapshot?: FactoryObservatorySnapshot;
+  /** `null` until it was read, and where no FACTORY is set up. */
+  snapshot: FactoryObservatorySnapshot | null;
   isStale: boolean;
 }
 
 /** The team FACTORY runs by itself, if this computer was started with one. FACTORY tells nobody when it changed. */
 export function useFactoryTree(): FactoryTreeState {
-  const [state, setState] = useState<FactoryTreeState>({ isStale: false });
+  const [state, setState] = useState<FactoryTreeState>({ snapshot: null, isStale: false });
   const load = useCallback(async () => {
     const response = await fetch('/api/factory-observatory', { cache: 'no-store' }).catch(() => null);
-    const snapshot = response?.ok ? await response.json() as FactoryObservatorySnapshot : undefined;
-    setState((now) => (snapshot ? { snapshot, isStale: false } : { ...now, isStale: true }));
-    return true;
+    if (response?.ok) {
+      setState({ snapshot: await response.json() as FactoryObservatorySnapshot | null, isStale: false });
+      return true;
+    }
+    setState((now) => ({ ...now, isStale: true }));
+    return response !== null && response.status < 500;
   }, []);
   useUpToDate(['teams'], load);
   useInterval(() => { if (document.visibilityState === 'visible') void load(); }, state.snapshot ? REFRESH_MS : null);
