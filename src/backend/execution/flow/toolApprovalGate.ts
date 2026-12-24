@@ -46,8 +46,8 @@ export interface ToolApprovalCall {
   needsPerson?: boolean;
   /** The model's own call that runs this one, for example a program that calls a tool. */
   forToolCallId?: string;
-  /** Work that goes on beside the chat asks: none of the chat's own calls waits for the answer. */
-  inBackground?: boolean;
+  /** Work beside the chat asks: none of the chat's own calls waits for the answer, and only this signal takes it back. */
+  background?: { signal: AbortSignal };
 }
 
 export interface LiveDecisionOptions {
@@ -71,11 +71,10 @@ function announce(conversationId: string): void {
 export async function waitForLiveToolDecision(
   conversationId: string,
   toolCall: OpenAI.ChatCompletionMessageFunctionToolCall,
-  options: LiveDecisionOptions & Pick<ToolApprovalCall, 'forToolCallId' | 'inBackground'> = {},
+  options: LiveDecisionOptions & Pick<ToolApprovalCall, 'forToolCallId' | 'background'> = {},
 ): Promise<boolean> {
-  // Background work outlives the run that started it, so that run's end takes nothing back.
-  const signal = options.inBackground ? undefined : options.signal;
-  const asking = options.inBackground ? undefined : liveRunState(options.askedBy ?? { conversationId });
+  const signal = options.background ? options.background.signal : options.signal;
+  const asking = options.background ? undefined : liveRunState(options.askedBy ?? { conversationId });
   if (signal?.aborted) throw signal.reason ?? new Error('The run stopped before approval.');
   const decided = new Promise<boolean>((resolve, reject) => {
     const stopWaiting = () => {
@@ -156,7 +155,7 @@ export function createLiveToolApproval(
       function: { name: call.name, arguments: args },
     };
     return waitForLiveToolDecision(options.conversationId, toolCall, {
-      signal: options.signal, askedBy: options.askedBy, forToolCallId: call.forToolCallId, inBackground: call.inBackground,
+      signal: options.signal, askedBy: options.askedBy, forToolCallId: call.forToolCallId, background: call.background,
     });
   };
 }

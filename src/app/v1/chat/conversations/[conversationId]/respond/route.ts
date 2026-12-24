@@ -193,9 +193,12 @@ async function POST_handler(
   if (answered.outcome === 'refused') return NextResponse.json({ error: answered.error }, { status: answered.status });
   if (answered.outcome === 'answered') {
     const remaining = given.answer.kind === 'approval' ? listPendingToolCalls(conversationId) : [];
+    // A team asks in its chat also when the chat's own run is over: then nothing goes on in the chat itself (#1965).
+    const chatStatus = responseState?.status ?? 'completed';
+    const chatIsDone = given.answer.kind === 'approval' && ['completed', 'error', 'capped'].includes(chatStatus);
     return NextResponse.json({
       status: remaining.length > 0 ? 'awaiting_tool_approval' : 'running', conversation_id: conversationId, answer: answered.answer,
-      ...(remaining.length > 0 ? { pendingToolCalls: remaining } : {}),
+      ...(remaining.length > 0 ? { pendingToolCalls: remaining } : chatIsDone ? { chat_status: chatStatus } : {}),
     });
   }
   if (given.answer.kind !== 'approval') return NextResponse.json({ error: 'This chat no longer waits for this answer.' }, { status: 404 });

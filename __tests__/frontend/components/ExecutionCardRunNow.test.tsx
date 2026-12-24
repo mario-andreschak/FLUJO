@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { LOCALE_STORAGE_KEY, translate } from '@/frontend/i18n';
@@ -46,16 +46,6 @@ beforeEach(() => {
 afterEach(() => window.localStorage.clear());
 
 describe('Run now on an automation card (#1553)', () => {
-  it('stays busy when the server says a "Run now" is still going, also after coming back to the page', () => {
-    mount(entry({ running: true, manualRunning: true }));
-    expect(runNowButton()).toBeDisabled();
-  });
-
-  it('can run again while only a scheduled run is going', () => {
-    mount(entry({ running: true, manualRunning: false }));
-    expect(runNowButton()).toBeEnabled();
-  });
-
   it('says why a run did not start', async () => {
     mockRunNow.mockResolvedValue({ success: false, error: 'No planned execution with id "morning"' });
     const onRanNow = jest.fn();
@@ -74,10 +64,32 @@ describe('Run now on an automation card (#1553)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(translate('en', 'automations.card.runNowLostContact'));
   });
 
-  it('says the automation is still running when the server refuses a second run', async () => {
-    mockRunNow.mockResolvedValue({ success: false, error: 'already running', alreadyRunning: true });
-    mount(entry());
+  it('shows the full waiting count and time without cutting it off', () => {
+    mount(entry({ waitingStarts: 1, oldestWaitingAt: '2026-12-23T12:00:00.000Z' }));
+    const waitingText = screen.getAllByText(/1 waiting since/);
+    expect(waitingText.length).toBeGreaterThan(0);
+    for (const message of waitingText) expect(message).not.toHaveClass('MuiTypography-noWrap');
+  });
+
+  it('puts every click on the start line', async () => {
+    mockRunNow.mockResolvedValue({ success: true, runId: 'run-1', queuedAt: '2026-12-23T12:00:00.000Z' });
+    mount(entry({ running: true }));
     fireEvent.click(runNowButton());
-    expect(await screen.findByRole('alert')).toHaveTextContent(translate('en', 'automations.card.alreadyRunning'));
+    fireEvent.click(runNowButton());
+    expect(mockRunNow).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(runNowButton()).toBeEnabled());
+  });
+
+  it('offers to run an interrupted run again with the same data', async () => {
+    mockRunNow.mockResolvedValue({ success: true, runId: 'run-2', queuedAt: '2026-12-23T12:00:00.000Z' });
+    mockLoadRuns.mockResolvedValue([{
+      runId: 'run-1', conversationId: '', firedAt: '2026-12-23T12:00:00.000Z', status: 'error', interrupted: true,
+      triggerSummary: 'Webhook', error: 'FLUJO stopped during this run.',
+    }]);
+    mount(entry());
+    fireEvent.click(screen.getAllByRole('button', { name: translate('en', 'automations.card.showHistory') })[0]);
+    expect(await screen.findByText(translate('en', 'automations.card.interrupted'))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: translate('en', 'automations.card.runAgain') }));
+    await waitFor(() => expect(mockRunNow).toHaveBeenCalledWith('morning', 'run-1'));
   });
 });

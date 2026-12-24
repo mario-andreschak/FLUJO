@@ -283,8 +283,12 @@ async function GET_handler(
       // A tool deadline can finish the run before its input mailbox expires.
       // Do not restore that orphaned prompt after the terminal stream closes.
       const inputClosed = sharedState.personaArchived || ['completed', 'error', 'capped'].includes(sharedState.status ?? '');
+      const cards = openCardsOf(conversationId, inputClosed ? [] : sharedState.pendingInputs);
       return NextResponse.json({ ...conversationData, pendingInputs: {
-        ...(inputClosed ? { questions: [], elicitations: [] } : openCardsOf(conversationId, sharedState.pendingInputs)),
+        ...cards,
+        ...(inputClosed ? { questions: [], elicitations: [] } : {}),
+        // A team goes on asking after the chat's own run is over (#1965).
+        ...(sharedState.personaArchived ? { toolCalls: undefined } : {}),
         nextSeq: executionEventBus.currentSeq(conversationId),
       } }, { headers: { 'Cache-Control': 'private, no-store' } });
     } else {

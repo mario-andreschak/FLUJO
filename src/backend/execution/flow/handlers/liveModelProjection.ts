@@ -53,6 +53,8 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
     // then invokes a late callback cannot append to a newer generation.
     acceptLiveProjection = false;
     await liveProjectionChain;
+    // A parked chat keeps the open call it asked with: what the ending program still says is not its answer.
+    if (isParkAbortSignal(signal)) throw signal!.reason;
     if (liveProjectionFailure) throw liveProjectionFailure;
   };
   const flushLiveProjection = async (): Promise<void> => {

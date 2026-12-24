@@ -381,7 +381,7 @@ async function runToolCall(run: LiveRun, name: string, args: Record<string, unkn
     toolNameMap: run.stepTools.toolNameMap,
     identities: run.toolIdentities,
     allowedNames: allowedStepToolNames(run.stepTools),
-    approve: run.approve && ((call) => run.approve!({ ...call, inBackground: true })),
+    approve: run.approve && ((call) => run.approve!({ ...call, background: { signal: run.controller.signal } })),
     service: mcpService,
     conversationId: run.record.conversationId,
     nodeId: run.record.nodeId,

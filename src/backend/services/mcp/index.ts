@@ -72,11 +72,8 @@ import {
   callTool as callToolFunction,
   ToolCallProgress,
 } from "./tools";
-import {
-  listServerResources as listResources,
-  listServerResourceTemplates as listResourceTemplates,
-  readResource as readResourceFn,
-} from "./resources";
+import { resourceListFor, resourceTemplatesOf } from "./resourceLists";
+import { readResource as readResourceFn } from "./resources";
 import {
   listServerPrompts as listPrompts,
   getPrompt as getPromptFn,
@@ -128,7 +125,7 @@ import {
   getStdioOAuthMrtrController,
   negotiatedProtocolVersion,
 } from "./betaClient";
-import { foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
+import { foldersForResourceList, foldersForToolCall, setNodeRoots as setNodeRootsOverlay } from "./roots";
 import { ToolCallSource, ToolListAudience } from "./appsProtocol";
 import {
   createdTicketIdFromMcpResult,
@@ -1939,8 +1936,7 @@ export class MCPService {
       }
       await assertBundledFlujoWorkloadEffectCurrent();
       const dispatch = () => withToolCallInFlight(serverName, { timeout, signal, toolName }, (limit, callSignal) => callToolFunction(
-        client,
-        serverName,
+        client, serverName,
         toolName,
         effectiveArgs,
         limit,
@@ -2165,16 +2161,20 @@ export class MCPService {
 
   /**
    * List the resources a server publishes (#15). Reconnect-and-retry like listServerTools.
+   * Pass the chat the list is for: FLUJO's own file server offers a project chat its own project's files.
    */
   async listServerResources(
     serverName: string,
     cursor?: string,
+    conversationId?: string,
   ): Promise<{ resources: MCPResource[]; nextCursor?: string; error?: string }> {
     if (isProtectedExecutionServer(serverName)) return { resources: [], error: 'execution_protocol_surface_forbidden' };
     log.debug(`listServerResources: Entering method for server ${serverName}`);
-    return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) => cursor === undefined
-      ? cachedMcpList(client, 'resources', 'resources', () => listResources(client, name, cursor))
-      : listResources(client, name, cursor), { resources: [] });
+    const folders = conversationId
+      ? await foldersForResourceList(await this.getServerConfig(serverName).catch(() => null), conversationId)
+      : {};
+    return this.listWithReconnect<{ resources: MCPResource[]; nextCursor?: string; error?: string }>(serverName, (client, name) =>
+      resourceListFor(client, name, cursor, folders), { resources: [] });
   }
 
   /**
@@ -2188,9 +2188,8 @@ export class MCPService {
     log.debug(
       `listServerResourceTemplates: Entering method for server ${serverName}`,
     );
-    return this.listWithReconnect<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }>(serverName, (client, name) => cursor === undefined
-      ? cachedMcpList(client, 'resources', 'templates', () => listResourceTemplates(client, name, cursor))
-      : listResourceTemplates(client, name, cursor), {
+    return this.listWithReconnect<{ resourceTemplates: MCPResourceTemplate[]; nextCursor?: string; error?: string }>(serverName, (client, name) =>
+      resourceTemplatesOf(client, name, cursor), {
       resourceTemplates: [],
     });
   }

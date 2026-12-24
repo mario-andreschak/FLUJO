@@ -287,9 +287,9 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     }
   });
 
-  it('brings back the card of a tool call a running agent waits on, and drops it once answered (#1284)', async () => {
+  it.each(['running', 'completed'] as const)('brings back the card of a tool call an agent or team waits on in a %s chat, and drops it once answered (#1284, #1965)', async (status) => {
     const conversationId = 'conv-live-tool';
-    seedConversation(conversationId, 'running');
+    seedConversation(conversationId, status);
     const state = structuredClone(stored[`conversations/${conversationId}`]);
     getConversationStates().set(conversationId, state);
     FlowExecutor.conversationStates.set(conversationId, state);

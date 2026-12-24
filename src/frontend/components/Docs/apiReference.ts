@@ -84,13 +84,23 @@ const CURATED_GROUPS: ApiGroup[] = [
     ],
   },
   {
+    id: 'trash',
+    name: 'Recently deleted',
+    description: 'Deleted automations and tickets. They can be brought back for 30 days.',
+    endpoints: [
+      { method: 'GET', path: '/api/trash', summary: 'List what was deleted and can still be restored, newest first.', response: 'TrashEntry[] with id, kind, itemId, label, deletedAt and expiresAt.' },
+      { method: 'DELETE', path: '/api/trash/{id}', summary: 'Delete one entry for good, with everything that was kept for it.', response: '{ deleted: true } or 404.' },
+      { method: 'POST', path: '/api/trash/{id}/restore', summary: 'Bring one entry back.', response: '{ restored: true, item } or 404.' },
+    ],
+  },
+  {
     id: 'tickets',
     name: 'Tickets',
     description: 'Workspace-scoped messages and follow-up tasks left by agents.',
     endpoints: [
       { method: 'GET', path: '/api/tickets', summary: 'List tickets with status, label, search, limit, and offset filters.', notes: ['presence=1 returns a count for the selected status. Requires local access and an unlocked workspace.'] },
       { method: 'POST', path: '/api/tickets', summary: 'Create a ticket using the current ticket input schema.', response: '201 ticket or 400 validation error.' },
-      { method: 'DELETE', path: '/api/tickets', summary: 'Delete tickets by ID.', notes: ['Body: { ids: string[] }, at most 500 IDs.'] },
+      { method: 'DELETE', path: '/api/tickets', summary: 'Move tickets to the trash by ID.', notes: ['Body: { ids: string[] }. The answer has the undoId for POST /api/trash/{id}/restore.'] },
     ],
   },
   {
@@ -436,13 +446,13 @@ const CURATED_GROUPS: ApiGroup[] = [
         alsoMethods: ['PATCH', 'DELETE'],
         path: '/api/planned-executions/{id}',
         summary:
-          'GET / PATCH / DELETE a single planned execution. PATCH takes a partial config and re-arms the trigger.',
+          'GET / PATCH / DELETE a single planned execution. PATCH takes a partial config and re-arms the trigger. DELETE moves it to the trash and answers { success, undoId }.',
       },
       {
         method: 'POST',
         path: '/api/planned-executions/{id}/run',
-        summary: 'Run now: fire the execution immediately (even while disabled or paused) and wait for the run.',
-        response: '{ record: RunRecord } with status, output preview, and token usage.',
+        summary: 'Run now, even while the execution is disabled or paused, and wait for the run. A start that has to wait in line answers 202 at once and runs by itself later.',
+        response: '{ record: RunRecord } with status, output preview, and token usage, or 202 { queued, runId, queuedAt }.',
       },
       {
         method: 'GET',
@@ -768,9 +778,12 @@ const p = (name: string, type: string, description: string, required = false): A
 const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'PATCH /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Current workspace name.', true), p('newName', 'string', 'New name; send the same value as name to change only roots.', true), p('roots', 'string[]', 'Unique absolute folder paths (max 64); replaces the workspace roots.')], response: '{ workspace, workspaces } · 400 invalid name/roots · 403 default workspace · 404 · 409 name exists · 503 layout unavailable' },
   'DELETE /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Workspace to delete.', true)], response: '{ deleted, workspaces } · 400 · 403 default workspace · 404 · 409 · 503' },
+  'GET /api/trash': { paramsLabel: 'Query', params: [p('kind', 'string', "Only this kind: 'automation' or 'ticket'.")], response: 'TrashEntry[]' },
+  'DELETE /api/trash/{id}': { response: '{ deleted: true } · 404' },
+  'POST /api/trash/{id}/restore': { requestBody: 'none', response: '{ restored: true, item: TrashEntry } · 404' },
   'GET /api/tickets': { paramsLabel: 'Query', params: [p('status', "'open' | 'done'", 'Filter by status.'), p('label', 'string', 'Filter by label.'), p('search', 'string', 'Text search.'), p('limit', 'integer', 'Page size (default 20).'), p('offset', 'integer', 'Page offset (default 0).'), p('presence', 'string', '1 returns only a count.')], response: '{ items: Ticket[], total, hasMore } · with presence=1: { count }' },
   'POST /api/tickets': { paramsLabel: 'Body', params: [p('message', 'string', '1–4000 characters.', true), p('labels', 'string[]', 'Up to 12 labels (a single string is accepted).'), p('title', 'string', 'Up to 120 characters.'), p('conversationId', 'string', 'Originating conversation.'), p('messageId', 'string', 'Originating message.'), p('flowId', 'string', 'Originating agent.'), p('nodeId', 'string', 'Originating node (max 128).'), p('source', "'agent' | 'host'", 'Who created the ticket.')] },
-  'DELETE /api/tickets': { paramsLabel: 'Body', params: [p('ids', 'string[]', 'Ticket ids to delete (at most 500).', true)], response: '{ deleted, errors } · 400 invalid ids' },
+  'DELETE /api/tickets': { paramsLabel: 'Body', params: [p('ids', 'string[]', 'Ticket ids to delete.', true)], response: '{ deleted, errors, undoId } · 400 invalid ids' },
   'GET /v1/personas': { response: 'Persona[]' },
   'POST /v1/personas': { paramsLabel: 'Body', params: [p('name', 'string', '1–160 characters.', true), p('roleVersionId', 'string', 'Role version to create the Persona from.', true), p('id', 'string', 'Optional explicit id.'), p('coreFlowRef', 'string', 'Core agent reference.'), p('behaviorFlowRefs', 'string[]', 'Behavior agent references (max 64).'), p('appRefs', 'string[]', 'Connected app (MCP server) names (max 128).'), p('mission', 'string', 'Up to 20000 characters.'), p('presentation', 'object', '{ avatarUrl?, language? }'), p('autonomyLevel', "'locked' | 'learn_hints' | 'propose_overrides' | 'auto_apply_validated'", 'How the Persona may adapt.'), p('interruptionPolicy', "'queue' | 'related_only' | 'allow_urgent'", 'How new work interrupts.'), p('idempotencyKey', 'string', 'Deduplicates retries.'), p('initialMemories', 'object[]', 'Up to 100 { content, kind?, scope?, confidence?, importance?, sourceRefs? }.')], response: '201 PersonaBundle { persona, roleVersion, behaviorBindings, behaviorRevisions, appGrants, memoryItems, workItems, activities, mailboxItems, lease } · 400 · 404 role version · 409 conflict' },
   'GET /v1/roles': { paramsLabel: 'Query', params: [p('includeArchived', 'boolean', 'Include archived definitions.')], response: '{ roleDefinitions, roleVersions, roles: PublicRole[] }' },
@@ -796,7 +809,7 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'POST /api/flow/prompt-renderer': { paramsLabel: 'Body', params: [p('flowId', 'string', 'Agent id.', true), p('nodeId', 'string', 'Node to render.', true), p('options', 'object', '{ renderMode?, includeConversationHistory?, excludeModelPrompt?, excludeStartNodePrompt?, excludeSystemPrompt?, excludeSystemPromptSections? }')], response: '{ prompt } · 400 · 500' },
   'GET /api/planned-executions/{id}': { response: 'PlannedExecution · 404' },
   'GET /api/planned-executions/{id}/runs': { response: '{ runs: RunRecord[] } (newest 100, oldest first) · 404' },
-  'POST /api/planned-executions/{id}/run': { requestBody: 'none', response: '{ record: RunRecord } after the run finishes · 404 · 500' },
+  'POST /api/planned-executions/{id}/run': { paramsLabel: 'Body', params: [p('wait', 'boolean', 'false answers 202 at once instead of waiting for the run (default true).'), p('interruptedRunId', 'string', 'With wait: false, runs a run that FLUJO did not finish once more, with the same data.')], response: '{ record: RunRecord } after the run finishes · 202 { queued, runId, queuedAt } · 404 · 500' },
   'POST /api/webhooks/mcp/{id}': { paramsLabel: 'Body', params: [p('(event)', 'object', 'eventId, name, timestamp and data, signed with webhook-id, webhook-timestamp and webhook-signature headers.', true)], response: '202 { accepted, runId } · 200 duplicate, steered into a running conversation, or { challenge } · 400 · 401 · 410 · 413 · 503' },
   'GET /api/mcp/servers/{name}/events': { response: '{ supported, channel, events, error? }' },
   'POST /api/webhooks/{id}': { paramsLabel: 'Body', params: [p('(payload)', 'object', 'Any JSON (or text) up to 256 KB, handed to the agent as trigger context.')], response: '202 { accepted: true, runId } · 400 · 401 token · 403 · 404 · 409 busy/disabled · 413 · 423 · 428 · 503' },

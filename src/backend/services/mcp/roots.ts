@@ -22,6 +22,7 @@ import {
 import {
   isProjectAwareServer,
   loadWorkspaceProjectRoots,
+  peekConversationProjectDir,
   readEffectiveChatBinding,
   resolveConversationProjectDir,
 } from '@/backend/services/projects/projectStore';
@@ -194,12 +195,13 @@ async function foldersWhenChatUnknown(): Promise<string[]> {
 export async function foldersForToolCall(
   config: MCPServerConfig | null,
   conversationId: string,
+  projectDirOf: (conversationId: string) => Promise<string | undefined> = resolveConversationProjectDir,
 ): Promise<ToolCallFolders> {
   if (!isProjectAwareServer(config)) return {};
   const access = await loadMcpFolderAccess();
   let cwd: string | undefined;
   try {
-    cwd = await resolveConversationProjectDir(conversationId);
+    cwd = await projectDirOf(conversationId);
   } catch (error) {
     if (access !== 'auto') return {};
     log.warn(`Could not look up the chat folder for a ${config.name} call; limiting it to the projects`, error);
@@ -220,6 +222,11 @@ export async function foldersForToolCall(
     log.warn(`Could not resolve the folders for a ${config.name} call; limiting it to the chat folder`, error);
     return { cwd, roots: [cwd] };
   }
+}
+
+/** The same folders for listing resources, which never ties a new chat to a project. */
+export function foldersForResourceList(config: MCPServerConfig | null, conversationId: string): Promise<ToolCallFolders> {
+  return foldersForToolCall(config, conversationId, peekConversationProjectDir);
 }
 
 // ---------------------------------------------------------------------------
