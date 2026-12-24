@@ -21,6 +21,8 @@ const piece = (words: string, extra: Record<string, unknown> = {}) => ({
   kind: 'artifact-update', taskId: 'task-1', contextId: 'ctx-1', artifact: { artifactId: 'answer', parts: text(words) }, ...extra,
 });
 const answer = (words: string, artifactId = 'answer') => ({ artifactId, parts: text(words) });
+/** An answer as the official kits keep it: each piece that was written is a part of its own. */
+const writtenInPieces = (...pieces: string[]) => ({ artifactId: 'answer', parts: pieces.flatMap(text) });
 const rpc = (result: unknown) => Response.json({ jsonrpc: '2.0', id: 'rpc', result });
 const rpcError = (code: number, message: string) => Response.json({ jsonrpc: '2.0', id: 'rpc', error: { code, message } });
 const events = (...results: unknown[]) => new Response(
@@ -133,6 +135,7 @@ describe('the answer of an outside agent that does not stream', () => {
 
   it.each([
     ['a question', task('input-required', { artifacts: [answer('Draft')] }, { message: agentSays('Which one?') }), 'Draft\n\nWhich one?'],
+    ['the pieces it was written in', task('completed', { artifacts: [writtenInPieces('Hel', 'lo', ' ', 'you', '\n\n', 'Bye.')] }), 'Hello you\n\nBye.'],
     ['only words after the last question of the person', task('completed', { artifacts: [answer('Booked.')], history: [agentSays('Which date?')] }), 'Booked.'],
   ])('answers with %s', async (_case, result, expected) => {
     await expect(ask(agent(() => rpc(result)).fetcher)).resolves.toMatchObject({ answer: expected });

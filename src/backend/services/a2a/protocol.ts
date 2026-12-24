@@ -50,6 +50,13 @@ function textOfParts(holder: unknown): string {
   return extractTextFromA2AParts(normalizeIncomingA2AParts(jsonObject(holder)?.parts));
 }
 
+/** The text of one artifact as it was written: an agent that writes in pieces leaves one part per piece. */
+export function textOfArtifact(artifact: unknown): string {
+  return normalizeIncomingA2AParts(jsonObject(artifact)?.parts)
+    .map((part) => (part.kind === 'text' ? part.text : `\n\n${JSON.stringify(part.data)}\n\n`))
+    .join('');
+}
+
 /** The agent's last message in the history that answers the person's last one. */
 function lastReplyIn(history: unknown): string {
   if (!Array.isArray(history)) return '';
@@ -79,7 +86,7 @@ export function readA2AReport(result: unknown): A2AReport {
   }
   const status = jsonObject(report.status) ?? {};
   const state = (text(status.state) ?? (report.kind === 'task' ? 'unknown' : 'completed')) as A2ATaskState;
-  const written = (Array.isArray(report.artifacts) ? report.artifacts : []).map(textOfParts).filter(Boolean).join('\n\n').trim();
+  const written = (Array.isArray(report.artifacts) ? report.artifacts : []).map((artifact) => textOfArtifact(artifact).trim()).filter(Boolean).join('\n\n');
   const said = textOfParts(status.message) || lastReplyIn(report.history);
   const answer = HAS_A_REASON.has(state)
     ? said || written

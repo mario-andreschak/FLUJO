@@ -356,6 +356,7 @@ describe('ChatTargetSelector', () => {
       const hint = within(dialog).getByRole('alert');
       expect(hint).toHaveTextContent('You have no other AI yet.');
       expect(within(hint).getByRole('link', { name: 'Connect AI' })).toHaveAttribute('href', '/models?add=1');
+      expect(within(dialog).queryByText(/Without a choice FLUJO asks the best other AI/)).not.toBeInTheDocument();
     });
 
     it('asks an Agent by its name, a machine\'s model by its offer and one Persona behaviour at a time', async () => {
@@ -381,6 +382,18 @@ describe('ChatTargetSelector', () => {
         { name: 'Small model · Fly.io 1', fleet: { machineId: MACHINE, target: 'model-Small model', targetKind: 'model' } },
         { name: 'Ada · Research specialist', personaId: 'persona_active', behaviorSlotKey: 'research', behaviorName: 'Research specialist' },
       ]);
+    });
+
+    it('takes several AIs at once, each with its own tick', async () => {
+      mockTryLoadModels.mockResolvedValue(['one', 'two'].map((name) => ({ id: name, name: `${name}-name`, displayName: name, provider: 'openai', adapter: 'openai', ApiKey: '', supportsTools: true })));
+      const { onStartConsult } = open();
+      const dialog = choose();
+      fireEvent.click(within(dialog).getByRole('tab', { name: 'Models' }));
+      fireEvent.click(await within(dialog).findByText('one'));
+      fireEvent.click(within(dialog).getByText('two'));
+      expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Ask' }));
+      await waitFor(() => expect(onStartConsult.mock.calls[0][0].participants).toHaveLength(2));
     });
 
     it('says why nobody was asked and keeps the question and the guests', async () => {

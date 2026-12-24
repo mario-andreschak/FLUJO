@@ -228,6 +228,19 @@ describe('reads that take their time', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Answer from Careful and Fast');
   });
 
+  it('says in plain words that FLUJO is away and that the line goes on by itself', async () => {
+    mockMeetings.listForConversation.mockResolvedValue([running]);
+    mockMeetings.get.mockResolvedValue({ meeting: running, events: [round(1)] });
+    render(chat('chat-1'));
+    await wait(0);
+    mockMeetings.listForConversation.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await wait(POLL_MS);
+    expect(screen.getByRole('alert')).toHaveTextContent('FLUJO does not answer right now. This goes on by itself as soon as it does.');
+    expect(screen.getByRole('status')).toHaveTextContent('Asking');
+    await wait(POLL_MS);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('shows the news of the others when one cannot be read, and keeps what it knew of that one', async () => {
     const asked = (id: string, ask: string) => meeting({ id, origin: { conversationId: 'chat-1', ask }, status: 'running' });
     const first = asked('consult-1', 'First question?');

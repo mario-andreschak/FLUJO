@@ -217,6 +217,10 @@ const ConsultsOfChat: React.FC<ChatConsultCardProps> = ({ conversationId, refres
   const lastGood = useRef(new Map<string, ConsultBundle>());
   const drafts = useRef(new Set<string>());
   const markRef = useRef<string | null>(null);
+  /** A request that reached nobody fails as a TypeError in every browser, with words only a developer knows. */
+  const problemOf = (error: unknown, words: 'chat.consult.readSomeFailed' | 'chat.consult.readFailed') => (
+    error instanceof TypeError ? t('chat.consult.flujoAway') : t(words, { error: errorText(error) })
+  );
 
   const { readNow, readWhenIdle } = useFreshRead(
     async () => {
@@ -239,12 +243,12 @@ const ConsultsOfChat: React.FC<ChatConsultCardProps> = ({ conversationId, refres
       lastGood.current = new Map(items.map((item) => [item.meeting.id, item]));
       setConsults(items);
       const failed = reads.map(({ detail }) => detail).find((detail) => detail.status === 'rejected');
-      setProblem(failed ? t(items.length > 0 ? 'chat.consult.readSomeFailed' : 'chat.consult.readFailed', { error: errorText(failed.reason) }) : null);
+      setProblem(failed ? problemOf(failed.reason, items.length > 0 ? 'chat.consult.readSomeFailed' : 'chat.consult.readFailed') : null);
       const mark = items.map(({ meeting, events }) => `${meeting.id}:${meeting.status}:${events.length}`).join('|');
       if (markRef.current !== null && markRef.current !== mark) onProgress?.();
       markRef.current = mark;
     },
-    (error) => setProblem(t('chat.consult.readFailed', { error: errorText(error) })),
+    (error) => setProblem(problemOf(error, 'chat.consult.readFailed')),
   );
 
   useEffect(() => { void readNow(); }, [readNow, refreshKey]);

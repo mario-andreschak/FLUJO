@@ -408,6 +408,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
       <ModelCard
         model={model}
         selectable
+        selectionMode={isConsultMode ? 'multiple' : 'single'}
         selected={
           isConsultMode
             ? consultGuests.some((g) => g.key === modelPickKey(model.id))
@@ -533,7 +534,7 @@ const ChatTargetSelector: React.FC<ChatTargetSelectorProps> = ({
                 value={consultAsk}
                 onChange={(e) => setConsultAsk(e.target.value)}
               />
-              {consultGuests.length === 0 ? (
+              {consultGuests.length === 0 ? !noOtherAI && (
                 <Typography variant="body2" color="text.secondary">{t('chat.consult.nobodyChosen')}</Typography>
               ) : (
                 <Stack direction="row" spacing={0.75} useFlexGap role="group" aria-label={t('chat.consult.chosen')} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>

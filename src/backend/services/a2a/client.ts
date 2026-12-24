@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { A2AInvokeResult, A2AJsonRpcResponse, A2AMessage, A2ATaskState } from '@/shared/types/a2a';
-import { normalizeIncomingA2AParts, readA2AReport, type A2AReport } from './protocol';
+import { readA2AReport, textOfArtifact, type A2AReport } from './protocol';
 import { A2ACallError, a2aRequest, readWhole, textPieces } from './transport';
 
 /** The task an agent works on, as it named it. */
@@ -368,9 +368,7 @@ class A2AConversationTurn {
 
   private hearArtifact(artifact: Record<string, unknown>, replaces: boolean): void {
     const id = typeof artifact.artifactId === 'string' ? artifact.artifactId : '';
-    const text = normalizeIncomingA2AParts(artifact.parts)
-      .map((part) => (part.kind === 'text' ? part.text : JSON.stringify(part.data)))
-      .join('\n\n');
+    const text = textOfArtifact(artifact);
     const before = this.artifacts.get(id);
     this.send(replaces && before !== undefined && text.startsWith(before) ? text.slice(before.length) : text);
     this.artifacts.set(id, replaces ? text : `${before ?? ''}${text}`);
