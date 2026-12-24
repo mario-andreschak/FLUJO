@@ -1,8 +1,8 @@
 // A free, local stand-in "brain" for an Ultrateam (#1706 step 5), plugged into the journey stub model.
 // It plays the chat's agent and every member: the chat proposes a team with team_start; the lead splits
 // the job into two parts; the builders message each other, tick off their checklists and hand in; the
-// reviewer sends part two back once (it has no title) and accepts the fixed version; the lead puts the
-// parts together; the chat writes the final answer. Nothing here is AI: never count it as proof of quality.
+// reviewer sends part two back once (it has no title) and accepts the fixed version; part one has a test that
+// FLUJO runs after the review, and its first hand-in fails it; the lead puts the parts together; the chat writes the final answer. Nothing here is AI: never count it as proof of quality.
 import { randomUUID } from 'node:crypto';
 
 export const TEAM = {
@@ -14,6 +14,16 @@ export const PARTS = [
   { taskId: 'part-1', builder: 'ana', file: 'part-1.md', title: '# Why bread rises', body: 'Yeast eats sugar and breathes out gas. The gas makes bubbles. The bubbles make the dough rise.' },
   { taskId: 'part-2', builder: 'ben', file: 'part-2.md', title: '# How to knead', body: 'Push the dough away with your palm. Fold it back. Turn it and do it again for ten minutes.' },
 ];
+/** Part one's own test: the gas must be mentioned, and the first hand-in forgets it. */
+export const TEST_FILE = 'part-1.test.mjs';
+const TEST_SOURCE = [
+  "import test from 'node:test';",
+  "import assert from 'node:assert/strict';",
+  "import { readFileSync } from 'node:fs';",
+  "test('part one explains the gas', () => assert.match(readFileSync('part-1.md', 'utf8'), /gas/));",
+  '',
+].join('\n');
+const TEST_GATE = { id: 'gas', command: '$node', args: ['--test', '--test-reporter=tap', TEST_FILE], adapter: 'node-tap', scope: 'development', timeoutMs: 60_000 };
 export const QUESTION = 'Hi ben, I am writing part one, why bread rises. Which part are you writing?';
 export const ANSWER = 'Part two, how to knead. Thanks, ana!';
 export const FINAL_PREFIX = 'The team finished the guide:';
@@ -104,7 +114,7 @@ function memberPlan(tools, name, results) {
             taskId: part.taskId, assignee: part.builder, parentTask: work.taskId,
             problem: `Write ${part.taskId === 'part-1' ? 'part one: why bread rises' : 'part two: how to knead'}.`,
             acceptance: 'A short part with a title.',
-            verificationPolicy: { mode: 'review-only', reason: 'The reviewer reads it.' },
+            ...(part.taskId === 'part-1' ? { gates: [TEST_GATE], verificationPolicy: { mode: 'objective' } } : { verificationPolicy: { mode: 'review-only', reason: 'The reviewer reads it.' } }),
             checklist: ['A title', 'Three short sentences'],
           });
         }
@@ -153,9 +163,11 @@ function memberPlan(tools, name, results) {
     if (!done('factory_submit_workspace').length) {
       const revise = work.action === 'revise';
       // Part two's first hand-in forgets its title, so the reviewer sends it back once.
-      const content = part.taskId === 'part-2' && !revise ? `${part.body}\n` : `${part.title}\n\n${part.body}\n`;
+      const body = part.taskId === 'part-1' && !revise ? 'Yeast eats sugar. The bubbles make the dough rise.' : part.body;
+      const content = part.taskId === 'part-2' && !revise ? `${body}\n` : `${part.title}\n\n${body}\n`;
       return call(tools, 'factory_submit_workspace', { taskId: part.taskId, submissionId: `${part.taskId}-v${revise ? 2 : 1}`, summary: `${part.taskId}.`,
-        files: [{ path: part.file, content }], ...(revise ? { resolvedFindings: ['title'] } : {}) });
+        files: [{ path: part.file, content }, ...(part.taskId === 'part-1' ? [{ path: TEST_FILE, content: TEST_SOURCE }] : [])],
+        ...(revise && part.taskId === 'part-2' ? { resolvedFindings: ['title'] } : {}) });
     }
     return say(`I handed in ${part.taskId}.`);
   }

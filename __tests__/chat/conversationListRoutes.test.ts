@@ -105,7 +105,7 @@ describe('deleting and bringing back', () => {
     const { status, json } = await remove({ filter: { view: 'deleted' } });
     expect([status, json.deleted.sort()]).toEqual([200, ['chat-a', 'chat-helper']]);
     expect([await listed(), await listed('?view=deleted')]).toEqual([['chat-b'], []]);
-    expect(await fs.readdir(inDb('trash'))).toEqual([]);
+    expect(await fs.readdir(inDb('conversation-trash'))).toEqual([]);
     expect((await call('conversations/restore', 'POST', { ids: ['chat-a'] })).status).toBe(404);
   });
 

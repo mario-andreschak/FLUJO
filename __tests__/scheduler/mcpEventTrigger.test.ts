@@ -156,11 +156,12 @@ describe('receiveMcpEvent', () => {
     let state: PlannedExecutionState = {};
     const scheduler = {
       get: jest.fn(async () => current),
-      isPaused: jest.fn(async (): Promise<boolean> => false),
-      isRunning: jest.fn((): boolean => false),
-      exclusiveGateFor: jest.fn((): 'queue' | 'skip' | 'error' | null => null),
-      fire: jest.fn(async () => ({ status: 'completed' } as RunRecord)),
-      admitPersonaFire: jest.fn(async () => ({ runId: 'run-p', completion: Promise.resolve() })),
+      queueFire: jest.fn(async (_execution: PlannedExecution, _payload: unknown, runId = 'run') => ({
+        runId,
+        queuedAt: new Date(NOW).toISOString(),
+        completion: Promise.resolve({ status: 'completed' } as RunRecord),
+      })),
+      isPaused: jest.fn(async () => false),
     } satisfies McpEventScheduler;
     const deps: McpEventDeliveryDeps = {
       scheduler,
@@ -184,8 +185,8 @@ describe('receiveMcpEvent', () => {
     const { scheduler, deps, getState } = setup();
     const result = await receiveMcpEvent(deps, input());
     expect(result.status).toBe(202);
-    expect(scheduler.fire).toHaveBeenCalledTimes(1);
-    const payload = (scheduler.fire.mock.calls[0] as unknown[])[1] as { kind: string; context: { event: { data: unknown } } };
+    expect(scheduler.queueFire).toHaveBeenCalledTimes(1);
+    const payload = (scheduler.queueFire.mock.calls[0] as unknown[])[1] as { kind: string; context: { event: { data: unknown } } };
     expect(payload.kind).toBe('mcp-event');
     expect(payload.context.event.data).toEqual({ body: 'hi' });
     expect(getState().seenIds).toEqual(['evt_1']);
@@ -197,35 +198,21 @@ describe('receiveMcpEvent', () => {
     const again = await receiveMcpEvent(deps, input());
     expect(again.status).toBe(200);
     expect(again.body.duplicate).toBe(true);
-    expect(scheduler.fire).toHaveBeenCalledTimes(1);
+    expect(scheduler.queueFire).toHaveBeenCalledTimes(1);
   });
 
-  it('asks the sender to wait while a run is going, and forgets nothing', async () => {
+  it('writes the event to the durable start line before acknowledging it', async () => {
     const { scheduler, deps, getState } = setup();
-    scheduler.isRunning.mockReturnValue(true);
-    const busy = await receiveMcpEvent(deps, input());
-    expect(busy.status).toBe(503);
-    expect(busy.retryAfterSeconds).toBeGreaterThan(0);
-    expect(scheduler.fire).not.toHaveBeenCalled();
-    expect(getState().seenIds).toBeUndefined();
-    scheduler.isRunning.mockReturnValue(false);
-    expect((await receiveMcpEvent(deps, input())).status).toBe(202);
+    const accepted = await receiveMcpEvent(deps, input());
+    expect(accepted.status).toBe(202);
+    expect(scheduler.queueFire).toHaveBeenCalledTimes(1);
+    expect(getState().seenIds).toEqual(['evt_1']);
   });
 
-  it('lets parallel automations overlap', async () => {
+  it('lets parallel automations use the same durable admission', async () => {
     const { scheduler, deps } = setup(execution({ overlapStrategy: 'parallel' }));
-    scheduler.isRunning.mockReturnValue(true);
     expect((await receiveMcpEvent(deps, input())).status).toBe(202);
-  });
-
-  it('asks the sender to wait while paused or locked out', async () => {
-    const { scheduler, deps } = setup();
-    scheduler.isPaused.mockResolvedValue(true);
-    expect((await receiveMcpEvent(deps, input())).status).toBe(503);
-    scheduler.isPaused.mockResolvedValue(false);
-    scheduler.exclusiveGateFor.mockReturnValue('skip');
-    expect((await receiveMcpEvent(deps, input())).status).toBe(503);
-    expect(scheduler.fire).not.toHaveBeenCalled();
+    expect(scheduler.queueFire).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -235,7 +222,7 @@ describe('receiveMcpEvent', () => {
   ])('tells the sender to stop for %s', async (_name, current) => {
     const { scheduler, deps } = setup(current as PlannedExecution | null);
     expect((await receiveMcpEvent(deps, input())).status).toBe(410);
-    expect(scheduler.fire).not.toHaveBeenCalled();
+    expect(scheduler.queueFire).not.toHaveBeenCalled();
   });
 
   it('tells a subscription from an older configuration to stop', async () => {
@@ -247,7 +234,7 @@ describe('receiveMcpEvent', () => {
     const { scheduler, deps } = setup();
     expect((await receiveMcpEvent(deps, input('evt_1', { webhookSignature: 'v1,AAAA' }))).status).toBe(401);
     expect((await receiveMcpEvent(deps, input('evt_1', { body: 'x'.repeat(256 * 1024 + 1) }))).status).toBe(413);
-    expect(scheduler.fire).not.toHaveBeenCalled();
+    expect(scheduler.queueFire).not.toHaveBeenCalled();
   });
 
   it('refuses a different event than the one subscribed', async () => {
@@ -256,19 +243,18 @@ describe('receiveMcpEvent', () => {
     expect((await receiveMcpEvent(deps, input('evt_1', { body }))).status).toBe(400);
   });
 
-  it('hands Persona automations to durable admission', async () => {
+  it('writes Persona webhook starts to the same durable line', async () => {
     const { scheduler, deps, getState } = setup(execution({ personaId: 'p1' } as Partial<PlannedExecution>));
     const result = await receiveMcpEvent(deps, input());
     expect(result.status).toBe(202);
-    expect(scheduler.admitPersonaFire).toHaveBeenCalledTimes(1);
-    expect(scheduler.fire).not.toHaveBeenCalled();
+    expect(scheduler.queueFire).toHaveBeenCalledTimes(1);
     expect(getState().seenIds).toEqual(['evt_1']);
   });
 
-  it('keeps the event with the sender when a Persona cannot take it', async () => {
+  it('does not acknowledge a Persona event when the journal write fails', async () => {
     const { scheduler, deps, getState } = setup(execution({ personaId: 'p1' } as Partial<PlannedExecution>));
-    scheduler.admitPersonaFire.mockRejectedValueOnce(new Error('storage busy'));
-    expect((await receiveMcpEvent(deps, input())).status).toBe(503);
+    scheduler.queueFire.mockRejectedValueOnce(new Error('storage busy'));
+    expect(await receiveMcpEvent(deps, input())).toMatchObject({ status: 503, retryAfterSeconds: 5 });
     expect(getState().seenIds).toBeUndefined();
   });
 });

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { withRunResourcesOf } from '@/backend/services/runResources';
+import { TRASH_RETENTION_MS } from '@/backend/services/trash';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, runInWriteChain } from '@/utils/storage/backend';
@@ -22,7 +23,7 @@ import { summarizeConversation } from './summarizeConversation';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/conversationTrash');
-export const TRASH_KEEPS_MS = 30 * 24 * 60 * 60 * 1_000;
+
 const LONGEST_TIMER_MS = 2_147_483_647;
 const FIRST_RETRY_MS = 60_000;
 
@@ -35,7 +36,7 @@ const host = globalThis as typeof globalThis & { __flujoConversationTrash?: Map<
 const known = host.__flujoConversationTrash ??= new Map();
 
 const dbDir = () => path.join(getWorkspaceDataDir(), 'db');
-const trashDir = () => path.join(dbDir(), 'trash');
+const trashDir = () => path.join(dbDir(), 'conversation-trash');
 const stateFile = (id: string) => path.join('conversations', `${id}.json`);
 const summaryFile = (id: string) => path.join('conversation-summaries', `${id}.json`);
 
@@ -282,7 +283,7 @@ export async function emptyConversationTrash(isMeant: (summary: ConversationSumm
 function sweepLater(trash: Trash, waitAtLeast = 0): void {
   if (trash.timer || trash.records.size === 0) return;
   const oldest = Math.min(...[...trash.records.values()].map(record => record.deletedAt));
-  const wait = Math.max(waitAtLeast, oldest + TRASH_KEEPS_MS - Date.now());
+  const wait = Math.max(waitAtLeast, oldest + TRASH_RETENTION_MS - Date.now());
   trash.timer = setTimeout(bindToCurrentWorkspace(() => {
     trash.timer = undefined;
     void sweep(trash);
@@ -291,7 +292,7 @@ function sweepLater(trash: Trash, waitAtLeast = 0): void {
 }
 
 async function sweep(trash: Trash): Promise<void> {
-  const over = [...trash.records.values()].filter(record => record.deletedAt + TRASH_KEEPS_MS <= Date.now());
+  const over = [...trash.records.values()].filter(record => record.deletedAt + TRASH_RETENTION_MS <= Date.now());
   trash.failures = await throwAway(over, trash) ? 0 : trash.failures + 1;
   sweepLater(trash, trash.failures ? Math.min(LONGEST_TIMER_MS, FIRST_RETRY_MS * 2 ** trash.failures) : 0);
 }

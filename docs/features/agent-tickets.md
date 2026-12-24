@@ -10,14 +10,15 @@ Optional `conversation_id`, `message_id` and `flow_id` arguments create internal
 FLUJO files tickets of its own, too. When a saved run that nobody watched (a schedule, a trigger, an MCP client)
 reports problems with `report_problem`, it gets one ticket labelled `problem-report`, linked to its conversation and
 agent. When the same conversation reports again, FLUJO rewrites that ticket and opens it again instead of filing
-another. Unsaved runs keep their reports in the automation's run history. A ticket that cannot be filed (for example
-at the open-ticket limit) never stops the run.
+another. Unsaved runs keep their reports in the automation's run history. A ticket that cannot be saved never stops
+the run. The ticket store has no fixed ticket-count ceiling.
 
 ## Dashboard
 
 The home page shows the four newest open tickets. **See all** opens the full list with free-text search, an
-open/done/all status filter, a label filter, multi-select and bulk delete (with a confirmation dialog). Each card
-can be marked as done (or reopened) and deleted individually.
+open/done/all status filter, a label filter, multi-select and bulk delete. Individual and bulk deletes move tickets
+to trash immediately and offer **Undo**. **More options → Recently deleted** on the section lists them for 30 days, to
+restore or to delete for good. Each card can also be marked as done or reopened.
 
 ## Security
 

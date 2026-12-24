@@ -74,7 +74,7 @@ it('takes a chat with everything that belongs to it and brings it back as it was
   expect(await contents('chat')).toEqual(before);
   expect([await live(), await deleted()]).toEqual([['chat'], []]);
   expect((await server.index.openConversationIndex()).get('chat')!.finishedAt).toBe(5_000);
-  await expect(fs.readdir(inDb('trash'))).resolves.toEqual([]);
+  await expect(fs.readdir(inDb('conversation-trash'))).resolves.toEqual([]);
 });
 
 it('answers the same request the same way again', async () => {
@@ -136,7 +136,7 @@ it('never writes over what came to the place of a deleted chat', async () => {
   await fs.writeFile(inDb('run-resources', 'chat', 'late.png'), 'written after the deletion');
   await restore('chat');
   expect(await fs.readFile(inDb('run-resources', 'chat', 'picture.png'), 'utf8')).toBe('chat picture.png');
-  const kept = await fs.readdir(inDb('trash'), { recursive: true });
+  const kept = await fs.readdir(inDb('conversation-trash'), { recursive: true });
   expect(kept.some(file => file.endsWith('late.png'))).toBe(true);
   expect(await deleted()).toEqual([]);
 });
@@ -237,7 +237,7 @@ describe('a full disk', () => {
     await remove('oldest');
     await aMomentLater();
     await remove('older');
-    full(async () => (await fs.readdir(inDb('trash'))).some(name => name.endsWith('-oldest')));
+    full(async () => (await fs.readdir(inDb('conversation-trash'))).some(name => name.endsWith('-oldest')));
     expect((await remove('now')).kept.size).toBe(0);
     expect(await deleted()).toEqual(['now', 'older']);
   });
@@ -266,16 +266,16 @@ it('reads no chat of the trash again while many chats are deleted', async () => 
 describe('the thirty days', () => {
   const DAY = 24 * 60 * 60 * 1_000;
   const oldChat = async (id: string, days: number) => {
-    const folder = inDb('trash', `${Date.now() - days * DAY}-${id}`, 'conversations');
+    const folder = inDb('conversation-trash', `${Date.now() - days * DAY}-${id}`, 'conversations');
     await fs.mkdir(folder, { recursive: true });
     await fs.writeFile(path.join(folder, `${id}.json`), JSON.stringify(chatState(id)));
   };
-  const inTrash = async () => (await fs.readdir(inDb('trash'))).map(name => name.replace(/^\d+-/, '')).sort();
+  const inTrash = async () => (await fs.readdir(inDb('conversation-trash'))).map(name => name.replace(/^\d+-/, '')).sort();
 
   it('are over at the start of the server for old chats and for folders without a chat, and their marks go too', async () => {
     await oldChat('old', 31);
     await oldChat('young', 29);
-    await fs.mkdir(inDb('trash', `${Date.now() - 31 * DAY}-rest`));
+    await fs.mkdir(inDb('conversation-trash', `${Date.now() - 31 * DAY}-rest`));
     await server.marks.changeConversationMarks([{ id: 'old', marks: { pinned: true } }, { id: 'young', marks: { pinned: true } }]);
     server.trash.startConversationTrash();
     await waitUntil(async () => (await inTrash()).length === 1);
