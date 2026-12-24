@@ -1,0 +1,150 @@
+'use client';
+
+import { memo, useState, type FocusEvent, type MouseEvent, type PointerEvent } from 'react';
+import { visuallyHidden } from '@mui/utils';
+import { QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
+import type { OwnMessage } from '../store';
+import { MessageActions } from './MessageActions';
+import { mediaOf, remarkOf, textOf } from './messageContent';
+import { useTalk } from './talkContext';
+import { TalkText } from './TalkText';
+import styles from './ReadingColumn.module.css';
+
+function Media({ part }: { part: ModelMediaPart }) {
+  const { t } = useI18n();
+  const url = mediaDataUrl(part);
+  if (!url) return null;
+  if (part.type === 'image') {
+    // eslint-disable-next-line @next/next/no-img-element -- a picture of a chat has no known size and may be a data URL
+    return <img className={styles.picture} src={url} alt={part.name ?? t('chat.talk.picture')} />;
+  }
+  if (part.type === 'audio') return <audio className={styles.sound} controls src={url} />;
+  if (part.type === 'video') return <video className={styles.picture} controls src={url} />;
+  return <a className={styles.file} href={url} download={part.name}>{part.name ?? t('chat.messages.downloadFile')}</a>;
+}
+
+function Content({ message }: { message: FlujoChatMessage }) {
+  const { t } = useI18n();
+  const remark = remarkOf(message);
+  return (
+    <>
+      <TalkText text={textOf(message)} />
+      {mediaOf(message).map((part, index) => <Media key={index} part={part} />)}
+      {remark && <p className={styles.remark}>{t(remark)}</p>}
+    </>
+  );
+}
+
+/** Who speaks when it is neither the person nor the AI that answers here. */
+function useSpeaker({ agentMessage, triggerEvent, goalTurn, flujoNotice }: FlujoChatMessage): string | undefined {
+  const { t } = useI18n();
+  if (agentMessage) {
+    const sender = agentMessage.senderName ?? t('chat.messages.agent');
+    return t(agentMessage.kind === 'completion' ? 'chat.messages.agentCompletion' : 'chat.messages.agentMessage', { sender });
+  }
+  if (triggerEvent) {
+    return t('chat.messages.triggerEvent', { server: triggerEvent.executionName ?? triggerEvent.serverName });
+  }
+  if (goalTurn) return t('chat.messages.goalTurn', { round: goalTurn.round });
+  return flujoNotice && t('chat.messages.flujoNotice');
+}
+
+function useMessageTime(timestamp: number): { time: string; when: string } {
+  const { formatDate } = useI18n();
+  return {
+    time: formatDate(timestamp, { hour: 'numeric', minute: '2-digit' }),
+    when: formatDate(timestamp, { dateStyle: 'full', timeStyle: 'short' }),
+  };
+}
+
+function SendingState({ own }: { own: OwnMessage }) {
+  const { t } = useI18n();
+  const { onAction } = useTalk();
+  if (own.state !== 'failed' && !own.problem) {
+    return (
+      <div className={styles.below}>
+        {own.state === 'sending' && <p className={`${styles.sending} ${styles.late}`}>{t('chat.talk.sending')}</p>}
+      </div>
+    );
+  }
+  return (
+    <div className={own.state === 'failed' ? styles.failed : styles.sending} role="status">
+      <span>{t((own.problem?.key ?? 'chat.page.messageRefused') as TranslationKey)}</span>
+      {own.state === 'failed' && (
+        <>
+          <QuietButton onClick={() => onAction('try-again', own.clientId)}>{t('chat.talk.tryAgain')}</QuietButton>
+          <QuietButton onClick={() => onAction('edit', own.clientId)}>{t('chat.talk.edit')}</QuietButton>
+        </>
+      )}
+    </div>
+  );
+}
+
+interface MessageViewProps {
+  message: FlujoChatMessage;
+  /** `words`: what the AI said while it worked. */
+  as: 'request' | 'answer' | 'words';
+  /** It is being written, so there is nothing to do with it yet. */
+  isOpen?: boolean;
+  own?: OwnMessage;
+}
+
+export const MessageView = memo(function MessageView({ message, as, isOpen, own }: MessageViewProps) {
+  const { t } = useI18n();
+  const { time, when } = useMessageTime(message.timestamp);
+  const speaker = useSpeaker(message);
+  const [isActive, setActive] = useState(false);
+  const isMine = as === 'request' && speaker === undefined;
+  const hasActions = as !== 'words' && !isOpen && !own;
+
+  const comeWithMouse = ({ pointerType }: PointerEvent<HTMLElement>) => {
+    if (pointerType === 'mouse') setActive(true);
+  };
+  const leaveWithMouse = ({ pointerType, currentTarget }: PointerEvent<HTMLElement>) => {
+    if (pointerType === 'mouse') setActive(currentTarget.matches(':focus-visible, :has(:focus-visible)'));
+  };
+  const leave = (event: FocusEvent<HTMLElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setActive(false);
+  };
+  const takeFocus = (event: MouseEvent<HTMLElement>) => {
+    const { currentTarget } = event;
+    if (!currentTarget.contains(document.activeElement)) currentTarget.focus({ preventScroll: true });
+  };
+
+  return (
+    <div
+      role="listitem"
+      tabIndex={0}
+      data-message={message.id}
+      className={[
+        styles.message, isMine ? styles.mine : styles[as === 'request' ? 'said' : as],
+        message.disabled ? styles.leftOut : '',
+      ].join(' ')}
+      onPointerEnter={comeWithMouse}
+      onPointerLeave={leaveWithMouse}
+      onFocus={() => setActive(true)}
+      onBlur={leave}
+      onClick={takeFocus}
+    >
+      <span style={visuallyHidden}>{`${isMine ? t('chat.messages.you') : speaker ?? t('chat.messages.agent')}, ${when}`}</span>
+      {speaker && <p className={styles.speaker} aria-hidden="true">{speaker}</p>}
+      <div className={styles.body}><Content message={message} /></div>
+      {message.disabled && <p className={styles.remark}>{t('chat.talk.leftOut')}</p>}
+      {own && <SendingState own={own} />}
+      {hasActions && (
+        <div className={styles.below}>
+          {isActive && (
+            <>
+              <MessageActions message={message} isMine={isMine} />
+              <time className={styles.time} dateTime={new Date(message.timestamp).toISOString()} title={when}>{time}</time>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+});
