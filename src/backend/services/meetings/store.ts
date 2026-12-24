@@ -41,17 +41,12 @@ async function storeErasure(meeting: MeetingRecord): Promise<void> {
   if (!await meetingRecords.save(meeting.id, meeting)) throw new Error(`Meeting ${meeting.id} could not be stored yet`);
 }
 export const MIN_MEETING_PARTICIPANTS = 2;
-export const MAX_MEETING_PARTICIPANTS = 16;
 
-function requireNonEmpty(value: unknown, label: string, maxLength: number): string {
+function requireNonEmpty(value: unknown, label: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new Error(`${label} is required`);
   }
-  const normalized = value.trim();
-  if (normalized.length > maxLength) {
-    throw new Error(`${label} must be at most ${maxLength} characters`);
-  }
-  return normalized;
+  return value.trim();
 }
 
 function requireSafeId(value: unknown, label: string): string {
@@ -64,14 +59,9 @@ function requireSafeId(value: unknown, label: string): string {
   return value;
 }
 
-function requireBoundedInteger(
-  value: unknown,
-  label: string,
-  minimum: number,
-  maximum: number,
-): number {
-  if (!Number.isSafeInteger(value) || (value as number) < minimum || (value as number) > maximum) {
-    throw new Error(`${label} must be an integer between ${minimum} and ${maximum}`);
+function requirePositiveInteger(value: unknown, label: string): number {
+  if (!Number.isSafeInteger(value) || (value as number) < 1) {
+    throw new Error(`${label} must be a whole number of at least 1`);
   }
   return value as number;
 }
@@ -80,13 +70,8 @@ export function normalizeMeetingPolicy(input: Partial<MeetingPolicy> = {}): Meet
   const policy: MeetingPolicy = { ...DEFAULT_MEETING_POLICY, ...input };
   if (policy.roundMode !== 'barrier') throw new Error('Unsupported meeting round mode');
   if (policy.entryMode !== 'start-each-round') throw new Error('Unsupported meeting entry mode');
-  policy.maxRounds = requireBoundedInteger(policy.maxRounds, 'maxRounds', 1, 100);
-  policy.concurrencyLimit = requireBoundedInteger(
-    policy.concurrencyLimit,
-    'concurrencyLimit',
-    1,
-    MAX_MEETING_PARTICIPANTS,
-  );
+  policy.maxRounds = requirePositiveInteger(policy.maxRounds, 'maxRounds');
+  policy.concurrencyLimit = requirePositiveInteger(policy.concurrencyLimit, 'concurrencyLimit');
   if (!['collect-all', 'fail-fast'].includes(policy.errorStrategy)) {
     throw new Error('Unsupported meeting error strategy');
   }
@@ -107,13 +92,8 @@ function normalizeParticipants(
   moderatorIdFromInput?: string,
 ): { participants: MeetingParticipant[]; moderatorParticipantId?: string } {
   if (!Array.isArray(input.participants)) throw new Error('participants must be an array');
-  if (
-    input.participants.length < MIN_MEETING_PARTICIPANTS
-    || input.participants.length > MAX_MEETING_PARTICIPANTS
-  ) {
-    throw new Error(
-      `A meeting requires between ${MIN_MEETING_PARTICIPANTS} and ${MAX_MEETING_PARTICIPANTS} participants`,
-    );
+  if (input.participants.length < MIN_MEETING_PARTICIPANTS) {
+    throw new Error(`A meeting requires at least ${MIN_MEETING_PARTICIPANTS} participants`);
   }
 
   const participants = input.participants.map((candidate, index): MeetingParticipant => {
@@ -136,12 +116,12 @@ function normalizeParticipants(
       : BehaviorSlotKeySchema.parse(candidate.behaviorSlotKey);
     const behaviorName = candidate.behaviorName === undefined
       ? undefined
-      : requireNonEmpty(candidate.behaviorName, `participants[${index}].behaviorName`, 80);
+      : requireNonEmpty(candidate.behaviorName, `participants[${index}].behaviorName`);
     return {
       id: candidate.id === undefined
         ? randomUUID()
         : requireSafeId(candidate.id, `participants[${index}].id`),
-      name: requireNonEmpty(candidate.name, `participants[${index}].name`, 80),
+      name: requireNonEmpty(candidate.name, `participants[${index}].name`),
       ...(hasFlow
         ? { flowId: requireSafeId(candidate.flowId!, `participants[${index}].flowId`) }
         : { personaId }),
@@ -204,8 +184,8 @@ function normalizeParticipants(
 /** Pure, validated construction used by the service and import/recovery code. */
 export function createMeetingRecord(input: CreateMeetingInput): MeetingRecord {
   const id = input.id === undefined ? randomUUID() : requireSafeId(input.id, 'meeting id');
-  const title = requireNonEmpty(input.title, 'title', 160);
-  const openingPrompt = requireNonEmpty(input.openingPrompt, 'openingPrompt', 100_000);
+  const title = requireNonEmpty(input.title, 'title');
+  const openingPrompt = requireNonEmpty(input.openingPrompt, 'openingPrompt');
   const parentMeetingId = input.parentMeetingId === undefined
     ? undefined
     : requireSafeId(input.parentMeetingId, 'parentMeetingId');
@@ -246,8 +226,8 @@ function assertMeetingRecord(record: MeetingRecord): void {
     throw new Error('Unsupported or missing meeting schema version');
   }
   requireSafeId(record.id, 'meeting id');
-  requireNonEmpty(record.title, 'title', 160);
-  requireNonEmpty(record.openingPrompt, 'openingPrompt', 100_000);
+  requireNonEmpty(record.title, 'title');
+  requireNonEmpty(record.openingPrompt, 'openingPrompt');
   if (record.openingMedia !== undefined && !Array.isArray(record.openingMedia)) {
     throw new Error('openingMedia must be an array');
   }
@@ -299,7 +279,7 @@ function assertMeetingRecord(record: MeetingRecord): void {
       if ((!hasPersona && !hasArchivedPersona) || participant.behaviorSlotKey === undefined) {
         throw new Error('A participant Behavior name requires a Persona Behavior target');
       }
-      requireNonEmpty(participant.behaviorName, 'participant Behavior name', 80);
+      requireNonEmpty(participant.behaviorName, 'participant Behavior name');
     }
     if (participant.activityId !== undefined) EnduringAgentIdSchema.parse(participant.activityId);
     if (participant.behaviorRevisionId !== undefined) {
@@ -307,7 +287,7 @@ function assertMeetingRecord(record: MeetingRecord): void {
       EnduringAgentIdSchema.parse(participant.behaviorRevisionId);
     }
     requireSafeId(participant.conversationId, 'participant conversation id');
-    requireNonEmpty(participant.name, 'participant name', 80);
+    requireNonEmpty(participant.name, 'participant name');
     if (ids.has(participant.id)) throw new Error(`Duplicate participant id: ${participant.id}`);
     if (conversationIds.has(participant.conversationId)) {
       throw new Error(`Duplicate participant conversation id: ${participant.conversationId}`);
@@ -343,8 +323,8 @@ function assertMeetingRecord(record: MeetingRecord): void {
     ) {
       throw new Error('Persona reservation intent generation must match the meeting generation');
     }
-    requireNonEmpty(intent.attemptId, 'Persona reservation intent attemptId', 160);
-    requireNonEmpty(intent.ownerId, 'Persona reservation intent ownerId', 160);
+    requireNonEmpty(intent.attemptId, 'Persona reservation intent attemptId');
+    requireNonEmpty(intent.ownerId, 'Persona reservation intent ownerId');
     if (intent.state !== 'reserving' && intent.state !== 'running') {
       throw new Error('Unsupported Persona reservation intent state');
     }

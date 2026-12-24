@@ -8,23 +8,23 @@ import { codexRecord } from './codexProtocol';
 async function resolveCodexUserInput(raw: unknown, signal: AbortSignal,
   execute: (args: Record<string, unknown>) => Promise<unknown>) {
   const invalid = () => new CodexAppServerRequestError(-32602, 'Codex requested unsupported user input.');
-  const text = (value: unknown, max: number) => {
-    if (typeof value !== 'string' || !value.trim() || value.length > max) throw invalid();
+  const text = (value: unknown) => {
+    if (typeof value !== 'string' || !value.trim()) throw invalid();
     return value;
   };
-  if (!Array.isArray(raw) || !raw.length || raw.length > 3 || Buffer.byteLength(JSON.stringify(raw)) > 48 * 1024) throw invalid();
+  if (!Array.isArray(raw) || !raw.length) throw invalid();
   const ids = new Set<string>();
   const questions = raw.map(value => {
     const question = codexRecord(value);
-    const questionId = text(question.id, 128);
+    const questionId = text(question.id);
     if (ids.has(questionId) || question.isSecret === true
       || typeof question.isOther !== 'boolean' || typeof question.isSecret !== 'boolean') throw invalid();
     ids.add(questionId);
     const options = question.options === null ? [] : question.options;
-    if (!Array.isArray(options) || options.length > 12) throw invalid();
-    const labels = options.map(option => text(codexRecord(option).label, 512));
+    if (!Array.isArray(options)) throw invalid();
+    const labels = options.map(option => text(codexRecord(option).label));
     if (new Set(labels).size !== labels.length || (!labels.length && !question.isOther)) throw invalid();
-    return { id: questionId, prompt: `${text(question.header, 256)}: ${text(question.question, 4096)}`,
+    return { id: questionId, prompt: `${text(question.header)}: ${text(question.question)}`,
       options: labels, custom: question.isOther, multiple: false };
   });
   signal.throwIfAborted();
@@ -54,7 +54,7 @@ export type CodexAsyncUserInputResult = { action: 'decline' } | { action: 'answe
  * The answer is new user input after a confirmed terminal, never a replay. */
 export async function answerCodexAsyncUserInput(raw: unknown, signal: AbortSignal,
   execute: (args: Record<string, unknown>) => Promise<unknown>): Promise<CodexAsyncUserInputResult> {
-  if (!Array.isArray(raw) || !raw.length || raw.length > 3 || Buffer.byteLength(JSON.stringify(raw)) > 48 * 1024) {
+  if (!Array.isArray(raw) || !raw.length) {
     throw new CodexAppServerRequestError(-32602, 'Codex requested unsupported user input.');
   }
   const questions = raw.map((value, index) => {

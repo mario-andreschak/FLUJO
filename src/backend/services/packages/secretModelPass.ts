@@ -13,7 +13,7 @@
  * secret name is re-sanitised. The detector NEVER throws on bad model output.
  *
  * PRIVACY: this is the one place package content leaves the machine. The UI
- * states this before it runs; here we simply cap how much is sent.
+ * states this before it runs.
  */
 import {
   SECRET_KINDS,
@@ -44,10 +44,6 @@ export type ChatCompletionFn = (params: {
 export interface ModelPassOptions {
   modelIdentifier: string;
   completion: ChatCompletionFn;
-  /** Cap on how many targets to send (protects the prompt + privacy surface). */
-  maxTargets?: number;
-  /** Cap on characters per target text sent to the model. */
-  maxCharsPerTarget?: number;
 }
 
 export interface ModelPassResult {
@@ -55,8 +51,11 @@ export interface ModelPassResult {
   warnings: string[];
 }
 
-const DEFAULT_MAX_TARGETS = 200;
-const DEFAULT_MAX_CHARS = 2000;
+/** Long texts go to the model in parts it can read closely; the overlap keeps a value whole at a cut. */
+const SLICE_CHARS = 4_000;
+const SLICE_OVERLAP_CHARS = 500;
+/** About 15,000 tokens for one request. */
+const REQUEST_CHARS = 48_000;
 
 function buildSystemPrompt(): string {
   return [
@@ -146,25 +145,30 @@ export function validateModelEntry(
   };
 }
 
-/**
- * Run the optional model-driven pass. Never throws: any provider or parse
- * failure is returned as a warning with an empty proposal list.
- */
-export async function detectModelSecrets(
-  targets: ScanTarget[],
-  options: ModelPassOptions,
-): Promise<ModelPassResult> {
-  const warnings: string[] = [];
-  if (targets.length === 0) return { proposals: [], warnings };
+function* textSlices(targets: ScanTarget[]): Generator<ScanTarget> {
+  for (const target of targets) {
+    for (let start = 0; ; start += SLICE_CHARS - SLICE_OVERLAP_CHARS) {
+      yield { location: target.location, text: target.text.slice(start, start + SLICE_CHARS) };
+      if (start + SLICE_CHARS >= target.text.length) break;
+    }
+  }
+}
 
-  const maxTargets = options.maxTargets ?? DEFAULT_MAX_TARGETS;
-  const maxChars = options.maxCharsPerTarget ?? DEFAULT_MAX_CHARS;
-  const trimmed = targets.slice(0, maxTargets).map((t) => ({
-    location: t.location,
-    text: t.text.length > maxChars ? t.text.slice(0, maxChars) : t.text,
-  }));
-  const targetByLocation = new Map<string, ScanTarget>(targets.map((t) => [t.location, t]));
+function requestsFor(targets: ScanTarget[]): ScanTarget[][] {
+  const requests: ScanTarget[][] = [];
+  let used = REQUEST_CHARS;
+  for (const slice of textSlices(targets)) {
+    if (used + slice.text.length > REQUEST_CHARS) {
+      requests.push([]);
+      used = 0;
+    }
+    requests[requests.length - 1].push(slice);
+    used += slice.text.length;
+  }
+  return requests;
+}
 
+async function askModel(slices: ScanTarget[], options: ModelPassOptions): Promise<{ entries: unknown[] } | { warning: string }> {
   let result: CompletionResultLike;
   try {
     result = await options.completion({
@@ -172,35 +176,48 @@ export async function detectModelSecrets(
       temperature: 0,
       messages: [
         { role: 'system', content: buildSystemPrompt() },
-        { role: 'user', content: JSON.stringify(trimmed) },
+        { role: 'user', content: JSON.stringify(slices) },
       ],
     });
   } catch (err) {
-    warnings.push(`Model-driven pass failed: ${err instanceof Error ? err.message : String(err)}`);
-    return { proposals: [], warnings };
+    return { warning: `Model-driven pass failed: ${err instanceof Error ? err.message : String(err)}` };
   }
-
   if (!result?.success) {
-    warnings.push(`Model-driven pass returned an error: ${result?.error?.message ?? 'unknown error'}`);
-    return { proposals: [], warnings };
+    return { warning: `Model-driven pass returned an error: ${result?.error?.message ?? 'unknown error'}` };
   }
-
   const content = result.completion?.choices?.[0]?.message?.content ?? '';
-  const array = extractJsonArray(typeof content === 'string' ? content : '');
-  if (!array) {
-    warnings.push('Model-driven pass returned no parseable JSON; ignoring its output.');
-    return { proposals: [], warnings };
-  }
+  const entries = extractJsonArray(typeof content === 'string' ? content : '');
+  return entries ? { entries } : { warning: 'Model-driven pass returned no parseable JSON; ignoring its output.' };
+}
 
-  const proposals: SecretProposal[] = [];
-  const seen = new Set<string>();
-  for (const entry of array) {
-    const proposal = validateModelEntry(entry, targetByLocation);
-    if (!proposal) continue;
-    const key = `${proposal.location} ${proposal.excerpt}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    proposals.push(proposal);
+/**
+ * Run the optional model-driven pass over the whole package, one readable part
+ * after the other. Never throws: a part the model did not check is returned as
+ * a warning, and the other parts still count.
+ */
+export async function detectModelSecrets(
+  targets: ScanTarget[],
+  options: ModelPassOptions,
+): Promise<ModelPassResult> {
+  const targetByLocation = new Map<string, ScanTarget>(targets.map((t) => [t.location, t]));
+  const proposals = new Map<string, SecretProposal>();
+  const warnings = new Set<string>();
+  const requests = requestsFor(targets);
+  let unchecked = 0;
+  for (const slices of requests) {
+    const answer = await askModel(slices, options);
+    if ('warning' in answer) {
+      warnings.add(answer.warning);
+      unchecked += 1;
+      continue;
+    }
+    for (const entry of answer.entries) {
+      const proposal = validateModelEntry(entry, targetByLocation);
+      if (proposal && !proposals.has(proposal.id)) proposals.set(proposal.id, proposal);
+    }
   }
-  return { proposals, warnings };
+  if (unchecked > 0 && requests.length > 1) {
+    warnings.add(`The model did not check ${unchecked} of ${requests.length} parts of this package.`);
+  }
+  return { proposals: [...proposals.values()], warnings: [...warnings] };
 }
