@@ -1,6 +1,6 @@
 'use client';
 
-import { Alert } from '@mui/material';
+import { Alert, Box } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
@@ -37,7 +37,7 @@ export default function StorageNotice() {
 
   const problems = [...new Set(waiting.map(save => save.problem))];
   return (
-    <>
+    <Box role="status" sx={{ position: 'relative', zIndex: 1, bgcolor: 'background.paper' }}>
       {problems.map(problem => (
         <Alert key={problem} severity="warning" sx={{ borderRadius: 0 }}>
           {t(`storage.notSaved.${problem}`)}{' '}
@@ -47,6 +47,6 @@ export default function StorageNotice() {
         </Alert>
       ))}
       {status?.traceNotWritten && <Alert severity="warning" sx={{ borderRadius: 0 }}>{t('storage.traceNotWritten')}</Alert>}
-    </>
+    </Box>
   );
 }
