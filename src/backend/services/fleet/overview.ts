@@ -40,7 +40,7 @@ const TOOL_COUNT_TIMEOUT_MS = 3_000;
 const MAX_CHATS = 200;
 const MAX_MEETINGS = 200;
 const ACTIVE_CHAT = new Set(['running', 'awaiting_tool_approval', 'paused_debug']);
-const ASLEEP: ReadonlySet<FleetMachineState> = new Set(['sleeping', 'stopping', 'deleting', 'creating', 'failed', 'offline']);
+export const ASLEEP: ReadonlySet<FleetMachineState> = new Set(['sleeping', 'stopping', 'deleting', 'creating', 'failed', 'offline']);
 
 interface CachedDescription {
   at: number;

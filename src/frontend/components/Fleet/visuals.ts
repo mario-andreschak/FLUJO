@@ -77,7 +77,7 @@ export function memberTone(state: FleetSwarmMemberState): StateTone {
 export function pulseColor(event: FleetEvent): string {
   if (event.problem || event.kind === 'problem') return '#fb7185';
   if (event.kind === 'swarm') return '#c4b5fd';
-  if (event.kind === 'copy' || event.kind === 'change') return '#fde68a';
+  if (event.kind === 'copy' || event.kind === 'in-step' || event.kind === 'change') return '#fde68a';
   if (event.kind === 'machine.reachable') return '#4ade80';
   return '#67e8f9';
 }

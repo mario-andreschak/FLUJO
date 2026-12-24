@@ -52,6 +52,7 @@ describe('fleet scopes', () => {
   /** Every path Fleet itself sends through a link (`fleetFetch` / `fleetJson` callers), with the scope fleet.md names. */
   it.each([
     ['POST', '/api/fleet/receive', 'manage'],
+    ['POST', '/api/fleet/receive/in-step', 'manage'],
     ['POST', '/api/fleet/logins/codex', 'logins'],
     ['GET', '/api/fleet/offers', 'read'],
     ['POST', '/api/fleet/swarms/acme-fleet/action', 'operate'],

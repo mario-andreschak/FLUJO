@@ -16,9 +16,15 @@ import { IDS, fleetFixture } from '../../../fixtures/fleet/fleetFixture';
 const t: Translator = (key, values) => translate('en', key, values);
 const realFetch = global.fetch;
 
-beforeEach(() => {
-  global.fetch = jest.fn(async () => ({ ok: true, status: 200, text: async () => '{}', json: async () => ({}) }) as Response) as typeof fetch;
-});
+function machineAnswers(resources: object) {
+  const nothingInStep = { kinds: [], withKeys: false, working: false, waiting: 0, away: false, leftAlone: [], failed: [] };
+  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+    const body = String(input).endsWith('/in-step') ? nothingInStep : resources;
+    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body } as Response;
+  }) as typeof fetch;
+}
+
+beforeEach(() => machineAnswers({}));
 
 afterEach(() => {
   global.fetch = realFetch;
@@ -66,7 +72,7 @@ it('says quietly that part of what it shows is still being read', async () => {
 it('lists the meetings and chats of a machine it may not open, and says how to allow opening them', async () => {
   const { resources } = fleetFixture();
   resources.older = { chats: 1_800, meetings: 0 };
-  global.fetch = jest.fn(async () => ({ ok: true, status: 200, text: async () => JSON.stringify(resources) }) as Response) as typeof fetch;
+  machineAnswers(resources);
   const { controls } = fleetFixture().overview.machines[0];
   showDockerMachine(jest.fn(), { controls: { ...controls, open: { available: false, reason: 'no-impersonate', why: 'Not allowed.' } } });
   fireEvent.click(await screen.findByRole('tab', { name: 'Meetings (1)' }));
