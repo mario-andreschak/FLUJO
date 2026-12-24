@@ -1,16 +1,17 @@
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
-import { listPersonaActivities } from '@/backend/services/enduringAgents';
+import { listPersonaActivities } from '@/backend/services/enduringAgents/store';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
 import { quickChatFlowId } from '@/utils/shared/quickChat';
 import { loadCollectionItem } from '@/utils/storage/backend';
-import { FlowExecutor } from './FlowExecutor';
 import { markConversationDeleted, unmarkConversationDeleted } from './cancellation';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { openConversationIndex } from './conversationIndex';
 import { helpersBelow } from './conversationList';
 import { CONVERSATION_LOG_READ_CONCURRENCY } from './conversationLogReadAdmission';
+import { getConversationStates } from './conversationStateRegistry';
 import { moveConversationToTrash } from './conversationTrash';
+import { clearFlowCache } from './flowEngineRegistry';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { stopConversationRun } from './stopConversationRun';
 import type { SharedState } from './types';
@@ -62,7 +63,7 @@ async function personaConversationDeleteConflict(state: SharedState, conversatio
 
 /** Stops the work in a chat and keeps it from saving the chat again. */
 async function stopForDeletion(id: string): Promise<void> {
-  const live = FlowExecutor.conversationStates.get(id);
+  const live = getConversationStates().get(id);
   if (live && UNDER_WAY.has(live.status) && !live.executionAuthority?.signal?.aborted) {
     await stopConversationRun(id, live, `delete-${id}`)
       .catch(error => log.warn(`Could not note that chat ${id} was stopped before it is deleted.`, error));
@@ -84,7 +85,7 @@ export async function deleteConversations(
   const asked = new Set(ids);
   const chats = await openConversationIndex();
   const ofPersona = (id: string, summary: ConversationSummary | undefined) => Boolean(summary?.personaOwned)
-    || isPersonaOwnedConversationState(FlowExecutor.conversationStates.get(id));
+    || isPersonaOwnedConversationState(getConversationStates().get(id));
   const helpers = reach === 'helpers-too' ? helpersBelow(chats, asked).filter(id => !ofPersona(id, chats.get(id))) : [];
   const family = [...asked, ...helpers];
   await Promise.all(family.filter(id => !ofPersona(id, chats.get(id))).map(stopForDeletion));
@@ -93,7 +94,7 @@ export async function deleteConversations(
   const remove = async (id: string) => {
     try {
       await withConversationExecutionLock(id, async () => {
-        const live = FlowExecutor.conversationStates.get(id);
+        const live = getConversationStates().get(id);
         const summary = chats.get(id);
         if (ofPersona(id, summary) || !summary) {
           const state = live ?? await loadCollectionItem<SharedState | undefined>('conversations', id, undefined);
@@ -108,10 +109,10 @@ export async function deleteConversations(
             await stopForDeletion(id);
           }
         }
-        FlowExecutor.conversationStates.delete(id);
+        getConversationStates().delete(id);
         await moveConversationToTrash(id, deletedAt);
         await forgetWaitingResponsesOf(id);
-        FlowExecutor.clearFlowCache(quickChatFlowId(id));
+        clearFlowCache(quickChatFlowId(id));
         result.deleted.add(id);
       });
     } catch (error) {

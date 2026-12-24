@@ -1,4 +1,4 @@
-import { FlowExecutor } from './FlowExecutor';
+import { getConversationStates } from './conversationStateRegistry';
 import { withConversationSnapshot, assertSafeCollectionId } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { SharedState } from './types';
@@ -49,7 +49,7 @@ export async function loadConversationStateReadOnly(
     return undefined;
   }
 
-  const live = FlowExecutor.conversationStates.get(conversationId);
+  const live = getConversationStates().get(conversationId);
   if (live) {
     assertGuardEligibility?.(live);
     await assertExecutionStateAccess(live, conversationId);
@@ -105,11 +105,11 @@ export async function loadConversationState(
     log.warn('Rejected unsafe conversationId on load', { conversationId });
     return undefined;
   }
-  if (FlowExecutor.conversationStates.has(conversationId)) {
-    await assertExecutionStateAccess(FlowExecutor.conversationStates.get(conversationId), conversationId);
+  if (getConversationStates().has(conversationId)) {
+    await assertExecutionStateAccess(getConversationStates().get(conversationId), conversationId);
     log.debug('Loaded state from memory', { conversationId });
     noteRead(conversationId, true);
-    return FlowExecutor.conversationStates.get(conversationId);
+    return getConversationStates().get(conversationId);
   }
   noteRead(conversationId, false);
   try {
@@ -142,7 +142,7 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
         // The Persona dispatcher installs authority before runFlow performs these
         // recovery steps.
         if (!mayRepairSavedState(state)) {
-          FlowExecutor.conversationStates.set(conversationId, state);
+          getConversationStates().set(conversationId, state);
           noteWrite(conversationId, state);
           return state;
         }
@@ -178,7 +178,7 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
         } catch (repairError) {
           log.warn('Failed to repair dangling tool calls on load; continuing', { conversationId, repairError });
         }
-        FlowExecutor.conversationStates.set(conversationId, state);
+        getConversationStates().set(conversationId, state);
         noteWrite(conversationId, state);
         return state;
       }
