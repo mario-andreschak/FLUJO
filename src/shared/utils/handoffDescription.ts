@@ -141,9 +141,9 @@ function renderLines(summary: HandoffNodeSummary, depth: number, lines: string[]
 }
 
 /**
- * Render a handoff tool description from a target-node summary. Returns a
- * bounded string (<= {@link MAX_HANDOFF_DESCRIPTION_CHARS}). A user-authored
- * description wins verbatim (still bounded).
+ * Render a handoff tool description from a target-node summary. What FLUJO
+ * writes itself is a summary of at most {@link MAX_HANDOFF_DESCRIPTION_CHARS};
+ * a user-authored description wins verbatim and whole.
  */
 /** A hand-off passes control on; calling or starting a sub-agent does not, so its header says only what it is. */
 export type HandoffToolUse = 'handoff' | 'call' | 'start';
@@ -154,7 +154,7 @@ export function handoffDescriptionHeader(label: string, type: string, use: Hando
 
 export function formatHandoffDescription(summary: HandoffNodeSummary, use: HandoffToolUse = 'handoff'): string {
   if (summary.userDescription && summary.userDescription.trim()) {
-    return truncate(summary.userDescription, MAX_HANDOFF_DESCRIPTION_CHARS);
+    return summary.userDescription.trim();
   }
 
   const header = handoffDescriptionHeader(summary.label, summary.type, use);
@@ -175,7 +175,7 @@ export function formatHandoffDescription(summary: HandoffNodeSummary, use: Hando
  * Render an MCP-tool description for a whole Flow exposed by the built-in FLUJO
  * MCP server (issue #38, Item D). Reuses the exact same per-node renderer as the
  * handoff descriptions, so a flow tool advertises the same structured summary of
- * what it does. A user-authored flow description always wins verbatim (bounded).
+ * what it does. A user-authored flow description always wins verbatim and whole.
  *
  * `children` are summaries of the flow's Process/Subflow nodes (assembled by the
  * backend with live services, mirroring the handoff synthesizer).
@@ -186,7 +186,7 @@ export function formatFlowToolDescription(
   userDescription?: string,
 ): string {
   if (userDescription && userDescription.trim()) {
-    return truncate(userDescription, MAX_HANDOFF_DESCRIPTION_CHARS);
+    return userDescription.trim();
   }
 
   const header = `Runs the FLUJO flow "${flowName}".`;

@@ -136,7 +136,7 @@ async function assertDirectories(binding: Binding): Promise<void> {
 async function readLedger(binding: Binding): Promise<Ledger> {
   const file = ledgerFile(binding);
   let bytes;
-  try { bytes = await readNativeHeldFile(file, 256 * 1024, { privateOwner: true }); }
+  try { bytes = await readNativeHeldFile(file, { privateOwner: true }); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { ...ledgerHeader(binding), reservations: [] };
     throw error;
@@ -144,7 +144,7 @@ async function readLedger(binding: Binding): Promise<Ledger> {
     await assertDirectories(binding);
     const value = JSON.parse(bytes.toString('utf8')) as Ledger;
     if (Object.entries(ledgerHeader(binding)).some(([key, expected]) => propertyOf(value, key) !== expected)
-      || !Array.isArray(value.reservations) || value.reservations.length > 256
+      || !Array.isArray(value.reservations)
       || value.reservations.some(item => !item.invocationId || !item.acceptanceDigest
         || !['accepted', 'registered', 'exited', 'released'].includes(item.state))) return held();
     return value;
@@ -211,7 +211,6 @@ async function mutate<T>(binding: Binding, task: (ledger: Ledger) => Promise<T>,
     const ledger = await readLedger(binding);
     const result = await task(ledger);
     const bytes = Buffer.from(JSON.stringify(ledger));
-    if (bytes.length > 256 * 1024) return held();
     await lock.assertOwned();
     const temporary = `${ledgerFile(binding)}.${randomUUID()}.tmp`;
     const handle = await fs.open(temporary, 'wx', 0o600);
@@ -391,7 +390,6 @@ export async function createWorkerNativeOriginalHost(input: Omit<NativeOriginalH
     || (state.personaAttribution && !executionExtensionSharesPersonaAuthority(input.context,state.executionAuthority))
     || ![0,1].includes(state.runDepth??0)) return held();
   const flow = structuredClone(state.flowSnapshot);
-  if (Buffer.byteLength(JSON.stringify(flow)) > 1024 * 1024) return held();
   const node = flow.nodes.find(item => item.id === input.nodeId && item.data.type === 'process');
   if (!node || node.data.properties?.boundModel !== input.modelId) return held();
   const expected = { conversationId: input.conversationId, runId: input.runId, workspace: getCurrentWorkspace(),
@@ -596,7 +594,7 @@ async function createBoundNativeOriginalHost(input: NativeOriginalHostInput): Pr
         await mutate(binding, async ledger => {
           const acceptanceDigest = nativeDigest([binding.dispatchId, binding.round, binding.planDigest,
             owner.conversationId, owner.runId, owner.nodeId, owner.modelId, owner.inputDigest, owner.attemptOrdinal]);
-          if (ledger.reservations.length >= 256 || ledger.reservations.some(item => item.state !== 'released'
+          if (ledger.reservations.some(item => item.state !== 'released'
             || item.invocationId === descriptor.receipt.invocationId || item.acceptanceDigest === acceptanceDigest)) return held();
           ledger.reservations.push({ invocationId: descriptor.receipt.invocationId,
             descriptorDigest: nativeDigest(descriptor), owner: structuredClone(owner), lineageDigest: descriptor.lineage.digest,

@@ -4,7 +4,7 @@ import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { createJsonEventStreamResponse } from '@/backend/utils/jsonEventStream';
 import { generateFlowVisually } from '@/backend/services/flow/visualGeneration';
 import {
-  MAX_VISUAL_GENERATION_DEPTH,
+  DEFAULT_VISUAL_GENERATION_DEPTH,
   type StartVisualGenerationInput,
   type VisualGenerationEvent,
 } from '@/shared/types/flow/visualGeneration';
@@ -27,8 +27,8 @@ async function POST_handler(request: NextRequest) {
     description: body.description,
     modelId: body.modelId,
     maxDepth: typeof body.maxDepth === 'number'
-      ? Math.max(1, Math.min(MAX_VISUAL_GENERATION_DEPTH, Math.floor(body.maxDepth)))
-      : MAX_VISUAL_GENERATION_DEPTH,
+      ? Math.max(1, Math.floor(body.maxDepth))
+      : DEFAULT_VISUAL_GENERATION_DEPTH,
     allowInstall: body.allowInstall === true,
   };
   return createJsonEventStreamResponse<VisualGenerationEvent>(

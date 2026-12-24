@@ -10,8 +10,6 @@ import { getExposureMode } from '@/utils/http/exposureMode';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { collectOperationsSnapshot, getObservationProcessId } from '@/backend/services/operations/snapshot';
 import { getFlowRunAdmissionDiagnostics } from '@/backend/execution/flow/runAdmission';
-import { getSubflowPreparationDiagnostics } from '@/backend/execution/flow/subflowPreparationBudget';
-import { getSubflowOutputDiagnostics } from '@/backend/execution/flow/subflowOutputBudget';
 import { getAllocationReservationSnapshot } from '@/backend/execution/flow/allocationReservations';
 import { getConversationPublicationDiagnostics } from '@/backend/execution/flow/conversationPublication';
 import { getChatIngressDiagnostics } from '@/utils/http/chatIngress';
@@ -69,7 +67,6 @@ const GET_handler = async (request: Request, admission: Admission) => {
     const unavailable = assertWorkerRequestReady(request, workspace);
     if (unavailable) return unavailable;
     return Response.json({ ...snapshot, flowRunAdmission: getFlowRunAdmissionDiagnostics(),
-      subflowPreparation: getSubflowPreparationDiagnostics(), subflowOutput: getSubflowOutputDiagnostics(),
       conversationSequences: getConversationSequenceDiagnostics(), allocationReservations: getAllocationReservationSnapshot(),
       conversationPublication: getConversationPublicationDiagnostics(), chatIngress: getChatIngressDiagnostics(),
       chatRateLimit: getChatRateDiagnostics() }, {

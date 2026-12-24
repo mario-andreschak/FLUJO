@@ -121,11 +121,9 @@ describe('SubflowNode spawn-with-brief — caller tasks (issue #156)', () => {
     const prep = await node.prep(shared, params);
 
     expect(prep.lanes).toHaveLength(2);
+    expect(prep.messages![0].content).toBe('explore the code');
     for (const [i, expected] of ['brief A', 'brief B'].entries()) {
-      const msgs = (prep.lanes![i].input as { messages: FlujoChatMessage[] }).messages;
-      expect(msgs[0].content).toBe('explore the code');
-      expect(msgs[msgs.length - 1].role).toBe('user');
-      expect(msgs[msgs.length - 1].content).toBe(expected);
+      expect(prep.lanes![i].task).toMatchObject({ role: 'user', content: expected });
     }
   });
 

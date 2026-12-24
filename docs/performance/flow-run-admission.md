@@ -7,9 +7,11 @@ worker pool limited aggregate submissions across conversations or workspaces.
 
 Admission now occurs synchronously before the first asynchronous setup operation.
 It reserves capacity while setup, lock waiting, execution and final persistence
-remain pending. Nested child calls acquire their own capacity and refuse
-immediately when full; parents do not hold a semaphore while waiting for another
-permit. A private authority-delegation hop shares its existing reservation.
+remain pending. A helper's run waits for a place of its own; when none becomes
+free within 30 seconds it shares the place of its parent, so parents that hold
+every place can never block their own helpers. A place is shared with one helper
+at a time; the parent's other helpers stay in the line, within the limits of runs
+and memory. A private authority-delegation hop shares its existing reservation.
 
 ## Operational limits
 
@@ -21,19 +23,18 @@ fixed. Only tests can change them (the environment variables below).
 
 | Suffix | Default | Resource |
 | --- | ---: | --- |
-| `MAX_PROCESS_RUNS` | 4 per GB of memory, from 64 to 1,024 (Settings) | Admitted setup, waiting and executing calls, all workspaces |
-| `MAX_WORKSPACE_RUNS` | half of the above, from 32 to 512 (Settings) | The same calls in one workspace |
+| `MAX_PROCESS_RUNS` | 4 per GB of memory, at least 64 (Settings) | Admitted setup, waiting and executing calls, all workspaces |
+| `MAX_WORKSPACE_RUNS` | half of the above, at least 32 (Settings) | The same calls in one workspace |
 | `MAX_CONVERSATION_RUNS` | 4 | The same calls for one workspace/conversation |
 | `MAX_PROCESS_BYTES` | 512 MiB | Combined conservative input reservations |
 | `MAX_WORKSPACE_BYTES` | 256 MiB | Reservations in one workspace |
-| `MAX_INPUT_BYTES` | 64 MiB | One estimated input before expansion |
 | `MAX_RSS_BYTES` | 75% of usable memory (RAM or a lower container limit), at least 2 GiB | Observed process RSS plus outstanding reservations; shared by publication and chat input |
 
 Each reservation is at least 1 MiB and four times the estimated input. The
 bounded data walk charges UTF-16 strings, keys, ordinary objects, array slots and
 complete backing buffers, including inline media. It invokes no getters,
-serialization hooks or proxy traps. Unknown data graphs, excessive depth or
-cardinality refuse admission. Runtime capabilities are excluded from the walk.
+serialization hooks or proxy traps. No size, length or depth of the input refuses
+a run: a run larger than the whole room starts as soon as it is alone. Runtime capabilities are excluded from the walk.
 File-backed media is a reference here; archive hydration retains its separate
 descriptor and allocation limits.
 
@@ -44,31 +45,23 @@ Reservations deliberately overlap materialized input and can conservatively
 refuse work before physical memory is exhausted. They do not reserve OS memory.
 
 `FLOW_RUN_BUSY` returns HTTP 429; `FLOW_RUN_MEMORY` returns HTTP 503. Both give a
-five-second `Retry-After` hint. `FLOW_RUN_INPUT_TOO_LARGE` returns HTTP 413 and
-requires smaller input, without a retry hint.
+five-second `Retry-After` hint. `FLOW_RUN_INPUT_INVALID` returns HTTP 400 for an
+input that is not plain data (class instances, getters, proxies).
 Initial refusal performs no execution, conversation mutation, provider
 dispatch or cancellation registration. The `/v1/chat/completions` endpoint does
 not refuse at once: when runs, memory or completion streams are momentarily
 full, the request waits in arrival order (`acquireFlowRunAdmissionWhenAvailable`,
 `ExecutionStreamAdmission.reserveWhenAvailable`) and starts as soon as an
 earlier run finishes. Only after the fixed 60-second wait (only tests can change it) does it get the 429/503 below; a caller that disconnects stops
-waiting (#757). A second check after
-registration and lock waiting catches changed input or process pressure before
-conversation mutation; late refusal also releases its registration. It does not
-cancel another run. Callers must not mutate admitted input while it is pending;
-the later check cannot undo an allocation the caller already made.
+waiting (#757). A second look after registration and lock waiting counts what
+the input has become. A run that has its place keeps it.
 
 ## Streaming and ownership
 
 Flow completion streams reserve run admission before launching background work
 or returning HTTP 200. An opaque, workspace/conversation-bound runtime permit
 can authorize exactly one claim. The actual input is measured again before
-execution, so a small preflight cannot authorize a larger input. Children need
-their own permits. Setup, rejection and completion release reservations once.
-
-A late pressure refusal after the response starts terminates only that request
-with an OpenAI-shaped error frame and `[DONE]`. It never marks the existing
-conversation failed or publishes a conversation-wide `run:done` event.
+execution, so later runs see its real size. Setup, rejection and completion release reservations once.
 
 Paused, approval-owned and recovery-owned states remain in their existing cache.
 Returning from a paused call releases submission capacity, not that state or its
@@ -81,7 +74,7 @@ It includes no conversation IDs, workspace names, prompts or credentials. These
 are diagnostic samples rather than an atomic view or an execution receipt.
 
 Existing accepted calls keep their execution and persistence behavior. Clients
-must handle the added 413/429/503 responses; a retry hint does not authorize
+must handle the added 400/429/503 responses; a retry hint does not authorize
 replaying earlier provider or tool effects. No stored-state migration is needed.
 Rolling back this code restores the prior unbounded submission behavior and
 removes the additive operations metrics; it does not modify persisted history.

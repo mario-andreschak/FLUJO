@@ -295,7 +295,7 @@ beforeEach(async () => {
       await beforePrompt?.();
       observedPrompt = (await prompt[Symbol.asyncIterator]().next()).value;
       phase('prompt received');
-      expect((await ledger()).reservations[0].state).toBe('registered');
+      expect((await ledger()).reservations.at(-1).state).toBe('registered');
       expect(child.exitCode).toBeNull();
       promptCount++;
       await afterPrompt?.();
@@ -1522,19 +1522,17 @@ describe('Original host with real Persona lease and actual child / offline SDK e
     });
   }, NATIVE_CASE_CEILING_MS);
 
-  it('bounds persisted reservation history and holds an oversized ledger before another child launch', async () => {
-    await withClaim(async input => {
+  it('goes on after any number of earlier turns of the same goal', async () => {
+    await withClaim(async (input, goalId) => {
+      const personaId = input.personaAttribution!.personaId;
+      const folder = path.join(getWorkspaceDataDir(), 'db', 'native-session-origins', 'host-ledger');
+      const reservations = Array.from({ length: 2_000 }, (_, index) => ({ invocationId: `history-${index}`, acceptanceDigest: `history-${index}`, state: 'released' }));
+      await fs.mkdir(folder, { recursive: true, mode: 0o700 });
+      await fs.writeFile(path.join(folder, `${nativeDigest([personaId, goalId])}.json`), JSON.stringify({ version: 1, goalId, personaId, reservations }), { mode: 0o600 });
       const { invoke, state } = await prepare(input);
       try {
         expect((await invoke()).success).toBe(true);
-        const folder = path.join(getWorkspaceDataDir(), 'db', 'native-session-origins', 'host-ledger');
-        const target = path.join(folder, (await fs.readdir(folder)).find(file => file.endsWith('.json'))!);
-        const oversized = await ledger();
-        oversized.reservations = Array.from({ length: 257 }, (_, index) => ({ ...oversized.reservations[0], invocationId: `history-${index}` }));
-        await fs.writeFile(target, JSON.stringify(oversized));
-        const fresh = await prepare(input);
-        expect((await fresh.invoke()).success).toBe(false);
-        expect(queryMock).toHaveBeenCalledTimes(1);
+        expect((await ledger()).reservations).toHaveLength(2_001);
       } finally { FlowExecutor.conversationStates.delete(state.conversationId!); }
     });
   }, NATIVE_CASE_CEILING_MS);

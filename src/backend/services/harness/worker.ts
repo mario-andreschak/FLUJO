@@ -60,11 +60,6 @@ export async function observeHarnessConversation(state: SharedState, admission: 
     const id = harnessDigest({ profile: profile.id, task: normalizeHarnessTask(turn.input) });
     const queued = await withQueue(profile.id, async queue => {
       if (await loadCollectionItem(observations(profile.id), id, null) || !await getHarnessProfile(profile.id)) return false;
-      if (queue.pending.length >= 128) {
-        const oldest = queue.pending.shift()!;
-        await deleteCollectionItem(observations(profile.id), oldest);
-        log.info('More tasks wait than automatic improvement gets to; the newest one takes the place of the oldest', { profileId: profile.id });
-      }
       const observation: HarnessObservation = { id, profileId: profile.id, sourceRunId, createdAt: Date.now(), ...turn, source: admission.source };
       await saveCollectionItem(observations(profile.id), id, observation);
       queue.pending.push(id);
@@ -80,6 +75,7 @@ export async function observeHarnessConversation(state: SharedState, admission: 
 
 /**
  * One round for one step: a test with the newest requests, and its better version put to use when it has one.
+ * Older requests wait for a round of their own.
  * Returns false when the round is still open and has to be looked at again later.
  */
 export async function drainHarnessProfile(profile: HarnessProfile): Promise<boolean> {
@@ -91,7 +87,7 @@ export async function drainHarnessProfile(profile: HarnessProfile): Promise<bool
   const job = await withQueue(profile.id, async queue => {
     if ((queue.nextRunAt ?? 0) > Date.now()) return undefined;
     if (!queue.job && queue.pending.length >= ROUND) {
-      queue.job = { id: randomUUID(), observations: queue.pending.splice(0, ROUND) };
+      queue.job = { id: randomUUID(), observations: queue.pending.splice(-ROUND) };
       await saveQueue(profile.id, queue);
     }
     return queue.job;

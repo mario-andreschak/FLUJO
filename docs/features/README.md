@@ -164,7 +164,7 @@ A Subflow node references exactly one child flow. One visit is always represente
 job queue: an ordinary traversal creates one job, while repeated model handoff calls
 create multiple jobs for that same child.
 
-`Maximum simultaneous children` controls active workers, not accepted work. A value of
+`Helpers at once` controls active workers, not accepted work. A value of
 `1` runs jobs sequentially; a higher value runs up to that many in parallel. Additional
 jobs wait in the queue, available worker slots are kept full, and all results are folded
 in request order after the queue drains.

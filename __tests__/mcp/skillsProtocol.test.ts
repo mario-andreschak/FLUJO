@@ -74,7 +74,7 @@ describe('MCP Skills protocol validation', () => {
       digest,
       size: 0,
     }));
-    expect(() => validateMcpSkillEntry({ ...entry(), resources })).toThrow(/1-512/);
+    expect(() => validateMcpSkillEntry({ ...entry(), resources })).toThrow(/lists 513 files.*1 to 512 files/);
     expect(() =>
       validateMcpListSkillsResult({ resultType: 'partial', skills: [] }),
     ).toThrow(/complete/);
