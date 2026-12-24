@@ -3,8 +3,8 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { IDS } from '../../../fixtures/fleet/fleetFixture';
 import { FakeEventSource, details, openedAt, row, showPage, startsWith, t } from '../../../fixtures/fleet/fleetPage';
 
-async function showMap(at = '?view=map') {
-  showPage({ at });
+async function showMap(options: Parameters<typeof showPage>[0] = {}) {
+  showPage({ at: '?view=map', ...options });
   const map = await screen.findByRole('region', { name: t('fleet.map.label') });
   return { map, place: (name: string) => within(map).getByRole('link', { name: startsWith(name), hidden: true }) };
 }
@@ -25,6 +25,20 @@ it('shows every machine and team as a link that says how it is', async () => {
   expect(within(map).getAllByRole('link', { hidden: true })).toHaveLength(8 + 3);
   expect(place('RunPod GPU')).toHaveAccessibleName(expect.stringContaining('the RunPod balance is too low'));
   expect(place('Docs translation')).toHaveAccessibleName(expect.stringContaining(t('fleet.swarm.state.paused')));
+});
+
+it('leaves out a team that is over, unless a link leads to it', async () => {
+  const prepare = ({ overview }: { overview: { swarms: { title: string; status: string }[] } }) => {
+    overview.swarms.find(({ title }) => title === 'Docs translation')!.status = 'finished';
+  };
+  const { map } = await showMap({ prepare });
+  expect(within(map).queryByRole('link', { name: startsWith('Docs translation'), hidden: true })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.list') }));
+  fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'Docs translation' } });
+  fireEvent.click(await row('Docs translation'));
+  await details('Docs translation');
+  fireEvent.click(screen.getByRole('tab', { name: t('machines.page.tab.map') }));
+  expect(within(await screen.findByRole('region', { name: t('fleet.map.label'), hidden: true })).getByRole('link', { name: startsWith('Docs translation'), hidden: true })).toHaveAttribute('aria-current', 'true');
 });
 
 it('opens what is clicked beside the map', async () => {

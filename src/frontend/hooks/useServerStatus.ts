@@ -84,8 +84,7 @@ export function useServerStatus() {
   const loadServers = useCallback(async () => {
     log.debug('Loading servers');
     setIsLoading(true);
-    setLoadError(null);
-    
+
     try {
       // Step 1: Load server configurations
       const configs = await mcpService.loadServerConfigs();
@@ -94,7 +93,7 @@ export function useServerStatus() {
         log.warn('Failed to load server configurations:', configs?.error);
         setLoadError(configs?.error || 'Failed to load server configurations');
         setIsLoading(false);
-        return;
+        return false;
       }
 
       // Step 2: Show them; how each one is doing follows in one answer for all.
@@ -106,11 +105,13 @@ export function useServerStatus() {
         });
       });
       setIsLoading(false);
-      await look();
+      setLoadError(null);
+      return await look();
     } catch (error) {
       log.warn('Failed to load servers:', error);
       setLoadError('Failed to load servers');
       setIsLoading(false);
+      return false;
     }
   }, [look]);
 

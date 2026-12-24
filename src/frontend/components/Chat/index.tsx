@@ -1021,7 +1021,7 @@ const Chat: React.FC = () => {
   // Silent sidebar refreshes share one request. If an event arrives while that
   // request is in flight, coalesce all such events into one trailing refresh
   // rather than overlapping list scans or losing the latest state.
-  const silentListRefreshInFlightRef = useRef<Promise<void> | null>(null);
+  const silentListRefreshInFlightRef = useRef<Promise<unknown> | null>(null);
   const silentListRefreshQueuedRef = useRef(false);
   // Conversations whose DELETE is in flight: a list refresh racing the delete
   // must not re-add them to the sidebar.
@@ -1123,6 +1123,7 @@ const Chat: React.FC = () => {
           });
           serverItems.push(...page.items);
         }
+        setHistoryError(null);
         fetchedList = [...new Map([...pinnedItems, ...serverItems].map(item => [item.id, item])).values()]
           // Never re-add a conversation whose DELETE is still in flight.
           .filter(c => !pendingDeleteIdsRef.current.has(c.id))
@@ -1212,10 +1213,12 @@ const Chat: React.FC = () => {
     }
 
     const drainRefreshes = async () => {
+      let answer: unknown;
       do {
         silentListRefreshQueuedRef.current = false;
-        await run();
+        answer = await run();
       } while (silentListRefreshQueuedRef.current);
+      return answer;
     };
     const trackedRequest = drainRefreshes().finally(() => {
       if (silentListRefreshInFlightRef.current === trackedRequest) {

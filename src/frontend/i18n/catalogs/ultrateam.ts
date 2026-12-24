@@ -199,7 +199,6 @@ export const ultrateamMessageRows = {
     "仅供查看：这里没有这些团队的控制令牌。",
   ],
   "ultrateam.fleet.connection": ["FACTORY connection", "Conexión con FACTORY", "FACTORY-Verbindung", "Connexion à FACTORY", "Collegamento a FACTORY", "Conexão com o FACTORY", "FACTORY 连接"],
-  "ultrateam.fleet.connect": ["Connect FACTORY teams", "Conectar equipos de IA de FACTORY", "FACTORY-Teams verbinden", "Connecter des équipes FACTORY", "Collega i team FACTORY", "Conectar equipes do FACTORY", "连接 FACTORY 团队"],
   "ultrateam.fleet.connection.url": ["Address of the FACTORY server", "Dirección del servidor de FACTORY", "Adresse des FACTORY-Servers", "Adresse du serveur FACTORY", "Indirizzo del server FACTORY", "Endereço do servidor do FACTORY", "FACTORY 服务器地址"],
   "ultrateam.fleet.connection.viewer": ["Viewer token", "Token de lectura", "Lese-Token", "Jeton de lecture", "Token di lettura", "Token de leitura", "查看令牌"],
   "ultrateam.fleet.connection.control": [

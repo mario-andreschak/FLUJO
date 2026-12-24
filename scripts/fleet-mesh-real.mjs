@@ -4,8 +4,8 @@
 // invites, giving each a name. Then, without anyone doing anything more: B lists C and C lists B, marked as
 // introduced by A, with only the introduced rights; B asks C's stand-in AI through the fleet ask route; B and C call
 // themselves by the names given on A, and a rename on A reaches C and B; A's activity has no failed calls; and
-// unlinking C on A removes C from B. Before the unlink it photographs, in a real browser, C's panel on B's Fleet page
-// ("Introduced by"; the list of machines must fit its column) and the switch "Introduce my machines to each other"
+// unlinking C on A removes C from B. Before the unlink it photographs, in a real browser, C on B's page Machines
+// ("Introduced by") and the switch "Introduce my machines to each other"
 // on A (skip with --no-shots). Prints one line per check and exits 1 when any check fails. All three instances and the stand-in are stopped and their temporary
 // folders removed at the end, whatever happened.
 //
@@ -155,7 +155,7 @@ async function steps(a, b, c, ids, stub) {
   check('B keeps A', Boolean(machineIn(bAfter, ids.a)));
 }
 
-/** What a person sees: C's panel on B's Fleet page, and the switch on A's own panel. */
+/** What a person sees: C on B's page Machines, and the switch in A's own details. */
 async function photographs(a, b) {
   const { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } = await import('./flujo-drive.mjs');
   const log = (line) => console.log(`  ${line}`);
@@ -167,40 +167,29 @@ async function photographs(a, b) {
       await closeSharingNoticeWhenShown(page);
       await gotoWithRetry(page, `${instance.baseUrl}/fleet`, log);
       await settle(page, log);
-      await page.getByTestId('fleet-page').waitFor({ timeout: WAIT });
+      await page.getByRole('heading', { name: 'Machines', level: 1 }).waitFor({ timeout: WAIT });
       return page;
     };
     const onB = await open(b);
-    const row = onB.getByTestId('fleet-tree').getByRole('button', { name: NAMES.renamed, exact: true });
-    await row.waitFor({ timeout: WAIT });
-    await onB.getByTestId('fleet-tree').getByText(`introduced by ${NAMES.a}`).waitFor({ timeout: WAIT });
-    const overflow = await onB.getByTestId('fleet-tree').evaluate((tree) => {
-      const edge = tree.getBoundingClientRect().right;
-      const column = tree.closest('.MuiPaper-root');
-      const rows = [...tree.querySelectorAll('[role="button"]')].map((button) => ({
-        name: button.getAttribute('aria-label'), past: Math.round(button.getBoundingClientRect().right - edge),
-      }));
-      return { sideways: column ? column.scrollWidth - column.clientWidth : 0, rows: rows.filter((r) => r.past > 0) };
-    });
-    check('B\'s machine list fits its column (state dots visible, no sideways scrolling)', overflow.sideways <= 0 && overflow.rows.length === 0,
-      overflow.rows.map((r) => `${r.name} ${r.past}px too wide`).join(', ') || (overflow.sideways > 0 ? `scrolls ${overflow.sideways}px sideways` : 'fits'));
-    await row.click();
-    const mark = onB.getByTestId('fleet-introduced-by');
+    await onB.getByRole('link', { name: new RegExp(`^${NAMES.renamed}`) }).click({ timeout: WAIT });
+    const details = onB.getByRole('region', { name: NAMES.renamed, exact: true });
+    await details.getByRole('button', { name: 'About this machine' }).click({ timeout: WAIT });
+    const mark = details.getByText('Introduced by', { exact: true }).locator('xpath=following-sibling::*[1]');
     await mark.waitFor({ timeout: WAIT });
-    const marked = (await mark.textContent())?.trim();
-    await onB.screenshot({ path: path.join(proofDir, 'b-fleet-page-c-panel.png') });
-    check('B\'s Fleet page shows C "Introduced by Main PC"', marked === NAMES.a, `"${marked}"`);
+    await mark.scrollIntoViewIfNeeded();
+    const marked = (await mark.textContent())?.trim() ?? '';
+    await onB.screenshot({ path: path.join(proofDir, 'b-machines-c.png') });
+    check('B\'s page Machines says who introduced C', marked.startsWith(NAMES.a), `"${marked}"`);
+    const sideways = await onB.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    check('B\'s page has no sideways scrolling', sideways <= 0, `${sideways}px too wide`);
 
     const onA = await open(a);
-    await onA.getByTestId('fleet-tree').getByRole('button', { name: NAMES.a, exact: true }).click();
     const setting = onA.getByTestId('fleet-introductions');
     await setting.waitFor({ timeout: WAIT });
     await setting.scrollIntoViewIfNeeded();
-    const on = await setting.getByRole('switch', { name: 'Introduce my machines to each other' }).isChecked()
-      .catch(async () => setting.getByRole('checkbox', { name: 'Introduce my machines to each other' }).isChecked());
-    await onA.screenshot({ path: path.join(proofDir, 'a-fleet-page-introductions-switch.png') });
-    await setting.screenshot({ path: path.join(proofDir, 'a-introductions-switch.png') });
-    check('A\'s own panel has "Introduce my machines to each other", on', on === true);
+    const isOn = await setting.getByRole('switch', { name: 'Introduce my machines to each other' }).isChecked();
+    await onA.screenshot({ path: path.join(proofDir, 'a-machines-introductions-switch.png') });
+    check('A\'s own details have "Introduce my machines to each other", on', isOn);
   } finally {
     await browser.close();
   }

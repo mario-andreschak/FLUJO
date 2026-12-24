@@ -3,7 +3,7 @@
 import { useCallback } from 'react';
 import { QuietButton } from '@/frontend/components/ui';
 import { actOnTeam, readChatTeams } from '@/frontend/components/Ultrateam/api';
-import { teamStatusText } from '@/frontend/components/Ultrateam/UltrateamTeamView';
+import { teamStatusText } from '@/frontend/components/Ultrateam/teamText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import { Buttons, Card, LongList, Section, Took, Trouble, Waiting, type MarkState } from '../pieces';

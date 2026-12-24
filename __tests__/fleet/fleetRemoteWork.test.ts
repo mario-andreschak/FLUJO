@@ -4,7 +4,7 @@
  */
 
 jest.mock('@/backend/services/fleet/client', () => ({ fleetJson: jest.fn(), fleetFetch: jest.fn() }));
-jest.mock('@/backend/services/fleet/links', () => ({ getLink: jest.fn() }));
+jest.mock('@/backend/services/fleet/links', () => ({ ...jest.requireActual('@/backend/services/fleet/links'), getLink: jest.fn() }));
 
 import type { FleetOffers } from '@/shared/types/fleet';
 import { fleetFetch, fleetJson } from '@/backend/services/fleet/client';
@@ -153,5 +153,6 @@ describe('teams on another machine', () => {
     expect(recentFleetEvents(2).map(event => [event.kind, event.toMachineId, event.swarmId])).toEqual([
       ['swarm', MACHINE, TEAM], ['swarm', MACHINE, TEAM],
     ]);
+    expect(recentFleetEvents(1)[0].text).toBe('Paused a team on GPU Box.');
   });
 });

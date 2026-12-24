@@ -7,6 +7,7 @@ import { visuallyHidden } from '@mui/utils';
 import { Controls, MiniMap, ReactFlow, ReactFlowProvider, useReactFlow, useViewportStore, type NodeTypes } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { FleetSwarmSummary } from '@/shared/types/fleet';
 import { layoutFleet, type FleetLayout } from '../layout';
 import { machineName, machineState } from '../page/machineWords';
 import { keyOf, openedOf, type Everything } from '../page/machineOrder';
@@ -56,7 +57,10 @@ function MapOfMachines({ thisMachine, machines, teams, openKey, hrefOf, onOpen, 
   const { palette } = useTheme();
   const { setCenter, getZoom } = useReactFlow();
   const [hasMoved, setHasMoved] = useState(false);
-  const layout = useMemo(() => layoutFleet(thisMachine, [...machines], [...teams]), [thisMachine, machines, teams]);
+  const layout = useMemo(() => {
+    const isOnMap = (team: FleetSwarmSummary) => !teamState(team, words).isOver || keyOf(openedOf({ kind: 'team', team }, thisMachine.machineId)) === openKey;
+    return layoutFleet(thisMachine, [...machines], teams.filter(isOnMap));
+  }, [thisMachine, machines, teams, openKey, words]);
   const places = layout.nodes.filter((node) => node.kind !== 'agent').map((place) => ({ place, opened: openedOf(entryOf(place), thisMachine.machineId) }));
   const members = layout.nodes.filter((node) => node.kind === 'agent');
   const openId = places.find(({ opened }) => keyOf(opened) === openKey)?.place.id;
