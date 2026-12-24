@@ -131,7 +131,7 @@ describe('FLUJO model tool diagnostic', () => {
     const args = argsFor(input.messages[0].content as string);
     if (input.localToolExecutors?.[name]) {
       expect(name).toMatch(/^mcp_/);
-      const result = await input.localToolExecutors[name](args);
+      const result = await input.localToolExecutors[name](args, { toolCallId: 'call' });
       return { completion: completion({ content: receiptFrom(JSON.stringify(result)) }) as OpenAI.ChatCompletion };
     }
     expect(name).toBe('verify_tool_round_trip');
@@ -175,7 +175,7 @@ describe('FLUJO model tool diagnostic', () => {
   it('fails when a self-orchestrating adapter swallows an executor error', async () => {
     jest.spyOn(adapters.ClaudeSubscriptionAdapter.prototype, 'createCompletion').mockImplementation(
       async (input): Promise<CompletionResult> => {
-        await input.localToolExecutors![input.tools![0].function.name]({}).catch(() => undefined);
+        await input.localToolExecutors![input.tools![0].function.name]({}, { toolCallId: 'call' }).catch(() => undefined);
         return { completion: completion({ content: 'ok' }) as OpenAI.ChatCompletion };
       },
     );

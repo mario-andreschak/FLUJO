@@ -12,7 +12,9 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conv
 jest.mock('@/backend/execution/flow/runFlow', () => ({ runFlow: jest.fn() }));
 jest.mock('@/backend/services/model', () => ({ modelService: { generateChatCompletion: jest.fn() } }));
 jest.mock('@/backend/services/fleet/internalAuth', () => ({ readFleetPrincipal: jest.fn(async () => null) }));
-jest.mock('@/backend/services/model/clientTools/clientToolTurns', () => ({ cancelClientToolTurn: jest.fn(async () => true) }));
+jest.mock('@/backend/services/model/clientTools/clientToolTurns', () => ({
+  ...jest.requireActual<object>('@/backend/services/model/clientTools/clientToolTurns'), cancelClientToolTurn: jest.fn(async () => true),
+}));
 
 import { NextRequest } from 'next/server';
 import { handleResponsesRequest, PREVIOUS_RESPONSE_GONE } from '@/app/v1/responses/responsesService';

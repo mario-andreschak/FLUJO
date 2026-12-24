@@ -10,15 +10,15 @@ type FlowShape = {
 } | null | undefined;
 
 /**
- * Whether a run of this flow may stop for a person: one of its steps does, or a sub-flow
- * it names does (#1095). Such a run must be saved, so its wait can come back.
+ * Whether a run of this flow may stop for a person: one of its steps does or may ask a question, or
+ * a sub-flow it names does (#1095). Such a run must be saved, so its wait can come back.
  */
 export async function flowMayWaitForPerson(
   flow: FlowShape,
   loadFlow: (id: string) => Promise<FlowShape>,
   seen: Set<string> = new Set(),
 ): Promise<boolean> {
-  if (flowRequiresStepApproval(flow)) return true;
+  if (flowRequiresStepApproval(flow) || flowMayAskQuestion(flow)) return true;
   for (const node of flow?.nodes ?? []) {
     if (node.type !== 'subflow') continue;
     const properties = (node.data?.properties ?? {}) as { subflowId?: unknown; parallelSubflowIds?: unknown };
@@ -30,6 +30,11 @@ export async function flowMayWaitForPerson(
     }
   }
   return false;
+}
+
+/** Whether the AI of a step may ask the person a question. */
+function flowMayAskQuestion(flow: FlowShape): boolean {
+  return (flow?.nodes ?? []).some((node) => (node.data?.properties as { allowQuestion?: unknown } | null | undefined)?.allowQuestion === true);
 }
 
 /** Whether any step of a flow requires a person to decide something during a run. */

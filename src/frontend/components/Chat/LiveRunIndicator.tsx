@@ -45,8 +45,8 @@ interface LiveRunIndicatorProps {
   liveStats: LiveRunStats | null;
   onStop: () => void;
   stopDisabled?: boolean;
-  /** The run is parked at a tool-approval prompt: swap the spinner (which would
-   *  falsely suggest activity next to the Approve/Reject buttons) for a static
+  /** The run waits for the person to approve or answer: swap the spinner (which would
+   *  falsely suggest activity next to the buttons of the card) for a static
    *  pause icon, and drop the elapsed/stall caption — but keep Stop reachable,
    *  since the run is still alive and holding the conversation. */
   awaitingApproval?: boolean;

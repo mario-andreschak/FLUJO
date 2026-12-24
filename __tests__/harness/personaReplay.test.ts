@@ -67,7 +67,7 @@ it('replays a prepared Persona outcome tool without invoking its live executor',
     const prep = await new ProcessNode().prep(state(), params);
     const adapter: CompletionAdapter = { createCompletion: jest.fn(async (actual: CompletionInput): Promise<CompletionResult> => {
       expect(actual.tools?.map(tool => tool.function.name)).toContain('report_activity_outcome');
-      expect(await actual.localToolExecutors!.report_activity_outcome(args)).toBe('{"success":true}');
+      expect(await actual.localToolExecutors!.report_activity_outcome(args, { toolCallId: 'call' })).toBe('{"success":true}');
       return { completion: { id: 'completion', object: 'chat.completion', created: 1, model: model.name,
         choices: [{ index: 0, message: { role: 'assistant', content: 'Verified result', refusal: null }, finish_reason: 'stop', logprobs: null }] } };
     }) };

@@ -8,6 +8,7 @@ import { resolveRunVars, isValidRunVarName } from '@/utils/shared/resolveRunVars
 import { boundStaticText, staticResultJson, staticResultText, MAX_STATIC_ERROR_CHARS } from '@/utils/shared/staticToolResult';
 import { resolveRunResourceRefs } from '../resolveRunResourceRefs';
 import { mcpService } from '@/backend/services/mcp';
+import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import type { MCPServiceResponse } from '@/shared/types/mcp';
@@ -459,8 +460,10 @@ export class StaticNode extends BaseNode<
                         combineAbortSignals(sharedState.abortSignal,
                           (await import('@/backend/execution/extensions')).executionExtensionSignal(extensionContext)),
                         'host', undefined, undefined, extensionContext))
-                    : deliverResult(() => mcpService.callTool(...callArguments, sharedState.abortSignal, 'host', undefined,
-                      sharedState.conversationId ? { conversationId: sharedState.conversationId } : undefined));
+                    : deliverResult(() => withToolCallOfRun(
+                      { toolCallId, conversationId: sharedState.conversationId, runId: sharedState.logicalRunId, node: { nodeId } },
+                      () => mcpService.callTool(...callArguments, sharedState.abortSignal, 'host', undefined,
+                        sharedState.conversationId ? { conversationId: sharedState.conversationId } : undefined)));
                 })();
             resultValue = callResult.success ? callResult.data ?? null : { success: false, error: callResult.error, errorType: callResult.errorType };
             resultDelivered = callResult.success;

@@ -14,6 +14,7 @@ import { assertNativeOriginalProcessHost } from '@/backend/execution/flow/handle
 import { createClaudeOwnedProcessSpawner } from './claudeOwnedProcess';
 import { liveSessionToolIdentities } from '@/backend/execution/flow/handlers/liveToolIdentities';
 import { mcpService } from '@/backend/services/mcp';
+import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { collectClaudeAllowance, claudeAllowanceSnapshot, claudeRateLimitSignals } from '@/backend/services/model/allowance/claude';
 import { allowanceAccountKey, recordAllowanceSnapshot, recordAllowanceSignal } from '@/backend/services/model/allowance/store';
 import { ownerScopeForRun } from '@/backend/services/mcp/ownerScope';
@@ -98,6 +99,8 @@ const SDK_SERVER_NAME = 'flujo';
 // within milliseconds. Past this, the run is stopped as it was before the
 // wait, which can cost one extra model turn but never blocks the run.
 const HANDOFF_STOP_WAIT_MS = 3_000;
+/** A tool call may wait for a person: Claude Code gives it as long as a timer can run. */
+const MCP_TOOL_TIMEOUT = String(2 ** 31 - 1);
 
 /** The id of the tool call Claude Code is running, sent along with every call of a tool handler. */
 function claudeToolUseId(extra: unknown): unknown {
@@ -720,11 +723,13 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       return { content: [{ type: 'text', text: rejectionText }], isError: true };
     };
     const hostTool = (name: string, description: string, shape: ToolInputShape['shape'],
-      run: (args: Record<string, unknown>, callId: string) => Promise<CallToolResult>) =>
+      run: (args: Record<string, unknown>, callId: string, signal: AbortSignal) => Promise<CallToolResult>) =>
       tool(name, description, shape, async (args: Record<string, unknown>, extra: unknown): Promise<CallToolResult> => {
         if (toolScopeClosed || shouldEndAgenticTurn?.()) return endedToolResult();
         try {
-          return await run(args ?? {}, takeToolCall(name, args ?? {}, extra));
+          const programSignal = (extra as { signal?: AbortSignal } | undefined)?.signal;
+          return await run(args ?? {}, takeToolCall(name, args ?? {}, extra),
+            programSignal ? AbortSignal.any([abortController.signal, programSignal]) : abortController.signal);
         } catch (error) {
           // The SDK turns a handler error into an ordinary tool error and goes
           // on. A run that lost its authority must end instead.
@@ -844,7 +849,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           // Caller-executed virtual tool: run the supplied executor in-loop and
           // hand its JSON result back to the SDK. Keep the exact name — these
           // names are already OpenAI-safe and the caller keys executors by them.
-          return hostTool(fnName, description, schemaShape, async (args, callId) => {
+          return hostTool(fnName, description, schemaShape, async (args, callId, signal) => {
             log.debug('Claude subscription local tool call', { tool: fnName });
             if (!await approvedByFlujo(callId, fnName, args ?? {})) return deniedByFlujo(callId, fnName, args ?? {});
             const toolStartedAt = Date.now();
@@ -856,7 +861,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               abortController.signal.throwIfAborted();
               await beforeToolDispatch?.();
               abortController.signal.throwIfAborted();
-              const split = splitToolResultMedia(await localExec(args ?? {}) as CallToolResult);
+              const split = splitToolResultMedia(await localExec(args ?? {}, { signal, toolCallId: callId }) as CallToolResult);
               localMedia = split.mediaItems;
               failed = split.textResult?.isError === true;
               resultContent = JSON.stringify(split.textResult);
@@ -934,7 +939,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             recordToolResult({ id: callId, resultContent: freshness.reason, failed: true });
             return { content: [{ type: 'text', text: freshness.reason }], isError: true };
           }
-          const result = await mcpService.callTool(
+          const result = await withToolCallOfRun({ toolCallId: callId, conversationId, runId, ...(nodeId ? { node: { nodeId } } : {}) }, () => mcpService.callTool(
             server,
             originalTool,
             effectiveArgs,
@@ -956,7 +961,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             ownerScopeForRun({ runId, conversationId }),
             conversationId ? { conversationId } : undefined,
             ...(executionExtensionContext ? [executionExtensionContext] as const : [] as const),
-          );
+          ));
           // A cooperative MCP abort can still return after the run lease changed.
           // Reject that late result before statistics, resource writes or a
           // transcript message can observe it.
@@ -1114,6 +1119,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     else delete childEnv.CLAUDE_CODE_OAUTH_TOKEN;
     childEnv.CLAUDE_CODE_STARTUP_FAILURE_RESULTS = '1';
     childEnv.CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS = '1';
+    childEnv.MCP_TOOL_TIMEOUT = MCP_TOOL_TIMEOUT;
     childEnv.MAX_MCP_OUTPUT_TOKENS = String(claudeMcpOutputTokens(runResourceSettings, model.contextWindow, toolResults?.limit));
     delete childEnv.ANTHROPIC_API_KEY;
 
