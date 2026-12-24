@@ -45,8 +45,11 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
 
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { clockLine } from '@/backend/execution/flow/messageClock';
+import { tellWorkingFolder } from '@/backend/execution/flow/workingFolder';
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
+import { offerCallerTools } from '@/backend/execution/flow/callerToolOffers';
+import { addProject, bindChatProject, removeProject, setActiveProject } from '@/backend/services/projects/projectStore';
 import { saveItem } from '@/utils/storage/backend';
 
 jest.setTimeout(60_000);
@@ -153,6 +156,59 @@ describe('the conversation sent to the model only grows at its end', () => {
     expect(request2.messages.at(-1)).toEqual({ role: 'user', content: `And tomorrow?\n\n${clockLine(second)}` });
     // The frozen system prompt carries no time at all.
     expect(JSON.stringify(request2.messages.filter((message) => message.role === 'system'))).not.toContain('[FLUJO] Sent');
+  });
+
+  describe('the folder the chat works in', () => {
+    const flow = {
+      id: 'foldered', name: 'foldered',
+      nodes: [node('start', 'start'), node('step', 'process', { boundModel: 'steady', promptTemplate: 'Answer briefly.' })],
+      edges: [{ id: 'e', source: 'start', target: 'step', data: { edgeType: 'standard' } }],
+    } as unknown as Flow;
+    const say = async (conversationId: string, content: string, extra: Partial<Parameters<typeof runFlow>[0]> = {}) => {
+      requests.length = 0;
+      const run = await runFlow({ flowDefinition: flow, mode: 'conversation', source: 'chat', conversationId, resumeAsNewTurn: true, userTurn: true,
+        messages: [{ id: `${conversationId}-${content}`, role: 'user', content }], ...extra });
+      expect(run.status).toBe('completed');
+      return requests[0].messages;
+    };
+    const folderOf = (message: { content: unknown } | undefined) => /\[FLUJO\] Working folder: (.*)$/.exec(String(message?.content))?.[1];
+    const project = async (name: string) => {
+      const folder = path.join(dataDir, name);
+      await fs.mkdir(folder, { recursive: true });
+      return addProject(folder);
+    };
+
+    it('is told from the first message, again after it was changed, and in what the chat starts', async () => {
+      const [first, second] = [await project('first'), await project('second')];
+      await bindChatProject('foldered-chat', first);
+      const turn1 = await say('foldered-chat', 'One');
+      expect(folderOf(turn1.at(-1))).toBe(first);
+
+      await bindChatProject('foldered-chat', second);
+      const turn2 = await say('foldered-chat', 'Two');
+      expect(turn2.slice(0, turn1.length)).toEqual(turn1);
+      expect(folderOf(turn2.at(-1))).toBe(second);
+      expect(JSON.stringify(turn2.filter((message) => message.role === 'system'))).not.toContain('Working folder');
+
+      await setActiveProject(first);
+      expect(folderOf((await say('foldered-child', 'Do a part', { parentRunId: 'foldered-chat' })).at(-1))).toBe(second);
+      expect(folderOf((await say('fresh-chat', 'Hi')).at(-1))).toBe(first);
+
+      await removeProject(second);
+      const [correction] = await tellWorkingFolder([{ id: 'late', role: 'user', content: 'Wait', timestamp: 1 }], 'foldered-chat');
+      expect(correction.workingFolder).toBe('');
+      expect(folderOf((await say('foldered-chat', 'Three')).at(-1))).toBe('none');
+    });
+
+    it('is not told to an app that brings its own tools, unless the chat was put in a folder', async () => {
+      const folder = await project('for-apps');
+      const tool = { type: 'function' as const, function: { name: 'edit_file', parameters: { type: 'object', properties: {} } } };
+      for (const [id, told] of [['app-chat', undefined], ['app-chat-in-folder', folder]] as const) {
+        if (told) await bindChatProject(id, told);
+        const withdraw = offerCallerTools(id, [tool], () => {});
+        try { expect(folderOf((await say(id, 'Hi')).at(-1))).toBe(told); } finally { withdraw(); }
+      }
+    });
   });
 
   it('shows the real tool budget in its last tenth on that round\'s last tool result, and still only appends', async () => {

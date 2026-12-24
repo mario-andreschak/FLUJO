@@ -61,7 +61,7 @@ async function save(flow: Flow): Promise<void> {
 
 async function updateFlujo(): Promise<void> {
   mockScopesAreWrittenDown = true;
-  Object.assign(global, { __flujo_flowsCache: null });
+  Object.assign(global, { __flujo_flowsCache: null, __flujo_flowsCacheByWorkspace: undefined });
   expect((await flowService.getFlow(HELPER))!.nodes.find((node) => node.type === 'subflow')!.data.properties!.sessionScope)
     .toBe('per-visit');
 }

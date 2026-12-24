@@ -37,6 +37,7 @@ jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
   })),
 }));
 
+import { RUNTIME_FOLDER_NOTE } from '@/backend/services/model/adapters/runtimeFolderNote';
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
 import { _clearAllSessionsForTests } from '@/backend/services/model/adapters/claudeSessionStore';
 import { _claudeSpareCountForTests, closeAllClaudeSpares } from '@/backend/services/model/adapters/claudeWarmProcess';
@@ -109,6 +110,9 @@ async function runInstalledSdk(options: Record<string, unknown>, prompt: unknown
   return { messages, record };
 }
 
+/** The instructions as Claude Code gets them. */
+const sent = (instructions: string) => `${instructions}\n\n${RUNTIME_FOLDER_NOTE}`;
+
 type Policy = NonNullable<CompletionInput['systemPromptPolicy']>;
 
 /** One conversation of a single step: each turn sends the step's instructions plus the whole history. */
@@ -145,8 +149,8 @@ it('gives a resumed session each turn\'s own instructions exactly once, keeping 
   const first = await turn('Answer in English.', 'Remember ticket 123.');
   expect(first.peer.resume).toBeUndefined();
   expect(first.lifecycle).toMatchObject({ requestedPromptPolicy: 'per-turn', snapshot: false, resumeReason: 'no-session' });
-  expect(initializeOf(first.peer)).toEqual([expect.objectContaining({ systemPrompt: ['Answer in English.'], systemPromptSnapshot: false })]);
-  expect(first.peer.requests).toEqual([{ system: 'Answer in English.', messages: [{ role: 'user', content: 'Remember ticket 123.' }] }]);
+  expect(initializeOf(first.peer)).toEqual([expect.objectContaining({ systemPrompt: [sent('Answer in English.')], systemPromptSnapshot: false })]);
+  expect(first.peer.requests).toEqual([{ system: sent('Answer in English.'), messages: [{ role: 'user', content: 'Remember ticket 123.' }] }]);
 
   const second = await turn('Responde en español.', 'Which ticket?');
   expect(second.options.resume).toBe(first.peer.sessionId);
@@ -154,11 +158,11 @@ it('gives a resumed session each turn\'s own instructions exactly once, keeping 
   expect(second.lifecycle).toMatchObject({ resumeReason: 'compatible-history-and-transcript', resumedSession: first.peer.sessionId });
   // Claude Code is started with this turn's instructions once, and only this
   // turn's message is sent: the session already holds the earlier ones.
-  expect(initializeOf(second.peer)).toEqual([expect.objectContaining({ systemPrompt: ['Responde en español.'], systemPromptSnapshot: false })]);
+  expect(initializeOf(second.peer)).toEqual([expect.objectContaining({ systemPrompt: [sent('Responde en español.')], systemPromptSnapshot: false })]);
   expect(occurrences(everythingSent(second.peer), 'Responde en español.')).toBe(1);
   expect(everythingSent(second.peer)).not.toContain('Answer in English.');
   expect(second.peer.userMessages.map(message => message.message.content)).toEqual(['Which ticket?']);
-  expect(second.peer.requests).toEqual([{ system: 'Responde en español.', messages: [
+  expect(second.peer.requests).toEqual([{ system: sent('Responde en español.'), messages: [
     { role: 'user', content: 'Remember ticket 123.' }, { role: 'assistant', content: first.answer },
     { role: 'user', content: 'Which ticket?' },
   ] }]);
@@ -169,11 +173,11 @@ it('gives a resumed session each turn\'s own instructions exactly once, keeping 
   const fourth = await turn('Answer in English.', 'Once more.');
   for (const later of [third, fourth]) {
     expect(later.peer.resume).toBe(first.peer.sessionId);
-    expect(initializeOf(later.peer)).toEqual([expect.objectContaining({ systemPrompt: ['Answer in English.'], systemPromptSnapshot: false })]);
+    expect(initializeOf(later.peer)).toEqual([expect.objectContaining({ systemPrompt: [sent('Answer in English.')], systemPromptSnapshot: false })]);
     expect(occurrences(everythingSent(later.peer), 'Answer in English.')).toBe(1);
     expect(everythingSent(later.peer)).not.toContain('Responde en español.');
     expect(later.peer.requests).toHaveLength(1);
-    expect(later.peer.requests[0].system).toBe('Answer in English.');
+    expect(later.peer.requests[0].system).toBe(sent('Answer in English.'));
   }
   expect(fourth.peer.requests[0].messages.map(message => message.content)).toEqual([
     'Remember ticket 123.', first.answer, 'Which ticket?', second.answer, 'Repeat it.', third.answer, 'Once more.',
@@ -183,12 +187,12 @@ it('gives a resumed session each turn\'s own instructions exactly once, keeping 
 it('keeps recorded instructions on a stable resume and starts a new session when they change', async () => {
   const turn = conversation('stable');
   const first = await turn('Stable rules v1.', 'Remember ticket 123.');
-  expect(initializeOf(first.peer)).toEqual([expect.objectContaining({ systemPrompt: ['Stable rules v1.'], systemPromptSnapshot: true })]);
+  expect(initializeOf(first.peer)).toEqual([expect.objectContaining({ systemPrompt: [sent('Stable rules v1.')], systemPromptSnapshot: true })]);
 
   const second = await turn('Stable rules v1.', 'Which ticket?');
   expect(second.peer.resume).toBe(first.peer.sessionId);
-  expect(initializeOf(second.peer)).toEqual([expect.objectContaining({ systemPrompt: ['Stable rules v1.'], systemPromptSnapshot: true })]);
-  expect(second.peer.requests[0].system).toBe('Stable rules v1.');
+  expect(initializeOf(second.peer)).toEqual([expect.objectContaining({ systemPrompt: [sent('Stable rules v1.')], systemPromptSnapshot: true })]);
+  expect(second.peer.requests[0].system).toBe(sent('Stable rules v1.'));
   expect(second.peer.userMessages.map(message => message.message.content)).toEqual(['Which ticket?']);
 
   // Resuming would keep the recorded v1 until Claude Code compacts the
@@ -200,7 +204,7 @@ it('keeps recorded instructions on a stable resume and starts a new session when
   expect(third.lifecycle).toMatchObject({ requestedPromptPolicy: 'stable', snapshot: true, resumeReason: 'instructions-tools-or-settings-changed' });
   expect(third.peer.sessionId).not.toBe(first.peer.sessionId);
   expect(third.peer.requests).toHaveLength(1);
-  expect(third.peer.requests[0].system).toBe('Stable rules v2.');
+  expect(third.peer.requests[0].system).toBe(sent('Stable rules v2.'));
   expect(everythingSent(third.peer)).not.toContain('Stable rules v1.');
   const flattened = String(third.peer.userMessages[0].message.content);
   for (const part of ['Remember ticket 123.', 'Which ticket?', 'And now?']) expect(occurrences(flattened, part)).toBe(1);
@@ -216,7 +220,7 @@ it('never resumes across a change of instruction policy', async () => {
   for (const switched of [perTurn, stableAgain]) {
     expect(switched.peer.resume).toBeUndefined();
     expect(switched.lifecycle).toMatchObject({ resumeReason: 'instructions-tools-or-settings-changed' });
-    expect(switched.peer.requests).toEqual([expect.objectContaining({ system: 'Rules.' })]);
+    expect(switched.peer.requests).toEqual([expect.objectContaining({ system: sent('Rules.') })]);
   }
 });
 
@@ -228,7 +232,7 @@ it('starts a new session with this turn\'s instructions when the saved conversat
   expect(second.peer.resume).toBeUndefined();
   expect(second.lifecycle).toMatchObject({ resumeReason: 'transcript-missing-or-changed' });
   expect(second.peer.requests).toHaveLength(1);
-  expect(second.peer.requests[0].system).toBe('Responde en español.');
+  expect(second.peer.requests[0].system).toBe(sent('Responde en español.'));
   expect(everythingSent(second.peer)).not.toContain('Answer in English.');
   const flattened = String(second.peer.userMessages[0].message.content);
   for (const part of ['Remember ticket 123.', 'Which ticket?']) expect(occurrences(flattened, part)).toBe(1);
@@ -267,8 +271,8 @@ describe('with parked Claude Code processes (#1408)', () => {
     await conversation('per-turn', 'other')('Answer briefly.', 'Hello');
     await settle();
     expect(spares.map(spare => spare.options.systemPrompt)).toEqual([
-      { type: 'custom', prompt: 'Answer in English.', snapshot: false },
-      { type: 'custom', prompt: 'Answer briefly.', snapshot: false },
+      { type: 'custom', prompt: sent('Answer in English.'), snapshot: false },
+      { type: 'custom', prompt: sent('Answer briefly.'), snapshot: false },
     ]);
     expect(spares[0].claim).not.toHaveBeenCalled();
 
@@ -277,7 +281,7 @@ describe('with parked Claude Code processes (#1408)', () => {
     const resumed = await turn('Responde en español.', 'Which ticket?');
     await settle();
     expect(resumed.peer.resume).toBeDefined();
-    expect(resumed.peer.requests[0].system).toBe('Responde en español.');
+    expect(resumed.peer.requests[0].system).toBe(sent('Responde en español.'));
     // Same tools as the turn that started the session: no claude.ai connectors.
     expect((resumed.options.env as Record<string, string>).ENABLE_CLAUDEAI_MCP_SERVERS).toBe('false');
     expect(spares.map(spare => [spare.claim.mock.calls.length, spare.close.mock.calls.length])).toEqual([[0, 0], [0, 0]]);

@@ -1,10 +1,14 @@
 import path from 'node:path';
 import os from 'node:os';
 import { promises as fs } from 'node:fs';
+import { EXPOSURE_MODE_ENV, getExposureMode } from '@/utils/http/exposureMode';
 import { getAppDir, getInstallMode } from '@/utils/paths';
 import {
+  isSetByAdministrator,
+  LIVE_ADDRESS_NAMES,
   RUNTIME_ENVIRONMENT_DEFINITIONS,
   RUNTIME_ENVIRONMENT_NAMES,
+  type LiveAddressName,
 } from '@/shared/runtimeEnvironment';
 
 const MANAGED_START = '# --- FLUJO managed runtime environment ---';
@@ -97,4 +101,30 @@ export async function writeRuntimeEnvironmentFile(values: Record<string, unknown
   if (next.length > MAX_FILE_LENGTH) throw new Error('The resulting .env.local file is too large');
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, next, { encoding: 'utf8', mode: 0o600 });
+
+  const previous = parseManagedBlock(existing);
+  process.env[EXPOSURE_MODE_ENV] ||= getExposureMode();
+  for (const name of LIVE_ADDRESS_NAMES) {
+    if (isSetByAdministrator(name, process.env, previous)) continue;
+    if (normalized[name]) process.env[name] = normalized[name];
+    else delete process.env[name];
+  }
+}
+
+export type SaveAddressResult = 'saved' | 'invalid' | 'set-by-administrator';
+
+/** Save one address and use it at once; an empty value goes back to the default. */
+export async function saveLiveAddress(name: LiveAddressName, value: string): Promise<SaveAddressResult> {
+  const address = value.trim();
+  if (address && !isHttpAddress(address.replace('{app}', 'app'))) return 'invalid';
+  const { configured } = await readRuntimeEnvironmentFile();
+  if (isSetByAdministrator(name, process.env, configured)) return 'set-by-administrator';
+  await writeRuntimeEnvironmentFile({ ...configured, [name]: address });
+  return 'saved';
+}
+
+function isHttpAddress(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password;
 }
