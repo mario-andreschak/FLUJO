@@ -11,6 +11,7 @@ import {
   sanitizeMeetingForApi,
   saveMeeting,
 } from '@/backend/services/meetings/store';
+import { isDescriptionCurrent, startDescribeRead } from '@/backend/services/fleet/describeFreshness';
 import { appendMeetingEvent, readMeetingEvents } from '@/backend/services/meetings/eventLog';
 import {
   ARCHIVED_MEETING_PARTICIPANT_NAME,
@@ -95,6 +96,13 @@ describe('meeting snapshot store', () => {
     expect(() => createMeetingRecord(input({
       policy: { maxRounds: 0 },
     }))).toThrow(/maxRounds/i);
+  });
+
+  it('is in what this machine tells linked machines from the moment it is created', async () => {
+    const readBefore = startDescribeRead();
+    createdIds.push((await createMeeting(input())).id);
+    expect(isDescriptionCurrent(readBefore)).toBe(false);
+    expect(isDescriptionCurrent(startDescribeRead())).toBe(true);
   });
 
   it('takes as many participants, rounds and words as the person wants', () => {

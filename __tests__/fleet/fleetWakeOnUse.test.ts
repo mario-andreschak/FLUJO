@@ -27,6 +27,7 @@ import { readFleetPrincipal } from '@/backend/services/fleet/internalAuth';
 import { createInvite, linkWithInvite, setPairingTransportForTests, updateLink } from '@/backend/services/fleet/links';
 import { forgetVerifiedLocalOrigin } from '@/backend/services/fleet/localOrigin';
 import { fleetDirectory, machineOffers } from '@/backend/services/fleet/offers';
+import { remoteResources } from '@/backend/services/fleet/overview';
 import { handleCard, handlePair, handleRpc } from '@/backend/services/fleet/protocol';
 import { setRuntimeTransportForTests, stopFleetRuntime } from '@/backend/services/fleet/runtime';
 import { fleetSavesSettled } from '@/backend/services/fleet/store';
@@ -35,6 +36,7 @@ import { makeMachine, removeMachines, requestOf, SEAL_SECRET, type TestMachine }
 
 const LOOPBACK = 'http://127.0.0.1:4997';
 const B_ADDRESS = 'https://b.wake.test';
+const RESOURCES = { models: [], agents: [], tools: [], chats: [], personas: [], meetings: [{ id: 'mt-1', title: 'Weekly planning' }] };
 const OFFERS = { models: [{ id: 'gpt', name: 'GPT', callAs: 'model-GPT' }], agents: [], tools: [] };
 
 let a: TestMachine;
@@ -51,7 +53,7 @@ async function ownRoutes(incoming: Request): Promise<Response> {
   if (!(await readFleetPrincipal(request))) return Response.json({ error: 'no fleet principal' }, { status: 401 });
   calls.push(url.pathname);
   if (url.pathname === '/api/fleet/offers') return Response.json(OFFERS);
-  if (url.pathname === '/api/fleet/local/describe') return Response.json({ busy: false });
+  if (url.pathname === '/api/fleet/local/describe') return Response.json({ busy: false, resources: RESOURCES });
   return Response.json({ error: 'no such route' }, { status: 404 });
 }
 
@@ -109,11 +111,19 @@ it('wakes the machine and counts the call as use before every call that is not b
 });
 
 it('a background read neither wakes the machine nor counts as use', async () => {
-  expect(await a.run(() => fleetJson(bId, '/api/fleet/local/describe', { background: true }))).toEqual({ busy: false });
+  expect(await a.run(() => fleetJson(bId, '/api/fleet/local/describe', { background: true }))).toEqual({ busy: false, resources: RESOURCES });
   expect(await a.run(() => machineOffers(bId, { background: true }))).toMatchObject({ machineId: bId });
   expect(calls).toEqual(['/api/fleet/local/describe', '/api/fleet/offers']);
   expect(mockEnsureAwake).not.toHaveBeenCalled();
   expect(mockNoteActivity).not.toHaveBeenCalled();
+});
+
+it('looking inside a machine wakes it; looking again after a visit there does not', async () => {
+  expect(await a.run(() => remoteResources(bId))).toEqual(RESOURCES);
+  expect(mockEnsureAwake).toHaveBeenCalledTimes(1);
+  expect(await a.run(() => remoteResources(bId, { background: true }))).toEqual(RESOURCES);
+  expect(mockEnsureAwake).toHaveBeenCalledTimes(1);
+  expect(mockNoteActivity).toHaveBeenCalledTimes(1);
 });
 
 it('listing the fleet names each machine the way the Fleet page does: the name given here, else its own', async () => {

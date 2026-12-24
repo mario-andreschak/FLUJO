@@ -26,6 +26,7 @@ import {
   saveCollectionItem,
 } from '@/utils/storage/backend';
 import { HeldCollection } from '@/utils/storage/heldRecords';
+import { noteDescriptionChanged } from '@/backend/services/fleet/describeFreshness';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
@@ -643,6 +644,7 @@ export async function createMeeting(
   if (existing) throw new Error(`Meeting already exists: ${record.id}`);
   await meetingRecords.save(record.id, record);
   noteMeeting(record);
+  noteDescriptionChanged();
   return record;
 }
 

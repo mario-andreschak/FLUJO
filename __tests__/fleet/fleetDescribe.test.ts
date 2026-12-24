@@ -110,6 +110,26 @@ it('lists its meetings, newest first, with the one that runs marked', async () =
   ]);
 });
 
+it('leaves out second opinions, which belong to their chat, until one is opened as a meeting', async () => {
+  mockMeetings.mockResolvedValue([
+    { id: 'm-asked', title: 'Second opinion', mode: 'consult', status: 'completed', updatedAt: 9 },
+    { id: 'm-opened', title: 'Is this plan safe?', mode: 'meeting', status: 'completed', updatedAt: 5 },
+  ]);
+  const { resources } = await machine.run(describeThisMachine);
+  expect(resources.meetings?.map((meeting) => meeting.id)).toEqual(['m-opened']);
+  expect(resources.older).toEqual({ chats: 0, meetings: 0 });
+});
+
+it('says how many chats and meetings there are besides the newest ones it lists', async () => {
+  const many = (count: number, more: object) => Array.from({ length: count }, (_, index) => ({ id: `x${index}`, title: `No. ${index}`, status: 'completed', updatedAt: index + 1, ...more }));
+  mockSummaries.mockResolvedValue(many(2_500, {}));
+  mockMeetings.mockResolvedValue([...many(2_000, { mode: 'meeting' }), { id: 'm-asked', title: 'Second opinion', mode: 'consult', status: 'completed', updatedAt: 1 }]);
+  const { resources } = await machine.run(describeThisMachine);
+  expect(resources.meetings?.[0]).toMatchObject({ title: 'No. 1999' });
+  expect(resources.meetings!.length + resources.older!.meetings).toBe(2_000);
+  expect(resources.chats.length + resources.older!.chats).toBe(2_500);
+});
+
 it('still describes itself when its meetings cannot be read, and says so', async () => {
   mockMeetings.mockRejectedValue(new Error('disk is busy'));
   const described = await machine.run(describeThisMachine);

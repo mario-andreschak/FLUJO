@@ -187,15 +187,19 @@ async function readPersonas(): Promise<FleetRemoteResources['personas']> {
   return (await listPersonas()).map(persona => ({ id: persona.id, name: persona.name }));
 }
 
-async function readMeetings(): Promise<NonNullable<FleetRemoteResources['meetings']>> {
+/** The meetings of this machine; a second opinion belongs to the chat it was asked in. */
+async function readMeetings(): Promise<{ meetings: NonNullable<FleetRemoteResources['meetings']>; total: number }> {
   const { listMeetingSummaries } = await import('@/backend/services/meetings/store');
-  const sorted = (await listMeetingSummaries()).sort((a, b) => b.updatedAt - a.updatedAt);
-  return sorted.slice(0, MAX_MEETINGS).map(meeting => ({
-    id: meeting.id,
-    title: meeting.title,
-    updatedAt: new Date(meeting.updatedAt).toISOString(),
-    ...(meeting.status === 'running' ? { running: true } : {}),
-  }));
+  const all = (await listMeetingSummaries()).filter(meeting => meeting.mode !== 'consult').sort((a, b) => b.updatedAt - a.updatedAt);
+  return {
+    total: all.length,
+    meetings: all.slice(0, MAX_MEETINGS).map(meeting => ({
+      id: meeting.id,
+      title: meeting.title,
+      updatedAt: new Date(meeting.updatedAt).toISOString(),
+      ...(meeting.status === 'running' ? { running: true } : {}),
+    })),
+  };
 }
 
 async function waitForPart<T>(work: Promise<PartOutcome<T>>, startedAt: number): Promise<PartOutcome<T>> {
@@ -258,7 +262,7 @@ async function buildLocalDescription(workspace: string, tick: number): Promise<F
     part(workspace, tick, 'tool servers', readTools, { tools: [], problems: [] }),
     part(workspace, tick, 'chats', readChats, { chats: [], total: 0, running: 0 }),
     part(workspace, tick, 'personas', readPersonas, []),
-    part(workspace, tick, 'meetings', readMeetings, []),
+    part(workspace, tick, 'meetings', readMeetings, { meetings: [], total: 0 }),
     part(workspace, tick, 'swarms', async () => listFleetSwarms({ machineId: await thisMachineId() }), []),
     part(workspace, tick, 'teams at work', isAnyUltrateamWorking, true),
   ]);
@@ -270,12 +274,18 @@ async function buildLocalDescription(workspace: string, tick: number): Promise<F
     models: models.value.length, agents: agents.value.length, tools: tools.length, chats: chats.value.total, runningChats: chats.value.running,
     personas: personas.value.length, swarms: swarms.value.length,
   };
+  const older = {
+    chats: chats.value.total - chats.value.chats.length,
+    meetings: meetings.value.total - meetings.value.meetings.length,
+  };
   const lastCall = lastIncomingFleetCallAt();
   return {
     ...signed,
     busy: await isWorking(teamsAtWork),
     counts,
-    resources: { models: models.value, agents: agents.value, tools, chats: chats.value.chats, personas: personas.value, meetings: meetings.value },
+    resources: {
+      models: models.value, agents: agents.value, tools, chats: chats.value.chats, personas: personas.value, meetings: meetings.value.meetings, older,
+    },
     swarms: swarms.value,
     ...(lastCall ? { lastFleetCallAt: new Date(lastCall).toISOString() } : {}),
     ...(problems.length ? { problems } : {}),
@@ -357,10 +367,10 @@ async function describePeer(link: FleetLinkRecord, force = false): Promise<Cache
   }
 }
 
-/** What a linked machine offers (names only), read through the link now. Wakes a sleeping machine. */
-export async function remoteResources(machineId: string): Promise<FleetRemoteResources> {
+/** What a linked machine offers (names only), read through the link now. Wakes a sleeping machine, unless it is a `background` read. */
+export async function remoteResources(machineId: string, options: { background?: boolean } = {}): Promise<FleetRemoteResources> {
   const tick = startDescribeRead();
-  const value = await fleetJson<FleetLocalDescription>(machineId, DESCRIBE_PATH, { timeoutMs: DESCRIBE_TIMEOUT_MS * 3 });
+  const value = await fleetJson<FleetLocalDescription>(machineId, DESCRIBE_PATH, { ...options, timeoutMs: DESCRIBE_TIMEOUT_MS * 3 });
   const at = Date.now();
   keepPeerDescription(machineId, { at, tick, value, valueAt: at });
   return value.resources;

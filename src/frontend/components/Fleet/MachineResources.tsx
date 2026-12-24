@@ -4,15 +4,18 @@ import React, { useEffect, useState } from 'react';
 import {
   Box, Button, Chip, CircularProgress, List, ListItem, ListItemButton, ListItemText, Stack, Tab, Tabs, Typography,
 } from '@mui/material';
+import AddRounded from '@mui/icons-material/AddRounded';
 import OpenInNewRounded from '@mui/icons-material/OpenInNewRounded';
 import type { FleetMachineView, FleetProblem, FleetRemoteResources } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import type { TranslationKey } from '@/frontend/i18n/messages';
+import { NEW_MEETING_PATH } from '@/frontend/components/Meetings/meetingLaunchIntent';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
+import { SECOND_OPINION_TITLE } from '@/shared/types/meeting';
 import { FLEET_API, fleetRequest } from './api';
 import FleetProblemAlert from './FleetProblemAlert';
-import { relativeTime } from './fleetText';
+import { controlWhy, relativeTime } from './fleetText';
 import { defaultOpenWindow, openMachine, reserveWindow, type OpenWindow } from './openMachine';
 import { useFleetAction } from './useFleetAction';
 
@@ -67,16 +70,18 @@ function emptyResources(value: Partial<FleetRemoteResources> | null): FleetRemot
     chats: Array.isArray(value?.chats) ? value.chats : [],
     personas: Array.isArray(value?.personas) ? value.personas : [],
     ...(Array.isArray(value?.meetings) ? { meetings: value.meetings } : {}),
+    ...(value?.older ? { older: value.older } : {}),
   };
 }
 
 /**
  * What another machine has: its models, agents, tool servers, chats, Personas and meetings ("Use here" picks from
- * what it shares). A chat, agent, Persona or meeting opens on that machine at its own page. A machine on a FLUJO
- * from before meetings were listed has no Meetings tab.
+ * what it shares). A chat, agent, Persona or meeting opens on that machine at its own page, and so does the setup of
+ * a new meeting; what the person did there shows when they come back. A machine on a FLUJO from before meetings were
+ * listed has no Meetings tab.
  */
 export default function MachineResources({ machine, openWindow = defaultOpenWindow }: MachineResourcesProps) {
-  const { t, localeInfo } = useI18n();
+  const { t, localeInfo, formatNumber } = useI18n();
   const translate = useLatest(t);
   const actions = useFleetAction();
   const [tab, setTab] = useState<ResourceTab>('models');
@@ -84,23 +89,31 @@ export default function MachineResources({ machine, openWindow = defaultOpenWind
   const [resources, setResources] = useState<FleetRemoteResources | null>(null);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const [openProblem, setOpenProblem] = useState<FleetProblem | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const [read, setRead] = useState({ wake: true });
+  const [wasThere, setWasThere] = useState(false);
   const canOpen = machine.controls?.open?.available !== false;
+
+  useEffect(() => {
+    if (!wasThere) return undefined;
+    const lookAgain = () => setRead({ wake: false });
+    window.addEventListener('focus', lookAgain);
+    return () => window.removeEventListener('focus', lookAgain);
+  }, [wasThere]);
 
   useEffect(() => {
     if (!requested) return undefined;
     let current = true;
-    void fleetRequest<FleetRemoteResources>(FLEET_API.machineResources(machine.machineId), { timeoutMs: 60_000 }, translate.current).then((result) => {
+    void fleetRequest<FleetRemoteResources>(FLEET_API.machineResources(machine.machineId, read), { timeoutMs: 60_000 }, translate.current).then((result) => {
       if (!current) return;
       if (result.ok) {
         setResources(emptyResources(result.data));
         setProblem(null);
-      } else {
+      } else if (read.wake) {
         setProblem(result.problem);
       }
     });
     return () => { current = false; };
-  }, [machine.machineId, requested, attempt, translate]);
+  }, [machine.machineId, requested, read, translate]);
 
   if (!requested) {
     return (
@@ -113,12 +126,13 @@ export default function MachineResources({ machine, openWindow = defaultOpenWind
 
   const tabs = TABS.filter((entry) => entry.key !== 'meetings' || resources?.meetings);
   const shown = tabs.some((entry) => entry.key === tab) ? tab : 'models';
-  const openKey = (row: Row) => `resource-open:${machine.machineId}:${row.path}`;
-  const open = async (row: Row) => {
-    if (!row.path) return;
+  const olderOf = (key: ResourceTab) => (key === 'chats' || key === 'meetings' ? resources?.older?.[key] : undefined) ?? 0;
+  const openKey = (path: string) => `resource-open:${machine.machineId}:${path}`;
+  const open = async (path: string) => {
     setOpenProblem(null);
-    const failed = await openMachine(actions, openKey(row), machine.machineId, reserveWindow(), openWindow, row.path);
+    const failed = await openMachine(actions, openKey(path), machine.machineId, reserveWindow(), openWindow, path);
     if (failed) setOpenProblem(failed);
+    else setWasThere(true);
   };
 
   const list = (() => {
@@ -137,16 +151,23 @@ export default function MachineResources({ machine, openWindow = defaultOpenWind
           chip: chat.running ? t('fleet.resources.running') : undefined, path: opens('chats', chat.id),
         }));
         case 'meetings': return (resources.meetings ?? []).map((meeting) => ({
-          key: meeting.id, primary: meeting.title, secondary: relativeTime(meeting.updatedAt, localeInfo.languageTag, t),
+          key: meeting.id, primary: meeting.title === SECOND_OPINION_TITLE ? t('chat.consult.cardTitle') : meeting.title,
+          secondary: relativeTime(meeting.updatedAt, localeInfo.languageTag, t),
           chip: meeting.running ? t('fleet.resources.running') : undefined, path: opens('meetings', meeting.id),
         }));
         default: return resources.personas.map((persona) => ({ key: persona.id, primary: persona.name, path: opens('personas', persona.id) }));
       }
     })();
+    const older = olderOf(shown);
+    if (older > 0) {
+      const allThere = shown === 'chats' ? '/chat' : '/meetings';
+      rows.push({ key: 'older', primary: t('fleet.resources.older', { count: formatNumber(older) }), path: canOpen ? allThere : undefined });
+    }
     if (rows.length === 0) return <Typography variant="body2" color="text.secondary" sx={{ py: 1.5 }}>{t('fleet.resources.empty')}</Typography>;
     return (
       <List dense disablePadding aria-label={t(TABS.find((entry) => entry.key === shown)?.label ?? 'fleet.resources.models')}>
         {rows.map((row) => {
+          const { path } = row;
           const text = (
             <>
               <ListItemText primary={row.primary} secondary={row.secondary} slotProps={{ primary: { noWrap: true, sx: { fontWeight: 600 } } }} sx={{ minWidth: 0 }} />
@@ -155,15 +176,15 @@ export default function MachineResources({ machine, openWindow = defaultOpenWind
           );
           return (
             <ListItem key={row.key} disableGutters disablePadding sx={{ borderBottom: 1, borderColor: 'divider' }}>
-              {row.path ? (
+              {path ? (
                 <ListItemButton
-                  onClick={() => void open(row)}
-                  disabled={actions.isPending(openKey(row))}
+                  onClick={() => void open(path)}
+                  disabled={actions.isPending(openKey(path))}
                   aria-label={t('fleet.resources.openThere', { name: row.primary, machine: machine.name })}
                   sx={{ gap: 1, py: 0.75, px: 0.5, borderRadius: 1.5 }}
                 >
                   {text}
-                  {actions.isPending(openKey(row))
+                  {actions.isPending(openKey(path))
                     ? <CircularProgress size={14} aria-hidden />
                     : <OpenInNewRounded fontSize="small" color="action" aria-hidden />}
                 </ListItemButton>
@@ -191,7 +212,7 @@ export default function MachineResources({ machine, openWindow = defaultOpenWind
           <Tab
             key={entry.key}
             value={entry.key}
-            label={resources ? `${t(entry.label)} (${(resources[entry.key] ?? []).length})` : t(entry.label)}
+            label={resources ? `${t(entry.label)} (${formatNumber((resources[entry.key] ?? []).length + olderOf(entry.key))})` : t(entry.label)}
           />
         ))}
       </Tabs>
@@ -202,8 +223,23 @@ export default function MachineResources({ machine, openWindow = defaultOpenWind
             <Typography variant="body2" color="text.secondary">{t('fleet.resources.loading', { name: machine.name })}</Typography>
           </Stack>
         )}
-        {problem && <FleetProblemAlert problem={problem} onRetry={() => setAttempt((value) => value + 1)} />}
+        {problem && <FleetProblemAlert problem={problem} onRetry={() => setRead({ wake: true })} />}
         {openProblem && <FleetProblemAlert problem={openProblem} />}
+        {shown === 'meetings' && (canOpen ? (
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<AddRounded />}
+            endIcon={actions.isPending(openKey(NEW_MEETING_PATH)) ? <CircularProgress size={14} color="inherit" aria-hidden /> : <OpenInNewRounded />}
+            disabled={actions.isPending(openKey(NEW_MEETING_PATH))}
+            onClick={() => void open(NEW_MEETING_PATH)}
+            sx={{ mb: 0.5 }}
+          >
+            {t('meetings.new')}
+          </Button>
+        ) : (
+          <Typography variant="body2" color="text.secondary">{controlWhy(machine.controls?.open, t)}</Typography>
+        ))}
         {list}
       </Box>
     </Box>
