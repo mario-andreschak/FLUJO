@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Box, Button, Chip, Link, Paper, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { LongList } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import type { TranslationKey } from '@/frontend/i18n/messages';
@@ -21,7 +22,7 @@ const time = (value: string | null) => {
   const date = value ? new Date(value) : null;
   return date && Number.isFinite(date.getTime()) ? date.toLocaleString() : '';
 };
-const clip = (value: string, length: number) => value.length > length ? `${value.slice(0, length - 1)}…` : value;
+const newestFirst = <T,>(items: readonly T[]) => [...items].reverse();
 
 /** Pause with a reason (shown while paused), or resume. */
 function PauseControl({ fleet, file }: { fleet: FactoryFleet; file: FileChange }) {
@@ -111,13 +112,13 @@ function FleetCard({ fleet, control, changes, file }: { fleet: FactoryFleet; con
           const tasks = fleet.board.tasks.filter((task) => task.column === column);
           const total = fleet.board.counts[column];
           return (
-            <Box key={column} role="list" aria-label={t(`ultrateam.column.${column}` as TranslationKey)}>
+            <Box key={column} sx={{ minWidth: 0 }}>
               <Typography variant="caption" sx={{ fontWeight: 700 }}>{t(`ultrateam.column.${column}` as TranslationKey)} ({total})</Typography>
               {tasks.length === 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{t('ultrateam.column.empty')}</Typography>}
-              <Stack spacing={0.5}>
-                {tasks.slice(0, TASKS_SHOWN).map((task) => (
-                  <Paper key={task.taskId} role="listitem" variant="outlined" sx={{ p: 0.75 }}>
-                    <Typography variant="caption" sx={{ display: 'block', fontWeight: 600 }}>{clip(task.title || task.taskId, 140)}</Typography>
+              {tasks.length > 0 && <LongList items={tasks} itemKey={(task) => task.taskId} step={TASKS_SHOWN} label={t(`ultrateam.column.${column}` as TranslationKey)}>
+                {(task) => (
+                  <Paper variant="outlined" sx={{ p: 0.75, my: 0.25, overflowWrap: 'anywhere' }}>
+                    <Typography variant="caption" sx={{ display: 'block', fontWeight: 600 }}>{task.title || task.taskId}</Typography>
                     <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                       {[task.taskId, task.assignee && t('ultrateam.task.by', { name: task.assignee }), task.checklist, task.round && t('ultrateam.task.round', { count: task.round })].filter(Boolean).join(' · ')}
                     </Typography>
@@ -140,9 +141,9 @@ function FleetCard({ fleet, control, changes, file }: { fleet: FactoryFleet; con
                       </Stack>
                     )}
                   </Paper>
-                ))}
-                {total > Math.min(tasks.length, TASKS_SHOWN) && <Typography variant="caption" color="text.secondary">{t('ultrateam.fleet.more', { count: total - Math.min(tasks.length, TASKS_SHOWN) })}</Typography>}
-              </Stack>
+                )}
+              </LongList>}
+              {total > tasks.length && <Typography variant="caption" color="text.secondary">{t('ultrateam.fleet.more', { count: total - tasks.length })}</Typography>}
             </Box>
           );
         })}
@@ -150,20 +151,20 @@ function FleetCard({ fleet, control, changes, file }: { fleet: FactoryFleet; con
 
       <Typography variant="subtitle2" sx={{ mt: 1 }}>{t('ultrateam.messages')}</Typography>
       {fleet.messages.length === 0 && <Typography variant="caption" color="text.secondary">{t('ultrateam.messages.none')}</Typography>}
-      <Stack spacing={0.5}>
-        {fleet.messages.slice(-MESSAGES_SHOWN).reverse().map((message) => (
-          <Box key={message.messageId}>
+      <LongList items={newestFirst(fleet.messages)} itemKey={(message) => message.messageId} step={MESSAGES_SHOWN} label={t('ultrateam.messages')}>
+        {(message) => (
+          <Box sx={{ py: 0.5 }}>
             <Typography variant="caption" color="text.secondary">{t('ultrateam.messages.to', { from: message.from, to: message.to })} · {time(message.at)}</Typography>
-            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{clip(message.text, 400)}</Typography>
+            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{message.text}</Typography>
           </Box>
-        ))}
-      </Stack>
+        )}
+      </LongList>
 
       {fleet.feed.length > 0 && (<>
         <Typography variant="subtitle2" sx={{ mt: 1 }}>{t('ultrateam.fleet.feed')}</Typography>
-        {fleet.feed.slice(-FEED_SHOWN).reverse().map((line) => (
-          <Typography key={`${line.at}-${line.text}`} variant="caption" color="text.secondary" sx={{ display: 'block' }}>{time(line.at)} · {line.text}{line.by ? ` (${line.by})` : ''}</Typography>
-        ))}
+        <LongList items={newestFirst(fleet.feed)} itemKey={(line) => `${line.at}-${line.text}`} step={FEED_SHOWN} label={t('ultrateam.fleet.feed')}>
+          {(line) => <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>{time(line.at)} · {line.text}{line.by ? ` (${line.by})` : ''}</Typography>}
+        </LongList>
       </>)}
     </Paper>
   );
