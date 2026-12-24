@@ -32,7 +32,7 @@ export function problemTicketMessage(reports: readonly ProblemReport[], leftOut 
 /**
  * After a saved top-level run, files its problem reports as one ticket per
  * conversation, or rewrites that ticket when the run reports again. Unsaved
- * runs (Quick Chat, Harness Lab, scheduled runs that keep no conversation)
+ * runs (Quick Chat, tests of agents, scheduled runs that keep no conversation)
  * have nothing to link to; their reports stay on the run and in run history.
  * Never throws and never delays the run's answer.
  */
