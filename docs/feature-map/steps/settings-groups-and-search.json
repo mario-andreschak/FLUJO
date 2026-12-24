@@ -1,0 +1,18 @@
+[
+  {"do": "wait-for", "role": "heading", "name": "Settings", "timeout": 120000},
+  {"do": "wait-for", "role": "heading", "name": "Appearance"},
+  {"do": "shot", "out": "settings/general.png"},
+  {"do": "select", "label": "Colours", "option": "Dark"},
+  {"do": "expect-text", "text": "Saved"},
+  {"do": "shot", "out": "settings/general-dark.png"},
+  {"do": "click", "role": "link", "name": "Privacy and access"},
+  {"do": "wait-for", "role": "heading", "name": "Who can open FLUJO"},
+  {"do": "shot", "out": "settings/privacy-and-access.png"},
+  {"do": "fill", "label": "Search settings", "value": "long results"},
+  {"do": "expect-text", "text": "1 match"},
+  {"do": "wait-for", "role": "combobox", "name": "Shorten long results of tools"},
+  {"do": "shot", "out": "settings/search.png"},
+  {"do": "press", "key": "Escape"},
+  {"do": "goto", "route": "/settings?section=theme"},
+  {"do": "expect-text", "text": "Same as my computer", "timeout": 60000}
+]

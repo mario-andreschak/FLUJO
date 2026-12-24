@@ -10,7 +10,7 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, parseArgs, routeUrl, settle } from './flujo-drive.mjs';
+import { gotoWithRetry, loadChromium, parseArgs, routeUrl, settle } from './flujo-drive.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = (name) => import(pathToFileURL(path.join(ROOT, '__tests__', 'fixtures', 'fleet', name)).href);
@@ -429,7 +429,6 @@ async function main() {
     await context.addInitScript((chosen) => { window.localStorage.setItem('flujo.locale', chosen); }, locale);
     await answerRoutes(context, mock, theme);
     const page = await context.newPage();
-    await closeSharingNoticeWhenShown(page);
     try {
       await gotoWithRetry(page, routeUrl(base, '/fleet'), log);
       await settle(page, log);

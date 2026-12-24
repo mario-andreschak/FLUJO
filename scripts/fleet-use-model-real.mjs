@@ -32,7 +32,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { OWNER_WRITE, call, newSealSecret, pause, startInstance, stopInstance, waitReady } from './fleet-instances.mjs';
-import { closeSharingNoticeWhenShown, gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
+import { gotoWithRetry, loadChromium, settle } from './flujo-drive.mjs';
 import { seedCredentials } from './harness-eval/run.mjs';
 
 function option(name, fallback) {
@@ -517,7 +517,6 @@ async function screenshotOf(instance, pathname, name, waitText) {
     browser = await loadChromium();
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US', colorScheme: 'dark' });
     page = await context.newPage();
-    await closeSharingNoticeWhenShown(page);
   }
   await gotoWithRetry(page, `${instance.baseUrl}${pathname}`, console.log);
   await settle(page, console.log);

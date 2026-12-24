@@ -18,14 +18,7 @@ test.afterAll(async () => {
 
 const box = page => page.getByLabel('Message', { exact: true });
 
-/** The notice of a new installation about sharing its daily activity lies above everything. A person closes it. */
-const closeNotice = page => page.addLocatorHandler(
-  page.locator('.MuiSnackbar-root'),
-  notice => notice.locator('.MuiAlert-action button').click(),
-);
-
 async function open(page, demo) {
-  await closeNotice(page);
   await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
   await expect(box(page)).toBeVisible();
 }
@@ -109,7 +102,6 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
     for (const viewport of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
       const context = await browser.newContext({ viewport, locale, colorScheme, reducedMotion: 'reduce' });
       const page = await context.newPage();
-      await closeNotice(page);
       for (const demo of ['start', 'first', 'setup', 'agent']) {
         await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
         const field = page.locator('textarea').first();

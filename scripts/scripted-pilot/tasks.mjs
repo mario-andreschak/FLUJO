@@ -379,17 +379,10 @@ export const TASKS = Object.freeze([
     id: 'diagnostic-report',
     title: 'Share a diagnostic report',
     limitSeconds: 120,
-    expected: 'Settings → Privacy & usage → Create report shows a complete report that counts this tester\'s work and holds nothing private, and the anonymous usage pulse holds only what its notice says.',
+    expected: 'Help → Create report shows a complete report that counts this tester\'s work and holds nothing private, and the anonymous usage pulse holds only what its notice says.',
     async run({ page, log, notes, privateValues, pulses }) {
-      await navigate(page, 'Settings', log);
-      const section = visible(page.getByRole('button', { name: 'Privacy & usage' }));
-      const picker = visible(page.getByRole('combobox', { name: 'Settings section' }));
-      await visible(section.or(picker)).waitFor({ timeout: WAIT });
-      if (await isShown(section)) await section.click();
-      else {
-        await picker.click();
-        await visible(page.getByRole('option', { name: 'Privacy & usage' })).click();
-      }
+      await navigate(page, 'Help', log);
+      await button(page, 'A report about this FLUJO, to send along').click();
       await button(page, 'Create report', true).click();
       const box = visible(page.getByRole('textbox', { name: /Report \(read it before you share it\)/ }));
       await box.waitFor({ timeout: WAIT });

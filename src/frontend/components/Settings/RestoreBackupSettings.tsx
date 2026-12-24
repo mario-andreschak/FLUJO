@@ -28,7 +28,7 @@ export default function RestoreBackupSettings({ open }: { open: boolean }) {
     const text = result.code === 'HOST_ACCESS_REQUIRED' ? t('settings.backup.restoreHostAccess')
       : result.status === 'partial' ? t('settings.backup.restorePartial')
         : result.status === 'empty' ? t('settings.backup.restoreEmpty')
-          : result.error || t('settings.backup.restoreIncomplete');
+          : t('settings.backup.restoreIncomplete');
     return failed.length ? `${text} ${t('settings.backup.restoreNeedsAttention', { items: formatList(failed) })}` : text;
   };
 
