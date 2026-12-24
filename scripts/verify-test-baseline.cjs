@@ -27,7 +27,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { formatSlowest, judgeSlowest, slowestTests } = require('./slowest-tests.cjs');
+const { formatSlowest, slowestTests, tooSlow } = require('./slowest-tests.cjs');
 const { joinParts, parsePart, partProblems, planPathFor, readParts } = require('./test-parts.cjs');
 
 const REPOSITORY_ROOT = path.resolve(__dirname, '..');
@@ -228,10 +228,8 @@ function compareToBaseline({ stage, baseline, summary, part }) {
   }
 
   if (!part && entry.maxTimePercent && summary.slowest) {
-    const slow = judgeSlowest(summary.slowest, entry.maxTimePercent);
     // The limits come from GitHub's Linux machines; elsewhere starting a process takes another share of the time.
-    (process.platform === 'linux' ? failures : warnings).push(...slow.failures);
-    warnings.push(...slow.warnings);
+    (process.platform === 'linux' ? failures : warnings).push(...tooSlow(summary.slowest, entry.maxTimePercent));
   }
 
   return {

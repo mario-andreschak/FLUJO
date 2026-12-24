@@ -11,11 +11,11 @@ import { checkout } from './test-related.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
 
-function thisRepository() {
+/** The files of this repository, and the suites its workflows run: all of them, or only the named ones. */
+function thisRepository(workflows = readdirSync(path.join(ROOT, '.github', 'workflows'))) {
   const repository = checkout([], git);
-  const folder = path.join(ROOT, '.github', 'workflows');
   const { scripts } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  const suites = suitesInCi(readdirSync(folder).map((name) => readFileSync(path.join(folder, name), 'utf8')), scripts,
+  const suites = suitesInCi(workflows.map((name) => readFileSync(path.join(ROOT, '.github', 'workflows', name), 'utf8')), scripts,
     { exists: repository.exists, testsRunBy: (script) => testsRunBy(script, repository) });
   return { suites, files: git(['ls-files']).split('\n').filter((file) => file && repository.exists(file)) };
 }
@@ -58,8 +58,8 @@ test('a secret counts wherever the workflow sets it, and a build inside a chaine
 });
 
 test('a pull request or a full run runs every test of a script, so none can go stale unnoticed', () => {
-  const { suites, files } = thisRepository();
-  const forgotten = files.filter((file) => /^(?:scripts|tooling|desktop)\/.*\.test\.[cm]?js$/.test(file) && !suites.has(file));
+  const { suites, files } = thisRepository(['verify.yml', 'verify-full.yml']);
+  const forgotten = files.filter((file) => /\.test\.[cm]?js$/.test(file) && !suites.has(file));
   assert.deepEqual(forgotten, [], 'Add them to "test:checks" in package.json, or to a workflow when they need a build, a browser or Docker.');
 });
 

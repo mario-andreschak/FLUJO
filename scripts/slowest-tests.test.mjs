@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createRequire } from 'node:module';
 
-const { formatSlowest, judgeSlowest, slowestTests } = createRequire(import.meta.url)('./slowest-tests.cjs');
+const { formatSlowest, slowestTests, tooSlow } = createRequire(import.meta.url)('./slowest-tests.cjs');
 
 const suite = (name, seconds, tests = [seconds]) => ({ name, startTime: 1_000, endTime: 1_000 + seconds * 1_000,
   assertionResults: tests.map((duration, index) => ({ fullName: `test ${index}`, duration: duration * 1_000 })) });
@@ -13,18 +14,20 @@ test('names the file and the test that take more than their share, on a quick an
   for (const factor of [1, 9]) {
     const slowest = slowestTests(run(factor), (name) => name);
     assert.deepEqual(slowest.files.slice(0, 2).map(({ name, seconds }) => [name, seconds]), [['slow', 6 * factor], ['middle', 2 * factor]]);
-    const { failures, warnings } = judgeSlowest(slowest, limits);
+    const failures = tooSlow(slowest, limits);
     assert.equal(failures.length, 2);
     assert.match(failures[0], /^Too slow: slow took .* 5\.66 % of all test time; one file may take 5\.00 %/);
     assert.match(failures[1], /^Too slow: slow — test 0 took .* 3\.77 % of all test time; one test may take 3\.00 %/);
-    assert.deepEqual(warnings, []);
   }
 });
 
-test('asks for a lower limit once nothing comes near it', () => {
-  const { failures, warnings } = judgeSlowest(slowestTests(run(), (name) => name), { file: 20, test: 5 });
-  assert.deepEqual(failures, []);
-  assert.deepEqual(warnings, ['The slowest file takes 5.66 % of all test time: lower maxTimePercent.file in test-baseline.json from 20 to 8.49.']);
+test('a file that a busy disk made three times slower than usual does not turn the run red', () => {
+  const { stages } = JSON.parse(readFileSync(new URL('../test-baseline.json', import.meta.url), 'utf8'));
+  const usual = [...Array.from({ length: 100 }, () => 30), 60];
+  const onGitHub = (factor) => ({ testResults: usual.map((seconds, index) => suite(`file-${index}`, index === 100 ? seconds * factor : seconds, [seconds * factor / 4])) });
+  const judged = (factor) => tooSlow(slowestTests(onGitHub(factor), (name) => name), stages.ci.maxTimePercent);
+  assert.deepEqual(judged(3), []);
+  assert.match(judged(5)[0], /^Too slow: file-100 /);
 });
 
 test('lists the slowest ten of both, and leaves out suites and tests without a time', () => {

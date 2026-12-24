@@ -1,7 +1,8 @@
 /**
- * What took the most time in a Jest run. It is measured as a share of the time of all tests: a busy or slow machine
- * makes every test slower, and the shares stay what they were. A test that takes many times what the others take is
- * the one that runs into its time limit first on such a machine.
+ * What took the most time in a Jest run, as a share of the time of all tests: a slow machine makes every test slower, so
+ * a share says more about the test than its seconds do. It still moves from run to run, up to three times on GitHub: the
+ * parts of a run are on different machines, and a busy disk slows only the tests that write a lot. The limits leave room
+ * for that. A test that takes many times what the others take runs into its own time limit first on a busy machine.
  */
 const SHOWN = 10;
 
@@ -23,19 +24,10 @@ function slowestTests(results, suiteName) {
 const KINDS = [['file', 'files'], ['test', 'tests']];
 const shown = (percent) => `${percent.toFixed(2)} %`;
 
-/** `limits` is `maxTimePercent` of a stage in test-baseline.json: the share one file and one test may take. */
-function judgeSlowest(slowest, limits) {
-  const failures = [];
-  const warnings = [];
-  for (const [kind, list] of KINDS) {
-    const limit = limits[kind];
-    for (const { name, seconds, percent } of slowest[list]) {
-      if (percent > limit) failures.push(`Too slow: ${name} took ${seconds.toFixed(1)} s, ${shown(percent)} of all test time; one ${kind} may take ${shown(limit)}. Find what it waits for or does again and again (docs/corrections/no-test-takes-more-than-its-share.md).`);
-    }
-    const largest = slowest[list][0]?.percent ?? 0;
-    if (largest < limit / 2) warnings.push(`The slowest ${kind} takes ${shown(largest)} of all test time: lower maxTimePercent.${kind} in test-baseline.json from ${limit} to ${(largest * 1.5).toFixed(2)}.`);
-  }
-  return { failures, warnings };
+/** Names what is over `limits`, the `maxTimePercent` of a stage in test-baseline.json: the share one file and one test may take. */
+function tooSlow(slowest, limits) {
+  return KINDS.flatMap(([kind, list]) => slowest[list].filter(({ percent }) => percent > limits[kind])
+    .map(({ name, seconds, percent }) => `Too slow: ${name} took ${seconds.toFixed(1)} s, ${shown(percent)} of all test time; one ${kind} may take ${shown(limits[kind])}. Find what it waits for or does again and again (docs/corrections/no-test-takes-more-than-its-share.md).`));
 }
 
 function formatSlowest(slowest) {
@@ -44,4 +36,4 @@ function formatSlowest(slowest) {
   return KINDS.flatMap(table);
 }
 
-module.exports = { formatSlowest, judgeSlowest, slowestTests };
+module.exports = { formatSlowest, slowestTests, tooSlow };

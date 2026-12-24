@@ -17,7 +17,9 @@ whole soak to get past a noisy day.
 The resident-memory peak is not measured again: it is read after a full
 garbage collection, and a busy machine cannot make this process hold more
 memory. What earlier suites left in the process is read at the start and taken
-off, so it does not matter which ones ran before.
+off. The soak also runs first in `npm run test:enduring-agents`
+(`scripts/isolated-test-sequencer.cjs`): memory a suite before it gave back to
+the process could be used again without showing up in the measurement.
 
 Enforced by:
 - `scripts/persona-soak-numeric-evidence.test.mjs`
