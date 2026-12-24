@@ -33,6 +33,9 @@ Goals, workflows, teams and questions to people are checked every minute from th
 nothing. The improvement worker sets one timer for the time the next work is due. Fleet's checks use `lookRegularly`:
 after a look that found nothing to look after they rest until a Fleet file is written.
 
+A start follows the same rule: it repairs only the Personas whose last work may not have ended, and their indexes tell
+which these are. Automations and the page of Waves wait for this step, so it must not grow with finished work.
+
 ## One asks for all
 
 Cloud machines and linked FLUJOs cannot tell us what changed. `services/fleet/watching.ts` asks them once for all open
@@ -43,4 +46,5 @@ same.
 
 `npm run journey:at-rest` fills a throwaway FLUJO with 10,000 chats, 200 personas with 1,000 records each, 500 finished
 teams and workflows and 50 meetings, opens four windows and counts for ten minutes what is read and asked. It prints
-where each read came from. The ten minutes lie between two of the hourly cleanups of old records, which do read files.
+where each read came from. New data costs FLUJO some work once, so the count begins after a minute in which nothing was
+read. The ten minutes lie between two of the hourly cleanups of old records, which do read files.
