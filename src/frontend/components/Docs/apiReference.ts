@@ -960,7 +960,7 @@ const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
   'GET /api/backups': { response: "{ backups: [{ id, kind: 'backup' | 'restore', state: 'waiting' | 'running' | 'disk-full' | 'finished' | 'failed', bytesDone, bytesTotal, size, leftOut, path }] } · 403 · 423" },
   'POST /api/backups': { paramsLabel: 'Body', params: [p('selections', 'string[]', "Any of 'models', 'mcpServers', 'flows', 'chatHistory', 'settings', 'globalEnvVars'.", true), p('from', 'object', '{ uploadId, fileName } or { backupId } restores that file.')], response: '202 { backup } · 400 · 403 · 404 · 507 disk full' },
   'GET /api/backups/{backupId}/file': { response: 'application/zip; 206 for a Range · 403 · 404' },
-  'POST /api/backups/{backupId}': { response: '202 { backup } · 403 · 404' },
+  'POST /api/backups/{backupId}': { requestBody: 'none', response: '202 { backup } · 403 · 404' },
   'DELETE /api/backups/{backupId}': { response: '204 · 403' },
   'POST /api/backup': { paramsLabel: 'Body', params: [p('selections', 'string[]', "Any of 'models', 'mcpServers', 'flows', 'chatHistory', 'settings', 'globalEnvVars'.", true)], response: 'application/zip (flujo-backup.zip), X-Flujo-Backup-Status: complete | partial; credentials omitted · 400 · 403 · 507' },
   'POST /api/restore': { paramsLabel: 'Form data', params: [p('file', 'file', 'The backup zip.', true), p('selections', 'string', 'JSON array of sections to restore.', true)], response: "{ success, status: 'complete' | 'partial' | 'failed' | 'empty', selectionResults, leftOut } · 400 · 403 · 500 · 507" },
