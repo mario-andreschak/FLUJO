@@ -1,4 +1,8 @@
+import type { FleetErrorText } from '@/shared/fleetModels';
 import type { StatisticsErrorClass } from '@/shared/types/statistics';
+
+/** Starts the message of a step whose AI model failed; the model's own reason follows it. */
+export const MODEL_FAILURE_PREFIX = 'Model execution failed: ';
 
 /**
  * UI-facing normalized chat/run error (issue #383).
@@ -31,6 +35,8 @@ export interface NormalizedChatError {
   retryAfter?: string;
   /** Epoch ms when the error was normalized. */
   occurredAt?: number;
+  /** Why a model of another machine could not answer, for the person's language (#1967). */
+  fleet?: FleetErrorText;
   /** REDACTED provider body, for the collapsed "Details" expander. Never
    *  contains auth headers or key fragments — see normalizeError.ts. */
   details?: Record<string, unknown>;

@@ -62,7 +62,10 @@ export class FleetStepItems {
     if (!known) return;
     const outputIndex = known.outputIndex ?? this.show(step.toolCallId, known.item);
     this.open.delete(step.toolCallId);
-    const done: McpCallOutputItem = { ...known.item, output: step.content ?? '', approval_request_id: null, status: 'completed' };
+    const done: McpCallOutputItem = {
+      ...known.item, output: step.content ?? '', approval_request_id: null,
+      ...(step.dropped ? { flujo_dropped: step.dropped } : {}), status: 'completed',
+    };
     this.events.replace(outputIndex, done);
     this.events.emit('response.mcp_call.completed', { item_id: done.id, output_index: outputIndex });
     this.events.emit('response.output_item.done', { output_index: outputIndex, item: done });

@@ -305,6 +305,22 @@ describe('a Fleet run for a linked machine (#1954)', () => {
     expect(terminal.open).toEqual([]);
   });
 
+  it('says with a shortened result how many characters stayed here, so the machine that asked can say it in its person\'s language', () => {
+    const { terminal } = fleetRun([
+      step([{ id: 'r1', name: 'files__read', server: 'files', tool: 'read' }]),
+      { flujo_step: { type: 'tool_result', toolCallId: 'r1', content: 'MARKER', dropped: 5 } },
+      step([{ id: 'r2', name: 'files__read', server: 'files', tool: 'read' }]), result('r2', 'MARKER'),
+      status('completed'),
+    ]);
+    expect(terminal.response.output[0]).toMatchObject({ output: 'MARKER', flujo_dropped: 5 });
+    expect(terminal.response.output[1]).not.toHaveProperty('flujo_dropped');
+  });
+
+  it('gives a run that stopped with an error and no words of its own a code the machine that asked knows', () => {
+    const { terminal } = fleetRun([status('error')]);
+    expect(terminal.response).toMatchObject({ status: 'failed', error: { code: 'fleet_run_failed' } });
+  });
+
   it('gives FLUJO\'s own steps no tool server', () => {
     const { terminal } = fleetRun([step([{ id: 'r2', name: 'handoff_to_finish' }]), result('r2', 'ok'), status('completed')]);
     expect(terminal.response.output[0]).toMatchObject({ server_label: '', name: 'handoff_to_finish' });
