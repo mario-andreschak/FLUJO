@@ -9,8 +9,12 @@ import { SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 const mockRestore = jest.fn();
 jest.mock('@/frontend/services/sharedItems', () => ({
   getEditBase: () => null,
-  loadHistory: async () => ({
+  loadHistory: async (_kind: string, _id: string, before?: number) => before === 4 ? {
     enabled: true,
+    entries: [{ entryId: 'e0', at: Date.UTC(2025, 1, 1), action: 'created', actor: { userId: 'u3', name: 'Clara' }, revision: 'r0' }],
+  } : ({
+    enabled: true,
+    older: 4,
     entries: [
       { entryId: 'e2', at: Date.UTC(2026, 11, 8, 10), action: 'saved', actor: { userId: 'u2', name: 'Anna' }, revision: 'r2' },
       { entryId: 'e1', at: Date.UTC(2026, 11, 7, 9), action: 'created', actor: { userId: 'u1', name: 'Ben' }, revision: 'r1' },
@@ -31,6 +35,14 @@ describe('who changed what', () => {
   beforeEach(() => {
     localStorage.clear();
     mockRestore.mockResolvedValue({ ok: true, item: { name: 'Mail' } });
+  });
+
+  it('shows the changes before the newest ones on request', async () => {
+    render(<I18nProvider><ChangeHistoryDialog open kind="model" itemId="item-1" onClose={() => {}} /></I18nProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show older changes' }));
+    expect(await screen.findByText(/Clara/)).toBeInTheDocument();
+    expect(screen.getByText(/Anna/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show older changes' })).not.toBeInTheDocument();
   });
 
   it('says that the key has to be entered again when the older version uses another address', async () => {

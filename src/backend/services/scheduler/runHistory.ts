@@ -10,20 +10,22 @@ import {
   getWorkspaceDataDir,
   workspaceCacheKey,
 } from '@/utils/workspace';
+import { deletePackedPages, historyPage, listPackedPages, packEntries, readPackedPage, writePackedPage, type HistoryPage } from '@/utils/storage/packedPages';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import type { FlowRunEvent } from './flowRunEventBus';
 
 const log = createLogger('backend/services/scheduler/runHistory');
 
 /**
- * Per-execution run history: db/planned-execution-runs/<id>.json, a ring
- * buffer of the newest MAX_RUN_RECORDS records (oldest first).
+ * Per-execution run history: db/planned-execution-runs/<id>.json holds the
+ * newest records (oldest first); older ones move, RUNS_PER_PAGE at a time, into
+ * packed pages in <id>.pages. All of them stay as long as the automation.
  *
  * Uses the storage chokepoint with a runtime-cast key, the same idiom as
  * conversations/<id>. saveItem serializes same-key WRITES, but append is a
  * read-modify-write, so appends are additionally chained per execution id.
  */
-const MAX_RUN_RECORDS = 100;
+const RUNS_PER_PAGE = 100;
 
 /**
  * Write-ahead terminal publication outbox. A receipt is saved before its
@@ -65,6 +67,37 @@ async function loadTerminalPublicationOutbox(): Promise<StableTerminalPublicatio
 
 const runsKey = (executionId: string) =>
   `planned-execution-runs/${executionId}` as StorageKey;
+
+const runPagesDir = (executionId: string) => {
+  assertSafeCollectionId(executionId);
+  return path.join(getWorkspaceDataDir(), 'db', 'planned-execution-runs', `${executionId}.pages`);
+};
+
+const runIdOf = (record: RunRecord) => record.runId;
+
+/** A run that waits for a person is still going to change, so it is not packed. */
+const isSettled = (record: RunRecord) => record.status !== 'needs_approval';
+
+async function saveRecentRuns(
+  executionId: string,
+  records: RunRecord[],
+  lock: { assertOwned(): Promise<void> },
+): Promise<void> {
+  await lock.assertOwned();
+  // The new run is safe before anything is moved.
+  await saveItem(runsKey(executionId), records);
+  if (records.length <= 2 * RUNS_PER_PAGE) return;
+  const older = records.slice(0, -RUNS_PER_PAGE).filter(isSettled).slice(0, RUNS_PER_PAGE);
+  if (older.length < RUNS_PER_PAGE) return;
+  try {
+    const moved = new Set(older.map(record => record.runId));
+    await packEntries(runPagesDir(executionId), older, runIdOf);
+    await lock.assertOwned();
+    await saveItem(runsKey(executionId), records.filter(record => !moved.has(record.runId)));
+  } catch (error) {
+    log.warn(`Older runs of ${executionId} are packed after the next run`, error);
+  }
+}
 
 const appendChains = new Map<string, Promise<unknown>>();
 let runHistoryExecutionIdsOverride: readonly string[] | undefined;
@@ -145,10 +178,22 @@ export async function anonymizeRunHistoryPersonaAttribution(
           }
           return anonymized.record;
         });
-        if (!changed) continue;
-        await lock.assertOwned();
-        await saveItem(runsKey(executionId), records);
-        result.histories += 1;
+        if (changed) {
+          await lock.assertOwned();
+          await saveItem(runsKey(executionId), records);
+        }
+        const directory = runPagesDir(executionId);
+        for (const page of await listPackedPages(directory)) {
+          const packed = (await readPackedPage<RunRecord>(directory, page))
+            .map(record => anonymizeRunRecord(record, personaId));
+          const found = packed.filter(entry => entry.changed).length;
+          if (!found) continue;
+          await lock.assertOwned();
+          await writePackedPage(directory, page, packed.map(entry => entry.record));
+          result.records += found;
+          changed = true;
+        }
+        if (changed) result.histories += 1;
       }
 
       const outbox = await loadTerminalPublicationOutbox();
@@ -169,6 +214,7 @@ export async function anonymizeRunHistoryPersonaAttribution(
   ))();
 }
 
+/** The newest runs, all those that wait for a person among them. */
 export async function loadRunRecords(executionId: string): Promise<RunRecord[]> {
   try {
     return await loadItem<RunRecord[]>(runsKey(executionId), []);
@@ -177,6 +223,10 @@ export async function loadRunRecords(executionId: string): Promise<RunRecord[]> 
     log.error(`Failed to load run history for ${executionId}:`, error);
     return [];
   }
+}
+
+export async function loadRunHistoryPage(executionId: string, before?: number): Promise<HistoryPage<RunRecord>> {
+  return historyPage(runPagesDir(executionId), await loadRunRecords(executionId), runIdOf, before);
 }
 
 export async function appendRunRecord(
@@ -192,9 +242,7 @@ export async function appendRunRecord(
       const index = records.findIndex((candidate) => candidate.runId === record.runId);
       if (index < 0) records.push(record);
       else records[index] = record;
-      const trimmed = records.slice(-MAX_RUN_RECORDS);
-      await lock.assertOwned();
-      await saveItem(runsKey(executionId), trimmed);
+      await saveRecentRuns(executionId, records, lock);
     },
   ));
   const run = previous
@@ -281,11 +329,7 @@ export async function upsertStableRunRecord(
 
       if (index < 0) records.push(record);
       else records[index] = record;
-      await lock.assertOwned();
-      await saveItem(
-        runsKey(executionId),
-        index < 0 ? records.slice(-MAX_RUN_RECORDS) : records,
-      );
+      await saveRecentRuns(executionId, records, lock);
       result = {
         record,
         inserted: index < 0,
@@ -343,8 +387,7 @@ export async function drainStableTerminalPublications(
           const priorIndex = records.findIndex((candidate) => candidate.runId === receipt.runId);
           if (priorIndex < 0) records.push(receipt.record);
           else records[priorIndex] = receipt.record;
-          await lock.assertOwned();
-          await saveItem(runsKey(receipt.executionId), records.slice(-MAX_RUN_RECORDS));
+          await saveRecentRuns(receipt.executionId, records, lock);
         }
 
         await publish(receipt.event);
@@ -426,5 +469,6 @@ export async function deleteRunHistory(executionId: string): Promise<void> {
     }
     await lock.assertOwned();
     await clearItem(runsKey(executionId));
+    await deletePackedPages(runPagesDir(executionId));
   });
 }

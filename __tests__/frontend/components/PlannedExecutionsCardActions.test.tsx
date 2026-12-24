@@ -11,7 +11,7 @@ jest.mock('@/frontend/services/plannedExecutions', () => ({
   plannedExecutionsService: {
     list: (...args: unknown[]) => mockList(...args),
     update: (...args: unknown[]) => mockUpdate(...args),
-    loadRuns: jest.fn().mockResolvedValue([]),
+    loadRuns: jest.fn().mockResolvedValue({ runs: [], older: null }),
   },
 }));
 jest.mock('@/frontend/components/PlannedExecutions/ExecutionModal', () => ({

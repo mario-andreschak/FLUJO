@@ -40,7 +40,7 @@ export interface ChangeHistoryDialogProps {
 type Listing =
   | { readonly state: 'loading' }
   | { readonly state: 'failed'; readonly message: string }
-  | { readonly state: 'ready'; readonly entries: readonly HistorySummary[] };
+  | { readonly state: 'ready'; readonly entries: readonly HistorySummary[]; readonly older?: number };
 
 /**
  * Who changed this, when, and what it looked like (#575). Only reachable
@@ -76,7 +76,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
       .then(result => {
         if (cancelled) return;
         if (result.error) setListing({ state: 'failed', message: result.error });
-        else setListing({ state: 'ready', entries: result.entries });
+        else setListing({ state: 'ready', entries: result.entries, older: result.older });
       })
       .catch(() => {
         if (!cancelled) setListing({ state: 'failed', message: t('changeHistory.unreachable') });
@@ -89,6 +89,18 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
     setNotice(null);
     setListing({ state: 'loading' });
     onClose();
+  };
+
+  const showOlder = async (shown: Extract<Listing, { state: 'ready' }>) => {
+    if (!itemId) return;
+    setBusy(true);
+    setNotice(null);
+    const result = await loadHistory(kind, itemId, shown.older)
+      .catch(() => ({ error: t('changeHistory.unreachable'), entries: [], older: undefined }));
+    if (!mounted.current) return;
+    setBusy(false);
+    if (result.error) setNotice({ severity: 'error', text: result.error });
+    else setListing({ state: 'ready', entries: [...shown.entries, ...result.entries], older: result.older });
   };
 
   const view = useCallback(async (entry: HistorySummary) => {
@@ -161,6 +173,11 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
                 </ListItem>
               ))}
             </List>
+          )}
+          {listing.state === 'ready' && listing.older !== undefined && (
+            <Button size="small" sx={{ alignSelf: 'flex-start' }} disabled={busy} onClick={() => void showOlder(listing)}>
+              {t('changeHistory.showOlder')}
+            </Button>
           )}
           {viewing && (
             <Box>

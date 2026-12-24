@@ -210,6 +210,7 @@ const ExecutionCard = ({
   const [runError, setRunError] = useState<string | null>(null);
   const [detail, setDetail] = useState<RunRecord | null>(null);
   const [visibleCount, setVisibleCount] = useState(RUNS_PAGE_SIZE);
+  const [olderRuns, setOlderRuns] = useState<number | null>(null);
   const [folderAnchorEl, setFolderAnchorEl] = useState<null | HTMLElement>(null);
   const formatTime = (iso?: string) => iso
     ? formatDate(iso, {
@@ -222,11 +223,24 @@ const ExecutionCard = ({
 
   const fetchRuns = useCallback(() => plannedExecutionsService.loadRuns(execution.id).then((loaded) => {
     // Newest first for display.
-    setRuns([...loaded].reverse());
+    setRuns((shown) => loaded ? [...loaded.runs].reverse() : shown ?? []);
+    if (loaded) setOlderRuns(loaded.older);
     // Start each (re)load at the first page; older runs are revealed on demand.
     setVisibleCount(RUNS_PAGE_SIZE);
     setLoadingRuns(false);
   }), [execution.id]);
+
+  const showOlderRuns = async () => {
+    if (runs && runs.length <= visibleCount && olderRuns !== null) {
+      setLoadingRuns(true);
+      const loaded = await plannedExecutionsService.loadRuns(execution.id, olderRuns);
+      setLoadingRuns(false);
+      if (!loaded) return;
+      setRuns((shown) => [...(shown ?? []), ...[...loaded.runs].reverse()]);
+      setOlderRuns(loaded.older);
+    }
+    setVisibleCount(c => c + RUNS_PAGE_SIZE);
+  };
 
   const loadRuns = () => {
     setLoadingRuns(true);
@@ -935,13 +949,14 @@ const ExecutionCard = ({
               </Tooltip>
             </Box>
           ))}
-          {runs && runs.length > visibleCount && (
+          {runs && (runs.length > visibleCount || olderRuns !== null) && (
             <Button
               size="small"
-              onClick={() => setVisibleCount(c => c + RUNS_PAGE_SIZE)}
+              onClick={() => void showOlderRuns()}
+              disabled={loadingRuns}
               sx={{ mt: 1 }}
             >
-              {tp('automations.card.loadOlder', runs.length - visibleCount)}
+              {olderRuns === null ? tp('automations.card.loadOlder', runs.length - visibleCount) : t('automations.card.showOlderRuns')}
             </Button>
           )}
         </Box>

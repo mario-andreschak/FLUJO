@@ -53,7 +53,7 @@ it.each([
   ['maxTurns', 'automations.card.capped.maxTurns'],
 ] as const)('a run capped by %s says which limit it reached', async (reason, key) => {
   const record = run(reason);
-  mockLoadRuns.mockResolvedValue([record]);
+  mockLoadRuns.mockResolvedValue({ runs: [record], older: null });
   mount(record);
   expect(screen.queryByText(translate('en', 'automations.card.status.running'))).toBeNull();
   fireEvent.click(screen.getAllByRole('button', { name: translate('en', 'automations.card.showHistory') })[0]);

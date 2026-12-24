@@ -1,6 +1,6 @@
 /**
  * Change history of shared items (#575, step 575-3): kept inside the
- * workspace, pruned by itself, never refusing or failing a save, and the
+ * workspace, never cut, never refusing or failing a save, and the
  * "only my own saves since" rule behind the version check.
  */
 import fs from 'node:fs/promises';
@@ -9,7 +9,7 @@ import os from 'node:os';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { runWithWorkspace } from '@/utils/workspace';
 import {
-  HISTORY_KEEP_ENTRIES, HISTORY_PRUNE_AT_ENTRIES, changedOnlyBy, historyFilePath, listHistory, pruneEntries, recordHistory,
+  HISTORY_PACK_AT_ENTRIES, HISTORY_RECENT_ENTRIES, changedOnlyBy, getHistoryEntry, historyFilePath, listHistory, loadHistoryPage, recentCount, recordHistory,
   type HistoryEntry,
 } from '@/backend/services/sharedItems/history';
 import { historySnapshot, isSecretKey, restoreSecrets } from '@/backend/services/sharedItems/secrets';
@@ -71,9 +71,9 @@ describe('history files', () => {
     expect(await runWithWorkspace('other-ws', () => listHistory('model', 'm1'))).toEqual([]);
   });
 
-  it('prunes to the newest entries by itself and never refuses a write', async () => {
+  it('keeps every version, packs the older ones and never refuses a write', async () => {
     await inWorkspace(async () => {
-      for (let index = 0; index <= HISTORY_PRUNE_AT_ENTRIES; index++) {
+      for (let index = 0; index <= HISTORY_PACK_AT_ENTRIES; index++) {
         const written = await recordHistory({
           kind: 'flow', itemId: 'busy', action: 'saved', actor: anna,
           revision: `f${index + 1}`, previousRevision: `f${index}`, snapshot: { padding: 'x'.repeat(40) },
@@ -82,15 +82,20 @@ describe('history files', () => {
       }
     });
     const entries = await inWorkspace(() => listHistory('flow', 'busy'));
-    expect(entries).toHaveLength(HISTORY_KEEP_ENTRIES);
-    expect(entries.at(-1)?.revision).toBe(`f${HISTORY_PRUNE_AT_ENTRIES + 1}`);
+    expect(entries).toHaveLength(HISTORY_RECENT_ENTRIES);
+    expect(entries.at(-1)?.revision).toBe(`f${HISTORY_PACK_AT_ENTRIES + 1}`);
+    const newest = await inWorkspace(() => loadHistoryPage('flow', 'busy'));
+    const older = await inWorkspace(() => loadHistoryPage('flow', 'busy', newest.older!));
+    expect([...older.entries, ...newest.entries].map(item => item.revision))
+      .toEqual(Array.from({ length: HISTORY_PACK_AT_ENTRIES + 1 }, (_, index) => `f${index + 1}`));
+    expect(older.older).toBeNull();
+    expect(await inWorkspace(() => getHistoryEntry('flow', 'busy', older.entries[0].entryId))).toEqual(older.entries[0]);
   });
 
-  it('keeps the newest entries within the byte limit too', () => {
+  it('packs large versions earlier', () => {
     const big = Array.from({ length: 5 }, (_, index) => ({ ...entry(`f${index}`, null), snapshot: 'y'.repeat(1000) }));
-    expect(pruneEntries(big, 200, 2500).map(item => item.revision)).toEqual(['f3', 'f4']);
-    // A single entry larger than the limit is still kept: the newest change is never lost.
-    expect(pruneEntries(big, 200, 10)).toHaveLength(1);
+    expect(recentCount(big, 200, 2500)).toBe(2);
+    expect(recentCount(big, 200, 10)).toBe(1);
   });
 
   it('skips a line cut short by a crash and keeps the rest readable', async () => {

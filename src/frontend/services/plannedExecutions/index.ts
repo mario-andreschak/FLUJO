@@ -202,17 +202,18 @@ class PlannedExecutionsService {
     }
   }
 
-  async loadRuns(id: string): Promise<RunRecord[]> {
+  /** Oldest first. `older` asks for the runs before these; null at the first run ever. */
+  async loadRuns(id: string, before?: number): Promise<{ runs: RunRecord[]; older: number | null } | null> {
     try {
-      const response = await fetch(`/api/planned-executions/${id}/runs`);
+      const response = await fetch(`/api/planned-executions/${id}/runs${before === undefined ? '' : `?before=${before}`}`);
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
       const body = await response.json();
-      return Array.isArray(body?.runs) ? body.runs : [];
+      return { runs: Array.isArray(body?.runs) ? body.runs : [], older: typeof body?.older === 'number' ? body.older : null };
     } catch (error) {
       log.warn(`Failed to load runs for ${id}`, error);
-      return [];
+      return null;
     }
   }
 

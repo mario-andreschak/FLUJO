@@ -51,7 +51,7 @@ const mount = (saveConversations: boolean) => render(
 );
 
 async function openHistoryAndDetails() {
-  mockLoadRuns.mockResolvedValue([record]);
+  mockLoadRuns.mockResolvedValue({ runs: [record], older: null });
   fireEvent.click(screen.getAllByRole('button', { name: translate('en', 'automations.card.showHistory') })[0]);
   expect(await screen.findByText(translate('en', 'automations.card.problemsReported', { count: 2 }))).toBeInTheDocument();
   expect(screen.getByText(translate('en', 'automations.card.stalled'))).toBeInTheDocument();
