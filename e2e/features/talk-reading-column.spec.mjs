@@ -19,16 +19,19 @@ test.afterAll(async () => {
 /** Runs in the page, to see what a person sees: where the browser paints something, picture by picture. */
 function lookAtEveryPicture() {
   const scroller = () => document.querySelector('[data-testid="talk-scroller"]');
-  const lineOf = side => scroller().getBoundingClientRect()[side];
-  /** Where the browser paints this element, picture by picture. A new observer reports once, after all other work of the picture. */
-  const watch = (element, look = rect => Math.round(rect.top - lineOf('top'))) => {
+  const topOf = element => element.getBoundingClientRect().top - scroller().getBoundingClientRect().top;
+  /**
+   * Where the browser paints this element in the column, picture by picture. A new observer reports once, after all
+   * other work of the picture, and says where both of them were in that picture.
+   */
+  const watch = (element, look = (rect, column) => Math.round(rect.top - column.top)) => {
     const seen = new Set();
     let goesOn = true;
     const next = () => {
       const observer = new IntersectionObserver(([entry]) => {
         observer.disconnect();
-        seen.add(look(entry.boundingClientRect));
-      });
+        seen.add(look(entry.boundingClientRect, entry.rootBounds));
+      }, { root: scroller() });
       observer.observe(element);
       if (goesOn) requestAnimationFrame(next);
     };
@@ -39,10 +42,10 @@ function lookAtEveryPicture() {
     };
   };
   const firstVisible = (what = '[data-message]') => [...scroller().querySelectorAll(what)]
-    .find(element => element.getBoundingClientRect().top >= lineOf('top'));
+    .find(element => topOf(element) >= 0);
   window.look = {
-    scroller, watch, firstVisible, lineOf,
-    toTop: element => { scroller().scrollTop += element.getBoundingClientRect().top - lineOf('top'); },
+    scroller, watch, firstVisible,
+    toTop: element => { scroller().scrollTop += topOf(element); },
     toEnd: () => scroller().scrollHeight - scroller().scrollTop - scroller().clientHeight,
     pictures: count => new Promise(resolve => {
       const next = () => (count -= 1) < 0 ? resolve() : requestAnimationFrame(next);
@@ -53,6 +56,8 @@ function lookAtEveryPicture() {
 
 async function open(page, demo) {
   await page.addInitScript(lookAtEveryPicture);
+  const notice = page.getByRole('alert').filter({ hasText: 'Anonymous daily activity' });
+  await page.addLocatorHandler(notice, () => notice.getByRole('button', { name: 'Close' }).click());
   await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
   await expect(page.locator('[data-message]').first()).toBeVisible();
   await page.waitForTimeout(500);
@@ -82,7 +87,7 @@ async function placesOfFirstVisible(page, happens) {
   return page.evaluate(() => window.stopLooking());
 }
 
-test('nothing that is added below or above moves what the person reads', async ({ page }) => {
+test('answers that arrive below do not move what the person reads, and the button leads to them', async ({ page }) => {
   await open(page, 'pages');
   await isAtEnd(page);
   await turnWheel(page, -900);
@@ -98,7 +103,7 @@ test('nothing that is added below or above moves what the person reads', async (
   await expect(page.getByText(/^New answer 20\./)).toBeInViewport();
 });
 
-test('the way back through 5,000 messages is smooth, holds only what is near, and keeps the focus', async ({ page }) => {
+test('older messages that load above never move what the person reads: 5,000 of them, only the near ones held, the focus kept', async ({ page }) => {
   await open(page, 'pages');
   await isAtEnd(page);
   await turnWheel(page, -600);
@@ -224,8 +229,8 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
   await open(page, 'huge');
   await isAtEnd(page);
   await page.evaluate(() => {
-    const { scroller, watch, lineOf } = window.look;
-    window.stopLooking = watch(scroller().firstElementChild, rect => rect.bottom - lineOf('bottom') <= 1);
+    const { scroller, watch } = window.look;
+    window.stopLooking = watch(scroller().firstElementChild, (rect, column) => rect.bottom - column.bottom <= 1);
     window.said = [];
     new MutationObserver(() => window.said.push(performance.now()))
       .observe(document.querySelector('[role="log"]'), { childList: true, characterData: true, subtree: true });
