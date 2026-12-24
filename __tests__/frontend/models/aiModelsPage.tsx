@@ -1,4 +1,3 @@
-import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
 import AiModelsPage from '@/frontend/components/models/page/AiModelsPage';
@@ -13,25 +12,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { changedModel, movedBefore } from '@/shared/types/model/changes';
 
-/** next/navigation in the shape this page uses: the address of the window, also after pushState. */
-export function navigationOfTheWindow() {
-  const { useSyncExternalStore, useMemo } = jest.requireActual<typeof React>('react');
-  const listeners = new Set<() => void>();
-  const tell = () => listeners.forEach(listener => listener());
-  window.addEventListener('popstate', tell);
-  for (const name of ['pushState', 'replaceState'] as const) {
-    const real = window.history[name].bind(window.history);
-    window.history[name] = (...args: Parameters<History['pushState']>) => { real(...args); tell(); };
-  }
-  return {
-    useRouter: () => ({ push: (address: string) => window.history.pushState(null, '', address) }),
-    usePathname: () => '/models',
-    useSearchParams: () => {
-      const search = useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => window.location.search);
-      return useMemo(() => new URLSearchParams(search), [search]);
-    },
-  };
-}
+export { navigationOfTheWindow } from '../navigationOfTheWindow';
 
 export const model = (id: string, more: Partial<Model> = {}): Model => ({
   id, name: `${id}-technical`, displayName: id, ApiKey: 'saved', provider: 'openrouter', adapter: 'openai', baseUrl: 'https://openrouter.ai/api/v1', ...more,

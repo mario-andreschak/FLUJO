@@ -8,24 +8,25 @@ import { QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { useServerTools } from '@/frontend/hooks/useServerTools';
-import type { PersonaAppChoice } from '@/frontend/services/personas';
+import type { PersonaAppChange } from '@/frontend/services/personas';
 import type { PersonaAppGrant } from '@/shared/types/enduringAgent';
 import { useAgentPage } from '../AgentContext';
 import { useSaveProblem } from '../useSaveProblem';
 
-type SaveApp = (grantId: string, app: PersonaAppChoice) => Promise<unknown>;
+type SaveApp = (grantId: string, app: PersonaAppChange) => Promise<unknown>;
 
 function Tools({ grant, server, save }: { grant: PersonaAppGrant; server: McpServerDiscovery; save: SaveApp }) {
   const { t } = useI18n();
   const { id, change: changeAgent } = useAgentPage();
   const saveProblem = useSaveProblem();
   const { tools, toolsServerName, isLoading, error, retryLoadTools } = useServerTools(grant.mcpServerName);
+  const names = useMemo(() => tools.map(({ name }) => name), [tools]);
   const stored = useMemo(() => ({
-    enabledTools: grant.enabledTools,
+    enabledTools: grant.enabledTools ?? names,
     toolParameterPresets: grant.toolParameterPresets ?? {},
-  }), [grant]);
-  const { value, change, failure } = useSavedValue(`${id}/app/${grant.id}`, stored, (next) => (
-    changeAgent(() => save(grant.id, { mcpServerName: grant.mcpServerName, ...next }))
+  }), [grant, names]);
+  const { value, change, failure } = useSavedValue(`${id}/app/${grant.id}`, stored, (next, before) => (
+    changeAgent(() => save(grant.id, { mcpServerName: grant.mcpServerName, ...next, before }))
   ));
 
   if (error) {
@@ -39,8 +40,7 @@ function Tools({ grant, server, save }: { grant: PersonaAppGrant; server: McpSer
   }
   if (isLoading || toolsServerName !== grant.mcpServerName) return <CircularProgress size={24} aria-label={t('agentPage.loading')} />;
 
-  const names = tools.map(({ name }) => name);
-  const enabled = value.enabledTools?.filter((name) => names.includes(name)) ?? names;
+  const enabled = value.enabledTools.filter((name) => names.includes(name));
   const setEnabled = (enabledTools: string[]) => change({ ...value, enabledTools });
   return (
     <Stack spacing={2}>

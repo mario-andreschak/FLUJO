@@ -29,6 +29,7 @@ export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Wo
   let reads = 0;
   let gapsInARow = 0;
   let loading: Promise<void> | undefined;
+  let again: Promise<void> | undefined;
   let held: Array<() => void> = [];
 
   const request = () => {
@@ -66,6 +67,15 @@ export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Wo
     return loading;
   };
 
+  const refresh = (): Promise<void> => {
+    if (!loading) return load();
+    again ??= loading.then(() => {
+      again = undefined;
+      return load();
+    });
+    return again;
+  };
+
   /** Whether the copy has everything up to this number. If not it is read again. */
   const hasAllUpTo = (from: number): boolean => {
     if (position !== undefined && from <= position) {
@@ -97,6 +107,8 @@ export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Wo
     goesOnFrom,
     /** Reads the copy, or waits for the reading under way. */
     load,
+    /** Reads what the server has now. The answer to a reading under way may be older, so one more follows it. */
+    refresh,
     /** Waits for the reading under way, if there is one. */
     settled: async () => loading,
     /** What was read or said before does not count on: the next answer is the truth, also with a lower number. */
