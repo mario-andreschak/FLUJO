@@ -72,26 +72,6 @@ export function leaveEndOpen(pages: Pages): Pages {
   return last ? [...pages.slice(0, -1), withEdges(last, last.before !== undefined, true)] : pages;
 }
 
-export function takeMessageOut(pages: Pages, messageId: string): Pages {
-  const known = indexOf(pages).get(messageId)?.page;
-  if (!known) return pages;
-  const messages = known.messages.filter(message => message.id !== messageId);
-  if (messages.length) {
-    return pages.map(page => page === known
-      ? makePage(messages, page.before !== undefined, page.after !== undefined)
-      : page);
-  }
-  const at = pages.indexOf(known);
-  return pages.flatMap((page, index) => {
-    if (page === known) return [];
-    return [withEdges(
-      page,
-      page.before !== undefined || (index === at + 1 && known.before !== undefined),
-      page.after !== undefined || (index === at - 1 && known.after !== undefined),
-    )];
-  });
-}
-
 /**
  * Joins an answer of the server with the loaded pages. Messages that are there already show where it belongs. An answer
  * that touches nothing starts a new place in the talk: only the newest page stays beside it, with the gap marked.

@@ -46,7 +46,9 @@ a word that got lost anywhere is made good with the next ping.
 saved before a restart can be given again for something else, so with another
 life every copy is read again and the answer counts, also with a lower number.
 `chat-reset` does the same for one chat that became another one, for example
-because the person went back to an earlier message.
+because the person went back to an earlier message. So does `message:removed`
+with `fromChat`. Without it the message only left what the AI is sent, and it
+stays in the talk.
 
 A window has one stream for the list, the matters and the opened chat. Chats
 that were opened before stay in memory (ten, more on machines with much memory),
@@ -68,13 +70,23 @@ Without an answer (lost, or the server says "not now": 401, 408, 423, 425, 429,
 502, 503, 504) the same request is made again with growing pauses. Therefore the
 server must give the same answer again to a request it has already carried out.
 
-Changes of one kind on one chat go out one after the other. Stop never waits.
+Changes of one kind on one chat go out one after the other. As long as the first
+message of a new chat is on its way, a name, marks and deleting wait behind it.
+
+Stop never waits. It names the work the person saw (`StopChat`), because it may
+be asked again much later: the server ends that work or does nothing, and never
+ends work that began meanwhile.
 
 Messages work the same way with two additions. They are kept on this device from
 before the first request until the server has them, so a reload does not lose
 them, also when the chat itself is new. And a refused message is not taken back:
 it stays in the talk as failed, and the person tries again, edits it, or takes
 it out. Its text never replaces what stands in the box.
+
+Deleting a chat holds back the messages that are on their way to it, also when
+the server has never heard of the chat. Restoring brings them back as not sent:
+nothing goes out by itself. When one of them had arrived after all, the server's
+copy of it counts.
 
 A message stands either in the pages or in `outbox`, never in both.
 `messagesAtTheEnd` and `waitingMessages` say where an own message is shown.
@@ -90,8 +102,10 @@ the end is loaded. After a gap the page around the reading place is loaded.
 
 Every change of a box is written to IndexedDB at once, one write at a time, and
 compared by time inside the transaction, so of two windows the newest wins. The
-bytes of a file are stored once and leave with the file. Names contain the
-workspace.
+bytes of a file are stored once and leave with the file. Drafts, unsent messages
+and reading places belong to one workspace and, with sign-in for several people,
+to one person. A slow device does not hold up the page: after a second the chat
+opens at its end.
 
 ## Why zustand
 

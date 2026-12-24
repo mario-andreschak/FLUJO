@@ -40,7 +40,6 @@ export function createChatList({ api, asking, core, openedChat, onMoved, onReadA
   let removed = new Set<string>();
   let readAt = 0;
   const oldRows = new Set<string>();
-  let timesRead = 0;
 
   const show = () => server.setList(lists.get(keyOf(query)) ?? { query, total: 0, loaded: false });
 
@@ -68,12 +67,12 @@ export function createChatList({ api, asking, core, openedChat, onMoved, onReadA
     if (underWay) return underWay;
     const page = (async () => {
       for (;;) {
-        const before = timesRead;
+        const before = copy.reads();
         const answer = await asking.until(
           () => api.list({ ...of, limit, cursor: lists.get(key)?.cursor }),
           { isFinal: () => keyOf(query) !== key, onTrouble: trouble },
         );
-        if (before !== timesRead) {
+        if (before !== copy.reads()) {
           if (keyOf(query) === key) continue;
           return;
         }
@@ -94,7 +93,6 @@ export function createChatList({ api, asking, core, openedChat, onMoved, onReadA
     asking,
     request: () => api.list({ limit: asManyAsShown() }),
     install(answer) {
-      timesRead += 1;
       removed = new Set();
       lists.clear();
       const rows = rowsOf(answer);

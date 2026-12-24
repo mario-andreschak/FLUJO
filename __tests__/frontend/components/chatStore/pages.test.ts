@@ -1,7 +1,7 @@
-import { messageOf } from '@/frontend/chat/store';
+import { createChatStore, messageOf } from '@/frontend/chat/store';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { aWhile, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
-import { StandInDevice, StandInServer } from '../../chat/standInServer';
+import { StandInDevice, StandInNetwork, StandInServer } from '../../chat/standInServer';
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -152,12 +152,50 @@ describe('a long talk', () => {
     expect(device.places.size).toBe(0);
   });
 
+  it('opens at its end when this device does not say where the person was', async () => {
+    const { server } = await longTalk();
+    const store = createChatStore(new StandInNetwork(server).api(), {
+      ...new StandInDevice().storage(),
+      readAll: () => new Promise(() => undefined),
+    });
+    store.start();
+    store.openChat('a');
+    await settle(aWhile);
+    expect(store.getState().chats.get('a')?.pages[0].messages.at(-1)?.id).toBe('m-299');
+  });
+
+  it.each([
+    ['came to the page', (_page: ChatWindow) => undefined],
+    ['got lost', (page: ChatWindow) => { page.network.heldWords = []; }],
+  ])('a page read before the person went back is read again when the word of it %s', async (_name, lose) => {
+    const { server, page } = await longTalk(150);
+    page.network.held = [];
+    const reading = page.store.readAround('a', 'm-20');
+    await settle();
+    page.network.release();
+    page.network.held = [];
+    await settle();
+    const [answer] = page.network.held;
+    page.network.held = undefined;
+    lose(page);
+    server.goBack('a', 100);
+    server.addMessage('a', { id: 'm-other' });
+    page.network.deliver(words => words.slice(1));
+    await settle();
+    answer();
+    await reading;
+    await settle();
+    const real = server.talk('a').messages.map(message => message.id);
+    expect(real).toHaveLength(51);
+    expect(page.messages('a').map(message => message.id)).toEqual(real);
+  });
+
   it('says when a page could not be loaded, and loads it later', async () => {
     const { page } = await longTalk();
     page.network.refuseNext('messages', 503);
     const reading = page.store.readBefore('a', 'm-240');
     await settle();
-    expect(page.problems()).toEqual(['messages:a']);
+    expect(page.state().problems.get('messages:a')?.key).toBe('chat.page.messagesNotLoadedYet');
     await settle(aWhile);
     await reading;
     await settle();
