@@ -1,5 +1,5 @@
 import { createChatPageApi, type ChatPageApi } from '@/frontend/chat/api';
-import type { ChatPageWord, Positions } from '@/shared/types/chatPage';
+import type { ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf } from './asking';
 import { createChanges } from './changes';
@@ -7,15 +7,17 @@ import { createChats } from './chats';
 import { createConnection } from './connection';
 import { createCore } from './core';
 import { createDeviceStorage, type DeviceStorage } from './deviceStorage';
-import { createDrafts, type DraftChange, type DraftFileChange } from './drafts';
+import { createDrafts, type DraftChange } from './drafts';
 import { createLanes } from './lanes';
 import { createChatList } from './list';
 import { createMatters } from './matters';
 import { createSending } from './sending';
 import type { ProblemAbout, ReadingPlace } from './state';
+import { createUploads } from './uploads';
 
 export * from './state';
-export type { DraftChange, DraftFileChange } from './drafts';
+export type { DraftChange } from './drafts';
+export { freeName, withNames, withWords, wordsForAddress } from './mentions';
 export type { FirstMessage, MessageToSend } from './sending';
 
 /** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
@@ -38,7 +40,7 @@ export function createChatStore(
   };
 
   const list = createChatList({
-    api, asking, core,
+    api, asking, core, device,
     openedChat: () => core.openedChat(),
     onMoved: settle,
     onReadAgain: known => chats.listReadAgain(known),
@@ -67,9 +69,18 @@ export function createChatStore(
       matters.copy.reset();
     },
   });
-  const drafts = createDrafts({ core, device, asking });
-  const sending = createSending({ api, asking, core, changes, lanes, device, drafts, chats });
-  const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, sending });
+  const uploads = createUploads({
+    api, asking, core, device,
+    onArrived: (fileId, reference) => drafts.fileArrived(fileId, reference),
+  });
+  const drafts = createDrafts({ core, device, asking, uploads });
+  const sending = createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats });
+  const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, list, sending });
+
+  const keepOnDevice = () => {
+    drafts.flush();
+    list.keepForNextVisit();
+  };
 
   const openedCopy = () => {
     const chatId = core.openedChat();
@@ -158,23 +169,29 @@ export function createChatStore(
       const onVisibility = () => {
         core.publish();
         if (document.visibilityState === 'visible') asking.wake();
-        else drafts.flush();
+        else keepOnDevice();
       };
       document.addEventListener('visibilitychange', onVisibility);
       window.addEventListener('online', asking.wake);
-      window.addEventListener('pagehide', drafts.flush);
+      window.addEventListener('pagehide', keepOnDevice);
       return () => {
         document.removeEventListener('visibilitychange', onVisibility);
         window.removeEventListener('online', asking.wake);
-        window.removeEventListener('pagehide', drafts.flush);
+        window.removeEventListener('pagehide', keepOnDevice);
+        list.keepForNextVisit();
         forgetNews();
         connection.close();
       };
     },
 
     showList: list.showList,
+    showAll: list.showAll,
     showMore: list.showMore,
-    helpersOf: (chatId: string) => api.helpers(chatId),
+    helpersOf: list.helpersOf,
+    async findChats(q: string): Promise<ConversationListItem[]> {
+      const { groups, rows } = await api.list({ q });
+      return [...groups.needsYou, ...groups.working, ...rows];
+    },
 
     openChat: chats.open,
     readBefore: chats.readBefore,
@@ -205,16 +222,20 @@ export function createChatStore(
     changeSetup: actions.changeSetup,
     deleteChats: actions.deleteChats,
     restoreChats: actions.restoreChats,
+    emptyTrash: actions.emptyTrash,
+    copyChat: actions.copyChat,
     stopChat: actions.stopChat,
     answerMatter: actions.answerMatter,
 
     startChat: sending.start,
     send: sending.send,
+    isWithServer: sending.isWithServer,
     tryAgain: sending.tryAgain,
     editMessage: sending.edit,
     changeMessage: sending.change,
-    removeMessage: sending.takeOut,
+    removeMessage: sending.remove,
 
+    /** Shows at once, not with the next frame: a text field must have what was typed. */
     changeDraft(chat: string, next: DraftChange) {
       drafts.change(chat, next);
       core.publish();
@@ -224,11 +245,13 @@ export function createChatStore(
       core.publish();
       return files;
     },
-    changeDraftFile(chat: string, fileId: string, next?: DraftFileChange) {
-      drafts.changeFile(chat, fileId, next);
+    removeDraftFile(chat: string, fileId: string) {
+      drafts.removeFile(chat, fileId);
       core.publish();
     },
-    readDraftFile: drafts.readFile,
+    tryCommand: drafts.tryCommand,
+    uploadDraftFileAgain: drafts.uploadAgain,
+    readDraftFile: uploads.read,
 
     /** Reads something else the page shows. Asks until there is an answer, like everything on this page. */
     ask: asking.until,

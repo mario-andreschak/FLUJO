@@ -64,10 +64,13 @@ export class FleetStepItems {
     this.open.delete(step.toolCallId);
     const done: McpCallOutputItem = {
       ...known.item, output: step.content ?? '', approval_request_id: null,
-      ...(step.dropped ? { flujo_dropped: step.dropped } : {}), status: 'completed',
+      ...(step.dropped ? { flujo_dropped: step.dropped } : {}),
+      ...(step.failed
+        ? { error: { type: 'mcp_tool_execution_error', content: step.content ?? '' }, status: 'failed' }
+        : { status: 'completed' }),
     };
     this.events.replace(outputIndex, done);
-    this.events.emit('response.mcp_call.completed', { item_id: done.id, output_index: outputIndex });
+    this.events.emit(step.failed ? 'response.mcp_call.failed' : 'response.mcp_call.completed', { item_id: done.id, output_index: outputIndex });
     this.events.emit('response.output_item.done', { output_index: outputIndex, item: done });
   }
 

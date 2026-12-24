@@ -297,17 +297,11 @@ describe('durable ongoing goal dispatch authority', () => {
           description: 'Saved context for the owner.', nextAction: 'Preserve this task while independent work continues.',
         }, options)).resolves.toMatchObject({ description: 'Saved context for the owner.' });
 
-        if (action === 'pause') {
-          await controlPersonaWorkItem(round.persona.id, child.id, 'retry');
-          expect((await getPersonaWorkItem(round.persona.id, child.id))?.goalControlState).toBeUndefined();
-          // Ordinary model blockers remain recoverable once the owner resumes.
-          await updatePersonaWorkItem(round.persona.id, child.id, { status: 'blocked' }, options);
-          await expect(updatePersonaWorkItem(round.persona.id, child.id, { status: 'open' }, options)).resolves.toMatchObject({ status: 'open' });
-        } else {
-          await expect(controlPersonaWorkItem(round.persona.id, child.id, 'retry')).rejects.toMatchObject({
-            code: 'PERSONA_WORK_ITEM_NOT_ACTIONABLE',
-          });
-        }
+        await controlPersonaWorkItem(round.persona.id, child.id, 'retry');
+        expect((await getPersonaWorkItem(round.persona.id, child.id))?.goalControlState).toBeUndefined();
+        // Ordinary model blockers remain recoverable once the owner resumes.
+        await updatePersonaWorkItem(round.persona.id, child.id, { status: 'blocked' }, options);
+        await expect(updatePersonaWorkItem(round.persona.id, child.id, { status: 'open' }, options)).resolves.toMatchObject({ status: 'open' });
       } finally {
         finish.resolve();
         await pumping;

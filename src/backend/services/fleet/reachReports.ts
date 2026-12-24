@@ -35,7 +35,8 @@ function marked(link: FleetLinkRecord, states: Map<string, ReachState>, saved: b
   return known && known.pairedAt === link.pairedAt ? known.active : saved;
 }
 
-function isAway(link: FleetLinkRecord): boolean {
+/** Whether no route reached `link`'s machine the last time one was tried. */
+export function isAway(link: FleetLinkRecord): boolean {
   return marked(link, shared().away, Boolean(link.unreachableSince));
 }
 

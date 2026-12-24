@@ -5,7 +5,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import type { EnvVarValue, MCPServerConfig } from '@/shared/types/mcp';
 import { MASKED_API_KEY } from '@/shared/types/constants';
-import { saveItem } from '@/utils/storage/backend';
+import { loadItem, saveItem } from '@/utils/storage/backend';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
@@ -17,6 +17,7 @@ import { recordFleetEvent } from './events';
 import type { FleetPrincipal } from './internalAuth';
 import { getLink } from './links';
 import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS, RETIRED_SETTINGS } from './copyRules';
+import { noteItemSave, settingContent } from './machineChanges';
 import { missingPrograms } from './programCheck';
 import { receiveCopiedLogin } from './loginRoaming';
 
@@ -52,7 +53,15 @@ interface Outcome {
   problem?: FleetProblem;
 }
 
-export async function receiveItems(principal: FleetPrincipal | null, body: unknown): Promise<FleetCopyResult> {
+export interface Delivery {
+  principal: FleetPrincipal;
+  request: FleetReceiveRequest;
+  /** What the sending machine is called here. */
+  from: string;
+}
+
+/** Things a linked machine sent, once it may add things here. */
+export async function openDelivery(principal: FleetPrincipal | null, body: unknown): Promise<Delivery> {
   if (!principal) throw FleetError.of('SCOPE_DENIED', 'Only a linked machine can copy things here.');
   if (!principal.scopes.includes('manage')) {
     throw FleetError.of('SCOPE_DENIED', 'That machine may not add things here.', {
@@ -61,9 +70,15 @@ export async function receiveItems(principal: FleetPrincipal | null, body: unkno
   }
   const request = validate(body);
   const from = (await getLink(principal.peerId).catch(() => null))?.card.name ?? 'another machine';
+  return { principal, request, from };
+}
+
+export async function receiveItems(sender: FleetPrincipal | null, body: unknown): Promise<FleetCopyResult> {
+  const delivery = await openDelivery(sender, body);
+  const { principal, request, from } = delivery;
   const results = await runWithWorkspace(DEFAULT_WORKSPACE, async () => {
     const out: FleetCopyResultItem[] = [];
-    for (const transfer of request.items) out.push(await receiveOne(principal, request, transfer, from));
+    for (const transfer of request.items) out.push(await receiveOne(delivery, transfer));
     return out;
   });
   const stored = results.filter(result => result.ok).length;
@@ -72,7 +87,7 @@ export async function receiveItems(principal: FleetPrincipal | null, body: unkno
   return { results };
 }
 
-async function receiveOne(principal: FleetPrincipal, request: FleetReceiveRequest, transfer: FleetTransferItem, from: string): Promise<FleetCopyResultItem> {
+export async function receiveOne({ principal, request, from }: Delivery, transfer: FleetTransferItem): Promise<FleetCopyResultItem> {
   const base = {
     item: { kind: transfer.item.kind, id: transfer.item.id },
     name: transfer.name,
@@ -105,7 +120,7 @@ async function receiveOne(principal: FleetPrincipal, request: FleetReceiveReques
 async function store(principal: FleetPrincipal, transfer: FleetTransferItem, from: string): Promise<Outcome> {
   switch (transfer.item.kind) {
     case 'model': return storeModel(transfer, from);
-    case 'mcp-server': return storeServer(transfer, from);
+    case 'mcp-server': return storeServer(transfer);
     case 'flow': return storeFlow(transfer, from);
     case 'setting': return storeSetting(transfer);
     case 'login': return storeLogin(principal, transfer, from);
@@ -146,7 +161,7 @@ async function storeModel(transfer: FleetTransferItem, from: string): Promise<Ou
   }
   const result = existing ? await modelService.updateModel(model) : await modelService.addModel(model);
   if (!result.success) {
-    throw FleetError.of('INVALID_REQUEST', 'This model could not be saved here.', { detail: result.error, action: 'Fix the model on the sending machine, then copy again.' });
+    throw FleetError.of('INVALID_REQUEST', 'This model could not be saved there.', { detail: result.error, action: 'Fix the model here, then copy it again.' });
   }
   return { name: model.displayName || model.name, ...(result.keyNeeded ? { notice: keyNeededMessage(result.keyNeeded) } : {}) };
 }
@@ -157,7 +172,7 @@ function keepStoredSecrets(values: Record<string, EnvVarValue>): Record<string, 
     typeof value === 'object' && value.metadata?.isSecret && value.value === '' ? { ...value, value: MASKED_API_KEY } : value]));
 }
 
-async function storeServer(transfer: FleetTransferItem, from: string): Promise<Outcome> {
+async function storeServer(transfer: FleetTransferItem): Promise<Outcome> {
   if (!isRecord(transfer.data) || typeof transfer.data.name !== 'string' || typeof transfer.data.transport !== 'string') {
     throw FleetError.of('INVALID_REQUEST', 'The tool server did not arrive complete.');
   }
@@ -170,8 +185,8 @@ async function storeServer(transfer: FleetTransferItem, from: string): Promise<O
   const missing = await missingPrograms(config);
   if (missing.length > 0 && existing) {
     return {
-      problem: fleetProblem('COPY_PARTIAL', `Kept the tool server "${config.name}" that is already here: this machine does not have ${missing.join(' or ')}.`, {
-        action: `Install ${missing.join(' and ')} on this machine, then copy again from ${from}.`,
+      problem: fleetProblem('APP_PROGRAM_MISSING', `The app "${config.name}" stayed as it was there. Missing on that machine: ${missing.join(', ')}.`, {
+        action: `Install ${missing.join(' and ')} there, then copy the app again.`,
       }),
     };
   }
@@ -183,12 +198,12 @@ async function storeServer(transfer: FleetTransferItem, from: string): Promise<O
   if (missing.length > 0) config.disabled = true;
   const result = await mcpService.updateServerConfig(config.name, config);
   if ('error' in result) {
-    throw FleetError.of('INVALID_REQUEST', 'This tool server could not be saved here.', { detail: String(result.error) });
+    throw FleetError.of('INVALID_REQUEST', 'This app could not be saved there.', { detail: String(result.error) });
   }
   if (missing.length > 0) {
     return {
-      problem: fleetProblem('COPY_PARTIAL', `Saved "${config.name}" switched off: this machine does not have ${missing.join(' or ')}.`, {
-        action: `Install ${missing.join(' and ')} on this machine, then switch the tool server on.`,
+      problem: fleetProblem('APP_PROGRAM_MISSING', `The app "${config.name}" is there now, but switched off. Missing on that machine: ${missing.join(', ')}.`, {
+        action: `Install ${missing.join(' and ')} there, then switch the app on there.`,
       }),
     };
   }
@@ -208,7 +223,7 @@ async function storeFlow(transfer: FleetTransferItem, from: string): Promise<Out
   }
   const result = await flowService.saveFlow(flow);
   if (!result.success) {
-    throw FleetError.of('INVALID_REQUEST', 'This agent could not be saved here.', { detail: result.error });
+    throw FleetError.of('INVALID_REQUEST', 'This agent could not be saved there.', { detail: result.error });
   }
   return { name: flow.name };
 }
@@ -217,7 +232,9 @@ async function storeSetting(transfer: FleetTransferItem): Promise<Outcome> {
   if (RETIRED_SETTINGS.includes(transfer.item.id)) return {};
   const key = COPYABLE_SETTINGS.find(candidate => candidate === transfer.item.id);
   if (!key) throw FleetError.of('INVALID_REQUEST', 'This setting cannot be copied here.', { detail: transfer.item.id });
+  const before = await loadItem<unknown>(key, null);
   await saveItem(key, transfer.data);
+  await noteItemSave('setting', { itemId: key, name: key, before: settingContent(before), after: settingContent(await loadItem<unknown>(key, null)) });
   return {};
 }
 
