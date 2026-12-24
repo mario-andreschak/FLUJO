@@ -76,7 +76,12 @@ it('keeps the folder of a deleted bundle server until the trash lets go of it, a
   const removed = await deleteServer(makeLocalRequest(), { params: Promise.resolve({ name: 'hello' }) });
   expect(removed.status).toBe(200);
   await expect(fs.access(path.join(bundleDir, 'server', 'index.js'))).resolves.toBeUndefined();
-  await deleteTrashItemForGood((await removed.json()).deleted.trashId);
+  const first = (await removed.json()).deleted.trashId;
+  expect((await createServer(makeLocalRequest({ body: server('hello', bundleDir, { type: 'mcpb', bundleName: 'hello', version: '1.0.0', digest: 'd' }) }))).status).toBe(201);
+  const again = await deleteServer(makeLocalRequest(), { params: Promise.resolve({ name: 'hello' }) });
+  await deleteTrashItemForGood((await again.json()).deleted.trashId);
+  await expect(fs.access(path.join(bundleDir, 'server', 'index.js'))).resolves.toBeUndefined();
+  await deleteTrashItemForGood(first);
   await expect(fs.access(bundleDir)).rejects.toThrow();
 
   const kept = await deleteServer(makeLocalRequest(), { params: Promise.resolve({ name: 'hand-made' }) });

@@ -411,7 +411,10 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
     const [removed] = configs.splice(index, 1);
     log.debug(`deleteServerConfig: Saving updated configs after deleting ${serverName}`);
     await assertBundledFlujoWorkloadEffectCurrent();
-    const close = retireServer(host, removed);
+    const close = retireServer(host, removed, async () => {
+      const { releaseServerFiles } = await import('./serverDeletion');
+      await releaseServerFiles(removed);
+    });
     const saveResult = await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
     if (saveResult.success) await noteItemSave('app', { itemId: serverName, name: serverName, before: removed, after: null });
     return { saveResult, close };
@@ -435,12 +438,12 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
 }
 
 /** Brings a deleted app back. An app that has its name by now keeps it; the old one then gets another. */
-export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted: MCPServerConfig): Promise<void> {
+export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted: MCPServerConfig): Promise<string> {
   const restored = await withServerConfigTurn(async (turn) => {
     const configs = await host.loadServerConfigs();
     if (!Array.isArray(configs)) throw new Error(configs.error);
     let name = deleted.name;
-    for (let copy = 2; configs.some((config) => config.name === name); copy += 1) name = `${deleted.name} (${copy})`;
+    for (let copy = 2; configs.some((config) => config.name === name); copy += 1) name = `${deleted.name}-${copy}`;
     const config = { ...deleted, name };
     const saved = await saveConfig(new Map([...configs, config].map((c) => [c.name, c])), turn);
     if (!saved.success) throw new Error(saved.error);
@@ -451,4 +454,5 @@ export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted:
   if (restored.alwaysOn) pinServer(restored.name, "always-on");
   await handleConnectionStateChange(host, restored.name, restored)
     .catch((error: unknown) => log.warn(`Brought ${restored.name} back, but could not start it yet`, error));
+  return restored.name;
 }

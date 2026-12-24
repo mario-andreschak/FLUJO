@@ -15,13 +15,19 @@ One record per deleted thing, in the storage collection `trash`: its kind, id, n
 | `model` | the AI model and its place in the list | |
 | `package` | the install record; the agents, apps, AI models and automations of the package are records of their own that name it as `parentId` | |
 
+An entry comes back member by member and the entry itself last. When a member fails, the rest still comes back and the entry stays listed, so restoring it again finishes the job. A member whose entry does not exist, because a delete stopped half-way, is listed on its own.
+
+What is kept beside a record belongs to the thing, not to one record. It goes only when no other record of the same agent or app needs it. The files of an MCP bundle also wait for work that began before the delete; installing the bundle again meanwhile uses the next free folder (`hello-2`).
+
+Records past their time are cleared when FLUJO starts and whenever "Recently deleted" is opened. Changing the workspace password or key also changes the keys inside deleted AI models and apps (`credentialMigration.ts`), and a snapshot for a worker leaves the trash out.
+
 A new kind needs a delete that calls `putInTrash`, a line in `entityRestore.ts`, and one in `expiration.ts` when something is kept beside it.
 
 ## What uses the deleted thing
 
 A delete changes nothing else. Places keep naming the thing they used, so restoring it is all that "Undo" has to do, and a choice somebody made in the meantime is never overwritten.
 
-- **Chats at work** finish with what they started with. Their agent is a copy in the chat. A helper or an AI model deleted after the run began is read from the trash. A deleted app stays connected until the last chat that uses it has ended (`retireServer` in `mcpLeasePool.ts`).
+- **Chats at work** finish with what they started with. Their agent is a copy in the chat. A helper or an AI model deleted after the run began is read from the trash. A deleted app stays connected until the last chat that uses it has ended (`retireServer` in `mcpLeasePool.ts`), and a sign-in it renews until then is kept in the trash too.
 - **An agent whose AI model was deleted** goes on with the first other AI model it may use (`standInModel`), never with one outside its allowed list. When there is none, it says that it needs one.
 - **A stand-in list** (fallback policy) goes on with the AI models it still has.
 - **A step whose app was deleted** runs without the app.

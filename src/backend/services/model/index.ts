@@ -643,7 +643,7 @@ class ModelService {
   }
 
   /** Which agents go on with another model once `id` is gone, and which need one. */
-  private async agentsLeftBy(id: string, remaining: Model[]): Promise<{ deleted: DeletedSummary; standIn: DeletedSummary['standIn'] }> {
+  private async agentsLeftBy(id: string, remaining: Model[]): Promise<{ deleted: Omit<DeletedSummary, 'trashId'>; standIn: DeletedSummary['standIn'] }> {
     const { flowService } = await import('@/backend/services/flow');
     const uses = (flow: Flow) => flow.nodes.some(node => (
       stepModelIds(node.data?.type ?? node.type, node.data?.properties).includes(id)));
@@ -651,18 +651,19 @@ class ModelService {
     const standard = standInModel(remaining);
     const agents = flows.filter(flow => standard && standInModel(remaining, flow.allowedModels) === standard).length;
     return {
-      deleted: deletedSummary('', uses, flows.filter(flow => !standInModel(remaining, flow.allowedModels)).map(flow => flow.name)),
+      deleted: deletedSummary(uses, flows.filter(flow => !standInModel(remaining, flow.allowedModels)).map(flow => flow.name)),
       standIn: standard && agents > 0 ? { name: modelDisplayLabel(standard), agents } : undefined,
     };
   }
 
   /** Brings a deleted model back to its place. A new one under the same id keeps it; the old one then gets its own. */
-  async restoreModel({ model, position }: DeletedModel): Promise<void> {
-    await withModelCatalogAdditionLease(async () => {
+  async restoreModel({ model, position }: DeletedModel): Promise<string> {
+    return withModelCatalogAdditionLease(async () => {
       const { models } = await loadStoredModels();
       const restored = models.some(other => other.id === model.id) ? { ...model, id: uuidv4() } : model;
       await saveItem(StorageKey.MODELS, [...models.slice(0, position), restored, ...models.slice(position)]);
       await noteModelSave(null, restored);
+      return restored.id;
     });
   }
 

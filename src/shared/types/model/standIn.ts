@@ -16,7 +16,7 @@ export function validateStandIn(model: Model, models: readonly Model[]): string 
  * The AI that answers while `isAway` says which ones cannot: `model` itself, else its stand-in,
  * else the stand-in of that one. Undefined when none of them can.
  */
-export function answeringModel(
+export function modelNotAway(
   model: Model,
   models: readonly Model[],
   isAway: (candidate: Model) => boolean,

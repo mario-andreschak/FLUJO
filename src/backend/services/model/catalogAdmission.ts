@@ -15,7 +15,7 @@ import {
 import { ExecutionExtensionError } from '@/backend/execution/extensions';
 import { hasOwnerBoundFallbackMember, materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { isOwnerCredentialBoundModel, type Model } from '@/shared/types/model';
-import { answeringModel } from '@/shared/types/model/standIn';
+import { modelNotAway } from '@/shared/types/model/standIn';
 import { resolveModelGuidance, type ResolvedGuidance } from '@/shared/types/model/guidance';
 import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import { StorageKey } from '@/shared/types/storage';
@@ -227,6 +227,14 @@ async function deletedModels(ids: readonly string[], since = 0): Promise<Model[]
     .filter(model => !isOwnerCredentialBoundModel(model));
 }
 
+/** The model that answers for `modelId`: itself, its deleted copy for work begun before, or a stand-in, also while it cannot. */
+export async function answeringModel(modelId: string, models: readonly Model[], run: ModelRun): Promise<Model | undefined> {
+  const stored = models.find(model => model.id === modelId);
+  const [own] = stored && canAnswer(stored, models) ? [stored] : await deletedModels([modelId], run.startedAt);
+  const model = own ?? standInModel(models, run.allowedModels);
+  return model && (modelNotAway(model, models, isAway, run.allowedModels) ?? model);
+}
+
 function catalogGeneration(models: readonly Model[]): string {
   return createHash('sha256').update(JSON.stringify(models.map(withoutLiveEffortSettings))).digest('hex');
 }
@@ -289,13 +297,8 @@ function grewOnlyByAdditions(models: readonly Model[], admission: ModelCatalogAd
 export async function admitCatalogModel(modelId: string, run?: ModelRun): Promise<ModelCatalogAdmission> {
   const loadTarget = async () => {
     let models = await readCatalog();
-    let stored = models.find(model => model.id === modelId);
-    if (run && !(stored && canAnswer(stored, models))) {
-      const [copy] = await deletedModels([modelId], run.startedAt);
-      if (copy) models = [...models, copy];
-      stored = copy ?? standInModel(models, run.allowedModels);
-    }
-    if (run && stored) stored = answeringModel(stored, models, isAway, run.allowedModels) ?? stored;
+    const stored = run ? await answeringModel(modelId, models, run) : models.find(model => model.id === modelId);
+    if (stored && !models.includes(stored)) models = [...models, stored];
     if (!stored || hasOwnerBoundFallbackMember(stored, models)) {
       throw new ExecutionExtensionError('execution_model_not_found');
     }
@@ -316,7 +319,7 @@ export async function admitCatalogModel(modelId: string, run?: ModelRun): Promis
   }
 
   const model = materializeFallbackPolicy(stored, models);
-  const hasStandIn = Boolean(run && answeringModel(stored, models, candidate => candidate.id === stored.id || isAway(candidate), run.allowedModels));
+  const hasStandIn = Boolean(run && modelNotAway(stored, models, candidate => candidate.id === stored.id || isAway(candidate), run.allowedModels));
   const comparison = getHarnessExecution()?.comparison?.guidance;
   const guidance = comparison ? { level: comparison, reason: { kind: 'comparison' as const } } : resolveModelGuidance(stored, models);
   return freezeSnapshot({

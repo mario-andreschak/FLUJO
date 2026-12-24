@@ -2349,7 +2349,7 @@ export class MCPService {
     return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName);
   }
 
-  restoreServerConfig(deleted: MCPServerConfig): Promise<void> {
+  restoreServerConfig(deleted: MCPServerConfig): Promise<string> {
     return serverConfigUpdate.restoreServerConfig(this.configUpdateHost(), deleted);
   }
 

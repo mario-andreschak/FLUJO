@@ -1,5 +1,6 @@
 import { mcpService } from '@/backend/services/mcp';
 import { removeMcpbServerFiles } from '@/backend/services/mcp/mcpb/files';
+import { rootsOfDeletedServers } from '@/backend/services/mcp/retiringServers';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
 import { flowService } from '@/backend/services/flow';
 import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
@@ -30,6 +31,7 @@ import {
 } from '@/shared/types/plannedExecution';
 import { resolveAutoNodeLabel } from '@/shared/utils/nodeLabel';
 import { shownNameOf } from '@/backend/services/fleet/shownServerName';
+import { stepUsesApp } from '@/utils/shared/whereUsed';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/services/mcp/serverDeletion');
@@ -62,7 +64,7 @@ async function readConfigs(): Promise<MCPServerConfig[] | null> {
 }
 
 function boundSteps(flow: Pick<Flow, 'nodes'>, serverName: string): number {
-  return flow.nodes.filter((node) => node.data?.properties?.boundServer === serverName).length;
+  return flow.nodes.filter((node) => stepUsesApp(node, serverName)).length;
 }
 
 /**
@@ -244,12 +246,12 @@ export function needingAnotherApp(usage: McpServerUsage): string[] {
 
 async function moveServerToTrash(
   config: MCPServerConfig,
-  usage: McpServerUsage,
+  needsReplacement: readonly string[],
   editor: SharedEditor | null,
   trashParentId?: string,
 ): Promise<McpServerDeleteOutcome> {
   const serverName = config.name;
-  const deleted = deletedSummary('', (flow) => boundSteps(flow, serverName) > 0, needingAnotherApp(usage));
+  const deleted = deletedSummary((flow) => boundSteps(flow, serverName) > 0, needsReplacement);
   const trash = await putInTrash({
     kind: 'mcp-server', itemId: serverName, label: await shownNameOf(serverName), payload: config, parentId: trashParentId,
   });
@@ -277,10 +279,15 @@ export async function deleteMcpServerAndMoveUses(
 ): Promise<McpServerDeleteOutcome> {
   const configs = await readConfigs();
   if (!configs) return { status: 'refused', error: 'Connected Apps could not be read right now. Nothing was deleted. Try again in a moment.' };
-  const usage = await findMcpServerUsage(serverName);
   const config = configs.find((candidate) => candidate.name === serverName);
-  if (!usage || !config) return { status: 'not-found' };
-  if (!plan) return moveServerToTrash(config, usage, editor, trashParentId);
+  if (!config) return { status: 'not-found' };
+  if (!plan) {
+    const usage = await findMcpServerUsage(serverName)
+      .catch((error: unknown) => log.warn('Could not find out what uses the deleted app', { serverName, error }));
+    return moveServerToTrash(config, usage ? needingAnotherApp(usage) : [], editor, trashParentId);
+  }
+  const usage = await findMcpServerUsage(serverName);
+  if (!usage) return { status: 'not-found' };
   const effectivePlan: DeletePlan = plan;
   if (!planAnswersEvery(usage.uses, effectivePlan)) return { status: 'in-use', usage, changed: true };
   const replacementError = checkReplacements(usage, effectivePlan, configs);
@@ -332,7 +339,7 @@ export async function deleteMcpServerAndMoveUses(
 
   const remaining = await findMcpServerUsage(serverName);
   if (!remaining) return { status: 'not-found' };
-  const outcome = await moveServerToTrash(config, remaining, editor, trashParentId);
+  const outcome = await moveServerToTrash(config, needingAnotherApp(remaining), editor, trashParentId);
   if (outcome.status !== 'deleted') return outcome;
   log.info('Connected App deleted after moving the places that used it', {
     serverName,
@@ -343,9 +350,10 @@ export async function deleteMcpServerAndMoveUses(
   return { ...outcome, summary };
 }
 
-/** The trash let go of an app: the unpacked files of its MCP bundle go too (#1230), unless another app uses them. */
-export async function forgetDeletedMcpServer(deleted: MCPServerConfig): Promise<void> {
+/** Removes the unpacked files of a deleted MCP bundle (#1230) once no saved, deleted or still running app needs them. */
+export async function releaseServerFiles(deleted: MCPServerConfig, exceptTrashId?: string): Promise<void> {
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) throw new Error(configs.error);
-  if (!configs.some((config) => config.rootPath === deleted.rootPath)) await removeMcpbServerFiles(deleted);
+  const needed = [...configs.map(({ rootPath }) => rootPath), ...await rootsOfDeletedServers(exceptTrashId)];
+  if (!needed.includes(deleted.rootPath)) await removeMcpbServerFiles(deleted);
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useDeletedNotice } from '@/frontend/components/trash/useDeletedNotice';
+import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import type { UndoToastItem } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { modelService } from '@/frontend/services/model';
@@ -19,7 +19,7 @@ export function useModelDeletion({ save, reload }: {
   reload: () => Promise<void>;
 }) {
   const { t, tp } = useI18n();
-  const { messageOf } = useDeletedNotice();
+  const { messageOf } = useDeletedNotices();
   const [deleted, setDeleted] = useState<Deleted[]>([]);
   const [failed, setFailed] = useState<string>();
 

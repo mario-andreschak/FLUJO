@@ -71,6 +71,10 @@ async function personaOnCore(name: string, coreId: string, key: string) {
   return { personaId: bundle.persona.id, template };
 }
 
+const failNextFileRemoval = () => jest
+  .spyOn(flowService as unknown as { deleteFlowWithinMutation(id: string): Promise<{ success: boolean; error?: string }> }, 'deleteFlowWithinMutation')
+  .mockResolvedValueOnce({ success: false, error: 'disk' });
+
 describe('deleting a flow that is still used', () => {
   afterEach(() => jest.restoreAllMocks());
 
@@ -127,7 +131,7 @@ describe('deleting a flow that is still used', () => {
     expect(executions).toEqual([daily]);
     expect((await missingTargets(executions)).get('daily')).toBe('agent');
     await saveShared(template, 'target', 'A new one with the same id');
-    await flowService.deleteFlow('target', { keepVersions: true });
+    expect(await flowService.moveToTrash('target')).not.toBeNull();
 
     await restoreDeletedEntity(outcome.deleted.trashId);
     expect(await flowService.getFlow('target')).toMatchObject({ name: 'Target', description: 'newer' });
@@ -150,9 +154,28 @@ describe('deleting a flow that is still used', () => {
 
     const second = await deleteFlowAndMoveUses('target', null, null);
     if (second.status !== 'deleted') throw new Error('expected deleted');
+    await saveShared(template, 'target', 'Third');
+    const third = await deleteFlowAndMoveUses('target', null, null);
+    if (third.status !== 'deleted') throw new Error('expected deleted');
+    await deleteTrashItemForGood(third.deleted.trashId);
     expect((await flowService.listFlowVersions('target')).length).toBeGreaterThan(0);
     await deleteTrashItemForGood(second.deleted.trashId);
     expect(await flowService.listFlowVersions('target')).toEqual([]);
+  }));
+
+  it('lets the delete go on when the places cannot be read, and keeps nothing in the trash when the delete failed', () => isolated(async () => {
+    const template = (await createPersonaFromRole({ name: 'Bystander', idempotencyKey: 'bystander' }))
+      .behaviorRevisions[0].flowSnapshot as Flow;
+    await saveShared(template, 'target', 'Target');
+    const failing = failNextFileRemoval();
+    expect(await deleteFlowAndMoveUses('target', null, null)).toMatchObject({ status: 'refused', error: 'disk' });
+    failing.mockRestore();
+    expect(await listTrash({ kind: 'flow' })).toEqual([]);
+    expect(await flowService.getFlow('target')).not.toBeNull();
+
+    jest.spyOn(flowService, 'loadFlows').mockRejectedValueOnce(new Error('unreadable'));
+    expect(await deleteFlowAndMoveUses('target', null, null)).toMatchObject({ status: 'deleted' });
+    expect(await flowService.getFlow('target')).toBeNull();
   }));
 
   it('switches one Persona to another flow and deletes', () => isolated(async () => {
@@ -335,7 +358,7 @@ describe('deleting a flow that is still used', () => {
   it('keeps the flow when the file removal fails after every place moved', () => isolated(async () => {
     const { personaId, template } = await personaOnCore('Jim', 'research', 'jim');
     await saveShared(template, 'research-v2', 'Research v2');
-    jest.spyOn(flowService, 'deleteFlow').mockResolvedValueOnce({ success: false, error: 'disk busy' });
+    failNextFileRemoval();
 
     const outcome = await deleteFlowAndMoveUses('research', {
       choices: { [`persona:${personaId}:core`]: { replaceWith: 'research-v2' } },

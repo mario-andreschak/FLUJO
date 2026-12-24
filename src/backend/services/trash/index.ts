@@ -18,6 +18,8 @@ export type { TrashEntry } from '@/shared/types/trash';
 export const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface PutInTrashInput<T> {
+  /** For an entry whose members were put in the trash before it. */
+  id?: string;
   kind: string;
   itemId: string;
   label: string;
@@ -45,33 +47,37 @@ async function dispose(item: StoredTrashItem): Promise<void> {
   await deleteCollectionItem(StorageKey.TRASH, item.id);
 }
 
-/** Everything that can still be brought back, newest first. What has expired is cleared away on the way. */
+/** Everything that can still be brought back, newest first. */
 export async function readTrashItems<T = unknown>(
   { now = Date.now(), kind, itemId }: TrashOptions & { kind?: string; itemId?: string } = {},
 ): Promise<StoredTrashItem<T>[]> {
-  const items: StoredTrashItem<T>[] = [];
-  for (const item of await listCollectionItems<StoredTrashItem<T>>(StorageKey.TRASH)) {
-    if (item.expiresAt > now) {
-      if ((!kind || item.kind === kind) && (!itemId || item.itemId === itemId)) items.push(item);
-      continue;
-    }
+  return (await listCollectionItems<StoredTrashItem<T>>(StorageKey.TRASH))
+    .filter(item => item.expiresAt > now && (!kind || item.kind === kind) && (!itemId || item.itemId === itemId))
+    .sort((left, right) => right.deletedAt - left.deletedAt);
+}
+
+/** Deletes what has been in the trash for its whole time. */
+export async function clearExpiredTrash({ now = Date.now() }: TrashOptions = {}): Promise<void> {
+  for (const item of await listCollectionItems<StoredTrashItem>(StorageKey.TRASH)) {
+    if (item.expiresAt > now) continue;
     await dispose(item).catch(error => log.warn(`Could not clear ${item.kind} ${item.itemId} out of the trash yet:`, error));
   }
-  return items.sort((left, right) => right.deletedAt - left.deletedAt);
 }
 
 export async function putInTrash<T>(input: PutInTrashInput<T>, options?: TrashOptions): Promise<TrashEntry> {
   const now = options?.now ?? Date.now();
-  const stored: StoredTrashItem<T> = { ...input, id: uuidv4(), deletedAt: now, expiresAt: now + TRASH_RETENTION_MS };
+  const stored: StoredTrashItem<T> = { ...input, id: input.id ?? uuidv4(), deletedAt: now, expiresAt: now + TRASH_RETENTION_MS };
   await saveCollectionItem(StorageKey.TRASH, stored.id, stored);
   return metadata(stored);
 }
 
-export async function listTrash(
-  { parentId, ...options }: TrashOptions & { kind?: string; parentId?: string | null } = {},
-): Promise<TrashEntry[]> {
-  return (await readTrashItems(options))
-    .filter(item => parentId === undefined || (item.parentId ?? null) === parentId)
+/** What a person can bring back, newest first. Members of an entry come back with it, so only the entry is listed. */
+export async function listTrash({ kind, ...options }: TrashOptions & { kind?: string } = {}): Promise<TrashEntry[]> {
+  await clearExpiredTrash(options);
+  const items = await readTrashItems(options);
+  const ids = new Set(items.map(({ id }) => id));
+  return items
+    .filter(item => (!kind || item.kind === kind) && !(item.parentId && ids.has(item.parentId)))
     .map(metadata);
 }
 
@@ -94,19 +100,19 @@ export async function loadTrashItem<T = unknown>(id: string): Promise<StoredTras
 export async function deleteTrashItemForGood(id: string): Promise<boolean> {
   const item = await loadTrashItem(id);
   if (!item) return false;
-  for (const member of (await withTrashChildren(item)).reverse()) await dispose(member);
+  for (const member of await withTrashMembers(item)) await dispose(member);
   return true;
 }
 
-/** An entry and everything that was deleted with it, for example the agents of a package. */
-export async function withTrashChildren<T>(item: StoredTrashItem<T>): Promise<StoredTrashItem<T>[]> {
-  const others = await readTrashItems<T>();
-  const family = [item];
-  for (const parent of family) family.push(...others.filter(({ parentId }) => parentId === parent.id));
-  return family;
+/** Everything that was deleted with an entry, for example the agents of a package, and then the entry itself. */
+export async function withTrashMembers<T>(item: StoredTrashItem<T>): Promise<StoredTrashItem<T>[]> {
+  return [...(await readTrashItems<T>()).filter(({ parentId }) => parentId === item.id), item];
 }
 
-/** Hands an entry and the entries under it back to their owner, and lets go of each one that is back. */
+/**
+ * Hands an entry and its members back to their owner, and lets go of each one that is back. When one fails, the
+ * others still come back and the entry stays, so that restoring it again brings back the rest.
+ */
 export function restoreTrashItem<T>(
   id: string,
   restore: (payload: T, entry: TrashEntry) => Promise<void>,
@@ -114,10 +120,17 @@ export function restoreTrashItem<T>(
   return runInWriteChain(`trash-restore/${id}`, async () => {
     const item = await loadTrashItem<T>(id);
     if (!item) return null;
-    for (const member of await withTrashChildren(item)) {
-      await restore(member.payload, metadata(member));
-      await deleteCollectionItem(StorageKey.TRASH, member.id);
+    const failures: unknown[] = [];
+    for (const member of await withTrashMembers(item)) {
+      if (member === item && failures.length > 0) break;
+      try {
+        await restore(member.payload, metadata(member));
+        await deleteCollectionItem(StorageKey.TRASH, member.id);
+      } catch (error) {
+        failures.push(error);
+      }
     }
+    if (failures.length > 0) throw failures[0];
     return metadata(item);
   });
 }

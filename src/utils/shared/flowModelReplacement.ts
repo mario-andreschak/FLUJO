@@ -78,6 +78,8 @@ interface StandInCandidate {
   id: string;
   fallbackPolicy?: { modelIds: string[] };
   ownerCredentialBinding?: unknown;
+  supportsTools?: boolean;
+  outputModalities?: string[];
 }
 
 /** Whether a model can answer: a fallback policy whose models were all deleted cannot. */
@@ -85,9 +87,10 @@ export function canAnswer(model: StandInCandidate, models: readonly StandInCandi
   return !model.fallbackPolicy || models.some(({ id }) => model.fallbackPolicy!.modelIds.includes(id));
 }
 
-/** The AI that answers for one that was deleted: the first the agent may use. */
+/** The AI that answers for one that was deleted: the first the agent may use, if possible one that writes text and uses tools. */
 export function standInModel<M extends StandInCandidate>(models: readonly M[], allowed?: readonly string[]): M | undefined {
-  return models.find((model) => !model.fallbackPolicy && !model.ownerCredentialBinding && (!allowed || allowed.includes(model.id)));
+  const usable = models.filter((model) => !model.fallbackPolicy && !model.ownerCredentialBinding && (!allowed || allowed.includes(model.id)));
+  return usable.find((model) => model.supportsTools !== false && (model.outputModalities?.every((kind) => kind === 'text') ?? true)) ?? usable[0];
 }
 
 export interface FlowModelUsage {

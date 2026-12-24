@@ -17,7 +17,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { RecentlyDeletedMenu, TrashUndoToast } from '@/frontend/components/trash/TrashActions';
-import { useDeletedNotice } from '@/frontend/components/trash/useDeletedNotice';
+import { useDeletedNotices } from '@/frontend/components/trash/useDeletedNotices';
 import type { DeletedSummary } from '@/shared/types/trash';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
@@ -66,7 +66,7 @@ export default function InstalledPackagesList() {
   const [busy, setBusy] = useState(false);
   const [lastResult, setLastResult] = useState<UninstallSummary | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const { notice, showDeleted, hideDeleted } = useDeletedNotice();
+  const { notices, showDeleted, hideDeleted } = useDeletedNotices();
 
   /** Fetches the installed packages; the list starts loading, and load shows it again. */
   const fetchInstalled = useCallback(() => readInstalledPackages((status) => t('packages.installed.loadFailed', { status }))
@@ -207,7 +207,7 @@ export default function InstalledPackagesList() {
         </Stack>
       )}
 
-      <TrashUndoToast notice={notice} onClose={hideDeleted} onRestored={load} />
+      <TrashUndoToast notices={notices} onClose={hideDeleted} onRestored={load} />
     </Box>
   );
 }

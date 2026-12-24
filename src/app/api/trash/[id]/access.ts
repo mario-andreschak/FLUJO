@@ -1,4 +1,4 @@
-import { loadTrashItem, withTrashChildren } from '@/backend/services/trash';
+import { loadTrashItem, withTrashMembers } from '@/backend/services/trash';
 import { isPersonaControlledPlannedExecution, type PlannedExecution } from '@/shared/types/plannedExecution';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
@@ -8,7 +8,7 @@ const LOCAL_ONLY_KINDS = new Set(['mcp-server', 'package']);
 export async function refuseTrashChange(request: Request, id: string): Promise<Response | null> {
   const item = await loadTrashItem(id);
   if (!item) return Response.json({ error: 'Deleted item not found' }, { status: 404 });
-  const items = await withTrashChildren(item);
+  const items = await withTrashMembers(item);
   if (items.some(({ kind, payload }) => kind === 'automation' && isPersonaControlledPlannedExecution(payload as PlannedExecution))) {
     return assertLocalRequest(request, { strictLoopback: true });
   }

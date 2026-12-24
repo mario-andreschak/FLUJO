@@ -20,7 +20,7 @@ const deletedWithMock = jest.fn(async (): Promise<unknown[]> => []);
 jest.mock('@/backend/services/scheduler/missingTargets', () => ({ missingTargets: async () => new Map() }));
 jest.mock('@/backend/services/trash', () => ({
   loadTrashItem: (...args: unknown[]) => loadTrashItemMock(...args),
-  withTrashChildren: async (item: unknown) => [item, ...await deletedWithMock()],
+  withTrashMembers: async (item: unknown) => [item, ...await deletedWithMock()],
   deleteTrashItemForGood: (...args: unknown[]) => deleteForGoodMock(...args),
   restoreTrashItem: async (id: string, restore: (payload: unknown, entry: unknown) => Promise<void>) => {
     const item = await loadTrashItemMock(id);

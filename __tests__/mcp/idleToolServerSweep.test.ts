@@ -18,6 +18,11 @@ jest.mock('@/backend/services/mcp/config', () => {
     saveConfig: jest.fn(async () => ({ success: true })),
   };
 });
+const mockReleaseServerFiles = jest.fn(async () => undefined);
+jest.mock('@/backend/services/mcp/serverDeletion', () => ({
+  ...jest.requireActual('@/backend/services/mcp/serverDeletion'),
+  releaseServerFiles: () => mockReleaseServerFiles(),
+}));
 jest.mock('@/backend/services/mcp/runtimeHomeIsolation', () => ({
   resolveRuntimeHomeIsolation: jest.fn(async () => false),
 }));
@@ -123,6 +128,7 @@ describe('closing tool servers nobody uses', () => {
       return { success: true };
     });
     expect(await call('tools')).toMatchObject({ success: true });
+    mockReleaseServerFiles.mockClear();
 
     expect(await service.deleteServerConfig('tools')).toMatchObject({ success: true });
     expect((await service.loadServerConfigs() as MCPServerConfig[]).map(config => config.name)).toEqual(['other']);
@@ -130,12 +136,14 @@ describe('closing tool servers nobody uses', () => {
     await service.disconnectServer('tools');
     expect(await call('tools')).toMatchObject({ success: true });
     expect(runningPids()).toHaveLength(1);
+    expect(mockReleaseServerFiles).not.toHaveBeenCalled();
 
     chats.set('after', chat(Date.now() + 60_000));
     chats.delete('before');
     await waitUntil(() => runningPids().length === 0);
     chats.delete('after');
     await waitUntil(() => retiringServerConfig('tools') === undefined);
+    await waitUntil(() => mockReleaseServerFiles.mock.calls.length === 1);
     expect(await call('tools')).toMatchObject({ success: false });
   }, 30_000);
 

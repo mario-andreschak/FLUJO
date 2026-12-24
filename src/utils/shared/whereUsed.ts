@@ -47,6 +47,13 @@ export function modelUsage(flows: readonly FlowLike[], models: readonly ModelLik
   return usage;
 }
 
+/** Whether a step uses an app: the one it names, or one it was given for a run, such as a Persona's own apps. */
+export function stepUsesApp(node: NonNullable<FlowLike['nodes']>[number], serverName: string): boolean {
+  const { boundServer, mcpNodes } = node.data?.properties ?? {};
+  return boundServer === serverName
+    || (Array.isArray(mcpNodes) && mcpNodes.some((given) => given?.properties?.boundServer === serverName));
+}
+
 /** The flows one subflow step calls: its single flow and every flow it runs side by side. */
 export function subflowStepTargets(node: NonNullable<FlowLike['nodes']>[number]): string[] {
   if ((node.data?.type ?? node.type) !== 'subflow') return [];

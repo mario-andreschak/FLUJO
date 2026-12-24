@@ -85,6 +85,7 @@ import {
   learnedToolEncodedNames,
   resolveLearnedToolsForStep,
 } from '../toolLoading/learnedTools';
+import { workStartedAt } from '../conversationStateRegistry';
 import { stepToolResultsFor } from '../stepToolResults';
 import { refusedHandoffCalls } from '../handoffArgumentCheck';
 import OpenAI from 'openai';
@@ -435,7 +436,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // between the preflight and any preparation effect.
     return withModelCatalogLease(async () => {
       const admission = await admitCatalogModel(boundModel, sharedState.executionExtensionContext ? undefined
-        : { startedAt: sharedState.statisticsRunStartedAt, allowedModels: sharedState.allowedModels });
+        : { startedAt: workStartedAt(sharedState), allowedModels: sharedState.allowedModels });
       return this.prepAdmitted(sharedState, node_params, admission);
     }, { modelIds: [boundModel] });
   }

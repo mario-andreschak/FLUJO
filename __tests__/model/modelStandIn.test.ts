@@ -11,7 +11,7 @@ jest.mock('@/backend/services/model/encryption', () => ({
 
 import { StorageKey } from '@/shared/types/storage';
 import type { Model } from '@/shared/types/model';
-import { answeringModel, validateStandIn } from '@/shared/types/model/standIn';
+import { modelNotAway, validateStandIn } from '@/shared/types/model/standIn';
 import { admitCatalogModel, withModelCatalogLease } from '@/backend/services/model/catalogAdmission';
 import { OpenAiAdapter } from '@/backend/services/model/adapters/openaiAdapter';
 import { ProcessNode } from '@/backend/execution/flow/nodes/ProcessNode';
@@ -99,9 +99,9 @@ it('keeps an error the stand-in would not solve', isolated([model('claude', 'gpt
 
 it('names nobody when all of them are away, also in a circle', () => {
   const models = [model('a', 'b'), model('b', 'a')];
-  expect(answeringModel(models[0], models, () => true)).toBeUndefined();
-  expect(answeringModel(models[0], models, ({ id }) => id === 'a')?.id).toBe('b');
-  expect(answeringModel(models[0], models, ({ id }) => id === 'a', ['a'])).toBeUndefined();
+  expect(modelNotAway(models[0], models, () => true)).toBeUndefined();
+  expect(modelNotAway(models[0], models, ({ id }) => id === 'a')?.id).toBe('b');
+  expect(modelNotAway(models[0], models, ({ id }) => id === 'a', ['a'])).toBeUndefined();
 });
 
 it('refuses only what can never work', () => {

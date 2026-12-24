@@ -110,6 +110,7 @@ import type { Flow } from '@/shared/types/flow';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 import type { MCPServerConfig, EnvVarValue, MCPHeaderValue } from '@/shared/types/mcp';
 import { remapFlowModelBindings } from '@/utils/shared/flowModelReplacement';
+import { stepUsesApp } from '@/utils/shared/whereUsed';
 import { hasConflictingFlowClaim, resolvePackageFlowIds } from './packageFlowIdentity';
 import { propertyOf } from '@/shared/utils/records';
 import type { DeletedSummary } from '@/shared/types/trash';
@@ -222,8 +223,6 @@ export interface UninstallSummary {
    * its flows or apps (#1389).
    */
   usage?: PackageUsage;
-  /** The places changed since the plan was made. */
-  changed?: boolean;
   /** Why the uninstall stopped before removing anything, in plain words. */
   refusal?: string;
 }
@@ -989,7 +988,7 @@ export async function uninstallPackage(
     summary.refusal = reason;
     return summary;
   };
-  const stopInUse = async (usage: PackageUsage | null, changed: boolean): Promise<UninstallSummary> => {
+  const stopInUse = async (usage: PackageUsage | null): Promise<UninstallSummary> => {
     try {
       summary.usage = usage ?? await findPackageUsage(packageName, leaving);
     } catch (err) {
@@ -998,26 +997,27 @@ export async function uninstallPackage(
     }
     summary.ok = false;
     summary.hasErrors = true;
-    summary.changed = changed;
     return summary;
   };
 
-  const usage = await findPackageUsage(packageName, leaving);
-  if (plan && !packageUsageIsEmpty(usage)) {
+  let usage: PackageUsage | undefined;
+  try {
+    usage = await findPackageUsage(packageName, leaving);
+  } catch (err) {
+    log.warn('uninstallPackage: could not check where the package is used', err);
+    if (plan) return refuse("Could not check where this package's flows and apps are used. Nothing was removed. Try again in a moment.");
+  }
+  if (plan && usage && !packageUsageIsEmpty(usage)) {
     const check = checkPackagePlan(usage, plan);
-    if (check === 'unanswered') return stopInUse(usage, true);
+    if (check === 'unanswered') return stopInUse(usage);
     if (check) return refuse(check);
   }
   const deleted = deletedSummary(
-    '',
-    (flow) => usesFlow(flow, leaving.flowIds) || flow.nodes.some((node) => (
-      leaving.serverNames.includes(String(node.data?.properties?.boundServer)))),
-    plan ? [] : [...usage.flows.flatMap(needingAnotherFlow), ...usage.servers.flatMap(needingAnotherApp)],
+    (flow) => usesFlow(flow, leaving.flowIds)
+      || flow.nodes.some((node) => leaving.serverNames.some((name) => stepUsesApp(node, name))),
+    plan || !usage ? [] : [...usage.flows.flatMap(needingAnotherFlow), ...usage.servers.flatMap(needingAnotherApp)],
   );
-  const { id: trashId } = await putInTrash<DeletedPackage>({
-    kind: 'package', itemId: packageName, label: packageName, payload: record,
-  });
-  summary.deleted = { ...deleted, trashId };
+  const trashId = uuidv4();
 
   // Classify a delete primitive's result into the symmetric summary.
   const classify = (
@@ -1088,7 +1088,7 @@ export async function uninstallPackage(
       if (!usage) return { status: 'not-found' };
       return deleteFlowAndMoveUses(flowId, plan && packageFlowPlan(usage, leaving, plan), editor, trashId);
     });
-    if (placesChanged) return stopInUse(null, true);
+    if (placesChanged) return stopInUse(null);
   }
 
   // 3. MCP servers. Registry servers use package-owned names; remote servers are
@@ -1104,7 +1104,7 @@ export async function uninstallPackage(
       if (!usage) return { status: 'not-found' };
       return deleteMcpServerAndMoveUses(name, plan && packageServerPlan(usage, leaving, plan), editor, trashId);
     });
-    if (placesChanged) return stopInUse(null, true);
+    if (placesChanged) return stopInUse(null);
   }
 
   // 4. Models (last). CRITICAL: install ADOPTS pre-existing models by displayName
@@ -1127,8 +1127,11 @@ export async function uninstallPackage(
   summary.ok = !summary.hasErrors;
 
   // Fail-soft persistence: only drop the ledger entry when nothing hard-errored,
-  // so the user can retry. On errors, keep the record for a retry.
+  // so the user can retry. On errors, keep the record for a retry; what is
+  // already deleted then stands in the trash by itself.
   if (!summary.hasErrors) {
+    await putInTrash<DeletedPackage>({ id: trashId, kind: 'package', itemId: packageName, label: packageName, payload: record });
+    summary.deleted = { ...deleted, trashId };
     try {
       const latest = await loadItem<PackageInstallsFile>(StorageKey.PACKAGE_INSTALLS, {});
       delete latest[packageName];

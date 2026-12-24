@@ -1,4 +1,5 @@
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import { readTrashItems, updateTrashItem } from '@/backend/services/trash';
 import { runtimeKey } from './lifecycleCoordinator';
 
 declare global {
@@ -12,8 +13,24 @@ export function retiringServerConfig(serverName: string): MCPServerConfig | unde
   return retiring().get(runtimeKey(serverName));
 }
 
+/** Folders in `mcp-servers` that a deleted app still needs: to come back from the trash, or for work begun before. */
+export async function rootsOfDeletedServers(exceptTrashId?: string): Promise<string[]> {
+  const deleted = (await readTrashItems<MCPServerConfig>({ kind: 'mcp-server' })).filter(({ id }) => id !== exceptTrashId);
+  return [...deleted.map(({ payload }) => payload), ...retiring().values()].flatMap(({ rootPath }) => rootPath ?? []);
+}
+
 export function keepRetiringServer(config: MCPServerConfig): void {
   retiring().set(runtimeKey(config.name), config);
+}
+
+/** Keeps a renewed sign-in of a deleted app: for the work that still uses it, and for when it comes back. */
+export async function updateRetiringServer(serverName: string, update: Partial<MCPServerConfig>): Promise<boolean> {
+  const config = retiringServerConfig(serverName);
+  if (!config) return false;
+  Object.assign(config, update);
+  const [deleted] = await readTrashItems<MCPServerConfig>({ kind: 'mcp-server', itemId: serverName });
+  if (deleted) await updateTrashItem({ ...deleted, payload: { ...deleted.payload, ...update } as MCPServerConfig });
+  return true;
 }
 
 export function forgetRetiringServer(serverName: string): void {
