@@ -7,7 +7,7 @@ const PLACES = [
   ['Machines', '/fleet'], ['Usage', '/statistics'], ['Settings', '/settings'], ['Help', '/docs'],
 ];
 const PAGES = [
-  '/', ...PLACES.map(([, path]) => path), '/personas', '/roles', '/harness', '/packages', '/automation/waves',
+  '/', ...PLACES.map(([, path]) => path), '/personas', '/roles', '/harness', '/packages', '/automation/triggers?view=day', '/automation/triggers?view=map',
   '/executions', '/meetings', '/chain-chat', '/chat', '/world', '/no-such-page',
 ];
 const WORKING = 50;
@@ -84,7 +84,7 @@ test('the column stays while the pages change: its place, its one connection, an
     window.box.scrollTop = 1_500;
   });
   await expect(rowOf(page, 'chat-0')).toHaveCount(0);
-  const streams = () => asked.filter(path => path.startsWith('/v1/chat/stream'));
+  const streams = () => asked.filter(path => path.startsWith('/v1/chat/stream') && !path.includes('changes=only'));
   await expect.poll(() => streams().length).toBe(1);
   const before = new Set(asked);
   for (const [name, path] of PLACES) {
@@ -259,7 +259,7 @@ for (const [locale, colorScheme] of [['de', 'light'], ['fr', 'dark'], ['es', 'li
     const { width, height } = page.viewportSize();
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
-      for (const path of ['/personas', '/automation/waves', '/statistics']) {
+      for (const path of ['/personas', '/automation/triggers', '/statistics']) {
         await open(page, path);
         if (!isWide(page)) await page.locator('[data-menu-button]:visible').click();
         await expect(page.locator('nav [aria-current="page"]')).toBeVisible();

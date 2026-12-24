@@ -67,22 +67,27 @@ function Toast({ item, onDismiss }: { item: UndoToastItem; onDismiss: (id: strin
   );
 }
 
+const ON_THE_PAGE = {
+  position: 'fixed',
+  zIndex: 'snackbar',
+  right: 16,
+  bottom: 16,
+  display: 'grid',
+  gap: 1,
+  width: 'min(420px, calc(100vw - 32px))',
+  pointerEvents: 'none',
+  '& > *': { pointerEvents: 'auto' },
+};
+
+/** Below the content, so it never lies over "Save". */
+const IN_A_SHEET = { display: 'grid', gap: 1, p: 1, '&:empty': { p: 0 } };
+
 export default function UndoToast({ items, onDismiss }: UndoToastProps) {
   const place = useToastPlace();
   return place && createPortal(
     <Box
       aria-live="polite"
-      sx={{
-        position: 'fixed',
-        zIndex: 'snackbar',
-        right: 16,
-        bottom: 16,
-        display: 'grid',
-        gap: 1,
-        width: 'min(420px, calc(100vw - 32px))',
-        pointerEvents: 'none',
-        '& > *': { pointerEvents: 'auto' },
-      }}
+      sx={place === document.body ? ON_THE_PAGE : IN_A_SHEET}
     >
       {items.map((item) => <Toast key={item.id} item={item} onDismiss={onDismiss} />)}
     </Box>,

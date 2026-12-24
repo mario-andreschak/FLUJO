@@ -5,6 +5,7 @@ import {
   formatDate as formatLocalizedDate,
   formatList as formatLocalizedList,
   formatNumber as formatLocalizedNumber,
+  formatRelative as formatLocalizedRelative,
   translate,
   translatePlural,
   type TranslationValues,
@@ -30,6 +31,8 @@ export interface I18nContextValue {
   formatNumber: (value: number, options?: Intl.NumberFormatOptions) => string;
   formatDate: (value: Date | number | string, options?: Intl.DateTimeFormatOptions) => string;
   formatList: (values: Iterable<string>, options?: Intl.ListFormatOptions) => string;
+  /** "yesterday", "in 2 hours" */
+  formatRelative: (value: number, unit: Intl.RelativeTimeFormatUnit) => string;
 }
 
 const defaultValue: I18nContextValue = {
@@ -41,6 +44,7 @@ const defaultValue: I18nContextValue = {
   formatNumber: (value, options) => formatLocalizedNumber(DEFAULT_LOCALE, value, options),
   formatDate: (value, options) => formatLocalizedDate(DEFAULT_LOCALE, value, options),
   formatList: (values, options) => formatLocalizedList(DEFAULT_LOCALE, values, options),
+  formatRelative: (value, unit) => formatLocalizedRelative(DEFAULT_LOCALE, value, unit),
 };
 
 const I18nContext = createContext<I18nContextValue>(defaultValue);
@@ -95,6 +99,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     formatNumber: (number, options) => formatLocalizedNumber(locale, number, options),
     formatDate: (date, options) => formatLocalizedDate(locale, date, options),
     formatList: (values, options) => formatLocalizedList(locale, values, options),
+    formatRelative: (value, unit) => formatLocalizedRelative(locale, value, unit),
   }), [locale, setLocale]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

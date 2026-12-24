@@ -32,8 +32,7 @@ Only the sign-in page has none.
   one, creates one, and "Edit <name>" changes its name and the folders its
   agents may use; both are saved by themselves.
 - Pages that no other page leads to yet stand under their place while it is
-  open: "With memory", "Roles", "Improve agents" and "Packages" under Agents,
-  "Waves" under Automations.
+  open: "With memory", "Roles", "Improve agents" and "Packages" under Agents.
 - Narrow, the column shows only its icons, with their names on hover and focus.
   Its width is pulled at its edge or set with the arrow keys. Both are
   remembered on this device, and the World remembers its own.
@@ -211,8 +210,7 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Agents](agents.md): the agent (flow) list and the visual builder.
 - [Chats](talk.md): chat with a saved agent, or Quick Chat straight with a model.
 - [Fleet](fleet.md): every FLUJO you can reach on one map: link machines, start cloud FLUJOs, watch swarms.
-- [Automations](automations.md): triggers that run agents on their own (also at `/executions`).
-- [Waves](waves.md): a read-only picture of what automations will run and how they connect.
+- [Automations](automations.md): agents that work by themselves, as a list, over a day and as a map (also at `/executions` and `/waves`).
 - [Meetings](meetings.md): several agents discussing a question in rounds.
 - [Personas](personas.md): long-lived AI teammates built from a Role.
 - [Roles](roles.md): reusable job descriptions that Personas start from.

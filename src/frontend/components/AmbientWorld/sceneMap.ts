@@ -9,7 +9,6 @@ export type RiverSceneId =
   | 'flows'
   | 'chat'
   | 'automations'
-  | 'waves'
   | 'packages'
   | 'statistics'
   | 'docs'
@@ -22,7 +21,6 @@ export type LandmarkKind =
   | 'workshop'
   | 'cove'
   | 'lockworks'
-  | 'observatory'
   | 'market'
   | 'gauge'
   | 'archive'
@@ -86,14 +84,6 @@ export const RIVER_SCENES = {
     accent: flowNodeColors.light.trigger,
     landmark: 'lockworks',
   },
-  waves: {
-    id: 'waves',
-    x: 85,
-    y: 52,
-    zoom: 1.17,
-    accent: flowNodeColors.light.process,
-    landmark: 'observatory',
-  },
   packages: {
     id: 'packages',
     x: 88,
@@ -135,10 +125,7 @@ interface RouteSceneRule {
 
 // Keep the more specific Automation routes before the umbrella prefix.
 const ROUTE_SCENES: readonly RouteSceneRule[] = [
-  { prefix: '/automation/waves', scene: 'waves' },
-  { prefix: '/waves', scene: 'waves' },
   { prefix: '/automation/triggers', scene: 'automations' },
-  { prefix: '/executions', scene: 'automations' },
   { prefix: '/automation', scene: 'automations' },
   { prefix: '/models', scene: 'models' },
   { prefix: '/mcp', scene: 'mcp' },

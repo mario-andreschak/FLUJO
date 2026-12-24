@@ -1,4 +1,4 @@
-import { FlowEventTriggerConfig } from '@/shared/types/plannedExecution';
+import { AutomationReason, FlowEventTriggerConfig, RunCause } from '@/shared/types/plannedExecution';
 import { createHash } from 'crypto';
 import { createLogger } from '@/utils/logger';
 import { ArmedTrigger } from './types';
@@ -21,6 +21,7 @@ export interface FlowEventDeps {
    */
   onFire: (payload: {
     summary: string;
+    cause: RunCause;
     context: unknown;
     chainDepth: number;
     /** Conversation id of the upstream run that triggered this fire (#214), so
@@ -34,9 +35,9 @@ export interface FlowEventDeps {
    * Record a `skipped` run instead of firing (loop safety: the event-chain
    * depth reached `maxChainDepth`). Preserves the audit trail.
    */
-  onSkip: (reason: string) => void;
+  onSkip: (message: string, reason: AutomationReason) => void;
   /** Surface a trigger-level problem (e.g. a bad regex) to the UI. */
-  onError: (message: string) => void;
+  onError: (message: string, reason?: AutomationReason) => void;
 }
 
 /** Truncate text carried into the fired run's prompt/context. */
@@ -122,6 +123,7 @@ export function armFlowEvent(config: FlowEventTriggerConfig, deps: FlowEventDeps
   const attemptFire = async (
     sourceDepth: number,
     summary: string,
+    cause: RunCause,
     context: unknown,
     sourceConversationId?: string,
     deliveryId?: string,
@@ -129,7 +131,7 @@ export function armFlowEvent(config: FlowEventTriggerConfig, deps: FlowEventDeps
     if (sourceDepth >= maxChainDepth) {
       const reason = `Flow-event chain reached the depth limit (${maxChainDepth}); not firing again`;
       log.info(reason);
-      deps.onSkip(reason);
+      deps.onSkip(reason, { kind: 'chain-limit', limit: maxChainDepth });
       return;
     }
     const now = Date.now();
@@ -142,6 +144,7 @@ export function armFlowEvent(config: FlowEventTriggerConfig, deps: FlowEventDeps
     try {
       await deps.onFire({
         summary,
+        cause,
         context,
         chainDepth: sourceDepth + 1,
         sourceConversationId,
@@ -172,6 +175,7 @@ export function armFlowEvent(config: FlowEventTriggerConfig, deps: FlowEventDeps
         await attemptFire(
           event.chainDepth,
           `Signal "${event.topic}"`,
+          { kind: 'flow-event', from: event.topic },
           {
             topic: event.topic,
             payload: clampContext(event.payload),
@@ -207,6 +211,7 @@ export function armFlowEvent(config: FlowEventTriggerConfig, deps: FlowEventDeps
       await attemptFire(
         event.chainDepth,
         `Flow "${label}" ${event.status}`,
+        { kind: 'flow-event', from: label, ended: event.status },
         {
           flowId: event.flowId,
           flowName: event.flowName,

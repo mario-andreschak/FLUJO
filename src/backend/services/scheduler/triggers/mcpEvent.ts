@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
-import { mcpEventDelivery, mcpEventSource, type McpEventTriggerConfig, type TriggerConfig } from '@/shared/types/plannedExecution';
+import { mcpEventDelivery, mcpEventSource, type AutomationReason, type McpEventTriggerConfig, type TriggerConfig } from '@/shared/types/plannedExecution';
 import { DEFAULT_WORKSPACE } from '@/utils/workspace';
 import type { ArmedTrigger } from './types';
 
@@ -27,7 +27,7 @@ export interface McpEventDeps {
   /** Keeps the server running while the trigger is armed. */
   pin: () => void | Promise<void>;
   unpin: () => void | Promise<void>;
-  onError: (message: string) => void;
+  onError: (message: string, reason?: AutomationReason) => void;
   onSuccess: () => void;
   now?: () => number;
   retryDelaysMs?: number[];

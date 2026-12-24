@@ -40,8 +40,7 @@ export const places: Place[] = [
   {
     name: 'frame.automations',
     path: '/automation/triggers',
-    others: ['/executions'],
-    within: [{ name: 'waves.title', path: '/automation/waves', others: ['/waves'] }],
+    others: ['/automation/waves', '/waves', '/executions'],
     icon: AccessTimeRounded,
     tour: 'nav-executions',
   },
