@@ -19,6 +19,7 @@ import {
 import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
 import { reconcilePersonaGoals, startPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
 import { mcpService } from '@/backend/services/mcp';
+import { kvGet, kvSet } from '@/backend/services/kvStore';
 
 describe('workspace path safety', () => {
   let dataRoot: string;
@@ -34,6 +35,20 @@ describe('workspace path safety', () => {
     if (priorDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
     else process.env.FLUJO_DATA_DIR = priorDataDir;
     await fs.rm(dataRoot, { recursive: true, force: true });
+  });
+
+  it.each([
+    ['deleted', async () => { await deleteWorkspace('customer'); }],
+    ['renamed', async () => { await renameWorkspace('customer', 'former-customer'); }],
+  ])('a new workspace never sees the saved values of a %s one with the same name', async (_change, vacate) => {
+    const inCustomer = <T>(task: () => Promise<T>) => runWithWorkspace('customer', task);
+    await createWorkspace('customer');
+    await inCustomer(() => kvSet('global', 'secret-plan', 'old customer'));
+    await vacate();
+    await createWorkspace('customer');
+    expect(await inCustomer(() => kvGet('global', 'secret-plan'))).toBeUndefined();
+    await inCustomer(() => kvSet('global', 'greeting', 'hello'));
+    expect(await inCustomer(() => kvGet('global', 'secret-plan'))).toBeUndefined();
   });
 
   it('owns and creates every runtime data subtree', async () => {

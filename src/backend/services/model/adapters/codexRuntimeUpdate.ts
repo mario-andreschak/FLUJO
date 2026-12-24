@@ -19,9 +19,9 @@ const run = promisify(execFile);
 const DAY = 24 * 60 * 60 * 1000;
 const VERSION = /^\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 // Bump when the admitted catalogue/error schema or SDK argument contract changes.
-// v3: the running app-server's own version must match --version and be supported,
-// and one conversation turn against a local stand-in model must read correctly.
-const QUALIFICATION_CONTRACT = 'flujo-codex-runtime-qualification-v3';
+// v4: the running app-server's own version must match --version and be supported,
+// and one stand-in conversation started with features.view_image must read correctly.
+const QUALIFICATION_CONTRACT = 'flujo-codex-runtime-qualification-v4';
 export interface CodexRuntimeCompatibility {
   cliVersion: string;
   sdkVersion: string;
@@ -31,11 +31,13 @@ type Receipt = {
   version: string; directory: string; sha256: string; previousDirectory?: string;
   compatibility?: CodexRuntimeCompatibility & { qualificationContract: string };
 };
+type Candidate = Pick<Receipt, 'version' | 'directory'>;
 type State = {
   checked: number; executable: string; admitted?: string; updating?: Promise<void>;
   admissionFailure?: { key: string; retryAt: number; cliVersion: string };
 };
 const states = new Map<string, State>();
+const RELEASE_DIRECTORY = /^release-\d+\.\d+\.\d+-[A-Za-z0-9]+$/;
 
 function admissionKey(receipt: Receipt, sdkVersion: string): string {
   return JSON.stringify([receipt.directory, receipt.version, receipt.sha256, sdkVersion,
@@ -196,6 +198,43 @@ async function npmCli(): Promise<string> {
   throw new Error('npm CLI is unavailable for Codex updates');
 }
 
+/** The downloaded release that has not passed its check yet; an unreadable note counts as none. */
+async function installedCandidate(root: string): Promise<Candidate | undefined> {
+  try {
+    const guard = await admitCodexDirectory(root);
+    const value = JSON.parse((await readCodexRuntimeFile(root, path.join(root, 'candidate.json'), 4096, guard)).toString()) as Candidate;
+    if (!RELEASE_DIRECTORY.test(value.directory)) return undefined;
+    await admitCodexDirectory(path.join(root, value.directory));
+    return value;
+  } catch { return undefined; }
+}
+
+async function installCandidate(root: string, version: string, guard: () => Promise<void>): Promise<Candidate> {
+  // Unique immutable candidate directories: another server cannot overwrite an active binary.
+  const directory = await fs.mkdtemp(path.join(root, `release-${version}-`));
+  try {
+    const candidateGuard = await admitCodexDirectory(directory, true);
+    await writeCodexRuntimeFile(directory, path.join(directory, 'package.json'), '{"private":true}', candidateGuard);
+    await writeCodexRuntimeFile(directory, path.join(directory, 'npmrc'), '', candidateGuard);
+    await writeCodexRuntimeFile(directory, path.join(directory, 'global-npmrc'), '', candidateGuard);
+    await run(process.execPath, [await npmCli(), 'install', `@openai/codex@${version}`,
+      '--save-exact', '--ignore-scripts', '--include=optional', '--no-audit', '--no-fund',
+      '--registry=https://registry.npmjs.org', `--userconfig=${path.join(directory, 'npmrc')}`,
+      `--globalconfig=${path.join(directory, 'global-npmrc')}`, `--cache=${path.join(directory, 'npm-cache')}`], {
+      cwd: directory, env: codexUpdateEnvironment(directory), timeout: 600000,
+      maxBuffer: 128 * 1024, windowsHide: true,
+    });
+    await candidateGuard();
+    const candidate: Candidate = { version, directory: path.basename(directory) };
+    await writeCodexRuntimeFile(root, path.join(root, 'candidate.json'), JSON.stringify(candidate), guard);
+    await candidateCleanup(root, path.join(directory, 'npm-cache')).catch(() => {});
+    return candidate;
+  } catch (error) {
+    await candidateCleanup(root, directory).catch(() => {});
+    throw error;
+  }
+}
+
 async function update(root: string, state: State): Promise<void> {
   const guard = await admitCodexDirectory(root, true);
   await guard();
@@ -209,40 +248,29 @@ async function update(root: string, state: State): Promise<void> {
   const rejected = state.admissionFailure?.cliVersion;
   const baseline = rejected && newerCodexVersion(rejected, current) ? rejected : current;
   if (!newerCodexVersion(release.version, baseline)) return;
-  // Unique immutable candidate directories: another server cannot overwrite an active binary.
-  const directory = await fs.mkdtemp(path.join(root, `release-${release.version}-`));
-  let activated = false;
+  // A release that did not pass stays installed, so the next attempt repeats
+  // only the check: a busy computer heals by itself, and an incompatible
+  // release is downloaded once.
+  let candidate = await installedCandidate(root);
+  if (candidate?.version !== release.version) candidate = await installCandidate(root, release.version, guard);
   try {
-    const candidateGuard = await admitCodexDirectory(directory, true);
-    await writeCodexRuntimeFile(directory, path.join(directory, 'package.json'), '{"private":true}', candidateGuard);
-    await writeCodexRuntimeFile(directory, path.join(directory, 'npmrc'), '', candidateGuard);
-    await writeCodexRuntimeFile(directory, path.join(directory, 'global-npmrc'), '', candidateGuard);
-    await run(process.execPath, [await npmCli(), 'install', `@openai/codex@${release.version}`,
-      '--save-exact', '--ignore-scripts', '--include=optional', '--no-audit', '--no-fund',
-      '--registry=https://registry.npmjs.org', `--userconfig=${path.join(directory, 'npmrc')}`,
-      `--globalconfig=${path.join(directory, 'global-npmrc')}`, `--cache=${path.join(directory, 'npm-cache')}`], {
-      cwd: directory, env: codexUpdateEnvironment(directory), timeout: 600000,
-      maxBuffer: 128 * 1024, windowsHide: true,
-    });
-    await candidateGuard();
+    const directory = path.join(root, candidate.directory);
     const executable = bundledCodexExecutable(directory);
     if (await versionOf(executable, directory) !== release.version) throw new Error('Codex installed version mismatch');
     const compatibility = await qualifyCodexUpdate(executable, directory);
     if (compatibility.cliVersion !== release.version) throw new Error('Codex qualified version mismatch');
     const relativePrevious = path.relative(root, state.executable).split(path.sep)[0];
-    const receipt: Receipt = { version: release.version, directory: path.basename(directory), sha256: await digest(executable),
+    const receipt: Receipt = { ...candidate, sha256: await digest(executable),
       compatibility: { ...compatibility, qualificationContract: QUALIFICATION_CONTRACT },
-      ...(/^release-\d+\.\d+\.\d+-[A-Za-z0-9]+$/.test(relativePrevious) ? { previousDirectory: relativePrevious } : {}) };
+      ...(RELEASE_DIRECTORY.test(relativePrevious) ? { previousDirectory: relativePrevious } : {}) };
+    await guard();
+    await fs.rm(path.join(root, 'candidate.json'), { force: true });
     await writeCodexRuntimeFile(root, path.join(root, 'current.json'), JSON.stringify(receipt), guard);
     state.executable = executable;
     state.admitted = admissionKey(receipt, compatibility.sdkVersion);
     state.admissionFailure = undefined;
-    activated = true;
     log.info('Codex runtime update qualified; future ordinary calls use the new CLI', { version: release.version });
-  } finally {
-    await candidateCleanup(root, activated ? path.join(directory, 'npm-cache') : directory).catch(() => {});
-  }
-  await retireUnusedReleases(root, directory).catch(() => {});
+  } finally { await retireUnusedReleases(root).catch(() => {}); }
 }
 
 async function candidateCleanup(root: string, target: string): Promise<void> {
@@ -271,15 +299,19 @@ export async function acquireOrdinaryCodexExecutable(): Promise<{ executable: st
   } catch (error) { await release(); throw error; }
 }
 
-async function retireUnusedReleases(root: string, current: string): Promise<void> {
+async function retireUnusedReleases(root: string): Promise<void> {
   const guard = await admitCodexDirectory(root);
   const entries = await fs.readdir(root);
-  const used = new Set<string>([path.basename(current)]);
+  const used = new Set<string>();
   // Re-read the published pointer: another process may have activated a release.
-  const published = JSON.parse((await readCodexRuntimeFile(root, path.join(root, 'current.json'), 4096, guard)).toString()) as Receipt;
-  if (!/^release-\d+\.\d+\.\d+-[A-Za-z0-9]+$/.test(published.directory)) return;
-  used.add(published.directory);
-  if (published.previousDirectory && /^release-\d+\.\d+\.\d+-[A-Za-z0-9]+$/.test(published.previousDirectory)) used.add(published.previousDirectory);
+  if (entries.includes('current.json')) {
+    const published = JSON.parse((await readCodexRuntimeFile(root, path.join(root, 'current.json'), 4096, guard)).toString()) as Receipt;
+    if (!RELEASE_DIRECTORY.test(published.directory)) return;
+    used.add(published.directory);
+    if (published.previousDirectory) used.add(published.previousDirectory);
+  }
+  const candidate = await installedCandidate(root);
+  if (candidate) used.add(candidate.directory);
   for (const name of entries.filter(name => /^lease-\d+-[a-f0-9-]+\.json$/.test(name))) {
     const lease = JSON.parse((await readCodexRuntimeFile(root, path.join(root, name), 4096, guard)).toString()) as { pid: number; directory: string };
     if (!Number.isInteger(lease.pid) || lease.pid < 1 || typeof lease.directory !== 'string') return;
@@ -290,8 +322,8 @@ async function retireUnusedReleases(root: string, current: string): Promise<void
     if (lease.directory === '*') return;
     used.add(lease.directory);
   }
-  // Keep one previous working release for recovery, plus every actively leased release.
-  const releases = await Promise.all(entries.filter(name => /^release-\d+\.\d+\.\d+-[A-Za-z0-9]+$/.test(name)).map(async name => ({ name, stat: await fs.lstat(path.join(root, name)) })));
+  // Keep one previous working release for recovery, the release waiting for its check, plus every actively leased release.
+  const releases = await Promise.all(entries.filter(name => RELEASE_DIRECTORY.test(name)).map(async name => ({ name, stat: await fs.lstat(path.join(root, name)) })));
   for (const row of releases) {
     if (!used.has(row.name) && row.stat.isDirectory() && !row.stat.isSymbolicLink()) await candidateCleanup(root, path.join(root, row.name));
   }

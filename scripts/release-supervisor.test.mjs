@@ -129,15 +129,26 @@ test('a skipped evidence run from a failed attempt does not count, and a run tha
     .filter((kind) => kind === 'dispatch'), [], 'the release run starts them itself; the supervisor waits ten minutes first');
 });
 
-test('a red full check on the tag is rerun, and evidence is collected again once it turns green', () => {
-  const red = released({ fullChecks: { 'verify-full.yml': green({ id: 701, conclusion: 'failure', attempt: 1 }), 'scorecard-source.yml': green({ id: 702 }) } });
-  assert.deepEqual(planVersion(red, ctx).filter((action) => action.kind === 'rerun').map((action) => action.runId), [701]);
-  const stillRed = released({ fullChecks: { 'verify-full.yml': green({ id: 701, conclusion: 'failure', attempt: 3 }), 'scorecard-source.yml': green({ id: 702 }) } });
-  assert.deepEqual(kinds(planVersion(stillRed, ctx)), ['issue']);
+test('a full check on the tag that met a passing glitch is rerun, and evidence is collected again once it turns green', () => {
+  const check = (fields) => released({ fullChecks: { 'verify-full.yml': green({ id: 701, conclusion: 'failure', attempt: 1, ...fields }), 'scorecard-source.yml': green({ id: 702 }) } });
+  assert.deepEqual(planVersion(check({ failure: GLITCH }), ctx).filter((action) => action.kind === 'rerun').map((action) => action.runId), [701]);
+  assert.deepEqual(kinds(planVersion(check({ failure: GLITCH, attempt: 3 }), ctx)), ['issue'], 'trouble that comes back three times is reported');
   const healed = released({ fullChecks: { 'verify-full.yml': green({ id: 701, attempt: 2, completedAt: ago(10) }), 'scorecard-source.yml': green({ id: 702 }) } });
   assert.deepEqual(planVersion(healed, ctx).filter((action) => action.kind === 'dispatch').map((action) => action.workflow), ['release-evidence.yml']);
   const collected = released({ fullChecks: healed.fullChecks, evidence: [{ ...green({ id: 802, createdAt: ago(5), completedAt: ago(1) }), ran: true }] });
   assert.equal(kinds(planVersion(collected, ctx)).includes('dispatch'), false, 'evidence collected after the green check is not started again');
+});
+
+test('a full check that failed for a real reason, or for one that could not be read, is reported at once and never rerun (#2004)', () => {
+  const problem = (failure) => {
+    const actions = planVersion(released({ fullChecks: { 'verify-full.yml': green({ id: 701, conclusion: 'failure', failedNow: ['Contributor guide (macos-latest)'], failure }), 'scorecard-source.yml': green({ id: 702 }) } }), ctx);
+    assert.deepEqual(kinds(actions), ['issue']);
+    return actions[0].problems.at(-1);
+  };
+  assert.match(problem({ glitch: false, summary: 'Contributor guide (macos-latest) › Follow it: not ok 630 - Jest suites that start a script' }),
+    /ended failure after 1 attempt: .*Failed jobs: Contributor guide \(macos-latest\)\. It is not rerun: it failed for a real reason, .* only a newer version with the fix can pass .*: .*not ok 630/);
+  assert.match(problem({ glitch: false, undecided: true, summary: 'test (its log could not be read: HTTP 404)' }), /Why it failed could not be read, .* reads it again on its next run: test \(its log/);
+  assert.match(problem(undefined), /Why it failed could not be read/);
 });
 
 test('the full check selected is the one on the tag, so a nightly run on the same commit is never touched', () => {
@@ -740,7 +751,7 @@ test('an older release whose checks can never pass is closed as superseded once 
 
 test('a superseded release\'s checks are no longer rerun, its flaky note is kept, and it keeps no wake-up going (#1695)', () => {
   const rerunnable = older({ runs: [releaseRun({ conclusion: 'success', wrote: true, completedAt: ago(60), failedJobs: [] })],
-    fullChecks: { 'verify-full.yml': green({ id: 701, conclusion: 'failure', attempt: 1 }), 'scorecard-source.yml': green({ id: 702 }) },
+    fullChecks: { 'verify-full.yml': green({ id: 701, conclusion: 'failure', attempt: 1, failure: GLITCH }), 'scorecard-source.yml': green({ id: 702 }) },
     children: { installer: green({ id: 601, attempt: 2, label: 'installer.yml run 601' }), image: green({ id: 602 }) }, issue: null });
   assert.ok(kinds(planVersion(rerunnable, ctx)).includes('rerun'), 'on its own the red check is rerun');
   const facts = { ...ctx, versions: [newer(), rerunnable] };
@@ -803,6 +814,9 @@ test('a job that never got a machine is told apart from a job that ran and faile
 
   assert.deepEqual(await read(fake([waited, summary], { 11: NOT_ACQUIRED })), { failed: [], noMachine: ['Antigravity CLI (macos-latest)'] });
   assert.deepEqual(await read(fake([waited, summary, ranRed], { 11: NOT_ACQUIRED })), { failed: ['test'], noMachine: ['Antigravity CLI (macos-latest)'] });
+  const joining = { ...summary, id: 15, name: 'test', steps: [{ name: 'Refuse test parts that did not pass', conclusion: 'failure' }] };
+  assert.deepEqual(await read(fake([{ ...waited, name: 'test part 2 of 4' }, joining, summary], { 11: NOT_ACQUIRED })), { failed: [], noMachine: ['test part 2 of 4'] },
+    'the job that joins the test parts only reports the part that never got a machine');
   assert.deepEqual(await read(fake([stopped, summary], { 13: [{ message: 'The run was canceled by @someone.' }, NOT_ACQUIRED[1]] })), { failed: ['Claude Code (macos-latest)', 'verification'], noMachine: [], neverStarted: [{ name: 'Claude Code (macos-latest)', why: 'GitHub says: The run was canceled by @someone.' }] },
     'a job cancelled before it started for another reason still counts as failed, although GitHub notes its Mac capacity on every Mac job');
   assert.deepEqual(await read(fake([waited, summaryBroke], { 11: NOT_ACQUIRED })), { failed: ['verification'], noMachine: ['Antigravity CLI (macos-latest)'] },
@@ -905,10 +919,13 @@ const REAL_NOTES = Object.fromEntries(REAL_ATTEMPTS.flatMap(({ jobs }) => jobs).
   .map((entry) => [entry.id, entry.name === 'Release safety (windows-latest)'
     ? [{ message: 'The strategy configuration was canceled because "release-safety.ubuntu-latest" failed' }] : NOT_ACQUIRED]));
 const redAttempt = (number, name = 'First-use journey') => ({ started: at('19:00:00'), ended: at('19:30:00'), jobs: [ranJob(9000 + number, name, 'failure'), summaryJob(9100 + number)] });
+/** The end of a job's log: the network failed under it, which passes, or a test failed, which does not. */
+const NETWORK_LOG = 'npm error code ECONNRESET\n##[error]Process completed with exit code 1.';
+const TEST_LOG = 'not ok 630 - Jest suites that start a script using a change run too\n##[error]Process completed with exit code 1.';
 const MAC_ISSUE = { number: 1998, title: 'Release 3.51.3 needs attention', body: '<!-- release-supervisor:ca7a276f98e3 -->' };
 
 /** What the supervisor reads and plans `minutes` after the newest of these attempts of 3.51.3's full check ended. */
-async function planAfter(attempts, { minutes = 2, going = false, conclusion = 'failure', annotations = {}, runs = {}, moreAttempts = {}, issue = MAC_ISSUE, createdAt = at('17:03:24') } = {}) {
+async function planAfter(attempts, { log = NETWORK_LOG, minutes = 2, going = false, conclusion = 'failure', annotations = {}, runs = {}, moreAttempts = {}, issue = MAC_ISSUE, createdAt = at('17:03:24') } = {}) {
   const newest = attempts.at(-1);
   const number = attempts.length + (going ? 1 : 0);
   const fullCheck = { id: REAL_RUN, run_attempt: number, head_branch: 'v3.51.3', event: 'workflow_dispatch', display_title: 'verify-full', created_at: createdAt,
@@ -924,6 +941,7 @@ async function planAfter(attempts, { minutes = 2, going = false, conclusion = 'f
       'release-sweep.yml': [passed(901, { head_branch: 'main', display_title: 'Release sweep 3.51.3', created_at: at('17:03:30') })], ...runs,
     },
     attempts: { ...Object.fromEntries(attempts.map(({ jobs }, index) => [`${REAL_RUN}/${index + 1}`, jobs])), ...moreAttempts }, annotations: { ...REAL_NOTES, ...annotations },
+    logs: Object.fromEntries(attempts.flatMap(({ jobs }) => jobs).map(({ id }) => [id, log])),
     assets: { 'v3.51.3': ['source-lock.sbom.cdx.json', 'release-evidence.json', 'SHA256SUMS'] },
     issues: { 'release-attention/open': issue ? [issue] : [] },
   });
@@ -936,7 +954,7 @@ async function planAfter(attempts, { minutes = 2, going = false, conclusion = 'f
 
 test('the full check of 3.51.3: attempts in which GitHub only had no Mac free use up none of the three tries, and the issue says so', async () => {
   const first = await planAfter(REAL_ATTEMPTS.slice(0, 1));
-  assert.deepEqual([first.rerun.runId, first.rerun.attempt], [REAL_RUN, 1], 'a test failed, so its first try is over and it is rerun at once');
+  assert.deepEqual([first.rerun.runId, first.rerun.attempt], [REAL_RUN, 1], 'the network failed under a job, so its first try is over and it is rerun at once');
 
   const second = await planAfter(REAL_ATTEMPTS.slice(0, 2));
   assert.equal(second.rerun, undefined, 'no rerun in the same minute: GitHub just looked for a Mac for a quarter of an hour');
@@ -978,18 +996,28 @@ test('while the rerun goes the issue keeps saying what it waits for, and the cha
   assert.equal(kinds((await planAfter(REAL_ATTEMPTS, { issue: null })).actions).includes('issue'), false, 'a short wait opens no issue of its own');
 });
 
-test('a check that really fails still stops after three tries, however many attempts only lacked a machine, and the issue names it', async () => {
+test('a full check whose test failed is never rerun: the first look at it reports the job, the step and the test (#2004)', async () => {
+  const plan = await planAfter([redAttempt(1, 'Contributor guide (macos-latest)')], { log: TEST_LOG });
+  assert.equal(plan.rerun, undefined, 'the tag runs the same code again, and two more rounds said the same for 3.51.4');
+  assert.match(plan.issue.problems.join('\n'), /after 1 attempt: .* It is not rerun: .*Contributor guide \(macos-latest\) › Run the check: not ok 630 - Jest suites/);
+  const mixed = await planAfter(REAL_ATTEMPTS.slice(0, 1), { log: TEST_LOG });
+  assert.equal(mixed.rerun, undefined, 'nor when other jobs of that attempt got no machine: one failed test already decides');
+  const lacked = await planAfter(REAL_ATTEMPTS.slice(0, 2), { log: TEST_LOG, minutes: 15 });
+  assert.equal(lacked.rerun?.attempt, 2, 'an attempt in which nothing but a machine was missing goes on as before');
+});
+
+test('a check that keeps failing on passing trouble stops after three tries, however many attempts only lacked a machine, and the issue names it', async () => {
   const [mixed, onlyMac] = REAL_ATTEMPTS;
   const twice = await planAfter([mixed, onlyMac, onlyMac, redAttempt(4)]);
-  assert.equal(twice.rerun?.attempt, 4, 'the second real failure of attempt 4 leaves one try');
+  assert.equal(twice.rerun?.attempt, 4, 'the second failure, in attempt 4, leaves one try');
   const spent = await planAfter([mixed, onlyMac, redAttempt(3), onlyMac, redAttempt(5)]);
   assert.equal(spent.rerun, undefined);
   assert.equal(spent.wait, undefined);
   assert.ok(spent.issue.problems.includes(`verify-full.yml on v3.51.3 ended failure after 5 attempts: https://github.com/mario-andreschak/FLUJO/actions/runs/${REAL_RUN}. `
-    + 'Failed jobs: First-use journey. Attempts in which GitHub only had no machine free are not counted as tries.'), spent.issue.problems.join('\n'));
+    + 'Failed jobs: First-use journey. It failed 3 times, so it is not rerun again: First-use journey › Run the check (passing glitch: ECONNRESET). Attempts in which GitHub only had no machine free are not counted as tries.'), spent.issue.problems.join('\n'));
   assert.deepEqual(spent.issue.notes, []);
   const early = await planAfter([redAttempt(1), redAttempt(2), redAttempt(3)]);
-  assert.match(early.issue.problems.join('\n'), /ended failure after 3 attempts: .* Failed jobs: First-use journey\.$/);
+  assert.match(early.issue.problems.join('\n'), /ended failure after 3 attempts: .* Failed jobs: First-use journey\. It failed 3 times, so it is not rerun again: .*ECONNRESET\)\.$/);
   const together = await planAfter([redAttempt(1), redAttempt(2), mixed]);
   assert.equal(together.rerun, undefined, 'a failed test beside jobs without a machine is a failed try');
   const many = await planAfter([...Array(20).fill(onlyMac), redAttempt(21), redAttempt(22), redAttempt(23)]);

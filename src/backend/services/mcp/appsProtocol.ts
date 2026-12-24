@@ -11,8 +11,19 @@ export const MCP_APP_RESOURCE_MIME_TYPE = 'text/html;profile=mcp-app';
 
 export type ToolAudience = 'model' | 'app';
 export type ToolListAudience = ToolAudience | 'all';
-/** Origin of a tool invocation. Host/manual automation is not an MCP visibility audience. */
-export type ToolCallSource = ToolAudience | 'host';
+/**
+ * Origin of a tool invocation. Host/manual automation is not an MCP visibility audience, and neither
+ * is a call another program or linked FLUJO passes on ('relay'): that side checked it already.
+ */
+export type ToolCallSource = ToolAudience | 'host' | 'relay';
+
+/**
+ * Whether `${global:NAME}` is filled in: only for what this FLUJO and its models send. A relayed call
+ * may come from an MCP App on the other side, and the other side has its own variables.
+ */
+export function fillsGlobalVariables(source: ToolCallSource): boolean {
+  return source === 'host' || source === 'model';
+}
 
 const DEFAULT_TOOL_VISIBILITY: readonly ToolAudience[] = ['model', 'app'];
 

@@ -9,6 +9,7 @@ import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 
 interface JourneyServer {
   name: string;
+  shownName?: string;
   status: string;
   disabled?: boolean;
 }
@@ -53,7 +54,9 @@ export default function McpAgentJourney({ servers, onConnect, onInspect, onDismi
               {enabledServers.length > 0 && (
                 <TextField select fullWidth size="small" label={t('mcp.journey.savedApp')} value={selectedServer?.name ?? ''}
                   onChange={(event) => setSelectedName(event.target.value)}>
-                  {enabledServers.map((server) => <MenuItem key={server.name} value={server.name}>{server.name}</MenuItem>)}
+                  {enabledServers.map((server) => (
+                    <MenuItem key={server.name} value={server.name}>{server.shownName || server.name}</MenuItem>
+                  ))}
                 </TextField>
               )}
               <Typography variant="caption" color="text.secondary" role="status">

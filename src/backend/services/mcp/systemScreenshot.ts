@@ -32,6 +32,7 @@ import { spawn } from 'node:child_process';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
+import { canonicalRealpath } from '@/utils/realpath';
 
 const SPAWN_TIMEOUT_MS = 15_000;
 const MAX_IMAGE_BYTES = 30_000_000;
@@ -56,7 +57,7 @@ function screenshotRoot(): string {
 
 async function realpathIfExists(candidate: string): Promise<string> {
   try {
-    return await fs.realpath(candidate);
+    return await canonicalRealpath(candidate);
   } catch {
     return path.resolve(candidate);
   }
