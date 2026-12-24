@@ -8,12 +8,18 @@ import { MASKED_API_KEY } from '@/shared/types/constants';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
 import { flowService } from '@/backend/services/flow';
+import { PersonaDomainBusyError } from '@/backend/services/enduringAgents/domainMutation';
+import {
+  copiedPersonaId, PersonaCopySchema, PersonaMemoryCopySchema, storePersonaCopy, storePersonaMemories,
+} from '@/backend/services/enduringAgents/personaCopy';
+import { listPersonas } from '@/backend/services/enduringAgents/store';
 import { modelService } from '@/backend/services/model';
 import { keyNeededMessage } from '@/backend/services/model/storedKey';
 import { mcpService } from '@/backend/services/mcp';
 import { noteDescriptionChanged } from './describeFreshness';
 import { FleetError, fleetProblem, problemFrom } from './errors';
 import { recordFleetEvent } from './events';
+import { asWorkOf } from './fleetCaller';
 import type { FleetPrincipal } from './internalAuth';
 import { getLink } from './links';
 import { CLAUDE_LOGIN_NOTICE, COPYABLE_SETTINGS, RETIRED_SETTINGS } from './copyRules';
@@ -44,7 +50,12 @@ function validate(body: unknown): FleetReceiveRequest {
       throw FleetError.of('INVALID_REQUEST', 'The items to copy did not arrive complete.');
     }
   }
-  return { withSecrets: body.withSecrets === true, items: body.items as FleetTransferItem[] };
+  return { withSecrets: body.withSecrets === true, byAgent: body.byAgent === true, items: body.items as FleetTransferItem[] };
+}
+
+/** Another batch of what an agent with memory remembers; the first part already has its line in the activity list. */
+function isFurtherPart({ item, data }: FleetTransferItem): boolean {
+  return item.kind === 'persona' && isRecord(data) && data.persona === undefined;
 }
 
 interface Outcome {
@@ -76,15 +87,16 @@ export async function openDelivery(principal: FleetPrincipal | null, body: unkno
 export async function receiveItems(sender: FleetPrincipal | null, body: unknown): Promise<FleetCopyResult> {
   const delivery = await openDelivery(sender, body);
   const { principal, request, from } = delivery;
-  const results = await runWithWorkspace(DEFAULT_WORKSPACE, async () => {
+  const receiveAll = async () => {
     const out: FleetCopyResultItem[] = [];
     for (const transfer of request.items) out.push(await receiveOne(delivery, transfer));
     return out;
-  });
+  };
+  const results = await runWithWorkspace(DEFAULT_WORKSPACE, () => request.byAgent ? asWorkOf(principal.peerId, receiveAll) : receiveAll());
   const stored = results.filter(result => result.ok).length;
   if (results.length > 0) noteDescriptionChanged();
-  recordFleetEvent({ kind: 'copy', machineId: principal.peerId, text: `Received ${stored} of ${results.length} items from ${from}.` });
-  return { results };
+  if (!request.items.every(isFurtherPart)) recordFleetEvent({ kind: 'copy', machineId: principal.peerId, text: `Received ${stored} of ${results.length} items from ${from}.` });
+  return { results, ...(request.byAgent ? { listedThere: true as const } : {}) };
 }
 
 export async function receiveOne({ principal, request, from }: Delivery, transfer: FleetTransferItem): Promise<FleetCopyResultItem> {
@@ -124,10 +136,7 @@ async function store(principal: FleetPrincipal, transfer: FleetTransferItem, fro
     case 'flow': return storeFlow(transfer, from);
     case 'setting': return storeSetting(transfer);
     case 'login': return storeLogin(principal, transfer, from);
-    case 'persona':
-      throw FleetError.of('COPY_PARTIAL', 'Personas cannot be copied to another machine yet.', {
-        action: 'Create the persona on this machine.',
-      });
+    case 'persona': return storePersona(transfer, from);
     default:
       throw FleetError.of('INVALID_REQUEST', 'This kind of item cannot be copied here.', { detail: String(transfer.item.kind) });
   }
@@ -159,7 +168,7 @@ async function storeModel(transfer: FleetTransferItem, from: string): Promise<Ou
   if (display && models.some(candidate => candidate.id !== model.id && candidate.displayName?.trim().toLowerCase() === display.toLowerCase())) {
     model.displayName = fromSuffix(display, from);
   }
-  const result = existing ? await modelService.updateModel(model) : await modelService.addModel(model);
+  const result = await (existing ? modelService.updateModel(model, { withDeletedMembers: true }) : modelService.addModel(model, { withDeletedMembers: true }));
   if (!result.success) {
     throw FleetError.of('INVALID_REQUEST', 'This model could not be saved there.', { detail: result.error, action: 'Fix the model here, then copy it again.' });
   }
@@ -221,11 +230,40 @@ async function storeFlow(transfer: FleetTransferItem, from: string): Promise<Out
   if (flows.some(candidate => candidate.id !== flow.id && candidate.name.trim().toLowerCase() === flow.name.trim().toLowerCase())) {
     flow.name = `${flow.name.slice(0, 120)} from ${from.replace(FLOW_NAME_UNSAFE, ' ').trim().slice(0, 40) || 'another machine'}`;
   }
-  const result = await flowService.saveFlow(flow);
+  const owner = flows.find(candidate => candidate.id === flow.id)?.personaOwnership;
+  const result = await flowService.saveFlow({ ...flow, ...(owner ? { personaOwnership: owner } : {}) });
   if (!result.success) {
     throw FleetError.of('INVALID_REQUEST', 'This agent could not be saved there.', { detail: result.error });
   }
   return { name: flow.name };
+}
+
+async function storePersona(transfer: FleetTransferItem, from: string): Promise<Outcome> {
+  if (!isRecord(transfer.data)) throw FleetError.of('INVALID_REQUEST', 'The agent with memory did not arrive complete.');
+  const { persona, memory } = transfer.data;
+  try {
+    if (persona === undefined) {
+      await storePersonaMemories(transfer.item.id, memory);
+      return {};
+    }
+    const copy = PersonaCopySchema.parse(persona);
+    const id = await copiedPersonaId(transfer.item.id);
+    if ((await listPersonas()).some(other => other.id !== id && other.name.trim().toLowerCase() === copy.name.trim().toLowerCase())) {
+      copy.name = fromSuffix(copy.name.slice(0, 120), from.slice(0, 30));
+    }
+    const stored = await storePersonaCopy(transfer.item.id, copy, memory === undefined ? undefined : PersonaMemoryCopySchema.parse(memory));
+    return { name: stored.name };
+  } catch (error) {
+    if (error instanceof PersonaDomainBusyError) {
+      throw FleetError.of('COPY_PARTIAL', `"${transfer.name}" is at work on this machine right now, so it was not changed.`, {
+        action: 'Copy it again when it is done.',
+      });
+    }
+    throw FleetError.of('INVALID_REQUEST', 'This agent with memory could not be saved here.', {
+      detail: error instanceof Error ? error.message : String(error),
+      action: 'Check that everything it needs was copied, then copy it again.',
+    });
+  }
 }
 
 async function storeSetting(transfer: FleetTransferItem): Promise<Outcome> {
