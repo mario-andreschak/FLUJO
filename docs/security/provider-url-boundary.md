@@ -70,7 +70,7 @@ Tests:
   and provider it was saved for": create, update and the connection test
 - `__tests__/model/providerModelService.test.ts`: the model list
 - `__tests__/model/keyStaysAtItsOrigin.test.ts`: redirects, with real servers
-- `__tests__/frontend/components/ModelModalKeyStaysHome.test.tsx`: the form
+- `__tests__/frontend/models/connectionForm.test.tsx`: the form
 - `__tests__/fleet/fleetReceive.test.ts` and
   `__tests__/packages/installPackage.test.ts`: a copied or installed model says
   that it needs a key

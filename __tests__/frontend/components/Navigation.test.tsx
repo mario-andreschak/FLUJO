@@ -90,7 +90,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     const primaryLinks = within(primaryNavigation).getAllByRole('link');
 
     expect(primaryLinks.map((link) => link.textContent?.trim())).toEqual([
-      'AI Setup',
+      'AI models',
       'Connected Apps',
       'Agents',
       'Chats',

@@ -77,7 +77,7 @@ When a model does not state its context window, FLUJO assumes 128,000 tokens.
 Then the safety ceiling is 256 KB and the automatic limit is 16 KB. With a
 known window a 200 KB result (for example a long command output) reaches a
 200,000-token model whole. Set the
-context window on the model in **AI Setup** to get numbers that fit the model.
+context window on the model in **AI models** to get numbers that fit the model.
 
 FLUJO counts four characters per token here, the same estimate it uses for
 the rest of its context checks.

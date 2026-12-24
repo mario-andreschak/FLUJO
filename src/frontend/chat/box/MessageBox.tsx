@@ -12,7 +12,7 @@ import { Alongside, type AlongsidePart } from './Alongside';
 import { AnswererChooser, FolderChooser, LevelChooser } from './choosers';
 import { BoxText } from './BoxText';
 import { Files } from './Files';
-import { completeSetup, rememberSetup } from './newChatSetup';
+import { completeSetup, rememberSetup } from '../store/newChatSetup';
 import { Notes } from './Notes';
 import { optionId } from './OptionList';
 import { PlusMenu } from './PlusMenu';

@@ -30,7 +30,7 @@ test('an entry is parsed into its title, routes and sections', () => {
 });
 
 test('address variants with a query count as their page', () => {
-  assert.deepEqual(parseEntry(entry('AI Setup', ['/models', '/models?add=1', '/models?edit=<id>'])).routes, ['/models']);
+  assert.deepEqual(parseEntry(entry('AI models', ['/models', '/models?add=1', '/models?edit=<id>'])).routes, ['/models']);
 });
 
 test('a complete map passes', () => {

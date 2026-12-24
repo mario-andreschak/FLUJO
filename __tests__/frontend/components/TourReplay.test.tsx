@@ -249,7 +249,7 @@ describe('guided tour replay from Settings and Home', () => {
     window.history.replaceState({}, '', '/');
     render(<Workspace initialSettings={settings} initialPath="/" />);
     await waitFor(() => expect(screen.getByLabelText('guide active')).toHaveTextContent('true'));
-    expect(screen.getByText('Start with your AI setup')).toBeInTheDocument();
+    expect(screen.getByText('Start with an AI')).toBeInTheDocument();
     mockRouter.push.mockClear();
 
     // The user uses the very control the first step points at.

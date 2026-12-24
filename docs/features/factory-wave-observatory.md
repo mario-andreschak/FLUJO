@@ -31,7 +31,7 @@ once a minute), and the operator's notes say who made it.
 - **Reasoning effort**: the efforts the fleet's model offers.
 - **Models**: which FLUJO fallback policy the fleet's models come from (for the
   Velita swarm `policy/velita-swarm`), its models, and **Edit the list**, which
-  opens that policy on AI Setup.
+  opens that policy on AI models.
 - **Goal**: read and **Edit** (up to 4,000 characters); every team lead is told once.
 - **Work queue**: the issues in the order the fleet takes them (the priority set
   here first, then the others on its board). Drag (or Alt+Arrow) to reorder, put an
