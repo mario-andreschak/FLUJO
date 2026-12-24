@@ -7,7 +7,7 @@ import { prepareClaudeRuntimeEnvironment } from './claudeRuntimeHome';
 
 /** Why a Claude model without a token from `claude setup-token` does not run for this person. */
 export const CLAUDE_COMPUTER_LOGIN_ONE_PERSON = 'This Claude model has no token from `claude setup-token`, so it would use the '
-  + 'Claude login of the computer running FLUJO, which belongs to one person. Add a token to the model in AI Setup to use Claude here.';
+  + 'Claude login of the computer running FLUJO, which belongs to one person. Add a token to the model in AI models to use Claude here.';
 
 /** `claude auth status` answers in about a second; a slower answer counts as "not signed in". */
 const STATUS_MS = 15_000;

@@ -1,7 +1,7 @@
 import { createRef } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
 import type { MessageBoxHandle } from '@/frontend/chat/box/MessageBox';
-import { rememberSetup } from '@/frontend/chat/box/newChatSetup';
+import { rememberSetup } from '@/frontend/chat/store/newChatSetup';
 import { answerRequests, completeWindow, messageField, openBox, openedChat, option, user } from './boxWindow';
 
 beforeAll(completeWindow);

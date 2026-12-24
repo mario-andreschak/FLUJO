@@ -5,7 +5,7 @@ import type { TranslationKey } from '@/frontend/i18n';
  *
  * The tour is a coach-mark walkthrough: it highlights a target element on each
  * page, explains the step, and navigates between pages as the user clicks Next.
- * It starts on the dashboard, takes a paced pass through AI Setup and its
+ * It starts on the dashboard, takes a paced pass through AI models and its
  * connection wizard, then follows FLUJO's real dependency chain: create an
  * agent in simple mode -> talk to it. Targets use stable `data-tour` attributes.
  */
@@ -71,7 +71,7 @@ export const TOUR_STEPS: TourStep[] = [
     path: '/models',
     route: '/models?add=1',
     target: '[data-tour="ai-setup-wizard"]',
-    placement: 'right',
+    placement: 'left',
     title: 'tour.aiWizard.title',
     body: 'tour.aiWizard.body',
   },

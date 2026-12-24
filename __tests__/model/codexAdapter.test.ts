@@ -964,6 +964,13 @@ describe('CodexAdapter — transcript & usage', () => {
     await expect(new CodexAdapter().createCompletion(baseInput())).rejects.toThrow(/boom/);
   });
 
+  it('says that the plan is used up in a way another AI can take over from', async () => {
+    runStreamedMock.mockImplementationOnce(async () => ({
+      events: eventStream([{ type: 'turn.failed', error: { message: 'Your limit is used up.', status: 429, code: 'usageLimitExceeded' } }])(),
+    }));
+    await expect(new CodexAdapter().createCompletion(baseInput())).rejects.toMatchObject({ status: 429, code: 'usageLimitExceeded' });
+  });
+
   it('preserves the model rejection when the CLI exits after turn.failed', async () => {
     const message = "The 'gpt-6-astra' model requires a newer version of Codex.";
     runStreamedMock.mockImplementationOnce(async () => ({
