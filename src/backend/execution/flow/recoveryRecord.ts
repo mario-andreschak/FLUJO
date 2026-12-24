@@ -30,6 +30,7 @@ export function foldRecoveryEvent(state: SharedState, event: ExecutionEvent): vo
   if (event.type === 'recovery:checkpoint' && event.checkpoint.createdAt >= recovery.updatedAt) {
     state.recovery = withCheckpoint(recovery, event.checkpoint);
     if (event.checkpoint.phase === 'node:before') state.currentNodeId = event.checkpoint.nodeId;
+    if (event.checkpoint.phase === 'node:after') state.staticHold = undefined;
   }
   if (event.type === 'recovery:transition' && event.recovery.updatedAt >= recovery.updatedAt) {
     const { ownerId } = event.recovery;

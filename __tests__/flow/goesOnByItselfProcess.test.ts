@@ -1,5 +1,5 @@
 /**
- * FLUJO is killed at random moments of chats that read, send and let a helper send, and starts again: nothing is sent
+ * FLUJO is killed at random moments of chats that read, send and let a step without an AI and a helper send, and starts again: nothing is sent
  * twice, no result and no answer is lost, and every chat comes to its end (docs/architecture/goes-on-by-itself.md).
  * GOES_ON_KILLS says how often, for a longer run.
  */
@@ -212,9 +212,10 @@ class Round {
     for (const chat of this.chats) {
       const { messages, listed } = flujo.seen[chat];
       const keys = sent.filter((key) => key.startsWith(`${chat}/`)).map((key) => key.split('/')[1]).sort();
-      if (keys.join() !== '1,2,3,4,5,6,7') this.fail(`${chat} sent ${keys}`, flujo);
+      if (keys.join() !== '1,2,3,4,5,6,7,8,9') this.fail(`${chat} sent ${keys}`, flujo);
       expect(listed).toBe('completed');
       expect(messages.at(-1)).toMatchObject({ role: 'assistant', content: `Everything of ${chat} is done.` });
+      expect(messages.flatMap(({ content }) => /note\.$/.test(String(content)) ? [content] : [])).toEqual(['First note.', 'Second note.']);
       const calls = messages.flatMap(({ calls: each = [] }) => each.map(([id]) => id));
       expect(messages.flatMap(({ call }) => call ? [call] : []).sort()).toEqual(calls.sort());
     }

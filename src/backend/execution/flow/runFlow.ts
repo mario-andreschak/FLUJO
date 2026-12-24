@@ -38,7 +38,7 @@ import { HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
 import { recordWaitingHumanTask } from '@/backend/services/humanTasks/humanTaskIndex';
 import { EmitFn } from '@/shared/types/execution/events';
 import OpenAI from 'openai';
-import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
+import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION, type RunRecord } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { ensureMessageId } from './conversationMessages';
 import { approvalForBatch } from './approvalSetting';
@@ -437,6 +437,11 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     writable: true,
     enumerable: false,
   });
+  const record: RunRecord = {
+    messages: emitNewMessages,
+    toolCalls: (calls, phase, options) => commitToolCheckpoint(storageKey, sharedState, calls, phase, recoveryEmit, options),
+  };
+  Object.defineProperty(sharedState, 'record', { value: record, configurable: true, writable: true, enumerable: false });
   const abortGuard = createRunAbortGuard(sharedState, runtimeAbortSignal, FlowExecutor.conversationStates);
   const runAborted = abortGuard.isAborted;
 

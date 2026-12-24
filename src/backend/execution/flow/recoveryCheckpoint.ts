@@ -13,7 +13,7 @@ import type {
   RecoveryToolEffect,
 } from '@/shared/types/execution/events';
 import { PASSING_PROBLEMS } from '@/backend/services/fleet/errors';
-import type { SharedState } from './types';
+import type { SharedState, ToolAnnotations } from './types';
 import { appendRawForState, flushConversationLog, messagesNotLogged } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { mayDeferConversationSave } from './lowLatencySaves';
@@ -163,8 +163,10 @@ export function fingerprintRecoveryInput(state: SharedState, nodeId?: string): s
  *   effects and a successful end of a run accept it, because the run's final
  *   save always follows them. Every other commit ignores it and saves at once,
  *   so a tool's side effect is always on disk before the next step acts on it.
+ * - `logged`: the event log is on disk before the commit returns, and the chat
+ *   itself is saved later. Everything the record says is in the log.
  */
-export type RecoveryDurability = 'durable' | 'untilNextSave';
+export type RecoveryDurability = 'durable' | 'logged' | 'untilNextSave';
 
 type RecoveryPublicationOperation = <T>(operation: () => T | Promise<T>) => Promise<T>;
 type RecoveryEmitFn = (event: RawExecutionEvent) => void | Promise<void>;
@@ -174,21 +176,21 @@ async function persistRecoveryEvent(
   raw: RawExecutionEvent,
   emit?: RecoveryEmitFn,
   publication: RecoveryPublicationOperation = async operation => operation(),
-  untilNextSave = false,
+  durability: RecoveryDurability = 'durable',
 ): Promise<void> {
   return traceSpan(raw.type, async () => {
     if (emit) {
       // Terminal cleanup may supply an async admission-aware emitter. Await its
       // acceptance before flushing, then retry the snapshot independently.
       await emit(raw);
-      if (untilNextSave) return;
+      if (durability === 'untilNextSave') return;
       if (state.conversationId && !state.ephemeral) {
         await flushConversationLog(state.conversationId);
       }
     } else {
       await publication(() => appendRawForState(state, [...messagesNotLogged(state), raw]));
-      if (untilNextSave) return;
     }
+    if (durability !== 'durable') return;
     await publication(() => persistConversationState(storageKey, state));
   });
 }
@@ -248,11 +250,21 @@ export async function commitRecoveryCheckpoint(
     recovery.sideEffectWarning = UNKNOWN_TOOL_EFFECT_WARNING;
   }
   state.recovery = recovery;
-  const untilNextSave = input.durability === 'untilNextSave' && checkpoint.safe
-    && checkpoint.effectStatus === 'none' && !checkpoint.tools?.length
-    && mayDeferConversationSave(state);
-  await persistRecoveryEvent(storageKey, state, { type: 'recovery:checkpoint', checkpoint }, emit, undefined, untilNextSave);
+  const mayWait = checkpoint.safe && checkpoint.effectStatus === 'none' && !checkpoint.tools?.length && mayDeferConversationSave(state);
+  await persistRecoveryEvent(storageKey, state, { type: 'recovery:checkpoint', checkpoint }, emit, undefined,
+    input.durability === 'untilNextSave' && !mayWait ? 'durable' : input.durability);
   return checkpoint;
+}
+
+export function toolEffect(call: OpenAI.ChatCompletionMessageFunctionToolCall, annotations: ToolAnnotations | undefined, isOwnTool = false): RecoveryToolEffect {
+  const readOnly = annotations?.readOnlyHint === true;
+  return {
+    toolCallId: call.id,
+    name: call.function.name,
+    readOnly,
+    idempotent: readOnly || annotations?.idempotentHint === true || (isOwnTool && mayRunOwnToolAgain(call.function.name)),
+    destructive: annotations?.destructiveHint,
+  };
 }
 
 export function describeToolEffects(
@@ -261,19 +273,7 @@ export function describeToolEffects(
 ): RecoveryToolEffect[] {
   return toolCalls.map((call) => {
     const mapped = state.toolNameMap?.[call.function.name];
-    const annotations = mapped?.annotations as {
-      readOnlyHint?: boolean;
-      idempotentHint?: boolean;
-      destructiveHint?: boolean;
-    } | undefined;
-    const readOnly = annotations?.readOnlyHint === true;
-    return {
-      toolCallId: call.id,
-      name: call.function.name,
-      readOnly,
-      idempotent: readOnly || annotations?.idempotentHint === true || (!mapped && mayRunOwnToolAgain(call.function.name)),
-      destructive: annotations?.destructiveHint,
-    };
+    return toolEffect(call, mapped?.annotations, !mapped);
   });
 }
 
@@ -283,8 +283,8 @@ export async function commitToolCheckpoint(
   toolCalls: OpenAI.ChatCompletionMessageFunctionToolCall[],
   phase: 'before' | 'completed' | 'unknown',
   emit?: EmitFn,
+  { effects: tools = describeToolEffects(state, toolCalls), durability }: { effects?: RecoveryToolEffect[]; durability?: 'logged' } = {},
 ): Promise<void> {
-  const tools = describeToolEffects(state, toolCalls);
   if (phase === 'before' && (!state.ephemeral || tools.some((tool) => !tool.idempotent))) await keepHelperChat(state);
   // Read-only tools can be retried safely and do not need an effect checkpoint.
   if (!tools.some((tool) => !tool.readOnly)) return;
@@ -298,6 +298,7 @@ export async function commitToolCheckpoint(
     safe: effectivePhase === 'completed',
     effectStatus: effectivePhase === 'before' ? 'pending' : effectivePhase === 'completed' ? 'completed' : 'unknown',
     tools,
+    durability,
   }, emit);
 }
 
@@ -340,7 +341,8 @@ export async function commitRecoveryTransition(
     && (classification === 'completed' || classification === 'capped')
     && !recovery.manualActionRequired
     && mayDeferConversationSave(state);
-  await persistRecoveryEvent(storageKey, state, { type: 'recovery:transition', recovery: { ...recovery, owner: undefined } }, emit, publication, untilNextSave);
+  await persistRecoveryEvent(storageKey, state, { type: 'recovery:transition', recovery: { ...recovery, owner: undefined } }, emit, publication,
+    untilNextSave ? 'untilNextSave' : 'durable');
   return recovery;
 }
 

@@ -1,7 +1,7 @@
 // Local implementation of PocketFlow for debugging
 import { BaseNode } from '../pocketflow';
 import { createLogger } from '@/utils/logger';
-import { SharedState, StaticEntry, StaticNodeParams, ERROR_ACTION, ErrorDetails, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION } from '../types';
+import { SharedState, StaticEntry, StaticNodeParams, ToolAnnotations, ERROR_ACTION, ErrorDetails, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION } from '../types';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import { FlujoFunctionToolCall } from '@/shared/types/openai';
 import { resolveRunVars, isValidRunVarName } from '@/utils/shared/resolveRunVars';
@@ -12,6 +12,8 @@ import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import type { MCPServiceResponse } from '@/shared/types/mcp';
+import { cutOffResult } from '../pendingInputs';
+import { toolEffect } from '../recoveryCheckpoint';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { applyPresetArguments, resolvePromptDynamicReferences } from '@/backend/utils/resolveDynamicReferences';
 import { mergeToolParameterPresets } from '@/utils/shared/toolParameterPresets';
@@ -34,6 +36,7 @@ import {
 } from '../handlers/personaMemoryGateway';
 
 const log = createLogger('backend/flow/execution/nodes/StaticNode');
+const ERROR_LEAD = 'Error: ';
 
 /**
  * A real call follows the same approval rules as a call a model makes: the run's own
@@ -53,12 +56,17 @@ async function callNeedsPerson(
   if (entry.requireApproval === true || sharedState.requireApproval === true
     || properties?.requireApprovalFor?.includes(toolName)) return true;
   if (properties?.requireApprovalForWrites !== true) return false;
+  return (await toolHints(serverName, toolName))?.readOnlyHint !== true;
+}
+
+/** What a server says about its tool. Nothing when it cannot be asked: the tool counts as one that may change something. */
+async function toolHints(serverName: string, toolName: string): Promise<ToolAnnotations | undefined> {
   try {
     const listed = await mcpService.listServerTools(serverName);
-    return listed.tools?.find((tool) => tool.name === toolName)?.annotations?.readOnlyHint !== true;
+    return listed.tools?.find((tool) => tool.name === toolName)?.annotations;
   } catch (error) {
-    log.warn('Could not read tool hints; asking a person to be safe', { serverName, toolName, error });
-    return true;
+    log.warn('Could not read tool hints', { serverName, toolName, error });
+    return undefined;
   }
 }
 
@@ -98,6 +106,18 @@ async function deliverResult(call: () => Promise<MCPServiceResponse>): Promise<M
     return await call();
   } catch (cause) {
     return { success: false, errorType: 'transport', error: cause instanceof Error ? cause.message : String(cause) };
+  }
+}
+
+/** What a call gave that had ended when FLUJO was closed, as the call itself would have given it. */
+function resultInTalk(talk: FlujoChatMessage[], toolCallId: string): MCPServiceResponse | undefined {
+  const result = talk.findLast((message) => message.role === 'tool' && message.tool_call_id === toolCallId);
+  if (typeof result?.content !== 'string') return undefined;
+  if (result.toolFailed && result.content.startsWith(ERROR_LEAD)) return { success: false, error: result.content.slice(ERROR_LEAD.length) };
+  try {
+    return { success: true, data: JSON.parse(result.content) };
+  } catch {
+    return { success: true, data: result.content };
   }
 }
 
@@ -167,6 +187,19 @@ export class StaticNode extends BaseNode<
     sharedState: SharedState,
     node_params?: StaticNodeParams
   ): Promise<string> {
+    let action: string | undefined;
+    try {
+      return action = await this.runEntries(prepResult, sharedState, node_params);
+    } finally {
+      if (action !== HUMAN_APPROVAL_ACTION) sharedState.staticHold = undefined;
+    }
+  }
+
+  private async runEntries(
+    prepResult: { entries: StaticEntry[]; injectOnce: boolean },
+    sharedState: SharedState,
+    node_params?: StaticNodeParams
+  ): Promise<string> {
     const nodeId = node_params?.id || 'unknown';
     log.info('post() started', { nodeId, entryCount: prepResult.entries.length });
 
@@ -208,20 +241,22 @@ export class StaticNode extends BaseNode<
       }
 
       const messages: FlujoChatMessage[] = [];
+      const giveMessages = () => sharedState.messages.push(...messages.splice(0));
+      const addToolCall = (toolCall: FlujoFunctionToolCall, mcpCall?: { serverName: string; toolName: string }) => messages.push({
+        role: 'assistant',
+        content: '',
+        tool_calls: [toolCall],
+        ...(mcpCall ? { mcpToolCalls: { [toolCall.id]: mcpCall } } : {}),
+        id: crypto.randomUUID(),
+        timestamp: Date.now(),
+      } as FlujoChatMessage);
       const holdForPerson = (
         entryIndex: number,
         toolCall: FlujoFunctionToolCall,
         mcpCall?: { serverName: string; toolName: string },
       ): string => {
-        messages.push({
-          role: 'assistant',
-          content: '',
-          tool_calls: [toolCall],
-          ...(mcpCall ? { mcpToolCalls: { [toolCall.id]: mcpCall } } : {}),
-          id: crypto.randomUUID(),
-          timestamp: Date.now(),
-        } as FlujoChatMessage);
-        sharedState.messages.push(...messages);
+        addToolCall(toolCall, mcpCall);
+        giveMessages();
         sharedState.staticHold = {
           nodeId, entryIndex, toolCallId: toolCall.id, argumentsJson: toolCall.function.arguments,
         };
@@ -391,8 +426,8 @@ export class StaticNode extends BaseNode<
             if (!heldHere) {
               return holdForPerson(entryIndex, toolCall, serverName ? { serverName, toolName } : undefined);
             }
-            if (heldHere.decision !== 'approved') {
-              answerHold(toolCallId, HUMAN_GATE_REJECTED_RESULT);
+            if (heldHere.decision === 'rejected') {
+              answerHold(toolCallId, heldHere.began ? cutOffResult('reject').toolResult : HUMAN_GATE_REJECTED_RESULT);
               if ((entry.onReject ?? 'stop') === 'stop') return stopAfterRejection(entry.rejectedText);
               continue;
             }
@@ -402,9 +437,14 @@ export class StaticNode extends BaseNode<
           let resultValue: unknown = resultContent;
           let resultDelivered = false;
           let toolFailed = false;
+          const ended = heldHere?.decision === 'ended' ? resultInTalk(sharedState.messages, toolCallId) : undefined;
           let failure: ErrorDetails | undefined;
 
-          if (executionMode === 'real') {
+          let hasEnded: (() => Promise<void>) | undefined;
+          if (heldHere?.decision === 'happened') {
+            resultContent = cutOffResult('happened').toolResult;
+            resultValue = resultContent;
+          } else if (executionMode === 'real') {
             if (sharedState.isCancelled || sharedState.abortSignal?.aborted) {
               sharedState.messages.push(...messages);
               sharedState.lastResponse = { success: false, error: 'Execution cancelled.', errorDetails: {
@@ -415,8 +455,8 @@ export class StaticNode extends BaseNode<
             if (!serverName) {
               throw new Error(`Static node ${nodeId}: real tool call "${toolName}" requires an MCP server.`);
             }
-            const callResult = serverName === PERSONA_MEMORY_GATEWAY_SERVER
-              ? await deliverResult(() => executePersonaMemoryMaintenanceCommit(toolName, args, {
+            const makeCall = ended ? async () => ended : serverName === PERSONA_MEMORY_GATEWAY_SERVER
+              ? () => deliverResult(() => executePersonaMemoryMaintenanceCommit(toolName, args, {
                   variables: sharedState.variables,
                   conversationId: sharedState.conversationId,
                   executionAuthority: sharedState.executionAuthority,
@@ -455,7 +495,7 @@ export class StaticNode extends BaseNode<
                     binding.id,
                   ] as const;
                   const extensionContext = sharedState.executionExtensionContext;
-                  return extensionContext
+                  return () => extensionContext
                     ? deliverResult(async () => mcpService.callTool(...callArguments,
                         combineAbortSignals(sharedState.abortSignal,
                           (await import('@/backend/execution/extensions')).executionExtensionSignal(extensionContext)),
@@ -465,11 +505,27 @@ export class StaticNode extends BaseNode<
                       () => mcpService.callTool(...callArguments, sharedState.abortSignal, 'host', undefined,
                         sharedState.conversationId ? { conversationId: sharedState.conversationId } : undefined)));
                 })();
+            const effect = ended || serverName === PERSONA_MEMORY_GATEWAY_SERVER
+              ? undefined : toolEffect(toolCall, await toolHints(serverName, toolName));
+            if (effect && !effect.readOnly) {
+              if (!heldHere) addToolCall(toolCall, { serverName, toolName });
+              const writeDown = async (phase: 'before' | 'completed') => {
+                giveMessages();
+                sharedState.staticHold = {
+                  nodeId, entryIndex, toolCallId, argumentsJson, began: true, ...(phase === 'completed' ? { decision: 'ended' } : {}),
+                };
+                sharedState.record?.messages();
+                await sharedState.record?.toolCalls([toolCall], phase, { effects: [effect] });
+              };
+              await writeDown('before');
+              hasEnded = () => writeDown('completed');
+            }
+            const callResult = await makeCall();
             resultValue = callResult.success ? callResult.data ?? null : { success: false, error: callResult.error, errorType: callResult.errorType };
             resultDelivered = callResult.success;
             resultContent = callResult.success
               ? JSON.stringify(callResult.data ?? null)
-              : `Error: ${callResult.error || `Tool ${toolName} failed`}`;
+              : `${ERROR_LEAD}${callResult.error || `Tool ${toolName} failed`}`;
             // MCP delivery success is distinct from a tool-level isError flag.
             // Never infer failure from exitCode, stderr or arbitrary application JSON.
             const toolError = callResult.success && !!callResult.data && typeof callResult.data === 'object'
@@ -512,20 +568,9 @@ export class StaticNode extends BaseNode<
             recordVariableSource(sharedState, captureVariable, executionMode === 'real' ? 'tool' : 'model');
           }
 
-          // After a decision, the call is already in the conversation from the wait.
-          if (!heldHere) {
-            messages.push({
-              role: 'assistant',
-              content: '',
-              tool_calls: [toolCall],
-              ...(serverName ? {
-                mcpToolCalls: { [toolCallId]: { serverName, toolName } },
-              } : {}),
-              id: crypto.randomUUID(),
-              timestamp: Date.now(),
-            } as FlujoChatMessage);
-          }
-          messages.push({
+          // The conversation already holds a call that waited for a person or was written down before it ran.
+          if (!heldHere && !hasEnded) addToolCall(toolCall, serverName ? { serverName, toolName } : undefined);
+          if (!ended) messages.push({
             role: 'tool',
             tool_call_id: toolCallId,
             content: resultContent,
@@ -533,6 +578,7 @@ export class StaticNode extends BaseNode<
             id: crypto.randomUUID(),
             timestamp: Date.now(),
           } as FlujoChatMessage);
+          await hasEnded?.();
           if (failure) {
             sharedState.messages.push(...messages);
             sharedState.lastResponse = { success: false, error: failure.message, errorDetails: failure };

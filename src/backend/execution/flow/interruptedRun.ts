@@ -136,9 +136,14 @@ function keepForGoingOn(state: SharedState): void {
   }
   const waits = new Set([...state.pendingInputs.map(({ toolCallId }) => toolCallId), ...Object.keys(state.helperCalls ?? {})]);
   const began = new Map(recovery.startedTools?.map((tool) => [tool.toolCallId, tool.startedAt ?? recovery.updatedAt]));
-  for (const call of openCalls(state)) {
+  const open = openCalls(state).filter(({ id }) => !waits.has(id));
+  for (const call of open) {
     const startedAt = began.get(call.id);
-    if (startedAt !== undefined && !waits.has(call.id)) askWhetherItHappened(state, call, startedAt);
+    if (startedAt !== undefined) askWhetherItHappened(state, call, startedAt);
+  }
+  const { staticHold: hold } = state;
+  if (hold && !waits.has(hold.toolCallId) && !began.has(hold.toolCallId)) {
+    hold.decision ??= open.some(({ id }) => id === hold.toolCallId) ? 'approved' : 'ended';
   }
   recovery.startedTools = undefined;
 }

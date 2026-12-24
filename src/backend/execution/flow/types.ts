@@ -17,9 +17,10 @@ export type {
 import { NodeType, Flow } from '@/shared/types/flow/flow';
 import { NodeExecutionTrackerEntry } from '@/shared/types/flow/response';
 import { FlujoChatMessage, type McpAppModelContextMap, type OpenFlujoChatMessage } from '@/shared/types/chat';
-import { EmitFn, RecoveryLaneIdentity, RecoveryRecord, UsageTotals } from '@/shared/types/execution/events';
+import { EmitFn, RecoveryLaneIdentity, RecoveryRecord, RecoveryToolEffect, UsageTotals } from '@/shared/types/execution/events';
 import { EdgeCondition } from '@/utils/shared/edgeConditions';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
+export type { ToolAnnotations };
 import type { MCPToolParameterPresets, McpSkillSelection } from '@/shared/types/mcp';
 import type { SubflowSessionScope } from '@/shared/utils/subflowSessions';
 import OpenAI from 'openai';
@@ -1044,6 +1045,8 @@ export interface SharedState extends DebuggerStateView {
     executionAuthority?: FlowExecutionAuthority;
     /** Runtime cancellation forwarded to fixed Static MCP calls; never serialized. */
     abortSignal?: AbortSignal;
+    /** Runtime-only: what a step does in its own course is written down through it. */
+    record?: RunRecord;
     executionExtensionContext?: import('@/backend/execution/extensions').ExecutionExtensionContext;
     /**
      * Exact MCP server config names projected from the owning Persona Activity.
@@ -1281,7 +1284,9 @@ export interface SharedState extends DebuggerStateView {
       entryIndex: number;
       toolCallId: string;
       argumentsJson: string;
-      decision?: 'approved' | 'rejected' | 'happened';
+      /** `ended`: the conversation holds the result of the call, and the step goes on with it. */
+      decision?: 'approved' | 'rejected' | 'happened' | 'ended';
+      began?: boolean;
     };
     /** A Human step that waits for a person, or whose answer the node has not applied yet. */
     humanTask?: HumanTaskState;
@@ -1903,6 +1908,18 @@ export interface MCPNodePrepResult extends BasePrepResult {
     enabledTools: string[];
     /** Node-level workspace folders (MCP roots) to overlay on the bound server (issue 46). */
     nodeRoots?: string[];
+}
+
+/** How a step writes down what it does while it still runs, so that a crash never hides it. */
+export interface RunRecord {
+    /** The messages the step has added so far reach the chat and its log now, not when it ends. */
+    messages(): void;
+    /** These calls begin now, or have ended with the results the chat holds. It is on disk when this returns. */
+    toolCalls(
+        calls: OpenAI.ChatCompletionMessageFunctionToolCall[],
+        phase: 'before' | 'completed',
+        options?: { effects?: RecoveryToolEffect[]; durability?: 'logged' },
+    ): Promise<void>;
 }
 
 // SubflowNode prep result

@@ -9,19 +9,26 @@ const source = (file) => require(path.join(process.cwd(), 'src', file));
 
 const node = (id, type, properties = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { label: id, type, properties } });
 const edge = (from, to, edgeType = 'standard') => ({ id: `${from}-${to}`, source: from, target: to, data: { edgeType } });
-const agent = (id, prompt, nodes = [], edges = []) => ({
+const agent = (id, prompt, first, nodes = [], edges = []) => ({
   id, name: id,
   nodes: [node('start', 'start'), node('work', 'process', { boundModel: 'played', promptTemplate: prompt }),
     node('tools', 'mcp', { boundServer: 'effects', enabledTools: ['read_it', 'send_it'] }), ...nodes],
-  edges: [edge('start', 'work'), edge('work', 'tools', 'mcp'), ...edges],
+  edges: [edge('start', first), edge('work', 'tools', 'mcp'), ...edges],
 });
+const fixedCall = (toolName, key) => ({ kind: 'toolCall', executionMode: 'real', serverName: 'effects', toolName, argumentsJson: JSON.stringify({ key }), result: '' });
+const note = (content) => ({ kind: 'message', role: 'assistant', content });
+/** A step without an AI does the first things, then the agent and its helper do the rest. */
+const worker = (chat) => agent(`worker-${chat}`, 'You are the worker.', 'fixed', [
+  node('fixed', 'static', { entries: [note('First note.'), fixedCall('send_it', `${chat}/8`), fixedCall('read_it', `${chat}/e`), fixedCall('send_it', `${chat}/9`), note('Second note.')] }),
+  node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step' }),
+], [edge('fixed', 'work'), edge('fixed', 'tools', 'mcp'), edge('work', 'helper_step')]);
 
 async function firstStart() {
   const { saveItem, loadItem } = source('utils/storage/backend');
-  if (await loadItem('models', undefined)) return;
   const { flowService } = source('backend/services/flow');
-  await flowService.saveFlow(agent('helper', 'You are the helper.'));
-  await flowService.saveFlow(agent('worker', 'You are the worker.', [node('helper_step', 'subflow', { subflowId: 'helper', name: 'helper_step' })], [edge('work', 'helper_step')]));
+  for (const chat of chats) if (!await flowService.getFlow(`worker-${chat}`)) await flowService.saveFlow(worker(chat));
+  if (await loadItem('models', undefined)) return;
+  await flowService.saveFlow(agent('helper', 'You are the helper.', 'work'));
   await saveItem('mcp_servers', { effects: {
     name: 'effects', transport: 'stdio', command: process.execPath, args: [path.join(__dirname, 'effectServer.cjs')], rootPath: '', disabled: false,
     env: { EFFECTS: process.env.EFFECTS, TOOL_MS: process.env.TOOL_MS }, _buildCommand: '', _installCommand: '',
@@ -50,9 +57,11 @@ async function firstStart() {
     }
   });
 
-  const setup = { answerer: { kind: 'agent', id: 'worker', name: 'worker' }, apps: [], level: 'never' };
   await goOnAfterRestart();
-  for (const chat of chats) await sendMessage(chat, { clientId: `first-${chat}`, text: `Work on ${chat}.`, when: 'now', setup });
+  for (const chat of chats) {
+    const setup = { answerer: { kind: 'agent', id: `worker-${chat}`, name: chat }, apps: [], level: 'never' };
+    await sendMessage(chat, { clientId: `first-${chat}`, text: `Work on ${chat}.`, when: 'now', setup });
+  }
   process.send({ started: true });
 
   for (;;) {
