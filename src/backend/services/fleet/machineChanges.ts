@@ -57,7 +57,8 @@ function canonical(value: unknown): string {
     ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : 1)) : item);
 }
 
-function sameContent(a: unknown, b: unknown): boolean {
+/** Whether two saves of an item (or none) hold the same, apart from dates and live sign-ins. */
+export function sameContent(a: unknown, b: unknown): boolean {
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return !a && !b;
   return canonical(contentOf(a)) === canonical(contentOf(b));
 }

@@ -8,16 +8,17 @@ import { shadowRepoService } from './ShadowRepoService';
 import { snapshotStore } from './SnapshotStore';
 
 /**
- * Which project files the work of a linked machine changes (#1926). FLUJO looks at a folder when an app call or a step
- * that can change files begins, and again when it ends. Between two calls it compares nothing, so what the person does
- * there stays theirs; only while a command the work started goes on, everything up to the next look counts as its work.
+ * Which project files the work of a linked machine changes (#1926). FLUJO makes every app call itself, also for an AI
+ * that works alone, so it looks at a folder when a call that can change files begins, and again when it ends. Between
+ * two calls it compares nothing, so what the person does there stays theirs; only while a command the work started goes
+ * on, everything up to the next look counts as its work.
  */
 
 const log = createLogger('backend/services/snapshot/toolCallFiles');
 
 /** The folders one piece of work changes files in right now. */
 export interface FileWatch {
-  /** App calls and steps that have not ended. */
+  /** App calls that have not ended. */
   running: number;
   /** Apps in which a command this work started goes on. */
   goingOn: Set<string>;
@@ -25,6 +26,8 @@ export interface FileWatch {
   looks: Map<string, string>;
   /** One look after the other, because each compares with the one before. */
   turn: Promise<void>;
+  /** Whether this work already had the store cleaned up; measuring its size takes longer than a look. */
+  tidied: boolean;
 }
 
 /** The allowed folders of an app that keeps saved states of them; none for every other app. */
@@ -60,8 +63,10 @@ async function namedProjects(folders: readonly string[], args: Record<string, un
   return projects;
 }
 
+/** Everything a look does shares one hold of the store. */
 function inTurn(watch: FileWatch, look: () => Promise<void>): Promise<void> {
-  return watch.turn = watch.turn.then(look);
+  return watch.turn = watch.turn.then(() => snapshotStore.withAccess('capture', look))
+    .catch(error => log.warn('Could not look at what a linked machine changes', error));
 }
 
 async function firstLook(work: LinkedWork, watch: FileWatch, folders: readonly string[]): Promise<void> {
@@ -92,24 +97,21 @@ async function lookAgain(work: LinkedWork, watch: FileWatch): Promise<void> {
       watch.looks.delete(folder);
     }
   }
-  if (changes) await snapshotStore.cleanupWhenNeeded();
+  if (changes && !watch.tidied) {
+    watch.tidied = true;
+    await snapshotStore.cleanupWhenNeeded();
+  }
 }
 
 /** Looks at `folders` now; the function it returns looks again and notes what changed. Neither ever throws. */
 async function watchFolders(work: LinkedWork, folders: readonly string[]): Promise<() => Promise<void>> {
-  const watch = work.watch ??= { running: 0, goingOn: new Set(), looks: new Map(), turn: Promise.resolve() };
+  const watch = work.watch ??= { running: 0, goingOn: new Set(), looks: new Map(), turn: Promise.resolve(), tidied: false };
   watch.running += 1;
   await inTurn(watch, () => firstLook(work, watch, folders));
   return () => {
     watch.running -= 1;
     return inTurn(watch, () => lookAgain(work, watch));
   };
-}
-
-/** Watches the folders of a step, in which an AI may use apps by itself. Undefined for this machine's own work. */
-export async function watchStepFiles(folders: readonly string[]): Promise<(() => Promise<void>) | undefined> {
-  const work = linkedWork();
-  return work && folders.length > 0 ? watchFolders(work, folders) : undefined;
 }
 
 /** One app call. `changesNothing` is asked only when the call could count. */

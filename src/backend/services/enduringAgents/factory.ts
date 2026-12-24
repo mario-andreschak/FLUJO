@@ -46,6 +46,7 @@ import {
   stableEnduringAgentId,
 } from './ids';
 import { ensurePersonaNamespaces } from './namespaces';
+import { notePersonaSave } from './personaChangeNotes';
 import { resolveAvailablePersonaAppRefs } from './personaCoreApps';
 import { withPersonaRuntimeLock } from './runtimeLock';
 import {

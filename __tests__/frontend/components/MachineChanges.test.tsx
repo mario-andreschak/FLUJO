@@ -99,6 +99,18 @@ describe('the list on the Fleet page', () => {
     await waitFor(() => expect(onNotice).toHaveBeenCalledWith('"site" stays as it is.'));
   });
 
+  it('draws a very long difference in few pieces and says what else an undo of files takes back', async () => {
+    const folder = change({ id: `files-${'b'.repeat(40)}`, kind: 'files', itemId: '/work/site', name: 'site' });
+    changes = [folder];
+    shown = { ...folder, values: [], canUndo: true, patch: `@@ -1 +1,20000 @@\n-old\n${'+new\n'.repeat(20_000)} end` };
+    show(<MachineChangesList onNotice={jest.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Files in "site"/ }));
+    const difference = (await screen.findByText('-old')).closest('pre')!;
+    expect(difference.children).toHaveLength(4);
+    expect(difference.children[2].textContent).toBe(Array(20_000).fill('+new').join('\n'));
+    expect(screen.getByText(/before that work first touched it/)).toBeInTheDocument();
+  });
+
   it('takes no room when nothing was changed', async () => {
     changes = [];
     const { container } = show(<MachineChangesList onNotice={jest.fn()} />);

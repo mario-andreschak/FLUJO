@@ -374,10 +374,9 @@ and can take it back:
 - "Undo" on an item that work added deletes it, also where it is used; on a
   deleted one it brings it back with its key. An app that work installed is
   taken out of the list; its downloaded files stay.
-- Files are noted for each app call that can change them and for the whole
-  step of an AI that works by itself (`toolCallFiles.ts`), with apps that keep
-  saved states of the project folder (the built-in files and terminal apps in
-  a git folder). An allowed folder may hold many projects: the ones a call
+- Files are noted for each app call that can change them (`toolCallFiles.ts`),
+  with apps that keep saved states of the project folder (the built-in files
+  and terminal apps in a git folder). An allowed folder may hold many projects: the ones a call
   names are looked at. Between two calls nothing is compared, so what the
   person does there stays theirs. Only while a command that work started goes
   on (an app says so with `_meta.flujo.running` in its answer) does

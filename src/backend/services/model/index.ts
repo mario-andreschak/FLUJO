@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util';
 import OpenAI from 'openai';
 import { Model, isOwnerCredentialBoundModel, normalizeMaxTokens, validateOwnerCredentialBinding } from '@/shared/types/model';
 import { saveItem } from '@/utils/storage/backend';
@@ -66,7 +65,7 @@ import {
 } from './catalogAdmission';
 import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
 import { loadStoredModels } from './storedModels';
-import { noteItemSave } from '@/backend/services/fleet/machineChanges';
+import { noteItemSave, sameContent } from '@/backend/services/fleet/machineChanges';
 import { newRecordId } from '@/shared/recordId';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { isRecord } from '@/shared/utils/records';
@@ -79,7 +78,7 @@ function withoutFollowedName(model: Model | null): Model | null {
 }
 
 async function noteModelSave(before: Model | null, after: Model | null): Promise<void> {
-  if (isDeepStrictEqual(withoutFollowedName(before), withoutFollowedName(after))) return;
+  if (sameContent(withoutFollowedName(before), withoutFollowedName(after))) return;
   const { id, displayName, name } = (after ?? before)!;
   return noteItemSave('model', { itemId: id, name: displayName || name, before, after });
 }
