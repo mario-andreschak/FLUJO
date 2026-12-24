@@ -99,7 +99,7 @@ export function missingInStart(trigger: TriggerConfig): MissingInStart | undefin
     case 'file-watch': return !trigger.path.trim() ? 'folder' : trigger.events.length ? undefined : 'fileEvents';
     case 'mcp-poll': return !trigger.serverName ? 'app' : trigger.toolName ? undefined : 'tool';
     case 'mcp-event': return !trigger.serverName ? 'app' : mcpEventSource(trigger) === 'claude-channel' || trigger.eventName ? undefined : 'event';
-    case 'url-watch': return /^https?:$/.test(URL.parse(trigger.url)?.protocol ?? '') ? undefined : 'website';
+    case 'url-watch': return /^https?:/i.test(trigger.url) && URL.canParse(trigger.url) ? undefined : 'website';
     case 'flow-event': {
       const { source, on } = trigger;
       if (source.topic !== undefined) return source.topic.trim() ? undefined : 'signal';

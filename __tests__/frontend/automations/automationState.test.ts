@@ -1,0 +1,52 @@
+import { automationState, runState } from '@/frontend/components/automations/page/automationState';
+import { entry, minutesAgo, names, NOW, run, wordsIn } from './automations';
+
+const english = wordsIn('en');
+const stateOf = (...args: Parameters<typeof entry>) => automationState(entry(...args), NOW, english, names);
+
+describe('what the list says about an automation', () => {
+  it('says the next start and how it went last time', () => {
+    expect(stateOf('a', {}, { lastRun: run('1'), status: { nextRun: minutesAgo(-20 * 60) } })).toEqual({ text: expect.stringMatching(/^Next: tomorrow /), detail: 'Last: done, 3 hours ago' });
+  });
+
+  it('says what it waits for when no time starts it', () => {
+    expect(stateOf('a', { trigger: { type: 'file-watch', path: '/in', events: ['add'] } }).text).toBe('Waiting for a file');
+  });
+
+  it('says how long it works and how many starts wait behind it', () => {
+    expect(stateOf('a', {}, { status: { running: true, runningSince: minutesAgo(5), waitingStarts: 2 } })).toEqual({ state: 'working', text: 'Working', detail: '5 minutes ago · 2 starts are waiting' });
+  });
+
+  it('shows a failed run with its reason and the way to the solution, and what a program said apart from it', () => {
+    const lastRun = run('1', { status: 'error', error: 'HTTP 401 invalid_grant', reason: { kind: 'ai-signed-out', modelId: 'm1' }, finishedAt: minutesAgo(20) });
+    expect(stateOf('a', {}, { lastRun })).toEqual({
+      state: 'failed', text: 'Failed 20 minutes ago', detail: 'The AI model is signed out', fix: { label: 'Open the AI model', href: '/models?edit=m1' }, technical: 'HTTP 401 invalid_grant',
+    });
+  });
+
+  it('says it cannot start when its app is signed out, but not when only one start was given up', () => {
+    const status = { lastTriggerError: 'raw text' };
+    expect(stateOf('a', {}, { status: { ...status, startProblem: { kind: 'app-signed-out', app: 'gmail' } } })).toMatchObject({ text: 'Cannot start', detail: 'Gmail is signed out', technical: 'raw text' });
+    expect(stateOf('a', {}, { lastRun: run('1'), status: { ...status, startProblem: { kind: 'gave-up', tries: 3 } } })).toMatchObject({ text: 'It failed 3 times and now waits for the next change', detail: 'Last: done, 3 hours ago' });
+  });
+
+  it('is calm about connecting again, about being switched off and about the pause', () => {
+    expect(stateOf('a', {}, { status: { lastTriggerError: 'x', startProblem: { kind: 'reconnecting' } } })).toEqual({ text: 'Connecting again' });
+    expect(stateOf('a', { enabled: false }, { status: { lastTriggerError: 'x' } })).toEqual({ text: 'Switched off' });
+    expect(stateOf('a', {}, { status: { armed: false, notArmedReason: 'paused' } })).toMatchObject({ state: 'paused' });
+  });
+
+  it('asks for another agent when its agent was deleted', () => {
+    expect(stateOf('a', {}, { missing: 'agent' })).toMatchObject({ state: 'failed', fix: { label: 'Choose another agent' } });
+  });
+});
+
+it('says how each run ended', () => {
+  const end = (more: Parameters<typeof run>[1]) => runState(run('1', more), english, names);
+  expect(end({})).toMatchObject({ state: 'done' });
+  expect(end({ status: 'capped', cappedReason: 'runLimit' }).detail).toBeTruthy();
+  expect(end({ status: 'capped', cappedReason: 'runLimit' }).detail).not.toBe(end({ status: 'capped', cappedReason: 'maxTurns' }).detail);
+  expect(end({ status: 'error', interrupted: true, error: 'raw' })).not.toHaveProperty('technical');
+  expect(end({ status: 'skipped', reason: { kind: 'still-running' } })).toMatchObject({ detail: 'The run before was still going' });
+  expect(end({ status: 'needs_approval' })).toMatchObject({ state: 'needs-you' });
+});

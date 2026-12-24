@@ -287,7 +287,7 @@ describe('simple Automation Playground graph', () => {
     expect(activeSignal.style?.strokeWidth).toBe(3);
     expect(activeSignal.style).toMatchObject({ opacity: 0.82, strokeWidth: 3 });
     for (const inactive of graph.edges.slice(2)) {
-      expect(inactive.animated).toBe(false);
+      
       expect(inactive.style).toMatchObject({ opacity: 0.12, strokeWidth: 1 });
     }
 

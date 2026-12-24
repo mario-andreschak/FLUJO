@@ -1,0 +1,327 @@
+/** @jest-environment jsdom */
+
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
+import { entry, minutesAgo, NOW, run } from './automations';
+import { navigationOfTheWindow, renderPage, rowNames, rowOf } from './automationsPage';
+
+jest.mock('next/navigation', () => {
+  let navigation: ReturnType<typeof navigationOfTheWindow> | undefined;
+  return { useSearchParams: () => (navigation ??= jest.requireActual('./automationsPage').navigationOfTheWindow()).useSearchParams() };
+});
+jest.mock('@/frontend/components/Waves/FactoryObservatoryPanel', () => ({ __esModule: true, default: () => <p>teams at work</p> }));
+
+const click = (element: HTMLElement) => { fireEvent.click(element); };
+const button = (name: string | RegExp) => screen.findByRole('button', { name });
+const press = async (name: string | RegExp) => click(await button(name));
+const type = (name: string | RegExp, value: string) => { fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } }); };
+const pick = async (label: RegExp | string, option: string) => {
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
+  click(await screen.findByRole('option', { name: option }));
+};
+const seconds = (count: number) => act(() => jest.advanceTimersByTimeAsync(count * 1_000));
+
+// jsdom knows no container widths, so it shows one pane at a time. A person at a computer sees both.
+configure({ defaultHidden: true });
+
+beforeAll(() => {
+  global.IntersectionObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof IntersectionObserver;
+  global.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+  Element.prototype.scrollIntoView = () => {};
+});
+beforeEach(() => {
+  window.localStorage.clear();
+  jest.useFakeTimers({ now: NOW, advanceTimers: true });
+});
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+const mail = (more = {}, facts = {}) => entry('mail', { name: 'Morning mail', prompt: 'Sort my mail.', ...more }, facts);
+const report = () => entry('report', { name: 'Weekly report', flowId: 'write', trigger: { type: 'webhook', token: 't' } });
+
+describe('the list', () => {
+  it('says in one sentence and one button what the page is for, and still reaches the deleted ones', async () => {
+    renderPage([]);
+    expect(await screen.findByText(/lets an agent work by itself/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'New automation' })).toHaveLength(1);
+    await press('Recently deleted');
+    expect(await screen.findByRole('dialog', { name: /Recently deleted/ })).toBeInTheDocument();
+  });
+
+  it('says when and who, shows the first one beside it and puts the clicked one in the address', async () => {
+    renderPage([report(), mail()]);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Morning mail' })).toBeInTheDocument();
+    expect(rowOf('Morning mail')).toHaveTextContent(/Every day at 08:00 AM · Research assistant/);
+    click(within(rowOf('Weekly report')!).getByRole('link'));
+    expect(window.location.search).toBe('?automation=report');
+    expect(screen.getByRole('heading', { level: 2, name: 'Weekly report' })).toBeInTheDocument();
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.search).toBe(''));
+  });
+
+  it('finds by agent and message as well, and remembers how the list is shown', async () => {
+    renderPage([mail(), report()]);
+    await screen.findByRole('heading', { level: 2, name: 'Morning mail' });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'writer' } });
+    expect(rowNames()).toEqual(['report']);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } });
+    await pick(/Show/, 'By what starts them');
+    expect(await screen.findByRole('heading', { name: 'At a set time' })).toBeInTheDocument();
+    expect(Object.values({ ...window.localStorage }).join()).toContain('start');
+  });
+
+  it('keeps showing what it has when FLUJO does not answer, and says so', async () => {
+    const { list } = renderPage([mail()]);
+    await screen.findByRole('heading', { level: 2, name: 'Morning mail' });
+    list.mockRejectedValue(new Error('gone'));
+    await seconds(11);
+    expect(await screen.findByText(/does not answer right now/)).toBeInTheDocument();
+    expect(rowNames()).toEqual(['mail']);
+  });
+
+  it('offers to try again when the first answer fails, and does not call that empty', async () => {
+    const { list } = renderPage([mail()]);
+    list.mockRejectedValue(new Error('gone'));
+    await seconds(0);
+    if (rowNames().length === 0) await press('Try again');
+    expect(screen.queryByText(/lets an agent work by itself/)).not.toBeInTheDocument();
+  });
+
+  it('says that an address leads to an automation that is gone', async () => {
+    renderPage([mail()], { address: '/automation/triggers?automation=gone' });
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+  });
+
+  it('switches, stars and deletes several at once, with one Undo', async () => {
+    const { flujo } = renderPage([mail(), report(), entry('third')]);
+    await press('More for this list');
+    click(await screen.findByRole('menuitem', { name: 'Choose several' }));
+    click(within(rowOf('Morning mail')!).getByRole('link'));
+    click(within(rowOf('Weekly report')!).getByRole('link'));
+    const bar = screen.getByRole('toolbar');
+    expect(bar).toHaveTextContent('2 chosen');
+    click(within(bar).getByRole('button', { name: 'Switch off' }));
+    await waitFor(() => expect(flujo.entries.filter(({ execution }) => execution.enabled).map(({ execution }) => execution.id)).toEqual(['third']));
+    click(within(bar).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('2 automations deleted.')).toBeInTheDocument();
+    await press('Undo');
+    await waitFor(() => expect(flujo.entries.map(({ execution }) => execution.id).sort()).toEqual(['mail', 'report', 'third']));
+  });
+});
+
+describe('a change', () => {
+  it('shows at once, and an answer that left before it cannot undo it', async () => {
+    const { list, flujo } = renderPage([mail()]);
+    const enabled = await screen.findByRole('switch', { name: 'Switched on' });
+    let answerOld: (value: { paused: boolean; executions: ReturnType<typeof entry>[] }) => void = () => {};
+    list.mockImplementationOnce(() => new Promise(resolve => { answerOld = resolve; }));
+    await seconds(11);
+    click(enabled);
+    expect(enabled).not.toBeChecked();
+    await act(async () => answerOld({ paused: false, executions: [mail()] }));
+    expect(enabled).not.toBeChecked();
+    await waitFor(() => expect(flujo.entries[0].execution.enabled).toBe(false));
+  });
+
+  it('comes back with a plain message when it was refused', async () => {
+    const { update } = renderPage([mail()]);
+    update.mockResolvedValue({ success: false, error: 'EACCES' });
+    const enabled = await screen.findByRole('switch', { name: 'Switched on' });
+    click(enabled);
+    expect(await screen.findByText(/The change was not saved/)).toBeInTheDocument();
+    await waitFor(() => expect(enabled).toBeChecked());
+    expect(screen.queryByText('EACCES')).not.toBeInTheDocument();
+    await press('Details');
+    expect(await screen.findByText('EACCES')).toBeInTheDocument();
+  });
+
+  it('pauses all in one click, says so in one line and goes on from there', async () => {
+    const { flujo } = renderPage([mail()]);
+    await press('Pause all');
+    expect(screen.getByText(/All automations are paused/)).toBeInTheDocument();
+    await waitFor(() => expect(flujo.paused).toBe(true));
+    await press('Go on');
+    await waitFor(() => expect(flujo.paused).toBe(false));
+    expect(screen.queryByText(/All automations are paused/)).not.toBeInTheDocument();
+  });
+
+  it('says that a pause may not have arrived until FLUJO says it did', async () => {
+    const { setPaused, flujo } = renderPage([mail()]);
+    setPaused.mockResolvedValue({ success: false, error: 'timeout' });
+    await press('Pause all');
+    expect(await screen.findByText(/may still be running/)).toBeInTheDocument();
+    flujo.paused = true;
+    await seconds(11);
+    await waitFor(() => expect(screen.queryByText(/may still be running/)).not.toBeInTheDocument());
+  });
+});
+
+describe('one automation', () => {
+  it('runs on every click, also while it works, and says when nobody knows whether it started', async () => {
+    const { runNow } = renderPage([mail({}, { status: { running: true } })]);
+    await press('Run now');
+    await press('Run now');
+    expect(runNow).toHaveBeenCalledTimes(2);
+    runNow.mockResolvedValue({ success: false, lostContact: true, error: 'x' });
+    await press('Run now');
+    expect(await screen.findByText(/may have started anyway/)).toBeInTheDocument();
+  });
+
+  it('leads from a failed run to where it is solved', async () => {
+    renderPage([mail({}, { lastRun: run('1', { status: 'error', error: 'HTTP 401', reason: { kind: 'ai-signed-out', modelId: 'm1' } }) })]);
+    expect(await screen.findByRole('link', { name: 'Open the AI model' })).toHaveAttribute('href', '/models?edit=m1');
+  });
+
+  it('shows its runs, and one run with its chat, its problems and what came out', async () => {
+    renderPage([mail({ saveConversations: true })], { runs: [
+      run('old', { status: 'skipped', reason: { kind: 'still-running' }, firedAt: minutesAgo(400) }),
+      run('new', { conversationId: 'c1', outputText: 'Three urgent letters.', problemReports: [{ kind: 'tool_failure', detail: 'No access to the folder', continued: true, count: 1 }] as never }),
+    ] });
+    const runs = await screen.findByRole('region', { name: 'Last runs' }).catch(() => screen.getByText('Last runs').closest('section')!);
+    const rows = await within(runs as HTMLElement).findAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent(/Done · 2 min · 1 problem reported/);
+    expect(rows[1]).toHaveTextContent(/The run before was still going/);
+    click(within(rows[0]).getByRole('button'));
+    const sheet = await screen.findByRole('dialog');
+    expect(sheet).toHaveTextContent('Three urgent letters.');
+    expect(sheet).toHaveTextContent('No access to the folder');
+    expect(within(sheet).getByRole('link', { name: 'Open the chat' })).toHaveAttribute('href', '/chat?conversation=c1');
+  });
+
+  it('repeats a run that FLUJO broke off with the same data', async () => {
+    const { runNow } = renderPage([mail()], { runs: [run('broken', { status: 'error', interrupted: true })] });
+    click(await screen.findByRole('button', { name: /Stopped halfway|broken off|interrupted/i }));
+    await press('Run again');
+    expect(runNow).toHaveBeenCalledWith('mail', 'broken');
+  });
+
+  it('lets somebody take over an automation nobody is recorded for', async () => {
+    const { update } = renderPage([mail({}, { needsStarter: true })]);
+    await press('Use my rights');
+    expect(update).toHaveBeenCalledWith('mail', { enabled: true });
+  });
+
+  it('is copied with everything but its secret address, and deleted at once with Undo', async () => {
+    const { create, flujo } = renderPage([report()]);
+    await press('More for Weekly report');
+    click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
+    await press('Save');
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toMatchObject({ name: 'Copy of Weekly report', flowId: 'write', trigger: { type: 'webhook', token: expect.not.stringMatching(/^t$/) } });
+    await waitFor(() => expect(window.location.search).toContain('automation='));
+    click(within(rowOf('Weekly report')!).getByRole('link'));
+    await press('More for Weekly report');
+    click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await press('Undo');
+    await waitFor(() => expect(flujo.entries).toHaveLength(2));
+  });
+});
+
+describe('the form', () => {
+  it('needs only an agent: the time and the name are filled in', async () => {
+    const { create } = renderPage([mail()]);
+    await press('New automation');
+    const form = await screen.findByRole('dialog', { name: 'New automation' });
+    await press('Save');
+    expect(within(form).getByText('Choose an agent that can take on work.')).toBeInTheDocument();
+    await pick('Agent', 'Writer');
+    type('Message to the agent', 'Write the news. Keep it short.');
+    await press('Save');
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toMatchObject({ name: 'Write the news', flowId: 'write', trigger: { type: 'schedule', cron: '0 9 * * *' }, overlapStrategy: 'queue' });
+    await waitFor(() => expect(window.location.search).toMatch(/^\?automation=/));
+  });
+
+  it('asks in seven short sentences what starts it, and keeps what was filled in when one goes back', async () => {
+    renderPage([mail()], { address: '/automation/triggers?add=1' });
+    const when = await screen.findByRole('radiogroup', { name: 'When?' });
+    expect(within(when).getAllByRole('radio')).toHaveLength(7);
+    click(within(when).getByRole('radio', { name: 'When a website changes' }));
+    type('Website', 'https://example.com');
+    click(within(when).getByRole('radio', { name: 'When files change' }));
+    click(within(when).getByRole('radio', { name: 'When a website changes' }));
+    expect(screen.getByRole('textbox', { name: 'Website' })).toHaveValue('https://example.com');
+  });
+
+  it('keeps everything when saving fails, with the technical text folded away', async () => {
+    const { update } = renderPage([mail()], { address: '/automation/triggers?edit=mail' });
+    update.mockResolvedValue({ success: false, error: 'ENOSPC' });
+    await screen.findByRole('dialog', { name: 'Change the automation' });
+    type('Message to the agent', 'Another job');
+    await press('Save');
+    expect(await screen.findByText(/Everything you filled in is still here/)).toBeInTheDocument();
+    expect(screen.queryByText('ENOSPC')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Message to the agent' })).toHaveValue('Another job');
+  });
+
+  it('gives back unsaved work with Undo when it was closed', async () => {
+    renderPage([mail()]);
+    await press('New automation');
+    await screen.findByRole('dialog', { name: 'New automation' });
+    type('Message to the agent', 'Half a thought');
+    await press('Cancel');
+    expect(await screen.findByText('Your changes to the automation were not saved.')).toBeInTheDocument();
+    await press('Undo');
+    await screen.findByRole('dialog', { name: 'New automation' });
+    expect(screen.getByRole('textbox', { name: 'Message to the agent' })).toHaveValue('Half a thought');
+  });
+
+  it('opens the rules somebody has set and saves them again', async () => {
+    const { update } = renderPage([mail({ overlapStrategy: 'skip', startRestriction: 'exclusive' })], { address: '/automation/triggers?edit=mail' });
+    expect(await screen.findByRole('radio', { name: 'Leave this start out' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: /Start only when no other automation/ })).toBeChecked();
+    await press('Save');
+    await waitFor(() => expect(update).toHaveBeenCalledWith('mail', expect.objectContaining({ overlapStrategy: 'skip', startRestriction: 'exclusive', name: 'Morning mail' })));
+  });
+
+  it('starts nothing by itself while a half-filled condition is open', async () => {
+    const { update } = renderPage([mail()], { address: '/automation/triggers?edit=mail' });
+    await press(/Start only if/);
+    click(await screen.findByRole('switch', { name: 'Let someone check first' }));
+    await press('Save');
+    expect(await screen.findByText(/Write the condition under/)).toBeInTheDocument();
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe('the other tabs', () => {
+  const planned = (id: string, name: string, more = {}) => ({
+    executionId: id, name, flowId: 'write', enabled: true, packageNames: [], trigger: { type: 'schedule', cron: '30 15 * * *' }, triggerKind: 'schedule', status: { armed: true, running: false }, lastRun: null, isRoot: true, waveIds: [], ...more,
+  });
+  const map = {
+    paused: false, flows: [{ flow: { id: 'write', name: 'Writer', nodes: [], edges: [] }, packageNames: [], waveIds: [] }], relations: [], waves: [],
+    executions: [planned('mail', 'Morning mail'), planned('report', 'Weekly report', { trigger: { type: 'webhook' }, triggerKind: 'webhook' })],
+  } as unknown as AutomationMapResponse;
+
+  it('shows a day, moves to another one in the address and opens what is clicked', async () => {
+    renderPage([mail(), report()], { address: '/automation/triggers?view=day&day=2026-12-31', map });
+    expect(await screen.findByText(/Thursday, December 31, 2026/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /03:30 PM.*Morning mail/ })).toBeInTheDocument();
+    await press('Previous day');
+    expect(window.location.search).toBe('?view=day&day=2026-12-30');
+    await press('Today');
+    expect(window.location.search).toBe('?view=day');
+    click(await screen.findByRole('button', { name: /Morning mail/ }));
+    expect(window.location.search).toBe('?automation=mail');
+    expect(await screen.findByRole('heading', { level: 2, name: 'Morning mail' })).toBeInTheDocument();
+  });
+
+  it('speaks the language of the person, also for the times', async () => {
+    renderPage([mail()], { address: '/automation/triggers?view=day', map, locale: 'de' });
+    expect(await screen.findByRole('heading', { name: 'Automationen' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /15:30.*Morning mail/ })).toBeInTheDocument();
+    expect(screen.getByText('Starten, wenn etwas passiert')).toBeInTheDocument();
+  });
+
+  it('shows the teams at work only when there are some, also from an old address', async () => {
+    const first = renderPage([mail()], { address: '/automation/triggers?view=teams', teams: true });
+    expect(await screen.findByText('teams at work')).toBeInTheDocument();
+    first.unmount();
+    renderPage([mail()], { address: '/automation/triggers?view=teams' });
+    expect(await screen.findByRole('heading', { level: 2, name: 'Morning mail' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Teams at work' })).not.toBeInTheDocument();
+  });
+});

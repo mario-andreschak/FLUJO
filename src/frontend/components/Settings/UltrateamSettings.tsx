@@ -12,7 +12,7 @@ const ENDPOINT = '/api/ultrateam/settings';
  * Outside Ultrateam members (#1706): a builder or the reviewer may be Claude
  * Code or Codex on this computer, with full access to it. Off unless the person
  * switches it on, behind a plain warning, with the folder those members work in.
- * Below: the connection to FACTORY swarm fleets shown in Waves → FACTORY (#1817).
+ * Below: the connection to FACTORY swarm fleets shown in Automations → Teams at work (#1817).
  */
 export default function UltrateamSettings() {
   const { t } = useI18n();
@@ -61,7 +61,7 @@ export default function UltrateamSettings() {
         {status === 'saved' && <Alert severity="success">{t('ultrateam.settings.saved')}</Alert>}
         {status === 'failed' && <Alert severity="error">{t('ultrateam.action.failed', { error: 'save' })}</Alert>}
       </Stack>
-      {/* FACTORY swarm fleets (#1817): also here, since Waves offers its FACTORY view only once something is set up. */}
+      {/* FACTORY swarm fleets (#1817): also here, since "Teams at work" shows only once something is set up. */}
       <FleetConnectionForm fleetIds={[]} onSaved={() => undefined} />
     </Box>
   );

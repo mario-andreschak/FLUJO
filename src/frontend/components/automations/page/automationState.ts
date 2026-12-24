@@ -11,7 +11,7 @@ import {
   type Fix,
   type Words,
 } from '@/frontend/utils/automationText';
-import type { RunRecord } from '@/shared/types/plannedExecution';
+import type { AutomationReason, RunRecord } from '@/shared/types/plannedExecution';
 
 export interface Shown {
   /** Missing for what is neither good nor bad, such as the next start. */
@@ -42,6 +42,9 @@ export function runState(record: RunRecord, words: Words, names: AutomationNames
 
 const LAST = { completed: 'lastDone', capped: 'lastCapped', skipped: 'lastSkipped', error: 'lastFailed', needs_approval: 'lastFailed' } as const;
 
+/** Problems of one start. The automation itself still waits for the next one. */
+const GOES_ON: ReadonlySet<AutomationReason['kind']> = new Set(['events-lost', 'gave-up', 'condition-not-met', 'condition-unanswered', 'condition-limit', 'not-saved']);
+
 /** What the list says about an automation: what it does now, and how it went last time. */
 export function automationState(
   { execution, status, lastRun, missing }: PlannedExecutionListEntry,
@@ -54,7 +57,11 @@ export function automationState(
   const last = lastRun
     ? t('automations.state.last', { result: t(`automations.state.${LAST[lastRun.status]}`), ago: agoText(lastRun.finishedAt ?? lastRun.firedAt, now, words) })
     : undefined;
-  if (status.running) return { state: 'working', text: t('automations.state.working'), detail: status.runningSince ? sentence(agoText(status.runningSince, now, words)) : undefined };
+  const waiting = status.waitingStarts ? tp('automations.state.starts', status.waitingStarts) : undefined;
+  if (status.running) {
+    const since = status.runningSince && sentence(agoText(status.runningSince, now, words));
+    return { state: 'working', text: t('automations.state.working'), detail: [since, waiting].filter(Boolean).join(' · ') || undefined };
+  }
   if (missing) return {
     state: 'failed',
     text: t('automations.state.cannotStart'),
@@ -65,6 +72,7 @@ export function automationState(
   if (status.startProblem?.kind === 'reconnecting') return { text: t('automations.reason.reconnecting'), detail: last };
   if (status.lastTriggerError) {
     const { text, fix } = status.startProblem ? reasonOf(status.startProblem, words, names) : unknownProblemOf(trigger, words, names);
+    if (status.startProblem && GOES_ON.has(status.startProblem.kind)) return { state: 'failed', text, detail: last, fix, technical: status.lastTriggerError };
     return { state: 'failed', text: t('automations.state.cannotStart'), detail: text, fix, technical: status.lastTriggerError };
   }
   if (lastRun?.status === 'needs_approval') return runState(lastRun, words, names);
@@ -77,7 +85,7 @@ export function automationState(
   }
   if (status.notArmedReason === 'paused') return { state: 'paused', text: t('automations.state.paused'), detail: last };
   if (status.blockedByExclusive) return { text: t('automations.state.waitsInLine'), detail: last };
-  if (status.waitingStarts) return { text: tp('automations.state.starts', status.waitingStarts), detail: last };
+  if (waiting) return { text: waiting, detail: last };
   if (status.nextRun) return { text: t('automations.state.next', { when: dayAndTime(status.nextRun, now, words) }), detail: last };
   return { text: waitsForText(trigger, words, names) ?? t('automations.state.noNext'), detail: last };
 }

@@ -1,0 +1,89 @@
+import { SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
+import { agoText, causeText, dayAndTime, reasonOf, unknownProblemOf, waitsForText, whenText } from '@/frontend/utils/automationText';
+import type { AutomationReason, TriggerConfig } from '@/shared/types/plannedExecution';
+import { minutesAgo, names, NOW, wordsIn } from './automations';
+
+const english = wordsIn('en');
+const german = wordsIn('de');
+const when = (trigger: TriggerConfig, words = english) => whenText(trigger, words, names);
+
+describe('what starts an automation', () => {
+  it.each<[TriggerConfig, string, string]>([
+    [{ type: 'schedule', cron: '0 8 * * 1' }, 'Every Monday at 08:00 AM', 'Jeden Montag um 08:00'],
+    [{ type: 'schedule', cron: '*/15 * * * *' }, 'Every 15 minutes', 'Alle 15 Minuten'],
+    [{ type: 'schedule', cron: '5 4 1-7 * 2' }, 'By its own schedule: 5 4 1-7 * 2', 'Nach eigenem Zeitplan: 5 4 1-7 * 2'],
+    [{ type: 'file-watch', path: 'C:\\Mail\\Invoices', events: ['add'] }, 'When a file appears in Invoices', 'Wenn eine Datei in Invoices erscheint'],
+    [{ type: 'url-watch', url: 'https://example.com/news?x=1', cron: '* * * * *' }, 'When example.com changes', 'Wenn sich example.com ändert'],
+    [{ type: 'flow-event', source: { flowId: 'write' }, on: ['error'] }, 'When Writer fails', 'Wenn Writer scheitert'],
+    [{ type: 'flow-event', source: { executionId: 'morning' }, on: ['completed'] }, 'When Morning mail is done', 'Wenn Morning mail fertig ist'],
+  ])('%j is said in one sentence', (trigger, inEnglish, inGerman) => {
+    expect(when(trigger)).toBe(inEnglish);
+    expect(when(trigger, german)).toBe(inGerman);
+  });
+
+  it('names an app as the page Apps does, never by its saved key', () => {
+    const trigger: TriggerConfig = { type: 'mcp-event', serverName: 'gmail-on-m-1', eventName: 'mail.received', arguments: {}, secret: '' };
+    expect(when(trigger)).toContain('Gmail · Studio');
+    expect(waitsForText(trigger, english, names)).toContain('Gmail · Studio');
+  });
+
+  it('says another time zone, and only another one', () => {
+    const elsewhere = Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Tokyo' ? 'America/Bogota' : 'Asia/Tokyo';
+    expect(when({ type: 'schedule', cron: '0 8 * * *', timezone: elsewhere })).toContain(elsewhere);
+    expect(when({ type: 'schedule', cron: '0 8 * * *', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })).toBe('Every day at 08:00 AM');
+  });
+});
+
+describe('times', () => {
+  it('counts back in the unit a person would use', () => {
+    expect(agoText(minutesAgo(0), NOW, english)).toBe('now');
+    expect(agoText(minutesAgo(20), NOW, english)).toBe('20 minutes ago');
+    expect(agoText(minutesAgo(180), NOW, english)).toBe('3 hours ago');
+    expect(agoText(minutesAgo(3 * 24 * 60), NOW, german)).toBe('vor 3 Tagen');
+  });
+
+  it('says tomorrow for tomorrow and the date for a day further away', () => {
+    const noon = new Date(2026, 11, 24, 12).getTime();
+    expect(dayAndTime(new Date(2026, 11, 25, 8).toISOString(), noon, german)).toBe('morgen 08:00');
+    expect(dayAndTime(new Date(2026, 11, 29, 8).toISOString(), noon, english)).toMatch(/Tue, Dec 29/);
+    expect(dayAndTime(new Date(2027, 1, 1, 8).toISOString(), noon, english)).toContain('2027');
+  });
+});
+
+describe('why something did not happen', () => {
+  const reasons: AutomationReason[] = [
+    { kind: 'changed' }, { kind: 'deleted' }, { kind: 'locked' }, { kind: 'still-running' }, { kind: 'exclusive-run' }, { kind: 'condition-not-met' },
+    { kind: 'condition-unanswered' }, { kind: 'condition-limit', limit: 1 }, { kind: 'chain-limit', limit: 5 }, { kind: 'person-may-not' }, { kind: 'agent-gone' },
+    { kind: 'ai-signed-out' }, { kind: 'ai-limit' }, { kind: 'app-off', app: 'gmail' }, { kind: 'app-signed-out', app: 'gmail' }, { kind: 'events-lost' }, { kind: 'reconnecting' },
+    { kind: 'gave-up', tries: 3 }, { kind: 'not-saved' }, { kind: 'website-status', status: 503 }, { kind: 'website-silent' },
+  ];
+
+  it.each(SUPPORTED_LOCALES.map(({ code }) => code))('every reason is a sentence of its own in %s', locale => {
+    const texts = reasons.map(reason => reasonOf(reason, wordsIn(locale), names).text);
+    expect(new Set(texts).size).toBe(reasons.length);
+    expect(texts.join()).not.toMatch(/[{}]|automations\./);
+  });
+
+  it('leads to the place where it is solved', () => {
+    const place = (reason: AutomationReason) => reasonOf(reason, english, names).fix?.href;
+    expect(place({ kind: 'ai-signed-out', modelId: 'm1' })).toBe('/models?edit=m1');
+    expect(place({ kind: 'ai-limit' })).toBe('/statistics');
+    expect(place({ kind: 'app-signed-out', app: 'gmail' })).toMatch(/^\/mcp\?.*gmail/);
+    expect(place({ kind: 'agent-gone' })).toBeUndefined();
+  });
+
+  it('keeps the words of whoever checked the condition', () => {
+    expect(reasonOf({ kind: 'condition-not-met', because: 'It is about lunch.' }, english, names).text).toBe('The condition was not met: It is about lunch.');
+  });
+
+  it('sends a problem without a reason to the app it is about', () => {
+    expect(unknownProblemOf({ type: 'mcp-poll', serverName: 'gmail', toolName: 'list', args: {}, evaluate: { mode: 'on-change' } }, english, names)).toMatchObject({ text: 'Gmail does not answer', fix: { label: 'Open Gmail' } });
+  });
+});
+
+it('says what started a run, and keeps the saved text of runs from before', () => {
+  const cause = (kept: Parameters<typeof causeText>[0]) => causeText(kept, english, names);
+  expect(cause({ triggerSummary: 'cron fired' })).toBe('cron fired');
+  expect(cause({ triggerSummary: '', cause: { kind: 'mcp-poll', from: 'gmail', found: 'new-entries', count: 3 } })).toMatch(/3 .*Gmail/);
+  expect(cause({ triggerSummary: '', cause: { kind: 'flow-event', from: 'Writer', ended: 'error' } })).toMatch(/Writer/);
+});
