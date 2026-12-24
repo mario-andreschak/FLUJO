@@ -2,7 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ConfigureTab from '@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/ConfigureTab';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
-import type { AddServerResult } from '@/frontend/hooks/useServerStatus';
+import type { SaveServerResult } from '@/frontend/hooks/useServerStatus';
 
 const handleSubmitMock = jest.fn();
 const handleInstallMock = jest.fn();
@@ -188,7 +188,7 @@ describe('ConfigureTab run, save and troubleshooting behavior', () => {
 
     it('stays open with the reason when the name is already taken (#1551)', async () => {
       let refuse: (result: { ok: false; nameTaken: boolean }) => void = () => undefined;
-      const onAdd = jest.fn(() => new Promise<AddServerResult>((resolve) => { refuse = resolve; }));
+      const onAdd = jest.fn(() => new Promise<SaveServerResult>((resolve) => { refuse = resolve; }));
       const onClose = jest.fn();
       render(<ConfigureTab initialConfig={initialConfig} onAdd={onAdd} onClose={onClose} />);
 
@@ -203,9 +203,18 @@ describe('ConfigureTab run, save and troubleshooting behavior', () => {
       expect(onClose).not.toHaveBeenCalled();
     });
 
-    it('labels an existing server as Update and updates it through the real submit handler', () => {
+    it('keeps the dialog open and says why when this person may not change what the app starts (#1970)', async () => {
+      const onUpdate = jest.fn(async (): Promise<SaveServerResult> => ({ ok: false, nameTaken: false, hostAccessRequired: true }));
+      const onClose = jest.fn();
+      render(<ConfigureTab initialConfig={initialConfig} onAdd={jest.fn()} onUpdate={onUpdate} onClose={onClose} />);
+      fireEvent.click(screen.getByRole('button', { name: 'mcp.local.updateServer' }));
+      expect(await screen.findByText('mcp.server.hostAccessNeeded')).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('labels an existing server as Update and updates it through the real submit handler', async () => {
       const onAdd = jest.fn();
-      const onUpdate = jest.fn();
+      const onUpdate = jest.fn(async (): Promise<SaveServerResult> => ({ ok: true }));
       const onClose = jest.fn();
       render(<ConfigureTab initialConfig={initialConfig} onAdd={onAdd} onUpdate={onUpdate} onClose={onClose} />);
 
@@ -215,7 +224,7 @@ describe('ConfigureTab run, save and troubleshooting behavior', () => {
       expect(onUpdate).toHaveBeenCalledTimes(1);
       expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining(initialConfig));
       expect(onAdd).not.toHaveBeenCalled();
-      expect(onClose).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     });
   });
 
