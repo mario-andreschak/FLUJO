@@ -21,6 +21,8 @@ jest.mock('@/backend/services/ultrateam/teamMembers', () => ({
   replaceUltrateamMember: (...args: unknown[]) => memberActions.replaceUltrateamMember(...args),
   retireUltrateamMember: (...args: unknown[]) => memberActions.retireUltrateamMember(...args),
 }));
+const changeUltrateamTask = jest.fn();
+jest.mock('@/backend/services/ultrateam/taskChanges', () => ({ changeUltrateamTask: (...args: unknown[]) => changeUltrateamTask(...args) }));
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   listChatUltrateams: (...args: unknown[]) => listChatUltrateams(...args),
   hasUltrateamEnded: ({ status }: { status: string }) => !['working', 'paused'].includes(status),
@@ -139,5 +141,15 @@ describe('the chat\'s team tools (#1706)', () => {
     memberActions.retireUltrateamMember.mockResolvedValue(after([{ name: 'ana', role: 'builder', retired: true }]));
     expect(await executeUltrateamTool('team_member', { action: 'retire', name: 'ana' }, 'chat-1')).toMatchObject({ success: true, data: { member: { retired: true } } });
     expect(await executeUltrateamTool('team_member', { action: 'promote', name: 'ana' }, 'chat-1')).toMatchObject({ success: false, error: expect.stringMatching(/add, set, replace or retire/) });
+  });
+
+  it('team_task changes a task that is already given out, and passes on why it cannot (#1918)', async () => {
+    listChatUltrateams.mockResolvedValue([{ teamId: 'team-a-12345678', status: 'working', members: team.members }]);
+    changeUltrateamTask.mockResolvedValue({ taskId: 'part-1', problem: 'Shorter' });
+    expect(await executeUltrateamTool('team_task', { taskId: 'part-1', text: 'Shorter' }, 'chat-1')).toEqual({ success: true, data: { teamId: 'team-a-12345678', task: { taskId: 'part-1', problem: 'Shorter' } } });
+    await executeUltrateamTool('team_task', { taskId: 'part-1', name: '' }, 'chat-1');
+    expect(changeUltrateamTask).toHaveBeenLastCalledWith('team-a-12345678', expect.objectContaining({ taskId: 'part-1', name: null }), 'chat');
+    changeUltrateamTask.mockRejectedValue(new Error('rita does not build.'));
+    expect(await executeUltrateamTool('team_task', { taskId: 'part-1', name: 'rita' }, 'chat-1')).toEqual({ success: false, error: 'rita does not build.' });
   });
 });
