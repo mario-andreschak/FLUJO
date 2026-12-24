@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { StorageKey, useLocalStorage } from '@/utils/storage';

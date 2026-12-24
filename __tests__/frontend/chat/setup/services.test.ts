@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { createSetupServices } from '@/frontend/chat/setup/services';
 
 type Answers = Record<string, () => unknown>;

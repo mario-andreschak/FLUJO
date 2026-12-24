@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
 import React, { useState } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
