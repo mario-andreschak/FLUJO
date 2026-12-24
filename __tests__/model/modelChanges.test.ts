@@ -71,6 +71,14 @@ it('moves an AI, and the FLUJO agent goes on with the one at the top', isolated(
   expect(await usedBy()).toBe('b');
 }));
 
+it('orders the AIs of a policy also while one of them is in the trash', isolated(async () => {
+  const policy = (modelIds: string[]): Model => ({ id: 'policy', name: 'policy/first', ApiKey: '', fallbackPolicy: { modelIds } });
+  await saveItem(StorageKey.MODELS, [model('a'), model('b'), policy(['deleted', 'a'])]);
+  expect((await patch('policy', { fallbackPolicy: { modelIds: ['a', 'deleted', 'b'] } })).status).toBe(200);
+  expect((await stored())[2].fallbackPolicy?.modelIds).toEqual(['a', 'deleted', 'b']);
+  expect((await patch('policy', { fallbackPolicy: { modelIds: ['a', 'never-there'] } })).status).toBe(400);
+}));
+
 it('says what is wrong', isolated(async () => {
   expect((await patch('b', {})).status).toBe(400);
   expect((await patch('nobody', { folder: 'Work' })).status).toBe(404);

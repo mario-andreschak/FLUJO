@@ -1,16 +1,16 @@
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
-import { fleetCallerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
+import { askingRun, fleetCallerHeaders, flujoBaseUrl, flujoWorkspace } from './client.js';
 
 /**
  * Fleet tools (#1890): an agent on this FLUJO can see the person's other machines, ask their agents and models,
- * start a team there, look after it, and wake or put a machine to sleep. Each tool calls this FLUJO's own
- * `/api/fleet/*` routes, which reach the other machine through the signed fleet link. A failure comes back as
+ * start a team there, look after it, copy or delete things there, and wake or put a machine to sleep. Each tool calls
+ * this FLUJO's own `/api/fleet/*` routes, which reach the other machine through the signed fleet link. A failure comes back as
  * readable text: what went wrong, the other side's own words and what to do.
  */
 
-export const FLEET_TOOL_NAMES = ['fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_power'] as const;
+export const FLEET_TOOL_NAMES = ['fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_copy', 'fleet_remove', 'fleet_power'] as const;
 export type FleetToolName = (typeof FLEET_TOOL_NAMES)[number];
 
 export function isFleetTool(name: string): name is FleetToolName {
@@ -19,9 +19,13 @@ export function isFleetTool(name: string): name is FleetToolName {
 
 const TEAM_ROLES = ['lead', 'builder', 'reviewer'] as const;
 const TEAM_ACTIONS = [
-  'status', 'message', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member',
+  'status', 'message', 'add-task', 'pause', 'resume', 'stop', 'add-member', 'set-member', 'replace-member', 'retire-member', 'stop-member',
 ] as const;
 type TeamAction = (typeof TEAM_ACTIONS)[number];
+
+/** What fleet_copy and fleet_remove call things, and FLUJO's own word for each. */
+const REMOVE_KINDS = { agent: 'flow', model: 'model', app: 'mcp-server' } as const;
+const COPY_KINDS = { ...REMOVE_KINDS, agent_with_memory: 'persona' } as const;
 
 const MACHINE = {
   type: 'string',
@@ -98,7 +102,8 @@ export function fleetToolDefinitions(): Tool[] {
     {
       name: 'fleet_team',
       description: 'Look after a team started with fleet_start_team: "status" shows its members, board and recent '
-        + 'messages; "message" tells the team lead something (needs text); "pause", "resume" and "stop" control it. '
+        + 'messages; "message" tells the team lead something (needs text), also about one task (taskId); "add-task" gives a builder (name) a further part of the job '
+        + '(text); "pause", "resume" and "stop" control it. '
         + 'Members: "add-member" adds a builder (name, optionally model, effort, memberMachineId, instructions); '
         + '"set-member" gives a member another model, effort, machine or instructions from its next turn; '
         + '"replace-member" gives its seat a fresh agent that goes on with its work (use it for a member that failed); '
@@ -109,8 +114,9 @@ export function fleetToolDefinitions(): Tool[] {
           machine: MACHINE,
           teamId: { type: 'string', description: 'The teamId fleet_start_team gave back.' },
           action: { type: 'string', enum: [...TEAM_ACTIONS] },
-          text: { type: 'string', description: 'The message for action "message".' },
-          name: { type: 'string', description: 'The member to add, change, replace, retire or stop.' },
+          text: { type: 'string', description: 'The message for action "message"; what should be done for "add-task".' },
+          taskId: { type: 'string', description: 'message: the task of the board it is about (optional).' },
+          name: { type: 'string', description: 'The member to add, change, replace, retire or stop, or who gets the task.' },
           model: { type: 'string', description: 'add-member, set-member, replace-member: the member\'s model ("" for the default).' },
           effort: { type: 'string', description: 'add-member, set-member, replace-member: low, medium, high or max ("" for the model\'s own).' },
           memberMachineId: { type: 'string', description: 'add-member, set-member, replace-member: the id (m_…) of a machine linked to the team\'s machine to run this member on ("" for the team\'s own machine).' },
@@ -120,6 +126,58 @@ export function fleetToolDefinitions(): Tool[] {
         additionalProperties: false,
       },
       annotations: { openWorldHint: true },
+    },
+    {
+      name: 'fleet_copy',
+      description: 'Copy agents, AI models or apps (MCP servers) from this FLUJO to another linked machine. What '
+        + 'an agent needs (its models, apps and the agents it calls) goes along, and an agent with memory (a persona) also '
+        + 'takes along what it remembers. Something that is there already is updated, so change it here and copy again to '
+        + 'change it there. The person can take these changes back on that machine, but not a sign-in to ChatGPT Codex that '
+        + 'replaced the one there. Without with_keys no key or sign-in travels and the answer lists what was left out. '
+        + 'With with_keys the person is asked in this chat first and sees every key that would go. To make something new '
+        + 'only on that machine, ask one of its agents with fleet_ask.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          machine: MACHINE,
+          items: {
+            type: 'array',
+            minItems: 1,
+            description: 'What to copy.',
+            items: {
+              type: 'object',
+              properties: {
+                kind: { type: 'string', enum: Object.keys(COPY_KINDS) },
+                name: { type: 'string', description: 'Its name or id on this FLUJO.' },
+              },
+              required: ['kind', 'name'],
+              additionalProperties: false,
+            },
+          },
+          with_memories: { type: 'boolean', description: 'Whether an agent with memory takes along what it remembers. Default true.' },
+          with_keys: { type: 'boolean', description: 'Send the API keys and sign-ins too. The person must say yes. Default false.' },
+        },
+        required: ['machine', 'items'],
+        additionalProperties: false,
+      },
+      annotations: { openWorldHint: true, destructiveHint: true, idempotentHint: true },
+    },
+    {
+      name: 'fleet_remove',
+      description: 'Delete an agent, an AI model or an app (MCP server) on another linked machine, also while it is in use. '
+        + 'The answer names what uses it there, so you can give it something else. The person can take the deletion back '
+        + 'on that machine, and then everything that used it works as before. Use it only when the person wants the thing gone.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          machine: MACHINE,
+          kind: { type: 'string', enum: Object.keys(REMOVE_KINDS) },
+          name: { type: 'string', description: 'Its name or id on that machine.' },
+        },
+        required: ['machine', 'kind', 'name'],
+        additionalProperties: false,
+      },
+      annotations: { openWorldHint: true, destructiveHint: true },
     },
     {
       name: 'fleet_power',
@@ -302,10 +360,11 @@ function optionalText(value: unknown, name: string): string | undefined {
 
 /** The body of a team change, as `PATCH /api/fleet/machines/[machineId]/teams/[teamId]` takes it. */
 function teamChange(action: Exclude<TeamAction, 'status'>, args: Record<string, unknown>): Record<string, unknown> {
-  if (action === 'message') return { action, text: optionalText(args.text, 'text') };
+  if (action === 'message') return { action, text: optionalText(args.text, 'text'), taskId: optionalText(args.taskId, 'taskId') };
   if (action === 'pause' || action === 'resume' || action === 'stop') return { action };
   const name = optionalText(args.name, 'name')?.trim();
   if (!name) throw new FleetToolError(`Say which member (name) for ${action}.`);
+  if (action === 'add-task') return { action, name, text: optionalText(args.text, 'text') };
   if (action === 'stop-member') return { action, member: name };
   if (action === 'retire-member') return { action, name };
   const seat: Record<string, string> = {};
@@ -323,7 +382,36 @@ function teamChange(action: Exclude<TeamAction, 'status'>, args: Record<string, 
   return { action, name, ...seat };
 }
 
-async function run(name: FleetToolName, args: Record<string, unknown>): Promise<CallToolResult> {
+function kindOf<T extends string>(kinds: Record<string, T>, value: unknown): T {
+  if (typeof value === 'string' && Object.hasOwn(kinds, value)) return kinds[value];
+  throw new FleetToolError(`"kind" must be one of: ${Object.keys(kinds).join(', ')}.`);
+}
+
+function nameOf(value: unknown): string {
+  const name = optionalText(value, 'name');
+  if (!name?.trim()) throw new FleetToolError('Say which one ("name").');
+  return name;
+}
+
+interface CopyAnswer {
+  listedThere?: true;
+  results: Array<{ item: { kind: string; id: string }; ok: boolean; name?: string; neededBy?: { id: string }; notice?: string; leftOut?: string[]; problem?: Problem }>;
+}
+
+function copied({ results }: CopyAnswer) {
+  const kinds = Object.fromEntries(Object.entries(COPY_KINDS).map(([word, kind]) => [kind, word]));
+  return results.map(({ item, ok, name, neededBy, notice, leftOut, problem }) => ({
+    kind: kinds[item.kind] ?? item.kind,
+    name: name ?? item.id,
+    result: ok ? 'copied' : 'failed',
+    ...(problem ? { problem: describeProblem(problem, 'It could not be copied.') } : {}),
+    ...(neededBy ? { goesWith: results.find(other => other.item.id === neededBy.id)?.name ?? neededBy.id } : {}),
+    ...(leftOut?.length ? { leftOut } : {}),
+    ...(notice ? { note: notice } : {}),
+  }));
+}
+
+async function run(name: FleetToolName, args: Record<string, unknown>, signal?: AbortSignal): Promise<CallToolResult> {
   switch (name) {
     case 'fleet_machines': {
       const machines = await directory();
@@ -375,6 +463,30 @@ async function run(name: FleetToolName, args: Record<string, unknown>): Promise<
         : await fleetRequest<{ team: unknown }>(path, { method: 'PATCH', body: teamChange(action as Exclude<TeamAction, 'status'>, args), timeoutMs: 90_000 });
       return text({ machine: machine.name, team: answer.team });
     }
+    case 'fleet_copy': {
+      const machine = await resolveMachine(args.machine);
+      if (!Array.isArray(args.items) || args.items.length === 0) throw new FleetToolError('Say what to copy (items).');
+      const items = (args.items as Array<Record<string, unknown> | null>).map(item => ({ kind: kindOf(COPY_KINDS, item?.kind), id: nameOf(item?.name) }));
+      const answer = await fleetRequest<CopyAnswer>(`/api/fleet/machines/${machine.machineId}/copy`, {
+        method: 'POST', body: { items, withSecrets: args.with_keys === true, withMemories: args.with_memories !== false, agent: { run: askingRun() } }, timeoutMs: null, signal,
+      });
+      return text({
+        machine: machine.name, items: copied(answer),
+        ...(answer.listedThere || !answer.results.some(({ ok }) => ok) ? {} : {
+          note: `The FLUJO on ${machine.name} is older and keeps no list of these changes, so they cannot be taken back there. Update it for that.`,
+        }),
+      }, answer.results.every(result => !result.ok));
+    }
+    case 'fleet_remove': {
+      const machine = await resolveMachine(args.machine);
+      const removed = await fleetRequest<{ name: string; usedBy: string[] }>(`/api/fleet/machines/${machine.machineId}/remove`, {
+        method: 'POST', body: { kind: kindOf(REMOVE_KINDS, args.kind), name: nameOf(args.name) },
+      });
+      return text({
+        machine: machine.name, deleted: removed.name,
+        ...(removed.usedBy.length ? { usedBy: removed.usedBy, note: 'These still name it. Check whether they need something in its place; when the deletion is taken back they work as before.' } : {}),
+      });
+    }
     case 'fleet_power': {
       const machine = await resolveMachine(args.machine);
       if (args.action !== 'wake' && args.action !== 'sleep') throw new FleetToolError('The action must be wake or sleep.');
@@ -387,9 +499,9 @@ async function run(name: FleetToolName, args: Record<string, unknown>): Promise<
 }
 
 /** Runs a fleet tool. Never throws: every failure becomes a readable error result for the agent. */
-export async function callFleetTool(name: FleetToolName, args: Record<string, unknown>): Promise<CallToolResult> {
+export async function callFleetTool(name: FleetToolName, args: Record<string, unknown>, signal?: AbortSignal): Promise<CallToolResult> {
   try {
-    return await run(name, args);
+    return await run(name, args, signal);
   } catch (error) {
     return text(error instanceof Error ? error.message : String(error), true);
   }
