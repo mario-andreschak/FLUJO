@@ -21,6 +21,5 @@
   { "do": "shot", "out": "packages/updated-app.png" },
   { "do": "goto", "route": "/packages" },
   { "do": "click", "role": "button", "name": "Uninstall", "exact": true },
-  { "do": "click", "role": "button", "name": "Uninstall", "exact": true, "within": { "role": "dialog", "name": "Uninstall “Weather package”?" } },
   { "do": "expect-text", "text": "No packages installed yet." }
 ]

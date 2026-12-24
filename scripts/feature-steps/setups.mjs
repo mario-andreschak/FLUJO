@@ -147,7 +147,7 @@ export const SETUPS = {
   'connected-apps-bundle-install.json': {
     async after({ dataDir }) {
       const folder = path.join(dataDir, 'workspaces', 'default-workspace', 'mcp-servers', 'mcpb', 'hello-bundle');
-      expect(!existsSync(folder), `Deleting the hello-bundle app left its bundle folder behind: ${folder}`);
+      expect(existsSync(folder), `The hello-bundle app is in the trash without its bundle folder: ${folder}`);
     },
   },
   'connected-apps-bundle-signed.json': {
@@ -174,23 +174,19 @@ export const SETUPS = {
     },
   },
   'connected-apps-delete-in-use.json': {
-    provides: 'a local app "notes-app" and two agents whose steps use it',
+    provides: 'a local app "notes-app" and an agent whose step uses it',
     async before({ baseUrl, stub, root }) {
       await connectStubModel({ baseUrl, stub });
       await addHelloApp(baseUrl, root, 'notes-app');
-      await addHelloApp(baseUrl, root, 'notes-app-2');
       await api(baseUrl, '/api/flow', appAgent('notes-helper', 'Notes helper', 'notes-app'));
-      await api(baseUrl, '/api/flow', appAgent('notes-reader', 'Notes reader', 'notes-app'));
       return {};
     },
     async after({ baseUrl }) {
       const servers = await api(baseUrl, '/api/mcp/servers');
       const names = (Array.isArray(servers) ? servers : servers?.servers ?? []).map((server) => server.name);
-      expect(!names.includes('notes-app'), `"notes-app" is still a Connected App after "Delete app": ${names.join(', ')}`);
+      expect(names.includes('notes-app'), `"notes-app" did not come back after "Restore": ${names.join(', ')}`);
       const helper = flowStep(await flowById(baseUrl, 'notes-helper'), 'mcp');
-      expect(helper?.data.properties.boundServer === 'notes-app-2', `"Notes helper" should use notes-app-2 now, not ${helper?.data.properties.boundServer}`);
-      const reader = flowStep(await flowById(baseUrl, 'notes-reader'), 'mcp');
-      expect(!reader?.data.properties.boundServer, `"Notes reader" should be left without an app, but uses ${reader?.data.properties.boundServer}`);
+      expect(helper?.data.properties.boundServer === 'notes-app', `"Notes helper" should still use notes-app, not ${helper?.data.properties.boundServer}`);
     },
   },
   'agents-system-prompt-run.json': {
@@ -218,12 +214,11 @@ export const SETUPS = {
     },
   },
   'agents-delete-in-use.json': {
-    provides: 'the stand-in model, agents "Research" and "Research v2", an agent "Coordinator" that asks "Research", '
+    provides: 'the stand-in model, an agent "Research", an agent "Coordinator" that asks "Research", '
       + 'a switched-on automation "Morning research" that runs it, and a Persona "Jim" made from a Role "Researcher"',
     async before({ baseUrl, stub }) {
       await connectStubModel({ baseUrl, stub });
       await api(baseUrl, '/api/flow', aiAgent('research', 'Research'));
-      await api(baseUrl, '/api/flow', aiAgent('research-v2', 'Research v2'));
       await api(baseUrl, '/api/flow', callingAgent('coordinator', 'Coordinator', 'research'));
       const { execution } = await api(baseUrl, '/api/planned-executions', {
         name: 'Morning research', enabled: true, flowId: 'research', prompt: 'Look up what changed overnight.',
@@ -234,15 +229,14 @@ export const SETUPS = {
       return { executionId: execution.id, personaId: persona.id };
     },
     async after({ baseUrl, prepared }) {
-      for (const id of ['research', 'research-v2']) expect(!(await flowById(baseUrl, id)), `The agent "${id}" still exists after "Delete agent".`);
+      expect(await flowById(baseUrl, 'research'), 'The agent "Research" did not come back after "Restore".');
       const coordinator = flowStep(await flowById(baseUrl, 'coordinator'), 'subflow');
-      expect(!coordinator?.data.properties.subflowId, `"Coordinator" should have an empty step now, but asks ${coordinator?.data.properties.subflowId}`);
+      expect(coordinator?.data.properties.subflowId === 'research', `"Coordinator" should still ask Research, but asks ${coordinator?.data.properties.subflowId}`);
       const { executions = [] } = await api(baseUrl, '/api/planned-executions');
       const automation = executions.map((entry) => entry.execution ?? entry).find((entry) => entry.id === prepared.executionId);
-      expect(automation && automation.enabled === false, 'The automation "Morning research" should be turned off.');
+      expect(automation?.enabled && automation.flowId === 'research', 'The automation "Morning research" should still be on and run Research.');
       const { persona } = await api(baseUrl, `/v1/personas/${prepared.personaId}`);
-      expect(persona.lifecycleState === 'sleeping', `Jim should be paused (asleep) after his Core Flow was removed, but is ${persona.lifecycleState}.`);
-      expect(!persona.composition.coreFlowRef, `Jim should have no Core Flow now, but has ${persona.composition.coreFlowRef}.`);
+      expect(persona.composition.coreFlowRef === 'research', `Jim should still work with Research, but has ${persona.composition.coreFlowRef}.`);
     },
   },
   'packages-install-and-use.json': {
@@ -305,9 +299,9 @@ export const SETUPS = {
       }
     },
     async after({ baseUrl, prepared }) {
-      expect(!(await flowById(baseUrl, prepared.helperId)), 'The package agent "Package helper" still exists after uninstalling.');
+      expect(await flowById(baseUrl, prepared.helperId), 'The package agent "Package helper" did not come back after "Undo".');
       const step = flowStep(await flowById(baseUrl, 'package-user'), 'subflow');
-      expect(step?.data.properties.subflowId === 'default-agent-flujo', `"Package user" should ask FLUJO now, but asks ${step?.data.properties.subflowId}`);
+      expect(step?.data.properties.subflowId === prepared.helperId, `"Package user" should still ask Package helper, but asks ${step?.data.properties.subflowId}`);
     },
   },
 };

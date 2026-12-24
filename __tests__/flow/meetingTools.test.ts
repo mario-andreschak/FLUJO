@@ -12,6 +12,7 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
   },
 }));
 jest.mock('@/backend/execution/flow/conversationStateRegistry', () => ({
+  ...jest.requireActual('@/backend/execution/flow/conversationStateRegistry'),
   getConversationStates: () => liveStates,
 }));
 

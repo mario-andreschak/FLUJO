@@ -416,7 +416,7 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'delete_flow',
       description:
-        'PERMANENTLY delete a FLUJO flow (by name or id). This cannot be undone — the flow\'s version history is deleted with it. Verify the target with list_flow_building_blocks first. A flow that Personas, automations or other flows still use is not deleted unless replace_with names a flow to use there instead.',
+        'Delete a FLUJO flow (by name or id). A person can bring it back for 30 days under "Recently deleted" on the Agents page. Verify the target with list_flow_building_blocks first. Personas, automations and other flows that use it need another flow afterwards; replace_with names one to use there instead.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -673,7 +673,7 @@ async function executeFlow(args: Record<string, unknown>): Promise<CallToolResul
       requireApproval: false,
     });
     if (result.flowNotFound) {
-      return textResult({ error: `Flow not found: ${result.flowNotFound.name}` }, true);
+      return textResult({ error: result.error?.message ?? `Flow not found: ${result.flowNotFound.name}` }, true);
     }
     if (result.status === 'error') {
       return textResult({ error: result.error?.message ?? 'Unknown error during flow execution.' }, true);
@@ -708,12 +708,16 @@ async function deleteFlow(args: Record<string, unknown>): Promise<CallToolResult
   const outcome = await deleteFlowAndMoveUses(flow.id, plan, null);
   switch (outcome.status) {
     case 'deleted':
-      return textResult({ deleted: true, flowId: flow.id, flowName: flow.name, ...(plan ? { switched: outcome.summary } : {}) });
+      return textResult({
+        deleted: true, flowId: flow.id, flowName: flow.name,
+        ...(plan ? { switched: outcome.summary } : {}),
+        ...(outcome.deleted.needsReplacement > 0 ? { needAnotherFlow: usage?.uses.map((use) => use.place) } : {}),
+      });
     case 'not-found':
       return textResult({ error: `No flow named or with id "${ref}".` }, true);
     case 'in-use':
       return textResult({
-        error: `${flowInUseBody(outcome.usage, outcome.changed).error} Call delete_flow again with replace_with (a flow name or id) to switch every place to that flow first, or ask the person to delete it on the Flows page, where they can choose for each place.`,
+        error: `${flowInUseBody(outcome.usage, outcome.changed).error} Call delete_flow again with replace_with (a flow name or id) to switch every place to that flow first, or without replace_with to delete it now; the places then say that they need another flow.`,
         usedBy: outcome.usage.uses.map((use) => use.place),
       }, true);
     case 'refused':

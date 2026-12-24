@@ -645,8 +645,9 @@ describe('installPackage — an update that changes the apps of the package', ()
     old.summary.servers = [{ localName: 'weather', installed: true, disabled: true, needsEnv: ['API_TOKEN'] }];
     loadServerConfigsMock.mockResolvedValue([{ name: 'weather', transport: 'streamable', serverUrl: 'https://weather.example/mcp', env: {}, disabled: true }]);
     fetchPackageManifestMock.mockResolvedValue(online('1.1.0'));
-    await installPackage({ source: 'registry', packageId: 'acme/weather', secrets: { TOKEN: 't' }, consentGranted: true });
+    const summary = await installPackage({ source: 'registry', packageId: 'acme/weather', secrets: { TOKEN: 't' }, consentGranted: true });
     expect(updateServerConfigMock).toHaveBeenCalledWith('weather', expect.objectContaining({ disabled: false }));
+    expect(summary.steps?.find((step) => step.phase === 'server')?.status).toBe('updated');
   });
 
   it('turns off an automation that the new version no longer has', async () => {
