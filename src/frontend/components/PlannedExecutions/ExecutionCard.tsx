@@ -230,11 +230,17 @@ const ExecutionCard = ({
   const showOlderRuns = async () => {
     if (runs && runs.length <= visibleCount && olderRuns !== null) {
       setLoadingRuns(true);
-      const loaded = await plannedExecutionsService.loadRuns(execution.id, olderRuns);
+      const found: RunRecord[] = [];
+      let older: number | null = olderRuns;
+      while (older !== null && found.length < RUNS_PAGE_SIZE) {
+        const loaded = await plannedExecutionsService.loadRuns(execution.id, older);
+        if (!loaded) break;
+        found.push(...[...loaded.runs].reverse());
+        older = loaded.older;
+      }
       setLoadingRuns(false);
-      if (!loaded) return;
-      setRuns((shown) => [...(shown ?? []), ...[...loaded.runs].reverse()]);
-      setOlderRuns(loaded.older);
+      setRuns((shown) => [...(shown ?? []), ...found]);
+      setOlderRuns(older);
     }
     setVisibleCount(c => c + RUNS_PAGE_SIZE);
   };

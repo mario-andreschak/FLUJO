@@ -1682,7 +1682,7 @@ export class SubflowNode extends BaseNode<SubflowNodeParams, SharedState, Subflo
             },
           });
           if ('skipped' in written) {
-            log.warn('captureResource skipped by store cap', { captureResource, reason: written.skipped });
+            log.warn('captureResource could not store', { captureResource, reason: written.skipped });
           } else {
             sharedState.emit?.({
               type: 'resource:write',

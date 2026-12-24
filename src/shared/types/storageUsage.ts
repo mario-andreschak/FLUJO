@@ -13,3 +13,6 @@ export interface TidyResult {
   removed: number;
   freedBytes: number;
 }
+
+/** Removes one record of a deleted chat and remembers the chat when that did not work. */
+export type RemoveChatRecord = (conversationId: string, removal: () => Promise<void>) => Promise<void>;

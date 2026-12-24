@@ -24,6 +24,7 @@ jest.mock('@/backend/services/subflowTasks', () => ({
     return next;
   }),
 }));
+import { promises as fs } from 'node:fs';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { readRunResource } from '@/backend/services/runResources';
 import { executeSubflowCommunicationTool as execute, waitForActiveSubflows, publishSubflowCompletion, resumeSubflowOrchestrator } from '@/backend/execution/flow/subflowCommunication';
@@ -142,6 +143,17 @@ it('gives the parent a part of a very long result with the address of the whole'
   expect(content).toContain('the last line');
   const [address] = /flujo:\/\/run\/[\w/-]+/.exec(content)!;
   expect(JSON.stringify((await readRunResource(address))?.contents)).toContain(long);
+});
+
+it('gives only a part, and says so, when the disk is too full to keep the whole result', async () => {
+  state('parent'); state('child', 'parent');
+  const long = `start ${'x'.repeat(2_000_000)} the last line`;
+  const full = jest.spyOn(fs, 'writeFile').mockRejectedValueOnce(Object.assign(new Error('full'), { code: 'ENOSPC' }));
+  await publishSubflowCompletion({ ...task('completed'), outputText: long });
+  full.mockRestore();
+  const content = String(takeSteeringMessages('parent')[0].content);
+  expect(content.length).toBeLessThan(long.length);
+  expect(content).toContain('the full result could not be stored');
 });
 
 it('cancellation stops an automatic parent wait', async () => {

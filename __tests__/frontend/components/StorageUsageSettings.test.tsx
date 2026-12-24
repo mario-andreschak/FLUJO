@@ -40,5 +40,5 @@ it('says when everything still belongs to something, and when it failed', async 
   expect(await screen.findByText(/Nothing to tidy up/)).toBeInTheDocument();
   global.fetch = answers(null);
   fireEvent.click(screen.getByRole('button', { name: 'Tidy up now' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('could not read the storage');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Tidying up did not work');
 });

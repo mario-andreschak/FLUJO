@@ -3,7 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RunRecord } from '@/shared/types/plannedExecution';
 import {
-  anonymizeRunHistoryPersonaAttribution, appendRunRecord, deleteRunHistory, loadRunHistoryPage, loadRunRecords, updateRunRecord,
+  anonymizeRunHistoryPersonaAttribution, appendRunRecord, deleteRunHistory, findRunRecord, loadRunHistoryPage, loadRunRecords, updateRunRecord,
+  upsertStableRunRecord,
 } from '@/backend/services/scheduler/runHistory';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 
@@ -68,6 +69,35 @@ describe('the run history of an automation', () => {
     await appendRunRecord('plan', run(200));
     await appendRunRecord('plan', run(201));
     expect((await everyRun('plan')).map((record) => record.runId)).toEqual(Array.from({ length: 202 }, (_, index) => `run-${index}`));
+  });
+
+  it('packs long outputs earlier, so that recording a run stays quick, and still knows those runs', async () => {
+    const outputText = 'x'.repeat(3 * 1024 * 1024);
+    for (let index = 0; index < 6; index++) await appendRunRecord('plan', run(index, { outputText }));
+    expect((await fs.stat(path.join(files(), 'plan.json'))).size).toBeLessThan(9 * 1024 * 1024);
+    const all = await everyRun('plan');
+    expect(all.map((record) => record.runId)).toEqual(Array.from({ length: 6 }, (_, index) => `run-${index}`));
+    expect(all.every((record) => record.outputText === outputText)).toBe(true);
+
+    expect((await loadRunRecords('plan')).some((record) => record.runId === 'run-0')).toBe(false);
+    expect((await findRunRecord('plan', 'run-0'))?.outputText).toBe(outputText);
+    expect(await findRunRecord('plan', 'run-9')).toBeUndefined();
+    expect(await upsertStableRunRecord('plan', run(0, { status: 'error' }))).toMatchObject({ inserted: false, firstTerminalTransition: false, record: { status: 'completed' } });
+  });
+
+  it('packs before it saves, so a history that grew too large for one file goes on', async () => {
+    const outputText = 'x'.repeat(3 * 1024 * 1024);
+    await fs.mkdir(files(), { recursive: true });
+    await fs.writeFile(path.join(files(), 'plan.json'), JSON.stringify(Array.from({ length: 12 }, (_, index) => run(index, { outputText }))));
+    const stringify = JSON.stringify;
+    const tooLong = jest.spyOn(JSON, 'stringify').mockImplementation(((value: unknown, ...rest: never[]) => {
+      const text = stringify(value, ...rest);
+      if (text?.length > 12 * 1024 * 1024) throw new RangeError('Invalid string length');
+      return text;
+    }) as typeof JSON.stringify);
+    await appendRunRecord('plan', run(12));
+    tooLong.mockRestore();
+    expect((await everyRun('plan')).map((record) => record.runId)).toEqual(Array.from({ length: 13 }, (_, index) => `run-${index}`));
   });
 
   it('forgets a deleted agent in packed runs too, and goes completely with its automation', async () => {

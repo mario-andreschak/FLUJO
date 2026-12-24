@@ -5,6 +5,7 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { listWorkflowRuns } from '@/backend/execution/flow/ultracode/workflowRunLog';
 import { listRemoteTaskRecords } from '@/backend/services/mcp/remoteTaskStore';
 import { listTasks } from '@/backend/services/subflowTasks';
+import { isNotThere, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { storedFiles, type StoredFile } from './files';
 
@@ -62,6 +63,7 @@ async function recordOwners(): Promise<Map<string, string>> {
   return owners;
 }
 
+/** Throws when any place that may mention a chat cannot be read: then nothing is known to be left over. */
 export async function findLeftovers(now = Date.now()): Promise<Leftover[]> {
   const root = getWorkspaceDataDir();
   const owners = await recordOwners();
@@ -84,8 +86,8 @@ export async function findLeftovers(now = Date.now()): Promise<Leftover[]> {
   const ids = new Set(owned.keys());
   const mentionedBy = new Map<string, Set<string>>();
   const needed = new Set<string>();
-  for await (const file of storedFiles(root, (name) => NOT_READ.test(name))) {
-    const mentioned = await idsInFile(file, ids);
+  for await (const file of storedFiles(root, { skip: (name) => NOT_READ.test(name) })) {
+    const mentioned = await retryTransientFileOperation(() => idsInFile(file, ids), { label: 'storage-care-read' });
     const owner = ownerOf(file.name);
     if (owner && ids.has(owner)) {
       mentionedBy.set(owner, new Set([...mentionedBy.get(owner) ?? [], ...mentioned]));
@@ -104,5 +106,12 @@ export async function findLeftovers(now = Date.now()): Promise<Leftover[]> {
 
 export async function isChat(conversationId: string): Promise<boolean> {
   if (getConversationStates().has(conversationId)) return true;
-  return fs.access(path.join(getWorkspaceDataDir(), 'db', 'conversations', `${conversationId}.json`)).then(() => true, () => false);
+  const file = path.join(getWorkspaceDataDir(), 'db', 'conversations', `${conversationId}.json`);
+  try {
+    await retryTransientFileOperation(() => fs.access(file), { label: 'storage-care-look' });
+    return true;
+  } catch (error) {
+    if (isNotThere(error)) return false;
+    throw error;
+  }
 }

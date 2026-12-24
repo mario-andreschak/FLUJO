@@ -58,7 +58,7 @@ export default function StorageUsageSettings() {
     const result = await ask<TidyResult>('POST');
     setTidying(false);
     if (!result) {
-      setNotice({ severity: 'error', text: t('settings.storageUsage.failed') });
+      setNotice({ severity: 'error', text: t('settings.storageUsage.tidyFailed') });
       return;
     }
     setNotice(result.removed

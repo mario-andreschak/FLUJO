@@ -398,7 +398,7 @@ async function handleCall(run: LiveRun, name: string, args: Record<string, unkno
       return { ok: true, value: null };
     }
     if (name === WORKFLOW_LOG_CALL) {
-      const message = typeof args.message === 'string' ? args.message.slice(0, 2_000) : '';
+      const message = typeof args.message === 'string' ? args.message : '';
       run.record.logs.push({ at: Date.now(), message });
       void persist(run);
       emit(run, { change: 'log', message });
@@ -470,6 +470,7 @@ async function execute(run: LiveRun): Promise<void> {
   if (outcome.logs) {
     for (const line of outcome.logs.split('\n').filter(Boolean)) record.logs.push({ at: Date.now(), message: line });
   }
+  if (outcome.logsTrimmed) record.logs.push({ at: Date.now(), message: 'The script printed more than FLUJO can hold in memory; the rest is not shown here.' });
   await sayFinished(run);
   if (record.taskId) {
     await patchTask(record.taskId, record.status === 'completed'

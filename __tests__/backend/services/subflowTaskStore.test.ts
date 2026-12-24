@@ -55,6 +55,9 @@ import {
   packFinishedTasks,
   toTaskHandle,
 } from '@/backend/services/subflowTasks';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { getWorkspaceDataDir } from '@/utils/workspace';
 import { DEFAULT_SUBFLOW_TASK_SETTINGS, SUBFLOW_TASK_SCHEME } from '@/shared/types/subflowTasks';
 import * as backend from '@/utils/storage/backend';
 
@@ -192,7 +195,15 @@ describe('subflow task handles', () => {
     expect((await listTasks({ conversationId: finished!.originConversationId })).map((task) => task.taskId).sort())
       .toEqual([open!.taskId, finished!.taskId].sort());
 
-    await deleteTasksOf(new Set([finished!.originConversationId]));
+    expect((await listTasks({ conversationId: finished!.originConversationId, recent: true })).map((task) => task.taskId)).toEqual([open!.taskId]);
+
+    const chatFolder = path.join(getWorkspaceDataDir(), 'db', 'subflow-tasks-finished', finished!.originConversationId);
+    await fs.writeFile(path.join(chatFolder, '..', '.DS_Store'), '');
+    await fs.mkdir(path.join(chatFolder, 'unreadable.json.gz'));
+    expect(await getTask(finished!.taskId)).toMatchObject({ status: 'failed' });
+    expect(await listTasks({ conversationId: finished!.originConversationId })).toHaveLength(2);
+
+    await deleteTasksOf(new Set([finished!.originConversationId]), (_chat, removal) => removal());
     expect(await getTask(finished!.taskId)).toBeNull();
     expect(await getTask(open!.taskId)).not.toBeNull();
   });

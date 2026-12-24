@@ -5,7 +5,7 @@ import { promisify } from 'node:util';
 import { gunzip, gzip } from 'node:zlib';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { createLogger } from '@/utils/logger';
-import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
+import { isNotThere, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 
 const log = createLogger('utils/storage/packedPages');
 const pack = promisify(gzip);
@@ -29,7 +29,7 @@ export async function readPackedJson(file: string): Promise<unknown> {
   try {
     packed = await retryTransientFileOperation(() => fs.readFile(file), { label: 'packed-json-read' });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    if (isNotThere(error)) return undefined;
     throw error;
   }
   try {
@@ -65,7 +65,7 @@ export async function listPackedPages(directory: string): Promise<number[]> {
       .map(Number)
       .sort((left, right) => right - left);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    if (isNotThere(error)) return [];
     throw error;
   }
 }
@@ -79,15 +79,49 @@ export async function writePackedPage(directory: string, page: number, items: re
   await writePackedJson(pageFile(directory, page), items);
 }
 
-export async function packEntries<T>(directory: string, entries: readonly T[], idOf: (entry: T) => string): Promise<void> {
-  const packed = new Set(entries.map(idOf));
-  const newest = (await listPackedPages(directory))[0] ?? 0;
-  const page = newest ? await readPackedPage<T>(directory, newest) : [];
-  if (page.some((entry) => packed.has(idOf(entry)))) {
-    await writePackedPage(directory, newest, [...page.filter((entry) => !packed.has(idOf(entry))), ...entries]);
-  } else {
-    await writePackedPage(directory, newest + 1, entries);
+/** Text of one page before it is packed. One longer entry makes a page of its own. */
+export const PAGE_CHARS = 4 * 1024 * 1024;
+
+/** How many of the newest entries fit both sizes; the newest one always does. */
+export function recentCount(entries: readonly unknown[], limit: number, limitChars = PAGE_CHARS): number {
+  let count = 0;
+  let chars = 0;
+  for (let index = entries.length - 1; index >= 0 && count < limit; index--) {
+    chars += JSON.stringify(entries[index]).length + 1;
+    if (count > 0 && chars > limitChars) break;
+    count += 1;
   }
+  return count;
+}
+
+/** The entries in their order, cut into pages that fit both sizes. */
+export function inPages<T>(entries: readonly T[], limit = Infinity): T[][] {
+  const pages: T[][] = [];
+  let room = 0;
+  for (const entry of entries) {
+    const chars = JSON.stringify(entry).length + 1;
+    if (!pages.length || pages.at(-1)!.length >= limit || chars > room) {
+      pages.push([]);
+      room = PAGE_CHARS;
+    }
+    pages.at(-1)!.push(entry);
+    room -= chars;
+  }
+  return pages;
+}
+
+export async function packEntries<T>(directory: string, entries: readonly T[], idOf: (entry: T) => string, limit?: number): Promise<void> {
+  const packed = new Set(entries.map(idOf));
+  const pages = await listPackedPages(directory);
+  let next = (pages[0] ?? 0) + 1;
+  let stayed: T[] = [];
+  for (const page of pages) {
+    const stored = await readPackedPage<T>(directory, page);
+    if (!stored.some((entry) => packed.has(idOf(entry)))) break;
+    stayed = [...stored.filter((entry) => !packed.has(idOf(entry))), ...stayed];
+    next = page;
+  }
+  for (const page of inPages([...stayed, ...entries], limit)) await writePackedPage(directory, next++, page);
 }
 
 export interface HistoryPage<T> {

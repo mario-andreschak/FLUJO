@@ -108,9 +108,6 @@ export interface RunResourceEntry {
   kind: RunResourceKind;
   /** How the payload file is encoded on disk. */
   encoding: 'utf8' | 'base64';
-  /** Store-owned classification: generated text summaries are durable memory;
-   * captured JSON and image originals still consume their configured quotas. */
-  spillQuotaExempt?: boolean;
   createdAt: number;
   producedBy: RunResourceProducer;
   /** Lineage of a resource the retired visual compaction saved (sidecar or PNG page). */
@@ -133,10 +130,6 @@ export interface RunResourceSettings {
    * resources; shorter ones ("file exists", small listings) stay inline only.
    */
   textThresholdChars: number;
-  /** Optional capture/spill cap; durable conversation memory and original images are excluded. */
-  maxResourceBytes: number;
-  /** Optional capture/spill budget per conversation, excluding durable memory and original images. */
-  maxConversationBytes: number;
   /**
    * When true, LARGE TEXT tool results are also replaced in the tool message
    * by a head-excerpt + resource-URI stub. Off by default: mutating text
@@ -191,8 +184,6 @@ export const DEFAULT_TOOL_RESULT_MAX_BYTES = 256 * 1024;
 export const DEFAULT_RUN_RESOURCE_SETTINGS: RunResourceSettings = {
   autoCaptureEnabled: true,
   textThresholdChars: 8192,
-  maxResourceBytes: 50 * 1024 * 1024,
-  maxConversationBytes: 256 * 1024 * 1024,
   replaceLargeTextWithStub: false,
   toolResultTruncationEnabled: false,
   toolResultLimitMode: 'auto',

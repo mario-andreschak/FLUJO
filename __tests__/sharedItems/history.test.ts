@@ -9,9 +9,10 @@ import os from 'node:os';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 import { runWithWorkspace } from '@/utils/workspace';
 import {
-  HISTORY_PACK_AT_ENTRIES, HISTORY_RECENT_ENTRIES, changedOnlyBy, getHistoryEntry, historyFilePath, listHistory, loadHistoryPage, recentCount, recordHistory,
+  HISTORY_PACK_AT_ENTRIES, HISTORY_RECENT_ENTRIES, changedOnlyBy, getHistoryEntry, historyFilePath, listHistory, loadHistoryPage, recordHistory,
   type HistoryEntry,
 } from '@/backend/services/sharedItems/history';
+import { recentCount } from '@/utils/storage/packedPages';
 import { historySnapshot, isSecretKey, restoreSecrets } from '@/backend/services/sharedItems/secrets';
 
 const anna = { userId: 'u_anna000000000000000', name: 'Anna' };

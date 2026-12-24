@@ -87,7 +87,7 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
   const parent = parentId(state);
   if (parent && (!state.parentLogicalRunId || states.get(parent)?.logicalRunId === state.parentLogicalRunId)) {
     const live = states.get(parent);
-    const background = (await listTasks({ conversationId: parent }))
+    const background = (await listTasks({ conversationId: parent, recent: true }))
       .some(task => task.childConversationId === conversationId && task.status === 'working'
         && (!task.originLogicalRunId || task.originLogicalRunId === live?.logicalRunId));
     family.set(parent, { conversationId: parent, relation: 'parent', name: nameOf(live), status: live?.status ?? 'unavailable',
@@ -105,7 +105,7 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
       if (other.parentLogicalRunId && parentState?.logicalRunId && other.parentLogicalRunId !== parentState.logicalRunId) continue;
       family.set(id, { conversationId: id, relation: 'sibling', name: await agentName(other.flowId, other) ?? nameOf(other), status: other.status ?? 'unavailable' });
     }
-    for (const task of await listTasks({ conversationId: parent })) {
+    for (const task of await listTasks({ conversationId: parent, recent: true })) {
       if (task.childConversationId === conversationId || (task.originLogicalRunId && parentState?.logicalRunId && task.originLogicalRunId !== parentState.logicalRunId)) continue;
       const live = states.get(task.childConversationId);
       family.set(task.childConversationId, {
@@ -115,7 +115,7 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
       });
     }
   }
-  for (const task of await listTasks({ conversationId })) {
+  for (const task of await listTasks({ conversationId, recent: true })) {
     // Do not adopt an earlier logical run's background work into a fresh run.
     if (task.originLogicalRunId && task.originLogicalRunId !== state.logicalRunId) continue;
     const live = states.get(task.childConversationId);
@@ -246,7 +246,7 @@ export async function executeSubflowCommunicationTool(
         ? `agent-${createHash('sha256').update(`${conversationId}:${ctx.toolCallId}`).digest('hex')}`
         : randomUUID();
       const myTask = family.find(agent => agent.relation === 'parent')
-        ? (await listTasks({ conversationId: parentId(state)! })).find(task => task.childConversationId === conversationId)?.taskId
+        ? (await listTasks({ conversationId: parentId(state)!, recent: true })).find(task => task.childConversationId === conversationId)?.taskId
         : undefined;
       /** Queue one message for one family member; undefined when that member is not running. */
       const deliver = async (recipient: AgentRef, id: string, everyone: boolean): Promise<AgentMessageReceipt | undefined> => {

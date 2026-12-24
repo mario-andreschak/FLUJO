@@ -8,10 +8,19 @@ older entries into packed pages (`packEntries`) or a packed file
 are deleted with it: add their deletion to `deleteChatRecords`. What nothing
 mentions any more is removed only while the disk is nearly full.
 
+Keep the unpacked part small in text as well as in number, and pack before you
+save it: runs with outputs of megabytes made one file that took seconds to
+write. A search that decides what is deleted ends without deleting when it
+cannot read a place, because an unreadable file may still name what it is about
+to remove. When something cannot be deleted, the entry that leads to it stays,
+so that the next try finds it.
+
 Enforced by:
 - `__tests__/scheduler/runHistoryKept.test.ts`
 - `__tests__/sharedItems/history.test.ts`
 - `__tests__/backend/services/storageCare.test.ts`
+- `__tests__/flow/conversationTrash.test.ts`
+- `__tests__/flow/runResourceStore.test.ts`
 - `__tests__/backend/services/subflowTaskStore.test.ts`
 - `__tests__/backend/statistics/statistics.test.ts`
 - `packEntries` in `src/utils/storage/packedPages.ts`

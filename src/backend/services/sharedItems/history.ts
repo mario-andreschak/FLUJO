@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
-import { historyPage, listPackedPages, packEntries, readPackedPage, type HistoryPage } from '@/utils/storage/packedPages';
+import { historyPage, listPackedPages, packEntries, readPackedPage, recentCount, type HistoryPage } from '@/utils/storage/packedPages';
 import { createLogger } from '@/utils/logger';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { SHARED_ITEM_KINDS, type SharedItemKind } from './kinds';
@@ -123,18 +123,6 @@ function countLines(buffer: Buffer): number {
   return lines;
 }
 
-/** How many of the newest entries fit both sizes; the newest one always does. */
-export function recentCount(entries: readonly HistoryEntry[], limit = HISTORY_RECENT_ENTRIES, limitBytes = HISTORY_RECENT_BYTES): number {
-  let count = 0;
-  let bytes = 0;
-  for (let index = entries.length - 1; index >= 0 && count < limit; index--) {
-    bytes += JSON.stringify(entries[index]).length + 1;
-    if (count > 0 && bytes > limitBytes) break;
-    count += 1;
-  }
-  return count;
-}
-
 const pagesDir = (file: string) => file.replace(/\.jsonl$/, '.pages');
 const entryIdOf = (entry: HistoryEntry) => entry.entryId;
 
@@ -186,7 +174,7 @@ export async function recordHistory(input: RecordInput): Promise<HistoryEntry | 
       const raw = await withRetry(() => fs.readFile(file));
       if (stat.size <= HISTORY_RECENT_BYTES && countLines(raw) <= HISTORY_PACK_AT_ENTRIES) return;
       const entries = parseEntries(raw.toString('utf8'), input.kind, input.itemId);
-      const packed = entries.length - recentCount(entries);
+      const packed = entries.length - recentCount(entries, HISTORY_RECENT_ENTRIES, HISTORY_RECENT_BYTES);
       if (packed > 0) await packEntries(pagesDir(file), entries.slice(0, packed), entryIdOf);
       await writeFileAtomic(file, entries.slice(packed).map(item => JSON.stringify(item)).join('\n') + '\n');
     });

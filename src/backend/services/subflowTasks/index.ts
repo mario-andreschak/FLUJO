@@ -21,6 +21,8 @@ import {
   type SubflowTaskSettings,
   type SubflowTaskStatus,
 } from '@/shared/types/subflowTasks';
+import { isNotThere } from '@/utils/transientFileRetry';
+import type { RemoveChatRecord } from '@/shared/types/storageUsage';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -118,7 +120,7 @@ async function namesIn(directory: string): Promise<string[]> {
   try {
     return await fs.readdir(directory);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    if (isNotThere(error)) return [];
     throw error;
   }
 }
@@ -136,8 +138,12 @@ async function listFinishedTasks(conversationId: string): Promise<SubflowTaskRec
   const tasks: SubflowTaskRecord[] = [];
   for (const name of await namesIn(path.join(finishedTasksDir(), conversationId))) {
     if (!name.endsWith('.json.gz')) continue;
-    const task = await readPackedJson(path.join(finishedTasksDir(), conversationId, name));
-    if (task) tasks.push(task as SubflowTaskRecord);
+    try {
+      const task = await readPackedJson(path.join(finishedTasksDir(), conversationId, name));
+      if (task) tasks.push(task as SubflowTaskRecord);
+    } catch (error) {
+      log.warn('A finished task cannot be read now and is left out of the list', { conversationId, name, error });
+    }
   }
   return tasks;
 }
@@ -161,13 +167,15 @@ export async function packFinishedTasks(now = Date.now()): Promise<{ packed: num
 }
 
 /** The tasks chats started go with the chats. One that still works stays until it has ended. */
-export async function deleteTasksOf(chats: ReadonlySet<string>): Promise<void> {
+export async function deleteTasksOf(chats: ReadonlySet<string>, remove: RemoveChatRecord): Promise<void> {
   for (const task of await listCollectionItems<SubflowTaskRecord>(COLLECTION)) {
-    if (chats.has(task.originConversationId) && TERMINAL.has(task.status)) await deleteCollectionItem(COLLECTION, task.taskId);
+    if (!chats.has(task.originConversationId) || !TERMINAL.has(task.status)) continue;
+    await remove(task.originConversationId, () => deleteCollectionItem(COLLECTION, task.taskId));
   }
   for (const conversationId of await namesIn(finishedTasksDir())) {
     if (!chats.has(conversationId)) continue;
-    await withWorkspaceMutation(() => fs.rm(path.join(finishedTasksDir(), conversationId), { recursive: true, force: true }));
+    await remove(conversationId, () => withWorkspaceMutation(() =>
+      fs.rm(path.join(finishedTasksDir(), conversationId), { recursive: true, force: true })));
   }
 }
 
@@ -210,14 +218,14 @@ export async function patchTask(taskId: string, patch: Partial<Omit<SubflowTaskR
   }
 }
 
-/** Newest first: all tasks of one chat, or without one those that are not packed yet. */
-export async function listTasks(options: { conversationId?: string; status?: SubflowTaskStatus } = {}): Promise<SubflowTaskRecord[]> {
+/** Newest first: all tasks of one chat, or without one those that are not packed yet. `recent` leaves out the packed ones: a chat that is working has none. */
+export async function listTasks(options: { conversationId?: string; status?: SubflowTaskStatus; recent?: true } = {}): Promise<SubflowTaskRecord[]> {
   try {
     const items = await listCollectionItems<SubflowTaskRecord>(COLLECTION);
     const selected = items.filter(task => !options.conversationId || task.originConversationId === options.conversationId);
     const reconciled = await Promise.all(selected.map(task => reconcileTaskInterruption(task)));
     const present = new Set(reconciled.map(task => task.taskId));
-    const finished = options.conversationId ? await listFinishedTasks(options.conversationId) : [];
+    const finished = options.conversationId && !options.recent ? await listFinishedTasks(options.conversationId) : [];
     return [...reconciled, ...finished.filter(task => !present.has(task.taskId))]
       .filter(task => !options.status || task.status === options.status)
       .sort((a, b) => b.createdAt - a.createdAt);

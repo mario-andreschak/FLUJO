@@ -81,12 +81,39 @@ describe('what is stored', () => {
     disk(6 * GB);
     expect(await tidyUpWhenDiskIsShort()).toEqual({ removed: 0, freedBytes: 0 });
 
-    disk(1 * GB).mockResolvedValueOnce({ bavail: GB, bsize: 1, blocks: 1000 * GB } as never)
-      .mockResolvedValueOnce({ bavail: GB, bsize: 1, blocks: 1000 * GB } as never)
-      .mockResolvedValue({ bavail: 6 * GB, bsize: 1, blocks: 1000 * GB } as never);
+    const nearly = { bavail: 5 * GB - 10, bsize: 1, blocks: 1000 * GB } as never;
+    disk(6 * GB).mockResolvedValueOnce(nearly).mockResolvedValueOnce(nearly);
     expect((await tidyUpWhenDiskIsShort()).removed).toBe(1);
     expect(await readRunResource(ofOlder)).toBeNull();
     expect(await readRunResource(ofNewer)).not.toBeNull();
+  });
+
+  it.each(['readdir', 'stat', 'access'] as const)('waits out a machine that is busy for a moment, and removes nothing when %s keeps failing', async (call) => {
+    const [chat, mentioned, gone] = [randomUUID(), randomUUID(), randomUUID()];
+    await put(`db/conversations/${chat}.json`, '{}');
+    await put('db/persona-memories/note.json', mentioned);
+    const uris = [await result(chat, 'chat', 900), await result(mentioned, 'note', 900), await result(gone, 'gone', 900)];
+    const real = (fs[call] as (...args: unknown[]) => Promise<unknown>).bind(fs);
+    let failures = Infinity;
+    jest.spyOn(fs, call).mockImplementation((async (...args: unknown[]) => {
+      if (/persona-memories|db.conversations/.test(String(args[0])) && failures-- > 0) throw Object.assign(new Error('busy'), { code: 'EMFILE' });
+      return real(...args);
+    }) as never);
+    await expect(tidyUp()).rejects.toThrow('busy');
+    for (const uri of uris) expect(await readRunResource(uri)).not.toBeNull();
+
+    failures = 1;
+    expect((await tidyUp()).removed).toBe(1);
+    expect(await Promise.all(uris.map(async (uri) => await readRunResource(uri) !== null))).toEqual([true, true, false]);
+  });
+
+  it('says that it did not work when nothing could be removed', async () => {
+    const uri = await result(randomUUID(), 'gone', 900);
+    const rm = jest.spyOn(fs, 'rm').mockRejectedValue(Object.assign(new Error('locked'), { code: 'EPERM' }));
+    await expect(tidyUp()).rejects.toThrow();
+    rm.mockRestore();
+    expect(await readRunResource(uri)).not.toBeNull();
+    expect((await tidyUp()).removed).toBe(1);
   });
 
   it('says how much each kind uses', async () => {

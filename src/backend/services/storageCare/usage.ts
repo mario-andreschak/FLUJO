@@ -20,7 +20,7 @@ export function storageKindOf(name: string): StorageKind {
 
 export async function storageUsage(): Promise<StorageUsage> {
   const bytes = new Map<StorageKind, number>();
-  for await (const { name, size } of storedFiles(getWorkspaceDataDir())) {
+  for await (const { name, size } of storedFiles(getWorkspaceDataDir(), { leaveOutUnreadable: true })) {
     const kind = storageKindOf(name);
     bytes.set(kind, (bytes.get(kind) ?? 0) + size);
   }

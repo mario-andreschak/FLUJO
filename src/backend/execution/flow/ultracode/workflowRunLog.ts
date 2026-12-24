@@ -6,6 +6,7 @@ import {
 } from '@/utils/storage/backend';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { saveProblemOf } from '@/utils/durableSave';
+import type { RemoveChatRecord } from '@/shared/types/storageUsage';
 import type {
   WorkflowHelperState,
   WorkflowHelperView,
@@ -131,9 +132,9 @@ export function workflowRunStored(runId: string): Promise<void> {
 }
 
 /** The workflow runs of chats go with the chats. One that is not over stays until it is. */
-export async function deleteWorkflowRunsOf(chats: ReadonlySet<string>): Promise<void> {
+export async function deleteWorkflowRunsOf(chats: ReadonlySet<string>, remove: RemoveChatRecord): Promise<void> {
   for (const run of await listWorkflowRuns()) {
-    if (chats.has(run.conversationId) && run.finishedAt) await runLogs.delete(run.runId);
+    if (chats.has(run.conversationId) && run.finishedAt) await remove(run.conversationId, () => runLogs.delete(run.runId));
   }
 }
 

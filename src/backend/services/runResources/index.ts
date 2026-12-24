@@ -15,6 +15,7 @@ import {
   RunResourceSettings,
   DEFAULT_RUN_RESOURCE_SETTINGS,
 } from '@/shared/types/runResources';
+import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import type { MCPReadResourceResult } from '@/shared/types/mcp';
 import type { VisualArchiveResourceMetadata } from '@/shared/types/visualArchive';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
@@ -39,9 +40,10 @@ export { getRunResourceIndexPressure, RunResourceIndexPressureError } from './in
  * (auto-capture) import THIS module, and pulling their imports in here would
  * join the internalTools import cycle.
  *
+ * There is no limit per resource or chat: only a full disk keeps a payload out.
  * Writes never throw at callers that must not fail a run: writeRunResource
- * returns a `{ skipped }` marker instead when a cap refuses the payload, and
- * capture call sites treat any thrown error as "keep the inline content".
+ * returns a `{ skipped }` marker then, and capture call sites treat any thrown
+ * error as "keep the inline content".
  */
 
 const log = createLogger('backend/services/runResources');
@@ -236,14 +238,14 @@ export type WriteRunResourceInput = {
   mimeType?: string;
   kind: RunResourceKind;
   /** Payload; absent for kind 'link' (a tracked pointer, no stored bytes).
-   * JSON data is measured before admission and persisted in bounded chunks. */
+   * JSON data is measured first and persisted in bounded chunks. */
   data?: { text: string } | { base64: string } | { json: unknown };
   producedBy: RunResourceProducer;
   origin?: { server: string; uri: string };
   archive?: VisualArchiveResourceMetadata;
 };
 
-export type WriteRunResourceResult = RunResourceEntry | { skipped: 'size-cap' | 'conversation-cap' };
+export type WriteRunResourceResult = RunResourceEntry | { skipped: 'disk-full' };
 export type CopyRunResourceResult = WriteRunResourceResult | { skipped: 'copy-pressure' };
 
 export class RunResourceIdempotencyError extends Error {
@@ -263,22 +265,20 @@ export type CopyRunResourceInput = {
 
 export async function writeRunResource(input: WriteRunResourceInput): Promise<WriteRunResourceResult> {
   assertSafeId(input.conversationId, 'conversationId');
-  const settings = await getRunResourceSettings();
-
   if (input.data && 'json' in input.data) {
-    return storePreparedRunResource(input, settings, prepareJsonPayload(input.data.json));
+    return storePreparedRunResource(input, prepareJsonPayload(input.data.json));
   }
 
-  // Measure before allocating UTF-8. The per-conversation quota transaction
-  // invokes persist only after both quotas (and an existing receipt) pass.
+  // Measure before allocating UTF-8: a retried effect is found by its receipt
+  // without encoding the text again.
   if (input.data && 'text' in input.data) {
     const text = input.data.text;
-    return storePreparedRunResource(input, settings, {
+    return storePreparedRunResource(input, {
       size: Buffer.byteLength(text, 'utf8'), encoding: 'utf8',
       fingerprint: input.idempotencyKey ? async () => createHash('sha256').update(text).digest('hex') : undefined,
       persist: async filename => {
         const payload = Buffer.from(text, 'utf8');
-        await fs.writeFile(filename, payload, { flag: 'wx' });
+        await writeNewFile(filename, payload);
         return createHash('sha256').update(payload).digest('hex');
       },
     });
@@ -292,28 +292,31 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
       encoding = 'base64';
     }
   }
-  return storePreparedRunResource(input, settings, {
+  return storePreparedRunResource(input, {
     size: payload?.byteLength ?? 0,
     encoding,
     persist: payload ? async filename => {
-      await fs.writeFile(filename, payload, { flag: 'wx' });
+      await writeNewFile(filename, payload);
       return createHash('sha256').update(payload).digest('hex');
     } : undefined,
   });
 }
 
-function isDurableTextSummary(entry: RunResourceEntry): boolean {
-  if (typeof entry.spillQuotaExempt === 'boolean') return entry.spillQuotaExempt;
-  // Older summaries predate the explicit classification. Structured payloads
-  // written now always record false, regardless of their supplied MIME label.
-  return entry.producedBy.source === 'compaction-artifact' && entry.kind === 'text'
-    && entry.encoding === 'utf8' && (!entry.mimeType || /^text\/(plain|markdown)(?:;|$)/i.test(entry.mimeType));
+/** Leaves no half-written file behind, so the same write can be tried again. */
+async function writeNewFile(filename: string, payload: Buffer): Promise<void> {
+  try {
+    await fs.writeFile(filename, payload, { flag: 'wx' });
+  } catch (error) {
+    if (fileErrorCode(error) !== 'EEXIST') await fs.rm(filename, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }
 
-/** The same quota/overwrite transaction serves ordinary writes and streamed copies. */
+const isDiskFull = (error: unknown) => ['ENOSPC', 'EDQUOT'].includes(fileErrorCode(error) ?? '');
+
+/** The same overwrite transaction serves ordinary writes and streamed copies. */
 async function storePreparedRunResource(
   input: WriteRunResourceInput,
-  settings: RunResourceSettings,
   payload: { size: number; encoding: 'utf8' | 'base64'; fingerprint?: string | (() => Promise<string>); persist?: (filename: string) => Promise<string> },
 ): Promise<WriteRunResourceResult> {
   const { size, encoding } = payload;
@@ -328,43 +331,23 @@ async function storePreparedRunResource(
   })).digest('hex');
   };
   if (input.idempotencyKey && payload.persist && !payload.fingerprint) throw new Error('Run-resource idempotency requires a content fingerprint');
-  const durableMemory = input.producedBy.source === 'compaction-artifact' && input.kind === 'text'
-    && encoding === 'utf8' && input.data !== undefined && 'text' in input.data
-    && (!input.mimeType || /^text\/(plain|markdown)(?:;|$)/i.test(input.mimeType));
-  const oversized = !durableMemory && size > settings.maxResourceBytes;
-  if (oversized && !input.idempotencyKey) {
-    log.warn(`Run-resource write skipped (size ${size} > cap ${settings.maxResourceBytes})`, {
-      conversationId: input.conversationId, name: input.name, kind: input.kind,
-    });
-    return { skipped: 'size-cap' };
-  }
-
   let replacedToUnlink: RunResourceEntry | undefined;
 
-  // The read (loadIndex), the conversation-byte cap check, the payload file
-  // write, and the index compute all run INSIDE one per-conversation critical
-  // section, so a concurrent writer to the same conversation can never clobber
-  // this write and the payload + index stay mutually consistent.
-  const result = await mutateIndex<WriteRunResourceResult>(input.conversationId, async (entries) => {
+  // The read (loadIndex), the payload file write, and the index compute all run
+  // INSIDE one per-conversation critical section, so a concurrent writer to the
+  // same conversation can never clobber this write and the payload + index stay
+  // mutually consistent.
+  const store = () => mutateIndex<RunResourceEntry>(input.conversationId, async (entries) => {
     const priorEffect = input.idempotencyKey ? entries.find(entry => entry.idempotencyKey === input.idempotencyKey) : undefined;
     if (priorEffect) {
       if (priorEffect.size !== size) throw new RunResourceIdempotencyError();
       if (priorEffect.effectFingerprint !== await fingerprintEffect()) throw new RunResourceIdempotencyError();
       return { next: entries, result: priorEffect };
     }
-    if (oversized) return { next: entries, result: { skipped: 'size-cap' } };
     // Named overwrite: a repeated captureResource NAME replaces the previous
     // entry (and its payload) so `${res:NAME}` is stable — mirrors the
     // captureVariable last-write-wins semantics.
     const replaced = input.name ? entries.find(e => e.name === input.name) : undefined;
-
-    const usedBytes = entries.reduce((sum, e) => sum + ((e === replaced && !e.idempotencyKey) || isDurableTextSummary(e) ? 0 : e.size), 0);
-    if (!durableMemory && usedBytes + size > settings.maxConversationBytes) {
-      log.warn(`Run-resource write skipped (conversation budget ${usedBytes}+${size} > ${settings.maxConversationBytes})`, {
-        conversationId: input.conversationId, name: input.name, kind: input.kind,
-      });
-      return { next: entries, result: { skipped: 'conversation-cap' } };
-    }
 
     let sha256: string | undefined;
     const effectFingerprint = await fingerprintEffect();
@@ -397,7 +380,7 @@ async function storePreparedRunResource(
           }
         } finally { await previous?.close(); }
       }
-      sha256 ??= await payload.persist(filename);
+      sha256 ??= await retryTransientFileOperation(() => payload.persist!(filename), { label: 'run-resource-write' });
     }
     const entry: RunResourceEntry = {
       id,
@@ -410,7 +393,6 @@ async function storePreparedRunResource(
       sha256,
       kind: input.kind,
       encoding,
-      spillQuotaExempt: durableMemory,
       createdAt: Date.now(),
       producedBy: input.producedBy,
       origin: input.origin,
@@ -429,6 +411,14 @@ async function storePreparedRunResource(
     log.debug(`Stored run resource ${entry.uri}`, { kind: entry.kind, size, name: entry.name });
     return { next, result: entry };
   });
+  let result: RunResourceEntry;
+  try {
+    result = await store();
+  } catch (error) {
+    if (!isDiskFull(error)) throw error;
+    log.warn('The disk is full: a run resource is not stored', { conversationId: input.conversationId, name: input.name, kind: input.kind, size });
+    return { skipped: 'disk-full' };
+  }
 
   if (replacedToUnlink) {
     // Best-effort: the replaced payload is already unreferenced by the index.
@@ -624,7 +614,7 @@ export async function readRunResourceRange(
  * child URI directly creates a visible attachment that `read_resource` quite
  * correctly refuses. This promotion helper preserves the bytes and MIME/kind
  * metadata while issuing a new parent-owned URI. It streams the opened bytes
- * through the same quota/overwrite transaction without text/base64 clones.
+ * through the same overwrite transaction without text/base64 clones.
  */
 export async function copyRunResourceToConversation(
   input: CopyRunResourceInput,
@@ -662,8 +652,7 @@ export async function copyRunResourceToConversation(
     }
     try {
       if (source.conversationId === input.conversationId) return structuredClone(source);
-      const settings = await getRunResourceSettings();
-      return await storePreparedRunResource(destination, settings, {
+      return await storePreparedRunResource(destination, {
         size: Number(initial.size), encoding: source.encoding,
         fingerprint: input.idempotencyKey ? () => fingerprintPayloadSnapshot(handle, initial) : undefined,
         persist: filename => copyPayloadSnapshot(handle, initial, filename),
@@ -816,12 +805,8 @@ export function withRunResourcesOf(conversationId: string, task: () => Promise<v
 /** Remove a conversation's resources, with the chat. Nothing removes them because of their age or number. */
 export async function deleteRunResources(conversationId: string): Promise<void> {
   await withRunResourcesOf(conversationId, async () => {
-    try {
-      await fs.rm(conversationDir(conversationId), { recursive: true, force: true });
-      log.debug(`Deleted run resources for conversation ${conversationId}`);
-    } catch (error) {
-      log.warn(`Failed to delete run resources for ${conversationId}`, error);
-    }
+    await fs.rm(conversationDir(conversationId), { recursive: true, force: true });
+    log.debug(`Deleted run resources for conversation ${conversationId}`);
   });
 }
 

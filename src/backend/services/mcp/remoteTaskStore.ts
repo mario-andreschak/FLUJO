@@ -32,6 +32,7 @@ import {
 } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
+import type { RemoveChatRecord } from '@/shared/types/storageUsage';
 import {
   DEFAULT_MCP_REMOTE_TASK_SETTINGS,
   MCP_REMOTE_TASK_COLLECTION,
@@ -403,10 +404,11 @@ export async function expireMcpRemoteTasks(now = Date.now()): Promise<{ expired:
 }
 
 /** The records of chats go with the chats. One that still works stays until it has ended. */
-export async function deleteRemoteTasksOf(chats: ReadonlySet<string>): Promise<void> {
+export async function deleteRemoteTasksOf(chats: ReadonlySet<string>, remove: RemoveChatRecord): Promise<void> {
   for (const record of await listRemoteTaskRecords()) {
     const { conversationId } = record.ownership ?? {};
-    if (conversationId && chats.has(conversationId) && isTerminalRemoteTaskRecord(record)) await deleteRemoteTaskRecord(record.recordId);
+    if (!conversationId || !chats.has(conversationId) || !isTerminalRemoteTaskRecord(record)) continue;
+    await remove(conversationId, () => deleteCollectionItem(MCP_REMOTE_TASK_COLLECTION, record.recordId));
   }
 }
 

@@ -68,6 +68,7 @@ import {
   anonymizeRunHistoryPersonaAttribution,
   deleteRunHistory,
   drainStableTerminalPublications,
+  findRunRecord,
   loadLastRunRecord,
   loadRunRecords,
   updateRunRecord,
@@ -2172,8 +2173,7 @@ export class SchedulerService {
   ): Promise<RunRecord | null> {
     return this.inWorkspace(async () => {
       const currentExecution = await this.get(input.executionId);
-      const records = await loadRunRecords(input.executionId);
-      let existing = records.find((candidate) => candidate.runId === input.runId);
+      let existing = await findRunRecord(input.executionId, input.runId);
       if (!existing && input.terminalPublication) {
         // Approval metadata is itself a durable recovery receipt. It can
         // reconstruct a missing pre-terminal row after dispatcher completion,
@@ -2451,7 +2451,7 @@ export class SchedulerService {
 
   /** FLUJO ended while this run was going: say so in the run history instead of doing its work twice. */
   private async closeInterruptedStart(start: SchedulerStart): Promise<RunRecord> {
-    const known = (await loadRunRecords(start.executionId)).find(({ runId }) => runId === start.runId);
+    const known = await findRunRecord(start.executionId, start.runId);
     const record: RunRecord = known ?? {
       runId: start.runId,
       conversationId: start.conversationId ?? '',
@@ -2541,7 +2541,7 @@ export class SchedulerService {
       if (invalid) throw new Error(invalid);
       await this.assertCurrentSchedule(execution);
       if (this.stablePersonaDeliveryId(execution, payload)) {
-        const prior = (await loadRunRecords(execution.id)).find(record => record.runId === runId);
+        const prior = await findRunRecord(execution.id, runId);
         if (prior?.conditionRejected) return { fire: false, reason: 'Previously checked delivery' };
         // Already admitted mailbox work owns its outcome; a delivery retry must
         // not replace it with a newly evaluated condition.
