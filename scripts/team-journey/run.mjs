@@ -16,6 +16,7 @@ import { ANSWER, FINAL_PREFIX, PARTS, QUESTION, TEAM, planTeamCompletion } from 
 
 export const JOB = 'Write a short guide for new bakers in two parts: why bread rises, and how to knead.';
 const WAIT = 300_000;
+const ADDED = { text: 'Draw a loaf for the cover', changed: 'Draw a warm loaf for the cover' };
 
 export const USAGE = `Usage: node scripts/team-journey/run.mjs [--viewport WxH] [--base-url URL] [--out FOLDER]
 
@@ -85,6 +86,43 @@ export const STAGES = [
       await visible(card(page).getByRole('button', { name: 'Open', exact: true })).click({ timeout: WAIT });
       for (const member of [TEAM.lead, ...TEAM.builders, TEAM.reviewer]) await visible(teamView(page).getByRole('listitem', { name: member, exact: true })).waitFor({ timeout: WAIT });
       await settle(page, log);
+    },
+  },
+  {
+    id: 'team-tasks',
+    title: 'The person adds a task, changes its text, gives it to the other builder and takes it back, each with Undo',
+    async run({ page, baseUrl, log, notes }) {
+      const conversationId = new URL(page.url()).searchParams.get('conversation');
+      const view = teamView(page);
+      const more = async (task, action) => {
+        await visible(view.getByRole('button', { name: `More for ${task}` })).click({ timeout: WAIT });
+        await visible(page.getByRole('menuitem', { name: action })).click({ timeout: WAIT });
+      };
+      const ownerIs = async (name) => {
+        for (const until = Date.now() + WAIT; Date.now() < until; await page.waitForTimeout(250)) {
+          if ((await teamOf(baseUrl, conversationId))?.tasks.find((task) => task.title === ADDED.changed)?.assignee === name) return;
+        }
+        throw new Error(`The added task never belonged to ${name}.`);
+      };
+      await showTab(page, 'Board');
+      await visible(view.getByRole('button', { name: 'Add task' })).click({ timeout: WAIT });
+      await visible(view.getByRole('textbox', { name: 'What should be done?' })).fill(ADDED.text);
+      await visible(view.getByRole('button', { name: 'Add', exact: true })).click({ timeout: WAIT });
+      await more(ADDED.text, 'Change the text');
+      await visible(view.getByRole('textbox', { name: 'What should be done?' })).fill(ADDED.changed);
+      await save(page, 'shot', path.join(notes.evidence, 'team-tasks-text.png'), log);
+      await visible(view.getByRole('button', { name: 'Save' })).click({ timeout: WAIT });
+      await seeText(page, `Text changed: ${ADDED.text}`);
+      await more(ADDED.changed, 'Give to…');
+      await save(page, 'shot', path.join(notes.evidence, 'team-tasks-give.png'), log);
+      await visible(view.getByRole('group', { name: 'Give to…' }).getByRole('button', { name: TEAM.builders[1] })).click({ timeout: WAIT });
+      await ownerIs(TEAM.builders[1]);
+      const given = visible(page.getByText(`${TEAM.builders[1]} has it now: ${ADDED.changed}`));
+      await visible(given.locator('..').getByRole('button', { name: 'Undo' })).click({ timeout: WAIT });
+      await ownerIs(TEAM.builders[0]);
+      await more(ADDED.changed, 'Take back');
+      await seeText(view, 'Taken back: 1');
+      await save(page, 'shot', path.join(notes.evidence, 'team-tasks-taken-back.png'), log);
     },
   },
   {
