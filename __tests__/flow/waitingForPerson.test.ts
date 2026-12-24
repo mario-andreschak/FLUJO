@@ -142,6 +142,8 @@ function loadFlujo() {
     ...require('@/backend/execution/flow/cancellationCoordinator') as typeof import('@/backend/execution/flow/cancellationCoordinator'),
     ...require('@/backend/execution/flow/conversationExecutionLock') as typeof import('@/backend/execution/flow/conversationExecutionLock'),
     ...require('@/backend/execution/flow/loadConversationState') as typeof import('@/backend/execution/flow/loadConversationState'),
+    ...require('@/backend/execution/flow/conversationLog') as typeof import('@/backend/execution/flow/conversationLog'),
+    ...require('@/backend/execution/flow/handlers/handedBackToolCalls') as typeof import('@/backend/execution/flow/handlers/handedBackToolCalls'),
     ...require('@/backend/execution/flow/conversationFiles') as typeof import('@/backend/execution/flow/conversationFiles'),
     ...require('@/backend/execution/flow/conversationPublication') as typeof import('@/backend/execution/flow/conversationPublication'),
     ...require('@/backend/execution/flow/conversationStateRegistry') as typeof import('@/backend/execution/flow/conversationStateRegistry'),
@@ -895,6 +897,136 @@ describe.each(Object.keys(mockPrograms))('%s, which runs its own tool loop', (pr
     expect(toolCalls('send_it')).toHaveLength(1);
     expect(told[1]).toContain('sent');
   });
+});
+
+describe('tools that FLUJO was closed over', () => {
+  /** The writing tool never ends by itself; the reading one ends at once. */
+  const cutOffWhileSending = async (id: string, isSoFar: () => Promise<boolean>, sends: () => Promise<unknown> = () => new Promise(() => undefined)) => {
+    mockCallTool.mockImplementation(async (server: string, tool: string) => {
+      if (server === 'srv' && tool === 'send_it') return sends();
+      return { success: true, data: { content: [{ type: 'text', text: `${tool} worked` }] } };
+    });
+    globals.__flujoRunOwner = goneProcess(1);
+    void start(id, chatFlow(id, 'Ask main.'));
+    await waitUntil(() => toolCalls('send_it').length === 1, { waitingFor: 'the call to begin' });
+    await waitUntil(async () => await isSoFar() && flujo.getConversationPublicationDiagnostics().owners === 0, { waitingFor: 'what FLUJO has written down' });
+    startFlujo();
+    mockCallTool.mockResolvedValue({ success: true, data: { content: [{ type: 'text', text: 'sent' }] } });
+    globals.__flujoRunOwner = goneProcess(2);
+    await flujo.goOnAfterRestart({ full: true });
+  };
+  const srv = (name: string) => ({ name: flujo.encodeToolName('srv', name) });
+  it('keeps the results of the tools beside it that had ended', async () => {
+    const id = 'beside';
+    script = { 'Ask main.': [[srv('send_it'), srv('read_it')]] };
+    await cutOffWhileSending(id, async () => (await fs.readFile(flujo.conversationLogFile(id), 'utf8')).includes('"phase":"tool:after"'));
+    const [open] = await matters();
+    expect(open).toMatchObject({ kind: 'decision', options: { tool: 'send_it' } });
+    await answer(open.id, { action: 'happened' });
+    const done = await finished(id);
+    expect(resultOf(done, 'Askmain_0_1')).toEqual([expect.stringContaining('read_it worked')]);
+    expect(done.messages.flatMap((message) => message.role === 'tool' ? [message.tool_call_id] : [])).toEqual(['Askmain_0_0', 'Askmain_0_1']);
+    expect(toolCalls('read_it')).toHaveLength(1);
+    expect(toolCalls('send_it')).toHaveLength(1);
+  });
+
+  it.each(['happened', 'again'])('asks about one that had answered "still running", and tells the AI what the person said: %s', async (action) => {
+    const id = `still-running-${action}`;
+    flujo._setHandBackAfterForTests(async () => undefined);
+    script = { 'Ask main.': [[srv('send_it')], [question('Which colour?')], ...(action === 'again' ? [[srv('send_it')]] : [])] };
+    await cutOffWhileSending(id, async () => (await savedChat(id))?.pendingInputs?.length === 1);
+    const open = await matters(2);
+    const decision = open.find(({ kind }) => kind === 'decision')!;
+    await answer(open.find(({ kind }) => kind === 'question')!.id, pick('Red'));
+    await answer(decision.id, { action });
+    const done = await finished(id);
+    expect(resultOf(done, 'Askmain_0_0')).toEqual([expect.stringContaining('"running":true')]);
+    expect(done.messages.filter(({ flujoNotice }) => flujoNotice === 'late_result').map(({ content }) => content))
+      .toEqual([expect.stringMatching(action === 'happened' ? /Askmain_0_0.*it happened/ : /Askmain_0_0.*wants it done again/)]);
+    expect(toolCalls('send_it')).toHaveLength(action === 'again' ? 2 : 1);
+  });
+
+  it('gives the AI the answer to what one asked that had answered "still running" before', async () => {
+    const id = 'form-later';
+    let handBack!: () => void;
+    const handedBack = new Promise<void>((resolve) => { handBack = resolve; });
+    flujo._setHandBackAfterForTests(async () => handBack());
+    script = { 'Ask main.': [[srv('send_it')], [question('Which colour?')]] };
+    await cutOffWhileSending(id, async () => (await savedChat(id))?.pendingInputs?.length === 2, () => flujo.withToolCallInFlight('srv', { toolName: 'send_it' }, async () => {
+      await handedBack;
+      const data = await flujo.createElicitationHandler({ name: 'srv' } as MCPServerConfig)({
+        params: { message: 'What is your name?', requestedSchema: { type: 'object', properties: { name: { type: 'string' } } } },
+      });
+      return { success: true, data };
+    }));
+    const open = await matters(2);
+    await answer(open.find(({ kind }) => kind === 'question')!.id, pick('Red'));
+    await answer(open.find(({ kind }) => kind === 'form')!.id, { action: 'submit', content: { name: 'Ada' } });
+    await finished(id);
+    expect(JSON.stringify(requests.at(-1)!.messages)).toMatch(/This is about your call Askmain_0_0.*Ada/);
+    expect(toolCalls('send_it')).toHaveLength(1);
+  });
+});
+
+/** The messages of a step and the line that says how far it is reach the log in one write. */
+it('goes on from every write after which FLUJO can be killed', async () => {
+  const callsBeforeTheAi = ['', ''];
+  script = { 'Ask main.': [...callsBeforeTheAi, [question('Which colour?')], 'All done.'] };
+  const flow = chatFlow('fixed-first', 'Ask main. Found ${var:found}.', {
+    nodes: [node('fixed', 'static', { entries: [
+      { kind: 'message', role: 'assistant', content: 'First note.' },
+      { kind: 'toolCall', executionMode: 'mock', toolName: 'look', argumentsJson: '{}', result: 'a letter', captureVariable: 'found' },
+      { kind: 'toolCall', executionMode: 'real', serverName: 'srv', toolName: 'send_it', argumentsJson: '{}', result: '' },
+      { kind: 'message', role: 'assistant', content: 'Second note.' },
+    ] })],
+    edges: [edge('fixed', 'work'), edge('fixed', 'tools', 'mcp')],
+  });
+  flow.edges[0].target = 'fixed';
+  const chat = (line: number) => `line-${String(line).padStart(3, '0')}`;
+  const [origin, send] = [chat(0), slowTool()];
+  globals.__flujoRunOwner = goneProcess(1);
+  void start(origin, flow);
+  await waitUntil(() => toolCalls('send_it').length === 1, { waitingFor: 'the call to begin' });
+  const saved = await fs.readFile(flujo.conversationStateFile(origin), 'utf8');
+  send();
+  const [asked] = await matters();
+  await answer(asked.id, pick('Red'));
+  await finished(origin);
+  await allSaved();
+  const lines = (await fs.readFile(flujo.conversationLogFile(origin), 'utf8')).split(/(?<=\n)/);
+  const { offset } = JSON.parse(saved).coveredLogPosition;
+  const begun = lines.findIndex((_, index) => lines.slice(0, index).join('').length >= offset);
+  const cutOff = lines.flatMap((line, index) => index < begun - 1 || /^\{"type":"(message|usage)"/.test(line) ? [] : [index + 1]);
+  for (const line of cutOff) {
+    chats.add(chat(line));
+    await fs.cp(flujo.conversationMessageFiles(origin), flujo.conversationMessageFiles(chat(line)), { recursive: true });
+    await fs.writeFile(flujo.conversationLogFile(chat(line)), lines.slice(0, line).join('').replaceAll(origin, chat(line)));
+    await fs.writeFile(flujo.conversationStateFile(chat(line)), saved.replaceAll(origin, chat(line)));
+  }
+  startFlujo();
+  requests = [];
+  globals.__flujoRunOwner = goneProcess(2);
+  await flujo.goOnAfterRestart({ full: true });
+  const answered = new Set<string>();
+  const isDone = async (line: number) => (await savedChat(chat(line)))?.status === 'completed';
+  await waitUntil(async () => {
+    for (const { id, kind } of await openMatters()) {
+      if (answered.has(id)) continue;
+      answered.add(id);
+      await answer(id, kind === 'decision' ? { action: 'happened' } : pick('Red'));
+    }
+    return (await Promise.all(cutOff.map(isDone))).every(Boolean);
+  }, { waitingFor: 'every chat to end' });
+
+  for (const line of cutOff) {
+    const { messages } = (await savedChat(chat(line)))!;
+    const said = messages.flatMap(({ role, content }) => role === 'assistant' && content ? [content] : []);
+    expect([line, ...said]).toEqual([line, 'First note.', 'Second note.', 'All done.']);
+    const calls = messages.flatMap((message) => message.role === 'assistant' ? message.tool_calls?.map(({ id }) => id) ?? [] : []);
+    expect([line, ...messages.flatMap((message) => message.role === 'tool' ? [message.tool_call_id] : [])]).toEqual([line, ...calls]);
+  }
+  expect(toolCalls('send_it')).toHaveLength(1);
+  expect(requests.filter(({ messages }) => !JSON.stringify(messages).includes('Found a letter.'))).toEqual([]);
 });
 
 describe('memory', () => {

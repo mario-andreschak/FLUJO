@@ -37,6 +37,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
 import { recordWaitingHumanTask } from '@/backend/services/humanTasks/humanTaskIndex';
 import { EmitFn } from '@/shared/types/execution/events';
+import { variablesSince } from './recoveryRecord';
 import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, HUMAN_APPROVAL_ACTION, ERROR_ACTION, STAY_ON_NODE_ACTION, type RunRecord } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat';
@@ -56,7 +57,6 @@ import { endBeforeFirstStep } from '@/backend/execution/flow/runsThatEndAtOnce';
 import { nameChatByItsAi } from './chatName';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { countStepNotice, logLandingMessages, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
-import { withToolRoundNotice } from './toolRoundNotice';
 import { createRunPassGuard, landAfterRuntimeTurnLimit, landAtRunLimit, stopAtRunLimit } from './runPassGuard';
 import { isMeetingTurnSilent } from '@/backend/execution/flow/handlers/meetingTools';
 import {
@@ -93,12 +93,9 @@ import {
 } from './runDebugPause';
 import { accumulateUsage } from './runUsage';
 import { drainSteering } from './runSteeringDrain';
-import { decideHeldCallsLive, heldForApproval, questionsLast, stepRequiresApproval, withoutWaitingCalls } from './runToolApproval';
+import { decideHeldCallsLive, heldForApproval, questionsLast, stepRequiresApproval } from './runToolApproval';
+import { runToolRound } from './runToolRound';
 import { nodeBreakpoints } from '@/utils/shared/debugBreakpoints';
-import {
-  applyToolRepeatGuard,
-  TOOL_REPEAT_TEMPERATURE,
-} from '@/backend/execution/flow/toolRepeatGuard';
 
 const log = createLogger('backend/execution/flow/runFlow');
 
@@ -381,19 +378,6 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     }
   };
 
-  const applyRepeatGuard = (processedCalls: readonly import('./types').ToolCallInfo[] | undefined) => {
-    const guardState = sharedState.toolRepeatGuard
-      ?? { logicalRunId, entries: [] };
-    sharedState.toolRepeatGuard = guardState;
-    const decision = applyToolRepeatGuard(guardState, processedCalls);
-    if (decision.raiseTemperature) {
-      sharedState.temperatureOverrideOnce = TOOL_REPEAT_TEMPERATURE;
-      countStepNotice(sharedState, 'repeat_temperature');
-      log.info(`Repeated-tool guard raised the next model turn temperature for ${effectiveConvId}.`);
-    }
-    for (const content of decision.hints) pushStepNotice(sharedState, 'repeat_hint', content);
-  };
-
   // --- Elicitation context: bind active run to each MCP server in this flow ---
   // The elicitation handler (registered at connect time) looks up the active
   // conversationId + unattended flag here when a server calls elicitation/create.
@@ -439,7 +423,15 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
   });
   const record: RunRecord = {
     messages: emitNewMessages,
-    toolCalls: (calls, phase, options) => commitToolCheckpoint(storageKey, sharedState, calls, phase, recoveryEmit, options),
+    toolCalls: async (calls, phase, options) => {
+      try {
+        await commitToolCheckpoint(storageKey, sharedState, calls, phase, recoveryEmit, { ...options, giveMessages: emitNewMessages });
+      } catch (error) {
+        // A tool that failed stays the primary outcome; the save at the end of the run writes down that its effect is unknown.
+        if (phase !== 'unknown' || !isConversationDurabilityFailure(error)) throw error;
+        sequenceFailure ??= error;
+      }
+    },
   };
   Object.defineProperty(sharedState, 'record', { value: record, configurable: true, writable: true, enumerable: false });
   const abortGuard = createRunAbortGuard(sharedState, runtimeAbortSignal, FlowExecutor.conversationStates);
@@ -449,56 +441,27 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     args: Parameters<typeof ModelHandler.processToolCalls>[0],
     persistAfter = false,
   ): ReturnType<typeof ModelHandler.processToolCalls> => {
-    await commitToolCheckpoint(storageKey, sharedState, args.toolCalls, 'before', recoveryEmit);
-    const markUnknown = async () => {
+    const result = await runToolRound({ state: sharedState, record, signal: runtimeAbortSignal, roundsByStep: nodeTurnCounts }, {
+      ...args,
+      // The tool result size limit of the step and model that read these results (#1226).
+      ...(args.modelContextWindow === undefined ? await resolveStepToolResults(sharedState) : {}),
+      beforeToolDispatch: input.executionAuthority?.assertCurrent,
+      executionAuthority: sharedState.executionAuthority, refusedHandoffs: sharedState.refusedHandoffs,
+      executionExtensionContext: sharedState.executionExtensionContext,
+      personaAttribution: sharedState.personaAttribution,
+      // #1448: deferred tool descriptions, code mode, and dynamic tool learning.
+      ...stepToolLoadingHooks(sharedState),
+      requireToolApproval: approvalForBatch(sharedState),
+      onApprovalRequired: sharedState.onApprovalRequired,
+      approvalConversationId: sharedState.approvalConversationId,
+    });
+    if (result.success) FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
+    if (result.success && persistAfter) {
       try {
-        await commitToolCheckpoint(storageKey, sharedState, args.toolCalls, 'unknown', recoveryEmit);
+        sharedState.updatedAt = Date.now();
+        await persistState(storageKey, sharedState);
       } catch (error) {
-        if (!isConversationDurabilityFailure(error)) throw error;
-        // The tool already failed. Keep that primary outcome; normal terminal
-        // persistence below saves this unknown-effect classification without
-        // recursively numbering it or masking the primary failure on a retry.
-        sequenceFailure ??= error;
-      }
-    };
-    let result: Awaited<ReturnType<typeof ModelHandler.processToolCalls>>;
-    try {
-      result = await ModelHandler.processToolCalls({
-        ...args,
-        // The tool result size limit of the step and model that read these results (#1226).
-        ...(args.modelContextWindow === undefined ? await resolveStepToolResults(sharedState) : {}),
-        signal: combineAbortSignals(args.signal, runtimeAbortSignal),
-        beforeToolDispatch: input.executionAuthority?.assertCurrent,
-        executionAuthority: sharedState.executionAuthority, refusedHandoffs: sharedState.refusedHandoffs,
-        executionExtensionContext: sharedState.executionExtensionContext,
-        personaAttribution: sharedState.personaAttribution,
-        // #1448: deferred tool descriptions, code mode, and dynamic tool learning.
-        ...stepToolLoadingHooks(sharedState),
-        requireToolApproval: approvalForBatch(sharedState),
-        onApprovalRequired: sharedState.onApprovalRequired,
-        approvalConversationId: sharedState.approvalConversationId,
-      });
-    } catch (error) {
-      await markUnknown();
-      throw error;
-    }
-    if (!result.success) await markUnknown();
-    else {
-      const messages: FlujoChatMessage[] = withoutWaitingCalls(result.value.toolCallMessages, sharedState, runtimeAbortSignal).map(msg => ({
-        ...msg, id: crypto.randomUUID(), timestamp: Date.now(), processNodeId: sharedState.currentNodeId,
-      }));
-      sharedState.messages.push(...withToolRoundNotice(messages, sharedState, nodeTurnCounts));
-      applyRepeatGuard(result.value.processedToolCalls);
-      FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
-      emitNewMessages();
-      await commitToolCheckpoint(storageKey, sharedState, args.toolCalls, 'completed', recoveryEmit);
-      if (persistAfter) {
-        try {
-          sharedState.updatedAt = Date.now();
-          await persistState(storageKey, sharedState);
-        } catch (error) {
-          log.error(`Failed to save state after debug tool execution for conv ${effectiveConvId}:`, error);
-        }
+        log.error(`Failed to save state after debug tool execution for conv ${effectiveConvId}:`, error);
       }
     }
     return result;
@@ -844,6 +807,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
           safe: true,
           durability: 'untilNextSave',
         }, recoveryEmit);
+        const variablesBeforeStep = { ...sharedState.variables };
         const assistantMessageIdBeforeStep = [...sharedState.messages].reverse().find(
           message => message.role === 'assistant',
         )?.id;
@@ -862,7 +826,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
             phase: 'node:after',
             nodeId: checkpointNodeId,
             safe: true,
-            answered: currentAction === FINAL_RESPONSE_ACTION,
+            action: currentAction,
+            remembers: variablesSince(variablesBeforeStep, sharedState),
             durability: 'untilNextSave',
           }, recoveryEmit);
         }

@@ -19,7 +19,7 @@ import { persistConversationState } from './persistConversationState';
 import { commitRecoveryTransition } from './recoveryCheckpoint';
 import { isOwnerAlive, markOwnRun, recoveryOwnerId } from './runOwner';
 import { shownMessages } from './shownMessages';
-import { FINAL_RESPONSE_ACTION, type SharedState, type SubflowInvocationLane } from './types';
+import { FINAL_RESPONSE_ACTION, TOOL_CALL_ACTION, type SharedState, type SubflowInvocationLane } from './types';
 
 const log = createLogger('backend/execution/flow/interruptedRun');
 
@@ -129,8 +129,10 @@ function keepForGoingOn(state: SharedState): void {
   const recovery = state.recovery!;
   const last = state.messages.at(-1);
   state.pendingInputs ??= [];
-  if (recovery.currentCheckpoint?.answered && last?.role === 'assistant' && !last.tool_calls?.length) {
-    state.debugPendingAction = { action: FINAL_RESPONSE_ACTION, nodeId: state.currentNodeId, phase: 'after-model' };
+  const action = recovery.currentCheckpoint?.phase === 'node:after' ? recovery.currentCheckpoint.action : undefined;
+  const isAnswer = last?.role === 'assistant' && !last.tool_calls?.length;
+  if (action && action !== TOOL_CALL_ACTION && (action !== FINAL_RESPONSE_ACTION || isAnswer)) {
+    state.debugPendingAction = { action, nodeId: state.currentNodeId, phase: 'after-model' };
     state.wasClosed = undefined;
   } else {
     recovery.currentCheckpoint = recovery.lastSafeCheckpoint;
@@ -138,13 +140,15 @@ function keepForGoingOn(state: SharedState): void {
   const waits = new Set([...state.pendingInputs.map(({ toolCallId }) => toolCallId), ...Object.keys(state.helperCalls ?? {})]);
   const began = new Map(recovery.startedTools?.map((tool) => [tool.toolCallId, tool.startedAt ?? recovery.updatedAt]));
   const open = openCalls(state).filter(({ id }) => !waits.has(id));
-  for (const call of open) {
+  const goOn = new Set(recovery.startedTools?.flatMap(({ toolCallId, goesOn }) => goesOn && !waits.has(toolCallId) ? [toolCallId] : []));
+  for (const call of [...open, ...toolCalls(state).filter(({ id }) => goOn.has(id))]) {
     const startedAt = began.get(call.id);
     if (startedAt !== undefined) askWhetherItHappened(state, call, startedAt);
   }
   const { staticHold: hold } = state;
-  if (hold && !waits.has(hold.toolCallId) && !began.has(hold.toolCallId)) {
-    hold.decision ??= open.some(({ id }) => id === hold.toolCallId) ? 'approved' : 'ended';
+  if (hold && !waits.has(hold.toolCallId)) {
+    if (!open.some(({ id }) => id === hold.toolCallId)) hold.decision ??= 'ended';
+    else if (!began.has(hold.toolCallId)) hold.decision ??= 'approved';
   }
   recovery.startedTools = undefined;
 }
@@ -167,10 +171,13 @@ async function bringHelpersAlong(state: SharedState): Promise<void> {
   }
 }
 
+function toolCalls(state: SharedState): OpenAI.ChatCompletionMessageFunctionToolCall[] {
+  return state.messages.flatMap((message) => message.role === 'assistant' ? requireFunctionToolCalls(message.tool_calls) : []);
+}
+
 function openCalls(state: SharedState): OpenAI.ChatCompletionMessageFunctionToolCall[] {
   const answered = new Set(state.messages.flatMap((message) => message.role === 'tool' ? [message.tool_call_id] : []));
-  return state.messages.flatMap((message) => message.role === 'assistant' ? requireFunctionToolCalls(message.tool_calls) : [])
-    .filter((call) => !answered.has(call.id));
+  return toolCalls(state).filter((call) => !answered.has(call.id));
 }
 
 /** The run does not go on by itself. The person sees where it stopped and decides. */

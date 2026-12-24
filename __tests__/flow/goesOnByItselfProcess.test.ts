@@ -62,6 +62,7 @@ async function answerAsAi(response: ServerResponse, body: Asked): Promise<void> 
   const message = { role: 'assistant', content: calls ? null : next, ...(calls ? { tool_calls: calls } : {}) };
   const answer = { id: 'answer', created: 1, model: 'played' };
   const reason = calls ? 'tool_calls' : 'stop';
+  // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the played AI takes its time, so that a kill can meet a call to it
   await new Promise((resolve) => setTimeout(resolve, Math.random() * 40));
   if (!body.stream) {
     response.writeHead(200, { 'Content-Type': 'application/json' });
@@ -72,6 +73,7 @@ async function answerAsAi(response: ServerResponse, body: Asked): Promise<void> 
     `data: ${JSON.stringify({ ...answer, object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
   response.writeHead(200, { 'Content-Type': 'text/event-stream' });
   response.write(part(message, null));
+  // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the same between two parts of its answer
   await new Promise((resolve) => setTimeout(resolve, Math.random() * 20));
   response.end(`${part({}, reason)}data: [DONE]\n\n`);
 }
@@ -194,12 +196,13 @@ class Round {
     const flujos = Array.from({ length: atOnce }, (_, index) => startFlujo(index === 0 ? this.chats : []));
     await waitUntil(() => flujos.every(({ started, failed, child }) => started || failed || child.exitCode !== null), { waitingFor: 'FLUJO to start', timeoutMs: 60_000 });
     const [end, stuckAt] = [Date.now() + lifeMs, Date.now() + 60_000];
-    while (Date.now() < end && !flujos.some((flujo) => this.isDone(flujo))) {
+    await waitUntil(async () => {
+      if (Date.now() >= end || flujos.some((flujo) => this.isDone(flujo))) return true;
       if (Date.now() > stuckAt) this.fail('Nothing goes on any more', flujos[0]);
       if (atOnce === 1) this.look(flujos[0]);
       await this.answer(flujos[0]);
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+      return false;
+    }, { waitingFor: 'the end of this FLUJO' });
     const last = flujos.find((flujo) => this.isDone(flujo));
     await Promise.all(flujos.map(({ child }) => kill(child)));
     this.story.push(`killed after ${(await sentKeys()).at(-1)}`);

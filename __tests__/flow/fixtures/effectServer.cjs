@@ -10,6 +10,7 @@ const tools = [
   { name: 'read_it', description: 'Reads.', inputSchema: schema, annotations: { readOnlyHint: true } },
   { name: 'send_it', description: 'Sends.', inputSchema: schema, annotations: { readOnlyHint: false } },
 ];
+// eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- a tool takes its time, so that a kill can meet it before and after its effect
 const pause = () => new Promise((resolve) => setTimeout(resolve, Math.random() * slow));
 const say = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
 

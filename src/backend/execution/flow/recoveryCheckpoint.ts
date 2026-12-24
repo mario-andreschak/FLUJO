@@ -11,9 +11,10 @@ import type {
   RecoveryFailureDetails,
   RecoveryRecord,
   RecoveryToolEffect,
+  StepMemory,
 } from '@/shared/types/execution/events';
 import { PASSING_PROBLEMS } from '@/backend/services/fleet/errors';
-import type { SharedState, ToolAnnotations } from './types';
+import type { RunRecord, SharedState, ToolAnnotations } from './types';
 import { appendRawForState, flushConversationLog, messagesNotLogged } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { mayDeferConversationSave } from './lowLatencySaves';
@@ -221,7 +222,8 @@ export async function commitRecoveryCheckpoint(
     safe: boolean;
     effectStatus?: RecoveryCheckpointRef['effectStatus'];
     tools?: RecoveryToolEffect[];
-    answered?: boolean;
+    action?: string;
+    remembers?: StepMemory;
     durability?: RecoveryDurability;
   },
   emit?: EmitFn,
@@ -241,7 +243,8 @@ export async function commitRecoveryCheckpoint(
     parentRunId: state.parentRunId,
     lane: recovery.lane,
     tools: input.tools,
-    ...(input.answered ? { answered: true } : {}),
+    ...(input.action ? { action: input.action } : {}),
+    ...(input.remembers ? { remembers: input.remembers } : {}),
     createdAt: now,
   };
   Object.assign(recovery, withCheckpoint(recovery, checkpoint));
@@ -284,9 +287,12 @@ export async function commitToolCheckpoint(
   toolCalls: OpenAI.ChatCompletionMessageFunctionToolCall[],
   phase: 'before' | 'completed' | 'unknown',
   emit?: EmitFn,
-  { effects: tools = describeToolEffects(state, toolCalls), durability }: { effects?: RecoveryToolEffect[]; durability?: 'logged' } = {},
+  { effects: tools = describeToolEffects(state, toolCalls), durability, remembers, giveMessages }:
+    NonNullable<Parameters<RunRecord['toolCalls']>[2]> & { giveMessages?: () => void } = {},
 ): Promise<void> {
   if (phase === 'before' && (!state.ephemeral || tools.some((tool) => !tool.idempotent))) await keepHelperChat(state);
+  // In one go with the checkpoint, so that after a crash the log has both or none.
+  giveMessages?.();
   // Read-only tools can be retried safely and do not need an effect checkpoint.
   if (!tools.some((tool) => !tool.readOnly)) return;
   // A cancelled request can return a tool result after the remote write has
@@ -300,6 +306,7 @@ export async function commitToolCheckpoint(
     effectStatus: effectivePhase === 'before' ? 'pending' : effectivePhase === 'completed' ? 'completed' : 'unknown',
     tools,
     durability,
+    remembers,
   }, emit);
 }
 

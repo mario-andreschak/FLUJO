@@ -82,6 +82,7 @@ async function firstStart() {
     }
     await Promise.all(Object.keys(seen).map((id) => flushConversationLog(id)));
     process.send({ seen });
+    // eslint-disable-next-line flujo/no-fixed-sleep-in-tests -- the pause between two looks of a process that runs until it is killed
     await new Promise((resolve) => setTimeout(resolve, 30));
   }
 })().catch((error) => process.send({ failed: String(error?.stack ?? error) }));

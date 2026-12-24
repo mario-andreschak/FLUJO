@@ -14,6 +14,7 @@ import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp';
 import type { MCPServiceResponse } from '@/shared/types/mcp';
 import { cutOffResult } from '../pendingInputs';
 import { toolEffect } from '../recoveryCheckpoint';
+import { variablesSince } from '../recoveryRecord';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { applyPresetArguments, resolvePromptDynamicReferences } from '@/backend/utils/resolveDynamicReferences';
 import { mergeToolParameterPresets } from '@/utils/shared/toolParameterPresets';
@@ -240,6 +241,7 @@ export class StaticNode extends BaseNode<
         sharedState.messages = [];
       }
 
+      const variablesBefore = { ...sharedState.variables };
       const messages: FlujoChatMessage[] = [];
       const giveMessages = () => sharedState.messages.push(...messages.splice(0));
       const addToolCall = (toolCall: FlujoFunctionToolCall, mcpCall?: { serverName: string; toolName: string }) => messages.push({
@@ -514,8 +516,9 @@ export class StaticNode extends BaseNode<
                 sharedState.staticHold = {
                   nodeId, entryIndex, toolCallId, argumentsJson, began: true, ...(phase === 'completed' ? { decision: 'ended' } : {}),
                 };
-                sharedState.record?.messages();
-                await sharedState.record?.toolCalls([toolCall], phase, { effects: [effect] });
+                await sharedState.record?.toolCalls([toolCall], phase, {
+                  effects: [effect], remembers: { ...variablesSince(variablesBefore, sharedState), staticHold: sharedState.staticHold },
+                });
               };
               await writeDown('before');
               hasEnded = () => writeDown('completed');

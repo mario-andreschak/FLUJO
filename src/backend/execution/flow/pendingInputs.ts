@@ -9,7 +9,9 @@ import type { StorageKey } from '@/shared/types/storage';
 import type { NodeRef } from '@/shared/types/execution/events';
 import type { QuestionSpec } from '@/backend/services/questionRegistry';
 import { createLogger } from '@/utils/logger';
+import { addToolResult } from './conversationMessages';
 import { getConversationStates } from './conversationStateRegistry';
+import { pushStepNotice } from './flujoControlMessage';
 import { persistConversationState } from './persistConversationState';
 import type { SharedState } from './types';
 
@@ -262,19 +264,29 @@ export async function savePendingInputAnswer(
   return settled;
 }
 
-/** What an open tool call of a parked chat gets once the last thing it asked is answered. */
+export function hasResult(state: SharedState, toolCallId: string): boolean {
+  return state.messages.some((message) => message.role === 'tool' && message.tool_call_id === toolCallId);
+}
+
+/**
+ * What an open tool call of a parked chat gets once the last thing it asked is answered. A call that had answered
+ * "still running" has its result already, so the AI hears of this one in a message.
+ */
 export function answerOpenCall(state: SharedState, toolCallId: string | undefined): FlujoChatMessage[] {
   if (!toolCallId || state.pendingInputs?.some((open) => open.toolCallId === toolCallId)) return [];
-  const isOpen = state.messages.some((message) => message.role === 'assistant' && message.tool_calls?.some((call) => call.id === toolCallId))
-    && !state.messages.some((message) => message.role === 'tool' && message.tool_call_id === toolCallId);
-  if (!isOpen) return [];
+  const call = state.messages.flatMap((message) => message.role === 'assistant' ? message.tool_calls ?? [] : []).find(({ id }) => id === toolCallId);
+  if (call?.type !== 'function') return [];
   const answers = (state.pendingInputAnswers ?? []).filter((answer) => answer.toolCallId === toolCallId);
+  const content = answers.map(({ toolResult }) => toolResult).join('\n');
+  if (hasResult(state, toolCallId)) {
+    return [pushStepNotice(state, 'late_result', `This is about your call ${toolCallId} (${call.function.name}), which was still running: ${content}`)];
+  }
   const result: FlujoChatMessage = {
-    id: randomUUID(), role: 'tool', tool_call_id: toolCallId, content: answers.map(({ toolResult }) => toolResult).join('\n'),
+    id: randomUUID(), role: 'tool', tool_call_id: toolCallId, content,
     ...(answers.some(({ toolFailed }) => toolFailed) ? { toolFailed: true } : {}), timestamp: Date.now(),
     ...(state.currentNodeId ? { processNodeId: state.currentNodeId } : {}),
   };
-  state.messages.push(result);
+  addToolResult(state.messages, result);
   return [result];
 }
 

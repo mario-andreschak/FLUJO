@@ -3,6 +3,7 @@ import type { AgentCapability } from '@/shared/agentPermissions';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { ModelDispatchOutcome, ModelTurnIndexEntry } from '@/shared/types/modelTurn';
+import type { RecordedVariableSource } from '@/utils/shared/edgeConditions';
 
 /** Additive, durable recovery semantics. Existing SharedState.status values stay
  * unchanged so older snapshots and clients remain readable. */
@@ -68,6 +69,8 @@ export interface RecoveryToolEffect {
   idempotent: boolean;
   destructive?: boolean;
   startedAt?: number;
+  /** The call answered "still running" and goes on beside the talk. */
+  goesOn?: true;
 }
 
 /** The FLUJO process that works on a run. */
@@ -89,9 +92,28 @@ export interface RecoveryCheckpointRef {
   parentRunId?: string;
   lane?: RecoveryLaneIdentity;
   tools?: RecoveryToolEffect[];
-  /** After a step: it gave the last answer of the run. */
-  answered?: true;
+  /** After a step: what it does next. */
+  action?: string;
+  /** Only in an event: what a step holds besides its messages, so that the log alone is enough to go on from here. */
+  remembers?: StepMemory;
   createdAt: number;
+}
+
+export interface StepMemory {
+  variables?: Record<string, string>;
+  variableSources?: Record<string, RecordedVariableSource>;
+  staticHold?: StaticHold;
+}
+
+/** The entry at which a step without an AI goes on. */
+export interface StaticHold {
+  nodeId: string;
+  entryIndex: number;
+  toolCallId: string;
+  argumentsJson: string;
+  /** `ended`: the conversation holds the result of the call, and the step goes on with it. */
+  decision?: 'approved' | 'rejected' | 'happened' | 'ended';
+  began?: boolean;
 }
 
 export interface RecoveryFailureDetails {

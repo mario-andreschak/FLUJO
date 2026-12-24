@@ -17,7 +17,7 @@ export type {
 import { NodeType, Flow } from '@/shared/types/flow/flow';
 import { NodeExecutionTrackerEntry } from '@/shared/types/flow/response';
 import { FlujoChatMessage, type McpAppModelContextMap, type OpenFlujoChatMessage } from '@/shared/types/chat';
-import { EmitFn, RecoveryLaneIdentity, RecoveryRecord, RecoveryToolEffect, UsageTotals } from '@/shared/types/execution/events';
+import { EmitFn, RecoveryLaneIdentity, RecoveryRecord, RecoveryToolEffect, StaticHold, StepMemory, UsageTotals } from '@/shared/types/execution/events';
 import { EdgeCondition } from '@/utils/shared/edgeConditions';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 export type { ToolAnnotations };
@@ -1279,15 +1279,7 @@ export interface SharedState extends DebuggerStateView {
      * conversation, so the wait survives a restart. The arguments are kept because
      * what runs after an approval must be exactly what the person saw.
      */
-    staticHold?: {
-      nodeId: string;
-      entryIndex: number;
-      toolCallId: string;
-      argumentsJson: string;
-      /** `ended`: the conversation holds the result of the call, and the step goes on with it. */
-      decision?: 'approved' | 'rejected' | 'happened' | 'ended';
-      began?: boolean;
-    };
+    staticHold?: StaticHold;
     /** A Human step that waits for a person, or whose answer the node has not applied yet. */
     humanTask?: HumanTaskState;
     /** The latest Human step answers of this conversation, newest last, for the record. */
@@ -1915,11 +1907,14 @@ export interface MCPNodePrepResult extends BasePrepResult {
 export interface RunRecord {
     /** The messages the step has added so far reach the chat and its log now, not when it ends. */
     messages(): void;
-    /** These calls begin now, or have ended with the results the chat holds. It is on disk when this returns. */
+    /**
+     * The messages so far, and that these calls begin now, have ended with the results the chat holds, or failed so that
+     * nobody knows what they did. It is on disk when this returns.
+     */
     toolCalls(
         calls: OpenAI.ChatCompletionMessageFunctionToolCall[],
-        phase: 'before' | 'completed',
-        options?: { effects?: RecoveryToolEffect[]; durability?: 'logged' },
+        phase: 'before' | 'completed' | 'unknown',
+        options?: { effects?: RecoveryToolEffect[]; durability?: 'logged'; remembers?: StepMemory },
     ): Promise<void>;
 }
 
