@@ -76,7 +76,7 @@ const checkpointText = (wire: SharedState['messages'] | undefined) =>
 
 beforeEach(() => {
   conversationStates.clear();
-  loadItemMock.mockReset().mockResolvedValue({ experimental: {} });
+  loadItemMock.mockReset().mockResolvedValue({ context: {} });
   writeRunResourceMock.mockReset().mockImplementation(async (input: { conversationId: string; name: string }) => ({
     uri: `flujo://run/${input.conversationId}/${input.name}`, size: 1, kind: 'text', mimeType: 'application/json',
   }));
@@ -153,7 +153,7 @@ describe('keep setting', () => {
   it('keeps less of the newest history word for word when a step or the global setting asks for it', async () => {
     const byDefault = await keptWordForWord('default');
     const byStep = await keptWordForWord('step', { compactionKeepTokens: 1 });
-    loadItemMock.mockResolvedValue({ experimental: { compactionKeepTokens: 1, compactionBufferTokens: 400_000 } });
+    loadItemMock.mockResolvedValue({ context: { compactionKeepTokens: 1, compactionBufferTokens: 400_000 } });
     const byGlobal = await keptWordForWord('global');
     expect(byStep).toBeGreaterThan(0);
     expect(byDefault).toBeGreaterThan(byStep);

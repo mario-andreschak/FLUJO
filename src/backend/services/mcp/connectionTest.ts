@@ -29,11 +29,11 @@ import {
 } from "./connection";
 import {
   usesNegotiatingClient,
-  createNewBetaClient,
-  createBetaTransport,
+  createNegotiatingClient,
+  createNegotiatingTransport,
   activateStdioOAuthMrtrController,
   getStdioOAuthMrtrController,
-} from "./betaClient";
+} from "./negotiatingClient";
 import { registerExternalAuthorizationClient } from "./externalAuthorization";
 import { transportForHostInspection } from './transportInspection';
 
@@ -109,7 +109,7 @@ async function testConnectionAttempt(
   let client: Client | null = null;
   let transport:
     | Awaited<ReturnType<typeof createTransport>>
-    | Awaited<ReturnType<typeof createBetaTransport>>
+    | Awaited<ReturnType<typeof createNegotiatingTransport>>
     | null = null;
 
   try {
@@ -159,20 +159,20 @@ async function testConnectionAttempt(
     stderrRedactor = diagnosticRedactor.stream();
     // Same SDK as the live connection, so Test Run probes exactly what
     // connectServer would build.
-    const useBeta = usesNegotiatingClient(connectConfig, isProtectedExecutionServer(connectConfig.name));
+    const negotiating = usesNegotiatingClient(connectConfig, isProtectedExecutionServer(connectConfig.name));
     const isolateRuntimeHome = await resolveRuntimeHomeIsolation(connectConfig);
     const transportOptions = { isolateRuntimeHome };
-    client = useBeta
-      ? createNewBetaClient(connectConfig)
+    client = negotiating
+      ? createNegotiatingClient(connectConfig)
       : createNewClient(connectConfig);
-    transport = useBeta
-      ? await createBetaTransport(connectConfig, transportOptions)
+    transport = negotiating
+      ? await createNegotiatingTransport(connectConfig, transportOptions)
       : await createTransport(connectConfig, transportOptions);
     if (connectConfig.transport === "stdio") {
       registerExternalAuthorizationClient(
         client,
         connectConfig.name,
-        useBeta ? getStdioOAuthMrtrController(transport) : undefined,
+        getStdioOAuthMrtrController(transport),
       );
     }
 
@@ -182,7 +182,7 @@ async function testConnectionAttempt(
     // start fills the console instead of looking frozen. (The child's stdout is the
     // MCP JSON-RPC channel owned by the SDK transport, so only stderr + lifecycle
     // markers are reliably streamable for stdio.) Duck-typed on the stderr stream so
-    // the v2-beta stdio transport is covered too.
+    // the v2 stdio transport is covered too.
     const probeStderr = (
       transportForHostInspection(transport) as {
         stderr?: NodeJS.ReadableStream | null;
@@ -235,9 +235,7 @@ async function testConnectionAttempt(
     } finally {
       if (timeoutHandle) clearTimeout(timeoutHandle);
     }
-    if (connectConfig.transport === "stdio" && useBeta) {
-      activateStdioOAuthMrtrController(transport);
-    }
+    activateStdioOAuthMrtrController(transport);
 
     // Handshake succeeded — try to list tools to confirm full protocol compatibility.
     emit({

@@ -407,7 +407,7 @@ const Chat: React.FC = () => {
   const theme = useTheme();
   const { t, tp } = useI18n();
   const { settings } = useStorage();
-  const autoOpenMcpApps = settings?.experimental?.requireMcpAppLaunchClick !== true;
+  const autoOpenMcpApps = settings?.mcp?.requireAppLaunchClick !== true;
   const isCompactLayout = useMediaQuery(theme.breakpoints.down('lg'), { noSsr: true });
   const isPhoneLayout = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   // --- State Management ---

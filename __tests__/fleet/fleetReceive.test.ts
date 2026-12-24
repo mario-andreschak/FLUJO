@@ -95,10 +95,11 @@ describe('receiveItems', () => {
         transfer('model', 'haiku', { id: 'haiku', name: 'claude-haiku', displayName: 'Haiku', ApiKey: 'sk-plain' }, { carriesSecrets: true }),
         transfer('login', 'codex', { login: 'codex', auth: 'e30=' }, { carriesSecrets: true }),
         transfer('setting', 'theme', 'dark'),
+        transfer('setting', 'experimental_settings', true),
       ],
     });
     expect(result.results.map(item => [item.item.id, item.ok, item.problem?.code])).toEqual([
-      ['haiku', false, 'SCOPE_DENIED'], ['codex', false, 'SCOPE_DENIED'], ['theme', true, undefined],
+      ['haiku', false, 'SCOPE_DENIED'], ['codex', false, 'SCOPE_DENIED'], ['theme', true, undefined], ['experimental_settings', true, undefined],
     ]);
     expect(modelService.addModel).not.toHaveBeenCalled();
     expect(receiveCopiedLogin).not.toHaveBeenCalled();

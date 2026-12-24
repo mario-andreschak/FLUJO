@@ -83,8 +83,8 @@ function takeTailBytes(s: string, maxBytes: number): string {
 }
 
 /**
- * Build a head+tail preview: half the line budget from each end, then clamp
- * each half to half the byte budget (opencode's algorithm). For a single huge
+ * Build a head+tail preview: half the line limit from each end (every line
+ * without one), then clamp each half to half the byte budget (opencode's algorithm). For a single huge
  * line (over-bytes but under-lines) the head/tail candidates are the whole
  * line, and the byte clamp still yields both ends.
  */
@@ -97,8 +97,7 @@ function buildPreview(
   const { maxLines, maxBytes } = bound;
   const lines = content.split('\n');
   const totalLines = lines.length;
-  const lineBudget = maxLines > 0 ? maxLines : lines.length;
-  const halfLines = Math.max(1, Math.floor(lineBudget / 2));
+  const halfLines = maxLines > 0 ? Math.max(1, Math.floor(maxLines / 2)) : totalLines;
   const headLineStr = lines.slice(0, halfLines).join('\n');
   const tailLineStr = lines.slice(-halfLines).join('\n');
 

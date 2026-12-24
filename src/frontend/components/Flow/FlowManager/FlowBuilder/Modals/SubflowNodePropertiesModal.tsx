@@ -33,6 +33,7 @@ import { CardPickerItem } from '@/frontend/components/shared/CardPickerGrid';
 import FlowCard, { FlowCardSkeleton } from '@/frontend/components/Flow/FlowDashboard/FlowCard';
 import { useCardPicker } from '@/frontend/hooks/useCardPicker';
 import { CardGroup } from '@/utils/shared/cardGrouping';
+import type { SubflowSessionScope } from '@/shared/utils/subflowSessions';
 import CaptureFields from './shared/CaptureFields';
 import { parseKvRef, buildKvRef, KvRefScope } from '@/utils/shared/resolveKvRefs';
 import { createLogger } from '@/utils/logger';
@@ -63,7 +64,7 @@ interface SubflowNodeProperties extends Record<string, unknown> {
   spawnBriefs?: unknown[];
   promptTemplate?: string;
   inputMode?: 'full-history' | 'latest-message' | 'isolated';
-  sessionScope?: 'per-visit' | 'per-run' | 'per-key';
+  sessionScope?: SubflowSessionScope;
   sessionInputMode?: 'resume' | 'summary';
   sessionTurnCap?: number | string;
 }
@@ -233,8 +234,8 @@ export const SubflowNodePropertiesModal = ({
   const promptTemplate = nodeData.properties?.promptTemplate || '';
   const inputMode: 'full-history' | 'latest-message' | 'isolated' =
     nodeData.properties?.inputMode || (promptTemplate.trim() ? 'isolated' : 'full-history');
-  const sessionScope: 'per-visit' | 'per-run' | 'per-key' =
-    nodeData.properties?.sessionScope || 'per-visit';
+  const sessionScope = nodeData.properties?.sessionScope;
+  const keepsConversation = sessionScope === 'per-run' || sessionScope === 'per-key';
   const sessionInputMode: 'resume' | 'summary' =
     nodeData.properties?.sessionInputMode || 'resume';
   const sessionTurnCapValue = nodeData.properties?.sessionTurnCap ?? '';
@@ -489,7 +490,7 @@ export const SubflowNodePropertiesModal = ({
           <OptionCard
             selected={sessionScope === 'per-visit'}
             onClick={() => {
-              removeProperty('sessionScope');
+              handlePropertyChange('sessionScope', 'per-visit');
               removeProperty('sessionKey');
               removeProperty('sessionInputMode');
               removeProperty('sessionTurnCap');
@@ -529,7 +530,7 @@ export const SubflowNodePropertiesModal = ({
             helperText={t('flows.subflow.sessionKeyHelp')}
           />
         )}
-        {sessionScope !== 'per-visit' && (
+        {keepsConversation && (
           <>
             <Typography variant="subtitle2" sx={{ mt: 2, mb: 1 }}>
               {t('flows.subflow.sessionInputMode')}
@@ -568,7 +569,7 @@ export const SubflowNodePropertiesModal = ({
             />
           </>
         )}
-        {sessionScope !== 'per-visit' && nodeData.properties?.saveConversation === false && (
+        {keepsConversation && nodeData.properties?.saveConversation === false && (
           <Alert severity="warning" sx={{ mt: 1 }}>
             {t('flows.subflow.sessionRequiresSaved')}
           </Alert>
