@@ -75,9 +75,9 @@ export function parsePersonaRecoveryJson(bytes: Buffer, label: string): ObjectVa
 }
 
 function lines(bytes: Buffer, label: string): ObjectValue[] {
-  const text = decoder.decode(bytes);
-  if (text && !text.endsWith('\n')) throw new PersonaRecoveryError(`Incomplete recovery event log: ${label}`);
-  return text.split('\n').filter(Boolean).map((line) => parsePersonaRecoveryJson(Buffer.from(line), label));
+  // A crash can cut the last line short; every line before it still counts.
+  const whole = bytes.subarray(0, bytes.lastIndexOf(10) + 1);
+  return decoder.decode(whole).split('\n').filter(Boolean).map((line) => parsePersonaRecoveryJson(Buffer.from(line), label));
 }
 
 function id(value: unknown): string { return EnduringAgentIdSchema.parse(value); }
@@ -153,10 +153,6 @@ export function inspectPersonaRecoveryFiles(files: readonly PersonaRecoveryZipFi
       throw new PersonaRecoveryError('A recovery deletion origin forbids restoring this live Persona.');
     }
   }
-  const tombstones = new Set(graph.records.filter((record) => record.collection === c.deletionTombstones).map((record) => record.parsed.personaIdHash));
-  const deletedOwner = (owner: string) => tombstones.has(recoveryPersonaHash(sourceWorkspace, owner))
-    || origins.tombstones.some((record) => record.personaIdHash === recoveryPersonaHash(record.workspaceId, owner));
-  const ownerExists = (owner: string) => personas.has(owner) || deletedOwner(owner);
   const requirePath = (name: string) => {
     const bytes = byPath.get(name);
     if (!bytes) throw new PersonaRecoveryError(`Recovery archive is missing ${name}.`);
@@ -172,7 +168,6 @@ export function inspectPersonaRecoveryFiles(files: readonly PersonaRecoveryZipFi
     const flow = FlowSnapshotSchema.parse(input);
     const nodeIds = new Set(flow.nodes.map((node) => node.id));
     if (nodeIds.size !== flow.nodes.length) throw new PersonaRecoveryError('Recovery Flow has duplicate node identities.');
-    if (flow.personaOwnership && !ownerExists(id(flow.personaOwnership.personaId))) throw new PersonaRecoveryError('Recovery Flow belongs to an unknown Persona.');
     if (flow.executionDependencies) {
       verifyBehaviorDependencies(flow);
       for (const dependency of flow.executionDependencies.flows) checkFlow(dependency.flowSnapshot, false);
@@ -211,15 +206,6 @@ export function inspectPersonaRecoveryFiles(files: readonly PersonaRecoveryZipFi
     const attribution = value.personaAttribution ? PersonaAttributionSchema.parse(value.personaAttribution) : undefined;
     const owner = attribution?.personaId ?? value.personaTargetId;
     const attributedActivity = attribution?.activityId ? activities.get(`${owner}\0${attribution.activityId}`) : undefined;
-    // A crash can leave the conversation projection at "running" after its
-    // Activity and dispatch have durably failed. Preserve that evidence without
-    // pretending it is live; the graph rejects active leases/running dispatches
-    // and restore makes every old conversation read-only.
-    if (value.status === 'running' && value.personaArchived !== true
-      && (!attributedActivity || !['completed', 'error', 'cancelled'].includes(String(attributedActivity.status)))) {
-      throw new PersonaRecoveryError('Persona conversation must finish or pause before recovery capture.');
-    }
-    if (owner !== undefined && !ownerExists(id(owner))) throw new PersonaRecoveryError('Recovery conversation belongs to an unknown Persona.');
     if (owner !== undefined || value.personaArchived === true) attributedConversations.add(conversationId);
     if (value.parentConversationId) requirePath(`conversations/${id(value.parentConversationId)}.json`);
     if (value.rootConversationId) requirePath(`conversations/${id(value.rootConversationId)}.json`);
@@ -237,7 +223,7 @@ export function inspectPersonaRecoveryFiles(files: readonly PersonaRecoveryZipFi
     } else if (!flows.has(value.flowId as string)) throw new PersonaRecoveryError('Recovery conversation is missing its Flow definition.');
     if (attribution?.activityId) {
       const activity = attributedActivity;
-      if (!activity && !deletedOwner(owner as string)) throw new PersonaRecoveryError('Recovery conversation is missing its attributed Activity.');
+      if (!activity && personas.has(owner as string)) throw new PersonaRecoveryError('Recovery conversation is missing its attributed Activity.');
       if (activity && !value.parentConversationId && activity.conversationId !== conversationId) throw new PersonaRecoveryError('Recovery conversation does not match its Activity.');
     }
     if (value.personaInstructionContext) {
@@ -347,8 +333,6 @@ export function inspectPersonaRecoveryFiles(files: readonly PersonaRecoveryZipFi
       }
     } else if (kind === 'home') {
       if (!personas.has(id(first)) || !second) throw new PersonaRecoveryError('Recovery home belongs to an unknown Persona.');
-      if (bytes.subarray(0, 16).toString('binary') === 'SQLite format 3\0'
-        || /(?:-wal|-shm|-journal)$/i.test(name)) throw new PersonaRecoveryError('Close and export Persona home databases before recovery capture.');
     } else if (kind === 'evidence' && first === 'runtime-events') {
       if (!personas.has(id(second)) || !third || rest.length) throw new PersonaRecoveryError('Invalid recovery runtime-event path.');
       if (third === 'manifest.json') {

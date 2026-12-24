@@ -5,3 +5,6 @@ export class PersonaRecoveryError extends Error {
     this.name = 'PersonaRecoveryError';
   }
 }
+
+/** Something in the workspace moved while it was read. The next try can succeed. */
+export class PersonaRecoverySourceChangedError extends PersonaRecoveryError {}
