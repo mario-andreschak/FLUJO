@@ -8,8 +8,6 @@ import { deletePersona, previewPersonaDeletion } from '@/backend/services/enduri
 import { listPersonaFlowDispatches } from '@/backend/services/enduringAgents/personaDispatcher';
 import { readPersonaHistoryDetails } from '@/backend/services/enduringAgents/personaHistoryDetails';
 import { personaHistoryKey } from '@/backend/services/enduringAgents/personaPresentation';
-import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
-import { planPersonaRecoveryRestore } from '@/backend/services/enduringAgents/personaRecoveryPlan';
 import { runPersonaRuntimeRetentionSweep } from '@/backend/services/enduringAgents/personaRuntimeRetentionRollout';
 import {
   putAwayWholeRecords, readWholeRecord, WHOLE_RECORDS_FOLDER,
@@ -19,6 +17,7 @@ import type { PersonaActivity, PersonaMailboxItem } from '@/shared/types/endurin
 import { saveCollectionItem } from '@/utils/storage/backend';
 import { getCurrentWorkspace, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { createPersonaFromRole } from './fixtures/personaFactory';
+import { capturePersonaRecovery, planPersonaRecoveryRestore } from './fixtures/recoveryArchive';
 import { storeRetentionState } from './fixtures/retentionState';
 
 jest.setTimeout(120_000);
@@ -121,7 +120,7 @@ describe('old work of an agent with memory', () => {
     await runPersonaRuntimeRetentionSweep({ now: Date.now() + 31 * DAY });
 
     const { bytes } = await capturePersonaRecovery();
-    const restored = planPersonaRecoveryRestore(bytes, 'whole-records-copy').files
+    const restored = (await planPersonaRecoveryRestore(bytes, 'whole-records-copy')).files
       .filter((file) => file.path.startsWith(`db/${WHOLE_RECORDS_FOLDER}/${persona.id}/`));
     expect(restored.map((file) => file.path.split('/')[3]).sort()).toEqual(['activities', 'mailbox-items']);
     expect(restored.every((file) => file.personaId === persona.id)).toBe(true);
