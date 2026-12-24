@@ -655,6 +655,7 @@ export interface GoalUpdateEvent extends ExecutionEventBase {
 export interface TeamUpdateEvent extends ExecutionEventBase {
   type: 'team:update';
   teamId: string;
+}
 export interface ErrorEvent extends ExecutionEventBase {
   type: 'error';
   node?: NodeRef;
