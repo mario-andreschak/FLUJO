@@ -8,28 +8,37 @@ import type { Worker as NodeWorker, WorkerOptions } from 'node:worker_threads';
 import { conversationSearchFiles, conversationStateFile, loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { appendRawForState, replaceConversationTranscript } from '@/backend/execution/flow/conversationLog';
 import { chatSearchOfUrl, searchChats, searchInChat } from '@/backend/execution/flow/conversationSearch';
-import { askForChats, closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
+import { askForChats, closeConversationSearch, pauseConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { CONVERSATION_SEARCH_WORKER_SOURCE } from '@/backend/execution/flow/conversationSearchWorkerSource';
 import { restoreConversations } from '@/backend/execution/flow/conversationTrash';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
 import { shownMessages } from '@/backend/execution/flow/shownMessages';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { flowService } from '@/backend/services/flow';
+import { diskSpaceToKeepFree } from '@/backend/services/storageCare/diskSpace';
 import type { ChatFindAnswer, ChatSearchAnswer } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
 import { plainText } from '@/shared/utils/searchWords';
+import { belongsToTalk, isFromPerson } from '@/shared/utils/talkTurns';
 import { createWorkspace, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { addAndSave, keepLogsNextToChats, messageFiles, newChat, restartFlujo, saveChat } from '../helpers/chatOnDisk';
+import { waitUntil } from '../helpers/waitFor';
 
-const mockWorkers = { started: [] as NodeWorker[], words: '', node: [] as string[], change: (source: string) => source };
+const plainWorkers = () => ({
+  started: [] as NodeWorker[], words: '', node: [] as string[], limits: {} as WorkerOptions['resourceLimits'], change: (source: string) => source,
+});
+const mockWorkers = plainWorkers();
 jest.mock('node:worker_threads', () => {
   const actual = jest.requireActual<typeof import('node:worker_threads')>('node:worker_threads');
   return {
     ...actual,
     Worker: class extends actual.Worker {
       constructor(source: string, options: WorkerOptions) {
-        super(mockWorkers.change(source), { ...options, stderr: true, execArgv: [...options.execArgv ?? [], ...mockWorkers.node] });
+        super(mockWorkers.change(source), {
+          ...options, stderr: true, resourceLimits: mockWorkers.limits, execArgv: [...options.execArgv ?? [], ...mockWorkers.node],
+        });
         mockWorkers.started.push(this);
         this.stderr.on('data', words => { mockWorkers.words += words; });
       }
@@ -71,10 +80,11 @@ beforeEach(async () => {
   folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-search-'));
   process.env.FLUJO_DATA_DIR = folder;
   time = 1_700_000_000_000;
-  Object.assign(mockWorkers, { started: [], words: '', node: [], change: (source: string) => source });
+  Object.assign(mockWorkers, plainWorkers());
   await restartFlujo();
 });
 afterEach(async () => {
+  jest.restoreAllMocks();
   await closeConversationSearch();
   if (before === undefined) delete process.env.FLUJO_DATA_DIR;
   else process.env.FLUJO_DATA_DIR = before;
@@ -172,6 +182,15 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
     expect(hits).toMatchObject([{ chat: { id: 'main' }, hit: { chat: 'helper', messageId: 'helper-0' } }]);
   });
 
+  it('has a helper as a chat of its own for who wants that', async () => {
+    await addChat('main', ['Look for flights'], { source: 'chat' });
+    await addChat('helper', ['Found a flight to Reykjavik'], { source: 'subflow', parentConversationId: 'main' });
+    expect(await found('reykjavik', { helpers: 'own' })).toEqual(['helper']);
+    expect(await found('flight', { helpers: 'own' })).toEqual(['helper', 'main']);
+    expect(await found('flight', { helpers: 'own', source: 'subflow' })).toEqual(['helper']);
+    expect(() => chatSearchOfUrl(new URLSearchParams({ q: 'flight', helpers: 'all' }))).toThrow('"helpers"');
+  });
+
   it('keeps the filters of the list', async () => {
     await addChat('api', ['The word is walrus'], { source: 'api' });
     await addChat('mine', ['The word is walrus'], { source: 'chat' });
@@ -190,6 +209,18 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
     }
     expect(pages.flat()).toEqual(['title-2', 'title-1', 'title-0', 'said-4', 'said-3', 'said-2', 'said-1', 'said-0']);
     expect(pages.every(page => page.length <= 2)).toBe(true);
+  });
+
+  it('knows a chat by the name of its agent too, below those with the words in their title', async () => {
+    jest.spyOn(flowService, 'loadFlows').mockResolvedValue([{ id: 'pilot', name: 'Travel Pilot', nodes: [], edges: [] }]);
+    await addChat('titled', ['Hello'], { title: 'The pilot is late', flowId: 'other' });
+    await addChat('agent', ['Hello'], { title: 'Holidays', flowId: 'pilot' });
+    await addChat('said', ['Ask the pilot'], { flowId: 'other' });
+    await addChat('neither', ['Hello'], { flowId: 'other' });
+    expect(await found('pilot')).toEqual(['titled', 'agent', 'said']);
+    expect(await found('pilot holidays')).toEqual(['agent']);
+    const first = await search('pilot', { limit: '1' });
+    expect(await found('pilot', { cursor: first.nextCursor! })).toEqual(['agent', 'said']);
   });
 
   it('finds what was said a moment ago, also when the AI was given a summary instead, and not what was taken back', async () => {
@@ -283,8 +314,27 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
   });
 });
 
+it('has the same messages in the thread as the chat shows, and the same ones as what the person said', async () => {
+  const state = chat('mixed');
+  await addAndSave(state, [
+    says('own', 'A word'), says('system', 'A word', { role: 'system' }),
+    says('notice', 'A word', { flujoNotice: 'interrupted' }), says('goal', 'A word', { goalTurn: 1 }),
+    says('trigger', 'A word', { triggerEvent: {} }), says('agent', 'A word', { agentMessage: {} }),
+    says('answer', 'A word', { role: 'assistant' }), says('tool', 'A word', { role: 'tool', tool_call_id: 'c1' }), says('last', 'A word'),
+  ]);
+  await appendRawForState(state, [{ type: 'message', message: says('step', 'A word'), depth: 1 } as never]);
+  await saveChat(state);
+  const shown = shownMessages(state).filter(belongsToTalk).toReversed();
+  expect(shown).toHaveLength(8);
+  expect(await placesIn('mixed', 'word')).toEqual(shown.map(({ id }) => id));
+  expect(await placesIn('mixed')).toEqual(shown.filter(isFromPerson).map(({ id }) => id));
+});
+
 describe('the index', () => {
   const file = () => conversationSearchFiles().database;
+  const isThere = () => fs.stat(file()).then(() => true, () => false);
+  const holdsChats = (count: number) => rows('SELECT count(*) AS chats FROM chat WHERE mark IS NOT NULL').then(([{ chats }]) => chats === count, () => false);
+  const trySoon = (source: string) => source.replace('TRY_AGAIN_MS = 60000', 'TRY_AGAIN_MS = 50');
   const rows = async (question: string) => {
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(file(), { readOnly: true });
@@ -353,6 +403,129 @@ describe('the index', () => {
     expect((await fs.readFile(file())).includes('hunter2-pelican')).toBe(false);
   });
 
+  it('gives the room of deleted chats back to the disk', async () => {
+    const gone = Array.from({ length: 20 }, () => `gone-${++lastGone}`);
+    for (const id of gone) await addChat(id, [`${id} ${'The walrus sleeps on the ice. '.repeat(5_000)}`]);
+    await addChat('stays', ['The walrus wakes up']);
+    expect(await found('walrus')).toHaveLength(21);
+    const [{ page_count: full }] = await rows('PRAGMA page_count');
+    await deleteConversations(gone, 'never', 'only-these');
+    expect(await found('walrus')).toEqual(['stays']);
+    await waitUntil(async () => Number((await rows('PRAGMA page_count'))[0].page_count) < Number(full) / 5);
+    expect(await found('walrus')).toEqual(['stays']);
+  });
+
+  it('goes while the disk is nearly full, and comes back when there is room for it again', async () => {
+    const disk = path.join(folder, 'disk.json'), keepFree = await diskSpaceToKeepFree();
+    const leave = async (bytes: number) => {
+      await fs.writeFile(`${disk}.new`, JSON.stringify({ bavail: Math.floor(keepFree) + bytes, bsize: 1 }));
+      await fs.rename(`${disk}.new`, disk);
+    };
+    mockWorkers.change = source => trySoon(source)
+      .replace('fs.statfsSync(path.dirname(database))', `(process.stderr.write('?'), JSON.parse(fs.readFileSync(${JSON.stringify(disk)})))`);
+    const timesAsked = () => mockWorkers.words.split('?').length;
+    await leave(1024 ** 3);
+    await addChat('old', ['The first walrus']);
+    expect(await found('walrus')).toEqual(['old']);
+    expect(await isThere()).toBe(true);
+    await leave(-1_000_000);
+    await waitUntil(async () => !await isThere());
+    await addChat('new', ['The second walrus']);
+    expect(await found('walrus')).toEqual(['new', 'old']);
+    await leave(10);
+    const before = timesAsked();
+    await waitUntil(() => timesAsked() > before + 5);
+    expect(await isThere()).toBe(false);
+    expect(await found('walrus')).toEqual(['new', 'old']);
+    await leave(1024 ** 3);
+    await waitUntil(() => holdsChats(2));
+    expect(await found('walrus')).toEqual(['new', 'old']);
+    expect(mockWorkers.started).toHaveLength(1);
+  });
+
+  it('never keeps the last room of a disk that was full before anybody noticed', async () => {
+    mockWorkers.change = source => source.replace('PRAGMA journal_mode=WAL;', 'PRAGMA max_page_count=30; PRAGMA journal_mode=WAL;');
+    for (let index = 0; index < 5; index++) await addChat(`chat-${index}`, [`The walrus ${'sleeps on the ice '.repeat(2_000)}`]);
+    expect(await found('walrus')).toHaveLength(5);
+    await waitUntil(async () => !await isThere());
+    expect(await found('walrus')).toHaveLength(5);
+    expect(await isThere()).toBe(false);
+  });
+
+  it('is opened again by itself when it could not be opened', async () => {
+    mockWorkers.change = source => trySoon(source).replace('function connect() {',
+      "let times = 0;\nfunction connect() {\n  if (times++ < 2) throw Object.assign(new Error('unable to open'), { errcode: 14 });");
+    await addChat('a', ['The walrus']);
+    startConversationSearch();
+    await waitUntil(() => holdsChats(1));
+    expect(mockWorkers.started).toHaveLength(1);
+  });
+
+  it('reads of a long answer that is not saved yet only what is new', async () => {
+    mockWorkers.change = source => `${source}
+      const read = fs.readSync;
+      fs.readSync = (...given) => { const length = read(...given); process.stderr.write('[read ' + length + ']'); return length; };`;
+    const bytesRead = () => [...mockWorkers.words.matchAll(/\[read (\d+)\]/g)].reduce((sum, [, length]) => sum + Number(length), 0);
+    const state = await addChat('long', ['Hello']);
+    const log = (message: unknown) => appendRawForState(state, [{ type: 'message', message } as never]);
+    for (let index = 0; index < 100; index++) await log(says(`step-${index}`, `Step ${index} ${'x'.repeat(10_000)}`, { role: 'assistant' }));
+    expect(await placesIn('long', 'step')).toHaveLength(100);
+    const before = await rows('SELECT number, name FROM part'), afterwards = bytesRead();
+    expect(afterwards).toBeGreaterThan(1_000_000);
+    for (let index = 100; index < 110; index++) {
+      await log(says(`step-${index}`, `Step ${index}`, { role: 'assistant' }));
+      expect(await placesIn('long', 'step')).toHaveLength(index + 1);
+    }
+    expect((await placesIn('long', 'step')).slice(0, 2)).toEqual(['step-109', 'step-108']);
+    expect(bytesRead() - afterwards).toBeLessThan(20_000);
+    expect(await rows('SELECT number, name FROM part')).toEqual(before);
+
+    await appendRawForState(state, removeFromChat(state, [], [says('step-50', '')]));
+    expect(await placesIn('long', 'step')).not.toContain('step-50');
+    const line = JSON.stringify({ type: 'message', message: says('halfway', 'A step that took long') });
+    const logFile = path.join(conversationSearchFiles().folders.logs, 'long.jsonl');
+    await fs.appendFile(logFile, line.slice(0, 60));
+    expect(await placesIn('long', 'step')).toHaveLength(109);
+    await fs.appendFile(logFile, `${line.slice(60)}\n`);
+    expect((await placesIn('long', 'step'))[0]).toBe('halfway');
+  });
+
+  it('can be used by two FLUJOs that have the same folder', async () => {
+    const host = globalThis as typeof globalThis & { __flujoConversationSearches?: Map<string, unknown> };
+    for (let index = 0; index < 30; index++) await addChat(`chat-${index}`, [`Message about penguins ${index}`, 'x'.repeat(2_000)]);
+    startConversationSearch();
+    const first = host.__flujoConversationSearches!, asFirst = async <T>(ask: () => Promise<T>) => {
+      const second = host.__flujoConversationSearches;
+      host.__flujoConversationSearches = first;
+      try { return await ask(); } finally { host.__flujoConversationSearches = second; }
+    };
+    host.__flujoConversationSearches = new Map();
+    expect(await found('penguins')).toHaveLength(30);
+    expect(await asFirst(() => found('penguins'))).toHaveLength(30);
+    const gone = `gone-${++lastGone}`;
+    await addChat(gone, ['More penguins']);
+    expect(await found('penguins')).toHaveLength(31);
+    expect(await asFirst(() => found('penguins'))).toHaveLength(31);
+    await deleteConversations([gone], 'never', 'only-these');
+    expect(await asFirst(() => found('penguins'))).toHaveLength(30);
+    expect(await found('penguins')).toHaveLength(30);
+    expect(mockWorkers.started).toHaveLength(2);
+    await asFirst(closeConversationSearch);
+    await closeConversationSearch();
+    expect(await rows('SELECT count(*) AS chats, count(DISTINCT id) AS ids FROM chat')).toEqual([{ chats: 30, ids: 30 }]);
+    expect(await rows('PRAGMA integrity_check')).toEqual([{ integrity_check: 'ok' }]);
+  });
+
+  it('leaves out a chat that needs more memory than the thread has, and has all others', async () => {
+    mockWorkers.limits = { maxOldGenerationSizeMb: 48 };
+    await addChat('before', ['The first walrus']);
+    await addChat('huge', [`The largest walrus ${'x'.repeat(20_000_000)}`]);
+    await addChat('after', ['The last walrus']);
+    expect(await found('walrus')).toEqual(['after', 'before']);
+    expect(await placesIn('huge', 'walrus')).toEqual([]);
+    expect(mockWorkers.started).toHaveLength(1);
+  });
+
   it('goes on in a new thread when its thread died', async () => {
     await fill();
     expect(await found('penguins 17')).toHaveLength(1);
@@ -389,6 +562,13 @@ describe('the index', () => {
     });
     await deleteWorkspace('first');
     expect(mockWorkers.started.map(({ threadId }) => threadId)).toEqual([-1]);
+    await runWithWorkspace('first', async () => {
+      const searchAgain = await pauseConversationSearch();
+      startConversationSearch();
+      await expect(askForChats({ words: ['walrus'], chats: [['one']], limit: 1 })).rejects.toThrow('being closed');
+      searchAgain();
+      expect(mockWorkers.started).toHaveLength(1);
+    });
     await runWithWorkspace('first', async () => {
       startConversationSearch();
       await closeConversationSearch();

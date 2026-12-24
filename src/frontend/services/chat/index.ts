@@ -16,6 +16,7 @@ import type { ConversationChainsResponse } from '@/shared/types/conversationChai
 import type { WirePreviewResponse } from '@/shared/types/execution/modelInput';
 import type { ManualCompactionResponse } from '@/shared/types/contextCompaction';
 import type { ChatGoal, ChatGoalAction, ChatGoalResponse, ChatGoalUpdate } from '@/shared/types/chatGoal';
+import type { ChatListQuery, ChatSearchAnswer } from '@/shared/types/chatPage';
 import type { ModelTurnSnapshot, ModelTurnTimelineResponse } from '@/shared/types/modelTurn';
 import { pause, RETRY_AFTER_MS } from '@/frontend/utils/uploadInParts';
 import type { StoredAttachmentFile } from '@/shared/chatAttachments/limits';
@@ -123,8 +124,6 @@ export interface ConversationPage {
   total: number;
   hasMore: boolean;
   nextCursor?: string;
-  /** Below 1 while the server still reads older chats: there may be more. */
-  indexed?: number;
 }
 
 export interface ConversationPageQuery {
@@ -132,8 +131,7 @@ export interface ConversationPageQuery {
   limit?: number;
   cursor?: string;
   search?: string;
-  /** `title`: what the list shows of a chat. `content`: everything that was said. `all`: both, with the sentence. */
-  dimension?: 'title' | 'content' | 'all';
+  dimension?: 'title' | 'content';
   origin?: 'chat' | 'schedule' | 'subflow' | 'meeting';
   /** Exact resolved session-key match. Session keys must not contain secrets. */
   sessionKey?: string;
@@ -696,7 +694,14 @@ class ChatService {
     return parse<ConversationPage>(response);
   }
 
-  /** Explicit all-pages read used only by complete search and destructive bulk actions. */
+  /** Chats with the words in their name, then chats in which somebody said them, with the sentence. The chats of helpers stand on their own. */
+  async searchChats(query: { q: string; limit: number; source?: ChatListQuery['source']; signal?: AbortSignal }): Promise<ChatSearchAnswer> {
+    const params = new URLSearchParams({ q: query.q, view: 'all', helpers: 'own', limit: String(query.limit) });
+    if (query.source) params.set('source', query.source);
+    return parse<ChatSearchAnswer>(await fetch(`${BASE}/search?${params}`, { signal: query.signal }));
+  }
+
+  /** Explicit all-pages read used only by destructive bulk actions. */
   async listAllConversationPages(query: Omit<ConversationPageQuery, 'cursor' | 'limit'> = {}): Promise<ConversationListItem[]> {
     const items: ConversationListItem[] = [];
     let cursor: string | undefined;

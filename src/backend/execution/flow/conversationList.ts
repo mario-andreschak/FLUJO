@@ -95,15 +95,19 @@ function chatsOf(
   };
 }
 
-/**
- * The chats a caller may see. `personas`: the owner at this machine also sees the chats of Personas.
- * `asked`: the chats the caller asks for, when it is not all of them.
- */
-export async function openChats(personas: boolean, asked?: string[]): Promise<Chats> {
+/** The chats a caller may see. `personas`: the owner at this machine also sees the chats of Personas. */
+export async function openChats(personas: boolean): Promise<Chats> {
   const index = await openConversationIndex();
   const chats = chatsOf(index, personas);
-  await chats.learn(asked ?? index.ids());
+  await chats.learn(index.ids());
   return chats;
+}
+
+/** One chat, when it is there and this caller may see it. */
+export async function openChat(id: string, personas: boolean): Promise<ConversationSummary | undefined> {
+  const chats = chatsOf(await openConversationIndex(), personas);
+  await chats.learn([id]);
+  return chats.get(id);
 }
 
 /** The chats in the trash. Only what was deleted together still belongs together. */
@@ -223,6 +227,8 @@ export function rowMaker(chats: Chats, loaded: PersonMarks): (id: string) => Con
       ...(chat.folder ? { folder: chat.folder } : {}),
       ...(chat.ai ? { ai: chat.ai } : {}),
       ...(chat.agentName ? { agentName: chat.agentName } : {}),
+      ...(chat.personaId ? { personaId: chat.personaId } : {}),
+      ...(chat.personaArchived ? { personaArchived: true as const } : {}),
       ...(chat.machine ? { machine: chat.machine } : {}),
       ...(mark?.pinned ? { pinned: true } : {}),
       ...(mark?.archivedAt !== undefined ? { archivedAt: mark.archivedAt } : {}),
@@ -238,10 +244,11 @@ export async function deletedRowMaker(personas: boolean): Promise<{ chats: Chats
   return { chats, rowOf: id => ({ ...rowOf(id), deletedAt: deleted.get(id)!.deletedAt }) };
 }
 
-/** All chats of a list in their order, and the version they were read at. */
+/** All chats of a list in their order, and the version they were read at. `eachHelper`: also the chats of helpers, as chats like all others. */
 export async function chatsInList(
   query: ChatListQuery,
   personas: boolean,
+  eachHelper = false,
 ): Promise<{ rows: ConversationListItem[]; version: number; chats: Chats }> {
   const [live, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
   const { chats, rowOf } = query.view === 'deleted'
@@ -249,9 +256,9 @@ export async function chatsInList(
     : { chats: live, rowOf: rowMaker(live, marks) };
   const rows: ConversationListItem[] = [];
   for (const id of chats.ids()) {
-    if (rootOf(chats, id) !== id) continue;
+    if (!eachHelper && rootOf(chats, id) !== id) continue;
     const row = rowOf(id);
-    if (isInChatList(row, query)) rows.push(row);
+    if (isInChatList(eachHelper ? { ...row, parentConversationId: undefined } : row, query)) rows.push(row);
   }
   return { rows: rows.sort(compareChats), version: live.version, chats };
 }

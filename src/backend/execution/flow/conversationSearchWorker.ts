@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads';
 import type { ChatHit } from '@/shared/types/chatPage';
+import { diskSpaceToKeepFree } from '@/backend/services/storageCare/diskSpace';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { conversationSearchFiles } from './conversationFiles';
@@ -11,8 +12,11 @@ const log = createLogger('backend/execution/flow/conversationSearchWorker');
 const COLLECT_CHANGES_MS = 1000;
 const START_AGAIN_MS = 60_000;
 
-/** Goes on behind a place. A number belongs to the index, an id to the way without it. */
-export type SearchPlace = number | string;
+/** Where the hits so far ended: the chat, and in the index its message. */
+export interface SearchPlace {
+  chat: string;
+  key?: number;
+}
 
 export interface ChatsQuestion {
   words: string[];
@@ -53,11 +57,12 @@ class ConversationSearch {
   });
   private readonly files = conversationSearchFiles();
   private readonly tellAllChats = bindToCurrentWorkspace(async () => {
-    const index = await openConversationIndex();
+    if (this.isClosed) return;
+    const [index, keepFree] = await Promise.all([openConversationIndex(), diskSpaceToKeepFree().catch(() => 0)]);
     const chats = [...index.ids()].flatMap(id => index.get(id) ?? []);
     const timeOf = (chat: typeof chats[number]) => chat.lastUserMessageAt ?? chat.updatedAt;
     chats.sort((left, right) => timeOf(right) - timeOf(left));
-    this.worker?.postMessage({ type: 'chats', ids: chats.map(chat => chat.id) });
+    this.worker?.postMessage({ type: 'chats', ids: chats.map(chat => chat.id), keepFree });
   });
 
   private start(): Worker {
@@ -83,6 +88,7 @@ class ConversationSearch {
   }
 
   startInBackground(): void {
+    if (this.isClosed) return;
     try {
       this.start();
     } catch (error) {
@@ -143,7 +149,10 @@ class ConversationSearch {
 
   private take(news: News): void {
     if (news.type === 'opened') {
-      this.tellAllChats().catch(error => log.warn('The search could not learn which chats there are.', error));
+      this.tellAllChats().catch(error => {
+        log.warn('The search could not learn which chats there are. It asks again.', error);
+        setTimeout(() => this.take(news), START_AGAIN_MS).unref();
+      });
     } else if (news.type === 'trouble') {
       log.warn('The search of the chats goes on, but something did not work.', news.text);
     } else {
@@ -180,10 +189,13 @@ export function askForPlaces(chat: string, words: string[], signal?: AbortSignal
   return currentSearch().ask({ type: 'findPlaces', chat, words }, signal);
 }
 
-/** Lets go of the file. Needed before the folder of the workspace is deleted. */
+/** Lets go of the file, so that the folder of the workspace can be deleted. Nobody can search there until the function it returns is called. */
+export async function pauseConversationSearch(): Promise<() => void> {
+  const key = getWorkspaceDataDir(), search = currentSearch();
+  await search.close();
+  return () => { if (host.__flujoConversationSearches?.get(key) === search) host.__flujoConversationSearches.delete(key); };
+}
+
 export async function closeConversationSearch(): Promise<void> {
-  const key = getWorkspaceDataDir();
-  const search = host.__flujoConversationSearches?.get(key);
-  host.__flujoConversationSearches?.delete(key);
-  await search?.close();
+  (await pauseConversationSearch())();
 }

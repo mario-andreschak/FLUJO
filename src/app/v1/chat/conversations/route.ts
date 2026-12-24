@@ -24,11 +24,10 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { conversationNow, openChats } from '@/backend/execution/flow/conversationList';
-import { searchInChats } from '@/backend/execution/flow/conversationSearch';
+import { chatsWithText, personaNamesOf } from '@/backend/execution/flow/conversationSearch';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import { areLookedForInText, holdsWords, searchWords } from '@/shared/utils/searchWords';
 import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId } from '@/utils/shared/quickChat';
 import { copyQuickChatSetup } from '@/backend/services/flow/quickChatCopy';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
@@ -80,6 +79,7 @@ const listSummaryCache = new Map<string, {
 const listSummaryCachePrefix = () => workspaceCacheKey('conversation-list-summary');
 const listSummaryCacheKey = (file: string) => workspaceCacheKey('conversation-list-summary', file);
 
+
 const ORIGIN_SEARCH_TERMS: Record<string, string> = {
   chat: 'chat user interactive',
   api: 'api',
@@ -97,10 +97,11 @@ const ORIGIN_SEARCH_TERMS: Record<string, string> = {
  *  presented by the sidebar without persisting another copy of that name. */
 function sidebarMetadataMatches(
   item: ConversationListItem,
-  words: readonly string[],
+  query: string,
   flowNames: ReadonlyMap<string, string>,
   personaNames: ReadonlyMap<string, string>,
 ): boolean {
+  if (!query) return true;
   const origin = item.source
     ?? (item.parentConversationId ? 'subflow' : item.plannedExecutionId ? 'schedule' : 'unknown');
   const targetName = item.personaArchived ? 'Archived Persona'
@@ -108,14 +109,14 @@ function sidebarMetadataMatches(
     : item.flowId?.startsWith('quickchat-')
     ? 'Quick Chat'
     : item.flowId ? (flowNames.get(item.flowId) ?? '') : 'No agent';
-  return holdsWords([
+  return [
     item.id,
     item.title,
     item.flowId ?? '',
     targetName,
     origin,
     ORIGIN_SEARCH_TERMS[origin] ?? '',
-  ].join(' '), words);
+  ].join(' ').toLocaleLowerCase().includes(query);
 }
 
 const newestFirst = (left: ConversationListItem, right: ConversationListItem) =>
@@ -147,6 +148,7 @@ function descendantIds(items: ConversationListItem[], ancestorId: string): Set<s
   }
   return descendants;
 }
+
 
 // Define the expected structure for the POST request body
 interface CreateConversationPayload {
@@ -183,9 +185,9 @@ async function GET_handler(request: NextRequest) {
   const requestId = `conv-list-${Date.now()}`;
   log.info('Handling GET request for conversation list', { requestId });
 
-  // `dimension=title` looks in what the sidebar shows of a chat, `content` in everything
-  // that was said, and `all` in both. Only `all` answers with the sentence that was found, and at
-  // once: while older chats are still being read, `indexed` says how far that is.
+  // `dimension=content` finds the chats in which somebody said this text (issue #182),
+  // `dimension=title` (default) looks in what the sidebar shows of a chat. The text that
+  // was found is never part of this answer; `/search` shows it.
   const url = new URL(request.url);
   const rawSearch = (url.searchParams.get('search') ?? '').trim();
   const dimension = url.searchParams.get('dimension') ?? 'title';
@@ -220,8 +222,7 @@ async function GET_handler(request: NextRequest) {
       return NextResponse.json({ error: 'invalid ancestor conversation id' }, { status: 400 });
     }
   }
-  const words = searchWords(rawSearch);
-  const searchesText = words.length > 0 && (dimension === 'content' || (dimension === 'all' && areLookedForInText(words)));
+  const contentSearch = dimension === 'content' && rawSearch.length > 0;
   let pageLimit = 50;
   if (rawLimit !== null) {
     const parsed = Number(rawLimit);
@@ -239,27 +240,18 @@ async function GET_handler(request: NextRequest) {
       return NextResponse.json({ count: [...(await openChats(personaControlAllowed)).ids()].length });
     }
 
-    if (paged || searchesText) {
+    if (paged || contentSearch) {
       const chats = await openChats(personaControlAllowed);
-      const flowNames = words.length > 0
+      const query = contentSearch ? '' : rawSearch.toLocaleLowerCase();
+      const flowNames = query
         ? new Map((await flowService.loadFlows()).map((flow) => [flow.id, flow.name]))
         : new Map<string, string>();
       let visible = [...chats.ids()].map((id): ConversationListItem => {
         const { personaOwned: _personaOwned, ...item } = conversationNow(chats.get(id)!);
         return item;
       });
-      const personaNames = new Map<string, string>();
-      if (words.length > 0 && personaControlAllowed) {
-        // Point-read only Personas referenced by locally visible conversations.
-        // Keep names out of durable summaries and do not re-identify archives.
-        const personaIds = [...new Set(visible.flatMap((item) => (
-          item.personaId && !item.personaArchived ? [item.personaId] : []
-        )))];
-        for (let offset = 0; offset < personaIds.length; offset += 16) {
-          const personas = await Promise.all(personaIds.slice(offset, offset + 16).map(getPersona));
-          for (const persona of personas) if (persona) personaNames.set(persona.id, persona.name);
-        }
-      }
+      const personaNames = await personaNamesOf(query && personaControlAllowed ? visible : []);
+      visible = visible.filter((summary) => sidebarMetadataMatches(summary, query, flowNames, personaNames));
       if (requestedSessionKey) {
         visible = visible.filter((summary) => summary.sessionKey === requestedSessionKey);
       }
@@ -270,22 +262,15 @@ async function GET_handler(request: NextRequest) {
         const ids = descendantIds(visible, descendantsOf);
         visible = visible.filter((summary) => ids.has(summary.id));
       }
-      const said = searchesText
-        ? await searchInChats(visible.map((summary) => summary.id), words, dimension === 'content', request.signal)
-        : undefined;
-      if (words.length > 0) {
-        visible = visible.flatMap((summary) => {
-          const hit = said?.hits.get(summary.id);
-          if (!hit && (dimension === 'content' || !sidebarMetadataMatches(summary, words, flowNames, personaNames))) return [];
-          return [hit && dimension === 'all' ? { ...summary, foundText: hit.text } : summary];
-        });
+      if (contentSearch) {
+        const found = await chatsWithText(visible.map((summary) => summary.id), rawSearch, request.signal);
+        visible = visible.filter((summary) => found.has(summary.id));
       }
       if (!paged) return NextResponse.json(visible.sort(newestFirst));
       try {
         const pinned = pinnedIds.length > 0 ? collectPinnedConversationIds(visible, pinnedIds) : undefined;
         return NextResponse.json({
           ...paginateConversationSummaries(visible, pageLimit, cursor),
-          ...(said?.indexed === undefined ? {} : { indexed: said.indexed }),
           ...(pinned ? { pinnedItems: visible.filter((item) => pinned.has(item.id)) } : {}),
         });
       } catch (error) {
@@ -388,6 +373,7 @@ async function GET_handler(request: NextRequest) {
           };
           listSummaryCache.set(summaryCacheKey, { snapshotIdentity, item: base });
         }
+
 
         // Live override: while a run is in flight the in-memory state is ahead
         // of the snapshot on disk (which is only written at run boundaries) —

@@ -143,12 +143,13 @@ type DateFilter = 'all' | 'today' | '7d' | '30d';
 type OriginFilter = 'all' | 'chat' | 'schedule' | 'subflow' | 'meeting';
 
 interface ConversationSearchPage {
-  key: string;
+  limit: number;
   items: ConversationListItem[];
-  total: number;
+  /** The sentence with the words, of the chats that were found by what was said in them. */
+  foundTexts: ReadonlyMap<string, string>;
   hasMore: boolean;
-  nextCursor?: string;
-  indexed?: number;
+  /** The server still reads older chats: there may be more. */
+  isIncomplete: boolean;
 }
 
 // Persisted per-browser UI preferences (issue #147). Namespaced with the app's
@@ -250,8 +251,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     descendantIds: string[];
     lookupFailed: boolean;
   }>({ open: false, parent: null, descendantIds: [], lookupFailed: false });
-  // Matching and pagination live on the server; the browser only holds the result
-  // pages the user has asked to see.
+  // Matching lives on the server; the browser only holds as many results as the user has asked to see.
   const searchAbortRef = React.useRef<AbortController | null>(null);
   const [groupMode, setGroupMode] = useWorkspaceUiPreference<GroupMode>(PREF.group, 'none');
   const [pinnedConversationIds, setPinnedConversationIds] = useWorkspaceUiPreference<string[]>(
@@ -275,20 +275,18 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
   );
   const trimmedSearch = search.trim();
   const searchKey = `${originFilter}\u0000${trimmedSearch}`;
+  const searchActive = trimmedSearch.length > 0;
   // A new query starts over: no page, no error, searching until the first page lands.
   const [searchPage, setSearchPage] = useKeyedState<ConversationSearchPage | null>(searchKey, null);
-  const [isSearching, setIsSearching] = useKeyedState(searchKey, trimmedSearch.length > 0);
-  const [isLoadingMoreSearch, setIsLoadingMoreSearch] = useKeyedState(searchKey, false);
-  const [searchErrorKey, setSearchErrorKey] = useKeyedState<string | null>(searchKey, null);
-  const currentSearchPage = trimmedSearch.length > 0 && searchPage?.key === searchKey
-    ? searchPage
-    : null;
-  // While the server still reads older chats, what is shown is asked for again.
-  const isIncomplete = currentSearchPage?.indexed !== undefined;
-  const searchDelay = !currentSearchPage ? 300 : isIncomplete ? SEARCH_AGAIN_MS : null;
-  const sourceConversations = trimmedSearch.length > 0
-    ? (currentSearchPage?.items ?? [])
-    : conversations;
+  const [searchLimit, setSearchLimit] = useKeyedState(searchKey, SEARCH_PAGE_SIZE);
+  const [searchFailed, setSearchFailed] = useKeyedState(searchKey, false);
+  const searchPending = searchActive && !searchPage;
+  const isLoadingMoreSearch = searchPage !== null && searchPage.limit !== searchLimit;
+  const searchDelay = !searchActive ? null
+    : !searchPage ? 300
+    : isLoadingMoreSearch ? 0
+    : searchPage.isIncomplete ? SEARCH_AGAIN_MS : null;
+  const sourceConversations = searchActive ? (searchPage?.items ?? []) : conversations;
 
   // Wave grouping (issue #181): the wave graph is only needed while grouping by
   // wave, so fetch it lazily and refresh it when wave membership changes.
@@ -313,13 +311,11 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
 
   const waveLookup = useMemo(() => buildWaveLookup(waves), [waves]);
 
-  // Debounce the query, cancel the superseded request, and fetch only the first
-  // matching page. Further pages are explicit via the same Load more control as
-  // normal sidebar browsing. This prevents a single keystroke from launching a
-  // full cursor traversal of the entire conversation collection.
+  // Debounce the query and fetch only the first results. More are explicit via the
+  // same Load more control as normal sidebar browsing.
   // Each query gets its own request signal; a newer query aborts the older one at once.
   React.useEffect(() => {
-    if (trimmedSearch.length === 0) {
+    if (!searchActive) {
       searchAbortRef.current?.abort();
       searchAbortRef.current = null;
       return undefined;
@@ -332,75 +328,39 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
       if (searchAbortRef.current === controller) searchAbortRef.current = null;
     };
   }, [searchKey]);
-  const askForSearchPage = React.useCallback((signal: AbortSignal, cursor?: string) => (
-    chatService.listConversationPage({
-      limit: SEARCH_PAGE_SIZE,
-      cursor,
-      search: trimmedSearch,
-      dimension: 'all',
-      ...(originFilter !== 'all' ? { origin: originFilter } : {}),
+  const findConversations = async (limit: number, signal?: AbortSignal): Promise<ConversationSearchPage> => {
+    const { hits, nextCursor, indexed } = await chatService.searchChats({
+      q: trimmedSearch,
+      limit,
       signal,
-    })
-  ), [originFilter, trimmedSearch]);
-  const askForSearchPages = async (signal: AbortSignal, atLeast: number) => {
-    let page = await askForSearchPage(signal);
-    while (page.nextCursor && page.items.length < atLeast) {
-      const next = await askForSearchPage(signal, page.nextCursor);
-      page = { ...next, items: [...page.items, ...next.items] };
-    }
-    return page;
+      ...(originFilter !== 'all' ? { source: originFilter } : {}),
+    });
+    return {
+      limit,
+      items: hits.map(({ chat }) => chat),
+      foundTexts: new Map(hits.flatMap(({ chat, hit }) => hit ? [[chat.id, hit.text]] : [])),
+      hasMore: nextCursor !== undefined,
+      isIncomplete: indexed !== undefined,
+    };
   };
   useTimeout(() => {
     const controller = searchAbortRef.current;
     if (!controller || controller.signal.aborted) return;
-    const key = searchKey;
     const shown = searchPage;
-    askForSearchPages(controller.signal, currentSearchPage?.items.length ?? 0)
+    const show = (page: ConversationSearchPage) => setSearchPage((previous) => previous === shown ? page : previous);
+    findConversations(searchLimit, controller.signal)
       .then((page) => {
         if (controller.signal.aborted) return;
-        setSearchPage((previous) => previous === shown ? { key, ...page } : previous);
-        setSearchErrorKey(null);
+        show(page);
+        setSearchFailed(false);
       })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted || (error as { name?: string })?.name === 'AbortError') return;
-        setSearchPage((previous) => previous?.key === key
-          ? { ...previous }
-          : { key, items: [], total: 0, hasMore: false });
-        setSearchErrorKey(key);
-      })
-      .finally(() => {
-        if (searchAbortRef.current === controller && !controller.signal.aborted) {
-          setIsSearching(false);
-        }
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        if (shown) setSearchLimit(shown.limit);
+        show(shown ? { ...shown } : { limit: searchLimit, items: [], foundTexts: new Map(), hasMore: false, isIncomplete: false });
+        setSearchFailed(true);
       });
-  }, trimmedSearch.length > 0 ? searchDelay : null, currentSearchPage ?? searchKey);
-
-  const loadMoreSearchResults = React.useCallback(async () => {
-    const page = currentSearchPage;
-    const controller = searchAbortRef.current;
-    if (!page?.hasMore || !page.nextCursor || !controller || controller.signal.aborted || isLoadingMoreSearch) {
-      return;
-    }
-    setIsLoadingMoreSearch(true);
-    setSearchErrorKey(null);
-    try {
-      const next = await askForSearchPage(controller.signal, page.nextCursor);
-      if (controller.signal.aborted) return;
-      setSearchPage((previous) => {
-        if (!previous || previous.key !== searchKey) return previous;
-        const seen = new Set(previous.items.map((item) => item.id));
-        const additions = next.items.filter((item) => !seen.has(item.id));
-        return { key: searchKey, ...next, items: [...previous.items, ...additions] };
-      });
-    } catch (error) {
-      if (controller.signal.aborted || (error as { name?: string })?.name === 'AbortError') return;
-      setSearchErrorKey(searchKey);
-    } finally {
-      if (searchAbortRef.current === controller && !controller.signal.aborted) {
-        setIsLoadingMoreSearch(false);
-      }
-    }
-  }, [askForSearchPage, currentSearchPage, isLoadingMoreSearch, searchKey]);
+  }, searchDelay, searchPage ?? searchKey);
 
   // Format date for display
   const [now, setNow] = React.useState<number>(() => Date.now());
@@ -510,7 +470,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
   }, [sourceConversations, targetMeta]);
 
   // Search is already resolved by the server. Apply the remaining presentation
-  // filters to the loaded result page, then sort most-recent-first.
+  // filters to the loaded results.
   const filterConversations = React.useCallback((source: ConversationListItem[]) => {
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
@@ -527,14 +487,15 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
         if (originFilter !== 'all' && getConversationOrigin(c).key !== originFilter) return false;
         if (dateCutoff && c.updatedAt < dateCutoff) return false;
         return true;
-      })
-      .sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt));
+      });
   }, [statusFilter, flowFilter, originFilter, dateFilter, targetMeta]);
 
-  const filtered = useMemo(
-    () => filterConversations(sourceConversations),
-    [filterConversations, sourceConversations],
-  );
+  // What was found keeps the order of the server: a chat found by its name stands above the others.
+  const filtered = useMemo(() => {
+    const left = filterConversations(sourceConversations);
+    return searchActive ? left
+      : left.sort((a, b) => (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt));
+  }, [filterConversations, searchActive, sourceConversations]);
 
   // Resolve membership before filtering so a hidden parent still pins its children.
   const pinnedIds = useMemo(
@@ -808,6 +769,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     const displayStatus = resolveDisplayConversationStatus(conversation);
     const statusColor = conversationStatusColor(displayStatus, muiTheme);
     const live = displayStatus === 'running' || displayStatus === 'awaiting_tool_approval';
+    const foundText = searchPage?.foundTexts.get(conversation.id);
     const metaTextSx = { display: 'inline-flex', alignItems: 'center', gap: 0.4, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } as const;
 
     return (
@@ -926,7 +888,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
             origin: localizedOriginLabel,
             status: getStatusDescription(displayStatus) || t('chat.history.unknown'),
           })}
-          aria-describedby={conversation.foundText ? `found-in-${conversation.id}` : undefined}
+          aria-describedby={foundText ? `found-in-${conversation.id}` : undefined}
           sx={{
             position: 'relative',
             zIndex: 1,
@@ -1039,9 +1001,9 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                   </Tooltip>
                 )}
               </Box>
-              {conversation.foundText && (
+              {foundText && (
                 <CutText id={`found-in-${conversation.id}`} lines={2} variant="caption" color="text.primary" sx={{ pl: '13px', mt: 0.25 }}>
-                  {conversation.foundText}
+                  {foundText}
                 </CutText>
               )}
             </>}
@@ -1052,10 +1014,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     );
   };
 
-  const searchActive = trimmedSearch.length > 0;
-  const searchFailed = searchErrorKey === searchKey;
-  const searchPending = searchActive && !currentSearchPage && !searchFailed;
-  const totalCount = searchActive ? (currentSearchPage?.total ?? 0) : totalConversations;
+  const totalCount = searchActive ? `${sourceConversations.length}${searchPage?.hasMore ? '+' : ''}` : totalConversations;
   const matchCount = filtered.length;
 
   const requestDeleteConversation = async (conversation: ConversationListItem) => {
@@ -1114,11 +1073,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
     setBulkResolving(true);
     try {
       const completeSource = searchActive
-        ? await chatService.listAllConversationPages({
-          search: trimmedSearch,
-          dimension: 'all',
-          ...(originFilter !== 'all' ? { origin: originFilter } : {}),
-        })
+        ? (await findConversations(Number.MAX_SAFE_INTEGER)).items
         : (onLoadAll ? await onLoadAll() : conversations);
       const visible = filterConversations(completeSource);
       setBulkDeleteDialog({
@@ -1258,14 +1213,12 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                     <SearchIcon fontSize="small" />
                   </InputAdornment>
                 ),
-                endAdornment: search || isSearching ? (
+                endAdornment: search ? (
                   <InputAdornment position="end">
-                    {isSearching && <CircularProgress size={16} aria-label={t('chat.history.searching')} />}
-                    {search && (
-                      <IconButton size="small" aria-label={t('chat.history.clearSearch')} onClick={() => setSearch('')}>
-                        <ClearIcon fontSize="small" />
-                      </IconButton>
-                    )}
+                    {searchPending && <CircularProgress size={16} aria-label={t('chat.history.searching')} />}
+                    <IconButton size="small" aria-label={t('chat.history.clearSearch')} onClick={() => setSearch('')}>
+                      <ClearIcon fontSize="small" />
+                    </IconButton>
                   </InputAdornment>
                 ) : undefined,
               } }}
@@ -1355,12 +1308,12 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
         {(searchActive || activeFilterCount > 0) && (
           <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <Typography variant="caption" color="text.secondary">
-              {searchPending || isSearching
+              {searchPending
                 ? t('chat.history.searching')
                 : searchFailed
                   ? t('chat.history.searchFailed')
                   : t('chat.history.matchCount', { shown: matchCount, total: totalCount })}
-              {isIncomplete && ` · ${t('chat.history.readingOlder')}`}
+              {searchPage?.isIncomplete && ` · ${t('chat.history.readingOlder')}`}
             </Typography>
             <Button
               size="small"
@@ -1417,7 +1370,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
       <List
         ref={listRef}
         aria-label={t('chat.history.title')}
-        aria-busy={searchPending || isSearching || isLoadingMoreSearch}
+        aria-busy={searchPending || isLoadingMoreSearch}
         sx={{
           overflow: 'auto',
           flex: 1,
@@ -1426,7 +1379,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
           scrollbarGutter: 'stable',
         }}
       >
-        {pinnedConversations.length > 0 && !searchPending && !isSearching && (
+        {pinnedConversations.length > 0 && !searchPending && (
           <Box role="group" aria-label={t('chat.history.pinned')} sx={{ mb: 0.5 }}>
             <Typography variant="overline" sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 0.75, fontSize: '0.64rem', lineHeight: 2, color: 'text.secondary' }}>
               <PushPinRoundedIcon sx={{ fontSize: 12 }} />
@@ -1442,7 +1395,7 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
             {unpinnedConversations.length > 0 && <Divider sx={{ my: 0.5 }} />}
           </Box>
         )}
-        {searchPending || isSearching ? (
+        {searchPending ? (
           <ListItem sx={{ justifyContent: 'center', gap: 1, py: 3 }}>
             <CircularProgress size={18} />
             <Typography variant="body2" color="text.secondary">
@@ -1523,14 +1476,14 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
             );
           })
         )}
-        {searchActive && currentSearchPage?.hasMore && (
+        {searchPage?.hasMore && (
           <Box sx={{ display: 'flex', justifyContent: 'center', py: 1.5 }}>
             <Button
               size="small"
               variant="outlined"
               disabled={isLoadingMoreSearch}
               startIcon={isLoadingMoreSearch ? <CircularProgress size={14} /> : undefined}
-              onClick={() => void loadMoreSearchResults()}
+              onClick={() => setSearchLimit(searchLimit + SEARCH_PAGE_SIZE)}
             >
               {t('chat.history.loadMore')}
             </Button>

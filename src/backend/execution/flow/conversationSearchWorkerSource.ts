@@ -8,7 +8,7 @@
  * the app bundle has no stable path for a `.js` file.
  *
  * Messages (types in conversationSearchWorker.ts):
- *   server -> worker  { type: 'chats', ids }     all chats that can be searched, the newest first
+ *   server -> worker  { type: 'chats', ids, keepFree }  all chats that can be searched, the newest first
  *   server -> worker  { type: 'changed', ids }   these were saved, deleted or brought back
  *   server -> worker  { type: 'findChats' | 'findPlaces', number, ... }, { type: 'cancel', number }
  *   worker -> server  { type: 'opened' }          the index is open and wants to know all chats
@@ -18,11 +18,12 @@ export const CONVERSATION_SEARCH_WORKER_SOURCE = String.raw`'use strict';
 const { parentPort, workerData } = require('node:worker_threads');
 const fs = require('node:fs');
 const path = require('node:path');
-const { StringDecoder } = require('node:string_decoder');
 const { setImmediate: nextTurn, setTimeout: sleep } = require('node:timers/promises');
+const { getHeapStatistics } = require('node:v8');
 
 const { folders, database } = workerData;
 const TRY_AGAIN_MS = 60000;
+const DAY_MS = 86400000;
 const CATCH_UP_MS = 200;
 const ROWS_AT_ONCE = 500;
 
@@ -140,19 +141,33 @@ function open(file) {
   throw Object.assign(new Error('This is not a file.'), { code: 'ENOENT' });
 }
 
+/** A thread that has no memory left takes all of FLUJO with it. What is read at once is in memory several times: as text, as messages and as words. */
+function checkFits(bytes) {
+  if (bytes > getHeapStatistics().heap_size_limit / 8) throw new Error('This chat is too large to be searched on this machine.');
+}
+
 function readText(file) {
   return orNothing(() => {
     const handle = open(file);
-    try { return fs.readFileSync(handle, 'utf8'); } finally { fs.closeSync(handle); }
+    try {
+      checkFits(fs.fstatSync(handle).size);
+      return fs.readFileSync(handle, 'utf8');
+    } finally { fs.closeSync(handle); }
   });
 }
 
-/** The messages a log tells of from this position on. A rewrite that a crash cut short is left out. */
-async function messagesInLog(id, from) {
-  const said = new Map(), repeated = new Map();
-  let rewrite = [];
+/**
+ * What a log tells from this position on: messages, and which ones were taken back. A rewrite that a crash cut short
+ * is left out. Behind "end" everything has to be read again: a line or a rewrite may not be finished yet.
+ */
+async function readLog(id, from) {
+  const said = new Map(), removed = new Set(), repeated = new Map();
+  let rewrite = [], end = from;
   const accept = ({ type, message, messageId, fromChat, depth }) => {
-    if (type === 'message:removed' && fromChat) said.delete(messageId);
+    if (type === 'message:removed' && fromChat) {
+      said.delete(messageId);
+      removed.add(messageId);
+    }
     if (type !== 'message' || !message?.id || message.role === 'system') return;
     let own = message.id;
     if (from === 0 && own.startsWith('stream_codex_item_')) {
@@ -163,28 +178,38 @@ async function messagesInLog(id, from) {
     said.set(own, { ...message, id: own, depth });
   };
   const take = line => {
-    if (!line.includes('"type":"message') && !line.includes('"rewrite":')) return;
-    let event;
-    try { event = JSON.parse(line); } catch { return; }
+    let event = {};
+    if (line.includes('"type":"message') || line.includes('"rewrite":')) {
+      try { event = JSON.parse(line); } catch { return; }
+    }
     if (rewrite[0]?.rewrite.id !== event.rewrite?.id) rewrite = [];
     if (!event.rewrite) { accept(event); return; }
     rewrite.push(event);
-    if (event.rewrite.left === 0) rewrite.forEach(accept);
+    if (event.rewrite.left > 0) return;
+    rewrite.forEach(accept);
+    rewrite = [];
   };
   const handle = orNothing(() => open(path.join(folders.logs, id + '.jsonl')));
-  if (handle === undefined) return said;
-  try {
-    const decoder = new StringDecoder('utf8'), chunk = Buffer.allocUnsafe(1024 * 1024);
-    let line = [];
-    for (let at = from > fs.fstatSync(handle).size ? 0 : from, length; (length = fs.readSync(handle, chunk, 0, chunk.length, at)) > 0; at += length) {
-      const [rest, ...lines] = decoder.write(chunk.subarray(0, length)).split('\n');
-      line.push(rest);
-      for (const next of lines) { take(line.join('')); line = [next]; }
-      await nextTurn();
-    }
-    take(line.join(''));
-  } finally { fs.closeSync(handle); }
-  return said;
+  if (handle !== undefined) {
+    try {
+      checkFits(fs.fstatSync(handle).size - from);
+      const chunk = Buffer.allocUnsafe(1024 * 1024);
+      let begin = [];
+      for (let at = from, length; (length = fs.readSync(handle, chunk, 0, chunk.length, at)) > 0; at += length) {
+        const bytes = chunk.subarray(0, length);
+        let start = 0;
+        for (let stop; (stop = bytes.indexOf(10, start)) >= 0; start = stop + 1) {
+          take(Buffer.concat([...begin, bytes.subarray(start, stop)]).toString());
+          begin = [];
+          if (rewrite.length === 0) end = at + stop + 1;
+        }
+        begin.push(Buffer.from(bytes.subarray(start)));
+        await nextTurn();
+      }
+      take(Buffer.concat(begin).toString());
+    } finally { fs.closeSync(handle); }
+  }
+  return { messages: [...said.values()], removed: [...removed], end };
 }
 
 /** The saved messages in their order, and between them what only the log knows. */
@@ -192,7 +217,7 @@ function inOneTalk(logged, given) {
   const places = new Map(given.map((message, index) => [message.id, index]));
   const talk = [];
   let next = 0;
-  for (const message of logged.values()) {
+  for (const message of logged) {
     const place = places.get(message.id);
     if (place === undefined) talk.push(message);
     else while (next <= place) talk.push(given[next++]);
@@ -203,8 +228,8 @@ function inOneTalk(logged, given) {
 /** How the files of a chat look now. Another mark means that something was said, changed or taken back. */
 function markOf(id) {
   const state = orNothing(() => fs.statSync(path.join(folders.states, id + '.json')));
-  const log = orNothing(() => fs.statSync(path.join(folders.logs, id + '.jsonl')));
-  return state && { text: [state.mtimeMs, state.size, log?.size ?? 0].join(' '), logSize: log?.size ?? 0 };
+  const logSize = orNothing(() => fs.statSync(path.join(folders.logs, id + '.jsonl')))?.size ?? 0;
+  return state && { text: [state.mtimeMs, state.size, logSize].join(' '), state: state.mtimeMs + ' ' + state.size, logSize };
 }
 
 function messagesIn(file) {
@@ -214,7 +239,8 @@ function messagesIn(file) {
 
 /**
  * The files of a saved chat, as parts from the oldest to the newest. A part with other messages has
- * another name. What was lost of the message files can still stand in the log.
+ * another name. Only a part with a "logSize" grows while it keeps its name: it goes on in the log, and what was read
+ * of it says where. What was lost of the message files can still stand in the log.
  */
 function filesOf(id) {
   const lost = new Set();
@@ -234,17 +260,29 @@ function filesOf(id) {
       try { saved = JSON.parse(text); } catch { /* the log has the messages of a damaged file too */ }
       const messages = listOf(saved?.messages).map((message, index) => message?.id ? message : { ...message, id: 'message-' + (index + 1) });
       if (!Array.isArray(saved?.messageSegments) || messages.length > 0) {
-        return [{ name: mark.text, start: 0, read: async () => inOneTalk(await messagesInLog(id, 0), messages) }];
+        return [{
+          name: 'all ' + mark.state, start: 0, logSize: mark.logSize,
+          async read(from) {
+            const log = await readLog(id, from ?? 0);
+            return from === undefined ? { ...log, messages: inOneTalk(log.messages, messages) } : log;
+          },
+        }];
       }
       let start = 0;
       const parts = saved.messageSegments.map(({ file, count }) => {
-        const part = { name: file, start, read: async () => messagesIn(path.join(folders.messages, id, file)) };
+        const part = {
+          name: file, start,
+          async read() {
+            const messages = messagesIn(path.join(folders.messages, id, file));
+            return messages && { messages, removed: [] };
+          },
+        };
         start += count;
         return part;
       }).filter(({ name }) => !lost.has(name));
       const covered = lost.size > 0 ? 0 : saved.coveredLogPosition?.offset ?? 0;
       if (mark.logSize > covered) {
-        parts.push({ name: 'log ' + covered + ' ' + mark.logSize, start, read: async () => [...(await messagesInLog(id, covered)).values()] });
+        parts.push({ name: 'log ' + covered, start, logSize: mark.logSize, read: (from = covered) => readLog(id, from) });
       }
       return parts;
     },
@@ -259,10 +297,11 @@ async function* readChat(id) {
     if (!parts) return;
     let isWhole = true;
     for (const part of parts.toReversed()) {
-      const messages = await part.read();
-      if (!messages) { files.lose(part.name); isWhole = false; break; }
-      const entries = entriesOf(messages, part.start).filter(entry => !told.has(entry.id));
+      const piece = await part.read();
+      if (!piece) { files.lose(part.name); isWhole = false; break; }
+      const entries = entriesOf(piece.messages, part.start).filter(entry => !told.has(entry.id));
       for (const entry of entries) told.add(entry.id);
+      for (const messageId of piece.removed) told.add(messageId);
       yield entries.reverse();
       await nextTurn();
     }
@@ -275,9 +314,10 @@ async function* readChat(id) {
 const VERSION = 1;
 const SCHEMA = [
   'BEGIN IMMEDIATE',
-  'CREATE TABLE chat(number INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, mark TEXT)',
-  // A part without a name was not read to its end.
-  'CREATE TABLE part(number INTEGER PRIMARY KEY, chat INTEGER NOT NULL, name TEXT, start INTEGER NOT NULL)',
+  // A number is never given again: another FLUJO that uses this folder may still know it.
+  'CREATE TABLE chat(number INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, mark TEXT)',
+  // A part without a name does not have all of its messages. Of one that grows: the place of its next message, and how far its log was read.
+  'CREATE TABLE part(number INTEGER PRIMARY KEY, chat INTEGER NOT NULL, name TEXT, start INTEGER NOT NULL, next INTEGER, read INTEGER)',
   'CREATE INDEX part_of_chat ON part(chat)',
   // The key is the time of the message, or the next free one, so the newest are found first without sorting.
   'CREATE TABLE message(key INTEGER PRIMARY KEY, chat INTEGER NOT NULL, part INTEGER NOT NULL, place INTEGER NOT NULL,'
@@ -288,10 +328,15 @@ const SCHEMA = [
   'PRAGMA user_version=' + VERSION,
   'COMMIT',
 ].join(';');
-/** No permission, busy, no memory, not writable, a full disk: the index itself is fine. */
-const NOT_ITS_FAULT = new Set([3, 5, 6, 7, 8, 13, 14]);
+const DISK_IS_FULL = 13;
+/** No permission, busy, no memory, not writable, not to be opened, something another FLUJO just added: the index itself is fine. */
+const NOT_ITS_FAULT = new Set([3, 5, 6, 7, 8, 14, 19]);
 
 let db, sql, openAgainAt = 0, damagedAt = 0;
+/** What the disk has to keep for everything else, how much room an index that had to go needs to come back, and how long it waits. */
+let keepFree = 0, needed = 0, fullFor = TRY_AGAIN_MS;
+/** One for each question that goes through many chats, so that it sees the index as it was when it began. */
+const readers = new Set();
 /**
  * The chats in the index: id -> { number, mark, isCurrent }. Without a mark the chat was not read to its end yet.
  * Current is one whose files were looked at since the index was opened.
@@ -313,32 +358,74 @@ function removeIndex() {
   for (const end of ['', '-wal', '-shm']) fs.rmSync(database + end, { force: true });
 }
 
-/** A damaged index is made again at once, but only once in a minute. Until there is one, the chats are read. */
+const sizeOfIndex = () => ['', '-wal'].reduce((size, end) => size + (fs.statSync(database + end, { throwIfNoEntry: false })?.size ?? 0), 0);
+
+/** How much the disk has above what it has to keep. Where nobody can say it, a full disk is noticed when it is written to. */
+function spareRoom() {
+  try {
+    const { bavail, bsize } = fs.statfsSync(path.dirname(database));
+    return bavail * bsize - keepFree;
+  } catch { return Infinity; }
+}
+
+/** The index is only a copy, so it never takes the room that new messages need: on a short disk it goes. */
+function giveRoomBack() {
+  if (!db || spareRoom() >= 0) return;
+  giveUp(Object.assign(new Error('The disk is nearly full. The chats are searched without an index until there is room again.'), { errcode: DISK_IS_FULL }));
+}
+
+/**
+ * Without an index the chats are read. A damaged one is made again at once, but only once in a minute. One that had no
+ * room comes back when there is twice as much as it had. Where the disk does not say how much that is, it waits longer each time.
+ */
 function giveUp(error) {
-  try { db?.close(); } catch { /* it is given up anyway */ }
+  const code = error.errcode & 0xff, isFull = code === DISK_IS_FULL;
+  const isDamaged = error.errcode !== undefined && !isFull && !NOT_ITS_FAULT.has(code);
+  for (const connection of [...readers, db]) {
+    try { connection?.close(); } catch { /* it is given up anyway */ }
+  }
+  readers.clear();
   db = undefined;
   known.clear();
   nextKeys.clear();
   older = undefined;
-  openAgainAt = Date.now() + TRY_AGAIN_MS;
-  if (error.errcode !== undefined && !NOT_ITS_FAULT.has(error.errcode & 0xff)) {
+  openAgainAt = Date.now() + (isFull ? fullFor : TRY_AGAIN_MS);
+  if (isFull) {
+    needed = 2 * sizeOfIndex();
+    fullFor = Math.min(DAY_MS, 2 * fullFor);
+  }
+  if (isDamaged) {
     if (damagedAt + TRY_AGAIN_MS < Date.now()) openAgainAt = 0;
     damagedAt = Date.now();
+    setImmediate(openIndex);
+  }
+  if (isFull || isDamaged) {
     try { removeIndex(); } catch { /* somebody holds the file; it is tried again */ }
   }
-  setTimeout(() => void work(), TRY_AGAIN_MS + 1).unref();
   parentPort.postMessage({ type: 'trouble', text: error.message });
 }
+
+setInterval(() => {
+  if (openIndex()) giveRoomBack();
+}, TRY_AGAIN_MS).unref();
 
 function connect() {
   const { DatabaseSync } = require('node:sqlite');
   db = new DatabaseSync(database, { timeout: 5000 });
-  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA secure_delete=ON; PRAGMA cache_size=-16000');
+  db.exec('PRAGMA auto_vacuum=INCREMENTAL; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA secure_delete=ON; PRAGMA cache_size=-16000');
   return db.prepare('PRAGMA user_version').get().user_version;
 }
 
+function openReader() {
+  const { DatabaseSync } = require('node:sqlite');
+  const reader = new DatabaseSync(database, { readOnly: true, timeout: 5000 });
+  readers.add(reader);
+  reader.exec('PRAGMA cache_size=-16000');
+  return reader;
+}
+
 function openIndex() {
-  while (!db && Date.now() >= openAgainAt) {
+  while (!db && Date.now() >= openAgainAt && spareRoom() >= needed) {
     try {
       try { fs.mkdirSync(path.dirname(database), { mode: 0o700 }); } catch (error) { if (error.code !== 'EEXIST') throw error; }
       let version = connect();
@@ -361,9 +448,10 @@ function openIndex() {
 function inThisIndex() {
   const index = db;
   return step => {
+    if (db === index) giveRoomBack();
     if (!index || db !== index) throw new NoIndex();
     try {
-      db.exec('BEGIN');
+      db.exec('BEGIN IMMEDIATE');
       const answer = step();
       db.exec('COMMIT');
       return answer;
@@ -391,10 +479,17 @@ function freeKeyFor(at) {
   return key;
 }
 
+function removeMessagesOf(chat, ids) {
+  for (const id of ids) {
+    const message = sql('SELECT key FROM message WHERE chat=? AND id=?').get(chat, id);
+    if (message) removeMessage(message.key);
+  }
+}
+
 /** Puts messages into the index. One that stands there already in a part that goes away moves to this part. */
 function addMessages(chat, part, entries, live) {
   for (const { id, place, role, own, at, text } of entries) {
-    const before = sql('SELECT key, part, text FROM message WHERE chat=? AND id=?').get(chat, id);
+    const before = sql('SELECT key, part, place, text FROM message WHERE chat=? AND id=?').get(chat, id);
     if (before?.text === text) {
       if (!live.has(before.part)) sql('UPDATE message SET part=?, place=? WHERE key=?').run(part, place, before.key);
       continue;
@@ -402,7 +497,7 @@ function addMessages(chat, part, entries, live) {
     if (before) removeMessage(before.key);
     const key = freeKeyFor(at), searched = plain(text), signs = signsOf(searched);
     sql('INSERT INTO message(key, chat, part, place, id, role, own, at, text) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(key, chat, part, place, id, role, own, at, text);
+      .run(key, chat, part, before?.part === part ? before.place : place, id, role, own, at, text);
     sql('INSERT INTO letters(rowid, text) VALUES(?, ?)').run(key, searched);
     if (signs.size > 0) sql('INSERT INTO signs(rowid, text) VALUES(?, ?)').run(key, [...signs].join(' '));
   }
@@ -447,7 +542,16 @@ async function forget(id, inIndex) {
   inIndex(() => sql('DELETE FROM chat WHERE number=?').run(chat.number));
 }
 
-/** Brings one chat in the index up to date. Parts that are there already are not read again. */
+/** Gives some unused pages back to the disk. A tenth of the file may stay unused: the next messages need it. */
+function shrink() {
+  return db !== undefined && inThisIndex()(() => {
+    if (sql('PRAGMA freelist_count').get().freelist_count * 10 <= sql('PRAGMA page_count').get().page_count) return false;
+    db.exec('PRAGMA incremental_vacuum(' + ROWS_AT_ONCE + ')');
+    return true;
+  });
+}
+
+/** Brings one chat in the index up to date. What is there already is not read again. */
 async function look(id, between) {
   const files = filesOf(id), inIndex = inThisIndex();
   for (;;) {
@@ -458,30 +562,42 @@ async function look(id, between) {
     }
     const parts = mark && files.parts();
     if (!parts) return forget(id, inIndex);
-    if (!known.has(id)) {
-      const { lastInsertRowid } = inIndex(() => sql('INSERT INTO chat(id) VALUES(?)').run(id));
-      known.set(id, { number: Number(lastInsertRowid), mark: null });
-    }
-    const chat = known.get(id);
-    const before = inIndex(() => sql('SELECT number, name, start FROM part WHERE chat=?').all(chat.number));
-    const same = new Map(parts.flatMap(({ name }) => before.filter(part => part.name === name)).map(part => [part.name, part]));
+    const { number: chatNumber, before, same } = inIndex(() => {
+      const { number } = sql('INSERT INTO chat(id) VALUES(?) ON CONFLICT(id) DO UPDATE SET id=excluded.id RETURNING number').get(id);
+      const before = sql('SELECT number, name, start, next, read FROM part WHERE chat=?').all(number);
+      const sizes = new Map(parts.map(({ name, logSize }) => [name, logSize]));
+      const same = new Map(before.filter(({ name, read }) => sizes.has(name) && !(read > sizes.get(name))).map(part => [part.name, part]));
+      // From here on other parts may take the messages of one that goes away, so it must not count as whole any more.
+      for (const part of before) if (same.get(part.name) !== part) sql('UPDATE part SET name=NULL WHERE number=?').run(part.number);
+      return { number, before, same };
+    });
+    const chat = Object.assign(known.get(id) ?? { mark: null }, { number: chatNumber });
+    known.set(id, chat);
     const live = new Set([...same.values()].map(({ number }) => number));
     const told = new Set();
     let done = 0, isWhole = true;
     for (const part of parts.toReversed()) {
-      const there = same.get(part.name);
-      if (there && there.start !== part.start) {
+      const there = same.get(part.name), moved = part.start - (there?.start ?? part.start);
+      if (moved !== 0) {
         inIndex(() => {
-          sql('UPDATE message SET place=place+? WHERE part=?').run(part.start - there.start, there.number);
-          sql('UPDATE part SET start=? WHERE number=?').run(part.start, there.number);
+          sql('UPDATE message SET place=place+? WHERE part=?').run(moved, there.number);
+          sql('UPDATE part SET start=?, next=next+? WHERE number=?').run(part.start, moved, there.number);
         });
-      } else if (!there) {
-        const messages = await part.read();
-        if (!messages) { files.lose(part.name); isWhole = false; break; }
-        const entries = entriesOf(messages, part.start).filter(entry => !told.has(entry.id));
+      }
+      if (!there || there.read < part.logSize) {
+        const piece = await part.read(there?.read);
+        if (!piece) { files.lose(part.name); isWhole = false; break; }
+        const next = there ? there.next + moved : part.start;
+        const entries = entriesOf(piece.messages, next).filter(entry => !told.has(entry.id));
         for (const entry of entries) told.add(entry.id);
-        const number = Number(inIndex(() => sql('INSERT INTO part(chat, start) VALUES(?, ?)').run(chat.number, part.start)).lastInsertRowid);
+        for (const messageId of piece.removed) told.add(messageId);
+        const number = there?.number
+          ?? Number(inIndex(() => sql('INSERT INTO part(chat, start) VALUES(?, ?)').run(chat.number, part.start)).lastInsertRowid);
         live.add(number);
+        for (let at = 0; at < piece.removed.length; at += ROWS_AT_ONCE) {
+          inIndex(() => removeMessagesOf(chat.number, piece.removed.slice(at, at + ROWS_AT_ONCE)));
+          await between();
+        }
         let added = 0;
         for (const step of stepsOf(entries)) {
           inIndex(() => addMessages(chat.number, number, step, live));
@@ -489,7 +605,8 @@ async function look(id, between) {
           progress.set(id, (done + added / entries.length) / parts.length);
           await between();
         }
-        inIndex(() => sql('UPDATE part SET name=? WHERE number=?').run(part.name, number));
+        inIndex(() => sql('UPDATE part SET name=?, next=?, read=? WHERE number=?')
+          .run(part.name, next + piece.messages.length, piece.end ?? null, number));
       }
       progress.set(id, ++done / parts.length);
     }
@@ -534,13 +651,17 @@ async function lookAtChanged(except) {
 async function work() {
   if (isWorking) return;
   isWorking = true;
-  while ((changed.size > 0 || older?.size > 0) && openIndex()) {
+  for (;;) {
     try {
-      await lookAtChanged();
-      const chats = older, [id] = chats ?? [];
-      if (id === undefined) continue;
-      await tryToLook(id, () => lookAtChanged(id));
-      chats.delete(id);
+      if ((changed.size > 0 || older?.size > 0) && openIndex()) {
+        await lookAtChanged();
+        const chats = older, [id] = chats ?? [];
+        if (id === undefined) continue;
+        await tryToLook(id, () => lookAtChanged(id));
+        chats.delete(id);
+        if (chats.size === 0) fullFor = TRY_AGAIN_MS;
+      } else if (shrink()) await nextTurn();
+      else break;
     } catch (error) { if (!(error instanceof NoIndex)) throw error; }
   }
   isWorking = false;
@@ -560,50 +681,61 @@ const isRead = id => known.get(id)?.isCurrent || waits.has(id)
 
 class Cancelled extends Error {}
 
-/** The newest place in each of these chats. chats: the ids of a chat and its helpers, the newest chat first. */
+/**
+ * The newest place in each of these chats. chats: the ids of a chat and its helpers, the newest chat first.
+ * after: where the hits before these ended, the chat and in the index also its message.
+ */
 async function findChats({ words, chats, after, limit, isWhole }, isCancelled) {
-  const filter = filterOf(words);
-  if (!filter) return { hits: [] };
   await catchUp();
   const ids = chats.flat();
   while (isWhole && db && !ids.every(isRead)) {
     if (isCancelled()) throw new Cancelled();
     await sleep(50);
   }
-  if (typeof after === 'string' || !openIndex()) return readChatsFor({ words, chats, after, limit }, isCancelled);
+  if (!openIndex() || (after && after.key === undefined)) return readChatsFor({ words, chats, after, limit }, isCancelled);
 
   const wanted = new Map();
   chats.forEach((ids, group) => ids.forEach(id => { if (known.has(id)) wanted.set(known.get(id).number, { id, group }); }));
   const read = ids.filter(isRead).length;
   const indexed = read < ids.length ? { indexed: read / ids.length } : {};
-  const inIndex = inThisIndex(), found = new Set(), hits = [];
-  for (let below = Number.MAX_SAFE_INTEGER; ;) {
-    if (isCancelled()) throw new Cancelled();
-    const rows = inIndex(() => {
-      const rows = sql('SELECT message.key, message.chat FROM ' + filter.table + ' AS found JOIN message ON message.key=found.rowid WHERE '
-        + filter.table + ' MATCH ? AND found.rowid<? ORDER BY found.rowid DESC LIMIT ' + ROWS_AT_ONCE).all(filter.match, below);
-      for (const { key, chat } of rows) {
-        const { id, group } = wanted.get(chat) ?? {};
+  const index = db, filter = filterOf(words), found = new Set(), hits = [];
+  let reader;
+  try {
+    reader = openReader();
+    const messageOf = reader.prepare('SELECT id, role, at, text FROM message WHERE key=?');
+    const places = filter
+      ? reader.prepare('SELECT message.key, message.chat FROM ' + filter.table + ' AS found JOIN message ON message.key=found.rowid WHERE '
+        + filter.table + ' MATCH ? ORDER BY found.rowid DESC').iterate(filter.match)
+      : reader.prepare('SELECT key, chat FROM message ORDER BY key DESC').iterate();
+    for (;;) {
+      if (isCancelled()) throw new Cancelled();
+      if (db !== index) throw new NoIndex();
+      for (let row = 0; row < ROWS_AT_ONCE; row++) {
+        const { done, value } = places.next();
+        if (done || found.size === chats.length) return { hits, ...indexed };
+        const { id, group } = wanted.get(value.chat) ?? {};
         if (id === undefined || found.has(group)) continue;
-        const message = sql('SELECT id, role, at, text FROM message WHERE key=?').get(key);
+        const message = messageOf.get(value.key);
         if (!holds(message.text, words)) continue;
         found.add(group);
-        if (key >= (after ?? Infinity)) continue;
-        if (hits.push({ chat: id, ...hitOf(message, words) }) === limit) return { next: key };
+        if (value.key >= (after?.key ?? Infinity)) continue;
+        if (hits.push({ chat: id, ...hitOf(message, words) }) === limit) return { hits, next: { chat: chats[group][0], key: value.key }, ...indexed };
       }
-      return rows;
-    });
-    if (rows.next !== undefined) return { hits, next: rows.next, ...indexed };
-    if (rows.length < ROWS_AT_ONCE) return { hits, ...indexed };
-    below = rows.at(-1).key;
-    await nextTurn();
+      await nextTurn();
+    }
+  } catch (error) {
+    if (error.errcode === undefined) throw error;
+    giveUp(error);
+    throw new NoIndex();
+  } finally {
+    if (readers.delete(reader)) reader.close();
   }
 }
 
 /** The same without an index: every chat is read until enough of them have the words. */
 async function readChatsFor({ words, chats, after, limit }, isCancelled) {
   const hits = [];
-  for (const ids of chats.slice(chats.findIndex(([id]) => id === after) + 1)) {
+  for (const ids of chats.slice(chats.findIndex(([id]) => id === after?.chat) + 1)) {
     let newest;
     for (const id of ids) {
       try {
@@ -619,7 +751,7 @@ async function readChatsFor({ words, chats, after, limit }, isCancelled) {
         parentPort.postMessage({ type: 'trouble', text: id + ': ' + error.message });
       }
     }
-    if (newest && hits.push(newest) === limit) return { hits, next: ids[0] };
+    if (newest && hits.push(newest) === limit) return { hits, next: { chat: ids[0] } };
   }
   return { hits };
 }
@@ -681,7 +813,10 @@ async function answer(question) {
 
 parentPort.on('message', message => {
   switch (message.type) {
-    case 'chats': older = new Set([...message.ids, ...known.keys()]); break;
+    case 'chats':
+      keepFree = message.keepFree;
+      older = new Set([...message.ids, ...known.keys()]);
+      break;
     case 'changed': for (const id of message.ids) changed.add(id); break;
     case 'cancel': if (asked.has(message.number)) asked.set(message.number, true); return;
     default: void answer(message); return;

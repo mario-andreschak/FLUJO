@@ -49,6 +49,8 @@ export interface ConversationListItem {
   };
   ai?: string;
   agentName?: string;
+  personaId?: string;
+  personaArchived?: true;
   machine?: string;
   resumesAt?: number;
   pinned?: boolean;
@@ -188,12 +190,12 @@ export interface ChatFindAnswer {
 
 export interface FoundChat {
   chat: ConversationListItem;
-  /** Without it the title has the words. `chat`: the chat the message stands in, this one or one of its helpers. */
+  /** Without it the title or the name of the agent has the words. `chat`: the chat the message stands in, this one or one of its helpers. */
   hit?: ChatHit & { chat: string };
 }
 
 export interface ChatSearchAnswer {
-  /** Chats with the words in their title, then chats in which somebody said them. Both the newest first, each chat once. */
+  /** Chats with the words in their title, then chats of an agent with this name, then chats in which somebody said them. Each part the newest first, each chat once. */
   hits: FoundChat[];
   nextCursor?: string;
   /** Below 1 while the server still reads older chats: there may be more. */

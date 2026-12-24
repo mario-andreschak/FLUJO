@@ -6,7 +6,7 @@ import path from 'node:path';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
 import { listConversationSummaries } from '@/backend/execution/flow/conversationIndex';
-import { chatSearchOfUrl, searchChats, searchInChat } from '@/backend/execution/flow/conversationSearch';
+import { chatSearchOfUrl, chatsWithText, searchChats, searchInChat } from '@/backend/execution/flow/conversationSearch';
 import { askForChats, closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import type { ChatFindAnswer } from '@/shared/types/chatPage';
 import { collectAllGarbage } from '../enduringAgents/soak/metrics';
@@ -49,7 +49,8 @@ async function writeChats(): Promise<void> {
 }
 
 const answerIn = (bytes: Uint8Array | undefined) => JSON.parse(Buffer.from(bytes!).toString('utf8')) as ChatFindAnswer;
-const search = (q: string) => searchChats(chatSearchOfUrl(new URLSearchParams({ q, limit: '50' })), true, nobodyStops);
+/** What the page asks for. */
+const search = (q: string) => searchChats(chatSearchOfUrl(new URLSearchParams({ q, view: 'all', helpers: 'own', limit: '50' })), true, nobodyStops);
 async function timed<Result>(task: () => Promise<Result>): Promise<{ result: Result; ms: number }> {
   const from = performance.now();
   return { result: await task(), ms: Math.round(performance.now() - from) };
@@ -87,6 +88,15 @@ it(`builds the index over ${CHATS} chats beside everything else and answers at o
   for (const { result } of [first, second]) expect(result.hits.map(({ chat }) => chat.id)).toEqual([`chat-${near}`]);
   const everywhere = await timed(() => search('project report'));
   expect(everywhere.result.hits).toHaveLength(50);
+  const inEachName = await timed(() => search('report'));
+  expect(inEachName.result.hits).toHaveLength(50);
+  const ids = Array.from({ length: CHATS }, (_, chat) => `chat-${chat}`);
+  const each = await timed(() => chatsWithText(ids, 'project', nobodyStops));
+  expect(each.result.size).toBe(CHATS);
+  const nobody = await timed(() => chatsWithText(ids, 'project '.repeat(6).trim(), nobodyStops));
+  expect(nobody.result.size).toBe(0);
+  const shortText = await timed(() => chatsWithText(ids, 'it', nobodyStops));
+  expect(shortText.result.size).toBe(CHATS);
   const inLongChat = await timed(() => searchInChat(THE_LAST_ONE_READ, 'cartographer', true, nobodyStops));
   expect(answerIn(inLongChat.result).hits).toHaveLength(LONG_CHAT / 1000);
   const own = await timed(() => searchInChat(THE_LAST_ONE_READ, '', true, nobodyStops));
@@ -95,7 +105,8 @@ it(`builds the index over ${CHATS} chats beside everything else and answers at o
 
   const times = {
     built, blocked, slowestMeanwhile: Math.max(...meanwhile), first: first.ms, second: second.ms,
-    everywhere: everywhere.ms, inLongChat: inLongChat.ms, own: own.ms,
+    everywhere: everywhere.ms, inEachName: inEachName.ms, each: each.ms, nobody: nobody.ms, shortText: shortText.ms,
+    inLongChat: inLongChat.ms, own: own.ms,
   };
   process.stdout.write(`${CHATS} chats, ms: ${JSON.stringify(times)}\n`);
   if (isFull) {
@@ -103,6 +114,7 @@ it(`builds the index over ${CHATS} chats beside everything else and answers at o
     expect(times.first).toBeLessThan(300);
     expect(times.second).toBeLessThan(300);
     expect(times.everywhere).toBeLessThan(300);
+    expect(times.inEachName).toBeLessThan(300);
     expect(times.inLongChat).toBeLessThan(1000);
   }
 }, 600_000);

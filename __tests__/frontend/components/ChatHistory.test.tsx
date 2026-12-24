@@ -351,32 +351,27 @@ describe('ChatHistory', () => {
     expect(onDeleteConversation).not.toHaveBeenCalled();
   });
 
-  it('asks the backend for one search page and loads the next page only on demand', async () => {
+  const searchAnswer = (hits: Array<[id: string, title: string, updatedAt: number, foundText?: string]>, more = {}) => ({
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify({
+      hits: hits.map(([id, title, updatedAt, text]) => ({
+        chat: { id, title, flowId: null, createdAt: 1, updatedAt, status: 'completed' },
+        ...(text ? { hit: { chat: id, messageId: 'm', role: 'user', at: 1, text } } : {}),
+      })),
+      ...more,
+    }),
+  } as Response);
+
+  it('asks the backend for the first results, for more only on demand, and keeps their order', async () => {
     jest.useFakeTimers();
-    const response = (body: unknown) => ({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify(body),
-    } as Response);
+    const originalFetch = global.fetch;
+    const onBulkDelete = jest.fn(async () => undefined);
     const fetchMock = jest.fn()
-      .mockResolvedValueOnce(response({
-        items: [{
-          id: 'result-1', title: 'Alpha result', flowId: null,
-          createdAt: 1, updatedAt: 2, status: 'completed', source: 'chat',
-        }],
-        total: 2,
-        hasMore: true,
-        nextCursor: 'next page',
-      }))
-      .mockResolvedValueOnce(response({
-        items: [{
-          id: 'result-2', title: 'Alpha follow-up', flowId: null,
-          createdAt: 1, updatedAt: 1, status: 'completed', source: 'chat',
-        }],
-        total: 2,
-        hasMore: false,
-      }));
-    (global as any).fetch = fetchMock;
+      .mockResolvedValueOnce(searchAnswer([['named', 'Alpha result', 1], ['said', 'Newer chat', 9, 'Say alpha again.']], { nextCursor: 'next' }))
+      .mockResolvedValue(searchAnswer([['named', 'Alpha result', 1], ['said', 'Newer chat', 9, 'Say alpha again.'], ['last', 'Another chat', 5, 'Only alpha.']]));
+    global.fetch = fetchMock;
+    const titles = () => screen.getAllByText(/^(Alpha result|Newer chat|Another chat)$/).map(({ textContent }) => textContent);
 
     try {
       render(
@@ -386,7 +381,7 @@ describe('ChatHistory', () => {
             currentConversationId={null}
             onSelectConversation={jest.fn()}
             onDeleteConversation={jest.fn()}
-            onBulkDelete={jest.fn(async () => undefined)}
+            onBulkDelete={onBulkDelete}
             onNewConversation={jest.fn()}
           />
         </ThemeProvider>,
@@ -404,25 +399,25 @@ describe('ChatHistory', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock).toHaveBeenNthCalledWith(
         1,
-        '/v1/chat/conversations?paged=1&limit=50&search=alpha&dimension=all',
+        '/v1/chat/conversations/search?q=alpha&view=all&helpers=own&limit=50',
         { signal: expect.any(AbortSignal) },
       );
-      expect(screen.getByText('Alpha result')).toBeInTheDocument();
+      expect(titles()).toEqual(['Alpha result', 'Newer chat']);
+      expect(screen.getByText('2 of 2+')).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: 'Load more conversations' }));
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
 
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(fetchMock).toHaveBeenNthCalledWith(
         2,
-        '/v1/chat/conversations?paged=1&limit=50&cursor=next+page&search=alpha&dimension=all',
+        '/v1/chat/conversations/search?q=alpha&view=all&helpers=own&limit=100',
         { signal: expect.any(AbortSignal) },
       );
-      expect(screen.getByText('Alpha follow-up')).toBeInTheDocument();
+      expect(titles()).toEqual(['Alpha result', 'Newer chat', 'Another chat']);
+      expect(screen.queryByRole('button', { name: 'Load more conversations' })).not.toBeInTheDocument();
     } finally {
+      global.fetch = originalFetch;
       jest.useRealTimers();
     }
   });
@@ -430,18 +425,10 @@ describe('ChatHistory', () => {
   it('shows the sentence that was found, and asks again while older chats are still being read', async () => {
     jest.useFakeTimers();
     const originalFetch = global.fetch;
-    const page = (items: Array<[id: string, foundText: string]>, more = {}) => ({
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({
-        items: items.map(([id, foundText]) => ({ id, title: `Chat ${id}`, flowId: null, createdAt: 1, updatedAt: 1, status: 'completed', foundText })),
-        total: items.length, hasMore: false, ...more,
-      }),
-    } as Response);
     const fetchMock = jest.fn()
-      .mockResolvedValueOnce(page([['new', 'The walrus sleeps.']], { indexed: 0.4 }))
+      .mockResolvedValueOnce(searchAnswer([['new', 'Chat new', 1, 'The walrus sleeps.']], { indexed: 0.4 }))
       .mockRejectedValueOnce(new Error('away for a moment'))
-      .mockResolvedValueOnce(page([['new', 'The walrus sleeps.'], ['old', 'An old walrus.']]));
+      .mockResolvedValueOnce(searchAnswer([['new', 'Chat new', 1, 'The walrus sleeps.'], ['old', 'Chat old', 1, 'An old walrus.']]));
     global.fetch = fetchMock;
     const pass = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
     try {
