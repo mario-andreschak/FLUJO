@@ -28,12 +28,12 @@ import type { MCPServerConfig } from '@/shared/types/mcp/mcp';
 import { clampPollIntervalMs, isTerminalMcpTaskStatus } from '@/shared/types/mcp/tasks';
 import type { McpRemoteTaskRecord } from '@/shared/types/mcp/taskRecords';
 import {
-  acquirePollSlot,
   getMcpRemoteTaskSettings,
   listResumableRemoteTaskRecords,
   patchRemoteTaskRecord,
   serverIdentityFingerprint,
 } from './remoteTaskStore';
+import { askTaskStatus } from './taskStatusLine';
 import { cancelRemoteTask, discoverTaskNegotiation, fetchTaskStatus, getTaskNegotiation } from './tasksProtocol';
 
 const log = createLogger('backend/services/mcp/remoteTaskResume');
@@ -124,13 +124,6 @@ async function pollResumedRecord(
   client: Client,
 ): Promise<void> {
   const settings = await getMcpRemoteTaskSettings();
-  let slot = await acquirePollSlot(record.serverName);
-  while (!slot) {
-    if (record.expiresAt !== undefined && Date.now() >= record.expiresAt) return;
-    await sleep(settings.defaultPollIntervalMs);
-    slot = await acquirePollSlot(record.serverName);
-  }
-
   const startedAt = Date.now();
   const pollMs = clampPollIntervalMs(record.pollIntervalMs, {
     minMs: settings.minPollIntervalMs,
@@ -163,90 +156,87 @@ async function pollResumedRecord(
     return true;
   };
 
-  try {
-    await patchRemoteTaskRecord(record.recordId, {
-      diagnostic: 'process-restart-resumed',
-    });
+  await patchRemoteTaskRecord(record.recordId, {
+    diagnostic: 'process-restart-resumed',
+  });
 
-    while (true) {
-      if (record.expiresAt !== undefined && Date.now() >= record.expiresAt) {
-        await patchRemoteTaskRecord(record.recordId, {
-          status: 'failed',
-          diagnostic: 'expired',
-          errorMessage: 'Remote MCP task expired while being resumed.',
-        });
-        return;
-      }
-      if (Date.now() - startedAt >= MAX_RESUME_WALL_CLOCK_MS) {
-        await patchRemoteTaskRecord(record.recordId, { diagnostic: 'owner-unavailable' });
-        return;
-      }
-
-      await sleep(pollMs);
-
-      let status: Awaited<ReturnType<typeof fetchTaskStatus>>;
-      try {
-        if (!await stillCurrent()) return;
-        status = await fetchTaskStatus(client, record.remoteTaskId, { timeout: 30_000, generation });
-        transientFailures = 0;
-      } catch (error) {
-        if (!await stillCurrent()) return;
-        transientFailures++;
-        if (transientFailures >= settings.maxTransientPollFailures) {
-          await patchRemoteTaskRecord(record.recordId, {
-            status: 'failed',
-            diagnostic: 'transport-error',
-            errorMessage: `Resumed tasks/get failed repeatedly: ${String(error)}`,
-          });
-          return;
-        }
-        continue;
-      }
-
-      if (!status.ok) {
-        await patchRemoteTaskRecord(record.recordId, {
-          status: 'failed',
-          diagnostic: 'protocol-invalid',
-          errorMessage: `Invalid tasks/get result while resuming: ${status.reason}`,
-        });
-        return;
-      }
-
-      if (!await stillCurrent()) return;
-      if (status.task.taskId !== record.remoteTaskId || (status.task.generation ?? '2025-11-25') !== generation) {
-        await patchRemoteTaskRecord(record.recordId, { status: 'failed', diagnostic: 'protocol-invalid', errorMessage: 'Resumed task identity or generation changed in tasks/get.' });
-        return;
-      }
-
-      const updated = await patchRemoteTaskRecord(record.recordId, {
-        status: status.task.status,
-        statusMessage: generation === '2026-07-28' ? undefined : status.task.statusMessage,
-        lastPolledAt: Date.now(),
-        nextPollAt: Date.now() + pollMs,
-        // The originating run is gone: the terminal payload is intentionally
-        // NOT fetched or persisted.
-        ...(isTerminalMcpTaskStatus(status.task.status)
-          ? { diagnostic: 'owner-unavailable' as const, resultRetrieved: false }
-          : {}),
+  while (true) {
+    if (record.expiresAt !== undefined && Date.now() >= record.expiresAt) {
+      await patchRemoteTaskRecord(record.recordId, {
+        status: 'failed',
+        diagnostic: 'expired',
+        errorMessage: 'Remote MCP task expired while being resumed.',
       });
-      if (updated) record = updated;
-      if (status.task.status === 'input_required') {
-        // Restarted runs have no attended owner to answer input. Do not prompt a
-        // different conversation or silently keep an undeliverable task alive.
-        if (getTaskNegotiation(client).supportsCancel && await stillCurrent()) {
-          await cancelRemoteTask(client, record.remoteTaskId, 10_000, generation);
-        }
-        await patchRemoteTaskRecord(record.recordId, { status: 'failed', diagnostic: 'input-required-unattended', errorMessage: 'Originating attended run is unavailable after restart.' });
-        return;
-      }
-      if (isTerminalMcpTaskStatus(status.task.status)) {
-        log.info(
-          `Resumed remote MCP task ${record.remoteTaskId} reached terminal state ${status.task.status}`,
-        );
-        return;
-      }
+      return;
     }
-  } finally {
-    slot.release();
+    if (Date.now() - startedAt >= MAX_RESUME_WALL_CLOCK_MS) {
+      await patchRemoteTaskRecord(record.recordId, { diagnostic: 'owner-unavailable' });
+      return;
+    }
+
+    await sleep(pollMs);
+
+    let status: Awaited<ReturnType<typeof fetchTaskStatus>>;
+    try {
+      if (!await stillCurrent()) return;
+      status = await askTaskStatus(record.serverName, () =>
+        fetchTaskStatus(client, record.remoteTaskId, { timeout: 30_000, generation }));
+      transientFailures = 0;
+    } catch (error) {
+      if (!await stillCurrent()) return;
+      transientFailures++;
+      if (transientFailures >= settings.maxTransientPollFailures) {
+        await patchRemoteTaskRecord(record.recordId, {
+          status: 'failed',
+          diagnostic: 'transport-error',
+          errorMessage: `Resumed tasks/get failed repeatedly: ${String(error)}`,
+        });
+        return;
+      }
+      continue;
+    }
+
+    if (!status.ok) {
+      await patchRemoteTaskRecord(record.recordId, {
+        status: 'failed',
+        diagnostic: 'protocol-invalid',
+        errorMessage: `Invalid tasks/get result while resuming: ${status.reason}`,
+      });
+      return;
+    }
+
+    if (!await stillCurrent()) return;
+    if (status.task.taskId !== record.remoteTaskId || (status.task.generation ?? '2025-11-25') !== generation) {
+      await patchRemoteTaskRecord(record.recordId, { status: 'failed', diagnostic: 'protocol-invalid', errorMessage: 'Resumed task identity or generation changed in tasks/get.' });
+      return;
+    }
+
+    const updated = await patchRemoteTaskRecord(record.recordId, {
+      status: status.task.status,
+      statusMessage: generation === '2026-07-28' ? undefined : status.task.statusMessage,
+      lastPolledAt: Date.now(),
+      nextPollAt: Date.now() + pollMs,
+      // The originating run is gone: the terminal payload is intentionally
+      // NOT fetched or persisted.
+      ...(isTerminalMcpTaskStatus(status.task.status)
+        ? { diagnostic: 'owner-unavailable' as const, resultRetrieved: false }
+        : {}),
+    });
+    if (updated) record = updated;
+    if (status.task.status === 'input_required') {
+      // Restarted runs have no attended owner to answer input. Do not prompt a
+      // different conversation or silently keep an undeliverable task alive.
+      if (getTaskNegotiation(client).supportsCancel && await stillCurrent()) {
+        await cancelRemoteTask(client, record.remoteTaskId, 10_000, generation);
+      }
+      await patchRemoteTaskRecord(record.recordId, { status: 'failed', diagnostic: 'input-required-unattended', errorMessage: 'Originating attended run is unavailable after restart.' });
+      return;
+    }
+    if (isTerminalMcpTaskStatus(status.task.status)) {
+      log.info(
+        `Resumed remote MCP task ${record.remoteTaskId} reached terminal state ${status.task.status}`,
+      );
+      return;
+    }
   }
 }

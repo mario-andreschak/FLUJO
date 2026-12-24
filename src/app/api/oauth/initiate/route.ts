@@ -92,9 +92,6 @@ async function POST_handler(request: NextRequest) {
       if (error instanceof Error && error.name === 'OAuthPkceUnsupported') {
         return NextResponse.json({ error: rawMessage, serverName }, { status: 400 });
       }
-      if (error instanceof Error && error.name === 'OAuthAuthorizationInProgress') {
-        return NextResponse.json({ error: rawMessage, serverName }, { status: 409 });
-      }
       if (error instanceof Error && error.name === 'OAuthRefreshUnavailable') {
         return NextResponse.json({ error: rawMessage, serverName }, { status: 503 });
       }

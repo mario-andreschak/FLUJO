@@ -1,4 +1,3 @@
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest } from 'next/server';
@@ -16,6 +15,7 @@ import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { findDelegatedHumanTask } from '@/backend/execution/flow/humanTask';
 import { answerHumanTask, continueAnsweredHumanTask } from '@/backend/services/humanTasks/answerHumanTask';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
+import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser';
 import { flowService } from '@/backend/services/flow/index';
 import {
@@ -172,7 +172,6 @@ async function POST_handler(
       throw new Error('human must be an object with the digest and the answer.');
     }
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     return json(
       { error: 'Invalid request body', details: error instanceof Error ? error.message : 'Unknown error' },
       400
@@ -532,13 +531,13 @@ async function POST_handler(
       messages: state.messages,
     };
     log.info('Resuming paused headless run after approval', { requestId, conversationId: entry.conversationId });
-    await processChatCompletion(
+    await continueLinkedWork(state, () => processChatCompletion(
       simulatedRequestData,
       true, // flujo
       requireApprovalOf(state.requireApproval),
       false, // flujodebug
       entry.conversationId
-    );
+    ));
 
     // Determine the terminal outcome and reconcile the run-history record.
     const finalState = await loadConversationState(entry.conversationId);
@@ -579,7 +578,6 @@ async function POST_handler(
     });
     });
   } catch (error) {
-    if (error instanceof ConversationLogReadPressureError) throw error;
     log.error('Error resolving approval', {
       requestId,
       approvalId: id,

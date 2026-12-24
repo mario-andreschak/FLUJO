@@ -1,5 +1,4 @@
 import { FlowExecutor } from './FlowExecutor';
-import { ConversationLogReadPressureError } from './conversationLogReadAdmission';
 import { withConversationSnapshot, assertSafeCollectionId } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import { SharedState } from './types';
@@ -67,7 +66,7 @@ export async function loadConversationStateReadOnly(
       return state || undefined;
     });
   } catch (error) {
-    if (options.throwOnReadError || guardEligibilityFailed || error instanceof ConversationLogReadPressureError) throw error;
+    if (options.throwOnReadError || guardEligibilityFailed) throw error;
     log.warn('Error reading conversation state without recovery', { conversationId, error });
     return undefined;
   }
@@ -116,7 +115,7 @@ export async function loadConversationState(
   try {
     return await coalesceLoad(conversationId, () => loadFromDurableStorage(conversationId));
   } catch (error) {
-    if (options.throwOnReadError || error instanceof ConversationLogReadPressureError) throw error;
+    if (options.throwOnReadError) throw error;
     return undefined;
   }
 }
@@ -186,9 +185,7 @@ async function loadFromDurableStorage(conversationId: string): Promise<SharedSta
       return undefined;
     });
   } catch (error) {
-    if (!(error instanceof ConversationLogReadPressureError)) {
-      log.warn('Error loading conversation state from storage', { conversationId, error });
-    }
+    log.warn('Error loading conversation state from storage', { conversationId, error });
     throw error;
   }
 }

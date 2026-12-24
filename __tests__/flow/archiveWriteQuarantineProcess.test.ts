@@ -44,7 +44,7 @@ import { getArchiveWritePressure } from '@/backend/execution/flow/modelTurnArchi
 jest.setTimeout(60_000);
 
 if (worker) {
-  it('keeps scoped admission and physical temp ownership after the archive task rejects', async () => {
+  it('keeps the uncertain temp file but no place in the line after the archive task rejects', async () => {
     const requested = process.env.FLUJO_ARCHIVE_QUARANTINE_ROOT;
     if (!requested) throw new Error('Missing owned worker root');
     ownedRoot = await fs.realpath(requested);
@@ -64,9 +64,7 @@ if (worker) {
       genericWire: [{ role: 'user', content: 'retained history' }], sdkRequest: {},
     })).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_WRITE_CLEANUP' });
     const pressure = getArchiveWritePressure();
-    expect(pressure.writers).toBe(1);
-    expect(pressure.quarantined).toBe(1);
-    expect(pressure.bytes).toBeGreaterThan(0);
+    expect(pressure).toEqual({ writers: 0, waiting: 0, bytes: 0 });
     expect(openDescriptor).toBeDefined();
     expect(temp).toBeDefined();
     // Real OS descriptor remains usable AFTER the logical archive operation
@@ -84,7 +82,6 @@ if (worker) {
     jest.useRealTimers();
     expect(closeCalls).toBe(1);
     await fs.writeFile(path.join(ownedRoot, 'quarantine-proof.json'), JSON.stringify({
-      heldBytes: pressure.bytes, writers: pressure.writers, quarantined: pressure.quarantined,
       descriptorWritableAfterSettlement: true, tempBytes, closeCalls,
       tempRelative: path.relative(ownedRoot, temp!), finalRenamed: false,
     }));
@@ -92,7 +89,7 @@ if (worker) {
     // cleanup boundary; parent must observe exit AND stdio drainage first.
   });
 } else {
-  it('isolates actual open-descriptor quarantine until worker exit and cleans only its proven owned fixture', async () => {
+  it('keeps an archive file that did not close until worker exit and cleans only its proven owned fixture', async () => {
     const fixture = await createArchiveOwnedFixture();
     const checkout = await fs.realpath(process.cwd());
     const cli = await fs.realpath(require.resolve('jest/bin/jest'));
@@ -131,8 +128,7 @@ if (worker) {
         throw new Error(`Quarantine worker uncertain/failed; preserve ${fixture.root}; code=${exit.code}, signal=${exit.signal}, outputBytes=${outputBytes}`);
       }
       const proof = JSON.parse(await fs.readFile(path.join(fixture.root, 'quarantine-proof.json'), 'utf8'));
-      expect(proof).toMatchObject({ writers: 1, quarantined: 1, descriptorWritableAfterSettlement: true, closeCalls: 1, finalRenamed: false });
-      expect(proof.heldBytes).toBeGreaterThan(0);
+      expect(proof).toMatchObject({ descriptorWritableAfterSettlement: true, closeCalls: 1, finalRenamed: false });
       expect(proof.tempBytes).toBeGreaterThan(0);
       const relative = path.normalize(proof.tempRelative);
       if (path.isAbsolute(relative) || relative.startsWith('..') || !relative.endsWith('.tmp')) {

@@ -6,14 +6,14 @@ import { createGunzip, createGzip } from 'zlib';
 import { TextDecoder } from 'util';
 import type { ModelDispatchOutcome } from '@/shared/types/modelTurn';
 import { assertWorkspaceMutationOwned } from '@/backend/services/workspace/workspaceMutationGate';
-import { MODEL_TURN_ARCHIVE_READ_LIMITS, ModelTurnArchiveReadError } from './modelTurnArchiveReadBudget';
+import { ModelTurnArchiveReadError } from './modelTurnArchiveReadBudget';
 
 const CHUNK = 64 * 1024;
 type Frame = { object: boolean; root: boolean; entry: boolean; state: string; key?: string; fields: number; outcome: boolean };
 export interface ModelTurnStreamIdentity { version: 1 | 2; conversationId: string; dispatchId: string }
 const whitespace = (byte: number) => byte === 32 || byte === 9 || byte === 10 || byte === 13;
 const digit = (byte: number) => byte >= 48 && byte <= 57;
-const limitError = () => new ModelTurnArchiveReadError('MODEL_TURN_ARCHIVE_READ_LIMIT',
+const limitError = () => new ModelTurnArchiveReadError(
   'Legacy model-turn outcome exceeds archive limits. The persisted archive is unchanged.');
 
 /** Validate JSON incrementally; edit only root.entry.outcome, preserving all other bytes. */
@@ -36,7 +36,6 @@ export class LegacyModelTurnOutcomeTransform extends Transform {
   private ended = false;
   private entrySeen = false;
   private suppressedAt: number | undefined;
-  private decodedBytes = 0;
 
   constructor(outcome?: Exclude<ModelDispatchOutcome, 'running'>, private readonly identity?: ModelTurnStreamIdentity) {
     super({ highWaterMark: CHUNK });
@@ -53,8 +52,6 @@ export class LegacyModelTurnOutcomeTransform extends Transform {
 
   override _transform(chunk: Buffer, _encoding: BufferEncoding, callback: TransformCallback) {
     try {
-      this.decodedBytes += chunk.length;
-      if (this.decodedBytes > MODEL_TURN_ARCHIVE_READ_LIMITS.decodedSnapshotBytes) throw limitError();
       this.utf8.decode(chunk, { stream: true });
       let span = 0;
       const emitBefore = (offset: number) => {
@@ -223,7 +220,6 @@ export async function rewriteLegacyModelTurnOutcome(file: string, outcome: Exclu
   try {
     const stat = await source.stat();
     if (!stat.isFile()) throw new Error('Model-turn archive is not a regular file.');
-    if (!Number.isSafeInteger(stat.size) || stat.size < 0 || stat.size > MODEL_TURN_ARCHIVE_READ_LIMITS.compressedSnapshotBytes) throw limitError();
     const read = async function* () {
       let offset = 0;
       while (offset <= stat.size) {
@@ -236,17 +232,9 @@ export async function rewriteLegacyModelTurnOutcome(file: string, outcome: Exclu
       }
       if (offset !== stat.size) throw new Error('Model-turn archive changed during inspection. Retry the read.');
     };
-    const boundedOutput = (limit: number) => {
-      let written = 0;
-      return new Transform({ highWaterMark: CHUNK, transform(chunk: Buffer, _encoding, callback) {
-        written += chunk.length;
-        callback(written > limit ? limitError() : undefined, chunk);
-      } });
-    };
     await assertWorkspaceMutationOwned();
     await pipeline(Readable.from(read()), createGunzip({ chunkSize: CHUNK }), new LegacyModelTurnOutcomeTransform(outcome),
-      boundedOutput(MODEL_TURN_ARCHIVE_READ_LIMITS.decodedSnapshotBytes), createGzip({ chunkSize: CHUNK }),
-      boundedOutput(MODEL_TURN_ARCHIVE_READ_LIMITS.compressedSnapshotBytes), createWriteStream(temporary, { flags: 'wx', highWaterMark: CHUNK }));
+      createGzip({ chunkSize: CHUNK }), createWriteStream(temporary, { flags: 'wx', highWaterMark: CHUNK }));
     await source.close(); sourceClosed = true;
     await assertWorkspaceMutationOwned();
     await fs.rename(temporary, file);

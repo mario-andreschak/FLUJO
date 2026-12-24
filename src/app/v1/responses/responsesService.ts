@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
@@ -250,7 +249,6 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
     return started(await toResponsesReply(chat, translated, { requestInput, answeredBefore, ...(externalTurn ? { turn: externalTurn } : {}), end }, previousResponseId));
   } catch (error) {
     await externalTurn?.release();
-    if (error instanceof ConversationLogReadPressureError) throw error;
     if (error instanceof ResponsesRequestError) {
       return errorResponse(error.status, error.code, error.message, error.param, 'invalid_request_error');
     }
