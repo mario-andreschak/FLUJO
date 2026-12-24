@@ -180,7 +180,11 @@ export async function qualifyCodexUpdate(executable: string, home: string): Prom
     if (!rejected) throw new Error('Codex JSON-RPC error protocol changed');
     await qualifySdkExecution(executable, home, signal);
     signal.throwIfAborted();
-  } finally { await child.stop(); }
+  } finally {
+    await child.stop();
+    // The caller moves or removes this folder next; a helper still running in it would hold it.
+    await child.registration.settle();
+  }
   await qualifyCodexConversation({ executable, home, signal, environment: codexUpdateEnvironment });
   signal.throwIfAborted();
   return compatibility;

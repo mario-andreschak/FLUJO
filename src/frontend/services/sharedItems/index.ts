@@ -43,6 +43,15 @@ export function isMultiUserMode(): Promise<boolean> {
   return modePromise;
 }
 
+/** Who uses this page, or nobody in particular without sign-in for several people. Fails until that is known. */
+export async function signedInPerson(): Promise<string | undefined> {
+  const response = await fetch('/api/accounts/session', { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const { mode, user } = await response.json() as { mode: string; user: { id: string } | null };
+  if (mode === 'on' && !user) throw new Error('Nobody is signed in.');
+  return user?.id;
+}
+
 /** Forget the cached answer (tests, and after turning the mode on or off). */
 export function resetMultiUserModeCache(): void {
   modePromise = null;
