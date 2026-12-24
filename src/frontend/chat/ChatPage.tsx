@@ -145,7 +145,7 @@ function Page({ place: { chatId, messageId, details: wish }, noneConnected, onOp
           emitBigTutorialEvent({ type: 'conversation-created', conversationId: started });
           start.onStarted(started);
         }}
-        onNewChat={isStart ? undefined : () => onOpen()}
+        onOpenChat={onOpen}
         onMoved={onBecome}
         onNoAnswerer={start.onNoAnswerer}
         onOpenDetails={part => openDetails({ part: 'progress', section: sectionOf[part] })}

@@ -60,8 +60,8 @@ export interface MessageBoxProps {
   isLooking?: boolean;
   /** The first message made this chat. */
   onStarted?: (chatId: string) => void;
-  /** A command asks for a new chat. */
-  onNewChat?: () => void;
+  /** A command asks for another chat, or without one for a new one. */
+  onOpenChat?: (chatId?: string) => void;
   /** The message that would have made this chat left it, or came back: its words are in the box of this chat now. */
   onMoved?: (chatId: string | undefined) => void;
   /** Nobody can answer, and somebody sends a first message or wants to choose who answers. */
@@ -71,7 +71,7 @@ export interface MessageBoxProps {
 
 /** Where the person writes. It is never locked: not while the agent works, not while the chat loads, not offline. */
 export function MessageBox({
-  ref, chatId, setup, onChange, renderChoices, isLooking = false, onStarted, onNewChat, onMoved, onNoAnswerer,
+  ref, chatId, setup, onChange, renderChoices, isLooking = false, onStarted, onOpenChat, onMoved, onNoAnswerer,
   onOpenDetails,
 }: MessageBoxProps) {
   const { t } = useI18n();
@@ -114,7 +114,7 @@ export function MessageBox({
     return started;
   };
 
-  const commands = useCommands({ box, chatId, setup, onSend: deliver, onNewChat });
+  const commands = useCommands({ box, chatId, setup, onSend: deliver, onOpenChat });
 
   const send = () => {
     const written = store.getState().drafts.get(box);

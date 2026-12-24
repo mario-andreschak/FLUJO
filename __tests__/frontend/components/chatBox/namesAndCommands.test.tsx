@@ -209,7 +209,7 @@ describe('names and commands', () => {
     const asked: Array<{ path: string; body: unknown }> = [];
     answerRequests(asked, { '/goal': { goal: { text: 'Ship it', state: 'active', rounds: 0 } } });
     const box = createRef<MessageBoxHandle>();
-    const { store, started, network } = await openBox({ ref: box, onNewChat: jest.fn(), prepare: parts => { parts.network.offline = true; } });
+    const { store, started, network } = await openBox({ ref: box, onOpenChat: jest.fn(), prepare: parts => { parts.network.offline = true; } });
     await screen.findByRole('button', { name: 'Who answers: Claude' });
     await user.type('/goal Ship it');
     await user.press('Enter');
@@ -221,6 +221,28 @@ describe('names and commands', () => {
     await act(async () => {});
     expect([...store.getState().drafts].map(([chat, { text }]) => [chat, text])).toEqual([['new', '/goal Ship it']]);
     expect(asked).toEqual([]);
+  });
+
+  it('/new opens Start and /fork a copy of the chat, and on Start neither is offered', async () => {
+    const onOpenChat = jest.fn();
+    const server = openedChat();
+    server.addMessage('a', { id: 'm1', content: 'Hello' });
+    const { unmount } = await openBox({ server, chat: 'a', onOpenChat });
+    await user.type('/new');
+    await user.press('Enter');
+    await waitFor(() => expect(onOpenChat).toHaveBeenLastCalledWith());
+    await user.type('/fork');
+    await user.press('Enter');
+    await waitFor(() => expect(onOpenChat).toHaveBeenLastCalledWith(expect.any(String)));
+    const [copy] = onOpenChat.mock.lastCall!;
+    expect(server.row(copy).title).toBe(`${server.row('a').title} (copy)`);
+    expect(messageField()).toHaveValue('');
+
+    unmount();
+    await openBox({ onOpenChat });
+    await user.type('/');
+    await option(/\/goal/);
+    expect(screen.queryByRole('option', { name: /\/(new|fork)/ })).toBeNull();
   });
 
   it('a goal nobody can work on yet stays in the box', async () => {
