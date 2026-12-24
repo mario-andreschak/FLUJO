@@ -91,6 +91,10 @@ function fixture(): StatisticsAggregateResponse {
       tools: [],
       subflows: [],
       revisions: [],
+      apps: [],
+      machines: [],
+      personas: [],
+      people: [],
     },
   };
 }
@@ -106,6 +110,35 @@ function successfulResponse(body: StatisticsAggregateResponse): Response {
 describe('Statistics dashboard', () => {
   beforeEach(() => {
     mockFetch.mockReset();
+  });
+
+  it('shows the rows of a ranking after the first hundred', async () => {
+    const more = { dimension: 'flows', rows: [{ ...fixture().rankings.flows[0], id: 'flow-2', name: 'Second agent' }] };
+    mockFetch.mockImplementation(async (url: string) => successfulResponse((url.includes('view=ranking')
+      ? more
+      : { ...fixture(), rankingCursors: { flows: 'after-flow-1' } }) as StatisticsAggregateResponse));
+    render(<Statistics />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Agents' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('Second agent')).toBeInTheDocument();
+    expect(screen.getByText('Demo flow')).toBeInTheDocument();
+    expect(mockFetch.mock.calls.at(-1)?.[0]).toContain('dimension=flows&cursor=after-flow-1');
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  });
+
+  it('says that days are UTC days when the server does not know the time zone', async () => {
+    mockFetch.mockImplementation(async () => successfulResponse({ ...fixture(), timeZone: 'Known/ByTheServer' }));
+    render(<Statistics />);
+    expect(await screen.findByText(/Days are counted in world time/)).toBeInTheDocument();
+  });
+
+  it('says from which day on single calls can be shown', async () => {
+    const list = { range: fixture().range, filters: {}, kind: 'tools', limit: 50, rows: [], total: 3, recordsFrom: '2026-07-28' };
+    mockFetch.mockImplementation(async (url: string) => successfulResponse((url.includes('view=detail')
+      ? list : fixture()) as StatisticsAggregateResponse));
+    render(<Statistics />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open metadata details: Tool invocations' }));
+    expect(await screen.findByText(/Single calls can be shown from .*28.* on/)).toBeInTheDocument();
   });
 
   it('renders aggregate KPIs and keeps drill-down filters synchronized', async () => {
@@ -161,6 +194,10 @@ describe('Statistics dashboard', () => {
       tools: [],
       subflows: [],
       revisions: [],
+      apps: [],
+      machines: [],
+      personas: [],
+      people: [],
     };
     mockFetch.mockResolvedValue(successfulResponse(empty));
 
