@@ -397,7 +397,6 @@ function traceStats(traces) {
     'waiting for a run slot': stats(traces.map(trace => total(trace, 'service.runAdmission'))),
     'waiting for a stream slot': stats(traces.map(trace => total(trace, 'service.streamAdmission'))),
     'run started': stats(traces.map(trace => first(trace, 'runFlow.admitted', 'mark'))),
-    'model catalog registration': stats(traces.map(trace => total(trace, 'lock.catalogAdmit'))),
     'saving conversation state': stats(traces.map(trace => total(trace, 'persist.snapshot'))),
   };
 }

@@ -28,6 +28,7 @@ import BuildRoundedIcon from '@mui/icons-material/BuildRounded';
 import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded';
 import FactCheckRoundedIcon from '@mui/icons-material/FactCheckRounded';
 import AccountTreeOutlinedIcon from '@mui/icons-material/AccountTreeOutlined';
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import AskFlujoButton from '@/frontend/components/AskFlujo/AskFlujoButton';
 import BugReportButton from '@/frontend/components/BugReport/BugReportButton';
 import type { Flow } from '@/shared/types/flow';
@@ -531,9 +532,7 @@ export default function FlowAssistanceDialog({
                     value={chosenModelId}
                     onChange={(event) => setChosenModelId(String(event.target.value))}
                   >
-                    {models.map((model) => (
-                      <MenuItem key={model.id} value={model.id}>{model.displayName || model.name}</MenuItem>
-                    ))}
+                    {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
                   </Select>
                 </FormControl>
               </>
@@ -746,9 +745,7 @@ export default function FlowAssistanceDialog({
                       value={chosenModelId}
                       onChange={(event) => setChosenModelId(String(event.target.value))}
                     >
-                      {models.map((model) => (
-                        <MenuItem key={model.id} value={model.id}>{model.displayName || model.name}</MenuItem>
-                      ))}
+                      {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
                     </Select>
                   </FormControl>
                 </>

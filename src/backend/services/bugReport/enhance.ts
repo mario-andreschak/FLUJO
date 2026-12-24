@@ -15,6 +15,7 @@
  * - Model output is only reformatted text shown to the user for review — never executed.
  */
 
+import { modelApiName } from '@/shared/types/model/apiName';
 import OpenAI from 'openai';
 import { modelService } from '@/backend/services/model';
 import { createLogger } from '@/utils/logger';
@@ -118,7 +119,7 @@ export async function enhanceBugReport(params: EnhanceParams): Promise<EnhanceSe
   if (model.ownerCredentialBinding !== undefined) {
     return { success: true, statusCode: 200, result: fallback };
   }
-  const identifier = (model.displayName?.trim() || model.name || '').trim();
+  const identifier = modelApiName(model);
 
   const userText =
     `Title: ${title || '(none provided)'}\n\nReport:\n${description}\n\n` +
