@@ -157,6 +157,28 @@ describe('Progress', () => {
     expect(section('To do · 1 of 2').getByText('Done')).toBeInTheDocument();
   });
 
+  it('shows the to-do list while the rest is still on its way, and leads nobody away once all of it is there', async () => {
+    const goal = slowly(() => ({ goal: null }));
+    goal.isSlow = true;
+    Element.prototype.scrollIntoView = jest.fn();
+    const chat = await openedAt('progress', ({ server, reads }) => {
+      server.event('a', { type: 'todo:update', todos: [{ id: '1', content: 'Measure', status: 'pending', createdAt: 1, updatedAt: 1 }] });
+      reads.give('goal', goal.answers);
+    });
+    expect(screen.getByText('Measure')).toBeVisible();
+    expect(screen.getByText('Loading')).toBeVisible();
+    await doing(() => chat.page.details().open({ part: 'progress', section: 'helpers' }));
+    await doing(() => goal.release());
+    expect(screen.queryByText('Loading')).toBeNull();
+    await doing(() => screen.getByRole('button', { name: 'Set a goal' }).focus());
+    await doing(() => {
+      chat.server.addChat({ id: 'one', title: 'Helper one', parentConversationId: 'a' });
+      chat.server.changeRow('a', { helpers: { total: 1, working: 0, waiting: 0 } });
+    });
+    expect(section('Helpers · 1').getByText('Helper one')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Set a goal' })).toHaveFocus();
+  });
+
   it('shows teams and workflows and lets the person pause and stop a team', async () => {
     const team = { teamId: 't', conversationId: 'a', title: 'Fast team', goal: 'Fast', status: 'working', createdAt: Date.now(), members: [{ name: 'ana', role: 'builder', state: 'working' }] };
     const acts: unknown[] = [];
@@ -234,6 +256,55 @@ describe('Progress', () => {
     expect(names()).toEqual(['Helper second', 'Helper first']);
     await doing(() => fireEvent.pointerLeave(list));
     expect(names()).toEqual(['Helper first', 'Helper second']);
+  });
+});
+
+describe('The map of all chats that belong together', () => {
+  /** The opened chat is a helper of another one, and has a helper itself. */
+  async function openedMap() {
+    const family = ['top', 'a', 'one'];
+    const chat = await openedAt('progress', ({ server, reads }) => {
+      server.addChat({ id: 'top', title: 'The first chat', helpers: { total: 2, working: 0, waiting: 0 } });
+      server.changeRow('a', { parentConversationId: 'top', rootConversationId: 'top' });
+      server.addChat({ id: 'one', title: 'Helper one', parentConversationId: 'a', rootConversationId: 'top' });
+      reads.give('/v1/chat/conversation-chains', () => ({ chains: [{
+        rootId: 'top',
+        nodes: family.map(id => server.row(id)).map(({ parentConversationId = null, rootConversationId = null, ...row }) => ({
+          ...row, parentConversationId, rootConversationId, active: row.status === 'running', lastMessage: null,
+        })),
+      }] }));
+    });
+    await press('Open the whole map');
+    return { ...chat, family };
+  }
+  const card = (title: string) => screen.getByRole('button', { name: `Open conversation: ${title}` });
+
+  it('leads from the card of the opened chat back to its talk, and shows the others in the panel', async () => {
+    const chat = await openedMap();
+    await waitFor(() => card('My chat'));
+    await click(card('My chat'));
+    expect(screen.queryByText('Talk of a')).toBeNull();
+    expect(chat.page.details().isOpen).toBe(false);
+    await doing(() => chat.page.details().open());
+    await click(card('The first chat'));
+    expect(await screen.findByText('Talk of top')).toBeVisible();
+  });
+
+  it('shows helpers that start and finish in the background', async () => {
+    const { server, family } = await openedMap();
+    await waitFor(() => card('Helper one'));
+    await doing(() => {
+      server.addChat({ id: 'two', title: 'Helper two', status: 'running', parentConversationId: 'top', rootConversationId: 'top' });
+      family.push('two');
+      server.changeRow('top', { helpers: { total: 3, working: 1, waiting: 0 } });
+    });
+    const two = () => card('Helper two').closest('[data-branch-active]')!;
+    expect(two().getAttribute('data-branch-active')).toBe('true');
+    await doing(() => {
+      server.changeRow('two', { status: 'completed' });
+      server.changeRow('top', { helpers: { total: 3, working: 0, waiting: 0 } });
+    });
+    expect(two().getAttribute('data-branch-active')).toBe('false');
   });
 });
 
@@ -376,6 +447,22 @@ describe('Steps', () => {
     await doing(() => chat.server.addMessage('a', { id: 'newer', role: 'user', content: 'Text newer' }));
     await act(async () => { await jest.advanceTimersByTimeAsync(aWhile); });
     expect(asked()).toEqual(['Text newer', 'Text new', ...all]);
+  });
+
+  it('says why earlier work does not come yet, and shows it when it comes', async () => {
+    const chat = await openedAt('steps', ({ server }) => {
+      for (let index = 0; index < 200; index += 1) {
+        server.addMessage('a', { id: `m${index}`, role: index % 4 ? 'assistant' : 'user', content: `Text ${index}` });
+      }
+    });
+    const work = await waitFor(() => section('All of the work'));
+    const shown = work.getAllByText(/^Text /).length;
+    chat.network.refuseNext('messages', 503, 'Restarting');
+    await press('Show earlier work', work);
+    expect(work.getByRole('alert').textContent).toContain('This could not be loaded yet. FLUJO keeps trying.');
+    await act(async () => { await jest.advanceTimersByTimeAsync(aWhile); });
+    expect(work.queryByRole('alert')).toBeNull();
+    expect(work.getAllByText(/^Text /).length).toBeGreaterThan(shown);
   });
 
   it('shows the path through an agent, but not for a chat with an AI', async () => {

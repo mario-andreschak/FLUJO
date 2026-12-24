@@ -16,6 +16,7 @@ import { useDuration } from '@/frontend/hooks/useDuration';
 import { isGone } from '../store/asking';
 import type { ProgressSection } from './place';
 import type { ServerCopy } from './useServerCopy';
+import type { Work } from './useWork';
 import styles from './pieces.module.css';
 
 export const sectionId = (section: ProgressSection) => `chat-details-${section}`;
@@ -182,6 +183,23 @@ export function MoreButton({ label, isBusy = false, onPress }: { label: string; 
   );
 }
 
+/** The way to older work, also while the server cannot bring it. */
+export function EarlierWork({ label, earlier, until }: {
+  label: string;
+  earlier: Work['earlier'];
+  until?: Parameters<Work['earlier']['read']>[0];
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      {earlier.areThere && <MoreButton label={label} isBusy={earlier.isBusy} onPress={() => earlier.read(until)} />}
+      {earlier.problem && (
+        <Trouble says={t(earlier.isBusy ? 'chat.details.notReadYet' : 'chat.details.notDone')} detail={earlier.problem} />
+      )}
+    </>
+  );
+}
+
 const ROWS_AT_ONCE = 20;
 
 /** A list of any length: the first rows, and more of them when somebody wants to see them. */
@@ -190,7 +208,7 @@ export function LongList<Item>({ items, render, label }: {
   render: (item: Item) => ReactNode;
   label?: string;
 }) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const [shown, setShown] = useState(ROWS_AT_ONCE);
   const hidden = items.length - shown;
   return (
@@ -198,7 +216,7 @@ export function LongList<Item>({ items, render, label }: {
       <ul className={styles.list} aria-label={label}>{items.slice(0, shown).map(render)}</ul>
       {hidden > 0 && (
         <MoreButton
-          label={t('chat.details.showMore', { count: hidden })}
+          label={t('chat.details.showMore', { count: formatNumber(hidden) })}
           onPress={() => setShown(count => count + Math.max(ROWS_AT_ONCE, count))}
         />
       )}

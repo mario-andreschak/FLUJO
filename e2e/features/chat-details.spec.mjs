@@ -158,6 +158,22 @@ test('goes with the work by itself, and asks for nothing while nothing changes',
   await expect(panel(page).getByRole('heading', { name: 'To do · 5 of 5' })).toBeVisible();
 });
 
+test('leads from the map to the chat of a helper, and from the card of this chat back to its talk', async ({ page }) => {
+  await open(page);
+  await button(page).click();
+  const openMap = panel(page).getByRole('button', { name: 'Open the whole map' });
+  await openMap.click();
+  await panel(page).getByRole('button', { name: 'Open conversation: Pictures' }).click();
+  await expect(panel(page).getByText('Make the pictures smaller')).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Back' }).click();
+  await panel(page).getByRole('button', { name: 'Open conversation: Make the start page faster' }).click();
+  await expect(panel(page)).toBeHidden();
+  await expect(button(page)).toBeFocused();
+  await expect(page.getByTestId('talk-scroller')).toHaveCount(1);
+  await button(page).click();
+  await expect(panel(page).getByRole('button', { name: 'Open conversation: Pictures' })).toBeVisible();
+});
+
 test('is reached, used and left with the keyboard alone', async ({ page }) => {
   await open(page);
   await button(page).focus();
@@ -207,6 +223,7 @@ for (const { locale, zoom } of [{ locale: 'en', zoom: 1 }, { locale: 'de', zoom:
     for (let index = await tabs.count() - 1; index >= 0; index -= 1) {
       await tabs.nth(index).click();
       await expect(panel(page).getByRole('tabpanel').getByRole('heading').first()).toBeVisible();
+      await expect(panel(page).getByText(/^(Loading|Wird geladen)$/)).toHaveCount(0);
       expect(await reachesOut()).toEqual([]);
       expect(await brokenWords()).toEqual([]);
     }

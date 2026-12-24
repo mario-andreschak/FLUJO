@@ -98,21 +98,26 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
     return next;
   }), [chatId]);
 
+  const close = useCallback(() => changeDevice({ isOpen: false }), [changeDevice]);
+  /** The talk of this chat stands beside the panel already, so the way to it leads out of the panel. */
+  const isThisTalk = useCallback(({ kind, id }: DetailsItem) => kind === 'chat' && id === chatId, [chatId]);
+
   const actions = useMemo(() => ({
     /** Opens the panel where it was, or at a place. */
     open(place?: DetailsPlace) {
+      if (place?.item && isThisTalk(place.item)) return close();
       changeDevice({ isOpen: true, ...(place ? { part: place.part } : {}) });
       setCall(before => place ? { section: place.section, count: (before?.count ?? 0) + 1 } : undefined);
       if (place) changeHere(() => ({ path: place.item ? [place.item] : [] }));
     },
-    close: () => changeDevice({ isOpen: false }),
+    close,
     showPart(part: DetailsPart) {
       setCall(undefined);
       changeDevice({ part });
       changeHere(() => ({ path: [] }));
     },
     /** Goes from what is shown to something in it. */
-    openItem: (item: DetailsItem) => changeHere(({ path }) => ({ path: [...path, item] })),
+    openItem: (item: DetailsItem) => isThisTalk(item) ? close() : changeHere(({ path }) => ({ path: [...path, item] })),
     back: () => changeHere(({ path }) => ({ path: path.slice(0, -1) })),
     /** Opens the view of an app large. */
     openApp(app: OpenedApp) {
@@ -128,7 +133,7 @@ function usePlace(chatId: string, startsAt: DetailsPart | undefined) {
     /** Keeps what somebody writes until it is saved or given up. */
     writeGoal: (goalText: string | undefined) => changeHere(() => ({ goalText })),
     setWidth: (width: number) => changeDevice({ width }),
-  }), [changeDevice, changeHere]);
+  }), [changeDevice, changeHere, close, isThisTalk]);
 
   const part = device.part === 'apps' && !here.apps.length ? 'progress' : device.part;
   return useMemo(() => ({

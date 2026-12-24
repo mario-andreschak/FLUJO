@@ -5,7 +5,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { useChatStore } from '../../store/react';
 import { useCostWords } from '../Cost';
-import { Buttons, Fold, Mark, MoreButton, Quiet, Raw, Took, Trouble, Waiting } from '../pieces';
+import { Buttons, EarlierWork, Fold, Mark, Quiet, Raw, Took, Trouble, Waiting } from '../pieces';
 import { useDetails } from '../place';
 import type { TalkForDetails, WorkStep, WorkTurn } from '../types';
 import { useUsage } from '../useUsage';
@@ -95,10 +95,7 @@ export function WorkTree({ work: { copy, turns, earlier }, ...rest }: TreeProps 
           <StepsOf turn={turn} {...rest} />
         </Fold>
       ))}
-      {earlier.areThere && (
-        <MoreButton label={t('chat.details.steps.earlier')} isBusy={earlier.isBusy} onPress={() => earlier.read()} />
-      )}
-      {earlier.problem && <Trouble says={t('chat.details.notDone')} detail={earlier.problem} />}
+      <EarlierWork label={t('chat.details.steps.earlier')} earlier={earlier} />
     </>
   );
 }

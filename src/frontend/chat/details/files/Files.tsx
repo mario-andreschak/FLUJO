@@ -8,7 +8,7 @@ import { chatService } from '@/frontend/services/chat';
 import { formatBytes } from '@/shared/chatAttachments/formats';
 import type { RunResourceEntry } from '@/shared/types/runResources';
 import { useChatActions } from '../../store/react';
-import { LongList, MoreButton, Quiet, Section, Trouble, Waiting } from '../pieces';
+import { EarlierWork, LongList, MoreButton, Quiet, Section, Waiting } from '../pieces';
 import { useDetails } from '../place';
 import type { PartProps } from '../types';
 import { useWork } from '../useWork';
@@ -78,10 +78,7 @@ function GoBack({ chatId, talk }: PartProps) {
           </li>
         )}
       />
-      {earlier.areThere && (
-        <MoreButton label={t('chat.details.goBack.earlier')} isBusy={earlier.isBusy} onPress={() => earlier.read('request')} />
-      )}
-      {earlier.problem && <Trouble says={t('chat.details.notDone')} detail={earlier.problem} />}
+      <EarlierWork label={t('chat.details.goBack.earlier')} earlier={earlier} until="request" />
       <RevertPreviewDialog
         open={messageId !== undefined}
         conversationId={chatId}

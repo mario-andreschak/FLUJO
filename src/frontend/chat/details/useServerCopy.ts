@@ -26,7 +26,7 @@ export const isNotForThisChat = ({ status }: ServerCopy<unknown>) => status === 
 export const hasNothing = (copy: ServerCopy<readonly unknown[] | object | null>) =>
   (Array.isArray(copy.value) ? !copy.value.length : !copy.value) && (!copy.problem || isNotForThisChat(copy));
 
-const wordsOf = (error: unknown) => error instanceof Error ? error.message : String(error);
+export const wordsOf = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 /** One request at a time, however often something changes meanwhile; the last change is always read. */
 function createReader<Value>(
@@ -82,8 +82,12 @@ function createReader<Value>(
     },
     change,
     /** Asks for something that belongs to it and puts the answer in. */
-    async add<Answer>(request: () => Promise<Answer>, withAnswer: (value: Value, answer: Answer) => Value) {
-      const answer = await ask(request, { signal: gone.signal });
+    async add<Answer>(
+      request: () => Promise<Answer>,
+      withAnswer: (value: Value, answer: Answer) => Value,
+      onTrouble: (error?: unknown) => void,
+    ) {
+      const answer = await ask(request, { signal: gone.signal, onTrouble });
       gone.signal.throwIfAborted();
       change(before => withAnswer(before, answer));
       return value!;

@@ -9,7 +9,8 @@ import { useChatStore } from '../../store/react';
 import { Quiet, Waiting } from '../pieces';
 import { useDetails } from '../place';
 import type { ItemProps } from '../types';
-import { useChangesOf, useServerCopy } from '../useServerCopy';
+import { useServerCopy } from '../useServerCopy';
+import { useChangesOfHelpers } from './useHelpers';
 
 /** All chats that belong together, the one the person started at the top. */
 export default function ChatMap({ chatId }: ItemProps) {
@@ -21,7 +22,7 @@ export default function ChatMap({ chatId }: ItemProps) {
     async () => (await chatService.getConversationChains({ rootId, limit: 1 })).chains.at(0) ?? null,
     [rootId],
   );
-  const copy = useServerCopy(read, useChangesOf(chatId, 'helpers'));
+  const copy = useServerCopy(read, `${useChangesOfHelpers(chatId)} ${useChangesOfHelpers(rootId)}`);
   const chain = copy.value;
   if (chain === undefined) return <Waiting copy={copy} />;
   if (chain === null) return <Quiet>{t('chat.details.notThere')}</Quiet>;

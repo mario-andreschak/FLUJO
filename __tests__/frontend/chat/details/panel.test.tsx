@@ -125,6 +125,19 @@ describe('the panel', () => {
     await click(screen.getByRole('button', { name: 'Back' }));
     expect(shownTab()).toBe('Progress');
   });
+
+  it('never shows the opened chat a second time beside its talk', async () => {
+    const { show } = openedChat();
+    const page = await show();
+    await doing(() => page.details().open({ part: 'progress', item: { kind: 'chat', id: 'one', title: 'First' } }));
+    await doing(() => page.details().openItem({ kind: 'chat', id: 'a', title: 'My chat' }));
+    expect(panel()).toBeNull();
+    await doing(() => page.details().open({ part: 'progress', item: { kind: 'chat', id: 'a', title: 'My chat' } }));
+    expect(panel()).toBeNull();
+    await click(button());
+    expect(screen.getByText('Talk of one')).toBeVisible();
+    expect(screen.queryByText('Talk of a')).toBeNull();
+  });
 });
 
 describe('the keyboard', () => {
