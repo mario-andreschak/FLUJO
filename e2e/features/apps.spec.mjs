@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
 import { openApp } from './app-tools.mjs';
-import { closeNotice, cutOff } from './page-checks.mjs';
+import { cutOff } from './page-checks.mjs';
 
 let environment;
 
@@ -31,7 +31,6 @@ const open = async (page, address = '/mcp') => {
 };
 
 test('a person renames, deletes and brings back an app with the keyboard alone', async ({ page }) => {
-  await closeNotice(page);
   await open(page);
   const app = await openApp(page, 'Mail');
   await expect(page).toHaveURL(/server=Mail/);
@@ -58,7 +57,6 @@ test('a person renames, deletes and brings back an app with the keyboard alone',
 });
 
 test('a pasted command becomes an app, and one that does not start says why', async ({ page }) => {
-  await closeNotice(page);
   await open(page);
   await page.getByRole('button', { name: 'Add an app' }).click();
   await page.getByLabel('What do you need? Or paste an address, a GitHub link or a command').fill('python3 /no-such-folder/tides.py');
@@ -69,7 +67,6 @@ test('a pasted command becomes an app, and one that does not start says why', as
 });
 
 test('old addresses lead to the same places, and Back leads to the list', async ({ page }) => {
-  await closeNotice(page);
   await open(page, '/mcp?app=Weather');
   await expect(page.getByRole('region', { name: 'Weather', exact: true })).toBeVisible();
   await open(page, '/mcp?add=1');
@@ -83,7 +80,6 @@ test('old addresses lead to the same places, and Back leads to the list', async 
 });
 
 test('an app far down the list opens where the person is', async ({ page }) => {
-  await closeNotice(page);
   await page.setViewportSize({ width: page.viewportSize().width, height: 300 });
   await open(page);
   await rowOf(page, 'Mail').click();
@@ -96,7 +92,6 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
     for (const viewport of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
       const context = await browser.newContext({ viewport, locale, colorScheme, reducedMotion: 'reduce' });
       const page = await context.newPage();
-      await closeNotice(page);
       for (const address of ['/mcp', '/mcp?server=Weather', '/mcp?server=Mail', `/mcp?server=${encodeURIComponent(LONG_NAME)}`, '/mcp?add=1', '/mcp?add=myself', '/mcp?add=ai']) {
         await open(page, address);
         const fold = page.getByRole('button', { name: /^(Technische Einzelheiten|Détails techniques)/ });

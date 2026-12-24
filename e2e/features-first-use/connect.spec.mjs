@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
 import { openTool, toolsOf } from '../features/app-tools.mjs';
-import { closeNotice } from '../features/page-checks.mjs';
 
 let environment;
 const toolNames = Array.from({ length: 128 }, (_, index) => `fixture_tool_${String(index + 1).padStart(3, '0')}`);
@@ -53,7 +52,6 @@ for (const [transport, title, endpoint] of [
       expect(environment.fixture.state.snapshot().toolCalls).toBe(0);
       record('no selected fixture was seeded');
 
-      await closeNotice(page);
       await page.goto(`${environment.baseURL}/mcp`);
       await page.getByRole('main').getByRole('button', { name: 'Add an app', exact: true }).first().click();
       await page.getByRole('button', { name: /^Enter everything myself/ }).click();
