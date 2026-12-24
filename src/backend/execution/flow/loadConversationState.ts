@@ -32,10 +32,14 @@ export function mayRepairSavedState(state: SharedState): boolean {
  * replaying logs, reconciling recovery, repairing tool calls, or persisting.
  * Live state is returned as a readonly view; callers must snapshot the fields
  * they inspect because an active run may continue updating it.
+ *
+ * With `throwOnReadError` a failed read is thrown instead of looking like an
+ * unknown conversation.
  */
 export async function loadConversationStateReadOnly(
   conversationId: string,
   assertGuardEligibility?: (state?: unknown) => void,
+  options: { throwOnReadError?: boolean } = {},
 ): Promise<Readonly<SharedState> | undefined> {
   assertGuardEligibility?.();
   await assertExecutionConversationAccess(conversationId);
@@ -63,7 +67,7 @@ export async function loadConversationStateReadOnly(
       return state || undefined;
     });
   } catch (error) {
-    if (guardEligibilityFailed || error instanceof ConversationLogReadPressureError) throw error;
+    if (options.throwOnReadError || guardEligibilityFailed || error instanceof ConversationLogReadPressureError) throw error;
     log.warn('Error reading conversation state without recovery', { conversationId, error });
     return undefined;
   }

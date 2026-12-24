@@ -237,6 +237,13 @@ const CURATED_GROUPS: ApiGroup[] = [
       },
       {
         method: 'GET',
+        path: '/v1/chat/conversations/{conversationId}/flow',
+        summary:
+          'The agent a conversation works with: its own copy when it has one (Quick Chats, helpers, runs started through the API), otherwise the saved agent. A finished conversation gets the saved agent as its last run used it.',
+        response: 'Flow · 404 unknown conversation or deleted agent',
+      },
+      {
+        method: 'GET',
         path: '/v1/chat/conversations/{conversationId}/events',
         summary:
           'Server-Sent Events stream of execution events (node:enter/exit, message, usage, run:*). Supports Last-Event-ID reconnect.',

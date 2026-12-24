@@ -23,12 +23,9 @@ import { ReactFlow, useNodesState, useEdgesState, Node, Edge, ReactFlowProvider 
 import type { DebuggerStateView, DebuggerStepView } from '@/shared/types/execution/debuggerState';
 import { Flow } from '@/shared/types/flow'; // Import shared Flow type
 import type { ExecutionEvent } from '@/shared/types/execution/events';
-import { flowService } from '@/frontend/services/flow'; // Import flow service
 import { createLogger } from '@/utils/logger';
 
-// Import custom nodes and edges if needed for display (might need adaptation for read-only)
-import { StartNode, ProcessNode, FinishNode, MCPNode, SubflowNode, ResourceNode } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes';
-import { CustomEdge, MCPEdge, ResourceEdge } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomEdges';
+import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/Canvas';
 import { LiveActivity, LIVE_HIGHLIGHT_TTL_MS, resourceActivityKey } from '@/utils/shared/liveActivity';
 import {
   buildDebuggerFrames,
@@ -43,6 +40,7 @@ import {
   toolNodeBreakpointIds,
   TOOL_NODE_BREAKPOINT_PREFIX,
 } from '@/utils/shared/debugBreakpoints';
+import { loadChatAgent } from './chatAgent';
 import RunResourcesPanel from './RunResourcesPanel';
 import { useKeyChange, useKeyedState } from './hooks/useKeyedState';
 import { useInterval, useTimeout } from '@/frontend/hooks/timing';
@@ -86,27 +84,6 @@ interface DebuggerCanvasProps {
   onStepSelectionChange?: (index: number) => void;
 }
 
-// Define node types for React Flow display. Every builder node type must be
-// registered here: an unregistered type falls back to React Flow's default
-// node, which lacks the named handles the flow's edges reference — so ALL
-// edges from/to such a node are silently dropped (this is how subflow nodes
-// lost their edges in the debugger).
-const nodeTypes = {
-  start: StartNode,
-  process: ProcessNode,
-  finish: FinishNode,
-  mcp: MCPNode,
-  subflow: SubflowNode,
-  resource: ResourceNode,
-};
-
-// Define edge types
-const edgeTypes = {
-  custom: CustomEdge,
-  mcpEdge: MCPEdge,
-  resourceEdge: ResourceEdge,
-};
-
 // Teal, matching RESOURCE_COLOR in CustomNodes.
 const RESOURCE_HIGHLIGHT = '#009688';
 const EMPTY_EXECUTION_EVENTS: readonly ExecutionEvent[] = [];
@@ -124,10 +101,11 @@ function formatToolArguments(value: string): string {
 }
 
 type FlowCacheEntry =
-  | { status: 'loading' }
   | { status: 'ready'; flow: Flow }
   | { status: 'missing' }
-  | { status: 'error'; message: string };
+  | { status: 'error' };
+
+const agentKeyOf = (frame: DebuggerFrame): string => frame.conversationId ?? frame.flowId;
 
 // --- Debugger layout (issue #162) ---------------------------------------------
 // The model-facing conversation now lives in the regular chat transcript. The
@@ -267,8 +245,8 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   const [detailWidth, setDetailWidth] = useState<number>(() => readWidth(LS_DETAIL_WIDTH, DETAIL_WIDTH_DEFAULT));
 
   const frameState = useMemo(
-    () => buildDebuggerFrames(debugState.flowId ?? '', executionEvents),
-    [debugState.flowId, executionEvents],
+    () => buildDebuggerFrames(debugState.flowId ?? '', executionEvents, conversationId),
+    [conversationId, debugState.flowId, executionEvents],
   );
   // Flow definitions are session-scoped: another conversation or flow starts
   // from the root frame with an empty definition cache.
@@ -281,7 +259,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   });
   useKeyChange(frameSessionKey, () => setSelectedFrameKey(DEBUGGER_ROOT_FRAME_KEY));
   const [flowCache, setFlowCache] = useKeyedState<Record<string, FlowCacheEntry>>(frameSessionKey, {});
-  const requestedFlowIdsRef = useRef<Set<string>>(new Set());
+  const requestedAgentsRef = useRef<Set<string>>(new Set());
   const flowSessionRef = useRef(0);
 
   // State for React Flow nodes and edges with correct explicit types
@@ -306,66 +284,64 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
     onStepSelectionChange?.(currentStepIndex);
   }, [currentStepIndex, onStepSelectionChange]);
 
-  // Child executions can be ephemeral, so resolve the saved definition by
-  // subflowId and cache it for frame history.
-  const frameFlowIds = useMemo(
-    () => Array.from(new Set(frameState.order.map(key => frameState.frames[key]?.flowId).filter(Boolean))),
-    [frameState],
-  );
-
   useEffect(() => {
     flowSessionRef.current += 1;
-    requestedFlowIdsRef.current.clear();
+    requestedAgentsRef.current.clear();
   }, [frameSessionKey]);
-
-  useEffect(() => {
-    const session = flowSessionRef.current;
-    for (const flowId of frameFlowIds) {
-      if (!flowId || requestedFlowIdsRef.current.has(flowId)) continue;
-      requestedFlowIdsRef.current.add(flowId);
-      setFlowCache(prev => ({ ...prev, [flowId]: { status: 'loading' } }));
-      void flowService.getFlow(flowId).then(flow => {
-        if (flowSessionRef.current !== session) return;
-        setFlowCache(prev => ({
-          ...prev,
-          [flowId]: flow ? { status: 'ready', flow } : { status: 'missing' },
-        }));
-      }).catch(err => {
-        if (flowSessionRef.current !== session) return;
-        const message = err instanceof Error ? err.message : t('chat.debug.loadFlowFailed', { id: flowId });
-        log.error('Error loading debugger flow definition:', err);
-        setFlowCache(prev => ({ ...prev, [flowId]: { status: 'error', message } }));
-      });
-    }
-  }, [conversationId, debugState.flowId, frameFlowIds, t]);
 
   const selectedFrame = frameState.frames[selectedFrameKey]
     ?? frameState.frames[frameState.activeFrameKey]
     ?? frameState.frames[DEBUGGER_ROOT_FRAME_KEY];
-  const selectedFlowEntry = flowCache[selectedFrame.flowId];
+
+  const selectedFramePath = useMemo(
+    () => debuggerFramePath(frameState, selectedFrame.key),
+    [frameState, selectedFrame.key],
+  );
+
+  // The shown frame, and its parents to fall back on until its own agent is there.
+  useEffect(() => {
+    const session = flowSessionRef.current;
+    for (const frame of selectedFramePath) {
+      const agentKey = agentKeyOf(frame);
+      if (!frame.flowId || requestedAgentsRef.current.has(agentKey)) continue;
+      requestedAgentsRef.current.add(agentKey);
+      const keep = (entry: FlowCacheEntry) => {
+        if (flowSessionRef.current === session) setFlowCache(prev => ({ ...prev, [agentKey]: entry }));
+      };
+      loadChatAgent(frame.conversationId, frame.flowId).then(
+        flow => keep(flow ? { status: 'ready', flow } : { status: 'missing' }),
+        error => {
+          log.warn('Could not load the agent of a debugger frame', error);
+          if (flowSessionRef.current === session) requestedAgentsRef.current.delete(agentKey);
+          keep({ status: 'error' });
+        },
+      );
+    }
+  }, [selectedFramePath, setFlowCache]);
+
+  const selectedFlowEntry = flowCache[agentKeyOf(selectedFrame)];
 
   // If a child definition is unavailable, keep the nearest loaded parent graph
   // on screen. The child frame remains selectable and its diagnostic stays
   // visible, so a missing graph never makes the parent debugger unusable.
   let canvasFrame: DebuggerFrame = selectedFrame;
-  while (flowCache[canvasFrame.flowId]?.status !== 'ready' && canvasFrame.parentKey) {
+  while (flowCache[agentKeyOf(canvasFrame)]?.status !== 'ready' && canvasFrame.parentKey) {
     canvasFrame = frameState.frames[canvasFrame.parentKey] ?? frameState.frames[DEBUGGER_ROOT_FRAME_KEY];
   }
-  const canvasFlowEntry = flowCache[canvasFrame.flowId];
+  const canvasFlowEntry = flowCache[agentKeyOf(canvasFrame)];
   const flowDefinition = canvasFlowEntry?.status === 'ready' ? canvasFlowEntry.flow : null;
-  const rootFlowEntry = flowCache[debugState.flowId ?? ''];
-  const flowLoading = !!debugState.flowId && !flowDefinition
-    && (!rootFlowEntry || rootFlowEntry.status === 'loading');
+  const rootFlowEntry = flowCache[agentKeyOf(frameState.frames[DEBUGGER_ROOT_FRAME_KEY])];
+  const flowLoading = !!debugState.flowId && !flowDefinition && !rootFlowEntry;
   const flowError = !debugState.flowId
-    ? t('chat.debug.flowMissingId')
+    ? t('chat.executed.noAgent')
     : rootFlowEntry?.status === 'missing'
-      ? t('chat.debug.flowNotFound', { id: debugState.flowId })
+      ? t('chat.executed.notFound')
       : rootFlowEntry?.status === 'error'
-        ? rootFlowEntry.message
+        ? t('chat.executed.loadFailed')
         : null;
   const childFlowNotice = selectedFrame.key !== DEBUGGER_ROOT_FRAME_KEY
     && selectedFlowEntry?.status !== 'ready'
-      ? selectedFlowEntry?.status === 'loading' || !selectedFlowEntry
+      ? !selectedFlowEntry
         ? t('chat.debug.loadingChild', { agent: selectedFrame.displayName })
         : t('chat.debug.childUnavailable', { agent: selectedFrame.displayName })
       : null;
@@ -682,12 +658,8 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
     closeBpMenu();
   }, [onSetBreakpoints, closeBpMenu]);
 
-  const selectedFramePath = useMemo(
-    () => debuggerFramePath(frameState, selectedFrame.key),
-    [frameState, selectedFrame.key],
-  );
   const frameLabel = useCallback((frame: DebuggerFrame) => {
-    const cached = flowCache[frame.flowId];
+    const cached = flowCache[agentKeyOf(frame)];
     const base = frame.key === DEBUGGER_ROOT_FRAME_KEY && cached?.status === 'ready'
       ? cached.flow.name
       : frame.displayName;
@@ -866,7 +838,7 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
           </Box>
           {childFlowNotice && (
             <Alert
-              severity={selectedFlowEntry?.status === 'loading' || !selectedFlowEntry ? 'info' : 'warning'}
+              severity={selectedFlowEntry ? 'warning' : 'info'}
               sx={{ m: 1, mb: 0, py: 0, flexShrink: 0 }}
             >
               {childFlowNotice}

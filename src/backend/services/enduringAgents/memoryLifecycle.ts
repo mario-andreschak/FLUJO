@@ -1,304 +1,281 @@
 /**
- * Memory lifecycle management: candidate expiry, auto-promotion, and sweep orchestration.
- *
- * Issue #452: Candidate lifecycle, auto-consolidation, and conflict surfacing.
- * PR A: Candidate lifecycle (expiry + auto-promotion)
+ * Memory upkeep (#452, #465): notes nobody confirmed in time expire, notes seen
+ * in several conversations become active when the workspace allows it, a
+ * contradiction ends as soon as one of its two sides is gone, and notes that say
+ * the same become one.
  */
 
-import { createLogger } from '@/utils/logger';
-import {
-  type MemoryItem,
-} from '@/shared/types/enduringAgent';
+import { promises as fs } from 'fs';
+import path from 'path';
+
+import type { MemoryItem } from '@/shared/types/enduringAgent';
 import type { MemorySettings } from '@/shared/types/memorySettings';
-import { getMemorySettings } from './memorySettings';
-import { getMemoryItem, listMemoryItems, saveMemoryItem, getPersona } from './store';
-import { assertActivationPolicy } from './memoryKernel';
+import { createLogger } from '@/utils/logger';
+import { writeFileAtomic } from '@/utils/storage/backend';
+import { getWorkspaceDbDir } from '@/utils/workspace';
 import {
   PersonaDomainBusyError,
-  PersonaDomainConflictError,
+  PersonaDomainNotFoundError,
   withPersonaDomainMutation,
-  type PersonaDomainMutationOptions,
 } from './domainMutation';
+import { getMemoryIndex } from './indexing';
+import { mergeDuplicateMemories } from './memoryBackfill';
+import { countMemorySightings, findMemoryDuplicateGroups } from './memoryDeduplication';
+import { assertActivationPolicy } from './memoryKernel';
+import { getMemorySettings } from './memorySettings';
+import { PersonaRuntimeLockTimeoutError } from './runtimeLock';
+import { getMemoryItem, getPersona, listMemoryItems, saveMemoryItems } from './store';
 
 const log = createLogger('backend/services/enduringAgents/memoryLifecycle');
+
+const HOUR_MS = 60 * 60 * 1000;
+/** Notes saved per lock, so an Activity that wants to start waits for one such step at most. */
+const NOTES_PER_LOCK = 50;
+const LIVE_STATUSES = ['candidate', 'active'];
 
 export interface SweepStatistics {
   promoted: number;
   expired: number;
   repaired: number;
+  merged: number;
 }
 
-/**
- * Auto-promote a candidate to active status based on corroboration evidence.
- * Security-critical: never bypasses assertActivationPolicy.
- * 
- * Promotion preconditions (must all hold, per design D3):
- * 1. settings.autoPromoteEnabled (the workspace memory settings)
- * 2. item.status === 'candidate'
- * 3. item.trust !== 'external_untrusted' (exhaustive switch for compile safety)
- * 4. (model_inference only) corroborationCount >= settings.autoPromoteMinCorroborations
- * 5. now - item.createdAt >= settings.autoPromoteMinAgeHours * 3600_000
- * 6. Corroborations from ≥ 2 distinct sourceRefs.id (activity restating self ≠ corroboration)
- * 7. Persona autonomyLevel !== 'locked'
- * 8. Item not in unresolved conflict (conflictsWith empty)
- */
-export async function promoteMemoryCandidate(
-  personaId: string,
-  memoryId: string,
-  options: PersonaDomainMutationOptions = {},
-): Promise<MemoryItem | null> {
-  if (!(await getMemorySettings()).autoPromoteEnabled) return null;
+interface NoteChange {
+  kind: Exclude<keyof SweepStatistics, 'merged'>;
+  before: MemoryItem;
+  after: MemoryItem;
+}
 
-  return withPersonaDomainMutation(personaId, options, async ({ persona }) => {
-    // Precondition 7: Persona not locked
-    if (persona.autonomyLevel === 'locked') {
-      log.debug('Skipping auto-promotion for locked Persona.', { personaId, memoryId });
-      return null;
+interface UpkeepPlan {
+  changes: NoteChange[];
+  /** When unchanged notes need the next look; null when time alone changes nothing. */
+  dueAt: number | null;
+}
+
+/** What the last finished look at a Persona saw, and when time alone makes the next one due. */
+interface PersonaProgress {
+  seen: string;
+  dueAt: number | null;
+}
+
+type UpkeepState = Record<string, PersonaProgress>;
+
+function statePath(): string {
+  return path.join(getWorkspaceDbDir(), 'persona-memory-upkeep.json');
+}
+
+async function loadState(): Promise<UpkeepState> {
+  try {
+    const stored = JSON.parse(await fs.readFile(statePath(), 'utf8')) as { version?: unknown; personas?: unknown } | null;
+    if (stored?.version === 1 && stored.personas && typeof stored.personas === 'object') {
+      return stored.personas as UpkeepState;
     }
-
-    const item = await getMemoryItem(personaId, memoryId);
-    if (!item || item.personaId !== personaId) {
-      return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      log.warn('The memory upkeep looks at every Persona again; its progress could not be read.', error);
     }
+  }
+  return {};
+}
 
-    const now = Date.now();
-    const settings = await getMemorySettings();
+/** One value per Persona that differs as soon as one of its notes was added, changed or removed. */
+async function fingerprintNotes(): Promise<Map<string, string>> {
+  const totals = new Map<string, { count: number; hash: number }>();
+  for (const { personaId, updatedAt } of (await getMemoryIndex()).entries) {
+    const total = totals.get(personaId) ?? { count: 0, hash: 0 };
+    total.count += 1;
+    total.hash = (Math.imul(total.hash, 31) + (updatedAt % 0x7fffffff)) | 0;
+    totals.set(personaId, total);
+  }
+  return new Map([...totals].map(([personaId, { count, hash }]) => [personaId, `${count}:${hash}`]));
+}
 
-    // Precondition 1: settings enabled (rechecked under the lock)
-    if (!settings.autoPromoteEnabled) {
-      return null;
+function mayBecomeActive(note: MemoryItem): boolean {
+  try {
+    assertActivationPolicy(note.trust, 'active', { reviewed: true }, note.sourceRefs.map(ref => ref.kind));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A correction replaces another note, so it always waits for a person. */
+function wasSeenOften(note: MemoryItem, settings: Required<MemorySettings>): boolean {
+  const needed = note.trust === 'model_inference' ? Math.max(1, settings.autoPromoteMinCorroborations) : 1;
+  return !note.supersedes?.length
+    && countMemorySightings(note.sourceRefs) > needed
+    && mayBecomeActive(note);
+}
+
+function linksBetween(live: ReadonlyMap<string, MemoryItem>): Map<string, Set<string>> {
+  const links = new Map<string, Set<string>>();
+  const link = (from: string, to: string) => {
+    links.set(from, (links.get(from) ?? new Set()).add(to));
+  };
+  for (const note of live.values()) {
+    for (const otherId of note.conflictsWith ?? []) {
+      if (!live.has(otherId)) continue;
+      link(note.id, otherId);
+      link(otherId, note.id);
     }
+  }
+  return links;
+}
 
-    // Precondition 2: Must be a candidate
-    if (item.status !== 'candidate') {
-      return null;
-    }
+function planUpkeep(
+  notes: readonly MemoryItem[],
+  mayConfirm: boolean,
+  settings: Required<MemorySettings>,
+  now: number,
+): UpkeepPlan {
+  const changes: NoteChange[] = [];
+  const due: number[] = [];
+  const live = new Map<string, MemoryItem>();
+  const confirmable = new Set<string>();
+  const stamp = (note: MemoryItem) => Math.max(now, note.updatedAt + 1);
 
-    // Precondition 8: No unresolved conflicts
-    if (item.conflictsWith && item.conflictsWith.length > 0) {
-      log.debug('Skipping auto-promotion for item with unresolved conflicts.', { memoryId });
-      return null;
-    }
-
-    // Precondition 5: Min age requirement
-    const ageMs = now - item.createdAt;
-    const minAgeMs = settings.autoPromoteMinAgeHours * 60 * 60 * 1000;
-    if (ageMs < minAgeMs) {
-      return null;
-    }
-
-    // Precondition 3 & 4: Trust level and corroboration requirements
-    const canPromote = assessAutoPromotionEligibility(item, settings);
-    if (!canPromote) {
-      return null;
-    }
-
-    // Precondition 6: Check distinct source requirement
-    const sourceIds = new Set(item.sourceRefs.map((ref) => ref.id));
-    if (sourceIds.size < 2) {
-      return null;
-    }
-
-    // All preconditions met; attempt promotion via assertActivationPolicy
-    try {
-      // System-approved promotion (not model-invoked, approved via corroboration)
-      assertActivationPolicy(
-        item.trust,
-        'active',
-        { ...options, reviewed: true },  // Mark as reviewed to signal system approval
-        item.sourceRefs.map((ref) => ref.kind),
-      );
-
-      const promoted = await saveMemoryItem({
-        ...item,
-        status: 'active',
-        lifecycleReason: 'auto_promoted',
-        updatedAt: Math.max(now, item.updatedAt + 1),
-      });
-
-      log.info('Auto-promoted candidate to active.', {
-        memoryId,
-        personaId,
-        corroborationCount: item.corroborationCount,
-        ageHours: Math.floor(ageMs / (60 * 60 * 1000)),
-      });
-
-      return promoted;
-    } catch (error) {
-      if (error instanceof PersonaDomainConflictError) {
-        log.debug('Promotion blocked by activation policy.', { memoryId, error: error.message });
-        return null;
+  for (const note of notes) {
+    if (note.status === 'candidate') {
+      if (mayConfirm && wasSeenOften(note, settings)) {
+        confirmable.add(note.id);
+      } else if (note.expiresAt !== undefined && note.reviewedAt === undefined) {
+        if (note.expiresAt <= now) {
+          changes.push({
+            kind: 'expired',
+            before: note,
+            after: { ...note, status: 'forgotten', lifecycleReason: 'expired', updatedAt: stamp(note) },
+          });
+          continue;
+        }
+        due.push(note.expiresAt);
       }
-      throw error;
     }
-  }).catch((error) => {
-    if (error instanceof PersonaDomainBusyError) {
-      log.debug('Skipping promotion; Persona locked.', { personaId, memoryId });
-      return null;
+    live.set(note.id, note);
+  }
+
+  const links = linksBetween(live);
+  for (const note of live.values()) {
+    const { conflictsWith = [], ...rest } = note;
+    const open = [...(links.get(note.id) ?? [])].sort();
+    const confirmFrom = note.createdAt + settings.autoPromoteMinAgeHours * HOUR_MS;
+    if (confirmable.has(note.id) && open.length === 0) {
+      if (confirmFrom <= now) {
+        changes.push({
+          kind: 'promoted',
+          before: note,
+          after: { ...rest, status: 'active', lifecycleReason: 'auto_promoted', updatedAt: stamp(note) },
+        });
+        continue;
+      }
+      due.push(confirmFrom);
     }
-    throw error;
+    if (JSON.stringify(open) !== JSON.stringify([...conflictsWith].sort())) {
+      changes.push({
+        kind: 'repaired',
+        before: note,
+        after: { ...rest, ...(open.length > 0 ? { conflictsWith: open } : {}), updatedAt: stamp(note) },
+      });
+    }
+  }
+  return { changes, dueAt: due.length > 0 ? due.reduce((first, at) => Math.min(first, at)) : null };
+}
+
+/** Saves what is still as planned; a note somebody changed meanwhile waits for the next look. */
+async function saveChanges(personaId: string, changes: NoteChange[], stats: SweepStatistics): Promise<void> {
+  await withPersonaDomainMutation(personaId, {}, async ({ persona }) => {
+    const current = await Promise.all(changes.map(({ before }) => getMemoryItem(personaId, before.id)));
+    const valid = changes.filter(({ kind, before }, index) => (
+      current[index]?.updatedAt === before.updatedAt
+      && (kind !== 'promoted' || persona.autonomyLevel !== 'locked')
+    ));
+    await saveMemoryItems(personaId, valid.map(({ after }) => after));
+    for (const { kind } of valid) stats[kind] += 1;
   });
 }
 
-/**
- * Assess whether a candidate is eligible for auto-promotion based on trust and corroboration.
- * Enforces:
- * - external_untrusted never promotes (exhaustive switch)
- * - model_inference requires corroborationCount >= threshold
- * - explicit_user / verified_tool can always promote if other criteria met
- */
-function assessAutoPromotionEligibility(item: MemoryItem, settings: Required<MemorySettings>): boolean {
-  switch (item.trust) {
-    case 'external_untrusted':
-      // Exhaustive switch ensures compile error if a new trust level is added without consideration
-      return false;
-    case 'model_inference':
-      // Model-inferred must meet corroboration threshold
-      return (item.corroborationCount ?? 0) >= settings.autoPromoteMinCorroborations;
-    case 'explicit_user':
-    case 'verified_tool':
-      // User and tool candidates can always promote if other criteria met
-      return true;
-    default:
-      // Exhaustive check; this line should never execute
-      const _: never = item.trust;
-      return _;
-  }
+/** Errors with a code concern the Persona or the disk; the others mean that one note cannot be saved. */
+function concernsOneNote(error: unknown): boolean {
+  return typeof (error as { code?: unknown } | null)?.code !== 'string';
 }
 
-/**
- * Sweep memory candidates for expiry, promotion, and conflict link repair.
- * Returns counts for observability; errors are logged and swallowed (sweep is best-effort).
- * 
- * Triggers (per design D8):
- * - Hourly cron job (via init.ts armRetentionSweep)
- * - Opportunistic post-activity (via personaDispatcher.ensurePostActivityMaintenance)
- * 
- * @param personaId Optional: sweep only this persona. If undefined, sweeps all personas in workspace.
- * @param now Optional: override current timestamp (for testing with fake timers)
- * @returns Statistics on actions taken
- */
-export async function sweepMemoryCandidates(personaId?: string, now = Date.now()): Promise<SweepStatistics> {
-  const stats: SweepStatistics = { promoted: 0, expired: 0, repaired: 0 };
-
-  try {
-    const settings = await getMemorySettings();
-
-    // Early exit if no cleanup is needed
-    if (personaId) {
-      // Sweep single persona
-      await sweepPersonaMemoryCandidates(personaId, now, settings, stats);
-    } else {
-      // Sweep all personas in workspace (TODO: list all personas, iterate)
-      log.debug('Workspace-wide sweep not yet implemented; use per-persona calls.');
-    }
-
-    return stats;
-  } catch (error) {
-    log.error('Memory candidate sweep encountered an error.', { error });
-    return stats;
-  }
-}
-
-/**
- * Sweep candidates for a single persona.
- */
-async function sweepPersonaMemoryCandidates(
+/** Returns undefined when this Persona needs another try on the next pass. */
+async function sweepPersona(
   personaId: string,
   now: number,
   settings: Required<MemorySettings>,
   stats: SweepStatistics,
-): Promise<void> {
-  try {
-    const candidates = await listMemoryItems(personaId);
-    const toProcess = candidates.filter((item) => item.status === 'candidate');
-
-    for (const candidate of toProcess) {
-      try {
-        // Try auto-promotion first
-        const promoted = settings.autoPromoteEnabled
-          ? await promoteMemoryCandidate(personaId, candidate.id, {})
-          : null;
-        if (promoted) {
-          stats.promoted++;
-          continue;
-        }
-
-        // Check expiry
-        if (candidate.expiresAt !== undefined && candidate.expiresAt <= now) {
-          // Skip if reviewed (human decided to keep it)
-          if (candidate.reviewedAt !== undefined) {
-            continue;
-          }
-
-          // Expire the candidate
-          await saveMemoryItem({
-            ...candidate,
-            status: 'forgotten',
-            lifecycleReason: 'expired',
-            updatedAt: Math.max(now, candidate.updatedAt + 1),
-          });
-
-          stats.expired++;
-        }
-      } catch (error) {
-        log.warn('Error processing candidate during sweep.', { candidateId: candidate.id, error });
-      }
+): Promise<Pick<PersonaProgress, 'dueAt'> | undefined> {
+  const persona = await getPersona(personaId);
+  if (!persona) return undefined;
+  const { changes, dueAt } = planUpkeep(
+    await listMemoryItems(personaId, { statuses: LIVE_STATUSES }),
+    settings.autoPromoteEnabled && persona.autonomyLevel !== 'locked',
+    settings,
+    now,
+  );
+  const failures: unknown[] = [];
+  const attempt = async (task: () => Promise<void>, onFailure: (error: unknown) => unknown) => {
+    try {
+      await task();
+    } catch (error) {
+      if (!concernsOneNote(error)) throw error;
+      await onFailure(error);
     }
-
-    stats.repaired += await repairPersonaConflictLinks(personaId);
-  } catch (error) {
-    log.error('Error sweeping persona candidates.', { personaId, error });
+  };
+  for (let start = 0; start < changes.length; start += NOTES_PER_LOCK) {
+    const step = changes.slice(start, start + NOTES_PER_LOCK);
+    await attempt(() => saveChanges(personaId, step, stats), async () => {
+      for (const change of step) {
+        await attempt(() => saveChanges(personaId, [change], stats), error => failures.push(error));
+      }
+    });
   }
+  for (const same of findMemoryDuplicateGroups(await listMemoryItems(personaId, { statuses: ['active'] }))) {
+    // What remains of a larger group is a change, so the next pass merges it further.
+    for (let start = 0; start + 1 < same.length; start += NOTES_PER_LOCK) {
+      await attempt(async () => {
+        stats.merged += await mergeDuplicateMemories(personaId, same.slice(start, start + NOTES_PER_LOCK), now);
+      }, error => failures.push(error));
+    }
+  }
+  if (failures.length === 0) return { dueAt };
+  log.warn(`Memory upkeep left ${failures.length} note(s) aside that could not be saved.`, {
+    personaId,
+    error: failures[0],
+  });
+  return undefined;
 }
 
+/**
+ * Look after the notes of every Persona in this workspace, one Persona at a
+ * time. A Persona whose notes did not change and are not due costs nothing. A
+ * working Persona is left alone until the next pass, and the progress is stored
+ * after each one, so a restart goes on with those still open.
+ */
+export async function sweepMemoryCandidates(now = Date.now()): Promise<SweepStatistics> {
+  const stats: SweepStatistics = { promoted: 0, expired: 0, repaired: 0, merged: 0 };
+  const settings = await getMemorySettings();
+  const rules = `${settings.autoPromoteEnabled}:${settings.autoPromoteMinCorroborations}:${settings.autoPromoteMinAgeHours}`;
+  const notes = await fingerprintNotes();
+  const known = Object.entries(await loadState()).filter(([personaId]) => notes.has(personaId));
+  const state: UpkeepState = Object.fromEntries(known);
 
-/** Repair at most 200 stored conflict edges for one Persona per sweep. */
-async function repairPersonaConflictLinks(personaId: string): Promise<number> {
-  return withPersonaDomainMutation(personaId, {}, async () => {
-    const items = await listMemoryItems(personaId, { order: 'updated_at' });
-    const seenPairs = new Set<string>();
-    let examined = 0;
-    let repaired = 0;
-
-    for (const snapshot of items) {
-      for (const targetId of snapshot.conflictsWith ?? []) {
-        if (examined >= 200) return repaired;
-        const pairKey = [snapshot.id, targetId].sort().join('\u0000');
-        if (seenPairs.has(pairKey)) continue;
-        seenPairs.add(pairKey);
-        examined++;
-
-        const source = await getMemoryItem(personaId, snapshot.id);
-        if (!source?.conflictsWith?.includes(targetId)) continue;
-        const target = await getMemoryItem(personaId, targetId);
-        if (!target || target.personaId !== personaId) {
-          const links = source.conflictsWith.filter(id => id !== targetId);
-          const next = {
-            ...source,
-            ...(links.length > 0 ? { conflictsWith: links } : {}),
-            updatedAt: Math.max(Date.now(), source.updatedAt + 1),
-          } as MemoryItem;
-          if (links.length === 0) delete next.conflictsWith;
-          await saveMemoryItem(next);
-          repaired++;
-          log.warn('Removed invalid memory conflict link.', {
-            personaId,
-            memoryId: source.id,
-            targetId,
-          });
-          continue;
-        }
-        if (!target.conflictsWith?.includes(source.id)) {
-          await saveMemoryItem({
-            ...target,
-            conflictsWith: [...new Set([...(target.conflictsWith ?? []), source.id])].sort(),
-            updatedAt: Math.max(Date.now(), target.updatedAt + 1),
-          });
-          repaired++;
-        }
-      }
+  for (const [personaId, fingerprint] of notes) {
+    const seen = `${rules}:${fingerprint}`;
+    const last = state[personaId];
+    if (last?.seen === seen && (last.dueAt === null || last.dueAt > now)) continue;
+    try {
+      const progress = await sweepPersona(personaId, now, settings, stats);
+      if (!progress) continue;
+      state[personaId] = { seen, ...progress };
+      await writeFileAtomic(statePath(), JSON.stringify({ version: 1, personas: state }));
+    } catch (error) {
+      const waits = error instanceof PersonaDomainBusyError
+        || error instanceof PersonaDomainNotFoundError
+        || error instanceof PersonaRuntimeLockTimeoutError;
+      log[waits ? 'debug' : 'warn']('Memory upkeep of one Persona goes on with the next pass.', { personaId, error });
     }
-    return repaired;
-  });
+  }
+  if (Object.values(stats).some(count => count > 0)) log.info('Memory upkeep finished.', stats);
+  return stats;
 }
