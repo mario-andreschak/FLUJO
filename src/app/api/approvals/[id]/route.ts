@@ -9,7 +9,7 @@ import { FlujoChatMessage } from '@/shared/types/chat';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { applyApprovalDecision, refusedHumanStepAnswer } from '@/backend/execution/flow/resumeAfterApproval';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { findDelegatedHumanTask } from '@/backend/execution/flow/humanTask';
@@ -101,7 +101,7 @@ async function answerLiveApproval(
     if (notLoopback) return notLoopback;
   }
   if (state?.personaArchived) return json({ error: 'An anonymized Persona archive is read-only.' }, 409);
-  if (isPersonaOwnedConversationState(state) && !state?.personaAttribution) {
+  if (isAnsweredByPersona(state) && !state?.personaAttribution) {
     return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced approval.' }, 409);
   }
   if (!resolvePendingApproval(live.conversationId, live.toolCall.id, action === 'approve')) {
@@ -193,7 +193,7 @@ async function POST_handler(
       const notLoopback = assertLocalRequest(request, { strictLoopback: true });
       if (notLoopback) return notLoopback;
     }
-    if (isPersonaOwnedConversationState(questionState) && !questionState?.personaAttribution) {
+    if (isAnsweredByPersona(questionState) && !questionState?.personaAttribution) {
       return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced response.' }, 409);
     }
     const resolved = body.action === 'question-answer'
@@ -236,7 +236,7 @@ async function POST_handler(
     if (state?.personaArchived) {
       return json({ error: 'An anonymized Persona archive is read-only.' }, 409);
     }
-    if (isPersonaOwnedConversationState(state) && !state?.personaAttribution) {
+    if (isAnsweredByPersona(state) && !state?.personaAttribution) {
       return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced approval.' }, 409);
     }
     if (entry.resumeDispatchId) {

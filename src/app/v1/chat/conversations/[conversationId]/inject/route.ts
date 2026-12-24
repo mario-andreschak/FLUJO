@@ -9,7 +9,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { submitPersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
 import { FlujoChatMessage } from '@/shared/types/chat';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import {
   loadPersistedConversationState as loadPersistedState,
   personaRelatedAction,
@@ -92,7 +92,7 @@ async function POST_handler(
       { status: 409 },
     );
   }
-  if (isPersonaOwnedConversationState(sharedState) && !sharedState.personaAttribution) {
+  if (isAnsweredByPersona(sharedState) && !sharedState.personaAttribution) {
     return NextResponse.json(
       { error: 'Persona conversation attribution is incomplete.', reason: 'persona_attribution_incomplete' },
       { status: 409 },

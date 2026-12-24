@@ -13,7 +13,8 @@ export interface PersonaConversationOwnershipMarkers {
   personaOwned?: unknown;
 }
 
-export function isPersonaOwnedConversationState(
+/** A Persona answers next: only its dispatcher may change or continue the conversation. */
+export function isAnsweredByPersona(
   state: PersonaConversationOwnershipMarkers | null | undefined,
 ): boolean {
   return Boolean(state && (
@@ -23,4 +24,14 @@ export function isPersonaOwnedConversationState(
     || state.personaArchived === true
     || state.personaOwned === true
   ));
+}
+
+/**
+ * A Persona answers, or did: what it wrote stays in the conversation, which therefore may only be opened the way
+ * a Persona's may, whoever answers now.
+ */
+export function isPersonaOwnedConversationState(
+  state: PersonaConversationOwnershipMarkers & { memoryAgents?: ReadonlyArray<string | null> } | null | undefined,
+): boolean {
+  return isAnsweredByPersona(state) || Boolean(state?.memoryAgents?.some(persona => persona !== null));
 }

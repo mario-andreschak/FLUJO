@@ -11,7 +11,7 @@ import {
   withConversationLogEvents,
 } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
@@ -198,6 +198,8 @@ async function GET_handler(
   if (isPersonaOwnedConversationState(state)) {
     const notLocal = assertLocalRequest(request);
     if (notLocal) return notLocal;
+  }
+  if (isAnsweredByPersona(state)) {
     return NextResponse.json(
       { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
       { status: 409 },
@@ -225,6 +227,8 @@ async function POST_handler(
   if (isPersonaOwnedConversationState(state)) {
     const personaNotLocal = assertLocalRequest(request);
     if (personaNotLocal) return personaNotLocal;
+  }
+  if (isAnsweredByPersona(state)) {
     return NextResponse.json(
       { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
       { status: 409 },

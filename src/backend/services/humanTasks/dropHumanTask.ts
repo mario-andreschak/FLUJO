@@ -12,7 +12,7 @@ import { loadConversationState } from '@/backend/execution/flow/loadConversation
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { appendRawForState, repairDanglingToolCalls } from '@/backend/execution/flow/conversationLog';
 import { delegatedHumanTasks, type DelegatedHumanTask } from '@/backend/execution/flow/humanTask';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from './humanTaskIndex';
 
 const log = createLogger('backend/services/humanTasks/dropHumanTask');
@@ -33,7 +33,7 @@ async function dropChild(conversationId: string, message: string, depth: number)
     }
     // A Persona's conversation only changes with its dispatcher's authority. Its step is
     // off the list now, and an answer to it finds no Activity to continue.
-    if (isPersonaOwnedConversationState(state)) return children;
+    if (isAnsweredByPersona(state)) return children;
     state.humanTask = undefined;
     state.pendingToolCalls = undefined;
     state.status = 'error';

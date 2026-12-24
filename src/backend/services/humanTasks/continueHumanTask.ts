@@ -11,7 +11,7 @@ import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterAppro
 import {
   approvalActionFor, decideHumanTask, delegatedHumanTasks, expireHumanTask, type HumanDecisionResult, type HumanTaskReceipt,
 } from '@/backend/execution/flow/humanTask';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { acquireFlowRunAdmission, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import type { HumanTaskDecision, SharedState } from '@/backend/execution/flow/types';
@@ -199,7 +199,7 @@ export async function continueWaitingParent(
       if (!ready) return { status: 'idle' };
     }
 
-    if (isPersonaOwnedConversationState(parent)) {
+    if (isAnsweredByPersona(parent)) {
       const attribution = parent.personaAttribution;
       if (!attribution?.activityId || !attribution.behaviorRevisionId) {
         return { status: 'blocked', reason: 'Persona conversation attribution is incomplete.' };
@@ -286,7 +286,7 @@ export async function continueHumanTask(
     if (!state || !task || (options.requestId && task.requestId !== options.requestId)) return { status: 'idle' };
     if (state.personaArchived) return { status: 'blocked', reason: 'An anonymized Persona archive is read-only.' };
     requestId = task.requestId;
-    const persona = isPersonaOwnedConversationState(state);
+    const persona = isAnsweredByPersona(state);
     if (options.answer) {
       const refusal = dryRun(state, task.requestId, options.answer);
       if (refusal) return { status: 'refused', refusal };

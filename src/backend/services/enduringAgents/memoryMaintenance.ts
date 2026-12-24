@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
 import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
+import { messagesOfMemoryAgent } from '@/backend/execution/flow/chatSetup/memoryAgents';
 import { projectMessages, withConversationLogEvents } from '@/backend/execution/flow/conversationLog';
+import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
 import type { FlowExecutionAuthority } from '@/backend/execution/flow/types';
 import {
   MEMORY_KINDS,
@@ -136,11 +138,18 @@ function sourceKindForMessage(content: string, role: FlujoChatMessage['role']): 
   return role === 'user' ? 'user_statement' : 'conversation';
 }
 
+async function messagesToRemember(conversationId: string, personaId?: string): Promise<FlujoChatMessage[]> {
+  const messages = await withConversationLogEvents(conversationId, async events => projectMessages(events ?? []));
+  const chat = await loadConversationStateReadOnly(conversationId);
+  return chat && personaId ? messagesOfMemoryAgent(messages, chat, personaId) : messages;
+}
+
 export async function buildMemoryMaintenancePlan(input: {
   sourceDispatchId: string;
   sourceActivityId: string;
   sourceKind: PersonaActivitySourceKind;
   conversationId?: string;
+  personaId?: string;
   fallbackOutput?: string;
   candidateLimit?: number;
   completedAt?: number;
@@ -150,7 +159,7 @@ export async function buildMemoryMaintenancePlan(input: {
     && (input.completedAt === undefined || message.timestamp <= input.completedAt)
   )).slice(-MAX_EVIDENCE_ITEMS);
   const selected = input.conversationId
-    ? await withConversationLogEvents(input.conversationId, async events => select(projectMessages(events ?? [])))
+    ? select(await messagesToRemember(input.conversationId, input.personaId))
     : [];
   if (selected.length === 0 && input.fallbackOutput?.trim()) {
     selected.push({
