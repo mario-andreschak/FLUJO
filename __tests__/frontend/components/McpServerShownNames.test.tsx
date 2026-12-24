@@ -11,7 +11,10 @@ const servers = [
 ];
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), replace: jest.fn() }) }));
-jest.mock('@/frontend/contexts/ThemeContext', () => ({ useTheme: () => ({ visualStyle: 'modern' }) }));
+jest.mock('@/frontend/contexts/ThemeContext', () => {
+  const theme = () => ({ isDarkMode: false, visualStyle: 'modern' });
+  return { useTheme: theme, useOptionalTheme: theme };
+});
 jest.mock('@/frontend/hooks/useServerStatus', () => ({ useServerStatus: () => ({
   servers, connectingServers: new Set(), retryServer: jest.fn(), loadServers: jest.fn(), deleteServer: jest.fn(),
 }) }));
