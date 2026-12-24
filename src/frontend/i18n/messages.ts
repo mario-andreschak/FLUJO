@@ -35,6 +35,7 @@ import { frameMessageRows } from './catalogs/frame';
 import { fleetMessageRows } from './catalogs/fleet';
 import { fleetProblemMessageRows } from './catalogs/fleetProblems';
 import { fleetIntroductionMessageRows } from './catalogs/fleetIntroductions';
+import { fleetInStepMessageRows } from './catalogs/fleetInStep';
 import { machineChangeMessageRows } from './catalogs/machineChanges';
 import { fleetReachMessageRows } from './catalogs/fleetReach';
 import type { MessageRow } from './schema';
@@ -289,6 +290,7 @@ const messageRows = {
   ...fleetReachMessageRows,
   ...fleetIntroductionMessageRows,
   ...machineChangeMessageRows,
+  ...fleetInStepMessageRows,
 } satisfies Record<string, MessageRow>;
 
 export type TranslationKey = keyof typeof messageRows;

@@ -2,7 +2,7 @@
 // the screenshot script (Playwright page.route). Only erasable TypeScript, so plain Node can load it.
 import type {
   FleetControlState, FleetCopyRequest, FleetCreationStep, FleetMachineControl, FleetMachineCreationView, FleetMachineView, FleetOverview, FleetProblem,
-  FleetProvider, FleetReachView, FleetScope, FleetSecretsView, FleetUseResult,
+  FleetKeepInStepChange, FleetKeepInStepView, FleetProvider, FleetReachView, FleetScope, FleetSecretsView, FleetUseResult,
 } from '@/shared/types/fleet';
 import type { FleetFixture } from './fleetFixture';
 
@@ -50,6 +50,8 @@ export interface FleetMockOptions {
   runpodCpuOnly?: boolean;
   /** Controls the server turns off for a machine, by machine id. */
   controlsOff?: Record<string, Partial<Record<FleetMachineControl, FleetControlState>>>;
+  /** What is kept in step on every machine when the page opens (nothing by default). */
+  inStep?: Partial<FleetKeepInStepView>;
   /** The workspace of a team, by team id, when it is not its machine's default workspace. */
   teamWorkspaces?: Record<string, string>;
   /** How Fleet's own keys are protected (`overview.secrets`), e.g. basic protection on a computer without a key store. */
@@ -126,6 +128,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     ...fixture.building, state: 'failed', step: 'link', updatedAt: now(),
     problem: { code: 'MACHINE_BOOT_FAILED', message: 'The new machine never accepted the join code it was started with.', action: 'Make the machine again.', at: now() },
   };
+  const inStep = new Map<string, FleetKeepInStepView>();
   let creations: FleetMachineCreationView[] = options.buildingFailed ? [failedBuild] : options.building ? [fixture.building] : [];
   const join = (joined: FleetMachineView) => {
     overview = { ...overview, machines: [...overview.machines.filter((entry) => entry.machineId !== joined.machineId), joined] };
@@ -246,6 +249,16 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       const target = machine(parts[3]);
       if (!target) return machineFailure(404, { code: 'MACHINE_NOT_FOUND', message: 'That machine is gone.', at: now() });
       if (parts[4] === 'open' && method === 'POST') return { status: 200, body: { url: `http://127.0.0.1:1/fleet-open/${target.machineId}`, expiresAt: new Date(Date.now() + 60_000).toISOString() } };
+      if (parts[4] === 'in-step') {
+        let kept = inStep.get(target.machineId) ?? { kinds: [], withKeys: false, working: false, waiting: 0, away: false, leftAlone: [], failed: [], ...options.inStep };
+        if (method === 'PATCH') {
+          const { kinds, withKeys, replace = [] } = record as FleetKeepInStepChange;
+          const isReplaced = (entry: FleetKeepInStepView['leftAlone'][number]) => replace.some((item) => item.kind === entry.item.kind && item.id === entry.item.id);
+          kept = { ...kept, kinds: kinds ?? kept.kinds, withKeys: withKeys ?? kept.withKeys, leftAlone: kept.leftAlone.filter((entry) => !isReplaced(entry)) };
+        }
+        inStep.set(target.machineId, kept);
+        return { status: 200, body: kept };
+      }
       if (parts[4] === 'resources' && method === 'GET') return { status: 200, body: fixture.resources };
       if (parts[4] === 'teams' && !parts[5] && method === 'POST') {
         const teamId = `team-${calls.filter((call) => call.method === 'POST' && call.path === path).length}`;
