@@ -444,17 +444,6 @@
     },
     {
       "source": "code-scanning",
-      "number": 501,
-      "rule": "js/insufficient-password-hash",
-      "location": "src/backend/execution/flow/compaction/digest.ts",
-      "decision": "by-design",
-      "flagged": "JSON.stringify(canonicalize(value))",
-      "reason": "The flagged expression JSON.stringify(canonicalize(value)) is hashed to recognise the same content or the same connection again. For saved Responses sessions the value includes the provider key, so that the state of one account is never sent with another. The hash checks no password and lets nobody in, so a deliberately slow password hash does not fit.",
-      "reviewed": "2026-12-24",
-      "revisitBy": "2027-06-21"
-    },
-    {
-      "source": "code-scanning",
       "number": 507,
       "rule": "js/remote-property-injection",
       "location": "src/backend/services/fleet/listener.ts",

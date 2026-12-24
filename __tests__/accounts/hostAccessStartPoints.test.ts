@@ -43,6 +43,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'src/backend/services/snapshot/openSnapshotFolder.ts': 'only reachable from /api/snapshots/open-folder, a host route',
   'src/utils/process/killProcessTree.ts': 'stops FLUJO\'s own child processes',
   'src/utils/process/settleChildProcess.ts': 'ends FLUJO\'s own stuck child processes',
+  'src/backend/services/ultrateam/testPrograms.ts': 'lists and ends what a task\'s own test run left behind, with fixed Windows tools',
   'src/utils/encryption/systemKeyStore.ts': 'keeps FLUJO\'s own encryption key in the system key store with the system\'s fixed tools '
     + '(PowerShell data protection, macOS `security`, `secret-tool`); nobody chooses what runs, and every person needs that key to open FLUJO',
   'src/utils/mcp/directExecution.ts': 'not called anywhere; a caller must add assertHostAccess',
