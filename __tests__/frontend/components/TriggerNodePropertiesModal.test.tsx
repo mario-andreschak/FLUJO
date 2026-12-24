@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { mockUseAskFlujo, mockUseAskFlujoPage } from '@/frontend/__tests__/mocks/askFlujoContext';
 
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
@@ -13,7 +13,7 @@ jest.mock('@/frontend/services/plannedExecutions', () => ({
   plannedExecutionsService: {
     create: jest.fn(),
     update: jest.fn(),
-    // SchedulePanel live-previews the next fire times from a 300ms debounced
+    // HowOften live-previews the next fire times from a 300ms debounced
     // timer. Whether that timer elapses before the test finishes depends on
     // machine load, so the stub must exist or the suite fails intermittently.
     // Mirrors the real Promise<{ valid, error?, nextRuns }> contract.
@@ -115,5 +115,15 @@ describe('TriggerNodePropertiesModal', () => {
     expect(await screen.findByText('Server rejected trigger')).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
     expect(node.data).toEqual(originalData);
+  });
+
+  it('asks the same seven questions as the page Automations and says in plain words what is missing', async () => {
+    renderModal(makeNode());
+    const when = screen.getByRole('radiogroup', { name: 'When?' });
+    expect(within(when).getAllByRole('radio')).toHaveLength(7);
+    fireEvent.click(within(when).getByRole('radio', { name: 'When a website changes' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Enter the address of a website, starting with https://.')).toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
   });
 });

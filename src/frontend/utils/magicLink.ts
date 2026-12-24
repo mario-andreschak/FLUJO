@@ -22,7 +22,8 @@ export type MagicLinkKind =
   | 'conversation'
   | 'message'
   | 'model'
-  | 'mcp-server';
+  | 'mcp-server'
+  | 'automation';
 
 export interface MagicLinkTarget {
   kind: MagicLinkKind;
@@ -88,6 +89,11 @@ export function magicLinkPath(target: MagicLinkTarget): string {
       const params = new URLSearchParams({ server: id });
       withExtra(params, target.extra);
       return `/mcp?${params.toString()}`;
+    }
+    case 'automation': {
+      const params = new URLSearchParams({ automation: id });
+      withExtra(params, target.extra);
+      return `/automation/triggers?${params.toString()}`;
     }
     default: {
       log.warn('magicLinkPath called with an unknown kind', { kind });

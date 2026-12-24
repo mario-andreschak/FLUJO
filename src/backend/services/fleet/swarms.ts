@@ -125,7 +125,7 @@ export async function listFleetSwarms(options: ListFleetSwarmsOptions = {}): Pro
       log.warn('The FACTORY fleets could not be read; the map shows this machine\'s teams only', { error });
       recordFleetEvent({
         kind: 'problem', machineId, text: 'The FACTORY fleets could not be read.',
-        problem: fleetProblem('PEER_UNREACHABLE', 'The FACTORY fleets could not be read.', { detail, action: 'Check the fleet address and token on the Waves page.' }),
+        problem: fleetProblem('PEER_UNREACHABLE', 'The FACTORY fleets could not be read.', { detail, action: 'Check the fleet address and token under Automations, Teams at work.' }),
       });
     }
   }

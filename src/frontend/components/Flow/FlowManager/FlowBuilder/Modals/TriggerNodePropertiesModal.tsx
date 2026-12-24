@@ -20,71 +20,21 @@ import {
   CircularProgress,
   Snackbar,
 } from '@mui/material';
-import ScheduleIcon from '@mui/icons-material/Schedule';
-import WebhookIcon from '@mui/icons-material/Webhook';
-import FolderOpenIcon from '@mui/icons-material/FolderOpen';
-import TravelExploreIcon from '@mui/icons-material/TravelExplore';
-import LanguageIcon from '@mui/icons-material/Language';
 import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderActions';
-import AltRouteIcon from '@mui/icons-material/AltRoute';
 import { FlowNode } from '@/frontend/types/flow/flow';
-import {
-  FileWatchTriggerConfig,
-  FlowEventTriggerConfig,
-  McpPollTriggerConfig,
-  OverlapStrategy,
-  ScheduleTriggerConfig,
-  TriggerConfig,
-  UrlWatchTriggerConfig,
-  WebhookTriggerConfig,
-} from '@/shared/types/plannedExecution';
+import type { OverlapStrategy, TriggerConfig } from '@/shared/types/plannedExecution';
 import {
   plannedExecutionsService,
   PlannedExecutionInput,
 } from '@/frontend/services/plannedExecutions';
+import { missingInStart, newStart } from '@/frontend/components/automations/form/automationDraft';
+import WhenPart from '@/frontend/components/automations/form/WhenPart';
 import { flowService } from '@/frontend/services/flow';
 import { Flow } from '@/frontend/types/flow/flow';
-import OptionCard from '@/frontend/components/PlannedExecutions/OptionCard';
-import SchedulePanel from '@/frontend/components/PlannedExecutions/SchedulePanel';
-import WebhookPanel from '@/frontend/components/PlannedExecutions/WebhookPanel';
-import FileWatchPanel from '@/frontend/components/PlannedExecutions/FileWatchPanel';
-import WatchToolPanel from '@/frontend/components/PlannedExecutions/WatchToolPanel';
-import UrlWatchPanel from '@/frontend/components/PlannedExecutions/UrlWatchPanel';
-import FlowEventPanel from '@/frontend/components/PlannedExecutions/FlowEventPanel';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
 const log = createLogger('frontend/components/FlowBuilder/Modals/TriggerNodePropertiesModal');
-
-// Default trigger configs (mirrors ExecutionModal.tsx)
-const DEFAULT_SCHEDULE: ScheduleTriggerConfig = { type: 'schedule', cron: '0 9 * * *' };
-const newWebhookTrigger = (): WebhookTriggerConfig => ({
-  type: 'webhook',
-  token: crypto.randomUUID(),
-});
-const DEFAULT_FILE_WATCH: FileWatchTriggerConfig = {
-  type: 'file-watch',
-  path: '',
-  events: ['add', 'change'],
-};
-const DEFAULT_MCP_POLL: McpPollTriggerConfig = {
-  type: 'mcp-poll',
-  serverName: '',
-  toolName: '',
-  args: {},
-  cron: '*/5 * * * *',
-  evaluate: { mode: 'on-change' },
-};
-const DEFAULT_URL_WATCH: UrlWatchTriggerConfig = {
-  type: 'url-watch',
-  url: '',
-  cron: '*/15 * * * *',
-};
-const DEFAULT_FLOW_EVENT: FlowEventTriggerConfig = {
-  type: 'flow-event',
-  source: { flowId: '' },
-  on: ['completed'],
-};
 
 interface TriggerNodePropertiesModalProps {
   open: boolean;
@@ -99,16 +49,7 @@ interface TriggerNodePropertiesModalProps {
   onSave: (nodeId: string, data: FlowNode['data']) => void;
 }
 
-/**
- * Properties modal for the Trigger node (issue #241).
- *
- * The Trigger node lives on the FlowBuilder canvas above the Start node and
- * links to a PlannedExecution record — giving the user a first-class visual
- * representation of "this flow has a trigger" without navigating to
- * /planned-executions.
- *
- * All six trigger-type panels from the PlannedExecutions UI are reused here.
- */
+/** What starts the agent, on its map: the same questions as on the page Automations, saved as an automation. */
 const TriggerNodePropertiesModal = ({
   open,
   node,
@@ -119,7 +60,7 @@ const TriggerNodePropertiesModal = ({
   const { t } = useI18n();
   const [name, setName] = useState(t('flows.trigger.defaultName'));
   const [enabled, setEnabled] = useState(true);
-  const [trigger, setTrigger] = useState<TriggerConfig>(DEFAULT_SCHEDULE);
+  const [trigger, setTrigger] = useState<TriggerConfig>(() => newStart('schedule'));
   const [overlapStrategy, setOverlapStrategy] = useState<OverlapStrategy>('queue');
   const [prompt, setPrompt] = useState('');
   const [saving, setSaving] = useState(false);
@@ -141,7 +82,7 @@ const TriggerNodePropertiesModal = ({
       const props = node.data.properties || {};
       setName(typeof props.name === 'string' ? props.name : t('flows.trigger.defaultName'));
       setEnabled(props.enabled !== false);
-      setTrigger((props.trigger as TriggerConfig) || DEFAULT_SCHEDULE);
+      setTrigger((props.trigger as TriggerConfig) || newStart('schedule'));
       setOverlapStrategy((props.overlapStrategy as OverlapStrategy) || 'queue');
       setPrompt(typeof props.prompt === 'string' ? props.prompt : '');
       if (typeof props.executionId === 'string' && props.executionId) {
@@ -168,6 +109,11 @@ const TriggerNodePropertiesModal = ({
 
   const handleSave = useCallback(async () => {
     if (!node) return;
+    const missing = missingInStart(trigger);
+    if (missing) {
+      setSaveError(t(`automations.form.missing.${missing}`));
+      return;
+    }
     setSaving(true);
     setSaveError(null);
 
@@ -275,101 +221,9 @@ const TriggerNodePropertiesModal = ({
             sx={{ mt: 1, mb: 1 }}
           />
 
-          <Typography variant="subtitle1" sx={{ mt: 2, mb: 1, fontWeight: 600 }}>
-            {t('flows.trigger.when')}
-          </Typography>
-
-          <Box role="radiogroup" aria-label={t('flows.trigger.typeAria')} sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
-            <OptionCard
-              selected={trigger.type === 'schedule'}
-              onClick={() => {
-                if (trigger.type !== 'schedule') setTrigger(DEFAULT_SCHEDULE);
-              }}
-              icon={<ScheduleIcon />}
-              title={t('flows.trigger.schedule')}
-              description={t('flows.trigger.scheduleHelp')}
-            />
-            <OptionCard
-              selected={trigger.type === 'webhook'}
-              onClick={() => {
-                if (trigger.type !== 'webhook') setTrigger(newWebhookTrigger());
-              }}
-              icon={<WebhookIcon />}
-              title={t('flows.trigger.webhook')}
-              description={t('flows.trigger.webhookHelp')}
-            />
-            <OptionCard
-              selected={trigger.type === 'file-watch'}
-              onClick={() => {
-                if (trigger.type !== 'file-watch') setTrigger(DEFAULT_FILE_WATCH);
-              }}
-              icon={<FolderOpenIcon />}
-              title={t('flows.trigger.files')}
-              description={t('flows.trigger.filesHelp')}
-            />
-            <OptionCard
-              selected={trigger.type === 'mcp-poll'}
-              onClick={() => {
-                if (trigger.type !== 'mcp-poll') setTrigger(DEFAULT_MCP_POLL);
-              }}
-              icon={<TravelExploreIcon />}
-              title={t('flows.trigger.tool')}
-              description={t('flows.trigger.toolHelp')}
-            />
-            <OptionCard
-              selected={trigger.type === 'url-watch'}
-              onClick={() => {
-                if (trigger.type !== 'url-watch') setTrigger(DEFAULT_URL_WATCH);
-              }}
-              icon={<LanguageIcon />}
-              title={t('flows.trigger.url')}
-              description={t('flows.trigger.urlHelp')}
-            />
-            <OptionCard
-              selected={trigger.type === 'flow-event'}
-              onClick={() => {
-                if (trigger.type !== 'flow-event') setTrigger(DEFAULT_FLOW_EVENT);
-              }}
-              icon={<AltRouteIcon />}
-              title={t('flows.trigger.flow')}
-              description={t('flows.trigger.flowHelp')}
-            />
+          <Box sx={{ my: 2 }}>
+            <WhenPart key={executionId} trigger={trigger} onChange={setTrigger} flows={flows} automationId={executionId} isSaved={isSaved} />
           </Box>
-
-          {trigger.type === 'schedule' && (
-            <SchedulePanel
-              cron={trigger.cron}
-              timezone={trigger.timezone}
-              onChange={({ cron, timezone }) => setTrigger({ ...trigger, cron, timezone })}
-              catchUp={trigger.catchUp === true}
-              onCatchUpChange={(catchUp) => setTrigger({ ...trigger, catchUp })}
-            />
-          )}
-          {trigger.type === 'webhook' && (
-            <WebhookPanel
-              config={trigger}
-              onChange={setTrigger}
-              executionId={executionId}
-              saved={isSaved}
-            />
-          )}
-          {trigger.type === 'file-watch' && (
-            <FileWatchPanel config={trigger} onChange={setTrigger} />
-          )}
-          {trigger.type === 'mcp-poll' && (
-            <WatchToolPanel config={trigger} onChange={setTrigger} />
-          )}
-          {trigger.type === 'url-watch' && (
-            <UrlWatchPanel config={trigger} onChange={setTrigger} />
-          )}
-          {trigger.type === 'flow-event' && (
-            <FlowEventPanel
-              config={trigger}
-              onChange={setTrigger}
-              flows={flows}
-              currentExecutionId={executionId}
-            />
-          )}
 
           <FormControl fullWidth margin="normal">
             <InputLabel id="overlap-strategy-label">{t('flows.trigger.overlap')}</InputLabel>
