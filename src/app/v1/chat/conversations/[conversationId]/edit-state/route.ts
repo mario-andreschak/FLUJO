@@ -8,7 +8,7 @@ import { persistConversationState } from '@/backend/execution/flow/persistConver
 import { appendRawForState, warmConversationSequence } from '@/backend/execution/flow/conversationLog';
 import { checkpointsAfterEdit } from '@/backend/execution/flow/context/checkpoint';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { StorageKey } from '@/shared/types/storage';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -55,6 +55,8 @@ async function PATCH_handler(
     if (isPersonaOwnedConversationState(sharedState)) {
       const personaNotLocal = assertLocalRequest(request);
       if (personaNotLocal) return personaNotLocal;
+    }
+    if (isAnsweredByPersona(sharedState)) {
       return NextResponse.json(
         { error: 'Persona-owned conversation controls require the Persona dispatcher.' },
         { status: 409 },

@@ -6,7 +6,7 @@ import {
   watchSteeringDelivery,
   withdrawSteeringMessage,
 } from '@/backend/execution/flow/steeringInbox';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import {
   loadPersistedConversationState,
@@ -85,7 +85,7 @@ export async function steerEventIntoConversation(
     triggerEvent: request.provenance,
   };
 
-  if (isPersonaOwnedConversationState(state)) {
+  if (isAnsweredByPersona(state)) {
     // Persona conversations have a durable mailbox. Admission is the delivery.
     if (state.personaArchived || !state.personaAttribution) return { kind: 'not-running' };
     const relatedAction = personaRelatedAction(state);

@@ -8,6 +8,9 @@ const mockGather = jest.fn();
 jest.mock('@/backend/services/flow', () => ({
   flowService: { getFlow: (...args: unknown[]) => mockGetFlow(...args), saveFlow: (...args: unknown[]) => mockSaveFlow(...args) },
 }));
+jest.mock('@/backend/services/model', () => ({
+  modelService: { loadModels: async () => [{ id: 'model-1', name: 'gpt-5.2', provider: 'openai', adapter: 'openai', reasoningEffortOptions: ['low', 'high'] }] },
+}));
 jest.mock('@/backend/services/flow/generationContext', () => ({
   gatherGenerationContext: (...args: unknown[]) => mockGather(...args),
 }));
@@ -40,6 +43,12 @@ describe('backend model-to-agent layout boundary', () => {
     const flowNodes = ['start', 'process', 'finish'].map((type) => saved.nodes.find((node) => node.type === type)!);
     expect(flowNodes[0].position.y).toBeLessThan(flowNodes[1].position.y);
     expect(flowNodes[1].position.y).toBeLessThan(flowNodes[2].position.y);
+  });
+
+  it('keeps the options that were chosen for the AI', async () => {
+    await createModelAgent({ ...request, options: { effort: 'high', maxTokens: 900 } });
+    const saved = mockSaveFlow.mock.calls[0][0] as Flow;
+    expect(saved.nodes.find(({ type }) => type === 'process')?.data.properties).toMatchObject({ reasoningEffort: 'high', maxTokens: 900 });
   });
 
   it('keeps a retry on the existing creation id idempotent', async () => {
