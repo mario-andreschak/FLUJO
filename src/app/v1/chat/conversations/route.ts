@@ -79,7 +79,6 @@ const listSummaryCache = new Map<string, {
 const listSummaryCachePrefix = () => workspaceCacheKey('conversation-list-summary');
 const listSummaryCacheKey = (file: string) => workspaceCacheKey('conversation-list-summary', file);
 
-
 const ORIGIN_SEARCH_TERMS: Record<string, string> = {
   chat: 'chat user interactive',
   api: 'api',
@@ -149,7 +148,6 @@ function descendantIds(items: ConversationListItem[], ancestorId: string): Set<s
   return descendants;
 }
 
-
 // Define the expected structure for the POST request body
 interface CreateConversationPayload {
   id: string;
@@ -169,7 +167,6 @@ interface CreateConversationPayload {
   /** Main role (`primary`) or a named Persona Behavior selected in Chat. */
   personaBehaviorSlotKey?: string;
 }
-
 
 // --- GET Handler (Existing) ---
 async function GET_handler(request: NextRequest) {
@@ -374,7 +371,6 @@ async function GET_handler(request: NextRequest) {
           listSummaryCache.set(summaryCacheKey, { snapshotIdentity, item: base });
         }
 
-
         // Live override: while a run is in flight the in-memory state is ahead
         // of the snapshot on disk (which is only written at run boundaries) —
         // without this, the sidebar of a resumed run reads the PREVIOUS
@@ -500,7 +496,6 @@ async function GET_handler(request: NextRequest) {
   }
 }
 
-
 // --- POST Handler (New) ---
 async function POST_handler(req: NextRequest) {
   const _lock = await assertUnlocked({ openai: true });
@@ -589,7 +584,6 @@ async function POST_handler(req: NextRequest) {
      payload.createdAt = payload.createdAt || now;
      payload.updatedAt = payload.updatedAt || now;
    }
-
 
   const conversationId = payload.id;
   const quickChatCopy = !payload.flowSnapshot && isQuickChatFlowId(payload.flowId)
@@ -770,7 +764,6 @@ async function POST_handler(req: NextRequest) {
   });
 }
 
-
 // --- DELETE Handler (bulk) ---
 // DELETE /v1/chat/conversations — bulk-delete a list of conversations by id.
 // Mirrors the per-item sibling route ([conversationId]/route.ts) for each id:
@@ -805,7 +798,6 @@ async function DELETE_handler(req: NextRequest) {
   log.info('Bulk DELETE complete', { requestId, deleted, errors });
   return NextResponse.json({ deleted, errors });
 }
-
 
 // Workspaces (#406): conversations are workspace-owned, so each handler runs
 // inside the requested workspace. Omitting `?workspace=` selects
