@@ -131,10 +131,9 @@ export async function prunePersonaLeaseHistory(
     if (!(await pruningActive())) return { ...EMPTY_RESULT };
     await lock.assertOwned();
 
-    const [history, head, activities] = await Promise.all([
+    const [history, head] = await Promise.all([
       listPersonaLeaseRecords(personaId),
       getPersonaLease(personaId),
-      listActivitiesStrictForLeasePruning(),
     ]);
 
     if (history.length === 0) {
@@ -186,6 +185,7 @@ export async function prunePersonaLeaseHistory(
       .filter((record) => !protectedIds.has(record.id))
       .reverse()
       .slice(0, maxDeletesPerSweep);
+    const activities = candidates.length > 0 ? await listActivitiesStrictForLeasePruning() : [];
 
     const verified: PersonaLease[] = [];
     let retainedUnverifiable = 0;

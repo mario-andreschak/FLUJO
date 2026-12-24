@@ -11,7 +11,7 @@ jest.mock('@/backend/services/mcp', () => ({ mcpService: { callTool: jest.fn() }
 jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
   prepareClaudeRuntimeEnvironment: async () => ({ home: 'offline-runtime', workingDirectory: 'offline-runtime', env: {} }),
 }));
-jest.mock('@/utils/workspace', () => ({ getWorkspaceDataDir: () => 'offline-allowance-workspace' }));
+jest.mock('@/utils/workspace', () => ({ getWorkspaceDataDir: () => 'offline-allowance-workspace', getCurrentWorkspace: () => 'offline' }));
 
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
 import { allowanceAccountKey, readAllowanceSnapshot } from '@/backend/services/model/allowance/store';

@@ -4,7 +4,7 @@ import { readFactoryFleets } from '@/backend/services/factory/fleetsSnapshot';
 import { loadStoredModels } from '@/backend/services/model/storedModels';
 import type { FactoryFleetLinks, FactoryFleets } from '@/shared/types/factoryFleets';
 import { factoryObservatoryConfigured, readFactoryObservatorySnapshot } from '@/backend/services/factory/observatorySnapshot';
-import { listUltrateams } from '@/backend/services/ultrateam/teamStore';
+import { ultrateamIndex } from '@/backend/services/ultrateam/teamStore';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 
@@ -47,7 +47,7 @@ async function GET_handler(request: Request): Promise<Response> {
   const query = new URL(request.url).searchParams;
   if (query.has('status')) {
     // Chat teams (#1706) run on FACTORY boards inside the workspace, so the view also shows without the settings.
-    const chatTeams = (await listUltrateams().catch(() => [])).length;
+    const chatTeams = await ultrateamIndex().then((teams) => teams.size, () => 0);
     return Response.json({ configured: factoryObservatoryConfigured(), chatTeams, fleets: await fleetsConfigured() }, { headers: NO_STORE });
   }
   if (query.has('fleets')) {

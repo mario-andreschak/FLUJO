@@ -5,6 +5,7 @@ import { parseMeetingLaunchIntent } from '@/frontend/components/Meetings/meeting
 import { PersonasApiError, personasService } from '@/frontend/services/personas';
 import { trashService } from '@/frontend/services/trash';
 import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
+import { installChangeStream } from '../../../helpers/changeStream';
 import { agentDetail, goal, note, openAgent, serve, task, trashEntry } from './agentPageHarness';
 
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
@@ -91,6 +92,26 @@ it('says so when there never was such an agent, and keeps trying when FLUJO does
   await openAgent();
   fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Ada' })).toBeInTheDocument();
+});
+
+it('shows work that began somewhere else, and asks for nothing while nothing happens', async () => {
+  const stream = installChangeStream();
+  const server = serve();
+  jest.useFakeTimers({ advanceTimers: true });
+  const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  try {
+    await openAgent();
+    await stream.quiet(120_000, passTime);
+    expect(personasService.get).toHaveBeenCalledTimes(1);
+
+    server.detail = agentDetail({ persona: { lifecycleState: 'busy' } });
+    stream.changed('personas');
+    await passTime(3_000);
+    expect(screen.getByText('Working')).toBeInTheDocument();
+    expect(personasService.get).toHaveBeenCalledTimes(2);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('shows on the overview what needs the person, the goals, the work and what it learned', async () => {

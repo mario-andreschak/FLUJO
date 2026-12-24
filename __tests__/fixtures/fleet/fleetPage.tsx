@@ -35,13 +35,19 @@ export class FakeEventSource {
 
   close() { this.closed = true; }
 
-  emit(event: FleetEvent) {
-    for (const listener of this.listeners.get(FLEET_EVENT_NAME) ?? []) listener({ data: JSON.stringify(event) });
+  emit(name: string, data: unknown) {
+    for (const listener of this.listeners.get(name) ?? []) listener({ data: JSON.stringify(data) });
   }
 
   static push(event: FleetEvent) {
     act(() => {
-      for (const source of FakeEventSource.instances.filter((entry) => !entry.closed)) source.emit(event);
+      for (const source of FakeEventSource.instances.filter((entry) => !entry.closed)) source.emit(FLEET_EVENT_NAME, event);
+    });
+  }
+
+  static fleetChanged() {
+    act(() => {
+      for (const source of FakeEventSource.instances.filter((entry) => !entry.closed)) source.emit('changed', { topics: ['fleet'] });
     });
   }
 }

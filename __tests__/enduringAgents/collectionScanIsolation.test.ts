@@ -166,7 +166,7 @@ describe('indexed collection scan isolation', () => {
       ].map((value) => path.resolve(value));
       const readSpy = jest.spyOn(fs, 'readFile');
       try {
-        await expect(listPersonaSummaryRecords(['persona_a'])).resolves.toMatchObject({
+        expect((await listPersonaSummaryRecords(['persona_a'])).get('persona_a')).toMatchObject({
           memoryItems: [expect.objectContaining({ id: ownMemory.id })],
           mailboxItems: [expect.objectContaining({ id: ownMailbox.id })],
         });
@@ -219,12 +219,12 @@ describe('indexed collection scan isolation', () => {
       ));
       const readSpy = jest.spyOn(fs, 'readFile');
       try {
-        const result = await listPersonaSummaryRecords(['persona_a']);
-        expect(result.memoryItems).toEqual(expect.arrayContaining([
-          { id: own.id, personaId: own.personaId, status: 'active' },
-          { id: forgotten.id, personaId: forgotten.personaId, status: 'forgotten' },
+        const { memoryItems } = (await listPersonaSummaryRecords(['persona_a'])).get('persona_a')!;
+        expect(memoryItems).toEqual(expect.arrayContaining([
+          expect.objectContaining({ id: own.id, personaId: own.personaId, status: 'active' }),
+          expect.objectContaining({ id: forgotten.id, personaId: forgotten.personaId, status: 'forgotten' }),
         ]));
-        expect(result.memoryItems).toHaveLength(2);
+        expect(memoryItems).toHaveLength(2);
         const opened = new Set(readSpy.mock.calls.map(([value]) => path.resolve(String(value))));
         payloadPaths.forEach(payloadPath => expect(opened).not.toContain(payloadPath));
       } finally {
@@ -233,7 +233,7 @@ describe('indexed collection scan isolation', () => {
       await saveIndexedCollectionItem(ENDURING_AGENT_COLLECTIONS.memoryItems, {
         ...own, status: 'forgotten', updatedAt: 2,
       });
-      const updated = await listPersonaSummaryRecords(['persona_a']);
+      const updated = (await listPersonaSummaryRecords(['persona_a'])).get('persona_a')!;
       expect(updated.memoryItems.find(record => record.id === own.id)?.status).toBe('forgotten');
     });
   });

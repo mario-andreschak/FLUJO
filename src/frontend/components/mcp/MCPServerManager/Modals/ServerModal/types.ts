@@ -33,7 +33,7 @@ export interface ServerModalProps {
    * until it completes. Bound to the manager, which owns the store + modal state. */
   onSaveAndAuthenticate?: (config: MCPServerConfig) => Promise<SaveAndAuthenticateResult>;
   /** Multi-user mode (#575): load the newest server list again (after a restore from the change history). */
-  onReload?: () => void | Promise<void>;
+  onReload?: () => unknown;
 }
 
 export interface MessageState {
