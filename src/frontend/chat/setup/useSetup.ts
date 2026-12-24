@@ -6,9 +6,10 @@ import maxBy from 'lodash/maxBy';
 import omit from 'lodash/omit';
 import { readWorkspaceUiPreference, writeWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { chatTimeOf, type ChatSetup, type ConversationListItem } from '@/shared/types/chatPage';
+import { NEW_CHAT_SETUP } from '../store/newChatSetup';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
-import { answererOfAi, isFirstThisThenThat, isSomebody, NOBODY, type Answerer } from './answerers';
+import { answererOfAi, isSomebody, NOBODY, type Answerer } from './answerers';
 import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
 import { useSetupServices, type SetupServices } from './services';
 import { useLoaded } from './useLoaded';
@@ -28,14 +29,12 @@ export interface SetupInHand {
 
 type LastSetup = Partial<Pick<ChatSetup, 'answerer' | 'folder' | 'level'>>;
 
-const LAST_SETUP = 'flujo-ui:chat:last-setup';
-
-const readLastSetup = () => readWorkspaceUiPreference<LastSetup>(LAST_SETUP, {});
+const readLastSetup = () => readWorkspaceUiPreference<LastSetup>(NEW_CHAT_SETUP, {});
 
 /** The next new chat starts with this: with the newest version of an agent, and on the branch its folder is on then. */
 function remember(news: LastSetup): void {
   const { answerer, folder, level } = { ...readLastSetup(), ...news };
-  writeWorkspaceUiPreference<LastSetup>(LAST_SETUP, {
+  writeWorkspaceUiPreference<LastSetup>(NEW_CHAT_SETUP, {
     answerer: answerer && omit(answerer, 'version'),
     folder: folder && omit(folder, 'branch'),
     level,
@@ -54,7 +53,7 @@ function withChange(setup: ChatSetup, change: SetupChange): ChatSetup {
   return { ...setup, ...(isAnother ? { options: undefined, newerVersion: undefined } : {}), ...change };
 }
 
-/** Somebody as this installation knows them now. When they are gone, or nobody was chosen: the best connected AI. */
+/** Somebody as this installation knows them now. When they are gone, or nobody was chosen: the AI for new chats. */
 async function answererNow({ ais, agents, agentsWithMemory }: SetupServices, chosen: Answerer): Promise<Answerer> {
   const isIt = ({ id }: { id: string }) => id === chosen.id;
   if (chosen.kind === 'agent' || chosen.kind === 'memory') {
@@ -62,7 +61,7 @@ async function answererNow({ ais, agents, agentsWithMemory }: SetupServices, cho
     if (same) return { ...chosen, name: same.name };
   }
   const connected = await ais();
-  const answers = connected.find(isIt) ?? connected.find(ai => !isFirstThisThenThat(ai)) ?? connected[0];
+  const answers = connected.find(isIt) ?? connected[0];
   return answers ? answererOfAi(answers) : NOBODY;
 }
 

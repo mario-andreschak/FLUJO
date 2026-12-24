@@ -1,105 +1,39 @@
 "use client";
 
-import React, { useState } from 'react';
 import {
   Card,
   CardActionArea,
   CardContent,
-  CardActions,
   Checkbox,
   Radio,
   Typography,
-  IconButton,
   Box,
   Chip,
   Tooltip,
   alpha,
   useTheme,
 } from '@mui/material';
-import ScienceIcon from '@mui/icons-material/Science';
-import DriveFileMoveOutlinedIcon from '@mui/icons-material/DriveFileMoveOutlined';
 import { providerMark, providerGroupOf, PROVIDER_GROUP_COLORS } from '@/shared/types/model/providerGroups';
-import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
-import UsedByChip from '@/frontend/components/shared/UsedByChip';
-import type { WhereUsedRef } from '@/utils/shared/whereUsed';
-import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
 import MemoryOutlinedIcon from '@mui/icons-material/MemoryOutlined';
-import StarIcon from '@mui/icons-material/Star';
-import StarBorderIcon from '@mui/icons-material/StarBorder';
-import AccountTreeRoundedIcon from '@mui/icons-material/AccountTreeRounded';
-import BoltIcon from '@mui/icons-material/Bolt';
 import { Model } from '@/shared/types';
 import { getProviderProfile } from '@/shared/types/model/provider';
 import { modelProviderLabel } from '../providerLabel';
 import { runsElsewhere } from '@/shared/a2aModels';
-import { useModelTest } from './useModelTest';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
-import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
-import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
-import CopyLinkButton from '@/frontend/components/shared/CopyLinkButton';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { Theme } from '@mui/material/styles';
-import type { SystemStyleObject } from '@mui/system';
-import { ActionIcon } from '@/frontend/components/shared/actionIcons';
-
 
 export interface ModelCardProps {
   model: Model;
-  /** Optional in selectable/picker mode; required on the management page. */
-  onEdit?: () => void;
-  onDelete?: () => void;
-  /** Start a new model from this one's settings (and stored credential). */
-  onDuplicate?: () => void;
-  /** Agents and fallback policies that use this model (management page only). */
-  usedBy?: readonly WhereUsedRef[];
-  /** Start a Quick Chat directly with this model. */
-  onQuickChat?: (modelId: string) => void;
-  /** Convert this model into a saved Start → Process → Finish agent. */
-  onConvertToAgent?: (modelId: string) => void;
-  /** The model's current organizing folder (#80 / shared with #71). */
-  folder?: string;
-  /** Existing folders on the Models surface, offered for reuse in the picker. */
-  folders?: string[];
-  /** Assign/clear this model's folder. When omitted, the folder action is hidden. */
-  onSetFolder?: (folder: string | undefined) => void;
-  /**
-   * When true, the card becomes a selectable picker cell (#92): the whole body
-   * is clickable, the selected state is highlighted, and management actions
-   * (test/edit/delete/folder) are hidden. Used by the Process node model
-   * binding so the picker reuses the Models-page card verbatim.
-   */
-  selectable?: boolean;
   selected?: boolean;
   onSelect?: (modelId: string) => void;
   /** Visual and accessibility semantics for one- or many-model selection. */
   selectionMode?: 'single' | 'multiple';
   /** Disabled models stay visible without accepting selection. */
   disabled?: boolean;
-  /**
-   * Toggle this model's favorite flag (#146, mirrors flows #120). When provided,
-   * a star button is shown (top-left) on both the management and picker cards.
-   */
-  onToggleFavorite?: (modelId: string) => void;
 }
 
-export const ModelCard = ({
-  model,
-  onEdit,
-  onDelete,
-  onDuplicate,
-  usedBy,
-  onQuickChat,
-  onConvertToAgent,
-  folder,
-  folders = [],
-  onSetFolder,
-  selectable = false,
-  selected = false,
-  onSelect,
-  selectionMode = 'single',
-  disabled = false,
-  onToggleFavorite,
-}: ModelCardProps) => {
+/** One AI in a picker: the whole card is one selection target. */
+export const ModelCard = ({ model, selected = false, onSelect, selectionMode = 'single', disabled = false }: ModelCardProps) => {
   const { t, formatNumber } = useI18n();
   const theme = useTheme();
   const providerProfile = getProviderProfile(model.provider, model.adapter);
@@ -107,34 +41,6 @@ export const ModelCard = ({
   const shownAddress = runsElsewhere(model) ? undefined : model.baseUrl;
   const providerInitials = providerMark(model.fallbackPolicy ? 'Fallback Policy' : providerLabel);
   const providerColor = model.fallbackPolicy ? theme.palette.primary.main : PROVIDER_GROUP_COLORS[providerGroupOf(providerProfile.id)];
-  const { openTest: handleOpenTest, dialog: testDialog } = useModelTest(model);
-  const [folderAnchorEl, setFolderAnchorEl] = useState<null | HTMLElement>(null);
-
-  const handleFavoriteClick = (e: React.MouseEvent) => {
-    // The card body is a click target (select in picker mode / test-dialog
-    // trigger elsewhere) — don't let the star toggle bubble into it.
-    e.stopPropagation();
-    onToggleFavorite?.(model.id);
-  };
-
-  const favoriteButton = onToggleFavorite ? (
-    <Tooltip title={model.favorite ? t('models.favorite.remove') : t('models.favorite.add')} arrow placement="top">
-      <IconButton
-        size="small"
-        aria-label={model.favorite ? t('models.favorite.remove') : t('models.favorite.add')}
-        onClick={handleFavoriteClick}
-        sx={{
-          position: 'absolute',
-          top: 10,
-          right: 10,
-          zIndex: 2,
-          color: model.favorite ? theme.palette.warning.main : theme.palette.text.secondary,
-        }}
-      >
-        {model.favorite ? <StarIcon fontSize="small" /> : <StarBorderIcon fontSize="small" />}
-      </IconButton>
-    </Tooltip>
-  ) : null;
 
   const body = (
     <CardContent sx={{ flexGrow: 1, p: 2, pb: 1.5, '&:last-child': { pb: 1.5 } }}>
@@ -145,7 +51,6 @@ export const ModelCard = ({
           gap: 1.35,
           minWidth: 0,
           mb: 1.35,
-          pr: onToggleFavorite ? 4.5 : 0,
         }}
       >
         <Box
@@ -274,178 +179,40 @@ export const ModelCard = ({
         </Box>
       )}
 
-      {folder && (
-        <Chip
-          icon={<FolderOutlinedIcon />}
-          label={folder}
-          size="small"
-          variant="outlined"
-          sx={{ mt: 1, maxWidth: '100%', height: 24, color: 'text.secondary' }}
-        />
-      )}
-      {usedBy && <Box sx={{ mt: 1 }}><UsedByChip refs={usedBy} label="model" /></Box>}
-      {!selectable && <Box sx={{ mt: 1, '&:empty': { display: 'none' } }}><MachineChangeMark kind="model" itemId={model.id} /></Box>}
     </CardContent>
   );
-
-  const cardSx = (highlighted = false): SystemStyleObject<Theme> => ({
-    height: '100%',
-    display: 'flex',
-    flexDirection: 'column',
-    position: 'relative',
-    overflow: 'hidden',
-    borderColor: highlighted ? 'primary.main' : 'divider',
-    bgcolor: highlighted ? 'action.selected' : 'background.paper',
-    '&:hover': { borderColor: 'action.active' },
-  });
-
-  // Selectable/picker mode (#92): the whole card is a single selection target,
-  // management actions are suppressed, and the selected state is highlighted
-  // with the same primary border used by FlowCard so pickers look consistent.
-  if (selectable) {
-    return (
-      <Card
-        elevation={0}
-        role={selectionMode === 'multiple' ? 'checkbox' : 'radio'}
-        aria-checked={selected}
-        aria-disabled={disabled || undefined}
-        sx={[cardSx(selected), { opacity: disabled ? 0.58 : 1 }]}
-      >
-        <Box sx={{ position: 'absolute', top: 6, left: 6, zIndex: 2, pointerEvents: 'none' }}>
-          {selectionMode === 'multiple'
-            ? <Checkbox checked={selected} disabled={disabled} tabIndex={-1} />
-            : <Radio checked={selected} disabled={disabled} tabIndex={-1} />}
-        </Box>
-        {favoriteButton}
-        <CardActionArea
-          disabled={disabled}
-          onClick={() => !disabled && onSelect?.(model.id)}
-          sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}
-        >
-          {body}
-        </CardActionArea>
-        <AllowanceBar modelIds={model.fallbackPolicy?.modelIds ?? [model.id]} />
-      </Card>
-    );
-  }
 
   return (
     <Card
       elevation={0}
-      sx={cardSx()}
+      role={selectionMode === 'multiple' ? 'checkbox' : 'radio'}
+      aria-checked={selected}
+      aria-disabled={disabled || undefined}
+      sx={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        position: 'relative',
+        overflow: 'hidden',
+        borderColor: selected ? 'primary.main' : 'divider',
+        bgcolor: selected ? 'action.selected' : 'background.paper',
+        opacity: disabled ? 0.58 : 1,
+        '&:hover': { borderColor: 'action.active' },
+      }}
     >
-      {favoriteButton}
-      {body}
-      <AllowanceBar modelIds={model.fallbackPolicy?.modelIds ?? [model.id]} />
-      <CardActions
-        disableSpacing
-        sx={{
-          px: 1.5,
-          py: 0.75,
-          borderTop: `1px solid ${alpha(theme.palette.divider, 0.72)}`,
-          bgcolor: alpha(theme.palette.background.paper, 0.28),
-        }}
+      <Box sx={{ position: 'absolute', top: 6, left: 6, zIndex: 2, pointerEvents: 'none' }}>
+        {selectionMode === 'multiple'
+          ? <Checkbox checked={selected} disabled={disabled} tabIndex={-1} />
+          : <Radio checked={selected} disabled={disabled} tabIndex={-1} />}
+      </Box>
+      <CardActionArea
+        disabled={disabled}
+        onClick={() => !disabled && onSelect?.(model.id)}
+        sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}
       >
-        <Tooltip title={t('models.card.testTooltip')} arrow>
-          <IconButton
-            size="small"
-            aria-label={t('models.card.testAria')}
-            onClick={handleOpenTest}
-            sx={{ color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
-          >
-            <ScienceIcon fontSize="small" />
-          </IconButton>
-        </Tooltip>
-        {onQuickChat && (
-          <Tooltip title={t('models.card.quickChatTooltip')} arrow>
-            <IconButton
-              size="small"
-              aria-label={t('models.card.quickChatAria', { model: model.displayName || model.name })}
-              onClick={() => onQuickChat(model.id)}
-              sx={{ color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
-            >
-              <BoltIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        )}
-        {onConvertToAgent && (
-          <Tooltip title={t('models.card.convertTooltip')} arrow>
-            <IconButton
-              size="small"
-              aria-label={t('models.card.convertAria', { model: model.displayName || model.name })}
-              onClick={() => onConvertToAgent(model.id)}
-              sx={{ color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
-            >
-              <AccountTreeRoundedIcon fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        )}
-
-        {/* Same vocabulary and order as agent cards: copy, move, link, edit, delete (#1278). */}
-        <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 0.15 }}>
-          {onDuplicate && (
-            <Tooltip title={t('models.card.duplicate')} arrow>
-              <IconButton
-                size="small"
-                aria-label={t('models.card.duplicate')}
-                onClick={onDuplicate}
-                sx={{ color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
-              >
-                <ActionIcon.Copy fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          )}
-          {onSetFolder && (
-            <Tooltip title={t('models.card.moveTooltip')} arrow>
-              <IconButton
-                size="small"
-                aria-label={t('models.card.moveAria')}
-                onClick={(e) => setFolderAnchorEl(e.currentTarget)}
-                sx={{ color: folder ? 'primary.main' : 'text.secondary', '&:hover': { color: 'primary.main' } }}
-              >
-                <DriveFileMoveOutlinedIcon fontSize="small" />
-              </IconButton>
-            </Tooltip>
-          )}
-          {/* Multi-user mode only (#575): renders nothing otherwise. */}
-          <CopyToTeamButton kind="model" itemId={model.id} itemName={model.displayName || model.name} sx={{ color: 'text.secondary' }} />
-          <CopyLinkButton target={{ kind: 'model', id: model.id }} size="small" sx={{ color: 'text.secondary' }} />
-          <Tooltip title={t('models.card.editAria')} arrow>
-            <IconButton
-              size="small"
-              aria-label={t('models.card.editAria')}
-              onClick={onEdit}
-              sx={{ color: 'text.secondary', '&:hover': { color: 'primary.main' } }}
-            >
-              <ActionIcon.Edit fontSize="small" />
-            </IconButton>
-          </Tooltip>
-          <Tooltip title={t('models.card.deleteAria')} arrow>
-            <IconButton
-              size="small"
-              color="error"
-              aria-label={t('models.card.deleteAria')}
-              onClick={onDelete}
-              sx={{ '&:hover': { bgcolor: alpha(theme.palette.error.main, 0.08) } }}
-            >
-              <ActionIcon.Delete fontSize="small" />
-            </IconButton>
-          </Tooltip>
-        </Box>
-      </CardActions>
-
-      {onSetFolder && (
-        <FolderAssignMenu
-          anchorEl={folderAnchorEl}
-          open={Boolean(folderAnchorEl)}
-          currentFolder={folder}
-          folders={folders}
-          onClose={() => setFolderAnchorEl(null)}
-          onAssign={onSetFolder}
-        />
-      )}
-
-      {testDialog}
+        {body}
+      </CardActionArea>
+      <AllowanceBar modelIds={model.fallbackPolicy?.modelIds ?? [model.id]} />
     </Card>
   );
 };

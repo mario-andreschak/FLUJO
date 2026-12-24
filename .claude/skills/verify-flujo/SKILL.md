@@ -112,7 +112,7 @@ instance:
 node scripts/flujo-drive.mjs steps chat --file journey.json
 ```
 
-For anything on the path a new user takes (Home, AI Setup, Connected Apps,
+For anything on the path a new user takes (Home, AI models, Connected Apps,
 the simple builder, Talk, `/v1`, the MCP proxy), also run the whole first-use
 journey. It brings its own free stub model, so the reply steps can pass. It
 drives your `launch` instance while that runs; otherwise it starts its own

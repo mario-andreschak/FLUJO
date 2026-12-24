@@ -249,7 +249,7 @@ test('unlock retries cached GET after a locked mount, without collecting provide
 test('picker allowance expansion is a separate keyboard-focusable action and does not select model', async () => {
   fetchMock.mockResolvedValue(respond(snapshot()));
   const select = jest.fn();
-  render(<AllowanceProvider><div onKeyDown={select}><ModelCard model={{ id: 'one', name: 'Fixture', provider: 'codex', ApiKey: '' }} selectable onSelect={select} /></div></AllowanceProvider>);
+  render(<AllowanceProvider><div onKeyDown={select}><ModelCard model={{ id: 'one', name: 'Fixture', provider: 'codex', ApiKey: '' }} onSelect={select} /></div></AllowanceProvider>);
   await screen.findByRole('progressbar');
   const expand = screen.getByRole('button', { name: /Subscription allowance/ });
   await act(async () => { expand.focus(); await Promise.resolve(); });

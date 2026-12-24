@@ -16,7 +16,7 @@ export function signInReply(body: unknown, status = 200): Response {
 /** Signing in or out is the person's own action on this computer; a flow running inside an execution extension never does it. */
 export function refusedInsideExtension(): Response | undefined {
   return hasExecutionExtensionContext()
-    ? signInReply({ error: 'Antigravity sign-in is not available from here. Use AI Setup in FLUJO.', code: 'execution_extension' }, 403)
+    ? signInReply({ error: 'Antigravity sign-in is not available from here. Use AI models in FLUJO.', code: 'execution_extension' }, 403)
     : undefined;
 }
 

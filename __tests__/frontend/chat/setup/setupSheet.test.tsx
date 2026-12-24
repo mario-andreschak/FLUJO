@@ -336,7 +336,15 @@ test('who may not choose folders is told so and is not asked to try again', asyn
   expect(projects).toHaveBeenCalledTimes(1);
 });
 
+function flujoKeepsAddresses(onSaved: (address: string) => void = () => undefined) {
+  global.fetch = (async (_url: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') onSaved(JSON.parse(String(init.body)).value);
+    return { ok: true, json: async () => ({ active: {}, configured: {} }) };
+  }) as unknown as typeof fetch;
+}
+
 test('one AI of this computer is connected at a time, and one sees which', async () => {
+  flujoKeepsAddresses();
   const connecting = heldAnswer<Model>();
   const connectLocal = jest.fn(() => connecting.answer);
   const { sheet, saved } = await openSetup({}, {
@@ -353,6 +361,21 @@ test('one AI of this computer is connected at a time, and one sees which', async
   expect(connectLocal).toHaveBeenCalledTimes(1);
   await connecting.give({ id: 'small', name: 'small', ApiKey: '' });
   await waitFor(() => expect(saved().answerer).toMatchObject({ id: 'small' }));
+});
+
+test('an Ollama on another machine is found through its address', async () => {
+  let address = '';
+  flujoKeepsAddresses(value => { address = value; });
+  const { sheet } = await openSetup({}, {
+    localAis: async () => ({ isRunning: address === 'http://box:11434', names: address ? ['there'] : [] }),
+  });
+  fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: 'Connect another AI' }));
+  fireEvent.click(sheet.getByRole('button', { name: /^An AI that runs here/ }));
+  const field = await sheet.findByLabelText('Address of Ollama');
+  fireEvent.change(field, { target: { value: 'http://box:11434' } });
+  fireEvent.blur(field);
+  expect(await sheet.findByText('there')).toBeTruthy();
 });
 
 test('an AI that is ready after its page was left is in the list', async () => {
