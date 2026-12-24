@@ -1,0 +1,145 @@
+import type { Flow } from '@/shared/types/flow';
+import { isSame, mergeFlows } from '@/shared/utils/mergeFlows';
+
+const TYPING_PAUSE_MS = 600;
+const RETRY_MS = 5_000;
+/** Letters typed one after the other are one change to undo. */
+const SAME_CHANGE_MS = 1_500;
+
+interface Change {
+  before: Flow;
+  after: Flow;
+  group?: string;
+  at: number;
+}
+
+export interface AgentState {
+  agent: Flow;
+  saving: 'saved' | 'saving' | 'not-saved';
+  /** The server does not take the agent as it is, so trying again as it is does not help. */
+  refused?: string;
+  /** Somebody deleted the agent. */
+  isGone: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
+export class AgentRefused extends Error {}
+export class AgentGone extends Error {}
+
+export type SaveEdit = (base: Flow, mine: Flow) => Promise<Flow>;
+
+/** One agent while a person works on it. What they change is shown at once and saves itself. */
+export class AgentDocument {
+  private state: AgentState;
+  private stored: Flow;
+  private undoable: Change[] = [];
+  private redoable: Change[] = [];
+  private listeners = new Set<() => void>();
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private underWay: Promise<void> | undefined;
+
+  constructor(agent: Flow, private readonly save: SaveEdit) {
+    this.stored = agent;
+    this.state = { agent, saving: 'saved', isGone: false, canUndo: false, canRedo: false };
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  getState = () => this.state;
+
+  /** Changes with the same `group` that follow each other are undone together. */
+  change = (edit: (agent: Flow) => Flow, group?: string) => {
+    const before = this.state.agent;
+    const after = edit(before);
+    if (isSame(before, after)) return;
+    const last = this.undoable.at(-1);
+    const at = Date.now();
+    if (last && group !== undefined && last.group === group && at - last.at < SAME_CHANGE_MS) Object.assign(last, { after, at });
+    else this.undoable.push({ before, after, group, at });
+    this.redoable = [];
+    this.show(after);
+  };
+
+  undo = () => {
+    const change = this.undoable.pop();
+    if (!change) return;
+    this.redoable.push(change);
+    this.show(mergeFlows(change.after, change.before, this.state.agent).flow);
+  };
+
+  redo = () => {
+    const change = this.redoable.pop();
+    if (!change) return;
+    this.undoable.push({ ...change, group: undefined });
+    this.show(mergeFlows(change.before, change.after, this.state.agent).flow);
+  };
+
+  /** Saves now instead of after a pause. Settles when everything is saved or a try has failed. */
+  flush = async (): Promise<void> => {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    if (this.underWay) {
+      await this.underWay;
+      if (this.state.saving === 'saving') await this.flush();
+      return;
+    }
+    const base = this.stored;
+    const mine = this.state.agent;
+    if (isSame(base, mine)) {
+      this.update({ saving: 'saved', refused: undefined });
+      return;
+    }
+    this.underWay = this.send(base, mine).finally(() => { this.underWay = undefined; });
+    await this.underWay;
+  };
+
+  /** Takes in what others saved meanwhile. */
+  learn = (theirs: Flow) => {
+    if (this.underWay || (theirs.updatedAt ?? 0) < (this.stored.updatedAt ?? 0)) return;
+    const { flow } = mergeFlows(this.stored, this.state.agent, theirs);
+    this.stored = theirs;
+    this.update({ agent: isSame(flow, this.state.agent) ? this.state.agent : flow, isGone: false });
+  };
+
+  wasDeleted = () => this.update({ isGone: true });
+
+  private async send(base: Flow, mine: Flow) {
+    this.update({ saving: 'saving' });
+    try {
+      const saved = await this.save(base, mine);
+      const { flow } = mergeFlows(mine, this.state.agent, saved);
+      this.stored = saved;
+      const isDone = isSame(saved, flow);
+      this.update({ agent: flow, saving: isDone ? 'saved' : 'saving', refused: undefined, isGone: false });
+      if (!isDone) this.saveIn(TYPING_PAUSE_MS);
+    } catch (error) {
+      const changedMeanwhile = this.state.agent !== mine;
+      this.update({
+        saving: 'not-saved',
+        refused: error instanceof AgentRefused ? error.message : undefined,
+        isGone: error instanceof AgentGone,
+      });
+      if (changedMeanwhile) this.saveIn(TYPING_PAUSE_MS);
+      else if (!(error instanceof AgentRefused) && !(error instanceof AgentGone)) this.saveIn(RETRY_MS);
+    }
+  }
+
+  private show(agent: Flow) {
+    this.update({ agent, saving: 'saving' });
+    this.saveIn(TYPING_PAUSE_MS);
+  }
+
+  private saveIn(ms: number) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.flush(), ms);
+  }
+
+  private update(changes: Partial<AgentState>) {
+    this.state = { ...this.state, ...changes, canUndo: this.undoable.length > 0, canRedo: this.redoable.length > 0 };
+    for (const listener of this.listeners) listener();
+  }
+}

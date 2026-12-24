@@ -1,0 +1,65 @@
+'use client';
+
+import { useState } from 'react';
+import { Checkbox, FormControlLabel, FormGroup, Typography } from '@mui/material';
+import { Fold, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { previewInstructions } from '@/frontend/services/flow';
+import type { FlowNode } from '@/shared/types/flow';
+import { FLUJO_SYSTEM_PROMPT_SECTION_IDS, normalizeExcludedSystemPromptSections } from '@/shared/utils/flujoSystemPrompt';
+import { useAgentEditor, useStep } from '../editor';
+import { Group, Toggle } from './parts';
+
+type Preview = { text: string } | 'loading' | 'failed';
+
+/** Which instructions the AI gets besides those of the step, and what that is in the end. */
+export default function InstructionParts({ step }: { step: FlowNode }) {
+  const { t } = useI18n();
+  const { agent, save } = useAgentEditor();
+  const { values, set } = useStep(step);
+  const [preview, setPreview] = useState<Preview>();
+  const leftOut = normalizeExcludedSystemPromptSections(values.excludeSystemPromptSections);
+  const show = async () => {
+    setPreview('loading');
+    try {
+      await save();
+      setPreview({ text: await previewInstructions(agent.id, step.id) });
+    } catch {
+      setPreview('failed');
+    }
+  };
+  return (
+    <Group title={t('agentPage.parts')}>
+      <Toggle label={t('agentPage.parts.model')} checked={values.excludeModelPrompt !== true} onChange={isOn => set({ excludeModelPrompt: isOn ? undefined : true })} />
+      <Toggle label={t('agentPage.parts.start')} checked={values.excludeStartNodePrompt !== true} onChange={isOn => set({ excludeStartNodePrompt: isOn ? undefined : true })} />
+      <Toggle label={t('agentPage.parts.flujo')} help={t('agentPage.parts.flujo.help')} checked={values.excludeSystemPrompt !== true} onChange={isOn => set({ excludeSystemPrompt: isOn ? undefined : true })} />
+      {values.excludeSystemPrompt !== true && (
+        <FormGroup sx={{ pl: 1.5 }}>
+          {FLUJO_SYSTEM_PROMPT_SECTION_IDS.map(id => (
+            <FormControlLabel
+              key={id}
+              label={t(`agentPage.parts.flujo.${id}`)}
+              control={(
+                <Checkbox size="small" checked={!leftOut.includes(id)} onChange={(_event, isOn) => {
+                  const next = FLUJO_SYSTEM_PROMPT_SECTION_IDS.filter(item => item === id ? !isOn : leftOut.includes(item));
+                  set({ excludeSystemPromptSections: next.length ? next : undefined });
+                }} />
+              )}
+            />
+          ))}
+        </FormGroup>
+      )}
+      <Toggle
+        label={t('agentPage.parts.fresh')}
+        help={t('agentPage.parts.fresh.help')}
+        checked={values.systemPromptPolicy === 'per-turn'}
+        onChange={isOn => set({ systemPromptPolicy: isOn ? 'per-turn' : undefined })}
+      />
+      <Fold title={t('agentPage.preview')} open={preview !== undefined} onToggle={() => preview ? setPreview(undefined) : void show()}>
+        {preview === 'loading' && <Typography color="textSecondary">{t('common.loading')}</Typography>}
+        {preview === 'failed' && <><Typography color="error" sx={{ mb: 1 }}>{t('agentPage.preview.failed')}</Typography><QuietButton onClick={() => void show()}>{t('common.tryAgain')}</QuietButton></>}
+        {typeof preview === 'object' && <Typography component="pre" variant="body2" sx={{ m: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontFamily: 'inherit' }}>{preview.text}</Typography>}
+      </Fold>
+    </Group>
+  );
+}

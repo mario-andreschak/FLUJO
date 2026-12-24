@@ -1,0 +1,171 @@
+'use client';
+
+import { useState } from 'react';
+import { Box, Button, FormLabel, IconButton, InputAdornment, Menu, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import AddRounded from '@mui/icons-material/AddRounded';
+import CloseRounded from '@mui/icons-material/CloseRounded';
+import SearchRounded from '@mui/icons-material/SearchRounded';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { mcpService } from '@/frontend/services/mcp';
+import type { FlowNode } from '@/shared/types/flow';
+import { appLabel, useAgentEditor } from '../editor';
+import { addApp, addHelper, appsOf, detach, filesOf, helpersOf } from '../stepEdits';
+import { stepName } from '../stepWords';
+
+/** From this many on, the menu can be searched. */
+const LONG_MENU = 8;
+
+export interface Addable { id: string; name: string; about?: string }
+
+/** What a step has as buttons that open it, and a menu to add more. */
+export function Attached({ label, help, items, onOpen, onRemove, addLabel, addable, onAdd, emptyMenu }: {
+  label: string;
+  help?: string;
+  items: readonly { id: string; name: string; problem?: string }[];
+  onOpen: (id: string) => void;
+  onRemove: (id: string) => void;
+  addLabel: string;
+  /** Missing until it is known. */
+  addable: readonly Addable[] | undefined;
+  onAdd: (id: string) => void;
+  emptyMenu: string;
+}) {
+  const { t } = useI18n();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [search, setSearch] = useState('');
+  const wanted = search.trim().toLocaleLowerCase();
+  const found = addable?.filter(({ name, about }) => `${name} ${about ?? ''}`.toLocaleLowerCase().includes(wanted));
+  return (
+    <Box role="group" aria-label={label} sx={{ minWidth: 0 }}>
+      <FormLabel component="div" sx={{ mb: 0.75, color: 'text.primary', fontWeight: 570 }}>{label}</FormLabel>
+      <Stack direction="row" useFlexGap spacing={0.75} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+        {items.map(({ id, name, problem }) => (
+          <Box key={id} sx={{ display: 'inline-flex', alignItems: 'center', maxWidth: '100%', minHeight: 36, border: 1, borderColor: problem ? 'warning.main' : 'divider', borderRadius: 1 }}>
+            <Button variant="text" color="inherit" onClick={() => onOpen(id)} sx={{ minWidth: 0, minHeight: 34, py: 0.25, pl: 1.25, pr: 0.5, textAlign: 'left', fontWeight: 'fontWeightRegular', overflowWrap: 'anywhere' }}>
+              <span>{name}{problem && <Typography component="span" variant="body2" color="warning.main" sx={{ display: 'block' }}>{problem}</Typography>}</span>
+            </Button>
+            <Tooltip title={t('agentPage.remove')}>
+              <IconButton size="small" aria-label={t('agentPage.removeOne', { name })} onClick={() => onRemove(id)}><CloseRounded fontSize="small" /></IconButton>
+            </Tooltip>
+          </Box>
+        ))}
+        <Button
+          variant="text"
+          color="inherit"
+          startIcon={<AddRounded />}
+          aria-haspopup="menu"
+          onClick={event => { setSearch(''); setAnchor(event.currentTarget); }}
+          sx={{ border: '1px dashed', borderColor: 'divider', color: 'text.secondary', fontWeight: 'fontWeightRegular' }}
+        >
+          {addLabel}
+        </Button>
+      </Stack>
+      {help && <Typography variant="body2" color="textSecondary" sx={{ mt: 0.75 }}>{help}</Typography>}
+      <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)} slotProps={{ list: { 'aria-label': addLabel }, paper: { sx: { width: 320, maxWidth: 'calc(100vw - 32px)' } } }}>
+        {(addable?.length ?? 0) > LONG_MENU && (
+          <Box component="li" role="none" sx={{ px: 1, pb: 1 }} onKeyDown={event => { if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation(); }}>
+            <TextField
+              fullWidth
+              size="small"
+              type="search"
+              autoFocus
+              value={search}
+              placeholder={t('agentPage.searchMenu')}
+              onChange={event => setSearch(event.target.value)}
+              slotProps={{ htmlInput: { 'aria-label': t('agentPage.searchMenu') }, input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> } }}
+            />
+          </Box>
+        )}
+        {found?.map(({ id, name, about }) => (
+          <MenuItem key={id} onClick={() => { setAnchor(null); onAdd(id); }} sx={{ display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+            <Typography component="div">{name}</Typography>
+            {about && <Typography component="div" variant="body2" color="textSecondary">{about}</Typography>}
+          </MenuItem>
+        ))}
+        {!found?.length && <MenuItem disabled sx={{ whiteSpace: 'normal' }}>{addable ? wanted ? t('agentPage.nothingFound') : emptyMenu : t('common.loading')}</MenuItem>}
+      </Menu>
+    </Box>
+  );
+}
+
+/** All tools an app has now. An app that cannot say it gives none, and they can be chosen once it runs. */
+export async function toolsOfApp(server: string): Promise<string[]> {
+  const { tools } = await mcpService.listServerTools(server).catch(() => ({ tools: [] }));
+  return (tools ?? []).map(({ name }) => name);
+}
+
+export function StepApps({ step }: { step: FlowNode }) {
+  const { t } = useI18n();
+  const { agent, change, apps, open } = useAgentEditor();
+  const used = appsOf(agent, step.id);
+  const serverOf = (node: FlowNode) => apps?.find(({ name }) => name === node.data.properties?.boundServer);
+  const add = async (server: string) => {
+    const app = apps?.find(({ name }) => name === server);
+    if (!app) return;
+    const tools = await toolsOfApp(server);
+    change(current => addApp(current, step.id, { server, name: appLabel(app), tools }));
+  };
+  return (
+    <Attached
+      label={t('agentPage.apps')}
+      items={used.map(node => {
+        const app = serverOf(node);
+        const isMissing = apps !== undefined && !app;
+        return {
+          id: node.id,
+          name: app ? appLabel(app) : stepName(node, t),
+          problem: isMissing ? t('agentPage.apps.missing') : app?.disabled ? t('agentPage.apps.off') : undefined,
+        };
+      })}
+      onOpen={open}
+      onRemove={id => change(current => detach(current, step.id, id))}
+      addLabel={t('agentPage.apps.add')}
+      addable={apps?.filter(({ name }) => !used.some(node => node.data.properties?.boundServer === name))
+        .map(app => ({ id: app.name, name: appLabel(app) })).toSorted((left, right) => left.name.localeCompare(right.name))}
+      onAdd={server => void add(server)}
+      emptyMenu={t('agentPage.apps.none')}
+    />
+  );
+}
+
+/** Files are laid on the map. A step that has some says so. */
+export function StepFiles({ step }: { step: FlowNode }) {
+  const { t } = useI18n();
+  const { agent, open } = useAgentEditor();
+  const files = filesOf(agent, step.id);
+  if (!files.length) return null;
+  return (
+    <Box role="group" aria-label={t('agentPage.files')}>
+      <FormLabel component="div" sx={{ mb: 0.75, color: 'text.primary', fontWeight: 570 }}>{t('agentPage.files')}</FormLabel>
+      <Stack direction="row" useFlexGap spacing={0.75} sx={{ flexWrap: 'wrap' }}>
+        {files.map(file => <Button key={file.id} variant="outlined" onClick={() => open(file.id)} sx={{ overflowWrap: 'anywhere' }}>{stepName(file, t)}</Button>)}
+      </Stack>
+    </Box>
+  );
+}
+
+export function StepHelpers({ step }: { step: FlowNode }) {
+  const { t } = useI18n();
+  const { agent, change, agents, open } = useAgentEditor();
+  const used = helpersOf(agent, step.id);
+  return (
+    <Attached
+      label={t('agentPage.helpers')}
+      help={used.length ? undefined : t('agentPage.helpers.help')}
+      items={used.map(node => {
+        const helper = agents?.find(({ id }) => id === node.data.properties?.subflowId);
+        return { id: node.id, name: helper?.name ?? stepName(node, t), problem: agents && !helper ? t('agentPage.helpers.missing') : undefined };
+      })}
+      onOpen={open}
+      onRemove={id => change(current => detach(current, step.id, id))}
+      addLabel={t('agentPage.helpers.add')}
+      addable={agents?.filter(({ id }) => id !== agent.id && !used.some(node => node.data.properties?.subflowId === id))
+        .map(({ id, name, description }) => ({ id, name, about: description }))}
+      onAdd={id => {
+        const helper = agents?.find(item => item.id === id);
+        if (helper) change(current => addHelper(current, step.id, helper));
+      }}
+      emptyMenu={t('agentPage.helpers.none')}
+    />
+  );
+}

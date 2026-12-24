@@ -1,0 +1,125 @@
+'use client';
+
+import { useState } from 'react';
+import { Box, FormHelperText, Stack, Typography } from '@mui/material';
+import { Field, Fold, MoreMenu, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { FlowNode } from '@/shared/types/flow';
+import { decisionRuleIssues, type DecisionRule } from '@/utils/shared/decisionRules';
+import { appLabel, useAgentEditor, useStep } from '../editor';
+import { moved } from '../stepEdits';
+import FixedCheck from './FixedCheck';
+import FixedMessage from './FixedMessage';
+import FixedPerson from './FixedPerson';
+import FixedTool from './FixedTool';
+import { NEW_ENTRIES, isUnfinished, type FixedEntry } from './fixedEntries';
+import { CheckedField, Group, SavedName, Toggle } from './parts';
+
+const KINDS = ['message', 'toolCall', 'modelDecision', 'humanGate'] as const;
+
+/** Texts and tool calls that are the same every time, one after the other. */
+export default function FixedStepForm({ step }: { step: FlowNode }) {
+  const { t } = useI18n();
+  const { apps } = useAgentEditor();
+  const { values, set } = useStep(step);
+  const entries: FixedEntry[] = Array.isArray(values.entries) ? values.entries : [];
+  const [open, setOpen] = useState<number | undefined>(entries.length === 1 ? 0 : undefined);
+  const store = (next: FixedEntry[]) => set({ entries: next });
+
+  const titleOf = (entry: FixedEntry) => {
+    if (entry.kind === 'message') return t(`agentPage.fixed.message.${entry.role}`);
+    if (entry.kind !== 'toolCall') return t(`agentPage.fixed.${entry.kind}`);
+    const app = apps?.find(({ name }) => name === entry.serverName);
+    return [app ? appLabel(app) : entry.serverName, entry.toolName].filter(Boolean).join(' · ') || t('agentPage.fixed.toolCall');
+  };
+
+  return (
+    <Stack spacing={1.5}>
+      <Typography color="textSecondary">{t('agentPage.fixed.help')}</Typography>
+      {entries.map((entry, index) => {
+        const title = titleOf(entry);
+        const change = (patch: Partial<FixedEntry>) => store(entries.map((item, at) => at === index ? { ...item, ...patch } as FixedEntry : item));
+        return (
+          <Box key={index} sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Fold title={`${index + 1}. ${title}`} open={open === index} onToggle={isOpen => setOpen(isOpen ? index : undefined)}>
+                <Box sx={{ pb: 2 }}>
+                  {entry.kind === 'message' && <FixedMessage entry={entry} onChange={change} />}
+                  {entry.kind === 'toolCall' && <FixedTool entry={entry} onChange={change} />}
+                  {entry.kind === 'modelDecision' && <FixedCheck entry={entry} onChange={change} />}
+                  {entry.kind === 'humanGate' && <FixedPerson entry={entry} onChange={change} />}
+                </Box>
+              </Fold>
+              {open !== index && isUnfinished(entry) && <FormHelperText error>{t('agentPage.fixed.unfinished')}</FormHelperText>}
+            </Box>
+            <MoreMenu label={t('agentPage.moreFor', { name: title })} items={[
+              ...(index > 0 ? [{ key: 'up', label: t('flows.human.moveUp'), onSelect: () => { setOpen(undefined); store(moved(entries, index, index - 1)); } }] : []),
+              ...(index < entries.length - 1 ? [{ key: 'down', label: t('flows.human.moveDown'), onSelect: () => { setOpen(undefined); store(moved(entries, index, index + 1)); } }] : []),
+              { key: 'remove', label: t('agentPage.remove'), onSelect: () => { setOpen(undefined); store(entries.filter((_, at) => at !== index)); } },
+            ]} />
+          </Box>
+        );
+      })}
+      <Stack direction="row" useFlexGap spacing={0.5} sx={{ flexWrap: 'wrap' }}>
+        {KINDS.map(kind => (
+          <QuietButton key={kind} onClick={() => { store([...entries, NEW_ENTRIES[kind]]); setOpen(entries.length); }}>{t(`agentPage.fixed.add.${kind}`)}</QuietButton>
+        ))}
+      </Stack>
+    </Stack>
+  );
+}
+
+export function FixedStepOptions({ step }: { step: FlowNode }) {
+  const { t } = useI18n();
+  const { values, set } = useStep(step);
+  const rules = Array.isArray(values.rules) ? values.rules as DecisionRule[] : [];
+  return (
+    <Stack spacing={4}>
+      <Group title={t('agentPage.fixed.result')}>
+        <Toggle
+          label={t('agentPage.fixed.once')}
+          help={t('agentPage.fixed.once.help')}
+          checked={values.injectOnce === true}
+          onChange={isOn => set({ injectOnce: isOn || undefined })}
+        />
+        <Field
+          label={t('agentPage.fixed.output')}
+          help={t('agentPage.fixed.output.help')}
+          placeholder={'${var:name}'}
+          multiline
+          value={typeof values.outputTemplate === 'string' ? values.outputTemplate : ''}
+          onChange={event => set({ outputTemplate: event.target.value || undefined })}
+        />
+      </Group>
+      <Group title={t('agentPage.fixed.rules')}>
+        <CheckedField<{ rules: DecisionRule[] | undefined }>
+          label={t('agentPage.fixed.rules.label')}
+          help={t('agentPage.fixed.rules.help')}
+          wrong={t('agentPage.fixed.rules.wrong')}
+          placeholder={'[{ "id": "default", "outcome": "continue" }]'}
+          multiline
+          minRows={3}
+          mono
+          shown={rules.length ? JSON.stringify(rules, null, 2) : ''}
+          read={text => {
+            if (!text.trim()) return { rules: undefined };
+            try {
+              const value: unknown = JSON.parse(text);
+              return decisionRuleIssues(value, '').some(({ severity }) => severity === 'error') ? null : { rules: value as DecisionRule[] };
+            } catch {
+              return null;
+            }
+          }}
+          onChange={next => set({ rules: next.rules })}
+        />
+        <SavedName
+          label={t('agentPage.fixed.decision')}
+          help={t('agentPage.fixed.decision.help')}
+          placeholder="decision"
+          value={typeof values.decisionVariable === 'string' ? values.decisionVariable : undefined}
+          onChange={decisionVariable => set({ decisionVariable })}
+        />
+      </Group>
+    </Stack>
+  );
+}

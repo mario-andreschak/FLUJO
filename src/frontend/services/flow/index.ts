@@ -16,6 +16,9 @@ import type {
   StepToolSuggestion,
   StepToolSuggestionResult,
 } from '@/shared/types/flow/assistance';
+import type { AgentRow, AgentUse } from '@/shared/types/agents';
+import type { FlowDifference } from '@/shared/utils/flowDifference';
+import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { readDeletedHeader, type DeletedSummary } from '@/shared/types/trash';
 
 // Create a logger instance for this file
@@ -25,6 +28,11 @@ const log = createLogger('frontend/services/flow/index');
 export interface FlowVersionSummary {
   versionId: string;
   savedAt: number;
+  /** When this state came about, and who made it. */
+  madeAt?: number;
+  person?: string;
+  /** What was different from the version before it. */
+  difference?: FlowDifference;
   name: string;
   nodeCount: number;
   edgeCount: number;
@@ -61,6 +69,19 @@ export interface FlowDeleteResult {
   success: boolean;
   error?: string;
   deleted?: DeletedSummary;
+}
+
+/** What a browser still sends when the page is left at that moment. */
+const KEEPALIVE_LIMIT = 60_000;
+
+export class AnswerError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+async function readAnswer<T>(response: Response): Promise<T> {
+  const data = await response.json().catch(() => null) as (T & { error?: string }) | null;
+  if (!response.ok || data === null) throw new AnswerError(data?.error ?? response.statusText, response.status);
+  return data;
 }
 
 function withFlow(flows: Flow[], saved: Flow): Flow[] {
@@ -583,6 +604,35 @@ class FlowService {
         error: error instanceof Error ? error.message : 'Failed to update flow'
       };
     }
+  }
+
+  /** What a list shows of every agent. */
+  async listAgents(): Promise<AgentRow[]> {
+    return readAnswer(await fetch('/api/flow/list'));
+  }
+
+  /** Who uses an agent, and its last chats. */
+  async agentUse(flowId: string): Promise<AgentUse> {
+    return readAnswer(await fetch(`/api/flow/${encodeURIComponent(flowId)}/use`));
+  }
+
+  /** The agent as it is saved now, or nothing when it was deleted. */
+  async readFlow(flowId: string, workspace?: string): Promise<Flow | null> {
+    const response = await fetch(withWorkspaceUrl(`/api/flow/${encodeURIComponent(flowId)}`, workspace), { cache: 'no-store' });
+    return response.status === 404 ? null : readAnswer(response);
+  }
+
+  /** Saves what a person changed. What others saved since `base` stays. Resolves to the agent as saved. */
+  async saveChanges(base: Flow, mine: Flow, workspace?: string): Promise<Flow> {
+    const body = JSON.stringify({ base, mine });
+    const saved = await readAnswer<Flow>(await fetch(withWorkspaceUrl(`/api/flow/${encodeURIComponent(mine.id)}/changes`, workspace), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      keepalive: body.length < KEEPALIVE_LIMIT,
+    }));
+    this.recordSavedChange(flows => withFlow(flows, saved));
+    return saved;
   }
 
   /**
