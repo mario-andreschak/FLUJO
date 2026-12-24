@@ -12,6 +12,12 @@ import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/runParking');
 
+/** The chat a run works for in the end: itself, or the one that waits for this helper. */
+function topOf(chat: SharedState): SharedState {
+  const parent = waitingParentOf(chat);
+  return parent ? topOf(parent.state) : chat;
+}
+
 /**
  * Ends the runs of a waiting chat, because the AI program let go of the call or FLUJO needs the place.
  * A helper is parked with the chats that wait for it.
@@ -19,10 +25,6 @@ const log = createLogger('backend/execution/flow/runParking');
 export function parkRun(conversationId: string | undefined): void {
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
   if (!state || state.isCancelled || !isWaitingForPerson(state)) return;
-  const topOf = (chat: SharedState): SharedState => {
-    const parent = waitingParentOf(chat);
-    return parent ? topOf(parent.state) : chat;
-  };
   const top = topOf(state);
   const chats = [...getConversationStates().values()].filter((chat) => chat.status === 'running' && topOf(chat) === top);
   const reason = new RunParkedError();
@@ -32,6 +34,16 @@ export function parkRun(conversationId: string | undefined): void {
 
 function helpersOf(conversationId: string): SharedState[] {
   return [...getConversationStates().values()].filter((state) => ancestorsOf(state).some((parent) => parent.conversationId === conversationId));
+}
+
+/**
+ * Nobody watches an automation or a flow that an app started. Its run ends while it waits, so that
+ * neither its next start nor the app has to wait for the person.
+ */
+export function parkUnwatchedRun(conversationId: string | undefined): void {
+  const state = conversationId ? getConversationStates().get(conversationId) : undefined;
+  const top = state && topOf(state);
+  if (top?.unattended && onlyWaits(top)) parkRun(conversationId);
 }
 
 /** The chat was stopped or deleted: its run and its helpers stop waiting for a person. */
@@ -44,7 +56,7 @@ export function stopWaitingRuns(conversationId: string): void {
 
 /** Whether nothing goes on in this run any more: each of its open calls waits for a person, and so does each helper of it. */
 function onlyWaits(state: SharedState): boolean {
-  if (state.status !== 'running' || !state.conversationId || state.ephemeral || state.parentRunId || state.meetingParticipant || !isWaitingForPerson(state)) return false;
+  if (state.status !== 'running' || !state.conversationId || state.ephemeral || state.source === 'subflow' || state.meetingParticipant || !isWaitingForPerson(state)) return false;
   const waiting = parkedToolCallIds(state);
   for (const message of state.messages) if (message.role === 'tool') waiting.add(message.tool_call_id);
   if (state.messages.some((message) => message.role === 'assistant' && message.tool_calls?.some((call) => !waiting.has(call.id)))) return false;

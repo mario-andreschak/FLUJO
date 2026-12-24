@@ -35,7 +35,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { answerPendingInput } from '@/backend/services/pendingInputs/answerPendingInput';
-import { findLiveApproval, type LiveApprovalListing } from '@/backend/execution/flow/toolApprovalRegistry';
+import { findLiveApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
 const log = createLogger('app/api/approvals/[id]/route');
@@ -80,22 +80,18 @@ function waitingCallsOfBatch(entry: PendingApprovalEntry, state: SharedState): s
 }
 
 /**
- * Answer a call a running agent SDK or sub-flow waits on (a live wait, #1284).
- * The run is still going and does the rest; this only hands it the decision,
- * exactly like the chat card's /respond. The receipt names one call and stops
- * working once it is answered.
+ * Answer calls an AI program or a sub-flow asked for, exactly like the chat
+ * card's /respond. A run that still waits (a live wait, #1284) gets the decision
+ * and does the rest; one that ended while it waited goes on in the background.
  */
-async function answerLiveApproval(
+async function answerAskedCalls(
   request: NextRequest,
   approvalId: string,
-  live: LiveApprovalListing,
-  toolCallId: string | undefined,
+  conversationId: string,
+  toolCallIds: string[],
   action: 'approve' | 'reject',
 ): Promise<Response> {
-  if (toolCallId && toolCallId !== live.toolCall.id) {
-    return json({ error: `Pending tool call with ID ${toolCallId} not found` }, 404);
-  }
-  const state = FlowExecutor.conversationStates.get(live.conversationId) ?? await loadConversationState(live.conversationId);
+  const state = await loadConversationState(conversationId);
   if (!state || isPersonaOwnedConversationState(state)) {
     const notLoopback = assertLocalRequest(request, { strictLoopback: true });
     if (notLoopback) return notLoopback;
@@ -104,11 +100,13 @@ async function answerLiveApproval(
   if (isPersonaOwnedConversationState(state) && !state?.personaAttribution) {
     return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced approval.' }, 409);
   }
-  const answered = await answerPendingInput(live.conversationId, live.toolCall.id, { kind: 'approval', approved: action === 'approve' });
-  if (answered.outcome === 'refused') return json({ error: answered.error }, answered.status);
-  if (answered.outcome === 'not_waiting') return json({ error: 'This approval is no longer awaiting a decision' }, 404);
-  log.info('Answered a live approval from the inbox', { approvalId, conversationId: live.conversationId, action });
-  return json({ status: 'running', approvalId, conversationId: live.conversationId, live: true });
+  for (const toolCallId of toolCallIds) {
+    const answered = await answerPendingInput(conversationId, toolCallId, { kind: 'approval', approved: action === 'approve' });
+    if (answered.outcome === 'refused') return json({ error: answered.error }, answered.status);
+    if (answered.outcome === 'not_waiting') return json({ error: 'This approval is no longer awaiting a decision' }, 404);
+  }
+  log.info('Answered an approval from the inbox', { approvalId, conversationId, action });
+  return json({ status: 'running', approvalId, conversationId, live: true });
 }
 
 function deriveOutputText(state: SharedState | undefined): string | undefined {
@@ -216,8 +214,11 @@ async function POST_handler(
     const candidateEntry = await findPendingApprovalByReceipt(id);
     if (!candidateEntry) {
       const live = findLiveApproval(id);
-      if (live) return await answerLiveApproval(request, id, live, body.toolCallId, mappedAction);
-      return json({ error: `No pending approval with id "${id}"` }, 404);
+      if (!live) return json({ error: `No pending approval with id "${id}"` }, 404);
+      if (body.toolCallId && body.toolCallId !== live.toolCall.id) {
+        return json({ error: `Pending tool call with ID ${body.toolCallId} not found` }, 404);
+      }
+      return await answerAskedCalls(request, id, live.conversationId, [live.toolCall.id], mappedAction);
     }
 
     return await withConversationExecutionLock(candidateEntry.conversationId, async () => {
@@ -333,6 +334,8 @@ async function POST_handler(
       return json({ error: `Pending tool call with ID ${body.toolCallId} not found` }, 404);
     }
     const targetIds = body.toolCallId ? [body.toolCallId] : waiting;
+    const asked = targetIds.filter((callId) => state.pendingInputs?.some((input) => input.id === callId));
+    if (asked.length > 0) return await answerAskedCalls(request, id, entry.conversationId, asked, mappedAction);
 
     // Human steps of sub-flows this run only shows: answer each where it was asked.
     const delegated = targetIds.map((toolCallId) => findDelegatedHumanTask(state, { toolCallId }));

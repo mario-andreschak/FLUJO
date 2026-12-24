@@ -11,7 +11,7 @@ import { isCallerToolOffered } from '@/backend/execution/flow/callerToolOffers';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { approvalResult, savePendingInput, savePendingInputAnswer, useAllowedCall } from './pendingInputs';
-import { parkRun } from './runParking';
+import { parkRun, parkUnwatchedRun } from './runParking';
 
 /**
  * FLUJO's one tool-approval gate (#1284, docs/architecture/tool-approval-single-gate-proposal.md).
@@ -110,7 +110,11 @@ export async function waitForLiveToolDecision(
   const saved = savePendingInput(asking, {
     kind: 'approval', id: toolCall.id, toolCallId: options.forToolCallId ?? toolCall.id, text: toolCall.function.name, toolCall,
   });
-  const [approved] = await Promise.all([decided, saved.then(() => announce(conversationId))]);
+  const show = () => {
+    announce(conversationId);
+    parkUnwatchedRun(asking?.conversationId);
+  };
+  const [approved] = await Promise.all([decided, saved.then(show)]);
   await savePendingInputAnswer(asking, toolCall.id, approvalResult(approved));
   return approved;
 }

@@ -143,6 +143,9 @@ function loadFlujo() {
     ...require('@/backend/services/workspace/layoutReadiness') as typeof import('@/backend/services/workspace/layoutReadiness'),
     ...require('@/utils/storage/backend') as typeof import('@/utils/storage/backend'),
     cancel: require('@/app/v1/chat/conversations/[conversationId]/cancel/route') as typeof import('@/app/v1/chat/conversations/[conversationId]/cancel/route'),
+    ...require('@/backend/services/scheduler/pendingApprovals') as typeof import('@/backend/services/scheduler/pendingApprovals'),
+    approvals: require('@/app/api/approvals/route') as typeof import('@/app/api/approvals/route'),
+    approval: require('@/app/api/approvals/[id]/route') as typeof import('@/app/api/approvals/[id]/route'),
     conversation: require('@/app/v1/chat/conversations/[conversationId]/route') as typeof import('@/app/v1/chat/conversations/[conversationId]/route'),
   };
 }
@@ -434,12 +437,14 @@ describe('a helper that asks', () => {
     expect(requests.map(({ step }) => step)).toEqual(['Ask main.', 'Ask helper.', 'Ask helper.', 'Ask main.']);
   });
 
-  it.each(['running', 'restarted'])('as a step of the flow: the %s chat goes on with the helper\'s answer', async (kind) => {
+  it.each([
+    ['running', {}], ['restarted', {}], ['restarted', { saveConversation: false }],
+  ])('as a step of the flow: the %s chat goes on with the helper\'s answer (%j)', async (kind, settings) => {
     helperFlow();
-    const id = `step-helper-${kind}`;
+    const id = `step-helper-${kind}-${Object.keys(settings)}`;
     const flow = {
       id, name: id,
-      nodes: [node('start', 'start'), node('delegate', 'subflow', { subflowId: 'helper' }), node('end', 'finish')],
+      nodes: [node('start', 'start'), node('delegate', 'subflow', { subflowId: 'helper', ...settings }), node('end', 'finish')],
       edges: [edge('start', 'delegate'), edge('delegate', 'end')],
     } as unknown as Flow;
     mockFlows.set(id, flow);
@@ -482,6 +487,45 @@ describe('an approval', () => {
     await answer(open.id, { action });
     expect(resultOf(await finished(id), 'Askmain_0_0')).toEqual([expect.stringContaining('The helper is done.')]);
     expect(toolCalls('send_it')).toHaveLength(action === 'approve' ? 1 : 0);
+  });
+});
+
+describe('an automation', () => {
+  it('ends its run while it waits, so its next start does not have to, and goes on with the answer', async () => {
+    script = { 'Ask main.': [[question('Which colour?')]] };
+    const run = await start('automation-question', chatFlow('automation-question', 'Ask main.'), { source: 'schedule' });
+    expect(run.status).toBe('awaiting_tool_approval');
+    const [open] = await matters();
+    expect(open).toMatchObject({ kind: 'question', source: 'automation', chat: 'automation-question' });
+    await answer(open.id, pick('Red'));
+    expect(resultOf(await finished('automation-question'), 'Askmain_0_0')).toEqual([expect.stringContaining('"Red"')]);
+  });
+
+  it('of an AI program shows its approval in the inbox, and the tool runs once from there', async () => {
+    let turns = 0;
+    mockProgram = async (turn) => {
+      turns += 1;
+      if (turns === 1) await turn.callTool('send_it', {}).catch(() => undefined);
+      return 'All done.';
+    };
+    const id = 'automation-approval';
+    const run = await start(id, chatFlow(id, 'Ask main.', { step: { boundModel: 'Claude' } }), { source: 'schedule', requireApproval: true, onApprovalRequired: 'pause' });
+    expect(run.status).toBe('awaiting_tool_approval');
+    await flujo.putPendingApproval({
+      approvalId: id, conversationId: id, plannedExecutionId: 'every-hour', flowId: id, runId: 'run-1', triggerSummary: 'Every hour', createdAt: new Date().toISOString(),
+      pendingToolCalls: run.pendingToolCalls!.map((call) => ({ id: call.id, name: 'send_it' })),
+    });
+    const { NextRequest } = require('next/server') as typeof import('next/server');
+    const listed = await (await flujo.approvals.GET(new NextRequest('http://localhost/api/approvals'))).json();
+    const { approvalId } = listed.approvals.find((approval: { conversationId: string }) => approval.conversationId === id);
+
+    const decided = await flujo.approval.POST(new NextRequest(`http://localhost/api/approvals/${approvalId}`, {
+      method: 'POST', headers: { host: 'localhost', 'content-type': 'application/json' }, body: JSON.stringify({ action: 'approve' }),
+    }), { params: Promise.resolve({ id: approvalId }) });
+    expect(decided.status).toBe(200);
+    expect((await finished(id)).messages.filter((message) => message.role === 'tool').map((message) => String(message.content))).toEqual([expect.stringContaining('sent')]);
+    expect(toolCalls('send_it')).toHaveLength(1);
+    await waitUntil(async () => (await flujo.listPendingApprovals()).length === 0, { waitingFor: 'the inbox to be empty' });
   });
 });
 

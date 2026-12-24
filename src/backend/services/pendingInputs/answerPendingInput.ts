@@ -3,7 +3,7 @@
 import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type OpenAI from 'openai';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
-import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -229,7 +229,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
       return earlier ?? (state.pendingInputs?.includes(input) ? answerParkedChat(state, input, answer) : undefined);
     });
     if (!receipt) return { outcome: 'not_waiting' };
-    void bindToCurrentWorkspace(() => continueChat(root.conversationId!))()
+    void outsideConversationExecutionLock(bindToCurrentWorkspace(() => continueChat(root.conversationId!)))
       .catch((error) => log.warn('A chat could not go on with its answer', { conversationId: root.conversationId, error }));
     return { outcome: 'answered', conversationId: chat, answer: receipt };
   } catch (error) {

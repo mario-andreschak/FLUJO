@@ -11,7 +11,7 @@ import {
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { addProblemReport, liveRunState, maskSecrets, offersReportProblem } from './reportProblemTool';
 import { askingChatOf, savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '../pendingInputs';
-import { parkRun } from '../runParking';
+import { parkRun, parkUnwatchedRun } from '../runParking';
 
 /**
  * The synthetic `question` tool (issue #258).
@@ -292,6 +292,7 @@ export async function askQuestions(
   if (programSignal?.aborted) letGo();
   const show = () => {
     if (hasPendingQuestion(conversationId, questionId)) ctx.emit?.({ type: 'run:awaiting_question', node, questionId, questions });
+    parkUnwatchedRun(conversationId);
   };
   try {
     const [result] = await Promise.all([answered, saved.then(show)]);
