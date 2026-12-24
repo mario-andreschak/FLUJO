@@ -12,13 +12,18 @@ import { createLanes } from './lanes';
 import { createChatList } from './list';
 import { createMatters } from './matters';
 import { createSending } from './sending';
-import type { ProblemAbout, ReadingPlace } from './state';
+import { matterOfBox, type ProblemAbout, type ReadingPlace } from './state';
+import { createTalkActions } from './talkActions';
 import { createUploads } from './uploads';
+import { createChatWork } from './work';
 
 export * from './state';
 export type { DraftChange } from './drafts';
 export { freeName, withNames, withWords, wordsForAddress } from './mentions';
 export type { FirstMessage, MessageToSend } from './sending';
+export { problemOf } from './asking';
+export { OTHER_NOT_TAKEN, type Waiting } from './talkActions';
+export type { WorkTopic } from './work';
 
 /** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
 const DEVICE_ANSWERS_WITHIN_MS = 1_000;
@@ -45,7 +50,13 @@ export function createChatStore(
     onMoved: settle,
     onReadAgain: known => chats.listReadAgain(known),
   });
-  const matters = createMatters({ api, asking, core, onMoved: settle });
+  const matters = createMatters({
+    api, asking, core,
+    onMoved() {
+      settle();
+      forgetClosedCards();
+    },
+  });
   const chats = createChats({
     api, asking, core, list, matters,
     onMoved: settle,
@@ -76,6 +87,16 @@ export function createChatStore(
   const drafts = createDrafts({ core, device, asking, uploads });
   const sending = createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats });
   const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, list, sending });
+  const work = createChatWork({ api, asking, core });
+  const talk = createTalkActions({ api, asking, core, changes, chats, lanes, drafts, sending, actions, work });
+
+  const forgetClosedCards = () => {
+    if (matters.copy.position() === undefined) return;
+    drafts.forgetTyped(box => {
+      const matter = matterOfBox(box);
+      return matter !== undefined && !core.server.matters().has(matter);
+    });
+  };
 
   const keepOnDevice = () => {
     drafts.flush();
@@ -97,8 +118,8 @@ export function createChatStore(
     switch (word.type) {
       case 'list': return list.copy.take(word.data.from, word.data.version, word.data);
       case 'matters': return matters.copy.take(word.data.from, word.data.version, word.data);
+      case 'chat': work.hear(word.data.event); return chats.take(word);
       case 'chat-reset':
-      case 'chat':
       case 'outbox':
       case 'setup': return chats.take(word);
       case 'hello': return goOnFrom(word.data.from, chat);
@@ -123,6 +144,7 @@ export function createChatStore(
       list.copy.reset();
       matters.copy.reset();
       chats.resetAll();
+      work.lookAgain();
     },
   });
 
@@ -136,6 +158,7 @@ export function createChatStore(
         const { drafts: written, unsent, places } = await device.readAll();
         chats.takePlaces(places);
         drafts.takeSaved(written);
+        forgetClosedCards();
         sending.goOn(unsent);
       } finally {
         triedDevice();
@@ -168,8 +191,10 @@ export function createChatStore(
       });
       const onVisibility = () => {
         core.publish();
-        if (document.visibilityState === 'visible') asking.wake();
-        else keepOnDevice();
+        if (document.visibilityState === 'visible') {
+          asking.wake();
+          work.lookAgain();
+        } else keepOnDevice();
       };
       document.addEventListener('visibilitychange', onVisibility);
       window.addEventListener('online', asking.wake);
@@ -227,8 +252,26 @@ export function createChatStore(
     stopChat: actions.stopChat,
     answerMatter: actions.answerMatter,
 
+    leaveOut: talk.leaveOut,
+    findInChat: api.findInChat,
+    firstToTakeOut: talk.firstToTakeOut,
+    previewGoBack: api.previewGoBack,
+    goBack: talk.goBack,
+    undoGoBack: talk.undoGoBack,
+    keepGoneBack: talk.keepGoneBack,
+    branchChat: talk.branchChat,
+    sendInBranch: talk.sendInBranch,
+    answerers: api.answerers,
+    /** Keeps `work` of this chat up to date until the returned function is called. */
+    followWork: work.follow,
+    askAnotherAi: talk.askAnotherAi,
+    stopSecondOpinion: talk.stopSecondOpinion,
+    actOnWorkflow: talk.actOnWorkflow,
+    actOnTeam: talk.actOnTeam,
+
     startChat: sending.start,
     send: sending.send,
+    sendBeside: sending.sendBeside,
     isWithServer: sending.isWithServer,
     tryAgain: sending.tryAgain,
     editMessage: sending.edit,
