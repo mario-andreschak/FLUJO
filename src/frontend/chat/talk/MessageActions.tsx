@@ -1,85 +1,74 @@
-"use client";
+'use client';
 
 import { useState } from 'react';
-import {
-  IconButton,
-  Menu,
-  MenuItem,
-  ListItemText,
-  Tooltip,
-} from '@mui/material';
-import CallSplitRoundedIcon from '@mui/icons-material/CallSplitRounded';
-import MoreHorizRoundedIcon from '@mui/icons-material/MoreHorizRounded';
-import RestoreRoundedIcon from '@mui/icons-material/RestoreRounded';
+import { IconButton, Menu, MenuItem, Tooltip } from '@mui/material';
+import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { MessageAction, MessageActionRequest } from './types';
+import { useTalk } from './talkContext';
+import type { MessageAction } from './types';
 import styles from './ReadingColumn.module.css';
 
-export function MessageActions({
-  message,
-  canEdit,
-  onAction,
-}: {
-  message: FlujoChatMessage;
-  canEdit: boolean;
-  onAction?: (request: MessageActionRequest) => void;
-}) {
-  const { t } = useI18n();
-  const [menu, setMenu] = useState<HTMLElement | null>(null);
-  const run = (action: MessageAction) => {
-    onAction?.({ action, message });
-    setMenu(null);
-  };
+const names = {
+  copy: 'chat.talk.copy',
+  edit: 'chat.talk.edit',
+  'go-back': 'chat.talk.goBack',
+  branch: 'chat.talk.branch',
+  'leave-out': 'chat.talk.leaveOut',
+  'take-in': 'chat.talk.takeIn',
+  'copy-link': 'chat.talk.copyLink',
+  'open-request': 'chat.talk.openRequest',
+} as const satisfies Partial<Record<MessageAction, string>>;
 
+const icons = {
+  copy: ActionIcon.Copy,
+  edit: ActionIcon.Edit,
+  'go-back': ActionIcon.GoBack,
+  branch: ActionIcon.Branch,
+};
+
+export function MessageActions({ message, isMine }: { message: FlujoChatMessage; isMine: boolean }) {
+  const { t } = useI18n();
+  const { onAction } = useTalk();
+  const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
+  const inMenu: Array<keyof typeof names> = [
+    message.disabled ? 'take-in' : 'leave-out', 'copy-link', ...(isMine ? [] : ['open-request' as const]),
+  ];
   return (
-    <div
-      className={styles.messageActions}
-      role="group"
-      aria-label={t('chat.talk.actions')}
-    >
-      <Tooltip title={t('chat.talk.copy')}>
-        <IconButton size="small" aria-label={t('chat.talk.copy')} onClick={() => run('copy')}>
-          <ActionIcon.Copy fontSize="small" />
-        </IconButton>
-      </Tooltip>
-      {canEdit && (
-        <Tooltip title={t('chat.talk.edit')}>
-          <IconButton size="small" aria-label={t('chat.talk.edit')} onClick={() => run('edit')}>
-            <ActionIcon.Edit fontSize="small" />
-          </IconButton>
-        </Tooltip>
-      )}
-      <Tooltip title={t('chat.talk.goBack')}>
-        <IconButton size="small" aria-label={t('chat.talk.goBack')} onClick={() => run('go-back')}>
-          <RestoreRoundedIcon fontSize="small" />
-        </IconButton>
-      </Tooltip>
-      <Tooltip title={t('chat.talk.branch')}>
-        <IconButton size="small" aria-label={t('chat.talk.branch')} onClick={() => run('branch')}>
-          <CallSplitRoundedIcon fontSize="small" />
-        </IconButton>
-      </Tooltip>
+    <div className={styles.actions} role="group" aria-label={t('chat.talk.actions')}>
+      {(Object.keys(icons) as Array<keyof typeof icons>).filter(action => isMine || action !== 'edit').map(action => {
+        const Icon = icons[action];
+        return (
+          <Tooltip key={action} title={t(names[action])}>
+            <IconButton aria-label={t(names[action])} onClick={() => onAction(action, message.id)}>
+              <Icon />
+            </IconButton>
+          </Tooltip>
+        );
+      })}
       <Tooltip title={t('chat.talk.more')}>
         <IconButton
-          size="small"
           aria-label={t('chat.talk.more')}
-          onClick={event => setMenu(event.currentTarget)}
+          aria-haspopup="menu"
+          aria-expanded={menuAt !== null}
+          onClick={event => setMenuAt(event.currentTarget)}
         >
-          <MoreHorizRoundedIcon fontSize="small" />
+          <MoreHorizRounded />
         </IconButton>
       </Tooltip>
-      <Menu anchorEl={menu} open={Boolean(menu)} onClose={() => setMenu(null)}>
-        <MenuItem onClick={() => run('leave-out')}>
-          <ListItemText>{t('chat.talk.leaveOut')}</ListItemText>
-        </MenuItem>
-        <MenuItem onClick={() => run('copy-link')}>
-          <ListItemText>{t('chat.talk.copyLink')}</ListItemText>
-        </MenuItem>
-        <MenuItem onClick={() => run('open-request')}>
-          <ListItemText>{t('chat.talk.openRequest')}</ListItemText>
-        </MenuItem>
+      <Menu anchorEl={menuAt} open={menuAt !== null} onClose={() => setMenuAt(null)}>
+        {inMenu.map(action => (
+          <MenuItem
+            key={action}
+            onClick={() => {
+              setMenuAt(null);
+              onAction(action, message.id);
+            }}
+          >
+            {t(names[action])}
+          </MenuItem>
+        ))}
       </Menu>
     </div>
   );

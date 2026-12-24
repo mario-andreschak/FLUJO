@@ -1,172 +1,126 @@
-"use client";
+'use client';
 
-import { memo, useState } from 'react';
-import type { ReactNode } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { MessageActions } from './MessageActions';
-import { StreamingAnswer } from './StreamingAnswer';
-import { Work } from './Work';
-import type {
-  MessageActionRequest,
-  TalkSlot,
-  TalkTurn,
-} from './types';
+import type { ChatRun } from '@/shared/types/chatPage';
+import type { OwnMessage } from '../store';
+import { MessageView } from './MessageView';
+import { saysSomething } from './messageContent';
+import { FoldLine, LastSteps, Steps, useDuration, useUnfold } from './Steps';
+import { useTalk } from './talkContext';
+import { answersOf, canFold, stepsOf } from './turns';
+import type { TalkPart, TalkTurn } from './types';
 import styles from './ReadingColumn.module.css';
 
-function textOf(message: FlujoChatMessage): string {
-  if (typeof message.content === 'string') return message.content;
-  if (!Array.isArray(message.content)) return '';
-  return message.content.map(part => {
-    if (!part || typeof part !== 'object') return '';
-    const value = part as { text?: unknown };
-    return typeof value.text === 'string' ? value.text : '';
-  }).filter(Boolean).join('\n');
+function filesOf(turn: TalkTurn): number {
+  return new Set(turn.messages.flatMap(message => message.changedFiles ?? []).map(file => file.path)).size;
 }
 
-function directionOf(text: string): 'rtl' | 'ltr' {
-  const firstStrong = text.match(/[A-Za-z\u0590-\u08ff]/)?.[0];
-  return firstStrong && /[\u0590-\u08ff]/.test(firstStrong) ? 'rtl' : 'ltr';
-}
-
-function MessageContent({
-  message,
-  streaming,
-}: {
-  message: FlujoChatMessage;
-  streaming: boolean;
-}) {
-  const { t } = useI18n();
-  if (typeof message.content === 'string') {
-    return <StreamingAnswer text={message.content} streaming={streaming} />;
-  }
-  if (!Array.isArray(message.content)) return null;
-
+function WorkLine({ turn, steps }: { turn: TalkTurn; steps: number }) {
+  const { t, tp } = useI18n();
+  const duration = useDuration();
+  const ids = [...turn.messages.map(message => message.id), ...stepsOf(turn).map(step => step.id)];
+  const [isOpen, toggle] = useUnfold(ids);
+  const took = turn.endedAt - turn.startedAt;
+  const files = filesOf(turn);
+  const isWhole = turn.hasBegin && turn.hasEnd;
   return (
-    <>
-      {message.content.map((part, index) => {
-        if (!part || typeof part !== 'object') return null;
-        const value = part as {
-          type?: string;
-          text?: string;
-          image_url?: { url?: string };
-        };
-        if (value.type === 'text' && value.text) {
-          return <StreamingAnswer key={`text:${index}`} text={value.text} streaming={streaming} />;
-        }
-        if (value.type === 'image_url' && value.image_url?.url) {
-          return (
-            // eslint-disable-next-line @next/next/no-img-element -- chat images can be generated data URLs without a stable remote source
-            <img
-              key={`image:${index}`}
-              src={value.image_url.url}
-              alt={t('chat.talk.generatedPicture')}
-              className={styles.messageImage}
-            />
-          );
-        }
-        return null;
-      })}
-    </>
+    <FoldLine isOpen={isOpen} onToggle={toggle}>
+      {[
+        ...(isWhole && took >= 1000 ? [t('chat.talk.worked', { duration: duration(took) })] : []),
+        isWhole ? tp('chat.talk.stepCount', steps) : t('chat.talk.stepsAtLeast', { count: steps }),
+        ...(files ? [tp('chat.talk.filesChanged', files)] : []),
+      ].join(' · ')}
+    </FoldLine>
   );
 }
 
-const MessageBlock = memo(function MessageBlock({
-  message,
-  mine,
-  streaming,
-  onAction,
-}: {
-  message: FlujoChatMessage;
-  mine: boolean;
-  streaming: boolean;
-  onAction?: (request: MessageActionRequest) => void;
-}) {
-  const { formatDate } = useI18n();
-  const [touchOpen, setTouchOpen] = useState(false);
-  const text = textOf(message);
-
+/** What the AI does when no step and no text says it. */
+function WorkNow({ run, isStopping }: { run: ChatRun; isStopping: boolean }) {
+  const { t, formatDate } = useI18n();
+  const words = isStopping
+    ? t('chat.talk.stopping')
+    : run.retryAt
+      ? t('chat.talk.retry', { time: formatDate(run.retryAt, { hour: 'numeric', minute: '2-digit' }) })
+      : t('chat.talk.thinking');
   return (
-    <article
-      role="listitem"
-      tabIndex={0}
-      dir={directionOf(text)}
-      data-talk-block
-      data-message-id={message.id}
-      data-touch-open={touchOpen || undefined}
-      data-testid={`message-${message.id}`}
-      className={mine ? styles.myMessageRow : styles.answerRow}
-      onPointerUp={event => {
-        if (event.pointerType === 'touch') setTouchOpen(open => !open);
-      }}
-    >
-      <div className={mine ? styles.myMessage : styles.answer}>
-        <MessageContent message={message} streaming={streaming} />
-      </div>
-      <time className={styles.messageTime} dateTime={new Date(message.timestamp).toISOString()}>
-        {formatDate(message.timestamp, { hour: '2-digit', minute: '2-digit' })}
-      </time>
-      <MessageActions message={message} canEdit={mine} onAction={onAction} />
-    </article>
-  );
-});
-
-export const TurnView = memo(function TurnView({
-  turn,
-  openMessageId,
-  expanded,
-  renderSlot,
-  onToggleWork,
-  onMessageAction,
-}: {
-  turn: TalkTurn;
-  openMessageId?: string;
-  expanded?: boolean;
-  renderSlot?: (slot: TalkSlot) => ReactNode;
-  onToggleWork?: (turnId: string, open: boolean) => void;
-  onMessageAction?: (request: MessageActionRequest) => void;
-}) {
-  return (
-    <div className={styles.turn} role="presentation" data-turn-id={turn.id}>
-      {turn.request && (
-        <MessageBlock
-          message={turn.request}
-          mine
-          streaming={false}
-          onAction={onMessageAction}
-        />
-      )}
-      <Work
-        turn={turn}
-        expanded={expanded}
-        onToggle={open => onToggleWork?.(turn.id, open)}
-      />
-      {turn.answers.map(answer => (
-        <MessageBlock
-          key={answer.id}
-          message={answer}
-          mine={false}
-          streaming={answer.id === openMessageId}
-          onAction={onMessageAction}
-        />
-      ))}
-      {turn.slots.map(slot => (
-        <div
-          key={slot.id}
-          className={styles.typedSlot}
-          data-talk-slot={slot.kind}
-          data-slot-id={slot.id}
-        >
-          {renderSlot?.(slot)}
-        </div>
-      ))}
+    <div role="listitem" className={`${styles.step} ${styles.now}`}>
+      <span className={styles.mark} aria-hidden="true"><span className={styles.ring} /></span>
+      {words}
     </div>
   );
-}, (previous, next) => (
-  previous.turn.signature === next.turn.signature
-  && previous.openMessageId === next.openMessageId
-  && previous.expanded === next.expanded
-  && previous.renderSlot === next.renderSlot
-  && previous.onToggleWork === next.onToggleWork
-  && previous.onMessageAction === next.onMessageAction
-));
+}
+
+interface TurnViewProps {
+  turn: TalkTurn;
+  /** The message being written in this turn. */
+  open?: FlujoChatMessage;
+  /** The work going on in this turn. */
+  run?: ChatRun;
+  isStopping: boolean;
+  /** Something in this turn waits for the person. */
+  isWaiting: boolean;
+  /** The person sees the end grow. Someone who reads further up keeps the work open they may be reading in. */
+  isFollowing: boolean;
+  own?: OwnMessage;
+  /** Stands above this message. */
+  mark?: { messageId: string; element: ReactNode };
+}
+
+export const TurnView = memo(function TurnView({
+  turn, open, run, isStopping, isWaiting, isFollowing, own, mark,
+}: TurnViewProps) {
+  const { unfolded, renderSlot } = useTalk();
+  const [isFolded, setFolded] = useState(!turn.live);
+  if (turn.live && isFolded) setFolded(false);
+  if (!turn.live && !isFolded && isFollowing) setFolded(true);
+
+  const steps = useMemo(() => stepsOf(turn), [turn]);
+  const answers = useMemo(() => answersOf(turn.parts), [turn]);
+  const isOpen = [...turn.messages, ...steps].some(({ id }) => unfolded.has(id));
+  const isWriting = open !== undefined && saysSomething(open) && !turn.parts.some(part => part.id === open.id);
+  const parts: readonly TalkPart[] = isWriting
+    ? [...turn.parts, { kind: 'text', id: open.id, message: open }]
+    : turn.parts;
+  const lastSteps = parts.findLast(part => part.kind === 'steps');
+  const isBusy = isWriting || isWaiting || steps.some(step => step.state === 'working');
+  const saysNow = run !== undefined && (isStopping || run.retryAt !== undefined || !isBusy);
+  const isInWork = (part: TalkPart) => canFold(part) && !answers.has(part.id);
+
+  const show = (part: TalkPart): ReactNode => {
+    if (part.kind === 'slot') return renderSlot?.(part.slot);
+    if (part.kind === 'steps') {
+      return isFolded
+        ? <Steps steps={part.steps} />
+        : <LastSteps steps={part.steps} isLast={part === lastSteps} isThinking={saysNow && part === parts.at(-1)} />;
+    }
+    const isAnswer = part.kind === 'text' && (isFolded ? !isInWork(part) : !turn.live && answers.has(part.id));
+    return <MessageView message={part.message} as={isAnswer ? 'answer' : 'words'} isOpen={part.message === open} />;
+  };
+
+  return (
+    <div data-turn={turn.key} data-folded={isFolded} className={styles.turn}>
+      {turn.request && (
+        <>
+          {mark?.messageId === turn.request.id && mark.element}
+          <MessageView message={turn.request} as="request" own={own} />
+        </>
+      )}
+      {isFolded && steps.length > 0 && (
+        <div role="listitem" className={styles.work}><WorkLine turn={turn} steps={steps.length} /></div>
+      )}
+      {parts.filter(part => !isFolded || steps.length === 0 || isOpen || !isInWork(part)).map(part => {
+        const shown = show(part);
+        const isMessage = part.kind === 'text' || part.kind === 'note';
+        return shown && (
+          <div key={part.id} role={isMessage ? undefined : 'listitem'} className={isMessage ? undefined : styles.work}>
+            {mark?.messageId === part.id && mark.element}
+            {shown}
+          </div>
+        );
+      })}
+      {saysNow && <WorkNow run={run} isStopping={isStopping} />}
+    </div>
+  );
+});

@@ -1,17 +1,9 @@
-import { TalkDemo } from '@/frontend/chat/talk/TalkDemo';
+import { notFound } from 'next/navigation';
+import { TalkDemo } from '@/frontend/chat/talk/demo/TalkDemo';
+import { isDemoName } from '@/frontend/chat/talk/demo/demoChats';
 
-export default async function NewChatTalkDemoPage({
-  searchParams,
-}: {
-  searchParams: Promise<{
-    demo?: string | string[];
-    autostart?: string | string[];
-  }>;
-}) {
-  const query = await searchParams;
-  const demo = Array.isArray(query.demo) ? query.demo[0] : query.demo;
-  const autostart = Array.isArray(query.autostart) ? query.autostart[0] : query.autostart;
-
-  const name = demo ?? 'short';
-  return <TalkDemo key={name} demo={name} autostart={autostart !== '0'} />;
+export default async function NewChatPage({ searchParams }: { searchParams: Promise<{ demo?: string | string[] }> }) {
+  const { demo } = await searchParams;
+  if (typeof demo !== 'string' || !isDemoName(demo)) notFound();
+  return <TalkDemo key={demo} name={demo} />;
 }

@@ -1,227 +1,224 @@
+import { contentOf, withWord } from '@/frontend/chat/store/chatWords';
+import { joinBeside } from '@/frontend/chat/store/messagePages';
+import type { ChatContent } from '@/frontend/chat/store/state';
+import { answersOf, canFold, stepsOf, turnsOf } from '@/frontend/chat/talk/turns';
+import type { TalkPart, TalkTurn } from '@/frontend/chat/talk/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { ChatRun, ChatSnapshot } from '@/shared/types/chatPage';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
-import { splitStreamingMarkdown } from '@/frontend/chat/talk/streamingBlocks';
-import { stepLineOf } from '@/frontend/chat/talk/stepLineOf';
-import { pageWindowOf } from '@/frontend/chat/talk/pageWindow';
-import { turnsOf } from '@/frontend/chat/talk/turns';
+import { answers, asks, calls, pagesOf, results, says } from './talkFixtures';
 
-const at = Date.UTC(2026, 11, 22, 12);
-const message = (
-  id: string,
-  role: 'user' | 'assistant' | 'tool',
-  content: string,
-  timestamp: number,
-  extra: Partial<FlujoChatMessage> = {},
-): FlujoChatMessage => ({ id, role, content, timestamp, ...extra } as FlujoChatMessage);
-
-type EventInput<Event extends ExecutionEvent = ExecutionEvent> = Event extends ExecutionEvent
-  ? Omit<Event, 'conversationId' | 'seq'> & { seq?: number }
-  : never;
-
-const event = (value: EventInput): ExecutionEvent => ({
-  conversationId: 'chat',
-  seq: value.seq ?? 1,
-  ...value,
-} as ExecutionEvent);
+const turnsIn = (messages: FlujoChatMessage[], run?: ChatRun) => turnsOf(pagesOf(messages), run, []);
+const kindsOf = (turn: TalkTurn) => turn.parts.map(part => part.kind === 'steps' ? part.steps.length : part.kind);
+const run = (steps: ChatRun['steps'] = []): ChatRun => ({ id: 'run-1', startedAt: 0, steps });
 
 describe('turnsOf', () => {
-  it('groups a request, work, answer and later typed slots into one turn', () => {
-    const messages = [
-      message('u1', 'user', 'Please inspect it', at),
-      message('a1', 'assistant', 'I found the cause.', at + 4000, {
-        changedFiles: [{ path: 'src/app.ts', status: 'M' }],
-      }),
-    ];
-    const events = [
-      event({ type: 'run:start', flowId: 'flow', timestamp: at + 1000 }),
-      event({
-        type: 'tool:call',
-        toolCallId: 'read',
-        name: 'mcp__flujo__filesystem__read_file',
-        args: '{"path":"src/app.ts"}',
-        timestamp: at + 2000,
-      }),
-      event({
-        type: 'tool:result',
-        toolCallId: 'read',
-        name: 'mcp__flujo__filesystem__read_file',
-        timestamp: at + 2500,
-      }),
-      event({
-        type: 'run:awaiting_question',
-        questionId: 'question',
-        questions: [{ prompt: 'Use A?', options: ['Yes', 'No'] }],
-        timestamp: at + 3000,
-      }),
-      event({ type: 'run:done', status: 'completed', timestamp: at + 5000 }),
-    ] satisfies ExecutionEvent[];
-
-    const [turn] = turnsOf(messages, events);
-
-    expect(turn.request?.id).toBe('u1');
-    expect(turn.answers.map(answer => answer.id)).toEqual(['a1']);
-    expect(turn.work.state).toBe('finished');
-    expect(turn.work.steps[0]).toMatchObject({ id: 'read', state: 'done' });
-    expect(turn.work.changedFiles).toEqual([{ path: 'src/app.ts', status: 'M' }]);
-    expect(turn.slots).toEqual([
-      expect.objectContaining({ id: 'question', kind: 'question' }),
-      expect.objectContaining({ kind: 'files' }),
+  it('puts what was said and done in the order it happened, turn by turn', () => {
+    const [first, second] = turnsIn([
+      asks('1'), answers('2', 'I look.'), calls('3', 'a'), results('4', 'a'), calls('5', 'b'), results('6', 'b'),
+      answers('7', 'Now I change it.'), calls('8', 'c'), results('9', 'c'), answers('10'),
+      asks('11'), answers('12'),
     ]);
+    expect(first.request?.id).toBe('1');
+    expect(kindsOf(first)).toEqual(['text', 2, 'text', 1, 'text']);
+    expect(stepsOf(first).map(({ state, startedAt, endedAt }) => [state, startedAt, endedAt]))
+      .toEqual([['done', 3000, 4000], ['done', 5000, 6000], ['done', 8000, 9000]]);
+    expect([first.startedAt, first.endedAt]).toEqual([1000, 10_000]);
+    expect(kindsOf(second)).toEqual(['text']);
   });
 
-  it('keeps every finished earlier turn identical when only the last turn changes', () => {
-    const initialMessages = [
-      message('u1', 'user', 'First', at),
-      message('a1', 'assistant', 'Done first.', at + 1000),
-      message('u2', 'user', 'Second', at + 2000),
-      message('a2', 'assistant', 'Starting', at + 3000),
-    ];
-    const initialEvents = [
-      event({ type: 'run:done', status: 'completed', timestamp: at + 1500 }),
-      event({ type: 'run:start', flowId: 'flow', timestamp: at + 2500, seq: 2 }),
-    ] satisfies ExecutionEvent[];
-    const before = turnsOf(initialMessages, initialEvents);
-    const after = turnsOf(
-      [...initialMessages, message('a3', 'assistant', 'Now finished.', at + 4000)],
-      [...initialEvents, event({ type: 'run:done', status: 'completed', timestamp: at + 4500, seq: 3 })],
-      before,
-    );
-
-    expect(after[0]).toBe(before[0]);
-    expect(after[1]).not.toBe(before[1]);
+  it('lets other agents, goals and automations start a turn, but not when they speak into the work', () => {
+    const turns = turnsIn([
+      asks('1'), calls('2', 'a'),
+      asks('3', 'Hint', { flujoNotice: 'repeat_hint', injected: true }),
+      asks('4', 'By the way', { agentMessage: { senderConversationId: 'x', recipientConversationId: 'y', kind: 'message' }, injected: true }),
+      results('5', 'a'), answers('6'),
+      asks('7', 'Go on', { goalTurn: { goalId: 'g', round: 2 } }), answers('8'),
+      asks('9', 'Stop that', { injected: true }), answers('10'),
+    ]);
+    expect(turns.map(turn => turn.request?.id)).toEqual(['1', '7', '9']);
+    expect(kindsOf(turns[0])).toEqual([1, 'note', 'note', 'text']);
   });
 
-  it('matches a finished build when messages and events arrive one at a time', () => {
+  it('knows which steps failed, which were stopped and which go on', () => {
     const messages = [
-      message('u1', 'user', 'One', at),
-      message('a1', 'assistant', 'Answer one.', at + 3000),
-      message('u2', 'user', 'Two', at + 4000),
-      message('a2', 'assistant', 'Answer two.', at + 7000),
+      asks('1'), calls('2', 'a'), results('3', 'a', '{"error":"no such file"}'), calls('4', 'b'),
+      results('5', 'b', '{"error":null,"text":"fine"}'), calls('6', 'c'),
     ];
-    const events = [
-      event({ type: 'run:start', flowId: 'flow', timestamp: at + 1000 }),
-      event({ type: 'tool:call', toolCallId: 'call', name: 'exec_command', args: '{"cmd":"npm test"}', timestamp: at + 2000, seq: 2 }),
-      event({ type: 'tool:result', toolCallId: 'call', name: 'exec_command', timestamp: at + 2500, seq: 3 }),
-      event({ type: 'run:done', status: 'completed', timestamp: at + 3500, seq: 4 }),
-      event({ type: 'run:start', flowId: 'flow', timestamp: at + 5000, seq: 5 }),
-      event({ type: 'run:done', status: 'completed', timestamp: at + 8000, seq: 6 }),
-    ] satisfies ExecutionEvent[];
+    expect(stepsOf(turnsIn(messages)[0]).map(step => step.state)).toEqual(['failed', 'done', 'stopped']);
+    expect(stepsOf(turnsIn(messages, run())[0]).map(step => step.state)).toEqual(['failed', 'done', 'working']);
+  });
 
-    let incremental = [] as ReturnType<typeof turnsOf>;
-    for (let timestamp = at; timestamp <= at + 8000; timestamp += 500) {
-      incremental = turnsOf(
-        messages.filter(item => item.timestamp <= timestamp),
-        events.filter(item => item.timestamp <= timestamp),
-        incremental,
-      );
+  it('pairs results with their calls when a chat repeats an id', () => {
+    const steps = stepsOf(turnsIn([
+      asks('1'), calls('2', 'a'), results('3', 'a', 'one'), calls('4', 'a'), results('5', 'a', 'two'),
+    ])[0]);
+    expect(steps.map(step => step.result?.content)).toEqual(['one', 'two']);
+    expect(new Set(steps.map(step => step.id)).size).toBe(2);
+  });
+
+  it('shows the steps of the run that are not messages yet, once each and only in the turn they belong to', () => {
+    const messages = [asks('1'), calls('2', 'a'), results('3', 'a'), answers('4'), asks('5'), calls('6', 'b')];
+    const step = (id: string, startedAt: number) => ({ id, toolName: 'bash', startedAt, state: 'working' as const });
+    const [first, last] = turnsIn(messages, run([step('a', 2000), step('b', 6000), step('c', 7000)]));
+    expect(stepsOf(first).map(({ id }) => id)).toEqual(['a']);
+    expect(stepsOf(last).map(({ id }) => id)).toEqual(['b', 'c']);
+  });
+
+  it('puts a helper into the step that asked it, while it works and afterwards', () => {
+    const asked = [asks('1'), calls('2', 'a', 'call_subflow_tester', {})];
+    const lane = { id: 'lane:0', toolName: 'subflow', startedAt: 2500, state: 'working' as const, helperChat: 'h', helperName: 'Tester' };
+    const working = stepsOf(turnsIn(asked, run([{ id: 'a', toolName: 'call_subflow_tester', startedAt: 2000, state: 'working' }, lane]))[0]);
+    const lanes = JSON.stringify({ lanes: [{ conversationId: 'h', laneTitle: 'Tester' }] });
+    const finished = stepsOf(turnsIn([...asked, results('3', 'a', lanes)])[0]);
+    for (const steps of [working, finished]) {
+      expect(steps.map(step => step.helpers)).toEqual([[{ chat: 'h', name: 'Tester' }]]);
     }
-
-    expect(incremental).toEqual(turnsOf(messages, events));
+    const alone = stepsOf(turnsIn([asks('1'), answers('2', 'Found', {
+      subflowResult: { subflowId: 's', subflowName: 'Reader', laneIndex: 0, laneCount: 1, status: 'completed', conversationId: 'r' },
+    })])[0]);
+    expect(alone.map(step => step.helpers)).toEqual([[{ chat: 'r', name: 'Reader' }]]);
   });
 
-  it('nests helper work under the step that started it', () => {
-    const events = [
-      event({ type: 'run:start', flowId: 'flow', timestamp: at }),
-      event({
-        type: 'subflow:start',
-        subflowId: 'helper-flow',
-        subflowName: 'Researcher',
-        laneTitle: 'Researcher',
-        laneConversationId: 'helper-chat',
-        timestamp: at + 100,
-        seq: 2,
-      }),
-      event({
-        type: 'tool:call',
-        toolCallId: 'nested-read',
-        name: 'read_file',
-        args: '{"path":"notes.md"}',
-        depth: 1,
-        timestamp: at + 200,
-        seq: 3,
-      }),
-      event({
-        type: 'subflow:done',
-        subflowId: 'helper-flow',
-        status: 'completed',
-        laneTitle: 'Researcher',
-        laneConversationId: 'helper-chat',
-        timestamp: at + 300,
-        seq: 4,
-      }),
-    ] satisfies ExecutionEvent[];
-
-    const [turn] = turnsOf([message('u', 'user', 'Research', at - 1)], events);
-    expect(turn.work.steps).toEqual([
-      expect.objectContaining({
-        kind: 'helper',
-        helperChat: 'helper-chat',
-        children: [expect.objectContaining({ id: 'nested-read' })],
-      }),
+  it('leaves places for the cards: files at the end, a workflow and the newest view of an app where they happened', () => {
+    const view = { ui: { uri: 'ui://map', serverName: 'maps' } };
+    const [turn] = turnsIn([
+      asks('1'), calls('2', 'a', 'show_map'), results('3', 'a', 'ok', view), calls('4', 'b', 'show_map'), results('5', 'b', 'ok', view),
+      calls('6', 'c', 'run_workflow'), results('7', 'c'),
+      answers('8', 'Done', { changedFiles: [{ path: 'a.ts', status: 'M' }, { path: 'b.ts', status: 'A' }] }),
     ]);
+    const slots = turn.parts.flatMap(part => part.kind === 'slot' ? [part.slot] : []);
+    expect(slots.map(slot => slot.kind)).toEqual(['app', 'workflow', 'files']);
+    expect(slots[0].kind === 'app' && slots[0].message.id).toBe('5');
+    expect(slots[2].kind === 'files' && slots[2].files).toHaveLength(2);
   });
 });
 
-describe('stepLineOf', () => {
-  const cases = [
-    ['mcp__flujo__filesystem__read_file', '{"path":"src/app/page.tsx"}', 'Read src/app/page.tsx'],
-    ['Read', '{"file_path":"README.md"}', 'Read README.md'],
-    ['mcp__flujo__filesystem__edit_file', '{"path":"src/app.ts"}', 'Changed src/app.ts'],
-    ['apply_patch', '{"patch":"*** Update File: src/a.ts"}', 'Changed src/a.ts'],
-    ['exec_command', '{"cmd":"npm test"}', 'Ran npm test'],
-    ['run_command', '{"command":"npm run typecheck"}', 'Ran npm run typecheck'],
-    ['mcp__flujo__filesystem__search', '{"path":"src","content":"needle"}', 'Searched src for needle'],
-    ['Grep', '{"pattern":"needle","path":"src"}', 'Searched src for needle'],
-    ['spawn_agent', '{"message":"Check accessibility","task_name":"review"}', 'Started helper review'],
-    ['mcp__flujo__flujo__call_mcp_tool', '{"server":"filesystem","tool":"read_file","args":{"path":"a.txt"}}', 'Read a.txt'],
-    ['browser_open', '{"url":"https://example.com"}', 'Opened https://example.com'],
-    ['unknown_vendor_tool', '{}', 'Used unknown vendor tool'],
-  ] as const;
+describe('what stays to be seen when the work is folded', () => {
+  const seen = (messages: FlujoChatMessage[]) => {
+    const [{ parts }] = turnsIn(messages);
+    const shown = answersOf(parts);
+    return parts.filter((part: TalkPart) => shown.has(part.id) || !canFold(part)).map(part => part.id);
+  };
 
-  it.each(cases)('%s becomes plain work', (name, args, expected) => {
-    expect(stepLineOf({ name, arguments: args })).toBe(expected);
+  it('is what the agent said after its last step', () => {
+    expect(seen([asks('1'), answers('2', 'I look.'), calls('3', 'a'), results('4', 'a'), answers('5'), answers('6', 'And more')]))
+      .toEqual(['5', '6']);
   });
 
-  it('uses the catalog translator for every sentence', () => {
-    const t = (key: string, values: Record<string, string | number> = {}) => {
-      const templates: Record<string, string> = {
-        'chat.talk.step.read': 'Leyó {target}',
-      };
-      return Object.entries(values).reduce(
-        (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
-        templates[key] ?? key,
-      );
-    };
-    expect(stepLineOf({ name: 'read_file', arguments: '{"path":"uno.txt"}' }, t)).toBe('Leyó uno.txt');
+  it('is the answer also when the agent only put its things away afterwards', () => {
+    expect(seen([asks('1'), calls('2', 'a'), results('3', 'a'), answers('4'), calls('5', 'b', 'todo'), calls('6', 'c', 'handoff_to_finish')]))
+      .toEqual(['4']);
+  });
+
+  it('is the last thing it said when it was stopped at work, and every picture', () => {
+    expect(seen([
+      asks('1'), answers('2', 'A picture', { media: [{ type: 'image', url: '/a.png' }] }), calls('3', 'a'), results('4', 'a'),
+      answers('5', 'I try.'), calls('6', 'b'),
+    ])).toEqual(['2', '5']);
   });
 });
 
-describe('streaming and page windows', () => {
-  it('keeps finished markdown blocks separate from the open block', () => {
-    expect(splitStreamingMarkdown('First paragraph.\n\n- one\n- two\n\nopen')).toEqual({
-      finished: ['First paragraph.\n\n', '- one\n', '- two\n\n'],
-      open: 'open',
+/** The same numbers every time. */
+function dice(seed: number) {
+  let state = seed;
+  return (sides: number) => {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return Math.floor(state / 65_536) % sides;
+  };
+}
+
+function story(seed: number): Array<Record<string, unknown>> {
+  const roll = dice(seed);
+  const events: Array<Record<string, unknown>> = [];
+  let count = 0;
+  const id = () => String(count += 1);
+  const place = (message: FlujoChatMessage) => events.push({ type: 'message', message });
+  for (let turn = 0; turn < 4; turn += 1) {
+    place(asks(id(), 'Do it', roll(4) === 0 ? { goalTurn: { goalId: 'g', round: turn } } : {}));
+    events.push({ type: 'run:start', flowId: 'f' });
+    for (let left = roll(6); left > 0; left -= 1) {
+      const kind = roll(5);
+      if (kind === 0) {
+        const answer = answers(id(), 'I look at it. Then I go on.');
+        events.push({ type: 'model:delta', messageId: answer.id, delta: 'I look' });
+        place(answer);
+      } else if (kind === 1) place(asks(id(), 'Hint', { flujoNotice: 'repeat_hint', injected: true }));
+      else {
+        const call = `call-${roll(6) === 0 ? 'again' : count}`;
+        const helps = kind === 2;
+        const name = helps ? 'call_subflow_tester' : 'read_file';
+        place(calls(id(), call, name));
+        events.push({ type: 'tool:call', toolCallId: call, name, args: '{"path":"a.ts"}' });
+        const lane = { depth: 1, subflowId: 's', laneRun: call, laneIndex: 0, laneConversationId: `${call}-chat`, laneTitle: 'Tester' };
+        if (helps) events.push({ type: 'subflow:start', ...lane }, { type: 'subflow:done', status: 'completed', ...lane });
+        events.push({ type: 'tool:result', toolCallId: call, name });
+        const lanes = JSON.stringify({ lanes: [{ conversationId: `${call}-chat`, laneTitle: 'Tester' }] });
+        place(results(id(), call, helps ? lanes : 'ok', roll(3) ? {} : { changedFiles: [{ path: 'a.ts', status: 'M' }] }));
+      }
+    }
+    if (roll(5)) place(answers(id()));
+    events.push({ type: 'run:done', status: 'completed' });
+  }
+  return events;
+}
+
+const emptyChat = {
+  messages: [], at: { list: 0, matters: 0, chat: 0 }, outbox: [], matters: [],
+} as Partial<ChatSnapshot> as ChatSnapshot;
+
+function tell(chat: ChatContent, facts: Record<string, unknown>, seq: number): ChatContent {
+  const timestamp = (facts.message as FlujoChatMessage | undefined)?.timestamp ?? 0;
+  const event = { conversationId: 'c', seq, timestamp, ...facts } as ExecutionEvent;
+  return withWord(chat, { type: 'chat', data: { from: seq - 1, event } });
+}
+
+describe('turns while the chat goes on', () => {
+  it.each(Array.from({ length: 40 }, (_, seed) => seed + 1))('are the same in the end as from the finished chat (%i)', seed => {
+    let chat = contentOf(emptyChat, undefined);
+    let turns: TalkTurn[] = [];
+    story(seed).forEach((facts, index) => {
+      chat = tell(chat, facts, index + 1);
+      const before = turns;
+      turns = turnsOf(chat.pages, chat.run, before);
+      const untouched = before.slice(0, turns.length - 1).filter(turn => !turn.live);
+      expect(turns.slice(0, untouched.length).every((turn, at) => turn === untouched[at])).toBe(true);
     });
+    expect(turns).toEqual(turnsOf(chat.pages, undefined, []));
   });
 
-  it('finishes complete code and table rows while keeping the last line open', () => {
-    expect(splitStreamingMarkdown('```ts\nconst one = 1;\nconst two')).toEqual({
-      finished: ['```ts\n', 'const one = 1;\n'],
-      open: 'const two',
-    });
-    expect(splitStreamingMarkdown('| A | B |\n| 1 | 2 |\n| open')).toEqual({
-      finished: ['| A | B |\n', '| 1 | 2 |\n'],
-      open: '| open',
-    });
-  });
-
-  it('keeps the anchor page and fills the memory-scaled budget with nearby pages', () => {
-    const pages = Array.from({ length: 7 }, (_, index) => ({
-      id: `p${index}`,
-      byteSize: 100,
-      messages: [],
+  it.each(Array.from({ length: 20 }, (_, seed) => seed + 1))('are the same when older messages are loaded page by page (%i)', seed => {
+    const messages = story(seed).flatMap(facts => facts.message ? [facts.message as FlujoChatMessage] : []);
+    const whole = turnsOf(pagesOf(messages), undefined, []);
+    const newest = messages.slice(-3);
+    let pages = joinBeside([{ messages: newest, before: newest[0].id }], newest[0].id, 'before', { messages: [], before: newest[0].id });
+    let turns = turnsOf(pages, undefined, []);
+    for (let end = messages.length - 3; end > 0; end -= 3) {
+      const older = messages.slice(Math.max(0, end - 3), end);
+      pages = joinBeside(pages, messages[end].id, 'before', { messages: older, ...(end > 3 ? { before: older[0].id } : {}) });
+      const before = turns;
+      turns = turnsOf(pages, undefined, before);
+      expect(turns.slice(-before.length).map(turn => turn.key)).toEqual(before.map(turn => turn.key));
+      expect(turns.slice(1 - before.length || turns.length)).toEqual(before.slice(1));
+      expect(turns.slice(1 - before.length || turns.length).every((turn, at) => turn === before[at + 1])).toBe(true);
+    }
+    const withoutIds = (all: TalkTurn[]) => all.map(({ key, parts, ...turn }) => ({
+      ...turn, parts: parts.map(part => part.kind === 'steps' ? part.steps : part),
     }));
-    expect(pageWindowOf(pages, 'p3', 350).map(page => page.id)).toEqual(['p2', 'p3', 'p4']);
-    expect(pageWindowOf(pages, 'p0', 250).map(page => page.id)).toEqual(['p0', 'p1']);
+    expect(withoutIds(turns)).toEqual(withoutIds(whole));
+    expect(new Set(turns.map(turn => turn.key)).size).toBe(turns.length);
+  });
+
+  it('marks where messages are missing, and never works on a turn whose end is not loaded', () => {
+    const all = [asks('1'), answers('2'), asks('3'), answers('4'), asks('5'), answers('6')];
+    const pages = [{ messages: all.slice(0, 2), after: '2' }, { messages: all.slice(5), before: '6' }];
+    const [old, last] = turnsOf(pages, run(), []);
+    expect([old.hasBegin, old.hasEnd, old.live]).toEqual([true, false, false]);
+    expect([last.hasBegin, last.hasEnd, last.live, last.afterGap, last.request]).toEqual([false, true, true, true, undefined]);
+    expect(turnsOf(pages.slice(0, 1), run(), [])[0].live).toBe(false);
+  });
+
+  it('leaves out what helpers and the system said', () => {
+    expect(turnsIn([asks('1'), answers('2', 'inside', { depth: 1 }), says('user', '3', 'x', { depth: 1 })])[0].parts).toEqual([]);
   });
 });

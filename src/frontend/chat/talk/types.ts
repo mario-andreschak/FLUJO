@@ -1,57 +1,56 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ExecutionEvent } from '@/shared/types/execution/events';
+import type { ChatRun, Matter, MessagePage, StepLine } from '@/shared/types/chatPage';
+import type { OwnMessage, ReadingPlace } from '../store';
 
-export type StepKind = 'read' | 'write' | 'run' | 'search' | 'ask' | 'helper' | 'app' | 'think';
-export type StepState = 'working' | 'done' | 'failed';
-
-export interface StepLine {
-  id: string;
-  kind: StepKind;
-  toolName?: string;
-  arguments?: string;
-  startedAt: number;
-  endedAt?: number;
-  state: StepState;
-  helperChat?: string;
-  helperName?: string;
-  children: StepLine[];
-  error?: string;
+/** A chat of its own in which a helper did its part. */
+export interface TalkHelper {
+  chat: string;
+  name?: string;
 }
 
+export interface TalkStep extends Omit<StepLine, 'state' | 'helperChat' | 'helperName'> {
+  /** `stopped`: the work ended before this step had a result. */
+  state: StepLine['state'] | 'stopped';
+  app?: string;
+  /** The message the AI asked for it in. */
+  messageId?: string;
+  helpers: readonly TalkHelper[];
+  result?: FlujoChatMessage;
+}
+
+/** Places for the cards that are built on top of the plain parts. A card is never folded away. */
 export type TalkSlot =
-  | { id: string; kind: 'question'; event: Extract<ExecutionEvent, { type: 'run:awaiting_question' }> }
-  | { id: string; kind: 'approval'; event: Extract<ExecutionEvent, { type: 'run:awaiting_approval' }> }
-  | { id: string; kind: 'files'; files: Array<{ path: string; status: string }> }
-  | { id: string; kind: 'workflow'; event: Extract<ExecutionEvent, { type: 'workflow:update' }> }
-  | { id: string; kind: 'app'; message: FlujoChatMessage };
+  /** A question, a form, an approval or a decision, for example after an error. */
+  | { kind: 'matter'; id: string; matter: Matter }
+  | { kind: 'files'; id: string; files: ReadonlyArray<{ path: string; status: string }> }
+  | { kind: 'workflow'; id: string; step: TalkStep }
+  /** The view of an app: a tool result with `ui`. */
+  | { kind: 'app'; id: string; message: FlujoChatMessage };
 
-export interface TurnWork {
-  state: 'none' | 'working' | 'finished' | 'failed';
-  startedAt?: number;
-  endedAt?: number;
-  steps: StepLine[];
-  changedFiles: Array<{ path: string; status: string }>;
-  error?: string;
-}
+export type TalkPart =
+  | { kind: 'text'; id: string; message: FlujoChatMessage }
+  /** What FLUJO, a goal or another agent said into the work. */
+  | { kind: 'note'; id: string; message: FlujoChatMessage }
+  | { kind: 'steps'; id: string; steps: readonly TalkStep[] }
+  | { kind: 'slot'; id: string; slot: TalkSlot };
 
+/** Somebody asks, the agent works and answers. */
 export interface TalkTurn {
-  id: string;
-  startedAt: number;
+  /** Stays the same while the turn grows at either end. */
+  key: string;
+  messages: readonly FlujoChatMessage[];
   request?: FlujoChatMessage;
-  answers: FlujoChatMessage[];
-  work: TurnWork;
-  slots: TalkSlot[];
-  signature: string;
-}
-
-export interface TalkPage {
-  id: string;
-  messages: FlujoChatMessage[];
-  events?: ExecutionEvent[];
-  byteSize: number;
-  before?: string;
-  after?: string;
+  parts: readonly TalkPart[];
+  /** Whether its first and its last message are loaded. */
+  hasBegin: boolean;
+  hasEnd: boolean;
+  /** The agent works on it now. */
+  live: boolean;
+  /** Messages are missing between the turn before and this one. */
+  afterGap: boolean;
+  startedAt: number;
+  endedAt: number;
 }
 
 export type MessageAction =
@@ -60,38 +59,47 @@ export type MessageAction =
   | 'go-back'
   | 'branch'
   | 'leave-out'
+  | 'take-in'
   | 'copy-link'
-  | 'open-request';
+  | 'open-request'
+  | 'try-again';
 
-export interface MessageActionRequest {
-  action: MessageAction;
-  message: FlujoChatMessage;
-}
-
-export interface ReadingPlace {
-  messageId: string;
-  offset: number;
+export interface TalkHandle {
+  /** Shows this message at the top. Loads it first when it is far away. */
+  goTo(messageId: string): void;
+  goToEnd(): void;
 }
 
 export interface ReadingColumnProps {
-  conversationId: string;
-  pages: readonly TalkPage[];
-  openMessage?: FlujoChatMessage;
-  runEvents?: readonly ExecutionEvent[];
-  seenMessageId?: string;
-  seenAt?: number;
-  initialReadingPlace?: ReadingPlace;
-  expandedWork?: ReadonlySet<string>;
-  totalMessages?: number;
+  ref?: Ref<TalkHandle>;
+  pages: readonly MessagePage[];
+  /** The message being written. */
+  open?: FlujoChatMessage;
+  run?: ChatRun;
+  stopping?: boolean;
+  /** Own messages at the end of the talk that the server has not placed yet. */
+  own?: readonly OwnMessage[];
+  matters?: readonly Matter[];
+  /** Where the person was last time. Counts as it is when the column appears. */
+  seen?: { messageId: string };
+  /** Where the talk stood when the person left it. Nothing means at the end. */
+  place?: ReadingPlace;
+  /** Ids of the work and steps the person opened. */
+  unfolded: ReadonlySet<string>;
+  /** The folder of the chat. Files in it are named by their path inside it. */
+  folder?: string;
+  /** The messages of helpers, by the id of their chat. */
+  helpers?: ReadonlyMap<string, readonly FlujoChatMessage[]>;
   renderSlot?: (slot: TalkSlot) => ReactNode;
-  onLoadBefore?: (cursor: string) => void | Promise<void>;
-  onLoadAfter?: (cursor: string) => void | Promise<void>;
-  onReadingPlace?: (place: ReadingPlace) => void;
-  onToggleWork?: (turnId: string, open: boolean) => void;
-  onMessageAction?: (request: MessageActionRequest) => void;
+  /** What an opened step shows below its line, for example its result. */
+  renderStep?: (step: TalkStep) => ReactNode;
+  onReadBefore: (messageId: string) => void;
+  onReadAfter: (messageId: string) => void;
+  onReadAround: (messageId: string) => void;
+  onReadNewest: () => void;
+  onReadHelper?: (chatId: string) => void;
+  onKeepPages: (pages: readonly MessagePage[]) => void;
+  onPlace: (place: ReadingPlace | undefined) => void;
+  onUnfold: (id: string, open: boolean) => void;
+  onAction: (action: MessageAction, messageId: string) => void;
 }
-
-export type TalkTranslator = (
-  key: string,
-  values?: Record<string, string | number>,
-) => string;

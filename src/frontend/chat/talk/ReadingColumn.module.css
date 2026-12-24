@@ -1,43 +1,38 @@
-.columnShell {
+.column {
   position: relative;
   display: flex;
-  min-width: 0;
-  min-height: 0;
-  width: 100%;
+  flex-direction: column;
   height: 100%;
-  color: var(--foreground);
-  background: var(--paper-background);
+  min-height: 0;
+  color: var(--text);
 }
 
-.scroll {
+.scroller {
   flex: 1;
-  min-width: 0;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  outline: none;
 }
 
-.scroll:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.column {
-  width: 100%;
-  max-width: 760px;
-  min-height: 100%;
+.content {
+  max-width: 808px;
   margin: 0 auto;
-  padding: 8px 24px 40px;
-  overflow-anchor: none;
+  padding: 8px 24px 16px;
 }
 
-.dayMark {
+.turn {
+  display: flow-root;
+}
+
+.day {
   margin: 12px 0 20px;
-  color: var(--text-secondary);
-  font-size: 12.5px;
+  color: var(--text-3);
+  font-size: var(--font-small);
+  line-height: 20px;
   text-align: center;
 }
 
@@ -45,355 +40,353 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 20px 0;
-  color: var(--accent);
-  font-size: 12.5px;
-  font-weight: 600;
-  text-align: center;
+  margin: 12px 0 20px;
+  color: var(--accent-text);
+  font-size: var(--font-small);
+  line-height: 20px;
 }
 
 .newSince::before,
 .newSince::after {
-  height: 1px;
   flex: 1;
-  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  height: 1px;
+  background: var(--line);
   content: "";
 }
 
-.turn {
-  display: flow-root;
-}
-
-.myMessageRow,
-.answerRow {
+.message {
   position: relative;
-  margin-bottom: 18px;
-  outline: none;
-  overflow-anchor: none;
+  min-width: 0;
+  border-radius: 14px;
+  font-size: var(--font-chat);
+  line-height: 25px;
 }
 
-.myMessageRow {
+.message:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
+.mine {
   width: fit-content;
   max-width: 82%;
   margin-left: auto;
+  line-height: 23px;
 }
 
-.answerRow {
-  width: 100%;
-}
-
-.myMessageRow:focus-visible,
-.answerRow:focus-visible {
-  border-radius: 14px;
-  box-shadow: 0 0 0 2px var(--accent);
-}
-
-.myMessage {
+.mine > .body,
+.said > .body {
   padding: 10px 14px;
   border-radius: 14px;
-  background: var(--background);
-  font-size: 15px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
+  background: var(--sunken);
 }
 
-.answer {
-  width: 100%;
-  min-width: 0;
-  font-size: 15px;
-  line-height: 1.65;
-  overflow-wrap: anywhere;
+:global(.dark-theme) .mine > .body {
+  background: var(--raised);
 }
 
-.answer :global(.MuiTypography-root),
-.myMessage :global(.MuiTypography-root) {
-  font-size: inherit;
-  line-height: inherit;
+.said > .body {
+  border: 1px solid var(--line);
+  background: none;
 }
 
-.plainStreamingBlock {
-  margin: 0 0 0.5em;
-  white-space: pre-wrap;
+.words {
+  margin-bottom: 16px;
 }
 
-.plainStreamingBlock:last-child {
-  margin-bottom: 0;
+.turn[data-folded="true"] .words {
+  color: var(--text-2);
 }
 
-.answer :global(pre),
-.answer :global(table),
-.myMessage :global(pre),
-.myMessage :global(table) {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+.leftOut > .body {
+  opacity: 0.55;
 }
 
-.answer :global(pre),
-.myMessage :global(pre) {
-  white-space: pre;
-  word-break: normal;
+.speaker,
+.remark,
+.sending,
+.helperName {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--font-small);
+  line-height: 20px;
 }
 
-.messageImage {
+.speaker {
+  margin-bottom: 4px;
+}
+
+.remark {
+  margin-top: 8px;
+}
+
+.sending {
+  text-align: end;
+}
+
+.failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  color: var(--bad);
+  font-size: var(--font-small);
+  line-height: 20px;
+}
+
+.picture {
   display: block;
   max-width: 100%;
   height: auto;
-  margin: 8px 0;
-  border-radius: 10px;
+  margin-top: 12px;
+  border-radius: 12px;
 }
 
-.messageTime {
+.sound {
   display: block;
-  min-height: 18px;
-  margin-top: 2px;
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  opacity: 0;
-  text-align: end;
-  transition: opacity 120ms ease;
+  width: 100%;
+  margin-top: 12px;
 }
 
-.myMessageRow:hover .messageTime,
-.myMessageRow:focus-within .messageTime,
-.myMessageRow[data-touch-open] .messageTime,
-.answerRow:hover .messageTime,
-.answerRow:focus-within .messageTime,
-.answerRow[data-touch-open] .messageTime {
-  opacity: 1;
+.file {
+  color: var(--accent-text);
 }
 
-.messageActions {
+.below {
   display: flex;
-  min-height: 30px;
-  margin: -4px 0 0 -7px;
-  color: var(--text-secondary);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 120ms ease;
+  height: 30px;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 10px;
 }
 
-.myMessageRow .messageActions {
-  justify-content: flex-end;
-  margin-right: -7px;
+.mine > .below {
+  flex-direction: row-reverse;
 }
 
-.myMessageRow:hover .messageActions,
-.myMessageRow:focus-within .messageActions,
-.myMessageRow[data-touch-open] .messageActions,
-.answerRow:hover .messageActions,
-.answerRow:focus-within .messageActions,
-.answerRow[data-touch-open] .messageActions {
-  opacity: 1;
-  visibility: visible;
+.time {
+  color: var(--text-3);
+  font-size: var(--font-small);
+  white-space: nowrap;
 }
 
-.messageActions :global(.MuiIconButton-root) {
+.actions {
+  display: flex;
+  gap: 2px;
+  margin-inline: -7px;
+}
+
+.actions button {
   width: 30px;
   height: 30px;
-  color: inherit;
+  border-radius: 8px;
+  color: var(--text-2);
+}
+
+.actions svg {
+  width: 16px;
+  height: 16px;
 }
 
 .work {
-  margin: -6px 0 16px;
-  color: var(--text-secondary);
+  margin-bottom: 16px;
+  color: var(--text-2);
   font-size: 13.5px;
+  line-height: 22px;
 }
 
-.workSummary {
+.foldLine {
   display: inline-flex;
+  max-width: 100%;
   min-height: 28px;
   align-items: center;
   gap: 6px;
-  max-width: 100%;
+  margin-left: -4px;
+  padding: 2px 8px 2px 4px;
   border: 0;
   border-radius: 6px;
-  padding: 2px 6px 2px 0;
   color: inherit;
-  background: transparent;
+  background: none;
   font: inherit;
   text-align: start;
-  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
-.workSummary:hover {
-  color: var(--foreground);
-  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+.foldLine:hover,
+button.step:hover {
+  background: var(--hover);
 }
 
-.workSummary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.workSummary :global(svg) {
-  width: 16px;
-  height: 16px;
+.chevron {
+  width: 15px;
+  height: 15px;
+  flex: none;
   transition: transform 120ms ease;
 }
 
-.openChevron {
-  transform: rotate(180deg);
+[aria-expanded="true"] > .chevron {
+  transform: rotate(90deg);
 }
 
-.stepList,
-.finishedSteps,
-.helperSteps {
-  padding: 0;
+.steps {
   margin: 0;
+  padding: 0;
   list-style: none;
 }
 
-.finishedSteps {
-  margin-top: 4px;
-}
-
-.earlierWork {
-  margin-bottom: 2px;
-}
-
-.earlierWork summary {
+.step {
+  display: flex;
+  width: 100%;
+  min-width: 0;
   min-height: 28px;
-  width: fit-content;
-  padding: 4px 4px 4px 0;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 3px 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-2);
+  background: none;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 22px;
+  text-align: start;
+}
+
+button.step {
   cursor: pointer;
 }
 
-.earlierWork summary:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.now {
+  color: var(--text);
 }
 
-.step,
-.nestedStep {
+.sentence {
+  font: inherit;
+}
+
+.mark {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: baseline;
-  padding: 3px 0;
-}
-
-.nestedStep {
-  margin-left: 20px;
-  padding-left: 10px;
-  border-left: 1px solid var(--border);
-}
-
-.stepMark {
-  display: inline-grid;
   width: 16px;
   height: 16px;
+  flex: none;
   place-items: center;
-  align-self: center;
 }
 
-.stepMark :global(svg) {
+.mark svg {
   width: 14px;
   height: 14px;
 }
 
-.runningMark {
+.bad {
+  color: var(--bad);
+}
+
+.ring {
   width: 12px;
   height: 12px;
-  border: 2px solid var(--accent-soft);
+  border: 2px solid var(--strong);
   border-top-color: var(--accent);
   border-radius: 50%;
-  animation: running 700ms linear infinite;
+  animation: turn 900ms linear infinite;
 }
 
-.stepWords {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.stepTime {
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-
-.stepError {
-  display: block;
-  color: var(--mui-palette-error-main, #b3213d);
-}
-
-.helperSteps {
-  grid-column: 1 / -1;
-}
-
-.typedSlot:empty {
-  display: none;
-}
-
-.newButton {
-  position: fixed;
-  right: max(16px, calc((100% - 760px) / 2));
-  bottom: 16px;
-  z-index: 1500;
-  min-height: 36px;
-  border: 1px solid var(--border-strong);
-  border-radius: 18px;
-  padding: 6px 14px;
-  color: var(--foreground);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-soft);
-  font: inherit;
-  font-weight: 550;
-  cursor: pointer;
-}
-
-.newButton:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.liveAnnouncement {
-  position: fixed;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-@keyframes running {
+@keyframes turn {
   to {
     transform: rotate(360deg);
   }
 }
 
+.took {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+
+.inside {
+  margin: 2px 0 8px 7px;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+
+.helperWords {
+  margin: 4px 0;
+  color: var(--text-2);
+}
+
+.toEnd {
+  position: absolute;
+  right: 24px;
+  bottom: 12px;
+  display: inline-flex;
+  min-width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: var(--text);
+  background: var(--raised);
+  box-shadow: var(--overlay-shadow);
+  font: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.toEnd:hover {
+  border-color: var(--strong);
+}
+
+.toEnd svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (min-width: 900px) {
+  .toEnd {
+    right: max(24px, calc(50% - 404px));
+  }
+}
+
 @media (max-width: 600px) {
-  .column {
-    padding: 4px 16px 32px;
+  .content {
+    padding: 4px 16px 16px;
+  }
+}
+
+@media (pointer: coarse) {
+  .below {
+    height: 44px;
+    margin: 0 0 4px;
   }
 
-  .messageActions :global(.MuiIconButton-root) {
+  .actions button {
     width: 44px;
     height: 44px;
   }
 
-  .messageActions {
+  .foldLine,
+  button.step {
     min-height: 44px;
   }
 
-  .newButton {
-    right: 12px;
-    bottom: 72px;
-    min-height: 44px;
+  .toEnd {
+    min-width: 44px;
+    height: 44px;
     border-radius: 22px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .runningMark {
-    animation: none !important;
+  .ring {
+    animation: none;
   }
 
-  .messageActions,
-  .messageTime,
-  .workSummary :global(svg) {
+  .chevron {
     transition: none;
   }
 }
