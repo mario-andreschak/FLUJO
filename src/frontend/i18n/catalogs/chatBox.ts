@@ -66,7 +66,7 @@ export const chatBoxMessageRows = {
   'chat.box.folder': ['Folder', 'Carpeta', 'Ordner', 'Dossier', 'Cartella', 'Pasta', '文件夹'],
   'chat.box.noFolder': ['No folder', 'Sin carpeta', 'Kein Ordner', 'Aucun dossier', 'Nessuna cartella', 'Sem pasta', '无文件夹'],
   'chat.box.anotherFolder': ['Another folder…', 'Otra carpeta…', 'Anderer Ordner …', 'Autre dossier…', 'Un’altra cartella…', 'Outra pasta…', '其他文件夹…'],
-  'chat.box.folderForFiles': ['Choose a folder to find its files', 'Elige una carpeta para encontrar sus archivos', 'Wähle einen Ordner, um seine Dateien zu finden', 'Choisissez un dossier pour trouver ses fichiers', 'Scegli una cartella per trovare i suoi file', 'Escolha uma pasta para encontrar os arquivos dela', '选择文件夹以查找其中的文件'],
+  'chat.box.folderForFiles': ['Choose a folder first', 'Elige primero una carpeta', 'Wähle zuerst einen Ordner', 'Choisissez d’abord un dossier', 'Scegli prima una cartella', 'Escolha primeiro uma pasta', '请先选择文件夹'],
   'chat.box.level': ['When it asks you', 'Cuándo te pregunta', 'Wann gefragt wird', 'Quand il vous demande', 'Quando ti chiede', 'Quando pergunta a você', '何时询问你'],
   'chat.box.level.ask': ['Ask first', 'Preguntar antes', 'Erst fragen', 'Demander d’abord', 'Chiedi prima', 'Perguntar antes', '先询问'],
   'chat.box.level.ask.means': ['Asks before every use of a tool.', 'Pregunta antes de cada uso de una herramienta.', 'Fragt vor jeder Benutzung eines Werkzeugs.', 'Demande avant chaque utilisation d’un outil.', 'Chiede prima di ogni uso di uno strumento.', 'Pergunta antes de cada uso de uma ferramenta.', '每次使用工具前都会询问。'],

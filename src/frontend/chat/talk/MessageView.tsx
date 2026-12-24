@@ -81,9 +81,11 @@ function SendingState({ own }: { own: OwnMessage }) {
       role={problem || isFailed ? 'status' : undefined}
     >
       <span>{words()}</span>
-      {isFailed && <QuietButton onClick={() => onAction('try-again', clientId)}>{t('chat.talk.tryAgain')}</QuietButton>}
-      <QuietButton onClick={() => onAction('edit', clientId)}>{t('chat.talk.edit')}</QuietButton>
-      {!isFailed && <QuietButton onClick={() => onAction('take-back', clientId)}>{t('chat.box.takeBack')}</QuietButton>}
+      <span className={styles.together}>
+        {isFailed && <QuietButton onClick={() => onAction('try-again', clientId)}>{t('chat.talk.tryAgain')}</QuietButton>}
+        <QuietButton onClick={() => onAction('edit', clientId)}>{t('chat.talk.edit')}</QuietButton>
+        {!isFailed && <QuietButton onClick={() => onAction('take-back', clientId)}>{t('chat.box.takeBack')}</QuietButton>}
+      </span>
     </div>
   );
 }
