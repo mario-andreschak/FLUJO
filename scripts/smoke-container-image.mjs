@@ -22,6 +22,7 @@ import { parseArgs } from 'node:util';
 import { RESULT_PREFIX, STAND_IN_PORTS, TRACE_FILE, describeVoiceLimits, median } from './container-smoke/inside.mjs';
 import { delay, unusedPort } from './packaged-acceptance/targets.mjs';
 import { assertContainerBaseIndex, containerBaseRecord, shippedNodeRuntimes } from './verify-ci-node.mjs';
+import { UNCOUNTED_CONTAINER } from './uncounted-instance.mjs';
 
 export const USAGE = 'Usage: node scripts/smoke-container-image.mjs --image <image id or reference> [--report <file>] [--keep]';
 /** The voice app's test machine: 1 performance vCPU, 2 GB. */
@@ -270,7 +271,7 @@ export async function main(argv = process.argv.slice(2)) {
         '--publish', `127.0.0.1:${port}:4200`,
         // Claude Code sends its model requests to the stand-in; the subscription token stays a placeholder.
         '--env', `ANTHROPIC_BASE_URL=http://127.0.0.1:${STAND_IN_PORTS.anthropic}`, '--env', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1',
-        '--env', 'DISABLE_AUTOUPDATER=1', '--env', `FLUJO_TURN_TRACE_FILE=${TRACE_FILE}`, ...fleetSealEnv(), report.imageId]);
+        '--env', 'DISABLE_AUTOUPDATER=1', '--env', `FLUJO_TURN_TRACE_FILE=${TRACE_FILE}`, ...fleetSealEnv(), ...UNCOUNTED_CONTAINER, report.imageId]);
       created = true;
       return { healthyAfterMs: await waitHealthy(name, logs) };
     });
@@ -295,7 +296,7 @@ export async function main(argv = process.argv.slice(2)) {
       const plainLogs = async () => (await docker(['logs', '--tail', '150', plain])).stdout.slice(-12_000);
       try {
         await dockerOk(['run', '--detach', '--name', plain, '--label', `${LABEL}=1`, '--cpus', MACHINE.cpus, '--memory', MACHINE.memory,
-          '--env', 'DISABLE_AUTOUPDATER=1', report.imageId]);
+          '--env', 'DISABLE_AUTOUPDATER=1', ...UNCOUNTED_CONTAINER, report.imageId]);
         const healthyAfterMs = await waitHealthy(plain, plainLogs);
         const result = await docker(['exec', plain, 'node', '-e', READ_FLEET], { timeoutMs: 60_000 });
         let answer = null;
