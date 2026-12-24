@@ -138,7 +138,7 @@ describe('Conversation sequence refusal in completion responses', () => {
 
   it('maps a pre-response publication refusal without leaving a submitted owner or reader', async () => {
     const failure = new ConversationPublicationError('CONVERSATION_PUBLICATION_BUSY', 'projection capacity');
-    const projection = jest.spyOn(executionEventBus, 'ensureConversationProjection').mockImplementationOnce(() => { throw failure; });
+    const projection = jest.spyOn(executionEventBus, 'subscribe').mockImplementationOnce(() => { throw failure; });
     try {
       const response = await processChatCompletion(request as any, false, false, false, 'pre-response-publication');
       expect(response.status).toBe(429);
@@ -598,29 +598,6 @@ describe('completion reader admission and cleanup', () => {
       await response?.body?.cancel();
     }
     expect(executionStreamAdmission.diagnostics()).toMatchObject({ active: before.active, workspaces: before.workspaces, conversations: before.conversations });
-  });
-
-  it('releases each partial admission when repeated projection rejection prevents dispatch', async () => {
-    const before = executionStreamAdmission.diagnostics();
-    const reserve = executionStreamAdmission.reserve.bind(executionStreamAdmission);
-    const releaseReader = jest.fn();
-    const permits = jest.spyOn(executionStreamAdmission, 'reserve').mockImplementation(id => {
-      const release = reserve(id)!;
-      return () => { releaseReader(); release(); };
-    });
-    const projection = jest.spyOn(executionEventBus, 'ensureConversationProjection').mockReturnValue(false);
-    const subscribe = jest.spyOn(executionEventBus, 'subscribe');
-    try {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const response = await processChatCompletion(request as any, false, false, false, 'completion-projection-full', false, true);
-        expect(response.status).toBe(503);
-        expect(response.headers.get('Retry-After')).toBe('3');
-      }
-      expect(runFlow).not.toHaveBeenCalled();
-      expect(subscribe).not.toHaveBeenCalled();
-      expect(releaseReader).toHaveBeenCalledTimes(2);
-      expect(executionStreamAdmission.diagnostics()).toMatchObject({ active: before.active, workspaces: before.workspaces, conversations: before.conversations });
-    } finally { subscribe.mockRestore(); projection.mockRestore(); permits.mockRestore(); }
   });
 
   it('releases the reader and leaves execution untouched when acquiring the inert pin throws', async () => {

@@ -15,6 +15,7 @@ import { withTimeout } from '../mcp-smoke-cleanup.mjs';
 import { boundedJson } from '../worker-recovery-acceptance.mjs';
 import { inspectRecoveryApplication, observeRecoveryWorker, recoveryBudget } from '../worker-recovery-runtime.mjs';
 import { verifyBuildEvidence } from './build-evidence.mjs';
+import { UNCOUNTED_INSTANCE } from '../uncounted-instance.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const usage = 'operator-upgrade.mjs --baseline-application <absolute-path> --candidate-application <absolute-path> '
@@ -189,7 +190,7 @@ export async function runOperatorUpgrade(values) {
   async function start(role, profile) {
     budget.assertOpen(); assert.ok(!current && generations.length < 4); assert.equal(await portOpen(), false);
     const application = applications[role], env = { ...privateChildEnvironment(), ...operator.env,
-      NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1',
+      NODE_ENV: 'production', ...UNCOUNTED_INSTANCE,
       HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'), APPDATA: path.join(root, 'home/roaming'), LOCALAPPDATA: path.join(root, 'home/local'),
       TEMP: path.join(root, 'temp'), TMP: path.join(root, 'temp'), TMPDIR: path.join(root, 'temp'),
       FLUJO_APP_ROOT: application, FLUJO_DATA_DIR: data, FLUJO_RUNTIME_ENV_DIR: application,

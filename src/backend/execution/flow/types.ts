@@ -1536,10 +1536,12 @@ export interface SharedState extends DebuggerStateView {
     /**
      * Depth of this run in the subflow-call tree (0 for a top-level run). Set by
      * runFlow from FlowRunInput.depth; a SubflowNode passes runDepth + 1 to the
-     * child run, and runFlow refuses to start a run past MAX_SUBFLOW_DEPTH. This
-     * is the re-entrancy guard against infinite subflow recursion.
+     * child run. Together with `callerFlowIds` it tells runFlow when flows start
+     * each other in an endless circle.
      */
     runDepth?: number;
+    /** The flows above this run, from the top one to the one that started it. */
+    callerFlowIds?: string[];
 
     /**
      * Conversation id of the run that spawned this one (subflow child runs).

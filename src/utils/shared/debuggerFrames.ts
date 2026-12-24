@@ -1,7 +1,6 @@
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 
 export const DEBUGGER_ROOT_FRAME_KEY = 'root';
-export const MAX_DEBUGGER_SUBFLOW_DEPTH = 8;
 
 export type DebuggerFrameStatus = 'active' | 'completed' | 'error' | 'capped';
 export type DebuggerNodeActivityKind = 'active' | 'resource-read' | 'resource-write';
@@ -115,7 +114,7 @@ export function buildDebuggerFrames(
 
   for (const event of events) {
     const depth = eventDepth(event);
-    if (depth < 0 || depth > MAX_DEBUGGER_SUBFLOW_DEPTH) continue;
+    if (depth < 0) continue;
 
     if (event.type === 'run:start') {
       state.activeFrameKey = root.key;
@@ -185,7 +184,7 @@ export function debuggerFramePath(state: DebuggerFrameState, frameKey: string): 
   const path: DebuggerFrame[] = [];
   const seen = new Set<string>();
   let current: DebuggerFrame | undefined = state.frames[frameKey];
-  while (current && !seen.has(current.key) && path.length <= MAX_DEBUGGER_SUBFLOW_DEPTH) {
+  while (current && !seen.has(current.key)) {
     path.unshift(current);
     seen.add(current.key);
     current = current.parentKey ? state.frames[current.parentKey] : undefined;

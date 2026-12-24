@@ -276,6 +276,14 @@ export default defineConfig([
     },
   },
   {
+    // TypeScript finds a name nobody defined or imported in src and the tests; nothing else does in plain scripts.
+    files: ['{scripts,bin}/**/*.{js,cjs,mjs}'],
+    languageOptions: { globals: nextVitals.find((config) => config.languageOptions?.globals).languageOptions.globals },
+    rules: {
+      'no-undef': 'error',
+    },
+  },
+  {
     // CommonJS bootstrap scripts and subprocess fixtures must run before any
     // ESM/Jest resolution exists, so require() is the only option there.
     files: ['**/*.cjs', 'scripts/**/*.js'],
