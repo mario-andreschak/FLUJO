@@ -107,11 +107,21 @@ export interface LazyToolCallPayloads {
   result?: LazyToolPayloadRef;
 }
 
+type DeepReadonly<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends Array<infer Item>
+    ? Array<DeepReadonly<Item>>
+    : T extends ReadonlyArray<infer Item>
+      ? ReadonlyArray<DeepReadonly<Item>>
+      : T extends object
+      ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+      : T;
+
 /**
- * Extends OpenAI's chat completion message parameter type to include additional fields
- * needed for Flujo's chat functionality.
+ * The one message a stream is still assembling. Finished messages use
+ * FlujoChatMessage and cannot be changed in place.
  */
-export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
+export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   providerMetadata?: import('./openai').ModelProviderMetadata;
   /** FLUJO executes function tools only; SDK custom tools are rejected at ingress. */
   tool_calls?: FlujoFunctionToolCall[];
@@ -133,6 +143,9 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
 
   /** Server-projected, repository-relative changes associated with this message. */
   changedFiles?: Array<{ path: string; status: string }>;
+
+  /** Saved chats only: the chat still shows this message, but the AI is no longer given it. */
+  outOfContext?: true;
 
   /** Display-only destination metadata for MCP calls, keyed by tool-call id. */
   mcpToolCalls?: Record<string, {
@@ -370,3 +383,22 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     sessionKey?: string;
   };
 };
+
+export type FlujoChatMessage = DeepReadonly<OpenFlujoChatMessage>;
+
+/** One file of a saved chat's messages. */
+export interface ConversationMessageSegment {
+  file: string;
+  count: number;
+  firstId: string;
+  lastId: string;
+  firstAt: number;
+  lastAt: number;
+  bytes: number;
+  /** Two bytes for each message id, in order: finds the file that holds a message without reading them all. */
+  idMarks: string;
+  /** One of the messages says how full the memory of the AI was. */
+  tellsContextUsage?: true;
+  /** One of the messages says on which machine it was made. */
+  tellsMachine?: true;
+}

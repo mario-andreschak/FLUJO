@@ -1,5 +1,6 @@
 import { createChatStore, messageOf } from '@/frontend/chat/store';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { MessagePage } from '@/shared/types/chatPage';
 import { aWhile, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
 import { StandInDevice, StandInNetwork, StandInServer } from '../../chat/standInServer';
 
@@ -7,7 +8,7 @@ beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
 const talk = (count: number) => Array.from({ length: count }, (_, index) => ({
-  id: `m-${index}`, role: 'assistant', content: `Text ${index}`, timestamp: index + 1,
+  id: `m-${index}`, role: index % 2 ? 'assistant' : 'user', content: `Text ${index}`, timestamp: index + 1,
 }) as FlujoChatMessage);
 
 async function longTalk(count = 300, device?: StandInDevice) {
@@ -19,6 +20,7 @@ async function longTalk(count = 300, device?: StandInDevice) {
 const numbers = (page: ChatWindow) => page.messages('a').map(message => Number(message.id.slice(2)));
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
 const pagesOf = (page: ChatWindow) => page.content('a')!.pages;
+const idsOf = (pages: readonly MessagePage[]) => new Set(pages.flatMap(({ messages }) => messages.map(({ id }) => id)));
 
 describe('a long talk', () => {
   it('begins at its end and is read backwards page by page', async () => {
@@ -65,7 +67,7 @@ describe('a long talk', () => {
     await page.store.readBefore('a', 'm-240');
     await page.store.readBefore('a', 'm-180');
     await settle();
-    page.store.keepPages('a', pagesOf(page).slice(0, 2));
+    page.store.letGo('a', idsOf(pagesOf(page).slice(2)));
     await settle();
     expect(numbers(page)).toEqual(range(120, 239));
     expect(pagesOf(page).at(-1)?.after).toBe('m-239');
@@ -74,11 +76,59 @@ describe('a long talk', () => {
     expect(numbers(page)).toEqual(range(120, 299));
   });
 
+  it('lets go of what was named and of nothing else, whatever arrived since', async () => {
+    const { page } = await longTalk(400);
+    await page.store.readBefore('a', 'm-340');
+    await page.store.readBefore('a', 'm-280');
+    await page.store.readBefore('a', 'm-220');
+    const far = new Set(range(280, 339).map(number => `m-${number}`));
+    await page.store.readBefore('a', 'm-160');
+    page.store.letGo('a', far);
+    await settle();
+    expect(numbers(page)).toEqual([...range(100, 279), ...range(340, 399)]);
+  });
+
+  it('keeps the end when a message has arrived that the one who names the far ones has not seen', async () => {
+    const { server, page } = await longTalk(120);
+    await page.store.readBefore('a', 'm-60');
+    await settle();
+    const far = idsOf(pagesOf(page).slice(1));
+    server.addMessage('a', { id: 'm-120' });
+    await settle();
+    page.store.letGo('a', far);
+    await settle();
+    expect(numbers(page)).toEqual([...range(0, 59), 120]);
+    expect(pagesOf(page).at(-1)?.after).toBeUndefined();
+  });
+
+  it('knows how the turns go on that it cuts, and puts their beginning and their end where they belong', async () => {
+    const server = new StandInServer();
+    const step = (index: number) => ({
+      id: `m-${index}`, role: index ? 'assistant' : 'user', content: '', timestamp: index + 1,
+      ...(index ? { tool_calls: [{ id: `c-${index}`, type: 'function', function: { name: 'read', arguments: '{}' } }] } : {}),
+    }) as FlujoChatMessage;
+    server.addChat({ id: 'a', messages: Array.from({ length: 1000 }, (_, index) => step(index)) });
+    const page = await openWindow(server, { chat: 'a' });
+    expect(pagesOf(page)[0].begin).toEqual({ id: 'm-0', at: 1, steps: 939, files: [] });
+
+    await page.store.readAround('a', 'm-500');
+    await settle();
+    expect(pagesOf(page).map(({ begin, end }) => [begin?.steps, end])).toEqual([[469, 'm-999'], [939, undefined]]);
+    await page.store.readAround('a', 'm-0');
+    await settle();
+    expect(numbers(page)).toEqual([...range(0, 59), ...range(470, 529), ...range(940, 999)]);
+
+    await page.store.readAfter('a', 'm-59');
+    page.store.letGo('a', new Set(range(0, 59).map(number => `m-${number}`)));
+    await settle();
+    expect(pagesOf(page).map(({ before, begin }) => [before, begin?.steps])).toEqual([['m-60', 59], ['m-470', 469], ['m-940', 939]]);
+  });
+
   it('does not put new messages behind a gap', async () => {
     const { server, page } = await longTalk();
     await page.store.readAround('a', 'm-30');
     await settle();
-    page.store.keepPages('a', pagesOf(page).slice(0, 1));
+    page.store.letGo('a', idsOf(pagesOf(page).slice(1)));
     server.addMessage('a', { id: 'm-300' });
     await settle();
     expect(numbers(page)).toEqual(range(0, 59));
@@ -91,7 +141,7 @@ describe('a long talk', () => {
     const { server, page } = await longTalk(100);
     await page.store.readAround('a', 'm-0');
     await settle();
-    page.store.keepPages('a', pagesOf(page).slice(0, 1));
+    page.store.letGo('a', idsOf(pagesOf(page).slice(1)));
     await settle();
     page.network.held = [];
     const reading = page.store.readAfter('a', pagesOf(page)[0].after!);

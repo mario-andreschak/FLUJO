@@ -943,7 +943,8 @@ jobs:
   # The official Antigravity CLI, spoken to over ACP (`agy acp`), against a local
   # stand-in model on macOS and Windows (the test-isolated job runs it on
   # Linux): tool isolation, continuity across a restart, crash safety,
-  # steering, and effort levels from the model list agy sends over ACP.
+  # steering, and effort levels from the model list agy sends over ACP. It is the
+  # release in scripts/agy-checked-release.json; newest-antigravity.yml tests newer ones.
   antigravity-cli:
     name: Antigravity CLI (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -963,10 +964,6 @@ jobs:
       - name: Verify exact official Node runtime
         run: node scripts/verify-ci-node.mjs 22.23.4 --record
       - run: npm ci --include=dev
-      - name: Install the official Antigravity CLI the way FLUJO does
-        run: node -e "require('./bin/antigravity-runtime.cjs').resolveBinary().then(binary => console.log(binary))"
-      - name: Show the Antigravity CLI version under test
-        run: node -e "require('./bin/antigravity-runtime.cjs').resolveRuntime().then(runtime => console.log('agy', runtime.version))"
       - name: Run the official Antigravity CLI against the local stand-in model
         run: node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --runTestsByPath __tests__/model/antigravityCliIntegration.test.ts
 
@@ -1172,7 +1169,9 @@ jobs:
       # The tool tester on that build: all 128 tools by keyboard, a run with its
       # embedded app, unfinished form input kept through slow and failed
       # refreshes with the "earlier list" warning, and seven languages.
-      - name: Test the tool tester on the same build
+      # The reading column of the next chat page: nothing moves what a person reads
+      # (0 px), and no pause above 50 ms while an answer is written.
+      - name: Test the tool tester and the reading column on the same build
         env:
           FEATURE_BROWSER_APP_DIR: ${{ github.workspace }}
         run: npx playwright test --config=playwright.features.config.mjs

@@ -9,6 +9,27 @@ import { DEFAULT_LOCALE, getLocaleInfo, type SupportedLocale } from './locales';
 export type TranslationValues = Record<string, string | number>;
 export type Translator = (key: TranslationKey, values?: TranslationValues) => string;
 
+const formatters = new Map<string, unknown>();
+
+/**
+ * Kept, because a page that makes thousands of them stops for a moment whenever the browser clears them away.
+ * A formatter keeps the time zone it was made in, so a computer that is in another one now gets new ones.
+ */
+function formatterOf<Options, Formatter>(
+  Kind: new (languageTag: string, options?: Options) => Formatter,
+  locale: SupportedLocale,
+  options?: Options,
+): Formatter {
+  const { languageTag } = getLocaleInfo(locale);
+  const timeZone = new Date().getTimezoneOffset();
+  const key = JSON.stringify([Kind.name, languageTag, timeZone, options]);
+  const kept = formatters.get(key) as Formatter | undefined;
+  if (kept) return kept;
+  const made = new Kind(languageTag, options);
+  formatters.set(key, made);
+  return made;
+}
+
 export function translate(
   locale: SupportedLocale,
   key: TranslationKey,
@@ -27,12 +48,12 @@ export function translatePlural(
   count: number,
   values: TranslationValues = {},
 ): string {
-  const category = new Intl.PluralRules(getLocaleInfo(locale).languageTag).select(count) as PluralCategory;
+  const category = formatterOf(Intl.PluralRules, locale).select(count) as PluralCategory;
   const catalog = catalogs[locale];
   const localizedKey = `${key}.${category}` as TranslationKey;
   const fallbackKey = `${key}.other` as TranslationKey;
   const resolvedKey = localizedKey in catalog ? localizedKey : fallbackKey;
-  return translate(locale, resolvedKey, { ...values, count });
+  return translate(locale, resolvedKey, { ...values, count: formatNumber(locale, count) });
 }
 
 export function formatNumber(
@@ -40,7 +61,7 @@ export function formatNumber(
   value: number,
   options?: Intl.NumberFormatOptions,
 ): string {
-  return new Intl.NumberFormat(getLocaleInfo(locale).languageTag, options).format(value);
+  return formatterOf(Intl.NumberFormat, locale, options).format(value);
 }
 
 export function formatDate(
@@ -49,7 +70,7 @@ export function formatDate(
   options?: Intl.DateTimeFormatOptions,
 ): string {
   const date = value instanceof Date ? value : new Date(value);
-  return new Intl.DateTimeFormat(getLocaleInfo(locale).languageTag, options).format(date);
+  return formatterOf(Intl.DateTimeFormat, locale, options).format(date);
 }
 
 export function formatList(
@@ -57,5 +78,5 @@ export function formatList(
   values: Iterable<string>,
   options?: Intl.ListFormatOptions,
 ): string {
-  return new Intl.ListFormat(getLocaleInfo(locale).languageTag, options).format(values);
+  return formatterOf(Intl.ListFormat, locale, options).format(values);
 }

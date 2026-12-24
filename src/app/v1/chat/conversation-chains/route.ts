@@ -25,7 +25,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { promises as fs } from 'fs';
 import path from 'path';
 import { createLogger } from '@/utils/logger';
-import { getWorkspaceDataDir } from '@/utils/workspace';
+import { conversationStateFiles, savedConversationMessages, type ConversationMetadata } from '@/backend/execution/flow/conversationFiles';
+import { isInModelContext } from '@/backend/execution/flow/shownMessages';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
@@ -93,7 +95,7 @@ function projectedFlowName(
 }
 
 function conversationsDir(): string {
-  return path.join(getWorkspaceDataDir(), 'db', 'conversations');
+  return conversationStateFiles();
 }
 
 /**
@@ -211,16 +213,26 @@ async function resolvePreview(
     const state = JSON.parse((await readPlainFile(filePath, {
       expected: stats,
       maxBytes: MAX_SNAPSHOT_SCAN_BYTES,
-    })).toString('utf8')) as SharedState;
+    })).toString('utf8')) as ConversationMetadata<SharedState>;
+    const messages: FlujoChatMessage[] = [];
+    const segments = state.messageSegments ?? [];
+    let room = MAX_SNAPSHOT_SCAN_BYTES;
+    const newest = new Set(segments.toReversed().filter(segment => (room -= segment.bytes) >= 0));
+    for await (const part of savedConversationMessages(id, state, 'forwards', segment => newest.has(segment))) {
+      messages.push(...part.filter(isInModelContext));
+    }
+    const lastMessage = extractLatestDisplayableMessage(messages, CHAIN_MESSAGE_PREVIEW_MAX_CHARS);
+    const readWhole = newest.size === segments.length;
     const flowName = projectedFlowName(
       state?.flowId ?? conversation.flowId,
       state?.flowSnapshot?.name,
       state?.statisticsFlowName,
     ) ?? conversation.flowName;
     return {
-      lastMessage: extractLatestDisplayableMessage(state?.messages, CHAIN_MESSAGE_PREVIEW_MAX_CHARS),
-      messageCount: countDisplayableConversationSteps(state?.messages),
+      lastMessage,
+      ...(readWhole ? { messageCount: countDisplayableConversationSteps(messages) } : {}),
       ...(flowName ? { flowName } : {}),
+      ...(readWhole || lastMessage ? {} : { previewUnavailable: true }),
     };
   } catch (error) {
     // Never log message text or payloads — just the id and the failure.

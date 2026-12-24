@@ -320,7 +320,7 @@ describe('MeetingEngine', () => {
       ],
       policy: { maxRounds: 1, concurrencyLimit: 2, allSilentBehavior: 'continue' },
     });
-    chat.messages[0].content = 'Changed since';
+    chat.messages[0] = { id: 'earlier', role: 'user', content: 'Changed since', timestamp: 1 };
     stored = undefined;
     await new MeetingEngine().runToCompletion(id);
 

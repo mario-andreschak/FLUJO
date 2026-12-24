@@ -16,7 +16,7 @@ export type {
 } from '@/shared/types/execution/modelInput';
 import { NodeType, Flow } from '@/shared/types/flow/flow';
 import { NodeExecutionTrackerEntry } from '@/shared/types/flow/response';
-import { FlujoChatMessage, type McpAppModelContextMap } from '@/shared/types/chat';
+import { FlujoChatMessage, type McpAppModelContextMap, type OpenFlujoChatMessage } from '@/shared/types/chat';
 import { EmitFn, RecoveryLaneIdentity, RecoveryRecord, UsageTotals } from '@/shared/types/execution/events';
 import { EdgeCondition } from '@/utils/shared/edgeConditions';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
@@ -1134,6 +1134,8 @@ export interface SharedState extends DebuggerStateView {
     };
     // Messages are the immutable-under-compaction canonical source of truth.
     messages: FlujoChatMessage[];
+    /** The message being streamed right now. Never saved. */
+    openMessage?: OpenFlujoChatMessage;
     /** The person's latest "/compact"; honoured by the next model call (#1225). */
     compactionRequest?: ManualCompactionRequest;
     /** Folded history per node and view; what each request sends before its newest messages (#1877). */

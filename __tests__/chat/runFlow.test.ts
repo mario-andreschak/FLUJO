@@ -14,6 +14,7 @@
  * start->process->finish state machine, so there is no network/model call.
  */
 import type { FlowExecutionAuthority, SharedState, SubflowInvocation, SubflowNodeParams } from '@/backend/execution/flow/types';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 import { IMPLICIT_SUBFLOW_RETURN_ACTION } from '@/backend/execution/flow/types';
 import type { PersonaInstructionContext } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
@@ -60,6 +61,7 @@ function personaInstructionContext(
 // Records every state handed to persistConversationState, so we can assert that
 // an ephemeral run persists nothing while a conversation run does.
 const persistedStates: SharedState[] = [];
+const mockMessageFiles = new Map<string, FlujoChatMessage[]>();
 const boundaryTrace: string[] = [];
 const mockLoadItem = jest.fn(async (..._args: unknown[]) => (
   undefined as SharedState | undefined
@@ -109,10 +111,12 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
 // with `ephemeral: true`) rather than through a mock of it.
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: (...args: unknown[]) => mockLoadItem(...args),
-  withConversationSnapshot: async (id: string, consume: (state: SharedState | undefined, token: unknown) => Promise<unknown>) => jest.requireActual('@/backend/execution/flow/conversationLogReadAdmission').withConversationLogReadAdmission(100, async (token: unknown) => consume(await mockLoadItem(`conversations/${id}`, undefined), token)),
-  saveItem: jest.fn(async (_key: string, value: any) => {
+  withConversationSnapshot: async (id: string, consume: (state: SharedState | undefined) => Promise<unknown>) => jest.requireActual('@/backend/execution/flow/conversationLogReadAdmission').withConversationLogReadAdmission(100, async () => consume(await mockLoadItem(`conversations/${id}`, undefined))),
+  saveItem: jest.fn(async (key: string, value: any) => {
+    const saved = JSON.parse(JSON.stringify(value));
+    if (key.startsWith('conversation-messages/')) { mockMessageFiles.set(key, saved); return; }
     boundaryTrace.push('persist');
-    persistedStates.push(JSON.parse(JSON.stringify(value)));
+    persistedStates.push(jest.requireActual('../helpers/savedChat').chatInOnePiece(key, saved, mockMessageFiles));
   }),
   // issue #126: persist/load choke points now validate the conversation id.
   assertSafeCollectionId: (id: string) => {
@@ -247,7 +251,7 @@ describe('Conversation sequence safety before execution', () => {
       }
       // Retain the actual provider outcome independently of terminal logging.
       state.lastResponse = 'Actual dispatched answer';
-      state.messages[0].content = 'Actual dispatched answer';
+      state.messages[0] = { ...state.messages[0], content: 'Actual dispatched answer' };
       return { sharedState: state, action: 'FINAL_RESPONSE' };
     });
     const result = await runFlow({ flowId: FLOW_ID, conversationId: id, prompt: 'canonical input' });
@@ -403,7 +407,7 @@ describe('Conversation sequence safety before execution', () => {
   });
 
   it('refuses dispatch after publication pressure and preserves the canonical owner through cleanup', async () => {
-    const failure = new ConversationPublicationError('CONVERSATION_PUBLICATION_MEMORY', 'fixture pressure');
+    const failure = new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'fixture pressure');
     const physicalDispatch = jest.fn();
     (FlowExecutor.executeStep as jest.Mock).mockImplementationOnce(async (sharedState: SharedState, forward: (event: unknown) => void) => {
       sharedState.messages.push({ id: 'publication-owner', role: 'assistant', content: 'Keep the canonical owner', timestamp: 1 });
@@ -1656,7 +1660,7 @@ describe('Persona execution authority', () => {
       personaAttribution: { personaId: 'persona-1', activityId: 'activity-1' },
     } as SharedState;
     if (cache === 'hot') conversationStates.set(conversationId, state);
-    else mockLoadItem.mockResolvedValueOnce(state);
+    else mockLoadItem.mockResolvedValue(state);
     await expect(runFlow({ flowId: FLOW_ID, prompt: 'ordinary request', mode: 'conversation', conversationId }))
       .rejects.toThrow('Persona-owned and must be resumed through the Persona dispatcher');
     expect(persistedStates).toEqual([]);
