@@ -2,7 +2,9 @@
  * What the chat page and the server say to each other. The words, the numbers and what happens after a gap or a
  * restart are explained in docs/architecture/chat-page-state.md.
  */
+import type { HumanTaskView } from '@/utils/shared/humanStep';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
+import type { NormalizedChatError } from './execution/errors';
 import type { ExecutionEvent, RecoveryRecord } from './execution/events';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
@@ -295,10 +297,25 @@ export interface Matter {
   askedAt: number;
 }
 
+/** What a card reads from the `options` of a matter, by its kind. */
+export interface MatterOptions {
+  question: Array<{ prompt: string; options: string[]; multiple?: boolean; custom?: boolean }>;
+  /** `arguments`: JSON as the AI wrote it. */
+  approval: { tool: string; arguments?: string };
+  /** With `url` the app asks for something on that page instead of a form. */
+  form: { app?: string; url?: string };
+  task: HumanTaskView & { digest: string };
+  /** Work that stopped: an error, or a step of which nobody knows whether it happened. */
+  decision: { error?: NormalizedChatError; ai?: { id: string; name: string } } & Partial<MatterOptions['approval']>;
+}
+
 export interface MatterAnswer {
   action: string;
   answers?: string[][];
   content?: Record<string, unknown>;
+  /** Of a task: what the person typed or changed, and the digest of what they saw. */
+  value?: unknown;
+  digest?: string;
   reason?: string;
 }
 
@@ -310,6 +327,32 @@ export interface MattersAnswer {
 export interface AnsweredMatter extends ChangeAnswer {
   /** The answer that counts: the first one the server got. */
   answer: MatterAnswer;
+}
+
+/** A place in the talk where the words stand that somebody looked for. */
+export interface ChatHit {
+  messageId: string;
+  role: FlujoChatMessage['role'];
+  at: number;
+  /** A sentence around the words. */
+  text: string;
+}
+
+export interface ChatFindAnswer {
+  /** Newest first. Without words to look for: the messages of the person. */
+  hits: ChatHit[];
+  /** Below 1 while the server still reads older messages of this chat. */
+  indexed?: number;
+}
+
+/** What was changed for the answers from here on. */
+export interface SetupChange {
+  answerer?: { name: string };
+  folder?: { name: string } | null;
+  level?: ChatSetup['level'];
+  /** The names of the apps it has now. */
+  apps?: string[];
+  instructions?: true;
 }
 
 /** Messages that stand directly behind one another. */

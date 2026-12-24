@@ -254,6 +254,12 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       send(NEW_CHAT, chat, { ...message, when: 'now' });
       return chat;
     },
+    /** Makes a chat with a message that was written elsewhere. What stands in the box of the new chat stays there. */
+    startBeside(message: FirstMessage): string {
+      const chat = uuid();
+      send(chat, chat, { ...message, when: 'now' });
+      return chat;
+    },
     send(chatId: string, message: MessageToSend) {
       send(chatId, chatId, { ...message, setup: firstMessage(chatId)?.setup });
     },

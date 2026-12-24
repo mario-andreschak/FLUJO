@@ -83,8 +83,9 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         refused: 'chat.page.nameNotSaved',
       });
     },
-    async changeSetup(chatId: string, setup: ChatSetup) {
-      await changes.make({
+    /** Says whether the server took it. */
+    async changeSetup(chatId: string, setup: ChatSetup): Promise<boolean> {
+      const answer = await changes.make({
         chats: new Set([chatId]),
         content: content => content && { ...content, setup },
         lanes: [workLane(chatId)],
@@ -93,6 +94,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         id: chatId,
         refused: 'chat.page.setupNotSaved',
       });
+      return answer !== undefined;
     },
     async deleteChats(chatIds: readonly string[]) {
       const deletedAt = Date.now();
@@ -164,6 +166,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       });
     },
     async answerMatter(matterId: string, given: MatterAnswer) {
+      const matter = core.server.matters().get(matterId);
       const answered = await changes.make({
         chats: new Set(),
         hidesMatter: matter => matter.id === matterId,
@@ -174,7 +177,10 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         refused: 'chat.page.answerNotTaken',
       });
       if (answered && !isEqual(answered.answer, JSON.parse(JSON.stringify(given)))) {
-        core.setProblem('matter', matterId, { key: 'chat.page.answeredElsewhere' });
+        core.setProblem('matter', matterId, {
+          key: 'chat.page.answeredElsewhere',
+          chats: [matter?.chat, matter?.helper].filter(chat => chat !== undefined),
+        });
       }
     },
   };

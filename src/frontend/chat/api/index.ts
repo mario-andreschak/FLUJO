@@ -1,6 +1,7 @@
 'use client';
 
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
+import { createTalkApi, type TalkApi } from './talk';
 import type {
   AnsweredMatter,
   ChangeAnswer,
@@ -44,7 +45,9 @@ export interface ChatPageStreamHandlers {
   onLost(): void;
 }
 
-export interface ChatPageApi {
+export type * from './talk';
+
+export interface ChatPageApi extends TalkApi {
   list(query: ListPageQuery): Promise<ChatListAnswer>;
   helpers(chatId: string): Promise<ChatHelper[]>;
   openChat(chatId: string, query: Pick<MessagePageQuery, 'around' | 'limit'>): Promise<ChatSnapshot>;
@@ -108,14 +111,13 @@ async function answerOf<Value>(response: Response): Promise<Value> {
 }
 
 export function createChatPageApi(): ChatPageApi {
-  const ask = async <Value>(path: string, method = 'GET', body?: unknown): Promise<Value> => answerOf<Value>(
+  const ask = async <Value>(
+    path: string, method = 'GET', body?: unknown, headers: HeadersInit = { 'Content-Type': 'application/json' },
+  ): Promise<Value> => answerOf<Value>(
     await fetch(withWorkspaceUrl(path), {
       method,
       cache: 'no-store',
-      ...(body === undefined ? {} : {
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      }),
+      ...(body === undefined ? {} : { headers, body: JSON.stringify(body) }),
     }),
   );
   const chats = '/v1/chat/conversations';
@@ -123,6 +125,7 @@ export function createChatPageApi(): ChatPageApi {
   const message = (chatId: string, clientId: string) => `${chat(chatId)}/messages/${encodeURIComponent(clientId)}`;
 
   return {
+    ...createTalkApi(ask, chat),
     list: query => ask(withQuery(`${chats}/list`, query)),
     helpers: async chatId => (await ask<{ children: ChatHelper[] }>(`${chat(chatId)}/helpers`)).children,
     openChat: (chatId, query) => ask(withQuery(`${chat(chatId)}/open`, query)),

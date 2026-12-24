@@ -15,6 +15,8 @@ import { findMessage } from './messagePages';
 export interface ChatProblem {
   key: string;
   detail?: string;
+  /** Where it is said when the thing it is about is gone. */
+  chats?: readonly string[];
 }
 
 /** A message of this person that does not stand in the pages yet. */

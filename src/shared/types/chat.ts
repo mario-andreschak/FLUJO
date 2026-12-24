@@ -301,6 +301,9 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
     round: number;
   };
 
+  /** A line of the talk that says what the person changed in the setup of the chat. Never sent to a model. */
+  setupChange?: import('./chatPage').SetupChange;
+
   /** Token usage for the call/run that produced this message; may cover multiple model requests. */
   usage?: {
     promptTokens: number;

@@ -12,11 +12,13 @@ import { createLanes } from './lanes';
 import { createChatList } from './list';
 import { createMatters } from './matters';
 import { createSending } from './sending';
+import { createTalkActions } from './talkActions';
 import type { ProblemAbout, ReadingPlace } from './state';
 
 export * from './state';
 export type { DraftChange, DraftFileChange } from './drafts';
 export type { FirstMessage, MessageToSend } from './sending';
+export type { NewWords } from './talkActions';
 
 /** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
 const DEVICE_ANSWERS_WITHIN_MS = 1_000;
@@ -70,6 +72,7 @@ export function createChatStore(
   const drafts = createDrafts({ core, device, asking });
   const sending = createSending({ api, asking, core, changes, lanes, device, drafts, chats });
   const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts, sending });
+  const talk = createTalkActions({ api, core, changes, chats, drafts, sending, actions });
 
   const openedCopy = () => {
     const chatId = core.openedChat();
@@ -202,6 +205,23 @@ export function createChatStore(
     restoreChats: actions.restoreChats,
     stopChat: actions.stopChat,
     answerMatter: actions.answerMatter,
+
+    leaveOut: talk.leaveOut,
+    findInChat: api.findInChat,
+    firstToTakeOut: talk.firstToTakeOut,
+    previewGoBack: api.previewGoBack,
+    goBack: talk.goBack,
+    undoGoBack: talk.undoGoBack,
+    branchChat: talk.branchChat,
+    sendInBranch: talk.sendInBranch,
+    answerers: api.answerers,
+    askAnotherAi: api.askAnotherAi,
+    secondOpinions: api.secondOpinions,
+    stopSecondOpinion: api.stopSecondOpinion,
+    workflows: api.workflows,
+    actOnWorkflow: api.actOnWorkflow,
+    teams: api.teams,
+    actOnTeam: api.actOnTeam,
 
     startChat: sending.start,
     send: sending.send,
