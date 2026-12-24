@@ -53,10 +53,11 @@ export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; 
 
   const pickerItems = useMemo(() => discovery.servers.map((server) => {
     const selected = selectedApps.includes(server.name);
+    const shownName = server.config?.shownName || server.name;
     return {
       key: server.name,
-      label: server.name,
-      searchText: `${server.name} ${server.apps.map((app) => app.name).join(' ')}`,
+      label: shownName,
+      searchText: `${shownName} ${server.name} ${server.apps.map((app) => app.name).join(' ')}`,
       selected,
       disabled: Boolean(server.error),
       onSelect: () => setSelectedApps((current) => (
@@ -65,7 +66,7 @@ export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; 
       content: (
         <Card variant="outlined" sx={{ height: '100%', borderColor: selected ? 'primary.main' : 'divider' }}>
           <CardContent>
-            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{server.name}</Typography>
+            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{shownName}</Typography>
             <Typography variant="body2" color="text.secondary">
               {server.error ?? (server.apps.length > 0
                 ? t('roles.apps.available', { count: server.apps.length })
@@ -137,7 +138,11 @@ export default function RoleEditor({ mode, roleId }: { mode: 'create' | 'edit'; 
             <Typography variant="subtitle1" component="h2">{t('roles.suggestedApps')}</Typography>
             <Typography variant="body2" color="text.secondary">{t('roles.appsHelper')}</Typography>
             <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap",  my: 1.5 }}>
-              {selectedApps.map((app) => <Chip key={app} label={app} onDelete={() => { setSelectedApps((current) => current.filter((name) => name !== app)); setDirty(true); }} />)}
+              {selectedApps.map((app) => <Chip
+                key={app}
+                label={discovery.servers.find(server => server.name === app)?.config?.shownName || app}
+                onDelete={() => { setSelectedApps((current) => current.filter((name) => name !== app)); setDirty(true); }}
+              />)}
             </Stack>
             <Button variant="outlined" startIcon={<AppsRounded />} onClick={() => setPickerOpen(true)}>
               {t('roles.chooseApps')}

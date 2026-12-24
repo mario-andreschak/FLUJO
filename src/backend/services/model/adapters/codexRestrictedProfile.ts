@@ -9,6 +9,7 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 import { readCodexAuthForTransfer } from './codexAuth';
 import { admitCodexDirectory, writeCodexRuntimeFile } from './codexRuntimeFiles';
 import { readStableFile } from '@/utils/readStableFile';
+import { canonicalRealpath } from '@/utils/realpath';
 
 /** Evidence supplied by the trusted integration after exercising this exact binary. */
 export interface RestrictedCodexProfile {
@@ -34,7 +35,7 @@ export const RESTRICTED_CODEX_CONFIG = Object.freeze({
   history: Object.freeze({ persistence: 'none' }),
   // The pinned 0.153.3 CLI advertises request_user_input unless this nested
   // tool setting is disabled, even with default_mode_request_user_input=false.
-  tools: Object.freeze({ view_image: false,
+  tools: Object.freeze({
     experimental_request_user_input: Object.freeze({ enabled: false }) }),
   features: Object.freeze({
     shell_tool: false,
@@ -58,7 +59,6 @@ export const RESTRICTED_CODEX_CONFIG = Object.freeze({
     goals: false,
     in_app_browser: false,
     sleep_tool: false,
-    // CLI 0.153.3 still advertises view_image with only tools.view_image=false.
     view_image: false,
     auth_elicitation: false,
     tool_call_mcp_elicitation: false,
@@ -154,7 +154,7 @@ function fileIdentity(stat: Stats): string {
 
 async function executableIdentity(requestedPath: string) {
   const requested = await fs.lstat(requestedPath);
-  const executable = await fs.realpath(requestedPath);
+  const executable = await canonicalRealpath(requestedPath);
   const resolved = await fs.lstat(executable);
   if ((!requested.isFile() && !requested.isSymbolicLink())
     || !resolved.isFile() || resolved.isSymbolicLink()) {
@@ -227,6 +227,11 @@ export interface RestrictedCodexRuntimeEnvironment {
   cleanup: () => Promise<void>;
 }
 
+/** Codex splits an override's key at every dot, so a path may only stand in its value. */
+export function neutralProjectOverrides(workingDirectory: string): string[] {
+  return ['project_root_markers=[]', `projects={${JSON.stringify(workingDirectory)}={trust_level="untrusted"}}`];
+}
+
 /** A fresh subscription-authenticated home for one invocation; never resume another run. */
 export async function prepareRestrictedCodexRuntimeEnvironment(
   profile?: RestrictedCodexProfile,
@@ -269,9 +274,8 @@ export async function prepareRestrictedCodexRuntimeEnvironment(
       Object.assign(env, { HOMEDRIVE: root.replace(/[\\/]$/, ''), HOMEPATH: home.slice(root.length - 1) });
     }
     // A neutral cwd nested beneath a repository must not acquire its project
-    // MCPs, skills, rules or hooks. Raw TOML keeps path keys intact in the SDK.
-    const configOverrides = ['project_root_markers=[]',
-      `projects.${JSON.stringify(workingDirectory)}.trust_level="untrusted"`];
+    // MCPs, skills, rules or hooks.
+    const configOverrides = neutralProjectOverrides(workingDirectory);
     return { home, workingDirectory, env, configOverrides, modelCatalogPath, cleanup };
   } catch (error) {
     await cleanup();

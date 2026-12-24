@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { classifyFailure, classifyJob, describeFailure, readAttemptFailure, sameFailure } from './release-failure.mjs';
+import { classifyFailure, classifyJob, describeFailure, readAttemptFailure, rerunCanHelp, sameFailure } from './release-failure.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
 
@@ -20,6 +20,17 @@ test('a failure is only a missing machine when that is what every failed job say
   assert.equal(classifyFailure([lacked]).noMachine, true);
   assert.equal(classifyFailure([lacked, lost]).noMachine, false, 'a machine that went away had started the job');
   assert.equal(classifyFailure([]).noMachine, false);
+});
+
+test('a rerun can help only when every failed job met a passing glitch or never started', () => {
+  const lost = classifyJob({ name: 'build', notes: ['The runner has received a shutdown signal.'] });
+  const waited = classifyJob({ name: 'mac', notes: ['No hosted runner was available for this job'], unread: 'it never started, so it has none', started: false });
+  const unread = classifyJob({ name: 'lint', unread: 'HTTP 404' });
+  const red = classifyJob({ name: 'test', log: 'not ok 630 - a test' });
+  assert.equal(rerunCanHelp(classifyFailure([lost, waited])), true);
+  assert.equal(rerunCanHelp(classifyFailure([waited])), true, 'no FLUJO code ran in it');
+  for (const jobs of [[red], [lost, red], [waited, red], [unread], []]) assert.equal(rerunCanHelp(classifyFailure(jobs)), false);
+  assert.equal(rerunCanHelp(undefined), false);
 });
 
 test('an image upload the registry lost is a passing glitch; an upload it refuses is not', () => {
@@ -176,7 +187,7 @@ test('only an attempt whose failed jobs are all glitches is a glitch, and none f
   assert.equal(classifyFailure([glitch]).glitch, true);
   assert.equal(classifyFailure([glitch, real]).glitch, false);
   assert.equal(classifyFailure([]).glitch, false);
-  assert.match(describeFailure([glitch, real]), /^a \(passing glitch: ETIMEDOUT\); b › Run: AssertionError: expected 1 to equal 2$/);
+  assert.match(describeFailure([glitch, real]), /^b › Run: AssertionError: expected 1 to equal 2; a \(passing glitch: ETIMEDOUT\)$/);
 });
 
 test('the same jobs failing in the same steps is the same failure (#1823)', () => {
@@ -216,6 +227,33 @@ test('a job that never started for a reason nobody knows is undecided, never cal
   const failure = await readAttemptFailure({ run, repository: REPOSITORY, runId: 5, attempt: 1, wait: async () => {} });
   assert.deepEqual([failure.glitch, failure.undecided], [false, true]);
   assert.match(failure.summary, /it never started, so it has none\): No hosted runner was available for this job/);
+});
+
+test('a failed run without any failed job is undecided: nobody knows yet that it failed for a real reason', async () => {
+  const run = () => JSON.stringify({ jobs: [] });
+  const failure = await readAttemptFailure({ run, repository: REPOSITORY, runId: 5, attempt: 1, wait: async () => {} });
+  assert.deepEqual([failure.glitch, failure.undecided, failure.summary], [false, true, 'no failed job was found']);
+});
+
+test('a failed browser journey names the steps that failed, not the last one that passed', () => {
+  const failure = classifyFailure([classifyJob({ name: 'First-use journey', step: 'Run every feature map step file on the same build', log: [
+    '✗ fleet/see-the-empty-start (12.1s): no element with the text "Connect a machine"', '✓ chat/open (2s)', '✗ fleet/make-an-invite (12.4s): no button "Invite"',
+    '✓ connected-apps/check-a-signed-bundle (5.3s)', 'Some feature map step files failed: 15 of 17 passed.', '##[error]Process completed with exit code 1.'].join('\n') })]);
+  assert.equal(failure.glitch, false);
+  assert.equal(failure.summary, 'First-use journey › Run every feature map step file on the same build: '
+    + '✗ fleet/see-the-empty-start (12.1s): no element with the text "Connect a machine" | ✗ fleet/make-an-invite (12.4s): no button "Invite"');
+});
+
+test('a summary of many long failures still fits into a GitHub issue twice, says how many it left out, and drops passing trouble first', () => {
+  const lost = classifyJob({ name: 'lost', notes: ['The runner has received a shutdown signal.'] });
+  const red = Array.from({ length: 40 }, (_, index) => classifyJob({ name: `job ${index}`, step: 'Run tests', log: Array.from({ length: 6 }, (_, line) => `not ok ${line} - ${'x'.repeat(600)}`).join('\n') }));
+  const { summary } = classifyFailure([lost, ...red]);
+  assert.ok(summary.length * 2 < 65_536 - 10_000, `${summary.length} characters`);
+  const named = red.filter(({ name }) => summary.includes(`${name} ›`)).length;
+  assert.ok(named > 1);
+  assert.ok(summary.endsWith(`; and ${41 - named} more failed jobs, which the run itself shows`), summary.slice(-80));
+  assert.doesNotMatch(summary, /lost/);
+  assert.match(describeFailure([lost, red[0]]), /^job 0 › .*; lost \(passing glitch/);
 });
 
 test('a log with colour codes is read although gh refuses to print one, and a coloured test failure is still real', async () => {

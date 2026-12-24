@@ -8,6 +8,7 @@ const mockReplace = jest.fn();
 const mockPush = jest.fn();
 const mockLoadFlows = jest.fn();
 const mockCreateNewFlow = jest.fn();
+const mockRequestNavigation = jest.fn();
 const mockNavigateWorkspaceRoute = jest.fn(
   (router: { push: (url: string) => void }, target: string) => router.push(target),
 );
@@ -41,8 +42,11 @@ jest.mock('@/frontend/components/Flow/FlowManager/FlowBuilder', () => {
     __esModule: true,
     default: React.forwardRef(function MockFlowBuilder(
       props: { initialFlow?: { name?: string }; initialAuthoringMode?: string },
-      _ref: React.ForwardedRef<unknown>,
+      ref: React.ForwardedRef<unknown>,
     ) {
+      React.useImperativeHandle(ref, () => ({
+        requestNavigation: (navigate: () => void) => mockRequestNavigation(navigate),
+      }));
       return (
         <div data-testid="flow-builder" data-authoring-mode={props.initialAuthoringMode}>
           {props.initialFlow?.name}
@@ -141,6 +145,7 @@ describe('easy agent creation deep link', () => {
     mockReplace.mockReset();
     mockPush.mockReset();
     mockNavigateWorkspaceRoute.mockClear();
+    mockRequestNavigation.mockReset().mockImplementation((navigate: () => void) => navigate());
     mockLoadFlows.mockReset().mockResolvedValue([]);
     mockCreateNewFlow.mockReset().mockReturnValue({
       id: 'draft-assistant',
@@ -288,6 +293,23 @@ describe('easy agent creation deep link', () => {
     expect(mockPush).not.toHaveBeenCalled();
     expect(window.location.search).toContain('returnTo=');
     fireEvent.click(screen.getByRole('button', { name: 'Back to Persona Setup' }));
+    expect(mockPush).toHaveBeenCalledWith(returnTo);
+  });
+
+  it('asks the editor about unsaved work before going back to a Persona setup', async () => {
+    const returnTo = '/personas/ada?area=setup';
+    window.history.replaceState({}, '', `/flows?flow=saved-flow&mode=edit&returnTo=${encodeURIComponent(returnTo)}`);
+    mockLoadFlows.mockResolvedValue([{ id: 'saved-flow', name: 'Ada Core', nodes: [], edges: [] }]);
+    let leave = () => {};
+    mockRequestNavigation.mockImplementation((navigate: () => void) => { leave = navigate; });
+    render(<FlowsPage />);
+    await screen.findByTestId('flow-builder');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Persona Setup' }));
+
+    expect(mockRequestNavigation).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
+    leave();
     expect(mockPush).toHaveBeenCalledWith(returnTo);
   });
 });

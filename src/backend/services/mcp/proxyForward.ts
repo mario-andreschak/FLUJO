@@ -128,9 +128,9 @@ export async function proxyCallTool(
     options?.signal,
     // The proxy cannot infer whether an inbound tools/call came from the outer
     // host's model or its MCP App iframe. That host has already authorized the
-    // call, so forward through FLUJO's neutral host path without filtering it a
-    // second time as a model invocation.
-    'host',
+    // call, so its tool visibility is not checked a second time, and this
+    // machine's stored variables are never filled in.
+    'relay',
   );
   if (result.success) {
     return result.data as CallToolResult;
@@ -294,7 +294,7 @@ export async function proxyReadResource(serverName: string, uri: string): Promis
   if (!connect.success) {
     throw new Error(`Failed to connect to MCP server '${serverName}': ${connect.error}`);
   }
-  const result = await mcpService.readResource(serverName, uri);
+  const result = await mcpService.readResource(serverName, uri, 'relay');
   if (!result.success || !result.data) {
     // Use InvalidParams (-32602) rather than InternalError (-32603) for missing/invalid
     // resource URIs — this gives clients a recoverable, params-level signal.

@@ -573,6 +573,14 @@ export function assertReleaseVerificationGates(workflows) {
 }
 
 const PACKAGED_ACCEPTANCE = 'node scripts/packaged-acceptance.mjs ';
+/**
+ * What each shipped form is upgraded from. The installer and a release tag are checked after npm got the release, so there
+ * `npm:latest` would upgrade the release to itself. On main the newest release is older code, whatever its number says.
+ */
+const FROM_OLDER_RELEASE = '--from npm:previous';
+const FROM_RELEASED_CODE = "--from npm:${{ startsWith(github.ref, 'refs/tags/v') && 'previous' || 'latest' }}";
+/** The image release upgrades from this before it pushes, so there it is the release before. On a tag it is already the release under test. */
+const FROM_PUBLISHED_IMAGE = '--from image:ghcr.io/mario-andreschak/flujo:latest';
 const OPERATOR_RUNBOOK = 'node scripts/operator-runbook.mjs ';
 export const PACKAGED_ACCEPTANCE_TESTS = 'node --test scripts/packaged-acceptance.test.mjs scripts/packaged-acceptance/low-disk.test.mjs scripts/packaged-acceptance/stand-ins.test.mjs scripts/operator-runbook.test.mjs';
 const uploads = step => step.uses?.startsWith('actions/upload-artifact@');
@@ -608,21 +616,21 @@ export function assertPackagedAcceptance(workflows, { mainIntegration = false } 
   const unpacksBuild = step => step.uses?.startsWith('actions/download-artifact@') && step.with?.name === PRODUCTION_BUILD_ARTIFACT;
   const keptAlways = step => uploads(step) && step.if === 'always()';
   const forms = [
-    ['publish-npm.yml', 'prepare', '--form npm --tarballs ', step => step.run === 'node scripts/npm-release.mjs prepare', uploads],
-    ['publish-image.yml', 'candidate', '--form docker ', step => step.id === 'smoke', step => step.run === 'node scripts/image-release.mjs candidate'],
-    ['installer.yml', 'installer-acceptance', '--form npm --app-root ', step => step.run?.startsWith('./scripts/verify-windows-install.ps1'), uploads],
+    ['publish-npm.yml', 'prepare', '--form npm --tarballs ', FROM_OLDER_RELEASE, step => step.run === 'node scripts/npm-release.mjs prepare', uploads],
+    ['publish-image.yml', 'candidate', '--form docker ', FROM_PUBLISHED_IMAGE, step => step.id === 'smoke', step => step.run === 'node scripts/image-release.mjs candidate'],
+    ['installer.yml', 'installer-acceptance', '--form npm --app-root ', FROM_OLDER_RELEASE, step => step.run?.startsWith('./scripts/verify-windows-install.ps1'), uploads],
     ...(mainIntegration ? [] : [
-      ['verify.yml', 'npm-package-acceptance', '--form npm --pack ', unpacksBuild, keptAlways],
-      ['verify.yml', 'installed-windows-acceptance', '--form npm --app-root ', step => step.run?.startsWith('./scripts/verify-windows-install.ps1'), step => uploads(step) && step.if === 'always()'],
-      ['verify.yml', 'image-acceptance', '--form docker ', step => step.uses?.startsWith('docker/build-push-action@') && step.with?.load === true && step.with?.push === false,
+      ['verify.yml', 'npm-package-acceptance', '--form npm --pack ', FROM_RELEASED_CODE, unpacksBuild, keptAlways],
+      ['verify.yml', 'installed-windows-acceptance', '--form npm --app-root ', FROM_RELEASED_CODE, step => step.run?.startsWith('./scripts/verify-windows-install.ps1'), step => uploads(step) && step.if === 'always()'],
+      ['verify.yml', 'image-acceptance', '--form docker ', FROM_PUBLISHED_IMAGE, step => step.uses?.startsWith('docker/build-push-action@') && step.with?.load === true && step.with?.push === false,
         step => uploads(step) && step.if === 'always()'],
     ]),
   ];
-  for (const [file, id, form, isBefore, isAfter] of forms) {
+  for (const [file, id, form, from, isBefore, isAfter] of forms) {
     const index = assertOrderedCommand(workflows, file, id, PACKAGED_ACCEPTANCE, form, isBefore, isAfter,
       `${file}/${id} must run the backup, restart, upgrade, disk-full, schedule and restore checks on its shipped form after it is built and before it is kept or published.`);
-    if (!/ --from (?:npm|image):\S+/.test(workflows[file].jobs[id].steps[index].run)) {
-      throw new Error(`${file}/${id} must check its shipped form as an upgrade from the latest published release (--from).`);
+    if (!workflows[file].jobs[id].steps[index].run.includes(` ${from}`)) {
+      throw new Error(`${file}/${id} must check its shipped form as an upgrade from a published release (docs/corrections/a-release-is-never-upgraded-to-itself.md): give it "${from}".`);
     }
   }
   const installer = workflows['verify.yml']?.jobs?.['installed-windows-acceptance']?.steps ?? [];
@@ -876,6 +884,9 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
   for (const id of ['production-build', 'release-safety']) {
     if (JSON.stringify(workflow.jobs[id].strategy?.matrix?.os) !== JSON.stringify(mainIntegration && id === 'production-build' ? ['ubuntu-latest'] : ['ubuntu-latest', 'windows-latest'])) {
       throw new Error(`${id} has an unexpected platform matrix.`);
+    }
+    if (workflow.jobs[id].strategy['fail-fast'] !== false) {
+      throw new Error(`${id} must run each system to its end (fail-fast: false): otherwise one failure cancels the other system and hides what is wrong there.`);
     }
   }
   const names = [...REQUIRED_JOB_IDS, 'verification'].flatMap((id) => {

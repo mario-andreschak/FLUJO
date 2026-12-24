@@ -98,6 +98,7 @@ interface InspectorPanelProps {
   onConnectMcpServer?: (processNodeId: string, serverName: string) => void | Promise<void>;
   onRemoveMcpServer?: (processNodeId: string, mcpNodeId: string) => void;
   loadMcpServers?: () => Promise<InspectorMcpServerOption[]>;
+  shownServerNames?: ReadonlyMap<string, string>;
   onSelectMcpNodeServer?: (node: FlowNode, serverName: string) => void | Promise<void>;
   currentFlowId?: string;
   availableAgents?: Flow[];
@@ -151,6 +152,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onConnectMcpServer,
   onRemoveMcpServer,
   loadMcpServers,
+  shownServerNames,
   onSelectMcpNodeServer,
   currentFlowId,
   availableAgents = [],
@@ -196,7 +198,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       && !!loadMcpServers
       && !!onSelectMcpNodeServer;
     if (typeof properties.boundServer === 'string' && properties.boundServer && !serverHasInlinePicker) {
-      entries.push({ label: beginnerMode ? t('flows.inspector.summary.app') : t('flows.inspector.summary.server'), value: properties.boundServer });
+      entries.push({ label: beginnerMode ? t('flows.inspector.summary.app') : t('flows.inspector.summary.server'), value: shownServerNames?.get(properties.boundServer) ?? properties.boundServer });
     }
     // The subflow target is deliberately NOT listed here: it is rendered as a
     // clickable pill at the top of the node tab (where the node id used to be)
@@ -205,7 +207,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       entries.push({ label: beginnerMode ? t('flows.inspector.summary.notification') : t('flows.inspector.summary.signal'), value: properties.signalName });
     }
     return entries;
-  }, [selectedNode, beginnerMode, t, loadMcpServers, onSelectMcpNodeServer]);
+  }, [selectedNode, beginnerMode, t, loadMcpServers, onSelectMcpNodeServer, shownServerNames]);
 
   // Subflow nodes get their target flow shown as a pill in the node header. The
   // stored value is a flow id, so resolve it to the flow name when we know it
@@ -471,7 +473,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   processNodeId={selectedNode.id}
                   connections={typeof selectedNode.data.properties?.boundServer === 'string'
                     && selectedNode.data.properties.boundServer
-                    ? [{ nodeId: selectedNode.id, serverName: selectedNode.data.properties.boundServer }]
+                    ? [{
+                      nodeId: selectedNode.id,
+                      serverName: selectedNode.data.properties.boundServer,
+                      shownName: shownServerNames?.get(selectedNode.data.properties.boundServer),
+                    }]
                     : []}
                   heading={t('flows.inspector.summary.server')}
                   actionLabel={t('flows.inspector.chooseMcpServer')}
