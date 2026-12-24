@@ -1,0 +1,17 @@
+import { flowService } from '@/backend/services/flow';
+import { mcpService } from '@/backend/services/mcp';
+import { isPersonaControlledPlannedExecution, type PlannedExecution } from '@/shared/types/plannedExecution';
+
+export type MissingTarget = 'agent' | 'app';
+
+/** Which automations name an agent or an app that is no longer here. */
+export async function missingTargets(executions: readonly PlannedExecution[]): Promise<Map<string, MissingTarget>> {
+  const [flows, configs] = await Promise.all([flowService.loadFlows(), mcpService.loadServerConfigs()]);
+  const missing = new Map<string, MissingTarget>();
+  for (const { id, flowId, trigger, ...execution } of executions) {
+    if (!isPersonaControlledPlannedExecution(execution) && !flows.some((flow) => flow.id === flowId)) missing.set(id, 'agent');
+    else if ((trigger.type === 'mcp-poll' || trigger.type === 'mcp-event') && Array.isArray(configs)
+      && !configs.some((config) => config.name === trigger.serverName)) missing.set(id, 'app');
+  }
+  return missing;
+}

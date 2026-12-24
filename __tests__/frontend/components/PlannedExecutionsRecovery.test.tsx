@@ -140,7 +140,7 @@ describe.each(['en', 'es'] as const)('schedule recovery in %s', (locale) => {
     // A click anywhere else keeps the offer.
     fireEvent.click(document.body);
     mockList.mockResolvedValue(saved);
-    fireEvent.click(screen.getByRole('button', { name: t('trash.undo') }));
+    fireEvent.click(screen.getByRole('button', { name: t('ui.undo') }));
     await waitFor(() => expect(mockRestore).toHaveBeenCalledWith('undo-1'));
     expect(await screen.findByRole('article')).toHaveTextContent('Morning report');
   });

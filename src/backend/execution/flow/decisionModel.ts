@@ -24,6 +24,7 @@ import {
 } from '@/utils/shared/modelDecision';
 import { MAX_DECISION_LOG } from '@/utils/shared/decisionRules';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { workStartedAt } from './conversationStateRegistry';
 import { ModelHandler } from './handlers/ModelHandler';
 import type { SharedState, StaticEntry } from './types';
 
@@ -150,7 +151,9 @@ export async function runModelDecision(
   let failure: ModelDecisionFailure | null = null;
   let reason = '';
   try {
-    const admission = await admitCatalogModel(entry.boundModel);
+    const admission = await admitCatalogModel(entry.boundModel, {
+      startedAt: workStartedAt(sharedState), allowedModels: sharedState.allowedModels,
+    });
     const outside = modelsOutsideBoundary(admission.model, sharedState.allowedModels);
     if (outside.length > 0) {
       const message = `This flow may not use model "${outside.join('", "')}". Only the models on its allowed list can be used.`;

@@ -1,3 +1,4 @@
+import { readDeletedHeader } from '@/shared/types/trash';
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
 let privateFixture: Awaited<ReturnType<typeof installPrivateProfileFixture>>;
 afterEach(async () => { await privateFixture?.restore(); });
@@ -22,8 +23,10 @@ import type { Model } from '@/shared/types/model';
 
 // In-memory storage so the backend service never touches disk.
 const store: Record<string, unknown> = {};
+const collections = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
   ...jest.requireActual('@/utils/storage/backend'),
+  ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => collections),
   saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
 }));
@@ -42,6 +45,9 @@ jest.mock('@/backend/services/model/encryption', () => ({
 const mockAdoptFirstModel = jest.fn(async (_model: unknown) => true);
 jest.mock('@/backend/services/flow/defaultAgent', () => ({
   adoptFirstModelForDefaultAgent: (model: unknown) => mockAdoptFirstModel(model),
+}));
+jest.mock('@/backend/services/flow', () => ({
+  flowService: { loadFlows: async () => [] },
 }));
 
 const mockTestModelConnection = jest.fn(async (_params: unknown) => ({ ok: true }));
@@ -270,6 +276,7 @@ describe('Model REST API', () => {
 
     const del = await deleteModel(req(), ctx('m1'));
     expect(del.status).toBe(204);
+    expect(readDeletedHeader(del.headers)).toMatchObject({ trashId: expect.any(String), needsReplacement: 0 });
 
     const afterList = await listModels();
     await expect(afterList.json()).resolves.toEqual([]);
