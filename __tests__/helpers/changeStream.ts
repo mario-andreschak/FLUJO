@@ -1,5 +1,7 @@
 import { CHANGE_TOPICS, type ChangeHello, type ChangeTopic } from '@/shared/types/changes';
 
+const PING_EVERY_MS = 15_000;
+
 /** The window's side of `GET /api/changes` in a test: every connection it opened, and FLUJO's words on it. */
 export class ChangeStream extends EventTarget {
   static opened: ChangeStream[] = [];
@@ -21,7 +23,7 @@ export class ChangeStream extends EventTarget {
 
   hello(sameFor: Partial<Record<ChangeTopic, number>> = {}): void {
     const word: ChangeHello = {
-      pingEvery: 15_000,
+      pingEvery: PING_EVERY_MS,
       sameFor: { ...Object.fromEntries(CHANGE_TOPICS.map((topic) => [topic, Infinity])) as Record<ChangeTopic, number>, ...sameFor },
     };
     this.dispatchEvent(new MessageEvent('hello', { data: JSON.stringify(word, (_key, value) => value === Infinity ? Number.MAX_SAFE_INTEGER : value) }));
@@ -43,5 +45,12 @@ export function installChangeStream() {
   return {
     open,
     changed(...topics: ChangeTopic[]) { for (const stream of open()) stream.changed(...topics); },
+    /** Lets time pass in which FLUJO only sends its signs of life. */
+    async quiet(ms: number, passTime: (ms: number) => Promise<unknown>) {
+      for (let passed = 0; passed < ms; passed += PING_EVERY_MS) {
+        for (const stream of open()) stream.ping();
+        await passTime(PING_EVERY_MS);
+      }
+    },
   };
 }

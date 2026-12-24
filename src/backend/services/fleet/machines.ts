@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import {
   buildFleetInviteLink, FLEET_MACHINE_STORAGES, FLEET_PROVIDERS, fleetActionLimitMs, type FleetCopyRequest, type FleetCopyResultItem,
   type FleetCostHint,
@@ -131,8 +132,14 @@ function prune(creations: CreationRecord[]): CreationRecord[] {
   return creations.filter((record) => record.state === 'running' || record.state === 'cleaning-up' || keep.has(record));
 }
 
+async function changeJournal<R>(change: (file: JournalFile) => { value: JournalFile; result: R }): Promise<R> {
+  const result = await updateFleetFile(JOURNAL, checkJournal, emptyJournal, change);
+  tellChangeEverywhere('fleet');
+  return result;
+}
+
 async function changeCreation(creationId: string, change: (record: CreationRecord) => CreationRecord): Promise<CreationRecord> {
-  return updateFleetFile(JOURNAL, checkJournal, emptyJournal, (file) => {
+  return changeJournal((file) => {
     const current = file.creations.find((record) => record.creationId === creationId);
     if (!current) throw FleetError.of('INTERNAL', 'The record of this machine being made is gone.');
     const next = { ...change(current), updatedAt: new Date().toISOString() };
@@ -141,7 +148,7 @@ async function changeCreation(creationId: string, change: (record: CreationRecor
 }
 
 async function changeManaged(machineId: string, change: (record: ManagedRecord | undefined) => ManagedRecord | undefined): Promise<void> {
-  await updateFleetFile(JOURNAL, checkJournal, emptyJournal, (file) => {
+  await changeJournal((file) => {
     const current = file.machines.find((record) => record.machineId === machineId);
     const next = change(current);
     if (next === current) return { value: file, result: undefined };
@@ -621,7 +628,7 @@ export async function createCloudMachine(request: FleetCreateMachineRequest): Pr
     startedAt: now.toISOString(),
     updatedAt: now.toISOString(),
   };
-  await updateFleetFile(JOURNAL, checkJournal, emptyJournal, (file) => ({ value: { ...file, creations: prune([...file.creations, record]) }, result: undefined }));
+  await changeJournal((file) => ({ value: { ...file, creations: prune([...file.creations, record]) }, result: undefined }));
   stepEvent(record, 'prepare', `Getting ready to make "${record.name}" on ${PROVIDER_NAMES[record.provider]}.`);
   startRun(record.creationId, record.accountId);
   return { creationId: record.creationId };
@@ -648,7 +655,7 @@ export async function listCreations(): Promise<FleetMachineCreationView[]> {
  * provider is still being tried again keeps being tried, out of sight. A creation that is already gone counts as removed.
  */
 export async function dismissCreation(creationId: string): Promise<void> {
-  await updateFleetFile(JOURNAL, checkJournal, emptyJournal, (file) => {
+  await changeJournal((file) => {
     const current = file.creations.find((record) => record.creationId === creationId);
     if (!current || current.dismissedAt) return { value: file, result: undefined };
     if (current.state === 'running') {

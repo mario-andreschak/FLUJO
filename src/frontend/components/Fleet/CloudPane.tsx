@@ -42,7 +42,6 @@ export interface CloudPaneProps {
 }
 
 /** How often the page asks how far a creation got, so progress shows even when the live stream is down. */
-const PROGRESS_POLL_MS = 4_000;
 
 /** Where a RunPod machine keeps its data: on its own disk only with a GPU, else (or when chosen) on a network volume. */
 export function runpodStorage(size: FleetMachineSize | null, chosen: FleetMachineStorage | null): FleetMachineStorage {
@@ -121,10 +120,7 @@ export default function CloudPane({ accounts, actions, subscribe, onAccountsChan
   const [problem, setProblem] = useState<FleetProblem | null>(null);
   const [storage, setStorage] = useState<FleetMachineStorage | null>(null);
   const creationId = creation?.creationId ?? null;
-  const machines = useMachinesInfo(true, (info) => {
-    const latest = applyCreationView(progress, creationId ? info?.creations.find((entry) => entry.creationId === creationId) : undefined);
-    return creationId && !latest.done && !latest.failed ? PROGRESS_POLL_MS : null;
-  });
+  const machines = useMachinesInfo();
   const local = useLocalItems(copyOpen);
   const providerNameId = useId();
 
