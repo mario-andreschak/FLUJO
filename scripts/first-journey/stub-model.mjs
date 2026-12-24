@@ -53,7 +53,7 @@ function standInMessage(body, { toolRounds = 0 }) {
   const asked = messages.findLastIndex((message) => message.role === 'user');
   const rounds = messages.slice(asked + 1).filter((message) => message.role === 'tool').length;
   if (rounds < toolRounds) {
-    const { tool_calls } = planCompletion({ ...body, messages: messages.slice(0, asked + 1) }, { preferredTools: (body.tools ?? []).map((tool) => tool.function.name) });
+    const { tool_calls } = planCompletion({ ...body, messages: messages.slice(0, asked + 1) }, { preferredTools: (body.tools ?? []).map((tool) => tool.function.name).filter((name) => !name.startsWith('handoff')) });
     if (tool_calls) return { role: 'assistant', content: null, tool_calls };
   }
   const length = /(\d+) words/.exec(asked < 0 ? '' : text(messages[asked].content))?.[1];

@@ -30,12 +30,13 @@ test('fails, stays silent, and works through many tools before it answers', asyn
   assert.equal((await ask('stand-in-error', 'Hello')).status, 500);
   await assert.rejects(ask('stand-in-never', 'Hello', { signal: AbortSignal.timeout(300) }), { name: 'TimeoutError' });
 
-  const tools = [{ type: 'function', function: { name: 'filesystem__list_allowed_directories' } }];
+  const tools = ['handoff_to_finish', 'find_mail_1'].map((name) => ({ type: 'function', function: { name } }));
   const messages = [{ role: 'user', content: 'Look around, then answer in 3 words.' }];
   let answer;
   for (let round = 0; round < 60 && answer === undefined; round += 1) {
     const { choices: [{ message }] } = await (await ask('stand-in-many-tools', '', { messages, tools })).json();
     answer = message.content ?? undefined;
+    for (const call of message.tool_calls ?? []) assert.equal(call.function.name, 'find_mail_1');
     messages.push(message, ...(message.tool_calls ?? []).map(({ id }) => ({ role: 'tool', tool_call_id: id, content: '/projects' })));
   }
   assert.equal(messages.filter(({ role }) => role === 'tool').length, 40);
