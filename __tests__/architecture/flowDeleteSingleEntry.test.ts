@@ -46,6 +46,7 @@ const RAW_DELETES: readonly RawDelete[] = [
     reaches: (relative, text) => text.includes("from '@/backend/services/flow'") || relative.startsWith('src/backend/services/flow/'),
     entry: 'deleteFlowAndMoveUses (src/backend/services/flow/flowDeletion.ts)',
     allowed: {
+      'src/backend/services/flow/flowDeletion.ts': 'the one entry: puts it in the trash',
       'src/backend/services/flow/index.ts': 'rolls back a child flow it created a moment earlier',
       'src/backend/services/enduringAgents/personaComposition.ts': 'rolls back a Persona copy it created a moment earlier',
     },
