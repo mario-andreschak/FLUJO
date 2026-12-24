@@ -6,8 +6,9 @@ import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { getConversationStates } from '../conversationStateRegistry';
 import { withConversationExecutionLock } from '../conversationExecutionLock';
 import { loadConversationState } from '../loadConversationState';
+import { resultForChat } from '../stepToolResults';
 import { enqueueSteeringMessage, peekSteeringMessages, withdrawSteeringMessage } from '../steeringInbox';
-import { acquireFlowRunAdmissionWhenAvailable, withFlowRunAdmission } from '../runAdmission';
+import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '../runAdmission';
 import { requireApprovalOf } from '../toolApprovalGate';
 import type { SharedState } from '../types';
 import { summarizeWorkflowResult, type WorkflowRunRecord } from './workflowRunLog';
@@ -24,8 +25,6 @@ import { summarizeWorkflowResult, type WorkflowRunRecord } from './workflowRunLo
 const log = createLogger('backend/execution/flow/ultracode/workflowDelivery');
 const LIVE = new Set(['running', 'awaiting_tool_approval', 'paused_debug']);
 const FOLD_CHECK_MS = 3_000;
-/** About an hour of a turn that keeps running; then the result starts its own turn after it. */
-const MAX_FOLD_CHECKS = 1_200;
 
 function isLive(state: SharedState | undefined): boolean {
   return Boolean(state && LIVE.has(state.status ?? '') && !state.isCancelled);
@@ -41,7 +40,7 @@ export function workflowResultMessage(record: WorkflowRunRecord, text: string): 
     timestamp: Date.now(),
     injected: true,
     content: `[Agent result from ${senderName} (${senderConversationId})]\nWorkflow run ${record.runId} ${status}. `
-      + `${record.helpersStarted} helper${record.helpersStarted === 1 ? '' : 's'} ran.\n${text}`.slice(0, 12_000),
+      + `${record.helpersStarted} helper${record.helpersStarted === 1 ? '' : 's'} ran.\n${text}`,
     agentMessage: { senderConversationId, senderName, recipientConversationId: record.conversationId, kind: 'completion' },
   };
 }
@@ -77,25 +76,28 @@ async function wake(conversationId: string, message: FlujoChatMessage): Promise<
 /** True once the chat has the result or it is queued for its running turn. */
 export async function deliverWorkflowResult(record: WorkflowRunRecord): Promise<boolean> {
   if (record.deliveredExecution === record.executions) return true;
-  const message = workflowResultMessage(record, summarizeWorkflowResult(record));
   const conversationId = record.conversationId;
-  const live = getConversationStates().get(conversationId);
-  if (isLive(live)) {
-    enqueueSteeringMessage(conversationId, message);
-    // A turn that ends without folding the message in leaves it queued: look
-    // again until it is in the chat, and start a turn for it once the chat is idle.
-    let checks = 0;
-    const check = bindToCurrentWorkspace(() => {
-      const state = getConversationStates().get(conversationId);
-      if (state?.messages.some((existing) => existing.id === message.id)) return;
-      if (isLive(state) && ++checks < MAX_FOLD_CHECKS) { setTimeout(check, FOLD_CHECK_MS).unref?.(); return; }
-      void wake(conversationId, message).catch((error) => log.warn('Could not start a turn for a workflow result', { conversationId, error }));
+  const message = workflowResultMessage(
+    record,
+    await resultForChat(await loadConversationState(conversationId), conversationId, `workflow-result-${record.runId}`, summarizeWorkflowResult(record)),
+  );
+  const lookAgain = () => { setTimeout(check, FOLD_CHECK_MS).unref?.(); };
+  // A turn that ends without folding the message in leaves it queued: look
+  // again until it is in the chat, and start a turn for it once the chat is idle.
+  const check = bindToCurrentWorkspace(() => {
+    const state = getConversationStates().get(conversationId);
+    if (state?.messages.some((existing) => existing.id === message.id)) return;
+    if (isLive(state)) { lookAgain(); return; }
+    void wake(conversationId, message).catch((error) => {
+      if (isFlowRunPressureError(error)) lookAgain();
+      else log.warn('Could not start a turn for a workflow result', { conversationId, error });
     });
-    setTimeout(check, FOLD_CHECK_MS).unref?.();
-    return true;
+  });
+  if (isLive(getConversationStates().get(conversationId))) {
+    enqueueSteeringMessage(conversationId, message);
+    lookAgain();
+  } else {
+    check();
   }
-  // The turn ended: start a new one with the result, in the background.
-  void bindToCurrentWorkspace(() => wake(conversationId, message))()
-    .catch((error) => log.warn('Could not start a turn for a workflow result', { conversationId, error }));
   return true;
 }

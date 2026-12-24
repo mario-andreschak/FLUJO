@@ -2,7 +2,8 @@
 import type { Flow } from '@/shared/types/flow/flow';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
-import { deleteRunResources, listRunResourceStoreIds } from '@/backend/services/runResources';
+import { deleteRunResources, getRunResourceSettings, listRunResourceStoreIds } from '@/backend/services/runResources';
+import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { normalizeStepToolResultLimit, type StepToolResultLimit, type StepToolResults } from '@/shared/toolResultLimit';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
@@ -107,6 +108,32 @@ export async function resolveStepToolResults(
   };
 }
 
+/**
+ * What the AI of a chat gets of a helper's or workflow's result: the whole text,
+ * or when it is over the tool result size limit a part of it with the address of
+ * the whole, or, on a full disk, the word that the rest could not be stored.
+ */
+export async function resultForChat(
+  state: Parameters<typeof resolveStepToolResults>[0] | undefined,
+  conversationId: string,
+  resultId: string,
+  text: string,
+): Promise<string> {
+  const { modelContextWindow, toolResults } = state
+    ? await resolveStepToolResults(state)
+    : { modelContextWindow: undefined, toolResults: {} as StepToolResults };
+  const { content } = await boundToolResult({
+    conversationId: toolResults.store ?? conversationId,
+    toolCallId: resultId,
+    content: text,
+    verbatim: true,
+    settings: await getRunResourceSettings(),
+    contextWindow: modelContextWindow,
+    limit: toolResults.limit,
+  });
+  return content;
+}
+
 /** Remove the store a finished run that saved nothing kept for itself. Never throws. */
 export async function releaseUnsavedRunStore(conversationId: string): Promise<void> {
   const store = `${UNSAVED_RUN_STORE_PREFIX}${conversationId}`;
@@ -128,8 +155,12 @@ export async function sweepUnsavedRunStores(): Promise<{ removed: number }> {
   for (const store of await listRunResourceStoreIds(UNSAVED_RUN_STORE_PREFIX)) {
     if (live.has(store.slice(UNSAVED_RUN_STORE_PREFIX.length))) continue;
     handedOut().delete(workspaceCacheKey('unsaved-run-store', store));
-    await deleteRunResources(store);
-    removed += 1;
+    try {
+      await deleteRunResources(store);
+      removed += 1;
+    } catch (error) {
+      log.warn(`Could not remove the tool result store ${store}; the next sweep tries again`, error);
+    }
   }
   return { removed };
 }

@@ -7,7 +7,7 @@
  *    artifact is wired (byte-identical [] otherwise → #89 prefix-cache safety);
  *  - executeRunResourceTool writes the model-supplied content under the given
  *    name, emits resource:write (source 'capture'), and enforces the run
- *    chokepoints (no conversationId / ephemeral / missing name / store cap).
+ *    chokepoints (no conversationId / ephemeral / missing name / full disk).
  */
 
 const writeRunResourceMock = jest.fn();
@@ -285,11 +285,11 @@ describe('executeRunResourceTool', () => {
     expect(writeRunResourceMock).not.toHaveBeenCalled();
   });
 
-  it('surfaces a store cap skip as a failure and emits nothing', async () => {
-    writeRunResourceMock.mockResolvedValue({ skipped: 'size-cap' });
+  it('says when the disk is full and emits nothing', async () => {
+    writeRunResourceMock.mockResolvedValue({ skipped: 'disk-full' });
     const emit = jest.fn();
     const outcome = await executeRunResourceTool(WRITE_RESOURCE_TOOL_NAME, { name: 'r', content: 'x' }, { conversationId: 'c', emit });
-    expect(outcome.success).toBe(false);
+    expect(outcome).toMatchObject({ success: false, error: 'Artifact not stored: the disk is full.' });
     expect(emit).not.toHaveBeenCalled();
   });
 });

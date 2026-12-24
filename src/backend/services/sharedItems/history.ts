@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
+import { historyPage, listPackedPages, packEntries, readPackedPage, recentCount, type HistoryPage } from '@/utils/storage/packedPages';
 import { createLogger } from '@/utils/logger';
 import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { SHARED_ITEM_KINDS, type SharedItemKind } from './kinds';
@@ -19,17 +20,16 @@ const log = createLogger('backend/services/sharedItems/history');
  * inside the workspace, so workspace backups carry it and other workspaces
  * never see it. Only written while multi-user mode is on.
  *
- * Old entries are pruned by themselves: an item keeps its newest
- * {@link HISTORY_KEEP_ENTRIES} entries and at most {@link HISTORY_KEEP_BYTES}.
- * Writing history never refuses or fails a save; a problem is logged and the
- * save goes on.
+ * Every change is kept. The file holds the newest {@link HISTORY_RECENT_ENTRIES}
+ * entries or {@link HISTORY_RECENT_BYTES}, whichever is less; older ones move to
+ * packed pages in `<id hash>.pages`. Writing history never refuses or fails a
+ * save; a problem is logged and the save goes on.
  */
 
-export const HISTORY_KEEP_ENTRIES = 200;
-/** Above this many entries the file is rewritten down to {@link HISTORY_KEEP_ENTRIES}. Pruning in batches keeps rewrites rare. */
-export const HISTORY_PRUNE_AT_ENTRIES = 240;
-/** Large flows make large snapshots; past this size the oldest entries go first. */
-export const HISTORY_KEEP_BYTES = 16 * 1024 * 1024;
+export const HISTORY_RECENT_ENTRIES = 200;
+/** From this many entries on, those above {@link HISTORY_RECENT_ENTRIES} are packed: moving many at once keeps rewrites rare. */
+export const HISTORY_PACK_AT_ENTRIES = 240;
+export const HISTORY_RECENT_BYTES = 16 * 1024 * 1024;
 
 export const HISTORY_ACTIONS = ['created', 'saved', 'restored', 'deleted', 'copied-in'] as const;
 export type HistoryAction = typeof HISTORY_ACTIONS[number];
@@ -123,18 +123,8 @@ function countLines(buffer: Buffer): number {
   return lines;
 }
 
-/** Keep the newest entries that fit both limits. */
-export function pruneEntries(entries: readonly HistoryEntry[], keep = HISTORY_KEEP_ENTRIES, keepBytes = HISTORY_KEEP_BYTES): HistoryEntry[] {
-  const kept: HistoryEntry[] = [];
-  let bytes = 0;
-  for (let index = entries.length - 1; index >= 0 && kept.length < keep; index--) {
-    const size = JSON.stringify(entries[index]).length + 1;
-    if (kept.length > 0 && bytes + size > keepBytes) break;
-    bytes += size;
-    kept.push(entries[index]);
-  }
-  return kept.reverse();
-}
+const pagesDir = (file: string) => file.replace(/\.jsonl$/, '.pages');
+const entryIdOf = (entry: HistoryEntry) => entry.entryId;
 
 export interface RecordInput {
   readonly kind: SharedItemKind;
@@ -180,11 +170,13 @@ export async function recordHistory(input: RecordInput): Promise<HistoryEntry | 
       // Cheap checks first: every line is far longer than 64 bytes, and
       // counting newline bytes needs no parsing. Only a file over a limit is
       // parsed and rewritten.
-      if (stat.size <= HISTORY_KEEP_BYTES && stat.size < HISTORY_PRUNE_AT_ENTRIES * 64) return;
+      if (stat.size <= HISTORY_RECENT_BYTES && stat.size < HISTORY_PACK_AT_ENTRIES * 64) return;
       const raw = await withRetry(() => fs.readFile(file));
-      if (stat.size <= HISTORY_KEEP_BYTES && countLines(raw) <= HISTORY_PRUNE_AT_ENTRIES) return;
-      const kept = pruneEntries(parseEntries(raw.toString('utf8'), input.kind, input.itemId));
-      await writeFileAtomic(file, kept.map(item => JSON.stringify(item)).join('\n') + '\n');
+      if (stat.size <= HISTORY_RECENT_BYTES && countLines(raw) <= HISTORY_PACK_AT_ENTRIES) return;
+      const entries = parseEntries(raw.toString('utf8'), input.kind, input.itemId);
+      const packed = entries.length - recentCount(entries, HISTORY_RECENT_ENTRIES, HISTORY_RECENT_BYTES);
+      if (packed > 0) await packEntries(pagesDir(file), entries.slice(0, packed), entryIdOf);
+      await writeFileAtomic(file, entries.slice(packed).map(item => JSON.stringify(item)).join('\n') + '\n');
     });
     return entry;
   } catch (error) {
@@ -193,9 +185,13 @@ export async function recordHistory(input: RecordInput): Promise<HistoryEntry | 
   }
 }
 
-/** Every entry of an item, oldest first. Empty when it has no history. */
+/** The newest entries of an item, oldest first. Empty when it has no history. */
 export async function listHistory(kind: SharedItemKind, itemId: string): Promise<HistoryEntry[]> {
   return readEntries(historyFilePath(kind, itemId), kind, itemId);
+}
+
+export async function loadHistoryPage(kind: SharedItemKind, itemId: string, before?: number): Promise<HistoryPage<HistoryEntry>> {
+  return historyPage(pagesDir(historyFilePath(kind, itemId)), await listHistory(kind, itemId), entryIdOf, before);
 }
 
 export function summarize(entry: HistoryEntry): HistorySummary {
@@ -204,7 +200,14 @@ export function summarize(entry: HistoryEntry): HistorySummary {
 }
 
 export async function getHistoryEntry(kind: SharedItemKind, itemId: string, entryId: string): Promise<HistoryEntry | null> {
-  return (await listHistory(kind, itemId)).find(entry => entry.entryId === entryId) ?? null;
+  const recent = (await listHistory(kind, itemId)).find(entry => entry.entryId === entryId);
+  if (recent) return recent;
+  const directory = pagesDir(historyFilePath(kind, itemId));
+  for (const page of await listPackedPages(directory)) {
+    const found = (await readPackedPage<HistoryEntry>(directory, page)).find(entry => entry.entryId === entryId);
+    if (found) return found;
+  }
+  return null;
 }
 
 /**

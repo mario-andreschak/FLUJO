@@ -11,13 +11,17 @@ const waited = (name) => ({ name, conclusion: 'cancelled', runner_name: '', star
 const red = (name) => ({ name, conclusion: 'failure', runner_name: 'GitHub Actions 1', started_at: '2026-12-22T17:00:00Z', completed_at: '2026-12-22T17:20:00Z', steps: [{ name: 'Build', conclusion: 'failure' }] });
 
 /** GitHub with the attempts of one build, given as its failed jobs, and the issues it holds. */
-function github(attempts, issues = []) {
+function github(attempts, issues = [], released = true) {
   const jobs = attempts.map((list, index) => list.map((job, position) => ({ id: (index + 1) * 100 + position, run_attempt: index + 1, ...job })));
   const written = [];
   const run = (command, args) => {
     assert.equal(command, 'gh');
     const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
     if (args[0] === 'api') {
+      if (args[1].endsWith('/releases/tags/v3.51.3')) {
+        if (released) return 'false';
+        throw Object.assign(new Error('gh failed'), { stderr: 'gh: Not Found (HTTP 404)' });
+      }
       const one = /attempts\/(\d+)\/jobs/.exec(args[1]);
       if (one) return JSON.stringify({ jobs: jobs[one[1] - 1] });
       if (args[1].includes('jobs?filter=all')) return jobs.flat().map((job) => JSON.stringify(job)).join('\n');
@@ -56,6 +60,12 @@ test('an app that really fails is named, called a bug and commented on once, and
   await build.report(4);
   assert.deepEqual(build.written.slice(3), ['edit', 'edit'], 'the same app red again sends no second comment');
   assert.match(build.issues[0].body, /But before that, Desktop app \(mac-x64\) really failed in attempts 2 and 3/);
+});
+
+test('before the release exists no issue says that an app is missing from it', async () => {
+  const early = github([[red('Keep the download links working')]], [], false);
+  await early.report(1);
+  assert.deepEqual(early.written, []);
 });
 
 test('the desktop workflow reports through this script, with only the permissions it needs', () => {
