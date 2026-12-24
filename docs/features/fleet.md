@@ -364,7 +364,7 @@ and can take it back:
 
 - The note keeps the item as it was before the first change the person has
   not looked at yet, and every machine that changed it since. It ends when
-  the person saves the item, presses "Keep it" or "Undo", or when the item is
+  the person changes the item, presses "Keep it" or "Undo", or when the item is
   back to how it was. Running a changed item later is the person's own work;
   nothing is refused or held back.
 - Notes lie beside the items (`db/machine-changes/` of the workspace), so

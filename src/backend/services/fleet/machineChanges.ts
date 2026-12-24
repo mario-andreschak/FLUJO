@@ -88,15 +88,16 @@ const inChangeQueue = <T>(task: () => Promise<T>) => runInWriteChain(`${COLLECTI
 
 /**
  * Called after an item was saved or deleted. In a linked machine's work the change is kept for the person to look at;
- * otherwise the item is as the person wants it. Never throws: the save itself is already done.
+ * otherwise the item is as the person wants it. FLUJO also saves items for its own upkeep (a renewed sign-in), which
+ * changes nothing here. Never throws: the save itself is already done.
  */
 export async function noteItemSave(kind: Exclude<MachineChangeKind, 'files'>, save: ItemSave): Promise<void> {
+  if (sameContent(save.before, save.after)) return;
   const machineId = linkedMachineAtWork();
   const ids = [save.itemId, ...(save.renamedFrom ? [save.renamedFrom] : [])].map(itemId => recordId(kind, itemId));
   try {
     await inChangeQueue(async () => {
       if (machineId) {
-        if (sameContent(save.before, save.after)) return;
         const earlier = await readChange(ids.at(-1)!);
         const before = earlier ? earlier.before : save.before;
         if (!sameContent(before, save.after)) {

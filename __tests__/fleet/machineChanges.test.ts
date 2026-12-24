@@ -198,6 +198,13 @@ describe('an app', () => {
     expect(await listMachineChanges()).toEqual([]);
   }));
 
+  it('keeps the note when FLUJO only renews its sign-in', inWorkspace(async () => {
+    await mcpService.updateServerConfig('search', app());
+    await asStudio(() => mcpService.updateServerConfig('search', { serverUrl: 'https://other.example/mcp' } as Partial<MCPServerConfig>));
+    await mcpService.updateServerConfig('search', { oauthTokens: { access_token: 'renewed', token_type: 'Bearer' } } as Partial<MCPServerConfig>);
+    expect(await listMachineChanges()).toHaveLength(1);
+  }));
+
   it('comes back after their work deleted it, and goes away after their work added it', inWorkspace(async () => {
     await mcpService.updateServerConfig('search', app());
     await asStudio(() => mcpService.deleteServerConfig('search'));
