@@ -107,8 +107,9 @@ export interface HumanTaskCallArguments extends HumanTaskView {
 }
 
 /** The step's time limit. `undefined`: it waits until somebody answers. */
-export function humanTimeoutMinutes(props: HumanStepProperties): number | undefined {
-  return props.timeoutMinutes ?? (props.onTimeout === 'continue' || props.timedOutText ? UNNAMED_HUMAN_TIMEOUT_MINUTES : undefined);
+export function humanTimeoutMinutes(props: HumanStepProperties, hasTimeoutPath = false): number | undefined {
+  const timesOut = hasTimeoutPath || props.onTimeout === 'continue' || Boolean(props.timedOutText);
+  return props.timeoutMinutes ?? (timesOut ? UNNAMED_HUMAN_TIMEOUT_MINUTES : undefined);
 }
 
 export function isPastDeadline(step: { expiresAt?: string }, now: Date): boolean {

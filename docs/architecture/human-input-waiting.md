@@ -1,27 +1,77 @@
-# Human input waiting paths
+# Waiting for a person
 
-Questions, forms, and approvals use one durable contract. The conversation is the source of truth. A live registry only delivers an answer to a provider process that is still running. The saved record keeps the matter answerable when that process, or FLUJO itself, is gone.
+A run can ask a person three things: a **question** with options, a **form** or
+link of an app (MCP elicitation), and the **approval** of a tool call. A
+**Human step** of a flow is a fourth, described in
+[human-step-node.md](human-step-node.md).
 
-| Execution path | Live pause | Saved wait and restart |
+None of them ends by itself. A question, form or approval is saved with its
+chat before the person sees it, and ends only when somebody answers, says "don't
+answer", stops or deletes the chat, or writes a new message instead.
+
+## Who waits, and how
+
+"Parked" means that no process waits any more. The chat keeps what it asked and
+the tool call that asked stays open in its history. The answer becomes the
+result of exactly that call, and the run goes on in a new turn from the saved
+history.
+
+| Who asks | While FLUJO runs | After a restart |
 | --- | --- | --- |
-| API models using FLUJO's tool loop | The tool batch passes the provider call id into the question, form, and approval handlers ([toolCallProcessing.ts](../../src/backend/execution/flow/handlers/toolCallProcessing.ts#L441)). | The input is saved before its card is announced. A restart appends the answer to that same call id and resumes from saved messages ([pendingInputStore.ts](../../src/backend/execution/flow/pendingInputStore.ts#L116), [respond route](../../src/app/v1/chat/conversations/%5BconversationId%5D/respond/route.ts#L332)). |
-| Claude subscription | Claude calls the local executor with its tool-use id ([claudeSubscriptionAdapter.ts](../../src/backend/services/model/adapters/claudeSubscriptionAdapter.ts#L843)). | The common pending-input store saves the question, form, or approval. The saved call id is used if Claude's live loop is no longer present. |
-| Codex | Codex calls the local executor with its call id ([codexAdapter.ts](../../src/backend/services/model/adapters/codexAdapter.ts#L555)). | The common pending-input store and response path apply the answer to that call only. |
-| Antigravity | Antigravity calls the local executor with its call id and abort signal ([antigravityCliAdapter.ts](../../src/backend/services/model/adapters/antigravityCliAdapter.ts#L397)). | Parking can release the live process under pressure without removing the saved input. A later answer resumes from the saved call. |
-| Fleet callers | A remote caller's call id is passed into the local executor ([fleetCallerTools.ts](../../src/backend/services/model/adapters/fleetCallerTools.ts#L134)). | The same conversation record owns the wait, so reconnecting does not change which call receives the answer. |
-| MCP forms and links | The elicitation callback saves the form or link together with the outer MCP tool call id ([pendingInputStore.ts](../../src/backend/execution/flow/pendingInputStore.ts#L85)). | Forms and links have no expiry. Reload and restart rebuild their cards from the saved conversation and return the answer to the outer call. |
-| Sub-flows and helpers | A child uses its own conversation and names its parent helper lane ([pendingInputStore.ts](../../src/backend/execution/flow/pendingInputStore.ts#L58)). | Human steps and model inputs stay in the child state. The parent remains parked, and a restart follows the saved helper ownership back to the waiting child. |
-| Personas | A Persona input records the Persona owner ([pendingInputStore.ts](../../src/backend/execution/flow/pendingInputStore.ts#L57)). | After a restart, answering runs through the Persona dispatcher under a fresh execution authority before the Persona continues ([respond route](../../src/app/v1/chat/conversations/%5BconversationId%5D/respond/route.ts#L135)). |
-| Meetings | A participant input records its meeting and participant ids ([pendingInputStore.ts](../../src/backend/execution/flow/pendingInputStore.ts#L50)). | The participant conversation keeps the input and exact call id, so the meeting can continue after reload or restart. |
-| Automations | An unattended run with a conversation saves questions, forms, and approvals before it waits ([runQuestionTool.ts](../../src/backend/execution/flow/handlers/runQuestionTool.ts#L250)). | The durable record keeps the automation matter and exact call id available after a restart. It appears in the same needs-you list as chat matters. |
-| Human tasks | A Human step saves its task in the conversation and task index. It uses the task id and owning conversation to resume nested runs. | The sweep repairs and indexes tasks but does not expire them ([humanTaskSweep.ts](../../src/backend/services/humanTasks/humanTaskSweep.ts#L49)). The task waits until a person answers, stops the run, or deletes its owner. |
+| An AI that uses FLUJO's own tool loop (API keys, local models) | An approval pauses the run at once; nothing keeps running. A question or form waits inside its tool call. | The approval is still there. A question or form is parked. |
+| Claude, Codex and Antigravity with their own tool loop | The program waits in its tool call, with its own time limit switched off or at its maximum. If it lets go of the call anyway, the chat is parked. | Parked |
+| A helper (a sub-flow step, or an agent an AI calls as a tool) | The helper asks in its own chat, and the chats that wait for it show the same card. They wait as long as the helper. | The answer goes to the helper. Its result becomes the result of the parent's call or step, and the parent goes on. |
+| A Persona | Like the AI it uses | Its Activity waits. The answer resumes it through the dispatcher. |
+| A person in a meeting | The meeting waits for that turn | The meeting is paused in the middle of its round. The answer is written in the participant's chat; the round starts again when somebody continues the meeting. |
+| An automation, or a flow an outside app started | Nobody watches it, so its run ends at once when it only waits. Its next start and the app do not wait for the person. A form still waits inside its tool. | Parked already |
+| A Human step | The run pauses at once; nothing keeps running | Still there |
 
-## Durable contract
+Waiting needs a saved chat. FLUJO therefore saves the run of a flow that has a
+Human step, a step that may ask questions or a step that needs approvals, also
+when it would otherwise not keep it (`flowMayWaitForPerson`), and a helper as
+soon as it asks. Only a run that has no chat at all goes on without an answer and
+reports its question to the owner.
 
-Every pending input has a stable id, exact tool call id, run and node identity when available, owner, question text, and time asked ([pendingInputState.ts](../../src/backend/execution/flow/pendingInputState.ts#L7)). Saving happens before the event or card is published. Settling is idempotent, so two answers return the first saved result and cannot run an approved tool twice ([pendingInputState.ts](../../src/backend/execution/flow/pendingInputState.ts#L72)).
+## How it works
 
-Stop and delete clear the open inputs. Memory or run-slot pressure parks the oldest live wait while leaving its durable record in place ([pendingInputState.ts](../../src/backend/execution/flow/pendingInputState.ts#L125)). No timer ends a question, form, approval, or Human step.
+- **The record.** `SharedState.pendingInputs` holds what a chat waits for, and
+  `pendingInputAnswers` the answers its history does not show yet
+  (`src/backend/execution/flow/pendingInputs.ts`). A chat that waits for a
+  helper has the same matter with the helper's name on it.
+- **Asking.** The tool that asks saves the matter first and shows the card
+  after. If that save fails, the person is asked all the same and the next save
+  of the chat makes up for it.
+- **Answering.** Every way to answer (the card in the chat, the approval inbox,
+  `/api/needs-you`, an outside app) goes through `answerPendingInput`
+  (`src/backend/services/pendingInputs/answerPendingInput.ts`). While the program
+  that asked lives, it gets the answer directly. Otherwise the answer is written
+  into the history and the run goes on.
+- **Only once.** The first answer counts. A second one gets the first one back.
+  FLUJO runs an approved call of a parked chat once and gives its result to the
+  AI. A call that was asked for from inside another tool (a code-mode program,
+  for example) is gone with that tool. The AI is told so, and the same call
+  passes once without asking again.
+- **Time limits.** The time limit of a tool stands still while its app waits for
+  a person.
+- **Memory.** When FLUJO has no room for another run, it parks the chat that has
+  waited longest (`runParking.ts`). A chat gives way only when nothing else goes
+  on in it: no other tool, no helper that works. A chat with an open form can
+  give way too; its tool has to be called again then, and the AI is told what the
+  person filled in.
+- **Restart.** A chat that was saved while it waited is parked when it is loaded
+  (`recoveryCheckpoint.ts`) instead of being marked as interrupted.
 
-The chat detail route returns saved cards after reload. `GET /api/needs-you` lists the same open matters across chats, helpers, Personas, meetings, automations, and Human steps. `POST /api/needs-you/{matterId}` sends an action through the matter's existing locked and idempotent response route ([needs-you GET](../../src/app/api/needs-you/route.ts#L102), [needs-you POST](../../src/app/api/needs-you/%5BmatterId%5D/route.ts#L71)).
+## One list of everything that waits
 
-Approval levels and saved standing permission are separate policy layers and are intentionally not part of this contract.
+`GET /api/needs-you` lists every open question, form, approval and Human step of
+all chats, helpers, Personas, meetings and automations. An entry keeps its `id`
+until it ends. `POST /api/needs-you/{id}` answers it with one of its `actions`.
+
+## Limits that are left
+
+- If the history does not hold the call that asked (a Static step, for example),
+  the step runs again after a restart and may ask the person again.
+- When several tools of one answer ran side by side and FLUJO was restarted, the
+  results of the others are gone with it; the AI reads that they were cut off.
+- An app that runs its work as an MCP task decides how long the task lives. The
+  form ends with the task.

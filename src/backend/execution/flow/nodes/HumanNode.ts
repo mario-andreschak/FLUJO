@@ -157,7 +157,7 @@ export class HumanNode extends BaseNode<HumanNodeParams, SharedState, Record<str
     }
 
     const now = new Date();
-    const timeoutMinutes = humanTimeoutMinutes(properties);
+    const timeoutMinutes = humanTimeoutMinutes(properties, Object.values(node_params?.humanRoutes ?? {}).includes('timed_out'));
     const task: HumanTaskState = {
       requestId: randomUUID(),
       toolCallId: `call_human_${randomUUID().replace(/-/g, '').slice(0, 20)}`,

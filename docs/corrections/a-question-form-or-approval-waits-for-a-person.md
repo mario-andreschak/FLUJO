@@ -1,19 +1,19 @@
-# A question, form or approval waits until a person answers
+# A question, a form or an approval waits until a person answers; no time limit, restart or count ends it
 
-A question, form, tool approval or Human step must be saved before it is shown.
-It has no expiry. A restart or a parked live provider must leave it answerable, and
-the answer must return to the exact saved tool call. Stop and delete end the wait.
-Settling the same matter twice must not run its effect twice.
+Approvals gave up after 30 minutes, forms after 5 and questions after 30, and a
+restart lost all of them. Each one is now saved with its chat
+(`savePendingInput`) before the person sees it, and ends only with an answer, a
+stop, a deletion or a new message. When the program that asked is gone, the
+answer becomes the result of exactly the tool call that asked, and the run goes
+on from the saved history. The first answer counts, and an approved call runs
+once. New code that asks a person uses `savePendingInput`, and every way to
+answer goes through `answerPendingInput`. How each kind of AI waits:
+`docs/architecture/human-input-waiting.md`.
 
 Enforced by:
-- `__tests__/flow/pendingInputState.test.ts`
+- `__tests__/flow/waitingForPerson.test.ts`
 - `__tests__/chat/pendingInputRegistry.test.ts`
 - `__tests__/chat/pendingInputRespond.test.ts`
-- `__tests__/flow/runQuestionTool.test.ts`
-- `__tests__/flow/humanStepWaits.test.ts`
-- `__tests__/flow/toolApprovalGate.test.ts`
 - `__tests__/api/needsYouRoute.test.ts`
-- `persistPendingInput` in `src/backend/execution/flow/pendingInputStore.ts`
-
-Verified by:
-- `npm run journey:human-step`
+- `savePendingInput` in `src/backend/execution/flow/pendingInputs.ts`
+- `answerPendingInput` in `src/backend/services/pendingInputs/answerPendingInput.ts`
