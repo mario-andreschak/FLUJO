@@ -1,5 +1,6 @@
 import { constants } from 'node:buffer';
 import os from 'node:os';
+import v8 from 'node:v8';
 import { getRunInputLimitBytes } from '@/backend/execution/flow/runAdmission';
 import {
   inlineBytesForRunInputLimit,
@@ -17,21 +18,16 @@ export function machineAttachmentDefaults(): { maxInlineBytes: number } {
   return { maxInlineBytes: inlineBytesForRunInputLimit(getRunInputLimitBytes()) };
 }
 
-/**
- * What can be unpacked and read now. A document is opened whole in memory, so
- * the free memory decides, and the longest text the program can hold. Plain
- * text needs none of this: it stays on the disk.
- */
-export function readableNow(): { fileBytes: number; extract: ExtractLimits } {
-  const share = Math.floor(os.freemem() / 4);
-  return {
-    fileBytes: share,
-    extract: {
-      maxPages: Infinity,
-      maxTextCharacters: Math.min(constants.MAX_STRING_LENGTH, share),
-      maxPartBytes: Math.min(constants.MAX_STRING_LENGTH, share),
-    },
-  };
+/** Largest file opened whole in memory now: a quarter of what the computer has free. */
+export function readableFileBytes(): number {
+  return Math.floor(os.freemem() / 4);
+}
+
+/** How much text a document can give now: a quarter of what the program has free, and never more than one text can hold. */
+export function readableText(): ExtractLimits {
+  const { heap_size_limit: limit, used_heap_size: used } = v8.getHeapStatistics();
+  const characters = Math.min(constants.MAX_STRING_LENGTH, Math.floor((limit - used) / 4));
+  return { maxTextCharacters: characters, maxPartBytes: characters };
 }
 
 /** The limits in force now: saved settings, or defaults that follow this computer. */

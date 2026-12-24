@@ -10,14 +10,14 @@ import { extractPdfText, type PdfText } from './pdfText';
 const MAX_ENTRIES = 24;
 const cache = new Map<string, Promise<PdfText>>();
 
-async function keyFor(bytes: Uint8Array, limits: { maxPages: number; maxTextCharacters: number }): Promise<string> {
+async function keyFor(bytes: Uint8Array, limits: { maxTextCharacters: number }): Promise<string> {
   const digest = await webcrypto.subtle.digest('SHA-256', bytes);
-  return `${Buffer.from(digest).toString('hex')}:${limits.maxPages}:${limits.maxTextCharacters}`;
+  return `${Buffer.from(digest).toString('hex')}:${limits.maxTextCharacters}`;
 }
 
 export async function cachedPdfText(
   bytes: Uint8Array,
-  limits: { maxPages: number; maxTextCharacters: number },
+  limits: { maxTextCharacters: number },
 ): Promise<PdfText> {
   const key = await keyFor(bytes, limits);
   const existing = cache.get(key);

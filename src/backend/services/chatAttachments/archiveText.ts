@@ -10,10 +10,9 @@ import { openZip, readZipEntry } from './zipEntries';
 
 /**
  * ZIP, TAR, TAR.GZ and GZ files: a list of everything inside, then the text of
- * each readable file (text and code, Office documents, PDFs) until the limits
- * are reached. Nested archives, images and other binaries are only listed.
+ * each readable file (text and code, Office documents, PDFs). Nested archives,
+ * images and other binaries are only listed.
  */
-const MAX_LISTED = 1000;
 
 interface ArchiveEntry {
   path: string;
@@ -151,6 +150,7 @@ export async function extractArchiveText(
   limits: ExtractLimits,
 ): Promise<ExtractedText & { files: number }> {
   let entries: ArchiveEntry[];
+  let cut = false;
   if (isZip(bytes)) {
     entries = await zipEntries(bytes);
   } else {
@@ -158,6 +158,7 @@ export async function extractArchiveText(
     const unpacked = gzipped
       ? await gunzip(bytes, limits.maxPartBytes)
       : { bytes: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength), truncated: false };
+    cut = unpacked.truncated;
     if (isTar(unpacked.bytes)) entries = tarEntries(unpacked.bytes);
     else {
       const inner = (name.split(/[\\/]/).pop() ?? name).replace(/\.(t?gz|gzip)$/i, '') || 'file';
@@ -172,39 +173,24 @@ export async function extractArchiveText(
   }
 
   const budget = new TextBudget(limits.maxTextCharacters);
-  const listed = entries.slice(0, MAX_LISTED);
   budget.push(`Files in this archive (${entries.length}):\n`);
-  for (const entry of listed) {
+  for (const entry of entries) {
     budget.push(`- ${entry.path}${entry.size !== undefined ? ` (${formatBytes(entry.size)})` : ''}\n`);
   }
-  if (entries.length > listed.length) budget.push(`- … and ${entries.length - listed.length} more\n`);
   budget.push('\n');
 
-  let opened = 0;
-  let readable = 0;
   for (const entry of entries) {
     if (budget.full) break;
     const family = classifyAttachment(entry.path).family;
     if (family !== 'text' && family !== 'document' && family !== 'legacy-office' && family !== 'pdf') continue;
-    readable++;
-    if (opened >= limits.maxPages) continue;
     try {
       const section = await entryText(entry, limits, limits.maxTextCharacters - budget.used);
       if (!section) continue;
-      opened++;
       if (!budget.push(`### ${section.label}\n${section.body}\n\n`)) break;
     } catch {
-      opened++;
       if (!budget.push(`### ${entry.path}\n(could not be read)\n\n`)) break;
     }
     await yieldToEventLoop();
   }
-  return {
-    text: budget.toString(),
-    files: entries.length,
-    units: entries.length,
-    shortened: readable > opened && opened >= limits.maxPages
-      ? { unit: 'file', kept: opened, total: readable }
-      : budget.full ? { unit: 'character', kept: budget.used } : undefined,
-  };
+  return { text: budget.toString(), files: entries.length, cut: cut || budget.full };
 }

@@ -141,5 +141,5 @@ export async function legacyWordText(file: CompoundFile, limits: ExtractLimits):
     if (!text) continue;
     if (!budget.push(section.title ? `\n\n## ${section.title}\n${text}` : text)) break;
   }
-  return { text: budget.toString(), shortened: budget.full ? { unit: 'character', kept: budget.used } : undefined };
+  return { text: budget.toString(), cut: budget.full };
 }

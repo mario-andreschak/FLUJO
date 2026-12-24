@@ -12,15 +12,14 @@ export class UploadDiskFullError extends Error {
 
 const pause = (milliseconds: number) => new Promise<void>(resolve => { setTimeout(resolve, milliseconds); });
 
-async function sendPart(url: string, part: Blob, signal?: AbortSignal): Promise<number> {
+async function sendPart(url: string, part: Blob): Promise<number> {
   for (let attempt = 0; ; attempt++) {
     const response = await fetch(url, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: part,
-      signal,
     }).catch((error: unknown) => {
-      if (signal?.aborted || attempt >= RETRY_AFTER_MS.length) throw error;
+      if (attempt >= RETRY_AFTER_MS.length) throw error;
       return undefined;
     });
     const body = await response?.json().catch(() => undefined) as { received?: unknown; freeBytes?: unknown } | undefined;
@@ -31,19 +30,21 @@ async function sendPart(url: string, part: Blob, signal?: AbortSignal): Promise<
   }
 }
 
+/** A file the person took away again need not lie around. */
+export function discardUpload(id: string): void {
+  void fetch(`/api/uploads/${id}`, { method: 'DELETE' }).catch(() => undefined);
+}
+
 /**
  * Sends a file of any size to FLUJO and returns the id other requests name it
  * by. A part that got lost on the way is sent again.
  */
-export async function uploadInParts(
-  file: Blob,
-  { query = '', signal }: { query?: string; signal?: AbortSignal } = {},
-): Promise<string> {
+export async function uploadInParts(file: Blob, query = ''): Promise<string> {
   const id = uuidv4();
   let received = 0;
   do {
     const url = `/api/uploads/${id}?offset=${received}&size=${file.size}${query}`;
-    received = await sendPart(url, file.slice(received, received + PART_BYTES), signal);
+    received = await sendPart(url, file.slice(received, received + PART_BYTES));
   } while (received < file.size);
   return id;
 }

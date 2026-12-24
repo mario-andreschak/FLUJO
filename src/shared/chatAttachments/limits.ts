@@ -73,13 +73,11 @@ export type AttachmentNoteCode =
   | 'disk-full'
   | 'failed';
 
-/** `start`: the beginning goes with the message, and the AI reads the rest itself. The others were not read. */
-export type AttachmentShortenedUnit = 'start' | 'page' | 'slide' | 'sheet' | 'file' | 'character';
-
-/** The whole text of a long file: first as an upload, and once it is sent as part of the chat. */
-export interface WholeAttachmentText {
+/** What of a file does not go with the message itself: first an upload, and part of the chat once it is sent. */
+export interface StoredAttachmentFile {
   uploadId: string;
-  characters: number;
+  /** The whole text of the file. Missing: the file itself. */
+  text?: boolean;
   /** Where the AI reads it; set when the message is sent. */
   uri?: string;
 }
@@ -88,8 +86,8 @@ export interface AttachmentNote {
   code: AttachmentNoteCode;
   /** Values for the translated sentence, e.g. `{ format: 'Word document' }`. */
   values?: Record<string, string | number>;
-  /** Set when only part of the file was kept. */
-  shortened?: { unit: AttachmentShortenedUnit; kept: number; total?: number };
+  /** Set when only the first characters go with the message. */
+  shortened?: { kept: number; total?: number };
 }
 
 /** Notes whose file content does not reach the model; only a short note does. */

@@ -48,7 +48,7 @@ function pageText(items: unknown[]): string {
 /** Copy the bytes: PDF.js takes ownership of the buffer it is given. */
 export async function extractPdfText(
   bytes: Uint8Array,
-  limits: { maxPages: number; maxTextCharacters: number },
+  limits: { maxTextCharacters: number },
 ): Promise<PdfText> {
   let document: PdfDocument;
   try {
@@ -59,15 +59,12 @@ export async function extractPdfText(
   }
   const budget = new TextBudget(limits.maxTextCharacters);
   const pages = document.numPages;
-  const keep = Math.min(pages, limits.maxPages);
   let hasText = false;
-  let read = 0;
   try {
-    for (let pageNumber = 1; pageNumber <= keep; pageNumber++) {
+    for (let pageNumber = 1; pageNumber <= pages; pageNumber++) {
       const page = await document.getPage(pageNumber);
       const text = pageText((await page.getTextContent()).items);
       page.cleanup?.();
-      read = pageNumber;
       if (text) hasText = true;
       if (!budget.push(`## Page ${pageNumber}\n${text || '(no text on this page)'}\n\n`)) break;
       await yieldToEventLoop();
@@ -78,10 +75,7 @@ export async function extractPdfText(
   return {
     text: hasText ? budget.toString() : '',
     pages,
-    units: pages,
     hasText,
-    shortened: keep < pages
-      ? { unit: 'page', kept: keep, total: pages }
-      : budget.full ? { unit: 'page', kept: read, total: pages } : undefined,
+    cut: budget.full,
   };
 }

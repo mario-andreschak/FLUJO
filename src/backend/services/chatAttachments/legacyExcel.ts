@@ -1,5 +1,5 @@
 import { CompoundFile, LegacyOfficeError } from './compoundFile';
-import { csvLine, excelDate, isDateFormat, shortenedByCharacters, type ExtractedText, type ExtractLimits } from './officeText';
+import { csvLine, excelDate, isDateFormat, type ExtractedText, type ExtractLimits } from './officeText';
 import { TextBudget, yieldToEventLoop } from './textBudget';
 
 /**
@@ -268,8 +268,7 @@ export async function legacyExcelText(file: CompoundFile, limits: ExtractLimits)
   if (!stream) throw new LegacyOfficeError('damaged', 'The workbook stream is missing');
   const workbook = await readWorkbook(stream);
   const budget = new TextBudget(limits.maxTextCharacters);
-  const kept = workbook.sheets.slice(0, limits.maxPages);
-  for (const sheet of kept) {
+  for (const sheet of workbook.sheets) {
     if (!budget.push(`## Sheet: ${sheet.name}\n`)) break;
     const { rows } = await sheetRows(stream, sheet.offset, workbook, limits.maxTextCharacters - budget.used);
     const lines = [...rows.keys()].sort((a, b) => a - b)
@@ -278,11 +277,5 @@ export async function legacyExcelText(file: CompoundFile, limits: ExtractLimits)
     if (!budget.push(lines.length ? `${lines.join('\n')}\n\n` : '(empty)\n\n')) break;
     await yieldToEventLoop();
   }
-  return {
-    text: budget.toString(),
-    units: workbook.sheets.length,
-    shortened: kept.length < workbook.sheets.length
-      ? { unit: 'sheet', kept: kept.length, total: workbook.sheets.length }
-      : shortenedByCharacters(budget),
-  };
+  return { text: budget.toString(), cut: budget.full };
 }

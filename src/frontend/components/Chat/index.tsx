@@ -3403,9 +3403,12 @@ const Chat: React.FC = () => {
     };
 
     showSentMessage(conversation.id, userMessage);
+    const sentMessage = attachments.some(attachment => attachment.stored)
+      ? { ...userMessage, attachments: await chatService.keepAttachments(conversation.id, attachments) }
+      : userMessage;
 
-    await sendToChatCompletions({ ...conversation, messages: [...existingMessages, userMessage] }, {
-      appendMessage: userMessage,
+    await sendToChatCompletions({ ...conversation, messages: [...existingMessages, sentMessage] }, {
+      appendMessage: sentMessage,
       mcpSkillSelections: opts?.fromQueue ? opts.mcpSkillSelections : selectedMcpSkillSelections,
     });
   };

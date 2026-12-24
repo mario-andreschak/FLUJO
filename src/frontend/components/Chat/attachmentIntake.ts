@@ -6,7 +6,9 @@ import {
   type AttachmentNote,
   type ChatAttachmentLimits,
   type ChatAttachmentSettings,
+  type StoredAttachmentFile,
 } from '@/shared/chatAttachments/limits';
+import { UploadDiskFullError, uploadInParts } from '@/frontend/utils/uploadInParts';
 import { createLogger } from '@/utils/logger';
 import type { Attachment } from './chatApiContent';
 
@@ -14,21 +16,24 @@ const log = createLogger('frontend/components/Chat/attachmentIntake');
 
 /**
  * Turns any file dropped, pasted or picked in the chat into an attachment
- * (#1224). Text, images, sound and video are read in the browser. Documents
- * (old Office formats too), archives, PDFs and unusual images go to the
- * server, which extracts text or converts them. Every file ends up as a chip: when nothing readable comes
- * out, the chip and the model get a short note instead.
+ * (#1224), whatever its size. Text, images, sound and video are read in the
+ * browser. Documents (old Office formats too), archives, PDFs and unusual
+ * images go to the server, which extracts text or converts them. Every file
+ * ends up as a chip: what does not fit into the message is kept with the chat.
  */
-export type PreparedResponse =
+export type PreparedResponse = { stored?: StoredAttachmentFile } & (
   | { kind: 'text'; text: string; note: AttachmentNote }
   | { kind: 'image'; dataUrl: string; mimeType: string; note: AttachmentNote }
   | { kind: 'pdf'; pages: number; hasText: boolean; note: AttachmentNote }
-  | { kind: 'note'; note: AttachmentNote };
+  | { kind: 'note'; note: AttachmentNote }
+);
 
 export interface IntakeServer {
-  /** The computer's default file limit and the most one message can carry. */
-  machineDefaults(): Promise<{ defaultMaxFileBytes: number; maxInlineBytes: number } | undefined>;
-  prepare(file: File, classification: AttachmentClassification): Promise<PreparedResponse>;
+  /** The most one message can carry on this computer. */
+  machineDefaults(): Promise<{ maxInlineBytes: number } | undefined>;
+  /** Brings a file to FLUJO and returns its upload id. */
+  upload(file: File): Promise<string>;
+  prepare(uploadId: string, file: File, classification: AttachmentClassification): Promise<PreparedResponse>;
 }
 
 function isPrepared(value: unknown): value is PreparedResponse {
@@ -36,17 +41,16 @@ function isPrepared(value: unknown): value is PreparedResponse {
   return !!record && typeof record.kind === 'string' && typeof record.note?.code === 'string';
 }
 
-let machineDefaultsRequest: Promise<{ defaultMaxFileBytes: number; maxInlineBytes: number } | undefined> | undefined;
+let machineDefaultsRequest: ReturnType<IntakeServer['machineDefaults']> | undefined;
 
 export const httpIntakeServer: IntakeServer = {
   machineDefaults() {
     machineDefaultsRequest ??= Promise.resolve()
       .then(() => fetch('/api/chat/attachments'))
       .then(response => (response.ok ? response.json() : undefined))
-      .then((body?: { defaults?: { defaultMaxFileBytes?: unknown; maxInlineBytes?: unknown } }) => {
-        const defaults = body?.defaults;
-        if (typeof defaults?.defaultMaxFileBytes !== 'number' || typeof defaults.maxInlineBytes !== 'number') return undefined;
-        return { defaultMaxFileBytes: defaults.defaultMaxFileBytes, maxInlineBytes: defaults.maxInlineBytes };
+      .then((body?: { defaults?: { maxInlineBytes?: unknown } }) => {
+        const maxInlineBytes = body?.defaults?.maxInlineBytes;
+        return typeof maxInlineBytes === 'number' ? { maxInlineBytes } : undefined;
       })
       .catch(() => undefined)
       .then(defaults => {
@@ -56,13 +60,10 @@ export const httpIntakeServer: IntakeServer = {
       });
     return machineDefaultsRequest;
   },
-  async prepare(file, classification) {
-    const query = new URLSearchParams({ name: file.name || 'attachment', type: classification.mimeType });
-    const response = await fetch(`/api/chat/attachments?${query.toString()}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: file,
-    });
+  upload: uploadInParts,
+  async prepare(uploadId, file, classification) {
+    const query = new URLSearchParams({ upload: uploadId, name: file.name || 'attachment', type: classification.mimeType });
+    const response = await fetch(`/api/chat/attachments?${query.toString()}`, { method: 'POST' });
     const body: unknown = await response.json().catch(() => undefined);
     if (isPrepared(body)) return body;
     throw new Error(`Attachment preparation answered ${response.status}`);
@@ -74,10 +75,7 @@ export async function resolveIntakeLimits(
   settings: ChatAttachmentSettings | undefined,
   server: IntakeServer = httpIntakeServer,
 ): Promise<ChatAttachmentLimits> {
-  const defaults = await server.machineDefaults().catch(() => undefined) ?? {
-    defaultMaxFileBytes: FALLBACK_CHAT_ATTACHMENT_LIMITS.maxFileBytes,
-    maxInlineBytes: FALLBACK_CHAT_ATTACHMENT_LIMITS.maxInlineBytes,
-  };
+  const defaults = await server.machineDefaults().catch(() => undefined) ?? FALLBACK_CHAT_ATTACHMENT_LIMITS;
   return resolveChatAttachmentLimits(settings, defaults);
 }
 
@@ -130,36 +128,43 @@ export function pendingAttachment(file: File): Attachment {
   };
 }
 
-async function asText(file: File, base: Attachment, limits: ChatAttachmentLimits): Promise<Attachment | undefined> {
+/** UTF-8 needs at most this many bytes for one character of a JavaScript string. */
+const MAX_BYTES_PER_CHARACTER = 3;
+
+async function asText(file: File, base: Attachment, limits: ChatAttachmentLimits, server: IntakeServer): Promise<Attachment | undefined> {
   if (!looksLikeText(await readBytes(file.slice(0, 4096)))) return undefined;
-  const text = await readText(file);
-  const kept = text.slice(0, limits.maxTextCharacters);
-  return {
-    ...base,
-    type: 'document',
-    content: kept,
-    note: {
-      code: 'text',
-      ...(kept.length < text.length ? { shortened: { unit: 'character' as const, kept: kept.length, total: text.length } } : {}),
-    },
-  };
+  const start = await readText(file.slice(0, limits.maxTextCharacters * MAX_BYTES_PER_CHARACTER + 4));
+  const text: Attachment = { ...base, type: 'document', content: start, note: { code: 'text' } };
+  if (start.length <= limits.maxTextCharacters) return text;
+  const content = start.slice(0, limits.maxTextCharacters);
+  const stored = await server.upload(file).then(uploadId => ({ uploadId, text: true }), error => {
+    log.warn(`Only the start of ${file.name || '(unnamed)'} can be sent`, error);
+    return undefined;
+  });
+  return { ...text, content, note: { code: 'text', shortened: { kept: content.length } }, ...(stored ? { stored } : {}) };
 }
 
-function noteOnly(base: Attachment, note: AttachmentNote): Attachment {
-  return { ...base, type: 'document', content: '', note };
+function noteOnly(base: Attachment, note: AttachmentNote, stored?: StoredAttachmentFile): Attachment {
+  return { ...base, type: 'document', content: '', note, ...(stored ? { stored } : {}) };
+}
+
+/** A file the message cannot carry goes along as a whole for the AI's tools. */
+async function keptFile(file: File, base: Attachment, note: AttachmentNote, server: IntakeServer): Promise<Attachment> {
+  return noteOnly(base, note, { uploadId: await server.upload(file) });
 }
 
 async function fromServer(file: File, base: Attachment, classification: AttachmentClassification, server: IntakeServer): Promise<Attachment> {
-  const prepared = await server.prepare(file, classification);
+  const prepared = await server.prepare(await server.upload(file), file, classification);
+  const stored = prepared.stored ? { stored: prepared.stored } : {};
   switch (prepared.kind) {
     case 'text':
-      return { ...base, type: 'document', content: prepared.text, note: prepared.note };
+      return { ...base, ...stored, type: 'document', content: prepared.text, note: prepared.note };
     case 'image':
       return { ...base, type: 'image', content: prepared.dataUrl, mimeType: prepared.mimeType, note: prepared.note };
     case 'pdf':
-      return { ...base, type: 'document', content: await readDataUrl(file), mimeType: 'application/pdf', note: prepared.note };
+      return { ...base, ...stored, type: 'document', content: await readDataUrl(file), mimeType: 'application/pdf', note: prepared.note };
     default:
-      return noteOnly(base, prepared.note);
+      return noteOnly(base, prepared.note, prepared.stored);
   }
 }
 
@@ -173,25 +178,27 @@ export async function fileToAttachment(
   const classification = classifyAttachment(file.name, file.type);
   const { pending: _pending, ...base } = pending;
   try {
-    if (file.size > limits.maxFileBytes) return noteOnly(base, { code: 'too-large', values: { limit: limits.maxFileBytes } });
     switch (classification.family) {
       case 'text':
-        return await asText(file, base, limits) ?? noteOnly(base, { code: 'name-only' });
+        return await asText(file, base, limits, server) ?? await keptFile(file, base, { code: 'name-only' }, server);
       case 'image':
         if (file.size > limits.maxInlineBytes) return await fromServer(file, base, classification, server);
         return { ...base, type: 'image', content: await readDataUrl(file), note: { code: 'image' } };
       case 'audio':
       case 'video':
-        if (file.size > limits.maxInlineBytes) return noteOnly(base, { code: 'too-large-to-send', values: { limit: limits.maxInlineBytes } });
+        if (file.size > limits.maxInlineBytes) {
+          return await keptFile(file, base, { code: 'too-large-to-send', values: { limit: limits.maxInlineBytes } }, server);
+        }
         return { ...base, type: classification.family, content: await readDataUrl(file), note: { code: classification.family } };
       case 'binary':
         // Unknown extensions are often plain text (config files, logs, notes).
-        return await asText(file, { ...base, format: 'Text' }, limits) ?? noteOnly(base, { code: 'name-only' });
+        return await asText(file, { ...base, format: 'Text' }, limits, server) ?? await keptFile(file, base, { code: 'name-only' }, server);
       default:
         return await fromServer(file, base, classification, server);
     }
   } catch (error) {
     log.warn(`Could not read attachment ${file.name || '(unnamed)'}`, error);
+    if (error instanceof UploadDiskFullError) return noteOnly(base, { code: 'disk-full', values: { free: error.freeBytes } });
     return noteOnly(base, { code: 'failed' });
   }
 }

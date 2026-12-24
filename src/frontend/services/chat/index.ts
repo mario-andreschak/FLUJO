@@ -4,6 +4,7 @@ import { createLogger } from '@/utils/logger';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { EXECUTION_STREAM_CONTROL_EVENT, parseExecutionStreamControl, type ExecutionStreamControl } from '@/shared/types/execution/streamControl';
 import type {
+  Attachment,
   Conversation,
   ConversationListItem,
   ChatApiResponse,
@@ -748,6 +749,25 @@ class ChatService {
       log.warn('injectMessage: request failed; falling back to a normal send', { conversationId: id, err });
       return { delivered: false };
     }
+  }
+
+  /** Keeps the files of a message with the chat, so the AI can read what the message itself does not carry. */
+  async keepAttachments(id: string, attachments: Attachment[]): Promise<Attachment[]> {
+    return Promise.all(attachments.map(async attachment => {
+      const { stored } = attachment;
+      if (!stored || stored.uri) return attachment;
+      const response = await fetch(`${BASE}/${encodeURIComponent(id)}/resources`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uploadId: stored.uploadId, text: stored.text, name: attachment.originalName, mimeType: stored.text ? 'text/plain' : attachment.mimeType,
+        }),
+      }).catch(() => undefined);
+      const body = response?.ok ? await response.json() as { uri: string } : undefined;
+      if (body) return { ...attachment, stored: { ...stored, uri: body.uri } };
+      log.warn('keepAttachments: a file could not be kept with the chat', { conversationId: id, status: response?.status });
+      return attachment;
+    }));
   }
 
   async previewRevert(id: string, messageId: string): Promise<RevertPreview> {

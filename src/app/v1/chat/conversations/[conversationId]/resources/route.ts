@@ -3,7 +3,9 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest, NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
-import { listRunResources } from '@/backend/services/runResources';
+import { listRunResources, writeRunResource } from '@/backend/services/runResources';
+import { isUploadId, uploadedFile } from '@/backend/services/uploads';
+import { readJsonBody } from '@/utils/http/jsonBody';
 import { isRunResourceIndexPressureError } from '@/backend/services/runResources/indexCache';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
@@ -54,4 +56,40 @@ async function GET_handler(
   }
 }
 
+/**
+ * Keeps an uploaded file with a chat, for as long as the chat exists. The
+ * answer's `uri` is the address `read_resource` takes; the file may be sent
+ * before the first message has created the chat.
+ * Body: { uploadId, name, mimeType?, text? }; `text` marks UTF-8 text.
+ */
+async function POST_handler(
+  request: NextRequest,
+  { params }: { params: Promise<{ conversationId: string }> }
+) {
+  const _lock = await assertUnlocked({ openai: true });
+  if (_lock) return _lock;
+  const notLocal = assertLocalRequest(request);
+  if (notLocal) return notLocal;
+  const { conversationId } = await params;
+  const json = await readJsonBody(request);
+  if (!json.ok) return json.response;
+  const { uploadId, name, mimeType, text } = json.value as Record<string, unknown>;
+  if (!isUploadId(uploadId) || !/^[A-Za-z0-9_-]{1,64}$/.test(conversationId)) {
+    return NextResponse.json({ error: 'Send the id of an uploaded file.' }, { status: 400 });
+  }
+  const file = await uploadedFile(uploadId);
+  if (!file) return NextResponse.json({ error: 'This upload is not here any more.' }, { status: 404 });
+  const stored = await writeRunResource({
+    conversationId,
+    name: `${typeof name === 'string' && name.trim() ? name.trim() : 'attachment'} (${uploadId.slice(0, 8)})`,
+    mimeType: typeof mimeType === 'string' ? mimeType : undefined,
+    kind: text === true ? 'text' : 'blob',
+    data: { file: file.path },
+    producedBy: { source: 'user-input' },
+  });
+  if ('skipped' in stored) return NextResponse.json({ error: 'The file could not be kept.' }, { status: 500 });
+  return NextResponse.json({ uri: stored.uri });
+}
+
 export const GET = withWorkspaceRoute(GET_handler);
+export const POST = withWorkspaceRoute(POST_handler);

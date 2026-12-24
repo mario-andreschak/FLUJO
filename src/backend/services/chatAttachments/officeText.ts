@@ -1,5 +1,4 @@
 import type JSZip from 'jszip';
-import type { AttachmentShortenedUnit } from '@/shared/chatAttachments/limits';
 import { TextBudget, walkXml, type XmlToken } from './textBudget';
 import { readRelationships, readZipText } from './zipEntries';
 
@@ -9,7 +8,6 @@ import { readRelationships, readZipText } from './zipEntries';
  * headings, lists, tables, cell values, slide text and speaker notes.
  */
 export interface ExtractLimits {
-  maxPages: number;
   maxTextCharacters: number;
   /** Largest unpacked XML part read from the archive. */
   maxPartBytes: number;
@@ -17,9 +15,8 @@ export interface ExtractLimits {
 
 export interface ExtractedText {
   text: string;
-  shortened?: { unit: AttachmentShortenedUnit; kept: number; total?: number };
-  /** Pages, slides or sheets in the file, when known. */
-  units?: number;
+  /** The text goes on beyond `maxTextCharacters`. */
+  cut: boolean;
 }
 
 export type OfficeKind = 'word' | 'excel' | 'powerpoint' | 'odf-text' | 'odf-sheet' | 'odf-slides';
@@ -84,10 +81,6 @@ export function csvLine(cells: string[]): string {
   let end = cells.length;
   while (end > 0 && !cells[end - 1]) end--;
   return cells.slice(0, end).map(cell => csvCell(cell ?? '')).join(',');
-}
-
-export function shortenedByCharacters(budget: TextBudget): ExtractedText['shortened'] {
-  return budget.full ? { unit: 'character', kept: budget.used } : undefined;
 }
 
 /** Track nested tables: paragraphs inside a cell join that cell instead of the page. */
@@ -196,7 +189,7 @@ async function wordText(zip: JSZip, limits: ExtractLimits): Promise<ExtractedTex
   // A part cut off at the size cap ends inside a paragraph; keep what was read.
   const unfinished = (paragraph ?? []).join('').trim();
   if (unfinished) emit(unfinished);
-  return { text: budget.toString(), shortened: shortenedByCharacters(budget) };
+  return { text: budget.toString(), cut: budget.full };
 }
 
 interface ExcelStyles {
@@ -292,9 +285,8 @@ async function excelText(zip: JSZip, limits: ExtractLimits): Promise<ExtractedTe
   const strings = await sharedStrings(zip, limits);
   const styles = await excelStyles(zip, limits);
   const budget = new TextBudget(limits.maxTextCharacters);
-  const kept = sheets.slice(0, limits.maxPages);
 
-  for (const sheet of kept) {
+  for (const sheet of sheets) {
     const path = relationships.get(sheet.relationship)?.target;
     const xml = path ? await readZipText(zip, path, limits.maxPartBytes) : undefined;
     if (!budget.push(`## Sheet: ${sheet.name}\n`)) break;
@@ -350,13 +342,7 @@ async function excelText(zip: JSZip, limits: ExtractLimits): Promise<ExtractedTe
     if (!wroteRow && !budget.push('(empty)\n')) break;
     if (!budget.push('\n')) break;
   }
-  return {
-    text: budget.toString(),
-    units: sheets.length,
-    shortened: kept.length < sheets.length
-      ? { unit: 'sheet', kept: kept.length, total: sheets.length }
-      : shortenedByCharacters(budget),
-  };
+  return { text: budget.toString(), cut: budget.full };
 }
 
 /** Paragraph text of DrawingML shapes (slides and notes). */
@@ -400,8 +386,7 @@ async function powerPointText(zip: JSZip, limits: ExtractLimits): Promise<Extrac
     .sort((a, b) => Number(/(\d+)\.xml$/.exec(a)?.[1]) - Number(/(\d+)\.xml$/.exec(b)?.[1]));
 
   const budget = new TextBudget(limits.maxTextCharacters);
-  const kept = slides.slice(0, limits.maxPages);
-  for (const [index, slide] of kept.entries()) {
+  for (const [index, slide] of slides.entries()) {
     const xml = await readZipText(zip, slide, limits.maxPartBytes) ?? '';
     const lines = await drawingParagraphs(xml);
     const slideRels = await readRelationships(zip, slide, limits.maxPartBytes, (relsXml, visit) =>
@@ -412,13 +397,7 @@ async function powerPointText(zip: JSZip, limits: ExtractLimits): Promise<Extrac
     const block = [`## Slide ${index + 1}`, ...lines, ...(notes.length ? [`Speaker notes: ${notes.join(' ')}`] : [])];
     if (!budget.push(`${block.join('\n')}\n\n`)) break;
   }
-  return {
-    text: budget.toString(),
-    units: slides.length,
-    shortened: kept.length < slides.length
-      ? { unit: 'slide', kept: kept.length, total: slides.length }
-      : shortenedByCharacters(budget),
-  };
+  return { text: budget.toString(), cut: budget.full };
 }
 
 /** OpenDocument paragraph text, honouring spaces, tabs and line breaks. */
@@ -475,7 +454,7 @@ async function odfText(zip: JSZip, limits: ExtractLimits): Promise<ExtractedText
     if (!skip) paragraphs.at(-1)?.parts.push(token.text);
     return true;
   });
-  return { text: budget.toString(), shortened: shortenedByCharacters(budget) };
+  return { text: budget.toString(), cut: budget.full };
 }
 
 function odfCellValue(attrs: Record<string, string>): string | undefined {
@@ -499,16 +478,13 @@ async function odfSheetText(zip: JSZip, limits: ExtractLimits): Promise<Extracte
   let cell: { repeat: number; value?: string; parts: string[] } | undefined;
   let paragraphDepth = 0;
   let skip = 0;
-  let skippingSheet = false;
   await walkXml(xml, token => {
     if (token.kind === 'open') {
       if (ODF_SKIPPED.has(token.name)) skip++;
       else if (token.name === 'table' && !token.selfClosing) {
         sheets++;
-        skippingSheet = sheets > limits.maxPages;
-        if (!skippingSheet) return budget.push(`## Sheet: ${token.attrs.name ?? `Sheet ${sheets}`}\n`);
-      } else if (skippingSheet) return true;
-      else if (token.name === 'table-row') {
+        return budget.push(`## Sheet: ${token.attrs.name ?? `Sheet ${sheets}`}\n`);
+      } else if (token.name === 'table-row') {
         row = { cells: [], pendingEmpty: 0 };
         rowRepeat = Math.max(1, Number(token.attrs['number-rows-repeated'] ?? 1));
       } else if (token.name === 'table-cell' || token.name === 'covered-table-cell') {
@@ -520,7 +496,6 @@ async function odfSheetText(zip: JSZip, limits: ExtractLimits): Promise<Extracte
     }
     if (token.kind === 'close') {
       if (ODF_SKIPPED.has(token.name)) skip = Math.max(0, skip - 1);
-      else if (skippingSheet && token.name !== 'table') return true;
       else if (token.name === 'p') paragraphDepth = Math.max(0, paragraphDepth - 1);
       else if ((token.name === 'table-cell' || token.name === 'covered-table-cell') && cell && row) {
         const value = cell.value ?? cell.parts.join('').trim();
@@ -541,21 +516,13 @@ async function odfSheetText(zip: JSZip, limits: ExtractLimits): Promise<Extracte
             if (!budget.push(`${line}\n`)) return false;
           }
         }
-      } else if (token.name === 'table') {
-        skippingSheet = false;
-        return budget.push('\n');
-      }
+      } else if (token.name === 'table') return budget.push('\n');
       return true;
     }
-    if (!skip && cell && !skippingSheet) cell.parts.push(token.text);
+    if (!skip && cell) cell.parts.push(token.text);
     return true;
   });
-  const kept = Math.min(sheets, limits.maxPages);
-  return {
-    text: budget.toString(),
-    units: sheets,
-    shortened: kept < sheets ? { unit: 'sheet', kept, total: sheets } : shortenedByCharacters(budget),
-  };
+  return { text: budget.toString(), cut: budget.full };
 }
 
 async function odfSlidesText(zip: JSZip, limits: ExtractLimits): Promise<ExtractedText> {
@@ -567,7 +534,6 @@ async function odfSlidesText(zip: JSZip, limits: ExtractLimits): Promise<Extract
   let paragraph: string[] | undefined;
   let inNotes = 0;
   const flush = () => {
-    if (pages > limits.maxPages) return true;
     const block = [`## Slide ${pages}`, ...lines, ...(notes.length ? [`Speaker notes: ${notes.join(' ')}`] : [])];
     lines = [];
     notes = [];
@@ -593,10 +559,5 @@ async function odfSlidesText(zip: JSZip, limits: ExtractLimits): Promise<Extract
     paragraph?.push(token.text);
     return true;
   });
-  const kept = Math.min(pages, limits.maxPages);
-  return {
-    text: budget.toString(),
-    units: pages,
-    shortened: kept < pages ? { unit: 'slide', kept, total: pages } : shortenedByCharacters(budget),
-  };
+  return { text: budget.toString(), cut: budget.full };
 }

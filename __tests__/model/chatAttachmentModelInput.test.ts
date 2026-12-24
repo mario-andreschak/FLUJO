@@ -14,7 +14,7 @@ import { adaptMediaInputsForModel, modelReadsPdf, modelSeesImages, pagePictureCo
 import { buildApiContent, type Attachment } from '@/frontend/components/Chat/chatApiContent';
 import type { ChatAttachmentLimits } from '@/shared/chatAttachments/limits';
 
-const LIMITS: ChatAttachmentLimits = { maxFileBytes: 1 << 24, maxInlineBytes: 1 << 23, maxPages: 200, maxTextCharacters: 400_000 };
+const LIMITS: ChatAttachmentLimits = { maxInlineBytes: 1 << 23, maxTextCharacters: 400_000 };
 const loadLimits = async () => LIMITS;
 
 async function pdfMessage(): Promise<OpenAI.ChatCompletionMessageParam[]> {
@@ -170,8 +170,8 @@ describe('PDF pages as pictures for models that see images but cannot read PDFs 
 
   it('draws only as many pages as fit the model, and says which pages were left out', async () => {
     const adapted = await adaptMediaInputsForModel(await pdfMessage(), { ...visionWithoutPdf, contextWindow: 4000 }, loadLimits);
-    expect(pagePictureCount({ ...visionWithoutPdf, contextWindow: 4000 }, LIMITS)).toBe(1);
-    expect(pagePictureCount({ ...visionWithoutPdf, contextWindow: 1_000_000 }, LIMITS)).toBe(200);
+    expect(pagePictureCount({ ...visionWithoutPdf, contextWindow: 4000 })).toBe(1);
+    expect(pagePictureCount({ ...visionWithoutPdf, contextWindow: 1_000_000 })).toBe(312);
     expect(pictures(adapted[0].content)).toHaveLength(1);
     expect(texts(adapted[0].content)[1]).toContain('pictures of page 1. Pages 2-2 were not drawn, to leave room in the conversation; their text is included.]');
   });

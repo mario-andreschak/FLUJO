@@ -1,5 +1,5 @@
 import { CompoundFile, LegacyOfficeError } from './compoundFile';
-import { shortenedByCharacters, type ExtractedText, type ExtractLimits } from './officeText';
+import type { ExtractedText, ExtractLimits } from './officeText';
 import { TextBudget, yieldToEventLoop } from './textBudget';
 
 /**
@@ -165,17 +165,10 @@ export async function legacyPowerPointText(file: CompoundFile, limits: ExtractLi
   const ppt = new PowerPointStream(stream);
   const slides = slidesFromDirectory(ppt, file.stream('Current User', 64 * 1024)) ?? slidesInFileOrder(ppt);
   const budget = new TextBudget(limits.maxTextCharacters);
-  const kept = slides.slice(0, limits.maxPages);
-  for (const [index, slide] of kept.entries()) {
+  for (const [index, slide] of slides.entries()) {
     const block = [`## Slide ${index + 1}`, ...slide.lines, ...(slide.notes.length ? [`Speaker notes: ${slide.notes.join(' ')}`] : [])];
     if (!budget.push(`${block.join('\n')}\n\n`)) break;
     if (index % 50 === 49) await yieldToEventLoop();
   }
-  return {
-    text: budget.toString(),
-    units: slides.length,
-    shortened: kept.length < slides.length
-      ? { unit: 'slide', kept: kept.length, total: slides.length }
-      : shortenedByCharacters(budget),
-  };
+  return { text: budget.toString(), cut: budget.full };
 }

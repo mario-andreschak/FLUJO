@@ -43,6 +43,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { Attachment } from './chatApiContent';
 import { filesToAttachments, pendingAttachment, resolveIntakeLimits } from './attachmentIntake';
 import { attachmentStatusText } from './attachmentStatus';
+import { discardUpload } from '@/frontend/utils/uploadInParts';
 import { isNameOnlyNote } from '@/shared/chatAttachments/limits';
 import GlobalReferenceEditor, { GlobalReferenceEditorRef } from '@/frontend/components/shared/GlobalReferenceEditor';
 import { mcpService } from '@/frontend/services/mcp';
@@ -189,7 +190,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
   slashNoticeKey = null,
   conversationId,
 }) => {
-  const { t, tp } = useI18n();
+  const { t, tp, formatNumber } = useI18n();
   const theme = useTheme();
   const isPhoneLayout = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   const { settings, globalEnvVars } = useStorage();
@@ -1024,6 +1025,8 @@ const ChatInput: React.FC<ChatInputProps> = ({
   // Remove attachment
   const handleRemoveAttachment = (id: string) => {
     log.debug('Removing attachment', { id });
+    const stored = attachments.find(attachment => attachment.id === id)?.stored;
+    if (stored && !stored.uri) discardUpload(stored.uploadId);
     setAttachments(prev => prev.filter(att => att.id !== id));
   };
   
@@ -1124,7 +1127,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
               const name = attachment.originalName || t('chat.input.attachment', { type: attachment.type });
               const status = attachment.pending
                 ? t('chat.attachments.reading')
-                : attachment.note ? attachmentStatusText(attachment.note, t, tp) : undefined;
+                : attachmentStatusText(attachment, t, tp, formatNumber);
               const nameOnly = isNameOnlyNote(attachment.note);
               return (
               <Paper

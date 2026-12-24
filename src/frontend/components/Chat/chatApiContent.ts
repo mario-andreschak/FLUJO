@@ -1,7 +1,7 @@
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { fenceFor, formatBytes } from '@/shared/chatAttachments/formats';
-import { isNameOnlyNote, type AttachmentNote } from '@/shared/chatAttachments/limits';
+import { isNameOnlyNote, type AttachmentNote, type StoredAttachmentFile } from '@/shared/chatAttachments/limits';
 
 export interface Attachment {
   id: string;
@@ -21,6 +21,8 @@ export interface Attachment {
   format?: string;
   /** Code fence language of a text file. */
   language?: string;
+  /** What does not go with the message itself: the rest of a long text, or the whole file. */
+  stored?: StoredAttachmentFile;
   /** Still being read or converted; sending waits until it is ready. */
   pending?: boolean;
 }
@@ -44,13 +46,18 @@ export type ApiContentPart =
 
 export type ApiContent = string | ApiContentPart[];
 
-const UNIT_WORDS: Record<string, string> = { page: 'pages', slide: 'slides', sheet: 'sheets', file: 'files', character: 'characters' };
-
 function shortenedText(note: AttachmentNote): string {
   const shortened = note.shortened;
   if (!shortened) return '';
-  if (shortened.unit === 'character') return `; shortened to the first ${shortened.kept} characters`;
-  return `; only the first ${shortened.kept}${shortened.total ? ` of ${shortened.total}` : ''} ${UNIT_WORDS[shortened.unit]} were read`;
+  return `; this is only its start: the first ${shortened.kept}${shortened.total ? ` of ${shortened.total}` : ''} characters`;
+}
+
+/** Where the AI finds what the message itself does not carry. */
+function storedText(stored: StoredAttachmentFile | undefined): string {
+  if (!stored?.uri) return '';
+  return stored.text
+    ? `. The whole text is kept with this chat as ${stored.uri}: read any part of it with read_resource and start_char, or find a passage with search_text.`
+    : `. The file itself is kept with this chat as ${stored.uri}: read_resource tells where it lies on this computer, for tools that can open it.`;
 }
 
 function limitText(note: AttachmentNote): string {
@@ -60,29 +67,34 @@ function limitText(note: AttachmentNote): string {
 
 /** The line the model reads about an attachment added through the chat composer. */
 export function attachmentLabel(attachment: Attachment, note: AttachmentNote): string {
+  return `[${attachmentFacts(attachment, note)}${storedText(attachment.stored)}]`;
+}
+
+function attachmentFacts(attachment: Attachment, note: AttachmentNote): string {
   const name = attachment.originalName || 'attachment';
   const facts = [attachment.format, attachment.size ? formatBytes(attachment.size) : undefined].filter(Boolean).join(', ');
   const head = `Attached file "${name}"${facts ? ` (${facts})` : ''}`;
   const pages = note.values?.pages ? `, ${note.values.pages} pages` : '';
   switch (note.code) {
-    case 'text': return `[${head}${shortenedText(note)}]`;
-    case 'text-extracted': return `[${head}: text extracted${shortenedText(note)}]`;
-    case 'archive': return `[${head}: list of files and the text of readable files${shortenedText(note)}]`;
-    case 'pdf': return `[${head}${pages}]`;
-    case 'pdf-no-text': return `[${head}${pages}; it has no text layer, so a model that cannot read PDF files sees it only as page pictures, when it sees images]`;
-    case 'pdf-as-text': return `[${head}${pages}: too large to send as a PDF, so its text was extracted${shortenedText(note)}]`;
-    case 'image-converted': return `[${head}: converted to an image format models can read]`;
-    case 'image-reduced': return `[${head}: made smaller so it fits in the message]`;
-    case 'image-original': return `[${head}: sent as it is; models that cannot read this format get a note instead]`;
+    case 'text': return `${head}${shortenedText(note)}`;
+    case 'text-extracted': return `${head}: text extracted${shortenedText(note)}`;
+    case 'archive': return `${head}: list of files and the text of readable files${shortenedText(note)}`;
+    case 'pdf': return `${head}${pages}`;
+    case 'pdf-no-text': return `${head}${pages}; it has no text layer, so a model that cannot read PDF files sees it only as page pictures, when it sees images`;
+    case 'pdf-as-text': return `${head}${pages}: too large to send as a PDF, so its text was extracted${shortenedText(note)}`;
+    case 'image-converted': return `${head}: converted to an image format models can read`;
+    case 'image-reduced': return `${head}: made smaller so it fits in the message`;
+    case 'image-original': return `${head}: sent as it is; models that cannot read this format get a note instead`;
     case 'image':
     case 'audio':
-    case 'video': return `[${head}]`;
-    case 'legacy-office': return `[${head}: not sent; FLUJO cannot read this Office file (it may come from a version older than Office 97). Ask for a .docx, .xlsx or .pptx copy if it matters]`;
-    case 'too-large': return `[${head}: not sent; larger than the chat file limit${limitText(note)}]`;
-    case 'too-large-to-send': return `[${head}: not sent; too large to send to a model${limitText(note)}]`;
-    case 'failed': return `[${head}: not sent; it could not be read${note.values?.reason === 'password' ? ' because it is protected with a password' : ''}]`;
+    case 'video': return head;
+    case 'legacy-office': return `${head}: not sent; FLUJO cannot read this Office file (it may come from a version older than Office 97). Ask for a .docx, .xlsx or .pptx copy if it matters`;
+    case 'too-large': return `${head}: not sent; the computer has too little free memory to open it now`;
+    case 'too-large-to-send': return `${head}: not sent; too large to send to a model${limitText(note)}`;
+    case 'disk-full': return `${head}: not sent; the computer has too little free disk space for it`;
+    case 'failed': return `${head}: not sent; it could not be read${note.values?.reason === 'password' ? ' because it is protected with a password' : ''}`;
     case 'name-only':
-    default: return `[${head}: not sent; FLUJO cannot read this file type]`;
+    default: return `${head}: not sent; FLUJO cannot read this file type`;
   }
 }
 
