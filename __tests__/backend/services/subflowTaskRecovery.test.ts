@@ -40,6 +40,7 @@ jest.mock('@/backend/execution/flow/conversationStateRegistry', () => ({
   getConversationStates: () => jest.requireMock<{ FlowExecutor: { conversationStates: Map<string, unknown> } }>('@/backend/execution/flow/FlowExecutor').FlowExecutor.conversationStates,
 }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
+  messagesNotLogged: () => [],
   appendRawForState: jest.fn(async () => undefined), flushConversationLog: jest.fn(async () => undefined),
   recoverMessagesFromLog: jest.fn(async () => undefined),
 }));
