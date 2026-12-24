@@ -1,0 +1,368 @@
+/**
+ * What the chat page and the server say to each other. The words, the numbers and what happens after a gap or a
+ * restart are explained in docs/architecture/chat-page-state.md.
+ */
+import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
+import type { ExecutionEvent, RecoveryRecord } from './execution/events';
+
+export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
+export type ChatWaitingFor = 'question' | 'form' | 'approval' | 'decision';
+export type ChatRunStatus =
+  | 'running'
+  | 'awaiting_tool_approval'
+  | 'paused_debug'
+  | 'completed'
+  | 'error'
+  | 'capped';
+
+export interface ConversationListItem {
+  id: string;
+  title: string;
+  flowId: string | null;
+  createdAt: number;
+  updatedAt: number;
+  lastUserMessageAt?: number | null;
+  status?: ChatRunStatus;
+  recovery?: RecoveryRecord;
+  source?: 'chat' | 'api' | 'schedule' | 'subflow' | 'meeting' | null;
+  plannedExecutionId?: string | null;
+  parentConversationId?: string | null;
+  rootConversationId?: string | null;
+  sessionKey?: string;
+  waitingFor?: ChatWaitingFor;
+  waitingSince?: number;
+  waitingText?: string;
+  activity?: string;
+  finishedAt?: number;
+  helpers?: {
+    total: number;
+    working: number;
+    waiting: number;
+  };
+  folder?: {
+    path: string;
+    name: string;
+    branch?: string;
+  };
+  ai?: string;
+  agentName?: string;
+  machine?: string;
+  resumesAt?: number;
+  pinned?: boolean;
+  archivedAt?: number;
+  seenAt?: number;
+  deletedAt?: number;
+}
+
+export function chatStateOf(row: ConversationListItem): ChatState {
+  if (row.waitingFor === 'decision' && (
+    row.status === 'error'
+    || row.recovery?.classification === 'permanent_failure'
+    || row.recovery?.manualActionRequired === true
+  )) return 'failed';
+  if (row.waitingFor !== undefined || row.status === 'awaiting_tool_approval') return 'needs-you';
+  if (row.resumesAt !== undefined || row.status === 'paused_debug' || row.recovery?.classification === 'paused') {
+    return 'paused';
+  }
+  if (row.status === 'running'
+    || row.recovery?.classification === 'running' || row.recovery?.classification === 'retryable_failure') {
+    return 'working';
+  }
+  if (row.status === 'error' || row.recovery?.classification === 'permanent_failure') return 'failed';
+  return 'done';
+}
+
+/** The newest thing in this chat a person has to have seen. */
+export function chatNewsAt(row: ConversationListItem): number {
+  return Math.max(row.finishedAt ?? 0, row.waitingSince ?? 0);
+}
+
+export function isUnread(row: ConversationListItem): boolean {
+  return chatNewsAt(row) > (row.seenAt ?? 0);
+}
+
+export type ChatGroup = 'needs-you' | 'working' | 'pinned' | 'others';
+const groupRank: Record<ChatGroup, number> = { 'needs-you': 0, working: 1, pinned: 2, others: 3 };
+
+export function chatGroupOf(row: ConversationListItem): ChatGroup {
+  const state = chatStateOf(row);
+  if (state === 'needs-you' || (state === 'failed' && row.waitingFor !== undefined)) return 'needs-you';
+  if (state === 'working' || state === 'paused') return 'working';
+  return row.pinned ? 'pinned' : 'others';
+}
+
+/** The time a chat is sorted by, and the day it stands under in the list. */
+export function chatTimeOf(row: ConversationListItem): number {
+  return row.lastUserMessageAt ?? row.updatedAt;
+}
+
+/** The one order of the chat list. The server cuts its pages by it and the page places changed rows by it. */
+export function compareChats(left: ConversationListItem, right: ConversationListItem): number {
+  const group = chatGroupOf(left);
+  const byGroup = groupRank[group] - groupRank[chatGroupOf(right)];
+  if (byGroup !== 0) return byGroup;
+  const byTime = group === 'needs-you'
+    ? (left.waitingSince ?? left.updatedAt) - (right.waitingSince ?? right.updatedAt)
+    : chatTimeOf(right) - chatTimeOf(left);
+  if (byTime !== 0) return byTime;
+  if (left.id === right.id) return 0;
+  return left.id < right.id ? -1 : 1;
+}
+
+export interface ChatListQuery {
+  view?: 'active' | 'archived' | 'all' | 'deleted';
+  state?: ChatState;
+  source?: NonNullable<ConversationListItem['source']>;
+  agent?: string;
+  ai?: string;
+  folder?: string;
+  machine?: string;
+  from?: number;
+  to?: number;
+  q?: string;
+}
+
+/** Which chats a list holds. Shared, so that a changed chat enters and leaves a list without asking the server. */
+export function isInChatList(row: ConversationListItem, query: ChatListQuery): boolean {
+  if (row.parentConversationId) return false;
+  const view = query.view ?? 'active';
+  if ((view === 'deleted') !== (row.deletedAt !== undefined)) return false;
+  if (view === 'active' && row.archivedAt !== undefined) return false;
+  if (view === 'archived' && row.archivedAt === undefined) return false;
+  if (query.state !== undefined && chatStateOf(row) !== query.state) return false;
+  if (query.source !== undefined && row.source !== query.source) return false;
+  if (query.agent !== undefined && row.agentName !== query.agent) return false;
+  if (query.ai !== undefined && row.ai !== query.ai) return false;
+  if (query.folder !== undefined && row.folder?.path !== query.folder) return false;
+  if (query.machine !== undefined && row.machine !== query.machine) return false;
+  if (query.from !== undefined && chatTimeOf(row) < query.from) return false;
+  if (query.to !== undefined && chatTimeOf(row) > query.to) return false;
+  return !query.q || row.title.toLocaleLowerCase().includes(query.q.toLocaleLowerCase());
+}
+
+/**
+ * How far a copy goes: the version of the list, the version of the open matters, the last number of one chat.
+ * Every answer to a change says at which numbers the change is in.
+ */
+export interface Positions {
+  list?: number;
+  matters?: number;
+  chat?: number;
+}
+
+export interface ChangeAnswer {
+  at: Positions;
+}
+
+export interface ChatListAnswer {
+  /** All chats of these two groups stand in the first answer, however many there are. `rows` holds the others. */
+  groups: {
+    needsYou: ConversationListItem[];
+    working: ConversationListItem[];
+  };
+  rows: ConversationListItem[];
+  /** Goes on after the last row of this answer, whatever changed in between. */
+  nextCursor?: string;
+  total: number;
+  version: number;
+}
+
+export interface ChatHelper extends ConversationListItem {
+  children: ChatHelper[];
+}
+
+/** What a person set for a chat. `null` takes it away. */
+export interface ChatMarks {
+  pinned?: boolean | null;
+  archivedAt?: number | null;
+  seenAt?: number | null;
+}
+
+export interface ChatSetup {
+  answerer: {
+    kind: 'ai' | 'agent' | 'memory' | 'choice';
+    id: string;
+    name: string;
+    version?: string;
+  };
+  instructions?: string;
+  apps: Array<{
+    server: string;
+    tools?: string[];
+  }>;
+  folder?: {
+    path: string;
+    name: string;
+    branch?: string;
+  };
+  level: 'ask' | 'matters' | 'never';
+  options?: {
+    effort?: string;
+    speed?: string;
+    startAt?: string;
+  };
+  newerVersion?: boolean;
+}
+
+/** One step of the work: the facts. `stepLineOf` of the reading column makes the sentence of it. */
+export interface StepLine {
+  id: string;
+  toolName: string;
+  arguments?: string;
+  startedAt: number;
+  endedAt?: number;
+  state: 'working' | 'done' | 'failed';
+  helperChat?: string;
+  helperName?: string;
+}
+
+export interface ChatRun {
+  /** `run-` and the number of its `run:start`. */
+  id: string;
+  startedAt: number;
+  steps: StepLine[];
+  /** Set while the AI does not answer and FLUJO waits before it asks again. */
+  retryAt?: number;
+}
+
+export interface FileReference {
+  id: string;
+  name: string;
+  size?: number;
+  mimeType?: string;
+  uri?: string;
+  href?: string;
+}
+
+export interface SendMessage {
+  /** Made by the page. The message has this id everywhere, also in the talk. */
+  clientId: string;
+  text: string;
+  files?: FileReference[];
+  when: 'now' | 'after';
+  /** With the first message of a chat: this request makes the chat. Left out of account when the chat is there. */
+  setup?: ChatSetup;
+  skills?: string[];
+  appContexts?: McpAppModelContextMap;
+}
+
+export interface OutboxEntry {
+  clientId: string;
+  text: string;
+  files?: FileReference[];
+  when: 'now' | 'after';
+  state: 'waiting' | 'delivered' | 'failed';
+  reason?: string;
+  acceptedAt: number;
+}
+
+export interface SendAnswer extends ChangeAnswer {
+  entry: OutboxEntry;
+}
+
+export interface Matter {
+  id: string;
+  kind: 'question' | 'form' | 'approval' | 'decision' | 'task' | 'ticket';
+  source: 'chat' | 'automation' | 'persona' | 'meeting' | 'machine';
+  /** The chat it stands under in the list. */
+  chat: string;
+  /** The helper's chat it was asked in. */
+  helper?: string;
+  title: string;
+  text: string;
+  why?: string;
+  options?: unknown;
+  schema?: Record<string, unknown>;
+  actions: string[];
+  askedAt: number;
+}
+
+export interface MatterAnswer {
+  action: string;
+  answers?: string[][];
+  content?: Record<string, unknown>;
+  reason?: string;
+}
+
+export interface MattersAnswer {
+  version: number;
+  matters: Matter[];
+}
+
+export interface AnsweredMatter extends ChangeAnswer {
+  /** The answer that counts: the first one the server got. */
+  answer: MatterAnswer;
+}
+
+/** Messages that stand directly behind one another. */
+export interface MessagePage {
+  messages: FlujoChatMessage[];
+  /** The first message here, when older ones are missing in front of it. Ask for them with `before`. */
+  before?: string;
+  /** The last message here, when newer ones are missing behind it. Ask for them with `after`. */
+  after?: string;
+}
+
+export interface MessagePageAnswer extends MessagePage {
+  /** The number of the chat when this page was read. */
+  seq: number;
+}
+
+export interface ChatSnapshot extends MessagePage {
+  /** The numbers of the list, the open matters and this chat when they were read for this answer. */
+  at: Required<Positions>;
+  row: ConversationListItem;
+  setup: ChatSetup;
+  /** The message being written, with all of its text so far. */
+  open?: { message: FlujoChatMessage };
+  /** Only while the chat works. */
+  run?: ChatRun;
+  /** Messages that wait or failed. One that was given to the agent stands in `messages`. */
+  outbox: OutboxEntry[];
+  /** What is open in this chat, also when it is the chat of a helper. */
+  matters: Matter[];
+  /** Where the person was last time. */
+  seen?: { messageId: string; at: number };
+}
+
+/**
+ * The words of the one stream a window has. `from` is the number a copy must have reached before this word; a copy
+ * that has not missed something and is read again.
+ */
+export type ChatPageWord =
+  /**
+   * The first word. The stream says everything that comes behind the numbers in `from`: the ones it was asked for, or
+   * the ones of now when it was asked for none or cannot go back that far.
+   * `life` is another one after every start of the server: numbers it had given but not kept may be given again, so
+   * nothing counts on from the life before. A stream that is silent for two pings is broken.
+   */
+  | { type: 'hello'; data: { life: string; pingEvery: number; from: Positions } }
+  /** Everything up to the numbers in `from` was said on this stream. A copy that is behind them missed a word. */
+  | { type: 'ping'; data: { from: Positions } }
+  | {
+      type: 'list';
+      data: {
+        from: number;
+        version: number;
+        /** Changed chats of the list, and the chat of this stream when it is a helper. A deleted chat has `deletedAt`. */
+        rows: ConversationListItem[];
+        /** Chats that are gone for good. */
+        removed: string[];
+        /** All chats of the list without a filter. */
+        total: number;
+      };
+    }
+  | { type: 'matters'; data: { from: number; version: number; opened: Matter[]; closed: string[] } }
+  | { type: 'chat'; data: { from: number; event: ExecutionEvent } }
+  | { type: 'outbox'; data: { chat: string; from: number; seq: number; entries: OutboxEntry[] } }
+  | { type: 'setup'; data: { chat: string; from: number; seq: number; setup: ChatSetup } }
+  /** The chat became another one, for example because the person went back to an earlier message. It is read again. */
+  | { type: 'chat-reset'; data: { chat: string; from: number; seq: number } };
+
+/** What the stream is about and how far the copies of this window are. A copy that is not read yet has no number. */
+export interface ChatPageStreamRequest {
+  list?: number;
+  matters?: number;
+  chat?: string;
+  from?: number;
+}

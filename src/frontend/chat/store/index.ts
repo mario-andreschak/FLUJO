@@ -1,0 +1,213 @@
+import { createChatPageApi, type ChatPageApi } from '@/frontend/chat/api';
+import type { ChatPageWord, Positions } from '@/shared/types/chatPage';
+import { createActions } from './actions';
+import { createAsking, detailOf } from './asking';
+import { createChanges } from './changes';
+import { createChats } from './chats';
+import { createConnection } from './connection';
+import { createCore } from './core';
+import { createDeviceStorage, type DeviceStorage } from './deviceStorage';
+import { createDrafts } from './drafts';
+import { createLanes } from './lanes';
+import { createChatList } from './list';
+import { createMatters } from './matters';
+import { createSending } from './sending';
+import type { ProblemAbout, ReadingPlace } from './state';
+
+export * from './state';
+export type { DraftChange } from './drafts';
+export type { FirstMessage, MessageToSend } from './sending';
+
+/**
+ * What the chat page knows, without React. The state is read-only: it changes by the actions below and by the
+ * server's word. docs/architecture/chat-page-state.md says how the parts work together.
+ */
+export function createChatStore(
+  api: ChatPageApi = createChatPageApi(),
+  device: DeviceStorage = createDeviceStorage(),
+) {
+  const core = createCore();
+  const asking = createAsking();
+  const lanes = createLanes();
+  const settle = () => changes.settle();
+
+  const list = createChatList({
+    api, asking, core,
+    openedChat: () => core.openedChat(),
+    onMoved: settle,
+    onReadAgain: (known, version) => chats.listReadAgain(known, version),
+  });
+  const matters = createMatters({ api, asking, core, onMoved: settle });
+  const chats = createChats({
+    api, asking, core, list, matters,
+    onMoved: settle,
+    onFollow: () => connection.follow(),
+    firstMessage: chatId => sending.firstMessage(chatId),
+    deviceIsRead: () => deviceIsRead,
+  });
+  const changes = createChanges({
+    asking, core, lanes,
+    mark(chatIds) {
+      const listBefore = list.copy.resets();
+      const mattersBefore = matters.copy.resets();
+      const chatsBefore = [...chatIds].map(id => [id, chats.copy(id)?.resets() ?? 0] as const);
+      return at => (at.list === undefined || list.copy.hasReached(at.list, listBefore))
+        && (at.matters === undefined || matters.copy.hasReached(at.matters, mattersBefore))
+        && (at.chat === undefined || chatsBefore.every(([id, before]) =>
+          chats.copy(id)?.hasReached(at.chat!, before) ?? true));
+    },
+    onStale() {
+      list.copy.reset();
+      matters.copy.reset();
+    },
+  });
+  const drafts = createDrafts({ core, device, asking });
+  const sending = createSending({ api, asking, core, changes, lanes, device, drafts, chats });
+  const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts });
+
+  const openedCopy = () => {
+    const chatId = core.openedChat();
+    return chatId === undefined ? undefined : chats.copy(chatId);
+  };
+
+  const goOnFrom = (from: Positions, chat: string | undefined) => {
+    if (from.list !== undefined) list.copy.goesOnFrom(from.list);
+    if (from.matters !== undefined) matters.copy.goesOnFrom(from.matters);
+    if (from.chat !== undefined && chat !== undefined) chats.copy(chat)?.goesOnFrom(from.chat);
+  };
+
+  const take = (word: ChatPageWord, chat: string | undefined) => {
+    switch (word.type) {
+      case 'list': return list.copy.take(word.data.from, word.data.version, word.data);
+      case 'matters': return matters.copy.take(word.data.from, word.data.version, word.data);
+      case 'chat-reset':
+      case 'chat':
+      case 'outbox':
+      case 'setup': return chats.take(word);
+      case 'hello':
+      case 'ping': return goOnFrom(word.data.from, chat);
+    }
+  };
+
+  const connection = createConnection({
+    api, asking,
+    request: () => ({
+      list: list.copy.position(),
+      matters: matters.copy.position(),
+      chat: core.openedChat(),
+      from: openedCopy()?.position(),
+    }),
+    onWord: take,
+    onConnected: connected => core.setLocal({ connected }),
+    onNewLife() {
+      list.copy.reset();
+      matters.copy.reset();
+      chats.resetAll();
+    },
+  });
+
+  let started = false;
+  let triedDevice: () => void;
+  const deviceIsRead = new Promise<void>(resolve => { triedDevice = resolve; });
+  const readDevice = () => asking.until(async () => {
+    try {
+      const { drafts: written, unsent, places } = await device.readAll();
+      chats.takePlaces(places);
+      drafts.takeSaved(written);
+      sending.goOn(unsent);
+    } finally {
+      triedDevice();
+    }
+  }, {
+    isFinal: () => false,
+    onTrouble: error => core.setProblem('device', undefined, error
+      ? { key: 'chat.draft.notRead', detail: detailOf(error) }
+      : undefined),
+  });
+
+  const { state } = core;
+
+  return {
+    getState: state.getState,
+    getInitialState: state.getInitialState,
+    subscribe: state.subscribe,
+
+    /** Reads what the page needs and follows the server until the returned function is called. */
+    start(): () => void {
+      if (!started) void readDevice();
+      started = true;
+      connection.open();
+      void list.copy.load();
+      void matters.copy.load();
+      const forgetNews = device.listen(news => {
+        if ('draft' in news) drafts.takeNews(news.draft);
+        else sending.takeNews(news.sent);
+      });
+      const onVisibility = () => {
+        core.publish();
+        if (document.visibilityState === 'visible') asking.wake();
+        else drafts.flush();
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+      window.addEventListener('online', asking.wake);
+      window.addEventListener('pagehide', drafts.flush);
+      return () => {
+        document.removeEventListener('visibilitychange', onVisibility);
+        window.removeEventListener('online', asking.wake);
+        window.removeEventListener('pagehide', drafts.flush);
+        forgetNews();
+        connection.close();
+      };
+    },
+
+    showList: list.showList,
+    showMore: list.showMore,
+    helpersOf: (chatId: string) => api.helpers(chatId),
+
+    openChat: chats.open,
+    readBefore: chats.readBefore,
+    readAfter: chats.readAfter,
+    readNewest: chats.readNewest,
+    readAround: chats.readAround,
+    keepPages: chats.keepPages,
+    readingPlace: chats.readingPlace,
+    setReadingPlace(chatId: string, place: ReadingPlace | undefined) {
+      chats.setReadingPlace(chatId, place);
+      device.putPlace(chatId, place).catch(() => undefined);
+    },
+    /** Remembers for this chat whether a part of the talk is open. */
+    unfold(chatId: string, part: string, open: boolean) {
+      const { unfolded } = state.getState();
+      const parts = new Set(unfolded.get(chatId));
+      if (open) parts.add(part);
+      else parts.delete(part);
+      core.setLocal({ unfolded: new Map(unfolded).set(chatId, parts) });
+      core.publish();
+    },
+
+    renameChat: actions.renameChat,
+    markChats: actions.markChats,
+    markSeen: actions.markSeen,
+    changeSetup: actions.changeSetup,
+    deleteChats: actions.deleteChats,
+    restoreChats: actions.restoreChats,
+    stopChat: actions.stopChat,
+    answerMatter: actions.answerMatter,
+
+    startChat: sending.start,
+    send: sending.send,
+    tryAgain: sending.tryAgain,
+    editMessage: sending.edit,
+    changeMessage: sending.change,
+    removeMessage: sending.takeOut,
+
+    changeDraft: drafts.change,
+    addDraftFiles: drafts.addFiles,
+    changeDraftFile: drafts.changeFile,
+    readDraftFile: drafts.readFile,
+
+    dismissProblem: (about: ProblemAbout, id?: string) => core.setProblem(about, id, undefined),
+  };
+}
+
+export type ChatStore = ReturnType<typeof createChatStore>;

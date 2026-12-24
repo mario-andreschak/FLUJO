@@ -1,0 +1,113 @@
+import type { Asking, AskOptions } from './asking';
+
+export interface NumberedCopyOptions<Word, Answer> extends AskOptions {
+  asking: Asking;
+  /** Asks for the whole copy. */
+  request: () => Promise<Answer>;
+  /** Puts the answer in place of what was there and returns its number. */
+  install: (answer: Answer) => number;
+  apply: (word: Word) => void;
+  /** The number changed. */
+  onMoved: () => void;
+  /** The asking ended with an error. */
+  onFailed: (error: unknown) => void;
+}
+
+/**
+ * A copy of something the server has, kept up to date by words that carry numbers. The list, the open matters and
+ * every opened chat are such copies, and this is the only way the server's word gets into them:
+ * - a word that was seen before is left out;
+ * - a word that follows is applied;
+ * - when something is missing in between, the copy is read again. Words that arrive meanwhile are kept and applied
+ *   behind it.
+ */
+export function createNumberedCopy<Word, Answer>(options: NumberedCopyOptions<Word, Answer>) {
+  let position: number | undefined;
+  let resets = 0;
+  let askedAfterResets = 0;
+  let installedResets = 0;
+  let gapsInARow = 0;
+  let loading: Promise<void> | undefined;
+  let held: Array<() => void> = [];
+
+  const request = () => {
+    held = [];
+    askedAfterResets = resets;
+    return options.request();
+  };
+
+  const read = async () => {
+    if (gapsInARow > 1) await options.asking.pause(gapsInARow - 2);
+    for (;;) {
+      try {
+        const answer = await options.asking.until(request, options);
+        if (askedAfterResets !== resets) continue;
+        position = options.install(answer);
+        installedResets = resets;
+        return;
+      } catch (error) {
+        if (askedAfterResets === resets) throw error;
+      }
+    }
+  };
+
+  const load = (): Promise<void> => {
+    loading ??= read().then(() => {
+      loading = undefined;
+      const words = held;
+      held = [];
+      for (const takeWord of words) takeWord();
+      options.onMoved();
+    }, error => {
+      loading = undefined;
+      options.onFailed(error);
+    });
+    return loading;
+  };
+
+  /** Whether the copy has everything up to this number. If not it is read again. */
+  const hasAllUpTo = (from: number): boolean => {
+    if (position !== undefined && from <= position) {
+      gapsInARow = 0;
+      return true;
+    }
+    gapsInARow += 1;
+    void load();
+    return false;
+  };
+
+  const take = (from: number, to: number, word: Word): void => {
+    if (loading) held.push(() => take(from, to, word));
+    else if ((position === undefined || to > position) && hasAllUpTo(from)) {
+      options.apply(word);
+      position = to;
+      options.onMoved();
+    }
+  };
+
+  const goesOnFrom = (number: number): void => {
+    if (loading) held.push(() => goesOnFrom(number));
+    else hasAllUpTo(number);
+  };
+
+  return {
+    take,
+    /** The words that come now go on from this number. */
+    goesOnFrom,
+    /** Reads the copy, or waits for the reading under way. */
+    load,
+    /** What was read or said before does not count on: the next answer is the truth, also with a lower number. */
+    reset() {
+      resets += 1;
+      void load();
+    },
+    /** The number of the copy, once it is read. */
+    position: () => position,
+    resets: () => resets,
+    /** Whether the copy has what the server did at this number. `resetsBefore` is from when the server was asked. */
+    hasReached: (number: number, resetsBefore: number) =>
+      position !== undefined && (position >= number || installedResets > resetsBefore),
+  };
+}
+
+export type NumberedCopy<Word> = ReturnType<typeof createNumberedCopy<Word, unknown>>;
