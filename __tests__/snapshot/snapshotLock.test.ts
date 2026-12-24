@@ -110,6 +110,25 @@ describe('snapshot lease publication and generation ownership', () => {
     expect(await fs.readdir(directory)).toEqual([]);
   });
 
+  it('tries a folder that stays blocked once per round, so waiting for it takes no longer than for any busy lock', async () => {
+    const refused = refuseToMoveLock(Infinity);
+    await withSnapshotStoreLease(root, 'capture', async () => undefined);
+    const beforeSecond = refused();
+    const waits = jest.spyOn(globalThis, 'setTimeout');
+    await expect(withSnapshotStoreLease(root, 'read', async () => 'next')).rejects.toMatchObject({ code: 'SNAPSHOT_STORE_BUSY', detail: 'contended' });
+    expect(refused() - beforeSecond).toBe(waits.mock.calls.filter(([, delay]) => delay === 50).length);
+    jest.restoreAllMocks();
+    await expect(withSnapshotStoreLease(root, 'read', async () => 'next')).resolves.toBe('next');
+    expect(await fs.readdir(directory)).toEqual([]);
+  });
+
+  it('counts as busy when another process keeps changing the lock', async () => {
+    await plantOwner({ pid: 99999999, identity: { pid: 99999999, processInstanceId: 'dead-fixture' } });
+    mockTransition.mockRejectedValue(Object.assign(new Error('timed out'), { code: 'PERSONA_RUNTIME_LOCK_TIMEOUT' }));
+    await expect(withSnapshotStoreLease(root, 'read', async () => 'next')).rejects.toMatchObject({ code: 'SNAPSHOT_STORE_BUSY', detail: 'contended' });
+    expect(mockTransition).toHaveBeenCalledTimes(1);
+  });
+
   it('lets another process take over a lock whose living owner could not remove it', async () => {
     refuseToMoveLock(Infinity);
     await withSnapshotStoreLease(root, 'capture', async () => undefined);

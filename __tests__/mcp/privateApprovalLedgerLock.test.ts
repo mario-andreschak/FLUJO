@@ -57,7 +57,7 @@ test('two writers take turns and leave no lock behind', async () => {
   expect(locks()).toEqual([]);
 });
 
-test('a request that ended while it waited changes nothing', async () => {
+test('a request that ended while it waited stops waiting at once and changes nothing', async () => {
   const request = new AbortController(), action = jest.fn(async () => undefined);
   let finishFirst!: () => void;
   const mayFinish = new Promise<void>(resolve => { finishFirst = resolve; });
@@ -69,7 +69,8 @@ test('a request that ended while it waited changes nothing', async () => {
   const waiting = expect(withPrivateApprovalLedgerLock(ledger, request.signal, action)).rejects.toThrow();
   await secondWaits();
   request.abort();
+  await waiting;
   finishFirst();
-  await Promise.all([first, waiting]);
+  await first;
   expect(action).not.toHaveBeenCalled();
 });

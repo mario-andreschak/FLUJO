@@ -175,12 +175,13 @@ async function removeRetiredFolders(lock: string): Promise<void> {
   }
 }
 
-async function retireOwner(root: string, observed: ObservedOwner): Promise<boolean> {
+async function retireOwner(root: string, observed: ObservedOwner, delaysMs?: readonly number[]): Promise<boolean> {
   return withLeaseTransition(root, async assertOwned => {
     if (!sameGeneration(observed, await readOwner(root)) || !await ownerIsGone(root, observed)) return false;
     const lock = lockDirectory(root);
     await replaceFileWithRetry(lock, `${lock}.retired-${randomUUID()}`, {
       label: 'snapshot-lock-retire',
+      delaysMs,
       beforeAttempt: async () => {
         await assertOwned();
         if (!sameGeneration(observed, await readOwner(root))) throw new SnapshotLeaseBusyError('retirement-owner');
@@ -192,11 +193,14 @@ async function retireOwner(root: string, observed: ObservedOwner): Promise<boole
   });
 }
 
-/** Makes room when the last owner is done or its process has ended. While its folder is still blocked, the lock counts as taken. */
+/**
+ * Makes room when the last owner is done or its process has ended. While its folder is still blocked, the lock counts
+ * as taken. The move is tried once: whoever waits for the lock asks again, and two nested waits would add up to minutes.
+ */
 async function retireGoneOwner(root: string): Promise<boolean> {
   const previous = await readOwner(root);
   if (!previous || !await ownerIsGone(root, previous)) return false;
-  try { return await retireOwner(root, previous); }
+  try { return await retireOwner(root, previous, []); }
   catch (error) {
     if (error instanceof SnapshotLeaseBusyError || isTransientFileError(error)) return false;
     throw error;
@@ -375,7 +379,7 @@ export async function withSnapshotStoreLease<T>(
   const releaseFilesystem = await acquireFilesystemLease(root, operation).catch((error) => {
     releaseQueue();
     if (tails.get(key) === tail) tails.delete(key);
-    throw error;
+    throw fileErrorCode(error) === 'PERSONA_RUNTIME_LOCK_TIMEOUT' ? new SnapshotLeaseBusyError('contended') : error;
   });
   const heldKeys = new Set(inherited?.heldKeys ?? []);
   heldKeys.add(key);

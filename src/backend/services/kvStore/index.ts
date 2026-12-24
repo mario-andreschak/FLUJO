@@ -119,6 +119,7 @@ registerWorkspaceCache(indexCache);
 // Readers and writers share one load, so only one of them can set a damaged file aside.
 const indexLoads: Map<string, Promise<KvEntry[]>> =
   global.__flujo_kv_store_loads ?? (global.__flujo_kv_store_loads = new Map());
+registerWorkspaceCache(indexLoads);
 
 // Scope ids are unique only WITHIN a workspace, so the shared process-wide cache
 // must be keyed by workspace as well — otherwise workspace B reads workspace A's
@@ -139,10 +140,14 @@ async function loadLiveIndex(scope: KvScopeId): Promise<KvEntry[]> {
   const key = cacheKey(scope);
   const cached = indexCache.get(key);
   if (cached) return cached;
-  const loading = indexLoads.get(key) ?? readIndex(scope).then((entries) => {
-    indexCache.set(key, entries);
+  const underWay = indexLoads.get(key);
+  if (underWay) return underWay;
+  // A workspace that was renamed or deleted meanwhile is forgotten, so its values must not come back into memory.
+  const stillWanted = () => indexLoads.get(key) === loading;
+  const loading: Promise<KvEntry[]> = readIndex(scope).then((entries) => {
+    if (stillWanted()) indexCache.set(key, entries);
     return entries;
-  }).finally(() => indexLoads.delete(key));
+  }).finally(() => { if (stillWanted()) indexLoads.delete(key); });
   indexLoads.set(key, loading);
   return loading;
 }
@@ -181,7 +186,7 @@ async function reportDamagedIndex(scope: KvScopeId, setAside: string): Promise<v
     const { ticketService } = await import('@/backend/services/ticket');
     const filed = await ticketService.createTicket({
       title: 'Saved values could not be read',
-      message: `The file with the saved values of "${scope}" was damaged. FLUJO moved it aside and starts with an empty list, so your flows keep running. `
+      message: 'A file with values that flows keep between runs was damaged. FLUJO moved it aside and starts with an empty list, so your flows keep running. '
         + `Set the values you still need again. The damaged file is kept here: ${setAside}`,
       labels: ['saved-values'],
       source: 'host',

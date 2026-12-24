@@ -20,6 +20,8 @@ import {
 } from '@/backend/services/kvStore';
 import { ticketService } from '@/backend/services/ticket';
 import { writeFileAtomic } from '@/utils/storage/backend';
+import { getCurrentWorkspace } from '@/utils/workspace';
+import { forgetCachedWorkspace } from '@/utils/workspaceCaches';
 
 jest.mock('@/backend/services/ticket', () => ({
   ticketService: { createTicket: jest.fn(async () => ({ success: true })) },
@@ -178,6 +180,30 @@ describe('a file that cannot be read or saved never empties the store', () => {
     expect(await fs.readFile(path.join(tmpDir, scope, kept[0]), 'utf8')).toBe(damaged);
     expect(ticketService.createTicket).toHaveBeenCalledTimes(1);
     expect(jest.mocked(ticketService.createTicket).mock.calls[0][0].message).toContain(kept[0]);
+  });
+
+  it('does not remember values that were still being read when their workspace was deleted', async () => {
+    await kvSet('reused', 'k', 'old workspace');
+    forgetMemory();
+    const readFile = fs.readFile.bind(fs);
+    let finishReading!: () => void;
+    const mayFinish = new Promise<void>(resolve => { finishReading = resolve; });
+    let oldValuesRead!: () => void;
+    const wasRead = new Promise<void>(resolve => { oldValuesRead = resolve; });
+    jest.spyOn(fs, 'readFile').mockImplementationOnce((async (...args: Parameters<typeof fs.readFile>) => {
+      const content = await readFile(...args);
+      oldValuesRead();
+      await mayFinish;
+      return content;
+    }) as typeof fs.readFile);
+    const lateRead = kvGet('reused', 'k');
+    await wasRead;
+    forgetCachedWorkspace(getCurrentWorkspace());
+    await fs.rm(indexFile('reused'));
+    expect(await kvGet('reused', 'k')).toBeUndefined();
+    finishReading();
+    await lateRead;
+    expect(await kvGet('reused', 'k')).toBeUndefined();
   });
 
   it('does not show a value that could not be saved', async () => {

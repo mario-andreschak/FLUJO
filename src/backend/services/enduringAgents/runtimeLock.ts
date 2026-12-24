@@ -1234,6 +1234,7 @@ async function acquireFilesystemLock(
   timeoutMs = LOCK_ACQUIRE_TIMEOUT_MS,
   ownerExtras?: Pick<LockOwnerRecord, 'catalogModels'>,
   sharedLockRoot?: string,
+  signal?: AbortSignal,
 ): Promise<{
   lock: PersonaRuntimeLock;
   release: () => Promise<void>;
@@ -1258,6 +1259,7 @@ async function acquireFilesystemLock(
 
   try {
     while (true) {
+      signal?.throwIfAborted();
       const { recoveries, abandonedOwnerIds } = await listLockCoordinationState(lockRoot, lockPath);
       const recoveryStates = await Promise.all(recoveries.map(async (recovery) => ({
         ...recovery,
@@ -1457,14 +1459,17 @@ export function withWorkspaceRuntimeLock<T>(
 
 /**
  * Serializes the writers of one file that several workspaces or installations
- * share. The lock lives beside the file, so everyone who can write it sees it.
+ * on this machine share. The lock lives beside the file, so all of them see it.
+ * Machines or containers that share the file cannot see each other's processes,
+ * so they may take a living owner for a dead one.
  */
 export async function withSharedFileRuntimeLock<T>(
   filename: string,
   task: (lock: PersonaRuntimeLock) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   const lockRoot = await canonicalRealpath(path.dirname(path.resolve(filename)));
-  const acquired = await acquireFilesystemLock(`.${path.basename(filename)}`, LOCK_ACQUIRE_TIMEOUT_MS, undefined, lockRoot);
+  const acquired = await acquireFilesystemLock(`.${path.basename(filename)}`, LOCK_ACQUIRE_TIMEOUT_MS, undefined, lockRoot, signal);
   try {
     return await task(acquired.lock);
   } finally {

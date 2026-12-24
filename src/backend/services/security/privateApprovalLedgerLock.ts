@@ -8,7 +8,7 @@ export async function withPrivateApprovalLedgerLock<T>(filename: string, signal:
     return await withSharedFileRuntimeLock(filename, async () => {
       if (signal.aborted) throw new Error('Private approval request retired.');
       return action();
-    });
+    }, signal);
   } catch (error) {
     if (error instanceof PersonaRuntimeLockTimeoutError) throw new Error('Private approval writer unavailable.', { cause: error });
     throw error;
