@@ -7,7 +7,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import type { UltrateamAction, UltrateamView } from '@/shared/types/ultrateam';
 import { actOnTeam, readChatTeams, UltrateamRequestError } from '@/frontend/components/Ultrateam/api';
-import { UltrateamTeamDialog, teamStatusColor, teamStatusText } from '@/frontend/components/Ultrateam/UltrateamTeamView';
+import { teamStatusColor, teamStatusText } from '@/frontend/components/Ultrateam/teamText';
+import { UltrateamTeamDialog } from '@/frontend/components/Ultrateam/UltrateamTeamView';
 
 /** How often a working team is read again while its chat is on screen. */
 const WORKING_REFRESH_MS = 3_000;

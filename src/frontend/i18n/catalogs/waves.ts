@@ -59,7 +59,6 @@ export const wavesMessageRows = {
     'A visualização Área de trabalho só está disponível no computador que executa o FLUJO ou pelo acesso do proprietário.',
     '“游乐场”视图仅在运行 FLUJO 的计算机上或通过所有者的登录网关可用。',
   ],
-  'waves.openFactory': ['Open FACTORY', 'Abrir FACTORY', 'FACTORY öffnen', 'Ouvrir FACTORY', 'Apri FACTORY', 'Abrir FACTORY', '打开 FACTORY'],
   'waves.refreshing': ['Refreshing…', 'Actualizando…', 'Wird aktualisiert…', 'Actualisation…', 'Aggiornamento…', 'Atualizando…', '正在更新…'],
   'waves.workspaceLabel': ['My workspace', 'Mi espacio de trabajo', 'Mein Arbeitsbereich', 'Mon espace de travail', 'Il mio spazio di lavoro', 'Meu espaço de trabalho', '我的工作区'],
   'waves.workspaceDescription': ['Agents created in this workspace', 'Agentes creados en este espacio de trabajo', 'In diesem Arbeitsbereich erstellte Agenten', 'Agents créés dans cet espace de travail', 'Agenti creati in questo spazio di lavoro', 'Agentes criados neste espaço de trabalho', '在此工作区创建的智能体'],

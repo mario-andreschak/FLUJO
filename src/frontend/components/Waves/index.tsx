@@ -31,8 +31,6 @@ import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import PlaygroundCanvas from './PlaygroundCanvas';
 import DayView from './DayView';
-import FactoryObservatoryPanel from './FactoryObservatoryPanel';
-import { useFactoryConfigured } from './useFactoryConfigured';
 import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import type { PlaygroundMode } from './playgroundGraph';
 
@@ -49,7 +47,7 @@ const RECOVERY_ALERT_SX = {
   '& .MuiAlert-action': { ml: 0, pl: { xs: 0, sm: 2 }, alignSelf: { xs: 'stretch', sm: 'center' } },
 } as const;
 
-type WavesView = 'playground' | 'day' | 'factory';
+type WavesView = 'playground' | 'day';
 
 export type WavesManagerHeight = number | string | {
   xs: number | string;
@@ -80,8 +78,7 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
   const loadRequest = useRef(0);
   const activeLoad = useRef<AbortController | null>(null);
   const [savedView, setView] = useWorkspaceUiPreference<WavesView>(VIEW_PREF_KEY, 'day');
-  const factoryConfigured = useFactoryConfigured();
-  const view: WavesView = savedView === 'factory' && !factoryConfigured ? 'day' : savedView;
+  const view: WavesView = savedView === 'playground' ? 'playground' : 'day';
   const [mode, setMode] = useWorkspaceUiPreference<PlaygroundMode>(MODE_PREF_KEY, 'simple');
   const [activeWaveId, setActiveWaveId] = useWorkspaceUiPreference<string | null>(ACTIVE_WAVE_PREF_KEY, null);
   const [visiblePackageNames, setVisiblePackageNames] = useState<string[]>([]);
@@ -126,7 +123,7 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
   const [loadingView, setLoadingView] = useState(view);
   if (view !== loadingView) {
     setLoadingView(view);
-    if (view !== 'factory') setLoading(true);
+    setLoading(true);
     if (loadError === 'localOnly') setLoadError(null);
   }
   // A departed view cannot replace this view's details.
@@ -139,7 +136,7 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
     if (activeLoad.current) return false;
     setLoading(true);
     return loadMap();
-  }, { of: view, apartMs: 10_000, enabled: view !== 'factory' && loadError !== 'localOnly' });
+  }, { of: view, apartMs: 10_000, enabled: loadError !== 'localOnly' });
 
   useEffect(() => {
     if (!data || !activeWaveId) return;
@@ -194,12 +191,6 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
         <HubRoundedIcon sx={{ fontSize: 18 }} />
         {t('waves.playground')}
       </ToggleButton>
-      {factoryConfigured && (
-        <ToggleButton value="factory" aria-label={t('fleet.swarm.kind.factory')}>
-          <HubRoundedIcon sx={{ fontSize: 18 }} />
-          {t('fleet.swarm.kind.factory')}
-        </ToggleButton>
-      )}
     </ToggleButtonGroup>
   );
 
@@ -208,12 +199,6 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
       {t('common.tryAgain')}
     </Button>
   );
-
-  const openFactoryAction = factoryConfigured ? (
-    <Button color="inherit" onClick={() => setView('factory')} sx={{ minHeight: 44, width: { xs: '100%', sm: 'auto' } }}>
-      {t('waves.openFactory')}
-    </Button>
-  ) : undefined;
 
   return (
     <Box sx={{ height, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -238,18 +223,18 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
           pb: { xs: 1, sm: 1.5 },
         }}
       >
-        {view !== 'factory' && data && loadError === 'failed' && (
+        {data && loadError === 'failed' && (
           <Alert severity="warning" icon={false} aria-busy={loading} sx={RECOVERY_ALERT_SX} action={retryAction}>
             {t('waves.staleMap')}
             {loading && <Typography variant="body2" role="status" aria-live="polite">{t('waves.refreshing')}</Typography>}
           </Alert>
         )}
-        {view !== 'factory' && data && loadError === 'localOnly' && (
-          <Alert severity="info" sx={RECOVERY_ALERT_SX} action={openFactoryAction}>
+        {data && loadError === 'localOnly' && (
+          <Alert severity="info" sx={RECOVERY_ALERT_SX}>
             {t(view === 'day' ? 'waves.dayLocalOnly' : 'waves.playgroundLocalOnly')}
           </Alert>
         )}
-        {view !== 'factory' && loading && !data && (
+        {loading && !data && (
           <Box sx={{ flex: 1, display: 'grid', placeItems: 'center' }}>
             <Stack role="status" aria-live="polite" aria-busy="true" spacing={1.25} sx={{ alignItems: "center" }}>
               <CircularProgress size={34} aria-hidden="true" />
@@ -258,19 +243,18 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
           </Box>
         )}
 
-        {view !== 'factory' && !loading && !data && loadError === 'localOnly' && (
+        {!loading && !data && loadError === 'localOnly' && (
           <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: 2 }}>
             <Alert
               severity="info"
               sx={{ ...RECOVERY_ALERT_SX, width: '100%', maxWidth: 520 }}
-              action={openFactoryAction}
             >
               {t(view === 'day' ? 'waves.dayLocalOnly' : 'waves.playgroundLocalOnly')}
             </Alert>
           </Box>
         )}
 
-        {view !== 'factory' && !loading && !data && loadError === 'failed' && (
+        {!loading && !data && loadError === 'failed' && (
           <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', p: 2 }}>
             <Alert
               severity="error"
@@ -399,7 +383,6 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
             />
           </Box>
         )}
-        {view === 'factory' && <FactoryObservatoryPanel />}
       </Box>
     </Box>
   );

@@ -429,6 +429,8 @@ export interface FleetMachineView {
   lastSeenAt?: string;
   /** The machine answers, but its description took too long: what is shown here is from this time. */
   slowDescriptionAt?: string;
+  /** What is shown is what the machine said at this time; it is being asked again now. */
+  asOf?: string;
   /** Part of what is shown is an older value, because the machine still reads the newer one. */
   stillReading?: boolean;
   scopesGranted: FleetScope[];
@@ -1048,6 +1050,8 @@ export interface FleetOpenResult {
 }
 
 export interface FleetRemoteResources {
+  /** In bytes, when it was asked. Left out by machines on an older FLUJO. */
+  memory?: { free: number; total: number };
   models: Array<{ id: string; name: string; provider?: string }>;
   agents: Array<{ id: string; name: string }>;
   tools: Array<{ name: string; tools: number; status?: string }>;

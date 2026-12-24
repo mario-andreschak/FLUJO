@@ -1,9 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  Alert, Box, Button, Chip, CircularProgress, FormControlLabel, Radio, RadioGroup, Stack, Switch, TextField, Typography,
-} from '@mui/material';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Box, Button, List, RadioGroup, Stack, Switch, Typography } from '@mui/material';
+import { Field, Fold, ItemRow, Section, SettingRow, StatusLabel, type StatusState } from '@/frontend/components/ui';
 import type { FleetAddressKind, FleetProblem, FleetReachPartState, FleetReachPatch, FleetReachView } from '@/shared/types/fleet';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
@@ -11,6 +10,7 @@ import { useLatest } from '@/frontend/hooks/useLatest';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { FLEET_API, fleetRequest, type FleetResult } from './api';
 import FleetProblemAlert from './FleetProblemAlert';
+import Choice from './sheets/Choice';
 import { pageHidden } from './visibility';
 
 const REFRESH_MS = 5_000;
@@ -31,14 +31,9 @@ const KIND_KEYS: Record<FleetAddressKind, TranslationKey> = {
   network: 'fleet.reach.kind.network',
   loopback: 'fleet.reach.kind.loopback',
 };
-const STATE_COLORS: Record<FleetReachPartState, 'default' | 'success' | 'warning' | 'error' | 'info'> = {
-  off: 'default', starting: 'info', on: 'success', restarting: 'warning', 'not-installed': 'warning', 'signed-out': 'warning', failed: 'error',
+const STATES: Record<Exclude<FleetReachPartState, 'off'>, StatusState> = {
+  starting: 'working', on: 'done', restarting: 'working', 'not-installed': 'needs-you', 'signed-out': 'needs-you', failed: 'failed',
 };
-
-function StateChip({ state }: { state: FleetReachPartState }) {
-  const { t } = useI18n();
-  return <Chip size="small" variant="outlined" color={STATE_COLORS[state]} label={t(STATE_KEYS[state])} data-reach-state={state} />;
-}
 
 interface PartProps {
   label: string;
@@ -48,23 +43,24 @@ interface PartProps {
   state: FleetReachPartState;
   problem?: FleetProblem;
   onToggle: (on: boolean) => void;
-  children?: React.ReactNode;
+  children?: ReactNode;
   testId: string;
 }
 
 function ReachPart({ label, help, checked, busy, state, problem, onToggle, children, testId }: PartProps) {
+  const { t } = useI18n();
   return (
-    <Box data-testid={testId} sx={{ border: 1, borderColor: 'divider', borderRadius: 2, px: 1.5, py: 1 }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-        <FormControlLabel
-          control={<Switch checked={checked} disabled={busy} onChange={(event) => onToggle(event.target.checked)} />}
-          label={<Typography variant="body2" sx={{ fontWeight: 650 }}>{label}</Typography>}
-        />
-        {(checked || state !== 'off') && <StateChip state={state} />}
+    <Box data-testid={testId} sx={{ borderTop: 1, borderColor: 'divider', pb: 1.5 }}>
+      <SettingRow label={label} description={help}>
+        {({ id, descriptionId }) => (
+          <Switch id={id} checked={checked} disabled={busy} onChange={(event) => onToggle(event.target.checked)} slotProps={{ input: { 'aria-describedby': descriptionId } }} />
+        )}
+      </SettingRow>
+      <Stack spacing={1}>
+        {state !== 'off' && <div data-reach-state={state}><StatusLabel state={STATES[state]} label={t(STATE_KEYS[state])} /></div>}
+        {problem && <FleetProblemAlert problem={problem} dense severity={state === 'not-installed' || state === 'signed-out' ? 'warning' : undefined} />}
+        {children}
       </Stack>
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: children || problem ? 1 : 0 }}>{help}</Typography>
-      {children}
-      {problem && <Box sx={{ mt: 1 }}><FleetProblemAlert problem={problem} dense severity={state === 'not-installed' || state === 'signed-out' ? 'warning' : undefined} /></Box>}
     </Box>
   );
 }
@@ -73,7 +69,7 @@ async function readReach(translate: Parameters<typeof fleetRequest>[2]): Promise
   return fleetRequest<FleetReachView>(FLEET_API.reach, { timeoutMs: 20_000 }, translate);
 }
 
-/** "How other FLUJOs reach this one": the home-network listener, Tailscale and a Cloudflare tunnel, with their live state. */
+/** "How other machines reach this computer": the home-network listener, Tailscale and a Cloudflare tunnel, with their live state. */
 export default function ReachSettings() {
   const { t, tp } = useI18n();
   const translate = useLatest(t);
@@ -132,29 +128,23 @@ export default function ReachSettings() {
   };
 
   if (!view) {
-    return (
-      <Box data-testid="fleet-reach">
-        <Typography variant="subtitle2" sx={{ fontWeight: 760, mb: 0.5 }}>{t('fleet.reach.title')}</Typography>
-        {readProblem
-          ? <FleetProblemAlert problem={readProblem} dense onRetry={() => { void read(); }} />
-          : <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}><CircularProgress size={16} /><Typography variant="body2" color="text.secondary">{t('fleet.reach.loading')}</Typography></Stack>}
-      </Box>
-    );
+    return readProblem
+      ? <FleetProblemAlert problem={readProblem} dense onRetry={() => { void read(); }} />
+      : <Typography color="textSecondary" role="status">{t('fleet.reach.loading')}</Typography>;
   }
 
   const { settings, listener, tailscale, cloudflare } = view;
+  const { mode } = settings.cloudflare;
   const hostnameValue = hostname ?? settings.cloudflare.hostname ?? '';
   const programValue = program ?? settings.cloudflare.program ?? '';
-  const port = listener.port ?? 4210;
-  const cloudflareChanged = hostnameValue !== (settings.cloudflare.hostname ?? '') || token !== '' || programValue !== (settings.cloudflare.program ?? '');
+  const isChanged = hostnameValue !== (settings.cloudflare.hostname ?? '') || token !== '' || programValue !== (settings.cloudflare.program ?? '');
 
   return (
-    <Box data-testid="fleet-reach">
-      <Typography variant="subtitle2" sx={{ fontWeight: 760 }}>{t('fleet.reach.title')}</Typography>
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{t('fleet.reach.intro')}</Typography>
-      <Stack spacing={1}>
-        {saveProblem && <FleetProblemAlert problem={saveProblem} dense heading={t('fleet.reach.notSaved')} />}
-        {readProblem && <FleetProblemAlert problem={readProblem} dense severity="warning" onRetry={() => { void read(); }} />}
+    <Stack data-testid="fleet-reach" spacing={1.5}>
+      <Typography color="textSecondary">{t('fleet.reach.intro')}</Typography>
+      {saveProblem && <FleetProblemAlert problem={saveProblem} dense heading={t('fleet.reach.notSaved')} />}
+      {readProblem && <FleetProblemAlert problem={readProblem} dense severity="warning" onRetry={() => { void read(); }} />}
+      <div>
         <ReachPart
           testId="fleet-reach-network"
           label={t('fleet.reach.network.label')}
@@ -185,64 +175,62 @@ export default function ReachSettings() {
           problem={cloudflare.problem}
           onToggle={(on) => { void save({ cloudflare: { enabled: on } }); }}
         >
-          <RadioGroup
-            row
-            value={settings.cloudflare.mode}
-            onChange={(event) => { void save({ cloudflare: { mode: event.target.value === 'named' ? 'named' : 'quick' } }); }}
-          >
-            <FormControlLabel value="quick" control={<Radio size="small" disabled={busy} />} label={<Typography variant="body2">{t('fleet.reach.cloudflare.quick')}</Typography>} />
-            <FormControlLabel value="named" control={<Radio size="small" disabled={busy} />} label={<Typography variant="body2">{t('fleet.reach.cloudflare.named')}</Typography>} />
-          </RadioGroup>
-          {settings.cloudflare.mode === 'quick'
-            ? <Alert severity="info" variant="outlined" sx={{ py: 0.25, mb: 1 }}><Typography variant="caption">{t('fleet.reach.cloudflare.quickNote')}</Typography></Alert>
-            : <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>{t('fleet.reach.cloudflare.namedHelp', { port })}</Typography>}
-          <Stack spacing={1} component="form" onSubmit={(event) => {
-            event.preventDefault();
-            void save({ cloudflare: { hostname: hostnameValue, program: programValue, ...(token ? { token } : {}) } }, true);
-          }}>
-            {settings.cloudflare.mode === 'named' && (
-              <>
-                <TextField size="small" label={t('fleet.reach.cloudflare.hostname')} value={hostnameValue} onChange={(event) => setHostname(event.target.value)} placeholder="flujo.example.com" />
-                <TextField
-                  size="small"
-                  type="password"
-                  autoComplete="off"
-                  label={t('fleet.reach.cloudflare.token')}
-                  value={token}
-                  onChange={(event) => setToken(event.target.value)}
-                  helperText={settings.cloudflare.tokenSaved ? t('fleet.reach.cloudflare.tokenSaved') : undefined}
-                />
-              </>
-            )}
-            <TextField size="small" label={t('fleet.reach.cloudflare.program')} value={programValue} onChange={(event) => setProgram(event.target.value)} placeholder="cloudflared" />
-            <Box>
-              <Button type="submit" size="small" variant="outlined" disabled={busy || !cloudflareChanged}>{t('fleet.reach.save')}</Button>
-            </Box>
-          </Stack>
-          {cloudflare.restarts > 0 && <Typography variant="caption" color="text.secondary">{t('fleet.reach.restarts', { count: cloudflare.restarts })}</Typography>}
+          {cloudflare.restarts > 0 && <Typography variant="body2" color="textSecondary">{t('fleet.reach.restarts', { count: cloudflare.restarts })}</Typography>}
+          <Fold title={t('machines.reach.tunnel')}>
+            <Stack
+              component="form"
+              spacing={2}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void save({ cloudflare: { hostname: hostnameValue, program: programValue, ...(token ? { token } : {}) } }, true);
+              }}
+            >
+              <RadioGroup
+                aria-label={t('machines.reach.tunnel')}
+                value={mode}
+                onChange={(event) => { void save({ cloudflare: { mode: event.target.value === 'named' ? 'named' : 'quick' } }); }}
+              >
+                <Choice value="quick" disabled={busy} label={t('fleet.reach.cloudflare.quick')} lines={[t('fleet.reach.cloudflare.quickNote')]} />
+                <Choice value="named" disabled={busy} label={t('fleet.reach.cloudflare.named')} lines={[t('fleet.reach.cloudflare.namedHelp', { port: listener.port ?? 4210 })]} />
+              </RadioGroup>
+              {mode === 'named' && (
+                <>
+                  <Field label={t('fleet.reach.cloudflare.hostname')} value={hostnameValue} onChange={(event) => setHostname(event.target.value)} placeholder="flujo.example.com" />
+                  <Field
+                    type="password"
+                    autoComplete="off"
+                    label={t('fleet.reach.cloudflare.token')}
+                    value={token}
+                    onChange={(event) => setToken(event.target.value)}
+                    help={settings.cloudflare.tokenSaved ? t('fleet.reach.cloudflare.tokenSaved') : undefined}
+                  />
+                </>
+              )}
+              <Field label={t('fleet.reach.cloudflare.program')} value={programValue} onChange={(event) => setProgram(event.target.value)} placeholder="cloudflared" />
+              <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+                <Button type="submit" variant="outlined" color="inherit" disabled={busy || !isChanged}>{t('fleet.reach.save')}</Button>
+                <Typography variant="body2" color="textSecondary" role="status">{notice}</Typography>
+              </Stack>
+            </Stack>
+          </Fold>
         </ReachPart>
-        {notice && <Alert severity="success" variant="outlined" sx={{ py: 0.25 }}>{notice}</Alert>}
-        {listener.port && listener.state === 'on' && <Typography variant="caption" color="text.secondary">{t('fleet.reach.listener', { port: listener.port })}</Typography>}
-        <Box>
-          <Typography variant="body2" sx={{ fontWeight: 650 }}>{t('fleet.reach.addresses')}</Typography>
-          {view.addresses.length === 0
-            ? <Typography variant="caption" color="text.secondary">{t('fleet.reach.noAddresses')}</Typography>
-            : (
-              <Box component="ul" sx={{ m: 0, pl: 2.5 }} data-testid="fleet-reach-addresses">
-                {view.addresses.map((entry) => (
-                  <li key={entry.address}>
-                    <Typography variant="caption" sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>{entry.address}</Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {' · '}{t(KIND_KEYS[entry.kind])}{entry.kind === 'network' && entry.address.startsWith('https:') && ` · ${t('fleet.address.encrypted')}`}
-                    </Typography>
-                  </li>
-                ))}
-              </Box>
-            )}
-        </Box>
-        {view.pendingNotices > 0 && <Typography variant="caption" color="text.secondary">{tp('fleet.reach.pending', view.pendingNotices)}</Typography>}
+      </div>
+      <Section title={t('fleet.reach.addresses')}>
+        {view.addresses.length === 0
+          ? <Typography color="textSecondary">{t('fleet.reach.noAddresses')}</Typography>
+          : (
+            <List disablePadding sx={{ mx: -1 }} data-testid="fleet-reach-addresses">
+              {view.addresses.map(({ address, kind }) => (
+                <li key={address}>
+                  <ItemRow primary={address} secondary={[t(KIND_KEYS[kind]), kind === 'network' && address.startsWith('https:') && t('fleet.address.encrypted')].filter(Boolean).join(' · ')} />
+                </li>
+              ))}
+            </List>
+          )}
+        {listener.port && listener.state === 'on' && <Typography variant="body2" color="textSecondary">{t('fleet.reach.listener', { port: listener.port })}</Typography>}
+        {view.pendingNotices > 0 && <Typography variant="body2" color="textSecondary">{tp('fleet.reach.pending', view.pendingNotices)}</Typography>}
         {view.noticeProblem && view.pendingNotices > 0 && <FleetProblemAlert problem={view.noticeProblem} dense severity="warning" />}
-      </Stack>
-    </Box>
+      </Section>
+    </Stack>
   );
 }

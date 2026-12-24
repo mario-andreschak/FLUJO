@@ -1,26 +1,35 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Button, Stack, TextField } from '@mui/material';
+import { useState } from 'react';
+import { Box, Stack } from '@mui/material';
+import { Field, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { UltrateamAction } from '@/shared/types/ultrateam';
-
-/** Changes the team; false when it did not work (the team view then says why). */
-export type Act = (action: UltrateamAction) => Promise<boolean>;
+import type { Act } from './useTeam';
 
 /** Writes to the team's lead, about one task of the board when `taskId` is given. */
-export const LeadMessage: React.FC<{ act: Act; busy: boolean; taskId?: string }> = ({ act, busy, taskId }) => {
+export function LeadMessage({ act, busy, taskId }: { act: Act; busy: boolean; taskId?: string }) {
   const { t } = useI18n();
   const [text, setText] = useState('');
-  const [sent, setSent] = useState(false);
+  const [isSent, setIsSent] = useState(false);
   const send = async () => {
-    if (await act({ action: 'message', text: text.trim(), ...(taskId ? { taskId } : {}) })) { setText(''); setSent(true); }
+    if (!await act({ action: 'message', text: text.trim(), ...(taskId ? { taskId } : {}) })) return;
+    setText('');
+    setIsSent(true);
   };
   return (
-    <Stack direction={taskId ? 'column' : 'row'} spacing={taskId ? 0 : 1} sx={{ alignItems: taskId ? 'flex-end' : 'flex-start', mt: taskId ? 2 : 1 }}>
-      <TextField size="small" fullWidth multiline maxRows={4} label={t(taskId ? 'ultrateam.task.tellLead' : 'ultrateam.view.messageLead')} value={text}
-        onChange={(event) => { setText(event.target.value); setSent(false); }} helperText={sent ? t('ultrateam.view.sent') : ' '} />
-      <Button variant="outlined" disabled={busy || !text.trim()} onClick={() => { void send(); }} sx={{ mt: 0.25 }}>{t('ultrateam.view.send')}</Button>
+    <Stack component="form" spacing={0.5} onSubmit={(event) => { event.preventDefault(); void send(); }}>
+      <Field
+        size="small"
+        multiline
+        maxRows={4}
+        label={t(taskId ? 'ultrateam.task.tellLead' : 'ultrateam.view.messageLead')}
+        value={text}
+        onChange={(event) => { setText(event.target.value); setIsSent(false); }}
+      />
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+        <Box role="status" sx={{ typography: 'body2', color: 'text.secondary' }}>{isSent && t('ultrateam.view.sent')}</Box>
+        <QuietButton type="submit" size="small" disabled={busy || !text.trim()}>{t('ultrateam.view.send')}</QuietButton>
+      </Stack>
     </Stack>
   );
-};
+}

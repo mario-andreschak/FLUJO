@@ -58,6 +58,8 @@ export interface FleetRequestInit {
   body?: unknown;
   /** Bounded wait for the whole answer. */
   timeoutMs?: number;
+  /** The browser sends it to the end also when the page closes. */
+  keepalive?: boolean;
 }
 
 /** How long most calls may take; creating a cloud machine waits much longer (its steps arrive as events). */
@@ -138,6 +140,7 @@ export async function fleetRequest<T>(url: string, init: FleetRequestInit, t: Tr
       cache: 'no-store',
       headers: write ? OWNER_ACTION_HEADERS : { Accept: 'application/json' },
       body: write ? JSON.stringify(init.body ?? {}) : undefined,
+      keepalive: init.keepalive,
       signal: timeoutSignal(init.timeoutMs ?? DEFAULT_TIMEOUT_MS),
     });
   } catch (error) {

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, Box, Button, FormControlLabel, Stack, Switch, TextField } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { UltrateamSettings as Saved } from '@/shared/types/ultrateam';
-import FleetConnectionForm from '@/frontend/components/Waves/FleetConnectionForm';
+import FactoryConnection from '@/frontend/components/Fleet/teams/FactoryConnection';
 
 const ENDPOINT = '/api/ultrateam/settings';
 
@@ -61,8 +61,7 @@ export default function UltrateamSettings() {
         {status === 'saved' && <Alert severity="success">{t('ultrateam.settings.saved')}</Alert>}
         {status === 'failed' && <Alert severity="error">{t('ultrateam.action.failed', { error: 'save' })}</Alert>}
       </Stack>
-      {/* FACTORY swarm fleets (#1817): also here, since Waves offers its FACTORY view only once something is set up. */}
-      <FleetConnectionForm fleetIds={[]} onSaved={() => undefined} />
+      <FactoryConnection />
     </Box>
   );
 }

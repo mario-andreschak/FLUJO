@@ -4,6 +4,7 @@ import {
   type FleetProviderMachineRef, type FleetRemoteResources, type FleetResourceCounts, type FleetRouteView, type FleetSwarmSummary,
   type SignedFleetMachineCard,
 } from '@/shared/types/fleet';
+import { machineFacts } from '@/backend/execution/flow/agentCapacityNow';
 import type { AppStatus } from '@/shared/types/mcp/appStatus';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
@@ -32,6 +33,8 @@ const log = createLogger('backend/services/fleet/overview');
 export const DESCRIBE_PATH = '/api/fleet/local/describe';
 const DESCRIBE_TIMEOUT_MS = 10_000;
 const DESCRIBE_CACHE_MS = 30_000;
+/** Pages that are open look again before this; an answer older than this is shown with its time. */
+const SHOWN_WITH_TIME_MS = 2 * DESCRIBE_CACHE_MS;
 const LOCAL_CACHE_MS = 15_000;
 const PART_WAIT_MS = 6_000;
 const SLOW_PART_MS = 3_000;
@@ -278,6 +281,7 @@ async function buildLocalDescription(workspace: string, tick: number): Promise<F
     busy: await isWorking(teamsAtWork),
     counts,
     resources: {
+      memory: { free: process.availableMemory(), total: machineFacts().totalMemoryBytes },
       models: models.value, agents: agents.value, tools, chats: chats.value.chats, personas: personas.value, meetings: meetings.value.meetings, older,
     },
     swarms: swarms.value,
@@ -509,13 +513,15 @@ function knownMachineView(link: FleetLinkRecord, myPublicKey: string): FleetMach
   const isCurrent = last && Date.now() - last.at < DESCRIBE_CACHE_MS
     && (isAsleep(managed?.state) || (last.peer && isDescriptionCurrent(last.peer.tick, link.machineId)));
   const view = viewOf(link, myPublicKey, { ...last, managed });
+  const asOf = last && !isCurrent && Date.now() - last.at > SHOWN_WITH_TIME_MS ? new Date(last.at).toISOString() : undefined;
   if (!isCurrent && !asking.has(link.machineId)) {
     asking.add(link.machineId);
     void machineView(link, myPublicKey).then((answer) => {
-      if (!last || !isSameMachine(view, answer)) tellChangeEverywhere('fleet');
+      if (!last || asOf || !isSameMachine(view, answer)) tellChangeEverywhere('fleet');
     }).catch(error => log.warn(`Fleet: ${linkName(link)} could not be asked`, error)).finally(() => asking.delete(link.machineId));
   }
-  return last ? view : { ...view, stillReading: true };
+  if (!last) return { ...view, stillReading: true };
+  return asOf ? { ...view, asOf } : view;
 }
 
 function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<MachineAnswer, 'at'>): FleetMachineView {
