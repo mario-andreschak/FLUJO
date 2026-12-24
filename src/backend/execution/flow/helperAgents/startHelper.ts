@@ -11,11 +11,13 @@ import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { createTask } from '@/backend/services/subflowTasks';
 import { modelService } from '@/backend/services/model';
+import { answeringModel } from '@/backend/services/model/catalogAdmission';
 import { mcpService } from '@/backend/services/mcp';
+import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import { flowService } from '@/backend/services/flow';
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { executionEventBus } from '../engine/ExecutionEventBus';
-import { getConversationStates } from '../conversationStateRegistry';
+import { getConversationStates, workStartedAt } from '../conversationStateRegistry';
 import { loadConversationState } from '../loadConversationState';
 import { requireApprovalOf } from '../toolApprovalGate';
 import { agentCapacityNow } from '../agentCapacityNow';
@@ -171,25 +173,29 @@ async function prepareHelper(request: HelperRequest, parent: SharedState, childC
   const step = findParentStep(parentFlow, [request.parentNodeId, parent.currentNodeId]);
   const modelRef = request.model?.trim() || step?.model;
   if (!modelRef) return { error: 'This step has no AI a helper could use. Name one with "model".' };
-  const model = resolveHelperModel(modelRef, models);
+  const named = resolveHelperModel(modelRef, models);
+  const model = request.model?.trim() ? named : await answeringModel(named?.id ?? modelRef, models, {
+    startedAt: workStartedAt(parent), allowedModels: parent.allowedModels,
+  });
   if (!model) return { error: `There is no AI called "${modelRef}".` };
   const apps = narrowApps(step?.servers ?? [], request.apps);
   if (!apps.ok) return { error: apps.error };
   const configs = await mcpService.loadServerConfigs();
   if (!Array.isArray(configs)) return { error: configs.error ?? 'Could not load the connected apps.' };
-  const enabled = configs.filter((config) => !config.disabled).map((config) => config.name);
-  const missing = apps.servers.find((server) => !enabled.includes(server.name));
+  const configOf = (server: { name: string }) => serverConfigInUse(configs, server.name);
+  const servers = request.apps ? apps.servers : apps.servers.filter(configOf);
+  const missing = servers.find((server) => !configOf(server) || configOf(server)?.disabled);
   if (missing) return { error: `The app "${missing.name}" is not connected right now.` };
-  const listed = await serverToolNames(apps.servers);
+  const listed = await serverToolNames(servers);
   if ('error' in listed) return listed;
   const built = buildHelperFlow({
     childConversationId,
     label: request.label,
     model,
-    servers: apps.servers,
+    servers,
     serverTools: listed.tools,
-    knownServers: enabled,
-    models,
+    knownServers: servers.map(({ name }) => name),
+    models: models.includes(model) ? models : [...models, model],
     outputSchema: request.outputSchema,
     enableTodoTool: Boolean(request.checklist?.length),
     toolSets,
@@ -319,7 +325,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
           import('../handlers/ModelHandler'), import('@/backend/services/model/catalogAdmission'),
         ]);
         const reply = await ModelHandler.askOnce(
-          await admitCatalogModel(prepared.model!.id),
+          await admitCatalogModel(prepared.model!.id, {}),
           {
             system: 'Put the answer below into JSON that matches the given schema. Keep every fact; invent nothing.',
             user: `Schema:\n${JSON.stringify(schema)}\n\nAnswer:\n${text}`,

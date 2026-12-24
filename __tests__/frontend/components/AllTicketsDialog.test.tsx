@@ -182,7 +182,7 @@ describe('AllTicketsDialog', () => {
     fireEvent.click(screen.getByText('tickets.bulk.deleteSelected'));
 
     await waitFor(() => expect(screen.getByText('trash.deleted')).toBeInTheDocument());
-    fireEvent.click(screen.getByText('trash.undo'));
+    fireEvent.click(screen.getByText('ui.undo'));
     await waitFor(() => expect(restoreTrash).toHaveBeenCalledWith('undo-1'));
   });
 

@@ -1,7 +1,6 @@
 import { nameWithDetail } from '@/shared/apiNames';
 import { useState, useEffect, useCallback } from 'react';
 import { mcpService, type McpServerDeleteResult } from '@/frontend/services/mcp';
-import type { DeletePlan } from '@/shared/types/deletePlan';
 import { MCPServerConfig, MCPStdioConfig, MCPWebSocketConfig, EnvVarValue, MCPStdioOAuthStatus } from '@/shared/types';
 import { createLogger } from '@/utils/logger';
 
@@ -191,11 +190,11 @@ export function useServerStatus() {
 
   /**
    * Delete a server. The list drops it only after the server confirmed the
-   * delete; while something still uses it, the result lists those places.
+   * delete.
    */
-  const deleteServer = useCallback(async (serverName: string, plan?: DeletePlan): Promise<McpServerDeleteResult> => {
+  const deleteServer = useCallback(async (serverName: string): Promise<McpServerDeleteResult> => {
     log.debug(`Deleting server: ${serverName}`);
-    const result = await mcpService.deleteServerConfig(serverName, plan);
+    const result = await mcpService.deleteServerConfig(serverName);
     if (result.status === 'deleted') {
       setServers((prev) => prev.filter((server) => server.name !== serverName));
     } else if (result.status === 'failed') {
