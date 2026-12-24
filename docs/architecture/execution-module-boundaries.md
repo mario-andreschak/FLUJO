@@ -140,7 +140,7 @@ client and transport registries.
 | `providerAttemptStatistics.ts` | `model.attempt` statistics per provider attempt | Never affects the provider call. |
 | `nativeOriginalPublication.ts` | Publishing the native Original session of an archived dispatch | Any mismatch holds the invocation; reports the session as soon as it exists. |
 | `selfOrchestratedToolExecutors.ts` | FLUJO tools an agent SDK runs inside its own loop | Only tools the call offers get an executor. |
-| `liveModelProjection.ts` | Live transcript, delta and tool-progress events of a running call | Ordered writes under the run's authority; closed before draining. |
+| `liveModelProjection.ts` | Live transcript, delta and tool-progress events of a running call; the live pieces of one attempt | Ordered writes under the run's authority; closed before draining. |
 | `handedBackToolCalls.ts` | A tool call still running after 150 s answers "still running"; `wait_tool_call` and `cancel_tool_call` reach it | Only MCP tools and programs, only in runs without Persona or extension authority; the tools are offered from a conversation's first hand-back on; the run's end cancels what is left. |
 | `modelSteering.ts` | Steering messages for agent SDK adapters | Persist before sending; acknowledge or return to the inbox. |
 | `modelTurnResult.ts` | Turning a successful reply into conversation messages | Starts from the complete threaded input; wire-only changes never reach it. |

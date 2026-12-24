@@ -13,9 +13,10 @@ import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
+import { fleetSummaryOf, readUltrateamSummaryView } from './teamFleetSummary';
 import {
-  ULTRATEAM_GOAL_TASK, createUltrateamRecord, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
-  type UltrateamMemberRecord, type UltrateamRecord, type UltrateamReplaceReason,
+  ULTRATEAM_GOAL_TASK, createUltrateamRecord, hasUltrateamEnded, listUltrateams, loadUltrateam, mutateUltrateam, ultrateamBoardPath, ultrateamDirectory,
+  type UltrateamFleetSummary, type UltrateamMemberRecord, type UltrateamRecord, type UltrateamReplaceReason,
 } from './teamStore';
 
 /**
@@ -461,6 +462,25 @@ async function readResult(team: FactoryTeam): Promise<string> {
   return parts.filter(Boolean).join('\n\n');
 }
 
+/**
+ * What the Fleet map shows of a team. An ended team's is kept in its record once its board was really read, so
+ * describing this machine never opens that board again.
+ */
+export async function ultrateamFleetSummary(record: UltrateamRecord): Promise<UltrateamFleetSummary> {
+  if (record.fleetSummary) return record.fleetSummary;
+  const { view, boardRead } = await withUltrateamBoard(record.teamId, (team) => readUltrateamSummaryView(record, team, busyUltrateamMembers(record.teamId)));
+  const fleetSummary = fleetSummaryOf(view);
+  if (boardRead && hasUltrateamEnded(record)) {
+    await mutateUltrateam(record.teamId, (current) => ({ ...current, fleetSummary }), { keepUpdatedAt: true })
+      .catch((error) => log.warn('What the Fleet map shows of an ended team could not be saved; the next look at the map tries again', { teamId: record.teamId, error }));
+  }
+  return fleetSummary;
+}
+
+async function keepFleetSummary(record: UltrateamRecord | null): Promise<void> {
+  if (record) await ultrateamFleetSummary(record).catch((error) => log.warn('The board of an ended team could not be read for the Fleet map; the next look at the map tries again', { teamId: record.teamId, error }));
+}
+
 async function finish(live: LiveTeam): Promise<void> {
   live.finishing ??= (async () => {
     const result = await readResult(live.team).catch((error) => { log.warn('Could not read the team\'s accepted work', { teamId: live.teamId, error }); return ''; });
@@ -510,11 +530,17 @@ async function forwardToChat(live: LiveTeam, event: Extract<TeamEvent, { type: '
  */
 async function letTeamEnd(live: LiveTeam): Promise<void> {
   await Promise.allSettled([...live.ended.values()]);
-  if (liveTeams().get(liveKey(live.teamId)) === live) stopLive(live);
+  await keepFleetSummary(await loadUltrateam(live.teamId).catch(() => null));
+  stopLive(live);
+}
+
+function abortLoops(live: LiveTeam): void {
+  for (const controller of live.loops.values()) controller.abort();
 }
 
 function stopLive(live: LiveTeam): void {
-  for (const controller of live.loops.values()) controller.abort();
+  if (liveTeam(live.teamId) !== live) return;
+  abortLoops(live);
   live.loops.clear();
   for (const name of [...live.toolSets.keys()]) releaseMemberToolSet(live, name);
   for (const release of live.release.splice(0)) { try { release(); } catch { /* best effort */ } }
@@ -678,7 +704,9 @@ export async function stopUltrateam(teamId: string): Promise<UltrateamRecord | n
   const live = liveTeam(teamId);
   const record = await mutateUltrateam(teamId, (current) => ['finished', 'stopped'].includes(current.status) ? undefined : { ...current, status: 'stopped', finishedAt: Date.now() });
   if (live) {
+    abortLoops(live);
     for (const member of record?.members ?? []) if (member.outside) await live.team.supervisor().call('factory_stop_worker', { agentId: member.name }).catch(() => undefined);
+    await keepFleetSummary(record);
     stopLive(live);
   }
   return record;
