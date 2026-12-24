@@ -38,6 +38,7 @@ import { useTimeout } from '@/frontend/hooks/timing';
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
+import { shownServerName } from '@/frontend/utils/shownServerName';
 
 const log = createLogger('frontend/components/flow/FlowBuilder/Modals/ProcessNodePropertiesModal/ServerTools');
 
@@ -52,6 +53,7 @@ interface ConnectedMcpNode {
 
 interface AvailableServer {
   name: string;
+  shownName?: string;
   status?: string;
   transport?: string;
   rootPath?: string;
@@ -188,6 +190,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
   const renderServerCard = (server: AvailableServer) => (
     <ServerCard
       name={server.name}
+      shownName={server.shownName}
       status={toServerCardStatus(server.status)}
       path={server.rootPath || ''}
       enabled={!server.disabled}
@@ -411,6 +414,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
   // Determine the currently selected node details
   const currentSelectedMcpNode = connectedMcpNodes.find(node => node.nodeId === selectedServerNodeId);
   const currentSelectedServerName = currentSelectedMcpNode?.serverName;
+  const currentShownServerName = shownServerName(availableServers, currentSelectedServerName ?? '');
 
   return (
     <Box sx={{ mt: 4, display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -487,7 +491,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
                         }}
                       >
                         {/* Maybe add part of nodeId if names are identical? */}
-                        {serverName}
+                        {shownServerName(availableServers, serverName)}
                       </Typography>
                       {/* Show count of *enabled* tools for this node */}
                       {enabledToolsForNode.length > 0 && (
@@ -521,7 +525,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
           {/* Server actions for the selected node */}
           {currentSelectedMcpNode && currentSelectedServerName && (
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
-              <Tooltip title={t('flows.serverTools.retry', { server: currentSelectedServerName })}>
+              <Tooltip title={t('flows.serverTools.retry', { server: currentShownServerName })}>
                 <span>
                   <IconButton
                     size="small"
@@ -538,7 +542,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
               </Tooltip>
 
               {currentSelectedMcpNode.status === 'connected' && handleRestartServer && (
-                <Tooltip title={t('flows.serverTools.restart', { server: currentSelectedServerName })}>
+                <Tooltip title={t('flows.serverTools.restart', { server: currentShownServerName })}>
                   <span>
                     <IconButton
                       size="small"
@@ -590,7 +594,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
                 return (
                   <Box key={nodeId} sx={{ p: 2, textAlign: 'center' }}>
                     <Typography color="text.secondary">
-                      {t('flows.serverTools.notConnectedTools', { server: serverName })}
+                      {t('flows.serverTools.notConnectedTools', { server: shownServerName(availableServers, serverName) })}
                     </Typography>
                   </Box>
                 );
@@ -635,7 +639,7 @@ const ServerTools: React.FC<ServerToolsProps> = ({
                         variant="outlined"
                         role="button"
                         tabIndex={0}
-                        aria-label={t('flows.serverTools.addTool', { tool: tool.name, server: serverName })}
+                        aria-label={t('flows.serverTools.addTool', { tool: tool.name, server: shownServerName(availableServers, serverName) })}
                         onClick={() => insertToolForSelectedNode(nodeId, serverName, tool.name)}
                         onKeyDown={(event) => {
                           if (event.target !== event.currentTarget) return;

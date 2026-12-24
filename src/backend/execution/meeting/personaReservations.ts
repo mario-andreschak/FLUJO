@@ -6,6 +6,9 @@ import type {
 } from '@/backend/execution/flow/types';
 import {
   PersonaBusyError,
+  PersonaLeaseLostError,
+  PersonaRuntimeCorruptionError,
+  PersonaRuntimeNotFoundError,
   PersonaRuntimeUnavailableError,
   assertPersonaActivityLease,
   cancelPersonaMailboxItem,
@@ -34,6 +37,7 @@ import {
 import type { BehaviorRevision, PersonaInstructionContext } from '@/shared/types/enduringAgent';
 import type { MeetingParticipant, MeetingRecord } from '@/shared/types/meeting';
 import { createLogger } from '@/utils/logger';
+import { startReservationHeartbeat } from './reservationHeartbeat';
 
 const log = createLogger('backend/execution/meeting/personaReservations');
 
@@ -458,39 +462,45 @@ export async function cancelMeetingPersonaReservations(
     cancelMeetingPersonaReservationsWhileCoordinated(meeting, attemptId));
 }
 
+/** This Persona no longer works for the meeting. Any other error may pass, and the reservation is still held. */
+function isReservationLost(error: unknown, { personaId, fence }: MeetingPersonaReservation): boolean {
+  if (error instanceof PersonaRuntimeNotFoundError) {
+    return error.recordId === personaId || error.recordId === fence.activityId;
+  }
+  return (error instanceof PersonaLeaseLostError
+    || error instanceof PersonaRuntimeUnavailableError
+    || error instanceof PersonaRuntimeCorruptionError) && error.personaId === personaId;
+}
+
 /** Keep every participant lease alive for the full meeting lifetime. */
 export function startMeetingPersonaHeartbeat(
   reservations: MeetingPersonaReservation[],
   abortController: AbortController,
 ): MeetingPersonaHeartbeat {
-  let stopped = false;
   let leaseLost = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let inFlight: Promise<void> | undefined;
-  const intervalMs = Math.min(5_000, Math.floor(MEETING_PERSONA_LEASE_TTL_MS / 3));
-
-  const schedule = () => {
-    if (stopped || reservations.length === 0) return;
-    timer = setTimeout(() => {
-      if (stopped) return;
-      inFlight = Promise.all(reservations.map((reservation) =>
-        renewPersonaActivityLease({
-          ...reservation.fence,
-          ttlMs: MEETING_PERSONA_LEASE_TTL_MS,
-        })))
-        .then(() => undefined)
-        .catch((error) => {
-          leaseLost = true;
-          abortController.abort(error);
-        })
-        .finally(() => {
-          inFlight = undefined;
-          schedule();
-        });
-    }, intervalMs);
-    timer.unref?.();
+  const lose = (error: unknown) => {
+    leaseLost = true;
+    abortController.abort(error);
   };
-  schedule();
+  const heartbeats = reservations.map((reservation) => startReservationHeartbeat({
+    holds: `the reservation of Persona ${reservation.personaId}`,
+    intervalMs: Math.min(5_000, Math.floor(MEETING_PERSONA_LEASE_TTL_MS / 3)),
+    ttlMs: MEETING_PERSONA_LEASE_TTL_MS,
+    renew: () => renewPersonaActivityLease({ ...reservation.fence, ttlMs: MEETING_PERSONA_LEASE_TTL_MS }),
+    isLost: (error) => isReservationLost(error, reservation),
+    onLost: lose,
+  }));
+  const whileReserved = async <T>(reservation: MeetingPersonaReservation, work: () => Promise<T>): Promise<T> => {
+    if (leaseLost || abortController.signal.aborted) {
+      throw new Error('Meeting Persona execution authority was lost.');
+    }
+    try {
+      return await work();
+    } catch (error) {
+      if (isReservationLost(error, reservation)) lose(error);
+      throw error;
+    }
+  };
 
   return {
     authorityFor(participantId: string): FlowExecutionAuthority | undefined {
@@ -498,51 +508,19 @@ export function startMeetingPersonaHeartbeat(
       if (!reservation) return undefined;
       return {
         signal: abortController.signal,
-        assertCurrent: async () => {
-          if (leaseLost || abortController.signal.aborted) {
-            throw new Error('Meeting Persona execution authority was lost.');
-          }
-          try {
-            await assertPersonaActivityLease(reservation.fence);
-          } catch (error) {
-            leaseLost = true;
-            abortController.abort(error);
-            throw error;
-          }
-        },
-        commitWhileCurrent: async <T>(task: () => Promise<T>): Promise<T> => {
-          if (leaseLost || abortController.signal.aborted) {
-            throw new Error('Meeting Persona execution authority was lost.');
-          }
-          try {
-            return await commitWithPersonaActivityLease(reservation.fence, task);
-          } catch (error) {
-            leaseLost = true;
-            abortController.abort(error);
-            throw error;
-          }
-        },
-        commitPersonaMutation: async <T>(
+        assertCurrent: () => whileReserved(reservation, async () => {
+          await assertPersonaActivityLease(reservation.fence);
+        }),
+        commitWhileCurrent: <T>(task: () => Promise<T>): Promise<T> =>
+          whileReserved(reservation, () => commitWithPersonaActivityLease(reservation.fence, task)),
+        commitPersonaMutation: <T>(
           task: (context: PersonaActivityMutationContext) => Promise<T>,
-        ): Promise<T> => {
-          if (leaseLost || abortController.signal.aborted) {
-            throw new Error('Meeting Persona execution authority was lost.');
-          }
-          try {
-            return await commitPersonaActivityMutation(reservation.fence, task);
-          } catch (error) {
-            leaseLost = true;
-            abortController.abort(error);
-            throw error;
-          }
-        },
+        ): Promise<T> => whileReserved(reservation, () => commitPersonaActivityMutation(reservation.fence, task)),
       };
     },
     lost: () => leaseLost,
     stop: async () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      if (inFlight) await inFlight;
+      await Promise.all(heartbeats.map((heartbeat) => heartbeat.stop()));
     },
   };
 }

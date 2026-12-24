@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHmac } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { prepareLocalInstance, readPrivateJson, createLocalInstanceProof, withLocalInstanceHostname } from '../../scripts/local-instance.mjs';
-import { forwardNextShutdown } from '../../scripts/launch-next.mjs';
+import { buildLaunchEnv, forwardNextShutdown } from '../../scripts/launch-next.mjs';
 
 jest.mock('@next/env', () => ({ __esModule: true, default: { loadEnvConfig: jest.fn() } }));
 
@@ -97,6 +97,13 @@ it('preserves explicitly requested IPv6 and unsupported exposure hostname argume
   instance.cleanup();
   const network = ['start', '--hostname=localhost'];
   expect(withLocalInstanceHostname(network, { FLUJO_EXPOSURE_MODE: 'network' })).toEqual(network);
+});
+
+it('Next.js leaves a stop signal to FLUJO, so it cannot end the process before FLUJO has finished', async () => {
+  const [, choice] = /if \(!process\.env\.(\w+)\) \{\s*process\.on\('SIGINT', cleanup\);\s*process\.on\('SIGTERM', cleanup\);/
+    .exec(await fs.readFile(require.resolve('next/dist/server/lib/start-server'), 'utf8')) ?? [];
+  expect(choice).toBeDefined();
+  expect(buildLaunchEnv({ NODE_ENV: 'production' })[choice!]).toBe('true');
 });
 
 it('native shutdown forwards the signal and removes its private registration', async () => {

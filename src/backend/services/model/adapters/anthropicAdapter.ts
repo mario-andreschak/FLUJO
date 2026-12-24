@@ -15,6 +15,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import { mediaTypeFromMime } from '@/shared/types/model/media';
 import { assertOwnerCredentialAdapterRoute } from '@/backend/execution/extensions';
+import { sameOriginFetch } from '@/utils/http/sameOriginFetch';
 import { ANTHROPIC_API_VERSION, ANTHROPIC_PREVIOUS_API_VERSION } from './anthropicApiVersion';
 import { anthropicDefaultMaxTokens } from './anthropicOutputCap';
 
@@ -633,6 +634,7 @@ export class AnthropicAdapter implements CompletionAdapter {
       // The SDK defaults to a ~10-minute per-request timeout; raise it so a slow
       // turn in a long flow isn't aborted (see shared timeouts config).
       timeout: LLM_REQUEST_TIMEOUT_MS,
+      fetch: sameOriginFetch((input, init) => fetch(input, init)),
       ...(readOnlyAssessment ? { maxRetries: 0, fetchOptions: { redirect: 'error' as const } } : {}),
     });
 
