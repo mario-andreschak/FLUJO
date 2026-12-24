@@ -1,4 +1,4 @@
-import { modelUsage, subflowUsage, whereUsedHref } from '@/utils/shared/whereUsed';
+import { appsOfStep, modelUsage, subflowUsage, whereUsedHref } from '@/utils/shared/whereUsed';
 
 const flows = [
   { id: 'b', name: 'Beta agent', nodes: [
@@ -39,8 +39,17 @@ describe('where-used (#1278)', () => {
     expect(usage.helper).toHaveLength(1);
   });
 
+  it('names the apps of a step, its own and those given to it', () => {
+    expect(appsOfStep({ data: { type: 'mcp', properties: { boundServer: 'gmail' } } })).toEqual(['gmail']);
+    expect(appsOfStep({ data: { type: 'process', properties: { mcpNodes: [{ properties: { boundServer: 'gmail' } }, { properties: { boundServer: 'bash' } }] } } }))
+      .toEqual(['gmail', 'bash']);
+    expect(appsOfStep({ data: null })).toEqual([]);
+  });
+
   it('links an agent to its editor and a policy to the model dialog', () => {
     expect(whereUsedHref({ kind: 'flow', id: 'a b', name: 'x' })).toBe('/flows?flow=a%20b&mode=edit');
     expect(whereUsedHref({ kind: 'policy', id: 'p', name: 'x' })).toBe('/models?edit=p');
+    expect(whereUsedHref({ kind: 'persona', id: 'j', name: 'x' })).toBe('/personas/j');
+    expect(whereUsedHref({ kind: 'automation', id: 'n', name: 'x' })).toBe('/automation/triggers?automation=n');
   });
 });

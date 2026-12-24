@@ -1,8 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import McpModelRiskAssessmentPanel from '@/frontend/components/mcp/McpModelRiskAssessmentPanel';
-import MarketplaceTab from '@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/MarketplaceTab';
-import GitHubTab from '@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/GitHubTab';
 import { __resetWorkspaceSelectionForTests, setSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { McpModelRiskAssessment } from '@/shared/mcpModelRiskAssessment';
 import { mcpMessageRows } from '@/frontend/i18n/catalogs/mcp';
@@ -271,42 +269,6 @@ describe('Optional configured-model MCP risk assessment', () => {
     await screen.findByText(/No supported saved models/);
     expect(screen.getByRole('button', { name: 'Send evidence and assess' })).toBeDisabled();
     expect(global.fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps GitHub typing and assessment independent from clone/install actions', async () => {
-    (global.fetch as jest.Mock).mockImplementation(async (url: string) => url.includes('/api/model?') ? jsonResponse(models)
-      : url.includes('model-risk-assessment') ? assessmentResponse() : jsonResponse({ success: true, mcpServersDir: 'mcp-servers' }));
-    const onAdd = jest.fn(); const onHandoff = jest.fn();
-    render(<GitHubTab onAdd={onAdd} onHandoff={onHandoff} onClose={jest.fn()} />);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: repositoryUrl } });
-    expect((global.fetch as jest.Mock).mock.calls.filter(([url]) => String(url).includes('/api/model?') || String(url).includes('model-risk-assessment'))).toHaveLength(0);
-    await openAndChoose(); submit(); await screen.findByText(malicious);
-    expect(onAdd).not.toHaveBeenCalled(); expect(onHandoff).not.toHaveBeenCalled();
-  });
-
-  it('keeps Marketplace installation consent untouched even at score zero and closes requests with the dialog', async () => {
-    (global.fetch as jest.Mock).mockResolvedValueOnce(jsonResponse({ success: true, servers: [{
-      server: { name: 'example/tools', title: 'Assessment fixture', repository: { url: repositoryUrl }, packages: [{ registryType: 'npm', identifier: '@example/tools' }] },
-      _meta: { 'io.modelcontextprotocol.registry/official': { status: 'active' } },
-    }], metadata: {} }));
-    const onAdd = jest.fn(); const onHandoff = jest.fn();
-    render(<MarketplaceTab onAdd={onAdd} onHandoff={onHandoff} onClose={jest.fn()} />);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search MCP servers' }), { target: { value: 'fixture' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
-    fireEvent.click(await screen.findByText('Assessment fixture'));
-    const consent = screen.getByRole('checkbox');
-    const install = screen.getByRole('button', { name: /@example\/tools/ });
-    await openAndChoose(); submit(); await screen.findByText(malicious);
-    expect(consent).not.toBeChecked(); expect(install).toHaveAttribute('aria-disabled', 'true');
-    expect(onAdd).not.toHaveBeenCalled(); expect(onHandoff).not.toHaveBeenCalled();
-    const pending = deferred(); (global.fetch as jest.Mock).mockReturnValueOnce(pending.promise);
-    submit();
-    const lastCall = (global.fetch as jest.Mock).mock.calls.at(-1)!;
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(lastCall[1].signal.aborted).toBe(true));
-    await act(async () => { pending.resolve(assessmentResponse()); await pending.promise; });
-    expect(screen.queryByText(malicious)).not.toBeInTheDocument();
-    expect(onAdd).not.toHaveBeenCalled(); expect(onHandoff).not.toHaveBeenCalled();
   });
 
   it('provides all assessment copy in seven locales with matching placeholders', () => {

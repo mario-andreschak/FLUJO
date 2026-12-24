@@ -80,7 +80,7 @@ jest.mock('@/frontend/services/flow', () => ({
     generateNameForFlow: jest.fn().mockResolvedValue({ name: 'Notes helper' }),
   },
 }));
-jest.mock('@/frontend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => ({ error: 'not reachable' }) } }));
+jest.mock('@/frontend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => ({ error: 'not reachable' }), loadStatuses: async () => undefined } }));
 jest.mock('@/frontend/services/model', () => ({
   modelService: {
     loadModels: jest.fn(() => {

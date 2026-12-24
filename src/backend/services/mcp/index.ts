@@ -4,7 +4,8 @@ import { readAppStatuses } from './appStatuses';
 import { rememberToolCount } from './toolCounts';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import * as serviceSkills from './serviceSkills';
-import { isUnparsableStdioLine, transportForHostInspection } from './transportInspection';
+import { mcpProtocolError } from './protocolErrors';
+import { isUnparsableStdioLine, logTransportError, transportForHostInspection } from './transportInspection';
 import { clearLegacyInferredOAuthScopesForHeaderAuth, hasConfiguredAuthorizationHeader } from './headerAuthScopes';
 import { testConnection } from './connectionTest';
 import * as serviceEvents from './serviceEvents';
@@ -913,63 +914,12 @@ export class MCPService {
           return;
         }
 
-        // Enhanced error logging to capture more details about transport errors
-        log.error(`connectServer: Transport error for server ${config.name}:`);
-
-        // Log error details in multiple ways to capture as much information as possible
-        if (error instanceof Error) {
-          log.error(`Error name: ${error.name}`);
-          log.error(`Error message: ${error.message}`);
-          log.error(`Error stack: ${error.stack}`);
-          // The MCP SDK folds the underlying error into the message string and never sets
-          // `error.cause` (see StreamableHTTPClientTransport), so logging it is always
-          // "undefined". Log the resolved cause chain instead, plus any HTTP status code
-          // carried by StreamableHTTPError (e.g. 502 for a Bad Gateway from the proxy).
-          const httpCode = (error as { code?: unknown }).code;
-          if (httpCode !== undefined) {
-            log.error(`Error code: ${httpCode}`);
-          }
-          log.error(`Error chain: ${formatErrorChain(error)}`);
-        } else if (error && typeof error === "object") {
-          const errorRecord = error as Record<string, unknown>;
-          const prototype = Object.getPrototypeOf(error) as {
-            constructor?: { name?: unknown };
-          } | null;
-          const constructorName = typeof prototype?.constructor?.name === "string"
-            ? prototype.constructor.name
-            : "Unknown";
-          // Try to log individual properties of the error object
-          log.error(`Error type: ${typeof error}`);
-          log.error(`Error constructor: ${constructorName}`);
-
-          // Log all enumerable properties
-          const errorProps = Object.getOwnPropertyNames(error);
-          if (errorProps.length > 0) {
-            log.error(`Error properties: ${errorProps.join(", ")}`);
-            errorProps.forEach((prop) => {
-              try {
-                const value = errorRecord[prop];
-                log.error(
-                  `  ${prop}: ${typeof value === "function" ? "[Function]" : JSON.stringify(value)}`,
-                );
-              } catch (propError) {
-                log.error(`  ${prop}: [Unable to serialize: ${propError}]`);
-              }
-            });
-          } else {
-            log.error(`Error object has no enumerable properties`);
-          }
-
-          // Try JSON.stringify as fallback
-          try {
-            const jsonError = JSON.stringify(error);
-            log.error(`JSON stringified error: ${jsonError}`);
-          } catch (jsonError) {
-            log.error(`Cannot JSON stringify error: ${jsonError}`);
-          }
-        } else {
-          log.error(`Error value: ${String(error)} (type: ${typeof error})`);
+        if (mcpProtocolError(error)) {
+          log.debug(`connectServer: ${config.name} declined one request: ${error.message}`);
+          return;
         }
+
+        logTransportError(config.name, error);
 
         // Store more detailed error information. Walk the full cause chain so a generic
         // "fetch failed" becomes the real underlying error (e.g. TLS verification failure).

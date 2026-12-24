@@ -21,6 +21,7 @@ export type McpServerUsePlace =
       /** How many steps in the flow use the app. */
       steps: number;
       /** Set when the flow is a Persona's own copy. */
+      personaId?: string;
       personaName?: string;
     }
   | { kind: 'persona-app'; personaId: string; personaName: string }

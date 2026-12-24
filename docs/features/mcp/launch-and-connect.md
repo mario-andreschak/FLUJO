@@ -8,17 +8,17 @@ them like every other local app. The person does not start anything by hand and 
 
 ## What a person sees
 
-- In the install choices, such a package is named by how it runs, with "over HTTP" next to it. It comes after the kinds
-  that need no port.
+- When an app can run in several ways, such a package comes after the kinds that need no port.
 - Starting takes as long as the program needs to answer. A Docker image that is still downloading is not an error; what
-  the program prints shows in the app's log.
+  the
+  program prints shows in the app's details.
 - Restart, turning the app off, deleting it and closing FLUJO all stop the program, everything it started, and its
   Docker container.
 - A key the package asks for is asked for during the install. FLUJO tries the app without it too, because many publishers
-  call a value required that is not. When that start fails, the app says "Needs a key" and why, and starts again when the
-  key is entered.
+  call a value required that is not. When that start fails, the app says "Needs" and the name of the key, and starts
+  again when it is entered.
 
-An app saved by an older FLUJO that said "start it yourself" offers "Let FLUJO start it" on its settings page.
+An app saved by an older FLUJO that said "start it yourself" offers "Let FLUJO start it" under "Technical details".
 
 ## How it is saved
 
