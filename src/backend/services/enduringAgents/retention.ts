@@ -69,6 +69,8 @@ export interface RetentionPlan<T> {
   remaining: number;
   bytesBefore: number;
   projectedBytesAfter: number;
+  /** After this moment another record is too old to stay detailed. */
+  completeUntil: number;
 }
 
 export interface RetentionExecutionResult {
@@ -120,11 +122,15 @@ export function planRetention<T extends { id: string }>(
   const writeSet: RetentionCandidate<T>[] = [];
   let inUse = 0;
   const invalidIds: string[] = [];
+  let completeUntil = Number.POSITIVE_INFINITY;
 
   for (const [rank, record] of uncompacted.entries()) {
     const expired = policy.timestampOf(record) < cutoff;
     const beyondDetailedLimit = rank >= policy.detailedLimit;
-    if (!expired && !beyondDetailedLimit) continue;
+    if (!expired && !beyondDetailedLimit) {
+      completeUntil = Math.min(completeUntil, policy.timestampOf(record) + policy.retentionMs);
+      continue;
+    }
     if (options.isInUse?.(record)) {
       inUse += 1;
       continue;
@@ -165,6 +171,7 @@ export function planRetention<T extends { id: string }>(
     remaining: uncompacted.length,
     bytesBefore,
     projectedBytesAfter: bytesBefore - projectedReduction,
+    completeUntil,
   };
 }
 
