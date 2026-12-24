@@ -1,0 +1,181 @@
+.head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.newChat,
+.icon,
+.search {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--raised);
+}
+
+.newChat {
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 12px;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.newChat span {
+  overflow-wrap: anywhere;
+  line-height: 18px;
+}
+
+.icon {
+  flex: none;
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.quiet {
+  width: 28px;
+  border-color: transparent;
+  background: none;
+}
+
+.newChat:hover,
+.icon:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+
+.head svg,
+.rail svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.search {
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  padding-inline-start: 10px;
+  border-color: var(--strong);
+  color: var(--text-2);
+}
+
+.search:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  background: none;
+  outline: none;
+}
+
+.search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.search .icon {
+  height: 34px;
+  border: 0;
+  background: none;
+}
+
+.rail {
+  display: grid;
+  gap: 4px;
+}
+
+.rail .icon,
+.rail .newChat {
+  width: 40px;
+}
+
+.rail .newChat {
+  justify-content: center;
+  padding: 0;
+}
+
+.found {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  color: var(--text-2);
+  font-size: var(--font-small);
+}
+
+.found span {
+  overflow-wrap: anywhere;
+}
+
+.problem {
+  margin: 0 0 8px;
+  padding: 8px 4px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bad-soft);
+  font-size: var(--font-small);
+}
+
+.problem p {
+  margin: 0 6px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.problem div {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.choosing {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 2px;
+  align-items: center;
+  margin: 8px -8px -8px;
+  padding: 6px 8px 6px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--side);
+  font-size: var(--font-small);
+}
+
+.choosing span {
+  flex: 1;
+  color: var(--text-2);
+}
+
+@media (pointer: coarse) {
+  .newChat,
+  .icon,
+  .search,
+  .search .icon {
+    height: 44px;
+  }
+
+  .icon {
+    width: 44px;
+  }
+
+  .rail .icon,
+  .rail .newChat {
+    width: 44px;
+  }
+}

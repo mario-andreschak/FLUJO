@@ -1,0 +1,130 @@
+import { useRef, useState } from 'react';
+import { Divider, ListItemText, Menu, MenuItem } from '@mui/material';
+import AddRounded from '@mui/icons-material/AddRounded';
+import CloseRounded from '@mui/icons-material/CloseRounded';
+import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
+import SearchRounded from '@mui/icons-material/SearchRounded';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useAnimationFrame } from '@/frontend/hooks/timing';
+import { FilterPanel } from './FilterPanel';
+import type { ListView } from './listView';
+import type { ListActions } from './useListActions';
+import styles from './ListHead.module.css';
+
+export interface ListHeadProps {
+  view: ListView;
+  actions: ListActions;
+  onChoose: () => void;
+  newChat: { href: string; onClick: (event: React.MouseEvent) => void };
+}
+
+/** New chat, the search and the menu of the list. */
+export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
+  const { t } = useI18n();
+  const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
+  const [filterAt, setFilterAt] = useState<HTMLElement | null>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const search = useRef<HTMLButtonElement>(null);
+  const afterPaint = useAnimationFrame();
+  const isTrash = view.filter.view === 'deleted';
+
+  const endSearch = () => {
+    view.setText(undefined);
+    afterPaint(() => search.current?.focus());
+  };
+  const item = (name: string, act: () => void) => (
+    <MenuItem
+      onClick={() => {
+        setMenuAt(null);
+        act();
+      }}
+    >
+      <ListItemText>{name}</ListItemText>
+    </MenuItem>
+  );
+
+  return (
+    <div className={styles.head}>
+      {view.text === undefined ? (
+        <>
+          <a className={styles.newChat} {...newChat}>
+            <AddRounded aria-hidden />
+            <span>{t('chat.list.new')}</span>
+          </a>
+          <button
+            ref={search}
+            type="button"
+            className={styles.icon}
+            aria-label={t('chat.list.search')}
+            title={t('chat.list.search')}
+            onClick={() => view.setText('')}
+          >
+            <SearchRounded aria-hidden />
+          </button>
+        </>
+      ) : (
+        <div className={styles.search} role="search">
+          <SearchRounded aria-hidden />
+          <input
+            type="search"
+            autoFocus
+            value={view.text}
+            aria-label={t('chat.list.search')}
+            placeholder={t('chat.list.search')}
+            autoComplete="off"
+            onChange={event => view.setText(event.target.value)}
+            onKeyDown={event => { if (event.key === 'Escape') endSearch(); }}
+          />
+          <button type="button" className={styles.icon} aria-label={t('chat.list.endSearch')} onClick={endSearch}>
+            <CloseRounded aria-hidden />
+          </button>
+        </div>
+      )}
+      <button
+        ref={more}
+        type="button"
+        className={`${styles.icon} ${styles.quiet}`}
+        aria-label={t('chat.list.more')}
+        title={t('chat.list.more')}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(menuAt)}
+        onClick={event => setMenuAt(event.currentTarget)}
+      >
+        <MoreHorizRounded aria-hidden />
+      </button>
+      <Menu open={Boolean(menuAt)} anchorEl={menuAt} onClose={() => setMenuAt(null)}>
+        {item(t('chat.list.menu.filter'), () => setFilterAt(more.current))}
+        {item(t('chat.list.menu.choose'), onChoose)}
+        <Divider />
+        {item(t('chat.list.menu.archived'), () => view.setFilter({ view: 'archived' }))}
+        {item(t('chat.list.menu.deleted'), () => view.setFilter({ view: 'deleted' }))}
+        <Divider />
+        {isTrash
+          ? item(t('chat.list.menu.emptyTrash'), actions.askToEmptyTrash)
+          : item(t('chat.list.menu.deleteAll'), () => void actions.everyChat().then(actions.delete))}
+      </Menu>
+      <FilterPanel anchor={filterAt} view={view} onClose={() => setFilterAt(null)} />
+    </div>
+  );
+}
+
+/** The same two things in the narrow column. */
+export function ListRail({ newChat, onSearch }: Pick<ListHeadProps, 'newChat'> & { onSearch: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className={styles.rail}>
+      <a className={styles.newChat} {...newChat} aria-label={t('chat.list.new')} title={t('chat.list.new')}>
+        <AddRounded aria-hidden />
+      </a>
+      <button
+        type="button"
+        className={`${styles.icon} ${styles.quiet}`}
+        aria-label={t('chat.list.search')}
+        title={t('chat.list.search')}
+        onClick={onSearch}
+      >
+        <SearchRounded aria-hidden />
+      </button>
+    </div>
+  );
+}

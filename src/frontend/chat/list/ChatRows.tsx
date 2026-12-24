@@ -1,0 +1,168 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useMediaQuery } from '@mui/material';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useChatActions } from '../store/react';
+import { ChatRow } from './ChatRow';
+import { CutNameHint } from './CutNameHint';
+import { groupNameOf } from './groupName';
+import { layoutOf, rowsBetween, type PlacedRow } from './listLayout';
+import { useOpenHelpers } from './useOpenHelpers';
+import type { ShownChats } from './useShownChats';
+import type { Choosing } from './useChoosing';
+import { useListWindow } from './useListWindow';
+import { useRowKeys } from './useRowKeys';
+import type { RowMenuPlace } from './RowMenu';
+import styles from './ChatList.module.css';
+
+const forMouse = { heading: 32, oneLine: 32, twoLines: 52 };
+const forFingers = { heading: 36, oneLine: 44, twoLines: 58 };
+/** So much of the list is still below what is drawn when the next chats are asked for. */
+const LOAD_AHEAD = 3_000;
+
+export interface ChatRowsProps {
+  shown: ShownChats;
+  scroller: HTMLElement | null;
+  openedChat?: string;
+  addressOf: (chatId: string) => string;
+  onOpen: (chatId: string) => void;
+  choosing: Choosing;
+  menu?: RowMenuPlace;
+  onMenu: (place: RowMenuPlace) => void;
+  renaming?: string;
+  onRename: (chatId: string) => void;
+  onRenamed: (chatId: string, title: string | undefined) => void;
+  onDelete: (chatIds: readonly string[]) => void;
+  onChooseAll: () => void;
+  /** Grouped by something else than the day, only all chats together are right. */
+  loadAll: boolean;
+}
+
+function chatAt(target: EventTarget): string | undefined {
+  return (target as Element).closest<HTMLElement>('[data-chat]')?.dataset.chat;
+}
+
+/** The rows of the list. Only those in view are drawn, and a row is painted again only when its own chat changes. */
+export function ChatRows(props: ChatRowsProps) {
+  const { shown, scroller, openedChat, choosing, menu, renaming } = props;
+  const { entries, startOfToday, worthSaying } = shown;
+  const { t, formatDate } = useI18n();
+  const { showMore, getState } = useChatActions();
+  const { helpers, toggle } = useOpenHelpers();
+  const heights = useMediaQuery('(pointer: coarse)', { noSsr: true }) ? forFingers : forMouse;
+  const layout = useMemo(() => layoutOf(entries, helpers, heights), [entries, helpers, heights]);
+  const { list, setList, drawn, showRow } = useListWindow(scroller, layout);
+  const [reached, setReached] = useState<Pick<PlacedRow, 'id' | 'place'>>();
+  const isLost = reached !== undefined && !layout.byId.has(reached.id);
+  const reachable = isLost
+    ? layout.rows[Math.min(reached.place, layout.rows.length - 1)]?.id
+    : reached?.id ?? (layout.byId.has(openedChat ?? '') ? openedChat : layout.rows[0]?.id);
+  const rows = rowsBetween(layout, drawn.from, drawn.to, reachable);
+
+  const { more, order } = shown.list;
+  const isAtTheEnd = more && (props.loadAll || layout.height - drawn.to < LOAD_AHEAD);
+  useEffect(() => { if (isAtTheEnd) void showMore(); }, [isAtTheEnd, order.length, showMore]);
+
+  const reach = (id: string) => {
+    const row = layout.byId.get(id);
+    if (row) setReached(row);
+  };
+  const onKeyDown = useRowKeys({
+    layout, list, scroller, reachable, isLost, renaming, showRow, choosing,
+    toggleHelpers: (id, open) => { if (getState().rows.get(id)?.helpers?.total) toggle(id, open); },
+    onMove: reach,
+    onRename: props.onRename,
+    onDelete: props.onDelete,
+    onChooseAll: props.onChooseAll,
+  });
+
+  const openMenu = (id: string, anchor: RowMenuPlace['anchor']) =>
+    props.onMenu({ id, anchor, helper: layout.byId.get(id)?.helper?.row });
+
+  const onClick = (event: React.MouseEvent) => {
+    const id = chatAt(event.target);
+    const control = (event.target as Element).closest<HTMLElement>('a, [data-part]');
+    if (id === undefined || !control) return;
+    const { part } = control.dataset;
+    const isHelper = layout.byId.get(id)?.helper !== undefined;
+    if (part === 'helpers') toggle(id);
+    else if (part === 'more') openMenu(id, control);
+    else if (part === 'check') choosing.toggle(id);
+    else {
+      event.preventDefault();
+      if (!isHelper && event.shiftKey) choosing.chooseUpTo(id, openedChat);
+      else if (!isHelper && (event.ctrlKey || event.metaKey || choosing.isChoosing)) choosing.toggle(id);
+      else {
+        choosing.setStart(id);
+        props.onOpen(id);
+      }
+    }
+  };
+
+  const onContextMenu = (event: React.MouseEvent) => {
+    const id = chatAt(event.target);
+    if (id === undefined || renaming === id) return;
+    event.preventDefault();
+    reach(id);
+    openMenu(id, { left: event.clientX, top: event.clientY });
+  };
+
+  const groups = [...new Set(rows.map(row => row.group))].map(index => ({
+    index,
+    placed: layout.groups[index],
+    rows: rows.filter(row => row.group === index),
+  }));
+
+  return (
+    <div
+      ref={setList}
+      className={styles.rows}
+      style={{ height: layout.height }}
+      onClick={onClick}
+      onContextMenu={onContextMenu}
+      onKeyDown={onKeyDown}
+      onFocus={event => reach(chatAt(event.target) ?? '')}
+    >
+      {groups.map(({ index, placed, rows: inView }) => {
+        const { group } = placed;
+        const headingId = `chat-group-${index}`;
+        const needsYou = group.kind === 'needs-you';
+        return (
+          <section
+            key={group.key}
+            className={styles.group}
+            style={{ top: placed.top, height: placed.height }}
+            aria-labelledby={headingId}
+          >
+            <h3 id={headingId} className={`${styles.heading} ${needsYou ? styles.needsYou : ''}`}>
+              <span>{groupNameOf(group, startOfToday, { t, formatDate })}</span>
+              {(needsYou || group.kind === 'working') && <span>· {placed.chats}</span>}
+            </h3>
+            <ul className={styles.items}>
+              {inView.map(row => (
+                <ChatRow
+                  key={row.id}
+                  placed={row}
+                  top={row.top - placed.top}
+                  href={props.addressOf(row.id)}
+                  startOfToday={startOfToday}
+                  worthSaying={worthSaying}
+                  position={row.place - placed.first + 1}
+                  size={placed.end - placed.first}
+                  current={row.id === openedChat}
+                  reachable={row.id === reachable}
+                  chosen={choosing.chosen.has(row.id)}
+                  choosing={choosing.isChoosing}
+                  menuOpen={menu?.id === row.id}
+                  renaming={renaming === row.id}
+                  helpersOpen={helpers.has(row.id)}
+                  onRename={props.onRenamed}
+                />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      <CutNameHint list={list} />
+    </div>
+  );
+}

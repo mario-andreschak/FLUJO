@@ -1,0 +1,31 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  height: 52px;
+  padding: 0 24px;
+}
+
+.talk {
+  flex: 1;
+  min-height: 0;
+}
+
+.problem {
+  margin: 0;
+  padding: 24px;
+  color: var(--text-2);
+}
+
+@media (max-width: 999px) {
+  .head {
+    padding: 0 8px;
+  }
+}

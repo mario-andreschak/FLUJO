@@ -11,20 +11,38 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material';
+import { visuallyHidden } from '@mui/utils';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
 export interface SheetProps {
   open: boolean;
   title: React.ReactNode;
+  /** `left`: the column of the app. It brings its own head with a way to close it. */
+  side?: 'left' | 'right';
   onClose: () => void;
   children: React.ReactNode;
 }
 
-export default function Sheet({ open, title, onClose, children }: SheetProps) {
+export default function Sheet({ open, title, side = 'right', onClose, children }: SheetProps) {
   const theme = useTheme();
   const phone = useMediaQuery(theme.breakpoints.down('sm'));
   const { t } = useI18n();
   const titleId = useId();
+
+  if (side === 'left') {
+    return (
+      <Drawer
+        open={open}
+        onClose={onClose}
+        anchor="left"
+        slotProps={{ paper: { role: 'dialog', 'aria-modal': true, 'aria-labelledby': titleId } }}
+        sx={{ '& .MuiDrawer-paper': { width: 'min(340px, calc(100% - 44px))' } }}
+      >
+        <Box component="h2" id={titleId} sx={visuallyHidden}>{title}</Box>
+        {children}
+      </Drawer>
+    );
+  }
 
   return (
     <Drawer
