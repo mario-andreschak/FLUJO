@@ -1164,14 +1164,13 @@ const ChatInput: React.FC<ChatInputProps> = ({
                   <MicIcon fontSize="small" sx={{ mr: 1 }} />
                 )}
                 <Tooltip title={status ? `${name} · ${status}` : name}>
-                  <Box sx={{ minWidth: 0, maxWidth: 220 }}>
+                  <Box sx={{ minWidth: 0, maxWidth: 260 }}>
                     <Typography variant="body2" noWrap>
                       {name}
                     </Typography>
                     {status && (
                       <Typography
                         variant="caption"
-                        noWrap
                         component="div"
                         data-testid="chat-attachment-status"
                         color={nameOnly ? 'warning.main' : 'text.secondary'}
