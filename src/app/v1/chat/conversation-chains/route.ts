@@ -30,6 +30,7 @@ import { readPlainFile } from '@/utils/readPlainFile';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { hasRunHere } from '@/backend/execution/flow/runsHere';
 import { listConversationSummaries } from '@/backend/execution/flow/conversationSummaryStore';
 import type { ConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -115,7 +116,7 @@ function resolveConversation(summary: ConversationSummary): ResolvedConversation
     isCancelled: live?.isCancelled,
     recovery,
   });
-  if (!live && status === 'running' && executionEventBus.currentSeq(summary.id) === 0) {
+  if (!live && status === 'running' && executionEventBus.currentSeq(summary.id) === 0 && !hasRunHere(summary.id)) {
     status = 'error';
   }
   return {

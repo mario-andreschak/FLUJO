@@ -69,6 +69,7 @@ import {
   projectMessages,
 } from '@/backend/execution/flow/conversationLog';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import { hasRunHere } from '@/backend/execution/flow/runsHere';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { kvGet, kvSet } from '@/backend/services/kvStore';
 import { ticketService } from '@/backend/services/ticket';
@@ -1699,7 +1700,7 @@ async function listConversations(args: Record<string, unknown>): Promise<CallToo
     // flight, and a stored 'running' record with no event channel is interrupted.
     const live = FlowExecutor.conversationStates.get(summary.id);
     let status = live?.status ?? summary.status;
-    if (status === 'running' && executionEventBus.currentSeq(summary.id) === 0) status = 'error';
+    if (status === 'running' && executionEventBus.currentSeq(summary.id) === 0 && !hasRunHere(summary.id)) status = 'error';
     const { personaOwned: _personaOwned, ...safeSummary } = summary;
     return {
       ...safeSummary,

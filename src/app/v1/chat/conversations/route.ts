@@ -29,6 +29,7 @@ import { copyQuickChatSetup } from '@/backend/services/flow/quickChatCopy';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { collectPinnedConversationIds } from '@/utils/shared/conversationPins';
+import { hasRunHere } from '@/backend/execution/flow/runsHere';
 import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import type { StorageKey } from '@/shared/types/storage';
 import {
@@ -456,7 +457,7 @@ async function GET_handler(request: NextRequest) {
         // process has no live event channel for it, the run is dead: report it
         // as 'error' so the sidebar is honest and the client doesn't
         // auto-reattach to a run that will never emit again.
-        if (status === 'running' && executionEventBus.currentSeq(base.id) === 0) {
+        if (status === 'running' && executionEventBus.currentSeq(base.id) === 0 && !hasRunHere(base.id)) {
           log.warn(`Conversation ${base.id} is 'running' with no live run; reporting as interrupted ('error').`, { requestId });
           status = 'error';
         }
