@@ -298,9 +298,7 @@ export class MCPService {
     invalidateMcpLists(this.clients.get(serverName), 'resources');
     const prev = this.resourceListVersion.get(serverName) ?? 0;
     this.resourceListVersion.set(serverName, prev + 1);
-    log.debug(
-      `onResourceListChanged: server=${serverName} version=${prev + 1}`,
-    );
+    log.debug(`onResourceListChanged: server=${serverName} version=${prev + 1}`);
   }
 
   private onResourceUpdated(serverName: string, uri: string): void {
