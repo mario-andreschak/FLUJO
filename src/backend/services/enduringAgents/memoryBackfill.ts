@@ -91,7 +91,7 @@ export async function mergeDuplicateMemories(
 
     // Retired only after the survivor is durable: a retry recognizes its marker
     // and completes this step without a second reinforcement.
-    await saveMemoryItems(personaId, siblings.map((sibling) => ({
+    await saveMemoryItems(personaId, siblings.map(({ backfillMerge: _earlierMerge, ...sibling }) => ({
       ...sibling,
       status: 'forgotten',
       backfillMergedInto: survivor.id,
