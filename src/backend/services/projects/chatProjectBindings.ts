@@ -54,8 +54,8 @@ export interface ChatProjectBinding {
   path: string;
 }
 
-/** A stored choice, or a file that exists but cannot be read. */
-export type StoredChatProject = ChatProjectBinding | 'unreadable';
+/** A stored choice (`none`: the chat works in no folder), or a file that exists but cannot be read. */
+export type StoredChatProject = ChatProjectBinding | 'none' | 'unreadable';
 
 export function isStorableChatId(value: unknown): value is string {
   return typeof value === 'string' && CHAT_ID_PATTERN.test(value);
@@ -77,7 +77,8 @@ function parseBinding(value: unknown): ChatProjectBinding | undefined {
   return { project, path: folder };
 }
 
-function serialize(binding: ChatProjectBinding): string {
+function serialize(binding: ChatProjectBinding | 'none'): string {
+  if (binding === 'none') return `${JSON.stringify({ version: 1, none: true }, null, 2)}\n`;
   return `${JSON.stringify({ version: 1, project: binding.project, path: binding.path }, null, 2)}\n`;
 }
 
@@ -97,6 +98,7 @@ async function readBindingFile(chatId: string): Promise<StoredChatProject | unde
   }
   const binding = parseBinding(parsed);
   if (binding) return binding;
+  if ((parsed as { none?: unknown } | null | undefined)?.none === true) return 'none';
   log.warn(`The project folder of chat ${chatId} cannot be read; the chat has no folder until one is picked.`);
   return 'unreadable';
 }
@@ -131,7 +133,7 @@ export async function readChatProjectRecord(
 }
 
 /** Store the chat's choice, replacing any earlier one. */
-export async function writeChatProjectRecord(chatId: string, binding: ChatProjectBinding): Promise<void> {
+export async function writeChatProjectRecord(chatId: string, binding: ChatProjectBinding | 'none'): Promise<void> {
   if (!isStorableChatId(chatId)) throw new Error('Invalid conversation id.');
   await runInWriteChain(chainKey(chatId), () => writeFileAtomic(bindingFile(chatId), serialize(binding)));
 }

@@ -6,7 +6,10 @@
  * live model/MCP inventory, reuses Quick Chat graph synthesis, lays the graph
  * out top-to-bottom, and persists it through the canonical Flow service.
  */
+import { overridesOf, withOptions } from '@/backend/execution/flow/chatSetup/options';
 import { flowService } from '@/backend/services/flow';
+import { modelService } from '@/backend/services/model';
+import type { ChatSetup } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { computeAutoLayout } from '@/shared/utils/flowLayout/autoLayout';
 import { sanitizeFlowName } from '@/utils/shared/flowSpecCompiler';
@@ -27,6 +30,7 @@ export interface CreateModelAgentRequest {
   name: string;
   servers?: QuickChatServerSelection[];
   systemPrompt?: string;
+  options?: ChatSetup['options'];
 }
 
 export type CreateModelAgentResult =
@@ -130,7 +134,9 @@ export async function createModelAgent(
     };
   }
 
-  const flow = synthesized.flow;
+  const models = await modelService.loadModels();
+  const model = models.find(({ id }) => id === request.modelId);
+  const flow = withOptions(synthesized.flow, model && overridesOf(request.options, model, models));
   flow.personaOwnership = undefined;
   flow.nodes = computeAutoLayout(flow.nodes, flow.edges, { direction: 'TB' });
 
