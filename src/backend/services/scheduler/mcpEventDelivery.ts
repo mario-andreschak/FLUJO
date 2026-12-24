@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
+import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import type {
   McpEventTriggerConfig,
   PlannedExecution,
@@ -249,9 +250,11 @@ export async function admitMcpEvents<T>(
     return cursor ? withEventCursor(next, trigger, cursor) : next;
   });
 
-  if (trigger.steerConversationId && deps.steer) {
-    const outcome = await deps.steer({
-      conversationId: trigger.steerConversationId,
+  const { steer } = deps;
+  const { steerConversationId } = trigger;
+  if (steerConversationId && steer) {
+    const outcome = await runForAutomationStarter(execution.startedBy, () => steer({
+      conversationId: steerConversationId,
       messageId: `mcp-event-${digest.slice(0, 40)}`,
       content: composeTriggerPrompt(execution.prompt, { context }, {
         executionName: execution.name,
@@ -264,10 +267,10 @@ export async function admitMcpEvents<T>(
         serverName: trigger.serverName,
         source: mcpEventSource(trigger),
       },
-    });
+    }));
     if (outcome.kind === 'delivered') {
       await remember();
-      return { status: 200, body: { accepted: true, steered: true, conversationId: trigger.steerConversationId } };
+      return { status: 200, body: { accepted: true, steered: true, conversationId: steerConversationId } };
     }
     if (outcome.kind === 'busy') return busy(outcome.reason, BUSY_RETRY_SECONDS);
     // Not running: start a run as usual.

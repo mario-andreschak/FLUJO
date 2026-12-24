@@ -1,5 +1,7 @@
 import { AsyncResource } from 'node:async_hooks';
+import { withAutomationStarter } from '@/backend/services/accounts/automationStarter';
 import { backgroundWorkPause } from '@/backend/services/accounts/background';
+import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { hasExecutionExtensionContext } from '@/backend/execution/extensions';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError, getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
 import { v4 as uuidv4 } from 'uuid';
@@ -574,13 +576,15 @@ export class SchedulerService {
 
   private async armExecution(execution: PlannedExecution): Promise<void> {
     if (!await this.isCurrentSchedule(execution)) return;
+    const bind = <Args extends unknown[], Result>(fn: (...args: Args) => Result) =>
+      this.bindToWorkspace((...args: Args) => runForAutomationStarter(execution.startedBy, () => fn(...args)));
     const trigger = execution.aiGate !== undefined ? withoutLegacyAiGate(execution.trigger) : execution.trigger;
     switch (trigger.type) {
       case 'schedule': {
         const armedAt = Date.now();
         // Arm synchronously before loading/priming the cursor. A tick during
         // that I/O waits for initialization rather than disappearing entirely.
-        this.armed.set(execution.id, armSchedule(trigger, this.bindToWorkspace(async (occurrence) => {
+        this.armed.set(execution.id, armSchedule(trigger, bind(async (occurrence) => {
           try {
             await initialized;
             const payload: TriggerFirePayload = {
@@ -632,7 +636,7 @@ export class SchedulerService {
           execution.id,
           armFileWatch(
             trigger,
-            this.bindToWorkspace(async ({ events, observedAt }) => {
+            bind(async ({ events, observedAt }) => {
               this.lastTriggerErrors.delete(execution.id);
               const payload: TriggerFirePayload = {
                 kind: 'file',
@@ -679,7 +683,7 @@ export class SchedulerService {
               // Preserve legacy direct-Flow fire-and-forget behavior.
               void this.fire(execution, payload);
             }),
-            this.bindToWorkspace(message => this.lastTriggerErrors.set(execution.id, message))
+            bind(message => this.lastTriggerErrors.set(execution.id, message))
           )
         );
         break;
@@ -704,7 +708,7 @@ export class SchedulerService {
         this.armed.set(
           execution.id,
           armMcpPoll(trigger, {
-            callTool: this.bindToWorkspace(async (serverName, toolName, args) => {
+            callTool: bind(async (serverName, toolName, args) => {
               // Lazy import: don't pull the MCP stack into scheduler tests.
               const { mcpService } = await import('@/backend/services/mcp');
               if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before polling');
@@ -715,8 +719,8 @@ export class SchedulerService {
                 error: typeof response.error === 'string' ? response.error : undefined,
               };
             }),
-            loadState: this.bindToWorkspace(() => loadExecutionState(execution.id)),
-            saveState: this.bindToWorkspace(async patch => {
+            loadState: bind(() => loadExecutionState(execution.id)),
+            saveState: bind(async patch => {
               await updateExecutionState(execution.id, current => ({ ...current, ...patch }),
                 () => this.assertCurrentSchedule(execution));
             }),
@@ -724,7 +728,7 @@ export class SchedulerService {
             // change baseline only after a successful run (commit-after-success,
             // issue #75). Keeping the trigger busy for the run's duration also
             // naturally prevents an overlapping poll of the same trigger.
-            onFire: this.bindToWorkspace(async ({ summary, context, deliveryId }) => {
+            onFire: bind(async ({ summary, context, deliveryId }) => {
               this.lastTriggerErrors.delete(execution.id);
               await assertBundledFlujoWorkloadEffectCurrent();
               const record = await this.fire(execution, {
@@ -735,9 +739,9 @@ export class SchedulerService {
               });
               return { status: record.status, conditionRejected: record.conditionRejected };
             }),
-            onError: this.bindToWorkspace(message => this.lastTriggerErrors.set(execution.id, message)),
-            onSuccess: this.bindToWorkspace(() => this.lastTriggerErrors.delete(execution.id)),
-            evaluateAiGate: this.bindToWorkspace(async (result, gateConfig, state) => {
+            onError: bind(message => this.lastTriggerErrors.set(execution.id, message)),
+            onSuccess: bind(() => this.lastTriggerErrors.delete(execution.id)),
+            evaluateAiGate: bind(async (result, gateConfig, state) => {
               // Lazy import: the gate pulls in the model/flow stack.
               const { evaluateAiGate } = await import('./triggers/llmGate');
               if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before AI gate');
@@ -753,22 +757,22 @@ export class SchedulerService {
           this.armed.set(
             execution.id,
             armClaudeChannel({
-              connect: this.bindToWorkspace(async () => {
+              connect: bind(async () => {
                 const { mcpService } = await import('@/backend/services/mcp');
                 if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before connecting');
                 await healDeadConnection(mcpService, trigger.serverName);
                 return mcpService.connectClaudeChannel(trigger.serverName);
               }),
-              pin: this.bindToWorkspace(async () => {
+              pin: bind(async () => {
                 const { mcpService } = await import('@/backend/services/mcp');
                 mcpService.pinServer(trigger.serverName, pin);
               }),
-              unpin: this.bindToWorkspace(async () => {
+              unpin: bind(async () => {
                 const { mcpService } = await import('@/backend/services/mcp');
                 mcpService.unpinServer(trigger.serverName, pin);
               }),
-              listen: this.bindToWorkspace(listener => subscribeInboundEvents(trigger.serverName, listener)),
-              deliver: this.bindToWorkspace(async (batch) => {
+              listen: bind(listener => subscribeInboundEvents(trigger.serverName, listener)),
+              deliver: bind(async (batch) => {
                 const [{ deliverClaudeChannelEvents }, { steerEventWithRuntime }] = await Promise.all([
                   import('./mcpEventDelivery'),
                   import('./eventSteering'),
@@ -788,27 +792,27 @@ export class SchedulerService {
           break;
         }
         const eventPin = {
-          pin: this.bindToWorkspace(async () => {
+          pin: bind(async () => {
             const { mcpService } = await import('@/backend/services/mcp');
             mcpService.pinServer(trigger.serverName, pin);
           }),
-          unpin: this.bindToWorkspace(async () => {
+          unpin: bind(async () => {
             const { mcpService } = await import('@/backend/services/mcp');
             mcpService.unpinServer(trigger.serverName, pin);
           }),
         };
         const eventCursor = {
-          loadCursor: this.bindToWorkspace(async () => {
+          loadCursor: bind(async () => {
             const { resumeCursor } = await import('./mcpEventDelivery');
             return resumeCursor(await loadExecutionState(execution.id), trigger);
           }),
-          saveCursor: this.bindToWorkspace(async (cursor: string) => {
+          saveCursor: bind(async (cursor: string) => {
             const { withEventCursor } = await import('./mcpEventDelivery');
             await updateExecutionState(execution.id, current => withEventCursor(current, trigger, cursor),
               () => this.assertCurrentSchedule(execution));
           }),
         };
-        const deliverOccurrences = (delivery: 'push' | 'poll') => this.bindToWorkspace(async (batch: McpEventOccurrence[]) => {
+        const deliverOccurrences = (delivery: 'push' | 'poll') => bind(async (batch: McpEventOccurrence[]) => {
           const [{ deliverMcpEventOccurrences }, { steerEventWithRuntime }] = await Promise.all([
             import('./mcpEventDelivery'),
             import('./eventSteering'),
@@ -826,7 +830,7 @@ export class SchedulerService {
           this.armed.set(
             execution.id,
             armMcpEventStream({
-              open: this.bindToWorkspace(async (cursor: string | null, handlers: McpEventStreamHandlers) => {
+              open: bind(async (cursor: string | null, handlers: McpEventStreamHandlers) => {
                 const { mcpService } = await import('@/backend/services/mcp');
                 if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before opening the event stream');
                 return withLiveConnection(mcpService, trigger.serverName, () => mcpService.openServerEventStream(trigger.serverName, {
@@ -848,7 +852,7 @@ export class SchedulerService {
           this.armed.set(
             execution.id,
             armMcpEventPoll({
-              poll: this.bindToWorkspace(async (cursor: string | null) => {
+              poll: bind(async (cursor: string | null) => {
                 const { mcpService } = await import('@/backend/services/mcp');
                 if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before polling');
                 return withLiveConnection(mcpService, trigger.serverName, () => mcpService.pollServerEvent(trigger.serverName, {
@@ -870,7 +874,7 @@ export class SchedulerService {
         this.armed.set(
           execution.id,
           armMcpEvent({
-            subscribe: this.bindToWorkspace(async (ttlMs: number) => {
+            subscribe: bind(async (ttlMs: number) => {
               const { mcpService } = await import('@/backend/services/mcp');
               if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before subscribing');
               const cursor = await eventCursor.loadCursor();
@@ -887,7 +891,7 @@ export class SchedulerService {
               if (granted.cursor) await eventCursor.saveCursor(granted.cursor);
               return granted;
             }),
-            unsubscribe: this.bindToWorkspace(async () => {
+            unsubscribe: bind(async () => {
               const { mcpService } = await import('@/backend/services/mcp');
               await mcpService.unsubscribeServerEvent(trigger.serverName, {
                 name: trigger.eventName,
@@ -906,17 +910,17 @@ export class SchedulerService {
         this.armed.set(
           execution.id,
           armUrlWatch(trigger, {
-            assertCurrent: this.bindToWorkspace(async () => {
+            assertCurrent: bind(async () => {
               if (!await this.isCurrentSchedule(execution)) throw new Error('Schedule changed before URL effect');
             }),
-            loadState: this.bindToWorkspace(() => loadExecutionState(execution.id)),
-            saveState: this.bindToWorkspace(async patch => {
+            loadState: bind(() => loadExecutionState(execution.id)),
+            saveState: bind(async patch => {
               await updateExecutionState(execution.id, current => ({ ...current, ...patch }),
                 () => this.assertCurrentSchedule(execution));
             }),
             // Await + report outcome so the baseline hash advances only after a
             // successful run (commit-after-success, issue #75).
-            onFire: this.bindToWorkspace(async ({ summary, context, deliveryId }) => {
+            onFire: bind(async ({ summary, context, deliveryId }) => {
               this.lastTriggerErrors.delete(execution.id);
               await assertBundledFlujoWorkloadEffectCurrent();
               const record = await this.fire(execution, {
@@ -927,8 +931,8 @@ export class SchedulerService {
               });
               return { status: record.status, conditionRejected: record.conditionRejected };
             }),
-            onError: this.bindToWorkspace(message => this.lastTriggerErrors.set(execution.id, message)),
-            onSuccess: this.bindToWorkspace(() => this.lastTriggerErrors.delete(execution.id)),
+            onError: bind(message => this.lastTriggerErrors.set(execution.id, message)),
+            onSuccess: bind(() => this.lastTriggerErrors.delete(execution.id)),
           })
         );
         break;
@@ -937,7 +941,7 @@ export class SchedulerService {
         this.armed.set(
           execution.id,
           armFlowEvent(trigger, {
-            onFire: this.bindToWorkspace(({
+            onFire: bind(({
               summary,
               context,
               chainDepth,
@@ -971,7 +975,7 @@ export class SchedulerService {
               );
             }),
             // Loop safety: record the depth-limit skip as a run so it's auditable.
-            onSkip: this.bindToWorkspace(reason => {
+            onSkip: bind(reason => {
               const at = new Date().toISOString();
               const runId = uuidv4();
               this.recordSchedulerSkip(execution, runId, reason);
@@ -987,7 +991,7 @@ export class SchedulerService {
                 log.warn(`Failed to record flow-event skip for ${execution.id}:`, error)
               );
             }),
-            onError: this.bindToWorkspace(message => this.lastTriggerErrors.set(execution.id, message)),
+            onError: bind(message => this.lastTriggerErrors.set(execution.id, message)),
           })
         );
         break;
@@ -1274,6 +1278,7 @@ export class SchedulerService {
       | 'personaRetired'
     > & { id?: string }
   ): Promise<{ execution?: PlannedExecution; error?: string; conflict?: boolean }> {
+    input = withAutomationStarter(input);
     const restrictionError = this.validateRestrictionFields(input);
     if (restrictionError) return { error: restrictionError };
     const normalizedInput = {
@@ -1349,6 +1354,10 @@ export class SchedulerService {
       | 'personaRetired'
     >>
   ): Promise<{ execution?: PlannedExecution; error?: string }> {
+    // Folder changes are organizational metadata only. Avoid re-arming every
+    // trigger or cancelling queued work just because a card was moved.
+    const runtimeConfigChanged = Object.keys(patch).some(key => key !== 'folder');
+    if (runtimeConfigChanged) patch = withAutomationStarter(patch);
     const mutation = await withPersonaRuntimeLock(CONFIG_MUTATION_LOCK_ID, async (lock) => {
       const file = await this.loadFile();
       const index = file.executions.findIndex(e => e.id === id);
@@ -1396,9 +1405,6 @@ export class SchedulerService {
     });
     if (!mutation.execution) return mutation;
     const merged = mutation.execution;
-    // Folder changes are organizational metadata only. Avoid re-arming every
-    // trigger or cancelling queued work just because a card was moved.
-    const runtimeConfigChanged = Object.keys(patch).some(key => key !== 'folder');
     if (!runtimeConfigChanged) {
       return { execution: merged };
     }
@@ -2627,9 +2633,11 @@ export class SchedulerService {
         const { submitPersonaFlowDispatch } = await import(
           '@/backend/services/enduringAgents/personaDispatcher'
         );
-        const submission = await submitPersonaFlowDispatch(projection.submission, {
-          startPump: !(await isEncryptionLocked()),
-        });
+        const encryptionLocked = await isEncryptionLocked();
+        const startedBy = projection.payload.kind === 'manual' ? undefined : current?.startedBy;
+        const submission = await runForAutomationStarter(startedBy, () => submitPersonaFlowDispatch(projection.submission, {
+          startPump: !encryptionLocked,
+        }));
         const admitted = await markPersonaSchedulerProjectionAdmitted(
           projection.id,
           submission.dispatch.id,
@@ -2822,20 +2830,37 @@ export class SchedulerService {
         error: 'Worker automatic schedule execution requires a local recovery admission',
       });
     }
-    // Multi-user mode (#574): automatic runs act for the workspace owner and
-    // pause while that owner is turned off. Nothing is stored, so the next
-    // tick after the owner is turned on again (also after a restart) runs.
-    if (payload.kind !== 'manual') {
-      const pause = await backgroundWorkPause(this.workspace, Date.now(), currentExecution?.startedBy ?? execution.startedBy);
-      if (pause.paused) {
-        const record: RunRecord = {
-          runId, executionGenerationId: this.executionGenerationId(execution), conversationId: '',
-          firedAt, finishedAt: firedAt, status: 'skipped', triggerSummary: payload.summary, error: pause.reason,
-        };
-        admissionObserver?.resolve({ runId, record });
-        return record;
-      }
+    const fireNow = () => this.fireForStarter(
+      execution, currentExecution, payload, runId, firedAt, stablePersonaDelivery, bypassOverlap, admissionObserver,
+    );
+    if (payload.kind === 'manual') return fireNow();
+    // Multi-user mode (#574): automatic runs act for the person who set the
+    // automation up and pause while that person or the workspace owner may not
+    // run things. Nothing is stored, so the next tick after they may again
+    // (also after a restart) runs.
+    const startedBy = (currentExecution ?? execution).startedBy;
+    const pause = await backgroundWorkPause(this.workspace, Date.now(), startedBy);
+    if (pause.paused) {
+      const record: RunRecord = {
+        runId, executionGenerationId: this.executionGenerationId(execution), conversationId: '',
+        firedAt, finishedAt: firedAt, status: 'skipped', triggerSummary: payload.summary, error: pause.reason,
+      };
+      admissionObserver?.resolve({ runId, record });
+      return record;
     }
+    return runForAutomationStarter(startedBy, fireNow);
+  }
+
+  private async fireForStarter(
+    execution: PlannedExecution,
+    currentExecution: PlannedExecution | null,
+    payload: TriggerFirePayload,
+    runId: string,
+    firedAt: string,
+    stablePersonaDelivery: string | undefined,
+    bypassOverlap: boolean,
+    admissionObserver?: PersonaAdmissionObserver,
+  ): Promise<RunRecord> {
     if (
       execution.personaRetired
       || execution.personaArchived

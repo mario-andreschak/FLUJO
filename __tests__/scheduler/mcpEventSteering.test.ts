@@ -4,6 +4,7 @@
  * conversation while it is busy, and are never added twice.
  */
 import { createHmac } from 'crypto';
+import { currentAutomationStarter } from '@/backend/services/accounts/context';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import {
@@ -215,6 +216,15 @@ describe('receiveMcpEvent with a conversation to steer', () => {
     const again = await receiveMcpEvent(deps, input);
     expect(again.body.duplicate).toBe(true);
     expect(steer).toHaveBeenCalledTimes(1);
+  });
+
+  it('acts for the person who set the automation up', async () => {
+    const { steer, scheduler, deps, input } = setup({ kind: 'delivered', via: 'run' });
+    scheduler.get.mockResolvedValue({ ...execution, startedBy: 'u_anna000000000000000' });
+    const starters: Array<string | undefined> = [];
+    steer.mockImplementation(async () => { starters.push(currentAutomationStarter()); return { kind: 'delivered', via: 'run' }; });
+    await receiveMcpEvent(deps, input);
+    expect(starters).toEqual(['u_anna000000000000000']);
   });
 
   it('uses the same message id for every retry of the same event', async () => {
