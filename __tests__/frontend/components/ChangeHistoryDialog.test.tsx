@@ -6,6 +6,7 @@ import { translate } from '@/frontend/i18n/core';
 import { catalogs } from '@/frontend/i18n/messages';
 import { SUPPORTED_LOCALES } from '@/frontend/i18n/locales';
 
+const mockRestore = jest.fn();
 jest.mock('@/frontend/services/sharedItems', () => ({
   getEditBase: () => null,
   loadHistory: async () => ({
@@ -18,7 +19,7 @@ jest.mock('@/frontend/services/sharedItems', () => ({
   loadHistoryEntry: async () => ({
     entry: { entryId: 'e1', at: Date.UTC(2026, 11, 7, 9), action: 'created', actor: { userId: 'u1', name: 'Ben' }, revision: 'r1', snapshot: { name: 'Mail' } },
   }),
-  restoreHistoryEntry: async () => ({ ok: true, item: { name: 'Mail' } }),
+  restoreHistoryEntry: () => mockRestore(),
 }));
 
 const englishDialogWords = Object.entries(catalogs.en)
@@ -27,7 +28,17 @@ const englishDialogWords = Object.entries(catalogs.en)
   .filter(text => text.length > 3);
 
 describe('who changed what', () => {
-  beforeEach(() => { localStorage.clear(); });
+  beforeEach(() => {
+    localStorage.clear();
+    mockRestore.mockResolvedValue({ ok: true, item: { name: 'Mail' } });
+  });
+
+  it('says that the key has to be entered again when the older version uses another address', async () => {
+    mockRestore.mockResolvedValue({ ok: true, item: { name: 'Mail' }, keyNeeded: 'api.openai.com' });
+    render(<I18nProvider><ChangeHistoryDialog open kind="model" itemId="item-1" onClose={() => {}} /></I18nProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore this version' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(/newest version again\. The saved key belongs to api\.openai\.com\. Enter the key to use here\.$/);
+  });
 
   it.each(SUPPORTED_LOCALES.filter(({ code }) => code !== 'en').map(({ code }) => code))(
     'speaks %s from the title to the restore message, for every kind of item',
