@@ -233,6 +233,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/tickets/[id]': 'workspace',
   '/api/tool-result-limit': 'workspace', // the workspace's tool result size limit (#1226)
   '/api/transcription': 'workspace',
+  '/api/turn-trace-status': 'workspace',
   '/api/ultrateam': 'workspace', // a chat's teams of agents and their boards (#1706)
   '/api/ultrateam/[teamId]': 'workspace',
   '/api/ultrateam/[teamId]/events': 'workspace', // a team's whole board history, for its graph replay (#1870)

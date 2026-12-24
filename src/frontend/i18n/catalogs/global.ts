@@ -1,6 +1,7 @@
 import type { MessageRow } from '../schema';
 
 export const globalMessageRows = {
+  'turnTrace.writeWarning': ['FLUJO cannot save timing diagnostics right now. It keeps trying. Check that the diagnostics folder is writable and has free space.', 'FLUJO no puede guardar los diagnósticos de tiempos en este momento. Sigue intentándolo. Comprueba que se pueda escribir en la carpeta de diagnósticos y que tenga espacio libre.', 'FLUJO kann die Zeitdiagnose gerade nicht speichern. FLUJO versucht es weiter. Prüfe, ob der Diagnoseordner beschreibbar ist und freien Speicherplatz hat.', 'FLUJO ne peut pas enregistrer les diagnostics de temps pour le moment. FLUJO continue d’essayer. Vérifiez que le dossier de diagnostic est accessible en écriture et qu’il dispose d’espace libre.', 'FLUJO non può salvare la diagnostica dei tempi in questo momento. FLUJO continua a provare. Controlla che la cartella della diagnostica sia scrivibile e abbia spazio libero.', 'O FLUJO não consegue salvar os diagnósticos de tempo agora. O FLUJO continua tentando. Verifique se a pasta de diagnósticos permite gravação e tem espaço livre.', 'FLUJO 目前无法保存计时诊断信息。FLUJO 会继续尝试。请检查诊断文件夹是否可写并有可用空间。'],
   'common.tryAgain': ['Try again', 'Intentar de nuevo', 'Erneut versuchen', 'Réessayer', 'Riprova', 'Tentar novamente', '重试'],
   'common.title': ['Title', 'Título', 'Titel', 'Titre', 'Titolo', 'Título', '标题'],
   'common.description': ['Description', 'Descripción', 'Beschreibung', 'Description', 'Descrizione', 'Descrição', '描述'],
