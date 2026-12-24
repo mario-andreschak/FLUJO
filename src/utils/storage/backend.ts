@@ -4,7 +4,7 @@ import path from 'path';
 import { randomUUID, createHash } from 'node:crypto';
 import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { readAhead } from '@/utils/readAhead';
-import { readPlainFile } from '@/utils/readPlainFile';
+import { PlainFileReadError, readPlainFile, sameFile } from '@/utils/readPlainFile';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
 import { PersonaShardIdentityError } from './personaShardIdentity';
@@ -437,8 +437,17 @@ export async function loadItem<T>(key: StorageKey, defaultValue: T): Promise<T> 
   }
 }
 
+async function statIfThere(filePath: string): Promise<BigIntStats | undefined> {
+  try { return await fs.lstat(filePath, { bigint: true }); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
 /** Opt-in conversation hydration: reserve before materialization and retain through adoption.
  * The descriptor is closed before parsing/consumer work so recovery writes can rename on Windows.
+ * A save that replaces the file meanwhile is read instead, with a reservation of its own.
  */
 export async function withConversationSnapshot<T, R>(conversationId: string,
   consume: (state: T | undefined) => Promise<R>): Promise<R> {
@@ -447,18 +456,18 @@ export async function withConversationSnapshot<T, R>(conversationId: string,
   const filePath = getFilePath(key);
   await assertCredentialStoreReady(filePath);
   await ensureStorageDir();
-  let expected: BigIntStats;
-  try { expected = await fs.lstat(filePath, { bigint: true }); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return withConversationLogReadAdmission(0, () => consume(undefined));
+  type Outcome = { value: R } | { replacedBy: BigIntStats | undefined };
+  const readOf = (expected: BigIntStats) => withConversationLogReadAdmission(Number(expected.size), async (): Promise<Outcome> => {
+    let content: string;
+    try {
+      content = (await readPlainFile(filePath, { expected })).toString('utf8');
+    } catch (error) {
+      if (!(error instanceof PlainFileReadError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      const now = await statIfThere(filePath);
+      if (now && sameFile(now, expected)) throw error;
+      return { replacedBy: now };
     }
-    throw error;
-  }
-  const size = Number(expected.size);
-  return withConversationLogReadAdmission(size, async () => {
-    const content = (await readPlainFile(filePath, { expected })).toString('utf8');
-    if (!content.trim()) return consume(undefined);
+    if (!content.trim()) return { value: await consume(undefined) };
     let state: T;
     try { state = JSON.parse(content) as T; }
     catch (error) {
@@ -468,8 +477,14 @@ export async function withConversationSnapshot<T, R>(conversationId: string,
       catch (backupError) { log.error('Failed to back up corrupted conversation snapshot:', backupError); }
       throw new Error(`Failed to parse JSON from ${filePath}. A backup has been created at ${backupPath}. Original error: ${error.message}`);
     }
-    return consume(state);
+    return { value: await consume(state) };
   });
+  for (let file = await statIfThere(filePath); file;) {
+    const read = await readOf(file);
+    if ('value' in read) return read.value;
+    file = read.replacedBy;
+  }
+  return withConversationLogReadAdmission(0, () => consume(undefined));
 }
 
 export async function clearItem(key: StorageKey): Promise<void> {

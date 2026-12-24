@@ -1,0 +1,125 @@
+import { followMatters } from '@/backend/services/pendingInputs/matterNews';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import { isUnread, type ChatSnapshot, type ConversationListItem, type MessagePage, type SeenMessage } from '@/shared/types/chatPage';
+import { belongsToTalk } from '@/shared/utils/talkTurns';
+import type { FollowedEvent } from './chatNews';
+import { openOutbox, outboxEntries } from './chatOutbox';
+import { inOutboxLane } from './chatOutboxStore';
+import { ChatRequestError } from './chatRequestError';
+import { setupOf } from './chatSetup';
+import { chatRunOf } from './chatWork';
+import {
+  ConversationMessageNotFoundError, savedConversationMessages, type ConversationMessagePage, type ConversationMessagePageQuery,
+} from './conversationFiles';
+import { refreshConversationInIndex } from './conversationIndex';
+import { openChats, rowMaker, type Chats } from './conversationList';
+import { currentSequence, warmConversationSequence } from './conversationLog';
+import { loadConversationMarks } from './conversationMarks';
+import { readConversationPage, type ConversationPage } from './conversationPage';
+import { getConversationStates } from './conversationStateRegistry';
+import { deletedConversations } from './conversationTrash';
+import { executionEventBus } from './engine/ExecutionEventBus';
+import { displayedMessage } from './shownMessages';
+
+export function messagePageOf({ messages, hasMoreBefore, begin, hasMoreAfter, end }: ConversationMessagePage): MessagePage {
+  return {
+    messages,
+    ...(hasMoreBefore && messages.length ? { before: messages[0].id } : {}),
+    ...(begin ? { begin } : {}),
+    ...(hasMoreAfter && messages.length ? { after: messages[messages.length - 1].id } : {}),
+    ...(end === undefined ? {} : { end }),
+  };
+}
+
+/** One page of a talk. The place somebody asks for may be gone meanwhile; they get the newest messages then. */
+export async function readTalkPage(chat: string, query: ConversationMessagePageQuery): Promise<ConversationPage | undefined> {
+  try {
+    return await readConversationPage(chat, query);
+  } catch (error) {
+    if (!(error instanceof ConversationMessageNotFoundError)) throw error;
+    return readConversationPage(chat, { limit: query.limit });
+  }
+}
+
+/** The chat for this caller, or why there is none. */
+async function visibleChats(chat: string, personas: boolean): Promise<Chats> {
+  let chats = await openChats(personas);
+  if (!chats.get(chat) && !chats.isHidden(chat)) {
+    await refreshConversationInIndex(chat);
+    chats = await openChats(personas);
+  }
+  if (chats.get(chat)) return chats;
+  if (!chats.isHidden(chat) && (await deletedConversations()).has(chat)) throw new ChatRequestError(410, 'This chat was deleted.');
+  throw new ChatRequestError(404, 'There is no such chat.');
+}
+
+const isRewrite = (event: FollowedEvent) => event.type === 'rewrite' || event.type === 'message:removed';
+
+function withNewer(messages: FlujoChatMessage[], news: FollowedEvent[]): FlujoChatMessage[] {
+  const all = new Map(messages.map(message => [message.id, message]));
+  for (const event of news) {
+    if (event.type === 'message' && !event.depth) all.set(event.message.id, displayedMessage(event.message));
+  }
+  return [...all.values()];
+}
+
+/** The newest message the person saw, when something is new since then. */
+async function lastSeen(
+  chat: string, state: ConversationPage['state'], row: ConversationListItem,
+): Promise<SeenMessage | undefined> {
+  if (!isUnread(row)) return undefined;
+  const until = row.seenAt ?? 0;
+  for await (const messages of savedConversationMessages(chat, state, 'backwards', ({ firstAt }) => firstAt <= until)) {
+    const seen = messages.findLast(message => belongsToTalk(message) && message.timestamp <= until);
+    if (seen) return { messageId: seen.id, at: seen.timestamp };
+  }
+  return undefined;
+}
+
+/**
+ * Everything a window needs to show a chat, as it is at one moment. What happens while the parts are read is heard and
+ * goes into the answer, so the numbers in `at` are true for all of it.
+ */
+export async function readChatSnapshot(
+  chat: string,
+  query: ConversationMessagePageQuery,
+  personas: boolean,
+): Promise<ChatSnapshot> {
+  await visibleChats(chat, personas);
+  await warmConversationSequence(chat);
+  await inOutboxLane(chat, () => openOutbox(chat));
+  let news: FollowedEvent[] = [];
+  const stop = executionEventBus.follow(chat, event => news.push(event));
+  try {
+    for (;;) {
+      news = [];
+      const page = await readTalkPage(chat, query);
+      if (!page) throw new ChatRequestError(404, 'There is no such chat.');
+      const setup = await setupOf(chat, page.state);
+      const matters = await followMatters(personas);
+      const marks = await loadConversationMarks();
+      const seen = await lastSeen(chat, page.state, rowMaker(await visibleChats(chat, personas), marks)(chat));
+      const chats = await visibleChats(chat, personas);
+      if (news.some(isRewrite)) continue;
+      const open = getConversationStates().get(chat)?.openMessage;
+      const run = chatRunOf(chat);
+      const todos = news.flatMap(event => event.type === 'todo:update' && !event.depth ? [event.todos] : []).at(-1) ?? page.state.todos;
+      const talk = messagePageOf(page);
+      return {
+        ...talk,
+        messages: page.hasMoreAfter ? talk.messages : withNewer(talk.messages, news),
+        at: { list: chats.version, matters: matters.version, chat: currentSequence(chat) },
+        row: rowMaker(chats, marks)(chat),
+        setup: news.findLast(event => event.type === 'setup')?.setup ?? setup,
+        ...(open ? { open: { message: open } } : {}),
+        ...(run ? { run } : {}),
+        outbox: outboxEntries(chat),
+        matters: matters.of(chat),
+        ...(todos?.length ? { todos } : {}),
+        ...(seen ? { seen } : {}),
+      };
+    }
+  } finally {
+    stop();
+  }
+}

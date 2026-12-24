@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
-import { areConversationIds, openChats } from '@/backend/execution/flow/conversationList';
+import { areConversationIds } from '@/backend/execution/flow/conversationList';
 import { restoreConversations } from '@/backend/execution/flow/conversationTrash';
+import { positionsAfter } from '@/backend/execution/flow/positionsAfter';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -22,7 +23,7 @@ async function POST_handler(request: NextRequest) {
   if (restored.length === 0) {
     return NextResponse.json({ error: 'These chats are not in the trash.' }, { status: 404 });
   }
-  return NextResponse.json({ restored, at: { list: (await openChats(personas)).version } });
+  return NextResponse.json({ restored, at: await positionsAfter(restored) });
 }
 
 export const POST = withWorkspaceRoute(POST_handler);

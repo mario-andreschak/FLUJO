@@ -32,6 +32,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/browse` | GET | [source](../../src/app/api/browse/route.ts) |
 | `/api/bugs/enhance` | POST | [source](../../src/app/api/bugs/enhance/route.ts) |
 | `/api/chat/attachments` | GET, POST | [source](../../src/app/api/chat/attachments/route.ts) |
+| `/api/chat/attachments/{id}` | GET, PUT | [source](../../src/app/api/chat/attachments/[id]/route.ts) |
 | `/api/cloud/instance` | GET | [source](../../src/app/api/cloud/instance/route.ts) |
 | `/api/credential-migration` | GET, POST | [source](../../src/app/api/credential-migration/route.ts) |
 | `/api/credential-transfer` | POST | [source](../../src/app/api/credential-transfer/route.ts) |
@@ -282,16 +283,19 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/v1/chat/conversations/{conversationId}/goal` | DELETE, GET, PATCH, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/goal/route.ts) |
 | `/v1/chat/conversations/{conversationId}/helpers` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/helpers/route.ts) |
 | `/v1/chat/conversations/{conversationId}/inject` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/inject/route.ts) |
-| `/v1/chat/conversations/{conversationId}/messages` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/messages/route.ts) |
+| `/v1/chat/conversations/{conversationId}/messages` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/messages/route.ts) |
+| `/v1/chat/conversations/{conversationId}/messages/{clientId}` | DELETE, PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/messages/[clientId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/model-turns` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/route.ts) |
 | `/v1/chat/conversations/{conversationId}/model-turns/{dispatchId}` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/model-turns/{dispatchId}/media/{mediaId}` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/media/[mediaId]/route.ts) |
+| `/v1/chat/conversations/{conversationId}/open` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/open/route.ts) |
 | `/v1/chat/conversations/{conversationId}/recovery` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/recovery/route.ts) |
 | `/v1/chat/conversations/{conversationId}/resources` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/route.ts) |
 | `/v1/chat/conversations/{conversationId}/resources/{resourceId}/content` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/[resourceId]/content/route.ts) |
 | `/v1/chat/conversations/{conversationId}/respond` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/respond/route.ts) |
 | `/v1/chat/conversations/{conversationId}/revert` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/revert/route.ts) |
 | `/v1/chat/conversations/{conversationId}/search` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/search/route.ts) |
+| `/v1/chat/conversations/{conversationId}/stop` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/stop/route.ts) |
 | `/v1/chat/conversations/{conversationId}/truncate` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/truncate/route.ts) |
 | `/v1/chat/conversations/{conversationId}/ultracode` | GET, PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/ultracode/route.ts) |
 | `/v1/chat/conversations/{conversationId}/wire-preview` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/wire-preview/route.ts) |

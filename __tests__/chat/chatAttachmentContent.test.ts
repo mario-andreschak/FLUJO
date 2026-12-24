@@ -1,4 +1,4 @@
-import { buildApiContent, type Attachment, type ChatMessage } from '@/frontend/components/Chat/chatApiContent';
+import { buildApiContent, type Attachment, type ChatMessage } from '@/shared/chatAttachments/apiContent';
 
 const message = (content: string, attachments: Attachment[]): ChatMessage => ({
   id: 'message',

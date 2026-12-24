@@ -13,6 +13,7 @@ import {
   chatGroupOf,
   compareChats,
   isInChatList,
+  isUnread,
   type ChatHelper,
   type ChatListQuery,
   type ChatPageWord,
@@ -59,7 +60,6 @@ interface ServerChat {
   messages: FlujoChatMessage[];
   open?: FlujoChatMessage;
   run?: ChatRun;
-  seen?: SeenMessage;
   /** The messages of the person the run works on. */
   worksOn: Set<string>;
   outbox: OutboxEntry[];
@@ -188,10 +188,18 @@ export class StandInServer {
     }, false);
   }
 
-  /** The person saw everything up to this message, at another device. */
+  /** The person saw everything up to this message, at another device. The rest came later. */
   setSeen(chatId: string, messageId: string): void {
-    const chat = this.chat(chatId);
-    chat.seen = { messageId, at: chat.messages.find(({ id }) => id === messageId)!.timestamp };
+    const { messages } = this.chat(chatId);
+    this.changeRow(chatId, {
+      seenAt: messages.find(({ id }) => id === messageId)!.timestamp, finishedAt: messages.at(-1)!.timestamp,
+    });
+  }
+
+  private seen(chatId: string): SeenMessage | undefined {
+    const row = this.rows.get(chatId)!;
+    const last = isUnread(row) ? this.chat(chatId).messages.findLast(({ timestamp }) => timestamp <= (row.seenAt ?? 0)) : undefined;
+    return last && { messageId: last.id, at: last.timestamp };
   }
 
   addMessage(chatId: string, message: Partial<FlujoChatMessage> & { id: string }): void {
@@ -427,6 +435,7 @@ export class StandInServer {
 
   openChat(chatId: string, query: MessagePageQuery): ChatSnapshot {
     const chat = this.chat(chatId);
+    const seen = this.seen(chatId);
     return {
       ...this.page(chat, query),
       at: { list: this.listVersion, matters: this.mattersVersion, chat: chat.seq },
@@ -434,7 +443,7 @@ export class StandInServer {
       setup: chat.setup,
       ...(chat.open ? { open: { message: chat.open } } : {}),
       ...(chat.run ? { run: chat.run } : {}),
-      ...(chat.seen ? { seen: chat.seen } : {}),
+      ...(seen ? { seen } : {}),
       outbox: chat.outbox,
       matters: [...this.matters.values()].filter(matter => matter.chat === chatId || matter.helper === chatId),
     };
@@ -600,7 +609,7 @@ export class StandInServer {
       }
     }
     const answer = this.answers.get(matterId);
-    if (!answer) throw new StandInApiError('This item is no longer waiting.', 404);
+    if (!answer) throw new StandInApiError('Nothing waits for this answer any more.', 404);
     return { at: { matters: this.mattersVersion, list: this.listVersion }, answer };
   }
 

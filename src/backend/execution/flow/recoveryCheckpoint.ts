@@ -351,12 +351,15 @@ export async function commitRecoveryTransition(
 }
 
 /** A storage-loaded running record owned by another process is a durable crash
- * signal, also one that had its answers and did not go on yet. Legacy records without owner metadata are left untouched. */
-export function isInterruptedRun(state: Omit<SharedState, 'messages'>): boolean {
-  return (state.status === 'running' || hasAllAnswers(state)) && !!state.recovery?.ownerId && state.recovery.ownerId !== RECOVERY_OWNER_ID;
+ * signal: a run that waited for a person keeps waiting, any other was interrupted, also one that
+ * had its answers and did not go on yet. Legacy records without owner metadata are left untouched. */
+export function isInterruptedRun(
+  state: Pick<SharedState, 'status' | 'recovery' | 'pendingInputs' | 'pendingToolCalls'>,
+): boolean {
+  return (state.status === 'running' || hasAllAnswers(state))
+    && !!state.recovery?.ownerId && state.recovery.ownerId !== RECOVERY_OWNER_ID;
 }
 
-/** A run that waited for a person keeps waiting; any other one was interrupted. */
 export async function reconcileInterruptedRecovery(
   storageKey: StorageKey,
   state: SharedState,

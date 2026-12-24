@@ -7,7 +7,7 @@ import { holdsWords, searchWords } from '@/shared/utils/searchWords';
 import type { HumanTaskView } from '@/utils/shared/humanStep';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { NormalizedChatError } from './execution/errors';
-import type { ExecutionEvent, RecoveryRecord } from './execution/events';
+import type { ExecutionEvent, RecoveryRecord, TodoEventItem } from './execution/events';
 import type { StepSentence } from '../utils/stepLineOf';
 
 export type ChatState = 'needs-you' | 'working' | 'paused' | 'done' | 'failed';
@@ -400,6 +400,14 @@ export interface TurnBegin {
   files: Array<{ path: string; status: string }>;
 }
 
+/** What messages that stand behind one another add to the turn that goes through them. */
+export interface TurnPart extends Pick<TurnBegin, 'steps' | 'files'> {
+  /** The last turn that begins here. Without it the turn from before goes on. */
+  begin?: Pick<TurnBegin, 'id' | 'at'>;
+  /** The last message here of the turn from before. */
+  last?: string;
+}
+
 /** Messages that stand directly behind one another. */
 export interface MessagePage {
   messages: FlujoChatMessage[];
@@ -437,6 +445,8 @@ export interface ChatSnapshot extends MessagePage {
   outbox: OutboxEntry[];
   /** What is open in this chat, also when it is the chat of a helper. */
   matters: Matter[];
+  /** The agent's to-do list, when it has one. */
+  todos?: TodoEventItem[];
   /** Where the person was last time. */
   seen?: SeenMessage;
 }

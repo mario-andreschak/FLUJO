@@ -2,8 +2,8 @@
 import { FlujoChatMessage } from '@/shared/types/chat';
 import type { CompletionInput, ModelStreamDelta, ModelToolProgress } from '@/backend/services/model/adapters/types';
 import { commitFlowDurableMutation, type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
-import { isParkAbortSignal } from '../cancellation';
 import { appendOpenMessageDelta, clearOpenMessage, persistStreamedMessage } from './streamedAssistantMessages';
+import { isParkAbortSignal } from '../cancellation';
 import { createReplyToolCallIds } from '../toolCallIds';
 import type { EmitFn } from '@/shared/types/execution/events';
 import type { FlowExecutionAuthority } from '../types';

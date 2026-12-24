@@ -65,6 +65,8 @@ jest.mock('@/backend/execution/flow/conversationLog', () => ({
   deleteConversationLog: jest.fn(),
 }));
 
+jest.mock('@/backend/execution/flow/chatSetup', () => ({ tellSetup: jest.fn(async () => undefined) }));
+
 const stored: Record<string, SharedState> = {};
 jest.mock('@/utils/storage/backend', () => ({
   loadItem: jest.fn(async (key: string) => stored[key]),
