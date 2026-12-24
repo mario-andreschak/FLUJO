@@ -34,6 +34,7 @@ import {
   assertPersonaGoalDispatchCurrent,
   reconcilePersonaGoals,
   startPersonaGoalRuntime,
+  stopAndDrainPersonaGoalRuntime,
   stopPersonaGoalRuntime,
 } from '@/backend/services/enduringAgents/goalRuntime';
 import {
@@ -565,7 +566,8 @@ describe('ongoing Persona goal runtime', () => {
       now += 1_000;
       await controlPersonaWorkItem(task.personaId, task.id, 'retry');
       expect(await current(task)).toMatchObject({ status: 'open', goal: { state: 'active' } });
-      await reconcilePersonaGoals();
+      await stopAndDrainPersonaGoalRuntime();
+      await startPersonaGoalRuntime();
       expect(submitMock).toHaveBeenCalledTimes(2);
     });
   });
