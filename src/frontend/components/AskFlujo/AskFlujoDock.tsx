@@ -154,6 +154,7 @@ function AskFlujoDockContent() {
   const [error, setError] = useState<string | null>(null);
   const [actionStatus, setActionStatus] = useState<Record<string, string>>({});
   const conversationIdRef = useRef<string | null>(null);
+  const sessionRef = useRef<AbortController | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   /** Loads the models and tools; the caller shows the loading state first. */
@@ -220,9 +221,18 @@ function AskFlujoDockContent() {
   );
   const unavailableTools = tools.filter(tool => !tool.enabled);
 
+  /** Stops the running answer. Whatever still arrives for the ended session is dropped. */
+  const endSession = useCallback(() => {
+    sessionRef.current?.abort();
+    sessionRef.current = null;
+  }, []);
+  useEffect(() => endSession, [endSession]);
+
   const resetConversation = useCallback(async () => {
+    endSession();
     const conversationId = conversationIdRef.current;
     conversationIdRef.current = null;
+    setSending(false);
     setMessages([]);
     setActionStatus({});
     setError(null);
@@ -233,9 +243,9 @@ function AskFlujoDockContent() {
         // The local dock reset is still useful if the backing conversation was already gone.
       }
     }
-  }, []);
+  }, [endSession]);
 
-  const ensureConversation = useCallback(async () => {
+  const ensureConversation = useCallback(async (session: AbortSignal) => {
     if (conversationIdRef.current) return conversationIdRef.current;
     if (!modelId) throw new Error(t('askFlujo.needsModel'));
     const conversationId = uuidv4();
@@ -245,6 +255,7 @@ function AskFlujoDockContent() {
       servers: enabledServers,
       systemPrompt: ASK_FLUJO_SYSTEM_PROMPT,
     });
+    session.throwIfAborted();
     const now = Date.now();
     await chatService.createConversation({
       id: conversationId,
@@ -254,6 +265,8 @@ function AskFlujoDockContent() {
       createdAt: now,
       updatedAt: now,
     });
+    if (session.aborted) await chatService.deleteConversation(conversationId);
+    session.throwIfAborted();
     conversationIdRef.current = conversationId;
     return conversationId;
   }, [enabledServers, modelId, t]);
@@ -270,6 +283,8 @@ function AskFlujoDockContent() {
   const send = useCallback(async () => {
     const request = draft.trim();
     if (!request || sending) return;
+    sessionRef.current ??= new AbortController();
+    const session = sessionRef.current.signal;
     const context = getPageContext();
     const visibleUserMessage: DockMessage = {
       id: uuidv4(),
@@ -284,7 +299,7 @@ function AskFlujoDockContent() {
     setError(null);
 
     try {
-      const conversationId = await ensureConversation();
+      const conversationId = await ensureConversation(session);
       const conversation = await chatService.getConversation(conversationId);
        const canonicalMessages: AskWireMessage[] = (conversation.messages ?? [])
         .filter(message => !message.disabled && !((message.depth ?? 0) > 0))
@@ -307,6 +322,7 @@ function AskFlujoDockContent() {
       const response = await fetch('/v1/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: session,
         body: JSON.stringify({
           model: 'flow-Ask FLUJO',
           messages: canonicalMessages,
@@ -320,6 +336,7 @@ function AskFlujoDockContent() {
       }
 
       const completed = await chatService.getConversation(conversationId);
+      session.throwIfAborted();
       const turnStart = (completed.messages ?? []).findIndex(message => message.id === visibleUserMessage.id);
       const turnMessages = turnStart >= 0
         ? (completed.messages ?? []).slice(turnStart + 1)
@@ -360,17 +377,17 @@ function AskFlujoDockContent() {
         void runAction(action, context.scopeId);
       }
     } catch (sendError) {
-      setError(sendError instanceof Error ? sendError.message : 'Ask FLUJO failed.');
+      if (!session.aborted) setError(sendError instanceof Error ? sendError.message : 'Ask FLUJO failed.');
     } finally {
-      setSending(false);
+      if (!session.aborted) setSending(false);
     }
   }, [draft, ensureConversation, getPageContext, runAction, sending]);
 
   const handleModelChange = async (nextModelId: string) => {
     if (nextModelId === modelId) return;
-    await resetConversation();
     setModelId(nextModelId);
     window.localStorage.setItem(askFlujoModelStorageKey(), nextModelId);
+    await resetConversation();
   };
 
   return (

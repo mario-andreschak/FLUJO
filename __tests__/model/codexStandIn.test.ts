@@ -236,7 +236,9 @@ it('a run with an API key never starts Codex\'s plugin sync, so no git is left b
     }, { timeoutMs: 20_000, waitingFor: 'Codex to start git for its plugin sync' });
     await child.stop();
     const table = await listProcesses();
-    expect(helpers.filter(pid => table.has(pid)).map(pid => describeProcess(pid, table.get(pid)))).toEqual([]);
+    // State Z has ended; only the system's first process has not collected it yet.
+    const running = helpers.filter(pid => table.has(pid) && !table.get(pid)!.state.startsWith('Z'));
+    expect(running.map(pid => describeProcess(pid, table.get(pid)))).toEqual([]);
   } finally { await github.close(); }
 });
 

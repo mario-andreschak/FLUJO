@@ -1028,7 +1028,7 @@ export class CodexAdapter implements CompletionAdapter {
         service_tier: model.serviceTier ?? 'default',
         developer_instructions: CODEX_FLUJO_INSTRUCTIONS,
         ...(ordinaryThreadPath ? { web_search: 'disabled' } : {}),
-        ...(ordinaryThreadPath ? { tools: { view_image: false,
+        ...(ordinaryThreadPath ? { tools: {
           experimental_request_user_input: { enabled: Boolean(ordinaryQuestion) } } } : {}),
         // Do not expose Codex's built-in shell. FLUJO filesystem operations
         // must go through the bridged MCP tools so they remain observable and
@@ -1572,7 +1572,8 @@ export class CodexAdapter implements CompletionAdapter {
       }));
     }
     if (finalToolCalls) {
-      recordMessage({ role: 'assistant', content: null, tool_calls: finalToolCalls });
+      // The native port already recorded each call with its answer.
+      if (!nativeToolPort) recordMessage({ role: 'assistant', content: null, tool_calls: finalToolCalls });
     } else if (!streamedText && !endedByCaller) {
       recordMessage({ role: 'assistant', content: resultText || '' });
     }

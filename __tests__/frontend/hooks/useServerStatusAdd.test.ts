@@ -60,3 +60,16 @@ describe('adding a server never replaces one with the same name (#1551)', () => 
     expect(result.current.connectingServers.has('other')).toBe(false);
   });
 });
+
+it('shows the new name at once when a person renames an app of another machine', async () => {
+  const saved = { ...existing, name: 'github-studio-pc', shownName: 'github · Studio PC' } as MCPServerConfig;
+  service.loadServerConfigs.mockResolvedValue([saved]);
+  service.getServerStatus.mockResolvedValue({ status: 'connected' } as never);
+  service.updateServerConfig.mockResolvedValue({ success: true, data: saved });
+  const { result } = await renderLoaded();
+
+  await act(async () => { await result.current.updateServer({ ...saved, alwaysOn: true } as MCPServerConfig); });
+  expect(result.current.servers[0].shownName).toBe('github · Studio PC');
+  await act(async () => { await result.current.updateServer({ ...saved, name: 'My GitHub' }, saved.name); });
+  expect(result.current.servers[0]).toMatchObject({ name: 'My GitHub', shownName: undefined });
+});

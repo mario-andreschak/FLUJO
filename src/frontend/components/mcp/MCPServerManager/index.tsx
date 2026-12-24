@@ -92,6 +92,7 @@ import { useTheme as useAppTheme } from '@/frontend/contexts/ThemeContext';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
+import { shownServerName } from '@/frontend/utils/shownServerName';
 
 const log = createLogger('frontend/components/mcp/MCPServerManager');
 const MCP_JOURNEY_DISMISSED_KEY = 'flujo.mcpAgentJourney.dismissed';
@@ -424,6 +425,8 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     await retryServer(serverName);
   };
 
+  const shownNameOf = (serverName: string) => shownServerName(servers, serverName);
+
   const runServerDelete = async (serverName: string, plan?: DeletePlan) => {
     if (deletingServersRef.current.has(serverName)) return;
     deletingServersRef.current.add(serverName);
@@ -438,7 +441,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       } else {
         setPendingDelete((current) => ({
           usage: current?.usage ?? { serverName, uses: [] },
-          error: result.error || t('mcp.delete.failed', { name: serverName }),
+          error: result.error || t('mcp.delete.failed', { name: shownNameOf(serverName) }),
           notice: null,
         }));
       }
@@ -680,6 +683,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
     if (searchTerm.trim() !== '') {
       const lowerCaseSearch = searchTerm.toLowerCase();
       result = servers.filter(server => 
+        server.shownName?.toLowerCase().includes(lowerCaseSearch) ||
         server.name.toLowerCase().includes(lowerCaseSearch) ||
         server.rootPath?.toLowerCase().includes(lowerCaseSearch)
       );
@@ -1253,7 +1257,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
           <Box sx={{ mt: 2 }}>
             {Array.from(selectedServers).map(serverName => (
               <Typography key={serverName} variant="body2" sx={{ ml: 2 }}>
-                • {serverName}
+                • {shownNameOf(serverName)}
               </Typography>
             ))}
           </Box>
@@ -1344,14 +1348,14 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       {/* Multi-user mode (#575): "someone else saved this server first". */}
       <EditConflictHost kind="mcp-server" onReload={loadServers} />
       <ConfirmDeleteDialog
-        name={confirmDelete}
+        name={confirmDelete && shownNameOf(confirmDelete)}
         confirmLabel={t('mcp.delete.confirm')}
         onCancel={() => setConfirmDelete(null)}
         onConfirm={() => { if (confirmDelete) void runServerDelete(confirmDelete); setConfirmDelete(null); }}
       />
       <McpServerDeleteDialog
         usage={pendingDelete?.usage ?? null}
-        servers={servers.map((server) => ({ name: server.name, disabled: server.disabled === true }))}
+        servers={servers.map((server) => ({ name: server.name, shownName: server.shownName, disabled: server.disabled === true }))}
         busy={deleteBusy}
         error={pendingDelete?.error ?? null}
         notice={pendingDelete?.notice ?? null}
@@ -1372,7 +1376,7 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       ) : null}
 
       <ServerDetailsModal
-        server={detailsServer ? { name: detailsServer.name, status: detailsServer.status, env: detailsServer.env } : null}
+        server={detailsServer ? { name: detailsServer.name, shownName: detailsServer.shownName, status: detailsServer.status, env: detailsServer.env } : null}
         onClose={handleCloseDetails}
         onSaveEnv={saveEnv}
         onServerRestart={handleEnvSaved}

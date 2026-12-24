@@ -5,6 +5,7 @@ const loadConversationStateMock = jest.fn();
 const listRunResourcesMock = jest.fn();
 const buildRunResourceUriMock = jest.fn();
 const readRunResourceMock = jest.fn();
+const readRunResourceRangeMock = jest.fn();
 
 jest.mock('@/app/api/_workspace', () => ({
   withWorkspaceRoute: <T,>(handler: T) => handler,
@@ -26,6 +27,7 @@ jest.mock('@/backend/services/runResources', () => ({
   listRunResources: (...args: unknown[]) => listRunResourcesMock(...args),
   buildRunResourceUri: (...args: unknown[]) => buildRunResourceUriMock(...args),
   readRunResource: (...args: unknown[]) => readRunResourceMock(...args),
+  readRunResourceRange: (...args: unknown[]) => readRunResourceRangeMock(...args),
 }));
 
 jest.mock('@/utils/logger', () => ({
@@ -133,6 +135,22 @@ describe('Persona run-resource HTTP boundaries', () => {
     const response = await readResource(request('/v1/chat/conversations/conversation_persona/resources/resource_1/content'), resourceContext);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-disposition')).toContain(`filename*=UTF-8''${encodeURIComponent(name)}`);
+  });
+
+  it('downloads a web page a tool saved instead of running it as FLUJO, whole or in parts', async () => {
+    loadConversationStateMock.mockResolvedValue({ conversationId: 'conversation_persona' });
+    const entry = { id: 'resource_1', name: 'report.html', kind: 'file', mimeType: 'text/html' };
+    const page = '<script>fetch("/api/env")</script>';
+    readRunResourceMock.mockResolvedValue({ entry, contents: { contents: [{ uri: 'flujo-run://x', mimeType: 'text/html', text: page }] } });
+    readRunResourceRangeMock.mockResolvedValue({ entry, data: Buffer.from(page), start: 0, end: page.length - 1, total: page.length });
+    const url = 'https://flujo.example.com/v1/chat/conversations/conversation_persona/resources/resource_1/content';
+    for (const [headers, status] of [[{}, 200], [{ range: 'bytes=0-' }, 206]] as const) {
+      const response = await readResource(new NextRequest(url, { headers }), resourceContext);
+      expect(response.status).toBe(status);
+      expect(response.headers.get('content-disposition')).toBe('attachment; filename="report.html"');
+      expect(response.headers.get('content-security-policy')).toBe('sandbox');
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    }
   });
 
   it('returns actionable redacted index pressure after the local authority gate', async () => {

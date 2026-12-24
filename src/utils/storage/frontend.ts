@@ -79,6 +79,14 @@ export function useLocalStorage<T>(
   return [storedValue, setValue, isLoading];
 }
 
+/** A refused or failed save, with the server's reason code when it gave one. */
+export class StorageSaveError extends Error {
+  constructor(readonly code?: string) {
+    super('Failed to save item');
+    this.name = 'StorageSaveError';
+  }
+}
+
 export const saveItem = async <T,>(key: StorageKey, value: T): Promise<void> => {
   log.verbose('saveItem: Entering method'); // Changed to verbose
   try {
@@ -94,7 +102,8 @@ export const saveItem = async <T,>(key: StorageKey, value: T): Promise<void> => 
     });
 
     if (!response.ok) {
-      throw new Error('Failed to save item');
+      const { code } = await response.json().catch(() => ({})) as { code?: string };
+      throw new StorageSaveError(code);
     }
   } catch (error) {
     log.error('Error saving to storage:', error);
@@ -131,14 +140,4 @@ export const clearItem = async (key: StorageKey): Promise<void> => {
     log.error('Error clearing storage item:', error);
     throw error;
   }
-};
-
-export const setEncryptionKey = async (key: string): Promise<void> => {
-  log.verbose('setEncryptionKey: Entering method'); // Changed to verbose
-  await saveItem(StorageKey.ENCRYPTION_KEY, key);
-};
-
-export const getEncryptionKey = async (): Promise<string | null> => {
-  log.verbose('getEncryptionKey: Entering method'); // Changed to verbose
-  return await loadItem<string | null>(StorageKey.ENCRYPTION_KEY, null);
 };

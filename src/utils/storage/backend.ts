@@ -18,6 +18,7 @@ import { withWorkspaceMutation, assertWorkspaceMutationOwned } from '@/backend/s
 import { publishConversation, conversationJsonChunks, recordConversationSnapshotCommit,
   fenceConversationPublication, retryConversationPublication } from '@/backend/execution/flow/conversationPublication';
 import { withConversationPublicationIntent, conversationPublicationIO } from '@/backend/execution/flow/conversationPublicationIO';
+import { canonicalRealpath } from '../realpath';
 
 const log = createLogger('utils/storage/backend');
 
@@ -143,7 +144,7 @@ export async function writeFileAtomic(filePath: string, data: string | Conversat
     }
     await io(() => fs.mkdir(dirPath, { recursive: true }));
     const directory = await io(() => fs.lstat(dirPath, { bigint: true }));
-    const canonicalDirectory = await io(() => fs.realpath(dirPath));
+    const canonicalDirectory = await io(() => canonicalRealpath(dirPath));
     if (!directory.isDirectory() || directory.isSymbolicLink()) await io(async () => { throw new Error('Atomic write parent is unsafe'); });
     // Temp file lives next to the target (same filesystem) so rename is atomic.
     const tmpPath = `${filePath}.tmp.${randomUUID()}`;
@@ -210,7 +211,7 @@ export async function writeFileAtomic(filePath: string, data: string | Conversat
         const witnesses = await Promise.allSettled([
           fs.lstat(tmpPath, { bigint: true }),
           fs.lstat(dirPath, { bigint: true }),
-          fs.realpath(dirPath),
+          canonicalRealpath(dirPath),
         ]);
         const [fileWitness, parentWitness, canonicalWitness] = witnesses;
         if (fileWitness.status === 'rejected') throw fileWitness.reason;
@@ -251,7 +252,7 @@ export async function writeFileAtomic(filePath: string, data: string | Conversat
         };
         try {
           const currentParent = await fs.lstat(dirPath, { bigint: true });
-          const currentCanonicalParent = await fs.realpath(dirPath);
+          const currentCanonicalParent = await canonicalRealpath(dirPath);
           if (!currentParent.isDirectory() || currentParent.isSymbolicLink()
             || currentParent.dev !== directory.dev || currentParent.ino !== directory.ino
             || currentCanonicalParent !== canonicalDirectory) throw new Error('Snapshot commit parent changed');
@@ -608,8 +609,8 @@ async function assertLinkFreeDirectory(
   }
 
   const [canonicalCollection, canonicalShard] = await Promise.all([
-    fs.realpath(collectionDir),
-    fs.realpath(shardDir),
+    canonicalRealpath(collectionDir),
+    canonicalRealpath(shardDir),
   ]);
   assertContainedPath(canonicalCollection, canonicalShard);
   return shardDir;

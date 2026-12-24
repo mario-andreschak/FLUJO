@@ -181,6 +181,7 @@ function followEvents(lPort, file) {
   let stopped = false;
   let request;
   let after;
+  let writes = Promise.resolve();
   const loop = (async () => {
     while (!stopped) {
       await new Promise((resolve) => {
@@ -199,7 +200,8 @@ function followEvents(lPort, file) {
               try {
                 const event = JSON.parse(data);
                 if (event.id) after = event.id;
-                void appendFile(file, `${JSON.stringify(event)}\n`);
+                writes = writes.then(() => appendFile(file, `${JSON.stringify(event)}\n`))
+                  .catch((error) => console.error(oneLine(`! could not keep a fleet event: ${error.message ?? error}`)));
                 if (event.kind === 'machine.step' || event.problem) {
                   console.log(oneLine(`  event ${event.kind}${event.step ? ` [${event.step}]` : ''}: ${event.text ?? event.message ?? ''}${event.problem ? `  PROBLEM ${event.problem.code}: ${event.problem.message}` : ''}`));
                 }
@@ -214,7 +216,7 @@ function followEvents(lPort, file) {
       if (!stopped) await pause(2_000);
     }
   })();
-  return { stop: async () => { stopped = true; request?.destroy(); await loop.catch(() => undefined); } };
+  return { stop: async () => { stopped = true; request?.destroy(); await loop.catch(() => undefined); await writes; } };
 }
 
 // ---------- outside services (keys read from files, never printed) ----------
@@ -426,7 +428,8 @@ async function makeMachines(check, options) {
   if (!gpu || !small) throw new Error(`Fleet offers no RunPod "${runpodSize}" or Modal "small" size: ${JSON.stringify(info?.sizes ?? {}).slice(0, 300)}`);
   await check.log(`sizes: RunPod ${runpodSize} ${gpu.providerType} (${gpu.cost?.note ?? JSON.stringify(gpu.cost)}); Modal small ${small.providerType} (${small.cost?.note ?? JSON.stringify(small.cost)})`);
 
-  const events = followEvents(port, path.join(check.out, 'events.jsonl'));
+  const ownEvents = !check.events;
+  const events = check.events ?? followEvents(port, path.join(check.out, 'events.jsonl'));
   try {
     const wanted = [
       { key: 'runpod', body: { provider: 'runpod', accountId: state.accounts.runpod, name: RUNPOD_NAME, size: gpu.size, power: 'sleep-when-idle', idleMinutes: IDLE_MINUTES,
@@ -481,7 +484,7 @@ async function makeMachines(check, options) {
     }
     for (const key of open) await check.result(`${state.creations[key].name} is made within 40 minutes`, false, JSON.stringify(state.creations[key].view ?? {}));
   } finally {
-    await events.stop();
+    if (ownEvents) await events.stop();
   }
   await check.time('makeMachines', started);
 
@@ -1008,11 +1011,14 @@ export async function main(argv = process.argv.slice(2)) {
     stopping = true;
     await check.log(`${signal}: cleaning up before stopping`);
     await cleanup(check, options).catch((error) => check.log(`! cleanup failed: ${error.stack ?? error.message}`));
+    await check.events?.stop();
+    check.events = undefined;
     process.exit(130);
   };
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => { void onSignal(signal); });
   try {
     await startL(check, options);
+    check.events = followEvents(check.state.port, path.join(check.out, 'events.jsonl'));
     await makeMachines(check, options);
     if (Object.keys(check.state.machines ?? {}).length === 0) throw new Error('No machine was made, so there is no work to run on one.');
     await work(check, options).catch((error) => check.log(`! the ${firstDriver(options).label} chat failed: ${error.stack ?? error.message}`));
@@ -1028,6 +1034,8 @@ export async function main(argv = process.argv.slice(2)) {
       stopping = true;
       await cleanup(check, options).catch((error) => check.log(`! cleanup failed: ${error.stack ?? error.message}`));
     }
+    await check.events?.stop();
+    check.events = undefined;
     await check.time('total', started);
   }
   const failed = (check.state.results ?? []).filter((result) => !result.ok);

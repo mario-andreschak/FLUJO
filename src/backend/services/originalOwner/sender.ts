@@ -11,6 +11,7 @@ import { decryptWithPassword } from '@/utils/encryption/secure';
 import type { Model } from '@/shared/types/model';
 import { assertOriginalApproval, readOriginalApprovalCheck } from './administration';
 import { assertOriginalOwnerAuthority, type OriginalOwnerAuthority } from './authority';
+import { mayReadNativeHeldFileAgain } from '@/backend/execution/flow/handlers/nativeHeldFile';
 import { mutateOriginalOwnerBook, flushOriginalOwnerBook, readOriginalOwnerBook } from './store';
 import {
   accountModelPlan, bytesDigest, ownerDigest, OriginalOwnerError, refuse,
@@ -442,15 +443,18 @@ export async function dispatchOriginalOwnerModelRequest(value: unknown, input: E
     finally { rejectInterrupted(safeFailure(code)); }
   };
   const onAbort = () => { void fail('original_owner_model_outcome_unknown').catch(() => {}); };
-  const check = async () => {
+  const check = async (options: { looksAgainSoon?: boolean } = {}) => {
     if (stopped) return;
     try {
       await step.authority.assertCurrent();
       await currentRecords(await readOriginalOwnerBook(), step.authority, step.model);
-    } catch { await fail('original_owner_model_revoked'); return; }
+    } catch (error) {
+      if (options.looksAgainSoon && mayReadNativeHeldFileAgain(error)) return;
+      await fail('original_owner_model_revoked');
+    }
   };
   const observe = async () => {
-    await check();
+    await check({ looksAgainSoon: true });
     if (!stopped) { timer = setTimeout(() => { void observe().catch(() => {}); }, RECHECK_MS); timer.unref?.(); }
   };
   abortSignal.addEventListener('abort', onAbort, { once: true });

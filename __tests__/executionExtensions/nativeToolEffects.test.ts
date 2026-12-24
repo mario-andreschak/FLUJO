@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { OriginalOwnerEnrollment } from '@/backend/services/originalOwner/types';
 import { prepareNativeToolEffect } from '@/backend/services/originalOwner/nativeToolEffects';
+import { answerWithExpandedPaths } from '../utils/expandedPaths';
 import vm from 'node:vm';
 
 type Grant = Pick<OriginalOwnerEnrollment, 'allowedTools' | 'commands' | 'directory'>;
@@ -19,6 +20,7 @@ describe('Original Owner Native Worker effects', () => {
   });
 
   afterEach(async () => {
+    jest.restoreAllMocks();
     await fs.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     if (renamedRoot) await fs.rm(renamedRoot, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     renamedRoot = undefined;
@@ -45,6 +47,14 @@ describe('Original Owner Native Worker effects', () => {
 
     const list = await prepare('worker_list_dir', { path: '.' });
     await expect(list.start()).resolves.toEqual({ content: [{ type: 'text', text: '["after.txt","before.txt"]' }] });
+  });
+
+  it('works in a folder that is addressed by its Windows short name', async () => {
+    answerWithExpandedPaths();
+    const write = await prepare('worker_write_file', { path: 'note.txt', content: 'saved' });
+    await expect(write.start()).resolves.toEqual({ content: [{ type: 'text', text: 'File written.' }] });
+    const read = await prepare('worker_read_file', { path: 'note.txt' });
+    await expect(read.start()).resolves.toEqual({ content: [{ type: 'text', text: 'saved' }] });
   });
 
   it('requires the tool and exact command text to be granted', async () => {
