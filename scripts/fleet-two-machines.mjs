@@ -428,9 +428,8 @@ async function answersFromA(a, b, cardA, cardB) {
   check('A answers it, and nobody was faster', first.status === 200 && !first.json?.by, `${first.status} ${first.text.slice(0, 200)}`);
   check('it is gone from A at once', !waiting(await matters(a)));
   const second = await postJson(b, `/api/needs-you/${encodeURIComponent(onB.id)}`, { ...answer, action: 'reject' }, { owner: true });
-  const nameOfA = (await call(b.port, '/api/fleet/links')).json?.links?.find((link) => link.machineId === cardA.machineId)?.name;
-  check('the second answer, on B, is told that A answered and what counts', second.status === 200 && second.json?.answer?.action === 'approve' && Boolean(second.json?.by),
-    `${second.status} ${second.text.slice(0, 200)}, A is called ${nameOfA}`);
+  check('the second answer, on B, is told that A answered and what counts', second.status === 200 && second.json?.answer?.action === 'approve' && second.json.by === cardA.name,
+    `${second.status} ${second.text.slice(0, 200)}`);
 }
 
 async function workAcrossMachines(a, b, cardA, cardB, helpers) {

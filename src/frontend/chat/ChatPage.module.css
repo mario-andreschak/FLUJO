@@ -57,6 +57,10 @@
   overflow-wrap: anywhere;
 }
 
+.elsewhere > button {
+  margin-inline: -12px;
+}
+
 .elsewhere > [role="alert"] {
   flex: 1 1 100%;
 }

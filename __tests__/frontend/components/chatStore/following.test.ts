@@ -501,14 +501,18 @@ describe('what needs the person', () => {
     const studio = { id: 'm_studio', name: 'Studio' };
     const page = await openWindow(server);
     server.askElsewhere(studio, 'trip', 'day', { text: 'Which day?' });
-    server.askElsewhere(studio, 'trip', 'place', { kind: 'task', text: 'Which place?', options: { mode: 'approval' } });
+    server.askElsewhere(studio, 'trip', 'place', { kind: 'approval', text: 'book' });
     await settle();
     expect(page.state().rows.get('m_studio~trip')).toMatchObject({
       title: 'trip', waitingFor: 'question', waitingText: 'Which day?', machine: 'Studio', elsewhere: studio,
     });
     await page.store.answerMatter('m_studio~day', { action: 'answer', answers: [['Friday']] });
-    expect(page.state().rows.get('m_studio~trip')).toMatchObject({ waitingFor: 'approval', waitingText: 'Which place?' });
+    expect(page.state().rows.get('m_studio~trip')).toMatchObject({ waitingFor: 'approval', waitingText: 'book' });
+    server.askElsewhere(studio, 'trip', 'step', { kind: 'task', text: 'May it be sent?', options: { mode: 'approval' } });
     await page.store.answerMatter('m_studio~place', { action: 'approve' });
+    await settle();
+    expect(page.state().rows.get('m_studio~trip')).toMatchObject({ waitingFor: 'question', waitingText: 'May it be sent?' });
+    await page.store.answerMatter('m_studio~step', { action: 'approve' });
     expect([...page.state().rows.keys()]).toEqual(['a']);
   });
 
