@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { readChatAttachment, type ReadAttachment } from '@/backend/services/chatAttachments/prepare';
-import { walkXml } from '@/backend/services/chatAttachments/textBudget';
+import { TextBudget, walkXml, type TextStore } from '@/backend/services/chatAttachments/textBudget';
 import { extractOfficeText } from '@/backend/services/chatAttachments/officeText';
 import { openZip } from '@/backend/services/chatAttachments/zipEntries';
 import type { ChatAttachmentLimits } from '@/shared/chatAttachments/limits';
@@ -81,7 +81,7 @@ describe('chat attachment preparation (#1224)', () => {
 
   it('marks a PDF without a text layer so the person knows text-only models cannot see it', async () => {
     const prepared = await prepare('scanned.pdf');
-    expect(prepared).toEqual({ kind: 'pdf', pages: 1, hasText: false, text: '(The document has no text.)', note: { code: 'pdf-no-text', values: { pages: 1 } } });
+    expect(prepared).toEqual({ kind: 'pdf', pages: 1, hasText: false, note: { code: 'pdf-no-text', values: { pages: 1 } } });
   });
 
   it('sends the text of a PDF that is too large to send as a file, page by page', async () => {
@@ -168,13 +168,57 @@ describe('chat attachment preparation (#1224)', () => {
     expect(brokenPdf).toEqual({ kind: 'note', note: { code: 'failed', values: { reason: 'damaged' } } });
   });
 
-  it('never unpacks more than the part limit from a tiny compressed archive member', async () => {
+  it('stops at the text it can use from a tiny compressed archive member', async () => {
     // generate.mjs builds this file once; compressing 40 MiB in every run made the test slow under load.
     const bomb = await readFile(path.join(FIXTURES, 'bomb.docx'));
     expect(bomb.length).toBeLessThan(MiB);
     expect(firstMemberSize(bomb)).toBeGreaterThan(40 * MiB);
-    const extracted = await extractOfficeText(await openZip(bomb), 'word', { maxTextCharacters: 1000, maxPartBytes: 16 * MiB });
-    expect({ length: extracted.text.length, cut: extracted.cut }).toEqual({ length: 1000, cut: true });
+    const out = new TextBudget({ maxCharacters: 1000, maxHeldCharacters: 16 * MiB });
+    await extractOfficeText(await openZip(bomb), 'word', out);
+    expect({ length: out.toString().length, cut: out.cut }).toEqual({ length: 1000, cut: true });
+  });
+
+  function memoryStore(): TextStore & { text: string } {
+    return { text: '', write(text) { this.text += text; }, settled: async () => undefined };
+  }
+
+  it('writes a text of any length to its store and holds only its start', async () => {
+    const store = memoryStore();
+    const out = new TextBudget({ maxCharacters: 1000, maxHeldCharacters: 64 * MiB, store });
+    await extractOfficeText(await openZip(await readFile(path.join(FIXTURES, 'bomb.docx'))), 'word', out);
+    expect(out.cut).toBe(false);
+    expect(out.toString()).toHaveLength(1000);
+    expect(store.text.length).toBe(out.length);
+    expect(out.length).toBeGreaterThan(16 * MiB);
+  });
+
+  it('says so when a document asks for more memory than there is', async () => {
+    const out = new TextBudget({ maxCharacters: 1000, maxHeldCharacters: 40, store: memoryStore() });
+    await extractOfficeText(await openZip(await readFile(path.join(FIXTURES, 'sample.xlsx'))), 'excel', out);
+    expect(out.cut).toBe(true);
+    const read = await readChatAttachment({ bytes: await readFile(path.join(FIXTURES, 'sample.xlsx')), name: 'sample.xlsx', limits: LIMITS,
+      out: new TextBudget({ maxCharacters: 1000, maxHeldCharacters: 40, store: memoryStore() }) });
+    expect(read.note.incomplete).toBe(true);
+  });
+
+  it('reads the same from XML that arrives in pieces, wherever they break', async () => {
+    const xml = '<?xml version="1.0"?><w:p w:val="a &amp; b > c"><w:t>one &lt;two&gt; &#9728;</w:t><!-- no --><w:br/><![CDATA[<raw>]]></w:p>';
+    const read = async (source: string | AsyncIterable<string>) => {
+      const seen: string[] = [];
+      let text = '';
+      await walkXml(source, token => {
+        if (token.kind === 'text') { text += token.text; return; }
+        seen.push(text, `${token.kind} ${token.name} ${token.kind === 'open' ? JSON.stringify(token.attrs) : ''}`);
+        text = '';
+      });
+      return seen;
+    };
+    const whole = await read(xml);
+    expect(whole).toContain('one <two> ☀');
+    for (const size of [1, 2, 3, 7]) {
+      const pieces = async function* () { for (let at = 0; at < xml.length; at += size) yield xml.slice(at, at + size); };
+      await expect(read(pieces())).resolves.toEqual(whole);
+    }
   });
 
   it('gives other requests a turn while walking a large XML part', async () => {

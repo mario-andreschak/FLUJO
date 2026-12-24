@@ -17,6 +17,7 @@ jest.mock('@/backend/services/chatAttachments/limits', () => ({
 import { POST } from '@/app/api/chat/attachments/route';
 import { PUT } from '@/app/api/uploads/[uploadId]/route';
 import { extractLegacyOfficeText } from '@/backend/services/chatAttachments/legacyOffice';
+import { TextBudget } from '@/backend/services/chatAttachments/textBudget';
 import { readChatAttachment, type ReadAttachment } from '@/backend/services/chatAttachments/prepare';
 import { fileToAttachment } from '@/frontend/components/Chat/attachmentIntake';
 import { buildApiContent } from '@/frontend/components/Chat/chatApiContent';
@@ -103,8 +104,9 @@ describe('old Office files in chats (#1224)', () => {
   });
 
   it('stops at the text the computer can hold and says so', async () => {
-    const cut = await extractLegacyOfficeText(await fixture('legacy.doc'), { maxTextCharacters: 20, maxPartBytes: MiB });
-    expect(cut).toMatchObject({ text: 'Seed swap\n\nBring see', cut: true });
+    const out = new TextBudget({ maxCharacters: 20 });
+    await extractLegacyOfficeText(await fixture('legacy.doc'), out);
+    expect({ text: out.toString(), cut: out.cut }).toEqual({ text: 'Seed swap\n\nBring see', cut: true });
   });
 
   it('goes by what a file contains, not by its name', async () => {
@@ -115,7 +117,7 @@ describe('old Office files in chats (#1224)', () => {
     const oldInNewName = await prepare('legacy.doc', {}, 'letter.docx');
     expect(textOf(oldInNewName)).toBe(WORD_TEXT);
     const html = await readChatAttachment({ bytes: Buffer.from('<table><tr><td>Plot</td><td>7</td></tr></table>'), name: 'export.xls', limits: LIMITS });
-    expect(html).toEqual({ kind: 'text', text: '<table><tr><td>Plot</td><td>7</td></tr></table>', note: { code: 'text' } });
+    expect(html).toEqual({ kind: 'text', text: '<table><tr><td>Plot</td><td>7</td></tr></table>', total: 47, note: { code: 'text' } });
   });
 
   it('says a file is protected with a password instead of reading nonsense', async () => {

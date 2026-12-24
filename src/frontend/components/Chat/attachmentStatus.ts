@@ -38,7 +38,12 @@ export function attachmentStatusText(attachment: Attachment, t: Translate, tp: T
     default: text = t('chat.attachments.nameOnly');
   }
   if (isNameOnlyNote(note)) return `${text} · ${t(stored ? 'chat.attachments.fileKept' : 'chat.attachments.onlyName')}`;
-  if (!note.shortened) return text;
-  const kept = formatNumber(note.shortened.kept);
-  return `${text} · ${t(stored ? 'chat.attachments.textKept' : 'chat.attachments.textCut', { kept })}`;
+  const parts = [text];
+  if (note.shortened) {
+    const kept = formatNumber(note.shortened.kept);
+    parts.push(t(stored ? 'chat.attachments.textKept' : 'chat.attachments.textCut', { kept }));
+    if (note.values?.free !== undefined) parts.push(t('chat.attachments.diskFull', { free: formatBytes(count(note, 'free')) }));
+  }
+  if (note.incomplete) parts.push(t('chat.attachments.partMissing'));
+  return parts.join(' · ');
 }

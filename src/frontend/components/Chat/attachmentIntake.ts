@@ -21,7 +21,7 @@ const log = createLogger('frontend/components/Chat/attachmentIntake');
  * images go to the server, which extracts text or converts them. Every file
  * ends up as a chip: what does not fit into the message is kept with the chat.
  */
-export type PreparedResponse = { stored?: StoredAttachmentFile } & (
+export type PreparedResponse = { stored?: StoredAttachmentFile[] } & (
   | { kind: 'text'; text: string; note: AttachmentNote }
   | { kind: 'image'; dataUrl: string; mimeType: string; note: AttachmentNote }
   | { kind: 'pdf'; pages: number; hasText: boolean; note: AttachmentNote }
@@ -137,20 +137,22 @@ async function asText(file: File, base: Attachment, limits: ChatAttachmentLimits
   const text: Attachment = { ...base, type: 'document', content: start, note: { code: 'text' } };
   if (start.length <= limits.maxTextCharacters) return text;
   const content = start.slice(0, limits.maxTextCharacters);
-  const stored = await server.upload(file).then(uploadId => ({ uploadId, text: true }), error => {
+  const note: AttachmentNote = { code: 'text', shortened: { kept: content.length } };
+  try {
+    return { ...text, content, note, stored: [{ uploadId: await server.upload(file), text: true }] };
+  } catch (error) {
     log.warn(`Only the start of ${file.name || '(unnamed)'} can be sent`, error);
-    return undefined;
-  });
-  return { ...text, content, note: { code: 'text', shortened: { kept: content.length } }, ...(stored ? { stored } : {}) };
+    return { ...text, content, note: error instanceof UploadDiskFullError ? { ...note, values: { free: error.freeBytes } } : note };
+  }
 }
 
-function noteOnly(base: Attachment, note: AttachmentNote, stored?: StoredAttachmentFile): Attachment {
+function noteOnly(base: Attachment, note: AttachmentNote, stored?: StoredAttachmentFile[]): Attachment {
   return { ...base, type: 'document', content: '', note, ...(stored ? { stored } : {}) };
 }
 
 /** A file the message cannot carry goes along as a whole for the AI's tools. */
 async function keptFile(file: File, base: Attachment, note: AttachmentNote, server: IntakeServer): Promise<Attachment> {
-  return noteOnly(base, note, { uploadId: await server.upload(file) });
+  return noteOnly(base, note, [{ uploadId: await server.upload(file) }]);
 }
 
 async function fromServer(file: File, base: Attachment, classification: AttachmentClassification, server: IntakeServer): Promise<Attachment> {

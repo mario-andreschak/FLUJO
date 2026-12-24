@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { createLogger } from '@/utils/logger';
 import { mcpService } from '@/backend/services/mcp';
 import { approveMcpSkill, getApprovedMcpSkill } from '@/backend/services/mcp/skillApprovalRegistry';
+import { newSkillPages } from '@/backend/services/mcp/skillPages';
 import { formatMcpSkillModelContext } from '@/backend/services/mcp/skillModelContext';
 import { registerPendingQuestion } from '@/backend/services/questionRegistry';
 import { parseMcpSkillUri, type McpSkillEntry } from '@/shared/types/mcp';
@@ -57,22 +58,16 @@ function entryOf(server: string, skill: McpSkillEntry): McpSkillCatalogEntry | u
   };
 }
 
-/** `skills/list` on every bound server that offers Skills, following cursors to the end. */
-export async function listMcpSkillCatalog(mcpNodes: readonly MCPNodeReference[]): Promise<McpSkillCatalogEntry[]> {
+/** `skills/list` on every bound server that offers Skills, page by page to the end. */
+export async function listMcpSkillCatalog(mcpNodes: readonly MCPNodeReference[], signal?: AbortSignal): Promise<McpSkillCatalogEntry[]> {
   const catalog: McpSkillCatalogEntry[] = [];
   for (const server of skillServers(mcpNodes)) {
-    let cursor: string | undefined;
-    const seen = new Set<string>();
-    for (;;) {
-      const result = await mcpService.listServerSkills(server, cursor);
-      if (result.availability !== 'available' || result.error) break;
-      for (const skill of result.skills) {
+    for await (const page of newSkillPages(server, signal)) {
+      if (page.availability !== 'available' || page.error) break;
+      for (const skill of page.skills) {
         const entry = entryOf(server, skill);
         if (entry) catalog.push(entry);
       }
-      cursor = result.nextCursor;
-      if (!cursor || seen.has(cursor)) break;
-      seen.add(cursor);
     }
   }
   return catalog;
@@ -106,8 +101,8 @@ export function buildLoadMcpSkillTool(catalog: readonly McpSkillCatalogEntry[]):
 }
 
 /** The tool for this step, or none when no bound server offers a skill. */
-export async function buildMcpSkillTools(mcpNodes: readonly MCPNodeReference[]): Promise<ToolDefinition[]> {
-  const catalog = await listMcpSkillCatalog(mcpNodes);
+export async function buildMcpSkillTools(mcpNodes: readonly MCPNodeReference[], signal?: AbortSignal): Promise<ToolDefinition[]> {
+  const catalog = await listMcpSkillCatalog(mcpNodes, signal);
   return catalog.length > 0 ? [buildLoadMcpSkillTool(catalog)] : [];
 }
 

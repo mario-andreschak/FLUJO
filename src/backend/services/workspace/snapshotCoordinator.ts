@@ -10,6 +10,7 @@ import {
   SnapshotArchiveError,
   writeWorkspaceSnapshotArchive,
   resolveSnapshotKey,
+  type LeftOutChatFile,
 } from './snapshotArchive';
 import {
   withWorkspaceRecoveryCapture,
@@ -44,6 +45,8 @@ export interface SnapshotInfo {
   expiresAt: string;
   bytesStaged: number;
   filesStaged: number;
+  /** Files people added to chats that were too large to go along. */
+  leftOutChatFiles?: LeftOutChatFile[];
   archiveBytes?: number;
   sha256?: string;
   plaintextSha256?: string;
@@ -63,6 +66,8 @@ interface SnapshotSessionRecord {
   expiresAtMs: number;
   bytesStaged: number;
   filesStaged: number;
+  /** Files people added to chats that were too large to go along. */
+  leftOutChatFiles?: LeftOutChatFile[];
   archiveBytes?: number;
   sha256?: string;
   plaintextSha256?: string;
@@ -127,6 +132,7 @@ function publicInfo(session: SnapshotSessionRecord): SnapshotInfo {
     expiresAt: new Date(session.expiresAtMs).toISOString(),
     bytesStaged: session.bytesStaged,
     filesStaged: session.filesStaged,
+    leftOutChatFiles: session.leftOutChatFiles,
     archiveBytes: session.archiveBytes,
     sha256: session.sha256,
     plaintextSha256: session.plaintextSha256,
@@ -225,6 +231,7 @@ async function prepareSession(session: SnapshotSessionRecord): Promise<void> {
     signal.throwIfAborted();
     session.bytesStaged = captured.bytes;
     session.filesStaged = captured.files;
+    session.leftOutChatFiles = captured.manifest.leftOutChatFiles;
     // Source bytes are immutable encrypted spool ranges before writers resume.
     clearTimeout(captureTimer);
 

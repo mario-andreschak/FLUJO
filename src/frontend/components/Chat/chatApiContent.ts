@@ -22,7 +22,7 @@ export interface Attachment {
   /** Code fence language of a text file. */
   language?: string;
   /** What does not go with the message itself: the rest of a long text, or the whole file. */
-  stored?: StoredAttachmentFile;
+  stored?: StoredAttachmentFile[];
   /** Still being read or converted; sending waits until it is ready. */
   pending?: boolean;
 }
@@ -53,10 +53,10 @@ function shortenedText(note: AttachmentNote): string {
 }
 
 /** Where the AI finds what the message itself does not carry. */
-function storedText(stored: StoredAttachmentFile | undefined): string {
-  if (!stored?.uri) return '';
+function storedText(stored: StoredAttachmentFile, incomplete: boolean | undefined): string {
+  if (!stored.uri) return '';
   return stored.text
-    ? `. The whole text is kept with this chat as ${stored.uri}: read any part of it with read_resource and start_char, or find a passage with search_text.`
+    ? `. ${incomplete ? 'The text that could be read' : 'The whole text'} is kept with this chat as ${stored.uri}: read any part of it with read_resource and start_char, or find a passage with search_text.`
     : `. The file itself is kept with this chat as ${stored.uri}: read_resource tells where it lies on this computer, for tools that can open it.`;
 }
 
@@ -67,7 +67,9 @@ function limitText(note: AttachmentNote): string {
 
 /** The line the model reads about an attachment added through the chat composer. */
 export function attachmentLabel(attachment: Attachment, note: AttachmentNote): string {
-  return `[${attachmentFacts(attachment, note)}${storedText(attachment.stored)}]`;
+  const missing = note.incomplete ? '. Part of its text is missing, because the computer had too little free memory to read all of it' : '';
+  const stored = (attachment.stored ?? []).map(file => storedText(file, note.incomplete)).join('');
+  return `[${attachmentFacts(attachment, note)}${missing}${stored}]`;
 }
 
 function attachmentFacts(attachment: Attachment, note: AttachmentNote): string {

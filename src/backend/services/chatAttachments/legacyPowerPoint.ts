@@ -1,6 +1,5 @@
 import { CompoundFile, LegacyOfficeError } from './compoundFile';
-import type { ExtractedText, ExtractLimits } from './officeText';
-import { TextBudget, yieldToEventLoop } from './textBudget';
+import type { TextBudget } from './textBudget';
 
 /**
  * Text of a PowerPoint 97-2003 presentation (.ppt, MS-PPT): slides in show
@@ -158,17 +157,15 @@ function slidesInFileOrder(ppt: PowerPointStream): SlideText[] {
   return slides;
 }
 
-export async function legacyPowerPointText(file: CompoundFile, limits: ExtractLimits): Promise<ExtractedText> {
+export async function legacyPowerPointText(file: CompoundFile, out: TextBudget): Promise<void> {
   if (file.has('EncryptedSummary')) throw new LegacyOfficeError('password', 'The presentation is protected with a password');
-  const stream = file.stream('PowerPoint Document', limits.maxPartBytes);
+  const stream = file.stream('PowerPoint Document');
   if (!stream) throw new LegacyOfficeError('damaged', 'The PowerPoint Document stream is missing');
   const ppt = new PowerPointStream(stream);
   const slides = slidesFromDirectory(ppt, file.stream('Current User', 64 * 1024)) ?? slidesInFileOrder(ppt);
-  const budget = new TextBudget(limits.maxTextCharacters);
   for (const [index, slide] of slides.entries()) {
     const block = [`## Slide ${index + 1}`, ...slide.lines, ...(slide.notes.length ? [`Speaker notes: ${slide.notes.join(' ')}`] : [])];
-    if (!budget.push(`${block.join('\n')}\n\n`)) break;
-    if (index % 50 === 49) await yieldToEventLoop();
+    if (!out.push(`${block.join('\n')}\n\n`)) return;
+    if (index % 50 === 49) await out.settled();
   }
-  return { text: budget.toString(), cut: budget.full };
 }

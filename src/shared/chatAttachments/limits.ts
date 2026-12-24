@@ -88,6 +88,8 @@ export interface AttachmentNote {
   values?: Record<string, string | number>;
   /** Set when only the first characters go with the message. */
   shortened?: { kept: number; total?: number };
+  /** Part of the file could not be read, because too little memory was free. */
+  incomplete?: boolean;
 }
 
 /** Notes whose file content does not reach the model; only a short note does. */

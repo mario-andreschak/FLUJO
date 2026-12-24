@@ -27,7 +27,7 @@ jest.mock('@/frontend/components/Chat/FlowNodePicker', () => ({
   default: () => null,
 }));
 
-import ChatInput from '@/frontend/components/Chat/ChatInput';
+import ChatInput, { type ChatInputHandle } from '@/frontend/components/Chat/ChatInput';
 
 const MiB = 1024 * 1024;
 
@@ -102,9 +102,9 @@ describe('ChatInput attachments of every kind (#1224)', () => {
     const [, attachments] = onSendMessage.mock.calls[0];
     expect(attachments).toHaveLength(6);
     expect(attachments[0]).toMatchObject({ type: 'document', content: '# Garden plan', originalName: 'plan.docx' });
-    expect(attachments[1]).toMatchObject({ originalName: 'tool.bin', content: '', note: { code: 'name-only' }, stored: { uploadId: expect.any(String) } });
+    expect(attachments[1]).toMatchObject({ originalName: 'tool.bin', content: '', note: { code: 'name-only' }, stored: [{ uploadId: expect.any(String) }] });
     expect(attachments[2]).toMatchObject({ originalName: 'movie.mov', note: { code: 'too-large-to-send', values: { limit: 8 * MiB } } });
-    const movie = parts.filter(part => part.id === attachments[2].stored.uploadId).map(part => part.size);
+    const movie = parts.filter(part => part.id === attachments[2].stored[0].uploadId).map(part => part.size);
     expect(movie).toEqual([16 * MiB, 16 * MiB, 8 * MiB]);
     expect(attachments[3]).toMatchObject({ originalName: 'budget.xls', content: '## Sheet: Harvest\nCrop,Kilos', note: { code: 'text-extracted' } });
     expect(attachments[4]).toMatchObject({ content: 'a,b\n1,2\n', language: 'csv', note: { code: 'text' } });
@@ -164,8 +164,18 @@ describe('ChatInput attachments of every kind (#1224)', () => {
     await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
     const [attachment] = onSendMessage.mock.calls[0][1];
     expect(attachment.content).toHaveLength(400_000);
-    expect(attachment.stored).toEqual({ uploadId: parts[0].id, text: true });
+    expect(attachment.stored).toEqual([{ uploadId: parts[0].id, text: true }]);
     expect(parts[0].size).toBe(1_000_000);
+  });
+
+  it('takes a message back that could not be sent, before what was typed since', async () => {
+    installServer();
+    const handle = React.createRef<ChatInputHandle>();
+    render(<ChatInput ref={handle} onSendMessage={() => undefined} />);
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'And this' } });
+    act(() => handle.current!.giveBack('Look at the file', [{ id: 'a', type: 'document', content: '', originalName: 'plan.blend', note: { code: 'name-only' }, stored: [{ uploadId: 'u' }] }]));
+    expect(screen.getByLabelText('Message')).toHaveValue('Look at the file\n\nAnd this');
+    expect(screen.getByText('plan.blend')).toBeInTheDocument();
   });
 
   it('says when the disk has no room for a file', async () => {

@@ -5,6 +5,7 @@ import { settleMcpRuntimeRetirements } from '@/backend/services/mcp/connection';
 import { armIdleToolServerSweep } from '@/backend/services/mcp/idleToolServerSweep';
 import { sweepOldRunResources } from '@/backend/services/runResources';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
+import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
@@ -305,6 +306,7 @@ function armRetentionSweep(): void {
       void sweepRecoveries();
       void sweepEveryWorkspace('run-resource', () => sweepOldRunResources());
       void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
+      void sweepEveryWorkspace('abandoned upload', () => sweepAbandonedUploads());
     });
     log.info('Armed run-resource retention sweep (hourly)');
   }

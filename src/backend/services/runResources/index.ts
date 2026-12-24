@@ -238,8 +238,9 @@ export type WriteRunResourceInput = {
   kind: RunResourceKind;
   /** Payload; absent for kind 'link' (a tracked pointer, no stored bytes).
    * JSON data is measured before admission and persisted in bounded chunks;
-   * `file` names a file of FLUJO's own, which moves into the store. */
-  data?: { text: string } | { base64: string } | { json: unknown } | { file: string };
+   * `file` names a file of FLUJO's own, which moves into the store under `id`:
+   * asking again with the same id finds what was kept. */
+  data?: { text: string } | { base64: string } | { json: unknown } | { file: string; id: string };
   producedBy: RunResourceProducer;
   origin?: { server: string; uri: string };
   archive?: VisualArchiveResourceMetadata;
@@ -271,11 +272,18 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
   }
 
   if (input.data && 'file' in input.data) {
-    const source = input.data.file;
+    const { file: source, id } = input.data;
+    assertSafeId(id, 'id');
+    // An earlier try may have moved the file and then failed to write the index.
+    const { size } = await fs.stat(source).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return fs.stat(payloadPath(input.conversationId, id));
+    });
     return storePreparedRunResource(input, settings, {
-      size: (await fs.stat(source)).size, encoding: input.kind === 'text' ? 'utf8' : 'base64',
+      id, size, encoding: input.kind === 'text' ? 'utf8' : 'base64',
       persist: async filename => {
         await fs.rename(source, filename).catch(async (error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return fs.access(filename);
           if (error.code !== 'EXDEV') throw error;
           await copyChangingFile(source, filename);
           await fs.rm(source, { force: true });
@@ -321,6 +329,14 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
 /** What a person added to the chat stays as long as the chat does, whatever its size. */
 const isFromPerson = (producer: RunResourceProducer) => producer.source === 'user-input';
 
+/** The entry of this address when it is a file or text a person added to that chat. */
+export async function fileFromPerson(uri: string): Promise<RunResourceEntry | undefined> {
+  const parsed = parseRunResourceUri(uri);
+  if (!parsed) return undefined;
+  const entry = (await loadIndex(parsed.conversationId)).find(({ id }) => id === parsed.id);
+  return entry && isFromPerson(entry.producedBy) ? structuredClone(entry) : undefined;
+}
+
 /** Whether an entry counts toward what tools may leave behind in one conversation. */
 function isQuotaExempt(entry: RunResourceEntry): boolean {
   if (isFromPerson(entry.producedBy)) return true;
@@ -335,7 +351,7 @@ function isQuotaExempt(entry: RunResourceEntry): boolean {
 async function storePreparedRunResource(
   input: WriteRunResourceInput,
   settings: RunResourceSettings,
-  payload: { size: number; encoding: 'utf8' | 'base64'; fingerprint?: string | (() => Promise<string>); persist?: (filename: string) => Promise<string | undefined> },
+  payload: { id?: string; size: number; encoding: 'utf8' | 'base64'; fingerprint?: string | (() => Promise<string>); persist?: (filename: string) => Promise<string | undefined> },
 ): Promise<WriteRunResourceResult> {
   const { size, encoding } = payload;
   let contentFingerprint: string | undefined;
@@ -368,6 +384,8 @@ async function storePreparedRunResource(
   // section, so a concurrent writer to the same conversation can never clobber
   // this write and the payload + index stay mutually consistent.
   const result = await mutateIndex<WriteRunResourceResult>(input.conversationId, async (entries) => {
+    const kept = payload.id ? entries.find(entry => entry.id === payload.id) : undefined;
+    if (kept) return { next: entries, result: kept };
     const priorEffect = input.idempotencyKey ? entries.find(entry => entry.idempotencyKey === input.idempotencyKey) : undefined;
     if (priorEffect) {
       if (priorEffect.size !== size) throw new RunResourceIdempotencyError();
@@ -391,7 +409,7 @@ async function storePreparedRunResource(
     let sha256: string | undefined;
     const effectFingerprint = await fingerprintEffect();
     const id = input.idempotencyKey ? createHash('sha256').update(input.conversationId).update('\0')
-      .update(input.idempotencyKey).update('\0').update(effectFingerprint!).digest('hex') : randomUUID();
+      .update(input.idempotencyKey).update('\0').update(effectFingerprint!).digest('hex') : payload.id ?? randomUUID();
     if (payload.persist) {
       await fs.mkdir(conversationDir(input.conversationId), { recursive: true });
       const filename = payloadPath(input.conversationId, id);

@@ -40,7 +40,7 @@ describe('what the model reads about chat attachments (#1224)', () => {
       originalName: 'deck.pptx',
       format: 'PowerPoint presentation',
       note: { code: 'text-extracted', values: { format: 'PowerPoint presentation' }, shortened: { kept: 17, total: 300 } },
-      stored: { uploadId: 'u', text: true, uri: 'flujo://run/chat/whole' },
+      stored: [{ uploadId: 'u', text: true, uri: 'flujo://run/chat/whole' }],
     }]));
     expect(content).toBe(
       '[Attached file "deck.pptx" (PowerPoint presentation): text extracted; this is only its start: the first 17 of 300 characters'
@@ -49,9 +49,24 @@ describe('what the model reads about chat attachments (#1224)', () => {
     );
   });
 
+  it('never calls a text whole of which a part is missing, and names the file itself too', () => {
+    const content = buildApiContent(message('', [{
+      id: 'a',
+      type: 'document',
+      content: 'Hello',
+      originalName: 'report.docx',
+      note: { code: 'text-extracted', incomplete: true },
+      stored: [{ uploadId: 'u', text: true, uri: 'flujo://run/chat/text' }, { uploadId: 'v', uri: 'flujo://run/chat/file' }],
+    }]));
+    expect(content).toContain('Part of its text is missing, because the computer had too little free memory to read all of it. '
+      + 'The text that could be read is kept with this chat as flujo://run/chat/text');
+    expect(content).toContain('The file itself is kept with this chat as flujo://run/chat/file');
+    expect(content).not.toContain('The whole text');
+  });
+
   it('tells the model about files that could not be sent instead of leaving them out', () => {
     const content = buildApiContent(message('See attached', [
-      { id: 'a', type: 'document', content: '', originalName: 'tool.bin', size: 7, format: 'File', note: { code: 'name-only' }, stored: { uploadId: 'u', uri: 'flujo://run/chat/tool' } },
+      { id: 'a', type: 'document', content: '', originalName: 'tool.bin', size: 7, format: 'File', note: { code: 'name-only' }, stored: [{ uploadId: 'u', uri: 'flujo://run/chat/tool' }] },
       { id: 'b', type: 'document', content: '', originalName: 'huge.mov', format: 'QuickTime video', note: { code: 'too-large-to-send', values: { limit: 64 * 1024 * 1024 } } },
       { id: 'c', type: 'document', content: '', originalName: 'locked.pdf', format: 'PDF', note: { code: 'failed', values: { reason: 'password' } } },
     ]));

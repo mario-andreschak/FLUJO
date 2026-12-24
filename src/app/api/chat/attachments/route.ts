@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { currentChatAttachmentLimits, machineAttachmentDefaults } from '@/backend/services/chatAttachments/limits';
 import { prepareUploadedAttachment } from '@/backend/services/chatAttachments/prepare';
-import { DiskFullError, isUploadId } from '@/backend/services/uploads';
+import { DiskFullError, isUploadId, uploadedFile } from '@/backend/services/uploads';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { createLogger } from '@/utils/logger';
 
@@ -42,11 +42,12 @@ async function POST_handler(request: NextRequest) {
     const prepared = await prepareUploadedAttachment({ uploadId, name, mimeType, limits: await currentChatAttachmentLimits() });
     return NextResponse.json(prepared, { headers: NO_STORE });
   } catch (error) {
-    if (error instanceof DiskFullError) {
-      return NextResponse.json({ kind: 'note', note: { code: 'disk-full', values: { free: error.freeBytes } } }, { headers: NO_STORE });
-    }
-    log.warn('Chat attachment preparation failed', error);
-    return NextResponse.json({ kind: 'note', note: { code: 'failed', values: { reason: 'damaged' } } }, { headers: NO_STORE });
+    const note = error instanceof DiskFullError
+      ? { code: 'disk-full', values: { free: error.freeBytes } }
+      : { code: 'failed', values: { reason: 'damaged' } };
+    if (note.code === 'failed') log.warn('Chat attachment preparation failed', error);
+    const original = await uploadedFile(uploadId).catch(() => undefined);
+    return NextResponse.json({ kind: 'note', note, ...(original ? { stored: [{ uploadId }] } : {}) }, { headers: NO_STORE });
   }
 }
 

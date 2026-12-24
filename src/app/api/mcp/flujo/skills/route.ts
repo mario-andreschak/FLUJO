@@ -3,6 +3,7 @@ import { mcpSkillsEnabled } from '@/shared/utils/mcpClientFeatures';
 import type { NextRequest } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { mcpService } from '@/backend/services/mcp';
+import { newSkillPages } from '@/backend/services/mcp/skillPages';
 import {
   decodeStandaloneSkillResource,
   rewriteMcpSkillEntryForStandalone,
@@ -27,11 +28,8 @@ async function GET_handler() {
   for (const config of configs) {
     if (config.disabled || !mcpSkillsEnabled(config) || servesStandaloneSkillCatalog(config)) continue;
 
-    let cursor: string | undefined;
-    const seenCursors = new Set<string>();
-    for (;;) {
-      await assertBundledFlujoWorkloadAction('listSkills', 'GET', '/api/mcp/flujo/skills');
-      const result = await mcpService.listServerSkills(config.name, cursor);
+    await assertBundledFlujoWorkloadAction('listSkills', 'GET', '/api/mcp/flujo/skills');
+    for await (const result of newSkillPages(config.name)) {
       await assertBundledFlujoWorkloadAction('listSkills', 'GET', '/api/mcp/flujo/skills');
       if (result.availability === 'unsupported') break;
       if (result.error) return json({ error: result.error }, 502);
@@ -39,13 +37,6 @@ async function GET_handler() {
       for (const entry of result.skills) {
         skills.push(rewriteMcpSkillEntryForStandalone(config.name, entry));
       }
-
-      if (!result.nextCursor) break;
-      if (seenCursors.has(result.nextCursor)) {
-        return json({ error: 'A downstream MCP Skill catalog repeated its pagination cursor.' }, 502);
-      }
-      seenCursors.add(result.nextCursor);
-      cursor = result.nextCursor;
     }
   }
 

@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 
 /** Well below what one request may carry; every part is one request. */
 const PART_BYTES = 16 * 1024 * 1024;
-const RETRY_AFTER_MS = [500, 2_000, 8_000];
+export const RETRY_AFTER_MS = [500, 2_000, 8_000];
 
 export class UploadDiskFullError extends Error {
   constructor(readonly freeBytes: number) {
@@ -10,23 +10,21 @@ export class UploadDiskFullError extends Error {
   }
 }
 
-const pause = (milliseconds: number) => new Promise<void>(resolve => { setTimeout(resolve, milliseconds); });
+export const pause = (milliseconds: number) => new Promise<void>(resolve => { setTimeout(resolve, milliseconds); });
 
+/** While FLUJO cannot be reached at all the upload waits for it; an error it answers with counts as a try. */
 async function sendPart(url: string, part: Blob): Promise<number> {
-  for (let attempt = 0; ; attempt++) {
+  for (let attempt = 0, answers = 0; ; attempt++) {
     const response = await fetch(url, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/octet-stream' },
       body: part,
-    }).catch((error: unknown) => {
-      if (attempt >= RETRY_AFTER_MS.length) throw error;
-      return undefined;
-    });
+    }).catch(() => undefined);
     const body = await response?.json().catch(() => undefined) as { received?: unknown; freeBytes?: unknown } | undefined;
     if (response?.status === 507) throw new UploadDiskFullError(Number(body?.freeBytes) || 0);
     if (response && (response.ok || response.status === 409) && typeof body?.received === 'number') return body.received;
-    if (response && (response.status < 500 || attempt >= RETRY_AFTER_MS.length)) throw new Error(`The upload was answered with ${response.status}`);
-    await pause(RETRY_AFTER_MS[attempt]);
+    if (response && (response.status < 500 || answers++ >= RETRY_AFTER_MS.length)) throw new Error(`The upload was answered with ${response.status}`);
+    await pause(RETRY_AFTER_MS[Math.min(attempt, RETRY_AFTER_MS.length - 1)]);
   }
 }
 
@@ -42,9 +40,14 @@ export function discardUpload(id: string): void {
 export async function uploadInParts(file: Blob, query = ''): Promise<string> {
   const id = uuidv4();
   let received = 0;
-  do {
-    const url = `/api/uploads/${id}?offset=${received}&size=${file.size}${query}`;
-    received = await sendPart(url, file.slice(received, received + PART_BYTES));
-  } while (received < file.size);
+  try {
+    do {
+      const url = `/api/uploads/${id}?offset=${received}&size=${file.size}${query}`;
+      received = await sendPart(url, file.slice(received, received + PART_BYTES));
+    } while (received < file.size);
+  } catch (error) {
+    discardUpload(id);
+    throw error;
+  }
   return id;
 }

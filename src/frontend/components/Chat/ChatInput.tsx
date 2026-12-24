@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useMemo, useState, useRef } from 'react';
 import { createLogger } from '@/utils/logger';
 import { transcribe } from '@/frontend/services/transcription';
 import { useStorage } from '@/frontend/contexts/StorageContext';
@@ -98,7 +98,13 @@ function readTicketDraft(): string {
   }
 }
 
+export interface ChatInputHandle {
+  /** Puts a message that could not be sent back into the box, before what is there by now. */
+  giveBack: (content: string, attachments: Attachment[]) => void;
+}
+
 interface ChatInputProps {
+  ref?: React.Ref<ChatInputHandle>;
   onSendMessage: (content: string, attachments: Attachment[]) => void;
   resizable?: boolean;
   resizeContainerRef?: React.RefObject<HTMLElement | null>;
@@ -163,6 +169,7 @@ interface ChatInputProps {
 }
 
 const ChatInput: React.FC<ChatInputProps> = ({
+  ref,
   onSendMessage,
   resizable = false,
   resizeContainerRef,
@@ -204,6 +211,12 @@ const ChatInput: React.FC<ChatInputProps> = ({
   const [message, setMessage] = useState(readTicketDraft);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const attachmentsPending = attachments.some(attachment => attachment.pending);
+  useImperativeHandle(ref, () => ({
+    giveBack: (content, files) => {
+      setMessage(current => [content, current].filter(text => text.trim()).join('\n\n'));
+      setAttachments(current => [...files, ...current]);
+    },
+  }), []);
   const composerRef = useRef<HTMLDivElement>(null);
   const [preferredEditorHeight, setPreferredEditorHeight] = useState<number | null>(readSavedComposerHeight);
   const [editorMetrics, setEditorMetrics] = useState({ height: MIN_EDITOR_HEIGHT, maxHeight: 240 });
@@ -1025,8 +1038,9 @@ const ChatInput: React.FC<ChatInputProps> = ({
   // Remove attachment
   const handleRemoveAttachment = (id: string) => {
     log.debug('Removing attachment', { id });
-    const stored = attachments.find(attachment => attachment.id === id)?.stored;
-    if (stored && !stored.uri) discardUpload(stored.uploadId);
+    for (const { uri, uploadId } of attachments.find(attachment => attachment.id === id)?.stored ?? []) {
+      if (!uri) discardUpload(uploadId);
+    }
     setAttachments(prev => prev.filter(att => att.id !== id));
   };
   
