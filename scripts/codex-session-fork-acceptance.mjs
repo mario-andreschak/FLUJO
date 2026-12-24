@@ -73,7 +73,8 @@ if (process.argv[2] === '--worker') {
       lease = await acquire();
       try {
         const cliVersion = execFileSync(lease.executable, ['--version'], { cwd: prepared.workingDirectory, env, windowsHide: true }).toString().trim();
-        assert.match(cliVersion, /0\.162\.1/, 'Use the pinned bundled Codex CLI');
+        const { version } = JSON.parse(await fs.readFile(path.join(repo, 'node_modules/@openai/codex-sdk/package.json'), 'utf8'));
+        assert.equal(cliVersion, `codex-cli ${version}`, 'Use the pinned bundled Codex CLI');
         const appArgs = ['-c', 'web_search="disabled"', '-c', 'features.view_image=false', '-c', 'tools.experimental_request_user_input.enabled=false', 'app-server'];
         app = await startServer({ executable: lease.executable, args: appArgs, env, cwd: prepared.workingDirectory,
           owner: {}, register: async () => {}, onNotification: () => {}, signal: AbortSignal.timeout(30000) });

@@ -2,7 +2,6 @@ import { promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import applicationPackage from '../../package.json';
 const mockRun = jest.fn();
 let mockWorkspace: string;
 let mockBundled: string;
@@ -27,7 +26,7 @@ import { resolveOrdinaryCodexExecutable, acquireOrdinaryCodexExecutable, qualify
 import { qualifyCodexConversation } from '@/backend/services/model/adapters/codexConversationQualification';
 import { startOwnedCodexAppServer, CodexAppServerRpcError } from '@/backend/services/model/adapters/codexAppServerProcess';
 import { CODEX_APP_SERVER_CONTRACT } from '@/backend/services/model/adapters/codexProtocol';
-import { expectCodexConfigOverridesAllowed } from './fixtures/codexAllowedConfigOverrides';
+import { expectCodexAcceptsOverrides } from './fixtures/codexAcceptsOverrides';
 
 let request: jest.Mock, stop: jest.Mock, fetchMock: jest.SpyInstance;
 beforeEach(async () => {
@@ -76,7 +75,7 @@ it('checks an update without starting Codex\'s plugin sync, which runs git again
   await qualifyCodexUpdate(path.join(mockWorkspace, 'candidate'), mockWorkspace);
   expect(jest.mocked(startOwnedCodexAppServer).mock.calls.map(([input]) => input.args))
     .toEqual([['-c', 'features.plugins=false', 'app-server', '--listen', 'stdio://']]);
-  expectCodexConfigOverridesAllowed(jest.mocked(startOwnedCodexAppServer).mock.calls[0][0].args!);
+  expectCodexAcceptsOverrides(jest.mocked(startOwnedCodexAppServer).mock.calls[0][0].args!);
 });
 
 it('keeps calls on the working binary while one background install qualifies, then activates only future calls', async () => {
@@ -104,7 +103,6 @@ it('retains the working binary and creates no activation receipt after protocol 
   expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
   await expect(fs.stat(path.join(mockWorkspace, 'db/codex-cli/current.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(stop).toHaveBeenCalledTimes(1);
-  expect((await fs.readdir(path.join(mockWorkspace, 'db/codex-cli'))).filter(name => name.startsWith('release-'))).toEqual([]);
 });
 
 it('retains the bundled binary without install or replay on registry failure and rejects unstable releases', async () => {
@@ -114,64 +112,67 @@ it('retains the bundled binary without install or replay on registry failure and
   expect(startOwnedCodexAppServer).not.toHaveBeenCalled();
 });
 
-it('does not download an installed candidate again after it fails qualification', async () => {
-  let time = 1_800_000_000_000;
-  const clock = jest.spyOn(Date, 'now').mockImplementation(() => time);
-  try {
-    request.mockRejectedValue(new Error('candidate protocol is incompatible'));
-    expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
-    time += 2 * 60 * 60 * 1000;
-    expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
-    expect(mockRun.mock.calls.filter(([, args]) => args.includes('install'))).toHaveLength(1);
-    expect(JSON.parse(await fs.readFile(path.join(mockWorkspace, 'db/codex-cli/rejected.json'), 'utf8'))).toEqual({
-      version: '0.163.0',
-      qualificationContract: 'flujo-codex-runtime-qualification-v4',
-      applicationVersion: applicationPackage.version,
-    });
-  } finally {
-    clock.mockRestore();
-  }
-});
+const installs = () => mockRun.mock.calls.filter(([, args]) => args.includes('install'));
+const releases = async () => (await fs.readdir(path.join(mockWorkspace, 'db/codex-cli'))).filter(name => name.startsWith('release-'));
+async function resolveTwoHoursLater(meanwhile: () => void | Promise<void> = () => {}) {
+  await meanwhile();
+  const later = Date.now() + 2 * 60 * 60 * 1000;
+  const clock = jest.spyOn(Date, 'now').mockImplementation(() => later);
+  try { return await resolveOrdinaryCodexExecutable({ waitForUpdate: true }); }
+  finally { clock.mockRestore(); }
+}
 
-it('does not install while a rejected candidate receipt cannot be read', async () => {
-  await fs.mkdir(path.join(mockWorkspace, 'db/codex-cli/rejected.json'), { recursive: true });
+it.each([
+  ['a time limit', () => Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })],
+  ['a full disk', () => Object.assign(new Error('no space left on device'), { code: 'ENOSPC' })],
+  ['an answer FLUJO cannot read', () => new Error('Codex conversation protocol changed')],
+])('repeats only the check after %s and then uses the release it already downloaded', async (_cause, failure) => {
+  jest.mocked(qualifyCodexConversation).mockRejectedValueOnce(failure());
   expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
-  expect(mockRun.mock.calls.filter(([, args]) => args.includes('install'))).toHaveLength(0);
+  const [downloaded] = await releases();
+  expect(await resolveTwoHoursLater()).toBe(path.join(mockWorkspace, 'db/codex-cli', downloaded, 'codex'));
+  expect(installs()).toHaveLength(1);
+  await expect(fs.stat(path.join(mockWorkspace, 'db/codex-cli/candidate.json'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
-it('tries a newer candidate after remembering a failed installed version', async () => {
-  let time = 1_800_000_000_000;
-  const clock = jest.spyOn(Date, 'now').mockImplementation(() => time);
-  try {
-    request.mockRejectedValueOnce(new Error('candidate protocol is incompatible'));
+it('keeps the working binary and downloads an incompatible release once', async () => {
+  request.mockRejectedValue(new Error('candidate protocol is incompatible'));
+  expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
+  expect(await resolveTwoHoursLater()).toBe(mockBundled);
+  expect(stop).toHaveBeenCalledTimes(2);
+  expect(installs()).toHaveLength(1);
+});
+
+it.each(['null', '{"version":', '{"version":"0.163.0","directory":"../../elsewhere"}'])
+  ('downloads the release again when its note reads %s', async note => {
+    request.mockRejectedValueOnce(new Error('busy'));
     expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
-    const ordinaryRun = mockRun.getMockImplementation()!;
-    mockRun.mockImplementation(async (file, args, options) => {
-      if (args[0] === '--version' && file.includes('release-0.164.0-')) return { stdout: 'codex-cli 0.164.0\n' };
-      return ordinaryRun(file, args, options);
-    });
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ version: '0.164.0' }) } as Response);
-    time += 2 * 60 * 60 * 1000;
-    expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toContain('release-0.164.0-');
-    expect(mockRun.mock.calls.filter(([, args]) => args.includes('install'))).toHaveLength(2);
-  } finally {
-    clock.mockRestore();
-  }
+    expect(await resolveTwoHoursLater(() => fs.writeFile(path.join(mockWorkspace, 'db/codex-cli/candidate.json'), note)))
+      .toContain('release-0.163.0-');
+    expect(installs()).toHaveLength(2);
+    expect(await releases()).toHaveLength(1);
+  });
+
+it('replaces a release that did not pass with a newer one', async () => {
+  request.mockRejectedValueOnce(new Error('candidate protocol is incompatible'));
+  expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
+  const ordinaryRun = mockRun.getMockImplementation()!;
+  mockRun.mockImplementation(async (file, args, options) => {
+    if (args[0] === '--version' && file.includes('release-0.164.0-')) return { stdout: 'codex-cli 0.164.0\n' };
+    return ordinaryRun(file, args, options);
+  });
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ version: '0.164.0' }) } as Response);
+  expect(await resolveTwoHoursLater()).toContain('release-0.164.0-');
+  expect(installs()).toHaveLength(2);
+  expect(await releases()).toEqual([expect.stringContaining('release-0.164.0-')]);
 });
 
 it('retries a transient release lookup failure', async () => {
-  let time = 1_800_000_000_000;
-  const clock = jest.spyOn(Date, 'now').mockImplementation(() => time);
-  try {
-    fetchMock.mockRejectedValueOnce(new Error('offline'));
-    expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
-    time += 2 * 60 * 60 * 1000;
-    expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toContain('release-0.163.0-');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(mockRun.mock.calls.filter(([, args]) => args.includes('install'))).toHaveLength(1);
-  } finally {
-    clock.mockRestore();
-  }
+  fetchMock.mockRejectedValueOnce(new Error('offline'));
+  expect(await resolveOrdinaryCodexExecutable({ waitForUpdate: true })).toBe(mockBundled);
+  expect(await resolveTwoHoursLater()).toContain('release-0.163.0-');
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(installs()).toHaveLength(1);
 });
 
 it('refuses to activate a candidate binary linked to another file', async () => {
@@ -214,7 +215,7 @@ it('qualifies every catalogue page and parses actual SDK start and resume option
       '--output-schema', '--cyber-access-program', '--config', '--skip-git-repo-check', '--help']));
     expect(options.env.OPENAI_API_KEY).toBeUndefined();
     expect(options.env.CODEX_HOME).toBe(mockWorkspace);
-    expectCodexConfigOverridesAllowed(args);
+    expectCodexAcceptsOverrides(args);
   }
   expect(probes[0][1]).toContain('--thread-source');
   expect(probes[1][1]).toContain('resume');

@@ -26,6 +26,7 @@ import { registerPendingApproval, listPendingToolCalls, clearPendingApprovals } 
 import { hidePresetParameters } from '@/utils/shared/toolParameterPresets';
 import { executeQuestionTool } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { declinePendingQuestion } from '@/backend/services/questionRegistry';
+import { codexConfigArguments, expectCodexAcceptsOverrides } from './fixtures/codexAcceptsOverrides';
 
 const codexCtorMock = jest.fn();
 jest.mock('@/backend/services/model/adapters/codexRuntimeUpdate', () => ({
@@ -265,8 +266,20 @@ it.each([false, true])('allows the MCP computation host while denying native ope
     default_mode_request_user_input: enabled });
   expect(options.config.tools).toEqual({ experimental_request_user_input: { enabled } });
   expect(options.config.web_search).toBe('disabled');
+  expectCodexAcceptsOverrides(codexConfigArguments(options.config));
   expect(typeof options.onQuestion === 'function').toBe(enabled);
   expect(typeof options.onAsyncQuestion === 'function').toBe(enabled);
+});
+
+it('sends an API key connection only settings the bundled Codex accepts', async () => {
+  await new CodexAdapter().createCompletion(baseInput({
+    model: { ...baseInput().model, baseUrl: 'https://openrouter.ai/api/v1' },
+    tools: [{ type: 'function', function: { name: 'list', description: 'List', parameters: { type: 'object' } } }],
+    toolNameMap: { list: { server: 'my-server', tool: 'list' } },
+  }));
+  const { config } = codexCtorMock.mock.calls[0][0];
+  expect(Object.keys(config)).toEqual(expect.arrayContaining(['model_providers', 'mcp_servers', 'model_catalog_json']));
+  expectCodexAcceptsOverrides(codexConfigArguments(config));
 });
 
 describe('CodexAdapter — catalog snapshot lifetime', () => {

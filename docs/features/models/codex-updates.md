@@ -44,13 +44,11 @@ again before ordinary calls can select it. Failed requalification falls back to
 the bundle and retries after one hour without reinstalling the active release or
 replaying inference.
 
-When a newly installed release fails qualification, a separate receipt records
-its version, the qualification contract and the FLUJO version. FLUJO removes the
-failed installation and does not download that exact release again while npm
-still calls it latest. A newer Codex release, qualification contract or FLUJO
-version gets a fresh check. Lookup, download and other failures before
-qualification are not recorded as incompatible. Daily release checks can still
-install a newer candidate. Qualification checks protocol compatibility.
+A newly installed release that fails its check stays on disk, named in
+`candidate.json`. The next attempt, an hour later, repeats only the check: it
+passes once a busy computer has time again, or once a FLUJO update can read that
+release, and nothing is downloaded twice. A newer Codex release replaces it.
+Qualification checks protocol compatibility.
 Completed model inference and MCP acceptance remain separate real-use checks.
 
 The update runs separately from inference. Future calls use the qualified
@@ -59,16 +57,14 @@ their complete invocation closes. Model discovery and allowance refreshes use
 the same ordinary executable selection and release their leases after their
 owned child closes, including error and abort paths. A failed lookup, download
 or protocol check retains a compatible executable and emits a server warning,
-without replaying a request. Transient failures retry on
-use after one hour. A release already known to fail qualification stays skipped
-until Codex or FLUJO changes. No app restart or rebuilt container is needed for
-these ordinary CLI updates.
+without replaying a request. Failed attempts repeat on use after one hour. No app
+restart or rebuilt container is needed for these ordinary CLI updates.
 
 Public binary packages and receipts live under the workspace's
 `db/codex-cli`, separately from its `db/codex-runtime` authentication and sessions.
-Installation caches and failed candidates are removed. Retirement retains the
-current release, its previous working release and every version leased by a live
-process. Uncertain lease ownership prevents retirement. Set
+Installation caches and incomplete installations are removed. Retirement retains
+the current release, its previous working release, the one release waiting for its
+check and every version leased by a live process. Uncertain lease ownership prevents retirement. Set
 `FLUJO_CODEX_AUTO_UPDATE=0` to retain the bundled executable in an intentionally
 pinned installation. Verified private execution extensions, Native Original
 hosts and Native tool-port integrations retain their separately admitted binary

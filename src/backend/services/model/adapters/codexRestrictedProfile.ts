@@ -226,6 +226,11 @@ export interface RestrictedCodexRuntimeEnvironment {
   cleanup: () => Promise<void>;
 }
 
+/** Codex splits an override's key at every dot, so a path may only stand in its value. */
+export function neutralProjectOverrides(workingDirectory: string): string[] {
+  return ['project_root_markers=[]', `projects={${JSON.stringify(workingDirectory)}={trust_level="untrusted"}}`];
+}
+
 /** A fresh subscription-authenticated home for one invocation; never resume another run. */
 export async function prepareRestrictedCodexRuntimeEnvironment(
   profile?: RestrictedCodexProfile,
@@ -268,9 +273,8 @@ export async function prepareRestrictedCodexRuntimeEnvironment(
       Object.assign(env, { HOMEDRIVE: root.replace(/[\\/]$/, ''), HOMEPATH: home.slice(root.length - 1) });
     }
     // A neutral cwd nested beneath a repository must not acquire its project
-    // MCPs, skills, rules or hooks. Raw TOML keeps path keys intact in the SDK.
-    const configOverrides = ['project_root_markers=[]',
-      `projects.${JSON.stringify(workingDirectory)}.trust_level="untrusted"`];
+    // MCPs, skills, rules or hooks.
+    const configOverrides = neutralProjectOverrides(workingDirectory);
     return { home, workingDirectory, env, configOverrides, modelCatalogPath, cleanup };
   } catch (error) {
     await cleanup();

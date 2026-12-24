@@ -4,7 +4,7 @@ import { startOwnedCodexAppServer, CodexAppServerRpcError } from '@/backend/serv
 import { parseCodexProtocolUsage } from '@/backend/services/model/adapters/codexProtocol';
 import { mapCodexUsage, subtractCodexUsage } from '@/backend/services/model/adapters/codexUsage';
 import { watchSteering, UncertainSteeringSubmissionError } from '@/backend/services/model/adapters/liveSteering';
-import { expectCodexConfigOverridesAllowed } from './fixtures/codexAllowedConfigOverrides';
+import { expectCodexAcceptsOverrides } from './fixtures/codexAcceptsOverrides';
 jest.mock('@/backend/services/model/adapters/codexAppServerProcess', () => ({
   ...jest.requireActual('@/backend/services/model/adapters/codexAppServerProcess'),
   startOwnedCodexAppServer: jest.fn(), assertCodexOwnedProcessRegistration: jest.fn(),
@@ -110,11 +110,11 @@ it('applies native-tool denial before the app-server child starts', async () => 
   const events = await begin(thread);
   expect(jest.mocked(startOwnedCodexAppServer).mock.calls[0][0].args).toEqual([
     '-c', 'features.shell_tool=false', '-c', 'features.code_mode_host=false', '-c', 'features.multi_agent=false',
-    '-c', 'web_search="disabled"', '-c', 'features.view_image=false',
+    '-c', 'web_search="disabled"',
     '-c', 'tools.experimental_request_user_input.enabled=true',
     '-c', 'features.default_mode_request_user_input=true', 'app-server',
   ]);
-  expectCodexConfigOverridesAllowed(jest.mocked(startOwnedCodexAppServer).mock.calls[0][0].args!);
+  expectCodexAcceptsOverrides(jest.mocked(startOwnedCodexAppServer).mock.calls[0][0].args!);
   await events.return(undefined); await thread.close();
 });
 it('resumes over RPC, streams true deltas, preserves token subsets and completes exactly once', async () => {
