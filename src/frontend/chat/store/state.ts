@@ -20,6 +20,8 @@ export interface ChatProblem {
 /** A message of this person that does not stand in the pages yet. */
 export interface OwnMessage extends Omit<OutboxEntry, 'state'> {
   state: 'sending' | OutboxEntry['state'];
+  /** How much of its files is on the server, from 0 to 1. Missing when all are there. */
+  uploaded?: number;
   problem?: ChatProblem;
 }
 
@@ -60,9 +62,22 @@ export interface DraftFile {
   reference?: FileReference;
 }
 
+/** On its way to the server. */
+export interface FileUpload {
+  /** From 0 to 1. */
+  share: number;
+  problem?: ChatProblem;
+  /** It ended without the file on the server: only the person starts it again. */
+  failed?: true;
+}
+
+/** What an `@name` in a text stands for, by the name: the words the AI gets for it. */
+export type Mentions = Readonly<Record<string, string>>;
+
 export interface ChatDraft {
   chat: string;
   text: string;
+  mentions?: Mentions;
   files: readonly DraftFile[];
   setup?: ChatSetup;
   updatedAt: number;
@@ -84,6 +99,8 @@ export interface ChatPageState {
   openedChat?: string;
   matters: ReadonlyMap<string, Matter>;
   drafts: ReadonlyMap<string, ChatDraft>;
+  /** By the id of the file. A file that is there has no entry. */
+  uploads: ReadonlyMap<string, FileUpload>;
   /** Per chat, the parts the person opened. */
   unfolded: ReadonlyMap<string, ReadonlySet<string>>;
   problems: ReadonlyMap<string, ChatProblem>;
@@ -133,4 +150,13 @@ export function messagesAtTheEnd(chat: ChatContent): OwnMessage[] {
 /** Own messages above the box: they wait until the agent is finished. */
 export function waitingMessages(chat: ChatContent): OwnMessage[] {
   return chat.outbox.filter(message => !standsInTalk(message));
+}
+
+/** The same message, with how far its files are. */
+export function withUploads(message: OwnMessage, uploads: ChatPageState['uploads']): OwnMessage {
+  const files = message.files ?? [];
+  if (!files.some(file => uploads.has(file.id))) return message;
+  const all = files.reduce((sum, file) => sum + (file.size ?? 0), 0);
+  const arrived = files.reduce((sum, file) => sum + (file.size ?? 0) * (uploads.get(file.id)?.share ?? 1), 0);
+  return { ...message, uploaded: all ? arrived / all : 0 };
 }

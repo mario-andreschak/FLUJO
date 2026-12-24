@@ -20,6 +20,7 @@ server agree on what is shown.
 | `chatWords.ts`, `messagePages.ts` | What a word does to a chat; pages of messages and their gaps |
 | `changes.ts`, `actions.ts` | The person's own changes and what can be done with chats |
 | `sending.ts`, `drafts.ts`, `deviceStorage.ts` | Messages on their way, message boxes, and how both survive a reload |
+| `uploads.ts`, `mentions.ts` | Files on their way; the names in a text and the words they stand for |
 | `connection.ts`, `asking.ts`, `lanes.ts` | The stream; asking again after trouble; one after the other |
 | `core.ts`, `state.ts` | Putting copies and own changes together, and the state that parts read |
 
@@ -90,8 +91,26 @@ the end is loaded. After a gap the page around the reading place is loaded.
 
 Every change of a box is written to IndexedDB at once, one write at a time, and
 compared by time inside the transaction, so of two windows the newest wins. The
-bytes of a file are stored once and leave with the file. Names contain the
-workspace.
+bytes of a file are stored once and stay until no draft and no message on its
+way has the file. Names contain the workspace.
+
+A name such as `@Invoice checker` is short in the box and exact in the message:
+the draft keeps what each name stands for, and the message gets a link instead,
+`[@Invoice checker](/flows?flow=…)`. The talk shows the link, and a message that
+is edited comes back with the name.
+
+## Files
+
+A file goes to the server as soon as it is in a box, three at a time so that the
+stream and the person's actions keep their connections. It has the same id here
+and there (`PUT /api/chat/attachments/[id]`), so an upload that is made twice
+gives one file. `uploads` in the state says how far each one is.
+
+Sending never waits for an upload in front of the person: the message leaves the
+box, stands in the talk as sending, and goes out when its files are on the
+server. An upload without an answer goes on by itself, also after a reload. One
+that the server refuses keeps the message on this device as failed, with "Try
+again" and "Edit".
 
 ## Why zustand
 

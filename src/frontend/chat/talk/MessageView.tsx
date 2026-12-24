@@ -17,7 +17,7 @@ import styles from './ReadingColumn.module.css';
 function Media({ part }: { part: ModelMediaPart }) {
   const { t } = useI18n();
   const url = mediaDataUrl(part);
-  if (!url) return null;
+  if (!url) return part.name ? <span className={styles.file}>{part.name}</span> : null;
   if (part.type === 'image') {
     // eslint-disable-next-line @next/next/no-img-element -- a picture of a chat has no known size and may be a data URL
     return <img className={styles.picture} src={url} alt={part.name ?? t('chat.talk.picture')} />;
@@ -62,10 +62,15 @@ function useMessageTime(timestamp: number): { time: string; when: string } {
 }
 
 function SendingState({ own }: { own: OwnMessage }) {
-  const { t } = useI18n();
+  const { t, formatNumber } = useI18n();
   const { onAction } = useTalk();
   if (own.state === 'delivered' || own.state === 'waiting') return null;
-  if (own.state === 'sending' && !own.problem) return <p className={styles.sending}>{t('chat.talk.sending')}</p>;
+  if (own.state === 'sending' && !own.problem) {
+    const sending = own.uploaded === undefined
+      ? t('chat.talk.sending')
+      : t('chat.talk.uploading', { share: formatNumber(own.uploaded, { style: 'percent', maximumFractionDigits: 0 }) });
+    return <p className={styles.sending}>{sending}</p>;
+  }
   return (
     <div className={own.state === 'failed' ? styles.failed : styles.sending} role="status">
       <span>{t((own.problem?.key ?? 'chat.page.messageRefused') as TranslationKey)}</span>

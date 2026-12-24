@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { mattersOf, messagesAtTheEnd } from '../store';
+import { mattersOf, messagesAtTheEnd, withUploads } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { ReadingColumn } from './ReadingColumn';
 import type { ReadingColumnProps } from './types';
@@ -18,7 +18,11 @@ export function TalkOfChat({ chatId, onAction, ...rest }: TalkOfChatProps) {
   const chat = useChatStore(state => state.chats.get(chatId));
   const unfolded = useChatStore(state => state.unfolded.get(chatId)) ?? nothing;
   const matters = useChatStore(state => mattersOf(state, chatId));
-  const own = useMemo(() => chat && messagesAtTheEnd(chat), [chat]);
+  const uploads = useChatStore(state => state.uploads);
+  const own = useMemo(
+    () => chat && messagesAtTheEnd(chat).map(message => withUploads(message, uploads)),
+    [chat, uploads],
+  );
   const actions = useMemo(() => ({
     onReadBefore: (messageId: string) => void store.readBefore(chatId, messageId),
     onReadAfter: (messageId: string) => void store.readAfter(chatId, messageId),

@@ -1,10 +1,13 @@
+import partition from 'lodash/partition';
 import { v4 as uuid } from 'uuid';
+import type { FileReference } from '@/shared/types/chatPage';
 import { detailOf, type Asking } from './asking';
 import type { Core } from './core';
 import { isEmptyDraft, type DeviceStorage } from './deviceStorage';
 import type { ChatDraft, DraftFile } from './state';
+import type { Uploads } from './uploads';
 
-export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'files' | 'setup'>>;
+export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'mentions' | 'files' | 'setup'>>;
 
 /** Two texts that are both wanted: nothing the person wrote is overwritten. */
 export function joinTexts(...texts: string[]): string {
@@ -15,12 +18,12 @@ interface Options {
   core: Core;
   device: DeviceStorage;
   asking: Asking;
+  uploads: Uploads;
 }
 
 /** What stands in the message boxes. Every change goes to this device at once, one write at a time. */
-export function createDrafts({ core, device, asking }: Options) {
+export function createDrafts({ core, device, asking, uploads }: Options) {
   const drafts = new Map<string, ChatDraft>();
-  const files = new Map<string, Blob>();
   const writing = new Set<string>();
   const unsaved = new Set<string>();
   let savedOnesAreRead = false;
@@ -32,7 +35,7 @@ export function createDrafts({ core, device, asking }: Options) {
 
   const write = (chat: string) => {
     unsaved.delete(chat);
-    return device.putDraft(drafts.get(chat)!, files);
+    return device.putDraft(drafts.get(chat)!, uploads.bytes);
   };
 
   const save = async (chat: string) => {
@@ -62,28 +65,33 @@ export function createDrafts({ core, device, asking }: Options) {
     change,
     addFiles(chat: string, added: readonly File[]): DraftFile[] {
       const described = added.map(file => ({ id: uuid(), name: file.name, size: file.size, type: file.type }));
-      described.forEach((file, index) => files.set(file.id, added[index]));
+      described.forEach((file, index) => uploads.take(file, added[index]));
       change(chat, { files: [...drafts.get(chat)?.files ?? [], ...described] });
       return described;
     },
-    /** Without `next` the file is taken out. */
-    changeFile(chat: string, fileId: string, next?: Partial<Omit<DraftFile, 'id'>>) {
-      const before = drafts.get(chat);
-      if (!before?.files.some(file => file.id === fileId)) return;
-      if (!next) files.delete(fileId);
-      change(chat, {
-        files: before.files.flatMap(file => file.id !== fileId ? [file] : next ? [{ ...file, ...next }] : []),
-      });
+    removeFile(chat: string, fileId: string) {
+      const [taken, files] = partition(drafts.get(chat)?.files, file => file.id === fileId);
+      if (!taken.length) return;
+      uploads.drop(taken);
+      change(chat, { files });
+    },
+    uploadAgain(chat: string, fileId: string) {
+      const file = drafts.get(chat)?.files.find(({ id }) => id === fileId);
+      if (file) uploads.bring(file).catch(() => undefined);
+    },
+    /** The server has the file now. */
+    fileArrived(fileId: string, reference: FileReference) {
+      const draft = [...drafts.values()].find(({ files }) => files.some(file => file.id === fileId));
+      if (!draft) return;
+      change(draft.chat, { files: draft.files.map(file => file.id === fileId ? { ...file, reference } : file) });
     },
     /** The chat was gone from this device and is back. */
     saveAgain(chat: string) {
       if (drafts.has(chat)) change(chat, {});
     },
-    readFile: async (fileId: string) => files.get(fileId) ?? device.readFile(fileId),
     /** The text goes out as a message, and the device keeps it there from now on. Returns the time of the message. */
     empty(chat: string): number {
       const at = later(chat);
-      for (const file of drafts.get(chat)?.files ?? []) files.delete(file.id);
       unsaved.delete(chat);
       keep({ chat, text: '', files: [], updatedAt: at });
       return at;
@@ -96,10 +104,12 @@ export function createDrafts({ core, device, asking }: Options) {
         if (typed) {
           change(draft.chat, {
             text: joinTexts(draft.text, typed.text),
+            mentions: { ...draft.mentions, ...typed.mentions },
             files: [...draft.files, ...typed.files],
             setup: typed.setup ?? draft.setup,
           });
         } else keep(draft);
+        for (const file of draft.files) uploads.bring(file).catch(() => undefined);
       }
       for (const chat of unsaved) void save(chat);
     },

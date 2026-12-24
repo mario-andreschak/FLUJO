@@ -133,7 +133,7 @@ describe('sending', () => {
     const before = await openWindow(server, { chat: 'a', device });
     before.network.offline = true;
     before.store.send('a', { text: 'One', when: 'now' });
-    before.store.send('a', { text: 'Two', when: 'now', files: [{ id: 'f', name: 'plan.pdf' }] });
+    before.store.send('a', { text: 'Two', when: 'now' });
     await settle();
     before.stop();
     const after = await openWindow(server, { device });
@@ -300,11 +300,13 @@ describe('a refused message', () => {
     const server = new StandInServer();
     server.addChat({ id: 'a' });
     const page = await openWindow(server, { chat: 'a' });
+    const reference = server.upload({ id: 'f', name: 'plan.pdf', type: 'application/pdf' }, 5);
+    const file = { id: 'f', name: 'plan.pdf', type: 'application/pdf', size: 5, reference };
     page.network.refuseNext('sendMessage', status, 'Too long');
-    page.store.send('a', { text: 'First thought', when: 'now', files: [{ id: 'f', name: 'plan.pdf', size: 5 }] });
+    page.store.send('a', { text: 'First thought', when: 'now', files: [file] });
     page.store.changeDraft('a', { text: 'My next long text' });
     await settle();
-    return { server, page, clientId: page.content()!.outbox[0].clientId };
+    return { server, page, file, clientId: page.content()!.outbox[0].clientId };
   }
 
   it('stays in the talk with its sentence and does not touch the box', async () => {
@@ -325,13 +327,13 @@ describe('a refused message', () => {
   });
 
   it('can be edited: it stands in front of what is in the box, with its files', async () => {
-    const { page, clientId } = await refused();
+    const { page, file, clientId } = await refused();
     expect(await page.store.editMessage('a', clientId)).toBe('a');
     await settle();
     expect(page.own()).toEqual([]);
     expect(page.state().drafts.get('a')).toMatchObject({
       text: 'First thought\n\nMy next long text',
-      files: [{ name: 'plan.pdf', size: 5, reference: { id: 'f', name: 'plan.pdf' } }],
+      files: [file],
     });
     expect(page.device.unsent.size).toBe(0);
   });
@@ -586,26 +588,5 @@ describe('drafts', () => {
     await settle(aWhile);
     expect(page.state().drafts.get('a')?.text).toBe('Hello');
     expect(page.problems()).toEqual([]);
-  });
-
-  it('write the bytes of a file once and take them away with the file', async () => {
-    const page = await openWindow(new StandInServer());
-    const [file] = page.store.addDraftFiles('a', [new File(['bytes'], 'plan.pdf', { type: 'application/pdf' })]);
-    await settle();
-    for (const text of ['a', 'ab', 'abc']) {
-      page.store.changeDraft('a', { text });
-      await settle();
-    }
-    page.store.changeDraftFile('a', file.id, { reference: { id: 'server-1', name: 'plan.pdf' } });
-    await settle();
-    expect(page.device.writtenFiles).toEqual([file.id]);
-    expect(await page.store.readDraftFile(file.id)).toBeInstanceOf(Blob);
-    expect(page.state().drafts.get('a')?.files).toEqual([expect.objectContaining({
-      name: 'plan.pdf', size: 5, type: 'application/pdf', reference: { id: 'server-1', name: 'plan.pdf' },
-    })]);
-    page.store.changeDraftFile('a', file.id);
-    await settle();
-    expect(page.state().drafts.get('a')?.files).toEqual([]);
-    expect(page.device.files.size).toBe(0);
   });
 });

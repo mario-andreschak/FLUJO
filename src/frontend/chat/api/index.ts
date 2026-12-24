@@ -12,6 +12,7 @@ import type {
   ChatPageWord,
   ChatSetup,
   ChatSnapshot,
+  FileReference,
   MatterAnswer,
   MattersAnswer,
   MessagePageAnswer,
@@ -36,6 +37,18 @@ export interface MessagePatch {
   when?: 'now' | 'after';
 }
 
+export interface FileToUpload {
+  id: string;
+  name: string;
+  type: string;
+}
+
+export interface UploadHandlers {
+  signal: AbortSignal;
+  /** From 0 to 1. */
+  onProgress(share: number): void;
+}
+
 export interface ChatPageStreamHandlers {
   onWord(word: ChatPageWord): void;
   /** The line is down, for whatever reason, and stays down. */
@@ -50,6 +63,8 @@ export interface ChatPageApi {
   sendMessage(chatId: string, message: SendMessage): Promise<SendAnswer>;
   patchMessage(chatId: string, clientId: string, patch: MessagePatch): Promise<ChangeAnswer>;
   deleteMessage(chatId: string, clientId: string): Promise<ChangeAnswer>;
+  /** The page makes the id. The same file sent twice is one file. */
+  uploadFile(file: FileToUpload, bytes: Blob, handlers: UploadHandlers): Promise<FileReference>;
   stopChat(chatId: string): Promise<ChangeAnswer>;
   changeSetup(chatId: string, setup: ChatSetup): Promise<ChangeAnswer>;
   renameChat(chatId: string, title: string): Promise<ChangeAnswer>;
@@ -105,6 +120,24 @@ async function answerOf<Value>(response: Response): Promise<Value> {
   throw new ChatPageApiError(said || `HTTP ${response.status}`, response.status);
 }
 
+/** `fetch` does not say how much of a body has gone out. */
+function uploadFile(file: FileToUpload, bytes: Blob, { signal, onProgress }: UploadHandlers): Promise<FileReference> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    const path = `/api/chat/attachments/${encodeURIComponent(file.id)}`;
+    request.open('PUT', withWorkspaceUrl(withQuery(path, { name: file.name, type: file.type })));
+    request.setRequestHeader('Content-Type', 'application/octet-stream');
+    request.upload.onprogress = ({ loaded, total }) => onProgress(total ? loaded / total : 0);
+    request.onload = () => {
+      answerOf<FileReference>(new Response(request.responseText, { status: request.status })).then(resolve, reject);
+    };
+    request.onerror = () => reject(new TypeError('Failed to upload'));
+    request.onabort = () => reject(signal.reason);
+    signal.addEventListener('abort', () => request.abort(), { once: true });
+    request.send(bytes);
+  });
+}
+
 export function createChatPageApi(): ChatPageApi {
   const ask = async <Value>(path: string, method = 'GET', body?: unknown): Promise<Value> => answerOf<Value>(
     await fetch(withWorkspaceUrl(path), {
@@ -128,6 +161,7 @@ export function createChatPageApi(): ChatPageApi {
     sendMessage: (chatId, sent) => ask(`${chat(chatId)}/messages`, 'POST', sent),
     patchMessage: (chatId, clientId, patch) => ask(message(chatId, clientId), 'PATCH', patch),
     deleteMessage: (chatId, clientId) => ask(message(chatId, clientId), 'DELETE'),
+    uploadFile,
     stopChat: chatId => ask(`${chat(chatId)}/stop`, 'POST'),
     changeSetup: (chatId, setup) => ask(`${chat(chatId)}/setup`, 'PATCH', setup),
     renameChat: (chatId, title) => ask(chat(chatId), 'PATCH', { title }),

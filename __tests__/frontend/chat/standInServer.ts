@@ -3,9 +3,9 @@
  * a real one: long lists and talks come in pages, waiting messages wait, a restart loses what was not saved yet, and
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
-import type { ChatPageApi, ChatPageStreamHandlers, MessagePageQuery } from '@/frontend/chat/api';
+import type { ChatPageApi, ChatPageStreamHandlers, FileToUpload, MessagePageQuery } from '@/frontend/chat/api';
 import type { DeviceNews, DeviceStorage, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
-import type { ChatDraft } from '@/frontend/chat/store/state';
+import type { ChatDraft, DraftFile } from '@/frontend/chat/store/state';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import {
   chatGroupOf,
@@ -17,6 +17,7 @@ import {
   type ChatSetup,
   type ChatSnapshot,
   type ConversationListItem,
+  type FileReference,
   type Matter,
   type MatterAnswer,
   type MessagePage,
@@ -80,6 +81,7 @@ export class StandInServer {
   private chats = new Map<string, ServerChat>();
   private matters = new Map<string, Matter>();
   private answers = new Map<string, MatterAnswer>();
+  private files = new Map<string, FileReference>();
   private mattersVersion = 0;
   private mattersWords: Array<Kept<Extract<Word, { type: 'matters' }>>> = [];
   private listeners = new Set<Listener>();
@@ -266,6 +268,10 @@ export class StandInServer {
     return [...this.matters.keys()].sort();
   }
 
+  uploadedFiles(): string[] {
+    return [...this.files.values()].map(file => file.name);
+  }
+
   gotText(text: string): boolean {
     return this.gotTexts.has(text);
   }
@@ -320,7 +326,15 @@ export class StandInServer {
     return { ...this.page(chat, query), seq: chat.seq };
   }
 
+  upload({ id, name, type }: FileToUpload, size: number): FileReference {
+    const file = { id, name, size, mimeType: type, href: `/api/chat/attachments/${id}` };
+    this.files.set(id, file);
+    return file;
+  }
+
   send(chatId: string, message: SendMessage) {
+    const missing = message.files?.find(file => !this.files.has(file.id));
+    if (missing) throw new StandInApiError(`${missing.name} is not here.`, 400);
     if (!this.chats.has(chatId) && message.setup) {
       this.addChat({ id: chatId, title: message.text, setup: message.setup, source: 'chat' });
     }
@@ -541,7 +555,16 @@ export class StandInServer {
     const entry = chat.taken.get(clientId)!;
     chat.taken.set(clientId, { ...entry, state: 'delivered' });
     chat.outbox = chat.outbox.filter(item => item.clientId !== clientId);
-    this.addMessage(chatId, { id: clientId, role: 'user', content: entry.text });
+    this.addMessage(chatId, {
+      id: clientId,
+      role: 'user',
+      content: entry.text,
+      ...(entry.files?.length ? {
+        media: entry.files.map(({ name, mimeType, href }) => ({
+          type: mimeType?.startsWith('image/') ? 'image' as const : 'file' as const, name, mimeType, url: href,
+        })),
+      } : {}),
+    });
     this.sayOutbox(chatId);
     this.changeRow(chatId, { lastUserMessageAt: this.now() });
     this.startRun(chatId);
@@ -646,6 +669,13 @@ export class StandInNetwork {
       sendMessage: (id, message) => ask('sendMessage', () => server.send(id, message)),
       patchMessage: (id, clientId, patch) => ask('patchMessage', () => server.patchMessage(id, clientId, patch)),
       deleteMessage: (id, clientId) => ask('deleteMessage', () => server.deleteMessage(id, clientId)),
+      uploadFile: (file, bytes, { signal, onProgress }) => {
+        onProgress(0.5);
+        return this.travel('uploadFile', () => {
+          signal.throwIfAborted();
+          return server.upload(file, bytes.size);
+        });
+      },
       stopChat: id => ask('stopChat', () => server.stop(id)),
       changeSetup: (id, setup) => ask('changeSetup', () => server.changeSetup(id, setup)),
       renameChat: (id, title) => ask('renameChat', () => server.changeRows([id], row => ({ ...row, title }))),
@@ -731,11 +761,21 @@ export class StandInDevice {
     const tell = (news: DeviceNews) => {
       for (const listener of this.windows) if (!listeners.has(listener)) listener(copy(news));
     };
+    const dropFiles = (files: readonly DraftFile[] = []) => {
+      const needed = new Set([...this.drafts.values(), ...this.unsent.values()]
+        .flatMap(item => item.files?.map(file => file.id) ?? []));
+      for (const { id } of files) if (!needed.has(id)) this.files.delete(id);
+    };
     const dropDraft = (chat: string, upTo = Infinity) => {
       const saved = this.drafts.get(chat);
       if (!saved || saved.updatedAt > upTo) return;
-      for (const file of saved.files) this.files.delete(file.id);
       this.drafts.delete(chat);
+      dropFiles(saved.files);
+    };
+    const dropUnsent = (clientId: string) => {
+      const files = this.unsent.get(clientId)?.files;
+      this.unsent.delete(clientId);
+      dropFiles(files);
     };
     return {
       readAll: () => later(() => copy({
@@ -746,16 +786,14 @@ export class StandInDevice {
       putDraft: (draft, files) => later(() => {
         const saved = this.drafts.get(draft.chat);
         if ((saved?.updatedAt ?? 0) > draft.updatedAt) return;
-        for (const { id } of saved?.files ?? []) {
-          if (!draft.files.some(file => file.id === id)) this.files.delete(id);
-        }
         for (const { id } of draft.files) {
           if (this.files.has(id) || !files.has(id)) continue;
           this.files.set(id, files.get(id)!);
           this.writtenFiles.push(id);
         }
         if (draft.text || draft.files.length || draft.setup) this.drafts.set(draft.chat, copy(draft));
-        else dropDraft(draft.chat);
+        else this.drafts.delete(draft.chat);
+        dropFiles(saved?.files);
         tell({ draft });
       }),
       readFile: id => later(() => this.files.get(id)),
@@ -766,7 +804,7 @@ export class StandInDevice {
         tell({ draft: { chat: draftOf, text: '', files: [], updatedAt: message.createdAt } });
       }),
       dropUnsent: clientId => later(() => {
-        this.unsent.delete(clientId);
+        dropUnsent(clientId);
         tell({ sent: clientId });
       }),
       putPlace: (chat, place) => later(() => {
@@ -778,7 +816,7 @@ export class StandInDevice {
           dropDraft(id, deletedAt);
           this.places.delete(id);
           for (const message of [...this.unsent.values()]) {
-            if (message.chat === id && message.createdAt <= deletedAt) this.unsent.delete(message.clientId);
+            if (message.chat === id && message.createdAt <= deletedAt) dropUnsent(message.clientId);
           }
         }
       }),

@@ -1,5 +1,5 @@
 import { createChatPageApi, type ChatPageApi } from '@/frontend/chat/api';
-import type { ChatPageWord, Positions } from '@/shared/types/chatPage';
+import type { ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
 import { createAsking, detailOf } from './asking';
 import { createChanges } from './changes';
@@ -7,15 +7,17 @@ import { createChats } from './chats';
 import { createConnection } from './connection';
 import { createCore } from './core';
 import { createDeviceStorage, type DeviceStorage } from './deviceStorage';
-import { createDrafts } from './drafts';
+import { createDrafts, type DraftChange } from './drafts';
 import { createLanes } from './lanes';
 import { createChatList } from './list';
 import { createMatters } from './matters';
 import { createSending } from './sending';
 import type { ProblemAbout, ReadingPlace } from './state';
+import { createUploads } from './uploads';
 
 export * from './state';
 export type { DraftChange } from './drafts';
+export { withNames, wordsForAddress } from './mentions';
 export type { FirstMessage, MessageToSend } from './sending';
 
 /**
@@ -61,8 +63,12 @@ export function createChatStore(
       matters.copy.reset();
     },
   });
-  const drafts = createDrafts({ core, device, asking });
-  const sending = createSending({ api, asking, core, changes, lanes, device, drafts, chats });
+  const uploads = createUploads({
+    api, asking, core, device,
+    onArrived: (fileId, reference) => drafts.fileArrived(fileId, reference),
+  });
+  const drafts = createDrafts({ core, device, asking, uploads });
+  const sending = createSending({ api, asking, core, changes, lanes, device, drafts, uploads, chats });
   const actions = createActions({ api, asking, core, changes, chats, lanes, device, drafts });
 
   const openedCopy = () => {
@@ -163,6 +169,10 @@ export function createChatStore(
     showList: list.showList,
     showMore: list.showMore,
     helpersOf: (chatId: string) => api.helpers(chatId),
+    async findChats(q: string): Promise<ConversationListItem[]> {
+      const { groups, rows } = await api.list({ q });
+      return [...groups.needsYou, ...groups.working, ...rows];
+    },
 
     openChat: chats.open,
     readBefore: chats.readBefore,
@@ -201,10 +211,15 @@ export function createChatStore(
     changeMessage: sending.change,
     removeMessage: sending.takeOut,
 
-    changeDraft: drafts.change,
+    /** Shows at once, not with the next frame: a text field must have what was typed. */
+    changeDraft(chat: string, next: DraftChange) {
+      drafts.change(chat, next);
+      core.publish();
+    },
     addDraftFiles: drafts.addFiles,
-    changeDraftFile: drafts.changeFile,
-    readDraftFile: drafts.readFile,
+    removeDraftFile: drafts.removeFile,
+    uploadDraftFileAgain: drafts.uploadAgain,
+    readDraftFile: uploads.read,
 
     dismissProblem: (about: ProblemAbout, id?: string) => core.setProblem(about, id, undefined),
   };
