@@ -100,44 +100,37 @@ it('answers the same request the same way again', async () => {
 });
 
 describe('when the process ends in the middle', () => {
-  it('a deletion leaves the chat either there or in the trash, and never loses a part', async () => {
-    for (let moves = 0; ; moves += 1) {
-      const id = `chat-${moves}`;
-      await wholeChat(id);
-      const before = await contents(id);
-      const killed = killAfter(moves);
-      await remove(id);
-      const stopped = killed();
-      jest.restoreAllMocks();
-      server = startServer();
-      await server.index.listConversationSummaries();
-      const there = (await live()).includes(id);
-      expect((await deleted()).includes(id)).toBe(!there);
-      if (!there) expect(await restore(id)).toEqual([id]);
-      expect(await contents(id)).toEqual(before);
-      if (!stopped) break;
-      expect(moves).toBeLessThan(20);
-    }
+  const ALL_MOVES = 6;
+  const afterEachMove = Array.from({ length: ALL_MOVES + 1 }, (_none, moves) => moves);
+
+  it.each(afterEachMove)('a deletion leaves the chat either there or in the trash, and never loses a part (%i moves)', async (moves) => {
+    await wholeChat('chat');
+    const before = await contents('chat');
+    const killed = killAfter(moves);
+    await remove('chat');
+    expect(killed()).toBe(moves < ALL_MOVES);
+    jest.restoreAllMocks();
+    server = startServer();
+    await server.index.listConversationSummaries();
+    const there = (await live()).includes('chat');
+    expect((await deleted()).includes('chat')).toBe(!there);
+    if (!there) expect(await restore('chat')).toEqual(['chat']);
+    expect(await contents('chat')).toEqual(before);
   });
 
-  it('bringing back goes on where it stopped', async () => {
-    for (let moves = 0; ; moves += 1) {
-      const id = `chat-${moves}`;
-      await wholeChat(id);
-      const before = await contents(id);
-      await remove(id);
-      const killed = killAfter(moves);
-      await restore(id).catch(() => undefined);
-      const stopped = killed();
-      jest.restoreAllMocks();
-      server = startServer();
-      await server.index.listConversationSummaries();
-      expect(await restore(id)).toEqual([id]);
-      expect(await contents(id)).toEqual(before);
-      expect(await live()).toContain(id);
-      if (!stopped) break;
-      expect(moves).toBeLessThan(20);
-    }
+  it.each(afterEachMove)('bringing back goes on where it stopped (%i moves)', async (moves) => {
+    await wholeChat('chat');
+    const before = await contents('chat');
+    await remove('chat');
+    const killed = killAfter(moves);
+    await restore('chat').catch(() => undefined);
+    expect(killed()).toBe(moves < ALL_MOVES);
+    jest.restoreAllMocks();
+    server = startServer();
+    await server.index.listConversationSummaries();
+    expect(await restore('chat')).toEqual(['chat']);
+    expect(await contents('chat')).toEqual(before);
+    expect(await live()).toContain('chat');
   });
 });
 
