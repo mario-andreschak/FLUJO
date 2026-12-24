@@ -74,7 +74,7 @@ export default function CompareVersions({ versions, filters }: { versions: reado
   const words = useUsageWords();
   const [before, setBefore] = useState('');
   const [after, setAfter] = useState('');
-  const nameOf = ({ id, name, runs }: StatisticsRankingRow) => `${name ?? id} · ${tp('usage.runs', runs, { count: words.count(runs) })}`;
+  const nameOf = ({ id, name, runs }: StatisticsRankingRow) => `${name ? `${name} · ${id.slice(-6)}` : id} · ${tp('usage.runs', runs, { count: words.count(runs) })}`;
   const known = (id: string) => versions.some(version => version.id === id);
 
   return (

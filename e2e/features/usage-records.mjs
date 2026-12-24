@@ -17,16 +17,17 @@ function run(index, at, ai) {
   const [agent, app] = [AGENTS[index % AGENTS.length], APPS[index % APPS.length]];
   const flow = { id: agent[0], name: agent[1] };
   const hasFailed = index % 7 === 3;
+  const revisions = { flowRevisionId: `${agent[0]}-version-${Math.floor(index / AGENTS.length) % 2 + 1}` };
   const known = { schemaVersion: 1, timestamp: at.toISOString(), runId: `run-${index}`, run: { source: 'chat', flow, conversationId: `chat-${index}` } };
   const ended = { outcome: hasFailed ? 'error' : 'completed', ...(hasFailed ? { errorClass: ERRORS[index % ERRORS.length] } : {}) };
   return [
-    { type: 'run.started', source: 'chat', flow, revisions: { flowRevisionId: `${agent[0]}-version-${index % 2 + 1}` } },
+    { type: 'run.started', source: 'chat', flow, revisions },
     { type: 'model.attempt', model: { id: ai.id, name: ai.name }, provider: ai.provider, attempt: 1, ...ended, durationMs: 9_000 + index * 100,
       cacheOutcome: index % 3 ? 'hit' : 'miss',
       usage: { inputTokens: ai.tokens, outputTokens: Math.round(ai.tokens / 20), totalTokens: Math.round(ai.tokens * 1.05), ...(ai.usd ? { reportedCostUsd: ai.usd } : {}) } },
     { type: 'tool.invocation', tool: { id: `${app[0]}-read`, name: `Read from ${app[1]}`, kind: 'mcp' }, provider: { id: app[0], name: app[1] },
       outcome: index % 11 ? 'completed' : 'error', durationMs: 700, payload: { requestBytes: 900, responseBytes: 48_000, requestCategory: 'json', responseCategory: 'text' } },
-    { type: 'run.finished', source: 'chat', flow, ...ended, durationMs: 42_000 + index * 900, revisions: { flowRevisionId: `${agent[0]}-version-${index % 2 + 1}` } },
+    { type: 'run.finished', source: 'chat', flow, ...ended, durationMs: 42_000 + index * 900, revisions },
   ].map(event => JSON.stringify({ ...known, eventId: randomUUID(), ...event }));
 }
 

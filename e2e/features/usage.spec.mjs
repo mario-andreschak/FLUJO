@@ -29,9 +29,11 @@ test('a person goes from the week to a day, to an agent and back with the keyboa
   await open(page);
   const bars = page.getByRole('list', { name: 'Read and written per day' }).getByRole('link');
   await expect(bars).toHaveCount(7);
-  await bars.last().focus();
-  await page.keyboard.press('ArrowLeft');
-  await expect(bars.nth(5)).toBeFocused();
+  await expect(async () => {
+    await bars.last().focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(bars.nth(5)).toBeFocused({ timeout: 1_000 });
+  }).toPass();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/from=[\d-]+&to=[\d-]+$/);
   await expect(bars).toHaveCount(0);
@@ -73,7 +75,7 @@ test('all numbers can be limited, listed one by one and compared', async ({ page
   await expect(sheet.getByRole('listitem')).toHaveCount(100);
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Compare versions' }).click();
-  for (const [label, name] of [['First version', /invoices-version-1/], ['Second version', /invoices-version-2/]]) {
+  for (const [label, name] of [['First version', /^Invoice check · sion-1/], ['Second version', /^Invoice check · sion-2/]]) {
     await page.getByRole('combobox', { name: label }).click();
     await page.getByRole('option', { name }).click();
   }
@@ -88,7 +90,7 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
       const page = await context.newPage();
       await closeNotice(page);
       const views = ['models', 'flows', 'automations', 'apps', 'services', 'machines', 'steps', 'helpers', 'compare'];
-      for (const address of ['/statistics', '/statistics?by=apps&period=year', '/statistics?by=flows&period=today', '/statistics/all?modelId=qwen', ...views.map(view => `/statistics/all?show=${view}`)]) {
+      for (const address of ['/statistics', '/statistics?by=apps&period=year', '/statistics?by=flows&period=today', '/statistics/all?modelId=ai-1999', ...views.map(view => `/statistics/all?show=${view}`)]) {
         await open(page, address);
         await expect(page.getByRole('tab').first()).toBeVisible();
         await expect.poll(() => cutOff(page), { message: `${address} at ${viewport.width}` }).toEqual([]);

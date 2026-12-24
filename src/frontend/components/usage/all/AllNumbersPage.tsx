@@ -37,12 +37,12 @@ const USES: NumbersColumnName[] = ['uses', 'usesWorked', 'usesFailed', 'useTime'
 const VIEWS = {
   overview: [],
   models: [{ rows: 'models', field: 'modelIds', columns: REQUESTS }],
-  flows: [{ rows: 'flows', field: 'flowIds', columns: ['runs', 'worked', 'failed', 'tokens', 'cost', 'runTime', 'usesFailed'] }],
+  flows: [{ rows: 'flows', field: 'flowIds', columns: ['runs', 'worked', 'failed', 'tokens', 'cost', 'runTime', 'toolsFailed'] }],
   automations: [{ rows: 'plannedExecutions', field: 'plannedExecutionIds', columns: ['runs', 'worked', 'failed', 'skipped', 'tokens', 'runTime'] }],
   apps: [{ rows: 'apps', field: 'appIds', columns: USES }, { rows: 'tools', field: 'toolIds', columns: USES }],
   services: [{ rows: 'providers', field: 'providerIds', columns: REQUESTS }, { rows: 'credentials', field: 'credentialIds', columns: REQUESTS }],
-  machines: [{ rows: 'machines', field: 'machineIds', columns: ['requests', 'tokens', 'requestTime', 'uses', 'usesFailed'] }],
-  steps: [{ rows: 'nodes', field: 'nodeIds', columns: ['visits', 'runs', 'failed', 'tokens', 'usesFailed'] }],
+  machines: [{ rows: 'machines', field: 'machineIds', columns: ['requests', 'tokens', 'requestTime', 'uses', 'toolsFailed'] }],
+  steps: [{ rows: 'nodes', field: 'nodeIds', columns: ['visits', 'runs', 'failed', 'tokens', 'toolsFailed'] }],
   helpers: [{ rows: 'subflows', field: 'subflowIds', columns: ['helped', 'helpFailed', 'helpTime', 'tokens'] }],
   compare: [],
 } satisfies Record<string, Table[]>;
@@ -96,7 +96,8 @@ export default function AllNumbersPage() {
     if (!shown) return null;
     const { answer, question } = shown;
     if (isEmpty(answer)) {
-      return <EmptyState title={t('usage.nothing.title')} action={<QuietButton href={hrefWith({ ...withoutFilters, ...addressOfPeriod(periodNamed('all', today)) })}>{t('usage.nothing.action')}</QuietButton>} />;
+      const isFiltered = FILTER_FIELDS.some(field => question.filters[field]);
+      return <EmptyState title={t(isFiltered ? 'usage.nothing.filtered' : 'usage.nothing.title')} action={<QuietButton href={hrefWith({ ...withoutFilters, ...addressOfPeriod(periodNamed('all', today)) })}>{t('usage.nothing.action')}</QuietButton>} />;
     }
     return (
       <TabbedContent label={t('usage.view')} tabs={VIEW_NAMES.map(key => ({ key, label: t(`usage.view.${key}`) }))} selected={view} onSelect={key => change({ show: key === 'overview' ? null : key })}>

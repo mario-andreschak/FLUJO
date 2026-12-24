@@ -17,7 +17,7 @@ Usage answers four questions: what is left of each plan, what was spent, how muc
 - `statistics-nudges`: "Times FLUJO helped along" on the overview counts each time FLUJO stepped in to keep an AI going (a repeated tool call, a step that stopped too early while nobody was there, a step that reached its limit, a missing answer, an empty answer), by kind.
 - `statistics-filters`: "Filter and sort" opens a side sheet: who started a run, how it ended, how helpers worked, what was reused, what tools sent or received, the order of the tables, and exact IDs. Every choice counts at once and stands above the numbers, where it can be taken away again.
 - `statistics-details`: "Single runs", "Single tool uses" and "Single calls of helpers" on the overview open a side sheet, the newest first, with "Show more". Old single uses make room on the disk after a while; the sheet says from which day on there are any.
-- `statistics-compare`: "Compare versions" shows two saved versions of an agent side by side as soon as both are chosen, and warns when one of them has too few runs.
+- `statistics-compare`: "Compare versions" shows two saved versions of an agent side by side as soon as both are chosen (each by the agent's name, the end of its ID and its runs), and warns when one of them has too few runs.
 - `statistics-address`: the days, the tab, the filters and the order stand in the address, so Back, reload and a copied link keep them.
 - `statistics-current`: both pages read the numbers again every minute while someone looks. When that fails, the last numbers stay, a line says so, and FLUJO tries again every ten seconds.
 

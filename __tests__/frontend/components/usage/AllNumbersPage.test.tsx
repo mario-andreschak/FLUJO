@@ -86,14 +86,14 @@ it('lists single tool uses page by page and says from which day on there are any
 });
 
 it('compares two versions as soon as both are chosen', async () => {
-  const versions = [row('v1', { name: 'Newsletter 1', runs: 12 }), row('v2', { name: 'Newsletter 2', runs: 1 })];
+  const versions = [row('flow_abc111111', { name: 'Newsletter', runs: 12 }), row('flow_abc222222', { name: 'Newsletter', runs: 1 })];
   const cohort = { samples: 12, revisionIds: [], range: { from: '', to: '' }, summary: summary() };
   answers(address => (view(address) === 'compare'
     ? { filters: {}, baseline: cohort, candidate: { ...cohort, samples: 1 }, warnings: ['insufficient_candidate_samples'],
       deltas: [{ metric: 'failureRate', baseline: 0.5, candidate: 0.25, absoluteDelta: -0.25, percentDelta: -0.5 }] }
     : aggregate({ rankings: { revisions: versions } })));
   open('/statistics/all?show=compare');
-  for (const [label, name] of [['First version', /^Newsletter 1/], ['Second version', /^Newsletter 2/]] as const) {
+  for (const [label, name] of [['First version', 'Newsletter · 111111 · 12 runs'], ['Second version', 'Newsletter · 222222 · 1 run']] as const) {
     fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
     fireEvent.click(screen.getByRole('option', { name }));
   }
@@ -104,5 +104,6 @@ it('compares two versions as soon as both are chosen', async () => {
 it('offers everything when nothing fits the filters', async () => {
   answers(() => aggregate({ summary: summary() }));
   open('/statistics/all?status=error&period=today');
-  expect(await screen.findByRole('link', { name: 'Show everything since the first day' })).toHaveAttribute('href', '/statistics/all?period=all');
+  expect(await screen.findByRole('heading', { name: 'Nothing fits these filters' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Show everything since the first day' })).toHaveAttribute('href', '/statistics/all?period=all');
 });

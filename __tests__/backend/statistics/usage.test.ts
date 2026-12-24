@@ -118,4 +118,14 @@ describe('the numbers of the Usage page', () => {
     expect(rankings.models.map(({ billing }) => billing)).toEqual(expect.arrayContaining(['subscription', 'subscription', undefined]));
     expect(rankings.machines.map(({ name }) => name)).toContain('Office PC');
   });
+
+  it('calls a version of an agent by the name of the agent', async () => {
+    const started = createStatisticsEvent({
+      type: 'run.started', runId: 'run-1', timestamp: '2026-07-15T10:00:00.000Z', source: 'chat',
+      flow: { id: 'flow-1', name: 'Newsletter' }, revisions: { flowRevisionId: 'rev_one' },
+    });
+    await fs.writeFile(path.join(folder, '2026-07-15.jsonl'), `${JSON.stringify(started)}\n`);
+    const { rankings } = await aggregateStatistics(parseStatisticsQuery(new URLSearchParams(), NOW).request as StatisticsAggregateRequest);
+    expect(rankings.revisions.map(({ id, name }) => [id, name])).toEqual([['rev_one', 'Newsletter']]);
+  });
 });

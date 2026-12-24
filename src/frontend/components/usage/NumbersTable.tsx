@@ -10,8 +10,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { StatisticsRankingRow, StatisticsSort, StatisticsSortField } from '@/shared/types/statistics';
 import { useNumbersColumns, type NumbersColumn, type NumbersColumnName } from './useNumbersColumns';
 
-/** Too narrow for columns: every row becomes a small block with the name of each number before it. */
-const NARROW = '@container (max-width: 600px)';
+/** Too narrow for its columns: every row becomes a small block with the name of each number before it. */
+const narrowerThan = (columns: number) => `@container (max-width: ${180 + columns * 100}px)`;
 
 export interface NumbersPage {
   rows: StatisticsRankingRow[];
@@ -73,7 +73,7 @@ export default function NumbersTable({
         sx={{
           '& td, & th': { px: 1, py: 1.125, fontVariantNumeric: 'tabular-nums' },
           '& tbody th': { fontWeight: 'fontWeightRegular', color: 'text.primary', overflowWrap: 'anywhere' },
-          [NARROW]: {
+          [narrowerThan(columns.length)]: {
             '&, & tbody': { display: 'block' },
             '& thead': { display: 'none' },
             '& tr': { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', columnGap: 2, rowGap: 0.75, py: 1.5, borderBottom: 1, borderColor: 'divider' },
@@ -97,7 +97,7 @@ export default function NumbersTable({
           {shown.map((row) => (
             <TableRow key={row.id} role="row">
               <TableCell component="th" scope="row" role="rowheader">
-                <TextLink component={Link} href={hrefOf(row)} scroll={false} color="inherit" underline="hover" sx={{ display: 'inline-block', py: 0.25 }}>
+                <TextLink component={Link} href={hrefOf(row)} scroll={false} color="inherit" underline="hover" sx={{ display: 'inline-block', minWidth: 140, py: 0.25 }}>
                   {nameOf(row)}
                 </TextLink>
               </TableCell>
