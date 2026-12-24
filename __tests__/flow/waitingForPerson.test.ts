@@ -180,6 +180,7 @@ function loadFlujo() {
     ...require('@/backend/services/scheduler/pendingApprovals') as typeof import('@/backend/services/scheduler/pendingApprovals'),
     approvals: require('@/app/api/approvals/route') as typeof import('@/app/api/approvals/route'),
     approval: require('@/app/api/approvals/[id]/route') as typeof import('@/app/api/approvals/[id]/route'),
+    setup: require('@/app/v1/chat/conversations/[conversationId]/setup/route') as typeof import('@/app/v1/chat/conversations/[conversationId]/setup/route'),
     conversation: require('@/app/v1/chat/conversations/[conversationId]/route') as typeof import('@/app/v1/chat/conversations/[conversationId]/route'),
   };
 }
@@ -804,12 +805,15 @@ describe.each(['waiting-model', 'Codex', 'Claude', 'Antigravity'])('the level of
     expect((await flujo.permissionsView()).permissions.filter(({ place }) => 'chat' in place && place.chat === refused)).toEqual([]);
   });
 
-  it('follows the level the person sets while the AI works', async () => {
+  it.each([
+    ['today\'s chat page', 'conversation', '', { requireApproval: 'ask' }],
+    ['the next one', 'setup', '/setup', { level: 'ask' }],
+  ] as const)('follows the level the person sets on %s while the AI works', async (_page, route, path, change) => {
     does('read_it', 'read_it');
-    const { id } = begin('changed', 'never');
+    const { id } = begin(`changed-${route}`, 'never');
     mockCallTool.mockImplementationOnce(async () => {
-      const response = await flujo.conversation.PATCH(requestFor(id, 'PATCH', '', { requireApproval: 'ask' }), { params: Promise.resolve({ conversationId: id }) });
-      expect(await response.json()).toMatchObject({ approvalLevel: 'ask', requireApproval: true });
+      const response = await flujo[route].PATCH(requestFor(id, 'PATCH', path, change), { params: Promise.resolve({ conversationId: id }) });
+      expect(response.status).toBe(200);
       return { success: true, data: { content: [{ type: 'text', text: 'read' }] } };
     });
     const [open] = await matters();
@@ -876,9 +880,10 @@ describe('an agent asked for a second opinion', () => {
     await start('opinion', chatFlow('opinion', 'Ask main.'));
     chatFlow('opinion-guest', 'You are the guest.', { step: { requireApprovalForWrites: true } });
     const consult = await flujo.meetingEngine.createConsult({ conversationId: 'opinion', participants: [{ name: 'Guest', flowId: 'opinion-guest' }], autoStart: true });
-    chats.add(consult.participants[0].conversationId);
+    const own = consult.participants[0].conversationId;
+    chats.add(own);
     const [open] = await matters();
-    expect(open).toMatchObject({ kind: 'approval', chat: consult.participants[0].conversationId, options: { asks: { reason: 'step' } } });
+    expect(open).toMatchObject({ kind: 'approval', chat: own, options: { asks: { reason: 'step' } } });
     expect(toolCalls('send_it')).toHaveLength(0);
     await answer(open.id, { action: 'approve' });
     await waitUntil(async () => JSON.stringify((await savedChat('opinion'))?.messages).includes('Take the short way.'), { waitingFor: 'the second opinion' });

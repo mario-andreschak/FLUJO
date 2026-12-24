@@ -10,6 +10,7 @@ import { waitUntil } from '../helpers/waitFor';
 let requireApproval = false;
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   loadUltrateam: async () => ({ status: 'working', conversationId: 'chat-1', members: [{ name: 'boss', role: 'lead' }] }),
+  mutateUltrateam: async () => undefined,
 }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: async (conversationId: string) => ({ conversationId, requireApproval, flowSnapshot: {} }) }));
 jest.mock('@/backend/execution/flow/helperAgents/helperFlow', () => ({ findParentStep: () => ({ nodeId: 'chat', servers: [{ name: 'shell' }] }) }));
@@ -168,7 +169,7 @@ describe('a team\'s tests on the real board (#1965)', () => {
       await waitUntil(() => asked().length === 0, { waitingFor: 'the question to be withdrawn again' });
       await change({ takenBack: false });
       await waitUntil(() => asked().length === 1, { waitingFor: 'the question to come back with the task' });
-      resolvePendingApproval('chat-1', asked()[0].id, true);
+      resolvePendingApproval('chat-1', asked()[0].id, { approved: true });
       await statusBecomes('accepted');
       expect(await mail('boss')).not.toContain('did not allow');
     }, 60_000);

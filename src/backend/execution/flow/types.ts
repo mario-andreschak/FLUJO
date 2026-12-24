@@ -1478,14 +1478,9 @@ export interface SharedState extends DebuggerStateView {
     debugMode?: boolean;
     /** Stores the sequence of steps taken during execution for debugging. */
     executionTrace?: DebugStep[];
-    /** Whether tool calls require user approval for this conversation. A single
-     *  persisted per-conversation setting: the chat UI's "Require Tool Approval"
-     *  checkbox writes it immediately (PATCH) and every run/resume reads it live.
-     *  Read by the chat loop (OpenAI path) and by self-orchestrating adapters
-     *  (Claude subscription) to gate tool calls. */
+    /** Whether this chat asks before a tool runs; `chosen.level` says when it only
+     *  asks where it matters. Read and written through approvalSetting.ts. */
     requireApproval?: boolean;
-    /** What a person chose for this chat and `requireApproval` cannot say. */
-    chosen?: { level?: 'matters' };
     /** Unattended execution (issue #218/#339), derived for this run solely from
      *  its invocation source. When true, a Process node that ends its turn on
      *  plain text is driven forward along its single non-returning successor
