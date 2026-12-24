@@ -1,29 +1,26 @@
-"use client"
-import React, { createContext, useState, useContext, ReactNode, useEffect, useMemo } from 'react';
-import { createLogger } from '@/utils/logger';
+"use client";
 
-const log = createLogger('frontend/contexts/ThemeContext');
-import { ThemeProvider as MuiThemeProvider } from '@mui/material/styles';
-import { getThemeOptions, VisualThemeStyle } from '@/frontend/utils/muiTheme';
+import React, {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import CssBaseline from '@mui/material/CssBaseline';
+import { ThemeProvider as MuiThemeProvider } from '@mui/material/styles';
+import { createLogger } from '@/utils/logger';
+import { getThemeOptions, type VisualThemeStyle } from '@/frontend/utils/muiTheme';
 import { loadItem, saveItem, StorageKey } from '../../utils/storage';
 
-/**
- * Theme Context Props Interface
- * 
- * This interface defines the shape of the theme context value.
- * - toggleTheme: Function to toggle between light and dark mode
- * - isDarkMode: Boolean indicating if dark mode is currently active
- * 
- * Usage:
- * 1. Import the useTheme hook: import { useTheme } from '@/frontend/contexts/ThemeContext'
- * 2. Use the hook in your component: const { isDarkMode, toggleTheme } = useTheme()
- * 3. Access the current theme state with isDarkMode
- * 4. Toggle the theme with toggleTheme()
- * 
- * For custom theme-aware styling, consider using the utility functions in @/frontend/utils/theme
- */
-export type ThemeMode = 'light' | 'dark';
+const log = createLogger('frontend/contexts/ThemeContext');
+
+export type ThemeMode = 'light' | 'dark' | 'system';
+export type ResolvedThemeMode = 'light' | 'dark';
+export type LandscapeMode = 'off' | 'start' | 'everywhere';
 
 export interface ThemePreset {
   mode: ThemeMode;
@@ -31,127 +28,198 @@ export interface ThemePreset {
 }
 
 export interface ThemeContextProps {
-  toggleTheme: () => void;
+  mode: ThemeMode;
+  resolvedMode: ResolvedThemeMode;
   isDarkMode: boolean;
-  visualStyle: VisualThemeStyle;
+  visualStyle: 'modern';
+  landscapeMode: LandscapeMode;
   livingWorldEnabled: boolean;
   themeHydrated: boolean;
+  toggleTheme: () => void;
+  setMode: (mode: ThemeMode) => void;
   setVisualStyle: (style: VisualThemeStyle) => void;
+  setLandscapeMode: (mode: LandscapeMode) => void;
   setLivingWorldEnabled: (enabled: boolean) => void;
   setThemePreset: (preset: ThemePreset) => void;
 }
 
+export const THEME_CACHE_KEY = 'flujo-theme';
+
 const ThemeContext = createContext<ThemeContextProps | undefined>(undefined);
 
+function systemMode(): ResolvedThemeMode {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light';
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function cachedMode(): ThemeMode {
+  if (typeof window === 'undefined') return 'system';
+  try {
+    const value = window.localStorage.getItem(THEME_CACHE_KEY);
+    return value === 'light' || value === 'dark' || value === 'system' ? value : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+function resolveMode(mode: ThemeMode): ResolvedThemeMode {
+  return mode === 'system' ? systemMode() : mode;
+}
+
+function applyDocumentTheme(mode: ResolvedThemeMode) {
+  const root = document.documentElement;
+  root.classList.toggle('dark-theme', mode === 'dark');
+  root.classList.add('modern-theme');
+  root.classList.remove('legacy-theme');
+  root.dataset.visualStyle = 'modern';
+  root.style.colorScheme = mode;
+}
+
+function cacheMode(mode: ThemeMode) {
+  try {
+    window.localStorage.setItem(THEME_CACHE_KEY, mode);
+  } catch {
+    return;
+  }
+}
+
+function normalizeLandscape(value: LandscapeMode | boolean): LandscapeMode {
+  if (value === true) return 'everywhere';
+  if (value === false) return 'off';
+  return value === 'off' || value === 'everywhere' ? value : 'start';
+}
+
 const DEFAULT_THEME_CONTEXT: ThemeContextProps = {
-  toggleTheme: () => undefined,
+  mode: 'system',
+  resolvedMode: 'light',
   isDarkMode: false,
   visualStyle: 'modern',
+  landscapeMode: 'start',
   livingWorldEnabled: true,
   themeHydrated: false,
+  toggleTheme: () => undefined,
+  setMode: () => undefined,
   setVisualStyle: () => undefined,
+  setLandscapeMode: () => undefined,
   setLivingWorldEnabled: () => undefined,
   setThemePreset: () => undefined,
 };
 
-function applyDocumentTheme(mode: ThemeMode, style: VisualThemeStyle) {
-  const root = document.documentElement;
-  root.classList.toggle('dark-theme', mode === 'dark');
-  root.classList.toggle('modern-theme', style === 'modern');
-  root.classList.toggle('legacy-theme', style === 'legacy');
-  root.dataset.visualStyle = style;
-  root.style.colorScheme = mode;
-}
-
 export const ThemeProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  // New installs start bright and approachable. Existing users still keep
-  // whichever theme they already chose.
-  const [isDarkMode, setIsDarkMode] = useState(false);
-  // A separate preference makes the visual generation additive: existing
-  // light/dark selections survive, while new and upgraded installs begin on
-  // the redesigned UI.
-  const [visualStyle, setVisualStyleState] = useState<VisualThemeStyle>('modern');
-  // The animated landscape belongs to the Modern theme and starts enabled.
-  // Its own preference keeps it independent from the experimental feature set.
-  const [livingWorldEnabled, setLivingWorldEnabledState] = useState(true);
+  const initialMode = cachedMode();
+  const [mode, setModeState] = useState<ThemeMode>(initialMode);
+  const [resolvedMode, setResolvedMode] = useState<ResolvedThemeMode>(() => resolveMode(initialMode));
+  const [landscapeMode, setLandscapeModeState] = useState<LandscapeMode>('start');
   const [themeHydrated, setThemeHydrated] = useState(false);
+  const changedMode = useRef(false);
+  const changedLandscape = useRef(false);
 
-  // Only load theme preference after hydration is complete
-  useEffect(() => {
-    const loadTheme = async () => {
-      log.debug('Loading theme preference from storage');
-      const [storedTheme, storedStyle, storedLivingWorldEnabled] = await Promise.all([
-        loadItem<ThemeMode>(StorageKey.THEME, 'light'),
-        loadItem<VisualThemeStyle>(StorageKey.THEME_STYLE, 'modern'),
-        loadItem<boolean>(StorageKey.LIVING_WORLD_ENABLED, true),
-      ]);
-      log.info(`Theme loaded from storage: ${storedTheme}`);
-      const resolvedTheme: ThemeMode = storedTheme === 'dark' ? 'dark' : 'light';
-      const resolvedStyle: VisualThemeStyle = storedStyle === 'legacy' ? 'legacy' : 'modern';
-      const newDarkMode = resolvedTheme === 'dark';
-      setIsDarkMode(newDarkMode);
-      setVisualStyleState(resolvedStyle);
-      setLivingWorldEnabledState(storedLivingWorldEnabled !== false);
-      applyDocumentTheme(resolvedTheme, resolvedStyle);
-      setThemeHydrated(true);
-    }
-    void loadTheme();
+  const chooseMode = useCallback((nextMode: ThemeMode, persist = true) => {
+    const nextResolvedMode = resolveMode(nextMode);
+    setModeState(nextMode);
+    setResolvedMode(nextResolvedMode);
+    cacheMode(nextMode);
+    applyDocumentTheme(nextResolvedMode);
+    if (persist) void saveItem<ThemeMode>(StorageKey.THEME, nextMode);
   }, []);
 
-  const toggleTheme = () => {
-    setIsDarkMode(prev => {
-      const newMode = !prev;
-      const themeToSave: ThemeMode = newMode ? 'dark' : 'light';
-      log.info(`Toggling theme to: ${themeToSave}`);
-      applyDocumentTheme(themeToSave, visualStyle);
-      void saveItem<ThemeMode>(StorageKey.THEME, themeToSave);
-      return newMode;
-    });
-  };
+  const setMode = useCallback((nextMode: ThemeMode) => {
+    changedMode.current = true;
+    chooseMode(nextMode);
+  }, [chooseMode]);
 
-  const setVisualStyle = (style: VisualThemeStyle) => {
-    setVisualStyleState(style);
-    applyDocumentTheme(isDarkMode ? 'dark' : 'light', style);
-    void saveItem<VisualThemeStyle>(StorageKey.THEME_STYLE, style);
-  };
+  const setLandscapeMode = useCallback((nextMode: LandscapeMode) => {
+    changedLandscape.current = true;
+    setLandscapeModeState(nextMode);
+    void saveItem<LandscapeMode>(StorageKey.LIVING_WORLD_ENABLED, nextMode);
+  }, []);
 
-  const setLivingWorldEnabled = (enabled: boolean) => {
-    setLivingWorldEnabledState(enabled);
-    void saveItem<boolean>(StorageKey.LIVING_WORLD_ENABLED, enabled);
-  };
+  useEffect(() => {
+    applyDocumentTheme(resolvedMode);
+  }, [resolvedMode]);
 
-  const setThemePreset = ({ mode, style }: ThemePreset) => {
-    setIsDarkMode(mode === 'dark');
-    setVisualStyleState(style);
-    applyDocumentTheme(mode, style);
-    void Promise.all([
-      saveItem<ThemeMode>(StorageKey.THEME, mode),
-      saveItem<VisualThemeStyle>(StorageKey.THEME_STYLE, style),
-    ]);
-  };
+  useEffect(() => {
+    const loadTheme = async () => {
+      const [storedMode, storedStyle, storedLandscape] = await Promise.all([
+        loadItem<ThemeMode>(StorageKey.THEME, 'system'),
+        loadItem<VisualThemeStyle>(StorageKey.THEME_STYLE, 'modern'),
+        loadItem<LandscapeMode | boolean>(StorageKey.LIVING_WORLD_ENABLED, 'start'),
+      ]);
+      if (!changedMode.current) {
+        const nextMode = storedMode === 'light' || storedMode === 'dark' ? storedMode : 'system';
+        chooseMode(nextMode, false);
+      }
+      if (!changedLandscape.current) {
+        setLandscapeModeState(normalizeLandscape(storedLandscape));
+      }
+      if (storedStyle === 'legacy') {
+        void saveItem<VisualThemeStyle>(StorageKey.THEME_STYLE, 'modern');
+      }
+      setThemeHydrated(true);
+    };
+    void loadTheme();
+  }, [chooseMode]);
 
-  // Use the theme from our muiTheme utility
-  const theme = useMemo(
-    () => getThemeOptions(isDarkMode ? 'dark' : 'light', visualStyle),
-    [isDarkMode, visualStyle]
-  );
+  useEffect(() => {
+    if (mode !== 'system' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (event: MediaQueryListEvent) => {
+      const nextMode: ResolvedThemeMode = event.matches ? 'dark' : 'light';
+      setResolvedMode(nextMode);
+      applyDocumentTheme(nextMode);
+    };
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [mode]);
 
-  log.debug(`Rendering ThemeProvider with isDarkMode: ${isDarkMode}`);
-  
-  // Provide the theme context
+  const toggleTheme = useCallback(() => {
+    setMode(resolvedMode === 'dark' ? 'light' : 'dark');
+  }, [resolvedMode, setMode]);
+
+  const setVisualStyle = useCallback((_style: VisualThemeStyle) => {
+    applyDocumentTheme(resolvedMode);
+    void saveItem<VisualThemeStyle>(StorageKey.THEME_STYLE, 'modern');
+  }, [resolvedMode]);
+
+  const setLivingWorldEnabled = useCallback((enabled: boolean) => {
+    setLandscapeMode(enabled ? 'everywhere' : 'off');
+  }, [setLandscapeMode]);
+
+  const setThemePreset = useCallback(({ mode: nextMode }: ThemePreset) => {
+    setMode(nextMode);
+    void saveItem<VisualThemeStyle>(StorageKey.THEME_STYLE, 'modern');
+  }, [setMode]);
+
+  const theme = useMemo(() => getThemeOptions(resolvedMode), [resolvedMode]);
+  const value = useMemo<ThemeContextProps>(() => ({
+    mode,
+    resolvedMode,
+    isDarkMode: resolvedMode === 'dark',
+    visualStyle: 'modern',
+    landscapeMode,
+    livingWorldEnabled: landscapeMode !== 'off',
+    themeHydrated,
+    toggleTheme,
+    setMode,
+    setVisualStyle,
+    setLandscapeMode,
+    setLivingWorldEnabled,
+    setThemePreset,
+  }), [
+    landscapeMode,
+    mode,
+    resolvedMode,
+    setLandscapeMode,
+    setLivingWorldEnabled,
+    setMode,
+    setThemePreset,
+    setVisualStyle,
+    themeHydrated,
+    toggleTheme,
+  ]);
+
   return (
-    <ThemeContext.Provider
-      value={{
-        toggleTheme,
-        isDarkMode,
-        visualStyle,
-        livingWorldEnabled,
-        themeHydrated,
-        setVisualStyle,
-        setLivingWorldEnabled,
-        setThemePreset,
-      }}
-    >
+    <ThemeContext.Provider value={value}>
       <MuiThemeProvider theme={theme}>
         <CssBaseline />
         {children}
@@ -164,12 +232,11 @@ export const useOptionalTheme = (): ThemeContextProps => (
   useContext(ThemeContext) ?? DEFAULT_THEME_CONTEXT
 );
 
-export const useTheme = () => {
+export const useTheme = (): ThemeContextProps => {
   const context = useContext(ThemeContext);
   if (!context) {
     log.error('useTheme hook used outside of ThemeProvider');
     throw new Error('useTheme must be used within a ThemeProvider');
   }
-  log.debug('useTheme hook accessed');
   return context;
 };

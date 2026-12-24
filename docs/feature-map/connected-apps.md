@@ -46,7 +46,6 @@ Preconditions: a throwaway instance from the verify-flujo skill. Testing a real 
 
 ## Gotchas
 
-- With the "Legacy" look (Settings → Appearance), the main button reads "Add app" and opens the setup dialog straight away instead of the wizard.
 - Each driver command is a fresh browser session; dialogs do not survive between commands. Use `steps` or the `?server=` link.
 - While no app is connected, the first-run guide shows a second "Connect App" button; both open the same wizard.
 - Clicking a disabled server's card does nothing and its name button is off; enable it first.

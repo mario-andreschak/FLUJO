@@ -17,6 +17,7 @@ The start page walks a new user through three steps in order: connect an AI, cre
 - `home-update-banner`: "A FLUJO update is ready …" with "Update now". Only shown when update checks on startup are switched on and an update exists.
 - `home-setup-guide`: "Open setup guide" replays the guided tour.
 - `home-feedback`: "Are you happy with FLUJO?" with "Yes" / "Not really", an optional text box and "Send".
+- `home-landscape`: the landscape is drawn around the start page by default. Settings → Appearance can turn it off or show it around every page.
 
 ## How to get to it (user POV)
 

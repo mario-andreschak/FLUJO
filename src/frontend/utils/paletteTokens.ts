@@ -1,188 +1,131 @@
-/**
- * paletteTokens — the raw, dependency-free theme palette (issue #150).
- *
- * This module intentionally has NO imports and NO "use client" directive so it
- * can be imported from anywhere, including plain Node contexts (e.g. the Jest
- * contrast regression test) without dragging in React / MUI. `theme.ts`
- * re-exports `themeColors` from here so existing import sites are unchanged.
- *
- * The palette is intentionally neutral at large scale. Violet and cyan appear
- * as controlled interaction/brand light, while content surfaces keep enough
- * separation to remain calm during long flow-building and chat sessions.
- */
 export const themeColors = {
   light: {
-    background: '#F5F7FF',
-    foreground: '#171A2B',
-    surface: '#FFFFFF',
-    surfaceRaised: '#F8FAFF',
-    // Retained for backward compatibility (alias of `surface`).
-    paperBackground: '#FFFFFF',
-    textSecondary: '#606A84',
-    textDisabled: '#929BB1',
-    border: '#DEE3F0',
-    heading: '#121424',
-    text: '#20243A',
-    secondaryText: '#606A84',
+    page: '#ffffff',
+    side: '#f7f7fa',
+    raised: '#ffffff',
+    sunken: '#f3f3f7',
+    hover: '#ededf3',
+    selected: '#e6e4f8',
+    text: '#17181f',
+    text2: '#5c6070',
+    text3: '#6f7383',
+    line: '#e4e5ec',
+    strong: '#8b8fa0',
+    accent: '#5546d8',
+    accentText: '#4a3cc4',
+    onAccent: '#ffffff',
+    accentSoft: '#efedfd',
+    wait: '#96500a',
+    waitSoft: '#fdf3e3',
+    waitLine: '#ecc88e',
+    bad: '#b3213d',
+    badSoft: '#fdeef0',
+    good: '#17714a',
+    goodSoft: '#e8f6ee',
+    code: '#f6f6f9',
+    shadow: '0 1px 2px rgba(20,22,40,.05), 0 6px 20px rgba(20,22,40,.06)',
+    background: '#ffffff',
+    foreground: '#17181f',
+    surface: '#ffffff',
+    surfaceRaised: '#ffffff',
+    paperBackground: '#ffffff',
+    textSecondary: '#5c6070',
+    textDisabled: '#6f7383',
+    border: '#e4e5ec',
+    heading: '#17181f',
+    secondaryText: '#5c6070',
     error: {
-      background: '#FFF2F5',
-      border: '#FFC7D2',
-      text: '#C62847'
+      background: '#fdeef0',
+      border: '#b3213d',
+      text: '#b3213d',
     },
-    // Domain / brand hues tuned for the light surface.
     domain: {
-      resource: '#008D83',
-      resourceSoft: '#36B9AD',
-      signal: '#7157D9',
-      startNode: '#7A5C50',
-      codeBackground: '#F2F4FA',
+      resource: '#4a3cc4',
+      resourceSoft: '#5546d8',
+      signal: '#5546d8',
+      startNode: '#5c6070',
+      codeBackground: '#f6f6f9',
       http: {
-        get: '#2e7d32',
-        post: '#1565c0',
-        put: '#e65100',
-        patch: '#6a1b9a',
-        delete: '#c62828',
+        get: '#17714a',
+        post: '#4a3cc4',
+        put: '#96500a',
+        patch: '#4a3cc4',
+        delete: '#b3213d',
       },
       transport: {
-        stdio: { fg: '#1976d2', bg: '#e3f2fd' },
-        websocket: { fg: '#2e7d32', bg: '#e8f5e8' },
-        sse: { fg: '#f57c00', bg: '#fff3e0' },
-        streamable: { fg: '#00796b', bg: '#e0f2f1' },
-        default: { fg: '#757575', bg: '#f5f5f5' },
+        stdio: { fg: '#4a3cc4', bg: '#efedfd' },
+        websocket: { fg: '#17714a', bg: '#e8f6ee' },
+        sse: { fg: '#96500a', bg: '#fdf3e3' },
+        streamable: { fg: '#4a3cc4', bg: '#efedfd' },
+        default: { fg: '#5c6070', bg: '#f3f3f7' },
       },
     },
   },
   dark: {
-    // Obsidian-violet ramp — perceptible separation without blue-black glare.
-    background: '#070912',
-    foreground: '#F4F6FF',
-    surface: '#12182C',
-    surfaceRaised: '#1C243B',
-    // Retained for backward compatibility (alias of `surface`).
-    paperBackground: '#12182C',
-    textSecondary: '#ADB6CC',
-    textDisabled: '#69738C',
-    border: '#2A324B',
-    heading: '#F8F9FF',
-    text: '#F4F6FF',
-    secondaryText: '#ADB6CC',
+    page: '#12131a',
+    side: '#0c0d12',
+    raised: '#1a1c25',
+    sunken: '#0c0d12',
+    hover: '#20222d',
+    selected: '#2a2748',
+    text: '#eceef5',
+    text2: '#a9adbc',
+    text3: '#9095a6',
+    line: '#282b37',
+    strong: '#747a8c',
+    accent: '#9a8dff',
+    accentText: '#b3a9ff',
+    onAccent: '#0d0b1e',
+    accentSoft: '#221f3c',
+    wait: '#f0b45c',
+    waitSoft: '#2b2113',
+    waitLine: '#6d5223',
+    bad: '#ff8f9f',
+    badSoft: '#2f161b',
+    good: '#63d29b',
+    goodSoft: '#12281e',
+    code: '#0c0d12',
+    shadow: '0 1px 2px rgba(0,0,0,.22), 0 8px 24px rgba(0,0,0,.22)',
+    background: '#12131a',
+    foreground: '#eceef5',
+    surface: '#1a1c25',
+    surfaceRaised: '#1a1c25',
+    paperBackground: '#1a1c25',
+    textSecondary: '#a9adbc',
+    textDisabled: '#9095a6',
+    border: '#282b37',
+    heading: '#eceef5',
+    secondaryText: '#a9adbc',
     error: {
-      background: '#2D151F',
-      border: '#633044',
-      text: '#FF8298'
+      background: '#2f161b',
+      border: '#ff8f9f',
+      text: '#ff8f9f',
     },
-    // Domain / brand hues tuned (lightened) for the dark surface so they keep
-    // their identity while staying legible.
     domain: {
-      resource: '#38C9BC',
-      resourceSoft: '#6BDED4',
-      signal: '#A694FF',
-      startNode: '#C6A69A',
-      codeBackground: '#181E32',
+      resource: '#b3a9ff',
+      resourceSoft: '#9a8dff',
+      signal: '#9a8dff',
+      startNode: '#a9adbc',
+      codeBackground: '#0c0d12',
       http: {
-        get: '#66bb6a',
-        post: '#5b9dff',
-        put: '#ffa726',
-        patch: '#ba68c8',
-        delete: '#ef5350',
+        get: '#63d29b',
+        post: '#b3a9ff',
+        put: '#f0b45c',
+        patch: '#b3a9ff',
+        delete: '#ff8f9f',
       },
       transport: {
-        stdio: { fg: '#9DCCFF', bg: '#17243A' },
-        websocket: { fg: '#9DE3B3', bg: '#172D24' },
-        sse: { fg: '#FFD18A', bg: '#322718' },
-        streamable: { fg: '#82E2D9', bg: '#15312F' },
-        default: { fg: '#ADB6CC', bg: '#1C243B' },
+        stdio: { fg: '#b3a9ff', bg: '#221f3c' },
+        websocket: { fg: '#63d29b', bg: '#12281e' },
+        sse: { fg: '#f0b45c', bg: '#2b2113' },
+        streamable: { fg: '#b3a9ff', bg: '#221f3c' },
+        default: { fg: '#a9adbc', bg: '#0c0d12' },
       },
     },
-  }
+  },
 } as const;
 
 export type ThemeColors = typeof themeColors;
 
-/**
- * The palette that shipped before the 2028 visual refresh. Keep it separate
- * from `themeColors` so the modern palette remains a byte-for-byte-compatible
- * export for existing imports while users can still opt into the familiar UI.
- */
-export const legacyThemeColors = {
-  light: {
-    background: '#FFFFFF',
-    foreground: '#2C3E50',
-    surface: '#F5F6FA',
-    surfaceRaised: '#FFFFFF',
-    paperBackground: '#F5F6FA',
-    textSecondary: '#59686C',
-    textDisabled: '#9CA3AF',
-    border: '#e5e7eb',
-    heading: '#111',
-    text: '#333',
-    secondaryText: '#666',
-    error: {
-      background: '#fef2f2',
-      border: '#fecaca',
-      text: '#dc2626'
-    },
-    domain: {
-      resource: '#009688',
-      resourceSoft: '#4DB6AC',
-      signal: '#7E57C2',
-      startNode: '#795548',
-      codeBackground: '#f5f5f5',
-      http: {
-        get: '#2e7d32',
-        post: '#1565c0',
-        put: '#e65100',
-        patch: '#6a1b9a',
-        delete: '#c62828',
-      },
-      transport: {
-        stdio: { fg: '#1976d2', bg: '#e3f2fd' },
-        websocket: { fg: '#2e7d32', bg: '#e8f5e8' },
-        sse: { fg: '#f57c00', bg: '#fff3e0' },
-        streamable: { fg: '#00796b', bg: '#e0f2f1' },
-        default: { fg: '#757575', bg: '#f5f5f5' },
-      },
-    },
-  },
-  dark: {
-    background: '#0f1319',
-    foreground: '#eef1f5',
-    surface: '#1a212b',
-    surfaceRaised: '#242d3a',
-    paperBackground: '#1a212b',
-    textSecondary: '#b4bdca',
-    textDisabled: '#6b7280',
-    border: '#37404e',
-    heading: '#f5f7fa',
-    text: '#eef1f5',
-    secondaryText: '#b4bdca',
-    error: {
-      background: '#2a1618',
-      border: '#5a2a2e',
-      text: '#ff6b6b'
-    },
-    domain: {
-      resource: '#26a69a',
-      resourceSoft: '#4DB6AC',
-      signal: '#9575CD',
-      startNode: '#a1887f',
-      codeBackground: '#242d3a',
-      http: {
-        get: '#66bb6a',
-        post: '#5b9dff',
-        put: '#ffa726',
-        patch: '#ba68c8',
-        delete: '#ef5350',
-      },
-      transport: {
-        stdio: { fg: '#90caf9', bg: '#1e2a3a' },
-        websocket: { fg: '#a5d6a7', bg: '#1e2e22' },
-        sse: { fg: '#ffcc80', bg: '#33281a' },
-        streamable: { fg: '#80cbc4', bg: '#17322e' },
-        default: { fg: '#b4bdca', bg: '#242d3a' },
-      },
-    },
-  }
-} as const;
-
-export type LegacyThemeColors = typeof legacyThemeColors;
+export const legacyThemeColors = themeColors;
+export type LegacyThemeColors = ThemeColors;

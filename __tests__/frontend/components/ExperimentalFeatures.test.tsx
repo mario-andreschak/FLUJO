@@ -94,7 +94,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
       'AI Setup',
       'Connected Apps',
       'Agents',
-      'Talk',
+      'New chat',
       'Fleet',
       'More',
     ]);

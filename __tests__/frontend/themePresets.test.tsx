@@ -1,11 +1,11 @@
 /** @jest-environment jsdom */
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { getContrastRatio, type CSSObject } from '@mui/material/styles';
+import type { CSSObject } from '@mui/material/styles';
 import { createAppTheme, createLegacyAppTheme, getThemeOptions } from '@/frontend/utils/muiTheme';
-import { legacyThemeColors, themeColors } from '@/frontend/utils/paletteTokens';
+import { themeColors } from '@/frontend/utils/paletteTokens';
 import { ThemeProvider, useTheme } from '@/frontend/contexts/ThemeContext';
 import { loadItem, saveItem, StorageKey } from '@/utils/storage';
 
@@ -18,179 +18,173 @@ jest.mock('@/utils/storage', () => ({
 const mockedLoadItem = loadItem as jest.MockedFunction<typeof loadItem>;
 const mockedSaveItem = saveItem as jest.MockedFunction<typeof saveItem>;
 
+let systemDark = true;
+let mediaListener: ((event: MediaQueryListEvent) => void) | undefined;
+
+function installMatchMedia() {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: jest.fn().mockImplementation(() => ({
+      matches: systemDark,
+      media: '(prefers-color-scheme: dark)',
+      onchange: null,
+      addEventListener: (_name: string, listener: (event: MediaQueryListEvent) => void) => {
+        mediaListener = listener;
+      },
+      removeEventListener: (_name: string, listener: (event: MediaQueryListEvent) => void) => {
+        if (mediaListener === listener) mediaListener = undefined;
+      },
+      addListener: jest.fn(),
+      removeListener: jest.fn(),
+      dispatchEvent: jest.fn(),
+    })),
+  });
+}
+
 function ThemeProbe() {
   const {
-    isDarkMode,
-    livingWorldEnabled,
+    mode,
+    resolvedMode,
+    landscapeMode,
     themeHydrated,
-    visualStyle,
-    toggleTheme,
-    setVisualStyle,
-    setLivingWorldEnabled,
+    setMode,
+    setLandscapeMode,
     setThemePreset,
   } = useTheme();
   return (
     <div>
-      <output>{`${visualStyle}/${isDarkMode ? 'dark' : 'light'}`}</output>
-      <output aria-label="Landscape preference">{`${themeHydrated}/${livingWorldEnabled}`}</output>
-      <button onClick={toggleTheme}>Toggle mode</button>
-      <button onClick={() => setVisualStyle('modern')}>Use modern</button>
-      <button onClick={() => setLivingWorldEnabled(false)}>Disable landscape</button>
-      <button onClick={() => setThemePreset({ mode: 'dark', style: 'modern' })}>Modern dark</button>
+      <output>{`${mode}/${resolvedMode}`}</output>
+      <output aria-label="Landscape preference">{`${themeHydrated}/${landscapeMode}`}</output>
+      <button onClick={() => setMode('light')}>Use light</button>
+      <button onClick={() => setMode('system')}>Use computer</button>
+      <button onClick={() => setLandscapeMode('off')}>Hide landscape</button>
+      <button onClick={() => setThemePreset({ mode: 'dark', style: 'legacy' })}>Old dark choice</button>
     </div>
   );
 }
 
-describe('four visual theme presets', () => {
-  it.each([
-    ['modern', 'light'], ['modern', 'dark'], ['legacy', 'light'], ['legacy', 'dark'],
-  ] as const)('keeps supporting text and small status labels readable in %s %s', (style, mode) => {
-    const theme = getThemeOptions(mode, style);
-    for (const surface of [theme.palette.background.default, theme.palette.background.paper]) {
-      expect(getContrastRatio(theme.palette.text.primary, surface)).toBeGreaterThanOrEqual(4.5);
-      expect(getContrastRatio(theme.palette.text.secondary, surface)).toBeGreaterThanOrEqual(4.5);
+describe('calm MUI theme', () => {
+  it.each(['light', 'dark'] as const)('maps mock.css values into MUI in %s mode', (mode) => {
+    const palette = themeColors[mode];
+    const theme = createAppTheme(mode);
+    expect(theme.palette.background.default).toBe(palette.page);
+    expect(theme.palette.background.paper).toBe(palette.raised);
+    expect(theme.palette.text.primary).toBe(palette.text);
+    expect(theme.palette.text.secondary).toBe(palette.text2);
+    expect(theme.palette.primary.main).toBe(palette.accent);
+    expect(theme.palette.divider).toBe(palette.line);
+    expect(theme.typography.fontSize).toBe(14);
+    expect(theme.typography.h1).toMatchObject({ fontSize: 21, fontWeight: 640 });
+    expect(theme.typography.h2).toMatchObject({ fontSize: 16, fontWeight: 620 });
+    expect(theme.shape.borderRadius).toBe(8);
+
+    const button = theme.components!.MuiButton!.styleOverrides!.root as CSSObject;
+    expect(button).toMatchObject({
+      minHeight: 36,
+      borderRadius: 8,
+      boxShadow: 'none',
+      textTransform: 'none',
+    });
+    expect(JSON.stringify(button['&:focus-visible'])).toContain(palette.accent);
+  });
+
+  it('maps a saved legacy choice to the new look', () => {
+    expect(JSON.stringify(createLegacyAppTheme('light').palette)).toBe(JSON.stringify(createAppTheme('light').palette));
+    expect(JSON.stringify(getThemeOptions('dark', 'legacy').palette)).toBe(JSON.stringify(getThemeOptions('dark').palette));
+  });
+
+  it.each(['light', 'dark'] as const)('does not put glass, gradients, glow, or shadow on ordinary controls in %s mode', (mode) => {
+    const theme = createAppTheme(mode);
+    const ordinary = [
+      theme.components!.MuiButton!.styleOverrides!.root,
+      theme.components!.MuiCard!.styleOverrides!.root,
+      theme.components!.MuiOutlinedInput!.styleOverrides!.root,
+    ];
+    for (const style of ordinary) {
+      const text = JSON.stringify(style);
+      expect(text).not.toMatch(/gradient|backdropFilter|blur\(|drop-shadow/i);
+      expect(text).not.toMatch(/boxShadow":"(?!none)/);
     }
-    for (const name of ['secondary', 'info', 'success', 'warning', 'error'] as const) {
-      const color = theme.palette[name];
-      expect(getContrastRatio(color.contrastText, color.main)).toBeGreaterThanOrEqual(4.5);
-      // These foregrounds also label contained buttons. Their darker hover
-      // surfaces must retain the same contrast as the filled status chips.
-      if ((style === 'legacy' && (name === 'info' || name === 'success'))
-        || (style === 'modern' && (name === 'secondary' || name === 'warning'))) {
-        expect(getContrastRatio(color.contrastText, color.dark)).toBeGreaterThanOrEqual(4.5);
-      }
-    }
-  });
-
-  it.each([
-    ['modern', 'light'], ['modern', 'dark'], ['legacy', 'light'], ['legacy', 'dark'],
-  ] as const)('keeps small primary labels readable in %s %s, including hover gradients', (style, mode) => {
-    const theme = getThemeOptions(mode, style);
-    const { primary } = theme.palette;
-    expect(getContrastRatio(primary.contrastText, primary.main)).toBeGreaterThanOrEqual(4.5);
-    if (style === 'legacy') {
-      expect(getContrastRatio(primary.contrastText, primary.dark)).toBeGreaterThanOrEqual(4.5);
-      return;
-    }
-    const rootStyle = theme.components!.MuiButton!.styleOverrides!.root;
-    const root = (typeof rootStyle === 'function' ? rootStyle({ theme, ownerState: {} }) : rootStyle) as CSSObject;
-    const button = root['&.MuiButton-contained.MuiButton-colorPrimary'] as CSSObject;
-    const hover = button['&:hover'] as CSSObject;
-    for (const state of [button, hover]) {
-      expect(getContrastRatio(String(button.color), String(state.backgroundColor))).toBeGreaterThanOrEqual(4.5);
-      const stops = String(state.backgroundImage).match(/#[\da-f]{6}/gi)!;
-      expect(stops).toHaveLength(3);
-      for (const stop of stops) {
-        expect(getContrastRatio(String(button.color), stop)).toBeGreaterThanOrEqual(4.5);
-      }
-    }
-  });
-
-  it('keeps small filled success labels readable in the modern light theme', () => {
-    const { success } = createAppTheme('light').palette;
-    expect(getContrastRatio(success.contrastText, success.main)).toBeGreaterThanOrEqual(4.5);
-  });
-
-  it('keeps modern as the default and reconstructs both legacy palettes', () => {
-    expect(getThemeOptions('light').palette.background.default).toBe(themeColors.light.background);
-    expect(getThemeOptions('dark', 'modern').palette.background.default).toBe(themeColors.dark.background);
-    expect(getThemeOptions('light', 'legacy').palette.background.default).toBe(legacyThemeColors.light.background);
-    expect(getThemeOptions('dark', 'legacy').palette.background.default).toBe(legacyThemeColors.dark.background);
-  });
-
-  it.each([
-    ['modern', 'light'],
-    ['modern', 'dark'],
-    ['legacy', 'light'],
-    ['legacy', 'dark'],
-  ] as const)('breaks a word too long for its line in the %s %s theme (#1509)', (style, mode) => {
-    const overrides = getThemeOptions(mode, style).components!.MuiCssBaseline!.styleOverrides as Record<string, CSSObject>;
-    expect(overrides.body.overflowWrap).toBe('break-word');
-  });
-
-  it('keeps the public modern builder and the dedicated legacy builder distinct', () => {
-    expect(createAppTheme('light').palette.primary.main).toBe('#6355E8');
-    expect(createLegacyAppTheme('light').palette.primary.main).toBe('#0069d9');
-    expect(createAppTheme('dark').shape.borderRadius).toBe(8);
-    expect(createLegacyAppTheme('dark').shape.borderRadius).toBe(4);
   });
 });
 
-describe('ThemeProvider persistence compatibility', () => {
+describe('ThemeProvider appearance behavior', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    window.localStorage.clear();
+    systemDark = true;
+    mediaListener = undefined;
+    installMatchMedia();
     mockedSaveItem.mockResolvedValue(undefined);
-    mockedLoadItem.mockImplementation(async (key, defaultValue) => {
-      if (key === StorageKey.THEME) return 'dark' as typeof defaultValue;
-      if (key === StorageKey.THEME_STYLE) return 'legacy' as typeof defaultValue;
-      return defaultValue;
+    mockedLoadItem.mockImplementation(async (_key, defaultValue) => defaultValue);
+  });
+
+  it('defaults a person who never chose to the computer colors and reacts immediately to changes', async () => {
+    render(
+      <ThemeProvider>
+        <ThemeProbe />
+      </ThemeProvider>,
+    );
+
+    await screen.findByText('system/dark');
+    expect(mockedLoadItem).toHaveBeenCalledWith(StorageKey.THEME, 'system');
+    expect(document.documentElement).toHaveClass('dark-theme');
+
+    act(() => {
+      systemDark = false;
+      mediaListener?.({ matches: false } as MediaQueryListEvent);
     });
+
+    expect(screen.getByText('system/light')).toBeInTheDocument();
+    expect(document.documentElement).not.toHaveClass('dark-theme');
   });
 
-  it('loads mode and style independently and exposes the style on the root', async () => {
+  it('persists a choice locally before the server save so loading can use the right colors', async () => {
     render(
       <ThemeProvider>
         <ThemeProbe />
       </ThemeProvider>,
     );
+    await screen.findByText('system/dark');
 
-    await screen.findByText('legacy/dark');
-    expect(document.documentElement).toHaveAttribute('data-visual-style', 'legacy');
-    expect(document.documentElement).toHaveClass('legacy-theme', 'dark-theme');
+    fireEvent.click(screen.getByRole('button', { name: 'Use light' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle mode' }));
-    await screen.findByText('legacy/light');
-    expect(mockedSaveItem).toHaveBeenCalledWith(StorageKey.THEME, 'light');
-    expect(document.documentElement).toHaveAttribute('data-visual-style', 'legacy');
+    expect(screen.getByText('light/light')).toBeInTheDocument();
+    expect(window.localStorage.getItem('flujo-theme')).toBe('light');
+    await waitFor(() => expect(mockedSaveItem).toHaveBeenCalledWith(StorageKey.THEME, 'light'));
   });
 
-  it('updates both preferences when a complete preset is selected', async () => {
+  it('maps an old legacy preset to the new look', async () => {
     render(
       <ThemeProvider>
         <ThemeProbe />
       </ThemeProvider>,
     );
-    await screen.findByText('legacy/dark');
+    await screen.findByText('system/dark');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Modern dark' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Old dark choice' }));
 
-    await screen.findByText('modern/dark');
+    expect(screen.getByText('dark/dark')).toBeInTheDocument();
+    expect(document.documentElement).toHaveAttribute('data-visual-style', 'modern');
     await waitFor(() => {
       expect(mockedSaveItem).toHaveBeenCalledWith(StorageKey.THEME, 'dark');
       expect(mockedSaveItem).toHaveBeenCalledWith(StorageKey.THEME_STYLE, 'modern');
     });
-    expect(document.documentElement).toHaveAttribute('data-visual-style', 'modern');
-    expect(document.documentElement).toHaveClass('modern-theme', 'dark-theme');
-    expect(document.documentElement).not.toHaveClass('legacy-theme');
   });
 
-  it('defaults the animated landscape on and persists an explicit off choice', async () => {
+  it('defaults the landscape to the start page and persists all three-valued choices', async () => {
     render(
       <ThemeProvider>
         <ThemeProbe />
       </ThemeProvider>,
     );
 
-    await screen.findByText('true/true');
-    expect(mockedLoadItem).toHaveBeenCalledWith(StorageKey.LIVING_WORLD_ENABLED, true);
+    await screen.findByText('true/start');
+    expect(mockedLoadItem).toHaveBeenCalledWith(StorageKey.LIVING_WORLD_ENABLED, 'start');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Disable landscape' }));
-    await screen.findByText('true/false');
-    expect(mockedSaveItem).toHaveBeenCalledWith(StorageKey.LIVING_WORLD_ENABLED, false);
-  });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide landscape' }));
 
-  it('restores an explicitly disabled animated landscape', async () => {
-    mockedLoadItem.mockImplementation(async (key, defaultValue) => {
-      if (key === StorageKey.LIVING_WORLD_ENABLED) return false as typeof defaultValue;
-      return defaultValue;
-    });
-
-    render(
-      <ThemeProvider>
-        <ThemeProbe />
-      </ThemeProvider>,
-    );
-
-    await screen.findByText('true/false');
+    expect(screen.getByText('true/off')).toBeInTheDocument();
+    expect(mockedSaveItem).toHaveBeenCalledWith(StorageKey.LIVING_WORLD_ENABLED, 'off');
   });
 });

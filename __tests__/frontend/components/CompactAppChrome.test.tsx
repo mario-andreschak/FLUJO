@@ -1,62 +1,18 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import useCompactAppChrome from '@/frontend/hooks/useCompactAppChrome';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 
-let mockPathname = '/models';
+const source = (relativePath: string) => path.join(process.cwd(), relativePath);
 
-jest.mock('next/navigation', () => ({
-  usePathname: () => mockPathname,
-}));
-
-function Harness() {
-  useCompactAppChrome();
-  return (
-    <main id="main-content">
-      <div data-testid="scroller">content</div>
-    </main>
-  );
-}
-
-describe('compact app chrome', () => {
-  beforeEach(() => {
-    mockPathname = '/models';
-    document.documentElement.classList.remove('app-chrome-condensed');
+describe('stable app chrome', () => {
+  it('does not keep a scroll-driven compact chrome hook', () => {
+    expect(existsSync(source('src/frontend/hooks/useCompactAppChrome.ts'))).toBe(false);
+    const wrapper = readFileSync(source('src/frontend/components/AppWrapper.tsx'), 'utf8');
+    expect(wrapper).not.toContain('useCompactAppChrome');
   });
 
-  afterEach(() => {
-    document.documentElement.classList.remove('app-chrome-condensed');
-  });
-
-  it('condenses on workspace scroll and expands again near the top', () => {
-    render(<Harness />);
-    const scroller = screen.getByTestId('scroller');
-
-    Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: 120 });
-    fireEvent.scroll(scroller);
-    expect(document.documentElement).toHaveClass('app-chrome-condensed');
-
-    Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: 12 });
-    fireEvent.scroll(scroller);
-    expect(document.documentElement).not.toHaveClass('app-chrome-condensed');
-  });
-
-  it('does not alter the chrome on pages outside the compact workspace set', () => {
-    mockPathname = '/settings';
-    render(<Harness />);
-    const scroller = screen.getByTestId('scroller');
-
-    Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: 120 });
-    fireEvent.scroll(scroller);
-    expect(document.documentElement).not.toHaveClass('app-chrome-condensed');
-  });
-
-  it('cleans up the condensed state when leaving the workspace', () => {
-    const { unmount } = render(<Harness />);
-    const scroller = screen.getByTestId('scroller');
-    Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: 120 });
-    fireEvent.scroll(scroller);
-    expect(document.documentElement).toHaveClass('app-chrome-condensed');
-
-    unmount();
-    expect(document.documentElement).not.toHaveClass('app-chrome-condensed');
+  it('renders route changes directly without an animated stage', () => {
+    expect(existsSync(source('src/frontend/components/shared/RouteStage.tsx'))).toBe(false);
+    const wrapper = readFileSync(source('src/frontend/components/AppWrapper.tsx'), 'utf8');
+    expect(wrapper).not.toContain('RouteStage');
   });
 });
