@@ -49,6 +49,10 @@ jest.mock('@/utils/storage/backend', () => ({
   listCollectionItems: jest.fn(async (collection: string) => Array.from(mockItems(collection).values())),
   loadCollectionItem: jest.fn(async (collection: string, id: string, fallback: unknown) =>
     mockItems(collection).has(id) ? mockItems(collection).get(id) : fallback),
+  loadItem: jest.fn(async (key: string, fallback: unknown) => {
+    const [collection, id] = key.split('/');
+    return mockItems(collection).get(id) ?? fallback;
+  }),
   saveCollectionItem: jest.fn(async (collection: string, id: string, value: unknown) => {
     await mockBeforeSave?.(id, value);
     mockItems(collection).set(id, value);
