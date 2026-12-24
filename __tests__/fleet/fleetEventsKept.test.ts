@@ -4,125 +4,149 @@ jest.mock('@/utils/paths', () => ({
 }));
 jest.mock('@/backend/services/fleet/store', () => {
   const actual = jest.requireActual('@/backend/services/fleet/store');
-  return { ...actual, readFleetFile: jest.fn(actual.readFleetFile), writeFleetFile: jest.fn(actual.writeFleetFile) };
+  return { ...actual, writeFleetFile: jest.fn(actual.writeFleetFile) };
 });
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
-  flushFleetEvents, recentFleetEvents, recordFleetEvent, startFleetEvents, stopFleetEvents,
+  fleetActivity, flushFleetEvents, recentFleetEvents, recordFleetEvent, startFleetEvents,
 } from '@/backend/services/fleet/events';
-import { fleetSavesSettled, readFleetFile, writeFleetFile } from '@/backend/services/fleet/store';
+import { fleetSavesSettled, writeFleetFile } from '@/backend/services/fleet/store';
+import type { FleetEvent } from '@/shared/types/fleet';
 import { makeMachine, removeMachines, type TestMachine } from './fleetMachines';
 
-const FILE = 'events.json';
 let machine: TestMachine;
 
-const eventWrites = () => jest.mocked(writeFleetFile).mock.calls.filter(([name]) => name === FILE);
+const file = () => path.join(machine.dir, 'fleet', 'events.json');
+const start = () => machine.run(() => startFleetEvents());
+const flush = () => machine.run(() => flushFleetEvents());
+const record = (kind: FleetEvent['kind'], text: string) => machine.run(() => recordFleetEvent({ kind, machineId: 'machine-a', text }));
+const pass = (ms: number) => machine.run(() => jest.advanceTimersByTimeAsync(ms));
+const shownIds = () => fleetActivity().map(event => event.id);
+const savedIds = async () => JSON.parse(await fs.readFile(file(), 'utf8')).events.map((event: FleetEvent) => event.id);
+
+const forget = () => { delete (globalThis as { __flujoFleetEvents?: unknown }).__flujoFleetEvents; };
+
+async function restart(): Promise<void> {
+  await flush();
+  forget();
+  await start();
+}
+
+async function writeSaved(text: string): Promise<void> {
+  await fs.mkdir(path.dirname(file()), { recursive: true });
+  await Promise.all([fs.writeFile(file(), text, 'utf8'), fs.writeFile(`${file()}.bak`, text, 'utf8')]);
+}
+
+const earlier = { id: 'earlier', at: '2026-12-23T12:00:00.000Z', kind: 'machine.linked', machineId: 'machine-a', text: 'Machine A was linked.' };
 
 beforeEach(async () => {
   machine = await makeMachine('events');
-  jest.mocked(readFleetFile).mockReset().mockImplementation(
-    jest.requireActual<typeof import('@/backend/services/fleet/store')>('@/backend/services/fleet/store').readFleetFile,
-  );
   jest.mocked(writeFleetFile).mockClear();
 });
 
 afterEach(async () => {
   jest.useRealTimers();
-  await machine.run(() => stopFleetEvents());
-  delete (globalThis as { __flujoFleetEvents?: unknown }).__flujoFleetEvents;
+  await flush();
+  forget();
   await fleetSavesSettled();
   await removeMachines();
 });
 
-it('keeps activity across a restart with the same ids and leaves creation progress in memory only', async () => {
-  await machine.run(() => startFleetEvents());
-  const kept = machine.run(() => recordFleetEvent({ kind: 'machine.linked', machineId: 'machine-a', text: 'Machine A was linked.' }));
-  machine.run(() => recordFleetEvent({ kind: 'machine.step', creationId: 'creation-a', step: 'prepare', text: 'Starting Machine A.' }));
-  await machine.run(() => flushFleetEvents());
+it('keeps activity across a restart with the same ids, together with what happened before it was read', async () => {
+  await start();
+  const kept = record('machine.linked', 'Machine A was linked.');
+  await flush();
+  forget();
+  const duringStart = record('machine.named', 'Machine A was named.');
+  await start();
 
-  delete (globalThis as { __flujoFleetEvents?: unknown }).__flujoFleetEvents;
-  const duringStart = machine.run(() => recordFleetEvent({ kind: 'machine.named', machineId: 'machine-a', text: 'Machine A was named.' }));
-  await machine.run(() => startFleetEvents());
-
-  expect(machine.run(() => recentFleetEvents(500)).map(event => event.id)).toEqual([kept.id, duringStart.id]);
-  expect(machine.run(() => recentFleetEvents(500)).some(event => event.kind === 'machine.step')).toBe(false);
+  expect(shownIds()).toEqual([kept.id, duringStart.id]);
+  expect(recentFleetEvents(500).map(event => event.id)).toEqual([kept.id, duringStart.id]);
+  await flush();
+  expect(await savedIds()).toEqual([kept.id, duringStart.id]);
 });
 
-it('keeps 500 durable events even when temporary creation steps fill the live activity ring', async () => {
-  await machine.run(() => startFleetEvents());
-  const before = machine.run(() => recordFleetEvent({ kind: 'machine.linked', machineId: 'machine-a', text: 'Machine A was linked.' }));
-  machine.run(() => {
-    for (let index = 0; index < 501; index += 1) {
-      recordFleetEvent({ kind: 'machine.step', creationId: 'creation-a', step: 'create', text: `Step ${index}` });
-    }
+it.each(['rpc', 'machine.step'] as const)('never lets %s events push out a line that stays, or saves them', async kind => {
+  await start();
+  const before = record('machine.linked', 'Machine A was linked.');
+  await flush();
+  jest.mocked(writeFleetFile).mockClear();
+  for (let index = 0; index < 501; index += 1) record(kind, `Moment ${index}`);
+  await flush();
+  expect(writeFleetFile).not.toHaveBeenCalled();
+  expect(shownIds()).toContain(before.id);
+
+  const after = record('machine.named', 'Machine A was named.');
+  await restart();
+  expect(shownIds()).toEqual([before.id, after.id]);
+});
+
+it('goes on without the saved lines while they cannot be read, never replaces them, and joins them later', async () => {
+  await writeSaved(JSON.stringify({ version: 1, events: [earlier] }));
+  jest.useFakeTimers();
+  const realRead = fs.readFile.bind(fs);
+  let broken = true;
+  const reads = jest.spyOn(fs, 'readFile').mockImplementation(async (...args) => {
+    if (broken) throw Object.assign(new Error('The disk does not answer.'), { code: 'EIO' });
+    return realRead(...args);
   });
-  const after = machine.run(() => recordFleetEvent({ kind: 'machine.named', machineId: 'machine-a', text: 'Machine A was named.' }));
-  await machine.run(() => flushFleetEvents());
+  try {
+    await expect(start()).resolves.toBeUndefined();
+    const now = record('machine.named', 'Machine A was named.');
+    expect(shownIds()).toEqual([now.id]);
+    await pass(10 * 60_000);
+    expect(writeFleetFile).not.toHaveBeenCalled();
+    expect(reads.mock.calls.length).toBeLessThan(20);
 
-  delete (globalThis as { __flujoFleetEvents?: unknown }).__flujoFleetEvents;
-  await machine.run(() => startFleetEvents());
-  expect(machine.run(() => recentFleetEvents(500)).map(event => event.id)).toEqual([before.id, after.id]);
-});
-
-it('does not replace saved activity when a healthy file is temporarily unreadable', async () => {
-  const dir = path.join(machine.dir, 'fleet');
-  const kept = {
-    id: 'kept-before-busy-read', at: '2026-12-23T12:00:00.000Z', kind: 'machine.linked' as const,
-    machineId: 'machine-a', text: 'Machine A was linked.',
-  };
-  await fs.mkdir(dir, { recursive: true });
-  await Promise.all([
-    fs.writeFile(path.join(dir, FILE), JSON.stringify({ version: 1, events: [kept] }), 'utf8'),
-    fs.writeFile(path.join(dir, `${FILE}.bak`), JSON.stringify({ version: 1, events: [kept] }), 'utf8'),
-  ]);
-  const busy = Object.assign(new Error('The activity file is busy.'), { code: 'EBUSY' });
-  jest.mocked(readFleetFile).mockRejectedValueOnce(busy);
-
-  await expect(machine.run(() => startFleetEvents())).rejects.toBe(busy);
-  const duringRead = machine.run(() => recordFleetEvent({ kind: 'machine.named', machineId: 'machine-a', text: 'Machine A was named.' }));
-  await machine.run(() => flushFleetEvents());
-  expect(JSON.parse(await fs.readFile(path.join(dir, FILE), 'utf8')).events.map((event: { id: string }) => event.id)).toEqual([kept.id]);
-
-  await machine.run(() => startFleetEvents());
-  await machine.run(() => flushFleetEvents());
-  expect(JSON.parse(await fs.readFile(path.join(dir, FILE), 'utf8')).events.map((event: { id: string }) => event.id)).toEqual([kept.id, duringRead.id]);
+    broken = false;
+    await pass(60_000);
+    jest.useRealTimers();
+    reads.mockRestore();
+    await flush();
+    expect(shownIds()).toEqual([earlier.id, now.id]);
+    expect(await savedIds()).toEqual([earlier.id, now.id]);
+  } finally {
+    reads.mockRestore();
+  }
 });
 
 it('writes a burst once after two seconds instead of once per event', async () => {
   jest.useFakeTimers();
-  await machine.run(() => startFleetEvents());
-  jest.mocked(writeFleetFile).mockClear();
+  await start();
+  for (let index = 0; index < 1_000; index += 1) record('machine.state', `State ${index}`);
 
-  machine.run(() => {
-    for (let index = 0; index < 1_000; index += 1) {
-      recordFleetEvent({ kind: 'machine.state', machineId: 'machine-a', text: `State ${index}` });
-    }
-  });
-
-  expect(eventWrites()).toHaveLength(0);
-  await jest.advanceTimersByTimeAsync(1_999);
-  expect(eventWrites()).toHaveLength(0);
-  await jest.advanceTimersByTimeAsync(1);
+  await pass(1_999);
+  expect(writeFleetFile).not.toHaveBeenCalled();
+  await pass(1);
   await fleetSavesSettled();
-  expect(eventWrites()).toHaveLength(1);
-  expect(machine.run(() => recentFleetEvents(500))).toHaveLength(500);
+  expect(writeFleetFile).toHaveBeenCalledTimes(1);
+  jest.useRealTimers();
+  expect(await savedIds()).toHaveLength(500);
 });
 
-it('starts with an empty list when both saved copies are broken and repairs them on the next event', async () => {
-  const dir = path.join(machine.dir, 'fleet');
-  await fs.mkdir(dir, { recursive: true });
-  await Promise.all([
-    fs.writeFile(path.join(dir, FILE), '{broken', 'utf8'),
-    fs.writeFile(path.join(dir, `${FILE}.bak`), '{also broken', 'utf8'),
-  ]);
+it('saves at shutdown even when the save just before it failed', async () => {
+  await start();
+  const line = record('machine.linked', 'Machine A was linked.');
+  jest.mocked(writeFleetFile).mockRejectedValueOnce(Object.assign(new Error('The disk is full.'), { code: 'ENOSPC' }));
+  await flush();
+  await flush();
+  expect(await savedIds()).toEqual([line.id]);
+});
 
-  await expect(machine.run(() => startFleetEvents())).resolves.toBeUndefined();
-  expect(machine.run(() => recentFleetEvents(500))).toEqual([]);
+it('leaves out only a saved line it cannot use and keeps kinds it does not know', async () => {
+  const unknown = { ...earlier, id: 'from-a-newer-version', kind: 'machine.moved' };
+  await writeSaved(JSON.stringify({ version: 1, events: [earlier, { id: 7 }, null, unknown] }));
+  await start();
+  expect(shownIds()).toEqual([earlier.id, unknown.id]);
+});
 
-  machine.run(() => recordFleetEvent({ kind: 'machine.linked', machineId: 'machine-a', text: 'Machine A was linked.' }));
-  await machine.run(() => stopFleetEvents());
-  const repaired = JSON.parse(await fs.readFile(path.join(dir, FILE), 'utf8')) as { events: unknown[] };
-  expect(repaired.events).toHaveLength(1);
+it('starts with an empty list when both saved copies are broken and repairs them with the next line', async () => {
+  await writeSaved('{broken');
+  await start();
+  expect(shownIds()).toEqual([]);
+  const line = record('machine.linked', 'Machine A was linked.');
+  await flush();
+  expect(await savedIds()).toEqual([line.id]);
 });

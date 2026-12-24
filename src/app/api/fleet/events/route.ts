@@ -59,7 +59,7 @@ async function GET_handler(request: Request): Promise<Response> {
       if (after) {
         const recent = recentFleetEvents(500);
         const index = recent.findIndex(event => event.id === after);
-        for (const event of index === -1 ? recent : recent.slice(index + 1)) send(frame(event));
+        if (index !== -1) for (const event of recent.slice(index + 1)) send(frame(event));
       }
     },
     cancel() {

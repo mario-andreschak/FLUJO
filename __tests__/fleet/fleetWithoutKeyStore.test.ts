@@ -25,6 +25,7 @@ import { createDecipheriv, hkdfSync, randomUUID } from 'node:crypto';
 import { DEFAULT_PASSWORD } from '@/utils/encryption/format';
 import { setSystemKeyStoreForTests, SystemKeyStoreUnavailableError, type SystemKeyStore } from '@/utils/encryption/systemKeyStore';
 import { forgetLoadedIdentity, getThisMachine } from '@/backend/services/fleet/identity';
+import { flushFleetEvents, recordFleetEvent } from '@/backend/services/fleet/events';
 import { createInvite } from '@/backend/services/fleet/invites';
 import { getFleetOverview } from '@/backend/services/fleet/overview';
 import { FleetKeysWaitingError, fleetSecretsView, openFleetSecret, protectFleetKey, sealFleetSecret } from '@/backend/services/fleet/sealing';
@@ -132,6 +133,24 @@ describe('a computer without a key store', () => {
       release();
       reads.mockRestore();
     }
+  });
+
+  it('opens Fleet while the saved activity cannot be read, and brings the saved lines back once it can', async () => {
+    restart();
+    const machine = await makeMachine('activity-unreadable');
+    const file = path.join(machine.dir, 'fleet', 'events.json');
+    await fs.mkdir(file, { recursive: true });
+    const now = machine.run(() => recordFleetEvent({ kind: 'machine.named', machineId: 'machine-a', text: 'Machine A was named.' }));
+    const shown = async () => (await machine.run(() => getFleetOverview())).events.map(event => event.id);
+    expect(await shown()).toEqual([now.id]);
+
+    await fs.rmdir(file);
+    const saved = { id: 'saved-earlier', at: '2026-12-23T12:00:00.000Z', kind: 'machine.linked', machineId: 'machine-a', text: 'Machine A was linked.' };
+    await fs.writeFile(file, JSON.stringify({ version: 1, events: [saved] }), 'utf8');
+    await waitUntil(async () => (await shown()).includes(saved.id), { waitingFor: 'the saved activity to come back' });
+    expect(await shown()).toEqual([saved.id, now.id]);
+    await machine.run(() => flushFleetEvents());
+    expect(JSON.parse(await fs.readFile(file, 'utf8')).events.map((event: { id: string }) => event.id)).toEqual([saved.id, now.id]);
   });
 
   it('gets a fleet identity and invites, with basic protection that the Fleet page names', async () => {

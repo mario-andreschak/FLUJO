@@ -1,5 +1,5 @@
 import {
-  isFleetMachineBusy, type FleetControlReason, type FleetControlState, type FleetCostHint, type FleetEvent, type FleetLinkRecord, type FleetLocalDescription,
+  isFleetMachineBusy, type FleetControlReason, type FleetControlState, type FleetCostHint, type FleetLinkRecord, type FleetLocalDescription,
   type FleetMachineControl, type FleetMachineState, type FleetMachineView, type FleetOverview, type FleetProblem, type FleetProviderAccountView,
   type FleetProviderMachineRef, type FleetRemoteResources, type FleetResourceCounts, type FleetRouteView, type FleetSwarmSummary,
   type SignedFleetMachineCard,
@@ -11,7 +11,7 @@ import { lastIncomingFleetCallAt } from './activity';
 import { fleetJson, fleetReachability } from './client';
 import { FleetError, problemFrom } from './errors';
 import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from './describeFreshness';
-import { recentFleetEvents, recordFleetEvent, startFleetEvents } from './events';
+import { fleetActivity, recordFleetEvent, startFleetEvents } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
 import { introductionsSoon, introductionsView } from './introductions';
 import { linkName, listLinks, updateLink } from './links';
@@ -345,9 +345,7 @@ export async function machineView(link: FleetLinkRecord, myPublicKey: string, op
   const description = peer?.value;
   const state: FleetMachineState = peer && !peer.problem
     ? 'online'
-    : managedState ?? (peer?.problem?.code === 'PEER_UNREACHABLE'
-      ? 'offline'
-      : peer?.problem?.code === 'PEER_TIMEOUT' && peer.value ? 'online' : 'unknown');
+    : managedState ?? (peer?.problem && ['PEER_UNREACHABLE', 'PEER_TIMEOUT'].includes(peer.problem.code) ? 'offline' : 'unknown');
   problem ??= peer?.problem;
   const reach = fleetReachability(link);
   return {
@@ -433,7 +431,6 @@ export async function getFleetOverview(options: { force?: boolean } = {}): Promi
       if (!seen.has(key)) { seen.add(key); swarms.push(swarm); }
     }
   }
-  const events: FleetEvent[] = recentFleetEvents(100);
   introductionsSoon();
-  return { thisMachine: thisMachineView(local), machines, accounts, swarms, events, ...(introductions ? { introductions } : {}), secrets };
+  return { thisMachine: thisMachineView(local), machines, accounts, swarms, events: fleetActivity(), ...(introductions ? { introductions } : {}), secrets };
 }

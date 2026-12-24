@@ -44,23 +44,19 @@ beforeEach(() => {
   mockSubscribeFleetEvents.mockReturnValue(jest.fn());
 });
 
-it('waits for saved activity and replays the kept window when a temporary step cursor was not persisted', async () => {
-  const kept = [event('kept-1', 'Machine A was linked.'), event('kept-2', 'Machine A answers again.')];
-  mockRecentFleetEvents.mockReturnValue(kept);
-  let finish!: () => void;
-  mockStartFleetEvents.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+it('waits for the saved activity and goes on after the last line the page saw before the restart', async () => {
+  const seen = event('seen', 'Machine A was linked.');
+  const missed = event('missed', 'Machine A answers again.');
+  mockRecentFleetEvents.mockReturnValue([]);
+  mockStartFleetEvents.mockImplementationOnce(async () => {
+    await new Promise(resolve => { setImmediate(resolve); });
+    mockRecentFleetEvents.mockReturnValue([seen, missed]);
+  });
 
-  let settled = false;
-  const pending = (GET as unknown as (request: Request) => Promise<Response>)(
-    new Request('http://localhost/api/fleet/events?after=temporary-step-id'),
-  ).then(response => { settled = true; return response; });
-  await Promise.resolve();
-  expect(settled).toBe(false);
-  expect(mockSubscribeFleetEvents).not.toHaveBeenCalled();
-
-  finish();
-  const text = await streamText(await pending, kept.length);
-  expect(mockStartFleetEvents).toHaveBeenCalledTimes(1);
-  expect(mockSubscribeFleetEvents).toHaveBeenCalledTimes(1);
-  for (const keptEvent of kept) expect(text).toContain(`"id":"${keptEvent.id}"`);
+  const response = await (GET as unknown as (request: Request) => Promise<Response>)(
+    new Request('http://localhost/api/fleet/events?after=seen'),
+  );
+  const text = await streamText(response, 1);
+  expect(text).toContain('"id":"missed"');
+  expect(text).not.toContain('"id":"seen"');
 });

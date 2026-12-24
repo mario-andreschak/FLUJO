@@ -14,19 +14,15 @@ makes: relay pauses only leave a relay out of status reads, a person's call
 still tries it, and a relay that answered only that keys need an encrypted
 route is never paused.
 
-The activity list itself and its event ids must survive a restart. Save the
-newest 500 durable lines in bounded batches; temporary machine-creation progress
-must not consume their slots. The first overview and event stream wait for the
-saved lines. Confirmed damage starts empty, while a transient read failure keeps
-the store unloaded so it cannot overwrite healthy history. Process shutdown
-waits for the final batch. A timeout is a separate slow state: keep the
-machine's last known state, say it once, never call the machine away, and say
-once when it answers again, including across a restart.
+The list itself survives a restart too (#1961). Only lines a person sees are
+saved: calls between machines and the steps of making one never take their
+place. A history that cannot be read never stops Fleet, and is never written
+over. A timeout is not "away": it is said once, and once more when the machine
+answers again, also across a restart.
 
 Enforced by:
 - `__tests__/fleet/fleetQuietActivity.test.ts`
 - `__tests__/fleet/fleetEventsKept.test.ts`
-- `__tests__/fleet/fleetRuntimeKeyProtection.test.ts`
 - `__tests__/fleet/fleetWithoutKeyStore.test.ts`
 - `__tests__/api/fleetEventsRoute.test.ts`
 - `__tests__/mcp/sandboxShutdownPaths.test.ts`

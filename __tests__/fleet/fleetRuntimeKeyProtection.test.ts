@@ -8,12 +8,7 @@ jest.mock('@/backend/services/fleet/invites', () => ({ registerJoinInvite: jest.
 jest.mock('@/backend/services/fleet/reach', () => ({ startReach: jest.fn(async () => undefined), stopReach: jest.fn(async () => undefined) }));
 jest.mock('@/backend/services/fleet/introductions', () => ({ startIntroductions: jest.fn(), stopIntroductions: jest.fn() }));
 jest.mock('@/backend/services/fleet/linkStore', () => ({ readActiveLink: jest.fn(async () => null), readAllLinks: jest.fn(async () => []) }));
-jest.mock('@/backend/services/fleet/events', () => {
-  const actual = jest.requireActual('@/backend/services/fleet/events');
-  return { ...actual, stopFleetEvents: jest.fn(async () => undefined) };
-});
 
-import { stopFleetEvents } from '@/backend/services/fleet/events';
 import { protectFleetKey } from '@/backend/services/fleet/sealing';
 import { startFleetRuntime, stopFleetRuntime } from '@/backend/services/fleet/runtime';
 
@@ -22,11 +17,10 @@ const protect = protectFleetKey as jest.MockedFunction<typeof protectFleetKey>;
 beforeEach(() => {
   jest.useFakeTimers();
   protect.mockClear();
-  jest.mocked(stopFleetEvents).mockReset().mockResolvedValue(undefined);
 });
 
-afterEach(async () => {
-  await stopFleetRuntime();
+afterEach(() => {
+  stopFleetRuntime();
   jest.useRealTimers();
 });
 
@@ -41,24 +35,9 @@ it('moves Fleet\'s keys at start and checks again every 30 seconds until FLUJO s
   jest.advanceTimersByTime(60_000);
   expect(protect).toHaveBeenCalledTimes(4);
 
-  await stopFleetRuntime();
+  stopFleetRuntime();
   jest.advanceTimersByTime(120_000);
   expect(protect).toHaveBeenCalledTimes(4);
-});
-
-it('waits for the final activity save when Fleet stops', async () => {
-  await startFleetRuntime();
-  let finish!: () => void;
-  const saved = new Promise<void>(resolve => { finish = resolve; });
-  jest.mocked(stopFleetEvents).mockReturnValueOnce(saved);
-
-  let stopped = false;
-  const stopping = stopFleetRuntime().then(() => { stopped = true; });
-  await Promise.resolve();
-  expect(stopped).toBe(false);
-  finish();
-  await stopping;
-  expect(stopped).toBe(true);
 });
 
 it('keeps checking when a move attempt fails', async () => {

@@ -43,24 +43,9 @@ function isSlow(link: FleetLinkRecord): boolean {
   return marked(link, shared().slow, Boolean(link.slowSince));
 }
 
-function saveReachState(
-  link: FleetLinkRecord,
-  change: { unreachableSince?: string | null; slowSince?: string | null },
-): void {
+function saveReachState(link: FleetLinkRecord, change: Pick<FleetLinkRecord, 'unreachableSince' | 'slowSince'>): void {
   void mutateLinks(links => ({
-    links: links.map(entry => {
-      if (entry.machineId !== link.machineId || entry.pairedAt !== link.pairedAt) return entry;
-      const next = { ...entry };
-      if (change.unreachableSince !== undefined) {
-        if (change.unreachableSince) next.unreachableSince = change.unreachableSince;
-        else delete next.unreachableSince;
-      }
-      if (change.slowSince !== undefined) {
-        if (change.slowSince) next.slowSince = change.slowSince;
-        else delete next.slowSince;
-      }
-      return next;
-    }),
+    links: links.map(entry => entry.machineId === link.machineId && entry.pairedAt === link.pairedAt ? { ...entry, ...change } : entry),
     result: undefined,
   })).catch(error => log.warn(`Could not save whether ${link.machineId} answers`, error));
 }
@@ -98,8 +83,11 @@ export function reportLinkReached(link: FleetLinkRecord): void {
   if (!wasAway && !wasSlow) return;
   state.away.set(link.machineId, { active: false, pairedAt: link.pairedAt });
   state.slow.set(link.machineId, { active: false, pairedAt: link.pairedAt });
-  saveReachState(link, { unreachableSince: null, slowSince: null });
-  const recoveredFrom = wasAway ? 'away' : 'slow';
-  const text = recoveredFrom === 'slow' ? `${linkName(link)} answers again.` : `${linkName(link)} can be reached again.`;
-  recordFleetEvent({ kind: 'machine.reachable', machineId: link.machineId, recoveredFrom, text });
+  saveReachState(link, { unreachableSince: undefined, slowSince: undefined });
+  recordFleetEvent({
+    kind: 'machine.reachable',
+    machineId: link.machineId,
+    recoveredFrom: wasAway ? 'away' : 'slow',
+    text: `${linkName(link)} ${wasAway ? 'can be reached again' : 'answers again'}.`,
+  });
 }

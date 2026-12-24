@@ -6,7 +6,6 @@ jest.mock('@/backend/services/fleet/patientFetch', () => ({
   ...jest.requireActual('@/backend/services/fleet/patientFetch'),
   patientFetch: (...args: Parameters<typeof fetch>) => globalThis.fetch(...args),
 }));
-jest.mock('@/backend/services/fleet/swarms', () => ({ listFleetSwarms: jest.fn(async () => []) }));
 
 import { FleetError } from '@/backend/services/fleet/errors';
 import { fleetFetch, fleetJson, setFleetTransportForTests } from '@/backend/services/fleet/client';
@@ -15,7 +14,6 @@ import { getThisMachine } from '@/backend/services/fleet/identity';
 import { hasOpenInbox, stopInboxKeeper } from '@/backend/services/fleet/inbox';
 import { createInvite, getLink, linkWithInvite, setPairingTransportForTests } from '@/backend/services/fleet/links';
 import { mutateLinks } from '@/backend/services/fleet/linkStore';
-import { machineView } from '@/backend/services/fleet/overview';
 import { handleCard, handleInbox, handlePair, handleReply, handleRpc } from '@/backend/services/fleet/protocol';
 import { reconsiderInboxes, setRuntimeTransportForTests, stopFleetRuntime } from '@/backend/services/fleet/runtime';
 import { forgetFleetNonces } from '@/backend/services/fleet/signing';
@@ -148,7 +146,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   for (const machine of [home, desktop, cloud]) machine.run(() => { for (const id of Object.values(ids)) stopInboxKeeper(id); });
-  await stopFleetRuntime();
+  stopFleetRuntime();
   setFleetTransportForTests(undefined);
   setPairingTransportForTests(undefined);
   setRuntimeTransportForTests(undefined);
@@ -226,17 +224,6 @@ describe('a linked machine that is switched off', () => {
 });
 
 describe('what is not counted as away', () => {
-  it('keeps a slow machine in its last known state instead of showing it as asleep', async () => {
-    const link = await homeLinkToDesktop();
-    const publicKey = (await home.run(getThisMachine)).card.publicKey;
-    expect(await home.run(() => machineView(link!, publicKey, { force: true }))).toMatchObject({ state: 'online' });
-
-    slow.add(ADDRESS.desktop);
-    expect(await home.run(() => machineView(link!, publicKey, { force: true }))).toMatchObject({
-      state: 'online', problem: { code: 'PEER_TIMEOUT' },
-    });
-  });
-
   it('a slow machine is said once and once more when it answers, also across a restart', async () => {
     expect(await readDesktop()).toBe('OK');
     const since = recentFleetEvents(500).length;

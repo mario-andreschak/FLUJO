@@ -119,11 +119,9 @@ export function shutdownBackendServices(reason: string): Promise<void> {
   if (global.__flujo_shutdown_promise) return global.__flujo_shutdown_promise;
   const promise = (async () => {
     log.info(`Shutting down backend services (${reason})`);
-    if (!isWorkerMode()) {
-      await import('@/backend/services/fleet/runtime')
-        .then(fleet => fleet.stopFleetRuntime())
-        .catch(error => log.warn('Could not stop Fleet:', error));
-    }
+    const activitySaved = import('@/backend/services/fleet/events')
+      .then(fleet => fleet.flushFleetEvents())
+      .catch(error => log.warn('Could not save the Fleet activity:', error));
     if (isWorkerMode()) {
       await import('@/backend/services/workspace/workerMcpServers')
         .then(worker => worker.stopWorkerMcpRecheck())
@@ -146,6 +144,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
     // A server that stopped by itself started its cleanup without anyone
     // waiting. Finish it here, while the process may still run async work.
     await settleMcpRuntimeRetirements();
+    await activitySaved;
   })().catch(error => {
     log.warn('Backend shutdown encountered an error:', error);
   });

@@ -1414,15 +1414,16 @@ like every other owner write.
   next one.
 - Problems and activity lines name a linked machine the way this machine
   calls it (its name here, else its own name).
-- The activity list keeps its newest 500 lasting lines in `fleet/events.json`,
-  with the same ids after a restart so an event stream can continue from its
-  last line. Steps shown while making a machine stay in memory only and never
-  consume those 500 saved places. The first overview and event stream wait for
-  the saved lines. A reconnect after a temporary step replays the kept window.
-  It saves a burst at most once every two seconds, and shutdown waits for the
-  final save. Confirmed damage starts as an empty list and is repaired by the
-  next saved line; a temporary read failure is tried again and cannot replace
-  the healthy file.
+- The newest 500 lines of the activity list are kept in `fleet/events.json`
+  with their ids, so the list survives a restart and an event stream goes on
+  after its last line. Calls between machines (`rpc`, the pulses on the map)
+  and the steps of making a machine are only kept in memory and never take the
+  place of a line. A burst is saved once, after two seconds, and a FLUJO that
+  shuts down saves what is left while it stops its tool servers. A line in the
+  file that cannot be used is left out; a damaged file starts an empty list.
+  While the file cannot be read, Fleet works and lists what happens now, tries
+  again with growing pauses, never writes over the file, and adds the saved
+  lines once it can read them.
 - A machine no route reaches ("cannot be reached right now", or an open line
   this machine keeps there that cannot connect) is put on the activity list
   once, and once more as a `machine.reachable` event ("can be reached again")

@@ -19,9 +19,12 @@ import readline from 'node:readline';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
 
-const stopFleetRuntimeMock = jest.fn();
+const mockSaveFleetActivity = jest.fn();
 
-jest.mock('@/backend/services/fleet/runtime', () => ({ stopFleetRuntime: () => stopFleetRuntimeMock() }));
+jest.mock('@/backend/services/fleet/events', () => ({
+  ...jest.requireActual('@/backend/services/fleet/events'),
+  flushFleetEvents: () => mockSaveFleetActivity(),
+}));
 jest.mock('@/backend/services/security/isolatedMcpInspection', () => ({
   ...jest.requireActual('@/backend/services/security/isolatedMcpInspection'),
   // The stand-in daemon has no full container record; inspection has its own tests.
@@ -212,7 +215,7 @@ posix('sandbox cleanup through the real shutdown paths', () => {
       approvals: [{ workspace: getCurrentWorkspace(), serverName: config.name, policyDigest: isolatedMcpPolicyDigest(config.isolation),
         expiresAt: Date.now() + 120_000 }] }), { mode: 0o600 });
     jest.mocked(loadServerConfigs).mockReset().mockResolvedValue([config]);
-    stopFleetRuntimeMock.mockReset().mockResolvedValue(undefined);
+    mockSaveFleetActivity.mockReset().mockResolvedValue(undefined);
     global.__flujo_mcp_isolated_generations?.clear();
     global.__mcp_clients?.clear();
     global.__flujo_shutdown_promise = undefined;
@@ -245,7 +248,6 @@ posix('sandbox cleanup through the real shutdown paths', () => {
   test('normal exit: the application shutdown removes the sandbox, its processes and its control folder', async () => {
     const sandbox = await connect(true);
     await shutdownBackendServices('normal exit');
-    expect(stopFleetRuntimeMock).toHaveBeenCalledTimes(1);
     await expectCleanedUp(sandbox);
     await sandbox.closed;
   }, 30_000);
@@ -264,36 +266,34 @@ posix('sandbox cleanup through the real shutdown paths', () => {
     });
     armed[0]('SIGINT');
     expect(await atExit).toEqual({ code: 0, containers: [], controlFolder: false });
-    expect(stopFleetRuntimeMock).toHaveBeenCalledTimes(1);
     await expectCleanedUp(sandbox);
   }, 30_000);
 
-  test('the desktop stop request waits for Fleet activity to finish saving before exit', async () => {
+  test('the desktop stop request stops the tool servers while Fleet activity is still being saved, and exits after both', async () => {
     const messages = new Set(process.listeners('message'));
     const disconnects = new Set(process.listeners('disconnect'));
     process.env.FLUJO_DESKTOP = '1';
     await expect(ensureBackendInitialized()).rejects.toThrow('Startup stops after arming shutdown hooks.');
     const armed = process.listeners('message').filter(listener => !messages.has(listener));
     expect(armed).toHaveLength(1);
-    let finish!: () => void;
-    stopFleetRuntimeMock.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+    const sandbox = await connect(true);
+    let saved!: () => void;
+    mockSaveFleetActivity.mockReturnValueOnce(new Promise<void>(resolve => { saved = resolve; }));
     const exit = jest.spyOn(process, 'exit').mockImplementation(() => undefined as never);
     try {
       armed[0]({ type: 'flujo:stop' }, undefined);
-      await waitUntil(() => stopFleetRuntimeMock.mock.calls.length === 1, {
-        timeoutMs: 1_000, waitingFor: 'the desktop stop request to reach Fleet shutdown',
-      });
+      await sandbox.closed;
+      await eventually(() => !fs.existsSync(sandbox.controlDir), 'the tool server cleanup to finish');
+      await expectCleanedUp(sandbox);
       expect(exit).not.toHaveBeenCalled();
-      finish();
-      await waitUntil(() => exit.mock.calls.length === 1, {
-        timeoutMs: 1_000, waitingFor: 'the desktop stop request to exit after Fleet shutdown',
-      });
+      saved();
+      await eventually(() => exit.mock.calls.length === 1, 'the desktop stop request to exit');
       expect(exit).toHaveBeenCalledWith(0);
     } finally {
       for (const listener of process.listeners('message')) if (!messages.has(listener)) process.removeListener('message', listener);
       for (const listener of process.listeners('disconnect')) if (!disconnects.has(listener)) process.removeListener('disconnect', listener);
     }
-  });
+  }, 30_000);
 
   test('crash of FLUJO itself: the next start removes the stopped sandbox and the control folder left behind', async () => {
     // Same key as the launch path: the workspace folder and the server name.

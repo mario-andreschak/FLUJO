@@ -165,7 +165,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await stopFleetRuntime();
+  stopFleetRuntime();
   setFleetTransportForTests(undefined);
   setPairingTransportForTests(undefined);
   setRuntimeTransportForTests(undefined);
@@ -637,7 +637,7 @@ describe('relays and proxies', () => {
 
 describe('unlinking', () => {
   it('tells the other machine, which then refuses the removed machine', async () => {
-    await stopFleetRuntime();
+    stopFleetRuntime();
     const relayed = (token: string) => new Request('http://127.0.0.1:4999/api/fleet/machines/x/v1/models', { headers: { authorization: `Bearer ${token}` } });
     const tokenForB = await a.run(() => withNewRelayToken(ids.b, { workspace: 'default-workspace', kind: 'model', id: 'model-on-b' }, async made => made));
     const tokenForR = await a.run(() => withNewRelayToken(ids.r, { workspace: 'default-workspace', kind: 'tool-server', id: 'github' }, async made => made));
