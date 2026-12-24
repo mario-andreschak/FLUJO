@@ -27,6 +27,7 @@ import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 
 import { personaCapabilities } from './personaCapabilities';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
+import CutText from '@/frontend/components/ui/CutText';
 
 function statusColor(
   status: PersonaSummary['status'],
@@ -49,6 +50,11 @@ export default function PersonaSummaryCard({
   const { t } = useI18n();
   const theme = useTheme();
   const capabilities = personaCapabilities(summary);
+  const currentWork = summary.currentWork
+    ? summary.currentWork.kind === 'interactive_chat'
+      ? t('personas.history.type.interactive_chat')
+      : summary.currentWork.summary ?? t('personas.status.working')
+    : t('personas.noActivity');
 
   return (
     <Card
@@ -93,28 +99,14 @@ export default function PersonaSummaryCard({
             />
           </Box>
         </Stack>
-        <Typography
-          color="text.secondary"
-          sx={{
-            my: 2,
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-            minHeight: 48,
-          }}
-        >
-          {summary.mission}
-        </Typography>
+        <CutText lines={2} color="text.secondary" sx={{ my: 2, minHeight: 48 }}>
+          {summary.mission ?? ''}
+        </CutText>
         <Stack spacing={1.25}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <BoltRounded fontSize="small" color={summary.currentWork ? 'primary' : 'disabled'} />
-            <Typography variant="body2" sx={{ fontWeight: 650 }} noWrap>
-              {summary.currentWork
-                ? summary.currentWork.kind === 'interactive_chat'
-                  ? t('personas.history.type.interactive_chat')
-                  : summary.currentWork.summary ?? t('personas.status.working')
-                : t('personas.noActivity')}
+            <Typography variant="body2" sx={{ minWidth: 0, fontWeight: 570, overflowWrap: 'anywhere' }}>
+              {currentWork}
             </Typography>
           </Box>
           <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap" }} useFlexGap>

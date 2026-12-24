@@ -6,7 +6,7 @@ import { CONVERSATION_PINS_PREFERENCE } from '@/utils/shared/conversationPins';
 import { readWorkspaceUiPreference, writeWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 
 jest.mock('@/frontend/contexts/ThemeContext', () => ({
-  useTheme: () => ({ visualStyle: 'modern' }),
+  useTheme: () => ({}),
 }));
 // The Projects panel fetches /api/projects on its own; these tests count the
 // conversation-list requests only.

@@ -15,11 +15,9 @@ function ModelsPage() {
         sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}
       >
         <PageHeader
-          eyebrowKey="models.header.eyebrow"
           titleKey="models.header.title"
           descriptionKey="models.header.description"
           icon={MemoryRoundedIcon}
-          maxWidth="none"
         />
         <ScrollArea
           storageKey="flujo-ui:scroll:models"

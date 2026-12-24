@@ -236,6 +236,19 @@ export default defineConfig([
     },
   },
   {
+    files: ['src/app/**/*.tsx', 'src/frontend/components/**/*.tsx'],
+    rules: {
+      'flujo/no-cut-text-without-full-text': 'error',
+      'flujo/no-floating-over-content': 'error',
+      'flujo/no-blur-or-slow-motion': 'error',
+      'flujo/no-raw-colour-in-ui': 'error',
+      'flujo/dialog-through-shell': 'error',
+      'flujo/ui-text-from-catalogs': ['error', {
+        names: ['FLUJO', 'Flujo', 'flujo', 'FLUJO.COM.CO', 'MCP', 'KB ·', 'SHA-256:', 'OpenRouter', 'Requesty', 'Antigravity CLI', 'Claude', 'ChatGPT / Codex', 'Azure OpenAI', 'Ollama · OpenRouter · API'],
+      }],
+    },
+  },
+  {
     // These screens showed English to every language (#1563). Their text now
     // comes from the catalogs in src/frontend/i18n; plain text written
     // straight into the JSX would be English-only again.
