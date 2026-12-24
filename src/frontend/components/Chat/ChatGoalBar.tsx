@@ -82,7 +82,7 @@ const ChatGoalBar: React.FC<ChatGoalBarProps> = ({ conversationId, refreshKey, o
   const achieved = goal.state === 'achieved';
   const paused = goal.state === 'paused';
   const state = chatGoalStateText(goal, t);
-  const details = [goal.text, goal.pause?.detail, goal.lastNote && t('chat.goal.lastNote', { note: goal.lastNote })]
+  const details = [shortGoalText(goal.text, 500), goal.pause?.detail, goal.lastNote && t('chat.goal.lastNote', { note: goal.lastNote })]
     .filter(Boolean).join('\n\n');
 
   return (

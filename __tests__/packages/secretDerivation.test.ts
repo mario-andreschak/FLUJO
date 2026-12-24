@@ -275,6 +275,26 @@ describe('secretModelPass parsing', () => {
     expect(res.proposals[0]).toMatchObject({ excerpt: '/etc/app/config', source: 'model' });
   });
 
+  it('detectModelSecrets shows the model every text to its end, and says which parts it did not check', async () => {
+    const secret = '/home/ada/notes';
+    const targets = [
+      T('long', 'word '.repeat(40_000) + secret),
+      ...Array.from({ length: 500 }, (_, index) => T(`text-${index}`, index === 499 ? `see ${secret}` : 'nothing here')),
+    ];
+    let requests = 0;
+    const completion: ChatCompletionFn = async ({ messages }) => {
+      requests += 1;
+      if (requests === 1) return { success: false, error: { message: 'busy' } };
+      const slices = JSON.parse(messages[1].content) as Array<{ location: string; text: string }>;
+      return { success: true, completion: { choices: [{ message: { content: JSON.stringify(slices
+        .filter(slice => slice.text.includes(secret))
+        .map(slice => ({ location: slice.location, excerpt: secret, kind: 'path' }))) } }] } };
+    };
+    const res = await detectModelSecrets(targets, { modelIdentifier: 'm', completion });
+    expect(res.proposals.map(found => found.location)).toEqual(['long', 'text-499']);
+    expect(res.warnings.join(' ')).toMatch(new RegExp(`busy.*did not check 1 of ${requests} parts`));
+  });
+
   it('detectModelSecrets warns on unparseable output', async () => {
     const completion: ChatCompletionFn = async () => ({
       success: true,
