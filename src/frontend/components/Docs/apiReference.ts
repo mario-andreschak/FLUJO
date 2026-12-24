@@ -349,12 +349,12 @@ const CURATED_GROUPS: ApiGroup[] = [
         params: [
           { name: 'answerer', type: '{ kind, id, version? }', description: "Who answers: kind 'ai', 'agent', 'memory' (an agent with memory) or 'choice' (a choice list of AIs). Without version an agent answers in its newest one." },
           { name: 'instructions', type: 'string | null', description: 'For an agent they come on top of its own.' },
-          { name: 'apps', type: 'Array<{ server, tools? }>', description: 'Connected apps; every tool of an app when tools is left out.' },
+          { name: 'apps', type: 'Array<{ server, tools? }>', description: 'Connected apps; every tool of an app when tools is left out. An agent with memory has only the apps of its own.' },
           { name: 'folder', type: '{ path } | null', description: 'A project folder of this workspace or one of its worktrees.' },
           { name: 'level', type: "'ask' | 'matters' | 'never'", description: 'When a person is asked before a tool runs.' },
           { name: 'options', type: 'object | null', description: '`effort`, `speed`, `temperature` and `maxTokens` of an AI, or `startAt`: the step of an agent.' },
         ],
-        response: '{ at, setup } · 400 · 403 · 404 unknown conversation, or somebody or something chosen is not there · 503 an app does not answer',
+        response: '{ at, setup } · 400 · 403 · 404 unknown conversation, or somebody or something chosen is not there · 409 apps for an agent with memory · 503 an added app does not answer',
         notes: [
           'Send only the parts that change; null takes one away. A body with answerer, apps and level is a whole setup: what it leaves out is taken away.',
         ],
@@ -362,7 +362,7 @@ const CURATED_GROUPS: ApiGroup[] = [
       {
         method: 'POST',
         path: '/v1/chat/conversations/{conversationId}/save-as-agent',
-        summary: 'Make a saved agent of the setup of a conversation. The conversation goes on as it is.',
+        summary: 'Make a saved agent of the setup of a conversation, with its instructions, apps, first step and options. The conversation goes on as it is.',
         paramsLabel: 'Body',
         params: [{ name: 'name', type: 'string', required: true, description: 'Name of the agent; a number is added when the name is taken.' }],
         response: '201 { agent: { id, name } } · 400 · 404 · 409 an agent with memory answers, or nobody',

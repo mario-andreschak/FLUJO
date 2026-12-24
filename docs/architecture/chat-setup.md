@@ -49,16 +49,37 @@ older `PATCH` of the chat. Changes of one chat come one after the other.
    waits for a person, they are kept as `nextSetup` in the state of that run. A
    run that is only starting holds the chat before it shows itself, so the change
    watches for both and does it once.
-3. When the next answer starts, `takeNextSetup` puts them in place. What belonged
-   to the one before goes (`agentWork.ts`): prompts and sessions at the provider,
-   tools it was allowed, its way through its steps. The talk stays, and the next
-   one reads it as every AI does that takes over a chat.
+3. When the answer has ended, `afterAnswer` puts them in place under the same
+   lock. When that did not work, the start of the next answer does it
+   (`takeNextSetup`). What belonged to the one before goes (`agentWork.ts`):
+   prompts and sessions at the provider, tools it was allowed, its way through
+   its steps. The talk stays, and the next one reads it as every AI does that
+   takes over a chat.
+
+A change that cannot be saved does not count in memory either (`changeAndSave`):
+the chat is as it was and the person hears that it failed.
+
+The kept folder is the project and the path, checked when it was picked. When the
+project is gone by the time it counts, the chat has no folder, like every chat
+whose project is gone. A folder picked in another way meanwhile replaces it.
 
 An agent with memory gets its messages through its own line, so a message for one
-settles the change first (`chatForNextMessage`).
+settles the change first (`chatForNextMessage`). It can be busy elsewhere. When
+somebody else is chosen before it comes to a message, it still answers that one,
+and the chat then goes back to whoever was chosen.
+
+An app that was disconnected falls out of a chat with the next change. Only an app
+that is added has to be connected and to answer. An agent with memory works with
+the apps on its own page and with no others: which ones it may use is agreed
+there and fixed for each task. The instructions of the chat do reach it.
 
 Nobody is refused because somebody left. A chat whose AI or agent is gone still
-opens, says who is missing, and goes on as soon as somebody else is chosen.
+opens, says who is missing, and goes on as soon as somebody else is chosen. When
+the chat's own version of an agent needs an AI that is gone and the saved agent
+does not, the next answer takes the saved one.
+
+Saving a setup as an agent keeps all of it: the options go into its steps, the
+added apps become its own, and Start leads to the chosen first step.
 
 ## The record of an answer
 
@@ -81,4 +102,6 @@ on with whoever answers now.
 A chat in which an agent with memory ever answered may only be opened the way a
 chat of that agent may (`isPersonaOwnedConversationState`). Whether its own line
 must be used is another question (`isAnsweredByPersona`). It remembers only the
-turns it answered (`messagesOfMemoryAgent`).
+turns it answered (`messagesOfMemoryAgent`). Once somebody else answers, the chat
+can be deleted like any other on this computer, and a message the agent was still
+to answer goes with it.
