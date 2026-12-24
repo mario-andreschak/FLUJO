@@ -45,7 +45,7 @@ jest.mock('@/backend/init', () => ({
 }));
 
 jest.mock('@/backend/services/scheduler/runHistory', () => ({
-  loadRunRecords: (...args: unknown[]) => loadRunRecordsMock(...args),
+  loadRunHistoryPage: async (...args: unknown[]) => ({ entries: await loadRunRecordsMock(...args), older: null }),
 }));
 
 jest.mock('@/utils/http/localRequest', () => ({

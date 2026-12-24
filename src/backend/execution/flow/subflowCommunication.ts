@@ -8,6 +8,7 @@ import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { FlowExecutor } from './FlowExecutor';
 import { isCancelledByAncestry } from './cancellation';
 import { commitFlowDurableMutation, assertFlowExecutionCurrent, rethrowFlowExecutionAuthorityError } from './executionAuthority';
+import { resultForChat } from './stepToolResults';
 import { enqueueSteeringMessage, peekSteeringMessages } from './steeringInbox';
 import { agentMessageReceipts, trackAgentMessage } from './agentMessageReceipts';
 import { settleHandedDownTodo, unfinishedItemsText } from './handedDownTodos';
@@ -86,7 +87,7 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
   const parent = parentId(state);
   if (parent && (!state.parentLogicalRunId || states.get(parent)?.logicalRunId === state.parentLogicalRunId)) {
     const live = states.get(parent);
-    const background = (await listTasks({ conversationId: parent, limit: 500 }))
+    const background = (await listTasks({ conversationId: parent, recent: true }))
       .some(task => task.childConversationId === conversationId && task.status === 'working'
         && (!task.originLogicalRunId || task.originLogicalRunId === live?.logicalRunId));
     family.set(parent, { conversationId: parent, relation: 'parent', name: nameOf(live), status: live?.status ?? 'unavailable',
@@ -104,7 +105,7 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
       if (other.parentLogicalRunId && parentState?.logicalRunId && other.parentLogicalRunId !== parentState.logicalRunId) continue;
       family.set(id, { conversationId: id, relation: 'sibling', name: await agentName(other.flowId, other) ?? nameOf(other), status: other.status ?? 'unavailable' });
     }
-    for (const task of await listTasks({ conversationId: parent, limit: 500 })) {
+    for (const task of await listTasks({ conversationId: parent, recent: true })) {
       if (task.childConversationId === conversationId || (task.originLogicalRunId && parentState?.logicalRunId && task.originLogicalRunId !== parentState.logicalRunId)) continue;
       const live = states.get(task.childConversationId);
       family.set(task.childConversationId, {
@@ -114,7 +115,7 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
       });
     }
   }
-  for (const task of await listTasks({ conversationId, limit: 500 })) {
+  for (const task of await listTasks({ conversationId, recent: true })) {
     // Do not adopt an earlier logical run's background work into a fresh run.
     if (task.originLogicalRunId && task.originLogicalRunId !== state.logicalRunId) continue;
     const live = states.get(task.childConversationId);
@@ -166,14 +167,18 @@ export async function publishSubflowCompletion(task: SubflowTaskRecord): Promise
   const parent = FlowExecutor.conversationStates.get(task.originConversationId);
   if (!parent || !ACTIVE.has(parent.status ?? '') || parent.isCancelled) return;
   if (task.originLogicalRunId && task.originLogicalRunId !== parent.logicalRunId) return;
+  const messageId = `subflow-result-${task.taskId}`;
+  const isDelivered = () => parent.messages.some(message => message.id === messageId);
+  if (isDelivered()) return;
+  const result = await resultForChat(parent, task.originConversationId, messageId, task.error ?? task.outputText ?? '');
   await commitFlowDurableMutation(parent, async () => {
-    if (parent.messages.some(message => message.id === `subflow-result-${task.taskId}`)) return;
+    if (isDelivered()) return;
     const child = FlowExecutor.conversationStates.get(task.childConversationId);
     // Items of a handed-down checklist the child left open come back with its result (#1706).
     const unfinished = unfinishedItemsText(task.childConversationId, child?.todos);
     settleHandedDownTodo(task.originConversationId, task.childConversationId, child?.todos);
-    const content = `Task ${task.taskId} ${task.status}.\n${task.error ?? task.outputText ?? ''}`.slice(0, 12000) + (unfinished ? `\n${unfinished}` : '');
-    enqueueSteeringMessage(task.originConversationId, makeMessage(task.childConversationId, task.originConversationId, child, content, 'completion', `subflow-result-${task.taskId}`));
+    const content = `Task ${task.taskId} ${task.status}.\n${result}` + (unfinished ? `\n${unfinished}` : '');
+    enqueueSteeringMessage(task.originConversationId, makeMessage(task.childConversationId, task.originConversationId, child, content, 'completion', messageId));
   });
 }
 
@@ -234,14 +239,14 @@ export async function executeSubflowCommunicationTool(
     if (name === 'subflow_send_message') {
       const target = typeof args.target === 'string' ? args.target.trim() : '';
       const content = typeof args.message === 'string' ? args.message.trim() : '';
-      if (!target || !content || content.length > 32000) return { success: false, error: 'Provide target and a non-empty message of at most 32000 characters.' };
+      if (!target || !content) return { success: false, error: 'Provide target and a non-empty message.' };
       const family = await familyOf(conversationId, state);
       const mentioned = mentionsIn(content, family);
       const baseId = ctx.toolCallId
         ? `agent-${createHash('sha256').update(`${conversationId}:${ctx.toolCallId}`).digest('hex')}`
         : randomUUID();
       const myTask = family.find(agent => agent.relation === 'parent')
-        ? (await listTasks({ conversationId: parentId(state)!, limit: 500 })).find(task => task.childConversationId === conversationId)?.taskId
+        ? (await listTasks({ conversationId: parentId(state)!, recent: true })).find(task => task.childConversationId === conversationId)?.taskId
         : undefined;
       /** Queue one message for one family member; undefined when that member is not running. */
       const deliver = async (recipient: AgentRef, id: string, everyone: boolean): Promise<AgentMessageReceipt | undefined> => {

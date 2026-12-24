@@ -28,6 +28,7 @@ jest.mock('@/utils/storage/backend', () => ({
   clearItem: jest.fn(async (key: string) => {
     storage.delete(key);
   }),
+  assertSafeCollectionId: jest.fn(),
 }));
 
 jest.mock('@/backend/services/enduringAgents/runtimeLock', () => ({
