@@ -1,0 +1,310 @@
+.sheet,
+.chooser {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.chooser {
+  gap: 12px;
+}
+
+.sheet > *,
+.chooser > * {
+  min-width: 0;
+}
+
+.above {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: var(--page);
+}
+
+.reason {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.reason summary {
+  cursor: pointer;
+}
+
+.pageHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px 0 12px -8px;
+}
+
+.label.label {
+  display: block;
+  font-weight: 570;
+}
+
+.value {
+  display: block;
+  color: var(--text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.note.note {
+  padding: 8px;
+}
+
+.openRow {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.openRow:first-child {
+  border-top: 0;
+}
+
+.openRow > span {
+  min-width: 0;
+}
+
+.openRow > svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.openRow:hover .label {
+  color: var(--accent-text);
+}
+
+.openRow:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.newer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 10px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  font-size: 13px;
+}
+
+.newer > button {
+  margin-left: -12px;
+}
+
+.part {
+  min-width: 0;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.group > button,
+.chooser > button,
+.chooser > a {
+  align-self: flex-start;
+}
+
+.groupTitle.groupTitle {
+  padding: 6px 8px 4px;
+}
+
+.order {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  counter-reset: place;
+  list-style: none;
+}
+
+.order li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  counter-increment: place;
+}
+
+.order li:first-child {
+  border-top: 0;
+}
+
+.order li::before {
+  width: 20px;
+  flex: none;
+  color: var(--text-3);
+  content: counter(place);
+  font-size: 13px;
+}
+
+.orderName {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .order button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.checkRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+}
+
+.checkRow > label {
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.toolRow.toolRow {
+  align-items: flex-start;
+  margin-right: 0;
+}
+
+.toolRow > span:last-child {
+  min-width: 0;
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.toolRow > span:last-child > span,
+.checkRow > label > span:last-child > span {
+  display: block;
+}
+
+.toolName {
+  font-weight: 570;
+}
+
+.wait.wait {
+  color: var(--wait);
+}
+
+.folders {
+  overflow: auto;
+  max-height: 40vh;
+}
+
+.branch {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.select {
+  width: 200px;
+  max-width: 100%;
+}
+
+.command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 10px;
+  background: var(--code);
+}
+
+.command code {
+  min-width: 0;
+  flex: 1 1 160px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.who {
+  width: 100%;
+  margin-top: 22px;
+}
+
+.whoTitle.whoTitle {
+  margin-bottom: 10px;
+  font-weight: 620;
+  outline: none;
+}
+
+.ways {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  list-style: none;
+}
+
+.ways li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.ways li:first-child {
+  border-top: 0;
+}
+
+.ways li > span:first-child {
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.ways strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.wayButton:global(.MuiButton-text) {
+  border: 1px solid var(--strong);
+}
+
+.goesOn {
+  width: 100%;
+  margin-top: 28px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}

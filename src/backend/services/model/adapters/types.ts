@@ -122,6 +122,8 @@ export interface CompletionInput {
   /** Anthropic recovery after a thinking-only length stop: a lower thinking level
    * for this request only, so the answer fits in the cap. Saved settings stay. */
   reasoningEffortForRecovery?: string;
+  /** False when another model takes over from one that cannot be reached; otherwise it is tried until Stop. */
+  keepTrying?: boolean;
   /** Re-check execution authority immediately before every policy member. */
   beforeModelDispatch?: () => Promise<void>;
   /** Metadata only, used to attribute native dispatches and usage correctly. */

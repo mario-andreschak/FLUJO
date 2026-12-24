@@ -4,6 +4,10 @@ This section provides detailed documentation for Flujo's features.
 
 - **[Ultrateam](./ultrateam.md)**: Type `/ultrateam` and a job in a chat: a lead, builders and one reviewer do it together on a FACTORY board, with messages, checklists and a team card. Work counts only once the reviewer accepts it.
 
+- **[Second opinions](./second-opinions.md)**: One press asks another AI about the chat you are in. It can also be an agent, an AI on another machine or an outside agent; the answers come back into the chat.
+
+- **[Outside agents](./a2a.md)**: Connect agents of other programs and use them like every AI you have, and let other programs ask FLUJO's agents (A2A protocol).
+
 - **[Improve agents](./improve-agents.md)**: Better instructions for an agent, tested on examples from your chats, with an honest word on what the test proves and a way back.
 
 - **[Chat commands and dynamic tool parameters](./dynamic-references.md)**: Current context, entity pickers, tool/resource references, and hidden parameter presets
