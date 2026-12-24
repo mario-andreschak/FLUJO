@@ -6,6 +6,7 @@ import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useFleetOverview } from '@/frontend/components/Fleet/useFleetOverview';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { ChangeStream, installChangeStream } from '../../../helpers/changeStream';
 import type { FleetProviderAccountView } from '@/shared/types/fleet';
 import { fleetFixture } from '../../../fixtures/fleet/fleetFixture';
 
@@ -51,13 +52,13 @@ it('reads once more after a read that started before a change, so the change sho
   expect(firstName(result.current.overview)).toBe('Home server');
 
   holdReads = true;
-  let slow!: Promise<void>;
+  let slow!: Promise<boolean>;
   act(() => { slow = result.current.refresh(); });
   await waitFor(() => expect(held).toHaveLength(1));
 
   name = 'Renamed server';
   holdReads = false;
-  let afterChange!: Promise<void>;
+  let afterChange!: Promise<boolean>;
   act(() => { afterChange = result.current.refresh(); });
   await act(async () => {
     held.splice(0).forEach((resolve) => resolve());
@@ -76,7 +77,7 @@ it('asks for one more read however often it is called meanwhile, and keeps a fre
   holdReads = true;
   act(() => { void result.current.refresh(); });
   await waitFor(() => expect(held).toHaveLength(1));
-  let last!: Promise<void>;
+  let last!: Promise<boolean>;
   act(() => {
     void result.current.refresh();
     void result.current.refresh({ fresh: true });
@@ -133,6 +134,38 @@ it('keeps reading every few seconds after one read of the overview fails while a
     expect(reads.length).toBe(before + 2);
     expect(result.current.overview?.accounts[0]).toMatchObject({ balanceUsd: 10.53 });
   } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('reads the picture once and then only after a change, and lets go of the live line while nobody can see the page', async () => {
+  jest.useFakeTimers();
+  const realEventSource = global.EventSource;
+  const stream = installChangeStream();
+  const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  const live = () => ChangeStream.opened.filter((opened) => !opened.closed && opened.url.startsWith('/api/fleet/events'));
+  const show = (state: 'hidden' | 'visible') => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  };
+  try {
+    renderHook(() => useFleetOverview(), { wrapper });
+    await passTime(0);
+    await stream.quiet(10 * 60_000, passTime);
+    expect(reads).toHaveLength(1);
+    expect(live()).toHaveLength(1);
+
+    stream.changed('fleet');
+    await passTime(15_000);
+    expect(reads).toHaveLength(2);
+
+    show('hidden');
+    expect(live()).toHaveLength(0);
+    show('visible');
+    expect(live()).toHaveLength(1);
+  } finally {
+    Reflect.deleteProperty(document, 'visibilityState');
+    global.EventSource = realEventSource;
     jest.useRealTimers();
   }
 });

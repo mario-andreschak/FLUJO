@@ -33,7 +33,7 @@ export function askedForTeam(message: { role?: string; content?: unknown; inject
 }
 
 /** After a restart: a chat that has a team keeps its team tools (a typed `/ultrateam` is in its messages anyway). */
-export function loadUltrateamChats(records: UltrateamRecord[]): void {
+export function loadUltrateamChats(records: Iterable<Pick<UltrateamRecord, 'conversationId'>>): void {
   for (const record of records) enableUltrateamChat(record.conversationId);
 }
 

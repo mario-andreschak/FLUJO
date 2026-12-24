@@ -24,7 +24,7 @@ import DataObjectRoundedIcon from '@mui/icons-material/DataObjectRounded';
 import { useLocalStorage, StorageKey } from '@/utils/storage';
 import ChatHistory from './ChatHistory';
 import { LocalOnlyConversationIds } from './localOnlyConversations';
-import { startSidebarRefresh } from './sidebarRefresh';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { withDeadline } from './deadline';
 import { useBatchedCallback, useInterval, useTimeout } from '@/frontend/hooks/timing';
 import { useLatest } from '@/frontend/hooks/useLatest';
@@ -1089,12 +1089,12 @@ const Chat: React.FC = () => {
   const fetchConversations = useCallback((
     selectIdAfterFetch?: string | null,
     options?: { silent?: boolean }
-  ): Promise<void> => {
+  ): Promise<unknown> => {
     // `silent` refreshes the list in place (e.g. after a background run finishes
     // to pick up the server-generated title) without flashing the loading
     // spinner or wiping the sidebar on a transient error.
     const silent = options?.silent ?? false;
-    const run = async (): Promise<void> => {
+    const run = async (): Promise<unknown> => {
       log.debug('Fetching conversation list from backend', { silent });
       if (!silent) {
         setIsLoadingHistory(true);
@@ -1164,7 +1164,7 @@ const Chat: React.FC = () => {
 
         // A silent refresh must never change the current selection.
         if (silent || fetchFailed) {
-          return;
+          return !fetchFailed;
         }
 
         // --- Auto-selection logic ---
@@ -1268,17 +1268,12 @@ const Chat: React.FC = () => {
     return merged;
   }, [conversationList, updateConversationPagination]);
 
-  useEffect(() => {
-    // Fetch initial list on mount
-    fetchConversations();
-  }, []); // Empty array ensures this runs only once on mount
-
-  // Keep the sidebar live from the server's filtered global lifecycle stream
-  // (sidebarRefresh.ts says how often and when it pauses).
-  useEffect(() => startSidebarRefresh({
-    refresh: () => fetchConversations(undefined, { silent: true }),
-    subscribe: (handlers) => chatService.subscribeToSidebarEvents(handlers),
-  }), [fetchConversations]);
+  const listAskedFor = useRef(false);
+  useUpToDate(['chats'], () => {
+    const silent = listAskedFor.current;
+    listAskedFor.current = true;
+    return fetchConversations(undefined, { silent });
+  }, { apartMs: 5_000 });
 
   const hydratePendingInputs = useCallback((id: string, snapshot: PendingInputSnapshot | undefined, generation: number) => {
     if (!snapshot || generation !== pendingInputSnapshotGenerationRef.current || stoppedConversationIdsRef.current.has(id)) return;

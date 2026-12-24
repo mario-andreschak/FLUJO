@@ -52,7 +52,7 @@ export function TrashUndoToast({
 }: {
   notices: readonly DeletedNotice[];
   onClose: (trashId: string) => void;
-  onRestored: () => void | Promise<void>;
+  onRestored: () => unknown;
 }) {
   const { t } = useI18n();
   const restoring = useRef(new Set<string>());
@@ -100,13 +100,7 @@ interface DeletedOfOneKind {
   kind: string;
   /** Only what belonged to this one thing, like the tasks of one agent. */
   ownerId?: string;
-  onRestored: () => void | Promise<void>;
-}
-
-/** What was deleted of one kind of thing: bring it back, or delete it for good. */
-export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: DeletedOfOneKind & {
-  open: boolean;
-  onClose: () => void;
+  onRestored: () => unknown;
 }) {
   const { t } = useI18n();
   return (

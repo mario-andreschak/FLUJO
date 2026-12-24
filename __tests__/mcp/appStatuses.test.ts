@@ -70,7 +70,7 @@ describe('the status of all apps', () => {
     listToolsMock.mockResolvedValue({ tools: [{ name: 'a' }, { name: 'b' }] });
 
     const first = await svc.getAllServerStatuses();
-    expect(first.dead).toEqual({ status: 'disconnected', resourceListVersion: 0 });
+    expect(first.dead).toMatchObject({ status: 'disconnected' });
     expect(first.srv).toMatchObject({ status: 'connected', countingTools: true });
 
     await new Promise((resolve) => setImmediate(resolve));

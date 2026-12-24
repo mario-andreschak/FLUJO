@@ -3,7 +3,7 @@ import type { HarnessExamplePage } from '@/shared/types/harness';
 
 const mockChats = new Map<string, { flowId?: string; personaId?: string; updatedAt: number; messages: unknown[] | Error }>();
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({
-  listConversationSummaries: async () => [...mockChats].map(([id, { messages: _messages, ...chat }]) => ({ id, title: `Chat ${id}`, ...chat })),
+  knownConversationSummaries: async () => [...mockChats].map(([id, { messages: _messages, ...chat }]) => ({ id, title: `Chat ${id}`, ...chat })),
 }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({
   loadConversationStateReadOnly: async (id: string) => {

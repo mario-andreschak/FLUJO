@@ -74,3 +74,20 @@ it('says that an app starts while it is switched on, and keeps the last known st
   await store.look();
   expect(store.getView().statuses).toEqual({ mail: { status: 'connected' } });
 });
+
+it('hears of a new name first from the answer to its own save, and then reads what others changed', async () => {
+  const { fake, store } = await loaded();
+  let answer!: () => void;
+  fake.updateServerConfig.mockImplementationOnce(() => new Promise(resolve => {
+    fake.flujo.apps = [app('post'), app('search')];
+    answer = () => resolve({ success: true, data: app('post') });
+  }));
+  const saving = store.changeNow('mail', { name: 'post' });
+  expect(await store.refresh()).toBe(false);
+  expect(store.getView().apps.map(({ name }) => name)).toEqual(['mail', 'search']);
+  answer();
+  await saving;
+  fake.flujo.apps = [...fake.flujo.apps, app('calendar')];
+  expect(await store.refresh()).toBe(true);
+  expect(store.getView().apps.map(({ name }) => name)).toEqual(['post', 'search', 'calendar']);
+});

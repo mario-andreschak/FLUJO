@@ -57,21 +57,29 @@ export class AppsStore {
     this.listeners.forEach(listener => listener());
   }
 
-  load = async (): Promise<void> => {
+  load = async (): Promise<boolean> => {
     const loaded = await this.service.loadServerConfigs();
     if (!Array.isArray(loaded)) {
       this.show({ loadFailed: true });
-      return;
+      return false;
     }
     this.saved = loaded;
     this.show({ isLoaded: true, loadFailed: false });
+    return this.look();
+  };
+
+  /** Reads what FLUJO says is different. The answer to a save on its way comes first: it says which name the app has then. */
+  refresh = async (): Promise<boolean> => {
+    if (!this.sending.size) return this.load();
     await this.look();
+    return false;
   };
 
   /** Asks how all apps are doing. Without an answer the last one stays. */
-  look = async (): Promise<void> => {
+  look = async (): Promise<boolean> => {
     const statuses = await this.service.loadStatuses();
     if (statuses) this.show({ statuses });
+    return statuses !== undefined;
   };
 
   /** Shows the changes now and saves them one after the other. Resolves to the name the app has then. */

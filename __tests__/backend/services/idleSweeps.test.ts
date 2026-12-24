@@ -1,0 +1,100 @@
+/**
+ * The jobs that look for open work every minute (Human steps, chat goals, workflows, teams, meetings, Persona goals)
+ * read no file while there is none, however much finished work is saved.
+ */
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+jest.mock('flujo-factory/team', () => ({}), { virtual: true });
+jest.mock('@/backend/services/mcp', () => ({ mcpService: {} }));
+const continueHumanTask = jest.fn(async () => ({ status: 'continued' }));
+jest.mock('@/backend/services/humanTasks/continueHumanTask', () => ({ continueHumanTask: (...args: unknown[]) => continueHumanTask(...args as []) }));
+
+import { resumeInterruptedWorkflowRuns } from '@/backend/execution/flow/ultracode/workflowEngine';
+import { saveWorkflowRun, type WorkflowRunRecord } from '@/backend/execution/flow/ultracode/workflowRunLog';
+import { sweepChatGoals } from '@/backend/services/chatGoals/chatGoalRuntime';
+import { mutateChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
+import { reconcilePersonaGoals, stopPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
+import { createPersonaWorkItem } from '@/backend/services/enduringAgents/workItems';
+import { meetingEngine } from '@/backend/execution/meeting';
+import { createMeeting, saveMeeting } from '@/backend/services/meetings/store';
+import { putHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
+import { sweepHumanTasks } from '@/backend/services/humanTasks/humanTaskSweep';
+import { sweepUltrateamRuntime } from '@/backend/services/ultrateam';
+import { createUltrateamRecord, type UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
+import { createPersonaFromRole } from '../../enduringAgents/fixtures/personaFactory';
+import type { ChatGoal } from '@/shared/types/chatGoal';
+import { listKnownWorkspaceNames } from '@/utils/workspace';
+
+let root: string;
+const previousRoot = process.env.FLUJO_DATA_DIR;
+beforeAll(async () => {
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-idle-sweeps-'));
+  process.env.FLUJO_DATA_DIR = root;
+});
+afterAll(async () => {
+  stopPersonaGoalRuntime();
+  if (previousRoot === undefined) delete process.env.FLUJO_DATA_DIR; else process.env.FLUJO_DATA_DIR = previousRoot;
+  await fs.rm(root, { recursive: true, force: true });
+});
+afterEach(() => { jest.restoreAllMocks(); });
+
+const at = Date.now() - 60_000;
+const goal = (id: string, state: ChatGoal['state']): ChatGoal => ({
+  id, conversationId: id, text: 'Done', state, createdAt: at, updatedAt: at, rounds: 1, quietRounds: 0, failedRounds: 0,
+});
+const run = (id: string, status: WorkflowRunRecord['status']) => ({
+  version: 1, runId: id, conversationId: 'chat', script: '', meta: { name: id }, args: null, budgetTotal: null, status, calls: [],
+  enteredPhases: [], logs: [], helpersStarted: 0, goAheadAt: 1000, usage: {}, ownerId: 'gone', executions: 1, createdAt: at, updatedAt: at,
+}) as unknown as WorkflowRunRecord;
+const team = (id: string, status: UltrateamRecord['status']): UltrateamRecord => ({
+  teamId: id, conversationId: `chat-${id}`, goal: 'Write it', status, members: [], createdAt: at, updatedAt: at, finishedAt: at,
+});
+
+async function sweepAll(): Promise<void> {
+  await listKnownWorkspaceNames();
+  await sweepHumanTasks();
+  await sweepChatGoals();
+  await resumeInterruptedWorkflowRuns();
+  await sweepUltrateamRuntime();
+  await meetingEngine.healMeetings();
+  await reconcilePersonaGoals();
+}
+
+it('reads nothing once it knows that all saved work is finished', async () => {
+  for (const id of ['one', 'two', 'three']) {
+    await mutateChatGoal(id, () => ({ goal: goal(id, 'achieved'), result: undefined }));
+    await saveWorkflowRun(run(id, 'completed'));
+    await createUltrateamRecord(team(id, 'finished'));
+    await saveMeeting({ ...await createMeeting({ title: id, openingPrompt: 'Talk.', participants: ['Ann', 'Bob'].map((name) => ({ name, flowId: 'flow' })) }), status: 'completed' });
+  }
+  await putHumanTaskEntry({
+    requestId: 'answered', conversationId: 'one', nodeId: 'ask', title: 'Ask', mode: 'approval', status: 'applied',
+    createdAt: new Date(at).toISOString(), expiresAt: new Date(at).toISOString(), finishedAt: new Date(at).toISOString(),
+  } as never);
+  const { persona } = await createPersonaFromRole({ name: 'Ada', idempotencyKey: 'idle-sweeps' });
+  await createPersonaWorkItem({ personaId: persona.id, title: 'Tidy up' });
+  await reconcilePersonaGoals(persona.id);
+  await sweepAll();
+
+  const calls: string[] = [];
+  for (const name of ['readFile', 'readdir', 'open', 'stat', 'lstat', 'writeFile'] as const) {
+    const real = (fs[name] as (...args: unknown[]) => unknown).bind(fs);
+    jest.spyOn(fs, name).mockImplementation(((...args: unknown[]) => {
+      if (String(args[0]).startsWith(root)) calls.push(`${name} ${path.relative(root, String(args[0]))}`);
+      return real(...args);
+    }) as never);
+  }
+  await sweepAll();
+  expect(calls).toEqual([]);
+});
+
+it('still finds a step whose time is up', async () => {
+  await putHumanTaskEntry({
+    requestId: 'late', conversationId: 'two', nodeId: 'ask', title: 'Ask', mode: 'approval', status: 'waiting',
+    createdAt: new Date(at).toISOString(), expiresAt: new Date(at).toISOString(),
+  } as never);
+  expect((await sweepHumanTasks()).continued).toBe(1);
+  expect(continueHumanTask).toHaveBeenCalledWith('two', expect.objectContaining({ requestId: 'late' }));
+});

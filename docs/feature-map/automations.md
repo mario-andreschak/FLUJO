@@ -6,7 +6,7 @@ On the Automations page a user makes an agent run by itself, without opening Cha
 
 ## Sub-features
 
-- `automations-list`: cards for every trigger, each showing whether it is armed (for example "Next run: …" or "Paused (global)"), how many starts are waiting and how long the oldest has waited, and its last run.
+- `automations-list`: cards for every trigger, each showing whether it is armed (for example "Next run: …" or "Paused (global)"), how many starts are waiting and how long the oldest has waited, and its last run. The list is there at once after FLUJO starts, also with hundreds of automations and agents with much memory.
 - `automations-create`: "New automation" (in the header, and again on the empty page) opens the "New automation" dialog with the tabs "1 · When should it run?" and "2 · What should it run?"; "3 · Start restrictions" joins them after "Show advanced options" (next to the tabs), or right away when the automation already uses a restriction.
 - `automations-trigger-types`: seven kinds to pick from: "On a schedule", "When called (webhook)", "When files change", "Watch a tool", "A connected app reports an event", "When a website changes", "When another agent finishes".
 - `automations-event-source`: on "A connected app reports an event", "What the server sends" picks "Events (delivery guaranteed)" or "Claude channel messages (no delivery guarantee)". The channel choice hides the event list and shows a yellow note that messages can be lost before FLUJO receives them. Once FLUJO receives one, its start is kept.
@@ -46,7 +46,7 @@ Preconditions: a throwaway instance from the verify-flujo skill. A fresh instanc
 - Saving with no flow chosen does not show an error: the dialog jumps to the "What should it run?" tab and puts focus on the picker. An empty "Name" sends you back to the first tab the same way.
 - The dialog opens with "On a schedule" set to every day at 09:00; that trigger will not fire during a short test. Use "Run now" instead.
 - If the "Run schedules" switch is off, the page shows "Paused" and nothing fires on its own; cards say "Paused (global)". FLUJO must keep running for triggers to fire.
-- The page refreshes itself every 10 seconds (every 3 seconds while a run is going), so wait for text instead of taking a snapshot straight away.
+- The page reads itself again when an automation or a run changes, so wait for text instead of taking a snapshot straight away.
 - Clicks match accessible names loosely and take the first match, so with several cards "Run now", "Edit" and "Delete" hit the first card. Filter with "Search automations…" first, or keep one trigger per test.
 - With no flows, the "What should it run?" tab shows "No agents available. Create an agent first." instead of the "Select an agent" button.
 - "A Persona" as the target needs a Persona, and Personas live under the Experimental menu.

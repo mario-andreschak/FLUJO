@@ -1,7 +1,8 @@
-import { liveClient, scopedRegistry } from './serviceRegistries';
+import { AppStates, liveClient, scopedRegistry } from './serviceRegistries';
 import { readServerStatus, type ServerStatusHost } from './serverStatus';
-import { currentToolCount, lastToolCount, rememberToolCount } from './toolCounts';
+import { countTools, currentToolCount, lastToolCount, rememberToolCount } from './toolCounts';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
+import { tellChange } from '@/utils/workspaceChanges';
 import * as serviceSkills from './serviceSkills';
 import { mcpProtocolError } from './protocolErrors';
 import { isUnparsableStdioLine, logTransportError, transportForHostInspection } from './transportInspection';
@@ -145,6 +146,7 @@ import {
   confirmExternalAuthorization,
   declineExternalAuthorization,
   getExternalAuthorizationStatus,
+  knownExternalAuthorizationStatus,
   prepareExternalAuthorization,
   registerExternalAuthorizationClient,
   serverSupportsExternalAuthorization,
@@ -186,7 +188,7 @@ export class MCPService {
   // every connection attempt to capture a fresh run), this persists until the server next
   // connects successfully, so getServerStatus() can always report why a server is down -
   // even during the brief window of an in-flight reconnect.
-  private lastConnectionErrorBase: Map<string, string> = new Map();
+  private lastConnectionErrorBase: Map<string, string> = new AppStates();
   private get approvalFailures(): Map<string, MCPServiceResponse> {
     return scopedRegistry('approvalFailures', global.__mcp_approval_failures!);
   }
@@ -211,7 +213,7 @@ export class MCPService {
   // Per-server resource list version counter (incremented on notifications/resources/list_changed).
   // Exposed via getResourceListVersion() so the server-status API can include it in its
   // response, and the frontend can detect a stale resource listing and auto-refresh.
-  private resourceListVersionBase: Map<string, number> = new Map();
+  private resourceListVersionBase: Map<string, number> = new AppStates();
   private get resourceListVersion(): Map<string, number> {
     return scopedRegistry("resourceListVersion", this.resourceListVersionBase);
   }
@@ -407,6 +409,7 @@ export class MCPService {
         new Map<string, boolean>();
       states.set(workspace, value);
     }
+    tellChange('servers');
     log.info(
       `Backend startup state set to: ${value ? "starting" : "complete"}`,
     );
@@ -442,13 +445,13 @@ export class MCPService {
   }
 
   /**
-   * Load MCP server configurations from storage
+   * Load MCP server configurations from storage: all of them, or the one called `only`.
    */
-  async loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse> {
+  async loadServerConfigs(only?: string): Promise<MCPServerConfig[] | MCPServiceResponse> {
     log.debug("loadServerConfigs: Entering method");
 
     try {
-      const serverConfigs = await loadServerConfigs();
+      const serverConfigs = await loadServerConfigs(only);
 
       if (!Array.isArray(serverConfigs)) {
         log.warn(
@@ -482,7 +485,7 @@ export class MCPService {
     if (protectedConfig) return protectedConfig;
     log.debug(`getServerConfig: Looking up config for server ${serverName}`);
 
-    const configs = await this.loadServerConfigs();
+    const configs = await this.loadServerConfigs(serverName);
 
     if (!Array.isArray(configs)) {
       log.warn(
@@ -2289,12 +2292,15 @@ export class MCPService {
     return readServerStatus(this.statusHost((name) => this.getServerConfig(name)), serverName);
   }
 
-  /** The status of every app by name, for the page that lists them all. */
+  /** The status of every app by name, for the page that lists them all. It never waits for an app. */
   async getAllServerStatuses(): Promise<AppStatuses> {
     const configs = await this.loadServerConfigs();
     if (!Array.isArray(configs)) throw new Error(configs.error || 'The apps could not be read.');
     const byName = new Map(configs.map((config) => [config.name, config]));
-    const host = this.statusHost(async (name) => byName.get(name) ?? null);
+    const host = {
+      ...this.statusHost(async (name) => byName.get(name) ?? null),
+      externalAuthorization: knownExternalAuthorizationStatus,
+    };
     return Object.fromEntries(await Promise.all(configs.map(async ({ name }) => {
       const status = await readServerStatus(host, name);
       return [name, {
@@ -2311,13 +2317,11 @@ export class MCPService {
       const toolCount = lastToolCount(name);
       return toolCount === undefined ? {} : { toolCount };
     }
-    const counted = currentToolCount(name, this.getClientGeneration(name));
+    const generation = this.getClientGeneration(name);
+    const counted = currentToolCount(name, generation);
     if (typeof counted === 'number') return { toolCount: counted };
     if (counted === null) return {};
-    void this.listServerTools(name).catch((error) => {
-      log.debug(`The tools of ${name} could not be counted`, error);
-      rememberToolCount(name, this.getClientGeneration(name), null);
-    });
+    countTools(name, generation, () => this.listServerTools(name));
     return { countingTools: true };
   }
 
@@ -2330,6 +2334,7 @@ export class MCPService {
       stderrLogs: () => this.stderrLogs,
       lastConnectionError: () => this.lastConnectionError,
       connectingServers: () => this.connectingServers,
+      externalAuthorization: getExternalAuthorizationStatus,
     };
   }
 

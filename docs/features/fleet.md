@@ -990,7 +990,7 @@ here to that machine by itself: AI models, apps, agents and settings, each
 with its own switch, for the workspace that is open. It is the copy above,
 repeated in one direction, not a merge:
 
-- Every save is noticed where files are saved (`saveNotices.ts`). Ten seconds
+- Every save is noticed where files are saved (`storedChanges.ts`). Ten seconds
   after the first one a pass compares everything of the chosen kinds with what
   went over last, and sends only what differs, in its newest state. So a
   burst of saves, a restart or a week away all end in one copy.
@@ -1588,7 +1588,7 @@ like every other owner write.
 
 | Route | Answer |
 |---|---|
-| `GET /api/fleet` (`?refresh=1` skips the short caches) | `FleetOverview` |
+| `GET /api/fleet` (at once, with what is known; `?refresh=1` asks every machine first and waits for it) | `FleetOverview` |
 | `GET /api/fleet/events` (`?after=<event id>`) | server-sent events, `event: fleet`, `data: FleetEvent`; a `: ping` every 15 s; the stream ends after 10 minutes and the page's `EventSource` reopens it with `after` |
 | `POST /api/fleet/invites` `FleetInviteRequest {ttlMinutes?, scopes?, address?}` | 201 `FleetInvite` |
 | `GET /api/fleet/links` | `{links: FleetLinkRecord[]}` (revoked ones left out) |
@@ -2100,7 +2100,7 @@ reads this FLUJO's own lists: `/api/model`, `/api/flow`, `/api/mcp/servers`),
 and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | Route | Body | Answer | Built in |
 |---|---|---|---|
-| `GET /api/fleet` | | `FleetOverview`. Descriptions of other machines are kept up to 30 s; `?refresh=1` asks them again, which the page does after a `copy` or `swarm` event and after starting a team. Asked again while a read is on its way, the page reads once more after it (one more at most), so a change just saved always shows | #1883, #1894 |
+| `GET /api/fleet` | | `FleetOverview`, at once with what each machine said last (`lastSeenAt`); one that never answered has `stillReading: true`. A description older than 30 s is asked for again in the background, and the change stream tells `fleet` when the answer is different. The number of tools of each app comes from the last time FLUJO listed them, never from asking the app for this. `?refresh=1` asks every machine again and waits for the answers, which the page does after a `copy` or `swarm` event and after starting a team. Asked again while a read is on its way, the page reads once more after it (one more at most), so a change just saved always shows | #1883, #1894 |
 | `GET /api/fleet/events` | | Server-sent events (`event: fleet`, one `FleetEvent` per `data:`); the page reconnects with a growing pause (1 s … 30 s) and `?after=<last id>`, and reloads the overview after each reconnect | #1883 |
 | `POST /api/fleet/invites` | `FleetInviteRequest` (`{}`) | `FleetInvite`. Without an address in `inviteLink` the page offers to switch on the home network (`PATCH /api/fleet/reach {network: true}`) and asks again | #1883, #1894 |
 | `GET /api/fleet/reach` | | `FleetReachView` ("How other FLUJOs reach this one"; read when the panel opens, then every 5 s while the tab is shown, skipping a tick while a read is on its way) | #1894 |

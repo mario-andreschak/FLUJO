@@ -31,7 +31,7 @@ test('GET reads cache only and prevents HTTP response caching', async () => {
 test('POST supplies request cancellation to the telemetry refresh', async () => {
   const request = new NextRequest('http://localhost/api/model/allowance', { method: 'POST' });
   expect((await POST(request)).status).toBe(200);
-  expect(refreshWorkspaceAllowance).toHaveBeenCalledWith(request.signal, undefined);
+  expect(refreshWorkspaceAllowance).toHaveBeenCalledWith(request.signal, undefined, { onlyOutdated: false });
 });
 
 test.each([GET, POST])('locked requests never access allowance services', async handler => {
@@ -57,7 +57,13 @@ test('provider/native diagnostics cannot leak through HTTP errors', async () => 
 test('POST checks only the requested connections, with a bounded validated selection', async () => {
   const request = new NextRequest('http://localhost/api/model/allowance', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modelIds: ['claude'] }) });
   expect((await POST(request)).status).toBe(200);
-  expect(refreshWorkspaceAllowance).toHaveBeenCalledWith(request.signal, ['claude']);
+  expect(refreshWorkspaceAllowance).toHaveBeenCalledWith(request.signal, ['claude'], { onlyOutdated: false });
+});
+
+test('POST passes on that nobody clicked, so that only outdated readings are taken again', async () => {
+  const request = new NextRequest('http://localhost/api/model/allowance', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modelIds: ['claude'], onlyOutdated: true }) });
+  expect((await POST(request)).status).toBe(200);
+  expect(refreshWorkspaceAllowance).toHaveBeenCalledWith(request.signal, ['claude'], { onlyOutdated: true });
 });
 
 test.each([null, { modelIds: [''] }, { modelIds: [42] }, { modelIds: Array(513).fill('model') }])('invalid selections do not start account collection', async body => {

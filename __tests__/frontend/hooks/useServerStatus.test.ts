@@ -39,3 +39,17 @@ it('says why the apps could not be read', async () => {
   const { result } = renderHook(() => useServerStatus());
   await waitFor(() => expect(result.current.loadError).toBe('The file is locked'));
 });
+
+it('shows the apps before any of them has answered', async () => {
+  const apps = Array.from({ length: 200 }, (_, index) => ({ ...search, name: `app-${index}`, disabled: index === 0 }));
+  service.loadServerConfigs.mockResolvedValue(apps as never);
+  let answer!: (statuses: Awaited<ReturnType<typeof mcpService.loadStatuses>>) => void;
+  service.loadStatuses.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+  const { result } = renderHook(() => useServerStatus());
+  await waitFor(() => expect(result.current.servers).toHaveLength(200));
+  expect(result.current.isLoading).toBe(false);
+  expect(result.current.servers.slice(0, 2).map(({ status }) => status)).toEqual(['disconnected', 'connecting']);
+  await act(async () => answer({ 'app-7': { status: 'error', message: 'It stopped.' } }));
+  expect(result.current.servers[7]).toMatchObject({ status: 'error', error: 'It stopped.' });
+  expect(service.loadStatuses).toHaveBeenCalledTimes(1);
+});

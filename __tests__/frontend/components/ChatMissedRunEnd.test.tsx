@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { installChangeStream } from '../../helpers/changeStream';
 import type { EventStreamHandlers } from '@/frontend/services/chat';
 import type { ExecutionStreamControl } from '@/shared/types/execution/streamControl';
 import { TextDecoder } from 'node:util';
@@ -59,7 +60,6 @@ jest.mock('@/frontend/services/chat', () => {
       getConversation: (...args: unknown[]) => mockGetConversation(...args),
       getModelTurns: jest.fn(async () => ({ turns: [] })),
       getModelTurnInspection: jest.fn(),
-      subscribeToSidebarEvents: jest.fn(() => ({ close: jest.fn() })),
       subscribeToEvents: (...args: unknown[]) => mockSubscribeToEvents(...args),
       updateConversationFlow: jest.fn(),
       updateConversationApproval: jest.fn(),
@@ -214,9 +214,11 @@ describe('a run whose end this page never heard about', () => {
   afterEach(() => { jest.useRealTimers(); });
 
   it('stops showing the run once the server says it finished and the stream stays quiet', async () => {
+    const changes = installChangeStream();
     const view = await joinRunningChat();
     try {
       serverReports(finished);
+      changes.changed('chats');
       await waitSeconds(45);
 
       expect(chatStatus()).toBe('completed');
@@ -279,12 +281,14 @@ describe('a run whose end this page never heard about', () => {
   });
 
   it('shows the name the AI gave the chat meanwhile, and leaving the open name field unchanged does not undo it', async () => {
+    const changes = installChangeStream();
     serverReports(finished);
     const view = render(<Chat />);
     try {
       fireEvent.click(await screen.findByRole('button', { name: 'Rename conversation' }));
       mockListConversations.mockResolvedValue([{ ...finished, title: 'Pull request texts' }]);
-      await waitSeconds(35);
+      changes.changed('chats');
+      await waitSeconds(5);
       fireEvent.blur(screen.getByRole('textbox', { name: 'Conversation title' }));
 
       expect(screen.getByText('Pull request texts')).toBeInTheDocument();

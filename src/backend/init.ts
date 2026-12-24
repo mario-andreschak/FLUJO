@@ -23,7 +23,7 @@ import { createLogger } from '@/utils/logger';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import {
   inspectAndReconcilePersonaRuntime,
-  listPersonas,
+  listPersonasToReconcile,
   pruneWorkspacePersonaLeaseHistories,
   reconcilePersonaRoleBehaviors,
   runPersonaRuntimeRetentionSweep,
@@ -47,6 +47,7 @@ import {
   DEFAULT_WORKSPACE,
   ensureWorkspaceDirs,
   getCurrentWorkspace,
+  listKnownWorkspaceNames,
   listWorkspaces,
   runWithWorkspace,
 } from '@/utils/workspace';
@@ -261,7 +262,7 @@ function armRetentionSweep(): void {
     const sweepHumanSteps = (full: boolean) => sweepEveryWorkspace('Human step', async () => {
       const { sweepHumanTasks } = await import('@/backend/services/humanTasks/humanTaskSweep');
       return sweepHumanTasks(new Date(), { full });
-    });
+    }, listKnownWorkspaceNames);
     global.__flujo_human_task_cron = new Cron('* * * * *', { unref: true }, () => { void sweepHumanSteps(false); });
     void sweepHumanSteps(true);
     log.info('Armed Human step sweep (every minute)');
@@ -272,7 +273,7 @@ function armRetentionSweep(): void {
     const sweepGoals = () => sweepEveryWorkspace('chat goal', async () => {
       const { sweepChatGoals } = await import('@/backend/services/chatGoals/chatGoalRuntime');
       return sweepChatGoals();
-    });
+    }, listKnownWorkspaceNames);
     global.__flujo_chat_goal_cron = new Cron('* * * * *', { unref: true }, () => { void sweepGoals(); });
     void sweepGoals();
     log.info('Armed chat goal sweep (every minute)');
@@ -283,7 +284,7 @@ function armRetentionSweep(): void {
     const sweepWorkflows = () => sweepEveryWorkspace('workflow', async () => {
       const { resumeInterruptedWorkflowRuns } = await import('@/backend/execution/flow/ultracode/workflowEngine');
       return resumeInterruptedWorkflowRuns();
-    });
+    }, listKnownWorkspaceNames);
     global.__flujo_workflow_cron = new Cron('* * * * *', { unref: true }, () => { void sweepWorkflows(); });
     void sweepWorkflows();
     log.info('Armed workflow sweep (every minute)');
@@ -293,7 +294,7 @@ function armRetentionSweep(): void {
     const sweepTeams = () => sweepEveryWorkspace('Ultrateam', async () => {
       const { sweepUltrateamRuntime } = await import('@/backend/services/ultrateam');
       return sweepUltrateamRuntime();
-    });
+    }, listKnownWorkspaceNames);
     global.__flujo_ultrateam_cron = new Cron('* * * * *', { unref: true }, () => { void sweepTeams(); });
     void sweepTeams();
     log.info('Armed Ultrateam sweep (every minute)');
@@ -303,7 +304,7 @@ function armRetentionSweep(): void {
     const sweepMeetings = () => sweepEveryWorkspace('meeting', async () => {
       const { meetingEngine } = await import('@/backend/execution/meeting');
       return meetingEngine.healMeetings();
-    });
+    }, listKnownWorkspaceNames);
     global.__flujo_meeting_cron = new Cron('* * * * *', { unref: true }, () => { void sweepMeetings(); });
     void sweepMeetings();
     log.info('Armed meeting sweep (every minute)');
@@ -358,7 +359,7 @@ function armRetentionSweep(): void {
     global.__flujo_memory_lifecycle_cron = new Cron(
       '*/10 * * * *',
       { unref: true, protect: true },
-      () => sweepEveryWorkspace('memory upkeep', () => sweepMemoryCandidates()),
+      () => sweepEveryWorkspace('memory upkeep', () => sweepMemoryCandidates(), listKnownWorkspaceNames),
     );
     log.info('Armed memory upkeep (every 10 minutes)');
   }
@@ -395,6 +396,8 @@ function armRetentionSweep(): void {
   }
 }
 
+const readWorkspaceNames = async () => (await listWorkspaces()).map(w => w.name);
+
 /**
  * Run a retention sweep once per workspace (#406).
  *
@@ -402,10 +405,10 @@ function armRetentionSweep(): void {
  * workspace-owned, so the sweep is executed inside each workspace's context in
  * turn. One workspace's failure must not stop the others from being swept.
  */
-async function sweepEveryWorkspace(label: string, sweep: () => Promise<unknown>): Promise<void> {
+async function sweepEveryWorkspace(label: string, sweep: () => Promise<unknown>, names = readWorkspaceNames): Promise<void> {
   let workspaces: string[];
   try {
-    workspaces = (await listWorkspaces()).map(w => w.name);
+    workspaces = await names();
   } catch (error) {
     log.warn(`Could not enumerate workspaces for the ${label} retention sweep:`, error);
     workspaces = [DEFAULT_WORKSPACE];
@@ -441,6 +444,11 @@ export function ensureBackendInitialized(): Promise<void> {
   });
   setMemo('init', promise);
   return promise;
+}
+
+/** For a page that shows what is known already: it starts what waits for the start, and does not wait for it. */
+export function startBackendInBackground(): void {
+  void ensureBackendInitialized().catch(error => log.warn('The start failed and is tried again with the next request:', error));
 }
 
 /**
@@ -627,7 +635,7 @@ function startSecretDependentServices(): Promise<void> {
       // through the runtime observation returned by GET /v1/personas/:id.
       try {
         await reconcilePersonaRoleBehaviors();
-        const personas = await listPersonas();
+        const personas = await listPersonasToReconcile();
         await Promise.all(personas.map((persona) =>
           inspectAndReconcilePersonaRuntime(persona.id).catch(error => {
             log.warn(`Persona runtime reconciliation failed for ${persona.id}:`, error);

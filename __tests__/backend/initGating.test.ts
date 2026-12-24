@@ -104,6 +104,7 @@ jest.mock('@/backend/services/mcp/shippedServerMigration', () => ({
 jest.mock('@/backend/services/spotlight', () => ({
   refreshSpotlightServers: (...a: unknown[]) => refreshSpotlightMock(...a),
 }));
+jest.mock('@/backend/services/harness/worker', () => ({ startHarnessWorker: jest.fn() }));
 jest.mock('@/backend/services/scheduler', () => ({
   getSchedulerService: () => ({
     start: (...a: unknown[]) => schedulerStartMock(...a),
@@ -127,7 +128,7 @@ jest.mock('@/backend/services/model/subscriptionAutoSetup', () => ({
 jest.mock('@/backend/services/harness/worker', () => ({ startHarnessWorker: jest.fn() }));
 jest.mock('@/backend/services/harness/driver', () => ({ resumeHarnessRuns: () => mockResumeHarnessRuns() }));
 jest.mock('@/backend/services/enduringAgents', () => ({
-  listPersonas: (...a: unknown[]) => listPersonasMock(...a),
+  listPersonasToReconcile: (...a: unknown[]) => listPersonasMock(...a),
   reconcilePersonaRoleBehaviors: (...a: unknown[]) => reconcilePersonaRoleBehaviorsMock(...a),
   inspectAndReconcilePersonaRuntime: (...a: unknown[]) => inspectPersonaRuntimeMock(...a),
   startPersonaFlowDispatcher: (...a: unknown[]) => startPersonaFlowDispatcherMock(...a),
@@ -139,7 +140,9 @@ import {
   ensureAllWorkspacesInitialized,
   ensureBackendInitialized,
   onUnlocked,
+  startBackendInBackground,
 } from '@/backend/init';
+import { waitUntil } from '../helpers/waitFor';
 import { DEFAULT_WORKSPACE, ensureWorkspaceDirs, getCurrentWorkspace, runWithWorkspace } from '@/utils/workspace';
 import { assertWorkerRequestReady, getWorkerBootstrapStatus, setWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
 import { workerMcpServerReport } from '@/backend/services/workspace/workerMcpReason';
@@ -220,6 +223,19 @@ describe('backend init startup gating (#78)', () => {
     expect(startEnabledServersMock.mock.invocationCallOrder[0]).toBeLessThan(
       schedulerStartMock.mock.invocationCallOrder[0]
     );
+  });
+
+  it('starts in the background for a page that does not wait, once for all of them, and again after a failure', async () => {
+    let failed!: (error: Error) => void;
+    startEnabledServersMock.mockReturnValue(new Promise(() => {}));
+    migrateWorkspaceLayoutMock.mockReturnValueOnce(new Promise((_, reject) => { failed = reject; }));
+    startBackendInBackground();
+    startBackendInBackground();
+    expect(migrateWorkspaceLayoutMock).toHaveBeenCalledTimes(1);
+    failed(new Error('disk busy'));
+    await waitUntil(() => { startBackendInBackground(); return migrateWorkspaceLayoutMock.mock.calls.length > 1; }, { waitingFor: 'the next try' });
+    await waitUntil(() => startEnabledServersMock.mock.calls.length > 0, { waitingFor: 'the apps to start' });
+    expect(schedulerStartMock).not.toHaveBeenCalled();
   });
 
   it('does not run downstream startup when workspace migration fails, then retries cleanly', async () => {

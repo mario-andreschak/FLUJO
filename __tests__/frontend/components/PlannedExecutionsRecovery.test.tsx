@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { installChangeStream } from '../../helpers/changeStream';
 import type { PlannedExecutionListEntry } from '@/frontend/services/plannedExecutions';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
 import { LOCALE_STORAGE_KEY, translate, type TranslationKey } from '@/frontend/i18n';
@@ -92,13 +93,14 @@ describe.each(['en', 'es'] as const)('schedule recovery in %s', (locale) => {
     expect(await screen.findByRole('article')).toBeInTheDocument();
   });
 
-  it('retains schedules, pause state, and search input when polling fails', async () => {
+  it('retains schedules, pause state, and search input when reading them again fails', async () => {
     jest.useFakeTimers();
+    const stream = installChangeStream();
     mount();
     await act(async () => { await Promise.resolve(); });
     fireEvent.change(screen.getByPlaceholderText(t('automations.list.search')), { target: { value: 'Morning' } });
     mockList.mockRejectedValueOnce(new Error('offline'));
-    await act(async () => { jest.advanceTimersByTime(10_000); });
+    await act(async () => { stream.changed('automations'); await jest.advanceTimersByTimeAsync(2_000); });
     expect(screen.getByRole('article')).toHaveTextContent('Morning report');
     expect(screen.getByRole('switch')).not.toBeChecked();
     expect(screen.getByPlaceholderText(t('automations.list.search'))).toHaveValue('Morning');

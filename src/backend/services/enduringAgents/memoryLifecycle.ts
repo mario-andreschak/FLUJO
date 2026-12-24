@@ -10,14 +10,17 @@ import path from 'path';
 
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import type { MemorySettings } from '@/shared/types/memorySettings';
+import { StorageKey } from '@/shared/types/storage/storage';
 import { createLogger } from '@/utils/logger';
 import { writeFileAtomic } from '@/utils/storage/backend';
-import { getWorkspaceDbDir } from '@/utils/workspace';
+import { onStoredChange } from '@/utils/storage/storedChanges';
+import { getCurrentWorkspace, getWorkspaceDbDir } from '@/utils/workspace';
 import {
   PersonaDomainBusyError,
   PersonaDomainNotFoundError,
   withPersonaDomainMutation,
 } from './domainMutation';
+import { ENDURING_AGENT_COLLECTIONS } from './collections';
 import { getMemoryIndex } from './indexing';
 import { mergeDuplicateMemories } from './memoryBackfill';
 import { countMemorySightings, findMemoryDuplicateGroups } from './memoryDeduplication';
@@ -59,6 +62,20 @@ interface PersonaProgress {
 }
 
 type UpkeepState = Record<string, PersonaProgress>;
+
+const DECIDES_UPKEEP = new Set<string>([ENDURING_AGENT_COLLECTIONS.memoryItems, ENDURING_AGENT_COLLECTIONS.personas, StorageKey.MEMORY_SETTINGS]);
+
+/** For each workspace, until when the upkeep has nothing to do unless a note, a Persona or a memory setting changes. */
+function restsUntilChange(): Map<string, number> {
+  const rests = new Map<string, number>();
+  onStoredChange(({ workspace, collection }) => {
+    if (DECIDES_UPKEEP.has(collection)) rests.delete(workspace);
+  });
+  return rests;
+}
+
+const host = globalThis as typeof globalThis & { __flujoMemoryUpkeepRests?: Map<string, number> };
+const rests = host.__flujoMemoryUpkeepRests ??= restsUntilChange();
 
 function statePath(): string {
   return path.join(getWorkspaceDbDir(), 'persona-memory-upkeep.json');
@@ -257,10 +274,16 @@ async function sweepPersona(
  * Look after the notes of every Persona in this workspace, one Persona at a
  * time. A Persona whose notes did not change and are not due costs nothing. A
  * working Persona is left alone until the next pass, and the progress is stored
- * after each one, so a restart goes on with those still open.
+ * after each one, so a restart goes on with those still open. Once nothing is
+ * open the workspace rests until a note, a Persona or a setting changes or a note is
+ * due, an hour at most.
  */
 export async function sweepMemoryCandidates(now = Date.now()): Promise<SweepStatistics> {
   const stats: SweepStatistics = { promoted: 0, expired: 0, repaired: 0, merged: 0 };
+  const workspace = getCurrentWorkspace();
+  if ((rests.get(workspace) ?? now) > now) return stats;
+  rests.set(workspace, now);
+  let nextLookAt = now + HOUR_MS;
   const settings = await getMemorySettings();
   const notes = await fingerprintNotes();
   const known = Object.entries(await loadState()).filter(([personaId]) => notes.has(personaId));
@@ -269,19 +292,25 @@ export async function sweepMemoryCandidates(now = Date.now()): Promise<SweepStat
   for (const [personaId, fingerprint] of notes) {
     const seen = `${await confirmationRules(personaId, settings)}:${fingerprint}`;
     const last = state[personaId];
-    if (last?.seen === seen && (last.dueAt === null || last.dueAt > now)) continue;
+    if (last?.seen === seen && (last.dueAt === null || last.dueAt > now)) {
+      nextLookAt = Math.min(nextLookAt, last.dueAt ?? nextLookAt);
+      continue;
+    }
     try {
       const progress = await sweepPersona(personaId, now, settings, stats);
+      nextLookAt = Math.min(nextLookAt, progress ? progress.dueAt ?? nextLookAt : now);
       if (!progress) continue;
       state[personaId] = { seen, ...progress };
       await writeFileAtomic(statePath(), JSON.stringify({ version: 1, personas: state }));
     } catch (error) {
+      nextLookAt = now;
       const waits = error instanceof PersonaDomainBusyError
         || error instanceof PersonaDomainNotFoundError
         || error instanceof PersonaRuntimeLockTimeoutError;
       log[waits ? 'debug' : 'warn']('Memory upkeep of one Persona goes on with the next pass.', { personaId, error });
     }
   }
+  if (rests.has(workspace)) rests.set(workspace, nextLookAt);
   if (Object.values(stats).some(count => count > 0)) log.info('Memory upkeep finished.', stats);
   return stats;
 }

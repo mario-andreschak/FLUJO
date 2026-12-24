@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AllowanceBar, { ALLOWANCE_OVERVIEW_COLLAPSED_KEY, expandAllowanceIds, groupAllowances } from '@/frontend/components/shared/AllowanceBar';
-import { AllowanceProvider, ALLOWANCE_REREAD_INTERVAL_MS } from '@/frontend/contexts/AllowanceContext';
+import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
+import { installChangeStream } from '../../helpers/changeStream';
 import ModelCard from '@/frontend/components/models/list/ModelCard';
 import { modelAllowancePercent, type ModelAllowance, type WorkspaceAllowance } from '@/shared/types/model/allowance';
 import { translate } from '@/frontend/i18n/core';
 import { WORKSPACE_CHANGED_EVENT } from '@/frontend/utils/workspaceSelection';
 import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
-import { getModelService } from '@/frontend/services/model';
+import { getModelService, MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import type { Model } from '@/shared/types';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -36,6 +37,25 @@ const originalFetch = global.fetch;
 beforeEach(() => { fetchMock.mockReset(); global.fetch = fetchMock; window.localStorage.clear(); });
 afterEach(() => { global.fetch = originalFetch; jest.useRealTimers(); });
 const respond = (data: WorkspaceAllowance) => ({ ok: true, json: async () => data });
+
+test('a page that shows no allowance asks for nothing, also when models change or the vault opens', async () => {
+  fetchMock.mockResolvedValue(respond(snapshot()));
+  render(<AllowanceProvider><p>Another page</p></AllowanceProvider>);
+  await act(async () => {
+    window.dispatchEvent(new Event(ENCRYPTION_UNLOCKED_EVENT));
+    window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT));
+    await Promise.resolve();
+  });
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test('a check nobody clicked leaves out what another window has just had checked', async () => {
+  const old = snapshot([row('old', { observedAt: new Date(now - 24 * hour).toISOString() })]);
+  fetchMock.mockResolvedValue(respond(old));
+  render(<AllowanceProvider><AllowanceBar modelIds={['old']} /></AllowanceProvider>);
+  await waitFor(() => expect(fetchMock.mock.calls.some(call => call[1].method === 'POST')).toBe(true));
+  expect(JSON.parse(fetchMock.mock.calls.find(call => call[1].method === 'POST')![1].body)).toEqual({ modelIds: ['old'], onlyOutdated: true });
+});
 
 test.each(['codex', 'claude'] as const)('saving the first %s subscription reveals its allowance without a page reload', async provider => {
   const model: Model = { id: 'first', name: 'first', provider: provider === 'claude' ? 'claude-subscription' : 'codex', adapter: provider === 'claude' ? 'claude-cli' : 'codex-cli', ApiKey: '' };
@@ -136,16 +156,17 @@ test('a throttled reading shows its retry time and disables refresh without fabr
 });
 
 test('one cached observer catches new run observations while the display is open', async () => {
+  const stream = installChangeStream();
   jest.useFakeTimers(); jest.setSystemTime(now);
   fetchMock.mockResolvedValueOnce(respond(snapshot([row('claude', { provider: 'claude', reason: 'usage-permission', retryAt: permissionRecheck(), status: 'unknown', observedAt: null, windows: [] })])))
     .mockResolvedValueOnce(respond(snapshot([row('claude', { provider: 'claude', windows: [{ id: 'weekly', label: 'Weekly', remainingPercent: 55, resetAt: null }] })])));
   render(<AllowanceProvider><AllowanceBar modelIds={['claude']} /></AllowanceProvider>);
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
   expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-  // A focus right after loading does not re-read (#1278); the slow interval does.
+  // A focus does not re-read (#1278); a new reading does.
   await act(async () => { window.dispatchEvent(new Event('focus')); await Promise.resolve(); });
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  await act(async () => { jest.advanceTimersByTime(ALLOWANCE_REREAD_INTERVAL_MS); await Promise.resolve(); await Promise.resolve(); });
+  await act(async () => { stream.open()[0].hello(); stream.open()[0].changed('allowance'); await jest.advanceTimersByTimeAsync(60_000); });
   expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '55');
   expect(fetchMock.mock.calls.map(call => call[1].method)).toEqual(['GET', 'GET']);
   // The silent background re-read never replaced the bar with "Checking…".

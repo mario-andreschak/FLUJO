@@ -688,7 +688,7 @@ export class MCPOAuthClientProvider implements OAuthClientProvider {
 
   /** Reuse a sign-in a connection already prepared for this server; see startOAuthAuthorization. */
   async resumePendingAuthorization(): Promise<boolean> {
-    const configs = await loadServerConfigs();
+    const configs = await loadServerConfigs(this.config.name);
     const pending = Array.isArray(configs)
       ? configs.find(config => config.name === this.config.name) as MCPStreamableConfig | undefined : undefined;
     return pending?.transport === 'streamable' && this.adoptOpenAuthorization(pending, pending.oauthStateDiscovery);

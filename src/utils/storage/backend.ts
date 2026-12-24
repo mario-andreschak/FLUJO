@@ -3,11 +3,13 @@ import { constants, promises as fs, type BigIntStats } from 'fs';
 import path from 'path';
 import { randomUUID, createHash } from 'node:crypto';
 import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { readAhead } from '@/utils/readAhead';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
 import { PersonaShardIdentityError } from './personaShardIdentity';
 import { StorageKey } from '../../shared/types/storage';
+import { tellStoredChange } from './storedChanges';
 import { readSavedSettings, settingsToSave } from '@/shared/config/savedSettings';
 import { FILE_RECORD_ID_RULE } from '@/shared/recordId';
 import { createLogger } from '@/utils/logger';
@@ -19,7 +21,6 @@ import { publishConversation, conversationJsonChunks, recordConversationSnapshot
   fenceConversationPublication, retryConversationPublication } from '@/backend/execution/flow/conversationPublication';
 import { withConversationPublicationIntent, conversationPublicationIO } from '@/backend/execution/flow/conversationPublicationIO';
 import { canonicalRealpath } from '../realpath';
-import { noteSaved } from './saveNotices';
 
 const log = createLogger('utils/storage/backend');
 
@@ -323,9 +324,11 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
     assertSafeCollectionId(id);
     // An atomic snapshot replacement is idempotent, so a transient failure
     // (e.g. a Windows rename blocked by a scanner) is simply retried.
-    return publishConversation(workspaceCacheKey('conversation-publication', id), value,
+    await publishConversation(workspaceCacheKey('conversation-publication', id), value,
       owned => retryConversationPublication(() => withWorkspaceMutation(() => withConversationPublicationIntent(id,
         () => writeFileAtomic(filePath, { conversation: true, value: owned }, assertCurrent)))));
+    tellStoredChange('conversations', id, value);
+    return;
   }
   if (key.startsWith('conversation-messages/')) {
     return retryConversationPublication(() => writeFileAtomic(filePath, conversationJsonChunks([value], false), assertCurrent));
@@ -342,12 +345,14 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
     const previous = writeChains.get(chainKey) ?? Promise.resolve();
     const run = previous
       .catch(() => { /* prior write's error is surfaced to its own caller */ })
-      .then(() => writeFileAtomic(filePath, JSON.stringify(value, null, 2), assertCurrent));
+      .then(async () => {
+        await writeFileAtomic(filePath, JSON.stringify(value, null, 2), assertCurrent);
+        tellStoredChange(key, undefined, value);
+      });
     writeChains.set(chainKey, run);
 
     try {
       await run;
-      noteSaved(key);
       log.verbose(`Successfully saved item to: ${filePath}`); // Changed to verbose
     } catch (error) {
       log.error(`Error saving item with key "${key}" to ${filePath}:`, error);
@@ -474,6 +479,7 @@ export async function clearItem(key: StorageKey): Promise<void> {
     await assertCredentialStoreReady(filePath);
     try {
       await fs.unlink(filePath);
+      tellStoredChange(key);
       log.verbose(`Successfully cleared item: ${filePath}`); // Added verbose log
     } catch (error) {
       // Ignore if file doesn't exist (ENOENT)
@@ -484,7 +490,6 @@ export async function clearItem(key: StorageKey): Promise<void> {
       }
     }
   });
-  noteSaved(key);
 }
 
 // --- Per-item collections --------------------------------------------------
@@ -508,7 +513,7 @@ export function assertSafeCollectionId(id: string): void {
 }
 
 const getCollectionDir = (collection: string) => path.join(storageDir(), collection);
-const getCollectionItemPath = (collection: string, id: string) =>
+export const getCollectionItemPath = (collection: string, id: string) =>
   path.join(getCollectionDir(collection), `${id}.json`);
 
 /** Lightweight freshness probe for a single collection item. */
@@ -743,6 +748,7 @@ export async function saveShardedCollectionItem<T extends { id: string; personaI
       parsePersonaShardRecord(legacy, collection, personaId, recordId);
     }
     await writeFileAtomic(shardedPath, JSON.stringify(value, null, 2));
+    tellStoredChange(collection, recordId, value);
     try {
       await assertBundledFlujoWorkloadEffectCurrent();
       await fs.unlink(legacyPath);
@@ -777,6 +783,7 @@ export async function deleteShardedCollectionItem(
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
     }));
+    tellStoredChange(collection, recordId);
   });
 }
 
@@ -934,6 +941,7 @@ export async function deletePersonaCollectionShard(
       }
     }
     await fs.rm(shardDir, { recursive: true });
+    tellStoredChange(collection);
   });
 }
 
@@ -972,14 +980,17 @@ export async function saveCollectionItem<T>(collection: string, id: string, valu
   assertSafeCollectionId(id);
   const filePath = getCollectionItemPath(collection, id);
   if (collection === 'conversations') {
-    return publishConversation(workspaceCacheKey('conversation-publication', id), value,
+    await publishConversation(workspaceCacheKey('conversation-publication', id), value,
       owned => retryConversationPublication(() => withWorkspaceMutation(() => withConversationPublicationIntent(id,
         () => writeFileAtomic(filePath, { conversation: true, value: owned })))));
+    tellStoredChange(collection, id, value);
+    return;
   }
   try {
-    await runInWriteChain(`${collection}/${id}`, () =>
-      writeFileAtomic(filePath, JSON.stringify(value, null, 2)));
-    noteSaved(collection);
+    await runInWriteChain(`${collection}/${id}`, async () => {
+      await writeFileAtomic(filePath, JSON.stringify(value, null, 2));
+      tellStoredChange(collection, id, value);
+    });
     log.verbose(`Successfully saved collection item: ${filePath}`);
   } catch (error) {
     log.error(`Error saving collection item "${collection}/${id}" to ${filePath}:`, error);
@@ -1045,7 +1056,15 @@ export async function deleteCollectionItem(collection: string, id: string): Prom
       }
       log.verbose(`Collection item "${collection}/${id}" not found at ${filePath}, nothing to delete.`);
     }
+    tellStoredChange(collection, id);
   });
+}
+
+/** Removes a collection with everything in it. */
+export async function deleteCollection(collection: string): Promise<void> {
+  const ids = await listCollectionItemIds(collection);
+  await withWorkspaceMutation(() => fs.rm(getCollectionDir(collection), { recursive: true, force: true }));
+  for (const id of ids) tellStoredChange(collection, id);
 }
 
 /** The ids of a collection in alphabetical order, without reading the items. */
@@ -1054,51 +1073,43 @@ export async function listCollectionItemIds(collection: string): Promise<string[
   try {
     entries = await fs.readdir(getCollectionDir(collection));
   } catch (error) {
+    // A collection with no directory yet is simply empty.
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
   }
+  // Only real item files: skip temp writes, corruption backups and anything
+  // that isn't a .json (the .tmp.* files end in a counter, not .json).
   return entries
-    .filter((entry) => entry.endsWith('.json') && !entry.includes('.tmp.') && !entry.includes('.corrupted.'))
-    .map((entry) => entry.slice(0, -'.json'.length))
+    .filter(entry => entry.endsWith('.json') && !entry.includes('.tmp.') && !entry.includes('.corrupted.'))
+    .map(entry => entry.slice(0, -'.json'.length))
     .sort();
 }
 
-/** Removes a collection with everything in it. */
-export async function deleteCollection(collection: string): Promise<void> {
-  await withWorkspaceMutation(() => fs.rm(getCollectionDir(collection), { recursive: true, force: true }));
+/** Each item with its id, or `error` when it cannot be read: one bad file never hides the others. */
+export async function* readCollectionItems<T>(
+  collection: string,
+  ids?: readonly string[],
+): AsyncGenerator<{ id: string; item?: T; error?: unknown }> {
+  const dirPath = getCollectionDir(collection);
+  yield* readAhead(ids ?? await listCollectionItemIds(collection), async (id) => {
+    const filePath = path.join(dirPath, `${id}.json`);
+    try {
+      const content = await readStoredText(filePath);
+      if (content.trim().length > 0) return { id, item: JSON.parse(content) as T };
+      log.warn(`Collection item file ${filePath} is empty; skipping.`);
+      return { id };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { id };
+      log.error(`Failed to read collection item ${filePath}; skipping.`, error);
+      return { id, error };
+    }
+  });
 }
 
 export async function listCollectionItems<T>(collection: string): Promise<T[]> {
-  const dirPath = getCollectionDir(collection);
-  let entries: string[];
-  try {
-    entries = await fs.readdir(dirPath);
-  } catch (error) {
-    // A collection with no directory yet is simply empty.
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return [];
-    }
-    throw error;
-  }
-
   const items: T[] = [];
-  for (const entry of entries) {
-    // Only real item files: skip temp writes, corruption backups and anything
-    // that isn't a .json (the .tmp.* files end in a counter, not .json).
-    if (!entry.endsWith('.json')) continue;
-    if (entry.includes('.tmp.') || entry.includes('.corrupted.') || entry.endsWith('.bak')) continue;
-    const filePath = path.join(dirPath, entry);
-    try {
-      const content = await readStoredText(filePath);
-      if (content.trim().length === 0) {
-        log.warn(`Collection item file ${filePath} is empty; skipping.`);
-        continue;
-      }
-      items.push(JSON.parse(content) as T);
-    } catch (error) {
-      // A single unreadable/corrupt file must not break the whole listing.
-      log.error(`Failed to read collection item ${filePath}; skipping.`, error);
-    }
+  for await (const { item } of readCollectionItems<T>(collection)) {
+    if (item !== undefined) items.push(item);
   }
   return items;
 }
@@ -1107,44 +1118,30 @@ export async function listCollectionItems<T>(collection: string): Promise<T[]> {
  * Fail-closed collection scan for records that participate in runtime
  * uniqueness, ordering, or fencing. Unlike the tolerant UI/listing helper, a
  * malformed, empty, unreadable, or filename-mismatched JSON item aborts the
- * whole authoritative read.
+ * whole authoritative read. `concerns` leaves out items by their id, unopened.
  */
 export async function listCollectionItemEntriesStrict<T>(
   collection: string,
+  concerns: (id: string) => boolean = () => true,
 ): Promise<Array<{ id: string; item: T }>> {
   const dirPath = getCollectionDir(collection);
-  let entries: string[];
-  try {
-    entries = await fs.readdir(dirPath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-
+  const ids = await listCollectionItemIds(collection);
+  ids.forEach(assertSafeCollectionId);
   const items: Array<{ id: string; item: T }> = [];
-  for (const entry of entries.sort()) {
-    if (!entry.endsWith('.json')) continue;
-    if (entry.includes('.tmp.') || entry.includes('.corrupted.') || entry.endsWith('.bak')) {
-      continue;
-    }
-    const id = entry.slice(0, -'.json'.length);
-    assertSafeCollectionId(id);
-    const filePath = path.join(dirPath, entry);
-    const content = await readStoredText(filePath);
+  for await (const read of readAhead(ids.filter(concerns), async (id) => {
+    const content = await readStoredText(path.join(dirPath, `${id}.json`));
     if (content.trim().length === 0) {
       throw new Error(`Authoritative collection item ${JSON.stringify(`${collection}/${id}`)} is empty.`);
     }
-    let item: T;
     try {
-      item = JSON.parse(content) as T;
+      return { id, item: JSON.parse(content) as T };
     } catch (error) {
       throw new Error(
         `Authoritative collection item ${JSON.stringify(`${collection}/${id}`)} is invalid JSON: `
         + `${(error as Error).message}`,
       );
     }
-    items.push({ id, item });
-  }
+  })) items.push(read);
   return items;
 }
 
@@ -1158,40 +1155,20 @@ export async function listCollectionItemsWithStats<T>(
   collection: string,
 ): Promise<Array<{ id: string; item: T; mtimeMs: number; sizeBytes: number }>> {
   const dirPath = getCollectionDir(collection);
-  let entries: string[];
-  try {
-    entries = await fs.readdir(dirPath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return [];
-    }
-    throw error;
-  }
-
   const results: Array<{ id: string; item: T; mtimeMs: number; sizeBytes: number }> = [];
-  for (const entry of entries) {
-    if (!entry.endsWith('.json')) continue;
-    if (entry.includes('.tmp.') || entry.includes('.corrupted.') || entry.endsWith('.bak')) continue;
-    const filePath = path.join(dirPath, entry);
+  for await (const read of readAhead(await listCollectionItemIds(collection), async (id) => {
+    const filePath = path.join(dirPath, `${id}.json`);
     try {
-      const [content, stats] = await Promise.all([
-        readStoredText(filePath),
-        fs.stat(filePath),
-      ]);
-      if (content.trim().length === 0) {
-        log.warn(`Collection item file ${filePath} is empty; skipping.`);
-        continue;
+      const [content, stats] = await Promise.all([readStoredText(filePath), fs.stat(filePath)]);
+      if (content.trim().length > 0) {
+        return { id, item: JSON.parse(content) as T, mtimeMs: stats.mtimeMs, sizeBytes: stats.size };
       }
-      results.push({
-        id: entry.slice(0, -'.json'.length),
-        item: JSON.parse(content) as T,
-        mtimeMs: stats.mtimeMs,
-        sizeBytes: stats.size,
-      });
+      log.warn(`Collection item file ${filePath} is empty; skipping.`);
     } catch (error) {
       log.error(`Failed to read collection item ${filePath}; skipping.`, error);
     }
-  }
+    return undefined;
+  })) if (read) results.push(read);
   return results;
 }
 

@@ -10,6 +10,7 @@ import { registerToolSet } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { factoryAgentsFor, type UltrateamProposal, type UltrateamRole } from './teamSpec';
 import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
+import { tellChange } from '@/utils/workspaceChanges';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
 import { isMeetingGone } from '@/backend/services/meetings/store';
@@ -341,7 +342,11 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     const seat = member;
     const turn: RunningTurn = { token: Symbol(name), ...(seat.machineId ? { machineId: seat.machineId } : {}) };
     live.busy.set(name, turn);
-    const result = await runTurn(live, record, seat, handle, wait, first, signal).finally(() => { if (live.busy.get(name) === turn) live.busy.delete(name); });
+    tellChange('teams');
+    const result = await runTurn(live, record, seat, handle, wait, first, signal).finally(() => {
+      if (live.busy.get(name) === turn) live.busy.delete(name);
+      tellChange('teams');
+    });
     if (result.status === 'failed' && 'unreachable' in result && result.unreachable && !signal.aborted) {
       unreachableInARow += 1;
       unreachableSince ??= Date.now();
@@ -517,6 +522,7 @@ async function finish(live: LiveTeam): Promise<void> {
 
 /** Messages to root (the chat) go into the chat; everything is kept for the team card. */
 function onBatch(live: LiveTeam, batch: TeamBatch): void {
+  tellChange('teams');
   live.recent.push(...batch.events);
   if (live.recent.length > RECENT_EVENTS) live.recent.splice(0, live.recent.length - RECENT_EVENTS);
   for (const event of batch.events) {
@@ -832,7 +838,7 @@ async function pauseWhenMissedByStop(teamId: string, meetingId: string): Promise
 
 /** Picks up every working or paused team of the current workspace (after a restart, or a runner that ended). */
 export async function sweepUltrateams(): Promise<void> {
-  for (const record of await listUltrateams()) {
+  for (const record of await listUltrateams((team) => team.open)) {
     try {
       if (record.outbox?.length) await flushTeamOutbox(record);
       if (!['working', 'paused'].includes(record.status)) continue;
