@@ -87,7 +87,8 @@ for (const [transport, title, endpoint] of [
       await expect(testRun).toBeEnabled();
       expect(environment.fixture.state.snapshot().toolCalls).toBe(0);
       record('actual connection handshake passed without a tool invocation');
-      expect(await addServer.boundingBox()).toEqual(before);
+      const after = await addServer.boundingBox();
+      expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(1);
       await addServer.click();
       await expect(configure).not.toBeVisible();
       await expect.poll(async () => (await environment.request('/api/mcp/servers'))

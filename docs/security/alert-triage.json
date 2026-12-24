@@ -496,6 +496,50 @@
       "reason": "The flagged fs.open(filename, 'r+') is in a test. It changes a log file that the same test wrote into its own new temporary folder a moment before, and the size read earlier is only the place up to which the test overwrites. Tests are not part of the npm package.",
       "reviewed": "2026-12-24",
       "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 558,
+      "rule": "js/incomplete-sanitization",
+      "location": "__tests__/frontend/components/chatBox/writing.test.ts",
+      "flagged": "text.replace",
+      "decision": "false-positive",
+      "reason": "The flagged text.replace is in a test. The one bar in each example marks where the cursor stands and is taken out again; nothing is cleaned or made safe with it. Tests are not part of the npm package.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 559,
+      "rule": "js/file-system-race",
+      "location": "scripts/flujo-drive-seed.mjs",
+      "flagged": "readFileSync(logFile, 'utf8')",
+      "decision": "false-positive",
+      "reason": "The flagged readFileSync(logFile, 'utf8') reads the log this script has just written itself, only to show why a stand-in program did not start. Another file at that place would change the text of an error message and nothing else. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 560,
+      "rule": "js/file-access-to-http",
+      "location": "scripts/flujo-drive-seed.mjs",
+      "flagged": "`${url}/v1/models`",
+      "decision": "false-positive",
+      "reason": "The flagged `${url}/v1/models` asks the stand-in AI models of a throwaway FLUJO on this computer whether they answer. The address was written by this script into the test data it made, and no content of a file is sent. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
+    },
+    {
+      "source": "code-scanning",
+      "number": 561,
+      "rule": "js/file-access-to-http",
+      "location": "scripts/flujo-drive-seed.mjs",
+      "flagged": "JSON.stringify({ model: `flow-${agent}`, stream: true, messages: [{ role: 'user', content: question }], metadata: { flujo: 'true', ...(conversationId ? { conversationId } : {}) }, })",
+      "decision": "false-positive",
+      "reason": "The flagged JSON.stringify({ model: `flow-${agent}`, stream: true, messages: [{ role: 'user', content: question }], metadata: { flujo: 'true', ...(conversationId ? { conversationId } : {}) }, }) sends a made-up question to a made-up agent of the throwaway FLUJO that this script filled with test data on this computer. It holds no real chats and no keys. A person starts this developer script by hand; the npm package does not contain it and the app never runs it.",
+      "reviewed": "2026-12-24",
+      "revisitBy": "2027-06-22"
     }
   ]
 }
