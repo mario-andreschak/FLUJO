@@ -25,6 +25,7 @@ import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { getDataDir } from '@/utils/paths';
 import { assertLinkFreeFileParent } from '@/backend/services/workspace/backupRestoreFs';
 import { findStoredCiphertext } from './storedCiphertext';
+import { realpath } from '../realpath';
 export { isValidEncryptionSessionKey } from './format';
 
 const log = createLogger('utils/encryption/secure');
@@ -363,7 +364,7 @@ async function workerRootIdentity(root: string) {
   if (path.resolve(root) !== expected) throw new EncryptionLockedError('Worker transfer root mismatch');
   await assertLinkFreeFileParent(getDataDir(), path.join(expected, 'probe'));
   const stat = await fs.lstat(expected, { bigint: true });
-  const canonical = await fs.realpath(expected);
+  const canonical = await realpath(expected);
   if (!stat.isDirectory() || stat.isSymbolicLink() || path.relative(expected, canonical) !== '') {
     throw new EncryptionLockedError('Worker transfer root is unavailable');
   }
