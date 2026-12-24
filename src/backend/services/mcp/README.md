@@ -146,7 +146,7 @@ Skills are on unless the person turned them off for a server (`enableMcpSkills`,
 #### Tool Management
 
 - `listServerTools(serverName)`: List tools available from an MCP server
-- `callTool(serverName, toolName, args, timeout?, onProgress?)`: Call a tool on an MCP server. `timeout` is in seconds; `-1`/omitted means no timeout. The timeout is enforced by the MCP SDK's request timer (`RequestOptions.timeout`) — never wrap the call in a local race, the SDK times every request out at 60s by default and rejects with `-32001`. Server progress notifications reset the timer (`resetTimeoutOnProgress`) and are forwarded to `onProgress`.
+- `callTool(serverName, toolName, args, timeout?, onProgress?)`: Call a tool on an MCP server. `timeout` is in seconds; `-1`/omitted means no timeout. The timeout is enforced by the MCP SDK's request timer (`RequestOptions.timeout`) — never wrap the call in a local race, the SDK times every request out at 60s by default and rejects with `-32001`. For a call of a run, `toolCallsInFlight.ts` keeps the limit instead, because it stands still while the server waits for a person. Server progress notifications start the limit again in both cases and are forwarded to `onProgress`.
 
 ## Best Practices
 

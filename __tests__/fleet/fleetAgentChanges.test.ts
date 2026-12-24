@@ -34,6 +34,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import { DEFAULT_WORKSPACE, runWithWorkspace } from '@/utils/workspace';
+import { withToolCallInFlight, withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
 import { waitUntil } from '../helpers/waitFor';
 import { setFleetFetchForTests } from '../../mcp-servers/flujo/src/fleetTools';
 import { answerToolCall } from '../../mcp-servers/flujo/src/toolCall';
@@ -107,7 +108,13 @@ afterEach(() => {
 /** Copies the model with its key from a run at work in a chat on the laptop, up to the card that asks the person. */
 async function copyWithKeysUpToTheCard() {
   onLaptop(() => getConversationStates().set('chat-1', { conversationId: 'chat-1', logicalRunId: 'run-1' } as SharedState));
-  const done = tool('fleet_copy', { items: [{ kind: 'model', name: 'My GPT' }], with_keys: true }, 'run:run-1');
+  const copied = tool.bind(null, 'fleet_copy', { items: [{ kind: 'model', name: 'My GPT' }], with_keys: true }, 'run:run-1');
+  let done!: ReturnType<typeof tool>;
+  void onLaptop(() => withToolCallOfRun({ toolCallId: 'copy-1', conversationId: 'chat-1', runId: 'run-1' }, () =>
+    withToolCallInFlight('flujo', { toolName: 'fleet_copy', timeout: 60 }, async () => {
+      done = copied();
+      return { success: true, data: await done };
+    })));
   const cards = () => onLaptop(() => listPendingToolCalls('chat-1'));
   await waitUntil(() => cards().length === 1);
   const [card] = cards();
@@ -170,6 +177,14 @@ describe('fleet_copy', () => {
     expect(fleetJson).not.toHaveBeenCalled();
     expect((await answer(true)).body().items).toEqual([{ kind: 'model', name: 'My GPT', result: 'copied' }]);
     expect(await onStudio(async () => decryptApiKey((await modelService.loadModels())[0].ApiKey!))).toBe('sk-mine');
+  });
+
+  it('keeps the question about keys with the call that asked it, so its answer counts after a restart', async () => {
+    const { answer } = await copyWithKeysUpToTheCard();
+    expect(onLaptop(() => getConversationStates().get('chat-1')?.pendingInputs)).toEqual([
+      expect.objectContaining({ kind: 'approval', text: 'send_keys', toolCallId: 'copy-1' }),
+    ]);
+    await answer(true);
   });
 
   it('sends nothing after a no, and nothing when nobody can be asked', async () => {

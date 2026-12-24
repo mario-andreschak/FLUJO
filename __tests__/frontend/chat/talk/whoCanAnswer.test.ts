@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import { createChatPageApi } from '@/frontend/chat/api';
 
 const models = [

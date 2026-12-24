@@ -3,17 +3,7 @@ import { randomUUID } from 'crypto';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { tellConversationIndex } from './conversationNews';
 
-/**
- * In-memory registry of tool calls awaiting human approval for self-orchestrating
- * adapters (Claude subscription). Unlike FLUJO's normal approval flow — which
- * pauses the run, returns to the client, and resumes in a later request — an
- * agentic SDK owns the loop inside a single live request. So `canUseTool` must
- * block until the user decides: it registers a pending approval here and awaits
- * the resolve callback, which the `/respond` route invokes.
- *
- * Module-level singleton, mirroring FlowExecutor.conversationStates and the
- * ExecutionEventBus (survives Next.js dev hot-reloads via globalThis).
- */
+/** Live delivery mailboxes for saved approvals owned by self-orchestrating adapters. */
 interface PendingApproval {
   conversationId: string;
   toolCall: OpenAI.ChatCompletionMessageFunctionToolCall;
@@ -21,8 +11,6 @@ interface PendingApproval {
   /** Opaque id the approval inbox lists for this one call (#1284); it stops working once the call is answered. */
   receipt: string;
   createdAt: number;
-  /** When the wait gives up without running the tool. */
-  expiresAt?: number;
 }
 
 /** A live wait as the approval inbox lists it: ids, tool name and times, never arguments. */
@@ -31,7 +19,6 @@ export interface LiveApprovalListing {
   conversationId: string;
   toolCall: { id: string; name: string };
   createdAt: number;
-  expiresAt?: number;
 }
 
 const globalForRegistry = globalThis as typeof globalThis & {
@@ -45,7 +32,6 @@ export function registerPendingApproval(
   conversationId: string,
   toolCall: OpenAI.ChatCompletionMessageFunctionToolCall,
   resolve: (approved: boolean) => void,
-  expiresAt?: number,
 ): string {
   const key = workspaceCacheKey(conversationId);
   let perConv = registry.get(key);
@@ -54,7 +40,7 @@ export function registerPendingApproval(
     registry.set(key, perConv);
   }
   const receipt = `apr_${randomUUID()}`;
-  perConv.set(toolCall.id, { conversationId, toolCall, resolve, receipt, createdAt: Date.now(), ...(expiresAt ? { expiresAt } : {}) });
+  perConv.set(toolCall.id, { conversationId, toolCall, resolve, receipt, createdAt: Date.now() });
   return receipt;
 }
 
@@ -79,10 +65,7 @@ export function resolvePendingApproval(
   return true;
 }
 
-/**
- * Take a pending approval back without answering it, for a wait that ended
- * (it expired or the run stopped). Returns true when it was still pending.
- */
+/** Take back a live wait whose run ended, was parked or stopped. */
 export function withdrawPendingApproval(conversationId: string, toolCallId: string): boolean {
   const key = workspaceCacheKey(conversationId);
   const perConv = registry.get(key);
@@ -112,7 +95,6 @@ export function listLiveApprovals(): LiveApprovalListing[] {
         conversationId: pending.conversationId,
         toolCall: { id: pending.toolCall.id, name: pending.toolCall.function.name },
         createdAt: pending.createdAt,
-        ...(pending.expiresAt ? { expiresAt: pending.expiresAt } : {}),
       });
     }
   }

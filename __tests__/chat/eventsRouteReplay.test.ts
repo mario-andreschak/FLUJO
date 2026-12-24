@@ -180,12 +180,12 @@ describe('events route SSE replay across runs', () => {
     declinePendingQuestion(conv, 'old-question'); await oldQuestion;
     const currentQuestion = registerPendingQuestion(conv, 'current-question', questions);
     emit(conv, { type: 'run:awaiting_question', questionId: 'current-question', questions });
-    const siblingForm = registerPendingElicitation('sibling-form', undefined, { conversationId: sibling, ...form });
+    const siblingForm = registerPendingElicitation('sibling-form', { conversationId: sibling, ...form });
     emit(conv, { type: 'run:awaiting_elicitation', elicitationId: 'sibling-form', ...form });
-    const oldForm = registerPendingElicitation('old-form', undefined, { conversationId: conv, ...form });
+    const oldForm = registerPendingElicitation('old-form', { conversationId: conv, ...form });
     emit(conv, { type: 'run:awaiting_elicitation', elicitationId: 'old-form', ...form });
     cancelConversationElicitation(conv, 'old-form'); await oldForm;
-    const currentForm = registerPendingElicitation('current-form', undefined, { conversationId: conv, ...form });
+    const currentForm = registerPendingElicitation('current-form', { conversationId: conv, ...form });
     emit(conv, { type: 'run:awaiting_elicitation', elicitationId: 'current-form', ...form });
     const { reader, abort } = await openStream(conv, 0, { activityOnly: true });
     try {

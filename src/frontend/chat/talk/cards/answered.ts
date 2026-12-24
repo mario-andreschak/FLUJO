@@ -1,4 +1,4 @@
-import { DECLINED_QUESTION_REPLY, LATE_QUESTION_REPLY, UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
+import { DECLINED_QUESTION_REPLY, LATE_QUESTION_REPLY, NEW_MESSAGE_REPLY, UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
 import {
   HUMAN_STEP_APPROVED_RESULT, HUMAN_STEP_REJECTED_RESULT, HUMAN_STEP_TIMED_OUT_RESULT, HUMAN_STEP_TOOL_NAME,
@@ -44,7 +44,7 @@ function answersIn(result: string, questions: readonly string[]) {
 }
 
 const withoutAnswer: ReadonlyArray<[reply: string, kind: Answered['kind']]> = [
-  [DECLINED_QUESTION_REPLY, 'no-answer'], [UNATTENDED_QUESTION_REPLY, 'nobody'], [LATE_QUESTION_REPLY, 'too-late'],
+  [DECLINED_QUESTION_REPLY, 'no-answer'], [NEW_MESSAGE_REPLY, 'no-answer'], [UNATTENDED_QUESTION_REPLY, 'nobody'], [LATE_QUESTION_REPLY, 'too-late'],
 ];
 
 /** What the person decided about a step, read from the step and its result. Nothing when nobody decided anything. */

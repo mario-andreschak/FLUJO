@@ -10,8 +10,9 @@ import { offeredToolWithoutWayToRun, type CompletionInput } from './types';
 
 /**
  * How long a CLI lets one tool call it sends to FLUJO run before it gives up:
- * a week, so it never cuts a call short. FLUJO's own bounds end every call
- * earlier (a tool's time limit, a 30-minute approval or caller wait, Stop).
+ * a week, so it never cuts work short. FLUJO's own bounds end every call that
+ * works earlier (a tool's time limit, Stop). A call that still waits for a
+ * person then is parked with its chat, which goes on once the answer is there.
  */
 export const BRIDGED_TOOL_TIMEOUT_SECONDS = 7 * 24 * 60 * 60;
 

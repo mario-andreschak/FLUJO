@@ -52,9 +52,10 @@ answer endpoints.
    step. Rejected, declined or timed out stops the run with a short message,
    unless the author chose `continue`, in which case the flow can route on
    `review.outcome`.
-5. **Expiry.** The deadline is fixed once, when the wait starts
-   (`expiresAt`; default 7 days, the author can choose 1 minute to 1 year).
-   An answer after the deadline is refused (410). A sweep runs every minute and
+5. **Expiry.** Without a time limit the step waits until somebody answers. The
+   author can set one (1 minute to 1 year); a step that says what a time-out does
+   but not when keeps 7 days. The deadline is fixed once, when the wait starts
+   (`expiresAt`). An answer after the deadline is refused (410). A sweep runs every minute and
    once at start-up. It records `timed_out` for overdue steps and continues the
    run on its time-out choice. Time-out never approves. The sweep also restarts
    any run whose decision was saved but not yet continued (for example after a
