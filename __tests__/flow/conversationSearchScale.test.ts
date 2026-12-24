@@ -49,7 +49,6 @@ async function writeChats(): Promise<void> {
 
 const answerIn = (bytes: Uint8Array | undefined) => JSON.parse(Buffer.from(bytes!).toString('utf8')) as ChatFindAnswer;
 const search = (q: string) => searchChats(chatSearchOfUrl(new URLSearchParams({ q, limit: '50' })), true, nobodyStops);
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function timed<Result>(task: () => Promise<Result>): Promise<{ result: Result; ms: number }> {
   const from = performance.now();
   return { result: await task(), ms: Math.round(performance.now() - from) };
@@ -70,7 +69,6 @@ it(`builds the index over ${CHATS} chats beside everything else and answers at o
   startConversationSearch();
   const meanwhile: number[] = [];
   for (let indexed: number | undefined = 0; indexed !== undefined;) {
-    await wait(20);
     const { result, ms } = await timed(() => searchInChat('chat-3', 'ticket-3-end', true, nobodyStops));
     expect(answerIn(result)).toMatchObject({ hits: [{ messageId: 'm-3-7' }] });
     meanwhile.push(ms);

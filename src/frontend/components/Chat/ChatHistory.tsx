@@ -91,6 +91,7 @@ import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
 import { useKeyedState } from './hooks/useKeyedState';
 import { useAnimationFrame, useTimeout } from '@/frontend/hooks/timing';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
+import CutText from '@/frontend/components/ui/CutText';
 
 interface ChatHistoryProps {
   conversations: ConversationListItem[]; // Use ConversationListItem[]
@@ -1039,23 +1040,9 @@ const ChatHistory: React.FC<ChatHistoryProps> = ({
                 )}
               </Box>
               {conversation.foundText && (
-                <Box
-                  id={`found-in-${conversation.id}`}
-                  sx={{
-                    display: '-webkit-box',
-                    WebkitBoxOrient: 'vertical',
-                    WebkitLineClamp: 2,
-                    overflow: 'hidden',
-                    overflowWrap: 'anywhere',
-                    pl: '13px',
-                    mt: 0.25,
-                    fontSize: '0.74rem',
-                    lineHeight: 1.35,
-                    color: 'text.primary',
-                  }}
-                >
+                <CutText id={`found-in-${conversation.id}`} lines={2} variant="caption" color="text.primary" sx={{ pl: '13px', mt: 0.25 }}>
                   {conversation.foundText}
-                </Box>
+                </CutText>
               )}
             </>}
             slotProps={{ secondary: { component: 'div' } }}

@@ -57,7 +57,6 @@ async function wholeAnswer<Answer extends { indexed?: number }>(ask: () => Promi
     const answer = await ask();
     if (answer.indexed === undefined) return answer;
     expect(answer.indexed).toBeLessThan(1);
-    await new Promise(resolve => setTimeout(resolve, 20));
   }
 }
 const search = (q: string, more: Record<string, string> = {}, personas = true): Promise<ChatSearchAnswer> =>
@@ -253,8 +252,8 @@ describe.each(waysToSearch)('finding chats %s', (_way, prepare) => {
     old.messages = [says('', 'Hello'), says('', 'Where is the walrus?')].map(message => ({ ...message, id: undefined })) as never;
     await fs.mkdir(path.dirname(conversationStateFile('x')), { recursive: true });
     await fs.writeFile(conversationStateFile('without-ids'), JSON.stringify(old));
-    const { messages } = (await loadConversationFile('without-ids'))!;
-    expect(await placesIn('without-ids', 'walrus')).toEqual([messages![1].id]);
+    const { messages } = await loadConversationFile('without-ids', chat('empty'));
+    expect(await placesIn('without-ids', 'walrus')).toEqual([messages[1].id]);
   });
 
   it('finds the messages of a lost or damaged message file in the log', async () => {

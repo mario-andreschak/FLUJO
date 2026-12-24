@@ -10,7 +10,7 @@
  * Messages (types in conversationSearchWorker.ts):
  *   server -> worker  { type: 'chats', ids }     all chats that can be searched, the newest first
  *   server -> worker  { type: 'changed', ids }   these were saved, deleted or brought back
- *   server -> worker  { type: 'findChats' | 'findPlaces', number, ... }, { type: 'cancel', number }, { type: 'close' }
+ *   server -> worker  { type: 'findChats' | 'findPlaces', number, ... }, { type: 'cancel', number }
  *   worker -> server  { type: 'opened' }          the index is open and wants to know all chats
  *   worker -> server  { type: 'answer', number, answer?, error? }, { type: 'trouble', text }
  */
@@ -684,7 +684,6 @@ parentPort.on('message', message => {
     case 'chats': older = new Set([...message.ids, ...known.keys()]); break;
     case 'changed': for (const id of message.ids) changed.add(id); break;
     case 'cancel': if (asked.has(message.number)) asked.set(message.number, true); return;
-    case 'close': db?.close(); process.exit(); break;
     default: void answer(message); return;
   }
   void work();

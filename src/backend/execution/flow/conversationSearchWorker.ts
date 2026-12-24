@@ -105,12 +105,7 @@ class ConversationSearch {
     this.stopWatching();
     clearTimeout(this.telling);
     clearTimeout(this.startingAgain);
-    const { worker } = this;
-    if (!worker) return;
-    await new Promise(resolve => {
-      worker.once('exit', resolve);
-      worker.postMessage({ type: 'close' });
-    });
+    await this.worker?.terminate();
   }
 
   private startAgainLater(): void {
