@@ -976,6 +976,13 @@ export async function ensureAwake(machineId: string): Promise<void> {
   return entry.waking;
 }
 
+/** The state of a cloud machine when it was asked for seconds ago or is changing right now. */
+export function recentState(machineId: string): FleetMachineState | undefined {
+  const { waking, state, stateAt = 0 } = powerEntry(machineId);
+  if (waking) return 'waking';
+  return Date.now() - stateAt < STATUS_FRESH_MS ? state : undefined;
+}
+
 /** Provider-side state and cost hint of a managed machine, for the machine view. */
 export async function describeManaged(link: FleetLinkRecord): Promise<{ state?: FleetMachineState; cost?: FleetCostHint }> {
   const ref = link.managed;
@@ -984,8 +991,8 @@ export async function describeManaged(link: FleetLinkRecord): Promise<{ state?: 
   const storage = ref.resources.storage === 'machine-disk' || ref.resources.storage === 'network-volume' ? ref.resources.storage : undefined;
   const cost = adapter.costHint({ size: ref.size, power: ref.power, ...(storage ? { storage } : {}) });
   const entry = powerEntry(link.machineId);
-  if (entry.waking) return { state: 'waking', cost };
-  if (entry.state && entry.stateAt && Date.now() - entry.stateAt < STATUS_FRESH_MS) return { state: entry.state, cost: { ...cost, ...entry.cost } };
+  const recent = recentState(link.machineId);
+  if (recent) return { state: recent, cost: { ...cost, ...entry.cost } };
   try {
     const account = await openAccount(ref.accountId);
     const status = await adapter.status(account, ref, { signal: bounded(15_000) });

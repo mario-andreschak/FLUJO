@@ -13,6 +13,7 @@ const mockFleetJson = jest.fn();
 const mockCardAnswers = jest.fn();
 jest.mock('@/backend/services/fleet/machines', () => ({
   describeManaged: async () => ({ state: mockManagedState }),
+  recentState: () => mockManagedState,
 }));
 jest.mock('@/backend/services/fleet/client', () => ({
   ...jest.requireActual('@/backend/services/fleet/client'),
@@ -25,7 +26,7 @@ jest.mock('@/backend/services/fleet/routes', () => ({
 jest.mock('@/backend/services/fleet/swarms', () => ({ listFleetSwarms: async () => [], isAnyUltrateamWorking: async () => false }));
 jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: async () => ({ models: [] }) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
-jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));
+jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [], getAllServerStatuses: async () => ({}) } }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: async () => [] }));
 jest.mock('@/backend/execution/flow/conversationIndex', () => ({ knownConversationSummaries: async () => [] }));
 

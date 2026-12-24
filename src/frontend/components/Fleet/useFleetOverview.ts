@@ -34,9 +34,8 @@ export interface FleetOverviewState {
 
 const KEEP_EVENTS = 200;
 const REFRESH_AFTER_MS = 600;
-/** What the picture shows of this machine, and what the others said. This machine's part is kept for 15 s on the server. */
+/** What the picture shows of this machine, and what the others said. */
 const SHOWN: readonly ChangeTopic[] = ['agents', 'chats', 'fleet', 'meetings', 'models', 'personas', 'servers', 'teams'];
-const READS_APART_MS = 15_000;
 const OVERVIEW_TIMEOUT_MS = 20_000;
 /** While the server reads a provider account again (#1976), the overview is read this often to show the answer. */
 const ACCOUNT_READING_POLL_MS = 5_000;
@@ -155,7 +154,7 @@ export function useFleetOverview(): FleetOverviewState {
     void refresh({ fresh });
   }, REFRESH_AFTER_MS);
 
-  useUpToDate(SHOWN, refresh, { apartMs: READS_APART_MS });
+  useUpToDate(SHOWN, refresh);
 
   const hidden = usePageHidden();
   useEffect(() => {

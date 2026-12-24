@@ -1,4 +1,3 @@
-import type { FleetMachineView } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
 import { tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { accountViewsKeptFresh } from './accounts';
@@ -6,6 +5,7 @@ import { subscribeFleetEvents } from './events';
 import { getThisMachine } from './identity';
 import { listLinks } from './links';
 import { machineView } from './overview';
+import { lasting } from './sameMachine';
 
 const log = createLogger('backend/services/fleet/watching');
 
@@ -28,11 +28,6 @@ interface Watching {
 
 const globals = globalThis as typeof globalThis & { __flujoFleetWatching?: Watching };
 const watching = (): Watching => (globals.__flujoFleetWatching ??= { pages: 0, pauseMs: FIRST_PAUSE_MS, asking: false });
-
-/** What a machine says about itself, without the times that are different on every answer. */
-function lasting({ lastSeenAt: _seen, routes: _routes, slowDescriptionAt: _slow, ...view }: FleetMachineView) {
-  return view;
-}
 
 async function answers(): Promise<string | null> {
   const links = await listLinks();
