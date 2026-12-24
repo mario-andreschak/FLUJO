@@ -8,4 +8,4 @@ which gives a name that is taken a number), show the app only once it is saved,
 and keep the sheet open with the reason when it was not.
 
 Enforced by:
-- `__tests__/frontend/apps/appsPage.test.tsx`
+- `__tests__/frontend/components/AppsPage/appsPage.test.tsx`

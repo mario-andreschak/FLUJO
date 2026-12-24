@@ -101,6 +101,12 @@ interface DeletedOfOneKind {
   /** Only what belonged to this one thing, like the tasks of one agent. */
   ownerId?: string;
   onRestored: () => unknown;
+}
+
+/** What was deleted of one kind of thing: bring it back, or delete it for good. */
+export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: DeletedOfOneKind & {
+  open: boolean;
+  onClose: () => void;
 }) {
   const { t } = useI18n();
   return (

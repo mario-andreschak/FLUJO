@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useAbilities } from '@/frontend/components/mcp/page/useAbilities';
 import { mcpService } from '@/frontend/services/mcp';

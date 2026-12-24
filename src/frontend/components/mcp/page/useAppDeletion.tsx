@@ -18,7 +18,7 @@ interface Deleted {
 export function useAppDeletion({ save, reload }: {
   /** Undo brings back what is saved, so a change made a moment ago is saved first. */
   save: () => Promise<void>;
-  reload: () => Promise<void>;
+  reload: () => Promise<unknown>;
 }) {
   const { t, tp } = useI18n();
   const { messageOf } = useDeletedNotices();

@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useMarket } from '@/frontend/components/mcp/page/add/useMarket';
 

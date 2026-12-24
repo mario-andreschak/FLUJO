@@ -42,7 +42,7 @@ published artifact or a human observation.
   its in-memory transport; complete definitions plus retained early/late output
   validators and task metadata. This is source protocol acceptance, not stdio/HTTP
   process-boundary or installed FLUJO browser acceptance.
-- `__tests__/frontend/apps/appsPage.test.tsx` and `useAbilities.test.tsx`: the page
+- `__tests__/frontend/components/AppsPage/appsPage.test.tsx` and `useAbilities.test.tsx`: the page
   Apps with mocked discovery and invocation. An open tool and what was typed into
   it survive a look that fails and an app that stops answering for a moment.
 - `e2e/features/inspector.spec.mjs`: the same in a real browser, with all 128
@@ -60,7 +60,7 @@ discovery only and cannot establish that assertions executed.
 
 ```powershell
 node scripts/run-local-jest.cjs --selectProjects node --runInBand --runTestsByPath __tests__/mcp/toolDiscoveryPagination.test.ts __tests__/mcp/toolDiscoverySdk.test.ts __tests__/mcp/toolVisibility.test.ts __tests__/mcp/mcpAppsNegotiation.test.ts __tests__/mcp/listServerToolsResilience.test.ts __tests__/mcp/testConnectionStreaming.test.ts
-node scripts/run-local-jest.cjs --selectProjects jsdom --runInBand --runTestsByPath __tests__/frontend/hooks/useServerTools.test.tsx __tests__/frontend/apps/appsPage.test.tsx __tests__/frontend/apps/useAbilities.test.tsx
+node scripts/run-local-jest.cjs --selectProjects jsdom --runInBand --runTestsByPath __tests__/frontend/hooks/useServerTools.test.tsx __tests__/frontend/components/AppsPage/appsPage.test.tsx __tests__/frontend/components/AppsPage/useAbilities.test.tsx
 ```
 
 ## Checked automatically on every broad run (#572)

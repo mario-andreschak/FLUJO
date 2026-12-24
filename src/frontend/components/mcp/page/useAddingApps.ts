@@ -8,7 +8,7 @@ import { NEEDS_HOST_ACCESS } from './add/AddFailed';
 import type { NewApp } from './add/offers';
 
 /** Saves new apps. A name that is taken gets a number; the person is told and can take everything back. */
-export function useAddingApps({ load, onAdded }: { load: () => Promise<void>; onAdded: (name: string) => void }) {
+export function useAddingApps({ load, onAdded }: { load: () => Promise<unknown>; onAdded: (name: string) => void }) {
   const { t, tp, formatList } = useI18n();
   const [toasts, setToasts] = useState<UndoToastItem[]>([]);
   const dismiss = (id: string) => setToasts(items => items.filter(item => item.id !== id));

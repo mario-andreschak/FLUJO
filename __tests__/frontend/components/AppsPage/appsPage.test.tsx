@@ -1,13 +1,11 @@
-/** @jest-environment jsdom */
-
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { mcpService } from '@/frontend/services/mcp';
 import { app } from './app';
-import { renderPage, rowNames, rows } from './appsPage';
+import { renderPage, rowNames, rows, tellChange } from './appsPage';
 
 jest.mock('next/navigation', () => {
-  const { navigationOfTheWindow } = jest.requireActual<typeof import('../navigationOfTheWindow')>('../navigationOfTheWindow');
+  const { navigationOfTheWindow } = jest.requireActual<typeof import('../../navigationOfTheWindow')>('../../navigationOfTheWindow');
   let navigation: ReturnType<typeof navigationOfTheWindow> | undefined;
   const get = () => navigation ??= navigationOfTheWindow();
   return {
@@ -20,6 +18,7 @@ jest.mock('@/frontend/components/Chat/McpAppFrame', () => () => null);
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({ useAskFlujoPage: jest.fn() }));
 jest.mock('@/frontend/contexts/StorageContext', () => ({ useStorage: () => ({ globalEnvVars: {} }) }));
 
+const SOON = { timeout: 5_000 };
 const three = () => [app('mail'), app('calendar', { favorite: true }), app('search', { folder: 'Work' })];
 const heading = (name: string) => screen.findByRole('heading', { level: 2, name });
 const click = (element: HTMLElement) => { fireEvent.click(element); };
@@ -82,8 +81,8 @@ it('keeps an open tool and what was typed into it while the app does not answer 
   const { flujo } = renderPage(three(), { address: `/mcp?server=mail&tool=find&args=${encodeURIComponent('{"words":"cats"}')}` });
   const typed = await screen.findByText('cats');
   flujo.statuses = { mail: { status: 'error', message: 'Port 80 is taken' } };
-  fireEvent(document, new Event('visibilitychange'));
-  expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  act(tellChange);
+  expect(await screen.findByRole('button', { name: 'Try again' }, SOON)).toBeInTheDocument();
   expect(typed).toBeInTheDocument();
 });
 
@@ -96,6 +95,14 @@ it('says in one line what an app has and whether it works, with the reason when 
   expect(rows()[1]).toHaveTextContent('Does not start');
   expect(rows()[2]).toHaveTextContent('Starts when used');
   expect(rows()[2]).toHaveTextContent('1 tool ');
+});
+
+it('shows by itself what was added somewhere else', async () => {
+  const { flujo } = renderPage(three());
+  await heading('calendar');
+  flujo.apps = [...flujo.apps, app('weather')];
+  act(tellChange);
+  await waitFor(() => expect(rowNames()).toContain('weather'), SOON);
 });
 
 it('finds apps by name and shows them by state when asked to', async () => {
