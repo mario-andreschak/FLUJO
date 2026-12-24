@@ -102,6 +102,7 @@ export const chatMessageRows = {
   'chat.step.askedHelper': ['Asked a helper', 'Preguntó a un ayudante', 'Einen Helfer beauftragt', 'Demande à une aide', 'Ha chiesto a un aiutante', 'Pediu a um ajudante', '请助手帮忙'],
   'chat.step.askedNamedHelper': ['Asked helper {helper}', 'Preguntó al ayudante {helper}', 'Helfer {helper} beauftragt', 'Demande à l’aide {helper}', 'Ha chiesto all’aiutante {helper}', 'Pediu ao ajudante {helper}', '请助手 {helper} 帮忙'],
   'chat.step.wentOn': ['Went on to {step}', 'Continuó con {step}', 'Weiter mit {step}', 'Passage à {step}', 'È passato a {step}', 'Seguiu para {step}', '继续到 {step}'],
+  'chat.step.startedTeam': ['Started an AI team', 'Inició un equipo de IA', 'Ein KI-Team gestartet', 'Démarrage d’une équipe d’IA', 'Ha avviato un team di IA', 'Iniciou uma equipe de IA', '启动了一个 AI 团队'],
   'chat.step.ranWorkflow': ['Ran a workflow', 'Ejecutó un flujo de trabajo', 'Einen Workflow ausgeführt', 'Exécution d’un workflow', 'Ha eseguito un workflow', 'Executou um fluxo de trabalho', '运行了一个工作流'],
   'chat.step.lookedForTools': ['Looked for tools', 'Buscó herramientas', 'Nach Werkzeugen gesucht', 'Recherche d’outils', 'Ha cercato strumenti', 'Procurou ferramentas', '查找了工具'],
   'chat.step.used': ['Used {tool}', 'Usó {tool}', '{tool} benutzt', 'Utilisation de {tool}', 'Ha usato {tool}', 'Usou {tool}', '使用了 {tool}'],
