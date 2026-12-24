@@ -1,13 +1,14 @@
-import { putInTrash } from '@/backend/services/trash';
+import { putInTrash, type TrashEntry } from '@/backend/services/trash';
 import {
   CreatePersonaCreationDraftInputSchema,
   PERSONA_CREATION_DRAFT_SCHEMA_VERSION,
+  PersonaCreationDraftPayloadSchema,
   PersonaCreationDraftSchema,
   UpdatePersonaCreationDraftInputSchema,
   type PersonaCreationDraft,
   type PersonaCreationDraftPayload,
 } from '@/shared/types/enduringAgent';
-import type { TrashEntry } from '@/shared/types/trash';
+import { isSame, mergeChanges } from '@/shared/utils/mergeChanges';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import {
   assertSafeCollectionId,
@@ -94,11 +95,35 @@ export async function listPersonaCreationDrafts(): Promise<PersonaCreationDraft[
   ));
 }
 
+const moveToTrash = (draft: PersonaCreationDraft): Promise<TrashEntry> => putInTrash<PersonaCreationDraft>({
+  kind: 'persona-draft', itemId: draft.id, label: draft.payload.name, payload: draft,
+});
+
+/** Two windows went on with one draft: both keep what they wrote. Text that has to give way waits in the trash as a draft of its own. */
+async function mergeDraft(
+  before: PersonaCreationDraftPayload,
+  mine: PersonaCreationDraftPayload,
+  existing: PersonaCreationDraft,
+): Promise<PersonaCreationDraftPayload> {
+  const theirs = { ...existing.payload, step: mine.step };
+  const { success, data } = PersonaCreationDraftPayloadSchema.safeParse(mergeChanges({ ...before, step: mine.step }, mine, theirs));
+  const merged = success ? data : mine;
+  if (!isSame(merged, mergeChanges({ ...before, step: mine.step }, theirs, mine))) {
+    await moveToTrash({ ...existing, id: randomEnduringAgentId('draft') });
+  }
+  return merged;
+}
+
 /** The newest word counts, also for a draft another window has thrown away meanwhile. */
-function saveDraft(draftId: string, payload: PersonaCreationDraftPayload): Promise<PersonaCreationDraft> {
+function saveDraft(
+  draftId: string,
+  written: PersonaCreationDraftPayload,
+  before?: PersonaCreationDraftPayload,
+): Promise<PersonaCreationDraft> {
   const workspaceId = getCurrentWorkspace();
   return draftMutation(draftId, async () => {
     const existing = await readDraftRecord(draftId);
+    const payload = existing && before ? await mergeDraft(before, written, existing) : written;
     if (existing && samePayload(existing.payload, payload)) return existing;
     const now = Date.now();
     const draft = PersonaCreationDraftSchema.parse({
@@ -122,18 +147,26 @@ export async function createPersonaCreationDraft(value: unknown): Promise<Person
 }
 
 export async function updatePersonaCreationDraft(draftId: string, value: unknown): Promise<PersonaCreationDraft> {
-  return saveDraft(draftId, UpdatePersonaCreationDraftInputSchema.parse(value).payload);
+  const { payload, before } = UpdatePersonaCreationDraftInputSchema.parse(value);
+  return saveDraft(draftId, payload, before);
 }
 
-/** Answers the entry in the trash that brings it back, or nothing when it was gone already. */
 export function deletePersonaCreationDraft(draftId: string): Promise<TrashEntry | undefined> {
   return draftMutation(draftId, async () => {
     const draft = await readDraftRecord(draftId);
     if (!draft) return undefined;
-    const entry = await putInTrash<PersonaCreationDraft>({ kind: 'persona-draft', itemId: draftId, label: draft.payload.name, payload: draft });
+    const entry = await moveToTrash(draft);
     await deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.personaCreationDrafts, draftId);
     return entry;
   });
+}
+
+/** The draft is an agent now, so nothing of it stays unfinished and nothing was deleted. */
+export async function finishPersonaCreationDraft(idempotencyKey: string): Promise<void> {
+  const finished = (await listPersonaCreationDrafts()).filter(({ payload }) => payload.idempotencyKey === idempotencyKey);
+  await Promise.all(finished.map(({ id }) => draftMutation(id, () => (
+    deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.personaCreationDrafts, id)
+  ))));
 }
 
 export async function restorePersonaCreationDraft(deleted: PersonaCreationDraft): Promise<void> {

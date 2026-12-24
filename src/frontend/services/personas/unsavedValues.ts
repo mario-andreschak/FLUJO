@@ -25,7 +25,8 @@ export function warnBeforeLeaving(): () => void {
 }
 
 export interface SaveWay<T> {
-  save: (value: T) => Promise<unknown>;
+  /** `before` is what was stored last as far as this window knows, to tell its changes from those of others. */
+  save: (value: T, before: T) => Promise<unknown>;
   ready: (value: T) => boolean;
 }
 
@@ -36,6 +37,7 @@ export interface UnsavedValue<T> {
 
 interface Entry {
   draft: UnsavedValue<unknown> | null;
+  before: unknown;
   way: SaveWay<unknown>;
   shown: boolean;
   earlier: Promise<void>;
@@ -57,7 +59,8 @@ function forget(key: string, entry: Entry): void {
 async function store(key: string, entry: Entry, draft: Entry['draft']): Promise<void> {
   if (!draft || entry.draft !== draft || !entry.way.ready(draft.value)) return;
   try {
-    await entry.way.save(draft.value);
+    await entry.way.save(draft.value, entry.before);
+    entry.before = draft.value;
     if (entry.draft === draft) forget(key, entry);
   } catch (cause) {
     if (entry.draft !== draft) return;
@@ -88,9 +91,9 @@ export const unsavedValues = {
   hasFailed: (keyStart: string): boolean => (
     [...entries].some(([key, { draft }]) => key.startsWith(keyStart) && Boolean(draft?.failure))
   ),
-  change<T>(key: string, value: T, way: SaveWay<T>): void {
+  change<T>(key: string, value: T, way: SaveWay<T>, stored: T): void {
     const entry: Entry = entries.get(key) ?? {
-      draft: null, way: way as SaveWay<unknown>, shown: true, earlier: Promise.resolve(), allowLeaving: warnBeforeLeaving(),
+      draft: null, before: stored, way: way as SaveWay<unknown>, shown: true, earlier: Promise.resolve(), allowLeaving: warnBeforeLeaving(),
     };
     entries.set(key, entry);
     entry.draft = { value, failure: null };

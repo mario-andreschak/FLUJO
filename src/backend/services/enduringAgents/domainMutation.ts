@@ -12,6 +12,7 @@ import {
   updatePersonaWithinRuntimeLock,
 } from './store';
 import { notePersonaSave } from './personaChangeNotes';
+import { keepPersonaVersion } from './personaVersions';
 import { withPersonaRuntimeLock, type PersonaRuntimeLock } from './runtimeLock';
 
 const log = createLogger('backend/services/enduringAgents/domainMutation');
@@ -100,6 +101,7 @@ export async function withPersonaDomainMutation<T>(
     return task({
       persona,
       updatePersona: async (next) => {
+        if (persona.provisioningState !== 'pending') await keepPersonaVersion(persona, next);
         const saved = await (options.nextRoleVersionId === undefined
           ? updatePersonaWithinRuntimeLock(next, lock)
           : updatePersonaRoleVersionWithinRuntimeLock(next, {

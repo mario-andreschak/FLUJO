@@ -78,6 +78,8 @@ export interface PersonaRuntimeProjection {
 
 /** An app and what may be used of it; without a list of tools, all of them. */
 export type PersonaAppChoice = Pick<PersonaAppGrant, 'mcpServerName' | 'enabledTools' | 'toolParameterPresets'>;
+/** With what this window started from, so what another window changed meanwhile stays. */
+export type PersonaAppChange = PersonaAppChoice & { before?: Omit<PersonaAppChoice, 'mcpServerName'> };
 
 export interface PersonaDetail {
   persona: Persona;
@@ -610,7 +612,7 @@ class PersonasService {
   changeApp(
     personaId: string,
     grantId: string,
-    app: PersonaAppChoice,
+    app: PersonaAppChange,
   ): Promise<PersonaAppGrant> {
     return jsonRequest(personaPath(
       personaId,

@@ -47,6 +47,7 @@ import {
 } from './ids';
 import { ensurePersonaNamespaces } from './namespaces';
 import { notePersonaSave } from './personaChangeNotes';
+import { finishPersonaCreationDraft } from './personaDrafts';
 import { resolveAvailablePersonaAppRefs } from './personaCoreApps';
 import { withPersonaRuntimeLock, type PersonaRuntimeLock } from './runtimeLock';
 import {
@@ -534,7 +535,7 @@ export async function createPersonaFromRole(value: unknown): Promise<PersonaBund
   const personaId = resolvePersonaId(input);
   assertSafeCollectionId(personaId);
 
-  return withPersonaRuntimeLock(personaId, async (lock) => {
+  const created = await withPersonaRuntimeLock(personaId, async (lock) => {
     if (await getPersonaDeletionTombstone(personaId)) {
       throw new PersonaFactoryConflictError(
         `Persona ${JSON.stringify(personaId)} was deleted and cannot be recreated in this workspace.`,
@@ -542,6 +543,11 @@ export async function createPersonaFromRole(value: unknown): Promise<PersonaBund
     }
     return provisionPersona(input, personaId, lock);
   });
+  if (input.idempotencyKey) {
+    await finishPersonaCreationDraft(input.idempotencyKey)
+      .catch((error) => log.warn('Could not clear away the draft of a new Persona', error));
+  }
+  return created;
 }
 
 /**

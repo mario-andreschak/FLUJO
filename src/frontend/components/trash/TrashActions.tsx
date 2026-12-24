@@ -162,7 +162,8 @@ function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { 
 
   const nameOf = (item: TrashEntry) => {
     const event = readTicketEvent(item.ticketEvent);
-    return event ? ticketEventText(event, t).title : item.label;
+    if (event) return ticketEventText(event, t).title;
+    return item.label || t('personas.create.untitledDraft');
   };
 
   return (

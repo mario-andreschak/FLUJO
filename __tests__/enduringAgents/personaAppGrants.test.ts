@@ -13,10 +13,12 @@ import {
   grantPersonaAppAccess,
   listPersonaDirectAppGrants,
   replacePersonaAppAccess,
+  restorePersonaVersion,
   revokePersonaAppAccess,
   routePersonaMailboxItem,
   previewPersonaDeletion,
 } from '@/backend/services/enduringAgents';
+import { listVersions } from '@/backend/services/enduringAgents/personaVersions';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 import {
   getPersonaAppGrant,
@@ -135,6 +137,38 @@ describe('issue #415 phase 6 Persona direct-app grants', () => {
       })).rejects.toBeInstanceOf(PersonaDomainNotFoundError);
     });
   });
+
+  it('keeps what two windows changed on one app, and every replaced choice can come back', () => inFreshWorkspace(async () => {
+    const { persona } = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'two-windows' });
+    const app = { mcpServerName: 'github-jim' };
+    const { id } = await grantPersonaAppAccess(persona.id, app);
+    const seen = { enabledTools: ['read', 'write', 'delete'], toolParameterPresets: { read: { path: '/a' } } };
+    await replacePersonaAppAccess(persona.id, id, { ...app, ...seen });
+
+    await replacePersonaAppAccess(persona.id, id, {
+      ...app, enabledTools: ['read', 'write'], toolParameterPresets: seen.toolParameterPresets, before: seen,
+    });
+    await replacePersonaAppAccess(persona.id, id, {
+      ...app, enabledTools: ['write', 'delete'], toolParameterPresets: { ...seen.toolParameterPresets, write: { mode: 'new' } }, before: seen,
+    });
+    await replacePersonaAppAccess(persona.id, id, {
+      ...app, enabledTools: seen.enabledTools, toolParameterPresets: { read: { path: '/b' } }, before: seen,
+    });
+    expect(await getPersonaAppGrant(id)).toMatchObject({
+      enabledTools: ['write'], toolParameterPresets: { read: { path: '/b' }, write: { mode: 'new' } },
+    });
+
+    const { versions } = await listVersions('persona', persona.id);
+    expect(versions[0].fields).toEqual([{ field: 'apps', text: 'github-jim' }]);
+    await restorePersonaVersion(persona.id, versions.at(-1)!.id);
+    const everything = await getPersonaAppGrant(id);
+    expect(everything?.enabledTools).toBeUndefined();
+    expect(everything?.toolParameterPresets).toBeUndefined();
+
+    await revokePersonaAppAccess(persona.id, id);
+    await restorePersonaVersion(persona.id, versions[0].id);
+    expect(await getPersonaAppGrant(id)).toMatchObject({ enabledTools: ['write'], toolParameterPresets: { read: { path: '/a' } } });
+  }));
 
   it('allows immediate direct-grant revocation while Behavior Activity authority is leased', async () => {
     await inFreshWorkspace(async () => {

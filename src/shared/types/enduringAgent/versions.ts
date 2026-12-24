@@ -1,7 +1,7 @@
 /** Something a person sets on an agent with memory or on one of its tasks. */
 export const PERSONA_VERSION_FIELDS = [
   'name', 'mission', 'presentation', 'roleVersionId', 'autonomyLevel', 'interruptionPolicy',
-  'coreBinding', 'behaviors',
+  'coreBinding', 'behaviors', 'apps',
 ] as const;
 export const PERSONA_TASK_VERSION_FIELDS = [
   'title', 'description', 'nextAction', 'deadline', 'priority', 'dependencyIds', 'successCriteria', 'goalPlan',

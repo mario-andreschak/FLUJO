@@ -11,6 +11,7 @@ import {
   PERSONA_TASK_VERSION_FIELDS,
   PERSONA_VERSION_FIELDS,
   type Persona,
+  type PersonaAppGrant,
   type PersonaCompositionPreferences,
   type PersonaVersion,
   type PersonaVersionPage,
@@ -90,6 +91,22 @@ export function keepPersonaVersion(before: Persona, after: Persona): Promise<voi
   );
 }
 
+/** What an app of the agent was allowed to do. */
+export type AppChoice = Pick<PersonaAppGrant, 'mcpServerName' | 'enabledTools' | 'toolParameterPresets'>;
+export const appChoiceOf = ({ mcpServerName, enabledTools, toolParameterPresets }: AppChoice): AppChoice => (
+  { mcpServerName, enabledTools, toolParameterPresets }
+);
+
+export function keepAppVersion(persona: Persona, before: PersonaAppGrant, after: PersonaAppGrant): Promise<void> {
+  const settings = versionedSettings(persona);
+  return keepBefore(
+    'persona',
+    persona.id,
+    { at: Math.max(persona.updatedAt, before.updatedAt), fields: { ...settings, apps: [appChoiceOf(before)] } },
+    { at: after.updatedAt, fields: { ...settings, apps: [appChoiceOf(after)] } },
+  );
+}
+
 export function keepTaskVersion(before: PersonaWorkItem, after: PersonaWorkItem): Promise<void> {
   return keepBefore(
     'persona-task',
@@ -110,6 +127,7 @@ export async function compositionAt(persona: Persona, at: number | undefined): P
 }
 
 function textOf(field: string, value: unknown): string | undefined {
+  if (field === 'apps') return (value as AppChoice[]).map(({ mcpServerName }) => mcpServerName).join(', ');
   if (field === 'behaviors') return (value as PersonaCompositionPreferences['behaviors'])?.map(({ name }) => name).join(', ');
   return TEXT_FIELDS.has(field) ? value as string | undefined : undefined;
 }

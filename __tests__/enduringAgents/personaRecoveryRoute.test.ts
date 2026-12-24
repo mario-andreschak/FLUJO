@@ -43,14 +43,17 @@ describe('Persona recovery HTTP boundary', () => {
   it('captures the explicitly selected workspace and returns no-store binary bytes with an inspectable summary', async () => {
     captureMock.mockImplementation(async () => ({ bytes: Buffer.from('zip'), manifest: {
       sourceWorkspace: getCurrentWorkspace(), captureId: 'capture-id', capturedAt: 1, counts: { personas: 2 },
-    } }));
+    }, leftOut: Array.from({ length: 7 }, (_, index) => `link-${index}`) }));
     const response = await POST(request('capture', { query: '?workspace=recovery-route-b' }));
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('content-type')).toBe('application/zip');
     expect(Buffer.from(await response.arrayBuffer()).toString()).toBe('zip');
     expect(JSON.parse(decodeURIComponent(response.headers.get('x-flujo-persona-recovery-summary')!)))
-      .toMatchObject({ sourceWorkspace: 'recovery-route-b', archiveBytes: 3, counts: { personas: 2 } });
+      .toMatchObject({
+        sourceWorkspace: 'recovery-route-b', archiveBytes: 3, counts: { personas: 2 },
+        leftOut: { count: 7, names: ['link-0', 'link-1', 'link-2', 'link-3', 'link-4'] },
+      });
   });
 
   it('rejects foreign origins, locked data and implicit/missing workspaces before recovery work', async () => {

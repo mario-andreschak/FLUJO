@@ -554,6 +554,7 @@ export const CreatePersonaCreationDraftInputSchema = z.object({
 export const UpdatePersonaCreationDraftInputSchema = z.object({
   expectedRevision: z.number().int().positive().optional(),
   payload: PersonaCreationDraftPayloadSchema,
+  before: PersonaCreationDraftPayloadSchema.optional(),
 }).strict();
 
 export const UpdatePersonaInputSchema = z.object({
@@ -759,6 +760,10 @@ export const ReplacePersonaAppGrantInputSchema = z.object({
   mcpServerName: McpServerConfigNameSchema,
   enabledTools: PersonaAppEnabledToolsSchema.optional(),
   toolParameterPresets: PersonaAppToolParameterPresetsSchema.optional(),
+  before: z.object({
+    enabledTools: PersonaAppEnabledToolsSchema.optional(),
+    toolParameterPresets: PersonaAppToolParameterPresetsSchema.optional(),
+  }).strict().optional(),
   expectedUpdatedAt: TimestampSchema.optional(),
 }).strict();
 

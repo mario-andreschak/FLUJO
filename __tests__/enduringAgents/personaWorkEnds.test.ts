@@ -22,7 +22,7 @@ import {
   submitPersonaFlowDispatch,
 } from '@/backend/services/enduringAgents/personaDispatcher';
 import { _setPersonaRuntimeLockProcessBirthProbeForTests } from '@/backend/services/enduringAgents/runtimeLock';
-import { savePersonaWorkItem } from '@/backend/services/enduringAgents/store';
+import { getPersonaLease, savePersonaWorkItem } from '@/backend/services/enduringAgents/store';
 import { withWorkspaceRecoveryCapture } from '@/backend/services/workspace/workspaceMutationGate';
 import type { Persona } from '@/shared/types/enduringAgent';
 import { saveCollectionItem } from '@/utils/storage/backend';
@@ -36,7 +36,7 @@ type Unavailable = 'turned off' | 'busy elsewhere';
 const running: Array<() => void> = [];
 let sequence = 0;
 
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const hasPassed = (time: number) => waitUntil(() => Date.now() > time);
 const finished = (input: FlowRunInput) => ({
   status: 'completed', conversationId: input.conversationId!, runId: input.runId!, outputText: 'done', messages: [], sharedState: {},
 }) as unknown as FlowRunResult;
@@ -101,7 +101,7 @@ describe.each<Unavailable>(['turned off', 'busy elsewhere'])('work that waits fo
 
     await end(id, task.id);
 
-    expect((await getPersonaFlowDispatch(dispatchId))?.state).toBe('cancelled');
+    expect((await getPersonaFlowDispatch(dispatchId!))?.state).toBe('cancelled');
   }));
 
   it('ends when its blocked task starts again', () => fresh(unavailable, async ({ id }) => {
@@ -111,7 +111,7 @@ describe.each<Unavailable>(['turned off', 'busy elsewhere'])('work that waits fo
 
     await controlPersonaWorkItem(id, task.id, 'retry');
 
-    expect((await getPersonaFlowDispatch(dispatchId))?.state).toBe('cancelled');
+    expect((await getPersonaFlowDispatch(dispatchId!))?.state).toBe('cancelled');
     const waiting = (await listPersonaFlowDispatches(id)).filter(({ state }) => state === 'queued');
     expect(waiting).toHaveLength(1);
   }));
@@ -134,7 +134,7 @@ it('goes on with its work when a backup holds writes back for longer than its le
   await updatePersonaSettings(id, { lifecycleState: 'idle' });
   await enqueuePersonaMailboxItem({ personaId: id, idempotencyKey: 'work', kind: 'assignment', source: { kind: 'assignment', sourceId: 'work' } });
   const { lease } = (await claimNextPersonaActivity({ personaId: id, ttlMs: 1_000 }))!;
-  const renewed = await withWorkspaceRecoveryCapture(async () => { await sleep(1_500); })
+  const renewed = await withWorkspaceRecoveryCapture(() => hasPassed(lease.expiresAt))
     .then(() => renewPersonaActivityLease({
       workspaceId: getCurrentWorkspace(), personaId: id, activityId: lease.activityId, leaseId: lease.id,
       holderId: lease.holderId, fencingToken: lease.fencingToken, ttlMs: 1_000,
@@ -150,8 +150,9 @@ it('keeps its lease alive through such a backup by itself', () => runWithWorkspa
     flowInput: { source: 'api', prompt: 'long', mode: 'conversation' },
   });
   await waitUntil(() => running.length === 1);
-  await withWorkspaceRecoveryCapture(() => sleep(2_500));
-  await sleep(300);
+  const beforeTheBackup = (await getPersonaLease(persona.id))!;
+  await withWorkspaceRecoveryCapture(() => hasPassed(beforeTheBackup.expiresAt + 1_000));
+  await waitUntil(async () => (await getPersonaLease(persona.id))!.renewedAt > beforeTheBackup.expiresAt);
   for (const finish of running.splice(0)) finish();
   await waitUntil(async () => !['queued', 'running'].includes((await dispatcher.get(dispatch.id))!.state));
   expect((await dispatcher.get(dispatch.id))?.state).toBe('completed');

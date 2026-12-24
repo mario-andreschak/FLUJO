@@ -18,6 +18,7 @@ const FIELD_LABEL: Record<PersonaVersion['fields'][number]['field'], Translation
   interruptionPolicy: 'agentPage.setup.newWork',
   coreBinding: 'agentPage.setup.steps',
   behaviors: 'agentPage.abilities',
+  apps: 'agentPage.apps',
   title: 'agentPage.task.what',
   description: 'agentPage.task.about',
   nextAction: 'agentPage.task.next',
