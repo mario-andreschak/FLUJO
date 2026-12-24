@@ -17,12 +17,13 @@ import { withConversationExecutionLock } from '@/backend/execution/flow/conversa
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { deleteModelTurnArchive } from '@/backend/execution/flow/modelTurnArchive';
+import { deleteCollectionItem } from '@/utils/storage/backend';
 import {
-  deleteCollectionItem,
-  loadCollectionItem,
-  listCollectionItemEntriesStrict,
-  saveCollectionItem,
-} from '@/utils/storage/backend';
+  listConversationFileMetadata,
+  loadConversationFile,
+  loadConversationFileMetadata,
+  saveConversationFile,
+} from '@/backend/execution/flow/conversationFiles';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { ticketService } from '@/backend/services/ticket';
 import { anonymizeStatisticsPersonaAttribution } from '@/backend/services/statistics';
@@ -92,7 +93,10 @@ function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-function stateBelongsToPersona(state: SharedState, personaId: string): boolean {
+function stateBelongsToPersona(
+  state: Pick<SharedState, 'personaAttribution' | 'personaTargetId' | 'personaInstructionContext'>,
+  personaId: string,
+): boolean {
   return state.personaAttribution?.personaId === personaId
     || state.personaTargetId === personaId
     || state.personaInstructionContext?.personaId === personaId;
@@ -153,7 +157,7 @@ function anonymizePersonaConversationState(state: SharedState): void {
 }
 
 async function anonymizePersonaConversations(personaId: string): Promise<void> {
-  const entries = await listCollectionItemEntriesStrict<SharedState>('conversations');
+  const entries = await listConversationFileMetadata<SharedState>();
   const liveStates = FlowExecutor.conversationStates;
   const durableIds = new Set<string>();
 
@@ -162,20 +166,16 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
     // same lease as every conversation writer; otherwise a stale scan could
     // erase a newer archive or a concurrent writer could restore its identity.
     await withConversationExecutionLock(id, async () => {
-      const current = await loadCollectionItem<SharedState | undefined>(
-        'conversations',
-        id,
-        undefined,
-      );
+      const current = await loadConversationFileMetadata<SharedState>(id);
       if (!current) return;
       // Rebuild every prior anonymized archive too. This makes a retry complete
       // an interrupted sidecar write even though its identifying fields were
       // deliberately removed by the already-successful snapshot write.
       if (!stateBelongsToPersona(current, personaId) && !current.personaArchived) return;
       durableIds.add(id);
-      const archived = structuredClone(current);
+      const archived = (await loadConversationFile<SharedState | undefined>(id, undefined))!;
       anonymizePersonaConversationState(archived);
-      await saveCollectionItem('conversations', id, archived);
+      await saveConversationFile(id, archived);
       await persistConversationSummaryStrict(id, archived);
       // Provider-wire snapshots can contain rendered identity/Core Memory even
       // after the visible conversation has been anonymized. Keep the transcript

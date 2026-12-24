@@ -6,6 +6,7 @@ import { endStdioServersNow } from '@/backend/services/mcp/stdioProcess';
 import { armIdleToolServerSweep } from '@/backend/services/mcp/idleToolServerSweep';
 import { tidyUpWhenDiskIsShort } from '@/backend/services/storageCare';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
+import { packStatistics } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
@@ -303,7 +304,9 @@ function armRetentionSweep(): void {
     void sweepRecoveries();
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepRecoveries();
-      void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort());
+      // Usage records make room only when removing leftovers was not enough.
+      void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort())
+        .then(() => sweepEveryWorkspace('finished day of usage numbers', () => packStatistics()));
       void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepEveryWorkspace('abandoned upload', () => sweepAbandonedUploads());
     });

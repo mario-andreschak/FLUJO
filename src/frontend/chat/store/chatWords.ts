@@ -21,13 +21,15 @@ export function makesAnotherChat(word: ChatWord): boolean {
 }
 
 export function contentOf(snapshot: ChatSnapshot, before: ChatContent | undefined): ChatContent {
-  const { messages, setup, open, run, outbox, seen } = snapshot;
+  const { messages, before: older, begin, after: newer, end, setup, open, run, outbox, seen } = snapshot;
   return {
     setup,
     pages: [{
       messages: keepKnownMessages(before?.pages ?? [], messages),
-      ...(snapshot.before !== undefined ? { before: snapshot.before } : {}),
-      ...(snapshot.after !== undefined ? { after: snapshot.after } : {}),
+      ...(older !== undefined ? { before: older } : {}),
+      ...(begin ? { begin } : {}),
+      ...(newer !== undefined ? { after: newer } : {}),
+      ...(end !== undefined ? { end } : {}),
     }],
     outbox,
     ...(open ? { open: open.message } : {}),
