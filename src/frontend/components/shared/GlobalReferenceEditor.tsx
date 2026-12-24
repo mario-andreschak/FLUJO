@@ -43,6 +43,8 @@ import { modelService } from '@/frontend/services/model';
 import { chatService } from '@/frontend/services/chat';
 import { mcpService } from '@/frontend/services/mcp';
 import { extractUiResourceUri, isMcpAppMimeType, isUiResourceUri } from '@/shared/utils/mcpApps';
+import type { ReferenceFileMatches } from '@/shared/types/referenceSearch';
+import { readJsonEventStream } from '@/frontend/utils/jsonEventReader';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import './PromptBuilder/promptBuilder.css';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -543,11 +545,12 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
   const editor = useMemo(() => withHistory(withReferencePills(withReact(createEditor()))), []);
   const initialValue = useMemo(() => deserializeReferenceValue(value || ''), []);
   const [completionState, setActiveCompletion] = useState<ActiveCompletion | null>(null);
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [highlightedValue, setHighlightedValue] = useState<string | null>(null);
   const applyingExternalValue = useRef(false);
   const [enhancedSuggestions, setEnhancedSuggestions] = useState<PromptReferenceSuggestion[]>([]);
   const [configuredRoots, setConfiguredRoots] = useState<string[]>([]);
   const [asyncSuggestions, setAsyncSuggestions] = useState<PromptReferenceSuggestion[]>([]);
+  const [fileSearch, setFileSearch] = useState<'searching' | 'more' | null>(null);
   // Keep selected remote files/conversations recognizable after their search closes.
   const [pickedSuggestions, setPickedSuggestions] = useState<PromptReferenceSuggestion[]>([]);
 
@@ -593,6 +596,8 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
       && completionState.items.every((item, index) => item.value === items[index]?.value);
     return unchanged ? completionState : { ...completionState, items };
   }, [asyncSuggestions, completionState, pickerSuggestions]);
+  // Results that arrive later reorder the list; the highlight stays on its entry.
+  const activeIndex = Math.max(0, activeCompletion?.items.findIndex(item => item.value === highlightedValue) ?? 0);
 
   const updateCompletion = useCallback(() => {
     if (!editor.selection || !Range.isCollapsed(editor.selection)) {
@@ -615,7 +620,7 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
     const mode = atCompletion ? 'at' : 'global';
     const items = mode === 'at' ? selectHitlistSuggestions(pickerSuggestions, completion.query)
       : filterReferenceSuggestions(pickerSuggestions.filter(item => item.kind === 'global'), completion.query);
-    setActiveIndex(0);
+    setHighlightedValue(null);
     setActiveCompletion({
       ...completion,
       mode,
@@ -632,7 +637,9 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
     && (remoteQuery.scope === 'conversation' || remoteQuery.scope === 'file' || remoteQuery.scope === 'folder')
     && remoteQuery.query.trim());
   useResetOnChange(remoteSearchApplies, (applies) => {
-    if (!applies) setAsyncSuggestions([]);
+    if (applies) return;
+    setAsyncSuggestions([]);
+    setFileSearch(null);
   });
   // Remote search starts once the query has stopped changing for 160 ms.
   const remoteSearch = remoteSearchApplies && remoteQuery ? JSON.stringify([remoteQuery.scope, remoteQuery.query]) : null;
@@ -656,28 +663,40 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
           category: 'conversation' as const,
         })))
         .then((items) => { if (!cancelled) setAsyncSuggestions(items); })
-        .catch(() => { if (!cancelled) setAsyncSuggestions([]); });
+        .catch(() => { if (!cancelled) setAsyncSuggestions([]); })
+        .finally(() => { if (!cancelled) setFileSearch(null); });
       return () => { cancelled = true; };
     }
     const roots = workspaceRoots?.length ? workspaceRoots : configuredRoots;
     const params = new URLSearchParams({ q: parsed.query });
+    if (parsed.scope === 'folder') params.set('only', 'folders');
     if (roots.length > 0) params.set('roots', JSON.stringify(roots));
+    const leaving = new AbortController();
     void (async () => {
-      const response = await fetch(`/api/reference-search/files?${params.toString()}`);
-      return response.ok ? response.json() : { items: [] };
-    })()
-      .then((result) => (Array.isArray(result.items) ? result.items : []).map((item: { path: string; name: string; isDirectory: boolean }) => ({
-        kind: 'mention' as const,
-        server: '',
-        name: item.path,
-        label: item.name,
-        value: encodeDynamicReference(item.isDirectory ? 'folder' : 'file', item.path),
-        description: item.path,
-        category: item.isDirectory ? 'folder' as const : 'file' as const,
-      })))
-      .then((items) => { if (!cancelled) setAsyncSuggestions(items); })
-      .catch(() => { if (!cancelled) setAsyncSuggestions([]); });
-    return () => { cancelled = true; };
+      const response = await fetch(`/api/reference-search/files?${params.toString()}`, { signal: leaving.signal });
+      if (!response.ok) throw new Error(`File search answered ${response.status}`);
+      await readJsonEventStream<ReferenceFileMatches>(response, (matches) => {
+        if (cancelled) return;
+        setAsyncSuggestions(matches.items.map((item) => ({
+          kind: 'mention' as const,
+          server: '',
+          name: item.path,
+          label: item.name,
+          value: encodeDynamicReference(item.isDirectory ? 'folder' : 'file', item.path),
+          description: item.path,
+          category: item.isDirectory ? 'folder' as const : 'file' as const,
+        })));
+        setFileSearch(!matches.done ? 'searching' : matches.more ? 'more' : null);
+      });
+    })().catch(() => {
+      if (cancelled) return;
+      setAsyncSuggestions([]);
+      setFileSearch(null);
+    });
+    return () => {
+      cancelled = true;
+      leaving.abort();
+    };
   }, [configuredRoots, remoteSearch, settledRemoteSearch, workspaceRoots]);
 
   const chooseSuggestion = useCallback((item: PromptReferenceSuggestion) => {
@@ -797,12 +816,12 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
     if (activeCompletion) {
       if (event.key === 'ArrowDown' && activeCompletion.items.length > 0) {
         event.preventDefault();
-        setActiveIndex((index) => (index + 1) % activeCompletion.items.length);
+        setHighlightedValue(activeCompletion.items[(activeIndex + 1) % activeCompletion.items.length].value);
         return;
       }
       if (event.key === 'ArrowUp' && activeCompletion.items.length > 0) {
         event.preventDefault();
-        setActiveIndex((index) => (index - 1 + activeCompletion.items.length) % activeCompletion.items.length);
+        setHighlightedValue(activeCompletion.items.at(activeIndex - 1)!.value);
         return;
       }
       if ((event.key === 'Enter' || event.key === 'Tab') && activeCompletion.items[activeIndex]) {
@@ -951,7 +970,9 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
         >
           {activeCompletion.items.length === 0 ? (
             <Box sx={{ px: 1.5, py: 1.25 }}>
-              <Typography variant="body2" color="text.secondary">{t('references.none')}</Typography>
+              <Typography variant="body2" color="text.secondary">
+                {fileSearch === 'searching' ? t('references.searching') : t('references.none')}
+              </Typography>
             </Box>
           ) : activeCompletion.items.map((item, index) => {
             const groupKey = item.category || item.kind;
@@ -1018,6 +1039,11 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
               </React.Fragment>
             );
           })}
+          {activeCompletion.items.length > 0 && fileSearch && (
+            <Typography component="div" variant="caption" color="text.secondary" sx={{ px: 1.5, py: 1 }}>
+              {fileSearch === 'searching' ? t('references.searching') : t('references.moreFiles')}
+            </Typography>
+          )}
         </Paper>
       )}
     </Box>

@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 328.
+Route files: 329.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -231,6 +231,7 @@ Route files: 328.
 | `/api/ultrateam/{teamId}/events` | GET | [source](../../src/app/api/ultrateam/[teamId]/events/route.ts) |
 | `/api/ultrateam/{teamId}/members/{member}/board` | POST | [source](../../src/app/api/ultrateam/[teamId]/members/[member]/board/route.ts) |
 | `/api/update` | GET, POST | [source](../../src/app/api/update/route.ts) |
+| `/api/uploads/{uploadId}` | DELETE, PUT | [source](../../src/app/api/uploads/[uploadId]/route.ts) |
 | `/api/waves` | GET | [source](../../src/app/api/waves/route.ts) |
 | `/api/webhooks/mcp/{id}` | POST | [source](../../src/app/api/webhooks/mcp/[id]/route.ts) |
 | `/api/webhooks/{id}` | POST | [source](../../src/app/api/webhooks/[id]/route.ts) |
@@ -264,7 +265,7 @@ Route files: 328.
 | `/v1/chat/conversations/{conversationId}/model-turns/{dispatchId}` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/model-turns/{dispatchId}/media/{mediaId}` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/media/[mediaId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/recovery` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/recovery/route.ts) |
-| `/v1/chat/conversations/{conversationId}/resources` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/route.ts) |
+| `/v1/chat/conversations/{conversationId}/resources` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/route.ts) |
 | `/v1/chat/conversations/{conversationId}/resources/{resourceId}/content` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/[resourceId]/content/route.ts) |
 | `/v1/chat/conversations/{conversationId}/respond` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/respond/route.ts) |
 | `/v1/chat/conversations/{conversationId}/revert` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/revert/route.ts) |

@@ -1,6 +1,6 @@
 import { CompoundFile, LegacyOfficeError } from './compoundFile';
-import { csvLine, excelDate, isDateFormat, shortenedByCharacters, type ExtractedText, type ExtractLimits } from './officeText';
-import { TextBudget, yieldToEventLoop } from './textBudget';
+import { csvLine, excelDate, isDateFormat } from './officeText';
+import { yieldToEventLoop, type TextBudget } from './textBudget';
 
 /**
  * Text of an Excel 97-2003 workbook (.xls, BIFF8; Excel 5/95 BIFF5 too):
@@ -263,26 +263,22 @@ async function sheetRows(stream: Uint8Array, offset: number, workbook: Workbook,
   return { rows, cut: false };
 }
 
-export async function legacyExcelText(file: CompoundFile, limits: ExtractLimits): Promise<ExtractedText> {
-  const stream = file.stream('Workbook', limits.maxPartBytes) ?? file.stream('Book', limits.maxPartBytes);
+export async function legacyExcelText(file: CompoundFile, out: TextBudget): Promise<void> {
+  const stream = file.stream('Workbook') ?? file.stream('Book');
   if (!stream) throw new LegacyOfficeError('damaged', 'The workbook stream is missing');
   const workbook = await readWorkbook(stream);
-  const budget = new TextBudget(limits.maxTextCharacters);
-  const kept = workbook.sheets.slice(0, limits.maxPages);
-  for (const sheet of kept) {
-    if (!budget.push(`## Sheet: ${sheet.name}\n`)) break;
-    const { rows } = await sheetRows(stream, sheet.offset, workbook, limits.maxTextCharacters - budget.used);
-    const lines = [...rows.keys()].sort((a, b) => a - b)
-      .map(row => csvLine(Array.from(rows.get(row) ?? [], value => value ?? '')))
-      .filter(Boolean);
-    if (!budget.push(lines.length ? `${lines.join('\n')}\n\n` : '(empty)\n\n')) break;
-    await yieldToEventLoop();
+  for (const sheet of workbook.sheets) {
+    if (!out.push(`## Sheet: ${sheet.name}\n`)) return;
+    const { rows, cut } = await sheetRows(stream, sheet.offset, workbook, out.room);
+    out.cut ||= cut;
+    let written = 0;
+    for (const row of [...rows.keys()].sort((a, b) => a - b)) {
+      const line = csvLine(Array.from(rows.get(row) ?? [], value => value ?? ''));
+      if (!line) continue;
+      if (!out.push(`${line}\n`)) return;
+      if (++written % 1000 === 0) await out.settled();
+    }
+    if (!out.push(written ? '\n' : '(empty)\n\n')) return;
+    await out.settled();
   }
-  return {
-    text: budget.toString(),
-    units: workbook.sheets.length,
-    shortened: kept.length < workbook.sheets.length
-      ? { unit: 'sheet', kept: kept.length, total: workbook.sheets.length }
-      : shortenedByCharacters(budget),
-  };
 }
