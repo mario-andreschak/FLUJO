@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 355.
+Route files: 354.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -114,8 +114,9 @@ Route files: 355.
 | `/api/harness` | GET, POST | [source](../../src/app/api/harness/route.ts) |
 | `/api/harness/comparisons` | GET, POST | [source](../../src/app/api/harness/comparisons/route.ts) |
 | `/api/harness/comparisons/{id}` | DELETE, GET | [source](../../src/app/api/harness/comparisons/[id]/route.ts) |
+| `/api/harness/examples` | GET | [source](../../src/app/api/harness/examples/route.ts) |
 | `/api/harness/profiles` | GET, POST | [source](../../src/app/api/harness/profiles/route.ts) |
-| `/api/harness/{id}` | GET, POST | [source](../../src/app/api/harness/[id]/route.ts) |
+| `/api/harness/{id}` | DELETE, GET, POST | [source](../../src/app/api/harness/[id]/route.ts) |
 | `/api/history` | GET, POST | [source](../../src/app/api/history/route.ts) |
 | `/api/human-tasks` | GET | [source](../../src/app/api/human-tasks/route.ts) |
 | `/api/human-tasks/{requestId}` | GET, POST | [source](../../src/app/api/human-tasks/[requestId]/route.ts) |
@@ -261,7 +262,6 @@ Route files: 355.
 | `/v1/chat/conversations/list` | GET | [source](../../src/app/v1/chat/conversations/list/route.ts) |
 | `/v1/chat/conversations/marks` | PATCH | [source](../../src/app/v1/chat/conversations/marks/route.ts) |
 | `/v1/chat/conversations/restore` | POST | [source](../../src/app/v1/chat/conversations/restore/route.ts) |
-| `/v1/chat/conversations/search` | GET | [source](../../src/app/v1/chat/conversations/search/route.ts) |
 | `/v1/chat/conversations/{conversationId}` | DELETE, GET, PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/breakpoints` | PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/breakpoints/route.ts) |
 | `/v1/chat/conversations/{conversationId}/cancel` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/cancel/route.ts) |
@@ -287,7 +287,6 @@ Route files: 355.
 | `/v1/chat/conversations/{conversationId}/resources/{resourceId}/content` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/[resourceId]/content/route.ts) |
 | `/v1/chat/conversations/{conversationId}/respond` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/respond/route.ts) |
 | `/v1/chat/conversations/{conversationId}/revert` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/revert/route.ts) |
-| `/v1/chat/conversations/{conversationId}/search` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/search/route.ts) |
 | `/v1/chat/conversations/{conversationId}/truncate` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/truncate/route.ts) |
 | `/v1/chat/conversations/{conversationId}/ultracode` | GET, PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/ultracode/route.ts) |
 | `/v1/chat/conversations/{conversationId}/wire-preview` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/wire-preview/route.ts) |

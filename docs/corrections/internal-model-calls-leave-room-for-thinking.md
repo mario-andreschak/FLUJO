@@ -1,6 +1,6 @@
 # FLUJO's own model calls send a cap that leaves room for the model's thinking, never a fixed number
 
-Decisions sent 400 tokens, session summaries and compaction 4000, Harness Lab
+Decisions sent 400 tokens, session summaries and compaction 4000, Improve agents
 4096. A model that thinks counts its thinking inside that cap, used all of it
 and came back with no answer (#1701, the same failure as #1495 for steps). The
 caller now says how much room the answer needs (`answerTokens`), and

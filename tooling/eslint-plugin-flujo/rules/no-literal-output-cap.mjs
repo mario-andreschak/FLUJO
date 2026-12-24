@@ -1,5 +1,5 @@
 // FLUJO's own model calls once sent fixed output caps: 400 for a decision,
-// 4000 for a summary, 4096 for Harness Lab. A model that thinks counts its
+// 4000 for a summary, 4096 for improving agents. A model that thinks counts its
 // thinking inside that cap, used it all up and answered nothing (#1495, #1701).
 const CAP_KEYS = new Set(['maxTokens', 'max_tokens', 'max_completion_tokens', 'max_output_tokens', 'maxOutputTokens', 'num_predict']);
 

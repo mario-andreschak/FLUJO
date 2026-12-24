@@ -129,6 +129,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/harness/[id]': 'workspace',
   '/api/harness/comparisons': 'workspace',
   '/api/harness/comparisons/[id]': 'workspace',
+  '/api/harness/examples': 'workspace',
   '/api/harness/profiles': 'workspace',
   '/api/history': 'workspace', // who changed a shared item, and restoring an older version (#575)
   '/api/human-tasks': 'workspace',

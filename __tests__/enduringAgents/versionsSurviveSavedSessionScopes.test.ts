@@ -123,7 +123,7 @@ it('publishes nothing new for an agent that only follows its source', inWorkspac
   expect((await resolvePersonaCoreRevision(agent.personaId)).id).toBe(agent.base.id);
 }));
 
-it('keeps the version chosen in Harness Lab for an ability', inWorkspace(async () => {
+it('keeps the version chosen under Improve agents for an ability', inWorkspace(async () => {
   const { base } = await agentSavedBy351();
   const source = 'ability-source';
   await save({ ...copy(base.flowSnapshot), executionDependencies: undefined, personaOwnership: undefined, id: source, name: source });
@@ -135,7 +135,7 @@ it('keeps the version chosen in Harness Lab for an ability', inWorkspace(async (
   const authored = await snapshotBehaviorFlowDependencies((await flowService.getFlow(flowRef))!);
 
   const flowSnapshot = copy(followed.flowSnapshot);
-  work(flowSnapshot).data.properties!.promptTemplate = 'Chosen in Harness Lab.';
+  work(flowSnapshot).data.properties!.promptTemplate = 'Chosen version.';
   const contentHash = hashBehaviorFlow(flowSnapshot);
   const revision = followed.revision + 1;
   const chosen = await createBehaviorRevision(BehaviorRevisionSchema.parse({
@@ -154,7 +154,7 @@ it('keeps the version chosen in Harness Lab for an ability', inWorkspace(async (
     id: 'profile', updatedAt: 0, events: [], activeVersionId: 'chosen',
     target: { kind: 'persona', personaId, behaviorId: binding.id, nodeId: work(flowSnapshot).id },
     policy: { modelId: 'model', automatic: false } as never,
-    versions: [{ id: 'chosen', createdAt: 1, label: 'Chosen', prompt: '', flowHash: contentHash, behaviorRevisionId: chosen.id }],
+    versions: [{ id: 'chosen', createdAt: 1, label: 'Chosen', prompt: '', behaviorRevisionId: chosen.id }],
   });
   expect((await resolveEffectiveBehaviorRevision(personaId, binding.slotKey)).revision.id).toBe(chosen.id);
   await updateFlujo();
