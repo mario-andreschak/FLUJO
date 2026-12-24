@@ -8,7 +8,7 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
-  ancestorsOf, answerOpenCall, approvalResult, hasAllAnswers, isWaitingForPerson, parkWaitingChat, saveChats, settlePendingInput,
+  ancestorsOf, answerOpenCall, approvalResult, cutOffResult, hasAllAnswers, isWaitingForPerson, parkWaitingChat, saveChats, settlePendingInput,
   type PendingInput, type PendingInputAnswer, type PendingInputResolution,
 } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
@@ -41,7 +41,8 @@ const log = createLogger('backend/services/pendingInputs/answerPendingInput');
 export type PersonAnswer =
   | { kind: 'question'; resolution: QuestionResolution }
   | { kind: 'form'; result: ElicitResult }
-  | { kind: 'approval'; approved: boolean };
+  /** `happened`: FLUJO was closed while the call ran, and the person saw that it was done. */
+  | { kind: 'approval'; approved: boolean; happened?: true };
 
 export type AnswerOutcome =
   /** `answer` is the one that counts: this one, or with `repeat` the one given before. It is missing for a run that saves no chat. */
@@ -52,7 +53,7 @@ export type AnswerOutcome =
 const refused = (status: 400 | 409, error: string): AnswerOutcome => ({ outcome: 'refused', status, error });
 
 /** The chats a run waits in for this one, nearest first; after a restart they are loaded for it. */
-async function loadWaitingParents(state: SharedState): Promise<SharedState[]> {
+export async function loadWaitingParents(state: SharedState): Promise<SharedState[]> {
   for (let child: SharedState | undefined = state, seen = new Set<string>(); child?.parentRunId && !seen.has(child.parentRunId);) {
     seen.add(child.parentRunId);
     child = await loadConversationState(child.parentRunId);
@@ -82,7 +83,10 @@ function resolutionOf({ conversationId = '' }: SharedState, input: PendingInput,
       : { conversationId, message: input.text, mode: 'form', requestedSchema: input.requestedSchema ?? {} }, answer.result);
     return formResult(checked, programIsGone);
   }
-  if (input.kind === 'approval' && answer.kind === 'approval') return approvalResult(answer.approved, input, programIsGone);
+  if (input.kind === 'approval' && answer.kind === 'approval') {
+    if (!input.cutOff) return approvalResult(answer.approved, input, programIsGone);
+    return cutOffResult(answer.happened ? 'happened' : answer.approved ? 'approve' : 'reject');
+  }
   throw new InvalidQuestionAnswerError();
 }
 
@@ -127,11 +131,13 @@ async function answerParkedChat(
   const known = state.messages.length;
   const approved = answer.kind === 'approval' && answer.approved;
   const ownCall = input.kind === 'approval' && !input.helper && input.toolCall.id === input.toolCallId ? input.toolCall : undefined;
-  const call = ownCall && (approved ? runnableCall(state, ownCall) : ownCall);
+  const isCutOff = input.kind === 'approval' && input.cutOff !== undefined;
+  const action = receipt.action === 'happened' ? 'happened' : approved ? 'approve' : 'reject';
+  const call = ownCall && (approved ? runnableCall(state, ownCall) : isCutOff && state.staticHold?.toolCallId !== ownCall.id ? undefined : ownCall);
   if (call) {
     state.pendingToolCalls = held.map((waiting) => waiting.id === call.id ? call : waiting);
     try {
-      await applyApprovalDecision(state, call.id, approved ? 'approve' : 'reject', undefined, () => onToolStart(receipt));
+      await applyApprovalDecision(state, call.id, action, undefined, () => onToolStart(receipt));
     } catch (error) {
       if (state.pendingToolCalls?.includes(call)) {
         takeBack();
@@ -212,7 +218,7 @@ async function runWhenPlaceIsFree(conversationId: string, onStart: () => void): 
 }
 
 /** The top chat that waits for this one. Its run goes on with its helpers. */
-function rootOf(state: SharedState, parents: SharedState[]): SharedState {
+export function rootOf(state: SharedState, parents: SharedState[]): SharedState {
   let root = state;
   for (const parent of parents) {
     const waits = Object.values(parent.helperCalls ?? {}).includes(root.conversationId!)
@@ -242,7 +248,7 @@ async function continueThroughPersona(root: SharedState, give?: (install: (state
 }
 
 /** Lets a chat go on that has all its answers. */
-async function goOn(root: SharedState): Promise<void> {
+export async function goOn(root: SharedState): Promise<void> {
   const conversationId = root.conversationId!;
   if (!hasAllAnswers(root)) return;
   if (isPersonaOwnedConversationState(root)) return withConversationExecutionLock(conversationId, () => continueThroughPersona(root));

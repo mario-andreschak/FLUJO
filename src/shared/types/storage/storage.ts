@@ -347,6 +347,8 @@ export interface McpSettings {
 
 export interface Settings {
   speech: SpeechSettings;
+  /** Work that a closed FLUJO left behind goes on by itself after the start. Missing: it does. */
+  goOnAfterRestart?: boolean;
   update?: UpdateSettings;
   onboarding?: OnboardingSettings;
   telemetry?: TelemetrySettings;

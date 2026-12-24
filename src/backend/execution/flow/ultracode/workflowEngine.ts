@@ -92,7 +92,7 @@ const runKey = (runId: string) => workspaceCacheKey('workflow-run', runId);
 
 /** The process that owns live runs; a record with another owner was interrupted. */
 async function currentOwner(): Promise<string> {
-  const { recoveryOwnerId } = await import('../recoveryCheckpoint');
+  const { recoveryOwnerId } = await import('../runOwner');
   return recoveryOwnerId();
 }
 

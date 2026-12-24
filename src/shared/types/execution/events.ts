@@ -67,6 +67,14 @@ export interface RecoveryToolEffect {
   readOnly: boolean;
   idempotent: boolean;
   destructive?: boolean;
+  startedAt?: number;
+}
+
+/** The FLUJO process that works on a run. */
+export interface RunOwner {
+  pid: number;
+  processInstanceId: string;
+  processBirthMarkerV2?: string;
 }
 
 export interface RecoveryCheckpointRef {
@@ -81,6 +89,8 @@ export interface RecoveryCheckpointRef {
   parentRunId?: string;
   lane?: RecoveryLaneIdentity;
   tools?: RecoveryToolEffect[];
+  /** After a step: it gave the last answer of the run. */
+  answered?: true;
   createdAt: number;
 }
 
@@ -106,7 +116,11 @@ export interface RecoveryRecord {
   currentCheckpoint?: RecoveryCheckpointRef;
   lastSafeCheckpoint?: RecoveryCheckpointRef;
   ownerId?: string;
+  /** Tells another FLUJO whether the process behind `ownerId` still runs. Never in an event. */
+  owner?: RunOwner;
   ownerHeartbeatAt?: number;
+  /** Calls that are not safe to repeat and began without an end written down. */
+  startedTools?: RecoveryToolEffect[];
   startedAt: number;
   updatedAt: number;
   terminalAt?: number;

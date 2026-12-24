@@ -1279,7 +1279,7 @@ export interface SharedState extends DebuggerStateView {
       entryIndex: number;
       toolCallId: string;
       argumentsJson: string;
-      decision?: 'approved' | 'rejected';
+      decision?: 'approved' | 'rejected' | 'happened';
     };
     /** A Human step that waits for a person, or whose answer the node has not applied yet. */
     humanTask?: HumanTaskState;
@@ -1435,6 +1435,8 @@ export interface SharedState extends DebuggerStateView {
     pendingInputAnswers?: import('./pendingInputs').PendingInputAnswer[];
     // The helper chat behind an open call of this chat, so that the call goes on with that chat after a restart.
     helperCalls?: Record<string, string>;
+    // FLUJO was closed in the middle of this run. The AI and the person are told when it goes on.
+    wasClosed?: true;
     // Calls a person allowed that could not run because FLUJO was restarted. Each passes the approval once.
     allowedCalls?: Array<{ name: string; arguments: string }>;
     // Tool calls awaiting user approval

@@ -271,8 +271,8 @@ async function reconcileTaskInterruption(task: SubflowTaskRecord): Promise<Subfl
       // Proven dead, locally owned ordinary children can use normal interruption
       // recovery. Persona/extension snapshots require their own runtime authority.
       if (child.status === 'running' && !child.personaAttribution && !child.executionExtensionOwned && !child.ephemeral) {
-        const { reconcileInterruptedRecovery } = await import('@/backend/execution/flow/recoveryCheckpoint');
-        await reconcileInterruptedRecovery(key, child);
+        const { takeOverInterruptedRun } = await import('@/backend/execution/flow/interruptedRun');
+        await takeOverInterruptedRun(key, child);
         // Persistence can legitimately refuse a deleted/ephemeral snapshot.
         // An in-memory transition alone is never evidence for task recovery.
         child = await loadConversationFile<SharedState | undefined>(current.childConversationId, undefined);

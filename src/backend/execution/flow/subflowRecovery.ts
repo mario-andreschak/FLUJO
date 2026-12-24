@@ -6,7 +6,7 @@ import type { ModelMediaPart } from '@/shared/types/model/media';
 import { FlowExecutor } from './FlowExecutor';
 import { loadConversationState, mayRepairSavedState } from './loadConversationState';
 import { persistConversationState } from './persistConversationState';
-import { isInterruptedRun, reconcileInterruptedRecovery } from './recoveryCheckpoint';
+import { isInterruptedRun } from './interruptedRun';
 import type {
   FlowInvocationSource,
   SharedState,
@@ -407,13 +407,6 @@ function activeInvocationOwnedBy(state: RecoveryConversation): RecoveryInvocatio
     .find((invocation): invocation is RecoveryInvocation => !!invocation && (invocation.status !== 'folded' || !!invocation.continuationPending));
 }
 
-function repairInterruptedChat(id: string): Promise<SharedState | undefined> {
-  return withConversationFile<SharedState, SharedState | undefined>(id, async state => {
-    if (state) await reconcileInterruptedRecovery(storageKey(id), state);
-    return state;
-  });
-}
-
 async function familyConversationStates(conversationId: string, signal?: AbortSignal): Promise<RecoveryConversation[]> {
   signal?.throwIfAborted();
   const byId = new Map<string, RecoveryConversation>();
@@ -426,7 +419,7 @@ async function familyConversationStates(conversationId: string, signal?: AbortSi
     if (!saved) return undefined;
     const projected = recoveryProjection(live || !isInterruptedRun(saved) || !mayRepairSavedState(saved)
       ? saved
-      : await repairInterruptedChat(id) ?? saved);
+      : await loadConversationState(id, { throwOnReadError: true }) ?? saved);
     signal?.throwIfAborted();
     byId.set(id, projected);
     return projected;

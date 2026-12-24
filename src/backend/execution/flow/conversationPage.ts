@@ -1,5 +1,4 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { StorageKey } from '@/shared/types/storage';
 import {
   findLastSavedMessage,
   loadConversationFile,
@@ -11,8 +10,9 @@ import {
 } from './conversationFiles';
 import { flushConversationLogForRead, hasMessagesAfter, recoverConversationTranscript } from './conversationLog';
 import { getConversationStates } from './conversationStateRegistry';
+import { isInterruptedRun } from './interruptedRun';
+import { loadConversationState } from './loadConversationState';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
-import { isInterruptedRun, reconcileInterruptedRecovery } from './recoveryCheckpoint';
 import { displayedMessage, isInModelContext, tellsContextUsage } from './shownMessages';
 import type { SharedState } from './types';
 
@@ -58,10 +58,9 @@ export async function readConversationPage(
 
   const state = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
   if (!state) return undefined;
-  if (mayFinishInterruptedRun(state)) {
-    await reconcileInterruptedRecovery(`conversations/${conversationId}` as StorageKey, state);
-  }
-  return wholeConversation(state, false, query);
+  if (!mayFinishInterruptedRun(state)) return wholeConversation(state, false, query);
+  const settled = await loadConversationState(conversationId, { throwOnReadError: true }) ?? state;
+  return wholeConversation(settled, getConversationStates().get(conversationId) === settled, query);
 }
 
 function mayFinishInterruptedRun(state: Omit<SharedState, 'messages'>): boolean {

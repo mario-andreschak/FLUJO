@@ -25,7 +25,7 @@ export function savedWaitOf(state: SharedState): Pick<ConversationSummary, 'wait
   const asked = state.pendingInputs?.[0];
   if (asked) {
     const text = lineOf(asked.text);
-    return { waitingFor: asked.kind, waitingSince: asked.askedAt, ...(text ? { waitingText: text } : {}) };
+    return { waitingFor: asked.kind === 'approval' && asked.cutOff ? 'decision' : asked.kind, waitingSince: asked.askedAt, ...(text ? { waitingText: text } : {}) };
   }
   if (state.status !== 'awaiting_tool_approval' || hasAllAnswers(state)) return {};
   const text = lineOf(state.humanTask?.prompt || state.humanTask?.title || state.pendingToolCalls?.[0]?.function?.name);

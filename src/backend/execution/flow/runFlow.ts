@@ -53,7 +53,7 @@ import { flowService } from '@/backend/services/flow/index';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
 import { createRunAbortGuard, endsWithoutError, isConversationDeleted } from '@/backend/execution/flow/cancellation';
-import { CIRCLE_MESSAGE, startsInACircle } from '@/backend/execution/flow/flowCallChain';
+import { endBeforeFirstStep } from '@/backend/execution/flow/runsThatEndAtOnce';
 import { nameChatByItsAi } from './chatName';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
 import { countStepNotice, logLandingMessages, pushStepNotice, turnLimitMessages } from './flujoControlMessage';
@@ -240,19 +240,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     state: () => sharedState, input, logicalRunId, effectiveConvId, startTime, runFlow,
   });
 
-  if (startsInACircle(sharedState, input.flowId ?? input.flowDefinition?.id)) {
-    log.error('runFlow stopped flows that start each other in a circle', { callers: sharedState.callerFlowIds, runDepth: sharedState.runDepth });
-    sharedState.status = 'error';
-    return finalizeRun({
-      status: 'error',
-      conversationId: effectiveConvId,
-      outputText: '',
-      messages: sharedState.messages,
-      error: { message: CIRCLE_MESSAGE, statusCode: 500 },
-      finalAction: ERROR_ACTION,
-      sharedState,
-    });
-  }
+  const endedAtOnce = endBeforeFirstStep(sharedState, input, effectiveConvId);
+  if (endedAtOnce) return finalizeRun(endedAtOnce);
 
   // Conversation GET responses may carry short display previews for large tool
   // bodies. Restore those references before the client history can replace the
@@ -874,6 +863,7 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
             phase: 'node:after',
             nodeId: checkpointNodeId,
             safe: true,
+            answered: currentAction === FINAL_RESPONSE_ACTION,
             durability: 'untilNextSave',
           }, recoveryEmit);
         }

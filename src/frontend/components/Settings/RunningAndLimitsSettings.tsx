@@ -208,7 +208,7 @@ function McpAppConsentManager() {
   );
 }
 
-/** Running and limits: what reaches the AI, when views of apps open, and snapshot storage. */
+/** Running and limits: what happens after a restart, what reaches the AI, when views of apps open, and snapshot storage. */
 export default function RunningAndLimitsSettings() {
   const { settings, updateSettings } = useStorage();
   const { t } = useI18n();
@@ -222,6 +222,16 @@ export default function RunningAndLimitsSettings() {
   return (
     <Box sx={{ p: 2 }}>
       <Stack spacing={3}>
+        <SettingsGroup id="after-restart" title={t('settings.limits.group.afterRestart')}>
+          <SettingsToggle
+            checked={settings?.goOnAfterRestart !== false}
+            description={t('settings.limits.goOnAfterRestartDescription')}
+            label={t('settings.limits.goOnAfterRestart')}
+            name="goOnAfterRestart"
+            onChange={(event) => { updateSettings({ ...settings, goOnAfterRestart: event.target.checked }); }}
+          />
+        </SettingsGroup>
+
         <SettingsGroup
           id="context-management"
           title={t('settings.limits.group.contextManagement')}

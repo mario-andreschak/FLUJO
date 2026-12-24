@@ -14,25 +14,21 @@ import type {
 } from '@/shared/types/execution/events';
 import { PASSING_PROBLEMS } from '@/backend/services/fleet/errors';
 import type { SharedState } from './types';
-import { appendRawForState, flushConversationLog, recoverMessagesFromLog } from './conversationLog';
+import { appendRawForState, flushConversationLog } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { mayDeferConversationSave } from './lowLatencySaves';
-import { hasAllAnswers, isWaitingForPerson, parkWaitingChat } from './pendingInputs';
+import { mayRunOwnToolAgain } from './ownToolEffects';
+import { keepHelperChat } from './pendingInputs';
+import { markOwnRun } from './runOwner';
+import { withCheckpoint } from './recoveryRecord';
 import { parseRetryAfterMs } from './retryAfter';
 import { traceSpan } from './turnTrace';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/execution/flow/recoveryCheckpoint');
 
-// Route bundles and hot reloads in one process must agree on the recovery owner.
-const recoveryRuntime = globalThis as typeof globalThis & { __flujoRecoveryOwnerId?: string };
-const RECOVERY_OWNER_ID = recoveryRuntime.__flujoRecoveryOwnerId ??= randomUUID();
 const UNKNOWN_TOOL_EFFECT_WARNING =
   'A tool may have produced an external side effect before execution stopped. Automatic replay is disabled; restart the turn or confirm the effect before retrying.';
-
-export function recoveryOwnerId(): string {
-  return RECOVERY_OWNER_ID;
-}
 
 function safeMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
@@ -118,8 +114,7 @@ export function initializeRecovery(state: SharedState, runId: string): RecoveryR
   const existing = state.recovery;
   if (existing?.runId === runId) {
     existing.classification = 'running';
-    existing.ownerId = RECOVERY_OWNER_ID;
-    existing.ownerHeartbeatAt = now;
+    markOwnRun(existing);
     existing.updatedAt = now;
     existing.terminalAt = undefined;
     existing.failure = undefined;
@@ -136,11 +131,10 @@ export function initializeRecovery(state: SharedState, runId: string): RecoveryR
     attempt: 1,
     classification: 'running',
     parentRunId: state.parentRunId,
-    ownerId: RECOVERY_OWNER_ID,
-    ownerHeartbeatAt: now,
     startedAt: now,
     updatedAt: now,
   };
+  markOwnRun(record);
   state.recovery = record;
   return record;
 }
@@ -224,6 +218,7 @@ export async function commitRecoveryCheckpoint(
     safe: boolean;
     effectStatus?: RecoveryCheckpointRef['effectStatus'];
     tools?: RecoveryToolEffect[];
+    answered?: boolean;
     durability?: RecoveryDurability;
   },
   emit?: EmitFn,
@@ -243,13 +238,11 @@ export async function commitRecoveryCheckpoint(
     parentRunId: state.parentRunId,
     lane: recovery.lane,
     tools: input.tools,
+    ...(input.answered ? { answered: true } : {}),
     createdAt: now,
   };
-  recovery.currentCheckpoint = checkpoint;
-  if (checkpoint.safe) recovery.lastSafeCheckpoint = checkpoint;
-  recovery.ownerId = RECOVERY_OWNER_ID;
-  recovery.ownerHeartbeatAt = now;
-  recovery.updatedAt = now;
+  Object.assign(recovery, withCheckpoint(recovery, checkpoint));
+  markOwnRun(recovery);
   if (!checkpoint.safe && checkpoint.effectStatus === 'unknown') {
     recovery.manualActionRequired = true;
     recovery.sideEffectWarning = UNKNOWN_TOOL_EFFECT_WARNING;
@@ -278,7 +271,7 @@ export function describeToolEffects(
       toolCallId: call.id,
       name: call.function.name,
       readOnly,
-      idempotent: readOnly || annotations?.idempotentHint === true,
+      idempotent: readOnly || annotations?.idempotentHint === true || (!mapped && mayRunOwnToolAgain(call.function.name)),
       destructive: annotations?.destructiveHint,
     };
   });
@@ -292,6 +285,7 @@ export async function commitToolCheckpoint(
   emit?: EmitFn,
 ): Promise<void> {
   const tools = describeToolEffects(state, toolCalls);
+  if (phase === 'before' && (!state.ephemeral || tools.some((tool) => !tool.idempotent))) await keepHelperChat(state);
   // Read-only tools can be retried safely and do not need an effect checkpoint.
   if (!tools.some((tool) => !tool.readOnly)) return;
   // A cancelled request can return a tool result after the remote write has
@@ -346,47 +340,8 @@ export async function commitRecoveryTransition(
     && (classification === 'completed' || classification === 'capped')
     && !recovery.manualActionRequired
     && mayDeferConversationSave(state);
-  await persistRecoveryEvent(storageKey, state, { type: 'recovery:transition', recovery: { ...recovery } }, emit, publication, untilNextSave);
+  await persistRecoveryEvent(storageKey, state, { type: 'recovery:transition', recovery: { ...recovery, owner: undefined } }, emit, publication, untilNextSave);
   return recovery;
-}
-
-/** A storage-loaded running record owned by another process is a durable crash
- * signal: a run that waited for a person keeps waiting, any other was interrupted, also one that
- * had its answers and did not go on yet. Legacy records without owner metadata are left untouched. */
-export function isInterruptedRun(
-  state: Pick<SharedState, 'status' | 'recovery' | 'pendingInputs' | 'pendingToolCalls'>,
-): boolean {
-  return (state.status === 'running' || hasAllAnswers(state))
-    && !!state.recovery?.ownerId && state.recovery.ownerId !== RECOVERY_OWNER_ID;
-}
-
-export async function reconcileInterruptedRecovery(
-  storageKey: StorageKey,
-  state: SharedState,
-): Promise<boolean> {
-  if (!isInterruptedRun(state)) return false;
-  await recoverMessagesFromLog(state);
-  if (isWaitingForPerson(state)) {
-    parkWaitingChat(state);
-    await commitRecoveryTransition(storageKey, state, 'paused');
-    return true;
-  }
-  state.status = 'error';
-  state.isCancelled = false;
-  state.lastResponse = {
-    success: false,
-    error: 'Execution was interrupted before it reached a terminal boundary.',
-  };
-  const failure: RecoveryFailureDetails = {
-    category: 'unclean_process_interruption',
-    message: 'The process that owned this run is no longer active.',
-    retryable: false,
-  };
-  await commitRecoveryTransition(storageKey, state, 'interrupted', {
-    failure,
-    manualActionRequired: true,
-  });
-  return true;
 }
 
 export function markDanglingToolEffectsUnknown(

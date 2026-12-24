@@ -83,7 +83,7 @@ export function getDetachedInstallationId(): Promise<string> {
 
 export async function getDetachedTaskLaunchOwner(): Promise<NonNullable<SubflowTaskRecord['launchOwner']>> {
   const [{ recoveryOwnerId }, installationId, processIdentity] = await Promise.all([
-    import('@/backend/execution/flow/recoveryCheckpoint'),
+    import('@/backend/execution/flow/runOwner'),
     getDetachedInstallationId(),
     getRuntimeProcessIdentity(),
   ]);
@@ -95,7 +95,7 @@ export async function isPriorLocalTaskOwner(owner: SubflowTaskRecord['launchOwne
     || !UUID.test(owner.installationId) || !UUID.test(owner.recoveryOwnerId)
     || !UUID.test(owner.processInstanceId) || !Number.isSafeInteger(owner.pid) || owner.pid <= 0
     || (owner.processBirthMarkerV2 !== undefined && typeof owner.processBirthMarkerV2 !== 'string')) return false;
-  const { recoveryOwnerId } = await import('@/backend/execution/flow/recoveryCheckpoint');
+  const { recoveryOwnerId } = await import('@/backend/execution/flow/runOwner');
   if (owner.recoveryOwnerId === recoveryOwnerId() || owner.installationId !== await getDetachedInstallationId()) return false;
   return !await isRuntimeProcessIdentityAlive(owner);
 }

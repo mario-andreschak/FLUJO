@@ -15,6 +15,8 @@ import { persistConversationState } from './persistConversationState';
 import type { StorageKey } from '@/shared/types/storage';
 import { isConversationDeleted } from './cancellation';
 import { resultOfLostCall } from './pendingInputs';
+import { foldRecoveryEvent } from './recoveryRecord';
+import { afterClosing, isClosing } from '@/backend/closing';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { tellLogLine } from './chatNews';
@@ -401,7 +403,7 @@ function loggedChatOf(state: SharedState): string | undefined {
  * failures fence the conversation and are surfaced by the durability flush.
  */
 export function appendFromBus(event: ExecutionEvent): void {
-  if (!PERSISTED_EVENT_TYPES.has(event.type)) return;
+  if (!PERSISTED_EVENT_TYPES.has(event.type) || isClosing()) return;
   if (!SAFE_ID.test(event.conversationId)) {
     log.warn(`Refusing to log event for unsafe conversation id`, { conversationId: event.conversationId });
     return;
@@ -436,6 +438,7 @@ export function appendFromBus(event: ExecutionEvent): void {
  * required publication errors propagate to the caller.
  */
 export async function appendRawForState(state: SharedState, raws: RawExecutionEvent[]): Promise<void> {
+  if (isClosing()) return afterClosing();
   const conversationId = loggedChatOf(state);
   if (!conversationId || raws.length === 0) return;
   try {
@@ -948,6 +951,7 @@ export async function recoverMessagesFromLog(state: SharedState): Promise<boolea
   const end = await foldConversationLog(conversationId, covered, event => {
     logged.accept(event);
     context.accept(event);
+    foldRecoveryEvent(state, event);
   });
   if (!end && covered && await hasConversationLog(conversationId)) return false;
   const reached = end ?? { offset: 0, sequence: covered?.sequence ?? -1 };

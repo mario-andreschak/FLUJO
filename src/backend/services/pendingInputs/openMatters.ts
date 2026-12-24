@@ -8,6 +8,7 @@ import { delegatedHumanTasks, humanTaskView } from '@/backend/execution/flow/hum
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { PendingApprovalInput, PendingInput } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { listLiveApprovals, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { answerHumanTask, continueAnsweredHumanTask, type HumanTaskAnswerResult } from '@/backend/services/humanTasks/answerHumanTask';
@@ -15,7 +16,7 @@ import { listAllPendingElicitations, listPendingElicitations, type PendingElicit
 import { listAllPendingQuestions, listPendingQuestions } from '@/backend/services/questionRegistry';
 import type { Matter, MatterAnswer, MatterOptions } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
-import { answerPendingInput, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
+import { answerPendingInput, loadWaitingParents, rootOf, type AnswerOutcome, type PersonAnswer } from './answerPendingInput';
 
 const log = createLogger('backend/services/pendingInputs/openMatters');
 
@@ -77,22 +78,26 @@ function sourceOf(state: WaitingChat): Matter['source'] {
   return state.unattended || state.plannedExecutionId ? 'automation' : 'chat';
 }
 
-function detailsOf(input: PendingInput, state: WaitingChat | undefined): Pick<Matter, 'text' | 'actions' | 'options' | 'schema'> {
-  const { text } = input;
-  if (input.kind === 'question') return { text, options: input.questions satisfies MatterOptions['question'], actions: ['answer', 'decline'] };
+function detailsOf(input: PendingInput, state: WaitingChat | undefined): Pick<Matter, 'kind' | 'text' | 'actions' | 'options' | 'schema'> {
+  const { kind, text } = input;
+  if (input.kind === 'question') return { kind, text, options: input.questions satisfies MatterOptions['question'], actions: ['answer', 'decline'] };
   if (input.kind === 'approval') {
     const { name, arguments: args } = input.toolCall.function;
     const { server: app, tool = name } = state?.toolNameMap?.[name] ?? {};
-    return { text: tool, options: { tool, app, arguments: args } satisfies MatterOptions['approval'], actions: ['approve', 'reject'] };
+    const request = { tool, app, arguments: args } satisfies MatterOptions['approval'];
+    if (!input.cutOff) return { kind, text: tool, options: request, actions: ['approve', 'reject'] };
+    return {
+      kind: 'decision', text, options: { ...request, startedAt: input.cutOff.startedAt } satisfies MatterOptions['decision'], actions: ['happened', 'again', 'stop'],
+    };
   }
   const options = { app: input.serverName, url: input.url } satisfies MatterOptions['form'];
   return input.mode === 'url'
-    ? { text, options, actions: ['done', 'decline', 'cancel'] }
-    : { text, options, schema: input.requestedSchema ?? {}, actions: ['submit', 'decline', 'cancel'] };
+    ? { kind, text, options, actions: ['done', 'decline', 'cancel'] }
+    : { kind, text, options, schema: input.requestedSchema ?? {}, actions: ['submit', 'decline', 'cancel'] };
 }
 
 function matterOf(conversationId: string, state: WaitingChat | undefined, input: PendingInput): Matter {
-  return { ...placeOf(conversationId, state), id: matterId(conversationId, input.id), kind: input.kind, askedAt: input.askedAt, ...detailsOf(input, state) };
+  return { ...placeOf(conversationId, state), id: matterId(conversationId, input.id), askedAt: input.askedAt, ...detailsOf(input, state) };
 }
 
 function placeOf(conversationId: string, state: WaitingChat | undefined): Pick<Matter, 'source' | 'chat' | 'title' | 'helper'> {
@@ -179,6 +184,16 @@ export async function endWaitsForNewMessage(conversationId: string, writtenAt = 
   for (const [inputId, answer] of without) await answerPendingInput(conversationId, inputId, answer);
 }
 
+/** The person ends the work that was cut off, together with the chat that waits for this helper. */
+async function stopInstead(state: SharedState, asked: PendingInput): Promise<AnswerOutcome> {
+  const root = rootOf(state, await loadWaitingParents(state));
+  const conversationId = root.conversationId!;
+  if (await stopConversationRun(conversationId, root, `needs-you:${asked.id}`) === 'save_failed') {
+    return { outcome: 'refused', status: 409, error: 'FLUJO could not save this right now. Try again in a moment.' };
+  }
+  return { outcome: 'answered', conversationId };
+}
+
 const ACCEPTS = new Set(['approve', 'submit', 'accept']);
 
 function personAnswerFor(input: PendingInput | undefined, { action, answers, content }: MatterAnswer): PersonAnswer | undefined {
@@ -186,6 +201,10 @@ function personAnswerFor(input: PendingInput | undefined, { action, answers, con
   if (kind === 'question') {
     if (action === 'decline') return { kind, resolution: { action } };
     return action === 'answer' && answers ? { kind, resolution: { action, answers } } : undefined;
+  }
+  if (kind === 'approval' && input?.kind === kind && input.cutOff) {
+    if (action === 'happened') return { kind, approved: false, happened: true };
+    return action === 'again' ? { kind, approved: true } : undefined;
   }
   if (kind === 'approval') return action === 'approve' || action === 'reject' ? { kind, approved: action === 'approve' } : undefined;
   if (action === 'submit') return content ? { kind, result: { action: 'accept', content: content as ElicitResult['content'] } } : undefined;
@@ -216,6 +235,8 @@ export async function answerMatter(
     const held = heldApprovals(state);
     if (held.some((input) => input.id === inputId)) state.pendingInputs = [...(state.pendingInputs ?? []), ...held];
   }
-  const given = personAnswerFor(state?.pendingInputs?.find((input) => input.id === inputId), answer);
+  const asked = state?.pendingInputs?.find((input) => input.id === inputId);
+  if (state && asked?.kind === 'approval' && asked.cutOff && answer.action === 'stop') return { input: await stopInstead(state, asked) };
+  const given = personAnswerFor(asked, answer);
   return given && { input: await answerPendingInput(conversationId, inputId, given) };
 }

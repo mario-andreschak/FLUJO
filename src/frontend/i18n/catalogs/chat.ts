@@ -490,6 +490,7 @@ export const chatMessageRows = {
   'chat.messages.agentCompletion': ['Result from {sender}', 'Resultado de {sender}', 'Ergebnis von {sender}', 'Résultat de {sender}', 'Risultato da {sender}', 'Resultado de {sender}', '来自 {sender} 的结果'],
   'chat.messages.triggerEvent': ['Event from {server}', 'Evento de {server}', 'Ereignis von {server}', 'Événement de {server}', 'Evento da {server}', 'Evento de {server}', '来自 {server} 的事件'],
   'chat.messages.goalTurn': ['Goal, round {round}', 'Objetivo, ronda {round}', 'Ziel, Runde {round}', 'Objectif, tour {round}', 'Obiettivo, giro {round}', 'Objetivo, rodada {round}', '目标，第 {round} 轮'],
+  'chat.messages.restarted': ['FLUJO was closed while this chat worked. It goes on from here.', 'FLUJO se cerró mientras este chat trabajaba. Continúa desde aquí.', 'FLUJO wurde geschlossen, während dieser Chat gearbeitet hat. Er geht hier weiter.', 'FLUJO a été fermé pendant que ce chat travaillait. Il reprend ici.', 'FLUJO è stato chiuso mentre questa chat lavorava. Riprende da qui.', 'O FLUJO foi fechado enquanto este chat trabalhava. Ele continua daqui.', '这个聊天工作时 FLUJO 被关闭了。它从这里继续。'],
   'chat.messages.flujoNotice': ['FLUJO note', 'Nota de FLUJO', 'FLUJO-Hinweis', 'Note de FLUJO', 'Nota di FLUJO', 'Nota do FLUJO', 'FLUJO 提示'],
   'chat.messages.tool': ['Tool', 'Herramienta', 'Tool', 'Outil', 'Strumento', 'Ferramenta', '工具'],
   'chat.messages.system': ['System', 'Sistema', 'System', 'Système', 'Sistema', 'Sistema', '系统'],

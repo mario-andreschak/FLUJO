@@ -47,7 +47,7 @@ jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({
 }));
 jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: jest.fn(async () => undefined) }));
 let owner = 'owner-now';
-jest.mock('@/backend/execution/flow/recoveryCheckpoint', () => ({ recoveryOwnerId: () => owner }));
+jest.mock('@/backend/execution/flow/runOwner', () => ({ recoveryOwnerId: () => owner }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: {} }));
 jest.mock('@/backend/execution/flow/subflowCommunication', () => ({ publishSubflowCompletion: jest.fn() }));
 

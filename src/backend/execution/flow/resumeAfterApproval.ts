@@ -167,7 +167,8 @@ function approvedEffectIsUncertain(sharedState: SharedState, toolCallId: string)
 export async function applyApprovalDecision(
   sharedState: SharedState,
   toolCallId: string,
-  action: 'approve' | 'reject',
+  /** `happened`: a Static step was cut off while its call ran, and the person saw that it was done. */
+  action: 'approve' | 'reject' | 'happened',
   human?: HumanDecisionContext,
   onToolStart?: () => void,
 ): Promise<ApprovalDecisionOutcome> {
@@ -184,7 +185,7 @@ export async function applyApprovalDecision(
     ? `conversations/${sharedState.conversationId}` as StorageKey
     : undefined;
 
-  if (sharedState.humanTask?.toolCallId === toolCallId) {
+  if (action !== 'happened' && sharedState.humanTask?.toolCallId === toolCallId) {
     // A Human step applies the answer itself when it resumes, like a Static wait.
     const { refused } = recordHumanStepAnswer(sharedState, toolCallId, action, human);
     if (refused) return refused;
@@ -194,7 +195,7 @@ export async function applyApprovalDecision(
     // A Static node acts on this itself when it resumes: it holds the capture, error
     // and routing rules for the entry, and it answers the waiting call.
     log.info(`Recording a decision for a Static node's wait: ${action} ${toolCallId}`);
-    sharedState.staticHold.decision = action === 'approve' ? 'approved' : 'rejected';
+    sharedState.staticHold.decision = action === 'approve' ? 'approved' : action === 'reject' ? 'rejected' : action;
     sharedState.pendingToolCalls = pending.filter(tc => tc.id !== toolCallId);
   } else if (action === 'approve' && approvedEffectIsUncertain(sharedState, toolCallId)) {
     log.warn(`Approved tool call ${toolCallId} was interrupted earlier; settling it without running it again`);

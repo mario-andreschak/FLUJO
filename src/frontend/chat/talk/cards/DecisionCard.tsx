@@ -21,12 +21,12 @@ const actions: Record<string, TranslationKey> = {
 
 /** Work stopped, and only the person can say how it goes on. */
 export function DecisionCard({ matter }: { matter: Matter }) {
-  const { t } = useI18n();
+  const { t, formatDate } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
   const { button, choice } = useOtherAi({
     chatId: matter.helper ?? matter.chat, onChanged: () => answer({ action: 'retry' }),
   });
-  const { error, ai, tool, app, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
+  const { error, ai, startedAt, tool, app, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
   const kind = error?.errorClass;
   const call = tool ? { tool, app, arguments: args } : undefined;
   const request = call && toolRequestOf(call);
@@ -38,8 +38,9 @@ export function DecisionCard({ matter }: { matter: Matter }) {
     <AskCard
       from={from}
       tone={error ? 'failed' : 'needs-you'}
-      title={kind ? t(`chat.card.error.${kind}`) : matter.text}
-      why={kind ? t(`chat.card.errorHelp.${kind}`) : matter.why}
+      title={kind ? t(`chat.card.error.${kind}`) : startedAt ? t('chat.card.cutOff') : matter.text}
+      why={kind ? t(`chat.card.errorHelp.${kind}`)
+        : startedAt ? t('chat.card.cutOffHelp', { time: formatDate(startedAt, { dateStyle: 'medium', timeStyle: 'short' }) }) : matter.why}
       problem={problem}
       buttons={!choice && (
         <>

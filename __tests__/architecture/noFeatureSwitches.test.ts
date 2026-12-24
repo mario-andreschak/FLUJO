@@ -34,6 +34,7 @@ const SETTINGS_SWITCHES: Record<string, string> = {
   'McpSettings.requireAppLaunchClick': 'Security: the user wants every MCP App to wait for a click.',
   'ModelAccessSettings.directModelCalls': 'Security: the owner can close direct model calls on the API.',
   'ModelAccessSettings.quickChat': 'Security: the owner can close Quick Chat and what is built on it.',
+  'Settings.goOnAfterRestart': 'The user decides whether FLUJO works on by itself after a start.',
   'McpSettings.lazyStart': 'The user trades start-up time for first-use time.',
 };
 

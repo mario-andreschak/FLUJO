@@ -11,7 +11,7 @@ import { recoverMessagesFromLog } from '@/backend/execution/flow/conversationLog
 import { SharedState } from '@/backend/execution/flow/types';
 import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
-import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
+import { takeOverInterruptedRun } from './interruptedRun';
 import type { FlowRunInput } from './runFlowContract';
 import { normalizeRecoveredBehaviorRules } from './personaActivityState';
 import {
@@ -28,6 +28,13 @@ const log = createLogger('backend/execution/flow/runStateLoading');
 
 /** Where a run's state came from: live memory, saved storage, or a new conversation. */
 export type RunStateSource = 'storage' | 'memory' | 'new';
+
+class ChatWorksElsewhereError extends Error {
+  constructor() {
+    super('Another FLUJO that uses the same data works on this chat right now. Write to it there, or close it and try again here.');
+    this.name = 'ChatWorksElsewhereError';
+  }
+}
 
 /**
  * Loads the conversation a run continues: the live in-memory state first,
@@ -80,14 +87,16 @@ export async function loadRunState(
           // crash mid-run after messages were streamed/appended). Persona
           // recovery happens only after the dispatcher authority is installed.
           await recoverMessagesFromLog(loadedState);
-          await reconcileInterruptedRecovery(storageKey, loadedState);
+          const settled = await takeOverInterruptedRun(storageKey, loadedState);
+          if (!settled) throw new ChatWorksElsewhereError();
+          loadedState = settled;
           FlowExecutor.conversationStates.set(effectiveConvId, loadedState);
         }
       } else {
         log.info(`No state found in storage for conversation: ${effectiveConvId}. Will create new state.`);
       }
     } catch (error) {
-      if (error instanceof ExecutionExtensionError) throw error;
+      if (error instanceof ExecutionExtensionError || error instanceof ChatWorksElsewhereError) throw error;
       log.warn(`Error loading conversation state from storage for ${effectiveConvId}:`, error);
     }
   }

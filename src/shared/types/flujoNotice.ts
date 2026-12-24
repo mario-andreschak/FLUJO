@@ -13,6 +13,7 @@ export const FLUJO_NOTICE_KINDS = [
   'finish_answer',
   'empty_reply_retry',
   'empty_reply_nudge',
+  'restarted',
 ] as const;
 
 export type FlujoNoticeKind = typeof FLUJO_NOTICE_KINDS[number];

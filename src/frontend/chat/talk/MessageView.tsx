@@ -128,7 +128,9 @@ export const MessageView = memo(function MessageView({ message, as, isOpen, own 
     >
       <span style={visuallyHidden}>{`${isMine ? t('chat.messages.you') : speaker ?? t('chat.messages.agent')}, ${when}`}</span>
       {speaker && <p className={styles.speaker} aria-hidden="true">{speaker}</p>}
-      <div className={styles.body}><Content message={message} /></div>
+      <div className={styles.body}>
+        {message.flujoNotice === 'restarted' ? <p>{t('chat.messages.restarted')}</p> : <Content message={message} />}
+      </div>
       {message.disabled && <p className={styles.remark}>{t('chat.talk.leftOut')}</p>}
       {own && <SendingState own={own} />}
       {hasActions && (

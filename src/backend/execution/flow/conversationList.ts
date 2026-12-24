@@ -19,6 +19,7 @@ import { loadConversationMarks, newestMarks, type PersonMarks } from './conversa
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
+import { isInterruptedRun } from './interruptedRun';
 import { hasAllAnswers } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { hasRunHere } from './runsHere';
@@ -44,12 +45,13 @@ export function conversationNow(summary: ConversationSummary): ConversationSumma
   const live = getConversationStates().get(summary.id);
   const saved = live?.status ?? summary.status;
   const answered = live !== undefined && hasAllAnswers(live);
-  const runIsGone = saved === 'running' && !hasRunHere(summary.id)
+  const recovery = live?.recovery ?? summary.recovery;
+  // The run of a FLUJO that is gone goes on by itself soon (goOnAfterRestart).
+  const runIsGone = saved === 'running' && !hasRunHere(summary.id) && !isInterruptedRun({ status: saved, recovery })
     && (!live || executionEventBus.currentSeq(summary.id) === 0);
   const { lastError, waitingFor, waitingSince, waitingText, finishedAt, ...rest } = summary;
   const waits = waitingFor || !live ? { waitingFor, waitingSince, waitingText } : savedWaitOf(live);
   const status = answered ? 'running' : !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
-  const recovery = live?.recovery ?? summary.recovery;
   const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
   return {
     ...rest,
