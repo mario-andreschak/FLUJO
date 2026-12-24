@@ -255,7 +255,7 @@ export function useTaskChanges({ team, act, busy, machines }: TaskChangesProps) 
     <>
       {task.madeFrom && <Typography variant="body2" color="textSecondary">{t('ultrateam.task.madeFrom', { task: task.madeFrom })}</Typography>}
       <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', ml: -1 }}>
-        {actionsOf(task).map(({ key, label, onSelect }) => <QuietButton key={key} disabled={busy} onClick={onSelect}>{label}</QuietButton>)}
+        {actionsOf(task).map(({ key, label, onSelect }) => <QuietButton key={key} size="small" disabled={busy} onClick={onSelect}>{label}</QuietButton>)}
       </Stack>
       {task.changedAt && <Fold title={t('ultrateam.task.changes')}><History teamId={team.teamId} taskId={task.taskId} changedAt={task.changedAt} machines={machines} /></Fold>}
       {isLive && (

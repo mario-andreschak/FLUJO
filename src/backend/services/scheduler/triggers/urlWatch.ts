@@ -1,12 +1,13 @@
 import { Cron } from 'croner';
 import {
+  AutomationReason,
   PlannedExecutionState,
   RunRecordStatus,
   UrlWatchTriggerConfig,
 } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
 import { ArmedTrigger } from './types';
-import { commitPendingAfterOutcome, hashResult } from './pollEvaluators';
+import { commitPendingAfterOutcome, hashResult, MAX_PENDING_DELIVERY_FAILURES } from './pollEvaluators';
 
 const log = createLogger('backend/services/scheduler/triggers/urlWatch');
 
@@ -31,7 +32,7 @@ export interface UrlWatchDeps {
     /** Stable content identity; unchanged until the baseline commits. */
     deliveryId: string;
   }) => Promise<{ status: RunRecordStatus; conditionRejected?: boolean }>;
-  onError: (message: string) => void;
+  onError: (message: string, reason?: AutomationReason) => void;
   /** Called after every successful check (fired or not) — clears stale errors. */
   onSuccess?: () => void;
   /** Injectable for tests; defaults to global fetch. */
@@ -67,7 +68,7 @@ export function armUrlWatch(config: UrlWatchTriggerConfig, deps: UrlWatchDeps): 
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!response.ok) {
-        deps.onError(`The URL answered with HTTP ${response.status}`);
+        deps.onError(`The URL answered with HTTP ${response.status}`, { kind: 'website-status', status: response.status });
         return;
       }
       await deps.assertCurrent?.();
@@ -120,17 +121,18 @@ export function armUrlWatch(config: UrlWatchTriggerConfig, deps: UrlWatchDeps): 
         saveState: deps.saveState,
       });
       if (giveUpError) {
-        deps.onError(giveUpError);
+        deps.onError(giveUpError, { kind: 'gave-up', tries: MAX_PENDING_DELIVERY_FAILURES });
       }
     } catch (error) {
+      const isSilent = error instanceof Error && error.name === 'TimeoutError';
       const message =
-        error instanceof Error && error.name === 'TimeoutError'
+        isSilent
           ? `The URL did not answer within ${FETCH_TIMEOUT_MS / 1000}s`
           : error instanceof Error
             ? error.message
             : String(error);
       log.warn(`URL check failed for ${config.url}: ${message}`);
-      deps.onError(message);
+      deps.onError(message, isSilent ? { kind: 'website-silent' } : undefined);
     } finally {
       busy = false;
     }

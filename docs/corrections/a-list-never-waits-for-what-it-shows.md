@@ -9,5 +9,6 @@ is different, so the page reads it again.
 Enforced by:
 - `__tests__/fleet/fleetAtOnce.test.ts`
 - `__tests__/mcp/appStatusesOnce.test.ts`
+- `__tests__/frontend/components/ServerCardAccess.test.tsx`
 - `__tests__/scheduler/schedulerService.test.ts`
 - `__tests__/model/allowanceService.test.ts`

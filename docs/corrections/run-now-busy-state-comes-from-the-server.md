@@ -10,5 +10,5 @@ shows the error the service returns.
 
 Enforced by:
 - `__tests__/scheduler/overlapStrategy.test.ts`
-- `__tests__/frontend/components/ExecutionCardRunNow.test.tsx`
+- `__tests__/frontend/automations/automationsPage.test.tsx`
 - `runNow` in `src/backend/services/scheduler/index.ts`

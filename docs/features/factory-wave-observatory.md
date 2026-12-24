@@ -88,7 +88,7 @@ made the change (`by`) itself; the browser cannot set it. Tests:
 `__tests__/utils/http/ownerWrite.test.ts`, `__tests__/backend/services/factory/fleetsRoute.test.ts`.
 
 The page **Machines** shows the durable swarm controlled by a FACTORY on this
-computer as one entry among the teams, with its cells and tasks. The page Waves
+computer as one entry among the teams, with its cells and tasks. The page Automations
 shows FLUJO's planned executions, flows, and automation relationships. A FLUJO
 automation is not treated as a FACTORY worker cell.
 
@@ -125,8 +125,8 @@ reverse_proxy 127.0.0.1:4200 {
 }
 ```
 
-Only owner views that opt in accept it: the read-only Waves views (Day and
-Playground via `/api/automation-map` and `/api/waves`), this view of FACTORY,
+Only owner views that opt in accept it: the day and the map of Automations
+(`/api/automation-map`), `/api/waves`, this view of FACTORY,
 and the fleets' controls with the stricter same-origin rule above. Every
 other local-only route stays loopback-only, the FACTORY tokens stay on the server,
 and in network or public exposure mode the header is ignored.

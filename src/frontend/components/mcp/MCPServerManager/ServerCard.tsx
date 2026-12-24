@@ -59,7 +59,7 @@ import {
 } from "@mui/material";
 import { useI18n } from "@/frontend/contexts/I18nContext";
 import { useResetOnChange, useStateFromProp } from "@/frontend/hooks/useResetOnChange";
-import { useInterval, useLater, useTimeout } from "@/frontend/hooks/timing";
+import { useInterval, useLater } from "@/frontend/hooks/timing";
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { missingRequiredValues } from '@/utils/mcp/values';
 
@@ -317,18 +317,13 @@ const ServerCard: React.FC<ServerCardProps> = ({
     requires_approval: "warning.main",
   }[status];
 
-  // Poll for status updates when server is connecting or initializing
-  const autoPolling =
+  const isConnecting =
     (status === "connecting" || status === "initialization") &&
     enabled &&
     !pickerMode;
   // A manual retry shows the spinner until the status moves on or 10 s pass.
   useResetOnChange(status, () => setRetryPending(false));
-  const isPolling = autoPolling || retryPending;
-  useTimeout(() => {
-    log.debug(`Polling status for server: ${name}`);
-    onRetry();
-  }, autoPolling ? 2000 : null, `${status}:${name}`);
+  const showsProgress = isConnecting || retryPending;
   const retrySpinnerLater = useLater();
   const retrySoon = useLater();
   const restartLater = useLater();
@@ -1232,11 +1227,11 @@ const ServerCard: React.FC<ServerCardProps> = ({
               <Tooltip title={t("mcp.card.retry")}>
                 <IconButton
                   onClick={handleRetryClick}
-                  disabled={isPolling}
+                  disabled={showsProgress}
                   size="small"
                   sx={{ color: "text.secondary", "&:hover": { color: "primary.main" } }}
                 >
-                  {isPolling ? (
+                  {showsProgress ? (
                     <Spinner size="small" color="primary" />
                   ) : (
                     <ActionIcon.Retry />

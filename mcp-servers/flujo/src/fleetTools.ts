@@ -426,7 +426,7 @@ async function run(name: FleetToolName, args: Record<string, unknown>, signal?: 
   switch (name) {
     case 'fleet_machines': {
       const machines = await directory();
-      if (machines.length === 0) return text('No other machines are linked yet. Link one on the Fleet page of FLUJO.');
+      if (machines.length === 0) return text('No other machines are connected yet. Connect one on the page Machines of FLUJO.');
       return text({ machines: machines.map(summary) });
     }
     case 'fleet_ask': {

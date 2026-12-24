@@ -4,14 +4,13 @@ import { useState } from 'react';
 import { MenuItem, Stack, Typography } from '@mui/material';
 import { GuidanceField, ReasoningPatternNotice } from '@/frontend/components/models/GuidanceField';
 import PromptBuilder from '@/frontend/components/shared/PromptBuilder';
-import { Field } from '@/frontend/components/ui';
+import { Field, NumberField } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import {
   normalizeReasoningEffortOptions, parseReasoningEffortOptionsInput, type ModelConfigurationCapabilities, type OpenAiReasoningEffortWire,
 } from '@/shared/types/model/provider';
-import NumberField from './NumberField';
 
 const WIRES: OpenAiReasoningEffortWire[] = ['reasoning_effort', 'chat_template_kwargs', 'both'];
 

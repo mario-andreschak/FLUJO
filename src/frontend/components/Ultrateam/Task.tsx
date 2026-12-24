@@ -23,8 +23,18 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+interface TaskProps {
+  task: UltrateamViewTask;
+  /** Kept by the board, so that a task stays open when it moves to another column. */
+  isOpen: boolean;
+  onToggle: (isOpen: boolean) => void;
+  menu: ReactNode;
+  form: ReactNode;
+  children?: ReactNode;
+}
+
 /** One task: who has it and how far it is, what a person can change about it; opened, everything the board knows about it. */
-export default function Task({ task, menu, form, children }: { task: UltrateamViewTask; menu: ReactNode; form: ReactNode; children?: ReactNode }) {
+export default function Task({ task, isOpen, onToggle, menu, form, children }: TaskProps) {
   const { t } = useI18n();
   const { taskId, title, assignee, reviewer, round, checklist, checklistItems, tests, problem, acceptance, reviewNote, reviewAccepted, parentTask, column } = task;
   const about = [
@@ -39,6 +49,8 @@ export default function Task({ task, menu, form, children }: { task: UltrateamVi
     <Stack component="li" direction="row" data-task={taskId} sx={{ alignItems: 'flex-start' }}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Fold
+          open={isOpen}
+          onToggle={onToggle}
           title={(
             <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
               {title}

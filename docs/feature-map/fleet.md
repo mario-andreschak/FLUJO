@@ -35,7 +35,7 @@ The page Machines shows every computer this FLUJO works with: this computer, you
 
 - Choose `Machines` in the navigation (`data-tour="nav-fleet"`).
 - On a window 1199 px wide or narrower, choose "Open navigation menu", then `Machines`.
-- A browser that had the view "FACTORY" of Waves open last finds "Machines" linked there.
+- An address of the former tab "Teams at work" of Automations (`/automation/triggers?view=teams`) opens Machines.
 - Open `http://127.0.0.1:<port>/fleet` directly. The address names what is open: `?machine=<id>`, `?team=<id>&on=<machine>`, `?outside=<id>`, `?view=map`, `?add=invite`, `?add=paste`, `?add=cloud`, `?add=agent`, `?accounts=1`, and `?show=reach` for how others reach this computer.
 
 ## Driving it with flujo-drive

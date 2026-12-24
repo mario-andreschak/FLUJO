@@ -5,7 +5,7 @@
  *
  * Two scroll models coexist in the app: some surfaces scroll an inner
  * `overflow: auto` box (chat, MCP, flows) while others scroll the document
- * (models, automations, waves — their `height: 100%` never resolves to a
+ * (models — its `height: 100%` never resolves to a
  * bounded height so the inner box never forms a scroll region).
  *
  * `useScrollRestoration` (position persistence) and `useScrollNav` (navigation

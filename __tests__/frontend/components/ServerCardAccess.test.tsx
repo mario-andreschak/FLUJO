@@ -100,3 +100,12 @@ describe('Connected Apps card for keyboard and screen-reader users', () => {
     expect(screen.queryByText('github-studio-pc')).not.toBeInTheDocument();
   });
 });
+
+it.each(['connecting', 'initialization'] as const)('a card whose app is %s asks nothing itself: the page hears how all apps are doing', (status) => {
+  jest.useFakeTimers();
+  const onRetry = jest.fn();
+  render(<ServerCard name="filesystem" status={status} path="" enabled transport="stdio" onClick={jest.fn()} onRetry={onRetry} />);
+  act(() => jest.advanceTimersByTime(60_000));
+  expect(onRetry).not.toHaveBeenCalled();
+  jest.useRealTimers();
+});
