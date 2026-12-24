@@ -130,10 +130,9 @@ function ask(capability: AgentCapability, state: SharedState, chatId: string, ag
 
 /** Asks the person in the chat once, however many calls wait for the answer, and until no call waits any more. */
 async function askPerson(capability: AgentCapability, conversationId: string | undefined, signal: AbortSignal | undefined): Promise<Verdict> {
-  const chats = getConversationStates();
-  const state = conversationId ? chats.get(conversationId) : undefined;
+  const state = conversationId ? getConversationStates().get(conversationId) : undefined;
   const chatId = state?.approvalConversationId ?? conversationId;
-  const chat = chatId ? chats.get(chatId) : undefined;
+  const chat = chatId ? getConversationStates().get(chatId) : undefined;
   if (!state?.flowId || !chatId || !chat || chat.unattended) return 'nobody-to-ask';
   if (declinedRuns.get(state)?.has(capability) && declinedRuns.get(state)?.get(capability) === state.logicalRunId) return 'declined';
   if (!await mayStartHostProgram()) return 'not-permitted';
@@ -161,7 +160,8 @@ async function askPerson(capability: AgentCapability, conversationId: string | u
 }
 
 async function agentOf(conversationId: string | undefined): Promise<string | undefined> {
-  return conversationId ? getConversationStates().get(conversationId)?.flowId : undefined;
+  if (!conversationId) return undefined;
+  return getConversationStates().get(conversationId)?.flowId;
 }
 
 const REFUSALS: Record<Exclude<Verdict, 'allowed'>, string> = {

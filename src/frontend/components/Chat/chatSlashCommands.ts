@@ -84,7 +84,7 @@ const GOAL_INTERVAL_MS = 60_000;
 const OPEN_GOAL_STATES: ReadonlySet<PersonaGoalLifecycleState> = new Set(['active', 'paused', 'needs_input']);
 /** Words after "/goal" that remove the chat's goal, like Claude Code's `/goal clear`. */
 const GOAL_CLEAR_WORDS: ReadonlySet<string> = new Set(['clear', 'stop', 'off', 'reset', 'none', 'cancel']);
-const GOAL_CONTROL_WORDS: ReadonlySet<string> = new Set([...GOAL_CLEAR_WORDS, 'pause', 'resume']);
+export const GOAL_CONTROL_WORDS: ReadonlySet<string> = new Set([...GOAL_CLEAR_WORDS, 'pause', 'resume']);
 
 function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error);

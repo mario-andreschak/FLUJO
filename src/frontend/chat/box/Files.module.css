@@ -1,0 +1,125 @@
+.files {
+  display: flex;
+  min-height: var(--least-height, 50px);
+  max-height: 176px;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 2px 0 4px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.file {
+  position: relative;
+  display: flex;
+  width: 220px;
+  max-width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 2px 6px 6px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.file[data-failed] {
+  border-color: var(--bad);
+}
+
+.picture,
+.sign {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 6px;
+}
+
+.picture {
+  object-fit: cover;
+}
+
+.sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sunken);
+  color: var(--text-2);
+}
+
+.words {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.name {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.state {
+  max-width: 100%;
+  color: var(--text-2);
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.file[data-failed] .state {
+  color: var(--bad);
+}
+
+.act.act {
+  min-width: 0;
+  min-height: 24px;
+  margin-left: -6px;
+  padding: 0 6px;
+  font-size: var(--font-small);
+  line-height: 18px;
+  text-align: left;
+}
+
+.remove.remove {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  color: var(--text-2);
+}
+
+.remove svg {
+  width: 16px;
+  height: 16px;
+}
+
+.progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--line);
+}
+
+.progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+@media (pointer: coarse) {
+  .remove.remove {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 599.95px) {
+  .file {
+    width: 100%;
+  }
+}
