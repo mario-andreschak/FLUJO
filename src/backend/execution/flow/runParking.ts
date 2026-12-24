@@ -1,9 +1,10 @@
 // Ends a run that only waits for a person, without losing anything: its chat keeps what it asked and
 // goes on in a new turn with the answer (docs/architecture/human-input-waiting.md).
 import { createLogger } from '@/utils/logger';
+import { runWithWorkspace } from '@/utils/workspace';
 import { RunParkedError } from './cancellation';
 import { abortConversationRuns } from './cancellationCoordinator';
-import { getConversationStates } from './conversationStateRegistry';
+import { getConversationStates, workspacesWithConversations } from './conversationStateRegistry';
 import { ancestorsOf, isWaitingForPerson, waitingParentOf } from './pendingInputs';
 import { onRunSlotsFull } from './runAdmission';
 import { parkedToolCallIds } from './toolCallIds';
@@ -57,4 +58,6 @@ function parkLongestWaitingRun(): boolean {
   return Boolean(longest);
 }
 
-onRunSlotsFull(parkLongestWaitingRun);
+// Another workspace's chat only gives way when that helps.
+onRunSlotsFull(({ processFull, reason }) => parkLongestWaitingRun()
+  || ((processFull || reason === 'memory') && workspacesWithConversations().some((workspace) => runWithWorkspace(workspace, parkLongestWaitingRun))));

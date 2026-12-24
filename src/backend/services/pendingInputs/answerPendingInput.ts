@@ -66,15 +66,15 @@ async function askingChat(conversationId: string, inputId: string): Promise<Shar
 }
 
 /** What the answer means for the open call. `programIsGone`: the AI program or tool that asked ended before the answer came. */
-function resolutionOf(input: PendingInput, answer: PersonAnswer, programIsGone: boolean): PendingInputResolution {
+function resolutionOf({ conversationId = '' }: SharedState, input: PendingInput, answer: PersonAnswer, programIsGone: boolean): PendingInputResolution {
   if (input.kind === 'question' && answer.kind === 'question') {
     if (answer.resolution.action === 'answer') validateQuestionAnswers(input.questions, answer.resolution.answers);
     return questionResult(input.questions, answer.resolution);
   }
   if (input.kind === 'form' && answer.kind === 'form') {
     const checked = validateElicitationResponse(input.mode === 'url'
-      ? { conversationId: '', message: input.text, mode: 'url', url: input.url ?? '' }
-      : { conversationId: '', message: input.text, mode: 'form', requestedSchema: input.requestedSchema ?? {} }, answer.result);
+      ? { conversationId, message: input.text, mode: 'url', url: input.url ?? '' }
+      : { conversationId, message: input.text, mode: 'form', requestedSchema: input.requestedSchema ?? {} }, answer.result);
     return formResult(checked, programIsGone);
   }
   if (input.kind === 'approval' && answer.kind === 'approval') return approvalResult(answer.approved, programIsGone ? input.toolCall.function.name : undefined);
@@ -109,7 +109,7 @@ function runnableCall(state: SharedState, call: OpenAI.ChatCompletionMessageFunc
 
 /** Gives the answer to the open call of a chat whose program is gone. An approved call runs now, once. */
 async function answerParkedChat(state: SharedState, input: PendingInput, answer: PersonAnswer): Promise<PendingInputAnswer> {
-  const resolution = resolutionOf(input, answer, true);
+  const resolution = resolutionOf(state, input, answer, true);
   if (state.status === 'running') parkWaitingChat(state);
   const { answer: receipt, changed } = settlePendingInput(state, input.id, resolution)!;
   const approved = answer.kind === 'approval' && answer.approved;
@@ -172,7 +172,7 @@ function rootOf(state: SharedState, parents: SharedState[]): SharedState {
 async function answerThroughPersona(state: SharedState, root: SharedState, input: PendingInput, answer: PersonAnswer): Promise<AnswerOutcome> {
   const { personaId, activityId, behaviorRevisionId } = root.personaAttribution ?? {};
   if (!personaId || !activityId || !behaviorRevisionId) return refused(409, 'Persona conversation attribution is incomplete.');
-  resolutionOf(input, answer, true);
+  resolutionOf(state, input, answer, true);
   let receipt: PendingInputAnswer | undefined;
   await resumePersonaFlowDispatch({
     personaId, activityId, behaviorRevisionId, conversationId: root.conversationId!, reason: 'approval',
@@ -208,7 +208,7 @@ export async function answerPendingInput(conversationId: string, inputId: string
   try {
     if (isLive(chats, inputId)) {
       const complete = async () => {
-        const settled = input && settlePendingInput(state!, inputId, resolutionOf(input, answer, false));
+        const settled = input && settlePendingInput(state!, inputId, resolutionOf(state!, input, answer, false));
         if (settled) await saveChats(settled.changed);
         return answerLive(chats, inputId, answer) || settled ? { answer: settled?.answer } : undefined;
       };

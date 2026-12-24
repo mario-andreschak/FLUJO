@@ -119,6 +119,11 @@ export function ancestorsOf(state: SharedState): SharedState[] {
   return chain.slice(1);
 }
 
+/** The chat a run asks a person in. A helper that saves no chat still has one to ask in while it works for a saved chat. */
+export function askingChatOf(state: SharedState | undefined): string | undefined {
+  return state && ![state, ...ancestorsOf(state)].at(-1)!.ephemeral ? state.conversationId : undefined;
+}
+
 async function save(state: SharedState): Promise<void> {
   state.updatedAt = Date.now();
   await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
@@ -140,11 +145,9 @@ function add(state: SharedState, input: PendingInput): void {
  * person sees it. A run without a saved chat only waits as long as it runs.
  */
 export async function savePendingInput(state: SharedState | undefined, asked: AskedInput): Promise<void> {
-  if (!state?.conversationId) return;
-  const chats = [state, ...ancestorsOf(state)];
-  if (chats.at(-1)!.ephemeral) return;
+  if (!state || !askingChatOf(state)) return;
   // A helper without a chat of its own gets one now: its question waits as long as the chat it works for.
-  for (const chat of chats) chat.ephemeral = undefined;
+  for (const chat of [state, ...ancestorsOf(state)]) chat.ephemeral = undefined;
   const input = structuredClone({
     ...asked, askedAt: Date.now(), askedBy: askerOf(state), ...(state.logicalRunId ? { runId: state.logicalRunId } : {}),
   }) as PendingInput;

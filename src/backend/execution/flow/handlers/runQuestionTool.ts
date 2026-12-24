@@ -10,7 +10,7 @@ import {
 } from '@/backend/services/questionRegistry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { addProblemReport, liveRunState, maskSecrets, offersReportProblem } from './reportProblemTool';
-import { savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '../pendingInputs';
+import { askingChatOf, savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '../pendingInputs';
 import { parkRun } from '../runParking';
 
 /**
@@ -253,13 +253,12 @@ async function executeQuestionToolImpl(
   }
   const { questions } = parsed;
 
-  if (ctx.unattended && !ctx.conversationId) {
+  const conversationId = ctx.conversationId ?? askingChatOf(liveRunState(ctx));
+  if (!conversationId) {
     log.info('question tool called without a conversation; recording it for the owner');
     return { success: true, data: recordUnattendedQuestion(ctx, questions) };
   }
 
-  const conversationId = ctx.conversationId;
-  if (!conversationId) return { success: false, error: 'The question tool is not available in this run.' };
   let result: QuestionResolution;
   try {
     result = await askQuestions(questions, { ...ctx, conversationId, programSignal: observer?.signal ?? ctx.programSignal });

@@ -31,7 +31,7 @@ import { mcpElicitationEnabled } from '@/shared/utils/mcpClientFeatures';
 import { vetElicitationUrl } from '@/shared/utils/elicitationUrl';
 import { liveRunState } from '@/backend/execution/flow/handlers/reportProblemTool';
 import { isParkAbortSignal } from '@/backend/execution/flow/cancellation';
-import { savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '@/backend/execution/flow/pendingInputs';
+import { askingChatOf, savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '@/backend/execution/flow/pendingInputs';
 
 const log = createLogger('backend/services/mcp/elicitation');
 
@@ -141,7 +141,8 @@ async function askPerson(
   const ctx = getElicitationContext(serverName);
   if (options.expectedConversationId !== undefined && ctx?.conversationId !== options.expectedConversationId) return { action: 'cancel' };
   const call = toolCallInFlight(serverName);
-  const conversationId = call?.conversationId ?? ctx?.conversationId;
+  const state = call ? liveRunState(call) : undefined;
+  const conversationId = call?.conversationId ?? askingChatOf(state) ?? ctx?.conversationId;
   if (!conversationId) {
     // Outside a run (for example a test call from the server settings) there
     // is no conversation to show the request in.
@@ -166,7 +167,6 @@ async function askPerson(
   });
   const parked = () => isParkAbortSignal(call?.signal);
   const endWithCall = () => (parked() ? withdrawConversationElicitation(conversationId, elicitationId) : cancel());
-  const state = call ? liveRunState(call) : undefined;
   const goOn = call?.waitForPerson();
   const answered = registerPendingElicitation(elicitationId, metadata);
   const saved = savePendingInput(state, {
