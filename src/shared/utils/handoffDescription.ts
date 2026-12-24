@@ -61,7 +61,7 @@ export interface HandoffNodeSummary {
   /** Process/Subflow nodes inside the referenced flow (recursive). */
   children?: HandoffNodeSummary[];
   /** True when recursion stopped here because the depth cap was reached. */
-  depthCapReached?: boolean;
+  goesInACircle?: boolean;
   /**
    * Set by callers that cannot resolve a subflow's contents (the FlowBuilder
    * preview only has the current flow in memory). Renders a note that the full
@@ -100,8 +100,8 @@ function renderLines(summary: HandoffNodeSummary, depth: number, lines: string[]
       return;
     }
     lines.push(`${indent}Runs the subflow "${summary.subflowName ?? 'unknown'}", which contains:`);
-    if (summary.depthCapReached) {
-      lines.push(`${indent}  (nested subflows omitted — recursion depth limit reached)`);
+    if (summary.goesInACircle) {
+      lines.push(`${indent}  (nested subflows omitted — this flow already runs above)`);
       return;
     }
     const children = summary.children ?? [];

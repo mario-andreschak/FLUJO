@@ -3,6 +3,7 @@ import path from 'node:path';
 import * as nodeModule from 'node:module';
 import { Worker } from 'node:worker_threads';
 import { SANDBOX_WORKER_SOURCE } from './sandboxWorkerSource';
+import { waitingLine } from '@/utils/waitingLine';
 import type { ScriptBinding } from './codeModeTool';
 
 /**
@@ -90,51 +91,18 @@ export interface ScriptRunOutcome {
 }
 
 /**
- * Program slots. A program holds one only while it computes: while it just
- * waits for its calls the slot is free for others, so a program whose call
- * starts another program (an agent, a workflow helper, an approval in another
- * chat) never blocks it.
+ * A program holds a place only while it computes: while it just waits for its
+ * calls the place is free for others, so a program whose call starts another
+ * program (an agent, a workflow helper, an approval in another chat) never
+ * blocks it. Resolves with the function that gives the place back.
  */
-class ScriptSlots {
-  private used = 0;
-  private readonly waiters: Array<() => void> = [];
-
-  constructor(private readonly capacity: () => number) {}
-
-  async acquire(signal?: AbortSignal): Promise<() => void> {
-    if (this.used < this.capacity()) return this.take();
-    return new Promise<() => void>((resolve, reject) => {
-      const leave = () => {
-        signal?.removeEventListener('abort', onAbort);
-        const index = this.waiters.indexOf(grant);
-        if (index >= 0) this.waiters.splice(index, 1);
-      };
-      const grant = () => {
-        leave();
-        resolve(this.take());
-      };
-      const onAbort = () => {
-        leave();
-        reject(new Error('The run stopped before the program started.'));
-      };
-      signal?.addEventListener('abort', onAbort, { once: true });
-      this.waiters.push(grant);
-    });
-  }
-
-  private take(): () => void {
-    this.used++;
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      this.used--;
-      this.waiters[0]?.();
-    };
-  }
+function placeToCompute(signal?: AbortSignal): Promise<() => void> {
+  return new Promise((resolve, reject) => {
+    void waitingLine('code mode: programs', { places: scriptSlotCount })
+      .run(() => new Promise<void>((giveBack) => resolve(giveBack)), { signal })
+      .catch(reject);
+  });
 }
-
-const slots = new ScriptSlots(() => scriptSlotCount());
 
 interface SandboxModulePaths {
   corePath: string;
@@ -183,9 +151,9 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
 
   let release: (() => void) | undefined;
   try {
-    release = await slots.acquire(input.signal);
-  } catch (error) {
-    return failed(error instanceof Error ? error.message : String(error));
+    release = await placeToCompute(input.signal);
+  } catch {
+    return failed('The run stopped before the program started.');
   }
 
   let paths: SandboxModulePaths;
@@ -230,7 +198,7 @@ export async function runToolScript(input: ScriptRunInput): Promise<ScriptRunOut
     const onAbort = () => finish({ ok: false, error: 'The run stopped, so the program was stopped.', logs: '', logsTrimmed: false });
     input.signal?.addEventListener('abort', onAbort, { once: true });
 
-    const claimSlot = (): Promise<void> => claiming ??= slots.acquire(input.signal).then((granted) => {
+    const claimSlot = (): Promise<void> => claiming ??= placeToCompute(input.signal).then((granted) => {
       if (settled) granted();
       else release = granted;
     }).catch(() => undefined).finally(() => { claiming = undefined; });

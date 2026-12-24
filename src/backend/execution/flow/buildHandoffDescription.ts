@@ -145,7 +145,7 @@ async function summariseNode(
       return summary;
     }
     if (visitedFlows.has(subflowId)) {
-      summary.depthCapReached = true;
+      summary.goesInACircle = true;
       const flow = await loadFlow(subflowId, caches);
       summary.subflowName = flow?.name;
       return summary;
@@ -200,8 +200,8 @@ export async function buildHandoffDescription(targetNode: FlowNode, pinnedParent
  * Build the MCP-tool description for a whole Flow exposed by the built-in FLUJO
  * MCP server (issue #38, Item D). The flow's Process/Subflow nodes are summarised
  * with the same live synthesizer used for handoff tools (bounded model + prompt
- * snippet + connected MCP servers/tools, recursing into subflows up to
- * MAX_SUBFLOW_DEPTH). A user-authored *node* description still wins verbatim for
+ * snippet + connected MCP servers/tools, recursing into subflows, each
+ * once). A user-authored *node* description still wins verbatim for
  * that node (Flow has no top-level description field). Falls back to a minimal
  * one-liner on any error so tool listing can never break.
  */
