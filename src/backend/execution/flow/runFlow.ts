@@ -1402,10 +1402,9 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
                 if (callsToAnswer.includes(call)) continue;
                 sharedState.messages.push({
                   id: crypto.randomUUID(),
-                  role: 'tool',
+                  role: 'tool', toolFailed: true,
                   tool_call_id: call.id,
                   content: JSON.stringify({ status: 'Not executed', reason: 'A different handoff was chosen this turn.' }),
-                  toolFailed: true,
                   timestamp: Date.now(),
                   processNodeId: sharedState.currentNodeId,
                 });
