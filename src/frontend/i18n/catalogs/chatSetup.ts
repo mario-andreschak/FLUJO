@@ -115,6 +115,8 @@ export const chatSetupMessageRows = {
   'chat.setup.folder': ['Folder', 'Carpeta', 'Ordner', 'Dossier', 'Cartella', 'Pasta', '文件夹'],
   'chat.setup.folderAndBranch': ['Folder and branch', 'Carpeta y rama', 'Ordner und Branch', 'Dossier et branche', 'Cartella e branch', 'Pasta e branch', '文件夹和分支'],
   'chat.setup.folderHelp': ['The agent reads, writes and runs programs in this folder.', 'El agente lee, escribe y ejecuta programas en esta carpeta.', 'Der Agent liest, schreibt und startet Programme in diesem Ordner.', 'L’agent lit, écrit et exécute des programmes dans ce dossier.', 'L’agente legge, scrive ed esegue programmi in questa cartella.', 'O agente lê, escreve e executa programas nesta pasta.', '智能体会在此文件夹中读取、写入和运行程序。'],
+  'chat.setup.copyPath': ['Copy path', 'Copiar ruta', 'Pfad kopieren', 'Copier le chemin', 'Copia percorso', 'Copiar caminho', '复制路径'],
+  'chat.setup.pathCopied': ['Path copied', 'Ruta copiada', 'Pfad kopiert', 'Chemin copié', 'Percorso copiato', 'Caminho copiado', '路径已复制'],
   'chat.setup.noFolder': ['No folder', 'Sin carpeta', 'Kein Ordner', 'Aucun dossier', 'Nessuna cartella', 'Sem pasta', '无文件夹'],
   'chat.setup.noFolderHelp': ['For talking and for work that needs no files', 'Para hablar y para trabajos sin archivos', 'Zum Reden und für Arbeit ohne Dateien', 'Pour discuter et pour le travail sans fichiers', 'Per parlare e per lavori senza file', 'Para conversar e para trabalhos sem arquivos', '用于对话以及不需要文件的工作'],
   'chat.setup.otherFolder': ['Another folder', 'Otra carpeta', 'Anderer Ordner', 'Un autre dossier', 'Un’altra cartella', 'Outra pasta', '其他文件夹'],

@@ -316,6 +316,16 @@ test('a branch that comes too late does not bring back a folder the person has l
   await waitFor(() => expect(saved().folder).toMatchObject({ branch: 'new-look' }));
 });
 
+test('the path of the folder is copied, also the one of a separate copy', async () => {
+  const writeText = jest.fn(async () => undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  const { sheet } = await openSetup({ folder: { path: '/copies/my-idea', name: 'website', branch: 'my-idea' } });
+  fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: 'Copy path' }));
+  expect(await sheet.findByText('Path copied')).toBeTruthy();
+  expect(writeText).toHaveBeenCalledWith('/copies/my-idea');
+});
+
 test('branches that could not be read say so and can be read again', async () => {
   const unreadable: ProjectInfo = { path: '/projects/website', name: 'website', git: null, gitFailed: true };
   const projects = jest.fn(async () => [websiteOn('main')]).mockResolvedValueOnce([unreadable]);
