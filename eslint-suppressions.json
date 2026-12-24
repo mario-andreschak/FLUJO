@@ -1004,7 +1004,7 @@
       "count": 1
     },
     "flujo/no-cut-text-without-full-text": {
-      "count": 7
+      "count": 6
     },
     "flujo/no-raw-colour-in-ui": {
       "count": 5
@@ -1023,11 +1023,6 @@
   "src/frontend/components/PlannedExecutions/WatchToolPanel.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 2
-    }
-  },
-  "src/frontend/components/PlannedExecutions/index.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
     }
   },
   "src/frontend/components/Projects/BranchDialog.tsx": {
@@ -1555,6 +1550,11 @@
   },
   "src/frontend/components/shared/sharedEditing/EditingNotice.tsx": {
     "flujo/ui-text-from-catalogs": {
+      "count": 1
+    }
+  },
+  "src/frontend/components/trash/TrashActions.tsx": {
+    "flujo/dialog-through-shell": {
       "count": 1
     }
   }

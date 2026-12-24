@@ -116,7 +116,7 @@ async function DELETE_handler(
     if (!result.success) {
       return json({ error: result.error ?? 'Failed to delete' }, 404);
     }
-    return json({ success: true }, 200);
+    return json({ success: true, undoId: result.undoId }, 200);
   } catch (error) {
     log.error('Error handling DELETE request', error);
     return json({ error: 'Internal server error' }, 500);

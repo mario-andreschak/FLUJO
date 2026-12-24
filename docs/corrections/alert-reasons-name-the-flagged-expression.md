@@ -16,4 +16,4 @@ Enforced by:
 - `FLAGGED_REQUIRED_FROM` in `scripts/security-response-check.mjs`
 
 Verified by:
-- `npm run check:security-response` compares each named `flagged` text with the text the scan flags now (needs GitHub access)
+- `npm run check:security-response` compares each named `flagged` text with the text the scan flags now (the nightly full check on main runs it)

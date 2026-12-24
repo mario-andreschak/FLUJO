@@ -33,7 +33,6 @@ interface SchedulerObservation {
   maxOverlapDepth: number;
   exclusiveWaiting: number;
   blockedByExclusive: number;
-  queueCap: number;
   ownedWorkerRunIds: ReadonlySet<string>;
   statuses: Array<{ id: string; status: PlannedExecutionStatus }>;
 }
@@ -149,10 +148,7 @@ export async function collectOperationsSnapshot(source: OperationsSources) {
     });
   }
   const queue = { overlap: count(live.overlapQueued), exclusiveWaiting: count(live.exclusiveWaiting),
-    maxOverlapDepth: count(live.maxOverlapDepth), blockedByExclusive: count(live.blockedByExclusive), capPerQueue: count(live.queueCap) };
-  if (queue.capPerQueue > 0 && (queue.exclusiveWaiting >= queue.capPerQueue || queue.blockedByExclusive >= queue.capPerQueue || queue.maxOverlapDepth >= queue.capPerQueue)) {
-    alerts.push({ code: 'queue-pressure', severity: 'warning' });
-  }
+    maxOverlapDepth: count(live.maxOverlapDepth), blockedByExclusive: count(live.blockedByExclusive) };
   const rssBudget = source.rssBudgetBytes && Number.isSafeInteger(source.rssBudgetBytes) && source.rssBudgetBytes > 0 ? source.rssBudgetBytes : undefined;
   if (source.rssBudgetBytes !== undefined && !rssBudget) probes.push({ component: 'rss-observation-budget', state: 'unavailable', reason: 'invalid-config' });
   if (rssBudget && source.memory.rss >= rssBudget) alerts.push({ code: 'rss-budget-reached', severity: 'warning' });

@@ -44,8 +44,8 @@ export function visibleTargets(selector: string): HTMLElement[] {
   return (onScreen.length ? onScreen : shown.slice(0, 1)).map(({ element }) => element);
 }
 
-/** Puts the card beside the framed target: on the wanted side when it fits there, else on the first side with room. */
-export function placeCard(target: Rect, card: Size, screen: Size, placement: Side): { top: number; left: number } {
+/** Puts the card beside the framed target: on the wanted side when it fits there, else on the first side with room. `cramped` says that no side has room yet, though target and card fit the screen together. */
+export function placeCard(target: Rect, card: Size, screen: Size, placement: Side): { top: number; left: number; cramped: boolean } {
   const frame = {
     top: target.top - SPOTLIGHT_PADDING,
     left: target.left - SPOTLIGHT_PADDING,
@@ -58,8 +58,8 @@ export function placeCard(target: Rect, card: Size, screen: Size, placement: Sid
     left: frame.left - card.width,
     right: screen.width - frame.right - card.width,
   };
-  const side = SIDES[placement].find((candidate) => spare[candidate] >= CARD_GAP + SCREEN_MARGIN)
-    ?? (spare.top > spare.bottom ? 'top' : 'bottom');
+  const roomy = SIDES[placement].find((candidate) => spare[candidate] >= CARD_GAP + SCREEN_MARGIN);
+  const side = roomy ?? (spare.top > spare.bottom ? 'top' : 'bottom');
 
   const position = {
     top: { top: frame.top - CARD_GAP - card.height, left: target.left + (target.width - card.width) / 2 },
@@ -70,11 +70,12 @@ export function placeCard(target: Rect, card: Size, screen: Size, placement: Sid
   return {
     top: within(position.top, card.height, screen.height),
     left: within(position.left, card.width, screen.width),
+    cramped: !roomy && frame.bottom - frame.top + card.height + CARD_GAP + SCREEN_MARGIN <= screen.height,
   };
 }
 
-/** Where a tour card stands now. Follows the size of the card and the target the caller measures. */
-export function useCardPlacement(target: Rect | null, placement: CardPlacement = 'bottom'): {
+/** Where a tour card stands now. Follows the size of the card and the target the caller measures; in a low window `selector` is scrolled to the edge to make room. */
+export function useCardPlacement(selector: string | null | undefined, target: Rect | null, placement: CardPlacement = 'bottom'): {
   cardRef: RefCallback<HTMLElement>;
   cardStyle: CSSProperties;
 } {
@@ -91,11 +92,20 @@ export function useCardPlacement(target: Rect | null, placement: CardPlacement =
     return () => observer.disconnect();
   }, [card]);
 
-  if (!target || placement === 'center') {
-    return { cardRef: setCard, cardStyle: { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' } };
-  }
-  const screen = { width: window.innerWidth, height: window.innerHeight };
-  return { cardRef: setCard, cardStyle: placeCard(target, size, screen, placement) };
+  const place = target && placement !== 'center'
+    ? placeCard(target, size, { width: window.innerWidth, height: window.innerHeight }, placement)
+    : null;
+  const cramped = Boolean(place?.cramped);
+  useLayoutEffect(() => {
+    if (cramped && selector) visibleTargets(selector)[0]?.scrollIntoView({ block: 'end' });
+  }, [cramped, selector]);
+
+  return {
+    cardRef: setCard,
+    cardStyle: place
+      ? { top: place.top, left: place.left }
+      : { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' },
+  };
 }
 
 /** Runs `measure` at once and whenever the page scrolls or changes size. */
