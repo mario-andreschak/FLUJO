@@ -216,7 +216,8 @@ it.each([[false, 1], [false, 16], [false, 64], ...(process.env.FLUJO_FIRST_DISPA
     expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
     expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: 0, writers: 0, allocationBytes: 0,
       retainedBytes: 0, queuedWriters: 0, openBatches: 0, chains: 0, fences: 0, receipts: 0, quarantinedWriterSlots: 0 });
-    expect(globalThis.__flujo_workspace_writer_admission_chains?.size ?? 0).toBe(0);
+    await waitUntil(() => !globalThis.__flujo_workspace_writer_admission_chains?.size,
+      { waitingFor: 'the writers of the workspace, the chat list among them, to finish' });
     await expect(withWorkspaceRecoveryCapture(async () => 'drained')).resolves.toBe('drained');
   });
 });
