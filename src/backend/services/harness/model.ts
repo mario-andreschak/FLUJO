@@ -31,9 +31,9 @@ export async function getHarnessModel(modelId: string): Promise<Model> {
 /** One text answer without tools. `scope` counts the request and keeps the wait for the answer alive. */
 export async function completeHarnessOperation(model: Model, operation: HarnessOperation,
   scope: Pick<HarnessExecutionScope, 'signal' | 'beforeCall' | 'afterCall' | 'activity'>) {
-  const resolved = await modelService.resolveAndDecryptApiKey(model.ApiKey);
-  const apiKey = resolved || (model.fallbackPolicy
-    || (supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter)) && !model.ApiKey?.trim()) ? '' : null);
+  const localSignIn = supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter));
+  const needsNoKey = Boolean(model.fallbackPolicy) || (localSignIn && !model.ApiKey?.trim());
+  const apiKey = await modelService.resolveAndDecryptApiKey(model.ApiKey) || (needsNoKey ? '' : null);
   if (apiKey === null) throw new HarnessError(`The key of ${model.displayName || model.name} cannot be read.`, 409, 'ai-sign-in');
   const started = Date.now();
   const context: HarnessExecutionScope = { ...scope, runtime: {} as HarnessRuntimeSnapshot, tools: [], calls: 0, replayed: 0,

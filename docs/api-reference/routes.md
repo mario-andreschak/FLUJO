@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 357.
+Route files: 356.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -101,16 +101,13 @@ Route files: 357.
 | `/api/flow/generate` | POST | [source](../../src/app/api/flow/generate/route.ts) |
 | `/api/flow/generate/visual` | POST | [source](../../src/app/api/flow/generate/visual/route.ts) |
 | `/api/flow/improve` | POST | [source](../../src/app/api/flow/improve/route.ts) |
-| `/api/flow/list` | GET | [source](../../src/app/api/flow/list/route.ts) |
 | `/api/flow/model-agent` | POST | [source](../../src/app/api/flow/model-agent/route.ts) |
 | `/api/flow/prompt-renderer` | POST | [source](../../src/app/api/flow/prompt-renderer/route.ts) |
 | `/api/flow/quick-chat` | POST | [source](../../src/app/api/flow/quick-chat/route.ts) |
 | `/api/flow/repair` | POST | [source](../../src/app/api/flow/repair/route.ts) |
 | `/api/flow/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/flow/[id]/route.ts) |
-| `/api/flow/{id}/changes` | POST | [source](../../src/app/api/flow/[id]/changes/route.ts) |
 | `/api/flow/{id}/convert-process-to-subflow` | POST | [source](../../src/app/api/flow/[id]/convert-process-to-subflow/route.ts) |
 | `/api/flow/{id}/models` | GET | [source](../../src/app/api/flow/[id]/models/route.ts) |
-| `/api/flow/{id}/use` | GET | [source](../../src/app/api/flow/[id]/use/route.ts) |
 | `/api/flow/{id}/versions` | GET | [source](../../src/app/api/flow/[id]/versions/route.ts) |
 | `/api/flow/{id}/versions/{versionId}` | GET | [source](../../src/app/api/flow/[id]/versions/[versionId]/route.ts) |
 | `/api/git` | POST | [source](../../src/app/api/git/route.ts) |
@@ -176,7 +173,7 @@ Route files: 357.
 | `/api/model/provider` | POST | [source](../../src/app/api/model/provider/route.ts) |
 | `/api/model/subscriptions` | GET, POST | [source](../../src/app/api/model/subscriptions/route.ts) |
 | `/api/model/test` | POST | [source](../../src/app/api/model/test/route.ts) |
-| `/api/model/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/model/[id]/route.ts) |
+| `/api/model/{id}` | DELETE, GET, PUT | [source](../../src/app/api/model/[id]/route.ts) |
 | `/api/network-exposure` | GET | [source](../../src/app/api/network-exposure/route.ts) |
 | `/api/oauth/callback` | GET, POST | [source](../../src/app/api/oauth/callback/route.ts) |
 | `/api/oauth/initiate` | POST | [source](../../src/app/api/oauth/initiate/route.ts) |
@@ -265,6 +262,7 @@ Route files: 357.
 | `/v1/chat/conversations/list` | GET | [source](../../src/app/v1/chat/conversations/list/route.ts) |
 | `/v1/chat/conversations/marks` | PATCH | [source](../../src/app/v1/chat/conversations/marks/route.ts) |
 | `/v1/chat/conversations/restore` | POST | [source](../../src/app/v1/chat/conversations/restore/route.ts) |
+| `/v1/chat/conversations/search` | GET | [source](../../src/app/v1/chat/conversations/search/route.ts) |
 | `/v1/chat/conversations/{conversationId}` | DELETE, GET, PATCH | [source](../../src/app/v1/chat/conversations/[conversationId]/route.ts) |
 | `/v1/chat/conversations/{conversationId}/breakpoints` | PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/breakpoints/route.ts) |
 | `/v1/chat/conversations/{conversationId}/cancel` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/cancel/route.ts) |
@@ -290,6 +288,7 @@ Route files: 357.
 | `/v1/chat/conversations/{conversationId}/resources/{resourceId}/content` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/resources/[resourceId]/content/route.ts) |
 | `/v1/chat/conversations/{conversationId}/respond` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/respond/route.ts) |
 | `/v1/chat/conversations/{conversationId}/revert` | GET, POST | [source](../../src/app/v1/chat/conversations/[conversationId]/revert/route.ts) |
+| `/v1/chat/conversations/{conversationId}/search` | GET | [source](../../src/app/v1/chat/conversations/[conversationId]/search/route.ts) |
 | `/v1/chat/conversations/{conversationId}/truncate` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/truncate/route.ts) |
 | `/v1/chat/conversations/{conversationId}/ultracode` | GET, PUT | [source](../../src/app/v1/chat/conversations/[conversationId]/ultracode/route.ts) |
 | `/v1/chat/conversations/{conversationId}/wire-preview` | POST | [source](../../src/app/v1/chat/conversations/[conversationId]/wire-preview/route.ts) |

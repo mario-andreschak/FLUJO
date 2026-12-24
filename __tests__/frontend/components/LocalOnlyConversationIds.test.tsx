@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import React, { useState, useSyncExternalStore } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { LocalOnlyConversationIds } from '@/frontend/components/Chat/localOnlyConversations';

@@ -93,6 +93,23 @@ async function addHelloApp(baseUrl, root, name) {
   });
 }
 
+const POLITE = 'Always say please.';
+/** An AI for tests of agents: it calls the agent's tool, is polite when told to, and writes, judges and learns when asked to. */
+function improvingPlan({ messages = [], tools = [] }) {
+  const system = messages.filter((message) => message.role === 'system').map((message) => message.content).join('\n');
+  const answer = (content) => ({ role: 'assistant', content });
+  if (system.startsWith('You improve')) return answer(JSON.stringify({ prompt: POLITE, rationale: 'The answers were not polite.' }));
+  if (system.startsWith('Extract one')) return answer('{"lesson":"Ask for polite words."}');
+  if (system.startsWith('You are a fixed')) {
+    const polite = JSON.stringify(messages.at(-1)).includes('please.');
+    return answer(JSON.stringify({ quality: polite ? 4 : 1, compliant: true, explanation: polite ? 'Polite and complete.' : 'Not polite.' }));
+  }
+  const result = messages.filter((message) => message.role === 'tool').at(-1)?.content;
+  const hello = tools.find((tool) => tool.function.name.endsWith('hello'))?.function.name;
+  if (hello && !result) return { ...answer(null), tool_calls: [{ id: 'call_hello', type: 'function', function: { name: hello, arguments: '{"name":"Ana"}' } }] };
+  return answer(`${system.includes(POLITE) ? 'Here you are, please.' : 'Here.'} ${result ?? ''}`);
+}
+
 /** The checks share a FLUJO: a Persona goes away after its own check, so the next one finds a single "Open desk". */
 const deletePersona = (baseUrl, id) => api(baseUrl, `/v1/personas/${id}`, undefined, 'DELETE');
 

@@ -45,6 +45,10 @@ export const METRICS: readonly Metric[] = [
 const INDEX = new Map(METRICS.map((metric, index) => [metric, index]));
 const PEAK_INDEX = INDEX.get(PEAK)!;
 const at = (metric: Metric): number => INDEX.get(metric)!;
+export const isPeak = (index: number | undefined): boolean => index === PEAK_INDEX;
+/** Where the metrics a file listed as `written` stand now; undefined for one that is gone since. */
+export const metricPlaces = (written: readonly string[]): Array<number | undefined> =>
+  written.map(metric => INDEX.get(metric as Metric));
 
 /** Numbers as files keep them: only what is not zero, as metric, value, metric, value … */
 export interface Tally {
@@ -93,12 +97,13 @@ export function measure(tally: Tally, name: Measure, value: number): void {
   (tally.s ??= []).push(at(name), rounded(value), 1);
 }
 
+export function addMetric({ n }: Totals, index: number, value: number): void {
+  n[index] = index === PEAK_INDEX ? Math.max(n[index], value) : n[index] + value;
+}
+
 export function addTally(totals: Totals, tally: Tally): void {
-  const { n } = totals;
   for (let position = 0; position < tally.n.length; position += 2) {
-    const index = tally.n[position];
-    const value = tally.n[position + 1];
-    n[index] = index === PEAK_INDEX ? Math.max(n[index], value) : n[index] + value;
+    addMetric(totals, tally.n[position], tally.n[position + 1]);
   }
 }
 
@@ -126,7 +131,7 @@ export function tallyReader(written: readonly string[]): (tally: Tally) => Tally
   if (written.length === METRICS.length && written.every((metric, index) => metric === METRICS[index])) {
     return tally => tally;
   }
-  const places = written.map(metric => INDEX.get(metric as Metric));
+  const places = metricPlaces(written);
   const translate = (values: number[], width: number) => {
     const result: number[] = [];
     for (let position = 0; position < values.length; position += width) {

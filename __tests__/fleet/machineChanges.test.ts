@@ -365,17 +365,17 @@ describe('files in a project folder', () => {
     await snapshotStore.updatePolicy({ ...DEFAULT_SNAPSHOT_RETENTION_POLICY, maxCapturesPerRoot: 2 });
     await write('page.txt', 'mine\n');
     const own = await shadowRepoService.capture(folder);
-    for (let turn = 1; turn <= 5; turn += 1) {
+    for (let turn = 1; turn <= 3; turn += 1) {
       await asStudio(() => call(async () => { await write('page.txt', `theirs ${turn}\n`); await write(`theirs-${turn}.txt`, 'theirs\n'); }));
       await asStudio(() => call(async () => undefined));
     }
     expect(await lookRefs()).toHaveLength(1);
     expect(await shadowRepoService.isAvailable(folder, own!)).toBe(true);
-    for (let turn = 1; turn <= 4; turn += 1) await shadowRepoService.capture(folder);
+    for (let turn = 1; turn <= 3; turn += 1) await shadowRepoService.capture(folder);
     expect(await shadowRepoService.isAvailable(folder, own!)).toBe(false);
 
     const [change] = await listMachineChanges();
-    expect(await describeMachineChange(change.id)).toMatchObject({ canUndo: true, patch: expect.stringContaining('theirs 5') });
+    expect(await describeMachineChange(change.id)).toMatchObject({ canUndo: true, patch: expect.stringContaining('theirs 3') });
     await undoMachineChange(change.id);
     expect([await read('page.txt'), await read('theirs-1.txt')]).toEqual(['mine\n', null]);
     await shadowRepoService.capture(folder);

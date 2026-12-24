@@ -69,8 +69,7 @@ test('a separate OS process unlocks persisted OAuth credentials without borrowin
   await provider().saveTokens(tokens);
   await provider().saveClientInformation(client);
   await provider().saveCodeVerifier('verifier-canary');
-  const result = spawnSync(process.execPath, [path.join(__dirname, 'fixtures/oauth-provider-child.cjs'),
-    process.cwd(), require.resolve('typescript')], {
+  const result = spawnSync(process.execPath, [path.join(__dirname, 'fixtures/oauth-provider-child.cjs')], {
     windowsHide: true, timeout: 30_000, encoding: 'utf8', env: { ...process.env, LOG_LEVEL: 'error' },
     input: JSON.stringify({ name: config.name, passphrase: 'explicit-test-private-profile-passphrase',
       access: tokens.access_token, refresh: tokens.refresh_token, identity: tokens.id_token,

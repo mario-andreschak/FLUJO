@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 /** The outside agents on the Fleet page: connect one by its address, agree when it answers somewhere else, check it, remove it. */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';

@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { render, screen } from '@testing-library/react';
 import CardPickerGrid from '@/frontend/components/shared/CardPickerGrid';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
