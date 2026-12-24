@@ -1420,11 +1420,9 @@ export class MCPService {
   /**
    * Tear down EVERY live MCP connection, awaiting each child's exit (issue #413).
    *
-   * FLUJO had no process-wide MCP shutdown at all: the only teardown was
-   * per-server and user-initiated, so on SIGTERM/SIGINT (or a container stop) the
-   * whole fleet of stdio servers — and everything they had spawned — was left to
-   * the OS, which reparents rather than kills. Repeated start/stop cycles
-   * therefore accumulated server trees until the machine was rebooted.
+   * The operating system does not end the servers when FLUJO ends, so without this
+   * every start and stop would leave another set of them running. All are closed at
+   * once: FLUJO's own end has a time limit, and each one may use all of it.
    *
    * Idempotent: each per-server teardown folds onto its coordinator promise, so
    * calling this from several signal handlers at once is safe. Never rejects — a
@@ -1443,7 +1441,6 @@ export class MCPService {
     const serverNames = Array.from(new Set(Array.from(this.clients.keys())));
     log.info(`disconnectAll: tearing down ${serverNames.length} MCP server(s) (${reason})`);
 
-    // All at once: FLUJO's own end leaves every server the same time to finish, however many there are.
     const outcomes = await Promise.allSettled(serverNames.map(async (serverName) => {
       // Retry timers must die first, or a pending retry fires mid-shutdown and
       // re-forks the very server we just closed.
