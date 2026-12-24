@@ -75,10 +75,10 @@ const WorkItemListQuerySchema = z.object({
 const PromoteRunTodoInputSchema = z.object({
   activityId: EnduringAgentIdSchema.optional(),
   todoId: z.string().trim().min(1).max(512),
-  title: z.string().trim().min(1).max(500).optional(),
-  description: z.string().trim().max(100_000).optional(),
+  title: z.string().trim().min(1).optional(),
+  description: z.string().trim().optional(),
   priority: z.enum(PERSONA_PRIORITIES).optional(),
-  nextAction: z.string().trim().max(20_000).optional(),
+  nextAction: z.string().trim().optional(),
   deadline: z.number().int().nonnegative().optional(),
 }).strict();
 

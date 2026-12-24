@@ -1,4 +1,4 @@
-import { CreatePersonaInputSchema, LINK_MAX_LENGTH, LONG_TEXT_MAX_LENGTH, NAME_MAX_LENGTH } from '@/shared/types/enduringAgent';
+import { CreatePersonaInputSchema } from '@/shared/types/enduringAgent';
 import {
   act,
   fireEvent,
@@ -248,22 +248,14 @@ describe('PersonaCreationWizard', () => {
     window.localStorage.removeItem(LOCALE_STORAGE_KEY);
   });
 
-  it('limits name, picture link and purpose to what the server accepts (#1509)', async () => {
+  it('takes a name, a picture link and a purpose of any length, on the page and on the server', async () => {
     render(wizard());
-    expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveAttribute('maxlength', String(NAME_MAX_LENGTH));
-    expect(NAME_MAX_LENGTH).toBe(160);
-    expect(LONG_TEXT_MAX_LENGTH).toBe(20_000);
-    expect(LINK_MAX_LENGTH).toBe(2_048);
-    expect(CreatePersonaInputSchema.shape.name.safeParse('x'.repeat(NAME_MAX_LENGTH + 1)).success).toBe(false);
-    expect(CreatePersonaInputSchema.shape.mission.safeParse('x'.repeat(LONG_TEXT_MAX_LENGTH + 1)).success).toBe(false);
-    expect(CreatePersonaInputSchema.shape.presentation.safeParse({ avatarUrl: 'x'.repeat(LINK_MAX_LENGTH + 1) }).success).toBe(false);
-    expect(CreatePersonaInputSchema.shape.presentation.safeParse({ avatarUrl: 'x'.repeat(LINK_MAX_LENGTH) }).success).toBe(true);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'x'.repeat(NAME_MAX_LENGTH) } });
-    expect(screen.getByText(`${NAME_MAX_LENGTH} / ${NAME_MAX_LENGTH}`)).toBeInTheDocument();
-    for (const field of [...document.querySelectorAll('input, textarea')]) {
-      if (field.getAttribute('type') === 'file' || field.getAttribute('aria-hidden') === 'true') continue;
-      expect(field).toHaveAttribute('maxlength');
-    }
+    await screen.findByRole('textbox', { name: 'Name' });
+    for (const field of [...document.querySelectorAll('input, textarea')]) expect(field).not.toHaveAttribute('maxlength');
+    expect(CreatePersonaInputSchema.shape.name.parse('n'.repeat(1_000))).toHaveLength(1_000);
+    expect(CreatePersonaInputSchema.shape.mission.parse('m'.repeat(300_000))).toHaveLength(300_000);
+    const avatarUrl = `https://pictures.example/${'p'.repeat(5_000)}`;
+    expect(CreatePersonaInputSchema.shape.presentation.parse({ avatarUrl })).toEqual({ avatarUrl });
   });
 
   it('blocks a model-less Role before creation and recovers after configuring a model', async () => {

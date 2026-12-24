@@ -70,10 +70,6 @@ function roleLock<T>(roleId: string, task: () => Promise<T>): Promise<T> {
   return withRoleDefinitionRuntimeLock(roleId, task);
 }
 
-function roleDescription(prompt: string): string {
-  return prompt.slice(0, 10_000);
-}
-
 function selectCurrentVersion(
   definition: RoleDefinition,
   versions: RoleVersion[],
@@ -204,7 +200,7 @@ export async function createPublicRole(value: unknown): Promise<PublicRole> {
       schemaVersion: ROLE_DEFINITION_SCHEMA_VERSION,
       id: roleId,
       name: input.name,
-      description: roleDescription(input.prompt),
+      description: input.prompt,
       currentVersionId: versionId,
       createdAt: now,
       updatedAt: now,
@@ -255,7 +251,7 @@ async function saveNewVersion(
   await saveRoleDefinition(RoleDefinitionSchema.parse({
     ...definition,
     name,
-    description: roleDescription(prompt),
+    description: prompt,
     currentVersionId: nextVersion.id,
     updatedAt: now,
   }));
@@ -295,7 +291,7 @@ export async function duplicatePublicRole(
       schemaVersion: ROLE_DEFINITION_SCHEMA_VERSION,
       id: roleId,
       name,
-      description: roleDescription(source.definition.description ?? source.current.mission),
+      description: source.definition.description ?? source.current.mission,
       currentVersionId: versionId,
       createdAt: now,
       updatedAt: now,
@@ -344,7 +340,7 @@ export async function rollbackPublicRole(
     await saveRoleDefinition(RoleDefinitionSchema.parse({
       ...state.definition,
       name: source.name,
-      description: roleDescription(source.mission),
+      description: source.mission,
       currentVersionId: nextVersion.id,
       updatedAt: now,
     }));

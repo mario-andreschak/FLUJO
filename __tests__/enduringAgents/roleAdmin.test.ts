@@ -146,6 +146,15 @@ describe('Role administration', () => {
       .toEqual(['primary', 'maintain_memory']);
   });
 
+  it('keeps a name and a prompt of any length whole', async () => {
+    generatedIds = ['rolever_long_v1'];
+    const name = 'Researcher '.repeat(40).trim();
+    const prompt = `${'Investigate. '.repeat(20_000)}The end.`;
+    const role = await createPublicRole({ id: 'role_long', name, prompt, suggestedApps: [] });
+    expect(role).toMatchObject({ name, prompt });
+    expect(definitions.get('role_long')!.description).toBe(prompt);
+  });
+
   it('rejects internal or credential-adjacent public input fields', async () => {
     await expect(createPublicRole({
       id: 'role_unsafe',
