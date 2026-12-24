@@ -167,6 +167,7 @@ export function createChatStore(
     },
 
     showList: list.showList,
+    showAll: list.showAll,
     showMore: list.showMore,
     helpersOf: (chatId: string) => asking.until(() => api.helpers(chatId), { isFinal: isRefusal }),
 

@@ -23,7 +23,6 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
   const { t } = useI18n();
   const [menuAt, setMenuAt] = useState<HTMLElement | null>(null);
   const [filterAt, setFilterAt] = useState<HTMLElement | null>(null);
-  const more = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLButtonElement>(null);
   const afterPaint = useAnimationFrame();
   const isTrash = view.filter.view === 'deleted';
@@ -81,7 +80,6 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
         </div>
       )}
       <button
-        ref={more}
         type="button"
         className={`${styles.icon} ${styles.quiet}`}
         aria-label={t('chat.list.more')}
@@ -93,7 +91,7 @@ export function ListHead({ view, actions, onChoose, newChat }: ListHeadProps) {
         <MoreHorizRounded aria-hidden />
       </button>
       <Menu open={Boolean(menuAt)} anchorEl={menuAt} onClose={() => setMenuAt(null)}>
-        {item(t('chat.list.menu.filter'), () => setFilterAt(more.current))}
+        {item(t('chat.list.menu.filter'), () => setFilterAt(menuAt))}
         {item(t('chat.list.menu.choose'), onChoose)}
         <Divider />
         {item(t('chat.list.menu.archived'), () => view.setFilter({ view: 'archived' }))}

@@ -83,8 +83,9 @@ export function useListActions(place: ListPlace, onDone: (ids: readonly string[]
       /** All chats of the shown list, also those that are not loaded yet. */
       async everyChat(): Promise<readonly string[]> {
         const { query } = store.getState().list;
-        while (store.getState().list.more && store.getState().list.query === query) await store.showMore();
-        return store.getState().list.order;
+        await store.showAll();
+        const { list } = store.getState();
+        return list.loaded && list.query === query ? list.order : [];
       },
     };
   }, [store, latest]);

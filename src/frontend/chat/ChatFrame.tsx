@@ -8,7 +8,8 @@ import { CHAT_PAGE, chatAddress } from './addresses';
 import { ChatColumn, useChatsThatNeedYou, useListView, useUndo } from './list';
 import { ChatStoreProvider } from './store/react';
 
-function FrameWithChats({ children }: { children: ReactNode }) {
+/** The frame inside of a `ChatStoreProvider`. */
+export function FrameWithChats({ children }: { children: ReactNode }) {
   const router = useRouter();
   const isChatPage = usePathname() === CHAT_PAGE;
   const conversation = useSearchParams().get('conversation') ?? undefined;

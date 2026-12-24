@@ -1,0 +1,20 @@
+/** Stands in for `next/navigation`: the address of the test window, also when a page changes it by itself. */
+import { useSyncExternalStore } from 'react';
+
+const listeners = new Set<() => void>();
+const pushState = window.history.pushState.bind(window.history);
+window.history.pushState = (...facts) => {
+  pushState(...facts);
+  for (const listener of listeners) listener();
+};
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+const router = { push: (href: string) => window.history.pushState(null, '', href) };
+
+export const useRouter = () => router;
+export const usePathname = () => useSyncExternalStore(subscribe, () => window.location.pathname);
+export const useSearchParams = () => new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search));

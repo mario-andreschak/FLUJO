@@ -122,6 +122,14 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
     return page;
   };
 
+  const readOn = async (isEnough: () => boolean) => {
+    const key = keyOf(query);
+    while (keyOf(query) === key && lists.get(key)?.cursor !== undefined && !isEnough()) {
+      await readPage(asManyAsShown());
+      core.publish();
+    }
+  };
+
   const copy = createNumberedCopy<ListWord, ChatListAnswer>({
     asking,
     request: () => api.list({ limit: asManyAsShown() }),
@@ -182,9 +190,12 @@ export function createChatList({ api, asking, core, device, openedChat, onMoved,
       show();
       if (!lists.get(keyOf(next))?.loaded && copy.position() !== undefined) void readPage();
     },
-    async showMore() {
-      if (lists.get(keyOf(query))?.cursor !== undefined) await readPage(asManyAsShown());
+    showMore() {
+      const before = core.state.getState().list.order.length;
+      return readOn(() => core.state.getState().list.order.length > before);
     },
+    /** Shows the whole list, however long it is. */
+    showAll: () => readOn(() => false),
     /** A row that came with something else than the list. */
     offerRow(row: ConversationListItem, version: number) {
       if (server.row(row.id) && !oldRows.has(row.id) && version < (copy.position() ?? 0)) return;

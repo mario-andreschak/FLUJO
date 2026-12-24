@@ -103,8 +103,17 @@ describe('the chat list', () => {
     expect(page.state().list.order).toEqual(server.wholeList().slice(0, 120));
     await page.store.showMore();
     await settle();
-    expect(page.state().list.order).toHaveLength(180);
+    expect(page.state().list.order).toEqual(server.wholeList());
     expect(page.state().rows.get('chat-150')?.title).toBe('Lost word');
+  });
+
+  it('asks for more chats at once the more there are, so that the end of a long list is near', async () => {
+    const server = new StandInServer();
+    server.addChats(1_000);
+    const page = await openWindow(server);
+    await page.store.showAll();
+    expect(page.state().list.order).toEqual(server.wholeList());
+    expect(page.network.count('list')).toBe(6);
   });
 
   it('one gap asks once, and an answer that is older than a word does not win', async () => {
