@@ -4,13 +4,11 @@ import { Readable, Writable, type Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import { createGunzip } from 'zlib';
 import { LegacyModelTurnOutcomeTransform, type ModelTurnStreamIdentity } from './legacyModelTurnOutcomeStream';
-import {
-  MODEL_TURN_ARCHIVE_READ_LIMITS, ModelTurnArchiveReadError, ModelTurnArchiveCleanupError,
-  recordModelTurnArchiveCleanupFailure, retryModelTurnArchiveCleanup,
-} from './modelTurnArchiveReadBudget';
 import type { ModelDispatchOutcome } from '@/shared/types/modelTurn';
+import { createLogger } from '@/utils/logger';
 import { ModelTurnSnapshotChunks } from './modelTurnSnapshotChunks';
 
+const log = createLogger('backend/execution/flow/modelTurnSnapshotResponse');
 const CHUNK = 64 * 1024;
 export class ModelTurnArchiveChangedError extends Error {
   readonly code = 'MODEL_TURN_ARCHIVE_CHANGED';
@@ -18,20 +16,9 @@ export class ModelTurnArchiveChangedError extends Error {
 }
 const changed = () => new ModelTurnArchiveChangedError();
 
-export async function closeModelTurnResponseDescriptor(source: FileHandle, primaryError?: unknown) {
-  let closeFailure: unknown;
-  const close = async () => {
-    if (source.fd === -1) return;
-    try { await source.close(); }
-    catch (error) {
-      if (source.fd !== -1) { recordModelTurnArchiveCleanupFailure(); closeFailure = error; throw error; }
-    }
-  };
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try { await close(); return; } catch { /* bounded retry of the same owned descriptor */ }
-  }
-  throw new ModelTurnArchiveCleanupError(retryModelTurnArchiveCleanup(close),
-    new AggregateError([primaryError, closeFailure], 'Archive descriptor cleanup failed.'));
+/** The reader has its answer by now, so a file that does not close cleanly never fails or delays it. */
+export async function closeModelTurnResponseDescriptor(source: FileHandle): Promise<void> {
+  await source.close().catch(error => log.warn('An archive file did not close cleanly', error));
 }
 
 async function* descriptorChunks(handle: FileHandle, size: number, hash: ReturnType<typeof createHash>,
@@ -58,7 +45,7 @@ async function* descriptorChunks(handle: FileHandle, size: number, hash: ReturnT
 export async function prepareModelTurnSnapshotResponse(
   source: FileHandle, identity: ModelTurnStreamIdentity,
   outcome?: Exclude<ModelDispatchOutcome, 'running'>, signal?: AbortSignal, framed = false,
-): Promise<{ body: ReadableStream<Uint8Array>; completed: Promise<void> }> {
+): Promise<ReadableStream<Uint8Array>> {
   const streams: Array<Readable | Transform> = [];
   let decoding: Promise<void> | undefined;
   let iterator: AsyncIterator<Buffer> | undefined;
@@ -76,10 +63,6 @@ export async function prepareModelTurnSnapshotResponse(
     signal?.throwIfAborted();
     const initial = await source.stat({ bigint: true });
     if (!initial.isFile()) throw new Error('Model-turn archive is not a regular file.');
-    if (initial.size < BigInt(0) || initial.size > BigInt(MODEL_TURN_ARCHIVE_READ_LIMITS.compressedSnapshotBytes)) {
-      throw new ModelTurnArchiveReadError('MODEL_TURN_ARCHIVE_READ_LIMIT',
-        'Model-turn archive exceeds compressed inspection limits. The persisted archive is unchanged.');
-    }
     let detachedCtime: bigint | undefined;
     const verifyDescriptor = async () => {
       const current = await source.stat({ bigint: true });
@@ -99,30 +82,17 @@ export async function prepareModelTurnSnapshotResponse(
     const validationDecoder = createGunzip({ chunkSize: CHUNK });
     const validator = new LegacyModelTurnOutcomeTransform(outcome, identity);
     streams.push(validationInput, validationDecoder, validator);
-    let responseBytes = 0;
-    await pipeline(validationInput, validationDecoder, validator, new Writable({ write(chunk, _encoding, callback) {
-      responseBytes += chunk.length;
-      callback(responseBytes > MODEL_TURN_ARCHIVE_READ_LIMITS.decodedSnapshotBytes
-        ? new ModelTurnArchiveReadError('MODEL_TURN_ARCHIVE_READ_LIMIT', 'Model-turn response exceeds decoded inspection limits.') : undefined);
-    } }), { signal });
+    await pipeline(validationInput, validationDecoder, validator,
+      new Writable({ write(_chunk, _encoding, callback) { callback(); } }), { signal });
     await verifyDescriptor();
     const expectedHash = validatedHash.digest('hex');
     signal?.throwIfAborted();
-    let resolveCompleted!: () => void;
-    const completed = new Promise<void>(resolve => { resolveCompleted = resolve; });
     let closing: Promise<void> | undefined;
     let controller: ReadableStreamDefaultController<Uint8Array>;
-    const finish = () => closing ??= cleanup().then(() => {
-      signal?.removeEventListener('abort', abort);
-      resolveCompleted();
-    }, error => {
-      signal?.removeEventListener('abort', abort);
-      if (error instanceof ModelTurnArchiveCleanupError) void error.settled.then(resolveCompleted);
-      throw error;
-    });
+    const finish = () => closing ??= cleanup().finally(() => signal?.removeEventListener('abort', abort));
     const fail = async (error: unknown) => {
       controller.error(error);
-      try { await finish(); } catch { /* body is errored; cleanup failure remains quarantined */ }
+      await finish();
     };
     const abort = () => { void fail(signal?.reason); };
     const body = new ReadableStream<Uint8Array>({
@@ -160,15 +130,9 @@ export async function prepareModelTurnSnapshotResponse(
       async cancel() { await finish(); },
     }, { highWaterMark: 0 });
     if (signal?.aborted) abort();
-    return { body, completed };
+    return body;
   } catch (error) {
-    try { await cleanup(); }
-    catch (cleanupError) {
-      if (cleanupError instanceof ModelTurnArchiveCleanupError) {
-        throw new ModelTurnArchiveCleanupError(cleanupError.settled, new AggregateError([error, cleanupError], 'Archive inspection and cleanup failed.'));
-      }
-      throw new AggregateError([error, cleanupError], 'Archive inspection and cleanup failed.');
-    }
+    await cleanup();
     signal?.throwIfAborted();
     throw error;
   }

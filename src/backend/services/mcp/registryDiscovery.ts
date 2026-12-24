@@ -2,10 +2,10 @@ import { REGISTRY_ORIGIN, registryGetJson } from '@/backend/utils/registryClient
 import { discoveryRelevance, discoverySearchTerms, canonicalDiscoveryQuery } from '@/shared/mcpDiscoverySearch';
 import { supportedRegistrySearches } from '@/shared/mcpRecommendationPreferences';
 import type { RegistryServerResult } from '@/utils/mcp/registry';
+import { waitingLine } from '@/utils/waitingLine';
 
 const TTL_MS = 5 * 60_000;
 const MAX_CACHE_ENTRIES = 12;
-const MAX_ACTIVE_SEARCHES = 8;
 const TERM_LIMIT = 30;
 const RESPONSE_BYTES = 256 * 1024;
 const RESULT_BYTES = 16 * 1024;
@@ -22,6 +22,7 @@ export interface RegistryDiscoveryResult {
   };
 }
 
+const searches = waitingLine('app registry: searches');
 const cache = new Map<string, { expiresAt: number; value: RegistryDiscoveryResult; bytes: number }>();
 let cacheBytes = 0;
 const pending = new Map<string | symbol, Promise<RegistryDiscoveryResult>>();
@@ -44,8 +45,7 @@ export async function discoverRegistryServers(query: string, signal?: AbortSigna
   deleteCached(key);
   const existing = signal ? undefined : pending.get(key);
   if (existing) return structuredClone(await existing);
-  if (pending.size >= MAX_ACTIVE_SEARCHES) throw new Error('MCP Registry discovery is busy; try again shortly');
-  const operation = acquire(canonical, signal, aliases);
+  const operation = searches.run(() => acquire(canonical, signal, aliases), { signal });
   const operationKey = signal ? Symbol(key) : key;
   pending.set(operationKey, operation);
   try {

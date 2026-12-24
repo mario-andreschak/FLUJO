@@ -2,7 +2,6 @@ import { createHash } from 'crypto';
 
 import { FlowSnapshotSchema, type BehaviorRevision } from '@/shared/types/enduringAgent';
 import { normalizeBehaviorRulesInput, type Flow, type FlowNode } from '@/shared/types/flow';
-import { MAX_SUBFLOW_DEPTH } from '@/backend/execution/flow/constants';
 import { validateFlow } from '@/utils/shared/flowValidation';
 import { withoutPerVisitScopes } from '@/shared/utils/subflowSessions';
 
@@ -179,7 +178,6 @@ function executionSignificantFlow(snapshot: Flow): unknown {
 }
 
 export const MAX_BEHAVIOR_DEPENDENCIES = 128;
-export const MAX_BEHAVIOR_DEPENDENCY_DEPTH = MAX_SUBFLOW_DEPTH;
 
 export class BehaviorDependencyValidationError extends Error {
   readonly code = 'BEHAVIOR_DEPENDENCY_INVALID';
@@ -266,30 +264,22 @@ export function verifyBehaviorDependencies(flow: Flow): void {
     }
     entries.set(entry.flowId, canonical);
   }
-  const heights = new Map<string, number>();
-  const visit = (graph: Flow, path: string[]): number => {
+  const visited = new Set<string>();
+  const visit = (graph: Flow, path: string[]): void => {
     if (path.includes(graph.id)) throw new BehaviorDependencyValidationError(`Subflow dependency cycle: ${[...path, graph.id].join(' → ')}.`);
-    if (path.length > MAX_BEHAVIOR_DEPENDENCY_DEPTH) throw new BehaviorDependencyValidationError(`Subflow dependency depth exceeds ${MAX_BEHAVIOR_DEPENDENCY_DEPTH}.`);
-    const cachedHeight = heights.get(graph.id);
-    if (cachedHeight !== undefined) {
-      if (path.length + cachedHeight > MAX_BEHAVIOR_DEPENDENCY_DEPTH) throw new BehaviorDependencyValidationError(`Subflow dependency depth exceeds ${MAX_BEHAVIOR_DEPENDENCY_DEPTH}.`);
-      return cachedHeight;
-    }
-    let height = 0;
+    if (visited.has(graph.id)) return;
     for (const node of subflowNodes(graph)) {
       for (const target of behaviorSubflowTargets(node)) {
         const child = entries.get(target);
         if (!child) throw new BehaviorDependencyValidationError(`Subflow ${node.id} dependency ${target} is missing from the immutable manifest.`);
-        height = Math.max(height, 1 + visit(child, [...path, graph.id]));
+        visit(child, [...path, graph.id]);
       }
     }
-    if (path.length + height > MAX_BEHAVIOR_DEPENDENCY_DEPTH) throw new BehaviorDependencyValidationError(`Subflow dependency depth exceeds ${MAX_BEHAVIOR_DEPENDENCY_DEPTH}.`);
-    heights.set(graph.id, height);
-    return height;
+    visited.add(graph.id);
   };
   visit(flow, []);
   // Unreachable extra graphs cannot be smuggled into an executable capability.
-  if (manifest.flows.some((entry) => !heights.has(entry.flowId))) {
+  if (manifest.flows.some((entry) => !visited.has(entry.flowId))) {
     throw new BehaviorDependencyValidationError('The immutable Subflow manifest contains an unreachable dependency.');
   }
 }
@@ -305,7 +295,6 @@ export async function snapshotBehaviorFlowDependencies(flow: Flow): Promise<Flow
   const entries = new Map<string, { flowId: string; contentHash: string; flowSnapshot: Flow }>();
   const visit = async (graph: Flow, path: string[]): Promise<void> => {
     if (path.includes(graph.id)) throw new BehaviorDependencyValidationError(`Subflow dependency cycle: ${[...path, graph.id].join(' → ')}.`);
-    if (path.length > MAX_BEHAVIOR_DEPENDENCY_DEPTH) throw new BehaviorDependencyValidationError(`Subflow dependency depth exceeds ${MAX_BEHAVIOR_DEPENDENCY_DEPTH}.`);
     for (const node of subflowNodes(graph)) {
       for (const target of behaviorSubflowTargets(node)) {
         if ([...path, graph.id].includes(target)) throw new BehaviorDependencyValidationError(`Subflow dependency cycle includes ${target}.`);

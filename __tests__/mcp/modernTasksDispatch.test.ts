@@ -25,7 +25,6 @@ jest.mock('@/backend/services/mcp/remoteTaskStore', () => ({
   getMcpRemoteTaskSettings: jest.fn(async () => ({ requestedTtlMs: 60000, minPollIntervalMs: 1,
     maxPollIntervalMs: 20, defaultPollIntervalMs: 5, fallbackTtlMs: 60000,
     inputRequiredTimeoutMs: 200, maxTransientPollFailures: 0 })),
-  acquirePollSlot: jest.fn(async () => ({ release: jest.fn() })),
   createRemoteTaskRecord: jest.fn(async input => ({ recordId: 'synthetic-record', ...input })),
   patchRemoteTaskRecord: jest.fn(async (_id, patch) => ({ recordId: 'synthetic-record', ...patch })),
 }));
