@@ -31,8 +31,9 @@ jest.mock('@/frontend/utils/openGitHubIssue', () => ({
   openGitHubNewIssue: (...args: unknown[]) => mockOpenGitHubNewIssue(...args),
 }));
 
+let mockTranslate: (key: string, values?: Record<string, string | number>) => string;
 jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({ t: mockTranslate }),
 }));
 
 jest.mock('@/utils/logger', () => ({
@@ -41,6 +42,7 @@ jest.mock('@/utils/logger', () => ({
 
 import { TicketCard } from '@/frontend/components/Tickets/TicketCard';
 import { ticketDraftStorageKey } from '@/frontend/utils/workspaceContentKeys';
+import { SUPPORTED_LOCALES, translate, type Translator } from '@/frontend/i18n';
 import type { Ticket } from '@/shared/types/ticket';
 
 const ticket = (overrides: Partial<Ticket> = {}): Ticket => ({
@@ -54,6 +56,7 @@ const ticket = (overrides: Partial<Ticket> = {}): Ticket => ({
 });
 
 beforeEach(() => {
+  mockTranslate = (key) => key;
   jest.clearAllMocks();
   mockCollectBugReportContext.mockResolvedValue({
     appVersion: '3.45.0',
@@ -206,5 +209,73 @@ describe('TicketCard', () => {
 
     fireEvent.click(screen.getByText('tickets.action.askFlujo'));
     expect(sessionStorage.getItem(ticketDraftStorageKey())).not.toContain('Labels:');
+  });
+});
+
+describe('tickets FLUJO files itself (#2020)', () => {
+  const problem = ticket({
+    title: 'Problem in Inbox', message: 'A run nobody was watching reported …', source: 'host',
+    labels: ['problem-report', 'credential', 'mine'],
+    event: {
+      kind: 'problem-report', agent: 'Inbox', leftOut: 4,
+      reports: [
+        { kind: 'credential', detail: 'The mail server refused {agent}.', canContinue: false, reportedAt: '', count: 2 },
+        { kind: 'environment', detail: 'No disk space.', canContinue: true, reportedAt: '', count: 1 },
+      ],
+    },
+  });
+  const speak = (locale: (typeof SUPPORTED_LOCALES)[number]['code']) => {
+    mockTranslate = ((key, values) => translate(locale, key, values)) as Translator as typeof mockTranslate;
+  };
+
+  it('says what happened in the chosen language and keeps what the agent wrote', () => {
+    speak('de');
+    render(<TicketCard ticket={problem} />);
+    expect(screen.getByText('Problem in Inbox')).toBeInTheDocument();
+    expect(screen.getByText(/niemand zusah/)).toHaveTextContent([
+      'Ein Lauf, bei dem niemand zusah, hat Probleme gemeldet, die er nicht selbst lösen konnte:',
+      '- Anmeldung oder Schlüssel · konnte nicht weitergehen · 2-mal: The mail server refused {agent}.',
+      '- Umgebung · ging weiter: No disk space.',
+      '- Weitere Probleme, die hier fehlen: 4',
+    ].join(' '));
+    expect(screen.getByText('Gemeldetes Problem')).toBeInTheDocument();
+    expect(screen.getByText('mine')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('FLUJO fragen'));
+    const draft = sessionStorage.getItem(ticketDraftStorageKey()) ?? '';
+    expect(draft).toContain('die er nicht selbst lösen konnte');
+    expect(draft).toContain('Labels: Gemeldetes Problem, Anmeldung oder Schlüssel, mine');
+  });
+
+  it.each(SUPPORTED_LOCALES.map(({ code }) => code))('leaves no gap and no English behind in %s', (locale) => {
+    speak(locale);
+    const damaged = ticket({ title: 'Saved values could not be read', message: 'A file …', event: { kind: 'saved-values-damaged', file: 'C:\\db\\index.json.bak' } });
+    render(<><TicketCard ticket={{ ...problem, id: 'a' }} /><TicketCard ticket={damaged} /></>);
+    const [first, second] = screen.getAllByRole('article');
+    expect(second).toHaveTextContent('C:\\db\\index.json.bak');
+    expect(`${first.textContent}${second.textContent}`.replace('{agent}', '')).not.toMatch(/\{|\}|tickets\./);
+    if (locale !== 'en') expect(`${first.textContent}${second.textContent}`).not.toMatch(/nobody was watching|went on|could not/);
+  });
+
+  it('reports a bug in the English saved with the ticket, which the readers of the report understand', async () => {
+    speak('zh-CN');
+    render(<TicketCard ticket={problem} />);
+    fireEvent.click(screen.getByRole('button', { name: '报告错误' }));
+    await waitFor(() => expect(mockOpenGitHubNewIssue).toHaveBeenCalledTimes(1));
+    expect(mockOpenGitHubNewIssue.mock.calls[0][0]).toMatchObject({
+      title: 'Problem in Inbox', body: expect.stringContaining('    A run nobody was watching reported …'),
+    });
+  });
+
+  it.each([
+    ['no event, as in tickets from before', undefined],
+    ['an event of a newer FLUJO', { kind: 'something-new' }],
+    ['a report of an unknown kind', { kind: 'problem-report', reports: [{ kind: 'new', detail: 'x', canContinue: true, count: 1 }] }],
+    ['a damaged event', { kind: 'problem-report', reports: [null] }],
+  ])('shows the saved text for %s', (_name, event) => {
+    speak('de');
+    render(<TicketCard ticket={{ ...problem, event: event as Ticket['event'] }} />);
+    expect(screen.getByText('A run nobody was watching reported …')).toBeInTheDocument();
+    expect(screen.getByText('problem-report')).toBeInTheDocument();
   });
 });
