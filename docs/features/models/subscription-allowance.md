@@ -67,9 +67,10 @@ when their applicability to a specific model is not established.
   inference. These connections can appear as ordered policy dependencies in
   expanded details, but never as subscription account segments.
 
-Observations are held in a bounded process-local cache and expire after five
-minutes. A reset time also invalidates that window: FLUJO does not assume a reset
-restores 100%. Restarting FLUJO starts with unknown observations. Credentials,
+Observations are held in a bounded process-local cache. After five minutes a
+reading counts as old: its last number stays, with its age beside it, until a new
+check replaces it. A reset time ends the number of that window: FLUJO does not
+assume a reset restores 100%. Restarting FLUJO starts with unknown observations. Credentials,
 account identifiers and native diagnostics are not included in the response.
 
 Visible subscription displays check missing or expired readings and share one
@@ -83,19 +84,20 @@ available on hover.
 
 ## What the bar shows
 
-A bar appears only for a complete, current reading. Its colour follows the
+A bar appears only for a complete reading. Its colour follows the
 percentage left: green above 25%, amber from 25% down to 11%, red at 10% or
-less. Without a current number the bar is replaced by plain words, never by 0%
+less. A reading older than five minutes also says "Checked … ago". Without a
+number the bar is replaced by plain words, never by 0%
 or 100%:
 
 | Text | Meaning |
 |---|---|
 | No reading yet | FLUJO has not read this account since it started. |
-| Outdated, with "Checked … ago" | The last reading is more than five minutes old. |
+| Outdated, with "Checked … ago" | A window has reset since the last reading. |
 | Partial reading | At least one window has no number, or it reset after the reading. |
 | Usage not exposed | Claude refused the usage page for this login (HTTP 403). |
 | Usage check paused, with "Try again …" | The provider asked FLUJO to wait (HTTP 429). |
-| Check failed | Any other failure: expired login, provider error, unreadable answer. |
+| Check failed | No number yet, and any other failure: expired login, provider error, unreadable answer. |
 | FLUJO can't read usage | The provider has no usage reading for other apps. |
 
 `__tests__/model/fixtures/claudeAllowanceFixtures.ts` lists every known Claude
@@ -152,7 +154,8 @@ CLI environment; tokens are not accepted as command-line arguments. The helper
 accepts an optional abort signal and a 10-second default timeout (CLI override:
 `--timeout-ms`). Responses are streamed within a 1 MiB limit and projected onto
 known allowance metadata; redirects and raw HTTP diagnostics are refused.
-Unknown, stale, and elapsed-reset values remain unknown. The printed snapshot
+Unknown and elapsed-reset values remain unknown; an old number has the status
+`stale`. The printed snapshot
 does not create a new subscription balance or establish per-model quota scope.
 
 ### Endpoint behavior
