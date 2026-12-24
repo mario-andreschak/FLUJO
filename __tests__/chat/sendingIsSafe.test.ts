@@ -5,6 +5,8 @@
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync, promises as fs } from 'node:fs';
+import path from 'node:path';
+import { addProject, removeProject } from '@/backend/services/projects/projectStore';
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';
 import { RealChatServer, realSetup, type Cut } from '../helpers/realChatServer';
 import { waitUntil } from '../helpers/waitFor';
@@ -65,6 +67,16 @@ it.each(['ask', 'matters', 'never'] as const)('sets a chat with an AI of its own
   await send('first', { setup });
   await isSaid('first');
   expect((await open()).setup).toMatchObject({ answerer: { kind: 'ai', id: 'played', name: 'played' }, instructions: 'Answer in one word.', level });
+});
+
+it('works in no folder when its first message names none, also where programs get one of the workspace', async () => {
+  const folder = path.join(process.env.FLUJO_DATA_DIR!, '..', 'folder-of-the-workspace');
+  await fs.mkdir(folder, { recursive: true });
+  const project = await addProject(folder);
+  await send('first');
+  await isSaid('first');
+  expect((await open()).setup).not.toHaveProperty('folder');
+  await removeProject(project);
 });
 
 it('gives a chat its first words as a name, and later the one its AI thinks of', async () => {

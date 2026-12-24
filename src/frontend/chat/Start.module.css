@@ -13,7 +13,7 @@
 .below {
   display: flex;
   width: 100%;
-  max-width: 808px;
+  max-width: 768px;
   flex: none;
   flex-direction: column;
   align-items: center;

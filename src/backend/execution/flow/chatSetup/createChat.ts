@@ -31,8 +31,8 @@ export async function createChat(chat: string, setup: ChatSetup, firstText: stri
   const firstWordsTitle = buildConversationTitle(firstText);
   const state: SharedState = { ...emptyChat(chat, firstWordsTitle), firstWordsTitle, source: 'chat' };
   writeSetupFields(state, await prepareSetup(chat, state, setup));
-  const save = () => saveNewChat(chat, state);
-  await (setup.folder ? withFolderOfChat(chat, await placeInFolder(setup.folder.path), save) : save());
+  const folder = setup.folder ? await placeInFolder(setup.folder.path) : null;
+  await withFolderOfChat(chat, folder, () => saveNewChat(chat, state));
 }
 
 /**

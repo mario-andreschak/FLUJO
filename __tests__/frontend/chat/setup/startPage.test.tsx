@@ -138,6 +138,21 @@ test('a way that fails says so and can be tried again', async () => {
   await waitFor(() => expect(server.gotText('Hello')).toBe(true));
 });
 
+test('Enter in the search takes the first one that was found, and nothing when nobody was', async () => {
+  await start();
+  await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
+  fireEvent.click(screen.getByRole('button', { name: /^Who answers/ }));
+  const choices = await sheetOf('Who answers');
+  const search = await choices.findByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'nobody has this name' } });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(screen.queryByRole('dialog', { name: 'Setup of this chat' })).toBeNull();
+  fireEvent.change(search, { target: { value: 'mail' } });
+  await choices.findByRole('button', { name: /^Mail helper/ });
+  fireEvent.keyDown(search, { key: 'Enter' });
+  await screen.findByRole('button', { name: 'Who answers: Mail helper' });
+});
+
 test('the next new chat starts like the last one', async () => {
   const first = await start();
   await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });

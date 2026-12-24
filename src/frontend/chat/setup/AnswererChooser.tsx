@@ -22,6 +22,8 @@ interface Row {
   about?: string;
 }
 
+const CHOICES = 'choices';
+
 function Group({ title, rows, chosen, onChoose, more }: {
   title: string;
   rows: readonly Row[];
@@ -33,19 +35,21 @@ function Group({ title, rows, chosen, onChoose, more }: {
   return (
     <section aria-label={title} className={styles.group}>
       <Typography component="h3" variant="body2" color="textSecondary" className={styles.groupTitle}>{title}</Typography>
-      {rows.map(({ answerer, name, about }) => {
-        const isChosen = answerer.id === chosen.id;
-        return (
-          <ItemRow
-            key={answerer.id}
-            primary={name}
-            secondary={about}
-            selected={isChosen}
-            trailing={isChosen ? <CheckRounded color="primary" fontSize="small" /> : undefined}
-            onSelect={() => onChoose(answerer)}
-          />
-        );
-      })}
+      <div data-part={CHOICES}>
+        {rows.map(({ answerer, name, about }) => {
+          const isChosen = answerer.id === chosen.id;
+          return (
+            <ItemRow
+              key={answerer.id}
+              primary={name}
+              secondary={about}
+              selected={isChosen}
+              trailing={isChosen ? <CheckRounded color="primary" fontSize="small" /> : undefined}
+              onSelect={() => onChoose(answerer)}
+            />
+          );
+        })}
+      </div>
       {more}
     </section>
   );
@@ -87,7 +91,7 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
   const takeFirst = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== 'Enter' || !wanted) return;
     event.preventDefault();
-    event.currentTarget.parentElement?.querySelector<HTMLElement>('section button')?.click();
+    event.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-part=${CHOICES}] button`)?.click();
   };
   const shared = { chosen, onChoose };
 
