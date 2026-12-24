@@ -9,7 +9,7 @@ import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import type { HarnessInput, HarnessRun, HarnessRunPage, HarnessRunRow, HarnessRunView } from '@/shared/types/harness';
 import PageHeader from '@/frontend/components/shared/PageHeader';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
-import ConfirmDeleteDialog from '@/frontend/components/shared/ConfirmDeleteDialog';
+import Question from '@/frontend/components/ui/Question';
 import RunEvidence, { runStateKey, type RunAction } from './RunEvidence';
 import TargetVersions from './TargetVersions';
 import NewTest, { newDraft } from './NewTest';
@@ -167,6 +167,7 @@ export default function ImproveAgents() {
         </Paper>}
       </>}
     </Stack>
-    <ConfirmDeleteDialog name={deleting?.name ?? null} confirmLabel={t('harness.delete')} onCancel={() => setDeleting(undefined)} onConfirm={() => void remove(deleting!)} />
+    {deleting && <Question open title={t('common.deleteConfirm.title', { name: deleting.name })} description={t('common.deleteConfirm.body')}
+      actionLabel={t('harness.delete')} safeLabel={t('common.cancel')} onAction={() => void remove(deleting)} onClose={() => setDeleting(undefined)} />}
   </Box>;
 }
