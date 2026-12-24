@@ -141,6 +141,7 @@ jest.mock('@/frontend/components/Chat/DebuggerPendingPanel', () => ({
 }));
 jest.mock('@/frontend/components/Chat/DevCanvasDock', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/LiveRunIndicator', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/frontend/components/Chat/ChatConsultCard', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/TodoDock', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/ConversationStats', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/QuickChatDialog', () => ({ __esModule: true, default: () => null }));

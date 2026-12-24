@@ -1039,6 +1039,38 @@ it('offers Pause and Stop for active work from the Persona desk', async () => {
   expect(screen.getByRole('combobox', { name: 'Priority' })).toBeInTheDocument();
 });
 
+it.each(['paused', 'stopped'] as const)('says when a Task of a %s goal goes on, or offers nothing', async (state) => {
+  const base = { schemaVersion: 1, personaId: 'jim', priority: 'normal', dependencyIds: [], createdAt: 30, updatedAt: 32 };
+  const summary = { state: 'blocked', priority: 'normal', blockerTitles: [], expectedUpdatedAt: 32 };
+  getMock.mockResolvedValue({
+    ...detail,
+    workItems: [
+      { ...base, id: 'work_goal', title: 'Make FLUJO known', status: state === 'paused' ? 'blocked' : 'cancelled', goal: {
+        successCriteria: 'Ten readers', continuationIntervalMs: 60_000, maxConsecutiveFailures: 3, maxRoundsPerDay: 100,
+        dailyWindowStartedAt: 1, roundsInWindow: 0, state, rounds: 0, consecutiveFailures: 0 } },
+      { ...base, id: 'work_lost', title: 'Lost child', status: 'blocked', parentGoalId: 'work_goal' },
+      { ...base, id: 'work_failed', title: 'Failed child', status: 'blocked', parentGoalId: 'work_goal' },
+    ],
+    presentation: { ...detail.presentation, tasks: [
+      { ...summary, id: 'work_lost', title: 'Lost child', interrupted: true }, { ...summary, id: 'work_failed', title: 'Failed child' }] },
+  });
+  controlWorkItemMock.mockResolvedValue({ action: 'retry', workItem: {} });
+  render(<PersonasDesk initialPersonaId="jim" />);
+  fireEvent.click(await screen.findByRole('tab', { name: /Tasks/i }));
+  expect(await screen.findByText('Failed child')).toBeInTheDocument();
+  if (state === 'stopped') {
+    expect(screen.queryByRole('button', { name: 'Go on' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resume or retry' })).not.toBeInTheDocument();
+    return;
+  }
+  for (const name of ['Go on', 'Resume or retry']) {
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(await screen.findByText('Saved. It goes on when you continue the goal.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  }
+});
+
 it('offers one plain Resume or retry action for paused or failed work', async () => {
   const workItem = {
     schemaVersion: 1,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { askedAtRest, minutesUntilNoCleanup, requestName, untilNothingIsRead } from './at-rest-acceptance.mjs';
+import { askedAtRest, minutesUntilNoCleanup, readsOfSignsOfLife, requestName, untilNothingIsRead } from './at-rest-acceptance.mjs';
 
 test('watches FLUJO between two hourly cleanups', () => {
   assert.equal(minutesUntilNoCleanup(5, 10), 0);
@@ -18,6 +18,13 @@ test('waits until FLUJO has done what it does only once with new data', async ()
   minute = 0;
   assert.equal(await untilNothingIsRead(reads(Array(20).fill(1)), waitAMinute, 10), null);
   assert.equal(minute, 10);
+});
+
+test('a window that reconnects explains the reads of that minute and no others', async () => {
+  let minute = 0;
+  const upTo = (perMinute) => () => perMinute.slice(0, minute + 1).reduce((all, count) => all + count, 0);
+  const waitAMinute = async () => { minute += 1; };
+  assert.equal(await readsOfSignsOfLife(upTo([9, 0, 36, 2]), upTo([4, 0, 1, 0]), waitAMinute, 3), 36);
 });
 
 test('one sign of life for each window is no question, anything else is', () => {

@@ -2,7 +2,10 @@ import path from 'path';
 import type { FleetSwarmSummary } from '@/shared/types/fleet';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
+import type { UltrateamSink } from '@/shared/types/ultrateam';
 import type { UltrateamMember, UltrateamProposal } from './teamSpec';
+
+export type { UltrateamSink } from '@/shared/types/ultrateam';
 
 /**
  * Saved Ultrateams (#1706 step 5). The record says which chat a team belongs
@@ -71,6 +74,8 @@ export interface TeamChatMessage {
 export interface UltrateamRecord {
   teamId: string;
   conversationId: string;
+  /** Pluggable destination: ordinary chat (default) or a multi-agent meeting / consult. */
+  sink?: UltrateamSink;
   /** A short name for a team started without a chat command (POST /api/ultrateam). */
   title?: string;
   goal: string;
@@ -85,6 +90,8 @@ export interface UltrateamRecord {
   error?: string;
   /** Why the team is paused: by the person, or because the chat was stopped. */
   pausedBy?: 'person' | 'chat-stopped';
+  /** When it last went on after a pause; tells a team resumed after a Stop from one that Stop missed. */
+  resumedAt?: number;
   /** Messages to the chat that could not be delivered yet; the sweep tries again. */
   outbox?: TeamChatMessage[];
   /** The mark of the linked machine whose call started the team (#1894): its members' turns run as that machine's work. */
@@ -115,6 +122,8 @@ export async function loadUltrateam(teamId: string): Promise<UltrateamRecord | n
 
 export interface UltrateamIndexEntry {
   conversationId: string;
+  /** The meeting that gets what the team made. */
+  meetingId?: string;
   /** Has work left: it goes on by itself, or messages wait to reach its chat. */
   open: boolean;
   /** When it ended, or changed last. */
@@ -124,7 +133,12 @@ export interface UltrateamIndexEntry {
 /** Every saved team of the current workspace by its id, without reading its record again. */
 export const ultrateamIndex = teams.index<UltrateamIndexEntry>((record) =>
   record && typeof record.teamId === 'string' && Array.isArray(record.members)
-    ? { conversationId: record.conversationId, open: !hasUltrateamEnded(record) || Boolean(record.outbox?.length), changedAt: record.finishedAt ?? record.updatedAt }
+    ? {
+      conversationId: record.conversationId,
+      ...(record.sink?.kind === 'meeting' && { meetingId: record.sink.meetingId }),
+      open: !hasUltrateamEnded(record) || Boolean(record.outbox?.length),
+      changedAt: record.finishedAt ?? record.updatedAt,
+    }
     : undefined);
 
 /** The saved teams of the current workspace, or only those `wanted` asks for; an unreadable one is skipped. */
@@ -136,6 +150,10 @@ export async function listUltrateams(wanted: (team: UltrateamIndexEntry) => bool
 
 export async function listChatUltrateams(conversationId: string): Promise<UltrateamRecord[]> {
   return (await listUltrateams((team) => team.conversationId === conversationId)).sort((a, b) => a.createdAt - b.createdAt);
+}
+
+export async function listMeetingUltrateams(meetingId: string): Promise<UltrateamRecord[]> {
+  return (await listUltrateams((team) => team.meetingId === meetingId)).sort((a, b) => a.createdAt - b.createdAt);
 }
 
 const store = globalThis as typeof globalThis & { __flujoUltrateamChains?: Map<string, Promise<unknown>> };

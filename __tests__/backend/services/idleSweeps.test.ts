@@ -1,5 +1,5 @@
 /**
- * The jobs that look for open work every minute (Human steps, chat goals, workflows, teams, Persona goals)
+ * The jobs that look for open work every minute (Human steps, chat goals, workflows, teams, meetings, Persona goals)
  * read no file while there is none, however much finished work is saved.
  */
 import { promises as fs } from 'node:fs';
@@ -17,6 +17,8 @@ import { sweepChatGoals } from '@/backend/services/chatGoals/chatGoalRuntime';
 import { mutateChatGoal } from '@/backend/services/chatGoals/chatGoalStore';
 import { reconcilePersonaGoals, stopPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
 import { createPersonaWorkItem } from '@/backend/services/enduringAgents/workItems';
+import { meetingEngine } from '@/backend/execution/meeting';
+import { createMeeting, saveMeeting } from '@/backend/services/meetings/store';
 import { putHumanTaskEntry } from '@/backend/services/humanTasks/humanTaskIndex';
 import { sweepHumanTasks } from '@/backend/services/humanTasks/humanTaskSweep';
 import { sweepUltrateamRuntime } from '@/backend/services/ultrateam';
@@ -56,6 +58,7 @@ async function sweepAll(): Promise<void> {
   await sweepChatGoals();
   await resumeInterruptedWorkflowRuns();
   await sweepUltrateamRuntime();
+  await meetingEngine.healMeetings();
   await reconcilePersonaGoals();
 }
 
@@ -64,6 +67,7 @@ it('reads nothing once it knows that all saved work is finished', async () => {
     await mutateChatGoal(id, () => ({ goal: goal(id, 'achieved'), result: undefined }));
     await saveWorkflowRun(run(id, 'completed'));
     await createUltrateamRecord(team(id, 'finished'));
+    await saveMeeting({ ...await createMeeting({ title: id, openingPrompt: 'Talk.', participants: ['Ann', 'Bob'].map((name) => ({ name, flowId: 'flow' })) }), status: 'completed' });
   }
   await putHumanTaskEntry({
     requestId: 'answered', conversationId: 'one', nodeId: 'ask', title: 'Ask', mode: 'approval', status: 'applied',

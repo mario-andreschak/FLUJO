@@ -5,9 +5,10 @@ import { Alert, Button, Checkbox, FormControlLabel, Stack, TextField, Typography
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { ENCRYPTION_LOCKED_EVENT } from '@/frontend/utils/encryptionLock';
+import { CREDENTIAL_STORES } from '@/shared/types/storage';
 
 type Inventory = { planToken: string; credentials: number; protection: 'passphrase' | 'operator-file'; retireActiveKey: boolean; activeKeyWillChange: boolean };
-const stores = new Set(['models', 'mcp_servers', 'global_env_vars', 'registry_account']);
+const stores = new Set<string>(CREDENTIAL_STORES);
 function inventory(value: unknown): Inventory {
   const data = value as { planToken?: unknown; protection?: unknown; stores?: unknown; retireActiveKey?: unknown; activeKeyWillChange?: unknown };
   if (!data || typeof data.planToken !== 'string' || !/^[a-f0-9]{64}$/.test(data.planToken)

@@ -112,6 +112,21 @@ describe('a tool FLUJO\'s own tool server dispatches for a linked machine\'s wor
     expect(mockCallTool).not.toHaveBeenCalled();
   });
 
+  it.each(['a2a_agents', 'a2a_invoke'])(
+    'refuses %s for work a linked machine started before the A2A route is reached',
+    async (tool) => {
+      await mcpService.connectServer('my-flujo');
+      const result = await answerToolCall({
+        name: 'call_mcp_tool',
+        arguments: { server: 'my-flujo', tool, args: {} },
+        _meta: { flujo: { fleetCaller: PEER } },
+      });
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain(`${tool} is off here: the linked machine ${PEER} started this work`);
+      expect(mockCallTool).not.toHaveBeenCalled();
+    },
+  );
+
   it('the person\'s own call_mcp_tool still reaches the tool', async () => {
     await mcpService.connectServer('my-flujo');
     const result = await answerToolCall({ name: 'call_mcp_tool', arguments: { server: 'my-flujo', tool: 'fleet_ask', args: { machine: 'C' } } });

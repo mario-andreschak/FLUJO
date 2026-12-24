@@ -1,6 +1,9 @@
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { addStepToolSetResolver, registerToolSet, type ToolSetOutcome } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
+import { createLogger } from '@/utils/logger';
 import { checkUltrateamProposal, ULTRATEAM_EFFORTS } from './teamSpec';
+import { attachTeamToMeeting } from './meetingSink';
 import { hasUltrateamEnded, listChatUltrateams, type UltrateamRecord } from './teamStore';
 import { recentUltrateamEvents, startUltrateam, stopUltrateam, stopUltrateamMember, withUltrateamBoard } from './teamRunner';
 import { addUltrateamMember, checkMemberMachine, replaceUltrateamMember, retireUltrateamMember, setUltrateamMember } from './teamMembers';
@@ -14,6 +17,8 @@ import { viewUltrateam } from './teamView';
  * has a team, and in any step whose Ultracode setting is "always" (then the AI
  * may choose a team itself).
  */
+
+const log = createLogger('backend/services/ultrateam/teamTools');
 
 export const ULTRATEAM_TOOL_SET = 'ultrateam';
 
@@ -144,10 +149,21 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
     } catch (error) {
       return { success: false, error: `The team was not started: ${error instanceof Error ? error.message : String(error)}` };
     }
-    const record = await startUltrateam(conversationId, checked.team);
+    const liveMeetingParticipant = FlowExecutor.conversationStates.get(conversationId)?.meetingParticipant;
+    const sink = liveMeetingParticipant
+      ? ({
+          kind: 'meeting',
+          meetingId: liveMeetingParticipant.meetingId,
+          requestedByParticipantId: liveMeetingParticipant.participantId,
+        } as const)
+      : undefined;
+    const record = await (sink ? startUltrateam(conversationId, checked.team, { sink }) : startUltrateam(conversationId, checked.team));
+    if (sink) await attachTeamToMeeting(record, sink);
     enableUltrateamChat(conversationId);
     return { success: true, data: { teamId: record.teamId, members: record.members.map((member) => ({ name: member.name, role: member.role })),
-      note: 'The team is at work. Its members wait without using the AI when they have nothing to do. Members\' questions arrive in this chat; the lead\'s accepted answer comes back here when the reviewer accepted the whole job. You can end your turn now.' } };
+      note: sink
+        ? 'The team is at work. Its members\' questions reach you at your next turn in this meeting (answer with team_message), and everyone in the meeting gets the lead\'s accepted answer. You can end your turn now.'
+        : 'The team is at work. Its members wait without using the AI when they have nothing to do. Members\' questions arrive in this chat; the lead\'s accepted answer comes back here when the reviewer accepted the whole job. You can end your turn now.' } };
   }
   const team = await chatTeam(name, args, conversationId);
   if ('error' in team) return { success: false, error: team.error };

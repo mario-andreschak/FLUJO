@@ -239,6 +239,17 @@ export function minutesUntilNoCleanup(minuteOfHour, minutes) {
   return 0;
 }
 
+/** Reads that belong to a sign of life: those of the minutes in which a window gave one. Any other read needs a reason. */
+export async function readsOfSignsOfLife(readsSoFar, signsSoFar, waitAMinute, minutes) {
+  let explained = 0;
+  for (let minute = 0; minute < minutes; minute += 1) {
+    const [reads, signs] = [readsSoFar(), signsSoFar()];
+    await waitAMinute();
+    if (signsSoFar() > signs) explained += readsSoFar() - reads;
+  }
+  return explained;
+}
+
 /** Waits minute by minute until one passes in which nothing was read. Says how many it took, or null when none came. */
 export async function untilNothingIsRead(readsSoFar, waitAMinute, atMost = ONCE_TAKES_AT_MOST) {
   let before = readsSoFar();
@@ -278,6 +289,8 @@ async function measure({ minutes = 10, settleMinutes = 11, size = 1, keptData } 
     }
     await run([DRIVE, 'launch', '--mode', 'start', '--data-dir', dataDir], {
       ...process.env,
+      // Stands for the key store of a usual computer: without one, Fleet looks for it again with growing pauses.
+      FLUJO_FLEET_SEAL_SECRET: 'at-rest-acceptance-check-only-0001',
       FLUJO_BENCH_FS_STATS: path.join(counts, 'files'),
       NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require ${JSON.stringify(PROBE)}`].filter(Boolean).join(' '),
     });
@@ -302,7 +315,9 @@ async function measure({ minutes = 10, settleMinutes = 11, size = 1, keptData } 
     }
     log(`Waiting ${settleMinutes} minutes until FLUJO has started everything ...`);
     await wait(settleMinutes);
-    const quiet = await untilNothingIsRead(() => sum(readCounts(counts).calls, (name) => READS.test(name)), () => wait(1));
+    const readsSoFar = () => sum(readCounts(counts).calls, (name) => READS.test(name));
+    const signsSoFar = () => sum(Object.fromEntries(Object.values(windows).map((asked, index) => [index, sum(asked, (name) => SIGNS_OF_LIFE.test(name))])));
+    const quiet = await untilNothingIsRead(readsSoFar, () => wait(1));
     log(quiet ? `Nothing was read in minute ${settleMinutes + quiet}.` : `! FLUJO still reads after ${settleMinutes + ONCE_TAKES_AT_MOST} minutes.`);
     const now = new Date();
     const pause = minutesUntilNoCleanup(now.getMinutes() + now.getSeconds() / 60, minutes);
@@ -311,7 +326,7 @@ async function measure({ minutes = 10, settleMinutes = 11, size = 1, keptData } 
     const filesBefore = readCounts(counts);
     const requestsBefore = structuredClone(windows);
     log(`Watching for ${minutes} minutes ...`);
-    await wait(minutes);
+    const explained = await readsOfSignsOfLife(readsSoFar, signsSoFar, () => wait(1), minutes);
     const filesAfter = readCounts(counts);
     const calls = grown(filesBefore.calls, filesAfter.calls);
     const requests = Object.fromEntries(Object.entries(windows).map(([name, asked]) => [name, grown(requestsBefore[name], asked)]));
@@ -320,6 +335,7 @@ async function measure({ minutes = 10, settleMinutes = 11, size = 1, keptData } 
       size,
       secondsToOpen,
       fileReads: sum(calls, (name) => READS.test(name)),
+      readsOfSignsOfLife: explained,
       fileWrites: sum(calls, (name) => !READS.test(name)),
       requests: askedAtRest(requests),
       calls,
@@ -344,12 +360,12 @@ async function main(argv) {
     keptData: options.data && path.resolve(options.data),
   });
   if (options.out) writeFileSync(path.resolve(options.out), JSON.stringify(result, null, 2));
-  console.log(`In ${result.minutes} minutes: ${result.fileReads} file reads, ${result.fileWrites} file writes, ${result.requests} requests.`);
+  console.log(`In ${result.minutes} minutes: ${result.fileReads} file reads (${result.readsOfSignsOfLife} of them for signs of life), ${result.fileWrites} file writes, ${result.requests} requests.`);
   for (const [name, asked] of Object.entries(result.requestsByWindow)) {
     console.log(`  ${name} (open after ${result.secondsToOpen[name] ?? 'more than 300'} s): ${JSON.stringify(asked)}`);
   }
   for (const [site, count] of Object.entries(result.callSites).slice(0, 40)) console.log(`  ${count} x ${site}`);
-  const rests = result.fileReads === 0 && result.requests === 0;
+  const rests = result.fileReads === result.readsOfSignsOfLife && result.requests === 0;
   if (!rests && !options['report-only']) console.error('FLUJO did not rest: something above is asked or read again although nothing changed.');
   return rests || options['report-only'] ? 0 : 1;
 }

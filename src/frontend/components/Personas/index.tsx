@@ -57,6 +57,8 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import PersonaCreationWizard from './PersonaCreationWizard';
 import PersonaGoalDialog from './PersonaGoalDialog';
 import PersonaGoalCard from './PersonaGoalCard';
+import InterruptedWork from './InterruptedWork';
+import { startedAgain, type PersonaMutate } from './mutate';
 import PersonaAppToolsDialog from './PersonaAppToolsDialog';
 import PersonaDetailShell from './PersonaDetailShell';
 import PersonaFlowsArea from './PersonaFlowsArea';
@@ -232,14 +234,14 @@ export default function PersonasDesk({ initialPersonaId }: PersonasDeskProps) {
     { of: initialPersonaId, apartMs: 3_000, enabled: Boolean(initialPersonaId) },
   );
 
-  const mutate = useCallback(async (action: () => Promise<unknown>, success?: string) => {
+  const mutate: PersonaMutate = useCallback(async (action, success) => {
     setBusy(true);
     setActionError(null);
     setNotice(null);
     try {
-      await action();
+      const result = await action();
       await refreshSelected();
-      if (success) setNotice(success);
+      if (success) setNotice(typeof success === 'function' ? success(result) : success);
       return true;
     } catch (cause) {
       setActionError(actionErrorMessage(cause, t));
@@ -469,7 +471,7 @@ function TaskRecordLinks({ task }: { task: PersonaTaskSummary }) {
 
 
 
-function NowArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boolean; mutate: (action: () => Promise<unknown>, success?: string) => Promise<boolean> }) {
+function NowArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boolean; mutate: PersonaMutate }) {
   const { t, tp, formatDate } = useI18n();
   const current = detail.presentation.current;
   const queuedTasks = detail.presentation.tasks.filter((task) => task.state === 'waiting');
@@ -590,7 +592,9 @@ function NowArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boolea
         </Stack>
       </Paper>
       {detail.workItems.filter((item) => item.goal && item.goal.state !== 'completed' && item.goal.state !== 'stopped').map((item) => (
-        <PersonaGoalCard key={item.id} item={item} busy={busy} mutate={mutate}>
+        <PersonaGoalCard key={item.id} item={item} busy={busy} mutate={mutate}
+          interrupted={detail.presentation.tasks.filter((task) => task.interrupted && (task.id === item.id
+            || detail.workItems.find((candidate) => candidate.id === task.id)?.parentGoalId === item.id))}>
           {detail.presentation.tasks.find((task) => task.id === item.id) && <TaskRecordLinks task={detail.presentation.tasks.find((task) => task.id === item.id)!} />}
         </PersonaGoalCard>
       ))}
@@ -882,7 +886,7 @@ function draftForWorkItem(item?: PersonaWorkItem): WorkDraft {
   } : { title: '', description: '', priority: 'normal', nextAction: '', deadline: '', dependencyIds: [] };
 }
 
-function WorkArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boolean; mutate: (action: () => Promise<unknown>, success?: string) => Promise<boolean> }) {
+function WorkArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boolean; mutate: PersonaMutate }) {
   const { t, formatDate } = useI18n();
   const [draft, setDraft] = useState<WorkDraft | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -959,10 +963,10 @@ function WorkArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boole
   const control = (
     task: PersonaTaskSummary,
     action: 'pause' | 'stop' | 'retry' | 'move_earlier' | 'move_later',
-    success: TranslationKey,
+    success?: TranslationKey,
   ) => mutate(
     () => personasService.controlWorkItem(detail.persona.id, task.id, action),
-    t(success),
+    success ? t(success) : startedAgain(t),
   );
   return (
     <AreaShell title={t('personas.tasks.title')} icon={<WorkOutlineRounded />} action={<Button ref={newTaskButton} variant="contained" startIcon={<AddRounded />} onClick={() => { setSaveError(null); setDraft(draftForWorkItem()); }}>{t('personas.tasks.new')}</Button>}>
@@ -973,9 +977,11 @@ function WorkArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boole
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'repeat(2, minmax(0, 1fr))' }, gap: 1.5 }}>
             {tasks.map((task) => {
               const item = detail.workItems.find((candidate) => candidate.id === task.id);
-              if (item?.goal) return <PersonaGoalCard key={item.id} item={item} busy={busy} mutate={mutate}><TaskRecordLinks task={task} /></PersonaGoalCard>;
-              const assignable = task.state === 'ready' || task.state === 'overdue';
+              if (item?.goal) return <PersonaGoalCard key={item.id} item={item} interrupted={task.interrupted ? [task] : []} busy={busy} mutate={mutate}><TaskRecordLinks task={task} /></PersonaGoalCard>;
+              const assignable = !task.interrupted && (task.state === 'ready' || task.state === 'overdue');
               const active = task.state === 'waiting' || task.state === 'in_progress';
+              const goalState = item?.parentGoalId && detail.workItems.find((candidate) => candidate.id === item.parentGoalId)?.goal?.state;
+              const goalEnded = goalState === 'completed' || goalState === 'stopped';
               const samePriorityWaiting = tasks.filter((candidate) => (
                 candidate.state === 'waiting' && candidate.priority === task.priority
               ));
@@ -1001,6 +1007,7 @@ function WorkArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boole
                     {task.nextAction && <Typography variant="body2" sx={{ mt: 1.5 }}><strong>{t('personas.tasks.nextAction')}:</strong> {task.nextAction}</Typography>}
                     <TaskRecordLinks task={task} />
                     {task.deadline && <Typography variant="caption" color={task.state === 'overdue' ? 'error.main' : 'text.secondary'}>{t('personas.tasks.deadline', { date: formatDate(task.deadline, { dateStyle: 'medium' }) })}</Typography>}
+                    {task.interrupted && !goalEnded && <Box sx={{ mt: 1.5 }}><InterruptedWork personaId={detail.persona.id} taskId={task.id} busy={busy} mutate={mutate} /></Box>}
                     {task.blockerTitles.length > 0 && <Stack direction="row" spacing={0.5} useFlexGap sx={{ flexWrap: "wrap",  mt: 1 }}>{task.blockerTitles.map((title) => <Chip key={title} size="small" color="warning" label={title} />)}</Stack>}
                   </CardContent>
                   <CardActions sx={{ flexWrap: 'wrap' }}>
@@ -1052,11 +1059,11 @@ function WorkArea({ detail, busy, mutate }: { detail: PersonaDetail; busy: boole
                         {t('personas.tasks.moveLater')}
                       </Button>
                     )}
-                    {task.state === 'blocked' && task.blockerTitles.length === 0 && item && (
+                    {task.state === 'blocked' && !task.interrupted && !goalEnded && task.blockerTitles.length === 0 && item && (
                       <Button
                         disabled={busy}
                         startIcon={<ActionIcon.Retry />}
-                        onClick={() => void control(task, 'retry', 'personas.tasks.restarted')}
+                        onClick={() => void control(task, 'retry')}
                       >
                         {t('personas.tasks.resumeRetry')}
                       </Button>

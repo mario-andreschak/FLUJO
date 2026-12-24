@@ -17,7 +17,7 @@ function errorText(error: unknown): string {
 }
 
 /** One team as a compact header: its goal, status, how many members work now, pause, resume, stop and Open. */
-const TeamHeader: React.FC<{ team: UltrateamView; onChanged: () => void }> = ({ team, onChanged }) => {
+export const TeamHeader: React.FC<{ team: UltrateamView; onChanged: () => void; children?: React.ReactNode }> = ({ team, onChanged, children }) => {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -57,6 +57,7 @@ const TeamHeader: React.FC<{ team: UltrateamView; onChanged: () => void }> = ({ 
         </Alert>
       ))}
       {failure && <Alert severity="warning" sx={{ mt: 1 }} onClose={() => setFailure(null)}>{failure}</Alert>}
+      {children}
       <UltrateamTeamDialog open={open} onClose={() => setOpen(false)} teamId={team.teamId} onChanged={onChanged} />
     </Paper>
   );
