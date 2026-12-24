@@ -10,6 +10,8 @@ all reached through `src/backend/execution/flow/conversationFiles.ts`:
 | `conversations/<id>.json` | Everything else, the list of the message files, and how much of the log they hold. |
 | `conversation-summaries/<id>.json` | What the sidebar needs. |
 
+A deleted chat moves to the trash with all of them (`docs/architecture/conversation-list-index.md`).
+
 ## Shown and given
 
 A chat shows more than its AI is given: the steps of nested flows, and messages

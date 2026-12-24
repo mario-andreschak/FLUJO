@@ -5,7 +5,7 @@ import { setImmediate as nextTurn } from 'node:timers/promises';
 import { createLogger } from '@/utils/logger';
 import { assertSafeCollectionId, runInWriteChain, writeFileAtomic } from '@/utils/storage/backend';
 import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { bindToCurrentWorkspace, getWorkspaceDataDir, getWorkspaceDbDir } from '@/utils/workspace';
+import { bindToCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { getChatProject } from '@/backend/services/projects/projectStore';
 import { CONVERSATION_SUMMARY_VERSION, type ConversationSummary } from '@/shared/types/conversationSummary';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
@@ -66,7 +66,7 @@ function currentIndex(): ConversationIndex {
     // The clock keeps numbers from being given twice when the last ones were not saved before a stop.
     const version = Date.now();
     index = {
-      indexFile: path.join(getWorkspaceDbDir(), 'conversation-index.json'),
+      indexFile: path.join(getWorkspaceDataDir(), 'db', 'conversation-index.json'),
       chatsDir: conversationStateFiles(),
       summariesDir: conversationSummaryFiles(),
       entries: new Map(), helpers: new Map(), activity: new Map(), changedAt: new Map(),

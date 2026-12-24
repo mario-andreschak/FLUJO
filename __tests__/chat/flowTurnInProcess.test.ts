@@ -365,10 +365,10 @@ it('keeps every finished turn on disk with fewer saves per turn (#1408)', async 
   await turn('json', 'continue');
   await turn('json', 'continue');
   const { runWithWorkspace } = await import('@/utils/workspace');
-  const { loadItem } = await import('@/utils/storage/backend');
+  const { loadConversationFile } = await import('@/backend/execution/flow/conversationFiles');
   const stored = await runWithWorkspace('default-workspace', () =>
-    loadItem<{ status?: string; messages: Array<{ role: string; content?: unknown }>; recovery?: { classification?: string; currentCheckpoint?: { phase?: string } } }>(
-      `conversations/${continued}` as never, undefined as never));
+    loadConversationFile<{ status?: string; messages: Array<{ role: string; content?: unknown }>; recovery?: { classification?: string; currentCheckpoint?: { phase?: string } } }>(
+      continued!, undefined as never));
   expect(stored.status).toBe('completed');
   expect(stored.recovery).toMatchObject({ classification: 'completed', currentCheckpoint: { phase: 'node:after' } });
   const said = stored.messages.filter(message => message.role !== 'system').map(message => message.role);
