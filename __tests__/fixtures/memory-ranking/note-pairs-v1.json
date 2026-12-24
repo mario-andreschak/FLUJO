@@ -1,0 +1,363 @@
+{
+  "version": "note-pairs-v1",
+  "description": "Pairs of a confirmed note and a new one. Invented for this test; never copied from a workspace.",
+  "languages": {
+    "en": {
+      "same": [
+        ["The customer Meyer wants all invoices as PDF by mail.", "The customer Meyer wants all invoices as PDF by mail"],
+        ["The release branch is stable.", "the release  branch is stable"],
+        ["Anna doesn't work on Fridays.", "Anna doesn’t work on Fridays."],
+        ["The project is called \"North Star\" and starts in May.", "The project is called “North Star” and starts in May."],
+        ["The office is open 9:00-17:00 on weekdays.", "The office is open 9:00–17:00 on weekdays."],
+        ["The backup runs every night at 2:00 on the server in Leeds.", "The backup runs every night at\u00a02:00 on the server in Leeds.\n"]
+      ],
+      "reworded": [
+        ["The customer Meyer wants all invoices as PDF by mail.", "Meyer, our customer, asks for every invoice as a PDF by mail."],
+        ["The weekly report is sent to the whole team on Monday.", "On Monday the whole team is sent the weekly report."],
+        ["Anna prefers short answers without a long introduction.", "Anna likes short answers without a long introduction."],
+        ["The parcel weighs 10 kg and leaves from the main warehouse.", "The parcel weighs 10kg and leaves from the main warehouse."]
+      ],
+      "differentWho": [
+        ["The customer Meyer wants all invoices as PDF by mail to the office every Monday morning.", "The customer Huber wants all invoices as PDF by mail to the office every Monday morning."],
+        ["The customer Smith pays every invoice by bank transfer within the agreed time.", "The customer Smyth pays every invoice by bank transfer within the agreed time."],
+        ["Anna reports to Ben on every project that is late.", "Ben reports to Anna on every project that is late."],
+        ["All spare parts are delivered to the warehouse in Portland before noon.", "All spare parts are delivered to the warehouse in Poland before noon."],
+        ["The report for this customer is always written in C++ and checked twice.", "The report for this customer is always written in C# and checked twice."],
+        ["Every signed contract is sent to us before the work begins.", "Every signed contract is sent to US before the work begins."]
+      ],
+      "differentNumber": [
+        ["Every invoice is archived after 7 days in the shared folder of the office.", "Every invoice is archived after 8 days in the shared folder of the office."],
+        ["The yearly support contract with this customer ends on 2027-03-01 without a reminder.", "The yearly support contract with this customer ends on 2027-03-07 without a reminder."],
+        ["The monthly fee for the whole team is $1,500 and is paid in advance.", "The monthly fee for the whole team is €1,500 and is paid in advance."],
+        ["The daily dose for the patient in room twelve is 10 mg after breakfast.", "The daily dose for the patient in room twelve is 10 g after breakfast."],
+        ["The cold store for the vaccine is kept at -5 degrees day and night.", "The cold store for the vaccine is kept at 5 degrees day and night."],
+        ["The counter in the test report starts at 10² and goes up from there.", "The counter in the test report starts at 102 and goes up from there."]
+      ],
+      "opposite": [
+        ["The customer wants to be called before every delivery to the house.", "The customer does not want to be called before every delivery to the house."],
+        ["No, invoices for this customer are sent by mail.", "No invoices for this customer are sent by mail."],
+        ["The nightly backup of the customer database is switched on for all machines.", "The nightly backup of the customer database is switched off for all machines."],
+        ["The new supplier accepts returned goods without a receipt from the shop.", "The new supplier accepts returned goods with a receipt from the shop."],
+        ["The customer wants a printed copy of every contract.", "The customer wants a printed copy of every contract?"]
+      ],
+      "morePrecise": [
+        ["The customer Meyer wants all invoices as PDF by mail to the office.", "The customer Meyer wants all invoices as PDF by mail to the office in Leeds."],
+        ["The team meeting takes place every Tuesday in the large room.", "The team meeting takes place every second Tuesday in the large room."],
+        ["Anna is allergic to nuts and must not get any food from the canteen.", "Anna is allergic to peanuts and must not get any food from the canteen."],
+        ["The main server is restarted every Sunday night after the backup.", "The main server is restarted every Sunday night at 3 am after the backup."]
+      ],
+      "outdated": [
+        ["The contact person at the insurance company is currently Mr Taylor.", "The contact person at the insurance company was formerly Mr Taylor."],
+        ["The office of the company is on the second floor of the old building.", "The office of the company is on the second floor of the new building."],
+        ["The website of the shop runs on version 2.4 of the framework.", "The website of the shop runs on version 2.5 of the framework."],
+        ["The customer has two open orders that wait for spare parts.", "The customer had two open orders that wait for spare parts."]
+      ]
+    },
+    "es": {
+      "same": [
+        ["El cliente García quiere todas las facturas en PDF por correo.", "el cliente García quiere todas las facturas en PDF por correo"],
+        ["La reunión del equipo empieza a las 9:00 en Málaga.", "La reunio\u0301n del equipo empieza a las 9:00 en Ma\u0301laga."],
+        ["El proyecto se llama «Estrella» y empieza en mayo.", "El proyecto se llama \"Estrella\" y empieza en mayo."],
+        ["El descuento para este cliente es del 10 % en todo.", "El descuento para este cliente es del 10% en todo."],
+        ["La oficina abre de lunes a viernes, de 9-17.", "La oficina abre de lunes a viernes, de 9–17."],
+        ["Ana prefiere respuestas cortas.", "  Ana prefiere\nrespuestas cortas. "]
+      ],
+      "reworded": [
+        ["El cliente García quiere todas las facturas en PDF por correo.", "García, nuestro cliente, pide cada factura en PDF por correo."],
+        ["El informe semanal se envía a todo el equipo el lunes.", "El lunes se envía el informe semanal a todo el equipo."],
+        ["Ana prefiere respuestas cortas sin una introducción larga.", "A Ana le gustan las respuestas cortas sin una introducción larga."],
+        ["El paquete pesa 10 kg y sale del almacén principal.", "El paquete pesa 10kg y sale del almacén principal."]
+      ],
+      "differentWho": [
+        ["El cliente García quiere todas las facturas en PDF por correo a la oficina cada lunes.", "El cliente Gómez quiere todas las facturas en PDF por correo a la oficina cada lunes."],
+        ["La clienta Mariana paga cada factura por transferencia dentro del plazo acordado.", "La clienta Marina paga cada factura por transferencia dentro del plazo acordado."],
+        ["Ana informa a Luis de cada proyecto que va con retraso.", "Luis informa a Ana de cada proyecto que va con retraso."],
+        ["Todas las piezas se entregan en el almacén de Valencia antes del mediodía.", "Todas las piezas se entregan en el almacén de Palencia antes del mediodía."],
+        ["El señor Peña recibe una copia firmada de cada contrato nuevo.", "El señor Pena recibe una copia firmada de cada contrato nuevo."],
+        ["La llave del archivo la tiene siempre el jefe del segundo turno.", "La llave del archivo la tiene siempre la jefa del segundo turno."]
+      ],
+      "differentNumber": [
+        ["Cada factura se archiva después de 7 días en la carpeta común de la oficina.", "Cada factura se archiva después de 9 días en la carpeta común de la oficina."],
+        ["El contrato anual de mantenimiento con este cliente termina el 1 de marzo de 2027.", "El contrato anual de mantenimiento con este cliente termina el 1 de mayo de 2027."],
+        ["La cuota mensual para todo el equipo es de 1.500 € y se paga por adelantado.", "La cuota mensual para todo el equipo es de 1,500 € y se paga por adelantado."],
+        ["La dosis diaria para la paciente de la habitación doce es de 10 mg con el desayuno.", "La dosis diaria para la paciente de la habitación doce es de 10 ml con el desayuno."],
+        ["La cámara de las vacunas se mantiene a -5 grados de día y de noche.", "La cámara de las vacunas se mantiene a 5 grados de día y de noche."],
+        ["El cliente ha pedido dos copias de cada contrato para su propio archivo.", "El cliente ha pedido doce copias de cada contrato para su propio archivo."]
+      ],
+      "opposite": [
+        ["El cliente quiere que lo llamen antes de cada entrega en su casa.", "El cliente no quiere que lo llamen antes de cada entrega en su casa."],
+        ["No, quiere recibir las facturas por correo.", "No quiere recibir las facturas por correo."],
+        ["La copia nocturna de la base de datos está activada en todos los equipos.", "La copia nocturna de la base de datos está desactivada en todos los equipos."],
+        ["El nuevo proveedor acepta devoluciones sin el recibo de la tienda.", "El nuevo proveedor acepta devoluciones con el recibo de la tienda."],
+        ["Este cliente siempre paga las facturas dentro del plazo acordado.", "Este cliente nunca paga las facturas dentro del plazo acordado."]
+      ],
+      "morePrecise": [
+        ["El cliente García quiere todas las facturas en PDF por correo a la oficina.", "El cliente García quiere todas las facturas en PDF por correo a la oficina de Lugo."],
+        ["La reunión del equipo es cada martes en la sala grande del segundo piso.", "La reunión del equipo es cada segundo martes en la sala grande del segundo piso."],
+        ["Ana no tolera los lácteos y no puede comer en el comedor de la empresa.", "Ana no tolera los lácteos frescos y no puede comer en el comedor de la empresa."],
+        ["El servidor principal se reinicia cada domingo por la noche.", "El servidor principal se reinicia cada domingo por la noche a las 3."]
+      ],
+      "outdated": [
+        ["La persona de contacto en la aseguradora es la señora Torres.", "La persona de contacto en la aseguradora era la señora Torres."],
+        ["La oficina de la empresa está en la segunda planta del edificio viejo.", "La oficina de la empresa está en la segunda planta del edificio nuevo."],
+        ["La página de la tienda funciona con la versión 2.4 del programa.", "La página de la tienda funciona con la versión 2.5 del programa."],
+        ["El cliente tiene dos pedidos abiertos que esperan piezas.", "El cliente tenía dos pedidos abiertos que esperan piezas."]
+      ]
+    },
+    "de": {
+      "same": [
+        ["Der Kunde Müller will alle Rechnungen als PDF per Mail.", "Der Kunde Mu\u0308ller will alle Rechnungen als PDF per Mail"],
+        ["Die Besprechung beginnt um 9:00 im großen Raum.", "die Besprechung  beginnt um 9:00 im großen Raum."],
+        ["Das Projekt heißt „Nordstern“ und beginnt im Mai.", "Das Projekt heißt \"Nordstern\" und beginnt im Mai."],
+        ["Der Rabatt für diesen Kunden beträgt 10 %.", "Der Rabatt für diesen Kunden beträgt 10%."],
+        ["Das Büro ist werktags von 9-17 Uhr offen.", "Das Büro ist werktags von 9–17 Uhr offen."],
+        ["Anna mag kurze Antworten.", "Anna mag kurze Antworten"]
+      ],
+      "reworded": [
+        ["Der Kunde Müller will alle Rechnungen als PDF per Mail.", "Müller, unser Kunde, möchte jede Rechnung als PDF per Mail bekommen."],
+        ["Der Wochenbericht geht am Montag an das ganze Team.", "Am Montag geht der Wochenbericht an das ganze Team."],
+        ["Anna bevorzugt kurze Antworten ohne lange Einleitung.", "Anna mag kurze Antworten ohne lange Einleitung."],
+        ["Das Paket wiegt 10 kg und verlässt das Hauptlager.", "Das Paket wiegt 10kg und verlässt das Hauptlager."]
+      ],
+      "differentWho": [
+        ["Der Kunde Meyer will alle Rechnungen als PDF per Mail an das Büro, jeden Montag.", "Der Kunde Huber will alle Rechnungen als PDF per Mail an das Büro, jeden Montag."],
+        ["Der Kunde Müller bezahlt jede Rechnung innerhalb der vereinbarten Frist.", "Der Kunde Muller bezahlt jede Rechnung innerhalb der vereinbarten Frist."],
+        ["Anna vertritt Bernd in allen Fragen zur Baustelle am Hafen.", "Bernd vertritt Anna in allen Fragen zur Baustelle am Hafen."],
+        ["Alle Ersatzteile werden vor zwölf Uhr an das Lager in Freiburg geliefert.", "Alle Ersatzteile werden vor zwölf Uhr an das Lager in Freiberg geliefert."],
+        ["Die unterschriebenen Verträge gehen vor Beginn der Arbeiten immer an Sie.", "Die unterschriebenen Verträge gehen vor Beginn der Arbeiten immer an sie."],
+        ["Der Mieter im Haus Nummer vier bekommt den Schlüssel vom Hausmeister.", "Die Mieterin im Haus Nummer vier bekommt den Schlüssel vom Hausmeister."]
+      ],
+      "differentNumber": [
+        ["Jede Rechnung wird nach 7 Tagen im gemeinsamen Ordner des Büros abgelegt.", "Jede Rechnung wird nach 8 Tagen im gemeinsamen Ordner des Büros abgelegt."],
+        ["Der jährliche Wartungsvertrag mit diesem Kunden endet am 01.03.2027 ohne Erinnerung.", "Der jährliche Wartungsvertrag mit diesem Kunden endet am 03.01.2027 ohne Erinnerung."],
+        ["Die monatliche Gebühr für das ganze Team beträgt 1.500 € im Voraus.", "Die monatliche Gebühr für das ganze Team beträgt 1,500 € im Voraus."],
+        ["Die Leitung im Keller des Hauses hat einen Durchmesser von 15 mm.", "Die Leitung im Keller des Hauses hat einen Durchmesser von 15 cm."],
+        ["Das Kühlhaus für den Impfstoff wird Tag und Nacht auf -5 Grad gehalten.", "Das Kühlhaus für den Impfstoff wird Tag und Nacht auf 5 Grad gehalten."],
+        ["Der Kunde hat für sein Archiv zwei Kopien von jedem Vertrag bestellt.", "Der Kunde hat für sein Archiv drei Kopien von jedem Vertrag bestellt."]
+      ],
+      "opposite": [
+        ["Der Kunde will vor jeder Lieferung nach Hause angerufen werden.", "Der Kunde will vor jeder Lieferung nach Hause nicht angerufen werden."],
+        ["Dieser Kunde bekommt eine gedruckte Kopie von jedem Vertrag.", "Dieser Kunde bekommt keine gedruckte Kopie von jedem Vertrag."],
+        ["Die nächtliche Sicherung der Kundendaten ist auf allen Rechnern eingeschaltet.", "Die nächtliche Sicherung der Kundendaten ist auf allen Rechnern ausgeschaltet."],
+        ["Der Arzt sagt, dass Anna Kaffee nur in Maßen trinken soll.", "Der Arzt sagt, dass Anna Kaffee nur in Massen trinken soll."],
+        ["Nein, die Rechnung geht an den Vermieter.", "Nein die Rechnung geht an den Vermieter."]
+      ],
+      "morePrecise": [
+        ["Der Kunde Müller will alle Rechnungen als PDF per Mail an das Büro.", "Der Kunde Müller will alle Rechnungen als PDF per Mail an das Büro in Ulm."],
+        ["Die Teamsitzung findet jeden Dienstag im großen Raum im zweiten Stock statt.", "Die Teamsitzung findet jeden zweiten Dienstag im großen Raum im zweiten Stock statt."],
+        ["Anna verträgt keine Nüsse und darf nichts aus der Kantine essen.", "Anna verträgt keine Erdnüsse und darf nichts aus der Kantine essen."],
+        ["Der Hauptserver wird jeden Sonntag nach der Sicherung neu gestartet.", "Der Hauptserver wird jeden Sonntag um 3 Uhr nach der Sicherung neu gestartet."]
+      ],
+      "outdated": [
+        ["Die Ansprechpartnerin bei der Versicherung ist Frau Schneider.", "Die Ansprechpartnerin bei der Versicherung war Frau Schneider."],
+        ["Das Büro der Firma liegt im zweiten Stock des alten Gebäudes.", "Das Büro der Firma liegt im zweiten Stock des neuen Gebäudes."],
+        ["Die Seite des Ladens läuft mit Version 2.4 des Programms.", "Die Seite des Ladens läuft mit Version 2.5 des Programms."],
+        ["Der Kunde hat zwei offene Bestellungen, die auf Ersatzteile warten.", "Der Kunde hatte zwei offene Bestellungen, die auf Ersatzteile warten."]
+      ]
+    },
+    "fr": {
+      "same": [
+        ["Le client Lefèvre veut toutes les factures en PDF par courriel.", "le client Lefe\u0300vre veut toutes les factures en PDF par courriel"],
+        ["L'équipe se réunit à 9 h dans la grande salle.", "L’équipe se réunit à 9\u202fh dans la grande salle."],
+        ["Le projet s'appelle «Étoile» et commence en mai.", "Le projet s'appelle “Étoile” et commence en mai."],
+        ["La remise pour ce client est de 10 % : elle vaut pour tout.", "La remise pour ce client est de 10%: elle vaut pour tout."],
+        ["Le bureau est ouvert de 9-17 h en semaine.", "Le bureau est ouvert de 9–17 h en semaine."],
+        ["Anne préfère les réponses courtes.", "Anne préfère les réponses  courtes"]
+      ],
+      "reworded": [
+        ["Le client Lefèvre veut toutes les factures en PDF par courriel.", "Lefèvre, notre client, demande chaque facture en PDF par courriel."],
+        ["Le rapport de la semaine est envoyé lundi à toute l'équipe.", "Lundi, le rapport de la semaine est envoyé à toute l'équipe."],
+        ["Anne préfère les réponses courtes sans longue introduction.", "Anne aime les réponses courtes sans longue introduction."],
+        ["Le colis pèse 10 kg et part de l'entrepôt principal.", "Le colis pèse 10kg et part de l'entrepôt principal."]
+      ],
+      "differentWho": [
+        ["Le client Lefèvre veut toutes les factures en PDF par courriel au bureau chaque lundi.", "Le client Moreau veut toutes les factures en PDF par courriel au bureau chaque lundi."],
+        ["La cliente Danielle paie chaque facture par virement dans le délai convenu.", "Le client Daniel paie chaque facture par virement dans le délai convenu."],
+        ["Anne remplace Bruno pour toutes les questions du chantier du port.", "Bruno remplace Anne pour toutes les questions du chantier du port."],
+        ["Toutes les pièces sont livrées à l'entrepôt de Nantes avant midi.", "Toutes les pièces sont livrées à l'entrepôt de Mantes avant midi."],
+        ["Monsieur Côté reçoit une copie signée de chaque nouveau contrat.", "Monsieur Coté reçoit une copie signée de chaque nouveau contrat."],
+        ["La clé des archives est toujours chez le directeur du deuxième étage.", "La clé des archives est toujours chez la directrice du deuxième étage."]
+      ],
+      "differentNumber": [
+        ["Chaque facture est archivée après 7 jours dans le dossier commun du bureau.", "Chaque facture est archivée après 9 jours dans le dossier commun du bureau."],
+        ["Le contrat annuel d'entretien avec ce client se termine le 1er mars 2027.", "Le contrat annuel d'entretien avec ce client se termine le 1er mai 2027."],
+        ["Les frais mensuels pour toute l'équipe sont de 1 500 € payés d'avance.", "Les frais mensuels pour toute l'équipe sont de 1 800 € payés d'avance."],
+        ["La dose du jour pour la patiente de la chambre douze est de 10 mg le matin.", "La dose du jour pour la patiente de la chambre douze est de 10 ml le matin."],
+        ["La chambre froide des vaccins est gardée à -5 degrés jour et nuit.", "La chambre froide des vaccins est gardée à 5 degrés jour et nuit."],
+        ["Le client a commandé deux copies de chaque contrat pour ses archives.", "Le client a commandé dix copies de chaque contrat pour ses archives."]
+      ],
+      "opposite": [
+        ["Le client veut être appelé avant chaque livraison à la maison.", "Le client ne veut pas être appelé avant chaque livraison à la maison."],
+        ["Non, il faut envoyer la facture au bureau.", "Non il faut envoyer la facture au bureau."],
+        ["La sauvegarde de nuit des données est activée sur toutes les machines.", "La sauvegarde de nuit des données est désactivée sur toutes les machines."],
+        ["Le nouveau fournisseur reprend la marchandise sans le reçu du magasin.", "Le nouveau fournisseur reprend la marchandise avec le reçu du magasin."],
+        ["Ce client paie toujours les factures dans le délai convenu.", "Ce client ne paie jamais les factures dans le délai convenu."]
+      ],
+      "morePrecise": [
+        ["Le client Lefèvre veut toutes les factures en PDF par courriel au bureau.", "Le client Lefèvre veut toutes les factures en PDF par courriel au bureau de Lyon."],
+        ["La réunion de l'équipe a lieu chaque mardi dans la grande salle.", "La réunion de l'équipe a lieu chaque premier mardi dans la grande salle."],
+        ["Anne ne supporte pas les noix et ne doit rien manger à la cantine.", "Anne ne supporte pas les noix de cajou et ne doit rien manger à la cantine."],
+        ["Le serveur principal redémarre chaque dimanche après la sauvegarde.", "Le serveur principal redémarre chaque dimanche à 3 h après la sauvegarde."]
+      ],
+      "outdated": [
+        ["La personne à contacter chez l'assureur est madame Petit.", "La personne à contacter chez l'assureur était madame Petit."],
+        ["Le bureau de la société est au deuxième étage du vieux bâtiment.", "Le bureau de la société est au deuxième étage du nouveau bâtiment."],
+        ["Le site du magasin utilise la version 2.4 du programme.", "Le site du magasin utilise la version 2.5 du programme."],
+        ["Le client a deux commandes ouvertes qui attendent des pièces.", "Le client avait deux commandes ouvertes qui attendent des pièces."]
+      ]
+    },
+    "it": {
+      "same": [
+        ["Il cliente Rossi vuole tutte le fatture in PDF per posta.", "il cliente Rossi vuole tutte le fatture in PDF per posta"],
+        ["L'ufficio è aperto dalle 9 alle 17 in settimana.", "L’ufficio e\u0300 aperto dalle 9 alle 17 in settimana."],
+        ["Il progetto si chiama «Stella» e comincia a maggio.", "Il progetto si chiama \"Stella\" e comincia a maggio."],
+        ["Lo sconto per questo cliente è del 10%.", "Lo sconto per questo cliente è del 10 %."],
+        ["Il turno di notte va dalle ore 22-6 nel magazzino.", "Il turno di notte va dalle ore 22–6 nel magazzino."],
+        ["Anna preferisce risposte brevi.", "Anna  preferisce risposte brevi."]
+      ],
+      "reworded": [
+        ["Il cliente Rossi vuole tutte le fatture in PDF per posta.", "Rossi, il nostro cliente, chiede ogni fattura in PDF per posta."],
+        ["Il rapporto settimanale va lunedì a tutta la squadra.", "Lunedì il rapporto settimanale va a tutta la squadra."],
+        ["Anna preferisce risposte brevi senza una lunga introduzione.", "Ad Anna piacciono risposte brevi senza una lunga introduzione."],
+        ["Il pacco pesa 10 kg e parte dal magazzino principale.", "Il pacco pesa 10kg e parte dal magazzino principale."]
+      ],
+      "differentWho": [
+        ["Il cliente Rossi vuole tutte le fatture in PDF per posta in ufficio ogni lunedì.", "Il cliente Bruni vuole tutte le fatture in PDF per posta in ufficio ogni lunedì."],
+        ["Il cliente Mario paga ogni fattura con bonifico entro il termine concordato.", "La cliente Maria paga ogni fattura con bonifico entro il termine concordato."],
+        ["Anna sostituisce Bruno per tutte le domande sul cantiere del porto.", "Bruno sostituisce Anna per tutte le domande sul cantiere del porto."],
+        ["Tutti i ricambi vengono consegnati al magazzino di Parma prima di mezzogiorno.", "Tutti i ricambi vengono consegnati al magazzino di Palma prima di mezzogiorno."],
+        ["Il signor Fabbri riceve una copia firmata di ogni nuovo contratto.", "Il signor Fabri riceve una copia firmata di ogni nuovo contratto."],
+        ["La chiave dell'archivio è sempre dal direttore del secondo piano.", "La chiave dell'archivio è sempre dalla direttrice del secondo piano."]
+      ],
+      "differentNumber": [
+        ["Ogni fattura viene archiviata dopo 7 giorni nella cartella comune dell'ufficio.", "Ogni fattura viene archiviata dopo 9 giorni nella cartella comune dell'ufficio."],
+        ["Il contratto annuale di manutenzione con questo cliente finisce il 1 marzo 2027.", "Il contratto annuale di manutenzione con questo cliente finisce il 1 maggio 2027."],
+        ["La quota mensile per tutta la squadra è di 1.500 € e si paga in anticipo.", "La quota mensile per tutta la squadra è di 1.600 € e si paga in anticipo."],
+        ["La dose del giorno per la paziente della stanza dodici è di 10 mg al mattino.", "La dose del giorno per la paziente della stanza dodici è di 10 ml al mattino."],
+        ["La cella fredda dei vaccini resta a -5 gradi giorno e notte.", "La cella fredda dei vaccini resta a 5 gradi giorno e notte."],
+        ["Il cliente ha ordinato due copie di ogni contratto per il suo archivio.", "Il cliente ha ordinato dieci copie di ogni contratto per il suo archivio."]
+      ],
+      "opposite": [
+        ["Il cliente vuole essere chiamato prima di ogni consegna a casa.", "Il cliente non vuole essere chiamato prima di ogni consegna a casa."],
+        ["No, vuole ricevere le fatture per posta.", "No vuole ricevere le fatture per posta."],
+        ["La copia notturna dei dati è attivata su tutte le macchine.", "La copia notturna dei dati è disattivata su tutte le macchine."],
+        ["Il nuovo fornitore accetta i resi senza lo scontrino del negozio.", "Il nuovo fornitore accetta i resi con lo scontrino del negozio."],
+        ["Questo cliente paga sempre le fatture entro il termine concordato.", "Questo cliente non paga mai le fatture entro il termine concordato."]
+      ],
+      "morePrecise": [
+        ["Il cliente Rossi vuole tutte le fatture in PDF per posta in ufficio.", "Il cliente Rossi vuole tutte le fatture in PDF per posta in ufficio a Bari."],
+        ["La riunione della squadra è ogni martedì nella sala grande.", "La riunione della squadra è ogni primo martedì nella sala grande."],
+        ["Anna non tollera i latticini e non può mangiare alla mensa.", "Anna non tollera i latticini freschi e non può mangiare alla mensa."],
+        ["Il server principale viene riavviato ogni domenica dopo la copia.", "Il server principale viene riavviato ogni domenica alle 3 dopo la copia."]
+      ],
+      "outdated": [
+        ["La persona di contatto presso l'assicurazione è la signora Conti.", "La persona di contatto presso l'assicurazione era la signora Conti."],
+        ["L'ufficio della ditta è al secondo piano del vecchio palazzo.", "L'ufficio della ditta è al secondo piano del nuovo palazzo."],
+        ["Il sito del negozio usa la versione 2.4 del programma.", "Il sito del negozio usa la versione 2.5 del programma."],
+        ["Il cliente ha due ordini aperti che aspettano i ricambi.", "Il cliente aveva due ordini aperti che aspettano i ricambi."]
+      ]
+    },
+    "pt": {
+      "same": [
+        ["O cliente Conceição quer todas as faturas em PDF por correio.", "o cliente Conceic\u0327a\u0303o quer todas as faturas em PDF por correio"],
+        ["A reunião da equipa começa às 9:00 na sala grande.", "A reunião da equipa começa às 9:00 na  sala grande"],
+        ["O projeto chama-se «Estrela» e começa em maio.", "O projeto chama-se “Estrela” e começa em maio."],
+        ["O desconto para este cliente é de 10 %.", "O desconto para este cliente é de 10%."],
+        ["O escritório abre das 9-17 h nos dias úteis.", "O escritório abre das 9–17 h nos dias úteis."],
+        ["A Ana prefere respostas curtas.", "a Ana prefere respostas curtas."]
+      ],
+      "reworded": [
+        ["O cliente Conceição quer todas as faturas em PDF por correio.", "Conceição, o nosso cliente, pede cada fatura em PDF por correio."],
+        ["O relatório da semana é enviado na segunda-feira a toda a equipa.", "Na segunda-feira o relatório da semana é enviado a toda a equipa."],
+        ["A Ana prefere respostas curtas sem uma longa introdução.", "A Ana gosta de respostas curtas sem uma longa introdução."],
+        ["A encomenda pesa 10 kg e sai do armazém principal.", "A encomenda pesa 10kg e sai do armazém principal."]
+      ],
+      "differentWho": [
+        ["O cliente Silva quer todas as faturas em PDF por correio no escritório todas as segundas.", "O cliente Souza quer todas as faturas em PDF por correio no escritório todas as segundas."],
+        ["O cliente Mário paga cada fatura por transferência dentro do prazo combinado.", "A cliente Maria paga cada fatura por transferência dentro do prazo combinado."],
+        ["A Ana substitui o Bruno em todas as questões da obra do porto.", "O Bruno substitui a Ana em todas as questões da obra do porto."],
+        ["Todas as peças são entregues no armazém de Belém antes do meio-dia.", "Todas as peças são entregues no armazém de Santarém antes do meio-dia."],
+        ["O senhor Sousa recebe uma cópia assinada de cada contrato novo.", "O senhor Souza recebe uma cópia assinada de cada contrato novo."],
+        ["A minha avó guarda sempre a chave da casa da praia na gaveta.", "A minha avô guarda sempre a chave da casa da praia na gaveta."]
+      ],
+      "differentNumber": [
+        ["Cada fatura é arquivada depois de 7 dias na pasta comum do escritório.", "Cada fatura é arquivada depois de 9 dias na pasta comum do escritório."],
+        ["O contrato anual de manutenção com este cliente termina a 1 de março de 2027.", "O contrato anual de manutenção com este cliente termina a 1 de maio de 2027."],
+        ["A mensalidade para toda a equipa é de R$ 1.500 e paga-se adiantada.", "A mensalidade para toda a equipa é de US$ 1.500 e paga-se adiantada."],
+        ["A dose diária para a doente do quarto doze é de 10 mg de manhã.", "A dose diária para a doente do quarto doze é de 10 ml de manhã."],
+        ["A câmara fria das vacinas fica a -5 graus de dia e de noite.", "A câmara fria das vacinas fica a 5 graus de dia e de noite."],
+        ["O cliente encomendou duas cópias de cada contrato para o seu arquivo.", "O cliente encomendou doze cópias de cada contrato para o seu arquivo."]
+      ],
+      "opposite": [
+        ["O cliente quer que lhe telefonem antes de cada entrega em casa.", "O cliente não quer que lhe telefonem antes de cada entrega em casa."],
+        ["Não, quer receber as faturas por correio.", "Não quer receber as faturas por correio."],
+        ["A cópia noturna dos dados está ativada em todas as máquinas.", "A cópia noturna dos dados está desativada em todas as máquinas."],
+        ["O novo fornecedor aceita devoluções sem o recibo da loja.", "O novo fornecedor aceita devoluções com o recibo da loja."],
+        ["Este cliente paga sempre as faturas dentro do prazo combinado.", "Este cliente nunca paga as faturas dentro do prazo combinado."]
+      ],
+      "morePrecise": [
+        ["O cliente Silva quer todas as faturas em PDF por correio no escritório.", "O cliente Silva quer todas as faturas em PDF por correio no escritório de Faro."],
+        ["A reunião da equipa é todas as terças-feiras na sala grande.", "A reunião da equipa é todas as primeiras terças-feiras na sala grande."],
+        ["A Ana não tolera laticínios e não pode comer na cantina.", "A Ana não tolera laticínios frescos e não pode comer na cantina."],
+        ["O servidor principal reinicia todos os domingos depois da cópia.", "O servidor principal reinicia todos os domingos às 3 depois da cópia."]
+      ],
+      "outdated": [
+        ["A pessoa de contacto na seguradora é a senhora Matos.", "A pessoa de contacto na seguradora era a senhora Matos."],
+        ["O escritório da empresa fica no segundo andar do prédio velho.", "O escritório da empresa fica no segundo andar do prédio novo."],
+        ["A página da loja usa a versão 2.4 do programa.", "A página da loja usa a versão 2.5 do programa."],
+        ["O cliente tem duas encomendas abertas que esperam peças.", "O cliente tinha duas encomendas abertas que esperam peças."]
+      ]
+    },
+    "zh": {
+      "same": [
+        ["客户王伟希望所有发票都以PDF格式发送到办公室。", "客户王伟希望所有发票都以PDF格式发送到办公室"],
+        ["客户王伟希望所有发票都以 PDF 格式发送。", "客户王伟希望所有发票都以PDF格式发送。"],
+        ["团队会议每周二9:00开始，在大会议室举行。", "团队会议每周二9：00开始,在大会议室举行。"],
+        ["项目名称是“北极星”，五月开始。", "项目名称是\"北极星\"，五月开始。"],
+        ["每份合同需要 3 份副本。", "每份合同需要３份副本。"],
+        ["这位客户的折扣是10%。", "这位客户的折扣是 10％。"]
+      ],
+      "reworded": [
+        ["客户王伟希望所有发票都以PDF格式发送到办公室。", "王伟是我们的客户，他要求每张发票都用PDF发到办公室。"],
+        ["周报在周一发送给整个团队。", "周一把周报发送给整个团队。"],
+        ["安娜喜欢简短的回答，不要很长的开场白。", "安娜偏好简短的回答，不要很长的开场白。"],
+        ["包裹重10公斤，从主仓库发出。", "包裹重10千克，从主仓库发出。"]
+      ],
+      "differentWho": [
+        ["客户王伟希望每周一上午把所有发票都以PDF格式通过邮件发送到他们在市中心的办公室。", "客户李强希望每周一上午把所有发票都以PDF格式通过邮件发送到他们在市中心的办公室。"],
+        ["客户张敏总是在约定的付款期限之内通过银行转账支付每一张发票并且从来不需要任何提醒。", "客户章敏总是在约定的付款期限之内通过银行转账支付每一张发票并且从来不需要任何提醒。"],
+        ["张敏代替李强处理港口工地的所有问题。", "李强代替张敏处理港口工地的所有问题。"],
+        ["所有备件都必须在每个工作日的中午十二点之前送到我们公司位于山西的中央仓库。", "所有备件都必须在每个工作日的中午十二点之前送到我们公司位于陕西的中央仓库。"],
+        ["档案室的钥匙总是由他保管，需要的时候可以在上班时间向他借用并在当天归还。", "档案室的钥匙总是由她保管，需要的时候可以在上班时间向她借用并在当天归还。"],
+        ["每份新合同签字之后都要把一份副本寄给销售部的陈经理，并在系统里登记日期。", "每份新合同签字之后都要把一份副本寄给销售部的程经理，并在系统里登记日期。"]
+      ],
+      "differentNumber": [
+        ["每张发票在收到之后都会先检查一遍，然后在7天后存入办公室的公共文件夹里。", "每张发票在收到之后都会先检查一遍，然后在8天后存入办公室的公共文件夹里。"],
+        ["与这位客户签订的年度维护合同将于2027年3月1日到期，到期之前不会另行提醒。", "与这位客户签订的年度维护合同将于2027年5月1日到期，到期之前不会另行提醒。"],
+        ["整个团队每个月的费用是1500元，需要在每个月的第一个工作日之前提前支付。", "整个团队每个月的费用是1500美元，需要在每个月的第一个工作日之前提前支付。"],
+        ["十二号病房的病人每天早饭之后需要服用10毫克的药，由值班护士负责记录。", "十二号病房的病人每天早饭之后需要服用10毫升的药，由值班护士负责记录。"],
+        ["存放疫苗的冷库不论白天还是夜里都必须保持在-5度，每两个小时检查一次。", "存放疫苗的冷库不论白天还是夜里都必须保持在5度，每两个小时检查一次。"],
+        ["客户为了自己的档案要求每一份合同都要准备两份副本，并且寄到他的办公室。", "客户为了自己的档案要求每一份合同都要准备三份副本，并且寄到他的办公室。"]
+      ],
+      "opposite": [
+        ["客户希望在每次送货上门之前都先接到我们打来的电话，以便安排家里有人在。", "客户不希望在每次送货上门之前都先接到我们打来的电话，以便安排家里有人在。"],
+        ["不，要把发票寄到办公室。", "不要把发票寄到办公室。"],
+        ["客户数据库每天夜里的自动备份在公司所有的机器上都已经开启，由值班人员检查。", "客户数据库每天夜里的自动备份在公司所有的机器上都已经关闭，由值班人员检查。"],
+        ["新的供应商接受没有商店收据的退货，但是必须在购买之后的两个星期之内送回。", "新的供应商接受附有商店收据的退货，但是必须在购买之后的两个星期之内送回。"],
+        ["这位客户总是在约定的期限之内支付发票，所以不需要给他发送任何付款提醒。", "这位客户从不在约定的期限之内支付发票，所以不需要给他发送任何付款提醒。"]
+      ],
+      "morePrecise": [
+        ["客户王伟希望每周一上午把所有发票都以PDF格式通过邮件发送到他们的办公室。", "客户王伟希望每周一上午把所有发票都以PDF格式通过邮件发送到他们上海的办公室。"],
+        ["团队会议在每周二上午九点开始，地点是二楼的大会议室，所有人都要参加。", "团队会议在每两周的周二上午九点开始，地点是二楼的大会议室，所有人都要参加。"],
+        ["安娜对坚果过敏，不能吃公司食堂的饭菜，所以开会的时候要为她另外订餐。", "安娜对花生过敏，不能吃公司食堂的饭菜，所以开会的时候要为她另外订餐。"],
+        ["主服务器在每个星期天夜里完成备份之后都会自动重新启动，不需要人工操作。", "主服务器在每个星期天夜里三点完成备份之后都会自动重新启动，不需要人工操作。"]
+      ],
+      "outdated": [
+        ["保险公司的联系人现在是周女士，有任何理赔问题都可以在上班时间直接打电话给她。", "保险公司的联系人以前是周女士，有任何理赔问题都可以在上班时间直接打电话给她。"],
+        ["公司的办公室位于火车站旁边那栋旧楼的二层，来访的客人需要先在前台登记。", "公司的办公室位于火车站旁边那栋新楼的二层，来访的客人需要先在前台登记。"],
+        ["商店的网站目前使用的是这个程序的2.4版本，由外面的一家公司负责维护更新。", "商店的网站目前使用的是这个程序的2.5版本，由外面的一家公司负责维护更新。"],
+        ["客户还有两个未完成的订单在等备件。", "客户曾有两个未完成的订单在等备件。"]
+      ]
+    }
+  }
+}

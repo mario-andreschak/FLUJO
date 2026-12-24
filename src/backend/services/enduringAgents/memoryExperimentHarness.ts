@@ -1,3 +1,7 @@
+import {
+  NOTE_PAIR_RELATIONS,
+  type MemoryNotePairs,
+} from './memoryExperimentTypes';
 import type {
   DuplicateMergeCounts,
   FractionMetric,
@@ -261,6 +265,41 @@ function validateDataset(dataset: MemoryExperimentDataset): void {
   }
 }
 
+/** Every labelled pair becomes one case: the confirmed note is stored, the new one comes in. */
+export function memoryNotePairsDataset(pairs: MemoryNotePairs): MemoryExperimentDataset {
+  const note = { kind: 'semantic', scope: 'persona' } as const;
+  const cases = Object.entries(pairs.languages).flatMap(([language, relations]) => (
+    NOTE_PAIR_RELATIONS.flatMap((relation) => relations[relation].map(([confirmed, incoming], index) => ({
+      id: `${relation}/${language}/${index + 1}`,
+      relation,
+      confirmed,
+      incoming,
+    })))
+  ));
+  return {
+    version: pairs.version,
+    description: pairs.description,
+    items: cases.map(({ id, confirmed }) => ({
+      ...note,
+      id,
+      content: confirmed,
+      status: 'active',
+      confidence: 0.5,
+      importance: 0.5,
+      trust: 'model_inference',
+      updatedAt: 0,
+    })),
+    queries: [],
+    duplicates: cases.map(({ id, relation, incoming }) => ({
+      id,
+      incoming: { ...note, content: incoming },
+      candidateIds: [id],
+      expectedDuplicate: relation === 'same' || relation === 'reworded',
+      mayWait: relation === 'reworded',
+    })),
+  };
+}
+
 function queryTerms(query: string): readonly string[] {
   return [...new Set(query.toLocaleLowerCase().match(/[\p{L}\p{N}_-]{2,}/gu) ?? [])];
 }
@@ -361,6 +400,7 @@ function runDuplicateCases(
       actualSurvivorId,
       similarity: match?.similarity ?? null,
       correct,
+      mayWait: duplicate.mayWait ?? false,
     };
   });
 }
