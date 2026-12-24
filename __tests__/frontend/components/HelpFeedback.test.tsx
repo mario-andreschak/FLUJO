@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import FeedbackBanner from '@/frontend/components/FeedbackBanner';
+import Feedback from '@/frontend/components/Help/Feedback';
 
-describe('FeedbackBanner', () => {
+describe('Feedback', () => {
   let fetchMock: jest.Mock;
 
   beforeEach(() => {
@@ -18,7 +18,7 @@ describe('FeedbackBanner', () => {
       ok: true,
       json: async () => ({ accepted: true }),
     });
-    render(<FeedbackBanner />);
+    render(<Feedback />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Yes, I am happy' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Feedback' }), {
@@ -43,7 +43,7 @@ describe('FeedbackBanner', () => {
       ok: true,
       json: async () => ({ accepted: true }),
     });
-    render(<FeedbackBanner />);
+    render(<Feedback />);
 
     fireEvent.click(screen.getByRole('button', { name: 'No, I am not happy' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Feedback' }), {
@@ -59,7 +59,7 @@ describe('FeedbackBanner', () => {
   });
 
   it('requires a sentiment; the message is optional', () => {
-    render(<FeedbackBanner />);
+    render(<Feedback />);
 
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Yes, I am happy' }));
@@ -71,7 +71,7 @@ describe('FeedbackBanner', () => {
       ok: true,
       json: async () => ({ accepted: true }),
     });
-    render(<FeedbackBanner />);
+    render(<Feedback />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Yes, I am happy' }));
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
@@ -89,7 +89,7 @@ describe('FeedbackBanner', () => {
   });
 
   it('disables Send when the message exceeds 255 characters', () => {
-    render(<FeedbackBanner />);
+    render(<Feedback />);
 
     fireEvent.click(screen.getByRole('button', { name: 'Yes, I am happy' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Feedback' }), {
@@ -105,7 +105,7 @@ describe('FeedbackBanner', () => {
       json: async () => ({ error: 'The feedback service is temporarily unavailable.' }),
     });
     const openMock = jest.spyOn(window, 'open').mockImplementation(() => null);
-    render(<FeedbackBanner />);
+    render(<Feedback />);
 
     fireEvent.click(screen.getByRole('button', { name: 'No, I am not happy' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Feedback' }), {

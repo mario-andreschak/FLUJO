@@ -5,22 +5,21 @@ import {
   Alert,
   Box,
   Button,
-  Paper,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
-  Typography,
 } from '@mui/material';
 import SentimentDissatisfiedOutlinedIcon from '@mui/icons-material/SentimentDissatisfiedOutlined';
 import SentimentSatisfiedAltOutlinedIcon from '@mui/icons-material/SentimentSatisfiedAltOutlined';
 import { openGitHubNewIssue } from '@/frontend/utils/openGitHubIssue';
+import { MainButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
 type Sentiment = 'happy' | 'unhappy';
 
 const ratingFor = (sentiment: Sentiment): 1 | 5 => sentiment === 'happy' ? 5 : 1;
 
-export default function FeedbackBanner() {
+export default function Feedback() {
   const { t } = useI18n();
   const [sentiment, setSentiment] = useState<Sentiment | null>(null);
   const [notice, setNotice] = useState('');
@@ -73,80 +72,48 @@ export default function FeedbackBanner() {
 
   if (submitted) {
     return (
-      <Alert severity="success" sx={{ mb: 4 }}>
+      <Alert severity="success">
         {t('feedback.thanks')}
       </Alert>
     );
   }
 
   return (
-    <Paper
-      component="section"
-      aria-labelledby="feedback-banner-title"
-      variant="outlined"
-      sx={{ mb: 4, p: { xs: 2, sm: 2.5 } }}
-    >
-      <Box
-        sx={{
-          display: 'flex',
-          flexDirection: { xs: 'column', md: 'row' },
-          alignItems: { xs: 'stretch', md: 'center' },
-          gap: 2,
+    <Box sx={{ display: 'grid', gap: 1.5, justifyItems: 'start' }}>
+      <ToggleButtonGroup
+        exclusive
+        value={sentiment}
+        onChange={(_, value: Sentiment | null) => {
+          if (value) setSentiment(value);
         }}
+        aria-label={t('feedback.title')}
+        size="small"
       >
-        <Box sx={{ flex: '0 0 auto' }}>
-          <Typography id="feedback-banner-title" variant="subtitle1" sx={{ fontWeight: 600 }}>
-            {t('feedback.title')}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {t('feedback.description')}
-          </Typography>
-        </Box>
-
-        <ToggleButtonGroup
-          exclusive
-          value={sentiment}
-          onChange={(_, value: Sentiment | null) => {
-            if (value) setSentiment(value);
-          }}
-          aria-label={t('feedback.title')}
-          size="small"
-        >
-          <ToggleButton value="happy" aria-label={t('feedback.yesAria')}>
-            <SentimentSatisfiedAltOutlinedIcon sx={{ mr: 0.75 }} />
-            {t('feedback.yes')}
-          </ToggleButton>
-          <ToggleButton value="unhappy" aria-label={t('feedback.noAria')}>
-            <SentimentDissatisfiedOutlinedIcon sx={{ mr: 0.75 }} />
-            {t('feedback.no')}
-          </ToggleButton>
-        </ToggleButtonGroup>
-
-        <TextField
-          value={notice}
-          onChange={(event) => setNotice(event.target.value)}
-          placeholder={t('feedback.placeholder')}
-          size="small"
-          multiline
-          maxRows={3}
-          slotProps={{ htmlInput: { maxLength: 255, 'aria-label': t('feedback.inputAria') } }}
-          helperText={`${characterCount}/255`}
-          sx={{ flex: '1 1 280px' }}
-        />
-
-        <Button
-          variant="contained"
-          onClick={handleSubmit}
-          disabled={!canSubmit || submitting}
-          sx={{ alignSelf: { xs: 'stretch', md: 'flex-start' }, minWidth: 96 }}
-        >
-          {submitting ? t('feedback.sending') : t('feedback.send')}
-        </Button>
-      </Box>
+        <ToggleButton value="happy" aria-label={t('feedback.yesAria')}>
+          <SentimentSatisfiedAltOutlinedIcon sx={{ mr: 0.75 }} />
+          {t('feedback.yes')}
+        </ToggleButton>
+        <ToggleButton value="unhappy" aria-label={t('feedback.noAria')}>
+          <SentimentDissatisfiedOutlinedIcon sx={{ mr: 0.75 }} />
+          {t('feedback.no')}
+        </ToggleButton>
+      </ToggleButtonGroup>
+      <TextField
+        value={notice}
+        onChange={(event) => setNotice(event.target.value)}
+        placeholder={t('feedback.placeholder')}
+        size="small"
+        multiline
+        fullWidth
+        maxRows={3}
+        slotProps={{ htmlInput: { maxLength: 255, 'aria-label': t('feedback.inputAria') } }}
+        helperText={`${characterCount}/255`}
+      />
+      <MainButton onClick={() => void handleSubmit()} disabled={!canSubmit} loading={submitting}>{t('feedback.send')}</MainButton>
       {error && (
         <Alert
           severity="error"
-          sx={{ mt: 2 }}
+          sx={{ width: '100%' }}
           onClose={() => {
             setError(null);
             setFallbackAvailable(false);
@@ -161,6 +128,6 @@ export default function FeedbackBanner() {
           {fallbackAvailable && ` ${t('feedback.githubFallback')}`}
         </Alert>
       )}
-    </Paper>
+    </Box>
   );
 }

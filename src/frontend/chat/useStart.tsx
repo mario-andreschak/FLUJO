@@ -2,11 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Typography } from '@mui/material';
-import { useKeyChange } from '@/frontend/components/Chat/hooks/useKeyedState';
+import { useKeyChange } from '@/frontend/hooks/useKeyedState';
+import { TicketsSection } from '@/frontend/components/Tickets/TicketsSection';
+import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useOptionalTheme } from '@/frontend/contexts/ThemeContext';
 import { isSomebody, type Answerer } from './setup/answerers';
 import type { Connection } from './setup/ConnectPages';
 import { ConnectSheet } from './setup/ConnectSheet';
+import { NeedsAgent, useNeedsAgent } from './setup/NeedsAgent';
 import { Notices } from './setup/Notices';
 import { useSetupServices } from './setup/services';
 import { SetupSheet, type SetupPlace } from './setup/SetupSheet';
@@ -54,7 +58,9 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
   onOpenChat: (chatId: string) => void;
 }): Start {
   const { t } = useI18n();
+  const { landscapeMode } = useOptionalTheme();
   const services = useSetupServices();
+  const needsAgent = useNeedsAgent();
   const { changeDraft, getState } = useChatActions();
   const { isLooking, rememberSetup, ...inHand } = useSetupOfNewChat(isShown);
   const { setup, change } = inHand;
@@ -98,6 +104,12 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
     void change({ answerer: who });
   };
 
+  const writeAbout = (words: string, chatId = NEW_CHAT) => {
+    changeDraft(chatId, { text: [getState().drafts.get(chatId)?.text, words].filter(Boolean).join('\n\n') });
+    if (chatId === NEW_CHAT) box.current?.focus();
+    else onOpenChat(chatId);
+  };
+
   const openSetup = useCallback(
     (place: SetupPlace) => nobodyYet ? setQuestion('before writing') : setSetupAt(place),
     [nobodyYet],
@@ -125,12 +137,14 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
         )}
         {question && nobodyYet && (
           <Situation value={connectAt ?? ''}>
-            <WhoShouldAnswer
-              found={found}
-              isSending={question === 'before sending'}
-              onUse={who => use(who, question === 'before sending' ? 'send' : 'focus')}
-              onConnect={setConnectAt}
-            />
+            {needsAgent ? <NeedsAgent /> : (
+              <WhoShouldAnswer
+                found={found}
+                isSending={question === 'before sending'}
+                onUse={who => use(who, question === 'before sending' ? 'send' : 'focus')}
+                onConnect={setConnectAt}
+              />
+            )}
           </Situation>
         )}
         {isFirstVisit && isBoxEmpty && !question && (
@@ -150,7 +164,11 @@ export function useStart({ isShown, box, onStarted, onOpenChat }: {
           </div>
         )}
         <WhatGoesOn renderMatter={matter => <MatterCard matter={matter} />} onOpenChat={onOpenChat} />
-        <div className={styles.notices}><Notices /></div>
+        <div className={styles.notices}>
+          <Notices />
+          <TicketsSection onAsk={writeAbout} />
+        </div>
+        {landscapeMode !== 'off' && <QuietButton href="/world">{t('settings.worldOpen')}</QuietButton>}
         <SetupSheet inHand={inHand} at={setupAt} onClose={() => setSetupAt(undefined)} />
         <ConnectSheet at={connectAt} onClose={() => setConnectAt(undefined)} onConnected={who => use(who, 'focus')} />
       </div>

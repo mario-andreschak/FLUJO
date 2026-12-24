@@ -4,13 +4,14 @@ import { useCallback, useMemo, useState } from 'react';
 import isEqual from 'lodash/isEqual';
 import maxBy from 'lodash/maxBy';
 import omit from 'lodash/omit';
-import { useKeyChange } from '@/frontend/components/Chat/hooks/useKeyedState';
+import { useKeyChange } from '@/frontend/hooks/useKeyedState';
 import { chatTimeOf, type ChatSetup, type ConversationListItem } from '@/shared/types/chatPage';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
 import { useChatActions, useChatStore } from '../store/react';
 import { answererOfAi, isSomebody, NOBODY, type Answerer } from './answerers';
 import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
 import { readLastSetup, rememberSetup } from './lastSetup';
+import { useNeedsAgent } from './NeedsAgent';
 import { useSetupServices, type SetupServices } from './services';
 import { useLoaded } from './useLoaded';
 import { useWhenAisChange } from './useWhenAisChange';
@@ -39,12 +40,19 @@ function withChange(setup: ChatSetup, change: SetupChange): ChatSetup {
   return { ...setup, ...(isAnother ? { options: undefined, newerVersion: undefined } : {}), ...change };
 }
 
-/** Somebody as this installation knows them now. When they are gone, or nobody was chosen: the AI for new chats. */
-async function answererNow({ ais, agents, agentsWithMemory }: SetupServices, chosen: Answerer): Promise<Answerer> {
+/**
+ * Somebody as this installation knows them now. When they are gone, or nobody was chosen: the AI for new chats, or the
+ * first agent where every chat needs one.
+ */
+async function answererNow({ ais, agents, agentsWithMemory }: SetupServices, chosen: Answerer, needsAgent: boolean): Promise<Answerer> {
   const isIt = ({ id }: { id: string }) => id === chosen.id;
   if (chosen.kind === 'agent' || chosen.kind === 'memory') {
     const same = (await (chosen.kind === 'agent' ? agents() : agentsWithMemory())).find(isIt);
     if (same) return { ...chosen, name: same.name };
+  }
+  if (needsAgent) {
+    const [first] = await agents();
+    return first ? { kind: 'agent', id: first.id, name: first.name } : NOBODY;
   }
   const connected = await ais();
   const answers = connected.find(isIt) ?? connected[0];
@@ -89,6 +97,7 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   rememberSetup(): void;
 } {
   const services = useSetupServices();
+  const needsAgent = useNeedsAgent();
   const { changeDraft, getState, setupOf } = useChatActions();
   const own = useChatStore(({ drafts }) => drafts.get(NEW_CHAT)?.setup);
   const listIsRead = useChatStore(({ list }) => list.loaded);
@@ -106,7 +115,7 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   const chosen = useMemo(() => completed(own, first), [own, first]);
 
   const { value: answerer, readAgain: lookAgain } = useLoaded(
-    useCallback((known: string) => answererNow(services, JSON.parse(known) as Answerer), [services]),
+    useCallback((known: string) => answererNow(services, JSON.parse(known) as Answerer, needsAgent), [services, needsAgent]),
     isWanted ? JSON.stringify(chosen.answerer) : null,
   );
   useWhenAisChange(lookAgain, isWanted && answerer !== undefined && !isSomebody(answerer));

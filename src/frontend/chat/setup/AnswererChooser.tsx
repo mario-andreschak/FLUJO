@@ -10,6 +10,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
 import { distinctModelNames, distinctNames } from '@/utils/shared/distinctNames';
 import { answererOfAi, isFirstThisThenThat, type Answerer } from './answerers';
+import { NeedsAgent, useNeedsAgent } from './NeedsAgent';
 import { useSetupServices, type AgentChoice } from './services';
 import { Loaded, useLoaded } from './useLoaded';
 import { useWhenAisChange } from './useWhenAisChange';
@@ -64,7 +65,8 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
 }) {
   const { t } = useI18n();
   const services = useSetupServices();
-  const ais = useLoaded(services.ais, 'ais');
+  const needsAgent = useNeedsAgent();
+  const ais = useLoaded(services.ais, needsAgent ? null : 'ais');
   useWhenAisChange(ais.readAgain);
   const agents = useLoaded(services.agents, 'agents');
   const agentsWithMemory = useLoaded(services.agentsWithMemory, 'agents with memory');
@@ -111,16 +113,18 @@ export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
           input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
         }}
       />
-      <Loaded from={ais} failed={t('chat.setup.aisNotLoaded')}>
-        {models => (
-          <Group
-            title={t('chat.setup.ais')}
-            rows={found(models.filter(model => !isFirstThisThenThat(model)).map(rowOfAi))}
-            more={<QuietButton onClick={onConnect}>{t('chat.setup.connectAnother')}</QuietButton>}
-            {...shared}
-          />
-        )}
-      </Loaded>
+      {needsAgent ? <NeedsAgent /> : (
+        <Loaded from={ais} failed={t('chat.setup.aisNotLoaded')}>
+          {models => (
+            <Group
+              title={t('chat.setup.ais')}
+              rows={found(models.filter(model => !isFirstThisThenThat(model)).map(rowOfAi))}
+              more={<QuietButton onClick={onConnect}>{t('chat.setup.connectAnother')}</QuietButton>}
+              {...shared}
+            />
+          )}
+        </Loaded>
+      )}
       <Loaded from={agents} failed={t('chat.setup.agentsNotLoaded')}>
         {choices => <Group title={t('chat.setup.agents')} rows={rows('agent', choices)} {...shared} />}
       </Loaded>

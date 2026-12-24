@@ -1,7 +1,10 @@
 /** @jest-environment ./jest.environment.jsdom.cjs */
+import type { ComponentProps } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { ChatPage } from '@/frontend/chat/ChatPage';
+import type { SetupServices } from '@/frontend/chat/setup/services';
 import { NEW_CHAT } from '@/frontend/chat/store';
+import StorageContext from '@/frontend/contexts/StorageContext';
 import type { ProjectInfo } from '@/frontend/hooks/useProjects';
 import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import type { ChatSetup } from '@/shared/types/chatPage';
@@ -23,9 +26,12 @@ beforeEach(() => window.localStorage.clear());
 const level = () => screen.getByRole('button', { name: /^How much it may do on its own/ });
 const opened = () => new URLSearchParams(window.location.search).get('conversation');
 
-async function start(options: Parameters<typeof showPart>[1] = {}) {
+type Installation = ComponentProps<typeof StorageContext.Provider>['value'];
+
+async function start({ installation, ...options }: Parameters<typeof showPart>[1] & { installation?: Installation } = {}) {
   window.history.replaceState(null, '', '/');
-  const part = await showPart(<ChatPage />, options);
+  const page = installation ? <StorageContext.Provider value={installation}><ChatPage /></StorageContext.Provider> : <ChatPage />;
+  const part = await showPart(page, options);
   return { ...part, setupOf: () => part.server.openChat(opened()!, {}).setup };
 }
 
@@ -75,6 +81,38 @@ test('without an AI the person types first, and one more click connects and send
   fireEvent.click(ways.getByRole('button', { name: 'Claude: Use and send' }));
   await waitFor(() => expect(server.gotText('What is in this folder?')).toBe(true));
   expect(setupOf().answerer).toMatchObject({ id: 'claude' });
+});
+
+describe('where every chat needs an agent', () => {
+  const started = (services?: Partial<SetupServices>) => start({
+    services,
+    installation: { globalEnvVars: {}, settings: { modelAccess: { quickChat: false } } } as Installation,
+  });
+
+  test('the first agent answers, and no AI is offered', async () => {
+    const { server, setupOf } = await started();
+    expect(await screen.findByRole('button', { name: 'Who answers: Mail helper' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Who answers: Mail helper' }));
+    const setup = await sheetOf('Who answers');
+    expect(await setup.findByText('Here every chat needs an agent.')).toBeTruthy();
+    expect(setup.queryByText('Claude Sonnet')).toBeNull();
+    fireEvent.click(await setup.findByRole('button', { name: /^Shop/ }));
+    write('Look at the orders');
+    send();
+    await waitFor(() => expect(server.gotText('Look at the orders')).toBe(true));
+    expect(setupOf().answerer).toEqual({ kind: 'agent', id: 'agent-shop', name: 'Shop' });
+  });
+
+  test('without an agent the person learns where to make one, and the words wait', async () => {
+    const { server } = await started({ agents: async () => [], agentsWithMemory: async () => [] });
+    write('Look at the orders');
+    send();
+    const help = within(await screen.findByRole('region', { name: 'Here every chat needs an agent.' }));
+    expect(help.getByRole('link', { name: 'Open Agents' }).getAttribute('href')).toContain('/flows');
+    expect(help.getByRole('link', { name: 'Change this in Settings' })).toBeTruthy();
+    expect(server.gotText('Look at the orders')).toBe(false);
+    expect(box()).toHaveProperty('value', 'Look at the orders');
+  });
 });
 
 test('words changed while the question is open are the words that are sent', async () => {
@@ -513,7 +551,7 @@ test('a chat whose folder is gone says so until the folder is back, and offers a
   await showPart(<ChatPage />, { server, services: { folderState } });
   const note = await screen.findByText(/The folder “old” cannot be found/);
   fireEvent.click(within(note).getByRole('button', { name: 'Choose a folder' }));
-  expect(await (await sheetOf('Folder and branch')).findByRole('group', { name: 'Folder' })).toBeTruthy();
+  expect(await (await sheetOf('Setup of this chat')).findByRole('group', { name: 'Folder and branch' })).toBeTruthy();
 
   folderState.mockResolvedValue({ missing: false, agentsCanWork: true });
   fireEvent.focus(window);

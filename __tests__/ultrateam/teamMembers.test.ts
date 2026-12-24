@@ -311,7 +311,7 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
       await refused(startUltrateamTeam({ goal: 'x', members: [{ name: 'boss', role: 'lead' }] }), /exactly one reviewer[\s\S]*at least one builder/);
       await refused(startUltrateamTeam({ goal: 'x', members: [{ name: 'boss', role: 'lead', model: 'missing' }, ...members.slice(1)] }), /no AI called "missing"/, 409);
       quickChat = false;
-      await refused(startUltrateamTeam({ goal: 'x', members }), /Quick Chat is switched off/, 409);
+      await refused(startUltrateamTeam({ goal: 'x', members }), /AIs without an agent are switched off/, 409);
     });
   });
 });
