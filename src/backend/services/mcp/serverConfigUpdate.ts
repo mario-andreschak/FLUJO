@@ -1,6 +1,7 @@
 // Saving, renaming and deleting an MCP server config, and bringing its live connection in line with the change.
 import { resolveEnvForSave, resolveHeadersForSave, resolveOAuthSecretForSave } from './serverConfigSave';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
+import { HostAccessRequiredError, mayStartHostProgram } from '../accounts/hostAccess';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
@@ -16,7 +17,7 @@ import {
   MCP_HEADER_DESTINATION_CHANGED,
   usesMcpHttpHeaders,
 } from "@/utils/mcp/headerDestination";
-import { McpRuntimeAuthorityRetirementError } from "./connection";
+import { McpRuntimeAuthorityRetirementError, stdioConfigKey } from "./connection";
 
 const log = createLogger('backend/services/mcp/serverConfigUpdate');
 
@@ -141,6 +142,18 @@ export async function updateServerConfig(
   return updatedConfig;
 }
 
+/**
+ * What a local app starts is a choice for people who may start programs on the
+ * server: FLUJO later starts the saved app for others too, also by itself.
+ * Every other change to it stays open to everybody who may edit the workspace.
+ */
+async function launchChangeRefused(before: MCPServerConfig, after: MCPServerConfig): Promise<MCPServiceResponse | null> {
+  if (after.transport !== 'stdio' || after.isolation !== undefined || await mayStartHostProgram()) return null;
+  if (before.transport === 'stdio' && stdioConfigKey(before) === stdioConfigKey(after)) return null;
+  const refusal = new HostAccessRequiredError('local-mcp-server-launch');
+  return { success: false, error: refusal.message, errorCode: refusal.code, statusCode: refusal.status };
+}
+
 type SavedUpdate = { config: MCPServerConfig; updatedConfig: MCPServerConfig; isRename: boolean; effectiveRootsChanged: boolean };
 
 /** Read the app list, apply this update and save it, all in one turn so no other save is lost. */
@@ -263,6 +276,8 @@ async function saveUpdate(
     ...config,
     ...updates,
   } as MCPServerConfig;
+  const refused = await launchChangeRefused(config, updatedConfig);
+  if (refused) return refused;
 
   // Did this update change the server's effective roots (configured roots list or the
   // rootPath default that roots/list falls back to)? Roots never trigger a client

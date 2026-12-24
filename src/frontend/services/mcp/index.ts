@@ -544,9 +544,9 @@ class MCPService {
         return { success: true, data };
       }
 
-      // Even if the server reports an error, we'll consider it a success for toggling.
-      // This prevents the UI from showing an error when toggling a server that can't connect.
-      if (updates.disabled !== undefined) {
+      // A server error can still mean the switch was saved and only connecting failed,
+      // so toggling a server that can't connect is no error. A refusal (4xx) saved nothing.
+      if (updates.disabled !== undefined && response.status >= 500) {
         log.info(`Config update for ${serverName} treated as success for toggle operation`);
         const effectiveConfig = { ...updates, name: serverName };
         if (typeof window !== 'undefined') {
@@ -562,7 +562,7 @@ class MCPService {
       }
 
       log.warn(`Failed to update server config for ${serverName}:`, data.error);
-      return { success: false, error: data.error };
+      return { success: false, error: data.error, hostAccessRequired: data.code === 'HOST_ACCESS_REQUIRED' };
     } catch (error) {
       log.warn(`Failed to update server config for ${serverName}:`, error);
       return { error: 'Failed to update server config' };
@@ -575,7 +575,7 @@ class MCPService {
    * would merge into that server.
    */
   async createServerConfig(config: MCPServerConfig): Promise<
-    { success: true; data: MCPServerConfig } | { success: false; nameTaken?: boolean; error?: string }
+    { success: true; data: MCPServerConfig } | { success: false; nameTaken?: boolean; hostAccessRequired?: boolean; error?: string }
   > {
     try {
       const response = await fetch('/api/mcp/servers', {
@@ -587,7 +587,7 @@ class MCPService {
       if (response.status === 409) return { success: false, nameTaken: true, error: data.error };
       if (!response.ok) {
         log.warn(`Failed to create server config for ${config.name}:`, data.error);
-        return { success: false, error: data.error };
+        return { success: false, hostAccessRequired: data.code === 'HOST_ACCESS_REQUIRED', error: data.error };
       }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('flujo:mcp-server-config-changed', {
