@@ -18,13 +18,15 @@ export async function harnessTargetOptions(): Promise<HarnessTargetOption[]> {
         prompt: node.data.properties.promptTemplate, tools, modelId: typeof node.data.properties.boundModel === 'string' ? node.data.properties.boundModel : undefined });
     }
   };
-  const flows = (await flowService.loadFlows()).filter(flow => !flow.personaOwnership);
+  const [allFlows, personas, bindings] = await Promise.all([flowService.loadFlows(), listPersonas(), listBehaviorBindings()]);
+  const revisions = await Promise.all(bindings.map(binding => getBehaviorRevision(binding.activeRevisionId)));
+  const flows = allFlows.filter(flow => !flow.personaOwnership);
   const names = distinctFlowNames(flows);
   for (const flow of flows) add(flow, { kind: 'flow', flowId: flow.id }, names.get(flow.id)!);
-  for (const persona of await listPersonas()) {
-    for (const binding of await listBehaviorBindings(persona.id)) {
-      const revision = await getBehaviorRevision(binding.activeRevisionId);
-      if (revision) add(revision.flowSnapshot, { kind: 'persona', personaId: persona.id, behaviorId: binding.id }, `${persona.name} · ${binding.slotKey}`);
+  for (const persona of personas) {
+    for (const [index, binding] of bindings.entries()) {
+      const revision = revisions[index];
+      if (revision && binding.personaId === persona.id) add(revision.flowSnapshot, { kind: 'persona', personaId: persona.id, behaviorId: binding.id }, `${persona.name} · ${binding.slotKey}`);
     }
   }
   return options;

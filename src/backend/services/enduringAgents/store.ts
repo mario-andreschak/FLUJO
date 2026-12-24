@@ -1189,15 +1189,15 @@ export function getBehaviorBinding(id: string): Promise<BehaviorBinding | null> 
   });
 }
 
-export async function listBehaviorBindings(personaId: string): Promise<BehaviorBinding[]> {
-  assertSafeCollectionId(personaId);
+export async function listBehaviorBindings(personaId?: string): Promise<BehaviorBinding[]> {
+  if (personaId !== undefined) assertSafeCollectionId(personaId);
   const records = await listRecords({
     collection: ENDURING_AGENT_COLLECTIONS.behaviorBindings,
     recordKind: 'BehaviorBinding',
     schema: BehaviorBindingSchema,
     strict: true,
   });
-  return records.filter((record) => record.personaId === personaId);
+  return personaId === undefined ? records : records.filter((record) => record.personaId === personaId);
 }
 
 function assertBindingOwnsRevision(
