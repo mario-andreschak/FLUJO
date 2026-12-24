@@ -45,6 +45,14 @@ export interface UltrateamViewMember {
 /** The board's task for the whole job; every other task is a part of it. */
 export const ULTRATEAM_GOAL_TASK = 'goal';
 
+/** What counts as done for a whole job without a checklist. */
+export const goalAcceptance = (goal: string): string => `The goal is met in full: ${goal}`;
+
+/** Whether what counts as done only repeats what should be done. Then a new text changes both. */
+export function repeatsText({ taskId, problem, acceptance }: { taskId: string; problem: string; acceptance: string }): boolean {
+  return acceptance === problem || (taskId === ULTRATEAM_GOAL_TASK && acceptance === goalAcceptance(problem));
+}
+
 export interface UltrateamViewTask {
   taskId: string;
   title: string;
@@ -68,17 +76,21 @@ export interface UltrateamViewTask {
   reviewAccepted?: boolean;
   /** When it was last changed after it was given out. */
   changedAt?: number;
-  /** Every change since it was given out, newest first. */
+  /** Every change since it was given out, newest first. Only for the task that was asked for (`?changesOf=`). */
   changes?: UltrateamTaskChange[];
   /** The accepted task this one was made from, because its text was changed after it was done. */
   madeFrom?: string;
 }
 
+/** Who changed a task: a member of the team, the person on the team's machine, the AI of the team's chat, or a linked machine. */
+export type UltrateamChangeMaker = { kind: 'member' | 'machine'; name: string } | { kind: 'person' | 'chat' };
+
 /** One change of a task that was already given out (#1918). */
 export interface UltrateamTaskChange {
   at: number | null;
-  /** The member who changed it; left out when the person or the team's chat did. */
-  by?: string;
+  /** Left out when it is not known. */
+  by?: UltrateamChangeMaker;
+
   what: Array<'given_out' | 'text' | 'assignee' | 'taken_back' | 'brought_back'>;
   reason?: string;
   /** Who got it, when it went to somebody. */

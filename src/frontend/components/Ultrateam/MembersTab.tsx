@@ -36,7 +36,7 @@ export function memberStateColor(state: UltrateamViewMember['state']): 'success'
   return 'default';
 }
 
-function errorText(error: unknown): string {
+export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 

@@ -182,11 +182,6 @@ export function checkUltrateamProposal(input: unknown, options: { outsideAllowed
   return { ok: true, team: { goal, members, ...(checklist?.length ? { checklist } : {}) } };
 }
 
-/** What counts as done for a whole job without a checklist. */
-export function goalAcceptance(goal: string): string {
-  return `The goal is met in full: ${goal}`;
-}
-
 /** The board's agents: the lead under root, builders and the reviewer under the lead. */
 export function factoryAgentsFor(team: UltrateamProposal): FactoryAgent[] {
   const lead = team.members.find((member) => member.role === 'lead')!;

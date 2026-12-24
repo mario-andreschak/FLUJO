@@ -322,8 +322,8 @@ describe('the Ultrateam runner (#1706)', () => {
   });
 
   describe('when a task changes while a member works on it (#1918)', () => {
-    const changed = (agentId: string, ended?: true) => board.listeners.at(-1)!({ events: [
-      { topic: 'task', type: 'task_changed', taskId: 'part-1', agentId, details: { revision: 1, what: ['text'], by: 'root', ...(ended ? { ended } : {}) }, at: '2026-12-24T10:00:00Z' },
+    const changed = (agentId: string, ended?: true, by = 'root') => board.listeners.at(-1)!({ events: [
+      { topic: 'task', type: 'task_changed', taskId: 'part-1', agentId, details: { revision: 1, what: ['text'], by, ...(ended ? { ended } : {}) }, at: '2026-12-24T10:00:00Z' },
     ] });
     const untilStopped = (result: Record<string, unknown>) => ({ signal }: { signal: AbortSignal }) => new Promise((resolve) => {
       signal.addEventListener('abort', () => resolve({ childConversationId: 'c-ana', usage: { inputTokens: 7, outputTokens: 1 }, ...result }), { once: true });
@@ -339,6 +339,7 @@ describe('the Ultrateam runner (#1706)', () => {
       await until(() => turns().length === 1);
       changed('ana');
       changed('rita', true);
+      changed('ana', true, 'ana');
       expect(turns()[0].signal.aborted).toBe(false);
       changed('ana', true);
       await until(() => member('team-t', 'ana').occupantTurns === 1);
@@ -347,6 +348,38 @@ describe('the Ultrateam runner (#1706)', () => {
       expect(records.get('team-t')!.status).toBe('working');
       expect(member('team-t', 'ana')).toMatchObject({ turns: 2, failures: 0, usage: { inputTokens: 7, outputTokens: 1 } });
       await stopUltrateam('team-t');
+    });
+
+    it('after a restart of FLUJO it still goes on in the conversation it had begun', async () => {
+      records.set('team-r', record('team-r'));
+      board.waits.set('ana', [work()]);
+      startHelper.mockImplementationOnce(untilStopped({ status: 'cancelled' })).mockResolvedValue({ status: 'completed', childConversationId: 'c-ana' });
+      await ensureUltrateamRunning(records.get('team-r')!);
+      await until(() => turns().length === 1);
+      changed('ana', true);
+      await until(() => member('team-r', 'ana').turns === 1);
+      const saved = structuredClone(records.get('team-r')!);
+      await stopUltrateam('team-r');
+      records.set('team-r', saved);
+      board.waits.set('ana', [work()]);
+      const before = turns().length;
+      await ensureUltrateamRunning(records.get('team-r')!);
+      await until(() => turns().length > before);
+      expect(turns()[before]).toMatchObject({ childConversationId: 'c-ana', continueConversation: true, prompt: expect.stringMatching(/You are ana, one agent of a FACTORY team/) });
+      await stopUltrateam('team-r');
+    });
+
+    it('the program of an outside member is stopped and started again, once, and only when its work ended', async () => {
+      const base = record('team-u');
+      records.set('team-u', { ...base, members: [...base.members, { name: 'cody', role: 'builder', childConversationId: 'c-cody', turns: 0, outside: { program: 'codex', folder: '/work' } }] });
+      const programs = () => board.supervisorCalls.map(([name]) => name).filter((name) => /^factory_(start|stop)_worker$/.test(name));
+      await ensureUltrateamRunning(records.get('team-u')!);
+      expect(programs()).toEqual(['factory_start_worker']);
+      changed('cody');
+      changed('cody', true);
+      await until(() => programs().length === 3);
+      expect(programs()).toEqual(['factory_start_worker', 'factory_stop_worker', 'factory_start_worker']);
+      await stopUltrateam('team-u');
     });
 
     it('that is no failure of a member on another machine either', async () => {

@@ -9,7 +9,8 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { registerToolSet } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
-import { factoryAgentsFor, goalAcceptance, type UltrateamProposal, type UltrateamRole } from './teamSpec';
+import { goalAcceptance } from '@/shared/types/ultrateam';
+import { factoryAgentsFor, type UltrateamProposal, type UltrateamRole } from './teamSpec';
 import { hostedCustomerOutsideWorkersRefusal } from '@/backend/services/security/hostedCustomer';
 import { deliverTeamMessageToChat, flushTeamOutbox } from './chatDelivery';
 import { runRemoteTurn, type RemoteTurnResult } from './remoteMembers';
@@ -39,8 +40,9 @@ import {
  * board keeps everything the seat owns, so the fresh agent goes on with it.
  * A member on another machine (#1889) runs its turns there (remoteMembers.ts).
  *
- * A task can change while a member works on it (#1918). When that ends the member's work (a new text, another owner,
- * taken back), its running turn ends too, and it goes on in the same conversation with what the board says now.
+ * A task can change while a member works on it (#1918). When somebody else's change ends the member's work (a new text,
+ * another owner, taken back), its running turn ends too, and it goes on with what the board says now: a helper in the
+ * same conversation, an outside member with a new start of its program.
  */
 
 const log = createLogger('backend/services/ultrateam/teamRunner');
@@ -239,6 +241,7 @@ export async function giveSeatFreshAgent(teamId: string, name: string, reason: U
       conversationModel: undefined,
       conversationMachineId: undefined,
       instructionsSeen: undefined,
+      conversationBegun: undefined,
       failures: 0,
       failed: undefined,
       stopped: false,
@@ -332,8 +335,6 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
   let unreachableInARow = 0;
   let unreachableSince: number | undefined;
   let toldUnreachable = false;
-  // The agent whose very first turn ended because its task changed: it still needs the first prompt, in the same conversation.
-  let cutShort: string | undefined;
   while (!signal.aborted) {
     const wait = again ?? await handle.waitForWork({ signal, nudgeMs: NUDGE_MS });
     again = undefined;
@@ -350,9 +351,8 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
     const seat = member;
     const turn: RunningTurn = { end: new AbortController(), ...(seat.machineId ? { machineId: seat.machineId } : {}) };
     live.busy.set(name, turn);
-    const result = await runTurn(live, record, seat, handle, wait, first, !first || cutShort === seat.childConversationId, AbortSignal.any([signal, turn.end.signal])).finally(() => { if (live.busy.get(name) === turn) live.busy.delete(name); });
+    const result = await runTurn(live, record, seat, handle, wait, first, !first || Boolean(seat.conversationBegun), AbortSignal.any([signal, turn.end.signal])).finally(() => { if (live.busy.get(name) === turn) live.busy.delete(name); });
     const taskChanged = turn.end.signal.aborted && result.status !== 'completed';
-    if (taskChanged && first) cutShort = seat.childConversationId;
     if (!taskChanged && result.status === 'failed' && 'unreachable' in result && result.unreachable && !signal.aborted) {
       unreachableInARow += 1;
       unreachableSince ??= Date.now();
@@ -390,7 +390,7 @@ async function runMember(live: LiveTeam, name: string, signal: AbortSignal): Pro
         };
         // A turn of an agent that was replaced meanwhile still counts for the seat, never for the new agent.
         if (candidate.childConversationId !== seat.childConversationId) return counted;
-        if (taskChanged) return { ...counted, occupantTurns: occupantTurnsOf(candidate) };
+        if (taskChanged) return { ...counted, occupantTurns: occupantTurnsOf(candidate), conversationBegun: true };
         return {
           ...counted,
           occupantTurns: occupantTurnsOf(candidate) + (result.status === 'completed' ? 1 : 0),
@@ -531,17 +531,35 @@ async function finish(live: LiveTeam): Promise<void> {
   await live.finishing;
 }
 
+/** Ends the turn of a member whose work ended with a change of its task; it goes on with what the board says now. */
+async function endTurn(live: LiveTeam, name: string): Promise<void> {
+  live.busy.get(name)?.end.abort();
+  const before = await loadUltrateam(live.teamId);
+  if (!before?.members.some((member) => member.name === name && member.outside)) return;
+  await stopOutsideWorker(live.teamId, name);
+  const record = await loadUltrateam(live.teamId);
+  if (record?.status === 'working') await startOutsideMembers(live, record);
+}
+
 /** Messages to root (the chat) go into the chat; everything is kept for the team card. */
 function onBatch(live: LiveTeam, batch: TeamBatch): void {
+  const workEnded = new Set<string>();
   live.recent.push(...batch.events);
   if (live.recent.length > RECENT_EVENTS) live.recent.splice(0, live.recent.length - RECENT_EVENTS);
   void executionEventBus.announce(live.conversationId, { type: 'team:update', teamId: live.teamId });
   for (const event of batch.events) {
     if (event.topic === 'review' && event.type === 'review_recorded') live.gates.look();
     if (event.topic === 'team' && event.type === 'resumed') live.gates.lookAgain();
-    if (event.topic === 'task' && event.type === 'task_changed' && event.agentId && event.details.ended) live.busy.get(event.agentId)?.end.abort();
+    if (event.topic === 'task' && event.type === 'task_changed') {
+      live.gates.look();
+      if (event.agentId && event.details.ended && event.details.by !== event.agentId) workEnded.add(event.agentId);
+    }
     if (event.topic === 'review' && event.type === 'candidate_accepted' && event.taskId === ULTRATEAM_GOAL_TASK) void bindToCurrentWorkspace(() => finish(live))();
     if (event.topic === 'message' && event.type === 'message_sent' && event.to === 'root') void bindToCurrentWorkspace(() => forwardToChat(live, event))();
+  }
+  for (const name of workEnded) {
+    void bindToCurrentWorkspace(() => endTurn(live, name))()
+      .catch((error) => log.warn('A member could not be stopped after its task changed; what it hands in for the old text does not count', { teamId: live.teamId, member: name, error }));
   }
 }
 

@@ -10,7 +10,7 @@ import type { FleetOffers } from '@/shared/types/fleet';
 import { fleetFetch, fleetJson } from '@/backend/services/fleet/client';
 import { getLink } from '@/backend/services/fleet/links';
 import {
-  askMachine, changeTeamOn, checkTeamWorkspace, startTeamOn, teamEventsOn, teamOn, validateAsk, validateTeamChange, validateTeamStart,
+  askMachine, changeTeamOn, checkTeamWorkspace, readTeamOn, startTeamOn, teamEventsOn, teamOn, validateAsk, validateTeamChange, validateTeamStart,
 } from '@/backend/services/fleet/remoteWork';
 import { FleetError } from '@/backend/services/fleet/errors';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
@@ -155,6 +155,14 @@ describe('teams on another machine', () => {
     });
     refused('409: The task was not changed: it is done.');
     await expect(changeTeamOn(MACHINE, TEAM, { action: 'change-task', taskId: 'part-1', takenBack: true })).rejects.toMatchObject({ problem: { code: 'PEER_REFUSED' } });
+  });
+
+  it('asks the other machine for what was changed about one task (#1918)', async () => {
+    jest.mocked(fleetJson).mockResolvedValueOnce({ team: {} });
+    await readTeamOn(MACHINE, TEAM, 'team-b', 'part-1');
+    const address = new URL(String(jest.mocked(fleetJson).mock.lastCall![1]), 'http://machine');
+    expect(address.pathname).toBe(`/api/ultrateam/${TEAM}`);
+    expect(address.searchParams.get('changesOf')).toBe('part-1');
   });
 
   it('reads a page of the team\'s board events there', async () => {

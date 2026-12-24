@@ -3,7 +3,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import type { FleetSwarmSummary } from '@/shared/types/fleet';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
-import type { UltrateamSink } from '@/shared/types/ultrateam';
+import type { UltrateamChangeMaker, UltrateamSink } from '@/shared/types/ultrateam';
 import type { UltrateamMember, UltrateamProposal } from './teamSpec';
 
 export type { UltrateamSink } from '@/shared/types/ultrateam';
@@ -46,6 +46,8 @@ export interface UltrateamMemberRecord extends UltrateamMember {
   /** The AI and machine the current agent's conversation was started with; a change gives the seat a fresh agent. */
   conversationModel?: string;
   conversationMachineId?: string;
+  /** The current agent's first turn ended early because its task changed: the next one goes on in the same conversation. */
+  conversationBegun?: boolean;
   /** The instructions the current agent was last given; a change is passed on at its next turn. */
   instructionsSeen?: string;
   usage?: { inputTokens: number; outputTokens: number };
@@ -97,6 +99,8 @@ export interface UltrateamRecord {
   outbox?: TeamChatMessage[];
   /** The mark of the linked machine whose call started the team (#1894): its members' turns run as that machine's work. */
   startedByMachine?: string;
+  /** Who from outside the team made a change of a task (taskChanges.ts), by task and change. */
+  taskChangeMakers?: Record<string, UltrateamChangeMaker>;
   /** What the Fleet map shows of an ended team, so its board is never opened for that again. */
   fleetSummary?: UltrateamFleetSummary;
 }

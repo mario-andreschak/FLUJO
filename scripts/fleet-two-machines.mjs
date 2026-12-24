@@ -512,7 +512,7 @@ async function changeTasksOnB(a, b, idB, teamId) {
   const taskId = added.json?.team?.tasks?.find((task) => task.title === first)?.taskId;
   if (!check('A gives a builder on B a further task', added.status === 200 && Boolean(taskId), `${added.status} ${added.text.slice(0, 160)}`)) return;
   const changes = [
-    ['A changes the text of a task on B', { text: second }, (team) => team.tasks.some((task) => task.taskId === taskId && task.title === second && task.changes?.at(-1)?.before?.problem === first)],
+    ['A changes the text of a task on B', { text: second }, (team) => team.tasks.some((task) => task.taskId === taskId && task.title === second)],
     ['A gives a task on B to another member', { name: B_TEAM.lead }, (team) => team.tasks.some((task) => task.taskId === taskId && task.assignee === B_TEAM.lead)],
     ['A takes a task on B back', { takenBack: true }, (team) => !team.tasks.some((task) => task.taskId === taskId) && team.takenBack?.some((task) => task.taskId === taskId)],
     ['A brings it back', { takenBack: false }, (team) => team.tasks.some((task) => task.taskId === taskId && task.title === second && task.assignee === B_TEAM.lead)],
@@ -522,6 +522,10 @@ async function changeTasksOnB(a, b, idB, teamId) {
     const team = await teamOn(b, teamId);
     check(name, changed.status === 200 && Boolean(team && holds(team)), `${changed.status} ${changed.json?.problem?.message ?? ''} ${json([...team?.tasks ?? [], ...team?.takenBack ?? []].find((task) => task.taskId === taskId) ?? null).slice(0, 300)}`);
   }
+  const read = await call(a.port, `/api/fleet/machines/${idB}/teams/${teamId}?changesOf=${taskId}`);
+  const made = read.json?.team?.tasks?.find((task) => task.taskId === taskId)?.changes;
+  check('A sees every change of the task, its first text, and that A made them', made?.length === changes.length && made.at(-1).before?.problem === first && made.every(({ by }) => by?.kind === 'machine' && by.name),
+    json(made ?? read.text.slice(0, 200)));
 }
 
 /**

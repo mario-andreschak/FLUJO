@@ -1,3 +1,4 @@
+import { endProcessTree } from '../../../../bin/process-tree.mjs';
 import { endProcessGroup } from '@/utils/process/killProcessTree';
 import { endWindowsTree, windowsPrograms, windowsProgramsOf, type RunningProgram } from '@/utils/process/windowsPrograms';
 
@@ -31,8 +32,8 @@ export async function endTestPrograms(runner: number, programs: readonly Running
   await Promise.all(leftOf(programs, await windowsPrograms()).map(({ pid }) => endWindowsTree(pid)));
 }
 
-/** Ends a runner that did not end by itself after the programs of its test were ended. */
+/** Ends a runner together with its test. Elsewhere than on Windows the test runs in a process group of its own. */
 export async function endRunner(runner: number): Promise<void> {
   if (process.platform === 'win32') await endWindowsTree(runner);
-  else await endProcessGroup(runner);
+  else await endProcessTree(runner);
 }

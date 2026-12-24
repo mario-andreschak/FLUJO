@@ -11,6 +11,7 @@ type Params = { params: Promise<{ machineId: string; teamId: string }> };
 /**
  * A team on a linked machine as its card shows it (#1890, `fleet_team` with action `status`, the team view).
  * `?teamWorkspace=` names the team's workspace on that machine; left out, that machine's default workspace.
+ * `?changesOf=<taskId>` adds to that task everything that was changed about it.
  */
 async function GET_handler(request: Request, { params }: Params) {
   const denied = await fleetReadDenied(request);
@@ -19,8 +20,9 @@ async function GET_handler(request: Request, { params }: Params) {
   if (locked) return locked;
   return fleetRoute('Reading a team on another machine', async () => {
     const { machineId, teamId } = await params;
-    const workspace = checkTeamWorkspace(new URL(request.url).searchParams.get('teamWorkspace'));
-    return fleetAnswer(await readTeamOn(checkMachineId(machineId), checkTeamId(teamId), workspace));
+    const { searchParams } = new URL(request.url);
+    const workspace = checkTeamWorkspace(searchParams.get('teamWorkspace'));
+    return fleetAnswer(await readTeamOn(checkMachineId(machineId), checkTeamId(teamId), workspace, searchParams.get('changesOf') ?? undefined));
   });
 }
 

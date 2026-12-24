@@ -7,10 +7,14 @@ import type { UltrateamRecord } from '@/backend/services/ultrateam/teamStore';
 
 let team: FactoryTeam;
 let record: UltrateamRecord;
+let askingMachine: string | undefined;
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   ...jest.requireActual('@/backend/services/ultrateam/teamStore'), loadUltrateam: async () => record,
   keepUltrateamGoal: async (_teamId: string, goal: string) => { record.goal = goal; },
+  mutateUltrateam: async (_teamId: string, change: (current: UltrateamRecord) => UltrateamRecord | undefined) => { record = change(record) ?? record; return record; },
 }));
+jest.mock('@/backend/services/fleet/fleetCaller', () => ({ linkedMachineAtWork: () => askingMachine }));
+jest.mock('@/backend/services/fleet/links', () => ({ getLink: async (id: string) => (id === 'm_laptop' ? { card: { name: 'Laptop' } } : null) }));
 jest.mock('@/backend/services/ultrateam/teamRunner', () => ({
   withUltrateamBoard: (_teamId: string, change: (board: FactoryTeam) => unknown) => change(team),
 }));
@@ -79,13 +83,13 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
   });
 
   describe('that are already given out', () => {
-    const change = (input: Record<string, unknown>) => changeUltrateamTask('team-1', { taskId: 'fix-it', ...input });
-    const view = async () => {
+    const change = (input: Record<string, unknown>, by: 'person' | 'chat' = 'person') => changeUltrateamTask('team-1', { taskId: 'fix-it', ...input }, by);
+    const view = async (changesOf = 'fix-it') => {
       const { view: seen } = await readUltrateamSummaryView(record, team, new Set(), () => 'waiting');
-      await addTaskChanges(seen, team);
+      await addTaskChanges(seen, record, team, changesOf);
       return seen;
     };
-    const shown = async (taskId = 'fix-it') => (await view()).tasks.find((task) => task.taskId === taskId)!;
+    const shown = async (taskId = 'fix-it') => (await view(taskId)).tasks.find((task) => task.taskId === taskId)!;
     const handIn = (name: string, submissionId: string) => team.member(name).call('factory_submit_workspace', { taskId: 'fix-it', submissionId, summary: 'Done.', files: [{ path: 'a.txt', content: submissionId }] });
     beforeEach(() => addUltrateamTask('team-1', { name: 'ana', text: 'Fix it' }));
 
@@ -99,6 +103,32 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
       expect((await mail('ana')).at(-1)).toMatchObject({ taskId: 'fix-it', text: expect.stringContaining('Fix the menu instead') });
       await expect(handIn('ana', 'for-the-old-text')).rejects.toThrow('Fix the menu instead');
       expect(team.member('ana').pending().actions).toContainEqual(expect.objectContaining({ taskId: 'fix-it', action: 'continue' }));
+    });
+
+    it('show who changed them: the person, the AI of the chat, another machine or a member', async () => {
+      await change({ text: 'Fix the menu' });
+      await change({ text: 'Fix the header' }, 'chat');
+      askingMachine = 'm_laptop';
+      await change({ name: 'bea' });
+      askingMachine = undefined;
+      await team.member('boss').call('factory_change_task', { taskId: 'fix-it', problem: 'Fix the footer', acceptance: 'It is fixed.' });
+      expect((await shown()).changes!.map(({ by }) => by)).toEqual([
+        { kind: 'member', name: 'boss' }, { kind: 'machine', name: 'Laptop' }, { kind: 'chat' }, { kind: 'person' },
+      ]);
+    });
+
+    it('show their earlier texts only for the task that was asked for', async () => {
+      await addUltrateamTask('team-1', { name: 'ana', text: 'Another one' });
+      await change({ text: 'Fix the menu' });
+      const seen = await view('another-one');
+      expect(seen.tasks.find(({ taskId }) => taskId === 'fix-it')).toMatchObject({ changedAt: expect.any(Number) });
+      expect(seen.tasks.some((task) => task.changes)).toBe(false);
+    });
+
+    it('keep what counts as done when it says more than the text, and change it alone when only it was changed', async () => {
+      await change({ acceptance: 'It works on phones.' });
+      await change({ text: 'Fix the menu' });
+      expect(await shown()).toMatchObject({ problem: 'Fix the menu', acceptance: 'It works on phones.' });
     });
 
     it('show a text of any length in full, so that changing it loses nothing', async () => {
@@ -141,17 +171,29 @@ describe('a person\'s own tasks on the team\'s board (#1918)', () => {
     });
 
     it('of the whole job only the text changes, and the team\'s goal with it', async () => {
-      await changeUltrateamTask('team-1', { taskId: 'goal', text: 'A better tool' });
+      await changeUltrateamTask('team-1', { taskId: 'goal', text: 'A better tool' }, 'person');
       expect(await get('goal')).toMatchObject({ problem: 'A better tool', acceptance: 'The goal is met in full: A better tool', assignee: 'boss' });
       expect(record.goal).toBe('A better tool');
-      await expect(changeUltrateamTask('team-1', { taskId: 'goal', name: 'ana' })).rejects.toThrow('The whole job stays with the lead.');
-      await expect(changeUltrateamTask('team-1', { taskId: 'goal', takenBack: true })).rejects.toThrow('The whole job stays with the lead.');
+      await expect(changeUltrateamTask('team-1', { taskId: 'goal', name: 'ana' }, 'person')).rejects.toThrow('The whole job stays with the lead.');
+      await expect(changeUltrateamTask('team-1', { taskId: 'goal', takenBack: true }, 'person')).rejects.toThrow('The whole job stays with the lead.');
+    });
+
+    it('leave the goal as it is once the whole job is accepted', async () => {
+      await change({ takenBack: true });
+      await team.member('boss').call('factory_workflow', { action: 'claim', taskId: 'goal' });
+      const { id } = await team.member('boss').call('factory_submit_workspace', { taskId: 'goal', submissionId: 'goal-v1', summary: 'Done.', files: [{ path: 'tool.txt', content: 'x' }] });
+      await team.member('rita').call('factory_review', { candidateId: id, accepted: true, rationale: 'Good.' });
+      await expect(changeUltrateamTask('team-1', { taskId: 'goal', text: 'Something else' }, 'person')).rejects.toThrow('The whole job is done and accepted');
+      expect(record.goal).toBe('A tool');
     });
 
     it('say what is wrong with a change that cannot be made', async () => {
-      await expect(changeUltrateamTask('team-1', { taskId: 'nothing', text: 'x' })).rejects.toThrow('There is no task nothing on the team\'s board.');
+      await expect(changeUltrateamTask('team-1', { taskId: 'nothing', text: 'x' }, 'person')).rejects.toThrow('There is no task nothing on the team\'s board.');
       await expect(change({ name: 'rita' })).rejects.toThrow('rita does not build.');
       await expect(change({ text: ' ' })).rejects.toThrow('text is what should be done');
+      const call = jest.spyOn(FactoryTeam.prototype, 'supervisor').mockReturnValue({ call: async () => { throw new Error('database is locked'); } } as never);
+      await expect(change({ text: 'x' })).rejects.toThrow('database is locked');
+      call.mockRestore();
       record.members[2].retired = true;
       await expect(change({ name: 'bea' })).rejects.toThrow('bea left the team.');
       record.status = 'finished';

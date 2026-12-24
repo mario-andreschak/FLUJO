@@ -29,7 +29,7 @@ async function GET_handler(
     if (notLocal) return notLocal;
   }
   const records = await listMeetingUltrateams(meetingId);
-  const teams = await Promise.all(records.map(viewUltrateam));
+  const teams = await Promise.all(records.map((record) => viewUltrateam(record)));
   return NextResponse.json({ teams });
 }
 

@@ -80,13 +80,16 @@ also while it is paused:
   you mean.
 
 The team hears of a change at once. A member that works on the task stops and goes on in the
-same conversation with what the board says now. Work on the old text never counts for the
-new one, also when it was handed in already. Work that waits for the reviewer when its task
-gets another owner is still reviewed.
+same conversation with what the board says now; an outside member (Claude Code or Codex) is
+started again for that. Work on the old text never counts for the new one, also when it was
+handed in already, and its tests stop. **Undo** brings the old text back, not the old
+hand-in: the member hands its work in once more. Work that waits for the reviewer when its
+task gets another owner is still reviewed.
 
 A task that is done stays as it is: a new text for it becomes a new task. Of the whole job
-you can change the text, which is also the team's goal. The details of a changed task show
-**Changes**: when, by whom, and the earlier text.
+you can change the text, which is also the team's goal, until the reviewer has accepted it.
+The details of a changed task show **Changes**: what was changed and when, whether you, the
+AI in the chat, another machine or a member of the team did it, and the earlier text.
 
 All of this also works for a team on another machine. If the FLUJO there is too old for it,
 FLUJO says so.
@@ -159,7 +162,15 @@ The agent then names the program and the folder for that member.
   `acceptance`, `name` (`null` for nobody) and `takenBack` (`true` or `false`). `taskChanges.ts`
   hands it to FACTORY's `factory_change_task`, which the lead can use too; FACTORY keeps every
   earlier text (`factory_workflow {"action": "history"}`) and writes to the members. Its event
-  `task_changed` says whose work ended (`ended`), and `teamRunner.ts` ends that member's turn.
+  `task_changed` says whose work ended (`ended`), and `teamRunner.ts` ends that member's turn,
+  unless the member made the change itself. An outside member's worker is stopped and started
+  again. `teamGates.ts` ends the question and the run of a hand-in that no longer counts.
+- The answer to `change-task` is `{ team, task }`: `task` is the id of the changed task, or of
+  the new one made from a task that was done.
+- `GET /api/ultrateam/[teamId]?changesOf=<task>` adds `changes` to that task: every change with
+  the text before it. The page asks for it when the person opens **Changes**, so the regular
+  reads stay small. FACTORY knows who changed a task only for members; the team's record keeps
+  whether it was the person, the chat or a linked machine (`taskChangeMakers`).
 - Tests are FACTORY gates. `teamGates.ts` runs them as the board's supervisor, one at a
   time per task, for every task in `verification`. The lead must write a `timeoutMs` and
   a program that starts without a shell; otherwise the task is refused with what to write

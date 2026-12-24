@@ -316,10 +316,17 @@ export interface TeamOnMachine {
   machinesProblem?: string;
 }
 
+/** What it answers to a change: the team as it is then and, for `change-task`, the id of the changed or newly made task. */
+export interface TeamChangedOnMachine {
+  team: unknown;
+  task?: string;
+}
+
 /** A team on another machine as its card shows it (that machine's `GET /api/ultrateam/[teamId]`). */
-export async function readTeamOn(machineId: string, teamId: string, workspace?: string): Promise<TeamOnMachine> {
+export async function readTeamOn(machineId: string, teamId: string, workspace?: string, changesOf?: string): Promise<TeamOnMachine> {
   await linked(machineId);
-  return fleetJson<TeamOnMachine>(machineId, teamPath(teamId, workspace), { timeoutMs: TEAM_TIMEOUT_MS });
+  const query = changesOf ? new URLSearchParams({ changesOf }) : undefined;
+  return fleetJson<TeamOnMachine>(machineId, teamPath(teamId, workspace, '', query), { timeoutMs: TEAM_TIMEOUT_MS });
 }
 
 /** This FLUJO knows every change it passes on; one the other machine does not know means an older FLUJO there. */
@@ -331,10 +338,10 @@ function unknownChangeThere(error: unknown, name: string): unknown {
 }
 
 /** A change to a team on another machine (that machine's `PATCH /api/ultrateam/[teamId]`), answered with the team. */
-export async function changeTeamOn(machineId: string, teamId: string, change: FleetTeamChangeRequest, workspace?: string): Promise<{ team: unknown }> {
+export async function changeTeamOn(machineId: string, teamId: string, change: FleetTeamChangeRequest, workspace?: string): Promise<TeamChangedOnMachine> {
   const link = await linked(machineId);
   const checked = validateTeamChange(change);
-  const answer = await fleetJson<{ team: unknown }>(machineId, teamPath(teamId, workspace), {
+  const answer = await fleetJson<TeamChangedOnMachine>(machineId, teamPath(teamId, workspace), {
     method: 'PATCH',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(checked),

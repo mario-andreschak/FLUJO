@@ -14,10 +14,11 @@ import type { UltrateamRecord } from './teamStore';
 
 const MESSAGES_SHOWN = 50;
 
-export async function viewUltrateam(record: UltrateamRecord): Promise<UltrateamView> {
+/** `changesOf` names a task to show with everything that was changed about it. */
+export async function viewUltrateam(record: UltrateamRecord, changesOf?: string): Promise<UltrateamView> {
   const view = await withUltrateamBoard(record.teamId, async (team) => {
     const { view } = await readUltrateamSummaryView(record, team, busyUltrateamMembers(record.teamId), runningTestsState);
-    await addTaskChanges(view, team);
+    if (changesOf) await addTaskChanges(view, record, team, changesOf);
     return view;
   });
   const messages = (await recentUltrateamEvents(record.teamId))

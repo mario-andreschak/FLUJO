@@ -211,7 +211,7 @@ export async function executeUltrateamTool(name: string, args: Record<string, un
   }
   if (name === 'team_task') {
     try {
-      const task = await changeUltrateamTask(team.teamId, { ...args, name: args.name === '' ? null : args.name });
+      const task = await changeUltrateamTask(team.teamId, { ...args, name: args.name === '' ? null : args.name }, 'chat');
       return { success: true, data: { teamId: team.teamId, task } };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };

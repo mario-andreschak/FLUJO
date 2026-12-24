@@ -148,7 +148,7 @@ describe('the chat\'s team tools (#1706)', () => {
     changeUltrateamTask.mockResolvedValue({ taskId: 'part-1', problem: 'Shorter' });
     expect(await executeUltrateamTool('team_task', { taskId: 'part-1', text: 'Shorter' }, 'chat-1')).toEqual({ success: true, data: { teamId: 'team-a-12345678', task: { taskId: 'part-1', problem: 'Shorter' } } });
     await executeUltrateamTool('team_task', { taskId: 'part-1', name: '' }, 'chat-1');
-    expect(changeUltrateamTask).toHaveBeenLastCalledWith('team-a-12345678', expect.objectContaining({ taskId: 'part-1', name: null }));
+    expect(changeUltrateamTask).toHaveBeenLastCalledWith('team-a-12345678', expect.objectContaining({ taskId: 'part-1', name: null }), 'chat');
     changeUltrateamTask.mockRejectedValue(new Error('rita does not build.'));
     expect(await executeUltrateamTool('team_task', { taskId: 'part-1', name: 'rita' }, 'chat-1')).toEqual({ success: false, error: 'rita does not build.' });
   });

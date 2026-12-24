@@ -7,7 +7,6 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { ULTRATEAM_GOAL_TASK, type UltrateamViewTask } from '@/shared/types/ultrateam';
-import { LeadMessage } from './LeadMessage';
 import { useTaskChanges, type TaskChangesProps } from './TaskChanges';
 
 /**
@@ -143,7 +142,7 @@ export const BoardTab: React.FC<TaskChangesProps> = ({ team, act, busy, machines
                       {task.tests === 'declined' && <Typography variant="caption" color="text.secondary">{t('ultrateam.tests.declinedHint')}</Typography>}
                     </Box>
                     {changes.form(task)}
-                    <Collapse in={open} unmountOnExit><TaskDetails task={task}>{changes.about(task)}{live && <LeadMessage act={act} busy={busy} taskId={task.taskId} />}</TaskDetails></Collapse>
+                    <Collapse in={open} unmountOnExit><TaskDetails task={task}>{changes.about(task)}</TaskDetails></Collapse>
                   </Paper>
                 );
               })}

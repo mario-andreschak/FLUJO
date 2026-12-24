@@ -347,6 +347,7 @@ export function serveRemoteTurn(homeMachineId: string, request: RemoteTurnReques
       heartbeat = setInterval(() => send({ type: 'alive' }), HEARTBEAT_MS);
       let result: HelperResult;
       try {
+        if (older) log.info('A member\'s next turn starts once the one before has ended', { teamId: request.teamId, member: request.member });
         await older?.ended;
         result = await runServedTurn(homeMachineId, request, controller.signal, send);
       } catch (error) {
