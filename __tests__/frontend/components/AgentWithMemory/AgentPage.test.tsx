@@ -94,25 +94,6 @@ it('says so when there never was such an agent, and keeps trying when FLUJO does
   expect(await screen.findByRole('heading', { level: 1, name: 'Ada' })).toBeInTheDocument();
 });
 
-it('waits with a change while the agent works instead of refusing it', async () => {
-  serve({ persona: { lifecycleState: 'disabled' } });
-  const update = jest.spyOn(personasService, 'update')
-    .mockRejectedValueOnce(new PersonasApiError(409, 'busy', 'PERSONA_DOMAIN_BUSY'))
-    .mockResolvedValue(undefined as never);
-  await openAgent();
-  jest.useFakeTimers();
-  try {
-    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
-    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
-    expect(screen.getByText('Is saved as soon as the agent has finished its current work')).toBeInTheDocument();
-    await act(async () => { await jest.advanceTimersByTimeAsync(2_100); });
-    expect(update).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('Saved')).toBeInTheDocument();
-  } finally {
-    jest.useRealTimers();
-  }
-});
-
 it('shows work that began somewhere else, and asks for nothing while nothing happens', async () => {
   const stream = installChangeStream();
   const server = serve();

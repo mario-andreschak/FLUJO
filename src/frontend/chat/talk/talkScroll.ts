@@ -66,6 +66,8 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
   let position = scroller.scrollTop;
   let lastEnd = end();
   let held: Held[] = [];
+  let below: Held | undefined;
+  let width = scroller.clientWidth;
   let wish: ReadingPlace | undefined;
   let hasShownEnd = false;
   let leftBehind: unknown[] | undefined;
@@ -81,18 +83,23 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
   /** Text the person had marked before they went to the end does not keep them where it is. */
   const isSelecting = () => selected()?.some((part, index) => part !== leftBehind?.[index]) ?? false;
 
-  /** The first visible block, and the blocks around it for when it is gone. */
-  const firstVisible = (): Held[] => {
+  const heldAt = (element: Element): Held => ({ element, messageId: messagesOf(element)[0], top: topOf(element) });
+  const canBeHeld = (element: Element) => !element.hasAttribute('data-gap') && !isInLine(element);
+
+  /** The first visible block and the blocks around it for when it is gone. When the upper edge cuts it, the next one too. */
+  const atUpperEdge = () => {
     const line = scroller.getBoundingClientRect().top;
-    const found: Held[] = [];
-    let candidates: Iterable<Element> = content.querySelectorAll(':scope > [data-turn]');
+    const blocks: Held[] = [];
+    let below: Element | undefined;
+    let candidates = [...content.querySelectorAll(':scope > [data-turn]')];
     for (;;) {
-      const next = [...candidates].find(element => element.getBoundingClientRect().bottom > line
-        && !element.hasAttribute('data-gap') && !isInLine(element));
-      if (!next) return found;
-      found.push({ element: next, messageId: messagesOf(next)[0], top: topOf(next) });
-      if (next.getBoundingClientRect().top >= line) return found;
-      candidates = next.children;
+      const index = candidates.findIndex(element => element.getBoundingClientRect().bottom > line && canBeHeld(element));
+      if (index < 0) return { blocks, below: below && topOf(below) < scroller.clientHeight ? heldAt(below) : undefined };
+      const first = heldAt(candidates[index]);
+      blocks.push(first);
+      if (first.top >= 0) return { blocks, below: undefined };
+      below = candidates.slice(index + 1).find(canBeHeld) ?? below;
+      candidates = [...first.element.children];
     }
   };
 
@@ -125,7 +132,8 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     const staysAtEnd = follow && hasEnd && !selecting;
 
     let shift = 0;
-    const kept = stillThere(held);
+    // In another width the text that the upper edge cuts has more lines or fewer, so the block below it is kept.
+    const kept = stillThere(below && scroller.clientWidth !== width ? [...held, below] : held);
     if (wished) shift = topOf(wished) - wish!.offset;
     else if (staysAtEnd) shift = end() - where();
     else if (kept) shift = topOf(kept.element) - (kept.top - moved);
@@ -139,12 +147,15 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     else if (selecting) follow = false;
     position = where();
     lastEnd = end();
+    width = scroller.clientWidth;
     const standsStill = moved === 0 && !wished && kept === held.at(-1) && kept !== undefined
       && Math.abs(topOf(kept.element) - kept.top) < 1;
     hasShownEnd ||= isAtEnd;
-    if (staysAtEnd) held = [];
-    else if (standsStill) held = held.map(one => one === kept ? one : { ...one, top: topOf(one.element) });
-    else held = firstVisible();
+    const edge = staysAtEnd ? { blocks: [], below: undefined } : atUpperEdge();
+    held = standsStill && !staysAtEnd
+      ? held.map(one => one === kept ? one : { ...one, top: topOf(one.element) })
+      : edge.blocks;
+    below = edge.below;
     setFollowing(follow);
     options.onMoved();
   };
@@ -177,7 +188,7 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     },
     /** The next change is one the person makes here, like opening a step: it must not move away from them. */
     hold() {
-      held = firstVisible();
+      ({ blocks: held, below } = atUpperEdge());
       setFollowing(false);
     },
     /** The message that is read now and where it stands, or nothing at the end. */

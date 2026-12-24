@@ -155,6 +155,68 @@ describe('the team view', () => {
     jest.useRealTimers();
   });
 
+  it('has no title of its own in a panel, and reads again when the panel says so instead of again and again', async () => {
+    jest.useFakeTimers();
+    const reads = () => calls.filter(({ url }) => url.endsWith(TEAM)).length;
+    const view = (version: number) => <UltrateamTeamView teamId={TEAM} host={{ version }} />;
+    const { rerender } = render(view(1));
+    await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+    expect(screen.getByRole('tab', { name: 'Members' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Guide team' })).toBeNull();
+    expect(reads()).toBe(1);
+    rerender(view(2));
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    expect(reads()).toBe(2);
+    jest.useRealTimers();
+  });
+
+  it('goes on by itself in a panel after the team could not be read', async () => {
+    jest.useFakeTimers();
+    const [team, events] = [`/api/ultrateam/${TEAM}`, `/api/ultrateam/${TEAM}/events`].map(path => ({ path, answer: routes[path] }));
+    for (const { path } of [team, events]) routes[path] = () => ({ status: 500, body: { error: 'The board is locked.' } });
+    render(<UltrateamTeamView teamId={TEAM} host={{ version: 1 }} />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    expect(screen.getAllByText(/The board is locked\./).length).toBeGreaterThan(0);
+    for (const { path, answer } of [team, events]) routes[path] = answer;
+    await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
+    expect(screen.queryByText(/The board is locked\./)).toBeNull();
+    expect(screen.getByRole('listitem', { name: 'ana' })).toBeTruthy();
+    const read = calls.length;
+    await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+    expect(calls).toHaveLength(read);
+    jest.useRealTimers();
+  });
+
+  it('reads once more when something changes while it reads', async () => {
+    jest.useFakeTimers();
+    const answer = routes[`/api/ultrateam/${TEAM}`];
+    let isHeld = true;
+    const real = global.fetch;
+    const held: Array<() => void> = [];
+    global.fetch = (async (...args: Parameters<typeof fetch>) => {
+      const answered = await real(...args);
+      if (isHeld && String(args[0]).endsWith(TEAM)) await new Promise<void>(resolve => { held.push(resolve); });
+      return answered;
+    }) as typeof fetch;
+    const view = (version: number) => <UltrateamTeamView teamId={TEAM} host={{ version }} />;
+    const { rerender } = render(view(1));
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    routes[`/api/ultrateam/${TEAM}`] = (init) => {
+      const read = answer(init);
+      const { team } = read.body as { team: { members: object[] } };
+      return { ...read, body: { ...(read.body as object), team: { ...team, members: team.members.slice(0, 1) } } };
+    };
+    rerender(view(2));
+    rerender(view(3));
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    isHeld = false;
+    held.forEach(goOn => goOn());
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(calls.filter(({ url }) => url.endsWith(TEAM))).toHaveLength(2);
+    jest.useRealTimers();
+  });
+
   describe('on the board (#1918)', () => {
     const sent = () => calls.filter((call) => call.init?.method === 'PATCH').map((call) => JSON.parse(String(call.init!.body)));
     const job = (column: 'doing' | 'review') => ({ taskId: 'goal', title: 'Write a short guide', assignee: 'boss', reviewer: 'rita', status: 'running', column });

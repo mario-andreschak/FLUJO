@@ -43,7 +43,11 @@ const mockGetPersonaDeletionTombstone = jest.fn(async (_personaId: string) =>
 const mockListPersonaActivities = jest.fn(
   async (..._args: unknown[]): Promise<unknown[]> => [],
 );
+const mockListDispatches = jest.fn(async (): Promise<unknown[]> => []);
+const mockCancelDispatch = jest.fn(async (..._args: unknown[]) => undefined);
 jest.mock('@/backend/services/enduringAgents', () => ({
+  listPersonaFlowDispatches: () => mockListDispatches(),
+  cancelPersonaFlowDispatchById: (...args: unknown[]) => mockCancelDispatch(...args),
   getPersona: (personaId: string) => mockGetPersona(personaId),
   getPersonaDeletionTombstone: (personaId: string) =>
     mockGetPersonaDeletionTombstone(personaId),
@@ -628,19 +632,13 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     expect(stored[`conversations/${id}`]).toBeUndefined();
   });
 
-  it('does not let the generic read/delete route expose or erase Persona state', async () => {
+  it('does not show the chat of a Persona to another computer, and deletes it here', async () => {
     seedConversation('conv-persona', 'completed');
     stored['conversations/conv-persona'].personaAttribution = {
       personaId: 'persona-1',
       activityId: 'activity-1',
       behaviorRevisionId: 'revision-1',
     };
-
-    const deleteResponse = await DELETE(makeLocalRequest(), {
-      params: Promise.resolve({ conversationId: 'conv-persona' }),
-    });
-    expect(deleteResponse.status).toBe(409);
-    expect(stored['conversations/conv-persona']).toBeDefined();
 
     const previousMode = process.env.FLUJO_EXPOSURE_MODE;
     process.env.FLUJO_EXPOSURE_MODE = 'public';
@@ -657,6 +655,32 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
       if (previousMode === undefined) delete process.env.FLUJO_EXPOSURE_MODE;
       else process.env.FLUJO_EXPOSURE_MODE = previousMode;
     }
+
+    const deleteResponse = await DELETE(makeLocalRequest(), {
+      params: Promise.resolve({ conversationId: 'conv-persona' }),
+    });
+    expect(deleteResponse.status).toBe(204);
+    expect(stored['conversations/conv-persona']).toBeUndefined();
+  });
+
+  it('ends what a Persona does or still has to do in this chat, and only that, before the chat goes', async () => {
+    const id = 'conv-persona-works';
+    seedConversation(id, 'running');
+    stored[`conversations/${id}`].personaTargetId = 'persona-1';
+    FlowExecutor.conversationStates.set(id, { ...stored[`conversations/${id}`], isCancelled: true });
+    mockListDispatches.mockResolvedValueOnce([
+      { id: 'running', state: 'running', outcome: { conversationId: id } },
+      { id: 'queued', state: 'queued', flowInput: { conversationId: id } },
+      { id: 'finished', state: 'completed', outcome: { conversationId: id } },
+      { id: 'elsewhere', state: 'running', outcome: { conversationId: 'another-chat' } },
+    ]);
+    mockCancelDispatch.mockImplementation(async () => { expect(stored[`conversations/${id}`]).toBeDefined(); });
+
+    const response = await DELETE(makeLocalRequest(), { params: Promise.resolve({ conversationId: id }) });
+    expect(response.status).toBe(204);
+    expect(mockCancelDispatch.mock.calls.map(([work, options]) => [(work as { dispatchId: string }).dispatchId, options]))
+      .toEqual([['running', { waitForCompletion: true }], ['queued', { waitForCompletion: true }]]);
+    expect(stored[`conversations/${id}`]).toBeUndefined();
   });
 
   it('deletes a terminal Persona conversation after lifecycle verification', async () => {
@@ -679,27 +703,5 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     expect(stored[`conversations/${id}`]).toBeUndefined();
   });
 
-  it('keeps an active Persona conversation until its Activity stops', async () => {
-    const id = 'conv-persona-running';
-    seedConversation(id, 'running');
-    stored[`conversations/${id}`].flowId = '';
-    stored[`conversations/${id}`].personaTargetId = 'persona-1';
-    mockListPersonaActivities.mockResolvedValueOnce([{
-      id: 'activity-running',
-      personaId: 'persona-1',
-      conversationId: id,
-      status: 'running',
-    }]);
-
-    const response = await DELETE(makeLocalRequest(), {
-      params: Promise.resolve({ conversationId: id }),
-    });
-
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toMatchObject({
-      error: expect.stringMatching(/still queued, running, or waiting/i),
-    });
-    expect(stored[`conversations/${id}`]).toBeDefined();
-  });
 });
 

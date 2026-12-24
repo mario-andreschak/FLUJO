@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import {
   Alert,
@@ -96,23 +96,25 @@ export function TrashUndoToast({
   );
 }
 
-interface DeletedOfOneKind {
-  kind: string;
+interface Deleted {
+  /** One kind of thing, or several that stand in one list. */
+  kind: string | readonly string[];
   /** Only what belonged to this one thing, like the tasks of one agent. */
   ownerId?: string;
   onRestored: () => unknown;
 }
 
-/** What was deleted of one kind of thing: bring it back, or delete it for good. */
-export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: DeletedOfOneKind & {
+/** What was deleted: bring it back, or delete it for good. */
+export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: Deleted & {
   open: boolean;
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const titleId = useId();
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={`trash-${kind}`}>
-      <DialogTitle id={`trash-${kind}`}>{t('trash.recentlyDeleted')}</DialogTitle>
-      <DialogContent><DeletedItems kind={kind} {...deleted} /></DialogContent>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={titleId}>
+      <DialogTitle id={titleId}>{t('trash.recentlyDeleted')}</DialogTitle>
+      <DialogContent><DeletedItems kinds={[kind].flat().join()} {...deleted} /></DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('common.close')}</Button>
       </DialogActions>
@@ -120,7 +122,12 @@ export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: Delet
   );
 }
 
-function DeletedItems({ kind, ownerId, onRestored }: DeletedOfOneKind) {
+const listDeleted = async (kinds: string, ownerId?: string) => {
+  const found = await Promise.all(kinds.split(',').map(kind => trashService.list(kind, ownerId)));
+  return found.flat().sort((a, b) => b.deletedAt - a.deletedAt);
+};
+
+function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { kinds: string }) {
   const { t, formatDate } = useI18n();
   const [items, setItems] = useState<TrashEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -128,7 +135,7 @@ function DeletedItems({ kind, ownerId, onRestored }: DeletedOfOneKind) {
 
   useEffect(() => {
     let shown = true;
-    trashService.list(kind, ownerId).then(
+    listDeleted(kinds, ownerId).then(
       entries => { if (shown) setItems(entries); },
       cause => {
         log.warn('Failed to load deleted items', cause);
@@ -136,7 +143,7 @@ function DeletedItems({ kind, ownerId, onRestored }: DeletedOfOneKind) {
       },
     );
     return () => { shown = false; };
-  }, [kind, ownerId, t]);
+  }, [kinds, ownerId, t]);
 
   const attempt = async (failed: TranslationKey, task: () => Promise<void>) => {
     setBusy(true);
@@ -144,7 +151,7 @@ function DeletedItems({ kind, ownerId, onRestored }: DeletedOfOneKind) {
     try {
       await task();
       await onRestored();
-      setItems(await trashService.list(kind, ownerId));
+      setItems(await listDeleted(kinds, ownerId));
     } catch (cause) {
       log.warn(failed, cause);
       setError(t(failed));
@@ -155,7 +162,8 @@ function DeletedItems({ kind, ownerId, onRestored }: DeletedOfOneKind) {
 
   const nameOf = (item: TrashEntry) => {
     const event = readTicketEvent(item.ticketEvent);
-    return event ? ticketEventText(event, t).title : item.label;
+    if (event) return ticketEventText(event, t).title;
+    return item.label || t('personas.create.untitledDraft');
   };
 
   return (
@@ -198,7 +206,7 @@ function DeletedItems({ kind, ownerId, onRestored }: DeletedOfOneKind) {
 }
 
 /** "Recently deleted" behind a button of its own, for pages without a menu. */
-export function RecentlyDeletedMenu(deleted: DeletedOfOneKind) {
+export function RecentlyDeletedMenu(deleted: Deleted) {
   const { t } = useI18n();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);

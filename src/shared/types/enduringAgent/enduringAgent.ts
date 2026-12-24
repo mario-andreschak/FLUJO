@@ -117,7 +117,8 @@ export interface CreatePublicRoleInput {
 }
 
 export interface UpdatePublicRoleInput {
-  expectedCurrentVersionId: string;
+  /** The version the edit started from, so what others changed meanwhile stays. */
+  expectedCurrentVersionId?: string;
   name?: string;
   prompt?: string;
   suggestedApps?: RoleSuggestedAppReference[];
@@ -128,16 +129,16 @@ export interface DuplicatePublicRoleInput {
 }
 
 export interface RollbackPublicRoleInput {
-  expectedCurrentVersionId: string;
+  expectedCurrentVersionId?: string;
   sourceVersionId: string;
 }
 
 export interface RestorePublicRoleInput {
-  expectedCurrentVersionId: string;
+  expectedCurrentVersionId?: string;
 }
 
 export interface RoleLifecycleInput {
-  expectedCurrentVersionId: string;
+  expectedCurrentVersionId?: string;
   action?: 'archive' | 'delete';
 }
 
@@ -170,8 +171,6 @@ export interface RoleImpactPreview {
   personaIds: string[];
   personaCount: number;
   pinnedRoleVersionIds: string[];
-  hardDeleteAllowed: boolean;
-  safeAction: 'archive';
 }
 
 export interface RoleBehaviorSlot {
@@ -260,6 +259,8 @@ export interface Persona {
   factoryKeyHash?: string;
   /** Crash-retry marker for the multi-record deterministic factory. */
   provisioningState?: 'pending' | 'ready';
+  /** What it was asked to become, kept until everything it is made of is there. */
+  provisioningRequest?: Record<string, unknown>;
   createdAt: number;
   updatedAt: number;
 }
@@ -328,12 +329,11 @@ export interface CreatePersonaCreationDraftInput {
 }
 
 export interface UpdatePersonaCreationDraftInput {
-  expectedRevision: number;
+  /** What the caller last saw. The newest save counts, so it no longer decides anything. */
+  expectedRevision?: number;
   payload: PersonaCreationDraftPayload;
-}
-
-export interface DeletePersonaCreationDraftInput {
-  expectedRevision: number;
+  /** What the caller started from. With it, only what the caller changed is changed. */
+  before?: PersonaCreationDraftPayload;
 }
 
 /** User-editable Persona settings. Runtime-owned identity and timestamps stay immutable. */
@@ -350,7 +350,7 @@ export interface UpdatePersonaInput {
   interruptionPolicy?: PersonaInterruptionPolicy;
   /** Administrative lifecycle controls never manufacture busy/waiting/error states. */
   lifecycleState?: Extract<PersonaLifecycleState, 'idle' | 'sleeping' | 'disabled'>;
-  /** Optimistic-concurrency guard used by the inspectability UI. */
+  /** What the caller last saw. Every field stands for itself, so it no longer decides anything. */
   expectedUpdatedAt?: number;
 }
 
@@ -422,13 +422,13 @@ export interface PersonaBehaviorFlowCard extends PersonaFlowCard {
 }
 
 export interface AddPersonaBehaviorInput {
-  expectedUpdatedAt: number;
+  expectedUpdatedAt?: number;
   sourceFlowRef: string;
   mode: 'shared' | 'persona_copy';
 }
 
 export interface CopyPersonaFlowInput {
-  expectedUpdatedAt: number;
+  expectedUpdatedAt?: number;
   target: 'core' | 'behavior';
   behaviorRef?: string;
   sourceFlowRef: string;
@@ -479,7 +479,7 @@ export interface PersonaComposition {
   memories: PersonaCompositionMemory[];
   behaviors: PersonaBehaviorComposition[];
   behaviorCards: PersonaBehaviorFlowCard[];
-  /** Concurrency token required by composition updates. */
+  /** Pass it on with an update, so FLUJO can tell what changed here and what others changed meanwhile. */
   expectedUpdatedAt: number;
 }
 
@@ -497,7 +497,8 @@ export interface UpdatePersonaBehaviorComposition {
 }
 
 export interface UpdatePersonaCompositionInput {
-  expectedUpdatedAt: number;
+  /** The state the lists were taken from, so what others changed meanwhile stays. */
+  expectedUpdatedAt?: number;
   name?: string;
   coreFlowRef?: string | null;
   /** Like coreFlowRef, and it can also go back to a copy this Persona owns. */
@@ -580,8 +581,8 @@ export interface CreateBehaviorBindingInput {
 
 export interface ActivateBehaviorRevisionInput {
   revisionId: string;
-  /** Compare-and-swap guard so a stale desk cannot overwrite a newer activation. */
-  expectedActiveRevisionId: string;
+  /** What the caller last saw. The newest choice counts, so it no longer decides anything. */
+  expectedActiveRevisionId?: string;
 }
 
 /**
@@ -609,12 +610,15 @@ export interface CreatePersonaAppGrantInput {
   toolParameterPresets?: MCPToolParameterPresets;
 }
 
-/** Compare-and-swap input for replacing one exact Persona App configuration. */
+/** What one app of a Persona may do from now on, or which app takes its place. */
 export interface ReplacePersonaAppGrantInput {
   mcpServerName: string;
   enabledTools?: string[];
   toolParameterPresets?: MCPToolParameterPresets;
-  expectedUpdatedAt: number;
+  /** What the caller started from. With it, only what the caller changed is changed. */
+  before?: { enabledTools?: string[]; toolParameterPresets?: MCPToolParameterPresets };
+  /** What the caller last saw. The newest choice counts, so it no longer decides anything. */
+  expectedUpdatedAt?: number;
 }
 
 export interface PersonaAppLaunchInput {
@@ -963,7 +967,8 @@ export interface UpdatePersonaWorkItemInput {
 
 /** Explicit user request to admit one saved Task to the Persona runtime. */
 export interface AssignPersonaWorkItemInput {
-  expectedUpdatedAt: number;
+  /** What the caller last saw. The task starts as it is now, so it no longer decides anything. */
+  expectedUpdatedAt?: number;
   /** Caller retry token validated at the API boundary; durable identity is Task-scoped. */
   idempotencyKey: string;
 }

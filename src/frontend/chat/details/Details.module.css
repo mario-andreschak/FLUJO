@@ -1,0 +1,167 @@
+/* The narrowest panel, and how much of the talk stays to be seen beside or behind it. Resizer.tsx reads both here. */
+.page {
+  --panel-least: 320px;
+  --talk-least: 48px;
+
+  position: relative;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+.talk {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.panel {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  width: clamp(var(--panel-least), var(--details-width), calc(100% - var(--talk-least)));
+  border-left: 1px solid var(--line);
+  background: var(--page);
+  box-shadow: var(--overlay-shadow);
+  color: var(--text);
+  font-size: var(--details-font);
+  line-height: 20px;
+
+  --details-font: 13.5px;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.panel:focus {
+  outline: none;
+}
+
+@media (min-width: 1200px) {
+  .page {
+    --talk-least: 420px;
+  }
+
+  .panel {
+    position: relative;
+    inset: auto;
+    flex: none;
+    box-shadow: none;
+  }
+}
+
+@media (max-width: 599.95px) {
+  .panel {
+    width: 100%;
+    border-left: 0;
+    box-shadow: none;
+  }
+
+  .resizer {
+    display: none;
+  }
+}
+
+.resizer {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resizer:hover::after,
+.resizer:active::after,
+.resizer:focus-visible::after {
+  position: absolute;
+  inset: 0 3px;
+  background: var(--accent);
+  content: "";
+}
+
+.resizer:focus {
+  outline: none;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 52px;
+  padding: 8px 8px 4px 12px;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tabs .tab {
+  min-width: 0;
+  padding-inline: 8px;
+}
+
+.tabs .tab[aria-selected="true"] {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.opened {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--font-interface);
+  font-weight: 620;
+}
+
+.pane {
+  flex: 1;
+  min-height: 0;
+  padding: 0 20px 20px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.pane[hidden] {
+  display: none;
+}
+
+.filled {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.filled > :is(p, [role="alert"]) {
+  margin: 8px 20px;
+}
+
+.pane h3 {
+  margin: 16px 0 8px;
+  font-size: 13px;
+  font-weight: 620;
+  line-height: 20px;
+}
+
+.quiet {
+  margin: 8px 0;
+  color: var(--text-2);
+}

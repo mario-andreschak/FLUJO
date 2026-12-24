@@ -42,6 +42,8 @@ export interface ProgressWaitOptions {
    * off when the bound is a wall-clock fact, such as a lease's expiry.
    */
   excludeFrozenTime?: boolean;
+  /** Time in which this is true does not count as quiet: the work is held up on purpose. */
+  heldUp?: () => boolean;
   clock?: ProgressClock;
 }
 
@@ -66,6 +68,7 @@ export async function waitWhileProgressing<T>(
     const now = clock.monotonicNow();
     if (excludeFrozenTime) frozenMs += Math.max(0, now - lastTick - tickMs);
     lastTick = now;
+    if (options.heldUp?.()) lastAdvance = now;
     const quietMs = now - lastAdvance - frozenMs;
     if (quietMs > options.allowedQuietMs) {
       giveUp({ settled: false, quietMs });

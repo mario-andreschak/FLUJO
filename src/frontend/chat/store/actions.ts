@@ -5,6 +5,7 @@ import omit from 'lodash/omit';
 import pick from 'lodash/pick';
 import pickBy from 'lodash/pickBy';
 import type { ChatPageApi } from '@/frontend/chat/api';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import {
   chatNewsAt,
   isInChatList,
@@ -93,7 +94,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       });
     },
     /** Whether the server took it. When it did not, the old setup is back. */
-    async changeSetup(chatId: string, setup: ChatSetup, refused = 'chat.page.setupNotSaved'): Promise<boolean> {
+    async changeSetup(chatId: string, setup: ChatSetup, refused: TranslationKey = 'chat.page.setupNotSaved'): Promise<boolean> {
       const answer = await changes.make({
         chats: new Set([chatId]),
         content: content => content && { ...content, setup },
@@ -169,7 +170,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
      * copy.
      */
     async copyChat(chatId: string, title: string): Promise<string | undefined> {
-      const say = (key?: string, error?: unknown) =>
+      const say = (key?: TranslationKey, error?: unknown) =>
         core.setProblem('copy', chatId, key ? { key, detail: detailOf(error) } : undefined);
       const copying: OwnChange = { chats: new Set([chatId]), doing: 'copying' };
       say();

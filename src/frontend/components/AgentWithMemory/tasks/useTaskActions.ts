@@ -28,10 +28,7 @@ export function useTaskActions() {
       control,
       save,
       openHref: (taskId: string) => hrefTo({ tab: 'tasks', section: taskId }),
-      start: (task: Named) => act(async () => {
-        const { updatedAt } = await personasService.getWorkItem(agentId, task.id);
-        return personasService.assignWorkItem(agentId, task.id, { expectedUpdatedAt: updatedAt, idempotencyKey: uuidv4() });
-      }),
+      start: (task: Named) => act(() => personasService.assignWorkItem(agentId, task.id, { idempotencyKey: uuidv4() })),
       complete: (task: Named & Pick<PersonaTaskSummary, 'paused'>) => act(() => personasService.updateWorkItem(agentId, task.id, { status: 'completed' }), {
         message: t('agentPage.task.doneNote', { title: task.title }),
         run: () => personasService.updateWorkItem(agentId, task.id, { status: task.paused ? 'blocked' : 'open' }),
