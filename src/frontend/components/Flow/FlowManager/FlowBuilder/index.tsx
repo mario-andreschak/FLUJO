@@ -64,7 +64,7 @@ import { getNodeTypes } from './nodeTypeCatalog';
 import { FlowValidationButton } from './FlowValidationButton';
 import InspectorPanel from './InspectorPanel';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import type { InspectorMcpServerOption } from './InspectorMcpServers';
+import type { InspectorMcpConnection, InspectorMcpServerOption } from './InspectorMcpServers';
 import GuidedFlowComposer from './GuidedFlowComposer';
 import type { GuidedAgentConnection } from './GuidedAgentConnections';
 import FlowAssistanceDialog from './FlowAssistanceDialog';
@@ -1593,8 +1593,17 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
   }, [selectedNode, technicalDetailsNodeId]);
 
   const addableNodeTypes = useMemo(() => getNodeTypes(t), [t]);
+  const [shownServerNames, setShownServerNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const loadServerConfigs = useCallback(async () => {
+    const result = await mcpService.loadServerConfigs();
+    if (Array.isArray(result)) {
+      setShownServerNames(new Map((result as MCPServerConfig[]).map(server => [server.name, server.shownName || server.name])));
+    }
+    return result;
+  }, []);
+  useEffect(() => { void loadServerConfigs(); }, [loadServerConfigs]);
   const mcpConnectionsByProcess = useMemo(() => {
-    const result = new Map<string, Array<{ nodeId: string; serverName: string }>>();
+    const result = new Map<string, InspectorMcpConnection[]>();
     const nodeById = new Map(nodes.map(node => [node.id, node]));
     edges.forEach((edge) => {
       if ((edge.data as { edgeType?: string } | undefined)?.edgeType !== 'mcp') return;
@@ -1606,11 +1615,11 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       if (!process || !mcp || typeof serverName !== 'string' || !serverName) return;
       result.set(process.id, [
         ...(result.get(process.id) ?? []),
-        { nodeId: mcp.id, serverName },
+        { nodeId: mcp.id, serverName, shownName: shownServerNames.get(serverName) },
       ]);
     });
     return result;
-  }, [edges, nodes]);
+  }, [edges, nodes, shownServerNames]);
   const connectedInspectorMcpServers = selectedNode?.data.type === 'process'
     ? mcpConnectionsByProcess.get(selectedNode.id) ?? []
     : [];
@@ -2100,7 +2109,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
   }, [edges, nodes]);
 
   const loadInspectorMcpServers = useCallback(async (): Promise<InspectorMcpServerOption[]> => {
-    const result = await mcpService.loadServerConfigs();
+    const result = await loadServerConfigs();
     if (!Array.isArray(result)) {
       throw new Error(result?.error || t('flows.inspector.mcpLoadError'));
     }
@@ -2110,7 +2119,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
       const status = typeof statusResult === 'string' ? statusResult : statusResult.status;
       return { ...server, status };
     }));
-  }, [t]);
+  }, [loadServerConfigs, t]);
 
   // Open the appropriate properties modal based on node type
   const openNodeProperties = useCallback((node: FlowNode, mode: 'create' | 'edit' = 'edit') => {
@@ -2660,6 +2669,7 @@ export const FlowBuilder = React.forwardRef<FlowBuilderHandle, FlowBuilderProps>
           onConnectMcpServer={handleConnectMcpServer}
           onRemoveMcpServer={handleRemoveMcpServer}
           loadMcpServers={loadInspectorMcpServers}
+          shownServerNames={shownServerNames}
           onSelectMcpNodeServer={handleSelectMcpNodeServer}
           currentFlowId={initialFlow?.id ?? fallbackFlowId.current}
           availableAgents={allFlows}

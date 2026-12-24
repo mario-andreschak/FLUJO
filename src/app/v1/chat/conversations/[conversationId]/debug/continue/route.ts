@@ -99,7 +99,7 @@ async function POST_handler(
           sharedState.breakpoints = [];
           sharedState.lastBreakNodeId = undefined;
           sharedState.status = 'running';
-          sharedState.debugResumeAfterDetach = true;
+          sharedState.resumesPausedRun = true;
           FlowExecutor.conversationStates.set(conversationId, sharedState);
           await persistConversationState(storageKey, sharedState);
           return 'resume' as const;
@@ -149,7 +149,7 @@ async function POST_handler(
     sharedState.breakpoints = [];
     sharedState.lastBreakNodeId = undefined;
     sharedState.status = 'running';
-    sharedState.debugResumeAfterDetach = true;
+    sharedState.resumesPausedRun = true;
     FlowExecutor.conversationStates.set(conversationId, sharedState);
     await persistConversationState(storageKey, sharedState);
 

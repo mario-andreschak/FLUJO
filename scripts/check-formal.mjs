@@ -4,7 +4,7 @@
 // Every `<Module>.<name>.cfg` starts with `\* expect: ok` or `\* expect: violation`.
 // "ok" configurations must check clean. "violation" configurations switch a
 // fixed bug back on, and TLC must find it; that keeps the properties honest.
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -12,6 +12,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const FORMAL_DIR = 'docs/formal';
+/** All that decides the result: the models with what TLC must find in them, and this script with the pinned tools. */
+export const FORMAL_INPUTS = [FORMAL_DIR, 'scripts/check-formal.mjs'];
+/** Text beside the models; no model reads it. */
+const NOT_AN_INPUT = `:(exclude)${FORMAL_DIR}/*.md`;
+export const UNLESS_RELEASED = '--unless-released';
 export const TLA_TOOLS = Object.freeze({
   version: 'v1.7.4',
   url: 'https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar',
@@ -101,7 +106,44 @@ const summary = (output) => output.split(/\r?\n/)
   .filter((line) => /distinct states found|^Error:|is violated|No error has been found|Finished in/.test(line))
   .join('\n  ');
 
-export async function run({ cwd = process.cwd(), only = process.argv.slice(2), log = console.log, error = console.error } = {}) {
+/**
+ * Brings the tag of a release here. Only a shallow checkout, as CI makes it, takes the one commit without its history:
+ * in a full clone the same request would cut the history off there, for every worktree of the clone.
+ */
+function fetchTag(git, tag) {
+  const shallow = git(['rev-parse', '--is-shallow-repository']).trim() === 'true';
+  if (!shallow && git(['tag', '--list', tag]).trim() === tag) return;
+  git(['fetch', '--quiet', '--no-tags', ...(shallow ? ['--depth=1'] : []), 'origin', `refs/tags/${tag}:refs/tags/${tag}`]);
+}
+
+/**
+ * The release whose models are the ones here, or null when they changed since or that cannot be read. A release waits for
+ * this check, so the same models were already checked for it. The version comes from the commit before this one,
+ * because a version commit already names the release it is about to become.
+ */
+export function releasedUnchanged({ git, log = console.log }) {
+  try {
+    const tag = `v${JSON.parse(git(['show', 'HEAD^1:package.json'])).version}`;
+    fetchTag(git, tag);
+    const changed = git(['diff', '--name-only', tag, 'HEAD', '--', ...FORMAL_INPUTS, NOT_AN_INPUT]).split(/\r?\n/).filter(Boolean);
+    if (changed.length === 0) return tag;
+    log(`Changed since ${tag}: ${changed.join(', ')}.`);
+  } catch (error) {
+    log(`The last release could not be compared (${String(error?.message ?? error).split('\n')[0]}), so the models are checked.`);
+  }
+  return null;
+}
+
+export async function run({ cwd = process.cwd(), only = process.argv.slice(2), log = console.log, error = console.error,
+  git = (args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true }) } = {}) {
+  if (only.includes(UNLESS_RELEASED)) {
+    const release = releasedUnchanged({ git, log });
+    if (release) {
+      log(`${FORMAL_INPUTS.join(' and ')} are unchanged since ${release}, which was released with this check passed. Nothing to check; the full check runs it every night.`);
+      return 0;
+    }
+    only = only.filter((argument) => argument !== UNLESS_RELEASED);
+  }
   const java = javaCommand();
   log(`Using ${java} (Java ${checkJava(java)}).`);
   const jar = await ensureTlaTools();

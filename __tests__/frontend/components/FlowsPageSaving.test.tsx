@@ -29,7 +29,7 @@ jest.mock('@/frontend/components/Flow/FlowDashboard', () => ({
     <ul aria-label="Agents">{flows.map(flow => <li key={flow.id}>{flow.name}</li>)}</ul>
   ),
 }));
-jest.mock('@/frontend/services/mcp', () => ({ mcpService: {} }));
+jest.mock('@/frontend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => ({ error: 'not reachable' }) } }));
 jest.mock('@/frontend/services/model', () => ({ modelService: { loadModels: async () => [] } }));
 jest.mock('@/frontend/contexts/AskFlujoContext', () => ({ useAskFlujoPage: jest.fn() }));
 

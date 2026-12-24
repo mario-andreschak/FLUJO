@@ -201,8 +201,10 @@ mutating one Persona life:
 2. Every successful acquisition increments a strictly monotonic, per-Persona
    `fencingToken`. Tokens are never reused, including after cancellation or crash.
 3. Renewal compares workspace, Persona, Activity, lease id, owner, and token. A
-   holder that fails renewal MUST stop Persona work and MUST NOT make new tool calls
-   or Persona-state writes.
+   holder whose renewal is rejected, or whose lease runs out before a renewal
+   succeeds, MUST stop Persona work and MUST NOT make new tool calls or
+   Persona-state writes. A renewal that fails for another reason (a disk or lock
+   problem) MAY be tried again while the lease still runs.
 4. Every write that advances Persona-owned Activity, mailbox, WorkItem, memory,
    binding, or lifecycle state MUST carry the current Activity id and fencing token.
    The authoritative service rejects a stale token even if that worker once held a

@@ -30,6 +30,7 @@ import {
   acquireWorkspaceRunBarrier,
   acquireWorkspaceRunBarrierWhenAvailable,
   cancelAllRunningConversations,
+  takeWorkspaceRunBarrierOnStart,
   waitForWorkspaceRunAdmission,
 } from '@/backend/execution/flow/cancellationCoordinator';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
@@ -2941,8 +2942,8 @@ export class SchedulerService {
     const isChainedFire = payload.kind === 'flow-event';
     const bypassRestrictions = bypassOverlap || isChainedFire;
     let workspaceBarrierRelease: (() => void) | null = null;
-    const prepareEmergency = async () => {
-      workspaceBarrierRelease = acquireWorkspaceRunBarrier(runId, { force: true });
+    const prepareEmergency = async (): Promise<() => void> => {
+      const release = acquireWorkspaceRunBarrier(runId, { force: true });
       const report = await cancelAllRunningConversations({
         exceptRunId: runId,
         reason: `Automation EMERGENCY initiated by planned execution ${execution.id}`,
@@ -2952,20 +2953,24 @@ export class SchedulerService {
           `EMERGENCY cancellation for "${execution.name}" settled with ${report.failures.length} failure(s)`,
         );
       }
+      return release;
     };
 
     // Persona ordering remains durable-mailbox-owned. The workspace barrier is
     // the only process-local gate applied before submission: it prevents fresh
     // Persona work racing an EMERGENCY sweep without borrowing Flow overlap state.
+    // The mailbox decides when this run starts, so a Super-Exclusive run takes
+    // the barrier then. Held any earlier, it would stop the work ahead of the run.
     if (execution.personaId) {
+      let barrierAnnouncement: (() => void) | undefined;
       if (!bypassRestrictions) {
         if (restrictions.emergency) {
-          await prepareEmergency();
-        } else if (restrictions.superExclusive) {
-          workspaceBarrierRelease = await acquireWorkspaceRunBarrierWhenAvailable(runId);
+          const endSweep = await prepareEmergency();
+          endSweep();
         } else {
           await waitForWorkspaceRunAdmission(runId);
         }
+        if (restrictions.superExclusive) barrierAnnouncement = takeWorkspaceRunBarrierOnStart(runId);
       }
       try {
         return await this.firePersonaInternal(
@@ -2976,7 +2981,7 @@ export class SchedulerService {
           admissionObserver,
         );
       } finally {
-        workspaceBarrierRelease?.();
+        barrierAnnouncement?.();
       }
     }
 
@@ -3006,7 +3011,7 @@ export class SchedulerService {
     }
 
     if (!bypassRestrictions && restrictions.emergency) {
-      await prepareEmergency();
+      workspaceBarrierRelease = await prepareEmergency();
     }
 
     // Exclusive-mode gating (issue #171): a scheduler-GLOBAL mutual-exclusion

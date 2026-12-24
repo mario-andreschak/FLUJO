@@ -28,10 +28,12 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 export interface InspectorMcpConnection {
   nodeId: string;
   serverName: string;
+  shownName?: string;
 }
 
 export interface InspectorMcpServerOption {
   name: string;
+  shownName?: string;
   status?: string;
   transport?: string;
   rootPath?: string;
@@ -154,8 +156,13 @@ const InspectorMcpServers: React.FC<InspectorMcpServersProps> = ({
       >
         <HubRoundedIcon color="primary" sx={{ mr: 1.25 }} />
         <Box sx={{ minWidth: 0 }}>
-          <Typography variant="body2" sx={{ fontWeight: 800 }} noWrap>
-            {server.name}
+          <Typography
+            variant="body2"
+            sx={{ fontWeight: 800 }}
+            noWrap
+            title={server.shownName || server.name}
+          >
+            {server.shownName || server.name}
           </Typography>
           <Typography variant="caption" color="text.secondary">
             {t('flows.inspector.allAppToolsIncluded')}
@@ -165,6 +172,7 @@ const InspectorMcpServers: React.FC<InspectorMcpServersProps> = ({
     ) : (
       <ServerCard
         name={server.name}
+        shownName={server.shownName}
         status={cardStatus(server.status)}
         path={server.rootPath || server.serverUrl || server.websocketUrl || ''}
         enabled={!server.disabled}
@@ -234,19 +242,19 @@ const InspectorMcpServers: React.FC<InspectorMcpServersProps> = ({
             >
               <HubRoundedIcon color="primary" sx={{ fontSize: 17 }} />
               <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0 }}>
-                {connection.serverName}
+                {connection.shownName || connection.serverName}
               </Typography>
               {!singleSelection && onRemove && (
                 <Tooltip title={t(
                     beginnerMode ? 'flows.inspector.removeApp' : 'flows.inspector.removeMcpServer',
-                    { server: connection.serverName },
+                    { server: connection.shownName || connection.serverName },
                   )}>
                   <IconButton
                     size="small"
                     color="error"
                     aria-label={t(
                       beginnerMode ? 'flows.inspector.removeApp' : 'flows.inspector.removeMcpServer',
-                      { server: connection.serverName },
+                      { server: connection.shownName || connection.serverName },
                     )}
                     onClick={() => onRemove(processNodeId, connection.nodeId)}
                   >

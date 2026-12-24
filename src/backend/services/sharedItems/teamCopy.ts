@@ -90,6 +90,8 @@ type McpFieldName =
 
 export const MCP_FIELDS = {
   name: 'copy',
+  shownName: 'drop',
+  fleet: 'copy',
   transport: 'copy',
   /** Always copied as `true`: nothing starts before the team enters its own values. */
   disabled: 'copy',

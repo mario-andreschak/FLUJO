@@ -120,12 +120,13 @@ function assertTestExecution(results, expectedFiles = []) {
 
 class SelectionReporter {
   constructor() {
-    this.expectedFiles = JSON.parse(process.env[EXPECTED_TEST_FILES_ENV] || '[]');
     this.error = undefined;
   }
 
   onRunComplete(_contexts, results) {
-    try { assertTestExecution(results, this.expectedFiles); } catch (error) {
+    // Read only now: with --shard the sequencer has narrowed the list to the suites of this part.
+    const expectedFiles = JSON.parse(process.env[EXPECTED_TEST_FILES_ENV] || '[]');
+    try { assertTestExecution(results, expectedFiles); } catch (error) {
       this.error = error;
       process.stderr.write(`Local Jest selection refused: ${error.message}\n`);
     }
@@ -206,6 +207,7 @@ Object.assign(module.exports, {
   partitionRunnerFlags,
   selectionContract,
   canonicalTestPath,
+  testIdentity,
   withoutForeignNodeModuleBins,
   assertTestExecution,
 });
