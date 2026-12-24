@@ -170,11 +170,10 @@ function asksBeforeTools(input: Pick<CompletionInput, 'requestToolApproval' | 'c
 }
 
 /** What the chat says under an answer whose run did not simply finish on the other machine. */
-function howTheRunEnded(status: FleetAgentStatus | undefined, ended: boolean): FleetRunNotice | undefined {
+function howTheRunEnded(status: FleetAgentStatus | undefined): FleetRunNotice | undefined {
   if (status === 'awaiting_tool_approval') return 'awaiting-approval';
   if (status === 'stopped') return 'stopped';
-  if (status === 'paused') return 'paused';
-  return !status && !ended ? 'cut-off' : undefined;
+  return status === 'paused' ? 'paused' : undefined;
 }
 
 function isModelKind(model: Model): boolean {
@@ -357,6 +356,7 @@ export class FleetAdapter implements CompletionAdapter {
           onStepCalls: calls => turn.machineSteps(calls),
           onStepResult: (id, output) => turn.machineResult(id, output),
         }, { stopUnmarked: needsMark });
+        signal?.throwIfAborted();
         if (outcome.unmarked) throw this.needsUpdate(machine);
         return outcome;
       });
@@ -376,6 +376,7 @@ export class FleetAdapter implements CompletionAdapter {
         mark = outcome.mark ?? mark;
         count(outcome);
         if (outcome.failure || outcome.status === 'failed') throw this.failed(outcome, machineName);
+        if (!outcome.ended) break;
         if (outcome.functionCalls.length) {
           waitingThere = outcome.responseId;
           const outputs = await this.runCallerCalls(input, turn, outcome.functionCalls, handoffs, signal);
@@ -400,11 +401,11 @@ export class FleetAdapter implements CompletionAdapter {
         }
         break;
       }
-      if (!mark && tools.length && !isModelKind(model)) throw this.needsUpdate(machine);
+      if (outcome.ended && needsMark && !mark) throw this.needsUpdate(machine);
       turn.closeSteps();
-      const status = outcome.mark?.status ?? mark?.status;
-      const notice: FleetRunNotice | undefined = !mark ? (isModelKind(model) ? 'older-machine' : undefined)
-        : mark.toolsOff ?? howTheRunEnded(status, outcome.ended);
+      const notice: FleetRunNotice | undefined = !outcome.ended ? 'cut-off'
+        : !mark ? (isModelKind(model) ? 'older-machine' : undefined)
+          : mark.toolsOff ?? howTheRunEnded(mark.status);
       const fleetRun: FleetRunInfo = {
         machineId,
         machineName,

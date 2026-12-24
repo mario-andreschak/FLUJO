@@ -46,6 +46,7 @@ jest.mock('@/backend/services/mcp/ownerScope', () => ({
 
 import type { CreateMeetingParticipantInput, MeetingEvent } from '@/shared/types/meeting';
 import type { FleetAgentStatus } from '@/shared/fleetModels';
+import { FleetError } from '@/backend/services/fleet/errors';
 import { waitUntil } from '../helpers/waitFor';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { meetingForApi } from '@/backend/execution/meeting/participantTargets';
@@ -73,6 +74,21 @@ function answered(text: string, status: FleetAgentStatus = 'completed'): Respons
     ...(text ? [{ type: 'response.output_text.delta', delta: text }] : []),
     { type: 'response.completed', response },
   );
+}
+
+/** The machine is switched off after it wrote this much. */
+function switchedOffAfter(text: string): Response {
+  const pieces = [
+    { type: 'response.created', response: { id: 'resp_1', status: 'in_progress', output: [], flujo_fleet_agent: { conversationId: 'there-1' } } },
+    { type: 'response.output_text.delta', delta: text },
+  ].map((event) => new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+  return new Response(new ReadableStream<Uint8Array>({
+    pull(controller) {
+      const piece = pieces.shift();
+      if (piece) controller.enqueue(piece);
+      else controller.error(new TypeError('terminated'));
+    },
+  }), { headers: { 'content-type': 'text/event-stream' } });
 }
 
 const refused = (message: string) => new Response(JSON.stringify({ error: { message, code: 'SCOPE_DENIED' } }), { status: 403, headers: { 'content-type': 'application/json' } });
@@ -107,7 +123,7 @@ beforeEach(async () => {
   process.env.FLUJO_DATA_DIR = dataDir;
   machine.name = 'Build Box';
   patientFetch.mockReset();
-  fleetFetch.mockReset();
+  fleetFetch.mockReset().mockImplementation(async () => new Response('{}'));
 });
 
 afterEach(async () => {
@@ -190,7 +206,7 @@ describe('a linked machine in a meeting', () => {
     patientFetch.mockImplementation(async (_url, init) => (bodyOf(init).model === 'flow-Builder' ? answered('First we', 'stopped') : answered('Agreed.')));
     const meeting = await runMeeting([BUILDER, BIG], 2);
     const [half] = await eventsOf(meeting.id, 'participant:spoke');
-    expect(half.content).toBe('First we\n\n[This answer is not finished: The run was stopped on Build Box before it answered. Continue the meeting to ask again.]');
+    expect(half.content).toBe('First we\n\n[This answer is not finished: The run was stopped on Build Box before it answered. Ask again to get its answer.]');
     const toBig = patientFetch.mock.calls.filter(([, init]) => bodyOf(init).model === 'model-Big Model');
     expect(JSON.stringify(bodyOf(toBig[1][1]).input)).toContain('This answer is not finished');
   });
@@ -222,6 +238,59 @@ describe('a linked machine in a meeting', () => {
     const inputs = patientFetch.mock.calls.map(([, init]) => JSON.stringify(bodyOf(init).input));
     expect(inputs.map((input) => input.split('Opening brief:').length - 1)).toEqual([1, 1]);
   }, 60_000);
+
+  describe('that is switched off', () => {
+    const askBuilder = async () => {
+      const asked = await meetingEngine.create({ title: 'Second opinion', openingPrompt: 'How do we deploy?', mode: 'consult', participants: [BUILDER], policy: { maxRounds: 1 } });
+      return meetingEngine.start(asked.id);
+    };
+    const cannotBeReached = () => { throw FleetError.of('PEER_UNREACHABLE', 'Build Box cannot be reached right now.'); };
+    const notDelivered = () => new Response(JSON.stringify({ error: { message: 'Build Box cannot be reached right now.', code: 'PEER_UNREACHABLE' } }), { status: 502, headers: { 'content-type': 'application/json' } });
+
+    it.each([
+      ['in the middle of its answer', () => switchedOffAfter('First we')],
+      ['before the question arrives', notDelivered],
+    ])('%s is waited for, and asked the same question again when it is back', async (_when, first) => {
+      fleetFetch.mockImplementation(async () => cannotBeReached());
+      patientFetch.mockImplementationOnce(async () => first()).mockImplementation(async () => answered('Use blue-green.'));
+      const { id } = await askBuilder();
+      await waitUntil(async () => (await getMeeting(id))!.participants[0].unreachable === true);
+      expect(patientFetch).toHaveBeenCalledTimes(1);
+      expect((await getMeeting(id))!.status).toBe('running');
+
+      fleetFetch.mockImplementation(async () => new Response('{}'));
+      const meeting = await meetingEngine.runToCompletion(id);
+      expect(meeting.status).toBe('completed');
+      expect(meeting.participants[0].unreachable).toBeUndefined();
+      expect((await eventsOf(id, 'participant:spoke')).map((event) => event.content)).toEqual(['Use blue-green.']);
+      expect(await eventsOf(id, 'participant:error')).toEqual([]);
+      const [asked, again] = patientFetch.mock.calls.map(([, init]) => bodyOf(init).input);
+      expect(again).toEqual(asked);
+      expect(patientFetch).toHaveBeenCalledTimes(2);
+    }, 60_000);
+
+    it('is not asked any more once the person presses Stop', async () => {
+      fleetFetch.mockImplementation(async () => cannotBeReached());
+      patientFetch.mockImplementation(async () => switchedOffAfter('First we'));
+      const { id } = await askBuilder();
+      await waitUntil(async () => (await getMeeting(id))!.participants[0].unreachable === true);
+      await stop(id);
+      expect(patientFetch).toHaveBeenCalledTimes(1);
+      expect(await eventsOf(id, 'participant:error')).toEqual([]);
+    }, 60_000);
+
+    it.each([
+      ['is there again but broke the line', async () => new Response('{}'), /connection to Build Box ended before its answer arrived/],
+      ['is no longer linked', async () => { throw FleetError.of('NOT_LINKED', 'These machines are not linked.'); }, /connection to Build Box ended before its answer arrived/],
+    ])('says why there is no answer when the machine %s', async (_what, there, why) => {
+      fleetFetch.mockImplementation(there);
+      patientFetch.mockImplementation(async () => switchedOffAfter(''));
+      const { id } = await askBuilder();
+      await meetingEngine.runToCompletion(id);
+      expect((await eventsOf(id, 'participant:error')).map((event) => event.error)).toEqual([expect.stringMatching(why)]);
+      expect(patientFetch).toHaveBeenCalledTimes(1);
+    }, 60_000);
+  });
 
   it('cancels the answer the machine keeps when Stop comes while it waits for this one', async () => {
     const cancelled: string[] = [];

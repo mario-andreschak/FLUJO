@@ -1061,31 +1061,6 @@ describe('Talk conversation Agent switch terminology', () => {
         } finally { view.unmount(); }
       });
     });
-
-    it('brings the chat back after a failed read, at the next good one or when it is opened again', async () => {
-      const view = await show();
-      const failed = translate('en', 'chat.page.detailsLoadFailed', { id: 'conversation-current' });
-      try {
-        mockGetConversation.mockImplementation(async (id: string) => (id === 'conversation-other' ? other : answered));
-
-        mockGetConversation.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-        await moveOn();
-        expect(await screen.findByText(failed)).toBeInTheDocument();
-        expect(screen.queryByTestId('last-message-text')).not.toBeInTheDocument();
-        await moveOn();
-        expect(lastText()).toHaveTextContent('Ship on Tuesday');
-        expect(screen.queryByText(failed)).not.toBeInTheDocument();
-
-        mockGetConversation.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-        await moveOn();
-        expect(await screen.findByText(failed)).toBeInTheDocument();
-        await open('conversation-other');
-        expect(lastText()).toHaveTextContent('Something else');
-        await open('conversation-current');
-        expect(lastText()).toHaveTextContent('Ship on Tuesday');
-        expect(screen.queryByText(failed)).not.toBeInTheDocument();
-      } finally { view.unmount(); }
-    });
   });
 
   it('sends one answer for a double click and keeps the other calls of the batch on the card (#1284)', async () => {

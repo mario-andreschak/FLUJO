@@ -12,8 +12,14 @@ Because a pick can add a model, the routes that take one need the same owner mar
 as "Use here", and work a linked machine started here can neither add nor run such
 a guest.
 
+A guest's machine was switched off in the middle of its answer, and the chat showed "terminated"
+as the end of it. A line that breaks is an answer that was cut off, however it breaks. While the
+machine is away the guest is waited for, and it gets the same question again once the machine is
+back.
+
 Enforced by:
 - `__tests__/meetings/fleetParticipants.test.ts`
+- `__tests__/model/fleetAdapter.test.ts`
 - `__tests__/fleet/fleetModelFor.test.ts`
 - `__tests__/meetings/linkedMachineMeetings.test.ts`
 - `__tests__/meetings/meetingAccessRoutes.test.ts`

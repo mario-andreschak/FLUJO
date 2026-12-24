@@ -1743,7 +1743,7 @@ default one.
     cancels the response (`POST /v1/responses/{id}/cancel` through the relay),
     which stops the run there; so does a failure here while it waits (a
     caller's tool that broke, an approval wait that ran out). A run stopped or paused there, or a stream that
-    ended before the run did, shows under the answer with "Open on <machine>"
+    ended or broke before the run did, shows under the answer with "Open on <machine>"
     instead of passing as a finished answer (`flujo_fleet_agent.status`
     `stopped` and `paused`, or no `response.completed`).
   - When Quick Chat or the FLUJO connection is off there, the model still

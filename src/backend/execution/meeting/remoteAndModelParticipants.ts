@@ -1,5 +1,9 @@
+import { setTimeout as pause } from 'node:timers/promises';
+import { tryAgainMs } from '@/backend/services/a2a/client';
 import { a2aPeerIsThere } from '@/backend/services/a2a/peers';
 import { fleetFetch } from '@/backend/services/fleet/client';
+import { problemFrom } from '@/backend/services/fleet/errors';
+import { isPassingProblem } from '@/backend/services/ultrateam/remoteMembers';
 import { modelChatFlow } from '@/backend/services/ultrateam/teamChat';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { finalAnswerOfTurn } from '@/backend/execution/flow/finishAnswer';
@@ -48,10 +52,10 @@ export function textFromMessage(message: FlujoChatMessage): string {
 }
 
 const NO_ANSWER: Partial<Record<FleetRunNotice, (machine: string) => string>> = {
-  'awaiting-approval': (machine) => `${machine} waits for a tool approval before it can answer. Open this run on ${machine} and approve or reject the tool there, then continue the meeting.`,
-  stopped: (machine) => `The run was stopped on ${machine} before it answered. Continue the meeting to ask again.`,
-  paused: (machine) => `The run is paused on ${machine}. Open it there to let it go on, then continue the meeting.`,
-  'cut-off': (machine) => `The connection to ${machine} ended before its answer arrived. Continue the meeting to ask again.`,
+  'awaiting-approval': (machine) => `${machine} waits for a tool approval before it can answer. Open this run on ${machine} and approve or reject the tool there, then ask again.`,
+  stopped: (machine) => `The run was stopped on ${machine} before it answered. Ask again to get its answer.`,
+  paused: (machine) => `The run is paused on ${machine}. Open it there to let it go on, then ask again.`,
+  'cut-off': (machine) => `The connection to ${machine} ended before its answer arrived. Ask again to get it.`,
 };
 
 /**
@@ -79,7 +83,7 @@ export function participantTurnOutcome(
     ...(fleetRun ? { fleetRun } : {}),
   };
   const reason = result.status === 'awaiting_tool_approval'
-    ? 'This participant waits for a tool approval. Open its conversation to approve or reject the tool, then continue the meeting.'
+    ? 'This participant waits for a tool approval. Open its conversation to approve or reject the tool, then ask again.'
     : fleetRun?.notice && NO_ANSWER[fleetRun.notice]?.(fleetRun.machineName);
   if (!reason) return outcome;
   if (!outcome.content && !outcome.media?.length && !actions.length) return { ...outcome, error: reason };
@@ -100,7 +104,7 @@ export async function withLivenessChecks<T>(
     goOnAfterMs?: number;
     quietMs?: number;
   },
-  run: (signal: AbortSignal) => Promise<T>,
+  run: (signal: AbortSignal, report: (reachable: boolean) => void) => Promise<T>,
 ): Promise<T> {
   const quietMs = turn.quietMs ?? QUIET_BEFORE_ASKING_MS;
   const goOnAfterMs = turn.goOnAfterMs ?? Infinity;
@@ -140,7 +144,7 @@ export async function withLivenessChecks<T>(
   });
   listen();
   try {
-    const result = await run(AbortSignal.any([turn.signal, gone.signal]));
+    const result = await run(AbortSignal.any([turn.signal, gone.signal]), report);
     if (gone.signal.aborted) throw gone.signal.reason;
     return result;
   } catch (error) {
@@ -154,11 +158,39 @@ export async function withLivenessChecks<T>(
 
 const MACHINE_CHECK_MS = 30_000;
 
-/** Whether a linked machine answers at all now; any answer counts. */
-async function machineIsThere(machineId: string): Promise<boolean> {
-  const answer = await fleetFetch(machineId, '/v1/models', { background: true, timeoutMs: MACHINE_CHECK_MS });
-  await answer.body?.cancel();
-  return true;
+/**
+ * Whether a linked machine is away for now; any answer counts as there. A machine that is no longer linked is not
+ * away: waiting does not bring it back. `wake` wakes a machine that sleeps when it has nothing to do.
+ */
+async function machineIsAway(machineId: string, wake = false): Promise<boolean> {
+  try {
+    const answer = await fleetFetch(machineId, '/v1/models', { background: !wake, timeoutMs: MACHINE_CHECK_MS });
+    await answer.body?.cancel();
+    return false;
+  } catch (error) {
+    return isPassingProblem(problemFrom(error));
+  }
+}
+
+/** Runs a turn on a linked machine. When the machine goes away before it has answered, it is asked again once it is back. */
+async function runOnMachine(
+  machineId: string,
+  run: () => Promise<FlowRunResult>,
+  signal: AbortSignal,
+  report: (reachable: boolean) => void,
+): Promise<FlowRunResult> {
+  let tries = 0;
+  for (;;) {
+    const result = await run();
+    const lost = result.status === 'error' || result.messages.findLast((message) => message.fleetRun)?.fleetRun?.notice === 'cut-off';
+    if (!lost || signal.aborted || !(await machineIsAway(machineId))) return result;
+    report(false);
+    do {
+      tries += 1;
+      await pause(tryAgainMs(tries), undefined, { signal, ref: false });
+    } while (await machineIsAway(machineId, true));
+    report(true);
+  }
 }
 
 export async function runModelParticipantTurn(params: {
@@ -180,8 +212,8 @@ export async function runModelParticipantTurn(params: {
       throw new Error(`${participant.a2a.peerName ?? participant.name} is no longer connected to FLUJO. Connect it again, then ask again.`);
     }
     throw new Error(participant.fleet
-      ? `"${participant.fleet.target}" of ${participant.fleet.machineName ?? 'the linked machine'} is no longer in the model list here. Use it again from the Fleet page, then continue the meeting.`
-      : `The model of ${participant.name} is no longer in the model list. Add it again on the Models page, or add another participant, then continue the meeting.`);
+      ? `"${participant.fleet.target}" of ${participant.fleet.machineName ?? 'the linked machine'} is no longer in the model list here. Use it again from the Fleet page, then ask again.`
+      : `The model of ${participant.name} is no longer in the model list. Add it again on the Models page, or ask somebody else, then ask again.`);
   }
   const flow = await modelChatFlow(participant.conversationId, participant.modelId!);
   const startNodeId = getStartNodeId(flow);
@@ -227,7 +259,7 @@ export async function runModelParticipantTurn(params: {
     meetingTurn: { turnId, roundId: round.id, actions: [] },
   });
   const { fleet, a2a } = participant;
-  const isThere = fleet ? () => machineIsThere(fleet.machineId) : a2a ? () => a2aPeerIsThere(a2a.peerId) : undefined;
+  const isThere = fleet ? async () => !(await machineIsAway(fleet.machineId)) : a2a ? () => a2aPeerIsThere(a2a.peerId) : undefined;
   const result = isThere
     ? await withLivenessChecks({
         conversationId: participant.conversationId,
@@ -236,7 +268,7 @@ export async function runModelParticipantTurn(params: {
         isThere,
         onReachable,
         ...(meeting.mode === 'consult' ? {} : { goOnAfterMs: GONE_BEFORE_GOING_ON_MS }),
-      }, run)
+      }, (signal, report) => (fleet ? runOnMachine(fleet.machineId, () => run(signal), signal, report) : run(signal)))
     : await run(abortSignal);
   return participantTurnOutcome(result, previousIds, { participantId: participant.id, turnId });
 }

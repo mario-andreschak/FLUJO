@@ -124,7 +124,7 @@ function alreadySent(sent: string, final: string): number | undefined {
 /** Pauses between two looks at a task that is still at work: 250 ms at first, five seconds in the end. */
 const lookAgainMs = (looks: number) => Math.min(5_000, 250 * 2 ** Math.max(0, looks - 4));
 /** Pauses between two tries to reach an agent: one second at first, five minutes in the end. */
-const tryAgainMs = (failures: number) => Math.min(5 * 60_000, 1_000 * 2 ** (failures - 1));
+export const tryAgainMs = (failures: number) => Math.min(5 * 60_000, 1_000 * 2 ** (failures - 1));
 
 /** One question to an outside agent, from sending it to its answer. It ends when the agent is done or the caller stops. */
 class A2AConversationTurn {

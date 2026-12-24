@@ -64,7 +64,8 @@ already use stay on offer, and asking one wakes the machine.
 
 Choosing an AI or agent of a machine adds it to your AI models, exactly as "Use here" on the
 Fleet page does. It runs on its own machine, with that machine's tools. Its answer has **Open
-on ...** to see the whole work there.
+on ...** to see the whole work there. When the machine is switched off or loses its connection
+in the middle, FLUJO waits for it and asks the same question again as soon as it is back.
 
 Only you can bring in somebody from another machine or an outside agent. Work that a linked
 machine started here cannot, because no machine reaches a third one through yours.
