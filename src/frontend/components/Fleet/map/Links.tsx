@@ -3,10 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useTheme } from '@mui/material/styles';
 import type { NodeProps } from '@xyflow/react';
-import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import type { FleetEvent, FleetRoute } from '@/shared/types/fleet';
-import { groupName } from '../fleetText';
 import type { MapLink } from '../layout';
 import type { FleetEventListener } from '../useFleetOverview';
 import { litLinks } from './litLinks';
@@ -52,10 +50,9 @@ function LitLines({ layout, subscribe }: { layout: LinksNode['data']['layout']; 
   });
 }
 
-/** The rings, one for each kind of place, and a line to every machine and team. */
+/** The rings the machines stand on, and a line to every machine and team. */
 export default function Links({ data: { layout, openId, subscribe } }: NodeProps<LinksNode>) {
-  const { palette, typography } = useTheme();
-  const { t, formatNumber } = useI18n();
+  const { palette } = useTheme();
   const colorOf = (link: MapLink) => {
     const target = layout.byId.get(link.toId);
     if (link.toId === openId) return palette.primary.main;
@@ -65,27 +62,11 @@ export default function Links({ data: { layout, openId, subscribe } }: NodeProps
   };
   return (
     <svg aria-hidden="true" width={1} height={1} style={{ display: 'block', overflow: 'visible', pointerEvents: 'none' }}>
-      {layout.rings.map(({ group, radius }) => (
-        <circle key={group} r={radius} fill="none" stroke={palette.divider} strokeDasharray="2 7" vectorEffect="non-scaling-stroke" />
+      {layout.rings.map((radius) => (
+        <circle key={radius} r={radius} fill="none" stroke={palette.divider} strokeDasharray="2 7" vectorEffect="non-scaling-stroke" />
       ))}
       {layout.links.map((link) => <Line key={link.id} link={link} color={colorOf(link)} />)}
       <LitLines layout={layout} subscribe={subscribe} />
-      {layout.rings.map(({ group, radius, labelAngle, count }) => (
-        <text
-          key={group}
-          x={Math.cos(labelAngle) * radius}
-          y={Math.sin(labelAngle) * radius}
-          textAnchor="middle"
-          dominantBaseline="central"
-          fontSize={typography.body2.fontSize}
-          fill={palette.text.secondary}
-          stroke={palette.background.default}
-          strokeWidth={8}
-          paintOrder="stroke"
-        >
-          {groupName(group, t)} · {formatNumber(count)}
-        </text>
-      ))}
     </svg>
   );
 }

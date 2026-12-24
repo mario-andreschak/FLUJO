@@ -79,7 +79,6 @@ export const fleetMessageRows = {
 
   'fleet.kind.desktop': ["Computer", "Ordenador", "Rechner", "Ordinateur", "Computer", "Computador", "电脑"],
   'fleet.kind.server': ['Server', 'Servidor', 'Server', 'Serveur', 'Server', 'Servidor', '服务器'],
-  'fleet.group.desktop': ["Computers", "Ordenadores", "Rechner", "Ordinateurs", "Computer", "Computadores", "电脑"],
 
   'fleet.state.online': ['Online', 'En línea', 'Online', 'En ligne', 'Online', 'On-line', '在线'],
   'fleet.state.slow': ['Answers slowly', 'Responde despacio', 'Antwortet langsam', 'Répond lentement', 'Risponde lentamente', 'Responde devagar', '响应较慢'],

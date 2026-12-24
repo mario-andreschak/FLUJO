@@ -39,6 +39,8 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
   const close = () => setOpened(null);
   const thisVersion = page.thisMachine.flujoVersion;
   const shown = doing ? { state: 'working' as const, text: doing } : machineState(machine, words);
+  const trouble = problem ?? machine.problem;
+  const isStateInTrouble = shown.state === 'failed' && trouble !== undefined && trouble === machine.problem;
   const isUpdatable = managed && controls.update.available && isOlderVersion(machine.flujoVersion, thisVersion);
   const mayStartTeams = machine.scopesHeld.includes('operate');
 
@@ -78,13 +80,13 @@ export default function MachineDetails({ machine, page, onShowOnMap }: { machine
       )}
       <Stack spacing={0.5}>
         <Box aria-live="polite">
-          <StateWords shown={shown} />
+          {!isStateInTrouble && <StateWords shown={shown} />}
           {'detail' in shown && shown.detail && <Typography variant="body2" color="textSecondary">{shown.detail}</Typography>}
+          {trouble && <FleetProblemAlert dense problem={trouble} />}
         </Box>
         {!controls.open.available && <Typography variant="body2" color="textSecondary">{controlWhy(controls.open, t)}</Typography>}
         {isUpdatable && <Typography variant="body2" color="textSecondary">{t('machines.updateHelp', { version: machine.flujoVersion ?? '' })}</Typography>}
       </Stack>
-      {(problem ?? machine.problem) && <FleetProblemAlert dense problem={(problem ?? machine.problem)!} />}
 
       <WorkingThere machine={machine} page={page} actions={actions} there={there} />
       <WhatItMayDo key={machine.scopesGranted.join()} machine={machine} page={page} />

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Screenshots of every state of the Fleet page (#1888) on a throwaway FLUJO, with every fleet route answered from
+// Screenshots of every state of the page Machines (#1888) on a throwaway FLUJO, with every fleet route answered from
 // the recorded answers in __tests__/fixtures/fleet/ and a stand-in for the live event stream, so no second machine
 // or cloud account is needed.
 //
@@ -17,7 +17,6 @@ const fixtures = (name) => import(pathToFileURL(path.join(ROOT, '__tests__', 'fi
 const WAIT = 120_000;
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
-const LIST = 'Machines, swarms and agents';
 
 /** Stands in for `GET /api/fleet/events`: opens at once and lets the script push events with `window.__fleetPush`. */
 function fakeFleetStream() {
@@ -51,7 +50,7 @@ function fakeFleetStream() {
 }
 
 async function answerRoutes(context, mock, theme) {
-  await context.route(/\/api\/(fleet|model|flow|mcp\/servers|ultrateam|factory-observatory|storage)(\/|\?|$)/, async (route) => {
+  await context.route(/\/api\/(fleet|model|flow|mcp\/servers|ultrateam|a2a|factory-observatory|storage)(\/|\?|$)/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname === '/api/storage') {
@@ -93,17 +92,30 @@ function pulses(fixture, IDS) {
   ];
 }
 
-const openMachine = (page, name) => page.getByRole('navigation', { name: LIST }).getByRole('button', { name, exact: true }).click();
+const details = (page, id) => page.locator(id ? `[data-machine="${id}"]` : '[data-machine]').first();
+
+/** Opens the menu "…" of what is named and takes one line of it. */
+async function choose(page, name, line) {
+  await page.getByRole('button', { name: `More for ${name}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: line, exact: true }).click();
+}
 
 async function copyWithSecrets(page) {
-  await openMachine(page, 'Travel laptop');
-  await page.getByRole('button', { name: 'Copy to it' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Copy to Travel laptop' });
-  await dialog.getByRole('checkbox', { name: /GPT 6\.1/ }).check();
-  await dialog.getByRole('checkbox', { name: /github/ }).check();
-  await dialog.getByRole('checkbox', { name: /Codex \(ChatGPT\)/ }).check();
-  await dialog.getByRole('button', { name: 'Copy 3 items' }).click();
-  return dialog;
+  await choose(page, 'Travel laptop', 'Copy to it');
+  const sheet = page.getByRole('dialog', { name: 'Copy to Travel laptop' });
+  for (const [kind, name] of [['AI models', /GPT 6\.1/], ['Apps', /github/], ['Logins', /Codex \(ChatGPT\)/]]) {
+    await sheet.getByRole('button', { name: new RegExp(`^${kind}`) }).click();
+    await sheet.getByRole('checkbox', { name }).check();
+  }
+  await sheet.getByRole('button', { name: 'Copy 3 items' }).click();
+  await sheet.getByRole('button', { name: 'Yes, send them' }).waitFor({ timeout: WAIT });
+  return sheet;
+}
+
+async function copyResults(page) {
+  const sheet = await copyWithSecrets(page);
+  await sheet.getByRole('button', { name: 'Yes, send them' }).click();
+  await sheet.getByText(/items could not be copied/).waitFor({ timeout: WAIT });
 }
 
 const IN_STEP = {
@@ -122,332 +134,149 @@ const IN_STEP = {
   }],
 };
 
-async function notBroughtThere(page) {
-  await keepInStep(page);
-  await page.getByTestId('fleet-in-step').evaluate((element) => element.scrollIntoView({ block: 'end' }));
-  const details = page.getByTestId('fleet-in-step').locator('[data-problem-code] button');
-  if (await details.count()) await details.click();
-  await shortly(page, 800);
-}
-
 async function keepInStep(page) {
-  await page.getByRole('navigation').getByRole('button', { name: 'Travel laptop', exact: true }).click();
   const part = page.getByTestId('fleet-in-step');
+  await part.getByRole('button', { name: 'Choose what is kept up to date' }).click();
   await part.getByRole('switch').first().waitFor({ timeout: WAIT });
   await part.evaluate((element) => element.scrollIntoView({ block: 'start' }));
-  await shortly(page, 1600);
 }
 
+const machineAt = (key) => ({ IDS }) => `?machine=${IDS[key]}`;
+const folds = async (page, ...names) => { for (const name of names) await page.getByRole('button', { name, expanded: false }).first().click(); };
+
+/** `at` is the address after `/fleet`: with it a scene needs no words, so `--locale` works for it. */
 const SCENES = [
-  { name: '01-empty-desktop', options: { empty: true }, run: async (page) => { await page.getByText('Your FLUJO, everywhere.').waitFor({ timeout: WAIT }); await shortly(page, 1200); } },
-  { name: '02-empty-phone', viewport: PHONE, options: { empty: true }, run: async (page) => { await page.getByText('Your FLUJO, everywhere.').waitFor({ timeout: WAIT }); await shortly(page, 1200); } },
-  {
-    name: '03-map-desktop',
-    run: async (page, fixture, modules) => {
-      await shortly(page, 1500);
-      for (const event of pulses(fixture, modules.IDS)) await push(page, event);
-      await shortly(page, 450);
-    },
-  },
-  {
-    name: '04-map-phone',
-    viewport: PHONE,
-    run: async (page, fixture, modules) => {
-      await shortly(page, 1500);
-      for (const event of pulses(fixture, modules.IDS)) await push(page, event);
-      await shortly(page, 450);
-    },
-  },
-  {
-    name: '05-machine-problem',
-    run: async (page) => {
-      await page.getByRole('navigation', { name: LIST }).getByRole('button', { name: 'RunPod GPU', exact: true }).click();
-      await page.getByRole('button', { name: 'Show details' }).first().click();
-      await shortly(page, 1600);
-    },
-  },
-  {
-    name: '06-machine-resources',
-    run: async (page) => {
-      await openMachine(page, 'Travel laptop');
-      await page.getByRole('tab', { name: 'AI models' }).scrollIntoViewIfNeeded();
-      await page.getByText('Qwen 3.5 Coder (local)').waitFor({ timeout: WAIT });
-      await shortly(page, 1600);
-    },
-  },
+  { name: '01-alone', options: { empty: true } },
+  { name: '02-alone-phone', viewport: PHONE, options: { empty: true } },
+  { name: '03-list' },
+  { name: '03b-list-1024', viewport: { width: 1024, height: 768 } },
+  { name: '04-list-phone', viewport: PHONE },
+  { name: '04b-list-360', viewport: { width: 360, height: 780 } },
+  { name: '05-machine-problem', at: machineAt('runpod') },
+  { name: '06-machine', at: machineAt('laptop') },
+  { name: '06a-machine-has', at: machineAt('laptop'), run: async (page) => { await folds(page, /^AI models/, /^Apps/, /^Meetings/); await page.getByRole('button', { name: /^AI models/ }).scrollIntoViewIfNeeded(); } },
   {
     name: '06b-use-here',
+    at: machineAt('laptop'),
     run: async (page) => {
-      await openMachine(page, 'Travel laptop');
       await page.getByRole('button', { name: 'Use here…' }).click();
-      const dialog = page.getByTestId('fleet-use-dialog');
-      await dialog.getByRole('button', { name: 'Use Claude Opus here' }).click();
-      await dialog.getByText(/Added here as/).waitFor({ timeout: WAIT });
-      await shortly(page);
+      await page.getByRole('button', { name: 'Use Claude Opus here' }).click();
+      await page.getByText(/Added here as/).waitFor({ timeout: WAIT });
     },
   },
+  { name: '06c-copy-secrets', at: machineAt('laptop'), run: copyWithSecrets },
+  { name: '06d-copy-results', at: machineAt('laptop'), run: copyResults },
+  { name: '06e-copy-phone', viewport: PHONE, at: machineAt('laptop'), run: copyResults },
+  { name: '06f-in-step', at: machineAt('laptop'), options: { inStep: IN_STEP }, run: keepInStep },
+  { name: '06g-in-step-phone', viewport: PHONE, at: machineAt('laptop'), options: { inStep: IN_STEP }, run: keepInStep },
+  { name: '07-team', at: () => '?team=team-relaunch' },
+  { name: '07a-team-members', at: () => '?team=team-relaunch', run: async (page) => { await folds(page, /^Members/, /^Messages/); await page.getByRole('button', { name: /^Members/ }).scrollIntoViewIfNeeded(); } },
+  { name: '07b-team-elsewhere', at: ({ IDS }) => `?team=team-docs&on=${IDS.laptop}` },
+  { name: '07c-factory-elsewhere', at: ({ IDS }) => `?team=fleet-nightly&on=${IDS.home}` },
+  { name: '08-add', at: () => '?add=choose' },
+  { name: '09-add-invite', at: () => '?add=invite' },
+  { name: '09a-invite-no-address', at: () => '?add=invite', options: { noAddress: true } },
   {
-    name: '06c-copy-secrets',
-    run: async (page) => {
-      await copyWithSecrets(page);
-      await page.getByTestId('fleet-secrets-confirm').waitFor({ timeout: WAIT });
-      await shortly(page);
-    },
-  },
-  {
-    name: '06d-copy-results',
-    run: async (page) => {
-      const dialog = await copyWithSecrets(page);
-      await page.getByTestId('fleet-secrets-confirm').getByRole('button', { name: 'Yes, send them' }).click();
-      await dialog.getByText(/items could not be copied/).waitFor({ timeout: WAIT });
-      await shortly(page, 900);
-    },
-  },
-  {
-    name: '06e-copy-phone',
-    viewport: PHONE,
-    run: async (page) => {
-      const dialog = await copyWithSecrets(page);
-      await page.getByTestId('fleet-secrets-confirm').getByRole('button', { name: 'Yes, send them' }).click();
-      await dialog.getByText(/items could not be copied/).waitFor({ timeout: WAIT });
-      await shortly(page, 900);
-    },
-  },
-  { name: '06f-in-step', options: { inStep: IN_STEP }, run: keepInStep },
-  { name: '06g-in-step-phone', viewport: PHONE, options: { inStep: IN_STEP }, run: keepInStep },
-  { name: '06h-in-step-failed', options: { inStep: IN_STEP }, run: notBroughtThere },
-  { name: '06i-in-step-failed-phone', viewport: PHONE, options: { inStep: IN_STEP }, run: notBroughtThere },
-  {
-    name: '06f-machine-meetings',
-    run: async (page, fixture) => {
-      fixture.resources.older = { chats: 0, meetings: 1_800 };
-      await openMachine(page, 'Travel laptop');
-      await page.getByRole('tab', { name: /^Meetings/ }).click();
-      await page.getByText('Older ones: 1,800').scrollIntoViewIfNeeded();
-      await shortly(page, 1600);
-    },
-  },
-  {
-    name: '07b-team-elsewhere',
-    run: async (page) => {
-      await openMachine(page, 'Docs translation');
-      await shortly(page, 1800);
-    },
-  },
-  {
-    name: '07c-factory-elsewhere',
-    run: async (page) => {
-      await openMachine(page, 'Nightly checks');
-      await shortly(page, 1800);
-    },
-  },
-  {
-    name: '21-building',
-    options: { building: true },
-    run: async (page, fixture) => {
-      await shortly(page, 1200);
-      await push(page, { ...fixture.createSteps(fixture.building.creationId, 'link')[3], id: `b-${Date.now()}`, at: new Date().toISOString() });
-      await openMachine(page, 'Modal helper');
-      await page.getByTestId('fleet-building-panel').waitFor({ timeout: WAIT });
-      await shortly(page, 1600);
-    },
-  },
-  {
-    name: '22-waking',
-    options: { waking: true },
-    run: async (page) => {
-      await shortly(page, 2200);
-    },
-  },
-  {
-    name: '23-spanish',
-    locale: 'es',
-    run: async (page) => {
-      await page.getByRole('navigation', { name: 'Máquinas, enjambres y agentes' }).getByRole('button', { name: 'RunPod GPU', exact: true }).click();
-      await page.getByRole('button', { name: 'Ver detalles' }).first().click();
-      await shortly(page, 1600);
-    },
-  },
-  {
-    name: '07-swarm-panel',
-    run: async (page) => {
-      await page.getByRole('navigation', { name: LIST }).getByRole('button', { name: 'Website relaunch', exact: true }).click();
-      await shortly(page, 1800);
-    },
-  },
-  {
-    name: '08-add-invite',
-    run: async (page) => {
-      await page.getByRole('button', { name: 'Add a machine' }).click();
-      await page.getByRole('textbox', { name: 'Invite link' }).waitFor({ timeout: WAIT });
-      await shortly(page);
-    },
-  },
-  {
-    name: '09-add-link-words',
+    name: '10-add-paste-words',
+    at: () => '?add=paste',
     run: async (page, fixture, modules) => {
-      await page.getByRole('button', { name: 'Add a machine' }).click();
-      await page.getByRole('tab', { name: 'Link another FLUJO' }).click();
-      await page.getByRole('textbox', { name: 'Invite link' }).fill(modules.FIXTURE_INVITE_LINK);
-      await page.getByRole('button', { name: 'Yes, they match: link' }).waitFor({ timeout: WAIT });
-      await shortly(page);
+      await page.getByRole('dialog').getByRole('textbox').first().fill(modules.FIXTURE_INVITE_LINK);
+      await page.getByRole('dialog').getByText('cedar').waitFor({ timeout: WAIT });
     },
   },
   {
-    name: '10-add-link-joined',
+    name: '10a-joined',
+    at: () => '?add=paste',
     run: async (page, fixture, modules) => {
-      await page.getByRole('button', { name: 'Add a machine' }).click();
-      await page.getByRole('tab', { name: 'Link another FLUJO' }).click();
-      await page.getByRole('textbox', { name: 'Invite link' }).fill(modules.FIXTURE_INVITE_LINK);
-      await page.getByRole('button', { name: 'Yes, they match: link' }).click();
-      await page.getByText('Office desktop joined your fleet!').waitFor({ timeout: WAIT });
-      await shortly(page, 900);
+      await page.getByRole('dialog').getByRole('textbox').first().fill(modules.FIXTURE_INVITE_LINK);
+      await page.getByRole('button', { name: 'They match: connect' }).click();
+      await page.getByText('Office desktop is connected.').waitFor({ timeout: WAIT });
     },
   },
   {
-    name: '11-add-cloud-pick',
-    run: async (page) => {
-      await page.getByRole('button', { name: 'Add a machine' }).click();
-      await page.getByRole('tab', { name: 'Start a cloud FLUJO' }).click();
-      await page.getByRole('radio', { name: 'Modal' }).click();
-      await page.getByRole('button', { name: 'Start on Modal' }).waitFor({ timeout: WAIT });
-      await shortly(page);
-    },
+    name: '11-add-cloud',
+    at: () => '?add=cloud',
+    run: async (page) => { await page.getByRole('radio', { name: /^Modal/ }).click(); await page.getByRole('button', { name: 'Start on Modal' }).waitFor({ timeout: WAIT }); },
   },
   {
-    name: '12-add-cloud-steps',
+    name: '11a-cloud-started',
+    at: () => '?add=cloud',
     run: async (page, fixture) => {
-      await page.getByRole('button', { name: 'Add a machine' }).click();
-      await page.getByRole('tab', { name: 'Start a cloud FLUJO' }).click();
-      await page.getByRole('radio', { name: 'Modal' }).click();
+      await page.getByRole('radio', { name: /^Modal/ }).click();
       await page.getByRole('textbox', { name: 'Name' }).fill('Modal helper');
       await page.getByRole('button', { name: 'Start on Modal' }).click();
       await page.getByRole('list', { name: 'Setup steps' }).waitFor({ timeout: WAIT });
       for (const event of fixture.createSteps('cr-1', 'boot')) await push(page, event);
-      await page.getByRole('list', { name: 'Setup steps' }).scrollIntoViewIfNeeded();
-      await shortly(page);
     },
   },
   {
-    name: '13-add-cloud-joined',
-    run: async (page, fixture) => {
-      await page.getByRole('button', { name: 'Add a machine' }).click();
-      await page.getByRole('tab', { name: 'Start a cloud FLUJO' }).click();
-      await page.getByRole('radio', { name: 'Modal' }).click();
-      await page.getByRole('textbox', { name: 'Name' }).fill('Modal helper');
-      await page.getByRole('button', { name: 'Start on Modal' }).click();
-      await page.getByRole('list', { name: 'Setup steps' }).waitFor({ timeout: WAIT });
-      for (const event of fixture.createSteps('cr-1', 'done')) await push(page, event);
-      await page.getByText('Modal helper joined your fleet!').waitFor({ timeout: WAIT });
-      await shortly(page, 900);
-    },
+    name: '11b-cloud-account',
+    at: () => '?add=cloud',
+    run: async (page) => { await page.getByRole('radio', { name: /^RunPod/ }).click(); await page.getByRole('textbox', { name: /API key/ }).waitFor({ timeout: WAIT }); },
   },
   {
-    name: '14-add-cloud-account',
-    run: async (page) => {
-      await page.getByRole('button', { name: 'Add a machine' }).click();
-      await page.getByRole('tab', { name: 'Start a cloud FLUJO' }).click();
-      await page.getByRole('radio', { name: 'RunPod' }).click();
-      await page.getByRole('textbox', { name: 'API key' }).waitFor({ timeout: WAIT });
-      await shortly(page);
-    },
-  },
-  {
-    name: '24-invite-no-address',
-    options: { noAddress: true },
-    run: async (page) => {
-      await page.getByRole('button', { name: 'Add a machine' }).click();
-      await page.getByTestId('fleet-invite-no-address').waitFor({ timeout: WAIT });
-      await shortly(page);
-    },
-  },
-  {
-    name: '25-scopes-and-addresses',
-    run: async (page) => {
-      await openMachine(page, 'Home server');
-      const editor = page.getByTestId('fleet-scope-editor');
-      await editor.getByRole('button', { name: 'Change' }).click();
-      await page.getByTestId('fleet-machine-addresses').waitFor({ timeout: WAIT });
-      await editor.scrollIntoViewIfNeeded();
-      await shortly(page);
-    },
-  },
-  {
-    name: '26-start-team',
-    run: async (page) => {
-      await openMachine(page, 'Home server');
-      await page.getByRole('button', { name: 'Start a team' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Start a team on Home server' });
-      await dialog.getByRole('textbox', { name: 'What should the team achieve?' }).fill('Tidy the docs folder');
-      await dialog.getByRole('textbox', { name: 'Name of member 2' }).fill('lead');
-      await dialog.getByTestId('fleet-team-rules').waitFor({ timeout: WAIT });
-      await shortly(page);
-    },
-  },
-  {
-    name: '27-update-machine',
-    run: async (page) => {
-      await openMachine(page, 'Fly backup');
-      await page.getByRole('button', { name: 'Update to 3.51.0' }).click();
-      await page.getByRole('dialog', { name: 'Update Fly backup to 3.51.0?' }).waitFor({ timeout: WAIT });
-      await shortly(page);
-    },
-  },
-  {
-    name: '28-runpod-storage',
+    name: '11c-runpod-storage',
+    at: () => '?add=cloud',
     options: { runpodLinked: true },
-    run: async (page) => {
-      await page.getByRole('button', { name: 'Add a machine' }).click();
-      await page.getByRole('tab', { name: 'Start a cloud FLUJO' }).click();
-      await page.getByRole('radio', { name: 'RunPod' }).click();
-      const storage = page.getByTestId('fleet-cloud-storage');
-      await storage.waitFor({ timeout: WAIT });
-      await storage.scrollIntoViewIfNeeded();
-      await shortly(page);
-    },
+    run: async (page) => { await page.getByRole('radio', { name: /^RunPod/ }).click(); await page.getByRole('radiogroup').last().scrollIntoViewIfNeeded(); },
   },
+  { name: '12-accounts', at: () => '?accounts=1' },
   {
-    name: '15-accounts',
+    name: '12a-accounts-refusal',
+    at: () => '?accounts=1',
     run: async (page) => {
-      await page.getByRole('button', { name: 'Cloud accounts' }).click();
-      await page.getByRole('dialog', { name: 'Cloud accounts' }).waitFor({ timeout: WAIT });
-      await shortly(page);
+      await page.getByRole('button', { name: 'Link an account' }).click();
+      await page.getByRole('combobox').click();
+      await page.getByRole('option', { name: 'RunPod' }).click();
+      await page.getByRole('textbox', { name: /API key/ }).fill('rpa_example_key');
+      await page.getByRole('button', { name: 'Check and save' }).click();
+      await page.getByRole('form').getByText('RunPod refused this key.').waitFor({ timeout: WAIT });
     },
   },
+  { name: '13-building', options: { building: true }, at: () => '?machine=creation%3Acr-modal-helper' },
+  { name: '14-waking', options: { waking: true } },
   {
-    name: '16-accounts-refusal',
-    run: async (page) => {
-      await page.getByRole('button', { name: 'Cloud accounts' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Cloud accounts' });
-      await dialog.getByRole('button', { name: 'Link an account' }).click();
-      await dialog.getByRole('button', { name: 'RunPod', exact: true }).click();
-      await dialog.getByRole('textbox', { name: 'API key' }).fill('rpa_example_key');
-      await dialog.getByRole('button', { name: 'Check and save' }).click();
-      await dialog.getByText('RunPod refused this key.').last().waitFor({ timeout: WAIT });
-      await dialog.getByRole('button', { name: 'Show details' }).last().click();
-      await dialog.getByRole('button', { name: 'Check and save' }).scrollIntoViewIfNeeded();
-      await shortly(page);
-    },
+    name: '15-may-do',
+    at: machineAt('home'),
+    run: async (page) => { await page.getByRole('region', { name: 'What it may do here' }).getByRole('button', { name: 'Change' }).click(); await page.getByRole('dialog').waitFor({ timeout: WAIT }); },
   },
-  { name: '17-map-light', theme: 'light', run: async (page) => { await shortly(page, 1800); } },
+  { name: '15a-addresses', at: machineAt('home'), run: async (page) => { await folds(page, 'How this computer reaches it', 'About this machine'); await page.getByRole('button', { name: 'About this machine' }).scrollIntoViewIfNeeded(); } },
+  { name: '15b-reach', at: ({ IDS }) => `?machine=${IDS.studio}&show=reach` },
   {
-    name: '18-machine-phone',
-    viewport: PHONE,
+    name: '16-start-team',
+    at: machineAt('home'),
     run: async (page) => {
-      await page.getByRole('navigation', { name: LIST }).getByRole('button', { name: 'RunPod GPU', exact: true }).click();
-      await shortly(page, 1400);
+      await choose(page, 'Home server', 'Start a team');
+      const sheet = page.getByRole('dialog', { name: 'Start a team on Home server' });
+      await sheet.getByRole('textbox', { name: 'What should the team achieve?' }).fill('Tidy the docs folder');
     },
   },
+  { name: '17-older-machine', at: machineAt('flyBackup') },
+  { name: '17a-size', at: machineAt('flyEdge'), run: async (page) => { await choose(page, 'Fly edge', 'Change size'); } },
+  { name: '17b-power', at: machineAt('flyEdge'), run: async (page) => { await choose(page, 'Fly edge', 'When it sleeps'); } },
+  { name: '17c-delete', at: machineAt('flyEdge'), run: async (page) => { await choose(page, 'Fly edge', 'Delete'); await page.getByRole('dialog').waitFor({ timeout: WAIT }); } },
+  { name: '17d-unlinked', at: machineAt('laptop'), run: async (page) => { await choose(page, 'Travel laptop', 'Disconnect'); await page.getByText('Travel laptop is no longer connected.').waitFor({ timeout: WAIT }); } },
+  { name: '18-machine-phone', viewport: PHONE, at: machineAt('runpod') },
+  { name: '18a-team-phone', viewport: PHONE, at: () => '?team=team-relaunch' },
   {
     name: '19-stale',
     options: { failRefresh: true },
     run: async (page, fixture, modules) => {
       await push(page, { id: `s-${Date.now()}`, at: new Date().toISOString(), kind: 'machine.state', machineId: modules.IDS.home, text: 'Home server is busy.' });
-      await page.getByText(/Couldn’t refresh the fleet/).waitFor({ timeout: WAIT });
-      await shortly(page);
+      await page.getByText(/^Could not ask again/).waitFor({ timeout: WAIT });
     },
   },
-  { name: '20-swarm-light', theme: 'light', run: async (page) => { await page.getByRole('navigation', { name: LIST }).getByRole('button', { name: 'Nightly checks', exact: true }).click(); await shortly(page, 1800); } },
+  { name: '20-outside-agent', at: () => '?outside=peer-papers' },
+  { name: '20a-connect-agent', at: () => '?add=agent' },
+  {
+    name: '30-map',
+    at: () => '?view=map',
+    run: async (page, fixture, modules) => { for (const event of pulses(fixture, modules.IDS)) await push(page, event); await shortly(page, 250); },
+  },
+  { name: '30a-map-open', at: ({ IDS }) => `?view=map&machine=${IDS.flyEdge}` },
+  { name: '30b-map-phone', viewport: PHONE, at: () => '?view=map' },
+  { name: '30c-map-team', at: () => '?view=map&team=team-relaunch' },
+  { name: '30d-map-alone', options: { empty: true }, at: () => '?view=map' },
 ];
 
 async function main() {
@@ -468,7 +297,7 @@ async function main() {
     const mock = modules.createFleetMock(fixture, scene.options ?? {});
     const theme = scene.theme ?? options.theme ?? 'dark';
     const viewport = scene.viewport ?? DESKTOP;
-    const phone = viewport === PHONE;
+    const phone = viewport.width < 600;
     const locale = scene.locale ?? options.locale ?? 'en';
     const context = await browser.newContext({ viewport, locale: locale === 'en' ? 'en-US' : locale, deviceScaleFactor: phone ? 3 : 1, colorScheme: theme, isMobile: phone, hasTouch: phone });
     await context.addInitScript(fakeFleetStream);
@@ -477,11 +306,11 @@ async function main() {
     const page = await context.newPage();
     await closeSharingNoticeWhenShown(page);
     try {
-      await gotoWithRetry(page, routeUrl(base, '/fleet'), log);
+      await gotoWithRetry(page, routeUrl(base, `/fleet${scene.at?.(modules) ?? ''}`), log);
       await settle(page, log);
-      await page.getByTestId('fleet-page').waitFor({ timeout: WAIT });
-      await page.locator('[data-page-header] h1').waitFor({ timeout: WAIT });
-      await scene.run(page, fixture, modules);
+      await (scene.at ? details(page).or(page.getByTestId('fleet-map')).or(page.locator('section')) : page.getByRole('tabpanel')).first().waitFor({ timeout: WAIT });
+      await scene.run?.(page, fixture, modules);
+      await shortly(page, scene.name.startsWith('30') ? 400 : 900);
       await page.mouse.move(viewport.width / 2, 56);
       const file = path.join(out, `${scene.name}.png`);
       await page.screenshot({ path: file });

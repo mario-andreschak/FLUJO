@@ -73,7 +73,7 @@ export default function AccountRow({ account, page, onChanged }: { account: Flee
           />
         )}
       />
-      <Box sx={{ px: 1, typography: 'body2', color: 'text.secondary' }}>
+      <Box sx={{ px: 1, pb: 1.5, typography: 'body2', color: 'text.secondary' }}>
         {madeWithIt.length > 0 && t('machines.accounts.inUse', { machines: formatList(madeWithIt) })}
         {problem && <FleetProblemAlert dense problem={problem} onRetry={() => { void check(); }} retrying={isChecking} />}
         {!problem && failedRead && (

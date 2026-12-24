@@ -20,7 +20,6 @@ import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { TranslationValues } from '@/frontend/i18n/core';
 import { STEP_LABELS } from './cloudSteps';
 import { BUILDING_PREFIX, isBuilding } from './creations';
-import type { MachineGroup } from './layout';
 import { problemWords } from './problemWords';
 
 type T = (key: TranslationKey, values?: TranslationValues) => string;
@@ -38,10 +37,6 @@ export function kindName(kind: FleetMachineKind, t: T): string {
   if (kind === 'desktop') return t('fleet.kind.desktop');
   if (kind === 'server') return t('fleet.kind.server');
   return PROVIDER_NAMES[kind];
-}
-
-export function groupName(group: MachineGroup, t: T): string {
-  return group === 'desktop' ? t('fleet.group.desktop') : PROVIDER_NAMES[group];
 }
 
 export const STATE_KEYS: Record<FleetMachineState, TranslationKey> = {

@@ -12,20 +12,8 @@ export interface Vec {
   y: number;
 }
 
-export interface Bounds {
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
-}
-
-/** Machines are grouped by where they run; each group present gets its own orbit ring. */
-export type MachineGroup = 'desktop' | 'docker' | 'modal' | 'runpod' | 'fly';
-export const MACHINE_GROUPS: readonly MachineGroup[] = ['desktop', 'docker', 'modal', 'runpod', 'fly'];
-
-export function machineGroup(kind: FleetMachineKind): MachineGroup {
-  return kind === 'desktop' || kind === 'server' ? 'desktop' : kind;
-}
+/** Where they run decides who stands beside whom around this computer. */
+const PLACE_ORDER: Record<FleetMachineKind, number> = { desktop: 0, server: 0, docker: 1, modal: 2, runpod: 3, fly: 4 };
 
 export interface MapMachineNode {
   kind: 'machine';
@@ -34,9 +22,8 @@ export interface MapMachineNode {
   x: number;
   y: number;
   r: number;
-  /** -1 for this machine (the centre), else the ring index. */
-  ring: number;
-  angle: number;
+  /** Room for its name beside the next machine on its ring. */
+  nameRoom: number;
   machine: FleetMachineView;
 }
 
@@ -79,23 +66,12 @@ export interface MapLink {
   route: FleetRoute;
 }
 
-export interface MapRing {
-  group: MachineGroup;
-  index: number;
-  radius: number;
-  count: number;
-  /** Room for the name of one machine beside the next on this ring. */
-  nameRoom: number;
-  /** Where on the ring its name tag sits: as far from the ring's machines as possible. */
-  labelAngle: number;
-}
-
 export interface FleetLayout {
   nodes: MapNode[];
   byId: Map<string, MapNode>;
   links: MapLink[];
-  rings: MapRing[];
-  bounds: Bounds;
+  /** How far out each ring is, from the inside. */
+  rings: number[];
   centerId: string;
 }
 
@@ -104,11 +80,11 @@ export const MACHINE_RADIUS = 26;
 const AGENT_RADIUS = 5;
 const LEAD_RADIUS = 7.5;
 const RING_MARGIN = 54;
-const MIN_RING_GAP = 96;
-const MACHINE_SPACING_EXTRA = 34;
+/** Room for one machine and the start of its name. */
+const MACHINE_ROOM = 140;
 /** Room under a machine for its name and state line, in world units. */
 const LABEL_ROOM = 46;
-export const NAME_ROOM = 240;
+const NAME_ROOM = 240;
 const NAME_GAP = 8;
 
 export const swarmNodeId = (machineId: string, swarmId: string) => `swarm:${machineId}:${swarmId}`;
@@ -169,26 +145,6 @@ export function angleBetween(a: number, b: number): number {
   const turn = Math.PI * 2;
   const difference = (((a - b) % turn) + turn) % turn;
   return Math.min(difference, turn - difference);
-}
-
-/**
- * Where a ring's name tag goes: the spot on the ring farthest from its machines, leaning to the upper left (where
- * the eye starts) when several spots are equally free.
- */
-export function ringLabelAngle(memberAngles: number[]): number {
-  const preferred = -Math.PI / 2 - 0.6;
-  let best = preferred;
-  let bestScore = -Infinity;
-  for (let step = 0; step < 72; step += 1) {
-    const angle = -Math.PI + (step / 72) * Math.PI * 2;
-    const room = memberAngles.length ? Math.min(...memberAngles.map((member) => angleBetween(angle, member))) : Math.PI;
-    const score = Math.min(room, 1.1) - angleBetween(angle, preferred) * 0.05;
-    if (score > bestScore) {
-      bestScore = score;
-      best = angle;
-    }
-  }
-  return best;
 }
 
 /**
@@ -256,91 +212,73 @@ export function swarmsOf(machine: FleetMachineView, allSwarms: FleetSwarmSummary
   return result;
 }
 
-function grow(bounds: Bounds, x: number, y: number, r: number): void {
-  bounds.minX = Math.min(bounds.minX, x - r);
-  bounds.minY = Math.min(bounds.minY, y - r);
-  bounds.maxX = Math.max(bounds.maxX, x + r);
-  bounds.maxY = Math.max(bounds.maxY, y + r);
+/** The width a machine and its teams need on their ring. */
+function roomOf(teams: FleetSwarmSummary[]): number {
+  const beside = (swarmReach(teams, MACHINE_RADIUS) - MACHINE_RADIUS) * (teams.length > 1 ? 1.6 : 1);
+  return Math.max(MACHINE_ROOM, beside + 24);
+}
+
+/** How many machines, from the first on, find room on a ring; always one, so every machine gets a place. */
+function countThatFits(rooms: number[], radius: number): number {
+  let widest = 0;
+  const tooMany = rooms.findIndex((room, index) => {
+    widest = Math.max(widest, room);
+    return widest * (index + 1) > 2 * Math.PI * radius;
+  });
+  return tooMany < 0 ? rooms.length : Math.max(1, tooMany);
 }
 
 /**
- * Lays out the whole fleet: this machine in the middle, one orbit ring per group (desktop, Docker, Modal, RunPod,
- * Fly) in that order, machines spread evenly on their ring, swarms as constellations just outside their machine.
- * Rings grow so neither machines nor their swarms overlap, whatever the counts.
+ * This computer in the middle and the others around it, those that run at the same place beside each other. A ring
+ * starts only when the one inside is full, so few machines stand close and large. Teams stand outside their machine.
  */
 export function layoutFleet(thisMachine: FleetMachineView, machines: FleetMachineView[], allSwarms: FleetSwarmSummary[] = []): FleetLayout {
   const nodes: MapNode[] = [];
   const links: MapLink[] = [];
-  const rings: MapRing[] = [];
-  const bounds: Bounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
-  const center: Vec = { x: 0, y: 0 };
+  const rings: number[] = [];
 
-  const centerNode: MapMachineNode = {
-    kind: 'machine', id: thisMachine.machineId, machineId: thisMachine.machineId, x: 0, y: 0,
-    r: THIS_MACHINE_RADIUS, ring: -1, angle: 0, machine: thisMachine,
+  const placeMachine = (machine: FleetMachineView, at: Vec, r: number, nameRoom: number): MapMachineNode => {
+    const node: MapMachineNode = { kind: 'machine', id: machine.machineId, machineId: machine.machineId, ...at, r, nameRoom, machine };
+    nodes.push(node);
+    return node;
   };
-  nodes.push(centerNode);
-  grow(bounds, 0, 0, THIS_MACHINE_RADIUS + LABEL_ROOM);
+  const placeTeam = (host: MapMachineNode, swarm: FleetSwarmSummary, at: Vec): number => {
+    const id = swarmNodeId(host.machineId, swarm.swarmId);
+    const r = constellationRadius(swarm.members.length);
+    nodes.push({ kind: 'swarm', id, machineId: host.machineId, swarmId: swarm.swarmId, ...at, r, swarm }, ...placeAgents(swarm, at, host.machineId, id));
+    links.push({ id: `tether:${id}`, kind: 'swarm', fromId: host.id, toId: id, from: host, control: curveBetween(host, at, 0.08), to: at, route: 'local' });
+    return Math.hypot(at.x, at.y) + r;
+  };
 
-  const ownSwarms = swarmsOf(thisMachine, allSwarms);
-  const ownCenters = placeSwarms(center, THIS_MACHINE_RADIUS, -Math.PI / 2 + Math.PI / 4, ownSwarms, true);
-  let innerReach = THIS_MACHINE_RADIUS + LABEL_ROOM;
-  ownSwarms.forEach((swarm, index) => {
-    const at = ownCenters[index];
-    const id = swarmNodeId(thisMachine.machineId, swarm.swarmId);
-    const radius = constellationRadius(swarm.members.length);
-    nodes.push({ kind: 'swarm', id, machineId: thisMachine.machineId, swarmId: swarm.swarmId, x: at.x, y: at.y, r: radius, swarm });
-    nodes.push(...placeAgents(swarm, at, thisMachine.machineId, id));
-    links.push({ id: `tether:${id}`, kind: 'swarm', fromId: thisMachine.machineId, toId: id, from: center, control: curveBetween(center, at, 0.08), to: at, route: 'local' });
-    innerReach = Math.max(innerReach, Math.hypot(at.x, at.y) + radius + 16);
-    grow(bounds, at.x, at.y, radius + 24);
-  });
+  const center = placeMachine(thisMachine, { x: 0, y: 0 }, THIS_MACHINE_RADIUS, NAME_ROOM);
+  const ownTeams = swarmsOf(thisMachine, allSwarms);
+  const ownPlaces = placeSwarms(center, THIS_MACHINE_RADIUS, -Math.PI / 4, ownTeams, true);
+  let reached = Math.max(THIS_MACHINE_RADIUS + LABEL_ROOM, ...ownTeams.map((team, index) => placeTeam(center, team, ownPlaces[index]) + 16));
 
-  const others = machines.filter((machine) => machine.machineId !== thisMachine.machineId);
-  const groups = MACHINE_GROUPS
-    .map((group) => ({ group, members: others.filter((machine) => machineGroup(machine.kind) === group).sort(byName) }))
-    .filter((entry) => entry.members.length > 0);
-
-  let previousOuter = innerReach;
-  let insideAngles: number[] = [];
-  groups.forEach(({ group, members }, ringIndex) => {
-    const swarmLists = members.map((machine) => swarmsOf(machine, allSwarms));
-    const outward = Math.max(...swarmLists.map((swarms) => swarmReach(swarms, MACHINE_RADIUS)), MACHINE_RADIUS + LABEL_ROOM);
-    const widths = swarmLists.map((swarms) => (swarmReach(swarms, MACHINE_RADIUS) - MACHINE_RADIUS) * (swarms.length > 1 ? 1.6 : 1));
-    const tangential = Math.max(MACHINE_RADIUS * 2 + MACHINE_SPACING_EXTRA, ...widths);
-    const fitsCount = (members.length * (tangential + 24)) / (Math.PI * 2);
-    const radius = Math.max(previousOuter + MACHINE_RADIUS + RING_MARGIN, previousOuter + MIN_RING_GAP, fitsCount);
-    const phase = ringPhase(ringIndex, members.length, insideAngles);
-    const memberAngles = members.map((_, index) => phase + (index / members.length) * Math.PI * 2);
-    insideAngles = memberAngles;
-    rings.push({ group, index: ringIndex, radius, count: members.length, nameRoom: Math.min(NAME_ROOM, (2 * Math.PI * radius) / members.length - NAME_GAP), labelAngle: ringLabelAngle(memberAngles) });
-
-    members.forEach((machine, index) => {
-      const angle = memberAngles[index];
-      const x = Math.cos(angle) * radius;
-      const y = Math.sin(angle) * radius;
-      const node: MapMachineNode = { kind: 'machine', id: machine.machineId, machineId: machine.machineId, x, y, r: MACHINE_RADIUS, ring: ringIndex, angle, machine };
-      nodes.push(node);
-      grow(bounds, x, y, MACHINE_RADIUS + LABEL_ROOM);
+  let waiting = machines
+    .filter(({ machineId }) => machineId !== thisMachine.machineId)
+    .sort((a, b) => PLACE_ORDER[a.kind] - PLACE_ORDER[b.kind] || byName(a, b))
+    .map((machine) => ({ machine, teams: swarmsOf(machine, allSwarms) }));
+  let anglesInside: number[] = [];
+  while (waiting.length > 0) {
+    const radius = reached + MACHINE_RADIUS + RING_MARGIN;
+    const here = waiting.slice(0, countThatFits(waiting.map(({ teams }) => roomOf(teams)), radius));
+    waiting = waiting.slice(here.length);
+    const phase = ringPhase(rings.length, here.length, anglesInside);
+    anglesInside = here.map((_, index) => phase + (index / here.length) * Math.PI * 2);
+    rings.push(radius);
+    const nameRoom = Math.min(NAME_ROOM, (2 * Math.PI * radius) / here.length - NAME_GAP);
+    here.forEach(({ machine, teams }, index) => {
+      const angle = anglesInside[index];
+      const node = placeMachine(machine, { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius }, MACHINE_RADIUS, nameRoom);
       links.push({
         id: `link:${machine.machineId}`, kind: 'machine', fromId: thisMachine.machineId, toId: machine.machineId,
         from: center, control: curveBetween(center, node, 0.12), to: node, route: machine.route,
       });
-      const swarms = swarmLists[index];
-      const centers = placeSwarms(node, MACHINE_RADIUS, angle, swarms);
-      swarms.forEach((swarm, swarmIndex) => {
-        const at = centers[swarmIndex];
-        const id = swarmNodeId(machine.machineId, swarm.swarmId);
-        const swarmRadius = constellationRadius(swarm.members.length);
-        nodes.push({ kind: 'swarm', id, machineId: machine.machineId, swarmId: swarm.swarmId, x: at.x, y: at.y, r: swarmRadius, swarm });
-        nodes.push(...placeAgents(swarm, at, machine.machineId, id));
-        links.push({ id: `tether:${id}`, kind: 'swarm', fromId: machine.machineId, toId: id, from: node, control: curveBetween(node, at, 0.08), to: at, route: 'local' });
-        grow(bounds, at.x, at.y, swarmRadius + 24);
-      });
+      placeSwarms(node, MACHINE_RADIUS, angle, teams).forEach((at, team) => { placeTeam(node, teams[team], at); });
     });
-    previousOuter = radius + outward;
-  });
+    reached = radius + Math.max(MACHINE_RADIUS + LABEL_ROOM, ...here.map(({ teams }) => swarmReach(teams, MACHINE_RADIUS)));
+  }
 
-  const byId = new Map(nodes.map((node) => [node.id, node] as const));
-  return { nodes, byId, links, rings, bounds, centerId: thisMachine.machineId };
+  return { nodes, byId: new Map(nodes.map((node) => [node.id, node] as const)), links, rings, centerId: thisMachine.machineId };
 }
