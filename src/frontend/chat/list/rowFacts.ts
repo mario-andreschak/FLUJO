@@ -8,6 +8,7 @@ import {
   type ChatState,
   type ConversationListItem,
 } from '@/shared/types/chatPage';
+import { sayStep } from '@/shared/utils/stepLineOf';
 
 type I18n = ReturnType<typeof useI18n>;
 
@@ -70,9 +71,7 @@ function sayFact(fact: RowFact, today: number, { t, formatDate }: I18n): string 
       return startOfDay(fact.until) === today
         ? t('chat.list.goesOn', { time: formatDate(fact.until, clock) })
         : t('chat.list.goesOnLater', { time: formatDate(fact.until, { ...clock, day: 'numeric', month: 'short' }) });
-    case 'step': return typeof fact.step === 'string'
-      ? fact.step
-      : t(fact.step.key, fact.step.values);
+    case 'step': return sayStep(fact.step, t);
     case 'archived': return t('chat.list.archivedMark');
     case 'folder': return fact.name;
   }
