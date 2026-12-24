@@ -48,6 +48,7 @@ import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { describeTrigger } from './triggerSummary';
+import { problemReportLine } from '@/frontend/utils/ticketText';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import CutText from '@/frontend/components/ui/CutText';
 
@@ -99,11 +100,6 @@ const RunReportChips = ({ record, t }: { record: RunRecord; t: Translator }) => 
   );
 };
 
-const problemDetailText = (report: NonNullable<RunRecord['problemReports']>[number], t: Translator) =>
-  report.systemDetail?.kind === 'step_circle'
-    ? t('automations.card.problem.stepCircle', { step: report.systemDetail.step })
-    : report.detail;
-
 /** The problems a run reported, one per line, with a link to their ticket on Home. */
 const RunProblemList = ({ record, t, linksTicket }: { record: RunRecord; t: Translator; linksTicket: boolean }) => {
   if (!record.problemReports?.length) return null;
@@ -112,12 +108,7 @@ const RunProblemList = ({ record, t, linksTicket }: { record: RunRecord; t: Tran
       <Typography variant="subtitle2">{t('automations.card.problemsTitle')}</Typography>
       {record.problemReports.map((report) => (
         <Typography key={`${report.kind}:${report.detail}`} variant="body2" sx={{ whiteSpace: 'pre-wrap', mt: 0.5 }}>
-          {[
-            t(`automations.card.problem.kind.${report.kind}`),
-            t(report.canContinue ? 'automations.card.problem.wentOn' : 'automations.card.problem.stopped'),
-            ...(report.count > 1 ? [t('automations.card.problem.times', { count: report.count })] : []),
-          ].join(' · ')}
-          {`: ${problemDetailText(report, t)}`}
+          {problemReportLine(report, t)}
         </Typography>
       ))}
       {linksTicket && (

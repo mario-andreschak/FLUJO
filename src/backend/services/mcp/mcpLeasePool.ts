@@ -82,7 +82,7 @@ export interface McpLease {
 /** The connect/lookup surface the pool needs; MCPService satisfies it. */
 export interface LeaseBackend {
   getClient(serverName: string): Client | undefined;
-  connectServer(serverName: string): Promise<{ success: boolean; error?: string }>;
+  connectServer(serverName: string): Promise<{ success: boolean; error?: string; errorCode?: string }>;
   /** `onlyIf` is asked right before the close begins; false leaves the server running. */
   disconnectServer(
     serverName: string,
@@ -95,6 +95,7 @@ export interface AcquireResult {
   success: boolean;
   lease?: McpLease;
   error?: string;
+  errorCode?: string;
 }
 
 interface PoolCounters {
@@ -201,7 +202,7 @@ function makeLease(serverName: string, client: Client, generation: number): McpL
 export async function acquireLease(
   backend: LeaseBackend,
   serverName: string,
-  connectServer: (serverName: string) => Promise<{ success: boolean; error?: string }> = (name) => backend.connectServer(name),
+  connectServer: LeaseBackend['connectServer'] = (name) => backend.connectServer(name),
 ): Promise<AcquireResult> {
   counters().acquires += 1;
 
@@ -244,6 +245,7 @@ export async function acquireLease(
     return {
       success: false,
       error: result.error ?? `Could not establish an MCP connection to '${serverName}'.`,
+      ...(result.errorCode ? { errorCode: result.errorCode } : {}),
     };
   }
   const record = getRuntime(serverName);

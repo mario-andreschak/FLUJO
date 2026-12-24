@@ -27,8 +27,9 @@ jest.mock('@/frontend/services/ticket', () => ({
 }));
 
 jest.mock('@/frontend/contexts/I18nContext', () => ({
-  useI18n: () => ({ t: (key: string) => key }),
+  useI18n: () => ({ t: (key: string) => key, locale: mockLocale }),
 }));
+let mockLocale = 'en';
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn() }),
@@ -46,6 +47,7 @@ const tickets = [
 ];
 
 beforeEach(() => {
+  mockLocale = 'en';
   jest.clearAllMocks();
   listTickets.mockResolvedValue({ items: tickets, total: 2, hasMore: false });
   deleteTickets.mockResolvedValue({ deleted: 2, errors: 0, undoId: 'undo-1' });
@@ -74,6 +76,28 @@ describe('AllTicketsDialog', () => {
 
     await waitFor(() =>
       expect(listTickets).toHaveBeenCalledWith(expect.objectContaining({ search: 'header' })));
+  });
+
+  it('searches again in the new language when the language changes (#2020)', async () => {
+    const dialog = () => <AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />;
+    const { rerender } = render(dialog());
+    fireEvent.change(screen.getByLabelText('tickets.search.placeholder'), { target: { value: 'lauf' } });
+    await waitFor(() => expect(listTickets).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'lauf', locale: 'en' })));
+    mockLocale = 'de';
+    rerender(dialog());
+    await waitFor(() => expect(listTickets).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'lauf', locale: 'de' })));
+  });
+
+  it('names the labels of FLUJO\'s own tickets in the filter and filters by the saved label (#2020)', async () => {
+    listTickets.mockResolvedValue({ items: [
+      ...tickets,
+      { ...tickets[0], id: 'c', labels: ['saved-values'], event: { kind: 'saved-values-damaged', file: 'x' } },
+    ], total: 3, hasMore: false });
+    render(<AllTicketsDialog open onClose={jest.fn()} onChanged={jest.fn()} />);
+    await waitFor(() => expect(screen.getByText('tickets.savedValues.title')).toBeInTheDocument());
+    fireEvent.mouseDown(screen.getByRole('combobox'));
+    fireEvent.click(screen.getByRole('option', { name: 'tickets.label.savedValues' }));
+    await waitFor(() => expect(listTickets).toHaveBeenLastCalledWith(expect.objectContaining({ label: 'saved-values' })));
   });
 
   it('re-queries with the status filter', async () => {

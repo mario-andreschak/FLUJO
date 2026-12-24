@@ -3,6 +3,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Link as TextLink, Stack, Typography } from '@mui/material';
+import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import ChangeHistoryDialog from '@/frontend/components/shared/sharedEditing/ChangeHistoryDialog';
 import { Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -100,19 +101,19 @@ export default function ModelDetails(props: ModelDetailsProps) {
               <QuietButton size="small" onClick={props.onRepair}>{t(`aiModels.repair.${state.kind}`)}</QuietButton>
             </Typography>
           )}
+          <div aria-live="polite">
+            {others.length > 0 && (
+              <Typography variant="body2" color="textSecondary">{t('aiModels.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
+            )}
+            {problem && !nameProblem && (
+              <Typography variant="body2" color="error">
+                {t(problem.refused ? 'aiModels.notSaved' : 'aiModels.savesLater')}{problem.refused && problem.message ? ` ${problem.message}` : ''}
+              </Typography>
+            )}
+          </div>
         </div>
         {menu}
       </Stack>
-      <div aria-live="polite">
-        {others.length > 0 && (
-          <Typography variant="body2" color="textSecondary">{t('aiModels.alsoChanging', { names: formatList(others.map(({ name }) => name)) })}</Typography>
-        )}
-        {problem && !nameProblem && (
-          <Typography variant="body2" color="error">
-            {t(problem.refused ? 'aiModels.notSaved' : 'aiModels.savesLater')}{problem.refused && problem.message ? ` ${problem.message}` : ''}
-          </Typography>
-        )}
-      </div>
       {fallbackPolicy ? (
         <>
           <OrderSettings
@@ -135,6 +136,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
               {!isElsewhere && !isOwnerCredentialBoundModel(model) && (
                 <ConnectionForm model={model} focusKey={props.isEnteringKey} onSave={props.onSaveConnection} />
               )}
+              {connection.kind === 'plan' && <AllowanceBar modelIds={[model.id]} />}
               <div>
                 <Typography component="h4" sx={{ fontWeight: 570 }}>{t('aiModels.abilities')}</Typography>
                 <Abilities model={model} />

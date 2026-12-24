@@ -58,6 +58,7 @@ import {
   StatisticsUsageTotals,
 } from '@/shared/types/statistics';
 import { FLUJO_NOTICE_KINDS } from '@/shared/types/flujoNotice';
+import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import { useResetOnChange, useStateFromProp } from '@/frontend/hooks/useResetOnChange';
@@ -802,6 +803,7 @@ export default function Statistics() {
       />
 
       <Box sx={{ p: { xs: 2, md: 3 }, width: '100%', maxWidth: 1440, mx: 'auto' }}>
+      <AllowanceBar overview />
       <Paper component="section" variant="outlined" sx={{ p: 2, mb: 2 }}>
         <Typography component="h2" variant="h6" sx={{ mb: 1.5 }}>{t('statistics.sharedFilters')}</Typography>
         <Box
