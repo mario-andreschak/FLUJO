@@ -14,6 +14,8 @@ import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn"
 import { mayRunBeside, pinServer, retireServer, unpinServer } from "./mcpLeasePool";
 import { rememberServerRename } from "./renamedServers";
 import { forgetRetiringServer } from "./retiringServers";
+import { peekRuntime } from "./lifecycleCoordinator";
+import { moveToolCount } from "./toolCounts";
 import {
   hasMaskedStoredHeaders,
   hasStoredSecretHeaders,
@@ -64,9 +66,11 @@ const withoutShownState = <T extends Partial<MCPServerConfig>>(config: T) =>
 
 /** They change nothing about what starts an app or how it is reached, so an app that rests goes on resting. */
 const NEEDS_NO_START = new Set([
-  'folder', 'favorite', 'icons', 'source', 'requiredValues', '_installCommand', '_buildCommand', 'roots', 'sampling', 'elicitation',
+  'name', 'folder', 'favorite', 'icons', 'source', 'requiredValues', '_installCommand', '_buildCommand', 'roots', 'sampling', 'elicitation',
   'enableMcpApps', 'enableMcpSkills', 'exposeAsMcpServer', 'maxConcurrency', 'toolParameterPresets', 'alwaysOn',
 ]);
+
+const needsStart = (updates: Partial<MCPServerConfig>) => !Object.keys(updates).every((field) => NEEDS_NO_START.has(field));
 
 /**
  * Update an MCP server configuration
@@ -132,8 +136,8 @@ export async function updateServerConfig(
     // OLD name — the live client (and its child process), retry timers, captured
     // stderr and the last connection error — so the rename doesn't leak a dangling
     // process or surface stale status under the old name. Then drive the connection
-    // under the NEW name.
-    const wasRunning = host.clients().has(serverName);
+    // under the NEW name. One that is just starting does so under the old name too.
+    const wasRunning = host.clients().has(serverName) || peekRuntime(serverName)?.connectPromise !== undefined;
     if (wasRunning) {
       const disconnected = await host.disconnectServer(serverName, { afterRunningCalls: mayRunBeside(serverName, config) });
       if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') {
@@ -143,25 +147,31 @@ export async function updateServerConfig(
       host.clearRetryTimer(serverName);
       host.connectionRetryAttempts().delete(serverName);
     }
-    host.stderrLogs().delete(serverName);
-    host.lastConnectionError().delete(serverName);
-    host.approvalFailures().delete(serverName);
+    const startsAgain = wasRunning || needsStart(updates);
+    const moveState = <State>(states: Map<string, State>) => {
+      const state = states.get(serverName);
+      states.delete(serverName);
+      if (state !== undefined && !startsAgain) states.set(updatedConfig.name, state);
+    };
+    moveState(host.stderrLogs());
+    moveState(host.lastConnectionError());
+    moveState(host.approvalFailures());
+    moveToolCount(serverName, updatedConfig.name);
 
     const reconnect = () => host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
     // A rename changes nothing about what a running local app starts, so FLUJO itself starts it again
     // when the person renaming it may not.
     const startedByFlujo = wasRunning && updatedConfig.transport === 'stdio' && !(await mayStartHostProgram());
-    await (startedByFlujo ? runWithoutAccountPrincipal(reconnect) : reconnect());
-  } else if (host.getClient(updatedConfig.name) || !Object.keys(updates).every((field) => NEEDS_NO_START.has(field))) {
+    if (startsAgain) await (startedByFlujo ? runWithoutAccountPrincipal(reconnect) : reconnect());
+  } else if (host.getClient(updatedConfig.name) || needsStart(updates)) {
     await host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
   }
 
-  if ((config.alwaysOn === true) !== (updatedConfig.alwaysOn === true)) {
+  if (isRename || (config.alwaysOn === true) !== (updatedConfig.alwaysOn === true)) {
+    unpinServer(serverName, "always-on");
     if (updatedConfig.alwaysOn === true) {
       pinServer(updatedConfig.name, "always-on");
       if (!updatedConfig.disabled) void host.connectServer(updatedConfig.name);
-    } else {
-      unpinServer(updatedConfig.name, "always-on");
     }
   }
 

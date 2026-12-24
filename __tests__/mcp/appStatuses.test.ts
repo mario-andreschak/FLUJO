@@ -45,6 +45,7 @@ jest.mock('@/backend/services/mcp/connection', () => ({
 }));
 
 import { MCPService } from '@/backend/services/mcp';
+import { loadServerConfigs } from '@/backend/services/mcp/config';
 
 const makeClient = () => ({
   connect: jest.fn(async () => undefined),
@@ -78,6 +79,18 @@ describe('the status of all apps', () => {
     expect(second.srv).toMatchObject({ status: 'connected', toolCount: 2 });
     expect(second.srv.countingTools).toBeUndefined();
     expect(listToolsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for a new sign-in where the saved one cannot be read, and says how all others are doing', async () => {
+    jest.mocked(loadServerConfigs).mockResolvedValueOnce([
+      { name: 'other', transport: 'streamable', serverUrl: 'https://other.example.test/mcp', oauthScopes: ['read'],
+        oauthTokens: { format: 'flujo-oauth-v1', ciphertext: 'v2:from-another-computer' } },
+      { name: 'srv', transport: 'streamable', serverUrl: 'https://disabled-gate.example.test/mcp' },
+    ] as never);
+    const svc = new MCPService();
+    global.__mcp_clients?.set('srv', makeClient() as never);
+    listToolsMock.mockResolvedValue({ tools: [] });
+    expect(await svc.getAllServerStatuses()).toMatchObject({ other: { status: 'requires_authentication' }, srv: { status: 'connected' } });
   });
 
   it('still says how many tools an app had after it stopped', async () => {

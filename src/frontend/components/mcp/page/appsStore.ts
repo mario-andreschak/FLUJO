@@ -1,6 +1,7 @@
 import type { mcpService } from '@/frontend/services/mcp';
 import { ChangesStore, type SaveAnswer, type SaveProblem } from '@/frontend/utils/changesStore';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import { appNamed } from './appFacts';
 import type { AppStatuses } from '@/shared/types/mcp/appStatus';
 import type { WhereUsed } from '@/utils/shared/whereUsed';
 
@@ -36,6 +37,8 @@ export interface AppsNews {
   starting: ReadonlySet<string>;
   usage?: WhereUsed;
   jobs: Readonly<Record<string, AppJob>>;
+  /** What apps are called now that got a new name here. */
+  newNames: Readonly<Record<string, string>>;
 }
 
 type Service = Pick<typeof mcpService, 'loadServerConfigs' | 'loadStatuses' | 'loadUsage' | 'updateServerConfig' | 'restartServer'>;
@@ -54,7 +57,7 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
   private readonly runningJobs = new Set<RunningJob>();
 
   constructor(private readonly service: Service) {
-    super({ statuses: {}, starting: new Set(), jobs: {} });
+    super({ statuses: {}, starting: new Set(), jobs: {}, newNames: {} });
   }
 
   protected idOf({ name }: MCPServerConfig): string {
@@ -89,8 +92,11 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
   protected override follow(from: string, to: string): void {
     super.follow(from, to);
     for (const job of this.runningJobs) if (job.name === from) job.name = to;
-    const { statuses, usage, jobs } = this.getView();
-    this.showMore({ statuses: renamed(statuses, from, to), usage: usage && renamed(usage, from, to), jobs: renamed(jobs, from, to) });
+    const { statuses, usage, jobs, newNames } = this.getView();
+    const { [to]: _taken, ...others } = newNames;
+    this.showMore({
+      statuses: renamed(statuses, from, to), usage: usage && renamed(usage, from, to), jobs: renamed(jobs, from, to), newNames: { ...others, [from]: to },
+    });
   }
 
   loadAll = async (): Promise<boolean> => await this.load() && this.look();
@@ -125,10 +131,20 @@ export class AppsStore extends ChangesStore<MCPServerConfig, AppChanges, AppProb
     this.show();
   };
 
-  restart = (name: string): Promise<string | undefined> => this.whileStarting(name, async () => {
-    const answer = await this.service.restartServer(name);
-    return 'error' in answer ? answer.error : undefined;
-  });
+  /** What the app is called when the saves on their way are done. */
+  nameOnceSaved = async (asked: string): Promise<string> => {
+    const name = await this.inTurn(asked, async now => now);
+    const { items, newNames } = this.getView();
+    return appNamed(name, items, newNames)?.name ?? name;
+  };
+
+  restart = async (asked: string): Promise<string | undefined> => {
+    const name = await this.nameOnceSaved(asked);
+    return this.whileStarting(name, async () => {
+      const answer = await this.service.restartServer(name);
+      return 'error' in answer ? answer.error : undefined;
+    });
+  };
 
   private async whileStarting<Result>(name: string, work: () => Promise<Result>): Promise<Result> {
     this.showMore({ starting: new Set([...this.getView().starting, name]) });

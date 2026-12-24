@@ -143,6 +143,57 @@ it('leaves the open app open while a new state, a search or a new name moves its
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
+describe('while a new name is being saved', () => {
+  async function renaming() {
+    const page = renderPage([app('mail', { env: { REGION: 'eu' } }), app('search')], { address: '/mcp?server=mail' });
+    const save = page.update.getMockImplementation()!;
+    let answer!: () => void;
+    page.update.mockImplementation(async (name, changes) => {
+      if (!page.flujo.apps.some(item => item.name === name)) return { success: false, error: 'Not found', isRefused: true, isGone: true, hostAccessRequired: false };
+      const saved = await save(name, changes);
+      if (changes.name) await new Promise<void>(resolve => { answer = resolve; });
+      return saved;
+    });
+    await heading('mail');
+    const name = screen.getByRole('textbox', { name: 'Name' });
+    type(name, 'post');
+    fireEvent.blur(name);
+    await waitFor(() => expect(answer).toBeDefined());
+    type(screen.getByDisplayValue('eu'), 'us');
+    return { ...page, answer: () => act(async () => answer()) };
+  }
+  const saveValues = () => click(screen.getAllByRole('button', { name: 'Save' })[0]);
+
+  it('keeps what is typed meanwhile', async () => {
+    const { flujo, answer } = await renaming();
+    await answer();
+    expect(await heading('post')).toBeInTheDocument();
+    expect(window.location.search).toBe('?server=post');
+    expect(screen.getByDisplayValue('us')).toBeInTheDocument();
+    saveValues();
+    await waitFor(() => expect(flujo.apps[0]).toMatchObject({ name: 'post', env: { REGION: { value: 'us' } } }));
+  });
+
+  it('saves meanwhile what belongs to the app under its new name', async () => {
+    const { flujo, answer } = await renaming();
+    saveValues();
+    await answer();
+    await waitFor(() => expect(flujo.apps[0]).toMatchObject({ name: 'post', env: { REGION: { value: 'us' } } }));
+    expect(await heading('post')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('leaves another app open that the person opened meanwhile', async () => {
+    const { answer } = await renaming();
+    click(rows()[1]);
+    await heading('search');
+    await answer();
+    await waitFor(() => expect(rowNames()).toEqual(['post', 'search']));
+    expect(await heading('search')).toBeInTheDocument();
+    expect(window.location.search).toBe('?server=search');
+  });
+});
+
 it('names every app that was not changed, and tries again', async () => {
   const { update, flujo } = renderPage(three());
   await heading('calendar');

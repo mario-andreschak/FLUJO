@@ -9,7 +9,7 @@ import { createLogger } from '@/utils/logger';
 import { v4 as uuidv4 } from 'uuid';
 import { processPathLikeArgument } from '@/utils/mcp'
 import { isSafeRepoUrl, isSafeBranchName, buildRepoCommand } from '@/utils/git/validation';
-import { getAppDir } from '@/utils/paths';
+import { bringUpToDate, downloadRepository, isFlujoAppRepo, resolveRepoRoot } from '@/backend/services/mcp/repositoryFolder';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { createNdjsonStreamResponse } from '@/backend/utils/ndjsonStream';
@@ -18,7 +18,7 @@ import { runToEnd } from '@/utils/process/runToEnd';
 import { withNpmDevDependencies } from '@/utils/mcp/npmEnvironment';
 import { assertMcpHostInstallationAllowed, createMcpInstallerEnvironment, McpHostInstallationError } from '@/backend/services/mcp/installerEnvironment';
 import { loadItem } from '@/utils/storage/backend';
-import { canonicalRealpath, realpath } from '@/utils/realpath';
+import { realpath } from '@/utils/realpath';
 import { StorageKey } from '@/shared/types/storage';
 import { readJsonBody } from '@/utils/http/jsonBody';
 
@@ -123,37 +123,6 @@ function remoteRefForBranch(branch: string): string {
   return branch && branch !== 'HEAD' ? `refs/heads/${branch}` : 'HEAD';
 }
 
-// Find the git repository containing savePath, walking upward like git itself does.
-// Server rootPaths often point at a subdirectory of a monorepo clone (e.g.
-// mcp-servers/servers/src/everything), so probing savePath/.git is not enough.
-// Returns null when savePath is missing or not inside any repository.
-async function resolveRepoRoot(savePath: string): Promise<string | null> {
-  try {
-    await fs.access(savePath);
-  } catch {
-    return null;
-  }
-  try {
-    const git = simpleGit({ baseDir: savePath, timeout: { block: 15000 } });
-    const top = (await git.revparse(['--show-toplevel'])).trim();
-    return top || null;
-  } catch {
-    return null;
-  }
-}
-
-// Guard: never treat FLUJO's own repository as an updatable server clone. A rootPath
-// that resolves upward into the app repo (e.g. a hand-configured local server living
-// inside the project folder) must not offer a pull, since the update runs a hard reset
-// on the whole repository.
-function isFlujoAppRepo(repoRoot: string): boolean {
-  const norm = (p: string) => path.resolve(p).replace(/\\/g, '/').toLowerCase();
-  // Compares against the APP dir (where FLUJO's own .git lives), never the data
-  // dir: this guard exists to protect FLUJO's own repository from a server-clone
-  // hard reset, which is an app-install concern, not a data-location one.
-  return norm(repoRoot) === norm(getAppDir());
-}
-
 // Guard (issue 52): never treat a filesystem root ('/', 'C:\', ...) as a server
 // repository. Remote server configs used to default rootPath to '/', and running
 // clone / update / hard-reset git operations against a filesystem root would be
@@ -240,23 +209,6 @@ async function checkRepoUpdateStatus(savePath: string, requestId: string): Promi
     status.error = error instanceof Error ? error.message : 'Unknown error';
     return status;
   }
-}
-
-/**
- * Brings a clone to the newest state of `wanted`, or of the branch it is on. Files Git does not know, like .env, stay.
- * What the person changed in the others is kept in the branch `keptAs`.
- */
-async function bringUpToDate(repoRoot: string, wanted?: string): Promise<{ oldSha: string; newSha: string; keptAs?: string }> {
-  const git = simpleGit({ baseDir: repoRoot, timeout: { block: 120000 } });
-  const oldSha = (await git.revparse(['HEAD'])).trim();
-  const current = (await git.revparse(['--abbrev-ref', 'HEAD'])).trim() || 'HEAD';
-  // Clones are shallow, where a plain `git pull` misbehaves.
-  await git.raw(['fetch', '--depth', '1', 'origin', wanted ?? current]);
-  const ownChanges = (await git.raw(['stash', 'create'])).trim();
-  const keptAs = ownChanges ? `before-update-${ownChanges.slice(0, 10)}` : undefined;
-  if (keptAs) await git.raw(['branch', keptAs, ownChanges]);
-  await git.raw(wanted && wanted !== current ? ['checkout', '--force', '-B', wanted, 'FETCH_HEAD'] : ['reset', '--hard', 'FETCH_HEAD']);
-  return { oldSha, newSha: (await git.revparse(['HEAD'])).trim(), keptAs };
 }
 
 /** The Run action: a program that is still running after ten seconds counts as started. */
@@ -526,29 +478,15 @@ async function POST_handler(request: NextRequest) {
           return NextResponse.json({ error: 'Invalid branch name' }, { status: 400 });
         }
 
-        // Ensure the parent directory exists
-        log.debug(`Ensuring parent directory exists: ${path.dirname(savePath)} [${requestId}]`);
-        await fs.mkdir(path.dirname(savePath), { recursive: true });
-        
-        const folder = await canonicalRealpath(savePath).catch(() => undefined);
-
         try {
-          let keptAs: string | undefined;
-          if (!folder) {
-            log.info(`Cloning repository from ${repoUrl} to ${savePath} [${requestId}]`);
-            await simpleGit().clone(repoUrl, savePath, { '--depth': 1, ...(branch ? { '--branch': branch } : {}) });
-          } else {
-            const repoRoot = await resolveRepoRoot(folder);
-            const isWholeRepository = repoRoot !== null && await canonicalRealpath(repoRoot) === folder && !isFlujoAppRepo(repoRoot);
-            if (isWholeRepository) ({ keptAs } = await bringUpToDate(repoRoot, branch || undefined));
-            else log.info(`${savePath} was not cloned by FLUJO, so it stays as it is [${requestId}]`);
-          }
-          
+          log.info(`Downloading ${repoUrl} to ${savePath} [${requestId}]`);
+          const { folder, keptAs } = await downloadRepository(repoUrl, savePath, branch || undefined);
+
           // Get .env.example if it exists
           log.debug(`Checking for .env.example [${requestId}]`);
           let envExample = null;
           try {
-            const envExamplePath = path.join(savePath, '.env.example');
+            const envExamplePath = path.join(folder, '.env.example');
             log.debug(`Reading .env.example from: ${envExamplePath} [${requestId}]`);
             envExample = await fs.readFile(envExamplePath, 'utf-8');
             log.debug(`.env.example found [${requestId}]`, { 
@@ -563,8 +501,8 @@ async function POST_handler(request: NextRequest) {
           log.debug(`Preparing successful response [${requestId}]`);
           const response = {
             success: true,
-            path: savePath,
-            relativePath: savePath,
+            path: folder,
+            relativePath: folder,
             envExample,
             keptAs
           };

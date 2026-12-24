@@ -34,6 +34,12 @@ export const isInTrouble = (state: AppState | undefined): state is Extract<AppSt
 
 export const nameOfApp = (app: Pick<AppConfig, 'name' | 'shownName'>): string => app.shownName || app.name;
 
+/** The app with this name, or the one that had it before it got a new one. */
+export function appNamed(name: string | undefined, apps: readonly AppConfig[], newNames: Readonly<Record<string, string>>): AppConfig | undefined {
+  if (name === undefined) return undefined;
+  return apps.find(app => app.name === name) ?? appNamed(newNames[name], apps, newNames);
+}
+
 export const folderOf = (app: AppConfig): string => app.folder?.trim() ?? '';
 
 /** Runs as a program on the computer of FLUJO, not somewhere else. */

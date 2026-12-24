@@ -553,17 +553,16 @@ class MCPService {
         return { success: true, data };
       }
 
-      // An error of FLUJO itself can still mean the switch was saved and only connecting failed,
-      // so toggling a server that can't connect is no error. A FLUJO that restarts (502 to 504) saved nothing.
+      // An error of FLUJO itself can still mean the switch was saved and only connecting failed.
       if (updates.disabled !== undefined && response.status === 500) {
-        log.info(`Config update for ${serverName} treated as success for toggle operation`);
-        const effectiveConfig = { ...updates, name: serverName };
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('flujo:mcp-server-config-changed', {
-            detail: { serverName, config: effectiveConfig },
-          }));
+        const configs: unknown = await this.loadServerConfigs();
+        const saved = Array.isArray(configs) ? (configs as MCPServerConfig[]).find(({ name }) => name === serverName) : undefined;
+        if (saved && Boolean(saved.disabled) === updates.disabled) {
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('flujo:mcp-server-config-changed', { detail: { serverName, config: saved } }));
+          }
+          return { success: true, data: saved };
         }
-        return { success: true, data: effectiveConfig as MCPServerConfig };
       }
 
       log.warn(`Failed to update server config for ${serverName}:`, data.error);

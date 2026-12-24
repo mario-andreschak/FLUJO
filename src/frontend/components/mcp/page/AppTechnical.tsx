@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Alert, MenuItem, Switch } from '@mui/material';
 import { useStateFromProp } from '@/frontend/hooks/useResetOnChange';
 import PathField from '@/frontend/components/shared/PathField';
@@ -9,6 +10,7 @@ import { startedByFlujo } from '@/utils/mcp/registry';
 import { runsHere, type AppConfig } from './appFacts';
 import type { AppChanges, AppProblem } from './appsStore';
 import ConnectionForm from './ConnectionForm';
+import SaveFailed from './SaveFailed';
 
 const HOMES = ['host', 'isolated'] as const;
 
@@ -44,18 +46,21 @@ export default function AppTechnical({ app, needsClient, onChange, onSave }: {
   onSave: (changes: AppChanges) => Promise<AppProblem | undefined>;
 }) {
   const { t } = useI18n();
+  const [problem, setProblem] = useState<AppProblem>();
   const byFlujo = startedByFlujo(app);
+  const letFlujoStart = async ({ name: _, ...changes }: AppChanges) => setProblem(await onSave(changes));
   const launch = 'launch' in app ? app.launch : undefined;
   return (
     <>
       {launch && (
         <Alert
           severity="info"
-          action={byFlujo && <QuietButton onClick={() => void onSave({ ...byFlujo, name: app.name })}>{t('apps.launch.letFlujo')}</QuietButton>}
+          action={byFlujo && <QuietButton onClick={() => void letFlujoStart(byFlujo)}>{t('apps.launch.letFlujo')}</QuietButton>}
         >
           {t('apps.launch.byHand', { command: [launch.command, ...launch.args ?? []].join(' ') })}
         </Alert>
       )}
+      <SaveFailed problem={problem} />
       <ConnectionForm app={app} needsClient={needsClient} onSave={onSave} />
       <SettingRow label={t('apps.alwaysOn')} description={t('apps.alwaysOn.about')}>
         {({ id, descriptionId }) => (

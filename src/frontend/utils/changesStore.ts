@@ -20,6 +20,15 @@ export interface ChangesView<Item, Problem extends SaveProblem = SaveProblem> {
   gone?: Item;
 }
 
+/** The saves of one item, one after the other. */
+interface Turns {
+  /** What the item is called by now. */
+  id: string;
+  last?: Promise<unknown>;
+  /** Saves what waits. */
+  sending?: Promise<void>;
+}
+
 const fieldsOf = <Changes extends object>(changes: Changes, wanted: (field: keyof Changes, value: unknown) => boolean): Changes =>
   Object.fromEntries(Object.entries(changes).filter(([field, value]) => wanted(field as keyof Changes, value))) as Changes;
 
@@ -41,7 +50,7 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
   protected readonly refused = new Map<string, { changes: Changes; problem: Problem }>();
   /** Changes nobody answered to. They go on waiting. */
   private readonly unanswered = new Map<string, Problem>();
-  private readonly sending = new Map<string, Promise<void>>();
+  private readonly turns = new Map<string, Turns>();
   private saves = 0;
   private underWay = 0;
   private isTryingAgain = false;
@@ -122,13 +131,24 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
   }
 
   /** Fields that only work together: they show once they are saved, and what waits stays as it is. */
-  saveTogether = async (id: string, changes: Changes): Promise<{ id: string; problem?: Problem }> => {
-    const answer = await this.ask(id, changes);
-    if ('problem' in answer) return { id, problem: answer.problem };
-    if (!('isGone' in answer)) return { id: this.take(id, changes, answer.item) };
-    await this.leave(id);
-    return { id };
-  };
+  saveTogether = (id: string, changes: Changes): Promise<{ id: string; problem?: Problem }> => this.inTurn(id, async now => {
+    const answer = await this.ask(now, changes);
+    if ('problem' in answer) return { id: now, problem: answer.problem };
+    if (!('isGone' in answer)) return { id: this.take(now, changes, answer.item) };
+    await this.leave(now);
+    return { id: now };
+  });
+
+  /** Waits for the saves of the item that are on their way. `work` hears what the item is called then. */
+  protected inTurn<Result>(id: string, work: (id: string) => Promise<Result>): Promise<Result> {
+    const turns: Turns = this.turns.get(id) ?? { id };
+    this.turns.set(id, turns);
+    const result = turns.last ? turns.last.then(() => work(turns.id)) : work(id);
+    const done = () => { if (turns.last === last) this.turns.delete(turns.id); };
+    const last = result.then(done, done);
+    turns.last = last;
+    return result;
+  }
 
   forgetGone = (): void => this.show({ gone: undefined });
 
@@ -166,6 +186,9 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
     moveKey(this.waiting, from, to);
     moveKey(this.refused, from, to);
     moveKey(this.unanswered, from, to);
+    const turns = this.turns.get(from);
+    if (turns) turns.id = to;
+    moveKey(this.turns, from, to);
   }
 
   private take(id: string, changes: Changes, item: Item | undefined): string {
@@ -188,9 +211,12 @@ export abstract class ChangesStore<Item, Changes extends object, Problem extends
   }
 
   private send(id: string): Promise<void> {
-    const running = this.sending.get(id) ?? this.saveWaiting(id).finally(() => this.sending.delete(id));
-    this.sending.set(id, running);
-    return running;
+    const running = this.turns.get(id)?.sending;
+    if (running) return running;
+    const saving = this.inTurn(id, now => this.saveWaiting(now));
+    const turns = this.turns.get(id)!;
+    turns.sending = saving.finally(() => { turns.sending = undefined; });
+    return turns.sending;
   }
 
   private async saveWaiting(id: string): Promise<void> {

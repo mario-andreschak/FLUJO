@@ -111,6 +111,27 @@ it('follows an app to the name FLUJO gave it, with its state, who uses it and wh
   expect(fake.flujo.apps[0]).toMatchObject({ name: 'post-2', folder: 'Work' });
 });
 
+it('saves under the new name what is saved, switched or restarted while an app gets it', async () => {
+  const { fake, store } = await loaded();
+  const save = fake.updateServerConfig.getMockImplementation()!;
+  let answer!: () => void;
+  fake.updateServerConfig.mockImplementation(async (name: string, changes: { name?: string }) => {
+    if (!fake.flujo.apps.some(item => item.name === name)) return { ...refusal, isGone: true } as never;
+    const saved = await save(name, changes);
+    if (changes.name) await new Promise<void>(resolve => { answer = resolve; });
+    return saved;
+  });
+  const renaming = store.saveTogether('mail', { name: 'post' });
+  store.change('mail', { favorite: true });
+  const all = Promise.all([renaming, store.flush(), store.saveTogether('mail', { env: { KEY: 'us' } } as never), store.restart('mail'), store.nameOnceSaved('mail')]);
+  while (!answer) await Promise.resolve();
+  answer();
+  expect((await all).at(-1)).toBe('post');
+  expect(fake.flujo.apps[0]).toMatchObject({ name: 'post', favorite: true, env: { KEY: 'us' } });
+  expect(fake.restartServer.mock.calls).toEqual([['post']]);
+  expect(store.getView()).toMatchObject({ gone: undefined, problems: {} });
+});
+
 it('says that an app starts while it is switched on, and keeps the last known states when nobody answers', async () => {
   const { fake, store } = await loaded();
   store.change('mail', { disabled: false });

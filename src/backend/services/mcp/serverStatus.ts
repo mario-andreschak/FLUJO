@@ -73,7 +73,8 @@ export async function readServerStatus(host: ServerStatusHost, serverName: strin
       streamableConfig.oauthScopes.length > 0
     ) {
       // This server requires OAuth authentication
-      const tokens = await readOAuthTokens(streamableConfig);
+      // A sign-in nobody can read any more, such as one from the backup of another computer, is like none.
+      const tokens = await readOAuthTokens(streamableConfig).catch(() => undefined);
       if (
         !tokens ||
         !hasOAuthIssuer(tokens) ||

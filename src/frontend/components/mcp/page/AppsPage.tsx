@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Typography } from '@mui/material';
 import { Failed } from '@/frontend/chat/setup/Failed';
 import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
@@ -19,7 +19,7 @@ import AddAppSheet from './add/AddAppSheet';
 import AddFailed, { NEEDS_HOST_ACCESS } from './add/AddFailed';
 import { appsIn } from './add/AddMenu';
 import AppDetails from './AppDetails';
-import { addressOf, folderOf, nameOfApp, stateOf, type AppConfig } from './appFacts';
+import { addressOf, appNamed, folderOf, nameOfApp, stateOf, type AppConfig } from './appFacts';
 import AppList from './AppList';
 import AppMenu from './AppMenu';
 import { APP_VIEWS, sectionsOf, type AppView } from './appOrder';
@@ -46,13 +46,13 @@ function download(fileName: string, text: string) {
 export default function AppsPage() {
   const { t } = useI18n();
   const address = useAppAddress();
-  const { store, apps: known, statuses, starting, usage, jobs, isLoaded, loadFailed, problems, gone, change } = useApps();
+  const { store, apps: known, statuses, starting, usage, jobs, newNames, isLoaded, loadFailed, problems, gone, change } = useApps();
   const load = store.loadAll;
   useAfterMachineChangeUndone('app', load);
   const lineOf = useAppLine();
   const [focusName, setFocusName] = useState<string>();
   const onFocused = useCallback(() => setFocusName(undefined), []);
-  const deletion = useAppDeletion({ save: store.flush, reload: load, onBack: ([first]) => setFocusName(first) });
+  const deletion = useAppDeletion({ nameOnceSaved: store.nameOnceSaved, save: store.flush, reload: load, onBack: ([first]) => setFocusName(first) });
   const { leaving } = deletion;
   const apps = useMemo(() => known.filter(({ name }) => !leaving.has(name)), [known, leaving]);
   const adding = useAddingApps({ load, onAdded: address.openApp });
@@ -79,11 +79,15 @@ export default function AppsPage() {
   const shown = useMemo(() => sections.flatMap(section => section.apps), [sections]);
   const folders = useMemo(() => collectFolders([...apps], folderOf), [apps]);
 
-  const wanted = apps.find(({ name }) => name === address.openName);
-  // What is open beside the list stays open while a new state, a new name or a search moves its row.
-  const [lastOpenName, setLastOpenName] = useState<string>();
-  const opened = wanted ?? apps.find(({ name }) => name === lastOpenName) ?? shown[0];
-  if (opened?.name !== lastOpenName) setLastOpenName(opened?.name);
+  const wanted = appNamed(address.openName, apps, newNames);
+  // What is open beside the list stays open, with what was typed into it, while a new state, a new name or a search moves its row.
+  const [last, setLast] = useState<{ name?: string; visit: number }>({ visit: 0 });
+  const lastOpened = appNamed(last.name, apps, newNames);
+  const opened = wanted ?? lastOpened ?? shown[0];
+  if (opened?.name !== last.name) setLast({ name: opened?.name, visit: opened === lastOpened ? last.visit : last.visit + 1 });
+  const { openApp } = address;
+  const newName = wanted?.name === address.openName ? undefined : wanted?.name;
+  useEffect(() => { if (newName !== undefined) openApp(newName); }, [newName, openApp]);
 
   const takeFile = async (file: File) => {
     let found: Awaited<ReturnType<typeof appsIn>>;
@@ -109,16 +113,12 @@ export default function AppsPage() {
   const remove = (names: readonly string[]) => {
     const last = shown.findLastIndex(({ name }) => names.includes(name));
     const next = shown[last + 1] ?? shown.findLast(({ name }) => !names.includes(name));
-    setLastOpenName(next?.name);
+    setLast(({ visit }) => ({ name: next?.name, visit: visit + 1 }));
     setFocusName(next?.name);
-    if (address.openName && names.includes(address.openName)) address.close();
+    if (wanted && names.includes(wanted.name)) address.close();
     void deletion.remove(apps.filter(({ name }) => names.includes(name)));
   };
-  const saveTogether = async (name: string, changes: AppChanges) => {
-    const { id, problem } = await store.saveTogether(name, changes);
-    if (id !== name) address.openApp(id);
-    return problem;
-  };
+  const saveTogether = async (name: string, changes: AppChanges) => (await store.saveTogether(name, changes)).problem;
   const rename = async (name: string, wantedName: string) => {
     const problem = await saveTogether(name, { name: wantedName });
     if (problem) setFailed({ text: t('apps.notSaved'), reason: problem.needsHostAccess ? NEEDS_HOST_ACCESS : problem.message });
@@ -238,7 +238,7 @@ export default function AppsPage() {
             )}
             details={opened && (
               <AppDetails
-                key={opened.name}
+                key={last.visit}
                 app={opened}
                 status={statuses[opened.name]}
                 state={stateOfApp(opened)}

@@ -20,6 +20,12 @@ export function rememberToolCount(serverName: string, generation: number, count:
   if (currentToolCount(serverName, generation) !== count) counts().set(serverName, { generation, count });
 }
 
+export function moveToolCount(from: string, to: string): void {
+  const count = counts().get(from);
+  counts().delete(from);
+  if (count) counts().set(to, count);
+}
+
 /** Lists the tools of an app in the background, which remembers their number. An app is asked once at a time. */
 function countTools(serverName: string, generation: number, list: () => Promise<unknown>): void {
   const counting = scopedRegistry('countingTools', (global.__mcp_counting_tools ??= new Set<string>()));
