@@ -13,39 +13,9 @@ const line = waitingLine('conversation history: reading', {
   },
 });
 
-/** Opaque identity; only tokens registered in this module are valid. */
-export interface ConversationReadReservation { readonly __conversationReadReservation: unique symbol }
-type ReservationState = { open: boolean; pending: Set<Promise<unknown>> };
-const reservations = new WeakMap<object, ReservationState>();
-
-/**
- * Reads one history when it is its turn. Nested reads share the place of the
- * outer one but count their own memory; the outer place is given back only
- * when all nested work has ended, even if its callback returns or throws early.
- */
-export async function withConversationLogReadAdmission<T>(size: number,
-  task: (reservation: ConversationReadReservation) => Promise<T>, token?: ConversationReadReservation): Promise<T> {
-  const bytes = size * ROOM_FACTOR + 128 * 1024;
-  if (token !== undefined) {
-    const state = token && reservations.get(token);
-    if (!state?.open) throw new Error('Conversation read reservation is invalid or has expired.');
-    const share = line.takeRoom(bytes);
-    const pending = Promise.resolve().then(() => task(token)).finally(share.release);
-    state.pending.add(pending);
-    void pending.then(() => state.pending.delete(pending), () => state.pending.delete(pending));
-    return pending;
-  }
-  return line.run(async () => {
-    const reservation = Object.freeze({}) as ConversationReadReservation;
-    const state: ReservationState = { open: true, pending: new Set() };
-    reservations.set(reservation, state);
-    try { return await task(reservation); }
-    finally {
-      state.open = false;
-      await Promise.allSettled([...state.pending]);
-      reservations.delete(reservation);
-    }
-  }, { size: bytes });
+/** Reads one history when it is its turn. A read within another one shares its place and counts its own memory. */
+export function withConversationLogReadAdmission<T>(size: number, task: () => Promise<T>): Promise<T> {
+  return line.run(task, { size: size * ROOM_FACTOR + 128 * 1024 });
 }
 
 export function getConversationLogReadAdmission() {

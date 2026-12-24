@@ -76,9 +76,11 @@ describe('pairToolCallsWithResults', () => {
         call_lazy: { arguments: { uri: 'flujo://run/c/a', href: '/args', size: 9000 } },
       },
     });
-    const result = toolResult('call_lazy');
-    result.toolPayloads = {
-      call_lazy: { result: { uri: 'flujo://run/c/r', href: '/result', size: 12000 } },
+    const result = {
+      ...toolResult('call_lazy'),
+      toolPayloads: {
+        call_lazy: { result: { uri: 'flujo://run/c/r', href: '/result', size: 12000 } },
+      },
     };
 
     const pair = pairToolCallsWithResults([assistant, result]).pairsByMessageId.get(assistant.id)![0];

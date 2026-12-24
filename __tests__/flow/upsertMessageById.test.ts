@@ -1,4 +1,4 @@
-import { upsertMessageById } from '@/backend/execution/flow/conversationMessages';
+import { upsertMessageById, upsertMessagesById } from '@/backend/execution/flow/conversationMessages';
 import { FlujoChatMessage } from '@/shared/types/chat';
 
 const msg = (id: string, content: string): FlujoChatMessage =>
@@ -25,5 +25,17 @@ describe('upsertMessageById', () => {
     upsertMessageById(messages, m);
     upsertMessageById(messages, m);
     expect(messages).toHaveLength(1);
+  });
+});
+
+describe('upsertMessagesById', () => {
+  it('puts many messages in as one by one would, and leaves the list it was given alone', () => {
+    const messages = [msg('a', 'first'), msg('b', 'second')];
+    const updates = [msg('c', 'third'), msg('a', 'first again'), msg('c', 'third again')];
+    const oneByOne = [...messages];
+    updates.forEach(update => upsertMessageById(oneByOne, update));
+
+    expect(upsertMessagesById(messages, updates)).toEqual(oneByOne);
+    expect(messages.map(message => message.content)).toEqual(['first', 'second']);
   });
 });
