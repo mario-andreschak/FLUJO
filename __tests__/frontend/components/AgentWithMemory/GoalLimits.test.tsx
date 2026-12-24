@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 import '@testing-library/jest-dom';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { LOCALE_STORAGE_KEY, SUPPORTED_LOCALES } from '@/frontend/i18n/locales';

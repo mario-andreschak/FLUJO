@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 
 import { fireEvent, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';

@@ -23,6 +23,7 @@ import {
 import {
   AccountTreeRounded,
   AddCommentRounded,
+  AutoFixHighRounded,
   AutoStoriesRounded,
   BoltRounded,
   Brightness4Rounded,
@@ -115,10 +116,10 @@ const navItems: NavItem[] = [
         icon: GroupsRounded,
       },
       { type: 'link', label: 'usage.title', path: '/statistics', tour: 'nav-statistics', icon: InsightsRounded },
+      { type: 'link', label: 'harness.title', path: '/harness', tour: 'nav-harness', icon: AutoFixHighRounded },
       { type: 'link', label: 'nav.packages', path: '/packages', tour: 'nav-packages', icon: Inventory2Rounded },
       { type: 'link', label: 'nav.help', path: '/docs', tour: 'nav-docs', icon: MenuBookRounded },
       { type: 'link', label: 'nav.settings', path: '/settings', tour: 'nav-settings', icon: SettingsRounded },
-      { type: 'link', label: 'harness.title', path: '/harness', tour: 'nav-harness', icon: ScienceRounded, experimental: true },
       {
         type: 'link',
         label: 'nav.personas',
@@ -172,7 +173,7 @@ const PAGE_HELP: Array<{ label: TranslationKey; doc: string }> = [
   { label: 'nav.talk', doc: 'docs/getting-started/README.md' },
   { label: 'nav.fleet', doc: 'docs/features/fleet.md' },
   { label: 'nav.automations', doc: 'docs/features/scheduled-occurrences.md' },
-  { label: 'harness.title', doc: 'docs/features/harness-lab.md' },
+  { label: 'harness.title', doc: 'docs/features/improve-agents.md' },
 ];
 
 const isActive = (item: NavLink, pathname: string) =>

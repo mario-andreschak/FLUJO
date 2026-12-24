@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 /** A second opinion in its chat: one line that says who is asked or has answered, and the answers when the person opens it. */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';

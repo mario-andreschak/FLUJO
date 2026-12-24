@@ -109,7 +109,7 @@ function runPart(directory, position, files, selected = []) {
   const own = path.join(directory, `part-${position[0]}`);
   mkdirSync(own, { recursive: true });
   const selection = selectionContract(['--config', JSON.stringify({ rootDir: directory, testEnvironment: 'node', transform: {}, testMatch: [`${directory.replaceAll('\\', '/')}/__tests__/**/*.test.js`] }),
-    `--testSequencer=${path.join(root, 'scripts/isolated-test-sequencer.cjs')}`, '--runInBand', '--no-cache', `--shard=${position}`, '--json', `--outputFile=${path.join(own, 'jest-results.json')}`, ...selected], directory);
+    `--testSequencer=${path.join(root, 'scripts/sharded-test-sequencer.cjs')}`, '--runInBand', '--no-cache', `--shard=${position}`, '--json', `--outputFile=${path.join(own, 'jest-results.json')}`, ...selected], directory);
   return spawnSync(process.execPath, [path.join(root, 'node_modules/jest/bin/jest.js'), ...selection.args], { cwd: directory, encoding: 'utf8', windowsHide: true,
     env: { ...process.env, [EXPECTED_TEST_FILES_ENV]: JSON.stringify(selection.expectedFiles) } });
 }

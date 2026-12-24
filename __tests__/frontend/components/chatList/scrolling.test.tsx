@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/** @jest-environment ./jest.environment.jsdom.cjs */
 
 import { act, fireEvent, screen } from '@testing-library/react';
 import { installScrollStubs, type ScrollStubHandle } from '../../../helpers/scrollStub';

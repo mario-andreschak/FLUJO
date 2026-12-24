@@ -90,35 +90,6 @@ export interface Skip extends Tally {
   plannedExecution: string;
 }
 
-/** The dimensions a run itself belongs to; everything the run did counts for them. */
-export function runDimensions(head: RunHead): Array<[StatisticsDimension, string]> {
-  return present([
-    ['flows', head.flow],
-    ['plannedExecutions', head.plannedExecution],
-    ['revisions', head.revision],
-    ['chats', head.chat],
-    ['people', head.person],
-    ['personas', head.persona?.personaId],
-  ]);
-}
-
-export function cellDimensions(cell: Cell): Array<[StatisticsDimension, string]> {
-  return present([
-    ['models', cell.model],
-    ['providers', cell.provider],
-    ['credentials', cell.credential],
-    ['nodes', cell.node],
-    ['tools', cell.tool],
-    ['apps', cell.app],
-    ['machines', cell.machine],
-    ['subflows', cell.helper],
-  ]);
-}
-
-function present(entries: Array<[StatisticsDimension, string | undefined]>): Array<[StatisticsDimension, string]> {
-  return entries.filter((entry): entry is [StatisticsDimension, string] => entry[1] !== undefined);
-}
-
 function revisionOf(revisions: StatisticsRevisions | undefined): string | undefined {
   return revisions?.flowRevisionId ?? revisions?.promptRevisionId ?? revisions?.nodeConfigRevisionId;
 }

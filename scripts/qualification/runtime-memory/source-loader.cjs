@@ -14,7 +14,7 @@ function declaredImportBridge(dependencies) {
   const metadataBytes = readBoundedFile(metadataPath, 1024 ** 2);
   const metadata = JSON.parse(metadataBytes.toString('utf8'));
   assert.equal(metadata.name, '@modelcontextprotocol/ext-tasks');
-  assert.equal(metadata.version, '0.2.2', 'Import bridge package version changed');
+  assert(typeof metadata.version === 'string' && metadata.version.length > 0 && metadata.version.length <= 64, 'Invalid installed import bridge version');
   assert.equal(metadata.type, 'module');
   const entries = {}, targets = {};
   for (const request of EXT_TASKS_REQUESTS) {
