@@ -1,7 +1,7 @@
 /**
  * Bounded cache for completed conversation state (issue #413).
  *
- * `FlowExecutor.conversationStates` is a process-global `Map` that only ever
+ * `getConversationStates()` is a process-global `Map` that only ever
  * grew: every conversation a FLUJO process ever touched stayed resident, with its
  * full message history, until restart. A long-lived instance that answers
  * thousands of chats therefore leaks the entire transcript corpus into the heap.
@@ -26,7 +26,7 @@
  */
 import { createLogger } from '@/utils/logger';
 import { types } from 'node:util';
-import { FlowExecutor } from './FlowExecutor';
+import { getConversationStates } from './conversationStateRegistry';
 import { SharedState } from './types';
 import { DEFAULT_WORKSPACE, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { testSetting } from '@/shared/testSetting';
@@ -331,7 +331,7 @@ export async function markTerminal(
   persist: () => Promise<void>,
 ): Promise<void> {
   if (isLiveOwned(state)) return;
-  const map = FlowExecutor.conversationStates;
+  const map = getConversationStates();
   if (map.get(conversationId) !== state) return;
   const key = cacheKey(conversationId);
   if (!meta().has(key)) noteWrite(conversationId, state);
@@ -382,7 +382,7 @@ function revalidate(entry: CacheEntry, state: SharedState): void {
 
 /** Drop bookkeeping for states that left the live map. */
 function pruneEntries(): Array<[string, CacheEntry]> {
-  const map = FlowExecutor.conversationStates;
+  const map = getConversationStates();
   for (const [key] of entriesForCurrentWorkspace()) {
     if (!map.get(conversationIdFromKey(key))) meta().delete(key);
   }
@@ -391,7 +391,7 @@ function pruneEntries(): Array<[string, CacheEntry]> {
 
 /** Refresh in-place payload growth and revoke stale eligibility before accounting. */
 function refreshEntries(): Array<[string, CacheEntry]> {
-  const map = FlowExecutor.conversationStates;
+  const map = getConversationStates();
   for (const [key, entry] of pruneEntries()) revalidate(entry, map.get(conversationIdFromKey(key))!);
   return entriesForCurrentWorkspace();
 }
@@ -404,7 +404,7 @@ function refreshEntries(): Array<[string, CacheEntry]> {
  * became live again between marking and sweeping is left alone.
  */
 export function enforceBounds(): number {
-  const map = FlowExecutor.conversationStates;
+  const map = getConversationStates();
   const now = Date.now();
   const ttl = ttlMs();
   let evicted = 0;

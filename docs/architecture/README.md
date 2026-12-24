@@ -35,6 +35,8 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 - [Conversation list, live updates and trash](./conversation-list-index.md): how
   the chat list shows at once, how windows learn what changed, and how deleted
   chats can come back.
+- [Finding what was said](./conversation-search.md): the index over all messages,
+  the requests that use it, and what happens when it is missing or damaged.
 - [Multi-user and teams plan](./multi-user-plan.md): opt-in accounts, the
   workspace as the unit of ownership, team workspaces, data layout, migration
   and the step order for #573, #574 and #575 (epic #212).

@@ -9,7 +9,6 @@ import { createPrivateSmokeEnv, waitFor } from './smoke-mcp-artifacts.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = path.join(root, '__tests__/encryption/fixtures/private-profile-child.cjs');
-const typescript = path.join(root, 'node_modules/typescript/lib/typescript.js');
 
 async function withSandbox(operation) {
   const temporaryRoot = await fs.realpath(os.tmpdir());
@@ -25,7 +24,7 @@ async function withSandbox(operation) {
 }
 
 function probe(env, input, commit = false) {
-  const result = spawnSync(process.execPath, [fixture, root, typescript], {
+  const result = spawnSync(process.execPath, [fixture], {
     env, input: `${JSON.stringify(input)}\n${commit ? 'commit\n' : ''}`, encoding: 'utf8', timeout: 15_000,
   });
   assert.equal(result.error, undefined);

@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
 const setGlobalEnvVarsMock = jest.fn();

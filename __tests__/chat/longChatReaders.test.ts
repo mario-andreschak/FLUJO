@@ -11,11 +11,14 @@ jest.mock('@/frontend/components/Chat', () => ({}));
 import { GET as LIST } from '@/app/v1/chat/conversations/route';
 import { GET as CHAINS } from '@/app/v1/chat/conversation-chains/route';
 import { POST as BACKUP } from '@/app/api/backup/route';
+import { closeConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { listConversationSummaries, refreshConversationInIndex, removeConversationFromIndex } from '@/backend/execution/flow/conversationIndex';
 
 const id = 'three-files', steps = 450;
 const messages = Array.from({ length: steps }, (_, index) => says(`m-${index}`, index === 3 ? 'where the pelican sleeps' : `text ${index}`, index % 2 ? 'assistant' : 'user'));
 messages[7] = { ...messages[7], fleetRun: { machineId: 'workshop', machineName: 'Workshop' } };
+
+afterEach(closeConversationSearch);
 
 beforeAll(async () => {
   keepLogsNextToChats();

@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 /**
  * The tool approval card in the chat (#1284, R12): it names each tool and shows
  * its arguments, is a labelled region whose help line is read out when it

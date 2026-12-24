@@ -14,29 +14,11 @@ import { emitErrorOnce } from './normalizeError';
 import { landsAfterRuntimeTurnLimit } from './runtimeTurnLimit';
 import { isIntentionalCancellationAbort } from './cancellation';
 import { traceSpan } from './turnTrace';
-import { DEFAULT_WORKSPACE, getCurrentWorkspace } from '@/utils/workspace';
 import { getConversationStates } from './conversationStateRegistry';
+import { clearFlowCache, currentFlowEngine, setCurrentFlowEngine } from './flowEngineRegistry';
 
 // Create a logger instance for this file
 const log = createLogger('backend/execution/flow/FlowExecutor');
-
-// The execution engine (and its compiled-flow cache) is global-backed so every
-// module instance shares ONE engine. `clearFlowCache()` runs on a flow edit via
-// flowService.saveFlow(); with a per-instance `static` engine that invalidation
-// never reached the scheduler/startup instance, so scheduled runs kept executing
-// a stale compiled flow until a process restart. Same cross-instance-coherence
-// reasoning as the global-backed scheduler and MCP recovery maps.
-declare global {
-  var __flujo_flow_engine: FlowEngine | undefined;
-  var __flujo_conversation_states: Map<string, SharedState> | undefined;
-  var __flujo_flow_engines_by_workspace: Map<string, FlowEngine> | undefined;
-  var __flujo_conversation_states_by_workspace: Map<string, Map<string, SharedState>> | undefined;
-}
-
-function enginesByWorkspace(): Map<string, FlowEngine> {
-  return global.__flujo_flow_engines_by_workspace ??
-    (global.__flujo_flow_engines_by_workspace = new Map());
-}
 
 // --- Debug snapshot slimming -------------------------------------------------
 // Each debug step records a before/after state snapshot plus prep/exec results.
@@ -104,37 +86,21 @@ export class FlowExecutor {
     return getConversationStates();
   }
 
-  // The active execution engine. Replace the constructed engine to swap
-  // frameworks. Global-backed (see the declare global above) so its compiled
-  // flow cache is shared across module instances and clearFlowCache() is
-  // coherent everywhere.
+  /** The active execution engine; tests replace it to stub the framework. */
   private static get engine(): FlowEngine {
-    const workspace = getCurrentWorkspace();
-    if (workspace === DEFAULT_WORKSPACE) {
-      if (!global.__flujo_flow_engine) {
-        global.__flujo_flow_engine = new PocketflowEngine();
-      }
-      return global.__flujo_flow_engine;
-    }
-    let engine = enginesByWorkspace().get(workspace);
-    if (!engine) {
-      engine = new PocketflowEngine();
-      enginesByWorkspace().set(workspace, engine);
-    }
+    const existing = currentFlowEngine();
+    if (existing) return existing;
+    const engine = new PocketflowEngine();
+    setCurrentFlowEngine(engine);
     return engine;
   }
-  // Writable so the engine can be swapped for another framework, and so tests can
-  // stub it. The setter writes through to the shared global to keep every module
-  // instance pointing at the one engine.
   private static set engine(value: FlowEngine) {
-    const workspace = getCurrentWorkspace();
-    if (workspace === DEFAULT_WORKSPACE) global.__flujo_flow_engine = value;
-    else enginesByWorkspace().set(workspace, value);
+    setCurrentFlowEngine(value);
   }
 
   /** Invalidate cached/compiled flow definitions (e.g. after a flow is edited). */
   static clearFlowCache(flowId?: string): void {
-    this.engine.clearCache(flowId);
+    clearFlowCache(flowId);
   }
 
   /**
