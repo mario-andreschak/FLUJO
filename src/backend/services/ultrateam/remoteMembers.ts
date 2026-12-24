@@ -49,7 +49,6 @@ const SILENCE_MS = 90_000;
 const BOARD_CALL_MS = 120_000;
 const TEAM_ID = /^team-[a-z0-9]+-[a-f0-9]{8}$/;
 const CONVERSATION_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const PROMPT_LIMIT = 400_000;
 
 export interface RemoteTurnRequest {
   teamId: string;
@@ -254,14 +253,14 @@ async function openBoardRelay(homeMachineId: string, request: RemoteTurnRequest)
 /** Checks a turn request from a linked machine; every problem is named. */
 export function checkRemoteTurnRequest(input: unknown): { ok: true; request: RemoteTurnRequest } | { ok: false; error: string } {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
-  const text = (value: unknown, limit: number) => typeof value === 'string' && value.trim() && value.length <= limit ? value : undefined;
+  const text = (value: unknown, limit = Infinity) => typeof value === 'string' && value.trim() && value.length <= limit ? value : undefined;
   const problems: string[] = [];
   if (typeof raw.teamId !== 'string' || !TEAM_ID.test(raw.teamId)) problems.push('teamId');
   if (typeof raw.member !== 'string' || !MEMBER_NAME.test(raw.member)) problems.push('member');
   if (typeof raw.homeWorkspace !== 'string' || !WORKSPACE_NAME_PATTERN.test(raw.homeWorkspace)) problems.push('homeWorkspace');
   if (typeof raw.childConversationId !== 'string' || !CONVERSATION_ID.test(raw.childConversationId)) problems.push('childConversationId');
-  if (!text(raw.prompt, PROMPT_LIMIT)) problems.push('prompt');
-  if (!text(raw.goal, 20_000)) problems.push('goal');
+  if (!text(raw.prompt)) problems.push('prompt');
+  if (!text(raw.goal)) problems.push('goal');
   if (!text(raw.label, 200)) problems.push('label');
   if (typeof raw.continueConversation !== 'boolean') problems.push('continueConversation');
   if (raw.model !== undefined && !text(raw.model, 200)) problems.push('model');

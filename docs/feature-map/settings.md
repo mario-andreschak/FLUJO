@@ -18,7 +18,7 @@ One page for everything that shapes the whole installation. Sections are grouped
 - `settings-appearance`: "Appearance": themes "Modern Light", "Modern Dark", "Legacy Light", "Legacy Dark", plus "Animated landscape" and "Automatically focus search fields".
 - `settings-language`: "Language" for the interface.
 - `settings-speech`: "Speech recognition" for voice input.
-- `settings-chat-files`: "Chat files": "Largest file (MB)" (default scales with the computer's memory), "Most pages, slides or sheets read from one document" (default 200) and "Most characters of text kept from one file" (default 400,000). Empty fields use the defaults; "Use defaults" clears all three.
+- `settings-chat-files`: "Chat files": one field, "Characters of a long text that go with the message" (default 400,000, no upper limit; empty uses the default). Files themselves have no size limit.
 - `settings-onboarding`: "Onboarding" with "Replay guided tour".
 - `settings-tool-server-startup`: "Tool server startup": when tool servers start, "Close unused tool servers after" (5, 10 (default), 30 or 60 minutes, or "Never"; stored per workspace as `mcp.idleCloseMinutes`) and which keep running. A closed server starts again by itself on its next use; servers in use, kept running or watched by an automation are never closed (#1776, `docs/features/mcp-lifecycle-hardening.md`).
 - `settings-updates`: "Updates": installed version and automatic update checks.
