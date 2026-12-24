@@ -37,7 +37,7 @@ import type { HumanTaskAnswerResult } from './HumanTaskCard';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
 import type { CapturedToolResource } from './toolCallPairing';
 import { buildSplitMessages, type SplitHalf } from './conversationSplit';
-import ChatInput from './ChatInput';
+import ChatInput, { type ChatInputHandle } from './ChatInput';
 import ChatProjectChip from '@/frontend/components/Projects/ChatProjectChip';
 import { buildApiContent, type Attachment, type ChatMessage } from './chatApiContent';
 export { buildApiContent, type Attachment, type ChatMessage } from './chatApiContent';
@@ -690,6 +690,7 @@ const Chat: React.FC = () => {
   const debuggerArmedForNextSendRef = useRef(false);
   const runRequestsRef = useRef(new RunRequests());
   /** Messages this page sent that the server has not shown to have yet. */
+  const chatInputRef = useRef<ChatInputHandle>(null);
   const unconfirmedMessageIdsRef = useRef(new Set<string>());
   const confirmMessages = useCallback((messages: { id: string }[]) => {
     for (const { id } of messages) unconfirmedMessageIdsRef.current.delete(id);
@@ -2159,6 +2160,10 @@ const Chat: React.FC = () => {
     );
   }, []);
 
+  const updateMessages = (conversationId: string, change: (messages: ChatMessage[]) => ChatMessage[]) => {
+    setDetailedConversation(current => current?.id === conversationId ? { ...current, messages: change(current.messages) } : current);
+  };
+
   const showSentMessage = (conversationId: string, message: ChatMessage) => {
     unconfirmedMessageIdsRef.current.add(message.id);
     setDetailedConversation(current => (
@@ -3203,7 +3208,7 @@ const Chat: React.FC = () => {
     setIsEditingTitle(false);
     if (!id) return;
     const previousTitle = detailedConversation?.title ?? currentConversationSummary?.title ?? '';
-    const newTitle = titleDraft.trim().slice(0, 200);
+    const newTitle = titleDraft.trim();
     if (!newTitle || newTitle === previousTitle) return;
 
     setDetailedConversation(prev => (prev && prev.id === id ? { ...prev, title: newTitle } : prev));
@@ -3398,9 +3403,29 @@ const Chat: React.FC = () => {
     };
 
     showSentMessage(conversation.id, userMessage);
+    let sentMessage = userMessage;
+    if (attachments.some(attachment => attachment.stored)) {
+      const files = await chatService.keepAttachments(conversation.id, attachments);
+      if (!files.kept) {
+        updateMessages(conversation.id, messages => messages.filter(({ id }) => id !== userMessage.id));
+        if (currentConversationIdRef.current === conversation.id && chatInputRef.current) {
+          chatInputRef.current.giveBack(content, files.attachments);
+          if (manualNode) setNodeOverride(manualNode);
+        } else {
+          setQueuedMessages(prev => requeueFrontMsg(prev, conversation.id, {
+            id: opts?.queuedId ?? uuidv4(), content, attachments: files.attachments, nodeOverride: manualNode ?? null,
+            mcpSkillSelections: opts?.fromQueue ? opts.mcpSkillSelections : selectedMcpSkillSelections, timestamp: sentAt,
+          }));
+        }
+        setError(t('chat.page.filesNotKept'));
+        return;
+      }
+      sentMessage = { ...userMessage, attachments: files.attachments };
+      updateMessages(conversation.id, messages => messages.map(message => message.id === sentMessage.id ? sentMessage : message));
+    }
 
-    await sendToChatCompletions({ ...conversation, messages: [...existingMessages, userMessage] }, {
-      appendMessage: userMessage,
+    await sendToChatCompletions({ ...conversation, messages: [...existingMessages, sentMessage] }, {
+      appendMessage: sentMessage,
       mcpSkillSelections: opts?.fromQueue ? opts.mcpSkillSelections : selectedMcpSkillSelections,
     });
   };
@@ -3680,7 +3705,12 @@ const Chat: React.FC = () => {
     let success = false; // Track if API call itself succeeded
 
     try {
-      if (wasLocalOnly && isQuickChatFlowId(conversation.flowId)) await saveSplitQuickChat(conversation);
+      if (wasLocalOnly) {
+        const messages = await chatService.takeFilesAlong(conversation.id, conversation.messages)
+          .catch(() => { throw new Error(t('chat.page.filesNotKept')); });
+        conversation = { ...conversation, messages };
+        if (isQuickChatFlowId(conversation.flowId)) await saveSplitQuickChat(conversation);
+      }
       // Resolve the model string sent to /v1/chat/completions.
       // Quick-Chats (issue #61) carry an in-memory flow SNAPSHOT on the
       // conversation state and their flowId (quickchat-<id>) is NOT in the flows
@@ -6434,6 +6464,7 @@ const Chat: React.FC = () => {
           )}
 
           <ChatInput
+            ref={chatInputRef}
             resizable
             resizeContainerRef={chatAreaRef}
             onSendMessage={handleSendMessage}

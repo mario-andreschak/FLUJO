@@ -62,7 +62,7 @@ function replayProcesses(...processes: (string | Frame[])[][]) {
     const stop = jest.fn(async () => { flush(); finish(); });
     stops.push(stop);
     return {
-      stop, notify: jest.fn(), registration: { close, requestStop: finish },
+      stop, notify: jest.fn(), registration: { ended: close, close, requestStop: finish },
       request: async (method: string, params: Record<string, unknown>) => {
         if (ended) throw unavailable();
         sent.push({ method, params });
@@ -156,10 +156,11 @@ it('resumes after a restart without counting the earlier turn, then explains a u
   expect((result('resume', 'thread/resume').thread as { turns: unknown[] }).turns).toEqual([]);
 
   const { events: limited } = await thread.runStreamed('FLUJO_FIXTURE_USAGE_LIMIT', {});
-  const seen: string[] = [];
-  await expect((async () => { for await (const event of limited) seen.push(event.type); })())
-    .rejects.toThrow(/used up its Codex allowance for now\. Codex says: ".*try again at .*2030.*" FLUJO did not send the input again\./);
-  expect(seen).toEqual(['thread.started', 'turn.started']);
+  const seen = [];
+  for await (const event of limited) seen.push(event);
+  expect(seen.map(event => event.type)).toEqual(['thread.started', 'turn.started', 'turn.failed']);
+  expect(seen.at(-1)).toMatchObject({ error: { message:
+    expect.stringMatching(/used up its Codex allowance for now\. Codex says: ".*try again at .*2030.*" FLUJO did not send the input again\./) } });
   expect(onRateLimits.mock.calls.at(-1)![0]).toMatchObject({ primary: { usedPercent: 100 }, secondary: { usedPercent: 12 } });
   expect(sent.filter(message => message.method === 'turn/start')).toHaveLength(2);
 });
@@ -228,9 +229,9 @@ it('after a connection lost mid-answer, finds the saved turn by its client id an
 it('re-sends FLUJO\'s standing instructions and receipts when Codex compacts on its own, and Codex takes them', async () => {
   const { sent } = replay('compaction');
   const carry = '[FLUJO context kept after compaction]\nNever delete files.';
-  const onCompactionCarryLost = jest.fn();
+  const onNotResumable = jest.fn();
   const compactionCarry = jest.fn(() => carry);
-  const thread = make({ compactionCarry, onCompactionCarryLost });
+  const thread = make({ compactionCarry, onNotResumable });
   expect((await drain(thread, 'Never delete files.')).at(-1)?.type).toBe('turn.completed');
   expect(compactionCarry).not.toHaveBeenCalled();
   const events = await drain(thread, 'Keep going.');
@@ -238,7 +239,7 @@ it('re-sends FLUJO\'s standing instructions and receipts when Codex compacts on 
   expect(sent.find(message => message.method === 'turn/steer')!.params).toMatchObject({ input: [{ type: 'text', text: carry }] });
   expect(compactionCarry).toHaveBeenCalledTimes(1);
   // Codex recorded the carry as a user message in the same turn: it was kept.
-  expect(onCompactionCarryLost).not.toHaveBeenCalled();
+  expect(onNotResumable).not.toHaveBeenCalled();
   await thread.close();
 });
 
