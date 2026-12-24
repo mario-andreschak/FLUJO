@@ -226,7 +226,7 @@ test('what did not work is seen wherever the list stands, and no chat moves for 
   await open(page);
   await page.route('**/v1/chat/conversations/marks*', route => route.fulfill({ status: 403, json: { error: 'No' } }));
   await scroller(page).evaluate(node => { node.scrollTop = 1_000; });
-  const row = rowOf(page, await rows(page).nth(20).getAttribute('data-chat'));
+  const row = rowOf(page, await rows(page).nth(24).getAttribute('data-chat'));
   await row.scrollIntoViewIfNeeded();
   const before = await row.boundingBox();
   await row.click({ button: 'right' });

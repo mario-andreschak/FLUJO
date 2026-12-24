@@ -9,7 +9,7 @@ import {
 import { chatStateOf } from '@/shared/types/chatPage';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { aWhile, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
-import { StandInDevice, StandInNetwork, standInSetup, StandInServer } from '../../chat/standInServer';
+import { StandInDevice, standInSetup, StandInServer } from '../../chat/standInServer';
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -834,22 +834,6 @@ describe('drafts', () => {
     expect(after.state().drafts.get('a')?.text).toBe('Hello');
   });
 
-  it('stand once in a window that is still opening while they are written in another one', async () => {
-    const server = new StandInServer();
-    const device = new StandInDevice();
-    const page = await openWindow(server, { device });
-    const storage = device.storage();
-    let read: () => void = () => undefined;
-    const mayRead = new Promise<void>(resolve => { read = resolve; });
-    const opening = createChatStore(new StandInNetwork(server).api(), { ...storage, readAll: () => mayRead.then(storage.readAll) });
-    opening.start();
-    page.store.changeDraft('a', { text: 'Begun here' });
-    await settle();
-    read();
-    await settle();
-    expect(opening.getState().drafts.get('a')?.text).toBe('Begun here');
-  });
-
   it('do not come back in another window after they were sent within the same moment', async () => {
     const server = new StandInServer();
     server.addChat({ id: 'a' });
@@ -904,6 +888,46 @@ describe('drafts', () => {
     await settle();
     expect(store.getState().drafts.get('a')?.text).toBe('From yesterday\n\nTyped at once');
     expect(before.device.drafts.get('a')?.text).toBe('From yesterday\n\nTyped at once');
+  });
+
+  describe('that another window writes while this one opens', () => {
+    async function openWhile(write: (other: ChatWindow) => void, { readsBefore = false } = {}) {
+      const server = new StandInServer();
+      server.addChat({ id: 'a' });
+      const other = await openWindow(server);
+      other.store.changeDraft('a', { text: 'Begun' });
+      await settle();
+      const storage = other.device.storage();
+      const before = await storage.readAll();
+      let read: () => void = () => undefined;
+      const canRead = new Promise<void>(resolve => { read = resolve; });
+      const store = createChatStore(other.network.api(), {
+        ...storage, readAll: () => canRead.then(() => readsBefore ? before : storage.readAll()),
+      });
+      store.start();
+      write(other);
+      await settle();
+      return { store, other, read: async () => { read(); await settle(); } };
+    }
+
+    it.each([false, true])('stand there once, as they are now (read before the change: %s)', async readsBefore => {
+      const { store, read } = await openWhile(other => other.store.changeDraft('a', { text: 'Begun here' }), { readsBefore });
+      await read();
+      expect(store.getState().drafts.get('a')?.text).toBe('Begun here');
+    });
+
+    it('stand in front of what was typed here at once', async () => {
+      const { store, other, read } = await openWhile(({ store }) => store.changeDraft('a', { text: 'Begun here' }));
+      store.changeDraft('a', { text: 'Typed at once' });
+      await read();
+      for (const { drafts } of [store.getState(), other.state()]) expect(drafts.get('a')?.text).toBe('Begun here\n\nTyped at once');
+    });
+
+    it('are gone here too when they were sent there', async () => {
+      const { store, read } = await openWhile(other => other.store.send('a', { text: 'Begun', when: 'now' }), { readsBefore: true });
+      await read();
+      expect(store.getState().drafts.size).toBe(0);
+    });
   });
 
   it('do not replace a saved one that could not be read yet when the page is hidden', async () => {
