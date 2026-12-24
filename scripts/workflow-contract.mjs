@@ -579,6 +579,7 @@ const PACKAGED_ACCEPTANCE = 'node scripts/packaged-acceptance.mjs ';
  */
 const FROM_OLDER_RELEASE = '--from npm:previous';
 const FROM_RELEASED_CODE = "--from npm:${{ startsWith(github.ref, 'refs/tags/v') && 'previous' || 'latest' }}";
+/** The image release upgrades from this before it pushes, so there it is the release before. On a tag it is already the release under test. */
 const FROM_PUBLISHED_IMAGE = '--from image:ghcr.io/mario-andreschak/flujo:latest';
 const OPERATOR_RUNBOOK = 'node scripts/operator-runbook.mjs ';
 export const PACKAGED_ACCEPTANCE_TESTS = 'node --test scripts/packaged-acceptance.test.mjs scripts/packaged-acceptance/low-disk.test.mjs scripts/packaged-acceptance/stand-ins.test.mjs scripts/operator-runbook.test.mjs';
@@ -629,7 +630,7 @@ export function assertPackagedAcceptance(workflows, { mainIntegration = false } 
     const index = assertOrderedCommand(workflows, file, id, PACKAGED_ACCEPTANCE, form, isBefore, isAfter,
       `${file}/${id} must run the backup, restart, upgrade, disk-full, schedule and restore checks on its shipped form after it is built and before it is kept or published.`);
     if (!workflows[file].jobs[id].steps[index].run.includes(` ${from}`)) {
-      throw new Error(`${file}/${id} must check its shipped form as an upgrade from an older published release, never from the release under test: give it "${from}".`);
+      throw new Error(`${file}/${id} must check its shipped form as an upgrade from a published release (docs/corrections/a-release-is-never-upgraded-to-itself.md): give it "${from}".`);
     }
   }
   const installer = workflows['verify.yml']?.jobs?.['installed-windows-acceptance']?.steps ?? [];

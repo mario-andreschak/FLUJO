@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -118,6 +119,14 @@ test('code that no longer fits its types is caught before merging, whichever fil
   assert.ok(typechecks([], { removed: ['src/gone.ts'] }), 'a deleted file breaks the ones that still import it');
   assert.ok(!typechecks(['docs/npm-release.md', '.github/workflows/verify.yml']));
   assert.ok(YAML.parse(workflow).jobs.typecheck.steps.some((step) => step.run === 'npm run typecheck'), 'CI runs the same command');
+});
+
+test('a change to any JSON file that TypeScript imports is type checked too', () => {
+  const imports = execFileSync('git', ['grep', '-oE', "from +['\"][^'\"]+[.]json['\"]", '--', 'src/*.ts', 'src/*.tsx', '__tests__/*.ts', '__tests__/*.tsx'], { cwd: ROOT, encoding: 'utf8' })
+    .split('\n').filter(Boolean).map((line) => /^([^:]+):from +['"](.+)['"]$/.exec(line).slice(1));
+  const files = new Set(imports.map(([importer, name]) => (name.startsWith('@/') ? `src/${name.slice(2)}` : path.posix.join(path.posix.dirname(importer), name))));
+  assert.ok(files.has('src/shared/snapshotTransfer.json') && files.has('githubpages/oauth/client-metadata.json'), 'the search finds them');
+  for (const file of files) assert.ok(commandsOf(plannedChecks(workflow, [file])).includes('npm run typecheck'), file);
 });
 
 test('a renamed or removed CI job fails with what to change, instead of silently running nothing', () => {

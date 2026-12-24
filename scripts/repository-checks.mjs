@@ -62,8 +62,8 @@ export const NARROWED = [
   },
 ];
 
-/** What `npm run typecheck` reads: TypeScript, the JavaScript it imports, the packages' own types and the settings. */
-const TYPED = /\.[cm]?[jt]sx?$|^(?:tsconfig[^/]*\.json|package(?:-lock)?\.json)$/;
+/** What `npm run typecheck` reads: TypeScript, the JavaScript and JSON it imports, the packages' own types and the settings. */
+const TYPED = /\.[cm]?[jt]sx?$|^(?:tsconfig[^/]*\.json|package(?:-lock)?\.json|(?:src|__tests__|githubpages|scripts)\/.+\.json)$/;
 
 /** Checks CI runs inside slower jobs that are quick here, when the branch changed what they guard. */
 export const WHEN_CHANGED = [

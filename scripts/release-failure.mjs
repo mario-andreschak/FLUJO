@@ -23,8 +23,8 @@ const MACHINE_GLITCH = new RegExp(MACHINE_LOST.join('|'), 'i');
  * that a run it follows failed for good counts the same: what that run said is only quoted behind it.
  */
 const REAL_FAILURE = /^\s*(?:FAIL\s+\S|●\s(?!Console\s*$)|✕\s|not ok \d+|# fail [1-9])|AssertionError|Tests:\s+\d+ failed|Expected:|Received:|failed for a real reason|it was already rerun (?:once|\d+ times)/m;
-/** Lines that name what is red: a failed test file, a failed test, or an error. */
-const TELLING = /^(?:FAIL\s+\S.*|●\s(?!Console$).+|✕\s.+|not ok \d+.+|##\[error\].+|::error::.+|\w*Error: .+)$/;
+/** Lines that name what is red: a failed test file, a failed test, a failed step of FLUJO's own journeys (✗), or an error. */
+const TELLING = /^(?:FAIL\s+\S.*|●\s(?!Console$).+|[✕✗]\s.+|not ok \d+.+|##\[error\].+|::error::.+|\w*Error: .+)$/;
 const FAILED_TEST = /^(?:FAIL\s|●\s.+ › |✕\s|not ok )/;
 const ONLY_EXIT_CODE = /^Process completed with exit code \d+\.?$/;
 /** Lines about trouble the step got past, so not why it failed: a call tried again, a run rerun, a warning. */
@@ -37,6 +37,8 @@ const TAIL_LINES = 60;
 const MAX_TELLING = 6;
 const CLOSING_LINES = 2;
 const TELLING_LENGTH = 500;
+/** GitHub refuses an issue or comment above 65,536 characters. A release issue holds at most two of these summaries. */
+const SUMMARY_LENGTH = 20_000;
 const FAILED = ['failure', 'timed_out'];
 const TIMESTAMP = /^\uFEFF?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)[\d.]*Z ?/;
 const ADDRESS = /\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?/g;
@@ -112,12 +114,12 @@ export function classifyJob({ name, step = null, times = null, notes = [], log =
 
 /**
  * All failed jobs of one attempt: a glitch only when every one of them is. It is undecided when none is known to be real
- * but a log could not be read: that is no reason to rerun, and none to call the failure real either. `noMachine` says that
- * GitHub finding no machine is all that went wrong.
+ * but a log could not be read, or GitHub lists no failed job at all: that is no reason to rerun, and none to call the
+ * failure real either. `noMachine` says that GitHub finding no machine is all that went wrong.
  */
 export function classifyFailure(jobs) {
   const glitch = jobs.length > 0 && jobs.every((job) => job.glitch);
-  const undecided = !glitch && jobs.length > 0 && jobs.every((job) => job.glitch || job.unread);
+  const undecided = !glitch && jobs.every((job) => job.glitch || job.unread);
   const noMachine = glitch && jobs.every((job) => NO_MACHINE.test(job.why));
   return { glitch, undecided, noMachine, jobs, summary: describeFailure(jobs) };
 }
@@ -126,12 +128,18 @@ export function classifyFailure(jobs) {
 export const rerunCanHelp = (failure) => failure?.glitch === true
   || (failure?.jobs?.length > 0 && failure.jobs.every((job) => job.glitch || job.started === false));
 
-/** One line per failed job, saying where it failed and what is red. */
+/** One part per failed job, saying where it failed and what is red. Real failures come first, so a summary that gets too long loses none of them to passing trouble. */
 export function describeFailure(jobs) {
   if (jobs.length === 0) return 'no failed job was found';
-  return jobs.map((job) => `${job.name}${job.step ? ` › ${job.step}` : ''}${job.glitch ? ` (passing glitch: ${job.why})` : ''}${job.unread ? ` (its log could not be read: ${job.unread})` : ''}`
-    + `${job.telling.length ? `: ${job.telling.join(' | ')}` : ''}`).join('; ');
+  const parts = [...jobs].sort((a, b) => Number(isKnownReal(b)) - Number(isKnownReal(a))).map(describeJob);
+  let length = 0;
+  const cut = parts.findIndex((part, index) => (length += part.length) > SUMMARY_LENGTH && index > 0);
+  if (cut === -1) return parts.join('; ');
+  return [...parts.slice(0, cut), `and ${parts.length - cut} more failed job${parts.length - cut === 1 ? '' : 's'}, which the run itself shows`].join('; ');
 }
+const isKnownReal = (job) => !job.glitch && !job.unread;
+const describeJob = (job) => `${job.name}${job.step ? ` › ${job.step}` : ''}${job.glitch ? ` (passing glitch: ${job.why})` : ''}${job.unread ? ` (its log could not be read: ${job.unread})` : ''}`
+  + `${job.telling.length ? `: ${job.telling.join(' | ')}` : ''}`;
 
 /** The same failure twice: the same jobs failed in the same steps. A rerun of it never helps. */
 export const sameFailure = (a, b) => Boolean(a && b) && a.jobs.length > 0
