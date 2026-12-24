@@ -34,12 +34,9 @@ filesystemClock.sleep = (ms) => {
   return filesystemSleep(ms);
 };
 const { StorageKey } = require(path.join(repositoryRoot, 'src/shared/types/storage/index.ts'));
-const { AsyncLocalStorage } = require('node:async_hooks');
-const { loadItem, saveItem } = require(path.join(repositoryRoot, 'src/utils/storage/backend.ts'));
+const { saveItem } = require(path.join(repositoryRoot, 'src/utils/storage/backend.ts'));
 const {
-  admitCatalogModel, assertCatalogAdmissionCurrent, isIndependentAddition, withModelCatalogAdditionLease,
-  withModelCatalogLease,
-  withModelCatalogWriteLease,
+  admitCatalogModel, withModelCatalogEdit,
 } = require(path.join(repositoryRoot, 'src/backend/services/model/catalogAdmission.ts'));
 const { runWithWorkspace, getWorkspaceDataDir } = require(path.join(repositoryRoot, 'src/utils/workspace.ts'));
 const { withWorkspaceMutation, withWorkspaceRecoveryCapture } = require(path.join(
@@ -62,7 +59,6 @@ function leaseFence(claim) {
 }
 
 const captureGates = new Map();
-const catalogGates = new Map();
 let recoveryCheckpoint;
 
 // History cleanup writes seen by this process. With a hold set, the cleanup
@@ -194,83 +190,14 @@ async function execute(command) {
       case 'captureGateStatus':
         return { requested: captureGates.has(command.token), held: captureGates.get(command.token)?.held ?? false };
       case 'catalogReplace':
-        return withModelCatalogWriteLease(async () => {
+        return withModelCatalogEdit(async () => {
           await saveItem(StorageKey.MODELS, command.models);
           return { saved: true };
-        }, command.targetScope ? { targetScope: command.targetScope } : undefined);
-      case 'catalogAdd':
-        return withModelCatalogAdditionLease(async () => {
-          const models = await loadItem(StorageKey.MODELS, []);
-          if (!isIndependentAddition(command.model, models)) return { saved: false };
-          await saveItem(StorageKey.MODELS, [...models, command.model]);
-          return { saved: true };
         });
-      case 'catalogGateCheck': {
-        const state = catalogGates.get(command.token);
-        if (!state?.admission) throw new Error('Unknown catalog gate admission');
-        return withModelCatalogLease(async () => {
-          await assertCatalogAdmissionCurrent(state.admission);
-          return { current: true };
-        });
+      case 'catalogAdmissionProbe': {
+        const { model } = await admitCatalogModel(command.modelId);
+        return { modelId: model.id, ownerBound: Boolean(model.ownerCredentialBinding) };
       }
-      case 'catalogAdmissionProbe':
-        return withModelCatalogLease(async () => {
-          const admission = await admitCatalogModel(command.modelId);
-          return { modelId: admission.model.id, ownerBound: Boolean(admission.model.ownerCredentialBinding) };
-        });
-      case 'catalogNestedProbe':
-        return withModelCatalogLease(async () => {
-          const nested = await withModelCatalogLease(() => admitCatalogModel(command.modelId));
-          let writeRejected = false;
-          try { await withModelCatalogWriteLease(() => saveItem(StorageKey.MODELS, [])); }
-          catch (error) { writeRejected = String(error).includes('active model call'); }
-          return { modelId: nested.model.id, writeRejected };
-        });
-      case 'catalogGateEnter': {
-        if (catalogGates.has(command.token)) throw new Error('Duplicate catalog gate token');
-        let release;
-        let entered;
-        let rejected;
-        const finish = new Promise(resolve => { release = resolve; });
-        const started = new Promise((resolve, reject) => { entered = resolve; rejected = reject; });
-        const state = { held: false, release, done: undefined };
-        catalogGates.set(command.token, state);
-        const task = async () => {
-          let modelId;
-          if (command.mode === 'reader' && command.modelId) {
-            state.admission = await admitCatalogModel(command.modelId);
-            modelId = state.admission.model.id;
-          }
-          if (command.mode === 'writer' && command.models) {
-            await saveItem(StorageKey.MODELS, command.models);
-          }
-          state.held = true;
-          state.runInContext = AsyncLocalStorage.snapshot();
-          entered({ pid: process.pid, held: true, modelId });
-          await finish;
-          return { released: true };
-        };
-        const parentState = command.parentToken ? catalogGates.get(command.parentToken) : undefined;
-        if (command.parentToken && !parentState?.runInContext) {
-          throw new Error('Unknown parent catalog gate token');
-        }
-        const launch = () => (command.mode === 'writer'
-          ? withModelCatalogWriteLease(task)
-          : withModelCatalogLease(task, command.modelId ? { modelIds: [command.modelId] } : undefined));
-        state.done = (parentState ? parentState.runInContext(launch) : launch())
-          .catch(error => { rejected(error); throw error; });
-        state.done.catch(() => {});
-        return started;
-      }
-      case 'catalogGateLeave': {
-        const state = catalogGates.get(command.token);
-        if (!state) throw new Error('Unknown catalog gate token');
-        state.release();
-        try { return await state.done; }
-        finally { catalogGates.delete(command.token); }
-      }
-      case 'catalogGateStatus':
-        return { requested: catalogGates.has(command.token), held: catalogGates.get(command.token)?.held ?? false };
       case 'createPersona':
         await saveItem(StorageKey.MODELS, [{
           id: 'model-test',

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { ProcessNode } from '@/backend/execution/flow/nodes/ProcessNode';
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
 import { promptRenderer } from '@/backend/utils/PromptRenderer';
-import { withModelCatalogWriteLease } from '@/backend/services/model/catalogAdmission';
+import { withModelCatalogEdit } from '@/backend/services/model/catalogAdmission';
 import { saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import type { ProcessNodeParams, SharedState } from '@/backend/execution/flow/types';
@@ -36,8 +36,8 @@ function fixture() {
   return { state, params };
 }
 
-it('rejects catalog edits during awaited Process preparation effects, then rejects a bound model before effects', async () => {
-  await withModelCatalogWriteLease(() => saveItem(StorageKey.MODELS, [ordinary]));
+it('keeps its model while another process changes it during preparation; the next step gets the changed model and stops before any effect', async () => {
+  await withModelCatalogEdit(() => saveItem(StorageKey.MODELS, [ordinary]));
   // This child uses Jest's isolated data root, so its catalog is the same file
   // while its lock owner is a separate OS process.
   const sandboxRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-catalog-prep-race-'));
@@ -52,8 +52,6 @@ it('rejects catalog edits during awaited Process preparation effects, then rejec
   let worker: PersonaProcessClient | undefined;
   let releaseRender: (() => void) | undefined;
   let releaseDiscovery: (() => void) | undefined;
-  const savedWait = process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS;
-  process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = '1500';
   try {
     worker = await startPersonaProcess(environment);
     let enteredRender!: () => void;
@@ -76,17 +74,14 @@ it('rejects catalog edits during awaited Process preparation effects, then rejec
     const first = fixture();
     const preparation = new ProcessNode().prep(first.state, first.params);
     await renderEntered;
-    await expect(worker.request({ type: 'catalogReplace', models: [bound] }, 5_000))
-      .rejects.toMatchObject({ code: 'MODEL_CATALOG_BUSY' });
+    await expect(worker.request({ type: 'catalogReplace', models: [bound] })).resolves.toEqual({ saved: true });
     releaseRender!();
     await discoveryEntered;
-    await expect(worker.request({ type: 'catalogReplace', models: [bound] }, 5_000))
-      .rejects.toMatchObject({ code: 'MODEL_CATALOG_BUSY' });
+    await expect(worker.request({ type: 'catalogAdmissionProbe', modelId: ordinary.id }))
+      .resolves.toEqual({ modelId: ordinary.id, ownerBound: true });
     releaseDiscovery!();
-    await expect(preparation).resolves.toMatchObject({ boundModel: ordinary.id });
+    await expect(preparation).resolves.toMatchObject({ boundModel: ordinary.id, modelCatalogAdmission: { model: ordinary } });
     expect(discovery).toHaveBeenCalledTimes(1);
-    await expect(worker.request({ type: 'catalogReplace', models: [bound] }))
-      .resolves.toEqual({ saved: true });
 
     const second = fixture();
     await expect(new ProcessNode().prep(second.state, second.params))
@@ -94,8 +89,6 @@ it('rejects catalog edits during awaited Process preparation effects, then rejec
     expect(render).toHaveBeenCalledTimes(1);
     expect(discovery).toHaveBeenCalledTimes(1);
   } finally {
-    if (savedWait === undefined) delete process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS;
-    else process.env.FLUJO_MODEL_CATALOG_WRITER_WAIT_MS = savedWait;
     releaseRender?.();
     releaseDiscovery?.();
     jest.restoreAllMocks();

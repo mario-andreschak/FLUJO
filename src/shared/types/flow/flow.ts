@@ -35,6 +35,8 @@ export interface Flow {
   };
   id: string;
   name: string;
+  /** The name for programs, set by FLUJO when another agent already has this name. See `withApiNames`. */
+  apiName?: string;
   /** Optional, user-authored free-text description shown on the Flow Card. */
   description?: string;
   /**

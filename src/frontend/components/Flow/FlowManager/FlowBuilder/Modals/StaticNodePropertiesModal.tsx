@@ -1,5 +1,6 @@
 "use client";
 
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { decisionRuleIssues, type DecisionRule } from '@/utils/shared/decisionRules';
 import type { Model } from '@/shared/types/model';
 import { modelService } from '@/frontend/services/model';
@@ -195,7 +196,7 @@ function ModelDecisionEditor({ entry, onChange }: {
         {entry.boundModel && !models.some((model) => model.id === entry.boundModel) && (
           <MenuItem value={entry.boundModel}>{entry.boundModel}</MenuItem>
         )}
-        {models.map((model) => <MenuItem key={model.id} value={model.id}>{model.displayName || model.name}</MenuItem>)}
+        {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
       </TextField>
       <TextField
         select

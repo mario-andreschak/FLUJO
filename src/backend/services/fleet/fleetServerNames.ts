@@ -1,10 +1,11 @@
+import { nameWithDetail } from '@/shared/apiNames';
 import type { FleetLinkRecord } from '@/shared/types/fleet';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { fleetModelName } from '@/shared/fleetModels';
 import { linkName } from './links';
 import { serverRelayOf } from './relayHolders';
 
-type NamedServer = Pick<MCPServerConfig, 'name' | 'fleet'> & { serverUrl?: unknown };
+type NamedServer = Pick<MCPServerConfig, 'name' | 'givenName' | 'fleet'> & { serverUrl?: unknown };
 type NamedLink = Pick<FleetLinkRecord, 'machineId' | 'localName' | 'card'>;
 
 const MAX_KEY_LENGTH = 64;
@@ -40,7 +41,10 @@ export function shownServerNames(configs: readonly NamedServer[], links: readonl
   const entries = configs.map(config => {
     const link = links.find(candidate => hasAutomaticServerName(config, candidate));
     const relay = serverRelayOf(config.serverUrl);
-    if (!link || !relay) return { key: config.name, names: [config.name] };
+    if (!link || !relay) {
+      const names = config.givenName ? [config.givenName, nameWithDetail(config.givenName, config.name)] : [config.name];
+      return { key: config.name, names };
+    }
     const name = fleetModelName(relay.server, linkName(link));
     return { key: config.name, names: [name, `${name} (${shortMachineId(link.machineId)})`, config.name] };
   });

@@ -1,3 +1,5 @@
+import { distinctWorkspaceNames } from '@/utils/shared/distinctNames';
+import { shownTeamNames } from '@/backend/services/accounts/teams';
 import { listWorkspaces } from '@/utils/workspace';
 import {
   addUser, assignWorkspace, changeUser, mayAdminister, publicUser,
@@ -27,16 +29,19 @@ export async function GET(request: Request): Promise<Response> {
     const current = await admin(request);
     if (current instanceof Response) return current;
     const { accounts } = current;
-    const workspaces = (await listWorkspaces()).map(workspace => {
+    const listed = await listWorkspaces();
+    const workspaceNames = distinctWorkspaceNames(listed);
+    const teamNames = shownTeamNames(accounts);
+    const workspaces = listed.map(workspace => {
       const owner = Object.prototype.hasOwnProperty.call(accounts.workspaces, workspace.name)
         ? accounts.workspaces[workspace.name] : undefined;
-      return { name: workspace.name, ownerType: owner?.ownerType ?? null, ownerId: owner?.ownerId ?? null };
+      return { name: workspace.name, shownName: workspaceNames.get(workspace.name), ownerType: owner?.ownerType ?? null, ownerId: owner?.ownerId ?? null };
     });
     return json({
       revision: accounts.revision,
       me: current.user.id,
       users: accounts.users.map(publicUser),
-      teams: accounts.teams.map(team => ({ id: team.id, name: team.name })),
+      teams: accounts.teams.map(team => ({ id: team.id, name: team.name, shownName: teamNames.get(team.id) })),
       workspaces,
     });
   } catch (error) {
