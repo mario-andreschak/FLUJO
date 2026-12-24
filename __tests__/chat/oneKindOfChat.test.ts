@@ -7,6 +7,8 @@ import { appendRawForState, flushConversationLog } from '@/backend/execution/flo
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
+import { mcpService } from '@/backend/services/mcp';
+import { getConversationCacheDiagnostics } from '@/backend/execution/flow/conversationStateCache';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -168,6 +170,79 @@ describe('changing the setup', () => {
     await removeProject(project);
   });
 
+  it('keeps a folder that was picked during an answer, and works without one when its project is gone by then', async () => {
+    const folder = path.join(process.env.FLUJO_DATA_DIR!, '..', 'soon-gone');
+    await fs.mkdir(folder, { recursive: true });
+    const project = await addProject(folder);
+    await chats.newChat('folder-later');
+    await chats.setup('folder-later', { answerer: ai('one'), folder: null });
+    const change = async (wanted: Record<string, unknown>) => {
+      const asked = chats.asked.length;
+      chats.holdAnswers();
+      const answer = chats.send('folder-later', 'Where?');
+      await waitUntil(() => chats.asked.length > asked, { waitingFor: 'the AI to be asked' });
+      const setup = await chats.setup('folder-later', wanted);
+      chats.letAnswer();
+      await answer;
+      await chats.settle();
+      return setup;
+    };
+    expect((await change({ folder: { path: project }, instructions: 'Be brief.' })).folder).toMatchObject({ path: project });
+    await chats.ask('folder-later', 'And now?');
+    expect((await answersOf('folder-later')).map(answer => answer.folder)).toEqual([undefined, project]);
+
+    await chats.setup('folder-later', { folder: null });
+    const waits = change({ folder: { path: project } });
+    await waits;
+    await removeProject(project);
+    await chats.ask('folder-later', 'Still?');
+    await chats.ask('folder-later', 'And again?');
+    const { setup, messages } = await chats.read('folder-later');
+    expect(setup).not.toHaveProperty('folder');
+    expect(setup).toMatchObject({ instructions: 'Be brief.' });
+    expect(records(messages).slice(-2).map(answer => answer.folder)).toEqual([undefined, undefined]);
+  });
+
+  it('counts only once it is saved', async () => {
+    await chats.newChat('unsaved');
+    const before = await chats.setup('unsaved', { answerer: ai('one'), instructions: 'Be kind.' });
+    const wanted = { answerer: ai('two'), instructions: 'Be rude.', level: 'ask' };
+    await chats.withoutSaving('unsaved', async () => {
+      expect((await chats.changeSetup('unsaved', wanted).catch(() => ({ ok: false }))).ok).toBe(false);
+      expect((await chats.patch('unsaved', { title: 'Not this' })).status).toBe(500);
+    });
+    expect(await chats.read('unsaved')).toMatchObject({ setup: before, title: 'unsaved' });
+
+    const asked = chats.asked.length;
+    chats.holdAnswers();
+    const answer = chats.send('unsaved', 'Hello');
+    await waitUntil(() => chats.asked.length > asked, { waitingFor: 'the AI to be asked' });
+    await chats.withoutSaving('unsaved', async () => {
+      expect((await chats.changeSetup('unsaved', wanted).catch(() => ({ ok: false }))).ok).toBe(false);
+    });
+    chats.letAnswer();
+    await answer;
+    await chats.ask('unsaved', 'Hello again');
+    expect((await chats.read('unsaved')).setup).toEqual(before);
+    expect((await answersOf('unsaved')).map(({ id }) => id)).toEqual(['one', 'one']);
+  });
+
+  it('keeps no chat in memory that was only set up or renamed', async () => {
+    const inMemory = () => {
+      const { entries, evictableEntries } = getConversationCacheDiagnostics();
+      return entries - evictableEntries;
+    };
+    await chats.newChat('at-rest');
+    await chats.setup('at-rest', { answerer: ai('one') });
+    await chats.ask('at-rest', 'Hello');
+    await chats.restart('at-rest');
+    await chats.setup('at-rest', { level: 'ask' });
+    expect(inMemory()).toBe(0);
+    await chats.restart('at-rest');
+    await chats.patch('at-rest', { title: 'Another name' });
+    expect(inMemory()).toBe(0);
+  });
+
   it('keeps a change while the answer waits for the person, and takes it with the next message', async () => {
     await chats.newChat('waiting');
     await chats.setup('waiting', { answerer: ai('one'), level: 'ask' });
@@ -221,6 +296,30 @@ describe('an agent that was changed or deleted', () => {
     const [a, b, c] = await answersOf('version');
     expect([a.version, b.version, c.version]).toEqual([kept.answerer.version, kept.answerer.version, setup.answerer.version]);
     expect(c.version).not.toBe(a.version);
+  });
+
+  it('works with its newest version when the version of the chat needs an AI that is gone, and else says who is missing', async () => {
+    await chats.connectAi('retiring');
+    for (const id of ['moved-on', 'left-behind']) {
+      await chats.saveAgent(id, 'retiring', 'I had another AI.');
+      await chats.newChat(id);
+      await chats.setup(id, { answerer: agent(id) });
+      await chats.ask(id, 'Hello');
+    }
+    await chats.saveAgent('moved-on', 'two', 'I have a new AI.');
+    await modelService.deleteModel('retiring');
+
+    expect((await chats.read('moved-on')).setup).not.toHaveProperty('missing');
+    await chats.ask('moved-on', 'Still there?');
+    expect(chats.asked.at(-1)).toMatchObject({ model: 'two', said: expect.stringContaining('I have a new AI.') });
+
+    const { setup } = await chats.read('left-behind');
+    expect(setup.missing).toMatchObject({ kind: 'ai', name: 'AI retiring', instead: { kind: 'ai', id: 'one' } });
+    expect(JSON.stringify(await (await chats.send('left-behind', 'Still there?')).json())).toContain('Choose who answers');
+    await chats.settle();
+    await chats.setup('left-behind', { answerer: setup.missing!.instead });
+    await chats.ask('left-behind', 'Hello again');
+    expect((await answersOf('left-behind')).at(-1)).toMatchObject({ kind: 'ai', id: 'one' });
   });
 
   it('never makes a chat unusable', async () => {
@@ -280,6 +379,80 @@ it('saves the setup of a chat as an agent and leaves the chat as it is', async (
   expect(await flowService.getFlow(made.id)).toMatchObject({ name: 'Pirate' });
   expect((await (await save('Pirate')).json()).agent.name).not.toBe('Pirate');
   expect((await save(' ')).status).toBe(400);
+});
+
+describe('apps', () => {
+  const mail = { name: 'mail', transport: 'stdio', command: 'mail', args: [], disabled: false };
+  let connected: object[];
+  let answers: string[] | undefined;
+  beforeEach(() => {
+    connected = [mail, { ...mail, name: 'calendar' }];
+    answers = ['read', 'send'];
+    jest.spyOn(mcpService, 'loadServerConfigs').mockImplementation(async () => connected as never);
+    jest.spyOn(mcpService, 'listServerTools').mockImplementation(async () => (answers
+      ? { tools: answers.map(name => ({ name, inputSchema: {} })) } : { tools: [], error: 'No answer' }) as never);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  const toolsIn = (chat: string) => {
+    const app = getConversationStates().get(chat)?.flowSnapshot?.nodes.find(({ data }) => data.properties?.boundServer === 'mail');
+    return app?.data.properties?.enabledTools;
+  };
+
+  it.each([['an AI', 'ai-with-apps', ai('one')], ['an agent', 'agent-with-apps', agent('first')]])(
+    'never keep %s from being changed, also when they do not answer or are gone', async (_who, chat, answerer) => {
+      await chats.newChat(chat);
+      await chats.setup(chat, { answerer, apps: [{ server: 'mail' }] });
+      expect(toolsIn(chat)).toEqual(['read', 'send']);
+      answers = undefined;
+      expect((await chats.setup(chat, { instructions: 'Be brief.' })).apps).toEqual([{ server: 'mail' }]);
+      expect(toolsIn(chat)).toEqual(['read', 'send']);
+      expect((await chats.changeSetup(chat, { apps: [{ server: 'mail' }, { server: 'calendar' }] })).status).toBe(503);
+
+      connected = [];
+      expect(await chats.setup(chat, { instructions: 'Be kind.' })).toMatchObject({ instructions: 'Be kind.', apps: [] });
+      expect(toolsIn(chat)).toBeUndefined();
+      expect((await chats.changeSetup(chat, { apps: [{ server: 'mail' }] })).status).toBe(404);
+    });
+
+  it('go away for good although the AI could not use them', async () => {
+    await chats.connectAi('no-tools', { supportsTools: false });
+    await chats.newChat('unused-apps');
+    expect((await chats.setup('unused-apps', { answerer: ai('no-tools'), apps: [{ server: 'mail' }] })).apps).toEqual([{ server: 'mail' }]);
+    connected = [];
+    expect((await chats.setup('unused-apps', { instructions: 'Be brief.' })).apps).toEqual([]);
+  });
+
+  it('belong to an agent that is saved with them, like its first step and the options of its AI', async () => {
+    const { POST } = await import('@/app/v1/chat/conversations/[conversationId]/save-as-agent/route');
+    const save = async (chat: string) => {
+      const response = await POST(makeLocalRequest({ body: { name: `Of ${chat}` } }), { params: Promise.resolve({ conversationId: chat }) });
+      return (await response.json()).agent.id as string;
+    };
+    const steps = await chats.saveAgent('to-save', 'one', 'You work in steps.');
+    const second = { ...structuredClone(steps.nodes[1]), id: 'later' };
+    second.data.properties = { ...second.data.properties, boundModel: 'two' };
+    await flowService.saveFlow({
+      ...steps, nodes: [...steps.nodes, second],
+      edges: [...steps.edges, { ...steps.edges[1], id: 'process-later', target: 'later' }, { ...steps.edges[1], id: 'later-finish', source: 'later' }],
+    });
+    await chats.newChat('to-save');
+    await chats.setup('to-save', { answerer: agent('to-save'), apps: [{ server: 'mail' }], options: { startAt: 'later' } });
+    const saved = await save('to-save');
+    await chats.newChat('uses-saved');
+    const { version } = (await chats.setup('uses-saved', { answerer: agent(saved) })).answerer;
+    await chats.ask('uses-saved', 'Go');
+    expect(chats.asked.at(-1)!.model).toBe('two');
+    expect((await answersOf('uses-saved'))[0].apps).toEqual([{ server: 'mail' }]);
+    expect((await chats.read('uses-saved')).setup).not.toHaveProperty('newerVersion');
+    expect(version).toBeUndefined();
+
+    await chats.connectAi('warm', { provider: 'gemini', name: 'gemini-3-flash-preview' });
+    await chats.newChat('with-options');
+    await chats.setup('with-options', { answerer: ai('warm'), options: { effort: 'high', temperature: 0.4 } });
+    const agentWithOptions = await flowService.getFlow(await save('with-options'));
+    expect(agentWithOptions!.nodes.find(({ type }) => type === 'process')!.data.properties).toMatchObject({ thinkingLevel: 'high', temperature: 0.4 });
+  });
 });
 
 it('reads a chat from before the records as it was, and goes on in it', async () => {

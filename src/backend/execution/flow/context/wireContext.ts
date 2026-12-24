@@ -242,7 +242,8 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
     if (!prepared || (!prepared.summary && cancelled())) return undefined;
     log.info('Wrote the summary of the next fold ahead', { conversationId, nodeId, summarized: Boolean(prepared.summary), ms: cost.latencyMs });
     const fold = { ...prepared, cost };
-    keepPreparedFold(getConversationStates().get(conversationId), scope, fold);
+    const live = getConversationStates().get(conversationId);
+    if (live) keepPreparedFold(live, scope, fold);
     return fold;
   };
   const preparation: FoldInPreparation = {

@@ -3,15 +3,19 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chatForNextMessage } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
-import { flushConversationLog } from '@/backend/execution/flow/conversationLog';
+import { appendRawForState, flushConversationLog } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { persistConversationAtRest } from '@/backend/execution/flow/persistConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
-import { createPersonaFromRole, deletePersona, PersonaDeletionConflictError, previewPersonaDeletion } from '@/backend/services/enduringAgents';
+import {
+  createPersonaFromRole, deletePersona, listPersonaFlowDispatches, PersonaDeletionConflictError, previewPersonaDeletion,
+} from '@/backend/services/enduringAgents';
 import { buildMemoryMaintenancePlan } from '@/backend/services/enduringAgents/memoryMaintenance';
 import { ensureTestRole, TEST_ROLE_VERSION_ID } from '../enduringAgents/fixtures/personaFactory';
 import { ChatsWithAis } from '../helpers/chatsWithAis';
 import { waitUntil } from '../helpers/waitFor';
+import { makeLocalRequest } from '../utils/localRequest';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: () => {}, verbose: () => {}, info: () => {}, warn: () => {}, error: () => {} }) }));
 jest.setTimeout(180_000);
@@ -88,6 +92,7 @@ it('leaves no trace of itself when it is deleted, and the chat goes on', async (
   expect((await answersOf('left')).at(-1)).toEqual(['ai', 'one', 'AI one']);
 
   expect((await chats.read('stayed')).setup.missing).toMatchObject({ kind: 'memory', instead: { id: 'one' } });
+  expect((await chats.remove('left')).status).toBe(204);
   await chats.setup('stayed', { answerer: ai('one') });
   await chats.ask('stayed', 'Who is there?');
   expect((await answersOf('stayed')).at(-1)).toEqual(['ai', 'one', 'AI one']);
@@ -112,8 +117,125 @@ it('can be chosen, and left, while an answer is written', async () => {
   chats.holdAnswers();
   asked = chats.asked.length;
   await change(chats.send('busy', 'Tom?', { personaId: tom }), ai('two'), asked);
+  expect((await chats.copy('busy')).status).toBe(201);
   await chats.ask('busy', 'Two?');
   expect((await answersOf('busy')).map(([, id]) => id)).toEqual(['one', tom, 'two']);
+});
+
+it('answers a message that had to wait, and the chat stays with whoever was chosen meanwhile', async () => {
+  const eve = await newPersona('Eve');
+  for (const chat of ['first-in-line', 'second-in-line']) {
+    await chats.newChat(chat);
+    await chats.setup(chat, { answerer: memory(eve) });
+  }
+  let asked = chats.asked.length;
+  chats.holdAnswers();
+  const first = chats.send('first-in-line', 'Are you there?', { personaId: eve });
+  await waitUntil(() => chats.asked.length > asked, { waitingFor: 'the agent with memory to be asked' });
+  asked = chats.asked.length;
+  const second = chats.send('second-in-line', 'And here?', { personaId: eve });
+  await waitUntil(async () => (await listPersonaFlowDispatches(eve)).some(({ state }) => state === 'queued'), { waitingFor: 'the second message to wait' });
+  const chosen = await chats.setup('second-in-line', { answerer: ai('one'), instructions: 'Be brief.', level: 'ask' });
+  chats.letAnswer();
+  for (const answer of [first, second]) expect((await answer).ok).toBe(true);
+  await chats.settle();
+
+  expect(chats.asked.length).toBeGreaterThan(asked);
+  expect((await chats.read('second-in-line')).setup).toEqual(chosen);
+  await chats.ask('second-in-line', 'Now you');
+  expect((await answersOf('second-in-line')).map(([, id]) => id)).toEqual([eve, 'one']);
+  expect(chats.asked.at(-1)!.said).toContain('Be brief.');
+});
+
+it('can be replaced after a crash cut its answer off, and what it wrote until then is still there', async () => {
+  const leo = await newPersona('Leo');
+  await chats.newChat('crashed');
+  await chats.setup('crashed', { answerer: memory(leo) });
+  await chats.ask('crashed', 'Hello Leo', { personaId: leo });
+  const cutOff = await saved('crashed');
+  await flushConversationLog('crashed');
+  await persistConversationAtRest('crashed', {
+    ...cutOff, status: 'running', recovery: { ...cutOff.recovery!, classification: 'running', ownerId: 'a-flujo-that-is-gone' },
+  });
+  await appendRawForState(cutOff, [{ type: 'message', message: { id: 'written-last', role: 'assistant', content: 'I was about to', timestamp: Date.now() } }]);
+  await chats.restart('crashed');
+
+  expect((await chats.setup('crashed', { answerer: ai('one') })).answerer).toMatchObject(ai('one'));
+  expect(await chats.read('crashed')).toMatchObject({ status: 'error' });
+  await chats.ask('crashed', 'Who is there?');
+  expect((await chats.read('crashed')).messages.map(({ content }) => content))
+    .toEqual(['Hello Leo', 'Answer of two', 'I was about to', 'Who is there?', 'Answer of one']);
+});
+
+it('follows the instructions of the chat, and has no apps but its own', async () => {
+  const sue = await newPersona('Sue');
+  await chats.newChat('told');
+  await chats.setup('told', { answerer: ai('one'), instructions: 'Answer in rhyme.' });
+  expect(await chats.setup('told', { answerer: memory(sue) })).toMatchObject({ instructions: 'Answer in rhyme.', apps: [] });
+  await chats.ask('told', 'Hello Sue', { personaId: sue });
+  expect(chats.asked.at(-1)!.said).toMatch(/I am an agent with memory\.[^]*Answer in rhyme\./);
+  await chats.setup('told', { instructions: null });
+  await chats.ask('told', 'And now?', { personaId: sue });
+  expect(chats.asked.at(-1)!.said).not.toContain('Answer in rhyme.');
+  const refused = await chats.changeSetup('told', { apps: [{ server: 'mail' }] });
+  expect([refused.status, (await refused.json()).code]).toEqual([409, 'apps_of_its_own']);
+});
+
+it('lets its chat be renamed while it answers', async () => {
+  const pat = await newPersona('Pat');
+  await chats.newChat('renamed');
+  await chats.setup('renamed', { answerer: memory(pat) });
+  const asked = chats.asked.length;
+  chats.holdAnswers();
+  const answer = chats.send('renamed', 'Hello Pat', { personaId: pat });
+  await waitUntil(() => chats.asked.length > asked, { waitingFor: 'the agent with memory to be asked' });
+  expect((await chats.patch('renamed', { title: 'A better name' })).status).toBe(200);
+  chats.letAnswer();
+  await answer;
+  await chats.restart('renamed');
+  expect((await chats.read('renamed')).title).toBe('A better name');
+});
+
+describe('a chat it answered in', () => {
+  const isGone = async (chat: string) => await loadConversationFile<SharedState | undefined>(chat, undefined) === undefined;
+
+  it.each([['kept in memory', false], ['read from disk', true]])('can be deleted once somebody else answers there, %s', async (when, isRestarted) => {
+    const dan = await newPersona('Dan');
+    const [alone, together, ofDan] = ['alone', 'together', 'of-dan'].map(name => `${name}-${isRestarted}`);
+    for (const chat of [alone, together, ofDan]) {
+      await chats.newChat(chat);
+      await chats.setup(chat, { answerer: memory(dan) });
+      await chats.ask(chat, 'Hello Dan', { personaId: dan });
+      if (chat !== ofDan) await chats.setup(chat, { answerer: ai('one') });
+    }
+    if (isRestarted) await chats.restart(alone);
+    expect((await chats.remove(alone)).status).toBe(204);
+    const { DELETE } = await import('@/app/v1/chat/conversations/route');
+    const answer = await DELETE(makeLocalRequest({ method: 'DELETE', body: { ids: [together, ofDan] } }));
+    expect(answer.status).toBe(200);
+    expect(await Promise.all([alone, together, ofDan].map(isGone))).toEqual([true, true, false]);
+  });
+
+  it('takes the messages it was still to answer with it', async () => {
+    const ivy = await newPersona('Ivy');
+    for (const chat of ['keeps-ivy-busy', 'deleted-meanwhile']) {
+      await chats.newChat(chat);
+      await chats.setup(chat, { answerer: memory(ivy) });
+    }
+    const asked = chats.asked.length;
+    chats.holdAnswers();
+    const first = chats.send('keeps-ivy-busy', 'Think.', { personaId: ivy });
+    await waitUntil(() => chats.asked.length > asked, { waitingFor: 'the agent with memory to be asked' });
+    const waitingAnswer = chats.send('deleted-meanwhile', 'Never mind', { personaId: ivy });
+    await waitUntil(async () => (await listPersonaFlowDispatches(ivy)).some(({ state }) => state === 'queued'), { waitingFor: 'the second message to wait' });
+    await chats.setup('deleted-meanwhile', { answerer: ai('one') });
+    expect((await chats.remove('deleted-meanwhile')).status).toBe(204);
+    chats.letAnswer();
+    await Promise.all([first, waitingAnswer]);
+    await chats.settle();
+    expect(chats.asked.slice(asked).some(({ said }) => said.includes('Never mind'))).toBe(false);
+    expect(await isGone('deleted-meanwhile')).toBe(true);
+  });
 });
 
 it('waits for the answer that goes on before somebody else gets the message', async () => {

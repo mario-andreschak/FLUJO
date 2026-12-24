@@ -153,7 +153,7 @@ export async function usableBinding(
   metadata?: WorkspaceMetadata,
 ): Promise<ChatProjectBinding | undefined> {
   const project = rootsOf(metadata ?? await readWorkspaceMetadata()).find(root => sameFilesystemPath(root, stored.project));
-  return project && { project, path: await isDirectory(stored.path) ? stored.path : project };
+  return project ? { project, path: await isDirectory(stored.path) ? stored.path : project } : undefined;
 }
 
 /**

@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
+import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
 import { _setConversationLogDirForTests, flushConversationLog } from '@/backend/execution/flow/conversationLog';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { getFlowRunAdmissionDiagnostics } from '@/backend/execution/flow/runAdmission';
@@ -170,6 +171,31 @@ export class ChatsWithAis {
   async patch(chat: string, body: Record<string, unknown>): Promise<Response> {
     const { PATCH } = await import('@/app/v1/chat/conversations/[conversationId]/route');
     return PATCH(this.request(`/v1/chat/conversations/${chat}`, 'PATCH', body), { params: Promise.resolve({ conversationId: chat }) });
+  }
+
+  async remove(chat: string): Promise<Response> {
+    const { DELETE } = await import('@/app/v1/chat/conversations/[conversationId]/route');
+    return DELETE(this.request(`/v1/chat/conversations/${chat}`, 'DELETE'), { params: Promise.resolve({ conversationId: chat }) });
+  }
+
+  /** A copy of the chat with everything in it. */
+  async copy(chat: string): Promise<Response> {
+    const { POST } = await import('@/app/v1/chat/conversations/[conversationId]/fork/route');
+    const messageId = (await this.read(chat)).messages.at(-1)!.id;
+    return POST(this.request(`/v1/chat/conversations/${chat}/fork`, 'POST', { messageId }), { params: Promise.resolve({ conversationId: chat }) });
+  }
+
+  /** While this runs, nothing about the chat itself can be saved. */
+  async withoutSaving<T>(chat: string, work: () => Promise<T>): Promise<T> {
+    const file = conversationStateFile(chat);
+    await fs.rename(file, `${file}.kept`);
+    await fs.mkdir(path.join(file, 'in-the-way'), { recursive: true });
+    try {
+      return await work();
+    } finally {
+      await fs.rm(file, { recursive: true });
+      await fs.rename(`${file}.kept`, file);
+    }
   }
 
   async read(chat: string): Promise<{ setup: ChatSetup; title: string; messages: FlujoChatMessage[]; flowId: string | null; status?: string }> {

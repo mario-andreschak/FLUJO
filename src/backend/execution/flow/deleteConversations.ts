@@ -64,7 +64,7 @@ async function personaConversationDeleteConflict(state: ConversationMetadata<Sha
 async function withdrawFromPersonas(chats: ReadonlySet<string>): Promise<void> {
   try {
     const open = (await listPersonaFlowDispatches())
-      .filter(({ conversationId, state }) => conversationId && chats.has(conversationId) && OPEN_DISPATCHES.has(state));
+      .filter(({ flowInput, state }) => flowInput?.conversationId && chats.has(flowInput.conversationId) && OPEN_DISPATCHES.has(state));
     await Promise.all(open.map(({ id, personaId }) =>
       cancelPersonaFlowDispatchById({ personaId, dispatchId: id, reason: 'The chat was deleted.' }, { waitForCompletion: true })));
   } catch (error) {
