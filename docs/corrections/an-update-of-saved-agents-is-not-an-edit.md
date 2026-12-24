@@ -9,5 +9,7 @@ versions (`withoutPerVisitScopes` in `src/shared/utils/subflowSessions.ts`), and
 accepting versions that were stored with it.
 
 Enforced by:
-- `__tests__/enduringAgents/versionsSurviveSavedSessionScopes.test.ts`
 - `__tests__/harness/profiles.test.ts`
+
+Verified by:
+- `__tests__/enduringAgents/versionsSurviveSavedSessionScopes.test.ts`
