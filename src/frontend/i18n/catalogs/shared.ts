@@ -143,6 +143,7 @@ export const sharedMessageRows = {
   'ui.list.moreFor': ['More for {name}', 'Más para {name}', 'Mehr für {name}', 'Plus pour {name}', 'Altro per {name}', 'Mais para {name}', '{name} 的更多操作'],
   'ui.list.nothingFound': ['Nothing found.', 'No se encontró nada.', 'Nichts gefunden.', 'Rien trouvé.', 'Non è stato trovato nulla.', 'Nada encontrado.', '没有找到。'],
   'ui.list.chooseSeveral': ['Choose several', 'Elegir varios', 'Mehrere auswählen', 'En choisir plusieurs', 'Scegline più di uno', 'Escolher vários', '选择多个'],
+  'ui.list.chooseAll': ['Choose all', 'Elegir todos', 'Alle auswählen', 'Tout choisir', 'Scegli tutti', 'Escolher todos', '全选'],
   'ui.list.chooseSome': ['Choose from the list', 'Elige de la lista', 'Wähle aus der Liste', 'Choisissez dans la liste', 'Scegli dall’elenco', 'Escolha na lista', '从列表中选择'],
   'ui.list.chosen.one': ['{count} chosen', '{count} elegido', '{count} ausgewählt', '{count} choisi', '{count} scelto', '{count} escolhido', '已选 {count} 个'],
   'ui.list.chosen.other': ['{count} chosen', '{count} elegidos', '{count} ausgewählt', '{count} choisis', '{count} scelti', '{count} escolhidos', '已选 {count} 个'],

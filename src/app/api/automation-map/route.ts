@@ -2,6 +2,7 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { startBackendInBackground } from '@/backend/init';
 import { flowService } from '@/backend/services/flow';
 import { getSchedulerService } from '@/backend/services/scheduler';
+import { OWN_ZONE } from '@/backend/services/scheduler/ownZone';
 import { plannedNextRun } from '@/backend/services/scheduler/triggers/schedule';
 import { loadAutomationMapPackages } from '@/backend/services/waves/automationMapPackageProvenance';
 import {
@@ -52,7 +53,7 @@ async function GET_handler(request: Request) {
       };
     });
 
-    return json(resolveAutomationMap({ executions, flows, packages, paused }), 200);
+    return json({ ...resolveAutomationMap({ executions, flows, packages, paused }), timezone: OWN_ZONE }, 200);
   } catch (error) {
     log.error('Error handling GET request', error);
     return json({ error: 'Internal server error' }, 500);

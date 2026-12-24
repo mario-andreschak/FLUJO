@@ -2129,7 +2129,7 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `PATCH /api/fleet/this` | `{ name }` | `FleetThisMachine` (renames this FLUJO) | #1883 |
 | `GET /api/fleet/introductions` | | `FleetIntroductionsView {enabled}` ("Introduce my machines to each other" under This computer; also in `FleetOverview.introductions`) | #1945 |
 | `PATCH /api/fleet/introductions` | `{ enabled }` | `FleetIntroductionsView` | #1945 |
-| `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves` for FACTORY) | `FleetOpenResult` | #1884 |
+| `POST /api/fleet/machines/[machineId]/open` | `FleetOpenRequest` (`{}` opens the start page; `{ path }` asks for a page there: a team's chat, `/models` to sign in, `/automation/waves?view=teams` for FACTORY) | `FleetOpenResult` | #1884 |
 | `GET /api/fleet/machines/[machineId]/resources` | | `FleetRemoteResources`: models, agents, tool servers, chats, Personas and (`meetings?`) meetings, names only. Wakes a machine that sleeps when idle; with `?wake=0` a sleeping one is sent nothing and the call fails | #1884, #1912 |
 | `GET /api/fleet/directory` | | `{ machines: FleetDirectoryEntry[] }`; "Use here" lists the `offers` of the chosen machine | #1884 |
 | `POST /api/fleet/machines/[machineId]/use` | `FleetUseRequest` | `FleetUseResult` (201) | #1884 |

@@ -11,9 +11,9 @@ import { getPersonaWorkItem } from './store';
 import { createPersonaWorkItem } from './workItems';
 
 export const PausedGoalAdmissionInputSchema = z.object({
-  title: z.string().trim().min(1).max(500),
-  description: z.string().trim().min(1).max(100_000),
-  successCriteria: z.string().trim().min(1).max(20_000),
+  title: z.string().trim().min(1),
+  description: z.string().trim().min(1),
+  successCriteria: z.string().trim().min(1),
 }).strict();
 export type PausedGoalAdmissionInput = z.infer<typeof PausedGoalAdmissionInputSchema>;
 

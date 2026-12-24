@@ -9,6 +9,9 @@ import {
   restoreFolderFromZipLinkSafe,
 } from '@/backend/services/workspace/backupRestoreFs';
 
+const entriesOf = (zip: JSZip) => ({ files: Object.fromEntries(Object.entries(zip.files).map(([name, entry]) =>
+  [name, { dir: entry.dir, content: async function* () { yield await entry.async('nodebuffer'); } }])) });
+
 describe('MCP backup/restore link safety', () => {
   let fixtureRoot: string;
   let workspaceRoot: string;
@@ -36,7 +39,7 @@ describe('MCP backup/restore link safety', () => {
     zip.file('mcp-servers/good.json', 'restored');
     const restored: string[] = [];
     const failed: string[] = [];
-    await restoreFolderFromZipLinkSafe(zip, 'mcp-servers', mcpRoot, workspaceRoot,
+    await restoreFolderFromZipLinkSafe(entriesOf(zip), 'mcp-servers', mcpRoot, workspaceRoot,
       entry => failed.push(entry), { onRestored: entry => restored.push(entry) });
     expect(restored).toEqual(['mcp-servers/good.json']);
     expect(failed).toEqual(['mcp-servers/blocked.json']);
@@ -211,7 +214,7 @@ describe('MCP backup/restore link safety', () => {
     const skipped: string[] = [];
 
     await restoreFolderFromZipLinkSafe(
-      zip,
+      entriesOf(zip),
       'mcp-servers',
       mcpRoot,
       workspaceRoot,
@@ -231,7 +234,7 @@ describe('MCP backup/restore link safety', () => {
     zip.file('mcp-servers/server.txt', 'restored');
 
     await restoreFolderFromZipLinkSafe(
-      zip,
+      entriesOf(zip),
       'mcp-servers',
       mcpRoot,
       workspaceRoot,
@@ -248,7 +251,7 @@ describe('MCP backup/restore link safety', () => {
     zip.file('mcp-servers/pwned.txt', 'owned');
 
     await expect(restoreFolderFromZipLinkSafe(
-      zip,
+      entriesOf(zip),
       'mcp-servers',
       linkedRoot,
       workspaceRoot,

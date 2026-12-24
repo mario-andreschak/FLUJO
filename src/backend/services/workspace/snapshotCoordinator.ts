@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs';
+import { promises as fs, type BigIntStats } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import {
   getCurrentWorkspace,
@@ -7,24 +7,30 @@ import {
 } from '@/utils/workspace';
 import {
   captureWorkspaceSnapshot,
+  copyWorkspaceAhead,
   SnapshotArchiveError,
   writeWorkspaceSnapshotArchive,
   resolveSnapshotKey,
   type LeftOutChatFile,
+  type SnapshotCopy,
 } from './snapshotArchive';
 import {
-  withWorkspaceRecoveryCapture,
   workspaceMutationStatus,
 } from './workspaceMutationGate';
 import { WORKSPACE_LAYOUT_VERSION } from './layoutVersion';
 import { getWorkerCompatibility, type WorkerCompatibility } from './workerCompatibility';
 import { openSnapshotDownload } from './snapshotStreaming';
+import type { EnvelopeVersion } from './snapshotTransfer';
+import { waitingLine } from '@/utils/waitingLine';
+import { whileWritersWait } from './whileWritersWait';
+import { fileErrorCode } from '@/utils/transientFileRetry';
 import { testSetting } from '@/shared/testSetting';
 
 const DEFAULT_SESSION_TTL_MS = 15 * 60 * 1000;
 const MAX_SESSION_TTL_MS = 60 * 60 * 1000;
-const DEFAULT_CAPTURE_TIMEOUT_MS = 30_000;
-const MAX_CAPTURE_TIMEOUT_MS = 60_000;
+/** How long new writes wait for running ones to end before they go ahead and the snapshot tries again. */
+const DEFAULT_DRAIN_MS = 30_000;
+const MAX_DRAIN_MS = 60_000;
 const SESSION_ID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -44,6 +50,9 @@ export interface SnapshotInfo {
   createdAt: string;
   expiresAt: string;
   bytesStaged: number;
+  /** How much there is to copy, as far as that is known. */
+  bytesTotal?: number;
+  bytesPacked?: number;
   filesStaged: number;
   /** Files people added to chats that were too large to go along. */
   leftOutChatFiles?: LeftOutChatFile[];
@@ -51,7 +60,7 @@ export interface SnapshotInfo {
   sha256?: string;
   plaintextSha256?: string;
   encrypted?: boolean;
-  encryptionVersion?: 0 | 1 | 2;
+  encryptionVersion?: 0 | 1 | EnvelopeVersion;
   recipientKeyUsed?: boolean;
   errorCode?: string;
   error?: string;
@@ -65,6 +74,8 @@ interface SnapshotSessionRecord {
   createdAtMs: number;
   expiresAtMs: number;
   bytesStaged: number;
+  bytesTotal?: number;
+  bytesPacked?: number;
   filesStaged: number;
   /** Files people added to chats that were too large to go along. */
   leftOutChatFiles?: LeftOutChatFile[];
@@ -72,7 +83,9 @@ interface SnapshotSessionRecord {
   sha256?: string;
   plaintextSha256?: string;
   encrypted?: boolean;
-  encryptionVersion?: 0 | 1 | 2;
+  encryptionVersion?: 0 | 1 | EnvelopeVersion;
+  archiveIdentity?: BigIntStats;
+  envelopeVersion: EnvelopeVersion;
   recipientKeyUsed?: boolean;
   archivePath?: string;
   stagingDir?: string;
@@ -88,7 +101,6 @@ interface SnapshotSessionRecord {
 export class SnapshotCoordinatorError extends Error {
   constructor(
     readonly code:
-      | 'SNAPSHOT_BUSY'
       | 'SNAPSHOT_NOT_FOUND'
       | 'SNAPSHOT_NOT_READY'
       | 'SNAPSHOT_EXPIRED'
@@ -107,6 +119,9 @@ declare global {
     | undefined;
 }
 
+const copies = waitingLine('workspace snapshots', { places: () => 1 });
+
+/** Snapshots by their session id. */
 const sessions = globalThis.__flujoWorkspaceSnapshotSessions
   ?? (globalThis.__flujoWorkspaceSnapshotSessions = new Map());
 
@@ -116,10 +131,10 @@ function sessionTtlMs(): number {
   return Math.min(configured, MAX_SESSION_TTL_MS);
 }
 
-function captureTimeoutMs(): number {
+function drainMs(): number {
   const configured = Number.parseInt(testSetting('FLUJO_SNAPSHOT_CAPTURE_TIMEOUT_MS') ?? '', 10);
-  if (!Number.isSafeInteger(configured) || configured <= 0) return DEFAULT_CAPTURE_TIMEOUT_MS;
-  return Math.min(configured, MAX_CAPTURE_TIMEOUT_MS);
+  if (!Number.isSafeInteger(configured) || configured <= 0) return DEFAULT_DRAIN_MS;
+  return Math.min(configured, MAX_DRAIN_MS);
 }
 
 function publicInfo(session: SnapshotSessionRecord): SnapshotInfo {
@@ -131,6 +146,8 @@ function publicInfo(session: SnapshotSessionRecord): SnapshotInfo {
     createdAt: new Date(session.createdAtMs).toISOString(),
     expiresAt: new Date(session.expiresAtMs).toISOString(),
     bytesStaged: session.bytesStaged,
+    bytesTotal: session.bytesTotal,
+    bytesPacked: session.bytesPacked,
     filesStaged: session.filesStaged,
     leftOutChatFiles: session.leftOutChatFiles,
     archiveBytes: session.archiveBytes,
@@ -178,10 +195,30 @@ async function expireIfNeeded(session: SnapshotSessionRecord): Promise<void> {
   await expireSession(session);
 }
 
-async function currentSession(workspace: string): Promise<SnapshotSessionRecord | undefined> {
-  const session = sessions.get(workspace);
-  if (session) await expireIfNeeded(session);
-  return session;
+/** A session lives as long as somebody asks for it, however long the copy or its download takes. */
+function keepAlive(session: SnapshotSessionRecord): void {
+  if (isTerminal(session.state)) return;
+  const ttlMs = sessionTtlMs();
+  session.expiresAtMs = Date.now() + ttlMs;
+  if (session.expiryTimer) return;
+  const check = () => {
+    session.expiryTimer = undefined;
+    const left = session.expiresAtMs - Date.now();
+    if (left > 0) arm(left);
+    else void runWithWorkspace(session.workspace, () => expireSession(session));
+  };
+  const arm = (ms: number) => {
+    session.expiryTimer = setTimeout(check, ms);
+    session.expiryTimer.unref?.();
+  };
+  arm(ttlMs);
+}
+
+/** Finished sessions can be asked about for as long again as a session lives without anybody asking. */
+function forgetFinished(): void {
+  for (const [id, session] of sessions) {
+    if (isTerminal(session.state) && Date.now() - session.expiresAtMs > sessionTtlMs()) sessions.delete(id);
+  }
 }
 
 function requireSession(workspace: string, sessionId: string): SnapshotSessionRecord {
@@ -192,8 +229,8 @@ function requireSession(workspace: string, sessionId: string): SnapshotSessionRe
       'Snapshot session was not found.',
     );
   }
-  const session = sessions.get(workspace);
-  if (!session || session.sessionId !== sessionId) {
+  const session = sessions.get(sessionId);
+  if (!session || session.workspace !== workspace) {
     throw new SnapshotCoordinatorError(
       'SNAPSHOT_NOT_FOUND',
       404,
@@ -205,37 +242,30 @@ function requireSession(workspace: string, sessionId: string): SnapshotSessionRe
 
 async function prepareSession(session: SnapshotSessionRecord): Promise<void> {
   let captured: Awaited<ReturnType<typeof captureWorkspaceSnapshot>> | undefined;
+  let ahead: SnapshotCopy | undefined;
   const { signal } = session.controller;
-  // Bound the whole write pause, including draining existing writers. The
-  // boundary listens to this signal itself, so cancellation releases it even
-  // if a filesystem operation has not returned to this function yet.
-  const pauseBudget = captureTimeoutMs();
-  const captureTimer = setTimeout(() => {
-    if (signal.aborted) return;
-    session.abortRequested = true;
-    session.state = 'failed';
-    session.errorCode = 'SNAPSHOT_TIMEOUT';
-    clearExpiryTimer(session);
-    session.controller.abort(new Error('Workspace snapshot exceeded its capture time limit.'));
-  }, pauseBudget);
-  captureTimer.unref?.();
   try {
-    captured = await withWorkspaceRecoveryCapture(async generation => {
+    session.state = 'staging';
+    ahead = await copyWorkspaceAhead(session.workspace, { signal, onProgress: (copied, total) => {
+      session.bytesStaged = copied;
+      session.bytesTotal = total;
+    } });
+    captured = await whileWritersWait(async generation => {
       session.generation = generation;
       signal.throwIfAborted();
-      session.state = 'staging';
       captured = await captureWorkspaceSnapshot(session.workspace, generation,
-        { signal, flowIds: session.flowIds, recipientKey: session.recipientKey });
+        { signal, flowIds: session.flowIds, recipientKey: session.recipientKey, envelopeVersion: session.envelopeVersion, ahead });
       return captured;
-    }, { workspace: session.workspace, timeoutMs: pauseBudget, signal });
+    }, { workspace: session.workspace, timeoutMs: drainMs(), signal });
     signal.throwIfAborted();
     session.bytesStaged = captured.bytes;
     session.filesStaged = captured.files;
     session.leftOutChatFiles = captured.manifest.leftOutChatFiles;
+    session.bytesTotal = captured.bytes;
     // Source bytes are immutable encrypted spool ranges before writers resume.
-    clearTimeout(captureTimer);
 
-    const archive = await writeWorkspaceSnapshotArchive(captured, { signal });
+    const archive = await writeWorkspaceSnapshotArchive(captured, { signal, onProgress: packed => { session.bytesPacked = packed; } });
+    session.archiveIdentity = archive.identity;
     session.archivePath = archive.archivePath;
     session.stagingDir = archive.stagingDir;
     session.archiveBytes = archive.size;
@@ -249,24 +279,20 @@ async function prepareSession(session: SnapshotSessionRecord): Promise<void> {
     captured = undefined;
 
     if (session.abortRequested) {
-      if (session.errorCode !== 'SNAPSHOT_TIMEOUT') session.state = 'aborted';
+      session.state = 'aborted';
       await removeStaging(session);
       return;
     }
     session.state = 'ready';
   } catch (error) {
     if (session.abortRequested) {
-      if (session.errorCode !== 'SNAPSHOT_TIMEOUT') session.state = 'aborted';
+      session.state = 'aborted';
     } else {
       session.state = 'failed';
       clearExpiryTimer(session);
       session.errorCode = error instanceof SnapshotArchiveError
         ? error.code
-        : error instanceof Error && error.name === 'WorkspaceSnapshotBusyError'
-          ? 'SNAPSHOT_BUSY'
-          : error instanceof Error && error.name === 'WorkspaceSnapshotTimeoutError'
-            ? 'SNAPSHOT_TIMEOUT'
-            : 'SNAPSHOT_FAILED';
+        : ['ENOSPC', 'EDQUOT'].includes(fileErrorCode(error) ?? '') ? 'DISK_FULL' : 'SNAPSHOT_FAILED';
       // Archive errors are deliberately credential-free, actionable preflight
       // messages. Never expose arbitrary filesystem/parser/provider exceptions.
       session.error = error instanceof SnapshotArchiveError ? error.message : undefined;
@@ -274,8 +300,8 @@ async function prepareSession(session: SnapshotSessionRecord): Promise<void> {
     await removeStaging(session);
   } finally {
     session.recipientKey = undefined;
-    clearTimeout(captureTimer);
-    await captured?.dispose?.().catch(() => undefined);
+    if (captured) await captured.dispose?.().catch(() => undefined);
+    else await ahead?.store.close().catch(() => undefined);
   }
 }
 
@@ -290,7 +316,8 @@ export const snapshotCoordinator = {
     activeOperation: SnapshotInfo | null;
   }> {
     const normalizedWorkspace = normalizeWorkspaceName(workspace);
-    const session = await currentSession(normalizedWorkspace);
+    const session = [...sessions.values()].find(({ workspace: owner, state }) => owner === normalizedWorkspace && !isTerminal(state));
+    if (session) await expireIfNeeded(session);
     const mutation = workspaceMutationStatus(normalizedWorkspace);
     const active = session && !isTerminal(session.state) ? publicInfo(session) : null;
     return {
@@ -304,56 +331,34 @@ export const snapshotCoordinator = {
     };
   },
 
-  async begin(workspace = getCurrentWorkspace(), options: { flowIds?: string[]; recipientKey?: string } = {}): Promise<SnapshotInfo> {
+  async begin(workspace = getCurrentWorkspace(), options: { flowIds?: string[]; recipientKey?: string; envelopeVersion?: EnvelopeVersion } = {}): Promise<SnapshotInfo> {
     if (options.recipientKey !== undefined) resolveSnapshotKey(options.recipientKey)?.fill(0);
     const normalizedWorkspace = normalizeWorkspaceName(workspace);
-    // Admission must be synchronous through sessions.set(). An await while
-    // checking or cleaning the old record lets two callers reserve the same
-    // workspace and makes one operation's archive inaccessible.
-    const existing = sessions.get(normalizedWorkspace);
-    if (existing && !isTerminal(existing.state) && Date.now() <= existing.expiresAtMs) {
-      throw new SnapshotCoordinatorError(
-        'SNAPSHOT_BUSY',
-        409,
-        'A snapshot is already active for this workspace.',
-      );
-    }
-    if (existing) {
-      // Each operation owns its cleanup even after its map entry is replaced.
-      // Late archive completion observes the same abort signal and cleans up.
-      if (!isTerminal(existing.state)) void expireSession(existing);
-      else {
-        clearExpiryTimer(existing);
-        void removeStaging(existing);
-      }
-    }
+    forgetFinished();
 
     const now = Date.now();
-    const ttlMs = sessionTtlMs();
+    const { envelopeVersion = 2 } = options;
     const session: SnapshotSessionRecord = {
       sessionId: randomUUID(),
       workspace: normalizedWorkspace,
       generation: workspaceMutationStatus(normalizedWorkspace).generation,
       state: 'beginning',
       createdAtMs: now,
-      expiresAtMs: now + ttlMs,
+      expiresAtMs: now,
+      envelopeVersion,
       bytesStaged: 0,
       filesStaged: 0,
       abortRequested: false,
       controller: new AbortController(),
       flowIds: options.flowIds ? [...options.flowIds] : undefined,
       recipientKey: options.recipientKey,
-      encryptionVersion: options.recipientKey !== undefined || process.env.FLUJO_WORKER_SNAPSHOT_KEY !== undefined ? 2 : 0,
+      encryptionVersion: options.recipientKey !== undefined || process.env.FLUJO_WORKER_SNAPSHOT_KEY !== undefined ? envelopeVersion : 0,
     };
-    sessions.set(normalizedWorkspace, session);
-    const expiryTimer = setTimeout(() => {
-      void runWithWorkspace(normalizedWorkspace, async () => {
-        await expireSession(session);
-      });
-    }, ttlMs);
-    expiryTimer.unref?.();
-    session.expiryTimer = expiryTimer;
-    void runWithWorkspace(normalizedWorkspace, () => prepareSession(session));
+    sessions.set(session.sessionId, session);
+    keepAlive(session);
+    // One at a time: each needs the disk for itself. Whoever comes second waits for its turn.
+    void copies.run(() => runWithWorkspace(normalizedWorkspace, () => prepareSession(session)), { signal: session.controller.signal })
+      .catch(() => undefined);
     return publicInfo(session);
   },
 
@@ -364,13 +369,15 @@ export const snapshotCoordinator = {
     const normalizedWorkspace = normalizeWorkspaceName(workspace);
     const session = requireSession(normalizedWorkspace, sessionId);
     await expireIfNeeded(session);
+    keepAlive(session);
     return publicInfo(session);
   },
 
   async readDownload(
     sessionId: string,
     workspace = getCurrentWorkspace(),
-  ): Promise<{ content: ReadableStream<Uint8Array>; sha256: string; plaintextSha256: string; encrypted: boolean; encryptionVersion: number; recipientKeyUsed: boolean; size: number }> {
+    startAt: (archive: { size: number; sha256: string }) => number = () => 0,
+  ): Promise<{ content: ReadableStream<Uint8Array>; start: number; sha256: string; plaintextSha256: string; encrypted: boolean; encryptionVersion: number; recipientKeyUsed: boolean; size: number }> {
     const normalizedWorkspace = normalizeWorkspaceName(workspace);
     const session = requireSession(normalizedWorkspace, sessionId);
     await expireIfNeeded(session);
@@ -395,10 +402,12 @@ export const snapshotCoordinator = {
     }
 
     let content: ReadableStream<Uint8Array>;
+    const start = startAt({ size: session.archiveBytes, sha256: session.sha256 });
     try {
       content = await openSnapshotDownload(session.archivePath, session.archiveBytes, session.sha256, session.controller.signal, () => {
         if (session.state !== 'ready' || Date.now() > session.expiresAtMs) throw new Error('Snapshot session is no longer available.');
-      });
+        keepAlive(session);
+      }, { start, identity: session.archiveIdentity });
     } catch {
       session.state = 'failed';
       session.errorCode = 'SNAPSHOT_INTEGRITY';
@@ -409,7 +418,7 @@ export const snapshotCoordinator = {
         'Snapshot archive failed its integrity check.',
       );
     }
-    return { content, sha256: session.sha256, plaintextSha256: session.plaintextSha256 ?? session.sha256,
+    return { content, start, sha256: session.sha256, plaintextSha256: session.plaintextSha256 ?? session.sha256,
       encrypted: session.encrypted ?? false, encryptionVersion: session.encryptionVersion ?? 0, recipientKeyUsed: session.recipientKeyUsed ?? false, size: session.archiveBytes };
   },
 

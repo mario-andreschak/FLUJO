@@ -87,43 +87,7 @@ The API layer consists of the following modules:
 
 ### Backup API
 
-The Backup API creates backups of application data, including storage files and MCP server repositories.
-
-#### Endpoints
-
-- **POST /api/backup**: Creates a backup of selected application data
-
-#### Request Body
-
-```json
-{
-  "selections": [
-    "models",
-    "mcpServers",
-    "flows",
-    "chatHistory",
-    "settings",
-    "globalEnvVars",
-    "encryptionKey",
-    "mcpServersFolder"
-  ]
-}
-```
-
-#### Response
-
-The response is a ZIP file with the following headers:
-
-```
-Content-Type: application/zip
-Content-Disposition: attachment; filename=flujo-backup.zip
-```
-
-#### Backup Structure
-
-- `backup-info.json`: Metadata about the backup
-- `storage/`: Directory containing storage files
-- `mcp-servers/`: Directory containing MCP server repositories (if selected)
+Backups of any size, made and restored in the background or in one request. See [backups](backup/README.md).
 
 ### Current Working Directory API
 
@@ -269,24 +233,7 @@ API keys are masked by the adapter layer before any model leaves the server.
 
 ### Restore API
 
-The Restore API restores application data from backup archives.
-
-#### Endpoints
-
-- **POST /api/restore**: Restores application data from a backup archive
-
-#### Request
-
-The request must be sent as `multipart/form-data` with the following fields:
-
-- `file`: The backup ZIP file
-- `selections`: JSON string array of items to restore
-
-#### Restore Process
-
-1. **Validation**: Verifies the backup file and structure
-2. **Storage Files**: Restores selected storage files
-3. **MCP Servers Folder**: Restores MCP server repositories if selected
+Restores a backup in one request. See [restoring](restore/README.md); large files go through `/api/backups`.
 
 ### Server-Sent Events (SSE) API
 

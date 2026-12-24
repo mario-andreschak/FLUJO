@@ -99,7 +99,7 @@ const UltrateamCard: React.FC<{ conversationId: string; refreshKey: string; onPr
       setFollowingFinish(justFinished);
     }, (error) => {
       if (id !== request.current) return;
-      // Teams live on the computer running FLUJO; elsewhere the chat simply shows none (the Waves view says why).
+      // Teams live on the computer running FLUJO; elsewhere the chat simply shows none ("Teams at work" on the page Automations says why).
       if (error instanceof UltrateamRequestError && error.status === 403) { setTeams({ conversationId, teams: [] }); setProblem(null); return; }
       setProblem({ conversationId, message: errorText(error) });
     });
