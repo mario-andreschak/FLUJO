@@ -9,6 +9,7 @@ import { listConversationSummaries } from '@/backend/execution/flow/conversation
 import { chatSearchOfUrl, searchChats, searchInChat } from '@/backend/execution/flow/conversationSearch';
 import { askForChats, closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import type { ChatFindAnswer } from '@/shared/types/chatPage';
+import { collectAllGarbage } from '../enduringAgents/soak/metrics';
 import { addAndSave, keepLogsNextToChats, newChat, says } from '../helpers/chatOnDisk';
 
 /** FLUJO_PERF_TESTS=1: the chats of somebody who used FLUJO for years, and the times they may take. */
@@ -60,6 +61,7 @@ beforeAll(async () => {
   await addAndSave(newChat(THE_LAST_ONE_READ), Array.from({ length: LONG_CHAT }, (_, index) =>
     says(`l-${index}`, `Line ${index}${index % 1000 === 500 ? ' of the cartographer' : ' of the talk'}`, index % 2 ? 'assistant' : 'user')));
   await listConversationSummaries();
+  collectAllGarbage();
 }, 600_000);
 
 it(`builds the index over ${CHATS} chats beside everything else and answers at once`, async () => {
