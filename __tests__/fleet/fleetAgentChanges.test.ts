@@ -198,13 +198,13 @@ describe('fleet_remove', () => {
     });
   });
 
-  it('deletes a model that a fallback list names: the list goes on with the others', async () => {
+  it('deletes a model that a fallback list names, and leaves the list as it is', async () => {
     await onStudio(async () => {
       await modelService.addModel(gpt({ id: 'spare', displayName: 'Spare' }));
       expect(await modelService.addModel({ id: 'list', name: 'policy/both', displayName: 'Both', ApiKey: '', fallbackPolicy: { modelIds: ['gpt', 'spare'] } } as unknown as Model)).toMatchObject({ success: true });
     });
     expect((await tool('fleet_remove', { kind: 'model', name: 'My GPT' })).body()).toMatchObject({ deleted: 'My GPT', usedBy: ['Both', 'Writer'] });
-    expect((await onStudio(() => modelService.loadModels())).find(model => model.id === 'list')?.fallbackPolicy?.modelIds).toEqual(['spare']);
+    expect((await onStudio(() => modelService.loadModels())).find(model => model.id === 'list')?.fallbackPolicy?.modelIds).toEqual(['gpt', 'spare']);
   });
 
   it('says so when the FLUJO there is too old to delete for another machine', async () => {

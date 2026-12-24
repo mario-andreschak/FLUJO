@@ -55,6 +55,15 @@ it('refuses owner-bound members and protected-run routing before decrypting a ke
   expect(call).not.toHaveBeenCalled();
 });
 
+it('goes on with the members that are left when one was deleted (#1917)', async () => {
+  const call = jest.fn().mockResolvedValue(result);
+  const adapter = new FallbackAdapter(() => ({ createCompletion: call }));
+  (loadItem as jest.Mock).mockResolvedValue([b, policy]);
+  expect((await adapter.createCompletion(input())).routing).toMatchObject({ selectedModelId: 'b' });
+  (loadItem as jest.Mock).mockResolvedValue([policy]);
+  await expect(adapter.createCompletion(input())).rejects.toThrow('Every AI of this fallback policy was deleted');
+});
+
 it('preserves explicit token/temperature overrides', async () => {
   const call = jest.fn().mockResolvedValue(result);
   await new FallbackAdapter(() => ({ createCompletion: call })).createCompletion(input({ maxTokens: 42, temperatureOverride: 0.9 }));

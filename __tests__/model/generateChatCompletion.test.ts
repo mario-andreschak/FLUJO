@@ -134,12 +134,11 @@ describe('fallback policy lifecycle', () => {
     expect(saved?.ApiKey).toBe('');
     expect(saved?.fallbackPolicy?.modelIds).toEqual(['m1', 'm2']);
   });
-  it('rejects dangling references and prevents deletion of members', async () => {
+  it('rejects dangling references and keeps a list whose member was deleted', async () => {
     expect((await modelService.addModel({ ...policy(), fallbackPolicy: { modelIds: ['m1', 'missing'] } })).success).toBe(false);
     await modelService.addModel(policy());
-    expect((await modelService.deleteModel('m1')).success).toBe(false);
-    expect((await modelService.deleteModel('policy')).success).toBe(true);
     expect((await modelService.deleteModel('m1')).success).toBe(true);
+    expect((await modelService.getModel('policy'))?.fallbackPolicy?.modelIds).toEqual(['m1', 'm2']);
   });
   it('refuses an owner-bound fallback member on save', async () => {
     store[StorageKey.MODELS] = [
