@@ -60,6 +60,13 @@ it('says a run that stopped without a word so, and leaves no empty line for it',
   expect(show({ fleet: { code: 'run-failed', machineName: 'Fly.io 1' } }, 'en').text).toBe('Fly.io 1 stopped with an error before it answered.');
 });
 
+it('does not call a failure unknown whose reason it says', () => {
+  const known = show({ fleet: EVERY_CODE['run-failed'], errorClass: 'unknown' }, 'en');
+  expect(known.text).not.toMatch(/unknown/i);
+  known.unmount();
+  expect(show({ errorClass: 'unknown' }, 'en').text).toMatch(/unknown/i);
+});
+
 it('puts this FLUJO\'s own English words of a problem behind the details in every other language, and shows them in English', () => {
   const english = show({ fleet: EVERY_CODE['fleet-problem'], code: 'PEER_UNREACHABLE' }, 'en');
   expect(english.text).toContain('Fly.io 1 is not reachable.');

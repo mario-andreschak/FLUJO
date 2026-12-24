@@ -51,7 +51,8 @@ export default function ChatErrorDetails({ error, fallbackMessage, compact }: Ch
   const fleet = fleetErrorWords(error?.fleet, t, locale);
   const message = fleet?.message || error?.message || fallbackMessage || t('chat.page.endedError');
   const details = [fleet?.details, error?.details && JSON.stringify(error.details, null, 2)].filter(Boolean).join('\n\n');
-  const hasChips = !!(error && (error.code || error.httpStatus || error.errorClass || error.retryAfter));
+  const errorClass = fleet && error?.errorClass === 'unknown' ? undefined : error?.errorClass;
+  const hasChips = !!(error && (error.code || error.httpStatus || errorClass || error.retryAfter));
 
   const handleCopy = async () => {
     try {
@@ -82,11 +83,11 @@ export default function ChatErrorDetails({ error, fallbackMessage, compact }: Ch
           {error?.httpStatus !== undefined && (
             <Chip size="small" variant="outlined" label={t('chat.page.errorStatus', { status: error.httpStatus })} />
           )}
-          {error?.errorClass && (
+          {errorClass && (
             <Chip
               size="small"
               variant="outlined"
-              label={t(ERROR_CLASS_KEYS[error.errorClass])}
+              label={t(ERROR_CLASS_KEYS[errorClass])}
             />
           )}
           {error?.retryAfter && (
