@@ -49,6 +49,12 @@ export function isAtWork(chat: string): boolean {
   return chatRunOf(chat) !== undefined || (start !== undefined && !start.stop.signal.aborted);
 }
 
+/** The agent works, or begins as soon as it is the turn of what waits for it. */
+export function goesOnByItself(chat: string): boolean {
+  const outbox = outboxOf(chat);
+  return isAtWork(chat) || (outbox !== undefined && !outbox.held && outbox.messages.some(({ state }) => state === 'waiting'));
+}
+
 export function isStartingWith(chat: string, messageId: string): boolean {
   return starts.get(keyOf(chat))?.message === messageId;
 }
@@ -65,11 +71,13 @@ export function isWaitingChat(state: SharedState): boolean {
 /**
  * The message whose turn it is when nobody works in the chat. A question waits for its answer; only a message that is
  * not to wait and was written after it takes its place. After Stop and after an error the rest waits for the person.
+ * What another agent wrote neither takes the place of an answer nor ends a Stop.
  */
 function nextMessage(state: SharedState, outbox: Outbox): WaitingMessage | undefined {
   const waiting = outbox.messages.filter(message => message.state === 'waiting' && !outbox.given.has(message.clientId));
-  const now = waiting.find(message => message.when === 'now');
-  if (isWaitingChat(state)) return now && now.acceptedAt >= (savedWaitOf(state).waitingSince ?? 0) ? now : undefined;
+  const isWaiting = isWaitingChat(state);
+  const now = waiting.find(message => message.when === 'now' && !(message.from && (isWaiting || outbox.held)));
+  if (isWaiting) return now && now.acceptedAt >= (savedWaitOf(state).waitingSince ?? 0) ? now : undefined;
   const failed = state.status === 'error' && state.recovery?.classification !== 'interrupted';
   return now ?? (outbox.held || failed ? undefined : waiting[0]);
 }
@@ -110,7 +118,7 @@ function turnOf(state: SharedState, waiting: WaitingMessage, message: FlujoChatM
     flujo: true,
     messages: [message],
     resumeAsNewTurn: true,
-    userTurn: true,
+    userTurn: !waiting.from,
     requireApproval: requireApprovalOf(state.requireApproval),
     source: isWorkerMode() ? 'internal' as const : 'chat' as const,
     mcpAppContexts: waiting.appContexts,
@@ -199,6 +207,19 @@ async function freePlace(chat: string, message: FlujoChatMessage, signal: AbortS
   }
 }
 
+/** An agent that wrote to one that had ended gets its answer, also when it has ended itself meanwhile. */
+async function answerAgent(chat: string, state: SharedState, { clientId, from, sentBy }: WaitingMessage, answer: string): Promise<void> {
+  const { writeToAgent } = await import('./chatMessages');
+  const senderName = state.title ?? from!.recipientConversationId;
+  await writeToAgent(from!.senderConversationId, {
+    id: `${clientId}-answer`,
+    content: `[Agent result from ${senderName} (${chat})]\n${answer}`,
+    agentMessage: {
+      senderConversationId: chat, senderName, recipientConversationId: from!.senderConversationId, kind: 'completion',
+    },
+  }, sentBy).catch(error => log.warn(`The answer of chat ${chat} could not be brought back.`, error));
+}
+
 /** Starts a run with this message. Says why, when the message did not get into the talk. */
 async function startWith(chat: string, waiting: WaitingMessage, stop: AbortSignal): Promise<string | undefined> {
   const message = await talkMessageOf(chat, waiting);
@@ -211,6 +232,7 @@ async function startWith(chat: string, waiting: WaitingMessage, stop: AbortSigna
       const result = await runForAutomationStarter(waiting.sentBy, () => runFlow({
         conversationId: chat, abortSignal: stop, ...turnOf(state, waiting, message),
       }));
+      if (result.status === 'completed' && waiting.from?.kind === 'message') await answerAgent(chat, state, waiting, result.outputText);
       return result.error?.message ?? 'The agent did not take this message.';
     } catch (error) {
       if (!isFlowRunPressureError(error)) await recordFailedRun(chat, error);

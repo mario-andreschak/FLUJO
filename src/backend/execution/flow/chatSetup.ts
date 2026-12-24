@@ -1,4 +1,5 @@
 import { getPersona, getPersonaDeletionTombstone } from '@/backend/services/enduringAgents';
+import { resolveEffectiveBehaviorRevision } from '@/backend/services/enduringAgents/behaviorFlowResolver';
 import { flowService } from '@/backend/services/flow';
 import { buildQuickChatFlow } from '@/backend/services/flow/quickChat';
 import { modelService } from '@/backend/services/model';
@@ -84,9 +85,39 @@ export async function createChat(chat: string, setup: ChatSetup, firstText: stri
     ...(setup.level === 'ask' ? { requireApproval: true } : {}),
   };
   if (project) await bindChatProject(chat, project, setup.folder!.path);
+  await saveNewChat(chat, state);
+  return state;
+}
+
+async function saveNewChat(chat: string, state: SharedState): Promise<void> {
   await saveConversationFile(chat, state);
   await persistConversationSummary(chat, state);
-  return state;
+}
+
+/**
+ * Makes a chat beside the one of an agent with memory. Work that the agent hands out belongs there: it gets the AI and
+ * the apps of the agent, and none of its memories.
+ */
+export async function createChatBeside(of: SharedState, chat: string, title: string): Promise<void> {
+  const now = Date.now();
+  const parent = of.conversationId!;
+  const { revision: { flowSnapshot } } = await resolveEffectiveBehaviorRevision(
+    of.personaAttribution?.personaId ?? of.personaTargetId!, of.personaBehaviorSlotKey ?? 'primary');
+  await saveNewChat(chat, {
+    conversationId: chat,
+    title,
+    flowId: flowSnapshot.id,
+    flowSnapshot,
+    trackingInfo: { executionId: `exec-${chat}-${now}`, startTime: now, nodeExecutionTracker: [] },
+    messages: [],
+    createdAt: now,
+    updatedAt: now,
+    source: 'subflow',
+    parentRunId: parent,
+    parentConversationId: parent,
+    rootConversationId: of.rootConversationId ?? parent,
+    ...(of.requireApproval ? { requireApproval: of.requireApproval } : {}),
+  });
 }
 
 function appsOf(flow: Flow): ChatSetup['apps'] {

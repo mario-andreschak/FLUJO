@@ -24,6 +24,9 @@ jest.mock('@/backend/services/subflowTasks', () => ({
     return next;
   }),
 }));
+const writeToAgent = jest.fn(async (..._letter: unknown[]) => undefined);
+jest.mock('@/backend/execution/flow/chatMessages', () => ({ writeToAgent: (...letter: unknown[]) => writeToAgent(...letter) }));
+jest.mock('@/backend/execution/flow/chatDelivery', () => ({ goesOnByItself: () => false }));
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { executeSubflowCommunicationTool as execute, waitForActiveSubflows, publishSubflowCompletion, resumeSubflowOrchestrator } from '@/backend/execution/flow/subflowCommunication';
 import { takeSteeringMessages, peekSteeringMessages, clearSteeringInbox, markSteeringDelivered } from '@/backend/execution/flow/steeringInbox';
@@ -88,10 +91,22 @@ it('does not send an old child reply into a new parent generation', async () => 
   expect(await execute('subflow_list', {}, { conversationId: 'parent' })).toMatchObject({ data: { agents: [] } });
 });
 
-it.each(['completed', 'error', 'capped'] as const)('rejects terminal recipient %s honestly', async status => {
+it.each(['completed', 'error', 'capped'] as const)('lets a child that ended (%s) go on with a message', async status => {
   state('parent'); state('child', 'parent').status = status;
-  expect(await execute('subflow_send_message', { target: 'child', message: 'hello' }, { conversationId: 'parent' })).toMatchObject({ success: false });
+  writeToAgent.mockClear();
+  expect(await execute('subflow_send_message', { target: 'child', message: 'hello' }, { conversationId: 'parent' }))
+    .toMatchObject({ success: true, data: { delivery: 'starts_again' } });
+  expect(writeToAgent).toHaveBeenCalledWith('child', expect.objectContaining({ content: expect.stringContaining('hello') }));
   expect(peekSteeringMessages('child')).toEqual([]);
+});
+
+it('starts neither a child that was stopped nor a parent that ended', async () => {
+  state('parent').status = 'completed'; state('child', 'parent');
+  writeToAgent.mockClear();
+  expect(await execute('subflow_send_message', { target: 'parent', message: 'hello' }, { conversationId: 'child' })).toMatchObject({ success: false });
+  state('parent'); state('child', 'parent').isCancelled = true;
+  expect(await execute('subflow_send_message', { target: 'child', message: 'hello' }, { conversationId: 'parent' })).toMatchObject({ success: false });
+  expect(writeToAgent).not.toHaveBeenCalled();
 });
 
 it('preserves Persona fencing and does not swallow revoked authority', async () => {

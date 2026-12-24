@@ -1,18 +1,20 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { McpAppModelContextMap } from '@/shared/types/chat';
+import type { FlujoChatMessage, McpAppModelContextMap } from '@/shared/types/chat';
 import type { OutboxEntry } from '@/shared/types/chatPage';
 import { deleteCollectionItem, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { fileErrorCode } from '@/utils/transientFileRetry';
 import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
 
-/** A message of a person that is safe with the server and not in the talk yet. */
+/** A message that is safe with the server and not in the talk yet. */
 export interface WaitingMessage extends OutboxEntry {
   state: 'waiting' | 'failed';
   skills?: string[];
   appContexts?: McpAppModelContextMap;
   /** Who sent it, where several people use this FLUJO. Its work is done for this person. */
   sentBy?: string;
+  /** Another agent wrote it, not a person. */
+  from?: NonNullable<FlujoChatMessage['agentMessage']>;
 }
 
 /** What `db/chat-outbox/<chat>.json` holds. A chat without anything of it has no file. */

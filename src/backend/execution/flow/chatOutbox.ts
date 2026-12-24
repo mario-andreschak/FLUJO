@@ -8,6 +8,7 @@ import { flushConversationLog, warmConversationSequence } from './conversationLo
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { loadConversationState } from './loadConversationState';
 import { shownMessage } from './shownMessages';
+import { markSteeringDelivered } from './steeringInbox';
 
 const log = createLogger('backend/execution/flow/chatOutbox');
 
@@ -123,6 +124,7 @@ function leaveWhenInTalk(chat: string, { id, role }: FlujoChatMessage): void {
   if (role !== 'user' || !outbox?.messages.some(message => message.clientId === id)) return;
   outbox.messages = outbox.messages.filter(message => message.clientId !== id);
   outbox.given.delete(id);
+  markSteeringDelivered(chat, [id]);
   queueMicrotask(bindToCurrentWorkspace(() => {
     tell(chat);
     void inOutboxLane(chat, () => saveDelivery(chat, outbox))

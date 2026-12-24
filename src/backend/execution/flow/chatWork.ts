@@ -17,7 +17,7 @@ const works = globalThis.__flujoChatWork ??= new Map();
 const keyOf = (chat: string) => workspaceCacheKey('chat-work', chat);
 
 export function noteChatWork(event: FollowedEvent): void {
-  if (event.type === 'outbox' || event.type === 'setup') return;
+  if (event.type === 'outbox' || event.type === 'setup' || event.type === 'rewrite') return;
   const key = keyOf(event.conversationId);
   const known = works.get(key);
   if (event.type === 'run:done' && !event.depth) {

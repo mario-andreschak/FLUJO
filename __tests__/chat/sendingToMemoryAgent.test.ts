@@ -54,3 +54,17 @@ it('takes each message once, now or when its work is done', async () => {
   expect((await send('later')).entry.state).toBe('delivered');
   expect(await said()).toHaveLength(3);
 });
+
+it('gets the result of a workflow whose helpers work in a chat beside it', async () => {
+  flujo.ai.thinks = true;
+  const { startWorkflowRun } = flujo.part<typeof import('@/backend/execution/flow/ultracode/workflowEngine')>('backend/execution/flow/ultracode/workflowEngine');
+  const started = await startWorkflowRun({ conversationId: chat, script: "export const meta = { name: 'Look around' };\nreturn await agent('look around for Jim');" });
+  expect(started).toMatchObject({ ok: true, run: { conversationId: chat } });
+  await flujo.ai.goOn('look around for Jim', 'Nobody there.');
+  flujo.ai.finishAll();
+  await waitUntil(() => flujo.ai.told.some(text => text.includes('later for Jim') && text.includes('Nobody there.')), { waitingFor: 'Jim to read the result' });
+  await waitUntil(async () => (await open()).outbox.length === 0, { waitingFor: 'the result to stand in the talk' });
+  expect((await open()).messages.filter(({ content }) => String(content).includes('Nobody there.'))).toHaveLength(1);
+  const [beside] = await flujo.api().helpers(chat);
+  expect(beside).toMatchObject({ title: 'Workflow: Look around' });
+});

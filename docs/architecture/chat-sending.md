@@ -63,6 +63,17 @@ has an inbox of its own; its messages go there under the id of the message.
 
 The work is done for the person who sent the message, also after a restart.
 
+## Agents write too
+
+`writeToAgent` puts the message of another agent into the same outbox: the
+result of a workflow, a message to a helper that has ended, and the answer of
+that helper. It counts as `now`, with two differences: it does not take the
+place of an answer the agent waits for, and it does not end a Stop.
+
+An agent with memory works under its own protection. The helpers of its workflow
+belong to a chat beside its own (`createChatBeside`), with its AI and its apps
+but without its memories. The result comes to the agent like any other message.
+
 ## Files
 
 A file comes first, under an id the page makes. The answer names it and says what
@@ -103,6 +114,7 @@ meanwhile goes into the answer, so its numbers hold for all of it.
   messages, two senders, restarts, Stop, deleting, a full disk, files, several
   people, and the old page's way beside this one.
 - `__tests__/chat/sendingToMemoryAgent.test.ts`: agents with memory.
+- `__tests__/chat/agentsWriteToEachOther.test.ts`: helpers and workflows.
 
 `__tests__/helpers/realChatServer.ts` runs the real routes behind a real
 connection that a test can cut. Only the AI is played.

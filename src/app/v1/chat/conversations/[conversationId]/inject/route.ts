@@ -15,6 +15,9 @@ import {
   personaRelatedAction,
 } from '@/backend/execution/flow/conversationSteeringTarget';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { sendMessage } from '@/backend/execution/flow/chatMessages';
+import { answerChatRequest } from '@/backend/execution/flow/chatRequestError';
+import { currentAccountPrincipal } from '@/backend/services/accounts/context';
 
 const log = createLogger('app/v1/chat/conversations/[conversationId]/inject/route');
 
@@ -37,10 +40,10 @@ function injectionIdempotencyKey(
  * that is going the wrong way instead of waiting for the whole run to finish
  * and then starting a separate turn.
  *
- * A legacy run must be live in this process. Persona-backed conversations use
- * their trusted durable attribution and mailbox, which also permits related
- * input to coalesce while the Activity is waiting. Terminal conversations still
- * return 409 `not_running`; this endpoint never bypasses the Persona dispatcher.
+ * Persona-backed conversations use their trusted durable attribution and
+ * mailbox, which also permits related input to coalesce while the Activity is
+ * waiting. When nobody works in the conversation, the message is sent like any
+ * other one and starts the work.
  */
 async function POST_handler(
   request: NextRequest,
@@ -101,24 +104,18 @@ async function POST_handler(
   const relatedAction = sharedState.personaAttribution
     ? personaRelatedAction(sharedState)
     : undefined;
-  if ((!sharedState.personaAttribution && (!liveState || sharedState.status !== 'running'))
-    || (sharedState.personaAttribution && !relatedAction)) {
-    log.info('Inject rejected — conversation is not running', { requestId, conversationId, status: sharedState.status });
-    return NextResponse.json(
-      {
-        error: `Conversation is not running (status: ${sharedState.status})`,
-        reason: 'not_running',
-        status: sharedState.status,
-        conversation_id: conversationId,
-      },
-      { status: 409 }
-    );
-  }
-
   // Keep the client-supplied id when present: the chat shows the message
   // optimistically and dedupes by id, so reusing it merges the canonical copy
   // into that bubble instead of rendering the message twice.
   const messageId = body.id || crypto.randomUUID();
+  if ((!sharedState.personaAttribution && (!liveState || sharedState.status !== 'running'))
+    || (sharedState.personaAttribution && !relatedAction)) {
+    return answerChatRequest(async () => {
+      const { entry } = await sendMessage(
+        conversationId, { clientId: messageId, text: content, when: 'now' }, currentAccountPrincipal()?.userId);
+      return NextResponse.json({ status: entry.state, accepted: true, conversation_id: conversationId, message_id: messageId }, { status: 202 });
+    });
+  }
 
   if (sharedState.personaAttribution && relatedAction) {
     const submission = await submitPersonaFlowDispatch({

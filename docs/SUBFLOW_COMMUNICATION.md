@@ -44,6 +44,8 @@ A successful send returns `status: "queued"` and `delivery: "next_safe_boundary"
 
 Agent messages are shown as **Message from _sender_**, and completion notices as **Result from _sender_**, in both the normal chat and the expanded conversation-chain preview. Every child's final answer reaches its parent this way when the child ends, helpers included. The sender's conversation ID is used if no name is available. Nested subflow and lane attribution remain visible. Model input also contains a textual sender header, so the delivery is not presented as a new instruction from the human user.
 
-Sending to a completed, failed, cancelled, or unavailable recipient returns an error. A message does not silently restart a terminal parent or child. A wait timeout is also not a reply: continue independent work, wait again, or inspect the task status. Task records are persisted; queued steering input is handled by the active runtime, so a queue receipt is not a guarantee of delivery after the process exits.
+A child or sibling that has ended goes on with a message it gets. The send returns `delivery: "starts_again"`, `subflow_list` shows the agent as `working`, `subflow_wait` waits for it, and its answer arrives in the sender's chat as a **Result from** message, also when the sender has ended meanwhile. Such a message is on the disk before the tool answers, so it also survives a restart of FLUJO ([Sending a message](architecture/chat-sending.md)). An agent that was stopped stays stopped, and a parent that ended is not started by its child: both return an error.
+
+A wait timeout is not a reply: continue independent work, wait again, or inspect the task status. Task records are persisted; a message to an agent that is running is handled by the active runtime, so its queue receipt is not a guarantee of delivery after the process exits.
 
 See [Flows](features/flows/README.md) for creating and running a flow.

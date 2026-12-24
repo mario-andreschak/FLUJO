@@ -7,6 +7,8 @@ import { flowService } from '@/backend/services/flow';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { FlowExecutor } from './FlowExecutor';
 import { isCancelledByAncestry } from './cancellation';
+import { goesOnByItself } from './chatDelivery';
+import { writeToAgent, type AgentLetter } from './chatMessages';
 import { commitFlowDurableMutation, assertFlowExecutionCurrent, rethrowFlowExecutionAuthorityError } from './executionAuthority';
 import { enqueueSteeringMessage, peekSteeringMessages } from './steeringInbox';
 import { agentMessageReceipts, trackAgentMessage } from './agentMessageReceipts';
@@ -31,7 +33,7 @@ export function buildSubflowCommunicationTools(): ToolDefinition[] {
     },
     {
       name: 'subflow_send_message',
-      description: 'Send a progress update, question, or instruction to "parent", a child or sibling (name, conversation ID or task ID), or "family" (every running member; write @name to point at one). Queued for the recipient\'s next safe model boundary; subflow_list shows when it was delivered, which does not mean answered. Children can reply without ending their work. Terminal recipients return an error. Synchronous handoffs/calls hold the parent until the child returns: use start_subflow_* for an ongoing exchange.',
+      description: 'Send a progress update, question, or instruction to "parent", a child or sibling (name, conversation ID or task ID), or "family" (every running member; write @name to point at one). Queued for the recipient\'s next safe model boundary; subflow_list shows when it was delivered, which does not mean answered. Children can reply without ending their work. A child or sibling that has ended goes on with your message, and its answer arrives in your chat; one that was stopped does not. Synchronous handoffs/calls hold the parent until the child returns: use start_subflow_* for an ongoing exchange.',
       inputSchema: {
         type: 'object', properties: {
           target: { type: 'string', minLength: 1 },
@@ -110,7 +112,7 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
       family.set(task.childConversationId, {
         conversationId: task.childConversationId, relation: 'sibling', taskId: task.taskId,
         name: task.helper?.label ?? task.flowName ?? await agentName(task.flowId, live) ?? nameOf(live) ?? task.flowId,
-        status: TERMINAL_TASKS.has(task.status) ? task.status : live?.status ?? task.status,
+        status: statusOf(task, live),
       });
     }
   }
@@ -121,7 +123,7 @@ async function familyOf(conversationId: string, state: SharedState): Promise<Age
     family.set(task.childConversationId, {
       conversationId: task.childConversationId, relation: 'child', taskId: task.taskId,
       name: task.helper?.label ?? task.flowName ?? await agentName(task.flowId, live) ?? nameOf(live) ?? task.flowId,
-      status: TERMINAL_TASKS.has(task.status) ? task.status : live?.status ?? task.status,
+      status: statusOf(task, live),
       ...taskTiming(task),
       ...(task.status === 'working' && task.statusMessage ? { statusMessage: task.statusMessage } : {}),
     });
@@ -146,12 +148,18 @@ function mentionsIn(content: string, family: AgentRef[]): Set<string> {
   return new Set(family.filter(agent => agent.name && words.has(agent.name.trim().toLowerCase().replace(/\s+/g, ''))).map(agent => agent.conversationId));
 }
 
+/** A helper whose task has ended may work again, on a message it got afterwards. */
+function statusOf(task: SubflowTaskRecord, live: SharedState | undefined): string {
+  if (!TERMINAL_TASKS.has(task.status)) return live?.status ?? task.status;
+  return goesOnByItself(task.childConversationId) ? 'working' : task.status;
+}
+
 const isRunningConversation = (id: string): boolean => {
   const live = FlowExecutor.conversationStates.get(id);
   return Boolean(live && !live.isCancelled && ACTIVE.has(live.status ?? ''));
 };
 
-function makeMessage(senderId: string, recipientId: string, sender: SharedState | undefined, content: string, kind: 'message' | 'completion', id: string = randomUUID(), options: { family?: boolean; mentioned?: boolean } = {}): FlujoChatMessage {
+function makeMessage(senderId: string, recipientId: string, sender: SharedState | undefined, content: string, kind: 'message' | 'completion', id: string = randomUUID(), options: { family?: boolean; mentioned?: boolean } = {}): FlujoChatMessage & AgentLetter {
   const senderName = nameOf(sender);
   const to = options.family ? ` to the family${options.mentioned ? ', mentioning you' : ''}` : options.mentioned ? ', mentioning you' : '';
   return {
@@ -224,7 +232,7 @@ export async function executeSubflowCommunicationTool(
   try {
     await assertFlowExecutionCurrent(state);
     if (name === 'subflow_list') {
-      const receipts = agentMessageReceipts(conversationId, isRunningConversation);
+      const receipts = agentMessageReceipts(conversationId, id => isRunningConversation(id) || goesOnByItself(id));
       const agents = (await familyOf(conversationId, state)).map(agent => {
         const lastMessage = [...receipts].reverse().find(receipt => receipt.to === agent.conversationId);
         return lastMessage ? { ...agent, lastMessage } : agent;
@@ -243,6 +251,10 @@ export async function executeSubflowCommunicationTool(
       const myTask = family.find(agent => agent.relation === 'parent')
         ? (await listTasks({ conversationId: parentId(state)!, limit: 500 })).find(task => task.childConversationId === conversationId)?.taskId
         : undefined;
+      const track = (recipient: AgentRef, id: string, everyone: boolean): AgentMessageReceipt => trackAgentMessage({
+        messageId: id, from: conversationId, to: recipient.conversationId, toName: recipient.name, audience: everyone ? 'family' : 'direct',
+        taskIds: [recipient.taskId, myTask].filter((taskId): taskId is string => Boolean(taskId)),
+      });
       /** Queue one message for one family member; undefined when that member is not running. */
       const deliver = async (recipient: AgentRef, id: string, everyone: boolean): Promise<AgentMessageReceipt | undefined> => {
         const live = FlowExecutor.conversationStates.get(recipient.conversationId);
@@ -259,8 +271,7 @@ export async function executeSubflowCommunicationTool(
           if (!alreadyFolded) enqueueSteeringMessage(recipient.conversationId, makeMessage(conversationId, recipient.conversationId, state, content, 'message', id,
             { family: everyone, mentioned: mentioned.has(recipient.conversationId) }));
         });
-        return trackAgentMessage({ messageId: id, from: conversationId, to: recipient.conversationId, toName: recipient.name,
-          audience: everyone ? 'family' : 'direct', taskIds: [recipient.taskId, myTask].filter((taskId): taskId is string => Boolean(taskId)) });
+        return track(recipient, id, everyone);
       };
       if (target.toLowerCase() === 'family') {
         const members = family.filter(agent => agent.conversationId !== conversationId);
@@ -280,7 +291,17 @@ export async function executeSubflowCommunicationTool(
       }
       if (!recipient) return { success: false, error: 'Recipient is not in your family (parent, child or sibling) in this workspace. Use subflow_list to discover recipients, or "family" for everyone.' };
       const receipt = await deliver(recipient, baseId, false);
-      if (!receipt) return { success: false, error: `Recipient is not running (status: ${recipient.status}). No message was queued.` };
+      if (!receipt) {
+        const wasStopped = recipient.status === 'cancelled' || FlowExecutor.conversationStates.get(recipient.conversationId)?.isCancelled;
+        if (recipient.relation === 'parent' || wasStopped) {
+          return { success: false, error: `Recipient is not running (status: ${recipient.status}). No message was queued.` };
+        }
+        track(recipient, baseId, false);
+        const letter = makeMessage(conversationId, recipient.conversationId, state, content, 'message', baseId);
+        await commitFlowDurableMutation(state, () => writeToAgent(recipient.conversationId, letter));
+        return { success: true, data: { status: 'queued', messageId: baseId, recipientConversationId: recipient.conversationId, delivery: 'starts_again',
+          note: 'This agent had ended. It goes on with your message, and its answer arrives in your chat as a message. subflow_wait waits for it.' } };
+      }
       return { success: true, data: { status: 'queued', messageId: baseId, recipientConversationId: recipient.conversationId, delivery: 'next_safe_boundary',
         ...(mentioned.size ? { mentioned: [...mentioned] } : {}),
         ...(recipient.replyAvailability ? { replyAvailability: recipient.replyAvailability } : {}) } };
@@ -316,7 +337,7 @@ export async function executeSubflowCommunicationTool(
         const agents = await Promise.all(watching.map(async agent => {
           const live = FlowExecutor.conversationStates.get(agent.conversationId);
           const task = agent.taskId ? await getTask(agent.taskId) : undefined;
-          return { ...agent, status: task && TERMINAL_TASKS.has(task.status) ? task.status : live?.status ?? task?.status ?? 'unavailable' };
+          return { ...agent, status: task ? statusOf(task, live) : live?.status ?? 'unavailable' };
         }));
         if (agents.length === 0 && listening.length === 0) return { success: true, data: { reason: 'no_children', agents } };
         if (agents.some(agent => !ACTIVE.has(agent.status) && agent.status !== 'working')) return { success: true, data: { reason: 'completed', agents } };

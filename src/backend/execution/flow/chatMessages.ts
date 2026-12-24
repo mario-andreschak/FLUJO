@@ -3,6 +3,7 @@ import type {
 } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { parseMcpAppModelContexts } from '@/backend/mcpApps/modelContext';
+import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
 import { isConversationDeleted } from './cancellation';
 import { deliverSoon, isAtWork, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
 import { keepFiles } from './chatFiles';
@@ -81,7 +82,7 @@ function deliveredEntry(sent: SendMessage, message: FlujoChatMessage): OutboxEnt
 }
 
 /** What waits is looked at before the talk: a message on its way into the talk is then found in one of the two. */
-async function take(chat: string, sent: SendMessage, sentBy: string | undefined): Promise<SendAnswer> {
+async function take(chat: string, sent: SendMessage, { sentBy, from }: Pick<WaitingMessage, 'sentBy' | 'from'>): Promise<SendAnswer> {
   const { clientId, text, files, when, skills, appContexts } = sent;
   const outbox = await openOutbox(chat);
   const known = outbox.messages.find(message => message.clientId === clientId);
@@ -92,7 +93,7 @@ async function take(chat: string, sent: SendMessage, sentBy: string | undefined)
   if (inTalk) return { at: positionsOf(chat), entry: deliveredEntry(sent, inTalk) };
   const message: WaitingMessage = {
     clientId, text, when, state: 'waiting', acceptedAt: Date.now(),
-    ...(skills ? { skills } : {}), ...(appContexts ? { appContexts } : {}), ...(sentBy ? { sentBy } : {}),
+    ...(skills ? { skills } : {}), ...(appContexts ? { appContexts } : {}), ...(sentBy ? { sentBy } : {}), ...(from ? { from } : {}),
   };
   if (outbox.takenBack.includes(clientId)) return { at: positionsOf(chat), entry: entryOf({ ...message, files }) };
 
@@ -120,10 +121,24 @@ async function take(chat: string, sent: SendMessage, sentBy: string | undefined)
  * made with its first message.
  */
 export async function sendMessage(chat: string, sent: SendMessage, sentBy?: string): Promise<SendAnswer> {
-  const inLane = () => inOutboxLane(chat, () => take(chat, sent, sentBy));
+  const inLane = () => inOutboxLane(chat, () => take(chat, sent, { sentBy }));
   const answer = await livingChat(chat) ? await inLane() : await withConversationExecutionLock(chat, inLane);
   deliverSoon(chat);
   return answer;
+}
+
+export interface AgentLetter { id: string; content: string; agentMessage: NonNullable<FlujoChatMessage['agentMessage']> }
+
+/**
+ * Takes a message of another agent. One that works gets it at its next step; one that has ended goes on with it.
+ */
+export async function writeToAgent(
+  chat: string,
+  { id, content, agentMessage }: AgentLetter,
+  sentBy = currentAccountPrincipal()?.userId ?? currentAutomationStarter(),
+): Promise<void> {
+  await inOutboxLane(chat, () => take(chat, { clientId: id, text: content, when: 'now' }, { sentBy, from: agentMessage }));
+  deliverSoon(chat);
 }
 
 const noSuchMessage = () => new ChatRequestError(404, 'There is no such message.');
