@@ -21,7 +21,7 @@ const keyOf = ({ serverName, uri }: Decision) => `${serverName} ${uri}`;
 /** What was decided for the views of each app. */
 function Decisions() {
   const { t } = useI18n();
-  const { value, readAgain } = useReading<{ entries?: Decision[] }>(ADDRESS);
+  const { value, readAgain } = useReading<{ entries?: Decision[] }>(`${ADDRESS}?manage=true`);
   const entries = value?.entries ?? [];
   const save = async ({ serverName, uri }: Decision, decision: string) => {
     if (decision === ASK_AGAIN) await request(`${ADDRESS}?${new URLSearchParams({ serverName, uri })}`, 'DELETE');

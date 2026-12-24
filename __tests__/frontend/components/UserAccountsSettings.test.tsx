@@ -229,9 +229,9 @@ test('a team owner adds, invites, re-roles and removes people and makes a team w
   await waitFor(() => expect(patches).toContainEqual({ teamId: 't_sales', member: { userId: bob.id, role: 'viewer' } }));
 
   fireEvent.click(within(team).getByRole('button', { name: 'Remove bob from Sales' }));
-  expect(within(team).getByText('Remove Bob from Sales?')).toBeInTheDocument();
-  fireEvent.click(within(team).getByRole('button', { name: 'Yes, remove' }));
   await waitFor(() => expect(patches).toContainEqual({ teamId: 't_sales', member: { userId: bob.id, remove: true } }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(patches.at(-1)).toEqual({ teamId: 't_sales', member: { userId: bob.id, role: 'member' } }));
 
   fireEvent.change(within(team).getByLabelText('New workspace for Sales'), { target: { value: 'sales-2' } });
   fireEvent.click(within(team).getByRole('button', { name: 'Make team workspace' }));
@@ -273,6 +273,6 @@ test('an admin makes a team and sees the reason when deleting one is refused', a
   expect(await screen.findByText('Made the team Support.')).toBeInTheDocument();
 
   fireEvent.click(within(team).getByRole('button', { name: 'Delete the team Sales' }));
-  fireEvent.click(within(team).getByRole('button', { name: 'Yes, delete team' }));
+  fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Yes, delete team' }));
   expect(await within(team).findByText('This team still owns sales-ws. Give those workspaces to someone else first.')).toBeInTheDocument();
 });

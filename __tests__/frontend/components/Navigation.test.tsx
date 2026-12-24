@@ -1,11 +1,8 @@
 /**
- * Navigation and the Settings > Advanced page (issues #184, #1449).
- *
- *  - The setup-first primary navigation remains small and ordered, while
- *    secondary destinations stay inside More. Nothing hides behind a switch.
- *  - The Advanced page keeps only real choices and saves them merged.
+ * Navigation (issues #184, #1449): the setup-first primary navigation remains small and ordered, while
+ * secondary destinations stay inside More. Nothing hides behind a switch.
  */
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 
 // --- Shared useStorage mock (configured per-test) -------------------------
 const mockUpdateSettings = jest.fn();
@@ -68,7 +65,6 @@ jest.mock('@/frontend/contexts/AskFlujoContext', () => ({
 
 import Navigation, { COMPACT_NAVIGATION_QUERY } from '@/frontend/components/Navigation';
 import { subscribeNewChatRequests } from '@/frontend/utils/quickActions';
-import RunningAndLimitsSettings from '@/frontend/components/Settings/RunningAndLimitsSettings';
 
 describe('setup-first navigation (#184, #325, #1449)', () => {
   beforeEach(() => {
@@ -217,17 +213,12 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     ]);
   });
 
-  it('offers API reference, tutorials and per-page help from the Help menu', () => {
-    mockPathname = '/settings';
-    mockStorageValue = { settings: {}, settingsHydrated: true, updateSettings: mockUpdateSettings };
+  it('leads to the Help page by a plain link', () => {
+    mockPathname = '/docs/api';
     render(<Navigation />);
-    fireEvent.click(within(screen.getByRole('tablist', { name: 'More sections' })).getByRole('tab', { name: 'Help' }));
-    const menu = screen.getByRole('menu', { name: 'Help' });
-    expect(within(menu).getByRole('menuitem', { name: 'API reference' })).toHaveAttribute('href', '/docs');
-    expect(within(menu).getByRole('menuitem', { name: 'Tutorials' })).toBeInTheDocument();
-    expect(within(menu).getByRole('menuitem', { name: 'Connected Apps' })).toHaveAttribute(
-      'href', 'https://github.com/mario-andreschak/FLUJO/blob/main/docs/features/mcp',
-    );
+    const help = within(screen.getByRole('tablist', { name: 'More sections' })).getByRole('tab', { name: 'Help' });
+    expect(help).toHaveAttribute('href', '/docs');
+    expect(help).toHaveAttribute('aria-selected', 'true');
   });
 
   it('shows Waves, Personas, and Roles in the compact navigation drawer', () => {
@@ -251,163 +242,6 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
       'href',
       '/roles',
     );
-    // The drawer has no Help menu: it names the developer page and offers the tutorials first (#1510).
-    const tutorials = within(drawer as HTMLElement).getByRole('button', { name: 'Tutorials' });
-    const apiReference = within(drawer as HTMLElement).getByRole('link', { name: 'API reference' });
-    expect(apiReference).toHaveAttribute('href', '/docs');
-    expect(tutorials.compareDocumentPosition(apiReference) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(drawer as HTMLElement).queryByRole('link', { name: 'Help' })).not.toBeInTheDocument();
-  });
-});
-
-describe('Settings > Running and limits (#184, #1449)', () => {
-  beforeEach(() => {
-    mockUpdateSettings.mockClear();
-  });
-
-  it('keeps only real choices, in task-oriented order', () => {
-    mockStorageValue = { settings: { speech: { enabled: true } }, settingsHydrated: true, updateSettings: mockUpdateSettings };
-    render(<RunningAndLimitsSettings />);
-
-    const headings = ['Context management', 'MCP and apps', 'Snapshots and recovery']
-      .map((name) => screen.getByRole('heading', { name }));
-    headings.slice(1).forEach((heading, index) => {
-      expect(headings[index].compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING)
-        .toBeTruthy();
-    });
-    expect(screen.getAllByRole('switch').map((toggle) => toggle.getAttribute('name')).filter(Boolean).sort())
-      .toEqual(['requireAppLaunchClick']);
-    expect(screen.queryByRole('switch', { name: /Experimental Features/i })).not.toBeInTheDocument();
-  });
-
-  it('defaults MCP App click gating to off and leaves folder access to its own section', () => {
-    mockStorageValue = {
-      settings: { speech: { enabled: true } },
-      settingsHydrated: true,
-      updateSettings: mockUpdateSettings,
-    };
-    render(<RunningAndLimitsSettings />);
-
-    expect(screen.getByRole('switch', {
-      name: /Ask before a view of an app opens/i,
-    })).not.toBeChecked();
-    expect(screen.queryByText(/folder access/i)).not.toBeInTheDocument();
-    expect(screen.queryByText('MCP App consent')).not.toBeInTheDocument();
-  });
-
-  it('shows and updates remembered MCP App consent when click gating is enabled', async () => {
-    mockStorageValue = {
-      settings: {
-        speech: { enabled: true },
-        mcp: { requireAppLaunchClick: true },
-      },
-      settingsHydrated: true,
-      updateSettings: mockUpdateSettings,
-    };
-    const originalFetch = global.fetch;
-    const fetchSpy = jest.fn(async (
-      input: Parameters<typeof fetch>[0],
-      init?: Parameters<typeof fetch>[1],
-    ) => {
-      const url = String(input);
-      if (url === '/api/snapshots') {
-        return { ok: false } as Response;
-      }
-      if (url === '/api/mcp/app-consent?manage=true') {
-        return {
-          ok: true,
-          json: async () => ({
-            entries: [{
-              serverName: 'acme',
-              uri: 'ui://acme/dashboard',
-              decision: 'deny-always',
-              updatedAt: 1,
-            }],
-          }),
-        } as Response;
-      }
-      if (url === '/api/mcp/app-consent' && init?.method === 'POST') {
-        return {
-          ok: true,
-          json: async () => ({ status: 'granted' }),
-        } as Response;
-      }
-      throw new Error(`Unexpected fetch: ${url}`);
-    });
-    global.fetch = fetchSpy as typeof fetch;
-
-    try {
-      render(<RunningAndLimitsSettings />);
-
-      expect(await screen.findByText('MCP App consent')).toBeInTheDocument();
-      expect(await screen.findByText('ui://acme/dashboard')).toBeInTheDocument();
-      expect(screen.getByText('Blocked')).toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
-      await waitFor(() => expect(fetchSpy).toHaveBeenLastCalledWith(
-        '/api/mcp/app-consent',
-        expect.objectContaining({
-          method: 'POST',
-          body: JSON.stringify({
-            serverName: 'acme',
-            uri: 'ui://acme/dashboard',
-            decision: 'allow-always',
-          }),
-        }),
-      ));
-      expect(await screen.findByText('Allowed')).toBeInTheDocument();
-    } finally {
-      if (originalFetch) global.fetch = originalFetch;
-      else delete (global as { fetch?: typeof fetch }).fetch;
-    }
-  });
-
-  it('shows values saved by hand and hands each back to FLUJO, but offers none to set', () => {
-    mockStorageValue = {
-      settings: { speech: { enabled: true }, context: { compactionThresholdPercent: 60, toolDescriptionMaxChars: 1200 } },
-      settingsHydrated: true,
-      updateSettings: mockUpdateSettings,
-    };
-    const { rerender } = render(<RunningAndLimitsSettings />);
-
-    expect(screen.getByText('Descriptions of tools are cut after 1,200 characters.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Let FLUJO decide: Older messages are summarized once a chat fills 60 %/ }));
-    expect(mockUpdateSettings).toHaveBeenLastCalledWith({
-      speech: { enabled: true },
-      context: { compactionThresholdPercent: undefined, toolDescriptionMaxChars: 1200 },
-    });
-
-    mockStorageValue = { settings: { speech: { enabled: true } }, settingsHydrated: true, updateSettings: mockUpdateSettings };
-    rerender(<RunningAndLimitsSettings key="empty" />);
-    expect(screen.queryByRole('button', { name: /Let FLUJO decide/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/set by hand/)).not.toBeInTheDocument();
-  });
-
-  it.each([0, 1, 2])('shows a saved %i for the newest messages as the two it means, and removes it', (historyKeepRecentMessages) => {
-    mockStorageValue = { settings: { context: { historyKeepRecentMessages } }, settingsHydrated: true, updateSettings: mockUpdateSettings };
-    render(<RunningAndLimitsSettings />);
-    fireEvent.click(screen.getByRole('button', { name: /Let FLUJO decide: Only the newest 2 messages/ }));
-    expect(mockUpdateSettings).toHaveBeenLastCalledWith({ context: { historyKeepRecentMessages: undefined } });
-  });
-
-  it('persists the MCP App click choice without dropping other settings', () => {
-    mockStorageValue = {
-      settings: {
-        speech: { enabled: true },
-        mcp: { lazyStart: true },
-      },
-      settingsHydrated: true,
-      updateSettings: mockUpdateSettings,
-    };
-    render(<RunningAndLimitsSettings />);
-
-    fireEvent.click(screen.getByRole('switch', {
-      name: /Ask before a view of an app opens/i,
-    }));
-    expect(mockUpdateSettings).toHaveBeenLastCalledWith({
-      speech: { enabled: true },
-      mcp: { lazyStart: true, requireAppLaunchClick: true },
-    });
-
+    expect(within(drawer as HTMLElement).getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/docs');
   });
 });

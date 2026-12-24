@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import DiagnosticReportPanel from '@/frontend/components/Settings/DiagnosticReportPanel';
+import DiagnosticReport from '@/frontend/components/Help/DiagnosticReport';
 
 const report = {
   version: 1,
@@ -16,7 +16,7 @@ const report = {
   leaked: 'sk-SECRET',
 };
 
-describe('DiagnosticReportPanel', () => {
+describe('DiagnosticReport', () => {
   const originalFetch = global.fetch;
   const originalClipboard = navigator.clipboard;
   let writeText: jest.Mock;
@@ -35,9 +35,8 @@ describe('DiagnosticReportPanel', () => {
   it('creates nothing and contacts nothing until the person asks', () => {
     global.fetch = jest.fn();
 
-    render(<DiagnosticReportPanel />);
+    render(<DiagnosticReport />);
 
-    expect(screen.getByRole('heading', { name: 'Diagnostic report' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create report' })).toBeEnabled();
     expect(global.fetch).not.toHaveBeenCalled();
   });
@@ -45,7 +44,7 @@ describe('DiagnosticReportPanel', () => {
   it('shows the report from this computer and copies only that text', async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => report });
 
-    render(<DiagnosticReportPanel />);
+    render(<DiagnosticReport />);
     fireEvent.click(screen.getByRole('button', { name: 'Create report' }));
 
     const preview = await screen.findByLabelText('Report (read it before you share it)');
@@ -66,7 +65,7 @@ describe('DiagnosticReportPanel', () => {
   it('explains what to do when the report cannot be created', async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 423 });
 
-    render(<DiagnosticReportPanel />);
+    render(<DiagnosticReport />);
     fireEvent.click(screen.getByRole('button', { name: 'Create report' }));
 
     expect(await screen.findByText(/If FLUJO asks for your encryption password/)).toBeInTheDocument();
@@ -77,7 +76,7 @@ describe('DiagnosticReportPanel', () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => report });
     writeText.mockRejectedValue(new Error('denied'));
 
-    render(<DiagnosticReportPanel />);
+    render(<DiagnosticReport />);
     fireEvent.click(screen.getByRole('button', { name: 'Create report' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Copy' }));
 

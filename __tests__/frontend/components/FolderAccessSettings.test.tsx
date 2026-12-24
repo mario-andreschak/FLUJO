@@ -1,8 +1,9 @@
 /**
- * Settings → Folder access (#1492): a three-way choice, "Auto" by default,
+ * Settings → Folders apps may use (#1492): a three-way choice, the folder of the chat by default,
  * that carries over a choice saved by the old on/off switch.
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
+import { chooseOption } from '../../helpers/chooseOption';
 
 const mockUpdateSettings = jest.fn();
 let mockSettings: Record<string, unknown> = {};
@@ -18,35 +19,27 @@ beforeEach(() => {
   mockSettings = { speech: { enabled: true }, mcp: { lazyStart: true } };
 });
 
-const choice = (name: string) => screen.getByRole('button', { name });
+const NAME = 'Folders apps may use';
+const choose = (option: string) => act(async () => chooseOption(NAME, option));
 
-it('offers Off, Auto and Always with Auto chosen by default', () => {
+it('starts with the folder of the chat and says what that means', () => {
   render(<FolderAccessSettings />);
-  expect(screen.getByRole('group', { name: 'Limit tool servers to your project folders' })).toBeInTheDocument();
-  expect(choice('Off')).toHaveAttribute('aria-pressed', 'false');
-  expect(choice('Auto')).toHaveAttribute('aria-pressed', 'true');
-  expect(choice('Always')).toHaveAttribute('aria-pressed', 'false');
-  expect(screen.getByText(/In a chat without a project, they can use every folder/)).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: NAME })).toHaveTextContent('The folder of the chat');
+  expect(screen.getByText(/In other chats they can use every folder/)).toBeInTheDocument();
 });
 
-it('saves the new choice without dropping other settings', () => {
+it('saves the new choice without dropping other settings', async () => {
   render(<FolderAccessSettings />);
-  fireEvent.click(choice('Always'));
+  await choose('Only project folders');
   expect(mockUpdateSettings).toHaveBeenLastCalledWith({
     speech: { enabled: true },
     mcp: { lazyStart: true, folderAccess: 'always' },
   });
 });
 
-it('does not save when the chosen option is clicked again', () => {
-  render(<FolderAccessSettings />);
-  fireEvent.click(choice('Auto'));
-  expect(mockUpdateSettings).not.toHaveBeenCalled();
-});
-
 it('shows a choice saved by the old switch', () => {
   mockSettings = { speech: { enabled: true }, experimental: { restrictMcpFilesystemToRoots: true } };
   render(<FolderAccessSettings />);
-  expect(choice('Always')).toHaveAttribute('aria-pressed', 'true');
-  expect(screen.getByText(/In every chat, tool servers can use only your project folders/)).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: NAME })).toHaveTextContent('Only project folders');
+  expect(screen.getByText(/In every chat, apps stay in your project folders/)).toBeInTheDocument();
 });

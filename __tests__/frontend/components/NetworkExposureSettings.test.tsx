@@ -1,6 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { sandboxEndpointCache } from '@/frontend/components/Chat/appViewEndpoints';
 import NetworkExposureSettings from '@/frontend/components/Settings/NetworkExposureSettings';
+
+import { chooseOption } from '../../helpers/chooseOption';
 
 const updateSettings = jest.fn();
 let settingsValue: any = { speech: { enabled: true } };
@@ -28,51 +30,43 @@ describe('NetworkExposureSettings', () => {
     global.fetch = originalFetch;
   });
 
-  it('presents exactly the three exposure choices', async () => {
-    render(<NetworkExposureSettings />);
-    await waitFor(() => expect(global.fetch).toHaveBeenCalledWith(
-      '/api/network-exposure',
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    ));
+  const NAME = 'FLUJO can be opened from';
 
-    expect(screen.getByRole('button', { name: 'Localhost' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Local Network' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Public' })).toBeInTheDocument();
+  it('starts with this computer only and names the two wider choices', async () => {
+    render(<NetworkExposureSettings />);
+    const choice = await screen.findByRole('combobox', { name: NAME });
+    expect(choice).toHaveTextContent('This computer only');
+    fireEvent.mouseDown(choice);
+    expect(screen.getAllByRole('option').map((option) => option.textContent))
+      .toEqual(['This computer only', 'Devices in this network', 'The internet']);
   });
 
-  it('persists one setting when Local Network is selected', () => {
-    render(<NetworkExposureSettings />);
-    fireEvent.click(screen.getByRole('button', { name: 'Local Network' }));
-
+  it('saves the choice at once and says that it counts after the next start', async () => {
+    const { rerender } = render(<NetworkExposureSettings />);
+    await act(async () => undefined);
+    await act(async () => chooseOption(NAME, 'Devices in this network'));
     expect(updateSettings).toHaveBeenCalledWith({
       speech: { enabled: true },
       network: { exposure: 'network' },
     });
+    settingsValue = { speech: { enabled: true }, network: { exposure: 'network' } };
+    rerender(<NetworkExposureSettings />);
+    expect(screen.getByText('This counts after FLUJO starts again.')).toBeInTheDocument();
   });
 
-  it('can persist a legacy-inferred mode without changing it', async () => {
+  it('shows what the running FLUJO does when nothing was saved', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ active: 'public', installMode: 'git' }),
     });
     render(<NetworkExposureSettings />);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Public' })).toHaveAttribute('aria-pressed', 'true'));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Public' }));
-    expect(updateSettings).toHaveBeenCalledWith({
-      speech: { enabled: true },
-      network: { exposure: 'public' },
-    });
+    await waitFor(() => expect(screen.getByRole('combobox', { name: NAME })).toHaveTextContent('The internet'));
   });
 
-  it('warns that Public needs a proxy and sign-in, and says where to turn sign-in on', () => {
-    settingsValue = {
-      speech: { enabled: true },
-      network: { exposure: 'public' },
-    };
+  it('says for the internet that sign-in and https come first, and where to turn sign-in on', () => {
+    settingsValue = { speech: { enabled: true }, network: { exposure: 'public' } };
     render(<NetworkExposureSettings />);
-
-    expect(screen.getByText(/turn on sign-in under Users and sign-in first/)).toBeInTheDocument();
+    expect(screen.getByText(/Turn on sign-in under People first, and put FLUJO behind a server with https/)).toBeInTheDocument();
   });
 
   it('saves the address for app views at once, forgets the old one and changes no access', async () => {
@@ -87,7 +81,7 @@ describe('NetworkExposureSettings', () => {
     const field = await screen.findByLabelText('Address for app views');
     fireEvent.change(field, { target: { value: 'https://apps.example.com' } });
     fireEvent.blur(field);
-    expect(await screen.findByText('Saved. FLUJO uses it now.')).toBeInTheDocument();
+    expect(await screen.findByText('Saved')).toBeInTheDocument();
     const patch = calls.find(([, init]) => init?.method === 'PATCH')!;
     expect(JSON.parse(String(patch[1]!.body))).toEqual({
       name: 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL', value: 'https://apps.example.com', page: window.location.origin,

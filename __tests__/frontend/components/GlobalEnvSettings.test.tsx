@@ -22,8 +22,8 @@ jest.mock('@/frontend/components/mcp/MCPEnvManager/EnvEditor', () => ({
 
 import GlobalEnvSettings from '@/frontend/components/Settings/GlobalEnvSettings';
 
-const SAVED = 'Global environment variables updated successfully.';
-const FAILED = 'Failed to update global environment variables.';
+const SAVED = 'Saved';
+const FAILED = 'Not saved. Try again.';
 
 beforeEach(() => {
   jest.useFakeTimers();
