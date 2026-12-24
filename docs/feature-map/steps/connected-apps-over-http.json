@@ -4,6 +4,7 @@
   { "do": "expect-text", "text": "Disabled", "within": { "role": "article", "name": "http-app" } },
   { "do": "wait-for", "role": "button", "name": "Restart app", "within": { "role": "article", "name": "http-app" } },
   { "do": "click", "role": "button", "name": "Open http-app", "within": { "role": "article", "name": "http-app" } },
+  { "do": "select", "label": "Select tool", "option": "where" },
   { "do": "expect-text", "text": "Says where this server runs" },
   { "do": "shot", "out": "connected-apps/over-http.png" },
   { "do": "goto", "route": "/mcp" },
