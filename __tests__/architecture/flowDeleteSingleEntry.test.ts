@@ -2,17 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * Issue #1389: only the flow page's route checked whether a Persona still used
- * a flow, the MCP `delete_flow` tool deleted it anyway, deleting a Connected
- * App (MCP server) never checked at all, and package uninstall deleted both
- * without asking. Something deleted while a Persona, automation or flow still
- * uses it leaves that place pointing at nothing.
+ * Issue #1389: each way to delete a flow or a Connected App (MCP server) did
+ * something else with what was still in use. What someone deletes goes to the
+ * trash of the workspace, so that it can come back.
  *
  * Server code deletes a flow only through `deleteFlowAndMoveUses`
  * (src/backend/services/flow/flowDeletion.ts) and a Connected App only through
  * `deleteMcpServerAndMoveUses` (src/backend/services/mcp/serverDeletion.ts),
- * which move every place first. The raw removals stay for the places below,
- * each of which removes something nothing else can know about yet.
+ * which put it there. The raw removals stay for the places below, each of
+ * which removes something nothing else can know about yet.
  *
  * Since #571 split the MCP service, the raw Connected App removal lives in
  * serverConfigUpdate.ts and `mcpService.deleteServerConfig` hands it over in
@@ -48,7 +46,7 @@ const RAW_DELETES: readonly RawDelete[] = [
     reaches: (relative, text) => text.includes("from '@/backend/services/flow'") || relative.startsWith('src/backend/services/flow/'),
     entry: 'deleteFlowAndMoveUses (src/backend/services/flow/flowDeletion.ts)',
     allowed: {
-      'src/backend/services/flow/flowDeletion.ts': 'the one entry: moves every place, then deletes',
+      'src/backend/services/flow/flowDeletion.ts': 'the one entry: puts it in the trash',
       'src/backend/services/flow/index.ts': 'rolls back a child flow it created a moment earlier',
       'src/backend/services/enduringAgents/personaComposition.ts': 'rolls back a Persona copy it created a moment earlier',
     },
@@ -60,7 +58,7 @@ const RAW_DELETES: readonly RawDelete[] = [
     reaches: (relative, text) => text.includes("from '@/backend/services/mcp'") || relative.startsWith('src/backend/services/mcp/'),
     entry: 'deleteMcpServerAndMoveUses (src/backend/services/mcp/serverDeletion.ts)',
     allowed: {
-      'src/backend/services/mcp/serverDeletion.ts': 'the one entry: moves every place, then deletes',
+      'src/backend/services/mcp/serverDeletion.ts': 'the one entry: puts it in the trash',
       'src/backend/services/mcp/directInstall.ts': 'rolls back a server it saved a moment earlier that offers no tools',
       'src/backend/services/mcp/registryInstall.ts': 'rolls back a server it installed a moment earlier that offers no tools',
     },
@@ -96,7 +94,7 @@ describe.each(RAW_DELETES)('one way to delete a $what someone picked', (rule) =>
     });
     if (offenders.length > 0) {
       throw new Error(`Delete a ${rule.what} with ${rule.entry} so `
-        + `Personas, automations and flows that use it are moved first:\n${offenders.join('\n')}`);
+        + `it goes to the trash and can be brought back:\n${offenders.join('\n')}`);
     }
   });
 
@@ -114,7 +112,7 @@ describe.each(RAW_DELETES)('one way to delete a $what someone picked', (rule) =>
       .map(({ relative }) => relative);
     if (intruders.length > 0) {
       throw new Error(`${owner.module} holds the raw ${rule.what} removal. Call ${rule.entry} instead of importing it, `
-        + `so the places that use the ${rule.what} are moved first:\n${intruders.join('\n')}`);
+        + `so the ${rule.what} goes to the trash and can be brought back:\n${intruders.join('\n')}`);
     }
     const service = files.find(({ relative }) => relative === owner.service)?.text ?? '';
     const handOffs = service.split(/\r?\n/).filter((line) => line.trim() === owner.handOff);

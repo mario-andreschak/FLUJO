@@ -13,8 +13,7 @@ export async function discardExpiredTrashPayload(item: StoredTrashItem): Promise
     await flowService.forgetDeleted(item.itemId);
   }
   if (item.kind === 'mcp-server') {
-    const { mcpService } = await import('@/backend/services/mcp');
-    const { forgetDeletedServer } = await import('@/backend/services/mcp/serverConfigUpdate');
-    await forgetDeletedServer(mcpService, item.payload as MCPServerConfig);
+    const { forgetDeletedMcpServer } = await import('@/backend/services/mcp/serverDeletion');
+    await forgetDeletedMcpServer(item.payload as MCPServerConfig);
   }
 }

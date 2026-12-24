@@ -11,7 +11,6 @@ import { saveConfig } from "./config";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { pinServer, retireServer, unpinServer } from "./mcpLeasePool";
 import { forgetRetiringServer } from "./retiringServers";
-import { removeMcpbServerFiles } from "./mcpb/files";
 import {
   hasMaskedStoredHeaders,
   hasStoredSecretHeaders,
@@ -444,11 +443,4 @@ export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted:
   if (restored.alwaysOn) pinServer(restored.name, "always-on");
   await handleConnectionStateChange(host, restored.name, restored)
     .catch((error: unknown) => log.warn(`Brought ${restored.name} back, but could not start it yet`, error));
-}
-
-/** The trash let go of an app: the unpacked files of its MCP bundle go too (#1230), unless another app uses them. */
-export async function forgetDeletedServer(host: Pick<ServerConfigUpdateHost, 'loadServerConfigs'>, deleted: MCPServerConfig): Promise<void> {
-  const configs = await host.loadServerConfigs();
-  if (!Array.isArray(configs)) throw new Error(configs.error);
-  if (!configs.some((config) => config.rootPath === deleted.rootPath)) await removeMcpbServerFiles(deleted);
 }
