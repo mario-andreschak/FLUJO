@@ -18,7 +18,7 @@ import { answerHumanTask, continueAnsweredHumanTask } from '@/backend/services/h
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
 import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser';
-import { flowService } from '@/backend/services/flow/index';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import {
   approvalReceiptOf,
   findPendingApprovalByReceipt,
@@ -522,7 +522,7 @@ async function POST_handler(
     }
 
     // Batch drained → resume the run (identical mechanism to chat /respond).
-    const flow = await flowService.getFlow(state.flowId);
+    const flow = await agentOfChat(state);
     if (!flow) {
       log.error(`Flow not found for resume`, { requestId, flowId: state.flowId });
       return json({ error: `Flow definition not found for ID ${state.flowId}` }, 500);

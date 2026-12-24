@@ -35,8 +35,8 @@ export async function copyConversation(source: Readonly<SharedState>, part: read
       await appendAsOne(copy, eventsOfShownMessages(part.slice(at, at + MESSAGES_AT_ONCE)));
     }
     copy.messages = [...rules, ...shownMessages(copy).filter(isInModelContext)];
-    await persistConversationState(`conversations/${conversationId}` as StorageKey, copy);
     await copyFolderOfChat(source.conversationId!, conversationId);
+    await persistConversationState(`conversations/${conversationId}` as StorageKey, copy);
   } catch (error) {
     await deleteConversationLog(conversationId);
     throw error;

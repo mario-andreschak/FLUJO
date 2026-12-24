@@ -4,6 +4,7 @@ import { getPersona } from '@/backend/services/enduringAgents/store';
 import { modelService } from '@/backend/services/model';
 import { folderOfChat } from '@/backend/services/projects/chatFolder';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId, QUICK_CHAT_DISCOVERY_TOOLS } from '@/utils/shared/quickChat';
 import type { SharedState } from '../types';
@@ -38,6 +39,15 @@ export function writeSetupFields(chat: SharedState, fields: SetupFields): void {
   }
 }
 
+/** What says who answers now, to put it in place again somewhere or some time else. */
+export function setupFieldsOf(chat: Readonly<SharedState>): SetupFields {
+  const fields = Object.fromEntries(SETUP_FIELDS.flatMap(field => chat[field] === undefined ? [] : [[field, chat[field]]])) as SetupFields;
+  const memory = memoryAgentOf(chat);
+  if (memory === undefined) return fields;
+  const { flowSnapshot: _ofItsLastTask, ...rest } = fields;
+  return { ...rest, flowId: '', personaTargetId: memory };
+}
+
 /** Whoever is gone keeps the name its last answer has. */
 export const nameOf = ({ id, name }: Answerer, { answer }: Readonly<SharedState>): string =>
   name || (answer?.by.id === id ? answer.by.name : '');
@@ -59,6 +69,28 @@ async function standardAnswerer(kind: Missing['kind'], models: Model[]): Promise
   return kind === 'ai' ? asAi ?? asAgent : asAgent ?? asAi;
 }
 
+/** An AI is gone when it is not connected any more, and a choice of AIs when none of them is. */
+function isGone(id: string, models: Model[]): boolean {
+  const isConnected = (ai: string) => models.some(model => model.id === ai);
+  const members = models.find(model => model.id === id)?.fallbackPolicy?.modelIds;
+  return !isConnected(id) || members?.some(isConnected) === false;
+}
+
+/** The AIs that the steps of an agent need and that are gone. */
+const goneAisOf = (agent: Flow, models: Model[]): string[] => agent.nodes.flatMap(({ type, data }) => {
+  const ai: unknown = data.properties?.boundModel;
+  return type === 'process' && typeof ai === 'string' && ai && isGone(ai, models) ? [ai] : [];
+});
+
+/** The saved agent, when the copy of this chat cannot work any more because an AI is gone and the saved one can. */
+export async function savedAgentInstead(chat: Readonly<SharedState>): Promise<Flow | undefined> {
+  if (!chat.flowSnapshot || isQuickChatFlowId(chat.flowId) || memoryAgentOf(chat)) return undefined;
+  const models = await modelService.loadModels();
+  if (goneAisOf(chat.flowSnapshot, models).length === 0) return undefined;
+  const saved = await flowService.getFlow(chat.flowId);
+  return saved && goneAisOf(saved, models).length === 0 ? saved : undefined;
+}
+
 const isOnlyDiscovery = (tools: string[] | undefined): boolean =>
   tools?.length === QUICK_CHAT_DISCOVERY_TOOLS.length && QUICK_CHAT_DISCOVERY_TOOLS.every(tool => tools.includes(tool));
 
@@ -68,23 +100,26 @@ function setupWithAi(chat: Readonly<SharedState>, models: Model[]) {
   const start = chat.flowSnapshot?.nodes.find(({ type }) => type === 'start')?.data.properties?.promptTemplate;
   return {
     answerer: { kind: model?.fallbackPolicy ? 'choice' : 'ai', id, name: model ? nameOfAi(model) : '' } as Answerer,
-    isGone: !model || model.fallbackPolicy?.modelIds.every(member => models.every(({ id }) => id !== member)) === true,
+    gone: isGone(id, models) ? { kind: 'ai' as const } : undefined,
     instructions: typeof start === 'string' && start ? start : undefined,
     apps: chat.chosen?.apps ?? (chat.flowSnapshot ? appsOfAgent(chat.flowSnapshot).filter(({ tools }) => !isOnlyDiscovery(tools)) : []),
     options: optionsOf(chat.modelOverrides),
   };
 }
 
-async function setupWithAgent(chat: Readonly<SharedState>) {
-  const { flowId, flowSnapshot, chosen } = chat;
-  if (!flowId && !flowSnapshot) return { answerer: NOBODY, isGone: false, instructions: chosen?.instructions, apps: chosen?.apps ?? [], options: undefined };
-  const agent = await agentOfChat(chat);
-  const version = flowSnapshot && !chosen?.newest ? agentVersionOf(withoutAdditions(flowSnapshot, chosen)) : undefined;
+async function setupWithAgent(chat: Readonly<SharedState>, models: Model[]) {
+  const { flowId, flowSnapshot, chosen, answer } = chat;
+  if (!flowId && !flowSnapshot) return { answerer: NOBODY, gone: undefined, instructions: chosen?.instructions, apps: chosen?.apps ?? [], options: undefined };
+  const instead = await savedAgentInstead(chat);
+  const agent = instead ?? await agentOfChat(chat);
+  const [goneAi] = agent ? goneAisOf(agent, models) : [];
+  const version = flowSnapshot && !instead && !chosen?.newest ? agentVersionOf(withoutAdditions(flowSnapshot, chosen)) : undefined;
   return {
     answerer: {
       kind: 'agent', id: flowId ?? '', name: agent?.name ?? '', ...(version ? { version } : {}),
     } as Answerer,
-    isGone: !agent,
+    gone: !agent ? { kind: 'agent' as const }
+      : goneAi ? { kind: 'ai' as const, name: answer?.by.ais.find(({ id }) => id === goneAi)?.name ?? '' } : undefined,
     instructions: chosen?.instructions,
     apps: chosen?.apps ?? [],
     options: optionsOf(undefined, chosen?.startAt),
@@ -102,8 +137,8 @@ async function setupWithMemory(chat: Readonly<SharedState>) {
   const startAt = chat.personaBehaviorSlotKey === MAIN_ROLE ? undefined : chat.personaBehaviorSlotKey;
   return {
     answerer: { kind: 'memory', id, name: persona?.name ?? '' } as Answerer,
-    isGone: !persona,
-    instructions: undefined,
+    gone: persona ? undefined : { kind: 'memory' as const },
+    instructions: chat.chosen?.instructions,
     apps: [] as ChatSetup['apps'],
     options: optionsOf(undefined, startAt),
   };
@@ -111,7 +146,7 @@ async function setupWithMemory(chat: Readonly<SharedState>) {
 
 export function setupParts(chat: Readonly<SharedState>, models: Model[]) {
   if (memoryAgentOf(chat) || chat.personaArchived) return setupWithMemory(chat);
-  return isQuickChatFlowId(chat.flowId) ? setupWithAi(chat, models) : setupWithAgent(chat);
+  return isQuickChatFlowId(chat.flowId) ? setupWithAi(chat, models) : setupWithAgent(chat, models);
 }
 
 export const levelOf = ({ requireApproval, chosen }: Pick<SharedState, 'requireApproval' | 'chosen'>): ChatSetup['level'] =>
@@ -120,15 +155,13 @@ export const levelOf = ({ requireApproval, chosen }: Pick<SharedState, 'requireA
 /** Who and what gives the next answer of a chat. */
 export async function setupOfChat(conversationId: string, chat: Readonly<SharedState>): Promise<ChatSetup> {
   const next = asNextAnswerFinds(chat);
-  const nextFolder = chat.nextSetup?.folder;
   const models = await modelService.loadModels();
-  const [{ answerer, isGone, instructions, apps, options }, folder] = await Promise.all([
+  const [{ answerer, gone, instructions, apps, options }, folder] = await Promise.all([
     setupParts(next, models),
-    nextFolder === undefined ? folderOfChat(conversationId) : nextFolder ?? undefined,
+    folderOfChat(conversationId, chat.nextSetup?.folder),
   ]);
   const name = nameOf(answerer, chat);
-  const kind = answerer.kind === 'choice' ? 'ai' : answerer.kind;
-  const [instead, newerVersion] = await Promise.all([isGone ? standardAnswerer(kind, models) : undefined, wasChangedSince(answerer)]);
+  const [instead, newerVersion] = await Promise.all([gone && standardAnswerer(gone.kind, models), wasChangedSince(answerer)]);
   return {
     answerer: { ...answerer, name },
     ...(instructions ? { instructions } : {}),
@@ -137,21 +170,21 @@ export async function setupOfChat(conversationId: string, chat: Readonly<SharedS
     level: levelOf(next),
     ...(options ? { options } : {}),
     ...(newerVersion ? { newerVersion } : {}),
-    ...(isGone ? { missing: { kind, name, ...(instead ? { instead } : {}) } } : {}),
+    ...(gone ? { missing: { name, ...gone, ...(instead ? { instead } : {}) } } : {}),
   };
 }
 
 /** The same for a copy of the chat. */
 export function setupForCopy(chat: Readonly<SharedState>, conversationId: string): SetupFields & Pick<SharedState, 'memoryAgents'> {
-  const next = asNextAnswerFinds(chat);
-  const { memoryAgents, ...fields } = structuredClone(Object.fromEntries([...SETUP_FIELDS, 'memoryAgents' as const]
-    .flatMap(field => next[field] === undefined ? [] : [[field, next[field]]]))) as SetupFields & Pick<SharedState, 'memoryAgents'>;
-  const copy = { ...fields, ...(memoryAgents ? { memoryAgents } : {}) };
+  const fields = structuredClone(setupFieldsOf(asNextAnswerFinds(chat)));
+  const copy = { ...fields, ...(chat.memoryAgents ? { memoryAgents: [...chat.memoryAgents] } : {}) };
   if (!isQuickChatFlowId(fields.flowId)) return copy;
   const flowId = quickChatFlowId(conversationId);
   return { ...copy, flowId, ...(fields.flowSnapshot ? { flowSnapshot: { ...fields.flowSnapshot, id: flowId } } : {}) };
 }
 
-/** Whether an AI answers this chat alone and is not connected any more. */
-export const isAiGone = async (chat: Readonly<SharedState>): Promise<boolean> =>
-  isQuickChatFlowId(chat.flowId) && setupWithAi(chat, await modelService.loadModels()).isGone;
+/** Whether an AI that this chat needs for its next answer is not connected any more. */
+export async function isAiGone(chat: Readonly<SharedState>): Promise<boolean> {
+  const agent = await agentOfChat(chat);
+  return agent !== null && goneAisOf(agent, await modelService.loadModels()).length > 0;
+}

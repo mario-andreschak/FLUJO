@@ -45,6 +45,7 @@ import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow/index';
 import { modelService } from '@/backend/services/model';
 import { replaceResponsesSession } from '@/backend/services/model/adapters/responsesSessionState';
+import { withOverridesOfStep } from '@/shared/types/model/overrides';
 import { getModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import { admitCatalogModel, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { isOwnerCredentialBoundModel, validateOwnerCredentialBinding } from '@/shared/types/model';
@@ -591,8 +592,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       && personaContext.behaviorRevisionId === sharedState.personaAttribution.behaviorRevisionId
       && personaContext.rootFlowId === flowId,
     );
+    const chatInstructions = sharedState.chosen?.instructions;
     const trustedPrompt = appliesPersonaContext
-      ? personaContext!.instruction + '\n\n' + renderedPrompt
+      ? [personaContext!.instruction, renderedPrompt, ...(chatInstructions ? [chatInstructions] : [])].join('\n\n')
       : renderedPrompt;
 
     let completePrompt = executionExtensionContext ? trustedPrompt : await resolveRunResourceRefs(
@@ -1538,13 +1540,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             // lets the adapter apply its own default when both are unset.
             maxTokens: node_params?.properties?.maxTokens,
             temperatureOverride: prepResult.temperatureOverride,
-            modelOverrides: (() => {
-              const nodeEffort = typeof node_params?.properties?.reasoningEffort === 'string'
-                ? node_params.properties.reasoningEffort.trim()
-                : '';
-              if (!nodeEffort) return prepResult.modelOverrides;
-              return { reasoningEffort: nodeEffort, ...(prepResult.modelOverrides ?? {}) };
-            })(),
+            modelOverrides: withOverridesOfStep(node_params?.properties, prepResult.modelOverrides),
             // Thread the existing Process-node summarizing-compaction settings;
             // ModelHandler previously resolved them with `undefined` (#356).
             compactionMode: node_params?.properties?.compactionMode,

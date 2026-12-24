@@ -11,6 +11,7 @@ import {
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { loadConversationFileMetadata, restoreConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
+import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';
 import { flowService } from '@/backend/services/flow';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
@@ -61,16 +62,6 @@ function storageKeyForSelection(selection: unknown): StorageKey | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isPersonaConversationSnapshot(value: unknown): boolean {
-  return isRecord(value) && (
-    Object.prototype.hasOwnProperty.call(value, 'personaAttribution')
-    || Object.prototype.hasOwnProperty.call(value, 'personaTargetId')
-    || Object.prototype.hasOwnProperty.call(value, 'personaInstructionContext')
-    || value.personaArchived === true
-    || value.personaOwned === true
-  );
 }
 
 function historyEntryId(entry: unknown): string | undefined {

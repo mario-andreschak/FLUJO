@@ -1,28 +1,39 @@
 import { isExecutionProtectedState } from '@/backend/execution/extensions';
 import { getPersonaDeletionTombstone } from '@/backend/services/enduringAgents/store';
-import { assertChatCanWorkIn, isSameFolder, setFolderOfChat } from '@/backend/services/projects/chatFolder';
+import { isSameFolder, placeInFolder, withFolderOfChat } from '@/backend/services/projects/chatFolder';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { StorageKey } from '@/shared/types/storage';
+import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { forgetPromptsOfAgent, forgetWorkOfAgent } from '../agentWork';
-import { isConversationExecutionLocked, withConversationExecutionLock } from '../conversationExecutionLock';
+import { hasRegisteredRun } from '../cancellationCoordinator';
+import { changeAndSave, changeAtRest } from '../conversationChange';
+import { withConversationExecutionLock } from '../conversationExecutionLock';
+import { warmConversationSequence } from '../conversationLog';
 import { getConversationStates } from '../conversationStateRegistry';
 import { executionEventBus } from '../engine/ExecutionEventBus';
-import { loadConversationState } from '../loadConversationState';
-import { persistConversationAtRest, persistConversationState } from '../persistConversationState';
+import { loadConversationState, mayRepairSavedState } from '../loadConversationState';
+import { persistConversationState } from '../persistConversationState';
+import type { FlowRunResult } from '../runFlowContract';
 import type { SharedState } from '../types';
+import { orNone } from './options';
 import { newestCopy, prepareSetup, type PrepareOptions } from './prepareSetup';
-import { asNextAnswerFinds, memoryAgentOf, setupOfChat, writeSetupFields } from './setupOfChat';
-import { ChatSetupError, memoryAgentIsDeleted, type NextSetup } from './types';
+import { asNextAnswerFinds, memoryAgentOf, savedAgentInstead, setupFieldsOf, setupOfChat, writeSetupFields } from './setupOfChat';
+import { ChatSetupError, memoryAgentIsDeleted, type NextSetup, type SetupFields } from './types';
 
+const log = createLogger('backend/execution/flow/chatSetup/changeSetup');
 const LOOK_AGAIN_MS = 20;
 
-const isAnswering = (conversationId: string, chat: SharedState | undefined): chat is SharedState =>
-  chat?.status === 'running' && isConversationExecutionLocked(conversationId);
+/** The state of the answer that is written now. A crash leaves one that looks the same, but no run works with it. */
+function answerInProgress(conversationId: string): SharedState | undefined {
+  const chat = getConversationStates().get(conversationId);
+  return chat?.status === 'running' && hasRegisteredRun(conversationId) && (!chat.personaAttribution || chat.executionAuthority)
+    ? chat : undefined;
+}
 
 const waitsForPerson = ({ status }: SharedState): boolean => status === 'awaiting_tool_approval' || status === 'paused_debug';
 
-async function install(conversationId: string, chat: SharedState, { fields, folder }: NextSetup): Promise<void> {
+function putInPlace(chat: SharedState, fields: SetupFields): void {
   const { flowId, flowSnapshot } = chat;
   const memory = memoryAgentOf(chat);
   const stays = memory !== undefined && fields.personaTargetId === memory;
@@ -42,10 +53,25 @@ async function install(conversationId: string, chat: SharedState, { fields, fold
     chat.statisticsFlowName = undefined;
     chat.statisticsFlowRevisionId = undefined;
   }
-  if (folder !== undefined) await setFolderOfChat(conversationId, folder);
 }
 
-async function keepAtRest(conversationId: string, next: NextSetup): Promise<void> {
+const withItsFolder = (conversationId: string, { folder }: NextSetup, change: () => Promise<void>): Promise<void> =>
+  folder === undefined ? change() : withFolderOfChat(conversationId, folder, change);
+
+/** The caller holds the lock of the chat. */
+async function installAtRest(conversationId: string, chat: SharedState, next: NextSetup, before = () => {}): Promise<SharedState> {
+  const wasRepaired = mayRepairSavedState(chat);
+  await withItsFolder(conversationId, next, () => changeAtRest(conversationId, chat, () => {
+    before();
+    putInPlace(chat, next.fields);
+  }));
+  if (wasRepaired || !mayRepairSavedState(chat)) return chat;
+  // What a crash left of an agent with memory is only repaired by itself. It is gone now, so loading repairs it.
+  getConversationStates().delete(conversationId);
+  return await loadConversationState(conversationId, { throwOnReadError: true }) ?? chat;
+}
+
+async function keepAtRest(conversationId: string, next: NextSetup): Promise<SharedState> {
   const chat = await loadConversationState(conversationId, { throwOnReadError: true });
   if (!chat) throw new ChatSetupError('Conversation not found', 404);
   // Deleting an agent with memory leaves its mark first and then waits for this lock, so it finds what is saved here.
@@ -53,41 +79,38 @@ async function keepAtRest(conversationId: string, next: NextSetup): Promise<void
   if (personaTargetId && personaTargetId !== memoryAgentOf(chat) && await getPersonaDeletionTombstone(personaTargetId)) {
     throw memoryAgentIsDeleted();
   }
-  if (waitsForPerson(chat)) chat.nextSetup = next;
-  else await install(conversationId, chat, next);
-  await persistConversationAtRest(conversationId, chat);
+  if (!waitsForPerson(chat)) return installAtRest(conversationId, chat, next);
+  await changeAtRest(conversationId, chat, () => { chat.nextSetup = next; });
+  return chat;
 }
 
 /**
  * An answer that goes on keeps what it started with, so the change is put into its own state and saved with it.
  * Without one the change is made at once. A run that is only just starting holds the lock before it shows itself.
  */
-async function keep(conversationId: string, next: NextSetup): Promise<void> {
-  const intoTheRun = async (): Promise<boolean> => {
-    const chat = getConversationStates().get(conversationId);
-    if (!isAnswering(conversationId, chat)) return false;
-    chat.nextSetup = next;
-    await persistConversationState(`conversations/${conversationId}` as StorageKey, chat);
-    return true;
+async function keep(conversationId: string, next: NextSetup): Promise<SharedState> {
+  const intoTheRun = async (chat: SharedState): Promise<SharedState> => {
+    await changeAndSave(chat, () => { chat.nextSetup = next; },
+      () => persistConversationState(`conversations/${conversationId}` as StorageKey, chat));
+    return chat;
   };
-  if (await intoTheRun()) return;
+  const answering = answerInProgress(conversationId);
+  if (answering) return intoTheRun(answering);
   let isTaken = false;
   const atRest = withConversationExecutionLock(conversationId, async () => {
-    if (isTaken) return;
+    if (isTaken) return undefined;
     isTaken = true;
-    await keepAtRest(conversationId, next);
+    return keepAtRest(conversationId, next);
   });
-  const done = atRest.then(() => true);
   while (!isTaken) {
-    if (isAnswering(conversationId, getConversationStates().get(conversationId))) {
-      isTaken = true;
-      atRest.catch(() => undefined);
-      if (await intoTheRun()) return;
-      return keep(conversationId, next);
-    }
-    await Promise.race([done, new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS))]);
+    await Promise.race([atRest, new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS))]);
+    const started = isTaken ? undefined : answerInProgress(conversationId);
+    if (!started) continue;
+    isTaken = true;
+    atRest.catch(() => undefined);
+    return intoTheRun(started);
   }
-  await atRest;
+  return (await atRest)!;
 }
 
 const host = globalThis as typeof globalThis & { __flujoSetupChanges?: Map<string, Promise<unknown>> };
@@ -102,6 +125,16 @@ async function oneByOne<T>(conversationId: string, change: () => Promise<T>): Pr
     return await mine;
   } finally {
     if (changes.get(key) === mine) changes.delete(key);
+  }
+}
+
+/** The change is made by now, so nobody hears it failed because the pages could not be told. */
+async function tellPages(conversationId: string): Promise<void> {
+  try {
+    await warmConversationSequence(conversationId);
+    executionEventBus.emit(conversationId, { type: 'setup:changed' });
+  } catch (error) {
+    log.warn('Could not tell the open pages that the setup of a chat changed', { conversationId, error });
   }
 }
 
@@ -121,28 +154,58 @@ export function changeSetupOfChat(
     const now = await setupOfChat(conversationId, chat);
     const wanted = change(now);
     const staysInFolder = isSameFolder(now.folder, wanted.folder);
-    if (!staysInFolder && wanted.folder) await assertChatCanWorkIn(wanted.folder.path);
-    const folder = staysInFolder ? chat.nextSetup?.folder : wanted.folder ?? null;
-    await keep(conversationId, {
+    const folder = staysInFolder ? chat.nextSetup?.folder : wanted.folder ? await placeInFolder(wanted.folder.path) : null;
+    const changed = await keep(conversationId, {
       fields: await prepareSetup(conversationId, asNextAnswerFinds(chat), wanted, options),
       ...(folder === undefined ? {} : { folder }),
     });
-    executionEventBus.emit(conversationId, { type: 'setup:changed' });
-    return getConversationStates().get(conversationId) ?? chat;
+    await tellPages(conversationId);
+    return changed;
+  });
+}
+
+/** The folder was picked in another way just now, so one that still waited for the next answer does not count any more. */
+export function forgetNextFolder(conversationId: string): Promise<void> {
+  return oneByOne(conversationId, async () => {
+    const { nextSetup } = await loadConversationState(conversationId) ?? {};
+    if (nextSetup?.folder !== undefined) await keep(conversationId, { fields: nextSetup.fields });
   });
 }
 
 /** An answer starts: what was changed since the last one counts now. `memory` is the agent with memory that gives it. */
 export async function takeNextSetup(conversationId: string, chat: SharedState, memory: string | undefined): Promise<void> {
-  if (chat.nextSetup && chat.nextSetup.fields.personaTargetId === memory) await install(conversationId, chat, chat.nextSetup);
-  if (!chat.chosen?.newest) return;
+  const next = chat.nextSetup;
+  if (next && next.fields.personaTargetId === memory) {
+    await withItsFolder(conversationId, next, async () => putInPlace(chat, next.fields));
+  } else if (memory && memory !== memoryAgentOf(chat) && (chat.flowId || memoryAgentOf(chat)) && !chat.personaArchived) {
+    // It was busy when it was asked, and somebody else was chosen meanwhile. That one answers again afterwards.
+    const chosen = next ?? { fields: setupFieldsOf(chat) };
+    putInPlace(chat, { flowId: '', personaTargetId: memory, requireApproval: chat.requireApproval });
+    chat.nextSetup = chosen;
+  }
+  if (!chat.chosen?.newest && !await savedAgentInstead(chat)) return;
   const copy = await newestCopy(chat);
-  const { newest: _taken, ...chosen } = chat.chosen;
-  if (Object.keys(chosen).length > 0) chat.chosen = chosen;
-  else delete chat.chosen;
+  const { newest: _taken, ...chosen } = chat.chosen ?? {};
+  chat.chosen = orNone(chosen);
   if (!copy || copy === chat.flowSnapshot) return;
   chat.flowSnapshot = copy;
   forgetPromptsOfAgent(chat);
+}
+
+/**
+ * An answer has ended: what was changed meanwhile is in place from now on. The caller still gets the state as the answer
+ * left it. When this fails, the next message does it.
+ */
+export async function afterAnswer(result: FlowRunResult): Promise<FlowRunResult> {
+  const { conversationId, sharedState: chat } = result;
+  if (!chat.nextSetup || chat.ephemeral || chat.status === 'running' || waitsForPerson(chat)) return result;
+  const sharedState = Object.defineProperties({}, Object.getOwnPropertyDescriptors(chat)) as SharedState;
+  try {
+    await installAtRest(conversationId, chat, chat.nextSetup);
+  } catch (error) {
+    log.warn('The changed setup is put in place with the next message', { conversationId, error });
+  }
+  return { ...result, sharedState };
 }
 
 async function endWaitingAnswer(conversationId: string, chat: SharedState): Promise<void> {
@@ -168,11 +231,11 @@ async function endWaitingAnswer(conversationId: string, chat: SharedState): Prom
 export async function chatForNextMessage(conversationId: string, loaded: SharedState | undefined): Promise<SharedState | undefined> {
   let chat = loaded;
   const staysOnItsWay = (next: SharedState) => next.nextSetup?.fields.personaTargetId === memoryAgentOf(next);
-  while (chat?.nextSetup && isAnswering(conversationId, chat) && !staysOnItsWay(chat)) {
+  while (chat?.nextSetup && answerInProgress(conversationId) && !staysOnItsWay(chat)) {
     await withConversationExecutionLock(conversationId, async () => undefined);
     chat = await loadConversationState(conversationId);
   }
-  if (!chat?.nextSetup || isAnswering(conversationId, chat)) return chat;
+  if (!chat?.nextSetup || answerInProgress(conversationId)) return chat;
   if (waitsForPerson(chat)) {
     if (staysOnItsWay(chat)) return chat;
     await endWaitingAnswer(conversationId, chat);
@@ -180,9 +243,6 @@ export async function chatForNextMessage(conversationId: string, loaded: SharedS
   return withConversationExecutionLock(conversationId, async () => {
     const latest = await loadConversationState(conversationId);
     if (!latest?.nextSetup) return latest;
-    if (waitsForPerson(latest)) latest.status = 'completed';
-    await install(conversationId, latest, latest.nextSetup);
-    await persistConversationAtRest(conversationId, latest);
-    return latest;
+    return installAtRest(conversationId, latest, latest.nextSetup, () => { if (waitsForPerson(latest)) latest.status = 'completed'; });
   });
 }

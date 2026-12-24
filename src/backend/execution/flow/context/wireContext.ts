@@ -251,13 +251,13 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
   foldsInPreparation.set(key, preparation);
   preparation.written
     .then(fold => (fold && !savedByItsRunOnly
-      ? saveBetweenRuns(conversationId, (saved): saved is SharedState => keepPreparedFold(saved, scope, fold)) : undefined))
+      ? saveBetweenRuns(conversationId, saved => keepPreparedFold(saved, scope, fold)) : undefined))
     .catch(error => log.warn('Could not prepare the next fold; the request that needs it writes its own summary', { conversationId, nodeId, error }));
 }
 
 /** Puts a prepared fold into the chat unless its checkpoint moved on meanwhile. */
-function keepPreparedFold(state: SharedState | undefined, scope: string, fold: PreparedFold): state is SharedState {
-  if (!state || state.contextCheckpoints?.[scope]?.boundaryId !== fold.after) return false;
+function keepPreparedFold(state: SharedState, scope: string, fold: PreparedFold): boolean {
+  if (state.contextCheckpoints?.[scope]?.boundaryId !== fold.after) return false;
   state.preparedFolds = { ...state.preparedFolds, [scope]: fold };
   return true;
 }

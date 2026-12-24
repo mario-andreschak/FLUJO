@@ -32,7 +32,7 @@ async function recordOfAnswer(conversationId: string, chat: SharedState): Promis
   const ofAgent = answerer.kind === 'agent' || answerer.kind === 'memory' ? agent : null;
   const own = ofAgent ? appsOfAgent(ofAgent).filter(({ server }) => !apps.some(app => app.server === server)).map(({ server }) => ({ server })) : [];
   const version = ofAgent ? agentVersionOf(withoutAdditions(ofAgent, chat.chosen)) : undefined;
-  const instructions = markOfInstructions(ofAgent ? [chat.personaInstructionContext?.instruction, ...instructionsOfAgent(ofAgent)] : [said]);
+  const instructions = markOfInstructions(ofAgent ? [chat.personaInstructionContext?.instruction, ...instructionsOfAgent(ofAgent), memory && said] : [said]);
   return {
     kind: answerer.kind,
     id: memory ? wordForMemoryAgent(chat, memory) : answerer.id,

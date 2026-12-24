@@ -1,6 +1,14 @@
 import { z } from 'zod';
 import type { ChatSetup } from '@/shared/types/chatPage';
 
+export const RequestedOptions = z.object({
+  effort: z.string(),
+  speed: z.string(),
+  temperature: z.number(),
+  maxTokens: z.number(),
+  startAt: z.string(),
+}).partial();
+
 const RequestedSetup = z.object({
   answerer: z.object({
     kind: z.enum(['ai', 'agent', 'memory', 'choice']),
@@ -12,13 +20,7 @@ const RequestedSetup = z.object({
   apps: z.array(z.object({ server: z.string().min(1), tools: z.array(z.string()).optional() })),
   folder: z.object({ path: z.string().min(1), name: z.string().default(''), branch: z.string().optional() }).nullable(),
   level: z.enum(['ask', 'matters', 'never']),
-  options: z.object({
-    effort: z.string(),
-    speed: z.string(),
-    temperature: z.number(),
-    maxTokens: z.number(),
-    startAt: z.string(),
-  }).partial().nullable(),
+  options: RequestedOptions.nullable(),
 }).partial();
 
 /**

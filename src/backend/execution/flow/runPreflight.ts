@@ -72,7 +72,7 @@ export async function runPreflightChecks(preflight: RunPreflight): Promise<boole
         : await validateFlowForRun(sharedState.flowId));
       if (!validation.isRunnable) {
         const errs = validation.issues.filter(i => i.severity === 'error');
-        const missing = await isAiGone(sharedState) ? answererIsMissing('ai') : undefined;
+        const missing = sharedState.source === 'chat' && await isAiGone(sharedState) ? answererIsMissing('ai') : undefined;
         const message = missing?.message ??
           `This flow can't run yet — please fix the following before running:\n` +
           errs.map(e => `• ${e.message}`).join('\n');

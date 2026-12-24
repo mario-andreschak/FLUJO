@@ -277,6 +277,10 @@ export interface ProcessNodeProperties {
      * Precedence: conversation override → node override → bound-model default.
      */
     reasoningEffort?: import('@/shared/types/model').ModelReasoningEffort;
+    /** The same for the other options an AI has in a chat. An agent made of a chat keeps them. */
+    thinkingLevel?: ConversationModelOverrides['thinkingLevel'];
+    serviceTier?: ConversationModelOverrides['serviceTier'];
+    temperature?: ConversationModelOverrides['temperature'];
     /**
      * Per-node summarizing-compaction control (issue #248). Compaction is on
      * for every node (#1449); `'off'` opts this node OUT, `'auto'` (or unset)

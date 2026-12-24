@@ -13,6 +13,13 @@ export interface PersonaConversationOwnershipMarkers {
   personaOwned?: unknown;
 }
 
+/** The same as `isPersonaOwnedConversationState` for something read from a file, whatever it is. */
+export function isPersonaConversationSnapshot(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const { memoryAgents } = value as { memoryAgents?: unknown };
+  return isPersonaOwnedConversationState({ ...value, memoryAgents: Array.isArray(memoryAgents) ? memoryAgents : undefined });
+}
+
 /** A Persona answers next: only its dispatcher may change or continue the conversation. */
 export function isAnsweredByPersona(
   state: PersonaConversationOwnershipMarkers | null | undefined,

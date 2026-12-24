@@ -1,3 +1,4 @@
+import type { ChatProjectBinding } from '@/backend/services/projects/chatProjectBindings';
 import type { AnsweredBy, ChatSetup } from '@/shared/types/chatPage';
 import type { SharedState } from '../types';
 
@@ -22,7 +23,7 @@ export type SetupFields = Pick<SharedState, typeof SETUP_FIELDS[number]>;
 export interface NextSetup {
   fields: SetupFields;
   /** `null` is no folder at all. Not set when the folder stays. */
-  folder?: ChatSetup['folder'] | null;
+  folder?: ChatProjectBinding | null;
 }
 
 export interface AnswerBeingWritten {
@@ -48,7 +49,7 @@ const WORDS_FOR_MISSING = {
 };
 
 export const memoryAgentIsDeleted = (): ChatSetupError =>
-  new ChatSetupError('Persona is being deleted or has been deleted.', 409, 'answerer_missing');
+  new ChatSetupError('This agent with memory was deleted. Choose who answers.', 409, 'answerer_missing');
 
 /** Nobody is there to answer. The chat goes on as soon as somebody else is chosen. */
 export const answererIsMissing = (who: keyof typeof WORDS_FOR_MISSING): ChatSetupError =>

@@ -31,10 +31,10 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { saveApprovalSettingDuringRun } from '@/backend/execution/flow/approvalSetting';
-import { saveDuringRun } from '@/backend/execution/flow/conversationChange';
+import { changeAtRest, saveDuringRun } from '@/backend/execution/flow/conversationChange';
 import { hasRegisteredRun } from '@/backend/execution/flow/cancellationCoordinator';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { persistConversationAtRest, persistConversationState } from '@/backend/execution/flow/persistConversationState';
+import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { changeSetupOfChat } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { optionsOf } from '@/backend/execution/flow/chatSetup/options';
 import { refusedSetup } from '@/backend/execution/flow/chatSetup/refusedSetup';
@@ -378,8 +378,7 @@ async function PATCH_handler(
       updated = await withConversationExecutionLock(conversationId, async () => {
         const latest = await loadConversationState(conversationId, { throwOnReadError: true });
         if (!latest) throw new ChatSetupError('Conversation not found', 404);
-        Object.assign(latest, { title, ...nowTheirOwnName });
-        await persistConversationAtRest(conversationId, latest);
+        await changeAtRest(conversationId, latest, () => { Object.assign(latest, { title, ...nowTheirOwnName }); });
         return latest;
       });
     }

@@ -50,7 +50,7 @@ import { waitForActiveSubflows } from './subflowCommunication';
 import { splitCallerToolCalls, callerToolCallsXml } from '@/backend/execution/flow/callerToolCalls';
 import { emitErrorOnce, emitNormalizedErrorOnce, deriveLastErrorFromLastResponse } from '@/backend/execution/flow/normalizeError';
 import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
-import { takeNextSetup } from '@/backend/execution/flow/chatSetup/changeSetup';
+import { afterAnswer, takeNextSetup } from '@/backend/execution/flow/chatSetup/changeSetup';
 import { noteWhoAnswers } from '@/backend/execution/flow/chatSetup/recordOfAnswer';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
@@ -144,12 +144,12 @@ async function runFlowAdmitted(input: FlowRunInput, admission: FlowRunAdmissionP
     abortSignal: combineAbortSignals(ownerSignal, registration.signal),
   };
   try {
-    const execute = () => {
+    const execute = async () => {
       traceMark('runFlow.locked');
       // A lock/barrier can outlive the original input estimate or process
       // headroom. Recheck before touching the conversation it protects.
       recheckFlowRunAdmission(admission, registeredInput);
-      return runFlowUnlocked(registeredInput);
+      return afterAnswer(await runFlowUnlocked(registeredInput));
     };
     if (!registeredInput.conversationId) return await execute();
     const run = () => withConversationExecutionLock(registeredInput.conversationId!, execute);

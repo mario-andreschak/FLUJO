@@ -3,22 +3,20 @@ import { flowService } from '@/backend/services/flow';
 import type { SavedAgentAnswer } from '@/shared/types/chatPage';
 import type { Flow } from '@/shared/types/flow';
 import { computeAutoLayout } from '@/shared/utils/flowLayout/autoLayout';
-import { sanitizeFlowName } from '@/utils/shared/flowSpecCompiler';
+import { controlEdge, sanitizeFlowName } from '@/utils/shared/flowSpecCompiler';
 import type { SharedState } from '../types';
+import { withOwnAdditions } from './agentCopy';
 import { agentOfChat } from './agentOfChat';
+import { withOptions } from './options';
 import { asNextAnswerFinds, memoryAgentOf } from './setupOfChat';
 import { ChatSetupError } from './types';
 
-/** An agent has no choice of its own per chat, so what was chosen here becomes what its steps do. */
-function withOptions(agent: Flow, { modelOverrides }: Readonly<SharedState>): Flow {
-  const { reasoningEffort, maxTokens } = modelOverrides ?? {};
-  const chosen = { ...(reasoningEffort ? { reasoningEffort } : {}), ...(maxTokens ? { maxTokens } : {}) };
-  return {
-    ...agent,
-    nodes: agent.nodes.map(node => node.type === 'process'
-      ? { ...node, data: { ...node.data, properties: { ...node.data.properties, ...chosen } } }
-      : node),
-  };
+/** An agent starts where its Start leads to. The steps before that one stay in it, for whoever wants them back. */
+function startingAt(agent: Flow, stepId: string | undefined): Flow {
+  const step = agent.nodes.find(({ id }) => id === stepId);
+  const start = agent.nodes.find(({ type }) => type === 'start');
+  if (!step || !start || step === start) return agent;
+  return { ...agent, edges: [...agent.edges.filter(({ source }) => source !== start.id), controlEdge(start, step)] };
 }
 
 /** Makes a saved agent of who answers next in a chat. The chat goes on as it is. */
@@ -28,7 +26,8 @@ export async function saveSetupAsAgent(chat: Readonly<SharedState>, name: string
   const agent = await agentOfChat(next);
   if (!agent) throw new ChatSetupError('Nobody is chosen who answers in this chat.', 409, 'answerer_missing');
   const names = (await flowService.loadFlows()).map(flow => flow.name);
-  const { nodes, ...rest } = withOptions(structuredClone(agent), next);
+  const own = startingAt(withOwnAdditions(structuredClone(agent)), next.chosen?.startAt);
+  const { nodes, ...rest } = withOptions(own, next.modelOverrides);
   const flow: Flow = {
     ...rest,
     id: randomUUID(),

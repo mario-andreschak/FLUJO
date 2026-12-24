@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import { mcpEdge } from '@/utils/shared/flowSpecCompiler';
@@ -69,6 +69,19 @@ export function withoutAdditions(copy: Flow, { instructions }: Additions = {}): 
     ...copy,
     nodes: copy.nodes.filter(node => !isAdded(node.id)).map(withoutText),
     edges: copy.edges.filter(({ source, target }) => !isAdded(source) && !isAdded(target)),
+  };
+}
+
+/** The agent with what the chat gave it on top as its own, for good. */
+export function withOwnAdditions(copy: Flow): Flow {
+  const own = new Map(copy.nodes.filter(({ id }) => id.startsWith(ADDED_APP)).map(node => [node.id, { ...node, id: randomUUID() }]));
+  return {
+    ...copy,
+    nodes: copy.nodes.map(node => own.get(node.id) ?? node),
+    edges: copy.edges.map(edge => {
+      const app = own.get(edge.target);
+      return app ? mcpEdge(copy.nodes.find(({ id }) => id === edge.source)!, app) : edge;
+    }),
   };
 }
 

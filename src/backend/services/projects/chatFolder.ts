@@ -2,11 +2,11 @@ import path from 'path';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { tellConversationIndex } from '@/backend/execution/flow/conversationNews';
 import { WorkspaceMutationError, sameFilesystemPath } from '@/utils/workspace';
-import { writeChatProjectRecord } from './chatProjectBindings';
+import { writeChatProjectRecord, type ChatProjectBinding } from './chatProjectBindings';
 import { assertAgentsCanWorkIn } from './projectAccess';
 import { knownBranch } from './projectBranches';
 import { isProjectCheckout } from './projectGit';
-import { bindChatProject, loadProjectState, readEffectiveChatBinding } from './projectStore';
+import { bindChatProject, loadProjectState, readChatBinding, readEffectiveChatBinding, usableBinding } from './projectStore';
 
 export type ChatFolder = NonNullable<ChatSetup['folder']>;
 
@@ -24,31 +24,48 @@ export async function projectOwning(folder: string | undefined): Promise<string>
   throw new WorkspaceMutationError('WORKSPACE_INVALID_ROOTS', 'That folder is not a project of this workspace or one of its worktrees.');
 }
 
-export async function assertChatCanWorkIn(folder: string): Promise<void> {
-  await projectOwning(folder);
+/** This folder as a chat keeps it. Throws when agents cannot work there. */
+export async function placeInFolder(folder: string): Promise<ChatProjectBinding> {
+  const project = await projectOwning(folder);
   await assertAgentsCanWorkIn(path.resolve(folder));
+  return { project, path: path.resolve(folder) };
 }
 
-/** The folder the next answer of a chat works in. */
-export async function folderOfChat(conversationId: string): Promise<ChatFolder | undefined> {
-  const { stored, binding } = await readEffectiveChatBinding(conversationId);
-  const project = binding?.project ?? (stored ? undefined : (await loadProjectState()).activeProject);
-  if (!project) return undefined;
-  const folder = binding?.path ?? project;
+function shownFolder({ project, path: folder }: ChatProjectBinding): ChatFolder {
   const branch = knownBranch(folder);
   return { path: folder, name: path.basename(project) || project, ...(branch ? { branch } : {}) };
+}
+
+/** The folder the next answer of a chat works in. `next` is one that was picked and counts from that answer on. */
+export async function folderOfChat(conversationId: string, next?: ChatProjectBinding | null): Promise<ChatFolder | undefined> {
+  if (next === null) return undefined;
+  const { stored, binding } = next
+    ? { stored: next, binding: await usableBinding(next) }
+    : await readEffectiveChatBinding(conversationId);
+  if (binding) return shownFolder(binding);
+  const project = stored ? undefined : (await loadProjectState()).activeProject;
+  return project ? shownFolder({ project, path: project }) : undefined;
 }
 
 export const isSameFolder = (a: ChatSetup['folder'] | null, b: ChatSetup['folder'] | null): boolean =>
   a && b ? sameFilesystemPath(a.path, b.path) : !a && !b;
 
-export async function setFolderOfChat(conversationId: string, folder: ChatFolder | null): Promise<void> {
-  if (folder) {
-    await bindChatProject(conversationId, await projectOwning(folder.path), folder.path);
-    return;
-  }
-  await writeChatProjectRecord(conversationId, 'none');
+/** `null` is no folder at all. A project that is gone by now stays the choice, and then means no folder too. */
+async function setFolderOfChat(conversationId: string, folder: ChatProjectBinding | null): Promise<void> {
+  await writeChatProjectRecord(conversationId, folder ?? 'none');
   tellConversationIndex({ type: 'folder:changed', conversationId });
+}
+
+/** Gives a chat its folder together with something else. When that fails, the chat has its former folder again. */
+export async function withFolderOfChat(conversationId: string, folder: ChatProjectBinding | null, change: () => Promise<void>): Promise<void> {
+  const { stored: former } = await readChatBinding(conversationId);
+  await setFolderOfChat(conversationId, folder);
+  try {
+    await change();
+  } catch (error) {
+    if (former && former !== 'unreadable') await setFolderOfChat(conversationId, former === 'none' ? null : former).catch(() => undefined);
+    throw error;
+  }
 }
 
 /** A copy of a chat works where the chat does. One that never got a folder of its own goes on without. */
