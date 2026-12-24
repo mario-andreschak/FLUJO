@@ -237,7 +237,7 @@ for (const [address, bits] of PRIVATE_IPV4) {
 for (const [address, bits] of PRIVATE_IPV6) privateAddresses.addSubnet(address, bits, 'ipv6');
 
 export function isPrivateAddress(address: string): boolean {
-  const plain = address.replace(/%.*$/, '');
+  const plain = address.split('%', 1)[0];
   return privateAddresses.check(plain, isIP(plain) === 6 ? 'ipv6' : 'ipv4');
 }
 
