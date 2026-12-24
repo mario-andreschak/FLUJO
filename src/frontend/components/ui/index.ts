@@ -28,3 +28,7 @@ export { default as Fold } from './Fold';
 export type { FoldProps } from './Fold';
 export { default as GrowingList } from './GrowingList';
 export type { GrowingListProps } from './GrowingList';
+export { default as TabbedContent } from './TabbedContent';
+export type { TabbedContentProps } from './TabbedContent';
+export { default as Section } from './Section';
+export type { SectionProps } from './Section';
