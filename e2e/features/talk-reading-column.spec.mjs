@@ -368,14 +368,13 @@ test('every message has its actions with the mouse, the keyboard and a finger', 
   await open(page, 'short');
   const mine = page.getByRole('listitem').filter({ hasText: 'Then make both changes' });
   const actions = mine.getByRole('group', { name: 'Message actions' });
-  const done = page.getByTestId('demo-action');
   await expect(actions).toHaveCount(0);
   await mine.hover();
   await actions.getByRole('button', { name: 'Copy' }).click();
-  await expect(done).toHaveText('copy short-2');
+  await expect(actions.getByText('Copied')).toBeAttached();
   await actions.getByRole('button', { name: 'More' }).click();
   await page.getByRole('menuitem', { name: 'Leave out for the AI' }).click();
-  await expect(done).toHaveText('leave-out short-2');
+  await expect(mine.getByText('The AI does not see this message')).toBeVisible();
   await expect(page.getByRole('menu')).toHaveCount(0);
 
   await page.getByRole('listitem').filter({ hasText: 'Done. The build now takes' }).focus();
@@ -387,7 +386,7 @@ test('every message has its actions with the mouse, the keyboard and a finger', 
   await expect(actions.getByRole('button', { name: 'Copy' })).toBeFocused();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  await expect(done).toHaveText('edit short-2');
+  await expect(page.getByLabel('Change your message')).toBeFocused();
 
   const phone = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true, isMobile: true, locale: 'en-US' });
   try {
@@ -396,7 +395,7 @@ test('every message has its actions with the mouse, the keyboard and a finger', 
     const answer = screen.getByRole('listitem').filter({ hasText: 'Done. The build now takes' });
     await answer.tap();
     await answer.getByRole('button', { name: 'Copy' }).tap();
-    await expect(screen.getByTestId('demo-action')).toHaveText('copy short-8');
+    await expect(answer.getByText('Copied')).toBeAttached();
 
     await open(screen, 'pages');
     const finger = await phone.newCDPSession(screen);

@@ -168,24 +168,6 @@
   font-size: var(--font-small);
 }
 
-.picture {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin-top: 12px;
-  border-radius: 12px;
-}
-
-.sound {
-  display: block;
-  width: 100%;
-  margin-top: 12px;
-}
-
-.file {
-  color: var(--accent-text);
-}
-
 .below {
   display: flex;
   height: 30px;
@@ -263,8 +245,19 @@ button.step:hover {
   transform: rotate(90deg);
 }
 
-.work:has(+ .now) {
+/* A card that has nothing to show, such as a team that is gone. */
+.work:empty,
+.line:empty {
+  display: none;
+}
+
+.work:has(+ .now),
+.work:has(+ .line:not(:empty)) {
   margin-bottom: 0;
+}
+
+.line:not(:has(+ .line:not(:empty))) {
+  margin-bottom: 16px;
 }
 
 .steps {

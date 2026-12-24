@@ -2,6 +2,7 @@ import difference from 'lodash/difference';
 import isEqual from 'lodash/isEqual';
 import isNull from 'lodash/isNull';
 import omit from 'lodash/omit';
+import pick from 'lodash/pick';
 import pickBy from 'lodash/pickBy';
 import type { ChatPageApi } from '@/frontend/chat/api';
 import {
@@ -92,7 +93,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       });
     },
     /** Whether the server took it. When it did not, the old setup is back. */
-    async changeSetup(chatId: string, setup: ChatSetup): Promise<boolean> {
+    async changeSetup(chatId: string, setup: ChatSetup, refused = 'chat.page.setupNotSaved'): Promise<boolean> {
       const answer = await changes.make({
         chats: new Set([chatId]),
         content: content => content && { ...content, setup },
@@ -100,7 +101,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         request: () => api.changeSetup(chatId, setup),
         about: 'setup',
         id: chatId,
-        refused: 'chat.page.setupNotSaved',
+        refused,
       });
       return answer !== undefined;
     },
@@ -223,6 +224,8 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       if (answer && row?.parentConversationId) await list.helpersOf(row.parentConversationId);
     },
     async answerMatter(matterId: string, given: MatterAnswer) {
+      const matter = core.server.matters().get(matterId);
+      const saidIn = [matter?.chat, matter?.helper].filter(chat => chat !== undefined);
       const answered = await changes.make({
         chats: new Set(),
         hidesMatter: matter => matter.id === matterId,
@@ -230,10 +233,13 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         request: () => api.answerMatter(matterId, given),
         about: 'matter',
         id: matterId,
+        saidIn,
         refused: 'chat.page.answerNotTaken',
+        refusedWith: { 404: 'chat.page.nobodyWaits' },
       });
-      if (answered && !isEqual(answered.answer, JSON.parse(JSON.stringify(given)))) {
-        core.setProblem('matter', matterId, { key: 'chat.page.answeredElsewhere' });
+      const { answer } = answered ?? {};
+      if (answer && !isEqual(answer, pick(JSON.parse(JSON.stringify(given)), Object.keys(answer)))) {
+        core.setProblem('matter', matterId, { key: 'chat.page.answeredElsewhere', chats: saidIn });
       }
     },
   };

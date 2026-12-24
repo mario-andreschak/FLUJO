@@ -17,7 +17,7 @@ export interface StepSentence {
     | 'ran' | 'ranCommand' | 'waited' | 'stopped' | 'ranScript'
     | 'searched' | 'searchedFiles' | 'searchedWeb' | 'searchedWebFor' | 'looked' | 'lookedAround'
     | 'opened' | 'openedPage' | 'usedBrowser' | 'todo' | 'askedYou' | 'askedHelper' | 'askedNamedHelper'
-    | 'wentOn' | 'ranWorkflow' | 'lookedForTools' | 'used' | 'usedInApp'}`;
+    | 'wentOn' | 'ranWorkflow' | 'startedTeam' | 'lookedForTools' | 'used' | 'usedInApp'}`;
   values?: Record<string, string>;
 }
 
@@ -28,7 +28,7 @@ export function sayStep(step: StepSentence | string, t: (key: StepSentence['key'
 
 type Kind =
   | 'read' | 'write' | 'change' | 'delete' | 'run' | 'wait' | 'stop' | 'script' | 'search' | 'look' | 'web' | 'page'
-  | 'todo' | 'ask' | 'helper' | 'workflow' | 'tools';
+  | 'todo' | 'ask' | 'helper' | 'workflow' | 'team' | 'tools';
 
 const toolsOfKind: Record<Kind, string> = {
   read: 'read read_file read_text_file read_media_file read_multiple_files read_many_files read_resource '
@@ -51,6 +51,7 @@ const toolsOfKind: Record<Kind, string> = {
   ask: 'question ask_user ask_question ask_user_question request_user_input',
   helper: 'subflow task agent spawn_agent',
   workflow: 'run_workflow workflow',
+  team: 'team_start',
   tools: 'search_tools tool_search register_tools list_mcp_servers list_mcp_server_tools list_mcp_resources '
     + 'discover_capabilities',
 };
@@ -243,6 +244,8 @@ export function stepLineOf(facts: StepFacts, folder?: string): StepSentence {
       );
     case 'workflow':
       return { key: 'chat.step.ranWorkflow' };
+    case 'team':
+      return { key: 'chat.step.startedTeam' };
     case 'tools':
       return { key: 'chat.step.lookedForTools' };
     default:

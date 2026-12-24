@@ -1,0 +1,439 @@
+/** @jest-environment jsdom */
+import { act, fireEvent, screen, within } from '@testing-library/react';
+import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
+import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { Matter } from '@/shared/types/chatPage';
+import type { WorkflowRunView } from '@/shared/types/workflow';
+import { aWhile } from '../chatWindow';
+import { choose, click, fieldOf, messageWith, openTalk, wait, withMatter, write } from './openTalk';
+import { answers, asks, calls, results, says } from './talkFixtures';
+
+const mayRun = { kind: 'approval', text: 'bash__run', actions: ['approve', 'reject'] } satisfies Partial<Matter>;
+
+describe('what waits for the person', () => {
+  it('takes one choice, or own words instead of it', async () => {
+    const { given } = await withMatter({ options: [{ prompt: 'Which one?', options: ['A', 'B', 'Type your own answer'] }] });
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    await click('Send');
+    expect(screen.getByRole('alert').textContent).toBe('This question still needs an answer.');
+    fireEvent.click(screen.getByLabelText('A'));
+    write('Or in your own words', 'C');
+    expect((screen.getByLabelText('A') as HTMLInputElement).checked).toBe(false);
+    await click('Send');
+    expect(given()).toEqual({ action: 'answer', answers: [['C']] });
+    expect(screen.queryByRole('radio')).toBeNull();
+  });
+
+  it('takes several choices of several questions, and says each of them once', async () => {
+    const { given } = await withMatter({
+      text: 'Which?\nHow?',
+      options: [{ prompt: 'Which?', options: ['A', 'B'], multiple: true }, { prompt: 'How?', options: ['Fast'], custom: false }],
+    });
+    expect(screen.getByRole('region', { name: 'The AI has some questions' })).toBeTruthy();
+    expect(screen.getAllByText(/Which\?/)).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText('B'));
+    fireEvent.click(screen.getByLabelText('A'));
+    write('Or in your own words', 'D');
+    fireEvent.click(screen.getByLabelText('Fast'));
+    await click('Send');
+    expect(given()).toEqual({ action: 'answer', answers: [['A', 'B', 'D'], ['Fast']] });
+  });
+
+  it('says what a tool wants to do, all of it, and lets the person say no with a word to the AI', async () => {
+    const { given } = await withMatter({
+      kind: 'approval', text: 'bash__run', why: 'It deletes files.', actions: ['approve', 'reject'], takesReason: true,
+      options: { tool: 'bash__run', arguments: '{"cwd":"/shop","command":"rm -rf old"}' },
+    });
+    const card = screen.getByRole('region', { name: 'Run this command?' });
+    expect(within(card).getByText('It deletes files.')).toBeTruthy();
+    expect(card.querySelector('pre')?.textContent).toBe('rm -rf old\ncwd: /shop');
+    expect(within(card).queryByRole('button', { name: 'Always allow here' })).toBeNull();
+    await click('Don’t allow');
+    write('What should the AI do instead?', 'Move it');
+    await click('Don’t allow');
+    expect(given()).toEqual({ action: 'reject', reason: 'Move it' });
+  });
+
+  it.each([
+    [{ tool: 'github__delete_file', arguments: '{"path":"README.md","branch":"main"}' }, 'Delete this?', 'github · delete_file'],
+    [{ tool: 'delete_file', app: 'github', arguments: '{"path":"README.md"}' }, 'Delete this?', 'github · delete_file'],
+    [{ tool: 'mcp__remote-shell__exec', arguments: '{"command":"rm -rf /srv"}' }, 'Run this command?', 'remote-shell · exec'],
+  ])('says which app will do it', async (options, question, by) => {
+    await withMatter({ ...mayRun, options });
+    expect(within(screen.getByRole('region', { name: question })).getByText(by)).toBeTruthy();
+  });
+
+  it('asks for no word to the AI where nobody would read it', async () => {
+    const { given } = await withMatter(mayRun);
+    await click('Don’t allow');
+    expect(given()).toEqual({ action: 'reject' });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('tells a workflow and a team as a plan, with the whole request behind it', async () => {
+    const script = `export const meta = {
+      name: 'Check the shop', description: 'Looks at every page', phases: [{ title: 'Look', detail: 'Two helpers' }, { title: 'Report' }],
+    }
+    return await agent('Look')`;
+    const { server } = await withMatter({ ...mayRun, options: { tool: 'run_workflow', arguments: JSON.stringify({ script }) } });
+    const plan = within(screen.getByRole('region', { name: 'Start this workflow with several helpers?' }));
+    expect(plan.getByText('Check the shop')).toBeTruthy();
+    expect(plan.getByText('Looks at every page')).toBeTruthy();
+    expect(plan.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Look · Two helpers', 'Report']);
+    expect(plan.queryByText(/await agent/)).toBeNull();
+    await click('Show the whole request');
+    expect(plan.getByText(/await agent/)).toBeTruthy();
+
+    server.ask('chat', 'team', { ...mayRun, options: { tool: 'team_start', arguments: JSON.stringify({
+      goal: 'A new shop', members: [{ name: 'Anna', role: 'lead', instructions: 'Decide' }, { name: 'Ben', role: 'builder' }],
+    }) } });
+    await wait();
+    const team = within(screen.getByRole('region', { name: /team/ }));
+    expect(team.getByText('A new shop')).toBeTruthy();
+    expect(team.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Anna · lead · Decide', 'Ben · builder']);
+  });
+
+  it('allows once or always', async () => {
+    const { given } = await withMatter({ kind: 'approval', text: 'mail__send', actions: ['approve', 'always', 'reject'] });
+    expect(screen.getByRole('region', { name: 'Use send in mail?' })).toBeTruthy();
+    await click('Always allow here');
+    expect(given()).toEqual({ action: 'always' });
+  });
+
+  it('shows the form of an app and what is still missing in it', async () => {
+    const { given } = await withMatter({
+      kind: 'form', text: 'Where to?', actions: ['submit', 'decline', 'cancel'], options: { app: 'Parcels' },
+      schema: {
+        type: 'object', required: ['street'],
+        properties: { street: { type: 'string', title: 'Street' }, gift: { type: 'boolean', title: 'Gift' } },
+      },
+    });
+    expect(screen.getByRole('region', { name: 'Parcels needs something from you' })).toBeTruthy();
+    await click('Send');
+    expect(given()).toBeUndefined();
+    expect(screen.getByRole('alert')).toBeTruthy();
+    write(/^Street/, 'Main 1');
+    fireEvent.click(screen.getByLabelText('Gift'));
+    await click('Send');
+    expect(given()).toEqual({ action: 'submit', content: { street: 'Main 1', gift: true } });
+    expect(screen.queryByText(/already answered/)).toBeNull();
+  });
+
+  it('opens the page an app asks for only after a click, and then waits until the person is finished', async () => {
+    const { given } = await withMatter({
+      kind: 'form', text: 'Sign in', actions: ['done', 'decline', 'cancel'], options: { app: 'Parcels', url: 'https://example.com/in' },
+    });
+    const link = screen.getByRole('link', { name: 'Open the page' });
+    expect(link.getAttribute('href')).toBe('https://example.com/in');
+    expect(screen.queryByRole('button', { name: 'I’ve finished' })).toBeNull();
+    fireEvent.click(link);
+    await click('I’ve finished');
+    expect(given()).toEqual({ action: 'done' });
+  });
+
+  it('never offers to open an address that is not a web page', async () => {
+    await withMatter({ kind: 'form', text: 'Go', actions: ['done', 'decline'], options: { app: 'X', url: 'javascript:alert(1)' } });
+    expect(screen.queryByRole('link', { name: 'Open the page' })).toBeNull();
+    expect(screen.getByText(/not a safe web address/)).toBeTruthy();
+  });
+
+  it('answers a step of an agent with the text the person changed', async () => {
+    const { given } = await withMatter({
+      kind: 'task', title: 'Check the letter', text: 'Is it right?', actions: ['submit', 'decline'], helper: 'helper',
+      options: { requestId: 'r', nodeId: 'n', mode: 'edit', title: '', prompt: '', candidate: 'Dear', digest: 'd1' },
+    });
+    expect(screen.getByText('A helper asks')).toBeTruthy();
+    write(/^You can change this text/, 'Dear Anna');
+    await click('Send');
+    expect(given()).toEqual({ action: 'submit', digest: 'd1', value: 'Dear Anna' });
+  });
+
+  it('says what an error means and what the person can do', async () => {
+    const { given } = await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'],
+      options: { error: { message: '401 bad key', errorClass: 'authentication', httpStatus: 401 }, ai: { id: 'm 1', name: 'Claude' } },
+    });
+    const card = screen.getByRole('region', { name: 'The AI did not accept your sign-in' });
+    expect(within(card).getByRole('link', { name: 'Open the AI' }).getAttribute('href')).toBe('/models?edit=m%201');
+    expect(within(card).queryByText(/401 bad key/)).toBeNull();
+    await click('Details');
+    expect(within(card).getByText(/401 bad key/)).toBeTruthy();
+    await click('Try again');
+    expect(given()).toEqual({ action: 'retry' });
+  });
+
+  it('goes on with another AI after an error, once the server has the change', async () => {
+    const { server, given } = await withMatter({
+      kind: 'decision', text: 'Failed', actions: ['retry'], options: { error: { message: 'No', errorClass: 'rate_limit' } },
+    });
+    server.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini' }];
+    await click('Use another AI');
+    choose(/Who answers from here on/, 'Gemini');
+    await click('Go on');
+    expect(given()).toEqual({ action: 'retry' });
+    expect(server.openChat('chat', {}).setup.answerer.name).toBe('Gemini');
+  });
+
+  it('is one thing everywhere: answered in another window it goes, and the answer that was too late says so', async () => {
+    const { server, network } = await withMatter({ kind: 'approval', text: 'bash__run', actions: ['approve', 'reject'] });
+    network.held = [];
+    await click('Allow');
+    server.answer('matter', { action: 'reject' });
+    act(() => network.release());
+    network.held = undefined;
+    await wait(1000);
+    expect(screen.queryByRole('region', { name: /Run this command/ })).toBeNull();
+    expect(screen.getByText('This was already answered in another window. That answer counts.')).toBeTruthy();
+    await click('Close');
+    expect(screen.queryByText(/already answered/)).toBeNull();
+  });
+
+  it('keeps what was typed when the server says no, and says that it did', async () => {
+    const { network } = await withMatter({ options: [{ prompt: 'Which one?', options: [] }] });
+    write('Your answer', 'The blue one');
+    network.refuseNext('answerMatter', 400);
+    await click('Send');
+    expect(screen.getByRole('alert').textContent).toMatch(/^Your answer was not taken/);
+    expect(fieldOf('Your answer').value).toBe('The blue one');
+  });
+
+  it('hands the focus to the next card that asks, and after the last one to the last message', async () => {
+    const { server } = await withMatter(mayRun);
+    server.ask('chat', 'second', { ...mayRun, text: 'mail__send' });
+    await wait();
+    const [first] = screen.getAllByRole('button', { name: 'Allow' });
+    act(() => first.focus());
+    fireEvent.click(first);
+    await wait();
+    const second = screen.getByRole('region', { name: 'Use send in mail?' });
+    expect(document.activeElement).toBe(second);
+    act(() => within(second).getByRole('button', { name: 'Allow' }).focus());
+    await click('Allow');
+    expect(document.activeElement).toBe(messageWith('2'));
+  });
+
+  it('says that an answer is still on its way', async () => {
+    const { server, network } = await withMatter(mayRun);
+    network.offline = true;
+    await click('Allow');
+    expect(screen.queryByRole('region', { name: /Run this command/ })).toBeNull();
+    expect(screen.getByText('Not saved yet. FLUJO keeps trying.')).toBeTruthy();
+    network.offline = false;
+    await wait(aWhile);
+    expect(server.openMatters()).toEqual([]);
+    expect(screen.queryByText('Not saved yet. FLUJO keeps trying.')).toBeNull();
+  });
+
+  it('says that nobody waits for an answer any more', async () => {
+    const { server, network } = await withMatter(mayRun);
+    network.held = [];
+    await click('Allow');
+    network.refuseNext('answerMatter', 404);
+    server.answer('matter', { action: 'reject' });
+    act(() => network.release());
+    await wait(1000);
+    expect(screen.getByText('Nobody waits for this answer any more. Your answer was not used.')).toBeTruthy();
+  });
+
+  it('keeps what was typed when the page is loaded again, but no passwords, and forgets it with the answer', async () => {
+    const page = await withMatter({
+      kind: 'form', text: 'Where to?', actions: ['submit', 'decline'], options: { app: 'Parcels' },
+      schema: { type: 'object', properties: { street: { type: 'string', title: 'Street' }, password: { type: 'string', title: 'Password' } } },
+    });
+    write(/^Street/, 'Main 1');
+    write(/^Password/, 'secret');
+    const { device } = await page.reload();
+    expect([fieldOf(/^Street/).value, fieldOf(/^Password/).value]).toEqual(['Main 1', '']);
+    expect(JSON.stringify([...device.drafts])).not.toContain('secret');
+    await click('Send');
+    await wait(2000);
+    expect(page.given()).toEqual({ action: 'submit', content: { street: 'Main 1' } });
+    expect([...device.drafts]).toEqual([]);
+  });
+
+  it('hides a password while it is typed, and keeps it when the server says no', async () => {
+    const { network } = await withMatter({
+      kind: 'form', text: 'Sign in', actions: ['submit', 'decline'], options: { app: 'Parcels' },
+      schema: { type: 'object', properties: { password: { type: 'string', title: 'Password' }, keywords: { type: 'string', title: 'Keywords' } } },
+    });
+    expect([/^Password/, /^Keywords/].map(label => (fieldOf(label) as HTMLInputElement).type)).toEqual(['password', 'text']);
+    write(/^Password/, 'secret');
+    network.refuseNext('answerMatter', 400);
+    await click('Send');
+    expect(screen.getByRole('alert').textContent).toMatch(/^Your answer was not taken/);
+    expect(fieldOf(/^Password/).value).toBe('secret');
+  });
+
+  it('remembers that the page of an app was opened when this page is loaded again', async () => {
+    const page = await withMatter({
+      kind: 'form', text: 'Sign in', actions: ['done', 'decline'], options: { app: 'Parcels', url: 'https://example.com/in' },
+    });
+    fireEvent.click(screen.getByRole('link', { name: 'Open the page' }));
+    await page.reload();
+    await click('I’ve finished');
+    expect(page.given()).toEqual({ action: 'done' });
+  });
+});
+
+describe('what is finished', () => {
+  const question = calls('2', 'q', 'question', { questions: [{ prompt: 'Which one?', options: ['A', 'B'] }] });
+
+  it('says what the person answered, and shows the question on demand', async () => {
+    await openTalk([
+      asks('1'), question,
+      results('3', 'q', 'User has answered your questions: "Which one?" = "A, "the big one"". You can now continue with the user\'s answers in mind.'),
+      answers('4'),
+    ]);
+    expect(screen.queryByText('Which one?')).toBeNull();
+    await click('You answered: A, "the big one"');
+    expect(screen.getByText('Which one?')).toBeTruthy();
+  });
+
+  it('says what the person did not allow', async () => {
+    await openTalk([asks('1'), calls('2', 'd', 'bash__run', { command: 'rm -rf old' }), results('3', 'd', 'tool denied'), answers('4')]);
+    expect(screen.getByRole('button', { name: 'You did not allow: rm -rf old' })).toBeTruthy();
+  });
+
+  it('keeps one to-do list in its newest state', async () => {
+    const list = (id: string, status: string) => calls(id, `t${id}`, 'TodoWrite', { todos: [{ content: 'Read', status: 'completed' }, { content: 'Write', status }] });
+    const { server } = await openTalk(
+      [asks('1'), list('2', 'pending'), results('3', 't2'), list('4', 'in_progress'), results('5', 't4'), answers('6')],
+      on => on.startRun('chat'),
+    );
+    await click('1 of 2 done: Write');
+    expect(within(screen.getByRole('list', { name: 'Tasks' })).getAllByRole('listitem').map(item => item.textContent))
+      .toEqual(['Readdone', 'Writein progress']);
+    server.finishRun('chat');
+    await wait();
+    expect(screen.getByRole('button', { name: '1 of 2 done' })).toBeTruthy();
+  });
+
+  it('leaves the text the agent writes above the to-do list, before and after it is finished', async () => {
+    const { server } = await openTalk(
+      [asks('1'), calls('2', 't', 'TodoWrite', { todos: [{ content: 'Write', status: 'in_progress' }] }), results('3', 't')],
+      on => on.startRun('chat'),
+    );
+    const isAboveList = () => Boolean(screen.getByText('Written now.')
+      .compareDocumentPosition(screen.getByRole('button', { name: /0 of 1 done/ })) & Node.DOCUMENT_POSITION_FOLLOWING);
+    server.write('chat', 'm-4', 'Written now.');
+    await wait();
+    expect(isAboveList()).toBe(true);
+    server.addMessage('chat', answers('m-4', 'Written now.'));
+    await wait();
+    expect(isAboveList()).toBe(true);
+  });
+
+  it('lists the files of the turn and opens one beside the talk', async () => {
+    const files = Array.from({ length: 8 }, (_, index) => ({ path: `f${index}.ts`, status: index ? 'M' : 'A' }));
+    const { onShow } = await openTalk([asks('1'), answers('2', 'Done', { changedFiles: files })]);
+    expect(within(screen.getByRole('list', { name: '8 files changed' })).getAllByRole('button')).toHaveLength(6);
+    await click('Show 2 more files');
+    await click('f7.ts');
+    expect(onShow).toHaveBeenCalledWith({ kind: 'file', path: 'f7.ts' });
+    expect(screen.getByRole('button', { name: 'f0.ts New' })).toBeTruthy();
+  });
+
+  it('says that nobody could be asked in a run without a person', async () => {
+    await openTalk([asks('1'), question, results('3', 'q', UNATTENDED_QUESTION_REPLY), answers('4')]);
+    expect(screen.getByRole('button', { name: 'Nobody could be asked: Which one?' })).toBeTruthy();
+  });
+
+  it('gives the person the files the agent saved with the chat', async () => {
+    const saved = JSON.stringify({ written: true, name: 'report.md', uri: 'flujo://run/chat/r-1', mimeType: 'text/markdown', size: 4 });
+    await openTalk([asks('1'), calls('2', 's', 'write_resource', { name: 'report.md' }), results('3', 's', saved), answers('4')]);
+    const [file, download] = within(screen.getByRole('list', { name: 'Files saved with this chat' })).getAllByRole('link');
+    expect(file.textContent).toBe('report.md');
+    expect(file.getAttribute('href')).toMatch(/^\/v1\/chat\/conversations\/chat\/resources\/r-1\/content/);
+    expect(download.getAttribute('download')).toBe('report.md');
+  });
+
+  it('stands for older messages with one line, and says when the setup changed', async () => {
+    await openTalk([
+      answers('1', `${COMPACTION_SUMMARY_MARKER}\n\nThe shop has two servers.`), asks('2'), answers('3'),
+      { ...says('user', '4', ''), role: 'system', setupChange: { answerer: { name: 'Gemini' }, folder: null, apps: ['Mail', 'Files'] } } as FlujoChatMessage,
+    ]);
+    expect(screen.getByText('From here on: Gemini answers · no folder · apps: Mail and Files')).toBeTruthy();
+    await click('Older messages were summarized for the AI');
+    expect(screen.getByText('The shop has two servers.')).toBeTruthy();
+  });
+
+  const run = (facts: Partial<WorkflowRunView>): WorkflowRunView => ({
+    runId: 'wf', conversationId: 'chat', name: 'Check', phases: [], enteredPhases: [], status: 'running', helperCount: 2,
+    helpers: [{ position: 1, kind: 'agent', state: 'completed', label: 'Look' }, { position: 2, kind: 'agent', state: 'running' }],
+    usage: { inputTokens: 0, outputTokens: 0 }, logs: [], createdAt: 2000, updatedAt: 2000, ...facts,
+  });
+  const started = [asks('1'), calls('2', 'w', 'run_workflow'), results('3', 'w', '{"runId":"wf"}'), answers('4')];
+
+  it('follows a workflow while it works, and stops asking when it is over', async () => {
+    const { server, network, onShow } = await openTalk(started, on => on.workflows.set('chat', [run({})]));
+    await click(/^Workflow: Check Working · 1 of 2 helpers finished/);
+    expect(screen.getByText('Helper 2')).toBeTruthy();
+    await click('Pause');
+    expect(server.workflows.get('chat')![0].status).toBe('paused');
+    expect(screen.getByRole('button', { name: /Paused/ })).toBeTruthy();
+    await click('Go on');
+    expect(server.workflows.get('chat')![0].status).toBe('running');
+    await click('Show everything');
+    expect(onShow).toHaveBeenCalledWith({ kind: 'workflow', runId: 'wf' });
+    server.workflows.set('chat', [run({ status: 'completed' })]);
+    await wait(4000);
+    expect(screen.getByRole('button', { name: /Finished · 1 of 2/ })).toBeTruthy();
+    const asked = network.count('workflows');
+    await wait(60_000);
+    expect(network.count('workflows')).toBe(asked);
+  });
+
+  it('asks once for all workflows of a chat, never twice at the same time, and rests while none of them works', async () => {
+    const many = Array.from({ length: 12 }, (_, index) => [
+      calls(`${2 * index + 2}`, `w${index}`, 'run_workflow'), results(`${2 * index + 3}`, `w${index}`, `{"runId":"wf-${index}"}`),
+    ]).flat();
+    const { server, network } = await openTalk([asks('1'), ...many], on =>
+      on.workflows.set('chat', many.map((_, index) => run({ runId: `wf-${index}`, name: `Check ${index}`, status: index ? 'completed' : 'running' }))));
+    expect(screen.getAllByText(/^Workflow: Check/)).toHaveLength(12);
+    network.calls.workflows = 0;
+    await wait(60_000);
+    expect(network.count('workflows')).toBeLessThanOrEqual(20);
+    network.held = [];
+    await wait(60_000);
+    expect(network.held).toHaveLength(1);
+    act(() => network.release());
+    server.workflows.get('chat')![0].status = 'paused';
+    await wait(4000);
+    network.calls.workflows = 0;
+    await wait(60_000);
+    expect(network.count('workflows')).toBe(0);
+  });
+
+  it('does not ask again after a real no', async () => {
+    const { network } = await openTalk(started, on => { on.opinions.set('chat', [{ id: 'o', participantNames: ['Gemini'] }]); });
+    expect(screen.getByText('Asking Gemini')).toBeTruthy();
+    network.refuseNext('secondOpinions', 403);
+    await wait(4000);
+    network.calls.secondOpinions = 0;
+    await wait(60_000);
+    expect(network.count('secondOpinions')).toBe(0);
+  });
+
+  it('shows the last known state of a workflow while the server does not answer', async () => {
+    const { network } = await openTalk(started, on => on.workflows.set('chat', [run({})]));
+    network.refuseNext('workflows', 503);
+    await wait(4000);
+    expect(screen.getByText('Workflow: Check')).toBeTruthy();
+    const asked = network.count('workflows');
+    await wait(4000);
+    expect(network.count('workflows')).toBeGreaterThan(asked);
+  });
+});
+
+describe('a plan that is used up', () => {
+  it('says when the chat goes on by itself', async () => {
+    const { server } = await openTalk(undefined, on => on.changeRow('chat', { resumesAt: Date.now() + 3 * 24 * 3600_000 }));
+    const card = within(screen.getByRole('region', { name: 'The plan of Claude is used up for now' }));
+    expect(card.getByText(/^The chat goes on by itself: \w+day, /)).toBeTruthy();
+    expect(card.getByRole('button', { name: 'Use another AI' })).toBeTruthy();
+    server.changeRow('chat', { resumesAt: undefined });
+    await wait();
+    expect(screen.queryByRole('region', { name: /plan of Claude/ })).toBeNull();
+  });
+});
