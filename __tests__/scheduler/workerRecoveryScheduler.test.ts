@@ -15,6 +15,7 @@ import { collectOperationsSnapshot, getObservationProcessId } from '@/backend/se
 import { boundedJsonReader } from '@/backend/services/operations/boundedRead';
 import type { PlannedExecution, RunRecord } from '@/shared/types/plannedExecution';
 import snapshotTransfer from '@/shared/snapshotTransfer.json';
+import { waitingSaves } from '@/utils/durableSave';
 import { waitUntil } from '../helpers/waitFor';
 
 const callbacks: Array<{ fire: (occurrence: Date) => Promise<void>; dispose: jest.Mock }> = [];
@@ -227,19 +228,23 @@ it('retains admission when clearing a signed terminal observation fails, then ob
   expect(runFlowMock).toHaveBeenCalledTimes(1);
 });
 
-it('keeps uncertainty when disk-full prevents the private terminal observation itself', async () => {
+it('keeps uncertainty while disk-full prevents the private terminal observation, and settles it without replay when there is space', async () => {
   const plan = (await scheduler.create(input())).execution!; await enroll(plan);
   const actual = jest.requireActual('@/backend/services/workspace/backupRestoreFs').atomicWriteWithoutLinks;
   const write = jest.mocked(recoveryFs.atomicWriteWithoutLinks).mockImplementation(async (root, target, content, options) => {
     if (JSON.parse(content.toString()).terminal) throw Object.assign(new Error('fixture terminal disk full'), { code: 'ENOSPC' });
     return actual(root, target, content, options);
   });
-  await callbacks[0].fire(nextOccurrence());
-  write.mockImplementation(actual);
+  const fire = callbacks[0].fire(nextOccurrence());
+  await waitUntil(() => waitingSaves().length === 1);
   await scheduler.reconcile();
-  expect(runFlowMock).toHaveBeenCalledTimes(1);
   expect((await inspectWorkerRecovery(plan, false))).toMatchObject({ reason: 'unresolved-admission', eligible: false });
   expect((await loadRunRecords(plan.id)).some(record => record.status === 'completed')).toBe(false);
+  write.mockImplementation(actual);
+  await fire;
+  expect((await loadRunRecords(plan.id)).map(record => record.status)).toEqual(['completed']);
+  expect((await inspectWorkerRecovery(plan, false))?.pending).toBeUndefined();
+  expect(runFlowMock).toHaveBeenCalledTimes(1);
 });
 
 it('preserves singleton/skip while an owned admitted run is still executing', async () => {

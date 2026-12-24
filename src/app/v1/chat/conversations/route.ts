@@ -35,6 +35,7 @@ import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSA
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { collectPinnedConversationIds } from '@/utils/shared/conversationPins';
 import { deleteConversationLog } from '@/backend/execution/flow/conversationLog';
+import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
 import { isInterruptedRun, reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import type { StorageKey } from '@/shared/types/storage';
 import {
@@ -971,6 +972,7 @@ async function DELETE_handler(req: NextRequest) {
         }
         await deleteConversationFile(id);
         await deleteConversationLog(id);
+        await forgetWaitingResponsesOf(id);
         await deleteRunResources(id);
         await deleteConversationSummary(id);
         await deleteChatProject(id);
