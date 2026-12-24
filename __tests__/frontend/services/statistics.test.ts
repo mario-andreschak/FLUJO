@@ -1,17 +1,25 @@
 import {
+  buildStatisticsRankingUrl,
   buildStatisticsUrl,
   createDefaultStatisticsFilters,
 } from '@/frontend/services/statistics';
 
 describe('statistics frontend service', () => {
-  it('creates an inclusive seven-day UTC default range', () => {
-    expect(
-      createDefaultStatisticsFilters(new Date('2026-07-30T23:59:59Z')),
-    ).toEqual({
-      range: {
-        from: '2026-07-24',
-        to: '2026-07-30',
-      },
+  it('starts with today and the six days before it, in the time zone of the person', () => {
+    const lateInTheEvening = new Date('2026-07-30T23:30:00Z');
+    expect(createDefaultStatisticsFilters(lateInTheEvening, 'UTC').range).toEqual({ from: '2026-07-24', to: '2026-07-30' });
+    expect(createDefaultStatisticsFilters(lateInTheEvening, 'Europe/Berlin').range).toEqual({ from: '2026-07-25', to: '2026-07-31' });
+    expect(createDefaultStatisticsFilters(lateInTheEvening, 'America/Bogota').range).toEqual({ from: '2026-07-24', to: '2026-07-30' });
+  });
+
+  it('asks for days in the time zone of the browser and for the rows after a cursor', () => {
+    const query = new URL(buildStatisticsRankingUrl(
+      { range: { from: '2026-07-24', to: '2026-07-30' }, sort: { field: 'cost', direction: 'desc' } },
+      { dimension: 'tools', cursor: 'next' },
+    ), 'http://localhost').searchParams;
+    expect(Object.fromEntries(query)).toEqual({
+      from: '2026-07-24', to: '2026-07-30', timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+      sort: 'cost', direction: 'desc', view: 'ranking', dimension: 'tools', cursor: 'next',
     });
   });
 
