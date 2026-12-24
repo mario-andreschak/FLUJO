@@ -1,4 +1,5 @@
 import { flowService } from '@/backend/services/flow';
+import { restoreHarnessRun } from '@/backend/services/harness/service';
 import { mcpService } from '@/backend/services/mcp';
 import { modelService } from '@/backend/services/model';
 import type { DeletedModel } from '@/backend/services/model/catalogAdmission';
@@ -17,6 +18,7 @@ import {
 } from '@/backend/services/enduringAgents';
 import type { Persona, PersonaCreationDraft, RoleDefinition } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
+import type { HarnessRun } from '@/shared/types/harness';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import type { Ticket } from '@/shared/types/ticket';
@@ -49,6 +51,7 @@ export function restoreDeletedEntity(id: string): Promise<TrashEntry | null> {
     if (kind === 'flow') return shared(kind, flowService.restoreFlow(payload as Flow));
     if (kind === 'mcp-server') return shared(kind, mcpService.restoreServerConfig(payload as MCPServerConfig));
     if (kind === 'model') return shared(kind, modelService.restoreModel(payload as DeletedModel));
+    if (kind === 'harness-run') return restoreHarnessRun(payload as HarnessRun);
     if (kind === 'package') return restoreInstalledPackage(payload as DeletedPackage);
     throw new Error(`FLUJO cannot restore "${kind}"`);
   });
