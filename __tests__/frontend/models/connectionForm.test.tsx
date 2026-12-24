@@ -1,3 +1,5 @@
+/** @jest-environment jsdom */
+import '@testing-library/jest-dom';
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
@@ -16,7 +18,7 @@ jest.mock('@/frontend/components/models/AntigravitySignInPanel', () => ({ __esMo
 const ask = 'The saved key belongs to api.openai.com. Enter the key to use here.';
 const shared = '${global:OPENAI}';
 let fetched: jest.SpyInstance;
-beforeEach(() => { fetched = jest.spyOn(getModelService(), 'fetchProviderModels').mockResolvedValue([]); });
+beforeEach(() => { jest.restoreAllMocks(); fetched = jest.spyOn(getModelService(), 'fetchProviderModels').mockResolvedValue([]); });
 
 function open(saved: Partial<Model> = {}, isNew = false) {
   const onSave = jest.fn<Promise<string | undefined>, [ModelChanges]>(async () => undefined);
@@ -88,7 +90,7 @@ it('needs no key for a program on this computer, and says what is missing elsewh
 });
 
 it('offers the sign-in with Google only while there is no key', async () => {
-  open({ ApiKey: '', provider: 'gemini', adapter: 'antigravity-cli', baseUrl: '' });
+  open({ ApiKey: '', provider: 'antigravity-cli', adapter: 'antigravity-cli', baseUrl: '' });
   expect(screen.getByText('Google sign-in')).toBeInTheDocument();
   type('Key', 'typed');
   expect(screen.queryByText('Google sign-in')).not.toBeInTheDocument();
@@ -117,13 +119,15 @@ describe('the list of models', () => {
   const minutes = (count: number) => act(async () => { await jest.advanceTimersByTimeAsync(count * 60_000 + 1_000); });
 
   it('follows ChatGPT every minute', async () => {
-    open({ ApiKey: '', provider: 'openai', adapter: 'codex-cli', baseUrl: '' });
-    await minutes(2);
+    open({ ApiKey: '', provider: 'codex', adapter: 'codex-cli', baseUrl: '' });
+    await minutes(1);
+    expect(fetched).toHaveBeenCalledTimes(2);
+    await minutes(1);
     expect(fetched).toHaveBeenCalledTimes(3);
   });
 
   it('starts Google’s program once, and again only when asked', async () => {
-    open({ ApiKey: '', provider: 'gemini', adapter: 'antigravity-cli', baseUrl: '' });
+    open({ ApiKey: '', provider: 'antigravity-cli', adapter: 'antigravity-cli', baseUrl: '' });
     await minutes(3);
     expect(fetched).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: 'Load the list again' }));

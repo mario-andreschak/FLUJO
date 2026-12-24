@@ -7,7 +7,7 @@ The start page walks a new user through three steps in order: connect an AI, cre
 ## Sub-features
 
 - `home-setup-steps`: the "Getting started" area with three cards: "Connect your AI", "Create an agent", "Talk to your agent". Later cards stay greyed out until the earlier step is done.
-- `home-connect-ai`: step 1 button. "Connect AI" when no model is saved (opens AI models with the connection wizard), "Test model" once a model is saved, "Open AI setup" when the saved models could not be checked.
+- `home-connect-ai`: step 1 button. "Connect AI" when no model is saved (opens AI models with "Add an AI"), "Test model" once a model is saved, "Open AI models" when the saved models could not be checked.
 - `home-create-agent`: step 2 button. "Connect AI first" (disabled) until a model exists, then "Open simple builder", then "Create another".
 - `home-talk`: step 3 button. "Finish AI setup first" or "Create an agent first" (disabled), then "Start talking" (opens Chats).
 - `home-dismiss-card`: close buttons on each card, for example "Dismiss Connect your AI card" and "Dismiss connected apps notice". Dismissals are saved.
@@ -30,7 +30,7 @@ Preconditions: a throwaway instance from the verify-flujo skill (`launch`); no m
 
 - **Close the first-run tour**: on a fresh instance the guided tour opens by itself on `/`. `node scripts/flujo-drive.mjs click / --role button --name "Close tour"` → tour closes and is marked done, so it no longer auto-starts.
 - **Read the steps**: `node scripts/flujo-drive.mjs text /` → "Set up once. Then just use it.", the three step cards, step 1 marked "Required".
-- **Start AI setup**: `node scripts/flujo-drive.mjs click / --role link --name "Connect AI" --then-shot home-connect-ai.png` → AI models opens with the "Let’s connect your AI!" wizard.
+- **Start AI setup**: `node scripts/flujo-drive.mjs click / --role link --name "Connect AI" --then-shot home-connect-ai.png` → AI models opens with the page "Add an AI".
 - **Replay the guide**: `node scripts/flujo-drive.mjs click / --role button --name "Open setup guide" --then-shot home-tour.png` → the tour's first step appears.
 - **Proof**: an ARIA snapshot and a screenshot of `/` showing the three step cards and their status chips.
 

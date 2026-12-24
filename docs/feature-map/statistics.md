@@ -6,6 +6,7 @@ Statistics shows how the user's agents have been behaving: how many runs there w
 
 ## Sub-features
 
+- `statistics-plans`: "Subscription allowance" at the top shows what is left of each plan, when each limit resets and why a number is missing; "Refresh" asks again. It is there once an AI with a sign-in or a plan is saved.
 - `statistics-summary`: summary cards "Logical runs", "Success rate", "Tokens", "Run wall-clock time", "Failed tool calls" and "Cache hit rate". When model calls ran but their AI server sent no token counts, "Tokens" says "Not reported" instead of 0.
 - `statistics-filters`: "Shared filters" with "From (UTC)", "To (UTC)", "Sources", "Statuses", "Subflow mode", "Cache outcome", "Content category", "Sort by" and "Direction"; "Reset" and "Refresh" buttons.
 - `statistics-tabs`: views "Overview", "Agents", "Executions", "Models", "Providers & Keys", "Nodes", "Tools", "Subflows", "Compare".

@@ -139,7 +139,7 @@ describe('setup-first home journey', () => {
 
   it.each([
     { state: 'missing', models: [], aiAction: 'Connect AI', aiHref: '/models?add=1' },
-    { state: 'unavailable', models: null, aiAction: 'Open AI setup', aiHref: '/models' },
+    { state: 'unavailable', models: null, aiAction: 'Open AI models', aiHref: '/models' },
   ])('explains $state AI settings before agent creation when the bundled agent already exists', async ({ models, aiAction, aiHref }) => {
     mockTryLoadModels.mockResolvedValue(models);
     mockLoadFlows.mockResolvedValue([{ id: 'default-agent-flujo', name: 'FLUJO' }]);
@@ -356,7 +356,7 @@ describe('setup-first home journey', () => {
     render(<HomePage />);
 
     await waitFor(() => expect(screen.getByText('Open to check')).toBeInTheDocument());
-    expect(screen.getByRole('link', { name: 'Open AI setup' })).toHaveAttribute('href', '/models');
+    expect(screen.getByRole('link', { name: 'Open AI models' })).toHaveAttribute('href', '/models');
     expect(screen.queryByText('Required')).not.toBeInTheDocument();
   });
 });
