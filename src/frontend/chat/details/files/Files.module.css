@@ -1,0 +1,118 @@
+.counts {
+  display: inline-flex;
+  gap: 6px;
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.plus {
+  color: var(--good);
+}
+
+.minus {
+  color: var(--bad);
+}
+
+.made {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.made:hover {
+  background: var(--hover);
+}
+
+.made:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+.point {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}
+
+.when,
+.path,
+.facts {
+  color: var(--text-2);
+  font-size: var(--font-small);
+}
+
+.when {
+  display: block;
+}
+
+.path {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 0 6px;
+}
+
+.lines {
+  padding: 8px 0;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--code);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-small);
+  line-height: 18px;
+}
+
+.lines:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+.lines > div {
+  display: flex;
+  width: max-content;
+  min-width: 100%;
+  padding-right: 12px;
+  white-space: pre;
+}
+
+.number,
+.sign {
+  flex: none;
+  color: var(--text-3);
+  text-align: right;
+  user-select: none;
+}
+
+.number {
+  width: 40px;
+}
+
+.sign {
+  width: 20px;
+  text-align: center;
+}
+
+.added {
+  background: var(--good-soft);
+}
+
+.removed {
+  background: var(--bad-soft);
+}
+
+.gap {
+  color: var(--text-3);
+}
