@@ -31,6 +31,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/accounts/teams': 'account', // teams the signed-in person is in; each change checks the team (#575)
   '/api/accounts/tokens': 'account', // the signed-in person's own API tokens
   '/api/accounts/users': 'admin', // people and workspace owners
+  '/api/agent-permissions': 'host', // which agents may use the browser and see the screen of the server machine
   '/api/agent-capacity': 'admin', // how many runs and helpers the whole process handles at once (#1706)
   '/api/approvals': 'workspace',
   '/api/approvals/[id]': 'workspace',
@@ -154,6 +155,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/mcp/model-risk-assessment': 'workspace',
   '/api/mcp/oauth-capability': 'workspace',
   '/api/mcp/security-review': 'workspace',
+  '/api/mcp/security-review/scanner': 'host', // builds the checking program with Docker on the server
   '/api/mcp/servers': 'workspace',
   '/api/mcp/servers/[name]': 'workspace',
   '/api/mcp/servers/[name]/events': 'workspace',

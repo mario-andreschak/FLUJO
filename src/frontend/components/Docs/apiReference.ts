@@ -71,6 +71,43 @@ export function workspaceHeaderForReference(workspace: string): string | null {
 
 const KEY_STAYS_HOME = 'A stored key, also a workspace variable that saved models use, stays at the address and provider it was saved for: at another one the rest is saved and ApiKey comes back empty. Send keyChosenHere: true when the person chose the variable for this address.';
 
+const CHAT_IN_FOLDER_EXAMPLE = `Start a chat that works in a folder (JavaScript in Node.js on the computer running FLUJO)
+
+const post = async (path, body) => {
+  const response = await fetch('http://localhost:4200' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const answer = await response.json();
+  if (!response.ok) throw new Error(JSON.stringify(answer.error));
+  return answer;
+};
+
+const models = await (await fetch('http://localhost:4200/api/model')).json();
+
+// 1. An agent with one AI and the apps it may use. Nothing is saved yet.
+const { conversationId, flow } = await post('/api/flow/quick-chat', {
+  modelId: models[0].id,
+  servers: [{ name: 'filesystem' }],
+});
+
+// 2. The chat.
+await post('/v1/chat/conversations', {
+  id: conversationId, title: 'Explain the project', flowId: flow.id, flowSnapshot: flow,
+});
+
+// 3. Its folder: a project in FLUJO or a git worktree of one.
+await post('/api/projects', { action: 'bindChat', conversationId, path: 'C:/Projects/my-app' });
+
+// 4. A message. Send step 4 again for every further message.
+const answer = await post('/v1/chat/completions', {
+  model: 'flow-Quick Chat',
+  messages: [{ role: 'user', content: 'What does this project do?' }],
+  metadata: { conversationId, appendMessages: 'true' },
+});
+console.log(answer.choices[0].message.content);`;
+
 const CURATED_GROUPS: ApiGroup[] = [
   {
     id: 'workspaces',
@@ -78,8 +115,8 @@ const CURATED_GROUPS: ApiGroup[] = [
     description: 'Installation-wide workspace administration. Logical workspaces are not separate user accounts.',
     endpoints: [
       { method: 'GET', path: '/api/workspaces', summary: 'List available workspaces and the default workspace.', response: '{ workspaces, defaultWorkspace }', notes: ['Returns 503 while the workspace layout is unavailable.'] },
-      { method: 'POST', path: '/api/workspaces', summary: 'Create an empty workspace.', paramsLabel: 'Body', params: [{ name: 'name', type: 'string', required: true, description: '1–64 letters, numbers, underscores, or hyphens; start with an alphanumeric character.' }], response: '201 { workspace, workspaces }' },
-      { method: 'PATCH', path: '/api/workspaces', summary: 'Rename a workspace or update its configured filesystem roots.', notes: ['Body contains name, newName, and optional roots. Mutation conflicts are reported without silently switching workspace ownership.'] },
+      { method: 'POST', path: '/api/workspaces', summary: 'Create an empty workspace.', paramsLabel: 'Body', params: [{ name: 'name', type: 'string', required: true, description: 'Any text. FLUJO makes the folder name from it, adds a number when that is taken, and returns it as workspace.name; the text itself stays as workspace.title.' }], response: '201 { workspace, workspaces }' },
+      { method: 'PATCH', path: '/api/workspaces', summary: 'Change the name people see for a workspace, or its configured filesystem roots.', notes: ['Every workspace can be renamed, also the default one. Its technical name (the folder) stays, and requests keep using it.', 'Names do not have to be different.'] },
       { method: 'DELETE', path: '/api/workspaces', summary: 'Delete a non-default workspace and its stored data.', notes: ['Body contains name. Back up needed data first; this is an administrative operation.'] },
     ],
   },
@@ -131,10 +168,7 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'model', type: 'string', required: true, description: 'Flow to run, as flow-<NAME>.' },
           { name: 'messages', type: 'ChatMessage[]', required: true, description: 'Conversation messages (OpenAI shape).' },
           { name: 'stream', type: 'boolean', description: 'Stream the response as SSE chunks.' },
-          { name: 'flujo', type: 'boolean', description: 'Enable FLUJO-specific behavior.' },
-          { name: 'conversation_id', type: 'string', description: 'Reuse/continue an existing conversation.' },
-          { name: 'requireApproval', type: '"true" | "false"', description: 'Turn "Require tool approvals" on or off for this conversation (saved for later runs). Leave it out to keep the conversation\'s saved setting; a new conversation starts with it off.' },
-          { name: 'flujodebug', type: 'boolean', description: 'Run in the visual debugger (single-step).' },
+          { name: 'metadata', type: 'object', description: 'FLUJO\'s own settings, every value a string. conversationId: continue this conversation. appendMessages "true": messages holds only what is new, FLUJO adds it to the saved conversation. requireApproval "true" or "false": turn "Require tool approvals" on or off for this conversation (saved for later runs); left out, the saved setting stays, and a new conversation starts with it off. flujodebug "true": run in the visual debugger (single-step). flujo "true": the request comes from FLUJO itself.' },
         ],
         notes: [
           'An Antigravity model without an API key runs on the Google sign-in of the computer running FLUJO, which Google does not allow other apps to use. A request without the flujo flag that reaches one, directly or through a flow, answers 403 antigravity_sign_in_not_for_outside_apps before the CLI starts. Give the model a Gemini API key to use it from another app.',
@@ -222,9 +256,50 @@ const CURATED_GROUPS: ApiGroup[] = [
           { name: 'id', type: 'string', required: true, description: 'Client-generated conversation id.' },
           { name: 'title', type: 'string', required: true, description: 'Display title.' },
           { name: 'flowId', type: 'string', required: true, description: 'Flow bound to this conversation. The id of a Quick Chat (`quickchat-<conversation id>`) without `flowSnapshot` copies that chat\'s model, instructions, apps and settings.' },
-          { name: 'createdAt', type: 'number', required: true, description: 'Unix ms timestamp.' },
-          { name: 'updatedAt', type: 'number', required: true, description: 'Unix ms timestamp.' },
+          { name: 'flowSnapshot', type: 'Flow', description: 'The flow of a Quick Chat, as POST /api/flow/quick-chat returned it. A saved agent needs none.' },
+          { name: 'createdAt', type: 'number', description: 'Unix ms timestamp; now when left out.' },
+          { name: 'updatedAt', type: 'number', description: 'Unix ms timestamp; now when left out.' },
         ],
+      },
+      {
+        method: 'POST',
+        path: '/api/flow/quick-chat',
+        summary: 'Build the agent of a Quick Chat from one AI and the apps it may use. It neither saves nor runs anything: create the conversation with the returned flow, choose its folder, then send messages.',
+        paramsLabel: 'Body',
+        params: [
+          { name: 'modelId', type: 'string', required: true, description: 'Id of a saved AI, as listed by GET /api/model.' },
+          { name: 'servers', type: 'object[]', description: 'Apps the AI may use: { name, enabledTools? }. Without enabledTools every tool of the app. The built-in ones are filesystem, bash and browser. The tools that find other agents and apps are always added.' },
+          { name: 'systemPrompt', type: 'string', description: 'Instructions for the AI. The folder does not belong here: every message tells it.' },
+          { name: 'conversationId', type: 'string', description: 'Id of the conversation to create; a new one when left out.' },
+        ],
+        response: '{ conversationId, flow } · 400 unknown model or app · 403 Quick Chat is off in this workspace · 503 an app does not answer',
+        details: CHAT_IN_FOLDER_EXAMPLE,
+      },
+      {
+        method: 'GET',
+        path: '/api/projects',
+        summary: 'List the project folders of the workspace with their git branches and worktrees, the one new chats start in, and the folder one conversation works in.',
+        paramsLabel: 'Query',
+        params: [{ name: 'conversationId', type: 'string', description: 'Also answer with the folder of this conversation.' }],
+        response: '{ projects: [{ path, name, git }], activeProject, chat: { project, path, pinned, missing, agentsCanWork, git } | null }',
+        notes: ['Only for programs on the computer running FLUJO.'],
+      },
+      {
+        method: 'POST',
+        path: '/api/projects',
+        summary: 'Choose the folder a conversation works in, or change the project folders of the workspace.',
+        paramsLabel: 'Body',
+        params: [
+          { name: 'action', type: "'bindChat' | 'add' | 'activate' | 'remove' | 'switchBranch' | 'createBranch' | 'addWorktree' | 'removeWorktree'", required: true, description: 'bindChat: let conversationId work in path. add: make path a project, and the one new chats start in. activate or remove: project. The others work on the git checkout in path.' },
+          { name: 'conversationId', type: 'string', description: 'Required for bindChat. addWorktree: let this conversation work in the new worktree.' },
+          { name: 'path', type: 'string', description: 'Absolute folder path. For everything but add it must be a project or a git worktree of one.' },
+          { name: 'project', type: 'string', description: 'Project folder for activate and remove, and for bindChat without path.' },
+          { name: 'branch', type: 'string', description: 'For switchBranch, createBranch and addWorktree.' },
+          { name: 'createBranch', type: 'boolean', description: 'addWorktree: create the branch.' },
+          { name: 'worktree', type: 'string', description: 'removeWorktree: the worktree folder.' },
+        ],
+        response: 'The answer of GET /api/projects after the change · 400 { error, code } the folder is no project or folder access keeps agents out · 409 git refused',
+        notes: ['Only for programs on the computer running FLUJO. The AI hears the folder with the next message; removing a project never deletes its folder.'],
       },
       {
         method: 'GET',
@@ -390,7 +465,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         method: 'GET',
         alsoMethods: ['POST'],
         path: '/api/model',
-        summary: 'GET lists all models; POST creates a model (409 on duplicate name, 201 on success).',
+        summary: 'GET lists all models; POST creates a model (201 on success; names may repeat).',
         paramsLabel: 'Body',
         params: [{ name: 'model', type: 'Model', required: true, description: 'Model config (POST). Secrets are stored encrypted.' }],
         notes: ['Stored API keys are masked before reaching the frontend — never expect a clear-text key in a response.', KEY_STAYS_HOME],
@@ -565,7 +640,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         method: 'GET',
         alsoMethods: ['POST'],
         path: '/api/mcp/servers',
-        summary: 'GET lists all MCP server configs; POST registers a new one (409 on duplicate name).',
+        summary: 'GET lists all MCP server configs; POST registers a new one (a name in use gets -2 at the end).',
         paramsLabel: 'Body',
         params: [{ name: 'config', type: 'MCPServerConfig', required: true, description: 'Server config (POST).' }],
       },
@@ -605,6 +680,12 @@ const CURATED_GROUPS: ApiGroup[] = [
         ],
       },
       {
+        method: 'GET',
+        path: '/api/mcp/security-review/scanner',
+        summary: 'Whether this machine can check the source of an app. POST prepares the checking program with Docker; GET then reports the progress.',
+        response: '{ state: ready | not-prepared | preparing | no-docker | docker-stopped | no-buildx | administrator-image-missing, done?, steps?, failure? }',
+      },
+      {
         method: 'POST',
         path: '/api/mcp/security-review',
         summary: 'Optional on-demand SkillSpector static review of an immutable public GitHub source snapshot. Never installs or launches the candidate, calls a model, or grants consent.',
@@ -616,7 +697,7 @@ const CURATED_GROUPS: ApiGroup[] = [
         response: '{ success: true, review: { status, source?, scanner?, risk?, findings?, limitations } }. Unsupported, unavailable, cancelled and partial reviews are explicit evidence states.',
         notes: [
           'Use Review source in Marketplace server details or the GitHub tab. Review is optional; existing trust and runtime consent remain separate.',
-          'Operator setup: build docker/skillspector.Dockerfile with Docker, then set FLUJO_SKILLSPECTOR_IMAGE to the full local sha256 image ID and restart FLUJO. Review never pulls an image or installs its engine. See docs/guides/mcp-security-review.md for exact commands and container deployment limits.',
+          'The checking program needs Docker with Linux containers. Prepare the check in the app builds it once from the pinned docker/skillspector.Dockerfile; FLUJO_SKILLSPECTOR_IMAGE (a full local sha256 image ID) wins for administrators. Review never pulls an image or installs its engine. See docs/guides/mcp-security-review.md.',
           'At most 256 files, 1 MiB per file and 8 MiB total; unsupported links, submodules, LFS pointers and truncated trees are refused. Private repositories and non-GitHub sources are unsupported. Public GitHub API rate limits apply.',
           'Static analysis has no network or model credentials. Offline dependency lookup and absent skill manifests limit coverage. A repository report does not certify Registry package bytes, downloaded dependencies, runtime tools or future revisions.',
         ],
@@ -826,7 +907,7 @@ const p = (name: string, type: string, description: string, required = false): A
  * here only fill gaps; a curated entry's own values always win.
  */
 const REFERENCE_DETAILS: Record<string, Partial<ApiEndpoint>> = {
-  'PATCH /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Current workspace name.', true), p('newName', 'string', 'New name; send the same value as name to change only roots.', true), p('roots', 'string[]', 'Unique absolute folder paths (max 64); replaces the workspace roots.')], response: '{ workspace, workspaces } · 400 invalid name/roots · 403 default workspace · 404 · 409 name exists · 503 layout unavailable' },
+  'PATCH /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Technical workspace name (workspace.name).', true), p('title', 'string', 'New name for people; any text. Leave it out to change only roots.'), p('newName', 'string', 'Older field for title; with the same value as name and roots, only roots change.'), p('roots', 'string[]', 'Unique absolute folder paths (max 64); replaces the workspace roots.')], response: '{ workspace, workspaces } · 400 empty name or invalid roots · 404 · 503 layout unavailable' },
   'DELETE /api/workspaces': { paramsLabel: 'Body', params: [p('name', 'string', 'Workspace to delete.', true)], response: '{ deleted, workspaces } · 400 · 403 default workspace · 404 · 409 · 503' },
   'GET /api/trash': { paramsLabel: 'Query', params: [p('kind', 'string', "Only this kind: 'automation' or 'ticket'.")], response: 'TrashEntry[]' },
   'DELETE /api/trash/{id}': { response: '{ deleted: true } · 404' },

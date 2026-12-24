@@ -1,3 +1,4 @@
+import { flowApiName } from '@/shared/types/flow/apiName';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -118,7 +119,7 @@ async function POST_handler(
     }
 
     const simulatedRequestData: ChatCompletionRequest = {
-      model: `flow-${flow.name}`,
+      model: `flow-${flowApiName(flow)}`,
       messages: sharedState.messages,
     };
 
