@@ -167,6 +167,53 @@ describe('usage numbers for any range of days', () => {
     }
   });
 
+  describe('a helper left in the background that ends after its run', () => {
+    const helper = (day: string): Input => ({
+      type: 'subflow.invocation', runId: 'evening', timestamp: `${day}T03:00:00.000Z`, subflow: { id: 'helper-1' },
+      mode: 'detached', invocationId: `call-${day}`, outcome: 'completed', durationMs: 5000, waitMs: 0,
+      run: { flow: { id: 'agent-1' }, conversationId: 'chat-1', personId: 'person-1', startedAt: '2026-07-10T10:00:00.000Z' },
+    });
+    const tool: Input = {
+      type: 'tool.invocation', runId: 'evening', timestamp: '2026-07-10T10:00:01.500Z',
+      tool: { id: 'tool-1', kind: 'mcp' }, outcome: 'completed', durationMs: 5,
+    };
+    const range = { from: '2026-07-01', to: '2026-07-31' };
+
+    it.each([
+      ['the next day', ['2026-07-11']],
+      ['two days later', ['2026-07-12']],
+      ['on both days', ['2026-07-11', '2026-07-12']],
+    ])('counts for the run, %s', async (_when, days) => {
+      await write(...run('evening', '2026-07-10'), tool, ...days.map(helper));
+      const calls = days.length;
+      for (const packed of [false, true]) {
+        if (packed) await packStatistics();
+        for (const filters of [{}, { toolIds: ['tool-1'] }, { subflowIds: ['helper-1'] }, { subflowIds: ['helper-1'], modelIds: ['ai-1'] }]) {
+          const { summary, rankings } = await ask({ range, filters });
+          expect(summary).toMatchObject({ runs: 1, successes: 1, subflowCalls: calls });
+          expect(rankings.subflows).toEqual([expect.objectContaining({ id: 'helper-1', runs: 1, subflowCalls: calls })]);
+          expect(rankings.flows).toEqual([expect.objectContaining({ id: 'agent-1', runs: 1, subflowCalls: calls })]);
+          expect((await statisticsDetails({ range, filters, kind: 'runs' })))
+            .toMatchObject({ total: 1, rows: [{ runId: 'evening', status: 'completed', subflowCalls: calls }] });
+          expect((await statisticsDetails({ range, filters, kind: 'subflows' })).rows).toHaveLength(calls);
+        }
+        const tools = await statisticsDetails({ range, filters: { toolIds: ['tool-1'] }, kind: 'tools' });
+        expect(tools).toMatchObject({ total: 1, rows: [{ kind: 'tool', toolId: 'tool-1' }] });
+      }
+      const later = await ask({ range: { from: '2026-07-11', to: '2026-07-31' } });
+      expect(later.summary).toMatchObject({ runs: 0, subflowCalls: calls });
+      expect(later.rankings.flows).toEqual([expect.objectContaining({ id: 'agent-1', runs: 0, subflowCalls: calls })]);
+    });
+
+    it('counts today for a run of yesterday, also when its record does not say what the run was about', async () => {
+      const [today, yesterday] = [0, 1].map(days => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10));
+      await write(...run('evening', yesterday), { ...helper(today), run: undefined, timestamp: `${today}T00:00:00.000Z` });
+      const { summary, rankings } = await ask({ range: { from: yesterday, to: today }, filters: { modelIds: ['ai-1'] } });
+      expect(summary).toMatchObject({ runs: 1, subflowCalls: 1 });
+      expect(rankings.flows).toEqual([expect.objectContaining({ id: 'agent-1', subflowCalls: 1 })]);
+    });
+  });
+
   describe('finished days', () => {
     const range = { from: '2026-07-01', to: '2026-07-31' };
     const numbers = async () => {
@@ -253,7 +300,53 @@ describe('usage numbers for any range of days', () => {
 
       const calls = await statisticsDetails({ range, kind: 'tools' });
       expect(calls.recordsFrom).toBe('2026-07-11');
+      const only = { from: '2026-07-01', to: '2026-07-10' };
+      expect((await statisticsDetails({ range: only, kind: 'tools' })).recordsFrom).toBe('2026-07-11');
       expect((await statisticsDetails({ range, kind: 'runs' })).rows).toHaveLength(3);
+    });
+
+    it('take in records that come after the others made room, each once', async () => {
+      await write(...run('a', '2026-07-10'), ...run('b', '2026-07-10'));
+      await packStatistics();
+      diskMissing(1);
+      await packStatistics();
+      expect(await files(folder)).toEqual(['runs', 'totals']);
+      await write(...run('c', '2026-07-10'));
+      expect((await numbers()).summary).toMatchObject({ runs: 3, providerAttempts: 3 });
+      await write(call('c', '2026-07-10T11:00:00.000Z', { attempt: 2 }));
+      expect((await numbers()).summary).toMatchObject({ runs: 3, providerAttempts: 4 });
+      await packStatistics();
+      expect(await files(folder)).toEqual(['runs', 'totals']);
+      await write(...run('d', '2026-07-10'));
+      await packStatistics();
+      expect(await files(folder)).toEqual(['runs', 'totals']);
+      expect((await numbers()).summary).toMatchObject({ runs: 4, providerAttempts: 5 });
+    });
+
+    it('keep their records when their numbers cannot be read back, or when the room would not be enough', async () => {
+      await write(...run('a', '2026-07-10'), ...run('b', '2026-07-11'));
+      const before = await numbers();
+      diskMissing(100_000);
+      await packStatistics();
+      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', '2026-07-11.jsonl.gz', 'runs', 'totals']);
+
+      await fs.writeFile(path.join(folder, 'runs', '2026-07-10.json.gz'), 'not what it was');
+      await fs.mkdir(path.join(folder, 'runs', '2026-07-10.json.gz.tmp'));
+      diskMissing(1);
+      await packStatistics();
+      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', 'runs', 'totals']);
+      await fs.rmdir(path.join(folder, 'runs', '2026-07-10.json.gz.tmp'));
+      expect(await numbers()).toEqual(before);
+    });
+
+    it('leave a damaged file of single calls out of a list', async () => {
+      const tool = (day: string): Input => ({
+        type: 'tool.invocation', runId: day, timestamp: `${day}T10:00:01.000Z`, tool: { id: 'tool-1', kind: 'mcp' }, outcome: 'completed', durationMs: 1,
+      });
+      await write(...run('2026-07-10', '2026-07-10'), tool('2026-07-10'), ...run('2026-07-11', '2026-07-11'), tool('2026-07-11'));
+      await packStatistics();
+      await fs.writeFile(path.join(folder, '2026-07-10.jsonl.gz'), 'not what it was');
+      expect(await statisticsDetails({ range, kind: 'tools' })).toMatchObject({ total: 2, rows: [{ runId: '2026-07-11' }] });
     });
 
     it('are packed even when one of them cannot be, and the oldest make room on a full disk', async () => {
@@ -262,7 +355,7 @@ describe('usage numbers for any range of days', () => {
       await write(...run('b', '2026-07-11'), ...run('c', '2026-07-12'));
       const before = await numbers();
       await fs.mkdir(path.join(folder, '2026-07-11.jsonl.gz.tmp'));
-      diskMissing(100_000);
+      diskMissing(1);
       expect(await packStatistics()).toEqual({ packed: 1 });
       expect(await files(folder)).toEqual(expect.arrayContaining(['2026-07-11.jsonl']));
       expect(await files(folder)).not.toContain('2026-07-10.jsonl.gz');

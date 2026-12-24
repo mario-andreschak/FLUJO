@@ -1,6 +1,7 @@
 import { STATISTICS_DIMENSIONS, type StatisticsDimension, type StatisticsFilters } from '@/shared/types/statistics';
 import {
   cellDimensions,
+  isWhole,
   joinRun,
   runDimensions,
   runMoment,
@@ -13,11 +14,15 @@ import {
 } from './dayRecords';
 import { addSpread, addTally, emptyTotals, METRICS, tallyOf, tallyReader, type Tally, type Totals } from './numbers';
 
+type Place = [StatisticsDimension, string];
+
+/** A part of a run without the calls that are counted already, only with everything they were for. */
+interface CountedPart extends RunPart { touched?: Place[] }
+
 /** A run that did not start and finish on the same day; its other days decide how it is counted. */
-export interface OpenRun extends RunPart {
+export interface OpenRun extends CountedPart {
   day: string;
-  /** Everything it did something for, when what it did is counted already. */
-  touched?: Array<[StatisticsDimension, string]>;
+  before?: CountedPart | null;
 }
 
 /** Which day of the answer a quarter of an hour belongs to; undefined when it belongs to none. */
@@ -80,6 +85,14 @@ export function matchingCells(run: RunPart, filters: StatisticsFilters): Cell[] 
   return run.cells.filter(cell => cellMatches(cell, filters));
 }
 
+function placesOf(cells: readonly Cell[]): Place[] {
+  return unique(cells.flatMap(cell => (cell.kind === 'nudge' ? [] : cellDimensions(cell))));
+}
+
+function unique(places: readonly Place[]): Place[] {
+  return [...new Map(places.map(place => [place.join(' '), place])).values()];
+}
+
 function skipsMatch(filters: StatisticsFilters): boolean {
   const aboutSkips = new Set<keyof StatisticsFilters>(['plannedExecutionIds', 'sources', 'statuses']);
   return (Object.keys(filters) as Array<keyof StatisticsFilters>).every(key => aboutSkips.has(key))
@@ -108,7 +121,7 @@ export class RangeTotals {
   private readonly dimensions = new Map<StatisticsDimension, Rows>();
   private readonly names: Names = {};
   private readonly open = new Map<string, OpenRun[]>();
-  /** The days of each run that did not start and finish on the same one. */
+  /** The days of each run that has parts on more than one, or only a part in this range. */
   readonly daysOfRun = new Map<string, string[]>();
 
   constructor(
@@ -134,11 +147,15 @@ export class RangeTotals {
     return totals;
   }
 
-  private add(slot: number, tally: Tally, places: ReadonlyArray<readonly [StatisticsDimension, string]>): void {
+  private add(slot: number, tally: Tally, places: readonly Place[]): void {
     addTally(this.total, tally);
     addSpread(this.total, tally);
     const bucket = this.bucketOf(slot);
     if (bucket !== undefined) this.addToBucket(bucket, tally);
+    this.addToRows(tally, places);
+  }
+
+  private addToRows(tally: Tally, places: readonly Place[]): void {
     for (const [dimension, id] of places) {
       const row = this.row(dimension, id);
       if (row) addTally(row, tally);
@@ -151,20 +168,14 @@ export class RangeTotals {
     addTally(totals, tally);
   }
 
-  private addCells(run: RunPart): Array<[StatisticsDimension, string]> {
+  private addCells(run: RunPart): Place[] {
     const ofRun = runDimensions(run.head);
-    const touched = new Map<string, [StatisticsDimension, string]>();
-    for (const cell of run.cells) {
-      if (!cellMatches(cell, this.filters)) continue;
-      const places = cellDimensions(cell);
-      this.add(cell.slot, cell, [...ofRun, ...places]);
-      if (cell.kind === 'nudge') continue;
-      for (const place of places) touched.set(place.join(' '), place);
-    }
-    return [...touched.values()];
+    const cells = matchingCells(run, this.filters);
+    for (const cell of cells) this.add(cell.slot, cell, [...ofRun, ...cellDimensions(cell)]);
+    return placesOf(cells);
   }
 
-  private countRun(run: RunPart, touched: ReadonlyArray<[StatisticsDimension, string]>): void {
+  private countRun(run: RunPart, touched: readonly Place[]): void {
     const moment = runMoment(run);
     if (moment) this.add(slotOf(moment), runTally(run), [...runDimensions(run.head), ...touched]);
   }
@@ -184,13 +195,13 @@ export class RangeTotals {
     for (const dimension of STATISTICS_DIMENSIONS) this.addNames(dimension, records.names[dimension]);
     const filtered = isFiltered(this.filters);
     for (const run of records.runs) {
-      const whole = run.started !== undefined && run.finished !== undefined;
-      if (whole) {
+      if (isWhole(run)) {
         if (!filtered || runMatches(run, this.filters)) this.countRun(run, this.addCells(run));
       } else if (filtered) {
         this.keepOpen({ ...run, day });
       } else {
-        this.keepOpen({ ...run, day, touched: this.addCells(run), cells: [] });
+        const before = run.before && { ...run.before, cells: [], touched: placesOf(run.before.cells) };
+        this.keepOpen({ ...run, day, touched: this.addCells(run), cells: [], before });
       }
     }
     if (!skipsMatch(this.filters)) return;
@@ -217,14 +228,29 @@ export class RangeTotals {
 
   /** Counts the runs that went on past midnight. Call it once, after the last day. */
   settle(): this {
-    for (const parts of this.open.values()) {
-      const run = joinRun(parts);
-      this.daysOfRun.set(run.id, parts.map(part => part.day));
-      if (!isFiltered(this.filters)) this.countRun(run, uniquePlaces(parts));
-      else if (runMatches(run, this.filters)) this.countRun(run, this.addCells(run));
-    }
+    for (const parts of this.open.values()) this.settleRun(parts);
     this.open.clear();
     return this;
+  }
+
+  private settleRun(parts: readonly OpenRun[]): void {
+    const filtered = isFiltered(this.filters);
+    const before = parts.find(part => part.before)?.before;
+    const earlier = before?.started && this.bucketOf(slotOf(before.started)) !== undefined ? before : undefined;
+    const late = joinRun(parts);
+    const run = earlier ? joinRun([earlier, late]) : late;
+    this.daysOfRun.set(run.id, [...(earlier ? [earlier.started!.slice(0, 10)] : []), ...parts.map(part => part.day)]);
+    if (filtered && !runMatches(run, this.filters)) return;
+
+    const touched = (cellsOf: RunPart) =>
+      (filtered ? this.addCells(cellsOf) : unique(parts.flatMap(part => part.touched ?? [])));
+    if (!earlier || (filtered && !runMatches(earlier, this.filters))) {
+      this.countRun(run, touched(run));
+      return;
+    }
+    // Its own day counted the run already, so only what its late helpers are for is new.
+    const known = new Set((earlier.touched ?? placesOf(matchingCells(earlier, this.filters))).map(place => place.join(' ')));
+    this.addToRows(runTally(run), touched({ ...late, head: run.head }).filter(place => !known.has(place.join(' '))));
   }
 
   /** The totals of one finished UTC day as lines of a file: the head, then one line per dimension. */
@@ -267,10 +293,6 @@ export class RangeTotals {
   wants(dimension: StatisticsDimension): boolean {
     return this.dimensions.has(dimension);
   }
-}
-
-function uniquePlaces(parts: readonly OpenRun[]): Array<[StatisticsDimension, string]> {
-  return [...new Map(parts.flatMap(part => part.touched ?? []).map(place => [place.join(' '), place])).values()];
 }
 
 /** The totals of one whole UTC day, ready to be written. */

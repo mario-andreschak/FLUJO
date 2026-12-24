@@ -63,6 +63,8 @@ export interface Range {
   directory: string;
   local: LocalDays;
   days: RangeDay[];
+  /** Every day there is something about, also outside the range. */
+  known: DayFiles[];
   /** The first day there is anything about. */
   firstDay: string | null;
 }
@@ -84,14 +86,14 @@ export async function openRange(
     const to = Math.min(start + DAY_MS, local.to);
     return from < to ? [{ files, from, to, whole: to - from === DAY_MS }] : [];
   });
-  return { directory, local, days, firstDay: all[0]?.day ?? null };
+  return { directory, local, days, known: all, firstDay: all[0]?.day ?? null };
 }
 
 const isUnfiltered = (filters: StatisticsFilters) => Object.keys(filters).length === 0;
 
 async function readDay(directory: string, day: RangeDay, filters: StatisticsFilters): Promise<(totals: RangeTotals) => void> {
   if (day.whole && isUnfiltered(filters)) return readWholeDay(directory, day.files);
-  const records = cutToRange(await dayRecords(directory, day.files, filters), day);
+  const records = cutToRange(await dayRecords(directory, day.files, { filters }), day);
   return totals => totals.addRuns(day.files.day, records);
 }
 

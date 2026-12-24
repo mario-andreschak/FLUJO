@@ -9,6 +9,7 @@ import type {
 import { cutToRange, totalsOf, type Range, type RangeDay } from './aggregation';
 import { DayFolder, joinRun, runMoment, slotOf, type DayRecords, type RunPart } from './dayRecords';
 import { dayRecords, eventsOf } from './days';
+import { utcToday, type DayFiles } from './files';
 import { addTally, emptyTotals, numbersOf, summaryOf } from './numbers';
 import { matchingCells, runMatches, type RangeTotals } from './rangeTotals';
 import {
@@ -51,7 +52,8 @@ class RunsOfRange {
   private recordsOf(day: RangeDay): Promise<DayRecords> {
     let records = this.records.get(day.files.day);
     if (!records) {
-      records = dayRecords(this.range.directory, day.files, this.filters).then(all => cutToRange(all, day));
+      const wanted = { filters: this.filters, runs: this.range.totals.daysOfRun };
+      records = dayRecords(this.range.directory, day.files, wanted).then(all => cutToRange(all, day));
       this.records.set(day.files.day, records);
     }
     return records;
@@ -158,13 +160,18 @@ async function* callEntries(
   }
 }
 
-const hasRecords = ({ files }: RangeDay): boolean => Boolean(files.recordStamp || files.packed);
+const hasRecords = (files: DayFiles): boolean => Boolean(files.recordStamp || files.packed);
+
+/** The day from which on every single call can be shown, when some of the range made room on the disk. */
+function recordsFrom({ days, known }: Range): string | undefined {
+  const lastGone = days.findLast(({ files }) => !hasRecords(files))?.files.day;
+  return lastGone && (known.find(files => files.day > lastGone && hasRecords(files))?.day ?? utcToday());
+}
 
 /**
- * Single runs, tool calls or helper calls, newest first. Days are read one
- * after another until the page is full, so the first page of a long history
- * costs no more than that of a short one. Rows hold metadata only: no
- * prompts, arguments or results.
+ * Single runs, tool calls or helper calls, newest first. The range is added up
+ * for the total; then days are read one after another until the page is full.
+ * Rows hold metadata only: no prompts, arguments or results.
  */
 export async function statisticsDetails(request: StatisticsDetailRequest): Promise<StatisticsDetailResponse> {
   assertRequest(request);
@@ -187,7 +194,7 @@ export async function statisticsDetails(request: StatisticsDetailRequest): Promi
   }
   const page = entries.slice(0, limit);
   const last = page.at(-1);
-  const firstWithRecords = range.days.find(hasRecords);
+  const completeFrom = kind === 'runs' ? undefined : recordsFrom(range);
   return {
     range: { ...request.range },
     filters,
@@ -196,8 +203,6 @@ export async function statisticsDetails(request: StatisticsDetailRequest): Promi
     rows: page.map(({ row }) => row),
     ...(last && entries.length > limit ? { nextCursor: cursorAt(last.timestamp, last.id) } : {}),
     total: COUNT_OF[kind](summaryOf(range.totals.total)),
-    ...(kind !== 'runs' && !range.days.every(hasRecords)
-      ? { recordsFrom: firstWithRecords?.files.day ?? request.range.to }
-      : {}),
+    ...(completeFrom ? { recordsFrom: completeFrom } : {}),
   };
 }

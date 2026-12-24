@@ -57,6 +57,7 @@ export function createRunStatistics(context: RunStatisticsContext): {
     ? { flowRevisionId: state().statisticsFlowRevisionId }
     : undefined);
   // Every record names the run's agent, chat and person, so work past midnight or after a restart counts for them.
+  const startedAt = () => state().statisticsRunStartedAt ?? startTime;
   const describeRun = () => describeStatisticsRun(logicalRunId, {
     context: {
       source: input.source,
@@ -66,6 +67,7 @@ export function createRunStatistics(context: RunStatisticsContext): {
       personId: currentAccountPrincipal()?.userId ?? currentAutomationStarter() ?? STATISTICS_WORKSPACE_OWNER,
       parentRunId: state().parentRunId,
       flowRevisionId: state().statisticsFlowRevisionId,
+      startedAt: new Date(startedAt()).toISOString(),
     },
     ...(runPersonaAttribution ? { personaAttribution: runPersonaAttribution } : {}),
   });
@@ -74,6 +76,7 @@ export function createRunStatistics(context: RunStatisticsContext): {
     if (state().statisticsRunStarted) return;
     recordStatisticsEvent(createStatisticsEvent({
       type: 'run.started',
+      timestamp: new Date(startedAt()).toISOString(),
       runId: logicalRunId,
       source: input.source,
       flow: flowSnapshot(),
@@ -88,7 +91,7 @@ export function createRunStatistics(context: RunStatisticsContext): {
 
   const finalizeRun = (result: Omit<FlowRunResult, 'runId'>): FlowRunResult => {
     ensureRunStarted();
-    const durationMs = Math.max(0, Date.now() - (state().statisticsRunStartedAt ?? startTime));
+    const durationMs = Math.max(0, Date.now() - startedAt());
     if (result.status === 'awaiting_tool_approval' || result.status === 'paused_debug') {
       recordStatisticsEvent(createStatisticsEvent({
         type: 'run.paused',

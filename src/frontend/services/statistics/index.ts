@@ -56,7 +56,7 @@ const QUERY_KEYS: Array<{
 ];
 
 /** The days of this page are the days of the person looking at it. */
-const ownTimeZone = (): string => new Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const ownTimeZone = (): string => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Today and the six days before it. */
 export function createDefaultStatisticsFilters(

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
+import { createLogger } from '@/utils/logger';
 import { replaceFileWithRetry } from '@/utils/transientFileRetry';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 
@@ -13,6 +14,7 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
  */
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.(jsonl|jsonl\.gz|json\.gz)$/;
 const DAY_MS = 86_400_000;
+const log = createLogger('backend/services/statistics/files');
 
 let directoryOverride: string | undefined;
 export const statisticsDir = (): string =>
@@ -79,11 +81,17 @@ async function stampOf(file: string): Promise<string | undefined> {
 }
 
 export async function dayFiles(directory: string, day: string): Promise<DayFiles> {
-  const [stamp, packed] = await Promise.all([
+  const [recordStamp, packed, runsStamp] = await Promise.all([
     stampOf(recordsFile(directory, day)),
-    fs.stat(packedFile(directory, day)).catch(absentAs(undefined)),
+    stampOf(packedFile(directory, day)),
+    stampOf(runsFile(directory, day)),
   ]);
-  return { day, ...(stamp ? { recordStamp: stamp } : {}), ...(packed ? { packed: true } : {}) };
+  return {
+    day,
+    ...(recordStamp ? { recordStamp } : {}),
+    ...(packed ? { packed: true } : {}),
+    ...(runsStamp ? { runsStamp } : {}),
+  };
 }
 
 /** Every day there is something about, oldest first. */
@@ -107,6 +115,7 @@ export async function listDays(directory: string): Promise<DayFiles[]> {
 /**
  * The lines of a file a piece at a time, with the place reached after them. A
  * last line without its line break is given only when `unfinished` asks for it.
+ * A damaged packed file is read as far as it goes.
  */
 export async function* linesOf(
   file: string, { from = 0, packed = false, unfinished = true } = {},
@@ -133,17 +142,23 @@ export async function* linesOf(
       yield { lines: whole.toString('utf8').split('\n'), reached };
     }
   } catch (error) {
-    return absentAs(undefined)(error as NodeJS.ErrnoException);
+    if (!(error as NodeJS.ErrnoException).code?.startsWith('Z_')) return absentAs(undefined)(error as NodeJS.ErrnoException);
+    log.warn('The rest of a damaged file of statistics is left out', { file: path.basename(file), error });
   } finally {
     source.destroy();
   }
   if (unfinished && rest.length > 0) yield { lines: [rest.toString('utf8')], reached: reached + rest.length };
 }
 
+/** The records of a day that are not packed yet. */
+export async function* lateLines(directory: string, day: string): AsyncGenerator<string[]> {
+  for await (const { lines } of linesOf(recordsFile(directory, day))) yield lines;
+}
+
 /** The lines of a day's records, packed ones first. */
 export async function* recordLines(directory: string, day: string): AsyncGenerator<string[]> {
   for await (const { lines } of linesOf(packedFile(directory, day), { packed: true })) yield lines;
-  for await (const { lines } of linesOf(recordsFile(directory, day))) yield lines;
+  yield* lateLines(directory, day);
 }
 
 /** Writes a whole file at once: readers see the old one or the new one. The writers of a day take turns. */

@@ -44,6 +44,8 @@ export interface RunHead {
   persona?: PersonaAttribution;
   parentRunId?: string;
   revision?: string;
+  /** The UTC day the run started on. */
+  startedOn?: string;
 }
 
 /** What one run did on one day. Runs that go on past midnight have a part for each day. */
@@ -54,7 +56,16 @@ export interface RunPart {
   paused?: { at: string; ms: number };
   finished?: { at: string; outcome: StatisticsRunOutcome; ms: number; errorClass?: StatisticsErrorClass };
   cells: Cell[];
+  /**
+   * The run as it was when it started and finished on one earlier day, and
+   * only a helper it had left in the background ended on this one. Null once
+   * it is known that it was not like that.
+   */
+  before?: RunPart | null;
 }
+
+/** The run did everything on one day, so its other parts are not needed to count it. */
+export const isWhole = (run: RunPart): boolean => run.started !== undefined && run.finished !== undefined;
 
 /** Calls of the same kind to the same thing in the same quarter of an hour. */
 export interface Cell extends Tally {
@@ -156,10 +167,19 @@ function countUsage(tally: Tally, usage: StatisticsUsage | undefined): void {
 
 /** Folds the records of one day; the same record or call seen twice counts once. */
 export class DayFolder {
-  readonly day: DayRecords = { runs: [], skips: [], names: {} };
-  private readonly runs = new Map<string, RunPart>();
+  private readonly runs: Map<string, RunPart>;
   private readonly cells = new Map<string, Cell>();
-  private readonly seen = new Set<string>();
+  private readonly seen: Set<string>;
+
+  /** Goes on with a day folded before, and the records that are `counted` in it. */
+  constructor(readonly day: DayRecords = { runs: [], skips: [], names: {} }, counted: readonly string[] = []) {
+    this.runs = new Map(day.runs.map(run => [run.id, run]));
+    this.seen = new Set(counted);
+  }
+
+  get counted(): string[] {
+    return [...this.seen];
+  }
 
   /** False for a record that repeats an earlier one. */
   add(event: StatisticsEvent): boolean {
@@ -203,6 +223,7 @@ export class DayFolder {
     head.person ??= context?.personId;
     head.parentRunId ??= context?.parentRunId;
     head.revision ??= context?.flowRevisionId;
+    head.startedOn ??= context?.startedAt?.slice(0, 10);
     head.plannedExecution ??= this.name('plannedExecutions', context?.plannedExecution);
     const flow = this.name('flows', 'flow' in event ? event.flow : context?.flow);
     head.flow ??= flow;
@@ -358,6 +379,7 @@ export function clipRun(run: RunPart, from: number, to: number): RunPart | undef
     ...(inside(run.paused?.at) ? { paused: run.paused } : {}),
     ...(inside(run.finished?.at) ? { finished: run.finished } : {}),
     cells: run.cells.filter(cell => cell.slot * SLOT_MS >= from && cell.slot * SLOT_MS < to),
+    before: run.before,
   };
   return clipped.started || clipped.paused || clipped.finished || clipped.cells.length > 0 ? clipped : undefined;
 }

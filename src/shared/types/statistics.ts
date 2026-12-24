@@ -159,6 +159,7 @@ export interface StatisticsRunContext {
   personId?: string;
   parentRunId?: string;
   flowRevisionId?: string;
+  startedAt?: string;
 }
 
 interface StatisticsEventBase {
@@ -469,6 +470,11 @@ function personaAttribution(value: unknown): PersonaAttribution | undefined {
   };
 }
 
+function timestampValue(value: unknown): string | undefined {
+  const timestamp = stringValue(value);
+  return timestamp?.endsWith('Z') && Number.isFinite(Date.parse(timestamp)) ? timestamp : undefined;
+}
+
 function runContext(value: unknown): StatisticsRunContext | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const record = value as Record<string, unknown>;
@@ -478,6 +484,7 @@ function runContext(value: unknown): StatisticsRunContext | undefined {
   const personId = metadataId(record.personId);
   const parentRunId = metadataId(record.parentRunId);
   const flowRevisionId = metadataId(record.flowRevisionId);
+  const startedAt = timestampValue(record.startedAt);
   const source = record.source as StatisticsRunSource;
   const result: StatisticsRunContext = {
     ...(RUN_SOURCES.has(source) ? { source } : {}),
@@ -487,6 +494,7 @@ function runContext(value: unknown): StatisticsRunContext | undefined {
     ...(personId ? { personId } : {}),
     ...(parentRunId ? { parentRunId } : {}),
     ...(flowRevisionId ? { flowRevisionId } : {}),
+    ...(startedAt ? { startedAt } : {}),
   };
   return Object.keys(result).length > 0 ? result : undefined;
 }
@@ -495,14 +503,12 @@ function base(value: unknown): StatisticsEventBase & Record<string, unknown> | u
   if (!value || typeof value !== 'object') return undefined;
   const record = value as Record<string, unknown>;
   const eventId = stringValue(record.eventId);
-  const timestamp = stringValue(record.timestamp);
+  const timestamp = timestampValue(record.timestamp);
   const runId = stringValue(record.runId);
   if (
     record.schemaVersion !== STATISTICS_SCHEMA_VERSION
     || !eventId
     || !timestamp
-    || !timestamp.endsWith('Z')
-    || !Number.isFinite(Date.parse(timestamp))
     || !runId
   ) return undefined;
   return {

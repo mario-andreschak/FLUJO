@@ -36,6 +36,7 @@ import Spinner from '@/frontend/components/shared/Spinner';
 import PageHeader from '@/frontend/components/shared/PageHeader';
 import {
   createDefaultStatisticsFilters,
+  ownTimeZone,
   statisticsService,
   StatisticsDashboardFilters,
 } from '@/frontend/services/statistics';
@@ -1048,6 +1049,9 @@ export default function Statistics() {
       </Paper>
 
       {loading && <LinearProgress aria-label={t('statistics.refreshingAria')} sx={{ mb: 2 }} />}
+      {data?.timeZone && data.timeZone !== ownTimeZone() && (
+        <Alert severity="info" sx={{ mb: 2 }}>{t('statistics.utcDays')}</Alert>
+      )}
       {error && (
         <Alert
           severity="error"

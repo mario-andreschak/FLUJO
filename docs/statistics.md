@@ -11,13 +11,13 @@ A finished UTC day is added up once:
 | File | Holds | Kept |
 | --- | --- | --- |
 | `YYYY-MM-DD.jsonl` | every record of the day | until the hourly clean-up packs it |
-| `YYYY-MM-DD.jsonl.gz` | the same records, packed | until the disk is nearly full; then the oldest go first, as many as it needs |
+| `YYYY-MM-DD.jsonl.gz` | the same records, packed | until the disk is nearly full and removing leftovers of deleted chats was not enough; then the oldest go first, as many as it needs, and none when all together would not be enough |
 | `runs/YYYY-MM-DD.json.gz` | every run of the day with its calls added up per quarter of an hour | for good |
 | `totals/YYYY-MM-DD.jsonl` | the totals of the day, then one line of rows per dimension | for good |
 
-The `runs` and `totals` files are made on the first question about a day or by the hourly clean-up. They name the format and the records they were made from, so a missing, damaged or outdated one is made again by itself, also when a late record joins a finished day. When the packed records of a day are gone, its totals are made from its `runs` file; only the list of single tool and helper calls ends there, and the answer says from which day on it is complete (`recordsFrom`).
+The `runs` and `totals` files are made on the first question about a day or by the hourly clean-up. They name the format and the records they were made from, so a missing, damaged or outdated one is made again by itself, also when a late record joins a finished day. Packed records are deleted only after the `runs` file of the day was read back. From then on that file is the source of the day: its totals are made from it, and a record that still comes late is added to it. Only the list of single tool and helper calls ends there, and the answer says from which day on it is complete (`recordsFrom`).
 
-Each record of a run also names what the run was for (`run`: source, flow, planned execution, chat, person, parent run and flow revision), and a tool call names the machine its app runs on when that is another one (`machineId`).
+Each record of a run also names what the run was for (`run`: source, flow, planned execution, chat, person, parent run, flow revision and when it started), and a tool call names the machine its app runs on when that is another one (`machineId`).
 
 Each event adds a small, bounded number of optional fields (correlation ids, revision fingerprints, byte counts, a cache outcome, and phase durations). Every field is a scalar or a fixed-key record, so partition growth stays proportional to the number of runs, attempts, tool calls, and subflow calls rather than to payload size. If a workload produces unacceptable partition growth, reduce dimension cardinality at the producer; payload capture is never an option.
 
@@ -68,6 +68,7 @@ A revision identifies a saved configuration, not a run. Where an immutable saved
 - **Provider attempt:** every attempt is counted. Retries of one logical model call share an `invocationId` and each carry their own `attemptId`; a repeated `attemptId` is treated as a duplicate observation and dropped.
 - **Tool invocation:** one logical invocation per `invocationId`. When both `ModelHandler` and a self-orchestrating adapter observe the same call, the duplicate is dropped instead of double counted.
 - **Subflow call:** parent-side metadata recorded under the PARENT `runId`. The child reports its own lifecycle under its own `runId`, so a subflow call never inflates logical-run totals. `cancelled`, `timeout`, and `incomplete` outcomes are counted in `subflowIncomplete` and are neither successes nor failures.
+- **Background helper:** its call is recorded when the helper ends, which can be days after the parent run was counted. The part of that later day keeps a copy of the parent run (found by its start), so filters and rows see one run that made the call. The run itself stays counted on its own day.
 - **Scheduler admission:** `scheduler.fire` remains event-level metadata and does not inflate logical-run totals. `scheduler.skip` is the canonical source for scheduler skip counts.
 
 ## Timing boundaries
@@ -101,7 +102,7 @@ Cached and cache-write token totals remain available separately under `usage`.
 
 A question about whole finished days without filters is answered from their `totals` files alone, so its cost grows with the number of days and not with the number of calls. Filters, and the two days a time zone cuts out of UTC days, are answered from the `runs` files. Today is read on from where the last question stopped. A run that worked past midnight is put together again from its days and counts once, with the outcome it had in the end.
 
-Days are those of the person who asks: `timeZone` takes an IANA name such as `America/Bogota` and follows its clock changes, so a day may have 23 or 25 hours. Without it days are UTC days.
+Days are those of the person who asks: `timeZone` takes an IANA name such as `America/Bogota` and follows its clock changes, so a day may have 23 or 25 hours. Without it, or when this server does not know the name, days are UTC days; `timeZone` in the answer names the zone that was used.
 
 Records are deduplicated by event id and grouped by logical `runId`. Run-level filters apply to the run; model, provider, credential, node, tool, app, machine, subflow, cache, and content filters include a run when at least one matching contribution exists, and only matching contributions supply the corresponding metrics.
 

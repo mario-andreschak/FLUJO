@@ -126,6 +126,12 @@ describe('Statistics dashboard', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
+  it('says that days are UTC days when the server does not know the time zone', async () => {
+    mockFetch.mockImplementation(async () => successfulResponse({ ...fixture(), timeZone: 'Known/ByTheServer' }));
+    render(<Statistics />);
+    expect(await screen.findByText(/Days are counted in world time/)).toBeInTheDocument();
+  });
+
   it('says from which day on single calls can be shown', async () => {
     const list = { range: fixture().range, filters: {}, kind: 'tools', limit: 50, rows: [], total: 3, recordsFrom: '2026-07-28' };
     mockFetch.mockImplementation(async (url: string) => successfulResponse((url.includes('view=detail')

@@ -377,7 +377,7 @@ describe('statistics aggregation', () => {
       behaviorRevisionIds: ['behavior-revision-1'],
     });
     expect(() => parseStatisticsRequest(new URLSearchParams('from=2026-02-30'))).toThrow('valid calendar date');
-    expect(() => parseStatisticsRequest(new URLSearchParams('timeZone=Mars/Olympus'))).toThrow('Unknown time zone');
+    expect(parseStatisticsRequest(new URLSearchParams('timeZone=Mars/Olympus')).timeZone).toBe('UTC');
     expect(() => parseStatisticsRequest(new URLSearchParams('credentialId=sk-secret'))).toThrow('Invalid credentialId filter');
     expect(() => parseStatisticsRequest(new URLSearchParams('personaId=../unsafe'))).toThrow('Invalid personaId filter');
     expect(() => parseStatisticsRequest(new URLSearchParams('raw=true'))).toThrow('Unknown statistics query parameter');

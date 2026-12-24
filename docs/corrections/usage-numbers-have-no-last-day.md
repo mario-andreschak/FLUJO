@@ -1,7 +1,8 @@
 # Usage numbers go back to the first day and a ranking to its last row
 
 A range of days is never refused for its length, a ranking or list is never cut
-without a way to the next rows, and the numbers of a day outlive its records.
+without a way to the next rows, and the numbers of a day outlive its records:
+a late record joins them and never replaces them.
 Days are those of the person who looks, also when the clocks change.
 
 Enforced by:

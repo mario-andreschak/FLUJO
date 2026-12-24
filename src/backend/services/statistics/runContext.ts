@@ -1,7 +1,7 @@
 import type { PersonaAttribution } from '@/shared/types/enduringAgent';
 import type { StatisticsRunContext } from '@/shared/types/statistics';
 
-interface KnownRun { context: StatisticsRunContext; personaAttribution?: PersonaAttribution }
+export interface KnownRun { context: StatisticsRunContext; personaAttribution?: PersonaAttribution }
 
 /** What the runs of this process are about; every record of a run is written with it. */
 const RUNS: unique symbol = Symbol.for('flujo.statistics.runs') as typeof RUNS;

@@ -304,10 +304,11 @@ function armRetentionSweep(): void {
     void sweepRecoveries();
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepRecoveries();
-      void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort());
+      // Usage records make room only when removing leftovers was not enough.
+      void sweepEveryWorkspace('nearly full disk', () => tidyUpWhenDiskIsShort())
+        .then(() => sweepEveryWorkspace('finished day of usage numbers', () => packStatistics()));
       void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepEveryWorkspace('abandoned upload', () => sweepAbandonedUploads());
-      void sweepEveryWorkspace('finished day of usage numbers', () => packStatistics());
     });
     log.info('Armed hourly upkeep of stored files');
   }

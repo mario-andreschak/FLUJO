@@ -161,8 +161,9 @@ const unknownTimeZone = () => new StatisticsRequestError('invalid_time_zone', 'U
 function parseTimeZone(searchParams: URLSearchParams): { timeZone?: string } {
   const timeZone = searchParams.get('timeZone');
   if (timeZone === null) return {};
-  if (searchParams.getAll('timeZone').length > 1 || !isTimeZone(timeZone)) throw unknownTimeZone();
-  return { timeZone };
+  if (searchParams.getAll('timeZone').length > 1) throw unknownTimeZone();
+  // A browser can know a newer zone than this server; the answer names the one it used.
+  return { timeZone: isTimeZone(timeZone) ? timeZone : 'UTC' };
 }
 
 function parseRange(searchParams: URLSearchParams, now: Date): Pick<StatisticsAggregateRequest, 'range' | 'timeZone'> {
