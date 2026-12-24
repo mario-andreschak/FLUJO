@@ -69,7 +69,7 @@ function Ways({ at, found, models, onAdded }: {
   const connecting = useDoing();
   const connectionTitle = useConnectionTitle();
   const pages = useSheetPages<AddPage>(at === 'menu' ? ['menu'] : ['menu', at]);
-  const titleOf = (page: AddPage) => page === 'menu' ? t('aiModels.add') : page === 'other' ? t('aiModels.add.other') : connectionTitle(page);
+  const titleOf = (page: AddPage) => page === 'menu' ? t('aiModels.add') : page === 'other' ? t('chat.connect.otherWays') : connectionTitle(page);
   const plans = new Set(models.map(model => connectionOf(model)).map(connection => connection.kind === 'plan' ? connection.plan : undefined));
   const isNew = ({ provider }: DetectedSubscription) => !plans.has(PLAN_OF[provider]);
   const newHere = found.value?.filter(isNew);
@@ -84,14 +84,14 @@ function Ways({ at, found, models, onAdded }: {
           <Stack data-tour="ai-setup-wizard" spacing={2.5}>
             {newHere?.length || !found.value ? (
               <section aria-label={t('aiModels.add.foundHere')}>
-                <Typography component="h3" variant="body2" color="textSecondary" sx={{ mb: 1 }}>{t('aiModels.add.foundHere')}</Typography>
+                <Typography component="h3" variant="body2" color="textSecondary" sx={{ px: 1, mb: 1 }}>{t('aiModels.add.foundHere')}</Typography>
                 <FoundHere found={{ ...found, value: newHere }} onUse={({ id }) => onAdded(id)} onConnect={pages.open} />
               </section>
             ) : null}
             <ConnectMenu onOpen={pages.open} onOtherWay={() => pages.open('other')} />
             {first && then && (
               <section aria-label={t('aiModels.add.together')}>
-                <Typography component="h3" variant="body2" color="textSecondary">{t('aiModels.add.together')}</Typography>
+                <Typography component="h3" variant="body2" color="textSecondary" sx={{ px: 1 }}>{t('aiModels.add.together')}</Typography>
                 <ItemRow
                   primary={t('aiModels.add.order')}
                   secondary={t('aiModels.add.orderAbout', { first: nameOfModel(first), then: nameOfModel(then) })}

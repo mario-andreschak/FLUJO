@@ -22,10 +22,6 @@ export const aiModelsMessageRows = {
     'Found on this computer', 'Encontrado en este equipo', 'Auf diesem Computer gefunden', 'Trouvé sur cet ordinateur',
     'Trovato su questo computer', 'Encontrado neste computador', '在这台电脑上找到',
   ],
-  'aiModels.add.other': [
-    'Another one (address and key)', 'Otra (dirección y clave)', 'Eine andere (Adresse und Schlüssel)', 'Une autre (adresse et clé)',
-    'Un’altra (indirizzo e chiave)', 'Outra (endereço e chave)', '其他（地址和密钥）',
-  ],
   'aiModels.add.nameHelp': [
     'What you call it. You can leave this empty.', 'Cómo la llamas tú. Puedes dejarlo vacío.', 'Wie du sie nennst. Das kann leer bleiben.',
     'Le nom que vous lui donnez. Vous pouvez laisser ce champ vide.', 'Come la chiami tu. Puoi lasciarlo vuoto.',

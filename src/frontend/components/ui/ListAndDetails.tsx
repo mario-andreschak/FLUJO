@@ -7,6 +7,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import QuietButton from './QuietButton';
 
 const SIDE_BY_SIDE = '@container (min-width: 640px)';
+const ONE_AT_A_TIME = '@container not (min-width: 640px)';
 
 export interface ListAndDetailsProps {
   list: React.ReactNode;
@@ -54,7 +55,12 @@ export default function ListAndDetails({ list, details, detailsOpen, suggested =
           onFocus={(event) => {
             if (event.target !== listPane.current) lastRow.current = event.target;
           }}
-          sx={{ minWidth: 0, display: detailsOpen ? 'none' : 'block', [SIDE_BY_SIDE]: { display: 'block' } }}
+          sx={{
+            minWidth: 0,
+            display: detailsOpen ? 'none' : 'block',
+            [SIDE_BY_SIDE]: { display: 'block' },
+            ...(suggested && !detailsOpen ? { [ONE_AT_A_TIME]: { '& :has(> [aria-current="true"])': { bgcolor: 'transparent' } } } : {}),
+          }}
         >
           {list}
         </Box>

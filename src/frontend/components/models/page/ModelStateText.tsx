@@ -18,7 +18,7 @@ export default function ModelStateText({ state }: { state: ModelState }) {
           variant="determinate"
           value={state.percent}
           aria-hidden="true"
-          sx={{ width: 120, height: 5, borderRadius: 1, ml: 'auto', mt: 0.75, bgcolor: 'action.selected' }}
+          sx={{ minWidth: 120, height: 5, borderRadius: 1, mt: 0.75, bgcolor: 'action.selected' }}
         />
       )}
     </Box>
