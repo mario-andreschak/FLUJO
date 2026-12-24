@@ -46,6 +46,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { applyPresetArguments } from '@/backend/utils/resolveDynamicReferences';
 import { assertFlowExecutionCurrent, commitFlowDurableMutation, isFlowExecutionAuthorityError, rethrowFlowExecutionAuthorityError, type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
 import { createLiveToolApproval, requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
+import { listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { v4 as uuidv4 } from 'uuid';
 import { classifyStatisticsError, createStatisticsEvent, recordStatisticsEvent } from '@/backend/services/statistics';
 import { newStatisticsInvocationId, statisticsPayloadMetadata } from '@/backend/services/statistics/metadata';
@@ -1274,6 +1275,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
               name: call.function.name,
               run: () => executeOneToolCall(index),
               contentOf: () => String(results[index]?.content ?? ''),
+              waitsForPerson: () => listPendingToolCalls(input.approvalConversationId ?? handBackConversation).length > 0,
             })).handedBack) handedBack.push(index);
           }
           catch (error) {

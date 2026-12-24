@@ -673,7 +673,14 @@ test('independently rejects incomplete or mismatched endurance evidence', async 
       await writeFile(filename, JSON.stringify(turns) + '\n');
       await writeReport(root, report, keys);
       await validatePersonaGoalEndurance(options);
-      turns.records[0].archiveVersion = 3;
+      for (const turn of turns.records) {
+        turn.archiveVersion = 3;
+        delete turn.sourceOutcomeSha256;
+      }
+      await writeFile(filename, JSON.stringify(turns) + '\n');
+      await writeReport(root, report, keys);
+      await validatePersonaGoalEndurance(options);
+      turns.records[0].archiveVersion = 4;
       await writeFile(filename, JSON.stringify(turns) + '\n');
       await writeReport(root, report, keys);
       await assert.rejects(validatePersonaGoalEndurance(options), /Runtime-owned model dispatch archives are invalid/);

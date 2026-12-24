@@ -27,13 +27,17 @@ export default function FallbackPolicyDialog({ model, models, onSave, onClose }:
   const { t } = useI18n();
   const [name, setName] = useState(model.displayName ?? '');
   const [alias, setAlias] = useState(model.name.replace(/^policy\//, ''));
-  const [ids, setIds] = useState(() => (model.fallbackPolicy?.modelIds ?? []).filter((id) => models.some((candidate) => candidate.id === id)));
+  const saved = model.fallbackPolicy?.modelIds ?? [];
+  const savedAndHere = saved.filter((id) => models.some((candidate) => candidate.id === id));
+  const [ids, setIds] = useState(savedAndHere);
   const [triggers, setTriggers] = useState<FallbackTrigger[]>(model.fallbackPolicy?.triggers ?? DEFAULT_FALLBACK_TRIGGERS);
   const [cooldown, setCooldown] = useState(model.fallbackPolicy?.cooldownSeconds ?? 60);
   const [guidance, setGuidance] = useState(model.guidance);
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const available = models.filter(item => !item.fallbackPolicy && item.id !== model.id && !ids.includes(item.id));
+  // While the order stays, so do the deleted members: they answer again once they are back from the trash.
+  const modelIds = String(ids) === String(savedAndHere) ? saved : ids;
   const move = (index: number, direction: number) => {
     const next = [...ids];
     [next[index], next[index + direction]] = [next[index + direction], next[index]];
@@ -43,9 +47,9 @@ export default function FallbackPolicyDialog({ model, models, onSave, onClose }:
     const draft: Model = {
       id: model.id, name: `policy/${alias}`, displayName: name.trim(), ApiKey: '',
       folder: model.folder, favorite: model.favorite, guidance: guidance ?? 'automatic',
-      fallbackPolicy: { modelIds: ids, triggers, cooldownSeconds: cooldown },
+      fallbackPolicy: { modelIds, triggers, cooldownSeconds: cooldown },
     };
-    const invalid = validateFallbackPolicy(draft, models);
+    const invalid = validateFallbackPolicy(draft, models, { withDeletedMembers: modelIds === saved });
     if (invalid) { setError(invalid); return; }
     setSaving(true);
     setError(undefined);
@@ -108,7 +112,7 @@ export default function FallbackPolicyDialog({ model, models, onSave, onClose }:
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2 }}>
         <Button disabled={saving} onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="contained" disabled={saving || ids.length < 2 || !alias || !triggers.length} onClick={() => void save()}>{t('models.modal.save')}</Button>
+        <Button variant="contained" disabled={saving || modelIds.length < 2 || !alias || !triggers.length} onClick={() => void save()}>{t('models.modal.save')}</Button>
       </DialogActions>
     </Dialog>
   );

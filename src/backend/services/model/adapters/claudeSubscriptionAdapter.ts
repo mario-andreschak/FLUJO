@@ -9,7 +9,6 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { SDKMessage, SDKPartialAssistantMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { createLogger } from '@/utils/logger';
 import { isFlowExecutionAuthorityError, rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
-import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { assertNativeToolPort } from '@/backend/execution/flow/handlers/nativeToolBroker';
 import { assertNativeOriginalProcessHost } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { createClaudeOwnedProcessSpawner } from './claudeOwnedProcess';
@@ -47,7 +46,7 @@ import {
 } from './messageUtils';
 import { normalizeMessageInput, isMalformedToolCallProse } from './messageNormalization';
 import { embedSchemaInDescription, type ToolInputShape } from './jsonSchemaToZod';
-import { createOwnedToolSchemaBuilder } from './ownedArchiveSchema';
+import { buildOwnedToolInputShape } from './ownedArchiveSchema';
 import { mapSdkUsage, type SdkUsage } from './claudeUsage';
 import { ClaudeUsageTracker } from './claudeUsageTracker';
 import { RUNTIME_FOLDER_NOTE } from './runtimeFolderNote';
@@ -762,7 +761,6 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // tools (e.g. the flow generator's marketplace search/install) dispatch to the
     // executor supplied via localToolExecutors. Every other tool belongs to
     // whoever asked and goes to them through clientToolRelay.
-    const buildToolInputShape = createOwnedToolSchemaBuilder();
     const hostToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
     const nativeToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
     const toolIdentities = liveSessionToolIdentities(toolNameMap, Boolean(executionExtensionContext));
@@ -777,7 +775,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         // Build the Zod raw shape and, when a composed/ref schema couldn't be
         // faithfully translated, surface the original JSON Schema in the
         // description so the model still sees the real contract (issue #232).
-        const { shape: schemaShape, fallbackSchema, archiveShape } = buildToolInputShape(t.function.parameters);
+        const { shape: schemaShape, fallbackSchema, archiveShape } = buildOwnedToolInputShape(t.function.parameters);
         hostToolShapes.push({ name: fnName, properties: archiveShape });
         const description = embedSchemaInDescription(t.function.description ?? '', fallbackSchema);
 
@@ -1067,7 +1065,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       });
     const effectiveSdkTools = nativeToolPort
       ? nativeToolPort.advertised.map(advertised => {
-          const { shape, fallbackSchema, archiveShape } = buildToolInputShape(advertised.inputSchema);
+          const { shape, fallbackSchema, archiveShape } = buildOwnedToolInputShape(advertised.inputSchema);
           nativeToolShapes.push({ name: advertised.name, properties: archiveShape });
           return tool(advertised.name,
             embedSchemaInDescription(advertised.description, fallbackSchema), shape,
@@ -1436,7 +1434,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         throw new Error('Native Claude SDK dispatch receipt differs from its broker origin.');
       }
     } catch (archiveError) {
-      if (nativeToolPort || signal?.aborted || archiveError instanceof ModelTurnArchiveMemoryError || isConversationDurabilityError(archiveError)) {
+      if (nativeToolPort || signal?.aborted || isConversationDurabilityError(archiveError)) {
         closeInput();
         abortController.abort();
         signal?.removeEventListener('abort', onExternalAbort);

@@ -10,8 +10,6 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { StorageKey } from '@/shared/types/storage';
 
 let mockBaseUrl = '';
-let mockArchivePeakBytes = 0;
-let mockArchivePeakWaiters = 0;
 const mockAdmissions: Array<{ start: number; admitted: number; end: number }> = [];
 jest.mock('@/backend/services/enduringAgents/runtimeLock', () => {
   const actual = jest.requireActual('@/backend/services/enduringAgents/runtimeLock');
@@ -34,7 +32,6 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { _setConversationLogDirForTests, flushConversationLog, readConversationLog } from '@/backend/execution/flow/conversationLog';
 import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { saveItem, saveCollectionItem } from '@/utils/storage/backend';
-import { getArchiveWritePressure } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { ensureWorkspaceDirs, getCurrentWorkspace, getWorkspaceDataDir, normalizeWorkspaceName, runWithWorkspace } from '@/utils/workspace';
 import { withWorkspaceMutation, withWorkspaceRecoveryCapture } from '@/backend/services/workspace/workspaceMutationGate';
 import { getFlowRunAdmissionDiagnostics, isFlowRunPressureError } from '@/backend/execution/flow/runAdmission';
@@ -136,7 +133,6 @@ it.each([[false, 1], [false, 16], [false, 64], ...(process.env.FLUJO_FIRST_DISPA
     };
     await saveCollectionItem('flows', flow.id, flow);
     mockAdmissions.length = 0;
-    mockArchivePeakBytes = 0; mockArchivePeakWaiters = 0;
     const started = performance.now();
     const ids = Array.from({ length: count }, (_, index) => `dispatch-${protectedRun ? 'p' : 'o'}-${count}-${index}`);
     const logicalDispatches = new Map<string, number>();
@@ -145,15 +141,11 @@ it.each([[false, 1], [false, 16], [false, 64], ...(process.env.FLUJO_FIRST_DISPA
     });
     const controller = new AbortController();
     const deadline = setTimeout(() => controller.abort(new Error('Local batch deadline exceeded')), 120_000);
-    const sampleMemory = setInterval(() => {
-      mockArchivePeakBytes = Math.max(mockArchivePeakBytes, getArchiveWritePressure().bytes);
-      mockArchivePeakWaiters = Math.max(mockArchivePeakWaiters, getArchiveWritePressure().waiting);
-    }, 5);
     const submissions = await Promise.allSettled(ids.map(conversationId => {
       return runFlow({ conversationId, flowId: flow.id, prompt: conversationId, source: 'api', mode: 'conversation',
         abortSignal: controller.signal,
         ...(protectedRun ? { executionAuthority: { signal: controller.signal, assertCurrent: async () => {} } } : {}) });
-    })).finally(() => { clearTimeout(deadline); clearInterval(sampleMemory); unsubscribeDispatches(); });
+    })).finally(() => { clearTimeout(deadline); unsubscribeDispatches(); });
     const results = submissions.flatMap(submission => submission.status === 'fulfilled' ? [submission.value] : []);
     const refused = submissions.filter(submission => submission.status === 'rejected');
     const latencies = ids.flatMap(id => (requests.get(id) ?? []).slice(0, 1).map(time => time - started)).sort((a, b) => a - b);
@@ -162,9 +154,7 @@ it.each([[false, 1], [false, 16], [false, 64], ...(process.env.FLUJO_FIRST_DISPA
       firstMs: Math.round(latencies[0] ?? 0), medianMs: Math.round(latencies[Math.floor(latencies.length / 2)] ?? 0),
       lastMs: Math.round(latencies.at(-1) ?? 0), completedMs: Math.round(performance.now() - started),
       errors: [...new Set(results.filter(result => result.status !== 'completed').map(result => result.error?.details?.code ?? result.error?.message))],
-      archivePressure: getArchiveWritePressure(),
       publicationPressure: getConversationPublicationDiagnostics(),
-      archivePeak: { bytes: mockArchivePeakBytes, waiters: mockArchivePeakWaiters },
       admission: { count: mockAdmissions.length,
         beforeFirstDispatch: mockAdmissions.filter(timing => timing.start < started + (latencies[0] ?? 0)).length,
         waitMs: Math.round(mockAdmissions.filter(timing => timing.admitted > 0).reduce((total, timing) => total + timing.admitted - timing.start, 0)),
@@ -190,22 +180,17 @@ it.each([[false, 1], [false, 16], [false, 64], ...(process.env.FLUJO_FIRST_DISPA
       expect(requests.get(id)).toHaveLength(1);
       await flushConversationLog(id);
       const state = await loadConversationFile<SharedState | undefined>(id, undefined);
-      expect(state).toMatchObject({ status: result.status });
-      if (result.status === 'completed') {
-        expect(state?.recovery?.classification).toBe('completed');
-        expect(state?.messages.filter(message => message.role === 'assistant' && message.content === `answer ${id}`)).toHaveLength(1);
-      }
+      expect(state).toMatchObject({ status: 'completed', recovery: { classification: 'completed' } });
+      expect(state?.messages.filter(message => message.role === 'assistant' && message.content === `answer ${id}`)).toHaveLength(1);
       const events = await readConversationLog(id) ?? [];
       expect((await fs.stat(path.join(logRoot, `${id}.jsonl`))).isFile()).toBe(true);
       expect(events.filter(event => event.type === 'run:done')).toHaveLength(1);
-      if (result.status !== 'completed') expect(events.filter(event => event.type === 'model:dispatch')).toHaveLength(0);
+      expect(logicalDispatches.get(id)).toBe(1);
       const summary = JSON.parse(await fs.readFile(path.join(getWorkspaceDataDir(), 'db', 'conversation-summaries', `${id}.json`), 'utf8'));
-      expect(summary).toMatchObject({ id, status: result.status });
+      expect(summary).toMatchObject({ id, status: 'completed' });
     }
-    expect(results.filter(result => result.status === 'completed').length).toBeGreaterThan(0);
     expect(refused).toHaveLength(Math.max(0, count - getFlowRunAdmissionDiagnostics().maxWorkspaceRuns));
     expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ activeRuns: 0, reservedBytes: 0, workspaceActiveRuns: 0 });
-    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0 });
     expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: 0, writers: 0, allocationBytes: 0,
       retainedBytes: 0, queuedWriters: 0, openBatches: 0, chains: 0, fences: 0, receipts: 0, quarantinedWriterSlots: 0 });
     await waitUntil(() => !globalThis.__flujo_workspace_writer_admission_chains?.size,
