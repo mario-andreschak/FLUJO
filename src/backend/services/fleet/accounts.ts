@@ -181,7 +181,7 @@ async function openStored(accountId: string): Promise<{ account: ProviderAccount
   const file = await readFleetFile(FILE, checkFile, emptyFile);
   const stored = file.accounts.find((candidate) => candidate.accountId === accountId);
   if (!stored) {
-    throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here any more.', { action: 'Connect the account again: Machines, “…”, Cloud accounts.' });
+    throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not connected here any more.', { action: 'Connect the account again: Machines, “…”, Cloud accounts.' });
   }
   const secret = JSON.parse(await openFleetSecret(stored.sealedSecret)) as Record<string, string>;
   return { account: { accountId: stored.accountId, provider: stored.provider, secret }, sealedSecret: stored.sealedSecret };
@@ -327,7 +327,7 @@ async function readAndStore(accountId: string): Promise<FleetProviderAccountView
   let different = false;
   const view = await updateFleetFile(FILE, checkFile, emptyFile, (file) => {
     const stored = file.accounts.find((candidate) => candidate.accountId === accountId);
-    if (!stored) throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here any more.');
+    if (!stored) throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not connected here any more.');
     if (stored.sealedSecret !== sealedSecret) return { value: file, result: viewOf(stored) };
     const next = afterRead(stored, outcome, now);
     different = lastingWords(viewOf(next)) !== lastingWords(viewOf(stored));
@@ -360,7 +360,7 @@ export async function deleteAccount(accountId: string): Promise<void> {
       result: true,
     };
   });
-  if (!isRemoved) throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not linked here.');
+  if (!isRemoved) throw FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not connected here.');
   tellChangeEverywhere('fleet');
 }
 

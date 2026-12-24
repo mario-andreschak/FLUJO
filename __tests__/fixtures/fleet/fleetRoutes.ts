@@ -411,7 +411,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     }
     if (parts[2] === 'accounts' && parts[3]) {
       const account = overview.accounts.find((entry) => entry.accountId === parts[3]);
-      if (!account) return machineFailure(404, { code: 'ACCOUNT_NOT_LINKED', message: 'That account is not linked.', at: now() });
+      if (!account) return machineFailure(404, { code: 'ACCOUNT_NOT_LINKED', message: 'That account is not connected.', at: now() });
       if (parts[4] === 'check' && method === 'POST') return { status: 200, body: { account } };
       if (method === 'DELETE') {
         overview = { ...overview, accounts: overview.accounts.filter((entry) => entry.accountId !== account.accountId) };

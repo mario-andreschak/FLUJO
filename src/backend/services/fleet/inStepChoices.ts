@@ -17,7 +17,7 @@ import { isAway } from './reachReports';
 export async function keepInStepView(machineId: string): Promise<FleetKeepInStepView> {
   const workspace = getCurrentWorkspace();
   const link = await getLink(machineId);
-  if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the page Machines first.' });
+  if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { action: 'Connect it on the page Machines first.' });
   const file = await readInStep();
   const kept = findKept(file, workspace, machineId);
   if (!kept || kept.kinds.length === 0) return { kinds: [], withKeys: false, working: false, waiting: 0, away: false, leftAlone: [], failed: [] };

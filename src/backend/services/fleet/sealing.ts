@@ -243,7 +243,7 @@ async function fleetKey(create: boolean): Promise<string | null> {
     const key = secret === null ? null : openWith(secret, file.sealedKey);
     if (key === null) {
       throw FleetError.of('INTERNAL', `The key for your machines is locked with ${LABELS[file.protection]}, which cannot open it here.`, {
-        action: 'Start FLUJO the way it was started when the first machine was connected, or link your machines again. This happens when the data folder came from another computer.',
+        action: 'Start FLUJO the way it was started when the first machine was connected, or connect your machines again. This happens when the data folder came from another computer.',
       });
     }
     state.key = key;
@@ -370,6 +370,6 @@ export async function openFleetSecret(sealed: string): Promise<string> {
   }
   if (plain !== null) return plain;
   throw FleetError.of('INTERNAL', 'A saved secret of your machines cannot be opened with this machine\'s key.', {
-    action: 'Link the account or machine again. This happens when the data folder was moved to another computer.',
+    action: 'Connect the account or machine again. This happens when the data folder was moved to another computer.',
   });
 }

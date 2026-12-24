@@ -312,7 +312,7 @@ function onePerItem(results: readonly FleetCopyResultItem[]): FleetCopyResultIte
 /** The link things are sent over, or why that machine takes none from this one. */
 export async function linkForCopy(machineId: string, withSecrets: boolean): Promise<{ link: FleetLinkRecord; name: string }> {
   const link = await getLink(machineId);
-  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the page Machines first.' });
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { action: 'Connect it on the page Machines first.' });
   const name = link.localName || link.card.name;
   const needed = withSecrets ? 'logins' : 'manage';
   if (!link.scopesHeld.includes('manage') || (withSecrets && !link.scopesHeld.includes('logins'))) {

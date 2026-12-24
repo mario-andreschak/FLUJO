@@ -215,10 +215,10 @@ function relayOrder(attempt: Attempt, relays: FleetLinkRecord[]): FleetLinkRecor
 async function activeLink(machineId: string): Promise<FleetLinkRecord> {
   const link = (await readAllLinks()).find(entry => entry.machineId === machineId);
   if (!link) {
-    throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId, action: 'Link it on the page Machines first.' });
+    throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { detail: machineId, action: 'Connect it on the page Machines first.' });
   }
   if (link.revokedAt) {
-    throw FleetError.of('LINK_REVOKED', `The link to ${linkName(link)} was removed.`, { action: 'Link the machine again on the page Machines.' });
+    throw FleetError.of('LINK_REVOKED', `${linkName(link)} was disconnected.`, { action: 'Connect the machine again on the page Machines.' });
   }
   return link;
 }
@@ -546,7 +546,7 @@ export async function passOn(targetId: string, envelope: FleetRpcEnvelope, rpc: 
   }
   const target = (await readAllLinks()).find(link => link.machineId === targetId && !link.revokedAt);
   if (!target && failures.length === 0) {
-    throw neverDelivered(FleetError.of('PEER_UNREACHABLE', 'This machine cannot pass the call on: it is not linked with the machine the call is for.', {
+    throw neverDelivered(FleetError.of('PEER_UNREACHABLE', 'This machine cannot pass the call on: it is not connected with the machine the call is for.', {
       detail: targetId,
       notLinkedWith: targetId,
     }));
@@ -690,7 +690,7 @@ function unreachable(link: FleetLinkRecord, notes: RouteNotes): FleetError {
 }
 
 const REFUSAL_ACTIONS: Record<number, string> = {
-  401: 'Sign in on that machine, or link it again on the page Machines.',
+  401: 'Sign in on that machine, or connect it again on the page Machines.',
   403: 'On that machine, allow this on the page Machines or in its settings.',
   423: 'Unlock FLUJO on that machine.',
   503: 'That machine is busy starting up. Try again in a moment.',

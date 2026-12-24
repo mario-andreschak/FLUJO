@@ -348,7 +348,7 @@ function startPath(path: string | undefined): URL {
 export async function openMachine(machineId: string, request: FleetOpenRequest = {}): Promise<FleetOpenResult> {
   const start = startPath(request.path);
   const link = await getLink(machineId);
-  if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId, action: 'Link it on the page Machines first.' });
+  if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { detail: machineId, action: 'Connect it on the page Machines first.' });
   if (!link.scopesHeld.includes('impersonate')) {
     throw FleetError.of('SCOPE_DENIED', 'That machine does not let this one open it.', {
       action: 'On that machine, open Machines and allow "Open it in a browser" for this machine.',

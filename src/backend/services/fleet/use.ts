@@ -108,7 +108,7 @@ async function saveServerHere(link: FleetLinkRecord, server: string): Promise<{ 
 
 export async function makeUsableHere(machineId: string, request: FleetUseRequest): Promise<FleetUseResult> {
   const link = await getLink(machineId);
-  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the page Machines first.' });
+  if (!link || link.revokedAt) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { action: 'Connect it on the page Machines first.' });
   const scope = request.kind === 'tool-server' ? 'tools' : 'models';
   if (!link.scopesHeld.includes(scope)) {
     throw FleetError.of('SCOPE_DENIED', `${linkName(link)} does not let this machine use its ${request.kind === 'tool-server' ? 'apps' : 'models and agents'}.`, {
@@ -188,7 +188,7 @@ const beingMade = new Map<string, Promise<Model>>();
 export async function fleetModelFor(machineId: string, wanted: FleetUseRequest & { kind: 'model' | 'agent' }): Promise<Model> {
   const refusal = linkedWorkRouteRefusal();
   if (refusal) throw FleetError.of('SCOPE_DENIED', refusal);
-  if (!await getLink(machineId)) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { action: 'Link it on the page Machines first.' });
+  if (!await getLink(machineId)) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { action: 'Connect it on the page Machines first.' });
   const key = workspaceCacheKey('fleet-model', JSON.stringify([machineId, wanted.kind, wanted.id.toLowerCase()]));
   const running = beingMade.get(key);
   if (running) return running;

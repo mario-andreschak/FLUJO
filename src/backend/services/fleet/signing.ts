@@ -90,7 +90,7 @@ export async function verifyFleetRequest(request: {
   const nonce = headerOf(request.headers, FLEET_HEADERS.nonce);
   const signature = headerOf(request.headers, FLEET_HEADERS.signature);
   if (!from || !to || !time || !nonce || !signature) {
-    throw FleetError.of('SIGNATURE_REJECTED', 'This request is not signed by a linked machine.');
+    throw FleetError.of('SIGNATURE_REJECTED', 'This request is not signed by a connected machine.');
   }
   const me = await thisMachineId();
   if (to !== me && !(options.relay && isMachineId(to))) {
@@ -98,21 +98,21 @@ export async function verifyFleetRequest(request: {
   }
   const link = (await readAllLinks()).find(entry => entry.machineId === from);
   if (!link) {
-    throw FleetError.of('NOT_LINKED', 'This machine is not linked with the machine that called.', {
+    throw FleetError.of('NOT_LINKED', 'This machine is not connected with the machine that called.', {
       detail: `Caller ${from} is unknown here.`,
-      action: 'Link the two machines again on the page Machines.',
+      action: 'Connect the two machines again on the page Machines.',
     });
   }
   if (link.revokedAt) {
     throw FleetError.of('LINK_REVOKED', 'The link between these machines was removed.', {
       detail: `Removed on ${link.revokedAt}.`,
-      action: 'Link the two machines again on the page Machines if they should work together.',
+      action: 'Connect the two machines again on the page Machines if they should work together.',
     });
   }
   const text = fleetStringToSign(request.method, request.path, time, nonce, to, sha256Hex(asBytes(request.body)));
   if (!verifySignature(link.card.publicKey, text, signature)) {
-    throw FleetError.of('SIGNATURE_REJECTED', 'The signature on this request does not match the linked machine.', {
-      action: 'Link the two machines again on the page Machines if the other machine was set up again.',
+    throw FleetError.of('SIGNATURE_REJECTED', 'The signature on this request does not match the connected machine.', {
+      action: 'Connect the two machines again on the page Machines if the other machine was set up again.',
     });
   }
   const now = options.now ?? Date.now();

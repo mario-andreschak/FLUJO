@@ -332,7 +332,7 @@ export async function acceptPairRequest(value: unknown): Promise<FleetPairRespon
 export async function updateLink(machineId: string, change: (link: FleetLinkRecord) => FleetLinkRecord): Promise<FleetLinkRecord> {
   return changeLinks(links => {
     const index = links.findIndex(link => link.machineId === machineId && !link.revokedAt);
-    if (index === -1) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId });
+    if (index === -1) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { detail: machineId });
     const next = change(structuredClone(links[index]));
     if (next.machineId !== machineId || next.card.machineId !== machineId || next.card.publicKey !== links[index].card.publicKey) {
       throw FleetError.of('INTERNAL', 'A link cannot change which machine it is for.');
@@ -378,7 +378,7 @@ export async function unlink(
   options: { gone?: boolean; forgottenForIntroducer?: boolean } = {},
 ): Promise<{ peerTold: boolean; problem?: FleetProblem }> {
   const link = await getLink(machineId);
-  if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not linked.', { detail: machineId });
+  if (!link) throw FleetError.of('NOT_LINKED', 'This machine is not connected.', { detail: machineId });
   let peerTold = false;
   let problem: FleetProblem | undefined;
   if (!options.gone) {
