@@ -112,8 +112,8 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
         if (!shownText.has(option) || ticket.event) shownText.set(option, ticketLabelText(ticket, option, t));
       }
     }
-    return [...shownText].sort(([, a], [, b]) => a.localeCompare(b));
-  }, [items, t]);
+    return [...shownText].sort(([, a], [, b]) => a.localeCompare(b, locale));
+  }, [items, locale, t]);
 
   const removeTickets = async (requested: string[]) => {
     const shown = new Set(items.map((ticket) => ticket.id));

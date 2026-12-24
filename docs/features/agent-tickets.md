@@ -20,7 +20,7 @@ A ticket of FLUJO's own is shown in the language chosen in FLUJO: the card, its 
 writes the text from that. Its `title` and `message` hold the same in English, for programs that read
 `/api/tickets`, for **Report a bug**, and for tickets whose `event` this FLUJO does not know. Tickets from before
 `event` existed keep their saved text. Changing `title` or `message` removes `event`, so the new text is shown.
-What an agent reported is always shown in the agent's own words.
+What an agent reported or asked is always shown in the agent's own words.
 
 ## Dashboard
 

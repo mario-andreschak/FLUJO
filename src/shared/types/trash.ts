@@ -6,7 +6,7 @@ export interface TrashEntry {
   kind: string;
   itemId: string;
   label: string;
-  /** What a ticket of FLUJO's own is about, so the page names it in the reader's language instead of with `label`. */
+  /** What a ticket of FLUJO's own is about, so the page names it in the reader's language instead of with `label`. Problem reports stay in the ticket itself. */
   ticketEvent?: TicketEvent;
   deletedAt: number;
   expiresAt: number;

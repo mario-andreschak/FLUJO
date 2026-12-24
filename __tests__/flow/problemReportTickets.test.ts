@@ -23,7 +23,7 @@ jest.mock('@/utils/storage/backend', () => ({
 }));
 
 import { fileProblemReportTicket, problemTicketMessage, PROBLEM_REPORT_TICKET_LABEL } from '@/backend/execution/flow/problemReportTickets';
-import { problemReportsForHistory } from '@/shared/types/execution/problemReport';
+import { PROBLEM_REPORT_KINDS, problemReportsForHistory } from '@/shared/types/execution/problemReport';
 import { ticketService } from '@/backend/services/ticket';
 import { translate, type Translator } from '@/frontend/i18n';
 import { ticketText } from '@/frontend/utils/ticketText';
@@ -55,7 +55,7 @@ describe('problem report tickets', () => {
 
   it('stores what happened, so the page can say it in any language; the saved text is the English of the page (#2020)', async () => {
     const english: Translator = (key, values) => translate('en', key, values);
-    const reports = [report({ count: 3 }), report({ kind: 'environment', detail: 'No disk space.', canContinue: true })];
+    const reports = PROBLEM_REPORT_KINDS.map((kind, index) => report({ kind, count: index + 1, canContinue: index % 2 === 0 }));
     await fileProblemReportTicket({ ...scheduledRun(reports), problemReportsLeftOut: 2 } as SharedState);
     await fileProblemReportTicket({ ...scheduledRun([report()]), conversationId: 'conv-2', statisticsFlowName: undefined } as SharedState);
     const [named, unnamed] = [...store.values()];
@@ -120,8 +120,8 @@ describe('problem report tickets', () => {
   });
 
   it('run history keeps every report with a shorter detail', () => {
-    const [kept] = problemReportsForHistory([report({ detail: 'y'.repeat(900) })]);
+    const [kept] = problemReportsForHistory([report({ detail: 'y'.repeat(900), systemDetail: { kind: 'unanswered_question', asked: 'y'.repeat(900) } })]);
     expect(kept.detail).toHaveLength(501);
-    expect(kept).toMatchObject({ kind: 'credential', count: 1 });
+    expect(kept).toMatchObject({ kind: 'credential', count: 1, systemDetail: { kind: 'unanswered_question', asked: `${'y'.repeat(500)}…` } });
   });
 });

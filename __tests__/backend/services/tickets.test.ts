@@ -367,6 +367,15 @@ describe('ticketService.updateTicket / deleteTicket', () => {
     expect(store.get('own')).toMatchObject({ event });
   });
 
+  it('names a deleted problem ticket without a copy of its reports beside it', async () => {
+    const event = { kind: 'problem-report' as const, agent: 'Inbox', reports: [{ kind: 'other' as const, detail: 'x', canContinue: true, reportedAt: '', count: 1 }] };
+    seed({ id: 'own', event });
+    const { undoId } = await ticketService.deleteTicket('own');
+    expect(trash.get(undoId!)).toMatchObject({ ticketEvent: { kind: 'problem-report', agent: 'Inbox', reports: [] } });
+    await restoreDeletedEntity(undoId!);
+    expect(store.get('own')).toMatchObject({ event });
+  });
+
   it('offers Undo also when one of the tickets could not be deleted', async () => {
     seed({ id: 'one' });
     seed({ id: 'two' });

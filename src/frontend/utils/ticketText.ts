@@ -14,6 +14,14 @@ const EVENT_LABELS = new Map<string, TranslationKey>([
   ...PROBLEM_REPORT_KINDS.map((kind) => [kind, `automations.card.problem.kind.${kind}`] as const),
 ]);
 
+function problemDetail({ systemDetail, detail }: ProblemReport, t: Translator): string {
+  if (systemDetail?.kind === 'unanswered_question') return t('automations.card.problem.asked', { asked: systemDetail.asked });
+  if (systemDetail?.kind !== 'step_circle') return detail;
+  return systemDetail.step
+    ? t('automations.card.problem.stepCircle', { step: systemDetail.step })
+    : t('automations.card.problem.stepCircleUnnamed');
+}
+
 /** One reported problem in one line: what kind, whether the run went on, how often, and what was wrong. */
 export function problemReportLine(report: ProblemReport, t: Translator): string {
   const facts = [
@@ -21,10 +29,7 @@ export function problemReportLine(report: ProblemReport, t: Translator): string 
     t(report.canContinue ? 'automations.card.problem.wentOn' : 'automations.card.problem.stopped'),
     ...(report.count > 1 ? [t('automations.card.problem.times', { count: report.count })] : []),
   ].join(' · ');
-  const detail = report.systemDetail?.kind === 'step_circle'
-    ? t('automations.card.problem.stepCircle', { step: report.systemDetail.step })
-    : report.detail;
-  return `${facts}: ${detail}`;
+  return `${facts}: ${problemDetail(report, t)}`;
 }
 
 export function ticketEventText(event: TicketEvent, t: Translator): Required<TicketText> {

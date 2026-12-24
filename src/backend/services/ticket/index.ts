@@ -228,7 +228,7 @@ export class TicketService {
       kind: 'ticket',
       itemId: first.id,
       label: first.title ?? first.message.trim().split('\n')[0].slice(0, 200),
-      ...(first.event ? { ticketEvent: first.event } : {}),
+      ...(first.event ? { ticketEvent: first.event.kind === 'problem-report' ? { ...first.event, reports: [] } : first.event } : {}),
       counts: { more: tickets.length - 1 },
       payload: tickets,
     });

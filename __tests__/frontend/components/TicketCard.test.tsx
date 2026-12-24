@@ -222,6 +222,8 @@ describe('tickets FLUJO files itself (#2020)', () => {
         { kind: 'credential', detail: 'The mail server refused {agent}.', canContinue: false, reportedAt: '', count: 2 },
         { kind: 'environment', detail: 'No disk space.', canContinue: true, reportedAt: '', count: 1 },
         { kind: 'other', detail: 'Went around in a circle.', systemDetail: { kind: 'step_circle', step: 'Writer' }, canContinue: false, reportedAt: '', count: 1 },
+        { kind: 'other', detail: 'A step went around in a circle.', systemDetail: { kind: 'step_circle' }, canContinue: false, reportedAt: '', count: 1 },
+        { kind: 'missing_input', detail: 'Asked while nobody could answer: Ordner?', systemDetail: { kind: 'unanswered_question', asked: 'Ordner? (A / B)' }, canContinue: true, reportedAt: '', count: 1 },
       ],
     },
   });
@@ -238,6 +240,8 @@ describe('tickets FLUJO files itself (#2020)', () => {
       '- Anmeldung oder Schlüssel · konnte nicht weitergehen · 2-mal: The mail server refused {agent}.',
       '- Umgebung · ging weiter: No disk space.',
       `- Sonstiges · konnte nicht weitergehen: ${translate('de', 'automations.card.problem.stepCircle', { step: 'Writer' })}`,
+      `- Sonstiges · konnte nicht weitergehen: ${translate('de', 'automations.card.problem.stepCircleUnnamed')}`,
+      '- Fehlende Eingabe · ging weiter: Gefragt, als niemand antworten konnte: Ordner? (A / B)',
       '- Weitere Probleme, die hier fehlen: 4',
     ].join(' '));
     expect(screen.getByText('Gemeldetes Problem')).toBeInTheDocument();
@@ -256,7 +260,7 @@ describe('tickets FLUJO files itself (#2020)', () => {
     const [first, second] = screen.getAllByRole('article');
     expect(second).toHaveTextContent('C:\\db\\index.json.bak');
     expect(`${first.textContent}${second.textContent}`.replace('{agent}', '')).not.toMatch(/\{|\}|tickets\./);
-    if (locale !== 'en') expect(`${first.textContent}${second.textContent}`).not.toMatch(/nobody was watching|went on|could not/);
+    if (locale !== 'en') expect(`${first.textContent}${second.textContent}`).not.toMatch(/nobody|went on|went around|could not|A step/);
   });
 
   it('reports a bug in the English saved with the ticket, which the readers of the report understand', async () => {
