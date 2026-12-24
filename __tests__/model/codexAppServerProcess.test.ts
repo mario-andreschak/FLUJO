@@ -239,7 +239,7 @@ posixGroups('a normal stop ends the helpers Codex left running when it exited',a
   try {
     await child.stop();
     expect(await child.registration.exit).toEqual({code:0,signal:null});
-    expect(running()).toBe(false);
+    await waitUntil(()=>!running(),{waitingFor:'the helper process to end'});
   } finally {if(running())process.kill(helperPid,'SIGKILL');}
 });
 

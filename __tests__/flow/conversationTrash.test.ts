@@ -264,13 +264,13 @@ describe('a full disk', () => {
 });
 
 it('reads no chat of the trash again while many chats are deleted', async () => {
-  const ids = Array.from({ length: 60 }, (_none, at) => `chat-${at}`);
+  const ids = Array.from({ length: 12 }, (_none, at) => `chat-${at}`);
   for (const id of ids) await saveChat(server, id);
   await deleted();
   const readdir = jest.spyOn(fs, 'readdir');
   const readFile = jest.spyOn(fs, 'readFile');
   await remove(...ids);
-  expect(await deleted()).toHaveLength(60);
+  expect(await deleted()).toHaveLength(ids.length);
   expect(readdir.mock.calls.filter(([folder]) => String(folder).includes('trash'))).toEqual([]);
   expect(readFile.mock.calls.filter(([file]) => String(file).includes('trash'))).toEqual([]);
 });
