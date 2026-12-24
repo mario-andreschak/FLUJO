@@ -247,8 +247,7 @@ export async function handleResponsesRequest(request: NextRequest, ingress: Chat
       : isExternalChatRequest(request.method, parsed) ? await beginExternalChatTurn(parsed) : undefined;
     const chat = await runChat(parsed, ingress, externalTurn, waiting, end);
     if (chat.status >= 400) await externalTurn?.release();
-    const turn = waiting ? waiting.turn : externalTurn;
-    return started(await toResponsesReply(chat, translated, { requestInput, answeredBefore, ...(turn ? { turn } : {}), end }, previousResponseId));
+    return started(await toResponsesReply(chat, translated, { requestInput, answeredBefore, ...(externalTurn ? { turn: externalTurn } : {}), end }, previousResponseId));
   } catch (error) {
     await externalTurn?.release();
     if (error instanceof ConversationLogReadPressureError) throw error;

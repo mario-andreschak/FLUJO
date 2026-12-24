@@ -81,8 +81,8 @@ const BuildTools: React.FC<BuildToolsProps> = ({
   return (
     <Stack spacing={3}>
       {/* Error message display */}
-      {buildMessage && buildMessage.type === 'error' && (
-        <Alert severity="error" sx={{ mb: 2 }}>
+      {buildMessage && buildMessage.type !== 'success' && (
+        <Alert severity={buildMessage.type} sx={{ mb: 2 }}>
           {buildMessage.text}
         </Alert>
       )}
@@ -94,6 +94,7 @@ const BuildTools: React.FC<BuildToolsProps> = ({
           fullWidth
           size="small"
           value={installCommand}
+          slotProps={{ htmlInput: { 'aria-label': t('mcp.local.installScript') } }}
           onChange={e => setinstallCommand(e.target.value)}
           variant="outlined"
         />
@@ -137,6 +138,7 @@ const BuildTools: React.FC<BuildToolsProps> = ({
           fullWidth
           size="small"
           value={buildCommand}
+          slotProps={{ htmlInput: { 'aria-label': t('mcp.local.buildCommand') } }}
           onChange={e => setBuildCommand(e.target.value)}
           variant="outlined"
         />

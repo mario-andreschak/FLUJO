@@ -42,7 +42,7 @@ async function runGitCommand(
   }
   if (signal?.aborted) {
     const text = t('mcp.build.cancelled');
-    return { success: false, cancelled: true, message: { type: 'error', text }, output: text };
+    return { success: false, cancelled: true, message: { type: 'warning', text }, output: text };
   }
   return {
     success: result?.success ?? false,

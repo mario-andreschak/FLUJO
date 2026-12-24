@@ -11,7 +11,6 @@ import type { UltrateamMember, UltrateamProposal } from './teamSpec';
  * on start-up every team that was working goes on.
  */
 
-
 export type UltrateamStatus = 'working' | 'paused' | 'finished' | 'stopped' | 'failed';
 export type UltrateamFleetSummary = Omit<FleetSwarmSummary, 'machineId' | 'workspace' | 'updatedAt'>;
 

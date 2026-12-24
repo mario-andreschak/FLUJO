@@ -102,7 +102,7 @@ describe('buildUtils streaming (#65)', () => {
     const install = installDependencies('mcp-servers/srv', 'npm install', undefined, undefined, cancel.signal);
     cancel.abort();
     await expect(install).resolves.toMatchObject({
-      success: false, cancelled: true, message: { type: 'error', text: 'Cancelled. The command has been stopped.' },
+      success: false, cancelled: true, message: { type: 'warning', text: 'Cancelled. The command has been stopped.' },
     });
   });
 });

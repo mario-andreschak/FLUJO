@@ -43,12 +43,11 @@ function scriptFiles(dir) {
 }
 
 test('every script that reads the turn trace reads only its finished lines', () => {
-  const readsTrace = /readFile(?:Sync)?\(\s*(?:traceFile|TRACE_FILE)\b/;
-  const readers = scriptFiles(SCRIPTS).filter((file) => readsTrace.test(readFileSync(file, 'utf8')));
-  assert.ok(readers.length >= 3, `expected the trace readers, found ${readers.map((file) => path.relative(SCRIPTS, file)).join(', ')}`);
-  const unsafe = readers.flatMap((file) => readFileSync(file, 'utf8').split(/\r?\n/)
-    .map((line, index) => ({ line, number: index + 1 }))
-    .filter(({ line }) => readsTrace.test(line) && !line.includes('finishedLines('))
-    .map(({ number }) => `${path.relative(SCRIPTS, file)}:${number}`));
-  assert.deepEqual(unsafe, [], 'Read the turn trace with finishedLines() from scripts/turn-trace-lines.mjs: FLUJO may still be appending its last line.');
+  const readsRaw = /readFile(?:Sync)?\(\s*(?:traceFile|TRACE_FILE)\b/;
+  const lines = scriptFiles(SCRIPTS).flatMap((file) => readFileSync(file, 'utf8').split(/\r?\n/)
+    .map((line, index) => ({ line, at: `${path.relative(SCRIPTS, file)}:${index + 1}` })));
+  const readers = lines.filter(({ line }) => /readTraceLines\((?:traceFile|TRACE_FILE)\)/.test(line));
+  assert.ok(readers.length >= 3, `expected the trace readers, found ${readers.map(({ at }) => at).join(', ')}`);
+  assert.deepEqual(lines.filter(({ line }) => readsRaw.test(line)).map(({ at }) => at), [],
+    'Read the turn trace with readTraceLines() from scripts/turn-trace-lines.mjs: FLUJO may still be appending its last line, or have gone on in a new file.');
 });

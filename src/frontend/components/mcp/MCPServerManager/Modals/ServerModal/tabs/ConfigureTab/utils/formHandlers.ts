@@ -493,9 +493,9 @@ export const handleInstall = async (
       text: t('mcp.local.messages.installSuccess')
     });
   } else {
-    setBuildMessage({
+    setBuildMessage(result.cancelled ? result.message : {
       type: 'error',
-      text: result.cancelled ? result.message.text : t('mcp.local.messages.installFailed')
+      text: t('mcp.local.messages.installFailed')
     });
   }
   
@@ -557,9 +557,9 @@ export const handleBuild = async (
       text: t('mcp.local.messages.buildSuccess')
     });
   } else {
-    setBuildMessage({
+    setBuildMessage(result.cancelled ? result.message : {
       type: 'error',
-      text: result.cancelled ? result.message.text : t('mcp.local.messages.buildFailed')
+      text: t('mcp.local.messages.buildFailed')
     });
   }
   

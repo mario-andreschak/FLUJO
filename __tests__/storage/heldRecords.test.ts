@@ -6,6 +6,7 @@ const save = jest.fn(async (collection: string, id: string, value: unknown) => {
   files.set(`${collection}/${id}`, structuredClone(value));
 });
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('@/utils/storage/backend'),
   saveCollectionItem: (...args: unknown[]) => save(...args as [string, string, unknown]),
   loadCollectionItem: async (collection: string, id: string, fallback: unknown) => files.get(`${collection}/${id}`) ?? fallback,
   listCollectionItems: async (collection: string) => [...files].filter(([key]) => key.startsWith(`${collection}/`)).map(([, value]) => value),
@@ -34,7 +35,7 @@ describe('records the storage refuses', () => {
     expect(files.get('goals/a')).toEqual({ id: 'a', status: 'running' });
 
     await waitUntil(() => waitingSaves().length === 1);
-    const response = await GET(makeLocalRequest({ method: 'GET' }));
+    const response = await GET(makeLocalRequest());
     expect(await response.json()).toEqual({ waiting: [{ kind: 'goal', id: 'a', problem: 'full' }], traceNotWritten: false });
 
     refusal = undefined;

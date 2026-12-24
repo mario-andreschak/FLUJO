@@ -25,6 +25,7 @@ jest.mock('@/backend/services/model/clientTools/clientToolTurns', () => ({ cance
 jest.mock('@/app/v1/chat/completions/externalChatContinuity', () => ({
   ...jest.requireActual('@/app/v1/chat/completions/externalChatContinuity'),
   beginExternalChatTurn: jest.fn(),
+  resumeExternalChatTurn: jest.fn(),
 }));
 jest.mock('@/backend/services/fleet/internalAuth', () => ({ readFleetPrincipal: jest.fn(async () => null) }));
 jest.mock('@/backend/services/fleet/offers', () => ({ findOfferedModel: jest.fn() }));
@@ -37,7 +38,7 @@ jest.mock('@/backend/services/workspace/modelAccess', () => ({
 import { POST } from '@/app/v1/responses/route';
 import { POST as CANCEL } from '@/app/v1/responses/[responseId]/cancel/route';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
-import { beginExternalChatTurn } from '@/app/v1/chat/completions/externalChatContinuity';
+import { beginExternalChatTurn, resumeExternalChatTurn } from '@/app/v1/chat/completions/externalChatContinuity';
 import { attachToRunStream, decideRunApprovals, stopWaitingRun } from '@/app/v1/agentRuns/waitingRuns';
 import { cancelClientToolTurn } from '@/backend/services/model/clientTools/clientToolTurns';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
@@ -271,7 +272,7 @@ describe('the run here as Responses items', () => {
 });
 
 describe('a response that waits for the asking machine', () => {
-  async function waitingForCaller(): Promise<{ id: string; remember: jest.Mock }> {
+  async function waitingForCaller(): Promise<{ id: string; request: unknown; remember: jest.Mock }> {
     const begun = turn({ conversationId: 'b-1', messages: [history[2]] });
     jest.mocked(beginExternalChatTurn).mockResolvedValue(begun as never);
     jest.mocked(processChatCompletion).mockImplementationOnce(async (...args) => {
@@ -286,11 +287,13 @@ describe('a response that waits for the asking machine', () => {
     const final = await finalResponse(await asAgent());
     jest.mocked(processChatCompletion).mockClear();
     jest.mocked(beginExternalChatTurn).mockClear();
-    return { id: final.id as string, remember: begun.remember };
+    const resumed = turn();
+    jest.mocked(resumeExternalChatTurn).mockReturnValue(resumed as never);
+    return { id: final.id as string, request: begun.request, remember: resumed.remember };
   }
 
   it('continues the run there with the caller\'s results from where its answer stopped, and remembers the whole answer of the turn when it ends', async () => {
-    const { id, remember } = await waitingForCaller();
+    const { id, request, remember } = await waitingForCaller();
     jest.mocked(processChatCompletion).mockResolvedValueOnce(chatStream([{ choices: [{ delta: { content: ' Done.' } }] }, ending('completed')]));
     const response = await asAgent('model-Claude Haiku', {
       previous_response_id: id, input: [{ type: 'function_call_output', call_id: 'call_flujo_1', output: 'LOCAL' }],
@@ -306,6 +309,7 @@ describe('a response that waits for the asking machine', () => {
       { role: 'tool', tool_call_id: 'call_flujo_1', content: 'LOCAL' },
     ]);
     expect((await finalResponse(response)).previous_response_id).toBe(id);
+    expect(resumeExternalChatTurn).toHaveBeenCalledWith(request);
     await externalTurn!.remember(' Done.', 'b-1', 'last');
     expect(remember).toHaveBeenCalledWith('Let me check there. Done.', 'b-1', 'last');
   });
