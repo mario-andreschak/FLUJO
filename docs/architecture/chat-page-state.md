@@ -99,6 +99,27 @@ from which older (`before`) or newer (`after`) ones are missing; without a name
 the next page follows directly. New messages go behind the last page only when
 the end is loaded. After a gap the page around the reading place is loaded.
 
+A turn is a message of the person with all the work and answers for it, and it
+can hold thousands of messages. A page may begin or end in the middle of one.
+Then it also says how the turn began (`begin`: its first message, how many steps
+were done before this page, and which files they changed) and which message is
+its last (`end`). With that the question, the answer and one line for all of the
+work are shown without loading the work itself. A server gets both from
+`turnsCutBy` in `src/shared/utils/talkTurns.ts`; the store counts in the same way
+when it lets go of messages in the middle of a turn.
+
+The part that shows the messages names the ones to let go, by their ids
+(`letGo`). What arrived after it looked is not among them, so it stays.
+
+## What the person has seen
+
+The server says which message the person saw last (`seen`), and the store
+remembers what was seen here since then (`setLastSeen`). A chat opens at the
+place where it was left, else at the first message after the last seen one, also
+when that is more than a page back. While a chat that was opened before is being
+brought up to date it is `catchingUp`; this ends with the first `ping` that
+covers the numbers from `hello`.
+
 ## Drafts
 
 Every change of a box is written to IndexedDB at once, one write at a time, and

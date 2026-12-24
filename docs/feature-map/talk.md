@@ -1,11 +1,12 @@
 # Chats
 
-Routes: `/chat`
+Routes: `/chat`. `/chat/new?demo=<name>` shows made-up chats in the reading column of the next chat page. It is for tests, nothing links to it, and without a demo name it is not found.
 
 Here a user chats. They can talk to one of their saved agents, or start a Quick Chat straight with an AI model, which finds connected apps and saved agents on its own. A "Conversations" sidebar lists past chats; they can be searched, filtered, pinned, renamed, stopped or deleted. While a chat runs, the user can watch the steps the agent carried out, approve tool use, attach files of almost any kind, and open a debugger.
 
 ## Sub-features
 
+- `talk-reading-column` (next chat page, not at `/chat` yet): the messages of a chat in one column. Older messages load by themselves while someone scrolls up. What someone reads never moves: not when answers arrive below, older messages load above, work is opened, a picture arrives or the window changes its size. At the end the column follows the answer until someone scrolls up; then a button says "3 new" and goes back to the end. While the AI works, its last three steps show ("Read src/app/page.tsx", "Ran npm test") with "5 earlier steps" folded above; finished work is one line ("Worked 4 min · 3 steps · 2 files changed") that opens the steps, and a step that asked a helper opens the helper's own steps. Days and "New since your last visit" are marked. Own messages and answers have "Copy", "Edit" (own messages), "Go back to here", "Branch from here" and "More" on hover, focus or touch. Work of any length is one line and is read only where someone opens it. A chat opens where it was left, else at the first new message.
 - `talk-history`: the "Conversations" sidebar with search and filters, or "No conversations yet" / "Start a new conversation" when empty.
 - `talk-new-conversation`: the "New" button on the page and the "New chat" button in the top bar (on every page, and first in the menu of narrow windows) start a chat with the last picked, favorite or first agent.
 - `talk-choose-agent`: the "Select an agent, Persona or model" button opens a picker with "Agents", "Personas" and "Models" tabs (see `talk-choose-model`). With no agents it says "No agents available. Create an agent first."
@@ -51,6 +52,7 @@ Here a user chats. They can talk to one of their saved agents, or start a Quick 
 Preconditions: a throwaway instance from the verify-flujo skill. A fresh instance has no AI model and only the built-in "FLUJO" agent. You can open the page, the Quick Chat dialog and the agent picker without them. Getting a reply needs a connected model (a provider key or a local model server), plus a saved agent for agent chats. If neither can be set up, report the send-and-reply steps as unmet. Do not count the empty state as a pass for chatting.
 
 - **Open**: `node scripts/flujo-drive.mjs open /chat` → the sidebar "Conversations" and "Create a new conversation to start chatting."
+- **Reading column of the next chat page**: `node scripts/flujo-drive.mjs open '/chat/new?demo=short'`. Other demos: `rich` (lists, a table, code, right-to-left text), `helpers`, `picture`, `stream` (a long answer), `pages` (5,000 turns), `huge` (100,000 messages), `long` (10,000 steps for one question) and `work` (the same while the AI still works). The button "Go on" in the upper left corner lets the AI of `short`, `stream`, `pages`, `huge` and `work` work. `e2e/features/talk-reading-column.spec.mjs` measures them.
 - **Quick Chat without a model**: `node scripts/flujo-drive.mjs click /chat --role button --name "Quick Chat: your AI" --then-shot talk-quick.png` → the "Quick Chat" dialog. It says "Connect an AI to start" and offers a "Connect AI" link to `/models?add=1`.
 - **Agent picker**: `node scripts/flujo-drive.mjs click /chat --role button --name "Select an agent, Persona or model" --then-aria talk-picker.aria` → the "Agents", "Personas" and "Models" tabs.
 - **Models tab without a model**: `node scripts/flujo-drive.mjs steps /chat --file docs/feature-map/steps/talk-models-tab.json` opens the picker's "Models" tab and expects the "Connect AI" link (`talk/models-tab.png`, `talk/models-tab.yml`).
