@@ -1,6 +1,7 @@
 "use client";
 
 import React from 'react';
+import { QuietButton, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTheme, type LandscapeMode, type ThemeMode } from '@/frontend/contexts/ThemeContext';
 import { SUPPORTED_LOCALES, type SupportedLocale } from '@/frontend/i18n';
@@ -41,6 +42,9 @@ export default function AppearanceSettings() {
         save={async (value) => setLocale(value)}
         options={SUPPORTED_LOCALES.map(({ code, nativeName }) => ({ value: code, label: nativeName }))}
       />
+      <SettingRow label={t('settings.world')} description={t('settings.worldHelp')}>
+        {({ id, descriptionId }) => <QuietButton id={id} href="/world" aria-describedby={descriptionId}>{t('settings.worldOpen')}</QuietButton>}
+      </SettingRow>
     </>
   );
 }

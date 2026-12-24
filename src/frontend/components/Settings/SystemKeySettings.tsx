@@ -121,7 +121,7 @@ function RecoveryKeyPanel({ store, saved }: { store: string; saved: boolean }) {
 }
 
 /**
- * Settings → Encryption: how the system key protects saved credentials (#1443),
+ * How the system key protects saved credentials (#1443),
  * the recovery key, and what to do when this computer offers no protected
  * store. Shows nothing for password or operator protection.
  */

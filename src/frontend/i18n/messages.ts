@@ -19,6 +19,8 @@ import { chatSetupMessageRows } from './catalogs/chatSetup';
 import { chatSlashMessageRows } from './catalogs/chatSlash';
 import { helpMessageRows } from './catalogs/help';
 import { settingsPageMessageRows } from './catalogs/settingsPage';
+import { settingsStartMessageRows } from './catalogs/settingsStart';
+import { settingsWordsMessageRows } from './catalogs/settingsWords';
 import { ultrateamMessageRows } from './catalogs/ultrateam';
 import { docsMessageRows } from './catalogs/docs';
 import { validationMessageRows } from './catalogs/validation';
@@ -239,6 +241,8 @@ const messageRows = {
   ...chatSlashMessageRows,
   ...helpMessageRows,
   ...settingsPageMessageRows,
+  ...settingsStartMessageRows,
+  ...settingsWordsMessageRows,
   ...ultrateamMessageRows,
   ...docsMessageRows,
   ...validationMessageRows,

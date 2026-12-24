@@ -19,7 +19,7 @@ function reloadWholePage() {
 }
 
 /**
- * Settings → People: turn multi-user mode on, manage people,
+ * Turn multi-user mode on, manage people,
  * workspace owners and API tokens (#574), and teams (#575). Turning the mode on or off reloads
  * the page so every part of the app checks sign-in again.
  */

@@ -505,7 +505,7 @@ export const TourProvider: React.FC<{ children: React.ReactNode }> = ({ children
       applyTourStart();
       setAutoStartedTour(true);
     }
-    // The long hands-on tutorial is opt-in from Settings > Onboarding. Only
+    // The long hands-on tutorial is opt-in from Help. Only
     // restore a tutorial that the user explicitly started and left active.
     const stored = settings.onboarding?.tutorials?.bigTutorialStage1;
     if (stored?.status === 'active') {

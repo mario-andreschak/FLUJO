@@ -14,9 +14,10 @@ const KEY = 'flujo-ui:notifications';
 const CHANGED = 'flujo:notifications-changed';
 const USUAL: NotificationPreferences = { wanted: true, sound: true };
 
-/** Browsers allow notifications only on this computer and at secure addresses. */
+/** Browsers allow notifications only on this computer and at secure addresses, and those on Android not from a page. */
 export function notificationPermission(): NotificationPermissionState {
-  return typeof window !== 'undefined' && window.isSecureContext && 'Notification' in window ? Notification.permission : 'unavailable';
+  if (typeof window === 'undefined' || !window.isSecureContext || !('Notification' in window)) return 'unavailable';
+  return navigator.userAgent.includes('Android') ? 'unavailable' : Notification.permission;
 }
 
 export function notificationPreferences(): NotificationPreferences {

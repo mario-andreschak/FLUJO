@@ -6,42 +6,55 @@ import SearchRounded from '@mui/icons-material/SearchRounded';
 import { Box, InputAdornment, TextField, Typography } from '@mui/material';
 import { EmptyState, PageHead, QuietButton, Section } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { wordSearch } from '@/frontend/utils/wordSearch';
+import { useStorage } from '@/frontend/contexts/StorageContext';
+import { KnownAnswers, useReading } from '@/frontend/hooks/useReading';
+import { appNameOf, APPS, type App } from './AppsKeptReadySettings';
 import { addressOf, GroupList, GroupSelect } from './GroupChoice';
-import { GROUPS, placeOf, SECTIONS, type GroupId, type SettingsSection } from './sections';
+import { matcherOf } from './searching';
+import { ELSEWHERE, GROUPS, placeOf, SECTIONS, type GroupId } from './sections';
 
 const BESIDE = '@container (min-width: 760px)';
 
-const withoutAccents = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '');
-
-/** The sections that hold every word of the query, under any group. */
-function useFound(query: string): readonly SettingsSection[] {
+/** What holds every word of the query, under any group and in other parts of FLUJO. */
+function useFound(query: string) {
   const { t } = useI18n();
+  const { value: apps } = useReading<App[]>(query ? APPS : null);
   return useMemo(() => {
-    const matches = wordSearch(withoutAccents(query));
-    return SECTIONS.filter(({ group, title, description, words }) => {
-      const groupTitle = GROUPS.find(({ id }) => id === group)?.title;
-      const keys = [groupTitle, title, description, ...words].filter((key) => key !== undefined);
-      return matches(withoutAccents(keys.map((key) => t(key)).join(' ')));
-    });
-  }, [query, t]);
+    const matches = matcherOf(query);
+    const appNames = apps?.map(appNameOf) ?? [];
+    return {
+      matches,
+      sections: SECTIONS.filter(({ id, group, title, description, words, names = [] }) => {
+        const keys = [GROUPS.find((one) => one.id === group)?.title, title, description, ...words].filter((key) => key !== undefined);
+        return matches([...keys.map((key) => t(key)), ...names, ...(id === 'mcpStartup' ? appNames : [])].join(' '));
+      }),
+      elsewhere: ELSEWHERE.filter(({ title, words }) => matches(`${t(title)} ${t(words)}`)),
+    };
+  }, [apps, query, t]);
 }
 
 export default function Settings() {
+  const [known] = useState(() => new Map<string, unknown>());
+  return <KnownAnswers value={known}><Groups /></KnownAnswers>;
+}
+
+function Groups() {
   const { t, tp } = useI18n();
+  const { isLoading } = useStorage();
   const { group, section: addressed } = placeOf(useSearchParams().get('section'));
   const [typed, setTyped] = useState('');
   const query = useDeferredValue(typed.trim());
   const found = useFound(query);
   const isSearching = query !== '';
-  const shown = isSearching ? found : SECTIONS.filter((section) => section.group === group);
+  const shown = isSearching ? found.sections : SECTIONS.filter((section) => section.group === group);
+  const elsewhere = isSearching ? found.elsewhere : [];
 
   useEffect(() => {
-    if (!addressed) return;
+    if (!addressed || isLoading) return;
     const section = document.getElementById(addressed);
     section?.focus({ preventScroll: true });
     section?.scrollIntoView();
-  }, [addressed]);
+  }, [addressed, isLoading]);
 
   const choose = (next: GroupId) => {
     setTyped('');
@@ -64,7 +77,7 @@ export default function Settings() {
               htmlInput: { 'aria-label': t('settings.search') },
               input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
             }}
-            sx={{ width: 240, maxWidth: '100%' }}
+            sx={{ width: { xs: 'calc(100vw - 32px)', sm: 240 }, maxWidth: '100%' }}
           />
         )}
       />
@@ -74,18 +87,22 @@ export default function Settings() {
         </Box>
         <Box sx={{ [BESIDE]: { display: 'none' } }}><GroupSelect {...choice} /></Box>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', alignContent: 'start', gap: 4, minWidth: 0, minHeight: 320, [BESIDE]: { pl: 4 } }}>
-          <Typography role="status" color="textSecondary" sx={isSearching && found.length > 0 ? undefined : { position: 'absolute', clipPath: 'inset(50%)' }}>
-            {isSearching ? tp('settings.search.found', found.length) : ''}
+          <Typography role="status" color="textSecondary" sx={shown.length > 0 && isSearching ? undefined : { position: 'absolute', clipPath: 'inset(50%)' }}>
+            {isLoading ? t('common.loading') : isSearching ? tp('settings.search.found', shown.length) : ''}
           </Typography>
-          {shown.map(({ id, title, description, Component }) => {
-            const isOpen = isSearching || id === addressed;
-            return (
-              <Section key={`${id}/${isOpen}`} title={t(title)} description={description && t(description)} anchor={id}>
-                <Component open={isOpen} />
-              </Section>
-            );
-          })}
-          {shown.length === 0 && (
+          {!isLoading && shown.map(({ id, title, description, Component }) => (
+            <Section key={id} title={t(title)} description={description && t(description)} anchor={id}>
+              <Component open={isSearching || id === addressed} matches={isSearching ? found.matches : undefined} />
+            </Section>
+          ))}
+          {elsewhere.length > 0 && (
+            <Section title={t('settings.elsewhere')}>
+              {elsewhere.map(({ id, title, href }) => (
+                <Box key={id} sx={{ ml: -1.5 }}><QuietButton href={href}>{t(title)}</QuietButton></Box>
+              ))}
+            </Section>
+          )}
+          {shown.length + elsewhere.length === 0 && (
             <EmptyState
               title={t('settings.search.nothing')}
               description={t('settings.search.nothingHelp')}

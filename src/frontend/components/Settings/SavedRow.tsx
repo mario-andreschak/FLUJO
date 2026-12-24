@@ -5,7 +5,7 @@ import { Box, MenuItem, Select, Switch, TextField, type TextFieldProps, Typograp
 import { SettingRow, type SettingRowIds, type SettingRowProps } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
-import { useRefusalWords } from '@/frontend/hooks/useRefusalWords';
+import { useNotSavedWords } from '@/frontend/hooks/useRefusalWords';
 import { useSavedValue } from '@/frontend/hooks/useSavedValue';
 import { mayWorkLater } from '@/frontend/services/personas/unsavedValues';
 
@@ -28,7 +28,7 @@ interface RowProps<Value> extends SavedRowProps<Value> {
 /** A setting that saves itself and says so where it stands. */
 function SavedRow<Value>({ name, label, description, stored, save, isTyped = false, problemOf, children }: RowProps<Value>) {
   const { t } = useI18n();
-  const wordsOf = useRefusalWords();
+  const wordsOf = useNotSavedWords();
   const [isSaved, setIsSaved] = useState(false);
   const [refusal, setRefusal] = useState<unknown>();
   useTimeout(() => setIsSaved(false), isSaved ? SAVED_SHOWS_MS : null);
@@ -44,10 +44,7 @@ function SavedRow<Value>({ name, label, description, stored, save, isTyped = fal
   }, (next) => !problemOf?.(next), isTyped);
 
   const wentWrong = failure ?? refusal;
-  const reasonOf = (cause: unknown) => (
-    mayWorkLater(cause) ? t('settings.save.later') : t('settings.save.refused', { reason: wordsOf(cause) })
-  );
-  const problem = problemOf?.(value) ?? (wentWrong ? reasonOf(wentWrong) : undefined);
+  const problem = problemOf?.(value) ?? (wentWrong ? wordsOf(wentWrong) : undefined);
 
   return (
     <SettingRow
