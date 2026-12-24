@@ -21,7 +21,8 @@ names the test.
 When a test is over it, find the cause: it waits for a time instead of a state,
 a mock never answers and the app waits its full patience, it does the same
 expensive work again for every case (deriving keys, compiling the sources,
-hashing Node, loading modules nobody uses), it waits for the disk thousands of
+hashing Node, loading modules nobody uses), a stand-in copies everything at
+every call although the app does not, it waits for the disk thousands of
 times, or the app itself is slow. A longer
 limit, a retry or a smaller check is not a fix. Two helpers already share
 expensive work: `__tests__/helpers/runSources.cjs` compiles FLUJO's sources once

@@ -15,7 +15,9 @@ import {
 import { UnsupportedOpenAIToolTypeError } from '@/shared/types/openai';
 import { assertLocalRequest, isLocalRequest } from '@/utils/http/localRequest';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { chatForNextMessage } from '@/backend/execution/flow/chatSetup/changeSetup';
+import { asNextAnswerFinds } from '@/backend/execution/flow/chatSetup/setupOfChat';
 import { traceMark, traceSpan, withTurnTrace } from '@/backend/execution/flow/turnTrace';
 
 const log = createLogger('app/v1/chat/completions/route');
@@ -90,11 +92,12 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
       if (notLocal) return notLocal;
     }
     if (conversation_id) {
-      const existingState = await loadConversationState(conversation_id);
-      if (isPersonaOwnedConversationState(existingState)) {
+      const loadedState = await loadConversationState(conversation_id);
+      if (isPersonaOwnedConversationState(loadedState)) {
         const notLocal = assertLocalRequest(request);
         if (notLocal) return notLocal;
       }
+      const existingState = await chatForNextMessage(conversation_id, loadedState);
       if (existingState?.personaArchived) {
         return NextResponse.json({
           error: {
@@ -121,9 +124,10 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
             },
           }, { status: 409, headers: corsHeaders });
         }
+        const { personaBehaviorSlotKey } = asNextAnswerFinds(existingState);
         if (
-          existingState.personaBehaviorSlotKey
-          && (personaTarget.behaviorSlotKey ?? 'primary') !== existingState.personaBehaviorSlotKey
+          personaBehaviorSlotKey
+          && (personaTarget.behaviorSlotKey ?? 'primary') !== personaBehaviorSlotKey
         ) {
           return NextResponse.json({
             error: {
@@ -134,7 +138,7 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
             },
           }, { status: 409, headers: corsHeaders });
         }
-      } else if (isPersonaOwnedConversationState(existingState)) {
+      } else if (isAnsweredByPersona(existingState)) {
         return NextResponse.json({
           error: {
             message: 'Persona conversation ownership metadata is incomplete and cannot be resumed.',

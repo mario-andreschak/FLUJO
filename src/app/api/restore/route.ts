@@ -12,6 +12,7 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { loadConversationFileMetadata, restoreConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
+import { isPersonaConversationSnapshot } from '@/backend/execution/flow/personaConversationOwnership';
 import { flowService } from '@/backend/services/flow';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
@@ -65,25 +66,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isPersonaConversationSnapshot(value: unknown): boolean {
-  return isRecord(value) && (
-    Object.prototype.hasOwnProperty.call(value, 'personaAttribution')
-    || Object.prototype.hasOwnProperty.call(value, 'personaTargetId')
-    || Object.prototype.hasOwnProperty.call(value, 'personaInstructionContext')
-    || value.personaArchived === true
-    || value.personaOwned === true
-  );
-}
-
 function historyEntryId(entry: unknown): string | undefined {
   if (!isRecord(entry)) return undefined;
   return [entry.conversationId, entry.id].find((id): id is string => typeof id === 'string');
 }
 
-/** Chats with an agent with memory come back to read: what a file says about that agent has no authority here. */
+/**
+ * What a file says about an agent with memory has no authority here: a chat it answers comes back to read, and one
+ * where somebody else answers by now without it.
+ */
 function onlyToRead<T>(conversation: T): T {
-  if (!isPersonaConversationSnapshot(conversation)) return conversation;
   const state = conversation as T & SharedState;
+  if (!isPersonaConversationSnapshot(conversation) && !state.nextSetup?.fields?.personaTargetId) return conversation;
   anonymizePersonaConversationState(state);
   if (!['completed', 'error', 'capped'].includes(String(state.status))) state.status = 'error';
   return state;
