@@ -71,7 +71,7 @@ let mockReadRequests: Array<{ allocation: number; position: number; length: numb
 let caseNumber = 0;
 const id = 'saved-conversation';
 const filename = path.join(mockDataRoot, 'db', 'conversations', `${id}.json`);
-const byteLimit = 8 * 1024 * 1024;
+const refused = [expect.objectContaining({ id, title: `Error Loading (${id})`, status: 'error', createdAt: 1, updatedAt: 2 })];
 const snapshot = (title = 'Alpha') => ({
   conversationId: id, title, flowId: 'saved-flow', createdAt: 1, updatedAt: 2, status: 'completed',
   source: 'subflow', parentConversationId: 'root', rootConversationId: 'root',
@@ -88,7 +88,7 @@ function metadata(size: number): BigIntStats {
   } as BigIntStats;
 }
 
-async function get(query = '?dimension=content&search=CAFÉ', signal = new AbortController().signal) {
+async function get(query = '', signal = new AbortController().signal) {
   const response = await GET({ url: `http://localhost/v1/chat/conversations${query}`, signal } as NextRequest);
   return { status: response.status, body: await response.json() };
 }
@@ -121,13 +121,13 @@ beforeEach(() => {
 describe('conversation-list snapshot read admission', () => {
   it('answers an empty list on a fresh workspace without logging an error', async () => {
     mockFilesystem.readdir.mockRejectedValue(Object.assign(new Error('no folder yet'), { code: 'ENOENT' }));
-    expect(await get('')).toEqual({ status: 200, body: [] });
+    expect(await get()).toEqual({ status: 200, body: [] });
     expect(await get('?presence=1')).toEqual({ status: 200, body: { count: 0 } });
     expect(mockLog.error).not.toHaveBeenCalled();
     expect(mockLog.warn).not.toHaveBeenCalled();
   });
 
-  it('preserves UTF-8 content matching and metadata without returning message bodies', async () => {
+  it('returns what is known about a chat without its messages', async () => {
     const { status, body } = await get();
     expect(status).toBe(200);
     expect(body).toEqual([expect.objectContaining({ id, title: 'Alpha', flowId: 'saved-flow', source: 'subflow', parentConversationId: 'root', rootConversationId: 'root', sessionKey: 'writer/main' })]);
@@ -136,44 +136,40 @@ describe('conversation-list snapshot read admission', () => {
     expect(mockFilesystem.lstat).toHaveBeenNthCalledWith(1, filename, { bigint: true });
     expect(mockFilesystem.readFile).not.toHaveBeenCalled();
     expect(mockFilesystem.stat).not.toHaveBeenCalled();
+    expect(mockLog.error).not.toHaveBeenCalled();
     expect(mockReadRequests.every(read => read.allocation === mockBytes.length + 1)).toBe(true);
     expect(mockHandle.close).toHaveBeenCalledTimes(1);
   });
 
-  it('assembles partial descriptor reads before matching', async () => {
+  it('assembles partial descriptor reads', async () => {
     mockHandle.read.mockImplementation(async (buffer: Buffer, offset: number, length: number, position: number) => ({
       bytesRead: mockBytes.copy(buffer, offset, position, position + Math.min(length, 7)), buffer,
     }));
-    expect((await get()).body).toHaveLength(1);
+    expect((await get()).body[0].title).toBe('Alpha');
     expect(mockHandle.read.mock.calls.length).toBeGreaterThan(2);
     expect(mockHandle.close).toHaveBeenCalledTimes(1);
   });
 
-  it('skips an inspected snapshot above the existing 8 MiB cap without opening', async () => {
-    mockInspected = metadata(byteLimit + 1);
-    expect(await get()).toEqual({ status: 200, body: [] });
-    expect(mockFilesystem.open).not.toHaveBeenCalled();
-  });
-
-  it('accepts a stable snapshot at exactly the existing 8 MiB cap', async () => {
-    mockBytes = Buffer.concat([mockBytes, Buffer.alloc(byteLimit - mockBytes.length, 0x20)]);
-    mockInspected = metadata(byteLimit);
-    expect((await get()).body).toHaveLength(1);
-    expect(mockReadRequests.every(read => read.allocation === byteLimit + 1 && read.length <= 1024 * 1024)).toBe(true);
-    expect(mockReadRequests.reduce((sum, read) => sum + read.bytesRead, 0)).toBe(byteLimit);
+  it('reads a big snapshot in parts', async () => {
+    const size = 8 * 1024 * 1024;
+    mockBytes = Buffer.concat([mockBytes, Buffer.alloc(size - mockBytes.length, 0x20)]);
+    mockInspected = metadata(size);
+    expect((await get()).body[0].title).toBe('Alpha');
+    expect(mockReadRequests.every(read => read.allocation === size + 1 && read.length <= 1024 * 1024)).toBe(true);
+    expect(mockReadRequests.reduce((sum, read) => sum + read.bytesRead, 0)).toBe(size);
   });
 
   it('rejects an oversized bigint size without rounding it through Number', async () => {
     mockInspected = { ...mockInspected, size: BigInt('9007199254740993') };
-    expect((await get()).body).toEqual([]);
-    expect(mockFilesystem.open).not.toHaveBeenCalled();
+    expect((await get()).body).toEqual(refused);
+    expect(mockHandle.read).not.toHaveBeenCalled();
   });
 
   it.each(['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'mode', 'uid', 'gid', 'nlink'] as const)('rejects replacement of inspected %s before reading', async field => {
     const replacement = { ...mockInspected, [field]: mockInspected[field] + BigInt(1) };
     mockFilesystem.lstat.mockResolvedValueOnce(mockInspected).mockResolvedValue(replacement);
     mockHandle.stat.mockResolvedValue(replacement);
-    expect((await get()).body).toEqual([]);
+    expect((await get()).body).toEqual(refused);
     expect(mockHandle.read).not.toHaveBeenCalled();
     expect(mockHandle.close).toHaveBeenCalledTimes(1);
   });
@@ -183,7 +179,7 @@ describe('conversation-list snapshot read admission', () => {
       isFile: () => kind !== 'non-file', isSymbolicLink: () => kind === 'symlink',
       nlink: kind === 'hard-link' ? BigInt(2) : BigInt(1),
     };
-    expect((await get()).body).toEqual([]);
+    expect((await get()).body).toEqual(refused);
     expect(mockHandle.read).not.toHaveBeenCalled();
     expect(mockHandle.close).toHaveBeenCalledTimes(1);
   });
@@ -191,7 +187,7 @@ describe('conversation-list snapshot read admission', () => {
   it('rejects growth while consuming at most the inspected size plus one byte', async () => {
     const inspectedLength = mockBytes.length;
     mockBytes = Buffer.concat([mockBytes, Buffer.from(' '.repeat(37))]);
-    expect((await get()).body).toEqual([]);
+    expect((await get()).body).toEqual(refused);
     expect(mockReadRequests.every(read => read.allocation === inspectedLength + 1 && read.position + read.length <= inspectedLength + 1)).toBe(true);
     expect(mockReadRequests.reduce((sum, read) => sum + read.bytesRead, 0)).toBe(inspectedLength + 1);
     expect(mockHandle.close).toHaveBeenCalledTimes(1);
@@ -199,20 +195,20 @@ describe('conversation-list snapshot read admission', () => {
 
   it('rejects shrinkage and closes the descriptor', async () => {
     mockBytes = mockBytes.subarray(0, mockBytes.length - 1);
-    expect((await get()).body).toEqual([]);
+    expect((await get()).body).toEqual(refused);
     expect(mockHandle.close).toHaveBeenCalledTimes(1);
   });
 
   it('rejects final pathname replacement after a successful descriptor read', async () => {
     mockFilesystem.lstat.mockResolvedValueOnce(mockInspected).mockResolvedValueOnce(mockInspected)
       .mockResolvedValue({ ...mockInspected, ino: mockInspected.ino + BigInt(1) });
-    expect((await get()).body).toEqual([]);
+    expect((await get()).body).toEqual(refused);
     expect(mockHandle.close).toHaveBeenCalledTimes(1);
   });
 
   it('rejects descriptor metadata changed during the read', async () => {
     mockHandle.stat.mockResolvedValueOnce(mockInspected).mockResolvedValue({ ...mockInspected, mtimeNs: mockInspected.mtimeNs + BigInt(1) });
-    expect((await get()).body).toEqual([]);
+    expect((await get()).body).toEqual(refused);
     expect(mockHandle.close).toHaveBeenCalledTimes(1);
   });
 
@@ -236,49 +232,42 @@ describe('conversation-list snapshot read admission', () => {
     expect(mockRecovery).not.toHaveBeenCalled();
   });
 
-  it('closes after a descriptor read error without returning a match', async () => {
+  it('closes after a descriptor read error', async () => {
     mockHandle.read.mockRejectedValue(new Error('synthetic read failure'));
-    expect((await get()).body).toEqual([]);
+    expect((await get()).body).toEqual(refused);
     expect(mockHandle.close).toHaveBeenCalledTimes(1);
   });
 
   it('preserves the default-list error placeholder for malformed JSON', async () => {
     mockBytes.fill(0x78);
-    expect((await get('')).body).toEqual([expect.objectContaining({ id, title: `Error Loading (${id})`, status: 'error', createdAt: 1, updatedAt: 2 })]);
+    expect((await get()).body).toEqual(refused);
   });
 
   it('reuses a stable summary but invalidates equal-size, equal-mtime replacements', async () => {
-    expect((await get('')).body[0].title).toBe('Alpha');
-    expect((await get('')).body[0].title).toBe('Alpha');
+    expect((await get()).body[0].title).toBe('Alpha');
+    expect((await get()).body[0].title).toBe('Alpha');
     expect(mockFilesystem.open).toHaveBeenCalledTimes(1);
     const oldLength = mockBytes.length;
     mockBytes = Buffer.from(JSON.stringify(snapshot('Bravo')));
     expect(mockBytes.length).toBe(oldLength);
     mockInspected = { ...mockInspected, ino: mockInspected.ino + BigInt(1) };
-    expect((await get('')).body[0].title).toBe('Bravo');
+    expect((await get()).body[0].title).toBe('Bravo');
     expect(mockFilesystem.open).toHaveBeenCalledTimes(2);
   });
 
   it('invalidates a one-nanosecond timestamp change without rounding it', async () => {
-    await get('');
+    await get();
     mockInspected = { ...mockInspected, mtimeNs: mockInspected.mtimeNs + BigInt(1) };
-    await get('');
+    await get();
     expect(mockFilesystem.open).toHaveBeenCalledTimes(2);
   });
 
   it('keeps same-named and same-stat summaries separate across workspaces', async () => {
-    expect((await get('')).body[0].title).toBe('Alpha');
+    expect((await get()).body[0].title).toBe('Alpha');
     mockWorkspace += '-other';
     mockBytes = Buffer.from(JSON.stringify(snapshot('Bravo')));
-    expect((await get('')).body[0].title).toBe('Bravo');
+    expect((await get()).body[0].title).toBe('Bravo');
     expect(mockFilesystem.open).toHaveBeenCalledTimes(2);
-  });
-
-  it('bypasses the summary cache for every content search', async () => {
-    await get('');
-    expect((await get()).body).toHaveLength(1);
-    expect((await get()).body).toHaveLength(1);
-    expect(mockFilesystem.open).toHaveBeenCalledTimes(3);
   });
 
   it('keeps live list metadata ahead of the parsed snapshot', async () => {
@@ -286,9 +275,9 @@ describe('conversation-list snapshot read admission', () => {
     expect((await get()).body).toEqual([expect.objectContaining({ id, title: 'Live title', status: 'running', updatedAt: 9, source: 'schedule' })]);
   });
 
-  it('preserves the exact session-key filter after content matching', async () => {
-    expect((await get('?dimension=content&search=needle&sessionKey=writer%2Fmain')).body).toHaveLength(1);
-    expect((await get('?dimension=content&search=needle&sessionKey=writer-main')).body).toEqual([]);
+  it('keeps to the exact session key', async () => {
+    expect((await get('?sessionKey=writer%2Fmain')).body).toHaveLength(1);
+    expect((await get('?sessionKey=writer-main')).body).toEqual([]);
   });
 
   it('does not expose Persona-owned disk or live records in public mode', async () => {

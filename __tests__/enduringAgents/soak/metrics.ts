@@ -144,16 +144,21 @@ export async function sampleP95BelowLimit(
 
 let collectGarbage: (() => void) | undefined;
 
-/**
- * Memory the process still uses, read right after a full garbage collection:
- * garbage that is merely waiting for a collection is not a leak.
- */
-export function retainedMemoryUsage(): NodeJS.MemoryUsage {
+/** Everything nobody needs any more is gone afterwards, so collecting it does not fall into what is measured next. */
+export function collectAllGarbage(): void {
   if (!collectGarbage) {
     setFlagsFromString('--expose-gc');
     collectGarbage = runInNewContext('gc') as () => void;
   }
   collectGarbage();
+}
+
+/**
+ * Memory the process still uses, read right after a full garbage collection:
+ * garbage that is merely waiting for a collection is not a leak.
+ */
+export function retainedMemoryUsage(): NodeJS.MemoryUsage {
+  collectAllGarbage();
   return process.memoryUsage();
 }
 

@@ -14,6 +14,11 @@ export async function diskSpace(): Promise<StorageUsage['disk']> {
   return { free, total, short: free < enough(total) };
 }
 
+/** How many bytes have to stay free on this disk. With fewer it is short. */
+export async function diskSpaceToKeepFree(): Promise<number> {
+  return enough((await diskSpace()).total);
+}
+
 /** How many bytes have to be freed until the disk is not short any more. */
 export async function missingDiskSpace(): Promise<number> {
   const { free, total } = await diskSpace();

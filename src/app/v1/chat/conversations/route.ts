@@ -8,7 +8,6 @@ import { readPlainFile } from '@/utils/readPlainFile';
 import { createLogger } from '@/utils/logger';
 import { SharedState } from '@/backend/execution/flow/types';
 import { Flow } from '@/shared/types/flow';
-import type { FlujoChatMessage } from '@/shared/types/chat';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
 import {
   conversationStateFile,
@@ -16,7 +15,6 @@ import {
   loadConversationFile,
   loadConversationFileMetadata,
   saveConversationFile,
-  savedConversationMessages,
 } from '@/backend/execution/flow/conversationFiles';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
@@ -26,6 +24,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { conversationNow, openChats } from '@/backend/execution/flow/conversationList';
+import { chatsWithText, personaNamesOf } from '@/backend/execution/flow/conversationSearch';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
@@ -81,16 +80,6 @@ const listSummaryCache = new Map<string, {
 const listSummaryCachePrefix = () => workspaceCacheKey('conversation-list-summary');
 const listSummaryCacheKey = (file: string) => workspaceCacheKey('conversation-list-summary', file);
 
-// Content search (issue #182). Message bodies are not all resident on the
-// client, so a `?search=<term>&dimension=content` request scans the on-disk
-// conversation files server-side. Bounds keep the scan cheap and abuse-proof:
-//  - reject over-long terms outright (they can't be a legitimate title/keyword)
-//  - skip pathologically large conversation files (can't be scanned cheaply)
-// Only id/metadata is ever returned — the matched message text never leaves
-// the server.
-const MAX_SEARCH_TERM_LEN = 256;
-const MAX_CONTENT_SCAN_BYTES = 8 * 1024 * 1024; // 8 MiB per conversation file
-
 const ORIGIN_SEARCH_TERMS: Record<string, string> = {
   chat: 'chat user interactive',
   api: 'api',
@@ -130,6 +119,9 @@ function sidebarMetadataMatches(
   ].join(' ').toLocaleLowerCase().includes(query);
 }
 
+const newestFirst = (left: ConversationListItem, right: ConversationListItem) =>
+  (right.lastUserMessageAt ?? right.updatedAt) - (left.lastUserMessageAt ?? left.updatedAt);
+
 function conversationOrigin(item: ConversationListItem): string {
   return item.source
     ?? (item.parentConversationId ? 'subflow' : item.plannedExecutionId ? 'schedule' : 'unknown');
@@ -157,22 +149,6 @@ function descendantIds(items: ConversationListItem[], ancestorId: string): Set<s
   return descendants;
 }
 
-/** Case-insensitive substring test against a conversation's message CONTENT.
- *  Handles plain-string content and the multimodal array/object shapes (by
- *  stringifying non-string content). Short-circuits on the first match and
- *  never returns the matched text. */
-async function messageContentMatches(conversationId: string, saved: object, qLower: string): Promise<boolean> {
-  for await (const messages of savedConversationMessages(conversationId, saved)) {
-    if (messages.some(message => messageMatches(message, qLower))) return true;
-  }
-  return false;
-}
-
-function messageMatches({ content }: FlujoChatMessage, qLower: string): boolean {
-  const text = typeof content === 'string' ? content : JSON.stringify(content ?? '');
-  return text.toLowerCase().includes(qLower);
-}
-
 // Define the expected structure for the POST request body
 interface CreateConversationPayload {
   id: string;
@@ -193,7 +169,6 @@ interface CreateConversationPayload {
   personaBehaviorSlotKey?: string;
 }
 
-
 // --- GET Handler (Existing) ---
 async function GET_handler(request: NextRequest) {
   const _lock = await assertUnlocked({ openai: true });
@@ -208,11 +183,9 @@ async function GET_handler(request: NextRequest) {
   const requestId = `conv-list-${Date.now()}`;
   log.info('Handling GET request for conversation list', { requestId });
 
-  // Content search (issue #182). `dimension=content` triggers a server-side
-  // scan of message bodies; `dimension=title` (default) preserves the existing
-  // cheap summary listing the client filters itself. The `search` value is only
-  // ever used as a substring needle (never as a path), so it needs no path-
-  // traversal guard — just a length bound to keep the scan cheap.
+  // `dimension=content` finds the chats in which somebody said this text (issue #182),
+  // `dimension=title` (default) looks in what the sidebar shows of a chat. The text that
+  // was found is never part of this answer; `/search` shows it.
   const url = new URL(request.url);
   const rawSearch = (url.searchParams.get('search') ?? '').trim();
   const dimension = url.searchParams.get('dimension') ?? 'title';
@@ -247,13 +220,7 @@ async function GET_handler(request: NextRequest) {
       return NextResponse.json({ error: 'invalid ancestor conversation id' }, { status: 400 });
     }
   }
-  if (rawSearch.length > MAX_SEARCH_TERM_LEN) {
-    return NextResponse.json(
-      { error: `search term too long (max ${MAX_SEARCH_TERM_LEN} chars)` },
-      { status: 400 });
-  }
   const contentSearch = dimension === 'content' && rawSearch.length > 0;
-  const contentQuery = rawSearch.toLowerCase();
   let pageLimit = 50;
   if (rawLimit !== null) {
     const parsed = Number(rawLimit);
@@ -267,14 +234,13 @@ async function GET_handler(request: NextRequest) {
   log.debug('Conversations directory path', { requestId, path: conversationsDir });
 
   try {
-    // Everything but the search in message bodies is answered by the list index.
     if (presenceOnly) {
       return NextResponse.json({ count: [...(await openChats(personaControlAllowed)).ids()].length });
     }
 
-    if (paged && !contentSearch) {
+    if (paged || contentSearch) {
       const chats = await openChats(personaControlAllowed);
-      const query = rawSearch.toLocaleLowerCase();
+      const query = contentSearch ? '' : rawSearch.toLocaleLowerCase();
       const flowNames = query
         ? new Map((await flowService.loadFlows()).map((flow) => [flow.id, flow.name]))
         : new Map<string, string>();
@@ -282,18 +248,7 @@ async function GET_handler(request: NextRequest) {
         const { personaOwned: _personaOwned, ...item } = conversationNow(chats.get(id)!);
         return item;
       });
-      const personaNames = new Map<string, string>();
-      if (query && personaControlAllowed) {
-        // Point-read only Personas referenced by locally visible conversations.
-        // Keep names out of durable summaries and do not re-identify archives.
-        const personaIds = [...new Set(visible.flatMap((item) => (
-          item.personaId && !item.personaArchived ? [item.personaId] : []
-        )))];
-        for (let offset = 0; offset < personaIds.length; offset += 16) {
-          const personas = await Promise.all(personaIds.slice(offset, offset + 16).map(getPersona));
-          for (const persona of personas) if (persona) personaNames.set(persona.id, persona.name);
-        }
-      }
+      const personaNames = await personaNamesOf(query && personaControlAllowed ? visible : []);
       visible = visible.filter((summary) => sidebarMetadataMatches(summary, query, flowNames, personaNames));
       if (requestedSessionKey) {
         visible = visible.filter((summary) => summary.sessionKey === requestedSessionKey);
@@ -305,6 +260,11 @@ async function GET_handler(request: NextRequest) {
         const ids = descendantIds(visible, descendantsOf);
         visible = visible.filter((summary) => ids.has(summary.id));
       }
+      if (contentSearch) {
+        const found = await chatsWithText(visible.map((summary) => summary.id), rawSearch, request.signal);
+        visible = visible.filter((summary) => found.has(summary.id));
+      }
+      if (!paged) return NextResponse.json(visible.sort(newestFirst));
       try {
         const pinned = pinnedIds.length > 0 ? collectPinnedConversationIds(visible, pinnedIds) : undefined;
         return NextResponse.json({
@@ -340,25 +300,15 @@ async function GET_handler(request: NextRequest) {
         const summaryCacheKey = listSummaryCacheKey(file);
         const cached = listSummaryCache.get(summaryCacheKey);
         let base: CachedConversationListItem;
-        // Content search always needs the parsed body, so it bypasses the
-        // summary-only cache-hit fast path (it still repopulates the cache).
-        let saved: SharedState | undefined;
         const cacheHit = !!cached && cached.snapshotIdentity === snapshotIdentity;
-        if (cacheHit && !contentSearch) {
+        if (cacheHit) {
           base = cached!.item;
         } else {
-          // Skip pathologically large files under content search — they can't be
-          // scanned cheaply and would blow the per-request cost budget.
-          if (contentSearch && stats.size > BigInt(MAX_CONTENT_SCAN_BYTES)) {
-            return null;
-          }
           const fileContent = (await readPlainFile(filePath, {
             expected: stats,
-            maxBytes: contentSearch ? MAX_CONTENT_SCAN_BYTES : undefined,
             signal: request.signal,
           })).toString('utf-8');
-          saved = JSON.parse(fileContent) as SharedState;
-          let state = await withSummaryMessages(conversationIdFromFile, saved);
+          let state = await withSummaryMessages(conversationIdFromFile, JSON.parse(fileContent) as SharedState);
           if (isExecutionProtectedState(state)) return null;
           if (!personaControlAllowed && isPersonaOwnedConversationState(state)) return null;
           // On the first sidebar load after a process restart, convert a running
@@ -422,13 +372,6 @@ async function GET_handler(request: NextRequest) {
           listSummaryCache.set(summaryCacheKey, { snapshotIdentity, item: base });
         }
 
-        // Content search (issue #182): exclude conversations whose message
-        // bodies don't contain the term. Only the id/metadata projection is
-        // returned below — the matched text itself never leaves the server.
-        if (contentSearch && !(saved && await messageContentMatches(conversationIdFromFile, saved, contentQuery))) {
-          return null;
-        }
-
         // Live override: while a run is in flight the in-memory state is ahead
         // of the snapshot on disk (which is only written at run boundaries) —
         // without this, the sidebar of a resumed run reads the PREVIOUS
@@ -485,9 +428,6 @@ async function GET_handler(request: NextRequest) {
           return null;
         }
         log.error(`Error reading or parsing conversation file: ${file}`, { requestId, filePath, error: parseError });
-        // Under content search an unparseable file can't be said to match, so
-        // drop it rather than surfacing an "Error Loading" placeholder (#182).
-        if (contentSearch) return null;
         // Try getting file system time as a fallback for sorting?
         try {
            const stats = await fs.stat(filePath);
@@ -533,34 +473,11 @@ async function GET_handler(request: NextRequest) {
     log.debug(`Successfully processed ${validConversations.length} conversation files`, { requestId });
 
     // Sort by lastUserMessageAt descending (falls back to updatedAt for legacy conversations)
-    validConversations.sort((a, b) =>
-      (b.lastUserMessageAt ?? b.updatedAt) - (a.lastUserMessageAt ?? a.updatedAt)
-    );
+    validConversations.sort(newestFirst);
 
     const duration = Date.now() - startTime;
     log.info(`Successfully retrieved conversation list`, { requestId, count: validConversations.length, duration: `${duration}ms` });
 
-    if (paged) {
-      let visibleConversations = requestedOrigin
-        ? validConversations.filter((conversation) => conversationOrigin(conversation) === requestedOrigin)
-        : validConversations;
-      if (descendantsOf) {
-        const ids = descendantIds(visibleConversations, descendantsOf);
-        visibleConversations = visibleConversations.filter((conversation) => ids.has(conversation.id));
-      }
-      try {
-        const pinned = pinnedIds.length > 0 ? collectPinnedConversationIds(visibleConversations, pinnedIds) : undefined;
-        return NextResponse.json({
-          ...paginateConversationSummaries(visibleConversations, pageLimit, cursor),
-          ...(pinned ? { pinnedItems: visibleConversations.filter((item) => pinned.has(item.id)) } : {}),
-        });
-      } catch (error) {
-        if (error instanceof ConversationCursorError) {
-          return NextResponse.json({ error: error.message }, { status: 400 });
-        }
-        throw error;
-      }
-    }
     return NextResponse.json(validConversations);
 
   } catch (error: unknown) {
@@ -568,7 +485,6 @@ async function GET_handler(request: NextRequest) {
     if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
       log.debug('No conversations folder yet; returning an empty list.', { requestId, path: conversationsDir });
       if (presenceOnly) return NextResponse.json({ count: 0 });
-      if (paged) return NextResponse.json({ items: [], total: 0, hasMore: false });
       return NextResponse.json([]); // Legacy unpaged contract
     }
 
@@ -580,7 +496,6 @@ async function GET_handler(request: NextRequest) {
     return NextResponse.json({ error: 'Failed to list conversations' }, { status: 500 });
   }
 }
-
 
 // --- POST Handler (New) ---
 async function POST_handler(req: NextRequest) {
@@ -670,7 +585,6 @@ async function POST_handler(req: NextRequest) {
      payload.createdAt = payload.createdAt || now;
      payload.updatedAt = payload.updatedAt || now;
    }
-
 
   const conversationId = payload.id;
   const quickChatCopy = !payload.flowSnapshot && isQuickChatFlowId(payload.flowId)
@@ -851,7 +765,6 @@ async function POST_handler(req: NextRequest) {
   });
 }
 
-
 // --- DELETE Handler (bulk) ---
 // DELETE /v1/chat/conversations — bulk-delete a list of conversations by id.
 // Mirrors the per-item sibling route ([conversationId]/route.ts) for each id:
@@ -886,7 +799,6 @@ async function DELETE_handler(req: NextRequest) {
   log.info('Bulk DELETE complete', { requestId, deleted, errors });
   return NextResponse.json({ deleted, errors });
 }
-
 
 // Workspaces (#406): conversations are workspace-owned, so each handler runs
 // inside the requested workspace. Omitting `?workspace=` selects
