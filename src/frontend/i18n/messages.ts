@@ -90,7 +90,7 @@ const messageRows = {
   'whereUsed.policy': ['Fallback policy', 'Política de respaldo', 'Fallback-Richtlinie', 'Politique de repli', 'Criterio di fallback', 'Política de fallback', '回退策略'],
   'nav.settings': ['Settings', 'Configuración', 'Einstellungen', 'Paramètres', 'Impostazioni', 'Configurações', '设置'],
   'nav.quickActions': ['Quick actions', 'Acciones rápidas', 'Schnellaktionen', 'Actions rapides', 'Azioni rapide', 'Ações rápidas', '快捷操作'],
-  'nav.quickActions.newChat': ['New conversation', 'Nueva conversación', 'Neue Unterhaltung', 'Nouvelle conversation', 'Nuova conversazione', 'Nova conversa', '新对话'],
+  'nav.quickActions.newChat': ['New chat', 'Nuevo chat', 'Neuer Chat', 'Nouveau chat', 'Nuova chat', 'Novo chat', '新聊天'],
   'nav.quickActions.mcpApp': ['MCP App', 'Aplicación MCP', 'MCP-App', 'Application MCP', 'App MCP', 'Aplicativo MCP', 'MCP 应用'],
   'nav.quickActions.mcpAppSummary': ['Favorite servers that publish apps', 'Servidores favoritos que publican aplicaciones', 'Favorisierte Server, die Apps veröffentlichen', 'Serveurs favoris qui publient des applications', 'Server preferiti che pubblicano app', 'Servidores favoritos que publicam aplicativos', '发布应用的收藏服务器'],
   'nav.quickActions.backAria': ['Back to quick actions', 'Volver a las acciones rápidas', 'Zurück zu den Schnellaktionen', 'Retour aux actions rapides', 'Torna alle azioni rapide', 'Voltar às ações rápidas', '返回快捷操作'],

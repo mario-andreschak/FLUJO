@@ -54,7 +54,7 @@ export const sharedMessageRows = {
   'references.none': ['No matching references', 'No hay referencias coincidentes', 'Keine passenden Referenzen', 'Aucune référence correspondante', 'Nessun riferimento corrispondente', 'Nenhuma referência correspondente', '没有匹配的引用'],
   'references.tools': ['Tools', 'Herramientas', 'Tools', 'Outils', 'Strumenti', 'Ferramentas', '工具'],
   'references.resources': ['Resources', 'Recursos', 'Ressourcen', 'Ressources', 'Risorse', 'Recursos', '资源'],
-  'references.group.conversations': ['Conversations', 'Conversaciones', 'Unterhaltungen', 'Conversations', 'Conversazioni', 'Conversas', '对话'],
+  'references.group.conversations': ['Chats', 'Chats', 'Chats', 'Chats', 'Chat', 'Chats', '聊天'],
   'references.group.agents': ['Agents', 'Agentes', 'Agenten', 'Agents', 'Agenti', 'Agentes', '智能体'],
   'references.group.steps': ['Steps in this agent', 'Pasos de este agente', 'Schritte in diesem Agenten', 'Étapes de cet agent', 'Passaggi di questo agente', 'Passos deste agente', '此智能体中的步骤'],
   'references.group.models': ['Models', 'Modelos', 'Modelle', 'Modèles', 'Modelli', 'Modelos', '模型'],

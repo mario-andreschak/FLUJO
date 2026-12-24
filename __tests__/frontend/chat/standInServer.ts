@@ -1060,12 +1060,14 @@ export class StandInDevice {
   readonly writtenFiles: string[] = [];
   /** While set, the device can neither read nor write. */
   broken = false;
+  /** While it is open, the device takes its time to read and write. */
+  busy: Promise<void> = Promise.resolve();
   private windows = new Set<(news: DeviceNews) => void>();
 
   storage(): DeviceStorage {
     const listeners = new Set<(news: DeviceNews) => void>();
     const later = async <Value>(work: () => Value): Promise<Value> => {
-      await Promise.resolve();
+      await this.busy;
       if (this.broken) throw new Error('The disk is full.');
       return work();
     };

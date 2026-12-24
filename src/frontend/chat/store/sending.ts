@@ -43,6 +43,8 @@ interface Sending {
   change: OwnChange;
   /** It may be with the server, although there was no answer. */
   asked: boolean;
+  /** Until this device has it, or cannot keep it. */
+  kept?: Promise<void>;
 }
 
 const nothingLoaded: ChatContent = { pages: [], outbox: [] };
@@ -202,8 +204,9 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
   const deliver = (sending: Sending, keeping: Promise<void>) => {
     const { chat } = sending.message;
     const restored = lanes.idle([lifeLane(chat)]);
+    sending.kept = kept(keeping);
     return lanes.run([workLane(chat)], async () => {
-      await kept(keeping);
+      await sending.kept;
       await restored;
       if (!isWanted(sending)) return;
       try {
@@ -388,6 +391,10 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       send(chatId, { ...message, setup: firstMessage(chatId)?.setup });
     },
     /** Waits for the messages on their way. False when the message that makes the chat was refused or taken back. */
+    /** From then on a reload finds the messages on their way to this chat. */
+    async areKept(chatId: string): Promise<void> {
+      await Promise.all(messagesTo(chatId).map(sending => sending.kept));
+    },
     async isWithServer(chatId: string): Promise<boolean> {
       await lanes.idle([workLane(chatId)]);
       return firstMessage(chatId) === undefined && !takenBackChats.has(chatId);

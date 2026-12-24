@@ -90,7 +90,6 @@ async function chooseHowHardItThinks(view, level) {
 
 const write = (view, field, value) => inSetup(view, async (sheet) => {
   await sheet.getByRole('textbox', { name: field }).fill(value, { timeout: WAIT });
-  await sheet.getByRole('textbox', { name: field }).blur();
 });
 
 /** What the setup shows for these fields. */
@@ -244,7 +243,7 @@ export const STAGES = [
     id: 'agent-to-ai',
     title: 'A chat with an agent goes on with an AI and its saved settings; nothing leaked into the saved AIs',
     async run(view) {
-      const { baseUrl, names } = view;
+      const { names } = view;
       const agentChat = await openAgentChat(view);
       await whoAnswers(view, view.agentName);
       await chooseWhoAnswers(view, names[0]);

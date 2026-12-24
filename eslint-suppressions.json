@@ -35,28 +35,12 @@
       "count": 1
     }
   },
-  "src/frontend/components/Chat/FlowSelector.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Chat/McpAppFrame.tsx": {
     "flujo/no-floating-over-content": {
       "count": 1
     }
   },
   "src/frontend/components/Chat/ModelTurnJsonPreview.tsx": {
-    "flujo/no-raw-colour-in-ui": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Chat/QuickChatDialog.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    },
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
     "flujo/no-raw-colour-in-ui": {
       "count": 1
     }

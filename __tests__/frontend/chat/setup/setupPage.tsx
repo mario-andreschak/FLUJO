@@ -9,8 +9,9 @@ import { StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
 import { standInServices } from './standInServices';
 
 /** A part of the page that sets up chats, with a server that keeps the agreement and an installation that is made up. */
-export async function showPart(part: ReactNode, { server = new StandInServer(), isNew = false, services = {} }: {
+export async function showPart(part: ReactNode, { server = new StandInServer(), device = new StandInDevice(), isNew = false, services = {} }: {
   server?: StandInServer;
+  device?: StandInDevice;
   isNew?: boolean;
   services?: Partial<SetupServices>;
 } = {}) {
@@ -18,7 +19,7 @@ export async function showPart(part: ReactNode, { server = new StandInServer(), 
   const installation = { ...standInServices({ isNew }), ...services };
   const network = new StandInNetwork(server);
   let store!: ChatStore;
-  const createStore = () => (store = createChatStore(network.api(), new StandInDevice().storage()));
+  const createStore = () => (store = createChatStore(network.api(), device.storage()));
   const view = render(
     <I18nProvider>
       <SetupServicesContext value={installation}>

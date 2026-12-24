@@ -2507,24 +2507,6 @@ export const mcpMessageRows = {
     "Abra ou crie uma conversa antes de carregar uma Skill.",
     "请先打开或创建聊天会话，再加载 Skill。",
   ],
-  "mcp.skills.chatTitle": [
-    "MCP Skills context",
-    "Contexto de Skills MCP",
-    "MCP-Skills-Kontext",
-    "Contexte des Skills MCP",
-    "Contesto delle Skill MCP",
-    "Contexto de Skills MCP",
-    "MCP Skills 上下文",
-  ],
-  "mcp.skills.chatWarning": [
-    "Selected Skills are sent as untrusted data with each new turn; nothing is selected automatically.",
-    "Las Skills seleccionadas se envían como datos no confiables en cada turno; nada se selecciona automáticamente.",
-    "Ausgewählte Skills werden bei jedem neuen Turn als nicht vertrauenswürdige Daten gesendet; nichts wird automatisch ausgewählt.",
-    "Les Skills sélectionnées sont envoyées comme données non fiables à chaque tour ; aucune sélection automatique.",
-    "Le Skill selezionate vengono inviate come dati non attendibili a ogni turno; nessuna selezione automatica.",
-    "As Skills selecionadas são enviadas como dados não confiáveis a cada turno; nada é selecionado automaticamente.",
-    "选中的 Skills 会在每轮作为不受信任的数据发送；不会自动选择任何内容。",
-  ],
   "mcp.skills.server": [
     "Origin server: {server}",
     "Servidor de origen: {server}",
@@ -2550,7 +2532,7 @@ export const mcpMessageRows = {
   "mcp.skills.noDigest": ["No stable digest", "Sin huella estable", "Kein stabiler Digest", "Aucune empreinte stable", "Nessun digest stabile", "Sem digest estável", "无稳定摘要"],
   "mcp.skills.loaded": ["Loaded for this session:", "Cargada para esta sesión:", "Für diese Sitzung geladen:", "Chargée pour cette session :", "Caricata per questa sessione:", "Carregada para esta sessão:", "已为本会话加载："],
   "mcp.skills.loading": ["Loading…", "Cargando…", "Wird geladen…", "Chargement…", "Caricamento…", "Carregando…", "正在加载…"],
-  "mcp.skills.load": ["Load for this conversation", "Cargar para esta conversación", "Für diese Unterhaltung laden", "Charger pour cette conversation", "Carica per questa conversazione", "Carregar para esta conversa", "为此对话加载"],
+  "mcp.skills.load": ["Use in the chat opened last", "Usar en el último chat abierto", "Im zuletzt geöffneten Chat benutzen", "Utiliser dans le dernier chat ouvert", "Usa nell’ultima chat aperta", "Usar no último chat aberto", "用于最近打开的聊天"],
   "mcp.card.errorLabel": [
     "Error:",
     "Error:",

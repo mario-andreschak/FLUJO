@@ -3,6 +3,7 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import { standInSetup } from '../../__tests__/frontend/chat/standInServer';
 import { startChatStandIn } from '../support/chatStandIn';
 import { flujoFor } from '../support/flujo';
+import { workWithoutBreak } from './workWithoutBreak.mjs';
 
 const flujo = flujoFor(test);
 let chats: Awaited<ReturnType<typeof startChatStandIn>>;
@@ -150,6 +151,37 @@ test('Enter twice sends once, and Enter belongs to the word being composed and t
   await expect.poll(() => said()[1]).toContain('[@Sales agent](/flows');
 });
 
+test('names and commands are found without a pause among 300 agents, 200 apps with 4,000 tools and 300 commands', async ({ page }) => {
+  const many = <Item,>(count: number, make: (index: number) => Item) => Array.from({ length: count }, (_, index) => make(index));
+  await page.route('**/api/flow', route => route.fulfill({
+    json: many(300, index => ({ id: `flow-${index}`, name: `Agent ${index} for offers`, description: 'Writes to customers', nodes: [], edges: [] })),
+  }));
+  await page.route('**/api/mcp/servers', route => route.fulfill({ json: many(200, index => ({ name: `app-${index}` })) }));
+  await page.route('**/api/reference-search/apps*', route => route.fulfill({
+    body: many(200, index => `${JSON.stringify({
+      app: `app-${index}`,
+      parts: many(20, tool => ({ kind: 'tool', id: `tool_${tool}`, name: `write_offer_${tool}`, about: 'Writes a new offer' })),
+    })}\n`).join(''),
+  }));
+  await page.route('**/api/workflow-commands', route => route.fulfill({
+    json: { commands: many(300, index => ({ name: `offer-${index}`, description: 'Checks an offer' })) },
+  }));
+  await openChat(page);
+  await field(page).focus();
+  for (const words of ['@offer', '/offer']) {
+    const work = await workWithoutBreak(page, `async () => {
+      for (const letter of ${JSON.stringify(words)}) {
+        document.execCommand('insertText', false, letter);
+        await new Promise(resolve => { setTimeout(resolve, 100); });
+      }
+    }`);
+    await expect(page.getByRole('option').first()).toBeVisible();
+    test.info().annotations.push({ type: words, description: `longest pause while typing: ${work[0]} ms` });
+    expect(work[0]).toBeLessThan(50);
+    await field(page).fill('');
+  }
+});
+
 test('without a connection the message goes out later, once', async ({ page, context }) => {
   await openChat(page);
   await context.setOffline(true);
@@ -228,10 +260,8 @@ test('after everything one does at the box the cursor is in the text again', asy
   await expect.poll(() => said()).toEqual(['With the mouse', 'With the keyboard']);
 
   await button(/^Who answers/).click();
-  await expect(page.getByRole('option', { name: /Release check/ })).toBeInViewport();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Connect an AI' })).toBeFocused();
-  await page.getByRole('option', { name: 'GPT 6.1' }).click();
+  await expect(button(/^Release check/)).toBeInViewport();
+  await button(/^GPT 6\.1/).click();
   await expect(field(page)).toBeFocused();
   await expect(button('Who answers: GPT 6.1')).toBeAttached();
   await button('Add').click();

@@ -92,7 +92,7 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
         const field = page.locator('textarea').first();
         await field.fill('Hallo');
         await expect.poll(() => cutOff(page)).toEqual([]);
-        await page.locator('form button[aria-haspopup=dialog]').first().click();
+        await page.locator('main button[aria-haspopup=dialog]').first().click();
         const choices = demo === 'first' ? page.locator('#who-should-answer ~ ul') : page.getByRole('dialog');
         await expect(choices).toBeVisible();
         await expect.poll(() => cutOff(page)).toEqual([]);

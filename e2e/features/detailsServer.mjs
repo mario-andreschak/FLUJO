@@ -162,7 +162,7 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     const inspected = /^model-turns\/([^/]+)$/.exec(path)?.[1];
     if (inspected) return route.fulfill(requestAnswer(requests.find(entry => entry.id === inspected)));
     const answer = answers[path];
-    return answer && (id === chat || (path === '' && helpers.has(id))) ? route.fulfill(answer()) : route.fallback();
+    return answer && (id === chat || (path === '' && ['pictures', 'scripts'].includes(id))) ? route.fulfill(answer()) : route.fallback();
   });
   return { seen };
 }

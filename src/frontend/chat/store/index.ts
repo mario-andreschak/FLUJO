@@ -336,6 +336,7 @@ export function createChatStore(
     startChat: sending.start,
     send: sending.send,
     sendBeside: sending.sendBeside,
+    areKept: sending.areKept,
     isWithServer: sending.isWithServer,
     tryAgain: sending.tryAgain,
     editMessage: sending.edit,

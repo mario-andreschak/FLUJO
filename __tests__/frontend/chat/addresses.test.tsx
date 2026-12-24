@@ -5,8 +5,8 @@ import { ChatPage } from '@/frontend/chat/ChatPage';
 import { NEW_CHAT } from '@/frontend/chat/store';
 import { BIG_TUTORIAL_EVENT, emitBigTutorialEvent, isBigTutorialEvent } from '@/frontend/components/Tour/bigTutorialEvents';
 import { completeWindow } from '../components/chatBox/boxWindow';
-import { showPart } from './setup/setupPage';
-import { StandInServer } from './standInServer';
+import { heldAnswer, showPart } from './setup/setupPage';
+import { StandInDevice, StandInServer } from './standInServer';
 import { letTheBrowserMeasure } from '../../helpers/browserParts';
 
 // These ship ESM, which Jest cannot load. The browser checks show real Markdown.
@@ -27,9 +27,9 @@ function server() {
   return stand;
 }
 
-const openAt = (address: string, stand = server()) => {
+const openAt = (address: string, stand = server(), device = new StandInDevice()) => {
   window.history.replaceState(null, '', address);
-  return showPart(<ChatPage />, { server: stand });
+  return showPart(<ChatPage />, { server: stand, device });
 };
 const here = () => window.location.pathname + window.location.search;
 const question = () => screen.queryByRole('heading', { name: 'What should we do?' });
@@ -77,6 +77,7 @@ test('the tutorial asks its question on the start page and sees how the chat goe
   const began = jest.fn();
   window.addEventListener(BIG_TUTORIAL_EVENT, event => { if (isBigTutorialEvent(event)) began(event.detail); });
   act(() => emitBigTutorialEvent({ type: 'send-example', message: 'What is new today?' }));
+  await waitFor(() => expect(here()).toContain('conversation='));
   const chat = new URLSearchParams(window.location.search).get('conversation');
   expect(began).toHaveBeenCalledWith({ type: 'conversation-created', conversationId: chat });
   const shown = () => document.querySelector<HTMLElement>(`[data-chat="${chat}"]`)?.dataset.state;
@@ -84,6 +85,19 @@ test('the tutorial asks its question on the start page and sees how the chat goe
   await waitFor(() => expect(stand.gotText('What is new today?')).toBe(true));
   await act(async () => { stand.finishRun(chat!); });
   await waitFor(() => expect(shown()).toBe('done'));
+});
+
+test('the address names a new chat once this device has its message, so a reload never asks for a chat nobody knows', async () => {
+  const device = new StandInDevice();
+  await openAt('/', server(), device);
+  const disk = heldAnswer<void>();
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Begin' } });
+  device.busy = disk.answer;
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(document.querySelector('[data-message]')).toHaveTextContent('Begin'));
+  expect(here()).toBe('/');
+  await disk.give();
+  await waitFor(() => expect(here()).toBe(`/chat?conversation=${document.querySelector<HTMLElement>('[data-chat]')!.dataset.chat}`));
 });
 
 describe('the address of the connected chats', () => {

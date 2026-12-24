@@ -15,7 +15,7 @@ export interface OpenedPlace {
 
 /** The chat the address names, and the ways to another one. */
 export function useOpenedChat() {
-  const { ask, changeDraft, findConnected } = useChatActions();
+  const { areKept, ask, changeDraft, findConnected } = useChatActions();
   const params = useSearchParams();
   const named = useMemo((): OpenedPlace => ({
     chatId: params.get('conversation') ?? undefined,
@@ -37,11 +37,16 @@ export function useOpenedChat() {
     window.history.pushState(null, '', chatAddress(chatId));
   }, [setPlace]);
   /** The first message made this chat out of the page the person is on, so there is no way back to it. */
-  const { details } = place;
-  const becomes = useCallback((chatId?: string) => {
-    setPlace({ chatId, details });
-    window.history.replaceState(null, '', chatAddress(chatId, { details }));
-  }, [setPlace, details]);
+  const { chatId, details } = place;
+  const becomes = useCallback((next?: string) => setPlace({ chatId: next, details }), [setPlace, details]);
+  useEffect(() => {
+    if (chatId === named.chatId) return undefined;
+    let isHere = true;
+    void areKept(chatId ?? NEW_CHAT).then(() => {
+      if (isHere) window.history.replaceState(null, '', chatAddress(chatId, { details }));
+    });
+    return () => { isHere = false; };
+  }, [chatId, named, details, areKept]);
 
   const wantsConnected = place.chatId === undefined && place.details === CONNECTED_CHATS;
   const [noneConnected, setNoneConnected] = useState(false);

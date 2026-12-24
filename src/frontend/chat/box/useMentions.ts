@@ -6,6 +6,7 @@ import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
 import { readJsonEventStream } from '@/frontend/utils/jsonEventReader';
 import { magicLinkPath, type MagicLinkKind } from '@/frontend/utils/magicLink';
+import { shownServerName } from '@/frontend/utils/shownServerName';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { AppPart, AppParts, ReferenceFileMatches } from '@/shared/types/referenceSearch';
 import { wordsForAddress } from '../store';
@@ -38,6 +39,7 @@ const knownIn = (chatId: string | undefined): Look => async (_query, onFound, si
     personasService.list().catch(() => []),
     mcpService.loadServerConfigs().catch(() => []),
   ]);
+  const apps = Array.isArray(servers) ? servers : [];
   const items = [
     ...flows.map(({ id, name, description }): Mentionable => ({
       kind: 'agent', id: `agent:${id}`, name, note: description, words: linkTo('flow', name, id),
@@ -46,8 +48,8 @@ const knownIn = (chatId: string | undefined): Look => async (_query, onFound, si
       kind: 'agent', id: `memory:${id}`, name,
       words: wordsForAddress(name, withWorkspaceUrl(`/personas/${encodeURIComponent(id)}`)),
     })),
-    ...(Array.isArray(servers) ? servers : []).map(({ name }): Mentionable => ({
-      kind: 'app', id: name, name, words: linkTo('mcp-server', name, name), app: { server: name },
+    ...apps.map(({ name, shownName = name }): Mentionable => ({
+      kind: 'app', id: name, name: shownName, words: linkTo('mcp-server', shownName, name), app: { server: name },
     })),
   ];
   onFound([...items]);
@@ -55,7 +57,7 @@ const knownIn = (chatId: string | undefined): Look => async (_query, onFound, si
   if (!response.ok) return;
   await readJsonEventStream<AppParts>(response, ({ app, parts }) => {
     items.push(...parts.map(({ kind, id, name, about }): Mentionable => ({
-      kind, id: `${app}:${id}`, name, note: [app, about].filter(Boolean).join(' · '),
+      kind, id: `${app}:${id}`, name, note: [shownServerName(apps, app), about].filter(Boolean).join(' · '),
       words: wordsForAddress(name, withWorkspaceUrl(magicLinkPath({ kind: 'mcp-server', id: app, extra: { [kind]: id } }))),
       app: { server: app, ...(kind === 'tool' ? { tool: id } : {}) },
     })));
