@@ -859,56 +859,58 @@ const DebuggerCanvas: React.FC<DebuggerCanvasProps> = ({
   );
 
   return (
-    <Box>
-      <Box sx={{ pb: 1 }}>
-          <Typography variant="caption" color="textSecondary" sx={{ display: "block" }}>
-            {t('chat.debug.breakpointHelp')}
-            {activeBreakpoints.length > 0 ? ` · ${tp('chat.debug.activeBreakpoints', activeBreakpoints.length)}` : ''}
-          </Typography>
-          {/* Legend + the breakpoints that have no node to sit on (tool
-              breakpoints), so an armed tool break is never invisible. */}
-          {activeBreakpoints.length > 0 && (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
-              {nodeBreakpoints(activeBreakpoints).length > 0 && (
-                <Chip
-                  size="small"
-                  variant="outlined"
-                  color="error"
-                  icon={<FiberManualRecordIcon />}
-                  label={tp('chat.debug.nodeBreakpoints', nodeBreakpoints(activeBreakpoints).length)}
-                />
-              )}
-              {toolBreakpointNames(activeBreakpoints).map(name => (
-                <Chip
-                  key={name}
-                  size="small"
-                  variant="outlined"
-                  color="error"
-                  icon={<BuildOutlinedIcon />}
-                  label={name === '*' ? t('chat.debug.anyToolBreakpoint') : name}
-                  onDelete={onSetBreakpoints
-                    ? () => onSetBreakpoints(activeBreakpoints.filter(b => b !== `tool:${name}`))
-                    : undefined}
-                />
-              ))}
-              {toolNodeBreakpointIds(activeBreakpoints).map(nodeId => (
-                <Chip
-                  key={`tool-node:${nodeId}`}
-                  size="small"
-                  variant="outlined"
-                  color="error"
-                  icon={<BuildOutlinedIcon />}
-                  label={t('chat.debug.toolNodeBreakpoint', { id: nodeId.slice(0, 8) })}
-                  onDelete={onSetBreakpoints
-                    ? () => onSetBreakpoints(activeBreakpoints.filter(b => b !== `${TOOL_NODE_BREAKPOINT_PREFIX}${nodeId}`))
-                    : undefined}
-                />
-              ))}
-            </Box>
-          )}
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        <Box sx={{ pb: 1 }}>
+            <Typography variant="caption" color="textSecondary" sx={{ display: "block" }}>
+              {t('chat.debug.breakpointHelp')}
+              {activeBreakpoints.length > 0 ? ` · ${tp('chat.debug.activeBreakpoints', activeBreakpoints.length)}` : ''}
+            </Typography>
+            {/* Legend + the breakpoints that have no node to sit on (tool
+                breakpoints), so an armed tool break is never invisible. */}
+            {activeBreakpoints.length > 0 && (
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5, flexWrap: 'wrap' }}>
+                {nodeBreakpoints(activeBreakpoints).length > 0 && (
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color="error"
+                    icon={<FiberManualRecordIcon />}
+                    label={tp('chat.debug.nodeBreakpoints', nodeBreakpoints(activeBreakpoints).length)}
+                  />
+                )}
+                {toolBreakpointNames(activeBreakpoints).map(name => (
+                  <Chip
+                    key={name}
+                    size="small"
+                    variant="outlined"
+                    color="error"
+                    icon={<BuildOutlinedIcon />}
+                    label={name === '*' ? t('chat.debug.anyToolBreakpoint') : name}
+                    onDelete={onSetBreakpoints
+                      ? () => onSetBreakpoints(activeBreakpoints.filter(b => b !== `tool:${name}`))
+                      : undefined}
+                  />
+                ))}
+                {toolNodeBreakpointIds(activeBreakpoints).map(nodeId => (
+                  <Chip
+                    key={`tool-node:${nodeId}`}
+                    size="small"
+                    variant="outlined"
+                    color="error"
+                    icon={<BuildOutlinedIcon />}
+                    label={t('chat.debug.toolNodeBreakpoint', { id: nodeId.slice(0, 8) })}
+                    onDelete={onSetBreakpoints
+                      ? () => onSetBreakpoints(activeBreakpoints.filter(b => b !== `${TOOL_NODE_BREAKPOINT_PREFIX}${nodeId}`))
+                      : undefined}
+                  />
+                ))}
+              </Box>
+            )}
+        </Box>
+        {trackerBody}
+        {detailBody}
       </Box>
-      {trackerBody}
-      {detailBody}
        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, py: 1 }}>
             <Button variant="outlined" size="small" onClick={handlePreviousStep} disabled={isLoading || currentStepIndex <= 0}>
                 {t('chat.debug.previous')}

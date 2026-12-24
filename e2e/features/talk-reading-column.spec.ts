@@ -1,35 +1,24 @@
-import { test, expect } from '@playwright/test';
-import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { test, expect, type Page } from '@playwright/test';
+import { flujoFor } from '../support/flujo';
+import { placeOf } from '../support/placeOf';
+import type { DemoName } from '../support/talks/demoChats';
 import { openTalk } from '../support/talks/openTalk';
 import { placesOfFirstVisible } from './pictures.mjs';
 import { workWithoutBreak } from './workWithoutBreak.mjs';
 
-let environment;
+const flujo = flujoFor(test);
 
-test.beforeAll(async () => {
-  environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR });
-});
-
-test.afterAll(async () => {
-  if (!environment) return;
-  try {
-    await environment.verifyServerSelection();
-  } finally {
-    await environment.close();
-  }
-});
-
-async function open(page, demo) {
-  await openTalk(page, environment.baseURL, demo);
+async function open(page: Page, demo: DemoName) {
+  await openTalk(page, flujo.baseURL, demo);
   await expect(page.locator('[data-message]').first()).toBeVisible();
   await page.waitForTimeout(500);
 }
 
-const goOn = page => page.evaluate(() => window.goOn());
-const talk = page => page.getByTestId('talk-scroller');
-const isAtEnd = page => expect.poll(() => page.evaluate(() => window.look.toEnd())).toBeLessThanOrEqual(1);
+const goOn = (page: Page) => page.evaluate(() => window.goOn());
+const talk = (page: Page) => page.getByTestId('talk-scroller');
+const isAtEnd = (page: Page) => expect.poll(() => page.evaluate(() => window.look.toEnd())).toBeLessThanOrEqual(1);
 
-async function turnWheel(page, by) {
+async function turnWheel(page: Page, by: number) {
   await talk(page).hover();
   await page.mouse.wheel(0, by);
   await expect.poll(async () => {
@@ -75,17 +64,17 @@ test('older messages that load above never move what the person reads: 5,000 of 
       await pictures(6);
       const places = stop();
       if (places.length > 1) jumps.push(places);
-      const shown = [...scroller().querySelectorAll('[data-message]')];
+      const shown = [...scroller().querySelectorAll<HTMLElement>('[data-message]')];
       most = Math.max(most, shown.length);
       const before = read.size;
-      shown.flatMap(element => element.dataset.message.split(' ')).forEach(message => read.add(message));
+      shown.flatMap(element => element.dataset.message!.split(' ')).forEach(message => read.add(message));
       if (read.size === before) await pictures(10);
     }
     return { jumps, most };
   });
   expect(way.jumps).toEqual([]);
   expect(way.most).toBeLessThan(1000);
-  await expect(focused).toHaveAttribute('data-message', id);
+  await expect(focused).toHaveAttribute('data-message', id!);
 });
 
 test('messages the person sees never leave the page while they scroll up unevenly', async ({ page }) => {
@@ -93,12 +82,12 @@ test('messages the person sees never leave the page while they scroll up unevenl
   await turnWheel(page, -600);
   const lost = await page.evaluate(async () => {
     const { scroller, pictures } = window.look;
-    const visible = () => [...scroller().querySelectorAll('[data-message]')].filter(element => {
+    const visible = () => [...scroller().querySelectorAll<HTMLElement>('[data-message]')].filter(element => {
       const { top, bottom } = element.getBoundingClientRect();
       const view = scroller().getBoundingClientRect();
       return bottom > view.top && top < view.bottom;
     }).map(element => element.dataset.message);
-    const gone = [];
+    const gone: unknown[] = [];
     for (let step = 0; step < 600; step += 1) {
       const seen = visible();
       scroller().scrollTop -= 250 + step * 37 % 120;
@@ -115,12 +104,12 @@ test('opening and folding work keeps the line the person pressed', async ({ page
   await turnWheel(page, -700);
   await page.evaluate(() => {
     const top = window.look.scroller().getBoundingClientRect().top;
-    const lines = [...window.look.scroller().querySelectorAll('button[aria-expanded]')];
-    lines.find(line => line.getBoundingClientRect().top > top + 60).dataset.pressed = '';
-    lines.findLast(line => line.getBoundingClientRect().bottom < top).dataset.above = '';
+    const lines = [...window.look.scroller().querySelectorAll<HTMLElement>('button[aria-expanded]')];
+    lines.find(line => line.getBoundingClientRect().top > top + 60)!.dataset.pressed = '';
+    lines.findLast(line => line.getBoundingClientRect().bottom < top)!.dataset.above = '';
   });
   const pressed = page.locator('[data-pressed]');
-  const places = async press => {
+  const places = async (press: () => Promise<unknown>) => {
     await pressed.evaluate(line => {
       window.stopLooking = window.look.watch(line);
     });
@@ -131,7 +120,7 @@ test('opening and folding work keeps the line the person pressed', async ({ page
   for (const isOpen of ['true', 'false']) {
     expect(await places(() => pressed.click())).toHaveLength(1);
     await expect(pressed).toHaveAttribute('aria-expanded', isOpen);
-    expect(await places(() => page.locator('[data-above]').evaluate(line => line.click()))).toHaveLength(1);
+    expect(await places(() => page.locator('[data-above]').evaluate((line: HTMLElement) => line.click()))).toHaveLength(1);
     await expect(page.locator('[data-above]')).toHaveAttribute('aria-expanded', isOpen);
   }
 });
@@ -139,7 +128,7 @@ test('opening and folding work keeps the line the person pressed', async ({ page
 test('another size of the window, like the keyboard of a phone, keeps the line and the end', async ({ page }) => {
   await open(page, 'pages');
   await isAtEnd(page);
-  const { width, height } = page.viewportSize();
+  const { width, height } = page.viewportSize()!;
   await page.setViewportSize({ width, height: height - 300 });
   await isAtEnd(page);
   await page.setViewportSize({ width, height });
@@ -157,8 +146,8 @@ test('another size of the window, like the keyboard of a phone, keeps the line a
 });
 
 test('a picture without a size does not push the text away when it arrives', async ({ page }) => {
-  let arrive;
-  const arrived = new Promise(resolve => { arrive = resolve; });
+  let arrive: () => void = () => undefined;
+  const arrived = new Promise<void>(resolve => { arrive = resolve; });
   await page.route('**/globe.svg', async route => {
     await arrived;
     await route.fulfill({
@@ -182,14 +171,14 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
   await isAtEnd(page);
   await page.evaluate(() => {
     const { scroller, watch } = window.look;
-    window.stopLooking = watch(scroller().firstElementChild, (rect, column) => rect.bottom - column.bottom <= 1);
+    window.stopLooking = watch(scroller().firstElementChild!, (rect, column) => rect.bottom - column.bottom <= 1);
     window.said = [];
     new MutationObserver(() => window.said.push(performance.now()))
-      .observe(document.querySelector('[role="log"]'), { childList: true, characterData: true, subtree: true });
+      .observe(document.querySelector('[role="log"]')!, { childList: true, characterData: true, subtree: true });
   });
   const work = await workWithoutBreak(page, async () => {
     void window.goOn();
-    const isWritten = () => [...window.look.scroller().querySelectorAll('[data-message]')].at(-1).textContent.includes('That is all of it.');
+    const isWritten = () => [...window.look.scroller().querySelectorAll('[data-message]')].at(-1)!.textContent.includes('That is all of it.');
     while (!isWritten()) await new Promise(resolve => setTimeout(resolve, 250));
   });
   await expect(page.getByRole('button', { name: /steps/ }).last()).toBeVisible();
@@ -208,7 +197,7 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
   await expect(page.locator('ul:has(> li:nth-child(400))')).toHaveCount(1);
 });
 
-const messagesOnThePage = page => talk(page).locator('[data-message]').count();
+const messagesOnThePage = (page: Page) => talk(page).locator('[data-message]').count();
 
 test('10,000 steps for one question: the question and the answer at once, and the steps as the person comes to them', async ({ page }) => {
   await open(page, 'long');
@@ -222,7 +211,7 @@ test('10,000 steps for one question: the question and the answer at once, and th
 
   const work = await workWithoutBreak(page, async () => {
     const { scroller, pictures, watch } = window.look;
-    const button = [...scroller().querySelectorAll('button')].find(({ textContent }) => textContent.includes('10,000 steps'));
+    const button = [...scroller().querySelectorAll('button')].find(({ textContent }) => textContent.includes('10,000 steps'))!;
     window.stopLooking = watch(button);
     button.click();
     await pictures(60);
@@ -264,7 +253,7 @@ test('the answer stands still when it is finished', async ({ page }) => {
     const { scroller, pictures, watch } = window.look;
     const last = () => [...scroller().querySelectorAll('p')].at(-1);
     while (!last()?.textContent.includes('That is all of it.')) await pictures(1);
-    const stop = watch(last());
+    const stop = watch(last()!);
     await new Promise(resolve => setTimeout(resolve, 2500));
     return stop();
   });
@@ -286,16 +275,16 @@ test('the talk follows until the person looks further up, and again from the end
   await page.mouse.wheel(0, 100_000);
   await expect(button).toHaveCount(0);
   await isAtEnd(page);
-  await page.evaluate(() => getSelection().selectAllChildren(window.look.firstVisible('p, li, tr')));
+  await page.evaluate(() => getSelection()!.selectAllChildren(window.look.firstVisible('p, li, tr')));
   expect(await placesOfFirstVisible(page, () => page.waitForTimeout(1000))).toHaveLength(1);
   await expect(button).toBeVisible();
 
-  await button.evaluate(node => node.click());
-  expect(await page.evaluate(() => getSelection().isCollapsed)).toBe(false);
+  await button.evaluate((node: HTMLElement) => node.click());
+  expect(await page.evaluate(() => getSelection()!.isCollapsed)).toBe(false);
   await expect(button).toHaveCount(0);
   await page.waitForTimeout(500);
   await isAtEnd(page);
-  await page.evaluate(() => getSelection().empty());
+  await page.evaluate(() => getSelection()!.empty());
   await page.waitForTimeout(500);
   await isAtEnd(page);
 });
@@ -378,7 +367,7 @@ test('helpers show their work inside the step that asked them, as deep as it goe
   await expect(page.getByText('stopped')).toHaveCount(0);
 });
 
-for (const colorScheme of ['light', 'dark']) {
+for (const colorScheme of ['light', 'dark'] as const) {
   test(`text, tables and code fit at every width and at 200 % (${colorScheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await page.route('**/api/storage?*', async route => {
@@ -386,7 +375,7 @@ for (const colorScheme of ['light', 'dark']) {
       await (isTheme ? route.fulfill({ json: { value: colorScheme } }) : route.continue());
     });
     await open(page, 'rich');
-    const { width, height } = page.viewportSize();
+    const { width, height } = page.viewportSize()!;
     for (const size of [{ width, height }, { width: width / 2, height: height / 2 }]) {
       await page.setViewportSize({ width: Math.max(size.width, 320), height: size.height });
       await expect.poll(() => talk(page).evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
@@ -395,18 +384,18 @@ for (const colorScheme of ['light', 'dark']) {
     await page.setViewportSize({ width, height });
     const code = page.locator('pre');
     expect(await code.evaluate(node => node.scrollWidth - node.clientWidth)).toBeGreaterThan(0);
-    const column = await page.locator('[data-turn]').first().boundingBox();
+    const column = await placeOf(page.locator('[data-turn]').first());
     expect(column.width).toBeLessThanOrEqual(760);
 
     const arabic = page.locator('p', { hasText: 'مرحبا' });
     expect(await arabic.evaluate(node => getComputedStyle(node).direction)).toBe('rtl');
-    const mine = await page.getByText('Show me everything').boundingBox();
-    const answer = await page.getByText('Three things matter here').boundingBox();
+    const mine = await placeOf(page.getByText('Show me everything'));
+    const answer = await placeOf(page.getByText('Three things matter here'));
     expect(mine.x + mine.width).toBeGreaterThan(column.x + column.width * 0.8);
     expect(answer.x).toBeLessThan(column.x + 40);
     const contrast = await page.getByText('Three things matter here').evaluate(node => {
-      const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-      const lightness = color => {
+      const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+      const lightness = (color: string) => {
         canvas.fillStyle = color;
         canvas.fillRect(0, 0, 1, 1);
         const [red, green, blue] = [...canvas.getImageData(0, 0, 1, 1).data].map(value =>

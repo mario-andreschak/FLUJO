@@ -1,44 +1,33 @@
-import { test, expect } from '@playwright/test';
-import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { flujoFor } from '../support/flujo';
+import { placeOf } from '../support/placeOf';
+import type { DemoName } from '../support/talks/demoChats';
 import { openTalk } from '../support/talks/openTalk';
 
-let environment;
+const flujo = flujoFor(test);
 
-test.beforeAll(async () => {
-  environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR });
-});
-
-test.afterAll(async () => {
-  if (!environment) return;
-  try {
-    await environment.verifyServerSelection();
-  } finally {
-    await environment.close();
-  }
-});
-
-async function open(page, demo) {
-  await openTalk(page, environment.baseURL, demo);
+async function open(page: Page, demo: DemoName) {
+  await openTalk(page, flujo.baseURL, demo);
   await expect(page.locator('[data-message]').first()).toBeVisible();
 }
 
-const talk = page => page.getByTestId('talk-scroller');
-const cards = page => talk(page).getByRole('region');
+const talk = (page: Page) => page.getByTestId('talk-scroller');
+const cards = (page: Page) => talk(page).getByRole('region');
 
 test('everything that waits can be answered with the keyboard alone', async ({ page }) => {
   await open(page, 'needs-you');
   await expect(cards(page)).toHaveCount(9);
-  const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
-  const isFocused = target => target.evaluate(node => node === document.activeElement);
-  const tabTo = async target => {
+  const press = async (...keys: string[]) => { for (const key of keys) await page.keyboard.press(key); };
+  const isFocused = (target: Locator) => target.evaluate(node => node === document.activeElement);
+  const tabTo = async (target: Locator) => {
     for (let left = 15; left && !await isFocused(target); left -= 1) await press('Tab');
     await expect(target).toBeFocused();
   };
-  const goneAfter = async (name, act) => {
+  const goneAfter = async (name: string, act: () => Promise<void>) => {
     const card = page.getByRole('region', { name });
     const next = page.getByRole('region', { name: await card.evaluate(node => {
       const all = [...document.querySelectorAll('[data-asks]')];
-      return all[all.indexOf(node) + 1].querySelector('h3').textContent;
+      return all[all.indexOf(node) + 1].querySelector('h3')!.textContent!;
     }) });
     await act();
     await expect(card).toHaveCount(0);
@@ -89,7 +78,7 @@ test('words are found in a chat with 100,000 messages, and the place is loaded a
   const place = talk(page).locator('[data-message]').filter({ hasText: 'Question 77: what' });
   await expect(place).toBeInViewport();
   await expect.poll(() => page.evaluate(() => [...CSS.highlights.get('talk-found') ?? []]
-    .map(({ startContainer, startOffset, endOffset }) => startContainer.data.slice(startOffset, endOffset)))).toContain('Question 77:');
+    .map(({ startContainer, startOffset, endOffset }) => (startContainer as Text).data.slice(startOffset, endOffset)))).toContain('Question 77:');
   const colours = await place.getByText('Question 77').evaluate(node =>
     [getComputedStyle(node, '::highlight(talk-found)').backgroundColor, getComputedStyle(node).backgroundColor]);
   expect(colours[0]).not.toBe(colours[1]);
@@ -119,26 +108,26 @@ test('a workflow that was not allowed is one line and leaves no gap', async ({ p
   await open(page, 'cards');
   await expect(talk(page).getByRole('button', { name: /^You did not allow:/ })).toHaveCount(2);
   await expect(talk(page).locator('[role=listitem]:empty')).toHaveCount(0);
-  const line = text => talk(page).getByRole('listitem').filter({ hasText: text });
-  const above = await line('Workflow: Check all prices').boundingBox();
-  const below = await line('You did not allow: rm -rf old-prices').boundingBox();
+  const line = (text: string) => talk(page).getByRole('listitem').filter({ hasText: text });
+  const above = await placeOf(line('Workflow: Check all prices'));
+  const below = await placeOf(line('You did not allow: rm -rf old-prices'));
   expect(below.y - above.y - above.height).toBe(0);
 });
 
 test.describe('in German', () => {
   test.use({ locale: 'de-DE' });
 
-  for (const colorScheme of ['light', 'dark']) {
+  for (const colorScheme of ['light', 'dark'] as const) {
     test(`every card fits at every width and at 200 %, and no word is cut (${colorScheme})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-      const { width, height } = page.viewportSize();
-      for (const demo of ['needs-you', 'cards']) {
+      const { width, height } = page.viewportSize()!;
+      for (const demo of ['needs-you', 'cards'] as const) {
         await open(page, demo);
         for (const button of await talk(page).locator('button[aria-expanded=false]').elementHandles()) await button.click();
         for (const size of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
           await page.setViewportSize(size);
           await expect.poll(() => page.evaluate(() => {
-            const sees = node => node.checkVisibility() && node.clientWidth > 1;
+            const sees = (node: Element) => node.checkVisibility() && node.clientWidth > 1;
             return [document.documentElement, ...document.querySelectorAll('[data-testid="talk-scroller"], [data-testid="talk-scroller"] *')]
               .filter(node => sees(node) && !node.matches('pre, textarea') && getComputedStyle(node).display !== 'inline'
                 && (node.scrollWidth - node.clientWidth > 1 || getComputedStyle(node).overflowY === 'hidden' && node.scrollHeight - node.clientHeight > 2))
@@ -146,7 +135,7 @@ test.describe('in German', () => {
           })).toEqual([]);
         }
         const moving = await page.evaluate(() => document.getAnimations()
-          .filter(animation => animation instanceof CSSAnimation).map(({ effect }) => effect.target.className));
+          .filter(animation => animation instanceof CSSAnimation).map(({ effect }) => (effect as KeyframeEffect).target?.className));
         expect(moving).toEqual([]);
       }
     });

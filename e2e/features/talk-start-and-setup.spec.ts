@@ -1,34 +1,21 @@
-import { test, expect } from '@playwright/test';
-import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { test, expect, type Page } from '@playwright/test';
+import { flujoFor } from '../support/flujo';
 import { serveChatPage } from '../support/chatStandIn';
-import { createDemoServer } from '../support/start/demoServer';
+import { createDemoServer, type DemoStart } from '../support/start/demoServer';
 import { startDemos } from '../support/start/demos';
 import { createInstallation } from '../support/start/installation';
 import { cutOff } from './page-checks.mjs';
 
-let environment;
+const flujo = flujoFor(test);
 
-test.beforeAll(async () => {
-  environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR });
-});
+const box = (page: Page) => page.getByLabel('Message', { exact: true });
 
-test.afterAll(async () => {
-  if (!environment) return;
-  try {
-    await environment.verifyServerSelection();
-  } finally {
-    await environment.close();
-  }
-});
-
-const box = page => page.getByLabel('Message', { exact: true });
-
-async function open(page, demo) {
-  const { chat, ...start } = startDemos[demo];
+async function open(page: Page, demo: keyof typeof startDemos) {
+  const { chat, ...start }: DemoStart & { chat?: string } = startDemos[demo];
   const served = await serveChatPage(createDemoServer(start), createInstallation({ isNew: demo === 'first' }));
   page.once('close', () => { void served.close(); });
   await served.use(page);
-  await page.goto(`${environment.baseURL}/${chat ? `chat?conversation=${chat}` : ''}`);
+  await page.goto(`${flujo.baseURL}/${chat ? `chat?conversation=${chat}` : ''}`);
   await expect(page.locator('textarea').first()).toBeVisible();
 }
 
@@ -83,6 +70,7 @@ test('the whole way to a connected AI works with the keyboard, and the words are
 test('a changed setup counts for the next message', async ({ page }) => {
   await open(page, 'setup');
   await page.getByRole('button', { name: 'Who answers: Claude Sonnet' }).click();
+  await page.getByRole('button', { name: 'Whole setup' }).click();
   const sheet = page.getByRole('dialog', { name: 'Setup of this chat' });
   await sheet.getByRole('button', { name: /^Who answers/ }).click();
   await sheet.getByRole('button', { name: /^Mail helper/ }).click();
@@ -93,20 +81,23 @@ test('a changed setup counts for the next message', async ({ page }) => {
   await expect(page.getByText('Mail helper: Sort my mail')).toBeVisible();
 });
 
-for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'fr-FR', colorScheme: 'dark' }]) {
+for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'fr-FR', colorScheme: 'dark' }] as const) {
   test(`no text is cut at any width and at 200 % (${locale}, ${colorScheme})`, async ({ browser }, { project }) => {
-    const { width, height } = project.use.viewport;
+    const { width, height } = project.use.viewport!;
     for (const viewport of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
       const context = await browser.newContext({ viewport, locale, colorScheme, reducedMotion: 'reduce' });
       const page = await context.newPage();
-      for (const demo of ['start', 'first', 'setup', 'agent']) {
+      for (const demo of ['start', 'first', 'setup', 'agent'] as const) {
         await open(page, demo);
         const field = page.locator('textarea').first();
         await field.fill('Hallo');
         await expect.poll(() => cutOff(page)).toEqual([]);
-        await page.locator('form button').first().click();
-        if (demo === 'first') await page.locator('#who-should-answer ~ ul button').last().click();
-        const sheet = page.getByRole('dialog');
+        await page.locator('form button[aria-haspopup=dialog]').first().click();
+        const choices = demo === 'first' ? page.locator('#who-should-answer ~ ul') : page.getByRole('dialog');
+        await expect(choices).toBeVisible();
+        await expect.poll(() => cutOff(page)).toEqual([]);
+        await choices.getByRole('button').last().click();
+        const sheet = page.getByRole('dialog').filter({ has: page.locator('[data-page]') });
         await expect(sheet).toBeVisible();
         await expect.poll(() => cutOff(page)).toEqual([]);
         const rows = sheet.locator('[data-page]:not([hidden]) button');

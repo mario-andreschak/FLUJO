@@ -2,23 +2,11 @@ import { test, expect, type Page } from '@playwright/test';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import { standInSetup } from '../../__tests__/frontend/chat/standInServer';
 import { startChatStandIn } from '../support/chatStandIn';
+import { flujoFor } from '../support/flujo';
 
-type Environment = typeof import('../../scripts/feature-surface-acceptance/browser-environment.mjs');
-let environment: Awaited<ReturnType<Environment['createFeatureBrowserEnvironment']>>;
+const flujo = flujoFor(test);
 let chats: Awaited<ReturnType<typeof startChatStandIn>>;
 
-test.beforeAll(async () => {
-  const { createFeatureBrowserEnvironment } = await import('../../scripts/feature-surface-acceptance/browser-environment.mjs');
-  environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR });
-});
-test.afterAll(async () => {
-  if (!environment) return;
-  try {
-    await environment.verifyServerSelection();
-  } finally {
-    await environment.close();
-  }
-});
 test.beforeEach(async ({ page }) => {
   chats = await startChatStandIn();
   await chats.use(page);
@@ -40,7 +28,7 @@ async function openChat(page: Page, { working = false, language = 'en', ...setup
 
 async function open(page: Page, query = '', language = 'en') {
   await page.addInitScript(locale => localStorage.setItem('flujo.locale', locale), language);
-  await page.goto(`${environment.baseURL}/${query && `chat${query}`}`);
+  await page.goto(`${flujo.baseURL}/${query && `chat${query}`}`);
   await expect(field(page)).toBeVisible();
 }
 

@@ -11,7 +11,7 @@ import styles from './Cards.module.css';
 
 /**
  * An answered card goes. The focus then goes on to the next card that asks, or stays at the last message instead of
- * falling out of the page.
+ * falling out of the page. The next card comes into view once the answered one has left its room to the others.
  */
 function useFocusStays(card: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
@@ -23,7 +23,8 @@ function useFocusStays(card: RefObject<HTMLElement | null>) {
       const cards = places.filter(place => place.dataset.asks !== undefined && place !== element);
       const next = cards.find(other => element.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING);
       const place = next ?? cards[0] ?? places.findLast(({ dataset }) => dataset.message !== undefined);
-      place?.focus({ preventScroll: place.dataset.asks === undefined });
+      place?.focus({ preventScroll: true });
+      if (place?.dataset.asks !== undefined) queueMicrotask(() => place.scrollIntoView({ block: 'nearest' }));
     };
   }, [card]);
 }

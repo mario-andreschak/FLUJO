@@ -1,40 +1,28 @@
-import { test, expect } from '@playwright/test';
-import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { test, expect, type Page } from '@playwright/test';
+import { flujoFor } from '../support/flujo';
 import { answerForDetails } from './detailsServer.mjs';
 import { createDetailsDemo } from '../support/talks/detailsDemo';
+import { placeOf } from '../support/placeOf';
 import { openTalk } from '../support/talks/openTalk';
 import { placesOfFirstVisible } from './pictures.mjs';
 
-let environment;
+const flujo = flujoFor(test);
 
-test.beforeAll(async () => {
-  environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR });
-});
+const panel = (page: Page) => page.locator('#chat-details');
+const button = (page: Page) => page.locator('[aria-controls="chat-details"]');
+const tab = (page: Page, name: string) => panel(page).getByRole('tab', { name, exact: true });
 
-test.afterAll(async () => {
-  if (!environment) return;
-  try {
-    await environment.verifyServerSelection();
-  } finally {
-    await environment.close();
-  }
-});
-
-const panel = page => page.locator('#chat-details');
-const button = page => page.locator('[aria-controls="chat-details"]');
-const tab = (page, name) => panel(page).getByRole('tab', { name, exact: true });
-
-async function open(page, { locale = 'en', ...options } = {}) {
+async function open(page: Page, { locale = 'en', ...options }: { locale?: string; isPaused?: boolean } = {}) {
   await page.addInitScript(language => localStorage.setItem('flujo.locale', language), locale);
   const server = await answerForDetails(page, options);
-  await openTalk(page, environment.baseURL, 'details', createDetailsDemo());
+  await openTalk(page, flujo.baseURL, 'details', createDetailsDemo());
   await expect(page.locator('[data-message]').first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.look.toEnd())).toBeLessThanOrEqual(1);
   return server;
 }
 
 /** Up into the talk, with a message at the upper edge. */
-async function readFurtherUp(page) {
+async function readFurtherUp(page: Page) {
   await page.getByTestId('talk-scroller').hover();
   await page.mouse.wheel(0, -700);
   await expect.poll(() => page.evaluate(() => window.look.toEnd())).toBeGreaterThan(300);
@@ -50,7 +38,7 @@ for (const width of [1280, 1199, 600]) {
     const places = await placesOfFirstVisible(page, async () => {
       await button(page).click();
       await expect(panel(page)).toBeVisible();
-      const edge = await panel(page).getByRole('separator').boundingBox();
+      const edge = await placeOf(panel(page).getByRole('separator'));
       await page.mouse.move(edge.x + 5, 400);
       await page.mouse.down();
       await page.mouse.move(edge.x - 200, 400, { steps: 8 });
@@ -67,9 +55,9 @@ test('stands beside the talk from 1200 px on, over it below that, and fills the 
   test.skip(project.name !== 'desktop', 'The size is set here.');
   await open(page);
   await button(page).click();
-  const both = async width => {
+  const both = async (width: number) => {
     await page.setViewportSize({ width, height: 800 });
-    return { talk: await page.getByTestId('talk-scroller').boundingBox(), panel: await panel(page).boundingBox() };
+    return { talk: await placeOf(page.getByTestId('talk-scroller')), panel: await placeOf(panel(page)) };
   };
   const beside = await both(1200);
   expect(beside.panel).toMatchObject({ x: 820, width: 380 });
@@ -88,11 +76,11 @@ for (const { width, most } of [{ width: 1280, most: 596 }, { width: 768, most: 7
     await open(page);
     await button(page).click();
     const edge = panel(page).getByRole('separator');
-    const panelWidth = async () => (await panel(page).boundingBox()).width;
+    const panelWidth = async () => (await placeOf(panel(page))).width;
     await edge.focus();
     await page.keyboard.press('ArrowLeft');
     await expect.poll(panelWidth).toBe(396);
-    const { x } = await edge.boundingBox();
+    const { x } = await placeOf(edge);
     await page.mouse.move(x + 5, 400);
     await page.mouse.down();
     await page.mouse.move(x - 95, 400, { steps: 5 });
@@ -102,7 +90,7 @@ for (const { width, most } of [{ width: 1280, most: 596 }, { width: 768, most: 7
     await expect.poll(panelWidth).toBe(most);
     await page.setViewportSize({ width: 620, height: 800 });
     await expect.poll(panelWidth).toBe(572);
-    await page.mouse.click((await edge.boundingBox()).x + 5, 400);
+    await page.mouse.click((await placeOf(edge)).x + 5, 400);
     await page.setViewportSize({ width, height: 800 });
     await expect.poll(panelWidth).toBe(most);
   });
@@ -111,7 +99,7 @@ for (const { width, most } of [{ width: 1280, most: 596 }, { width: 768, most: 7
 test('comes back after a reload with its part, its width and what was opened', async ({ page }) => {
   await open(page);
   await button(page).click();
-  const { width } = page.viewportSize();
+  const { width } = page.viewportSize()!;
   if (width >= 600) {
     await panel(page).getByRole('separator').focus();
     await page.keyboard.press('ArrowLeft');
@@ -126,7 +114,7 @@ test('comes back after a reload with its part, its width and what was opened', a
   await page.reload();
   await expect(panel(page).getByRole('heading', { name: 'page.tsx' })).toBeVisible();
   await expect(panel(page).getByRole('group', { name: 'Differences' })).toBeVisible();
-  expect((await panel(page).boundingBox()).width).toBe(width >= 600 ? 396 : width);
+  expect((await placeOf(panel(page))).width).toBe(width >= 600 ? 396 : width);
   await panel(page).getByRole('button', { name: 'Back' }).click();
   await expect(tab(page, 'Files')).toHaveAttribute('aria-selected', 'true');
   await expect(panel(page)).toBeFocused();
@@ -139,7 +127,7 @@ test('goes with the work by itself, and asks for nothing while nothing changes',
   await expect(panel(page).getByRole('heading', { name: 'To do · 2 of 5' })).toBeVisible();
   await expect(panel(page).getByRole('button', { name: /Faster start page/ })).toBeVisible();
   await expect(panel(page).getByRole('button', { name: /Reads app\/scripts\.ts/ })).toBeVisible();
-  for (const [part, shown] of [['Files', /page\.tsx/], ['Steps', 'Ran npm run measure -- --page start'], ['AI', 'Requests · 24'], ['Test', 'Pause at my next message']]) {
+  for (const [part, shown] of [['Files', /page\.tsx/], ['Steps', 'Ran npm run measure -- --page start'], ['AI', 'Requests · 24'], ['Test', 'Pause at my next message']] as const) {
     await tab(page, part).click();
     await expect(panel(page).getByText(shown).first()).toBeVisible();
     const before = seen.length;
@@ -164,7 +152,7 @@ test('leads from the connected chats to the chat of a helper, and from the card 
   await panel(page).getByRole('button', { name: 'Show all of them' }).click();
   const connected = panel(page).getByRole('listitem');
   await expect(connected).toHaveCount(3);
-  const pictures = panel(page).getByRole('button', { name: /^Pictures/ });
+  const pictures = panel(page).getByRole('button', { name: /Pictures/ });
   await pictures.click();
   await expect(panel(page).getByText(/Everything is smaller now/)).toBeVisible();
   await panel(page).getByRole('button', { name: 'Back' }).click();
@@ -197,7 +185,7 @@ test('is reached, used and left with the keyboard alone', async ({ page }) => {
 
 for (const { locale, zoom } of [{ locale: 'en', zoom: 1 }, { locale: 'de', zoom: 1 }, { locale: 'de', zoom: 2 }]) {
   test(`cuts no text in any part (${locale}, ${zoom * 100} %)`, async ({ page }) => {
-    const { width, height } = page.viewportSize();
+    const { width, height } = page.viewportSize()!;
     await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
     await open(page, { locale });
     await button(page).click();
@@ -210,9 +198,9 @@ for (const { locale, zoom } of [{ locale: 'en', zoom: 1 }, { locale: 'de', zoom:
     });
     const brokenWords = () => panel(page).evaluate(element => [...element.querySelectorAll('button')].flatMap(button => {
       const texts = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
-      const broken = [];
+      const broken: string[] = [];
       while (texts.nextNode()) {
-        for (const { 0: word, index } of texts.currentNode.data.matchAll(/\p{L}+/gu)) {
+        for (const { 0: word, index } of (texts.currentNode as Text).data.matchAll(/\p{L}+/gu)) {
           const place = document.createRange();
           place.setStart(texts.currentNode, index);
           place.setEnd(texts.currentNode, index + word.length);

@@ -100,11 +100,6 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     { id: 'swept', kind: 'text', mimeType: 'text/x-patch', size: 1, createdAt: now - 60 * MINUTE, producedBy: { source: 'snapshot', nodeName: 'Work' } },
     { id: 'report', kind: 'text', name: 'before-and-after.md', mimeType: 'text/markdown', size: 4_800, createdAt: now - 13 * MINUTE, producedBy: { source: 'capture', nodeName: 'Work' } },
   ].map(resource => ({ uri: `flujo://run/${chat}/${resource.id}`, conversationId: chat, encoding: 'utf8', readBy: [], ...resource }));
-  const node = (id, title, facts) => ({
-    id, title, active: false, createdAt: now - 20 * MINUTE, updatedAt: now, parentConversationId: chat, rootConversationId: chat,
-    messageCount: 5, lastMessage: null, status: 'completed', ...facts,
-  });
-
   const trace = ['Plan', 'Work'].map((nodeName, stepIndex) => ({
     stepIndex, nodeId: nodeName.toLowerCase(), nodeType: 'process', nodeName, timestamp: new Date(now - (3 - stepIndex) * MINUTE).toISOString(),
     actionTaken: stepIndex ? 'TOOL_CALL' : 'plan-work', stateBefore: { messageCount: 4 + stepIndex }, stateAfter: { messageCount: 5 + stepIndex },
@@ -142,17 +137,6 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
       contextInfo: { totalTokens: 48_200, contextWindow: 200_000, modelDisplayName: 'claude-sonnet-5' },
     }),
   };
-  await page.route(url => url.pathname.startsWith('/v1/chat/conversation-chains'), route => route.fulfill(json({
-    chains: [{
-      rootId: chat, title: 'Make the start page faster', updatedAt: now, activeNodeCount: 1, totalNodeCount: 3, truncated: false,
-      nodes: [
-        node(chat, 'Make the start page faster', { parentConversationId: null }),
-        node('pictures', 'Pictures'),
-        node('scripts', 'Scripts', { status: 'running', active: true }),
-      ],
-    }],
-    totalChains: 1, truncated: false, activeStatuses: ['running'], generatedAt: now,
-  })));
   await page.route(url => url.pathname === `/api/flow/${agent.id}`, route => route.fulfill(json(agent)));
   await page.route(url => url.pathname.startsWith('/api/ultrateam'), route => {
     const { pathname } = new URL(route.request().url());
@@ -178,7 +162,7 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     const inspected = /^model-turns\/([^/]+)$/.exec(path)?.[1];
     if (inspected) return route.fulfill(requestAnswer(requests.find(entry => entry.id === inspected)));
     const answer = answers[path];
-    return answer && (id === chat || path === '') ? route.fulfill(answer()) : route.fallback();
+    return answer && (id === chat || (path === '' && helpers.has(id))) ? route.fulfill(answer()) : route.fallback();
   });
   return { seen };
 }

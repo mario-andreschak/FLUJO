@@ -92,7 +92,7 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
     : page(indexOf(id) - Math.floor(limit / 2), indexOf(id) + Math.ceil(limit / 2));
 
   const row: ConversationListItem = {
-    id: chatId, title: chatId, flowId: null, createdAt: 0, updatedAt: 0, status: 'completed', resumesAt: chat.resumesAt,
+    id: chatId, title: chatId, flowId: null, createdAt: messageAt(0).timestamp, updatedAt: messageAt(chat.total - 1).timestamp, status: 'completed', resumesAt: chat.resumesAt,
   };
   const at = () => ({ list: 0, matters: mattersVersion, chat: seq });
 

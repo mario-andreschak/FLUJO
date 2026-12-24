@@ -283,6 +283,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversation-chains': 'workspace',
   '/v1/chat/conversations': 'workspace',
   '/v1/chat/conversations/delete': 'workspace',
+  '/v1/chat/conversations/filters': 'workspace',
   '/v1/chat/conversations/list': 'workspace',
   '/v1/chat/conversations/marks': 'workspace',
   '/v1/chat/conversations/restore': 'workspace',
