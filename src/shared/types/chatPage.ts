@@ -2,6 +2,7 @@
  * What the chat page and the server say to each other. The words, the numbers and what happens after a gap or a
  * restart are explained in docs/architecture/chat-page-state.md.
  */
+import type { AttachmentNote } from '@/shared/chatAttachments/limits';
 import type { FlujoChatMessage, McpAppModelContextMap } from './chat';
 import type { ExecutionEvent, RecoveryRecord } from './execution/events';
 
@@ -254,6 +255,8 @@ export interface FileReference {
   mimeType?: string;
   uri?: string;
   href?: string;
+  /** What the AI gets of the file. */
+  note?: AttachmentNote;
 }
 
 export interface SendMessage {

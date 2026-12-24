@@ -316,6 +316,13 @@ test('who answers and where is checked again, also for a draft', async () => {
   expect(await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' })).toBeTruthy();
 });
 
+test('a draft that says only a part of the setup leaves the rest as usual', async () => {
+  const { store } = await start();
+  const line = await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' });
+  act(() => store.changeDraft(NEW_CHAT, { setup: { level: 'never' } }));
+  await waitFor(() => expect(line.textContent).toBe('Claude Sonnet · Don’t ask'));
+});
+
 const website: ProjectInfo = {
   path: '/projects/website',
   name: 'website',

@@ -16,6 +16,9 @@ jest.mock('@/utils/logger', () => {
 });
 const mockLog = (globalThis as typeof globalThis & { __fleetDescribeTestLog: Record<string, jest.Mock> }).__fleetDescribeTestLog;
 
+jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
+jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
+
 const mockSwarms = jest.fn();
 const mockTeamWorks = jest.fn();
 const mockSummaries = jest.fn();
@@ -31,8 +34,9 @@ jest.mock('@/backend/services/enduringAgents/store', () => ({ listPersonas: asyn
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ listConversationSummaries: () => mockSummaries() }));
 jest.mock('@/backend/services/meetings/store', () => ({ listMeetingSummaries: () => mockMeetings() }));
 
-import type { FleetSwarmSummary } from '@/shared/types/fleet';
+import type { FleetLocalDescription, FleetSwarmSummary } from '@/shared/types/fleet';
 import { isFleetMachineBusy } from '@/shared/types/fleet';
+import { GET as describeRouteOfThisMachine } from '@/app/api/fleet/local/describe/route';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { getThisMachine } from '@/backend/services/fleet/identity';
@@ -71,12 +75,14 @@ async function flushUntil(done: () => boolean): Promise<void> {
 
 beforeAll(async () => {
   process.env.FLUJO_FLEET_SEAL_SECRET = SEAL_SECRET;
+  process.env.FLUJO_EXPOSURE_MODE = 'localhost';
   machine = await makeMachine('describe');
   machineId = (await machine.run(getThisMachine)).card.machineId;
 });
 
 afterAll(async () => {
   delete process.env.FLUJO_FLEET_SEAL_SECRET;
+  delete process.env.FLUJO_EXPOSURE_MODE;
   global.__flujo_conversation_states = undefined;
   global.__flujo_conversation_states_by_workspace = undefined;
   await removeMachines();
@@ -108,6 +114,26 @@ it('lists its meetings, newest first, with the one that runs marked', async () =
     { id: 'm-new', title: 'Design review', updatedAt: new Date(5).toISOString(), running: true },
     { id: 'm-old', title: 'Planning', updatedAt: new Date(1).toISOString() },
   ]);
+});
+
+it('leaves out second opinions, which belong to their chat, until one is opened as a meeting', async () => {
+  mockMeetings.mockResolvedValue([
+    { id: 'm-asked', title: 'Second opinion', mode: 'consult', status: 'completed', updatedAt: 9 },
+    { id: 'm-opened', title: 'Is this plan safe?', mode: 'meeting', status: 'completed', updatedAt: 5 },
+  ]);
+  const { resources } = await machine.run(describeThisMachine);
+  expect(resources.meetings?.map((meeting) => meeting.id)).toEqual(['m-opened']);
+  expect(resources.older).toEqual({ chats: 0, meetings: 0 });
+});
+
+it('says how many chats and meetings there are besides the newest ones it lists', async () => {
+  const many = (count: number, more: object) => Array.from({ length: count }, (_, index) => ({ id: `x${index}`, title: `No. ${index}`, status: 'completed', updatedAt: index + 1, ...more }));
+  mockSummaries.mockResolvedValue(many(2_500, {}));
+  mockMeetings.mockResolvedValue([...many(2_000, { mode: 'meeting' }), { id: 'm-asked', title: 'Second opinion', mode: 'consult', status: 'completed', updatedAt: 1 }]);
+  const { resources } = await machine.run(describeThisMachine);
+  expect(resources.meetings?.[0]).toMatchObject({ title: 'No. 1999' });
+  expect(resources.meetings!.length + resources.older!.meetings).toBe(2_000);
+  expect(resources.chats.length + resources.older!.chats).toBe(2_500);
 });
 
 it('still describes itself when its meetings cannot be read, and says so', async () => {
@@ -151,6 +177,22 @@ it('describes itself again once a copy changed what it has, instead of answering
   expect((await machine.run(describeThisMachine)).resources.chats).toHaveLength(1);
   machine.run(() => noteDescriptionChanged());
   expect((await machine.run(describeThisMachine)).resources.chats).toHaveLength(2);
+});
+
+it('answers a caller that asks for a fresh description with what the machine has now, and keeps that one', async () => {
+  const meeting = { id: 'm-launch', title: 'Launch plan', mode: 'meeting', updatedAt: 5 };
+  mockMeetings.mockResolvedValue([{ ...meeting, status: 'running' }]);
+  expect((await machine.run(describeThisMachine)).resources.meetings).toEqual([expect.objectContaining({ id: 'm-launch', running: true })]);
+  mockMeetings.mockResolvedValue([{ ...meeting, status: 'completed' }]);
+  const describeRoute = (search: string) => machine.run(async () => {
+    const answer = await describeRouteOfThisMachine(new Request(`http://127.0.0.1:4200/api/fleet/local/describe${search}`, { headers: { host: '127.0.0.1:4200' } }));
+    return ((await answer.json()) as FleetLocalDescription).resources.meetings;
+  });
+  expect(await describeRoute('')).toEqual([expect.objectContaining({ running: true })]);
+  expect(await describeRoute('?refresh=1')).toEqual([{ id: 'm-launch', title: 'Launch plan', updatedAt: new Date(5).toISOString() }]);
+  mockMeetings.mockResolvedValue([]);
+  expect(await describeRoute('')).toHaveLength(1);
+  expect(await describeRoute('?refresh=1')).toEqual([]);
 });
 
 it('keeps a description for 15 seconds from when its read ended', async () => {
