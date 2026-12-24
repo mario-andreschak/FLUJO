@@ -69,6 +69,12 @@ describe('a saved or sent history', () => {
     expect(answered(owned)).toEqual({ first: 'call_0', left: 'call_2', right: 'call_3', 'right again': 'call_3' });
   });
 
+  it('gives a call its own id when a result without a call holds it', () => {
+    const owned = withOwnToolCallIds([answers('left over', 'call_0'), asks('lost', ['call_0'])]);
+    expect(callIds(owned)).toEqual(['call_1']);
+    expect(answered(owned)).toEqual({ 'left over': 'call_0' });
+  });
+
   it('does not touch a message its provider signed', () => {
     const signed = { providerMetadata: { geminiInteraction: {} } } as unknown as Partial<FlujoChatMessage>;
     const messages = [asks('a', ['call_0']), answers('first', 'call_0'), asks('b', ['call_0'], signed), answers('second', 'call_0')];

@@ -111,23 +111,23 @@ export function collectHandoffToolCallIds<TMessage extends FlujoChatMessage>(
  */
 function resultsByToolCall<TMessage extends FlujoChatMessage>(messages: TMessage[]): Map<object, TMessage> {
   const results = new Map<object, TMessage>();
-  const open = new Map<string, object>();
+  const open = new Map<string, object[]>();
   const early = new Map<string, TMessage>();
   for (const message of messages) {
     const keyOf = (id: string) => `${message.depth ?? 0}:${id}`;
     if (message.role === 'tool' && message.tool_call_id) {
       const key = keyOf(message.tool_call_id);
-      const call = open.get(key);
+      const call = open.get(key)?.shift();
       if (call) results.set(call, message);
       else if (!early.has(key)) early.set(key, message);
-      open.delete(key);
     } else if (message.role === 'assistant' && Array.isArray(message.tool_calls)) {
+      for (const { id } of message.tool_calls) open.delete(keyOf(id));
       for (const call of message.tool_calls) {
         if (!call.id) continue;
         const key = keyOf(call.id);
         const result = early.get(key);
         if (result) results.set(call, result);
-        else open.set(key, call);
+        else open.set(key, [...(open.get(key) ?? []), call]);
         early.delete(key);
       }
     }

@@ -299,6 +299,45 @@ describe.each(['counts on', 'starts from zero in every reply'])('a model server 
   });
 });
 
+it('runs a call whose id is still held by the answer of a disabled message', async () => {
+  const conversationId = 'answer-without-its-call';
+  leadFlow(conversationId);
+  replies = [{ id: 'call_0', name: encodeToolName('bash', 'run'), args: { command: 'again' } }];
+  const result = await settles(runFlow({
+    conversationId, flowId: conversationId, source: 'chat', mode: 'conversation', userTurn: true,
+    messages: [
+      { id: 'u1', role: 'user', content: 'first', timestamp: 1 },
+      { id: 't1', role: 'tool', tool_call_id: 'call_0', content: 'first done', timestamp: 1 },
+      { id: 'u2', role: 'user', content: 'again', timestamp: 2 },
+    ],
+  } as Parameters<typeof runFlow>[0]), 20_000);
+
+  expect(result.status).toBe('completed');
+  expect(bashCalls().map(args => args.command)).toEqual(['again']);
+  expect(requests).toHaveLength(2);
+});
+
+it('does not take a hand-off an earlier FLUJO saved twice for an interrupted tool', async () => {
+  const conversationId = 'hand-off-saved-twice';
+  leadFlow(conversationId);
+  const transfer = (id: string, args: string) => ({ id, role: 'assistant', content: null, timestamp: 1,
+    tool_calls: [{ id: 'toolu_1', type: 'function', function: { name: 'handoff_to_writer', arguments: args } }] });
+  const result = await settles(runFlow({
+    conversationId, flowId: conversationId, source: 'chat', mode: 'conversation', userTurn: true,
+    messages: [
+      { id: 'u1', role: 'user', content: 'delegate', timestamp: 1 }, transfer('a1', '{"prompt":"Go","task":"Brief"}'),
+      { id: 't1', role: 'tool', tool_call_id: 'toolu_1', content: 'handed over', timestamp: 1 },
+      transfer('copy', '{"task":"Brief","prompt":"Go"}'),
+      { id: 'a2', role: 'assistant', content: 'Written.', timestamp: 1 }, { id: 'u2', role: 'user', content: 'thanks', timestamp: 2 },
+    ],
+  } as Parameters<typeof runFlow>[0]), 20_000);
+
+  expect(result.status).toBe('completed');
+  expect(result.messages.map(message => message.id).slice(0, 5)).toEqual(['u1', 'a1', 't1', 'a2', 'u2']);
+  expect(result.messages.filter(message => message.role === 'tool')).toHaveLength(1);
+  expect(FlowExecutor.conversationStates.get(conversationId)?.recovery?.manualActionRequired).toBeFalsy();
+});
+
 it('answers a call an earlier FLUJO left open because another call had the same id, and keeps the ids apart from then on', async () => {
   const conversationId = 'heals-repeated-ids';
   leadFlow(conversationId);

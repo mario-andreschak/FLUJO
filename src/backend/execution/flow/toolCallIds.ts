@@ -1,8 +1,11 @@
 // Gives every tool call of a conversation an id of its own. A call and its result are joined by id
 // everywhere, but a model server may count its calls from zero again in every reply.
+import { isDeepStrictEqual } from 'node:util';
+import { parseToolArgs } from '@/backend/services/model/adapters/messageUtils';
 import type { ModelStreamDelta } from '@/backend/services/model/adapters/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
+import { isHandoffToolCall } from './stagedHandoff';
 import type { SharedState } from './types';
 
 /**
@@ -29,8 +32,48 @@ function createIdClaimer(used: Iterable<string>) {
   };
 }
 
+/** Also the ids of results whose call is gone: a new call with that id would look answered. */
 function toolCallIdsOf(messages: readonly FlujoChatMessage[]): string[] {
-  return messages.flatMap(message => message.role === 'assistant' ? (message.tool_calls ?? []).map(call => call.id) : []);
+  return messages.flatMap(message => message.role === 'tool' ? [message.tool_call_id]
+    : message.role === 'assistant' ? (message.tool_calls ?? []).map(call => call.id) : []);
+}
+
+function sameCall(a: FlujoFunctionToolCall, b: FlujoFunctionToolCall): boolean {
+  return a.function.name === b.function.name
+    && isDeepStrictEqual(parseToolArgs(a.function.arguments), parseToolArgs(b.function.arguments));
+}
+
+/**
+ * Earlier versions saved the hand-offs of a worker run a second time behind their results. Such a
+ * copy is no call that lost its answer, so it leaves the history.
+ */
+function withoutHandoffCopies(messages: FlujoChatMessage[]): FlujoChatMessage[] {
+  const asked = new Map<string, FlujoFunctionToolCall>();
+  const answered = new Map<string, FlujoFunctionToolCall>();
+  const answeredLater = (index: number, id: string) => messages.slice(index + 1).find(message =>
+    message.role === 'tool' ? message.tool_call_id === id
+      : message.role === 'assistant' && message.tool_calls?.some(call => call.id === id))?.role === 'tool';
+  const kept = messages.filter((message, index) => {
+    if (message.role === 'user') {
+      asked.clear();
+      answered.clear();
+    } else if (message.role === 'tool') {
+      const call = asked.get(message.tool_call_id);
+      if (call) answered.set(message.tool_call_id, call);
+    } else if (message.role === 'assistant' && message.tool_calls?.length) {
+      const calls: FlujoFunctionToolCall[] = message.tool_calls;
+      if (!message.content && calls.every(call => {
+        const earlier = answered.get(call.id);
+        return earlier && isHandoffToolCall(call) && sameCall(call, earlier) && !answeredLater(index, call.id);
+      })) return false;
+      calls.forEach(call => {
+        asked.set(call.id, call);
+        answered.delete(call.id);
+      });
+    }
+    return true;
+  });
+  return kept.length === messages.length ? messages : kept;
 }
 
 /**
@@ -73,6 +116,7 @@ export function withOwnToolCallIds(messages: FlujoChatMessage[]): FlujoChatMessa
   let changed = false;
   const owned = messages.map((message): FlujoChatMessage => {
     if (message.role === 'tool') {
+      seen.add(message.tool_call_id);
       const calls = latest.get(message.tool_call_id);
       const own = calls?.open.shift() ?? calls?.last ?? message.tool_call_id;
       return own === message.tool_call_id ? message : { ...message, tool_call_id: own };
@@ -137,5 +181,5 @@ export function parkedToolCallIds(state: SharedState): Set<string> {
  */
 export function giveToolCallsOwnIds(state: SharedState): void {
   if (answersOpenToolCallsItself(state) || parkedToolCallIds(state).size > 0) return;
-  state.messages = withOwnToolCallIds(state.messages ?? []);
+  state.messages = withOwnToolCallIds(withoutHandoffCopies(state.messages ?? []));
 }

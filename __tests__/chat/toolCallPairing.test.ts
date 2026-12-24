@@ -160,6 +160,13 @@ describe('pairToolCallsWithResults', () => {
     expect(shown(groupToolCallsByAnchor(messages).pairsByAnchorId)).toEqual(['first', 'second', 'step one', 'step two']);
   });
 
+  it('shows two calls of one reply that share an id their answers in order', () => {
+    const asked = assistantWithToolCalls([{ id: 'call_0', name: 'read' }, { id: 'call_0', name: 'write' }]);
+    const answers = [toolResult('call_0', 'read'), toolResult('call_0', 'written')];
+    const shown = pairToolCallsWithResults([asked, ...answers]).pairsByMessageId.get(asked.id)!.map(pair => pair.result?.content);
+    expect(shown).toEqual(['read', 'written']);
+  });
+
   it('pairs results that appear out of order (result listed before the call)', () => {
     const assistant = assistantWithToolCalls([{ id: 'call_x', name: 'tool_x' }]);
     const result = toolResult('call_x');
