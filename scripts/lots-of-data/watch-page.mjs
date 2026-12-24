@@ -24,12 +24,11 @@ export function watchPage() {
   }).observe({ type: 'layout-shift', buffered: true });
 
   const waiting = '.app-loading, [role="progressbar"]:not([aria-valuenow]), .MuiSkeleton-root';
-  /** An agent or an automation that works right now and says so beside the sign: the page itself is there. */
-  const isAtWork = (sign) => sign.closest('[aria-hidden="true"]') !== null || sign.parentElement.querySelector('[data-testid="run-status"]') !== null;
+  const agentAtWork = (sign) => sign.parentElement.querySelector('[data-testid="run-status"]') !== null;
   const shown = (element) => element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true;
   const hasContent = () => {
     const main = document.querySelector('main');
-    return Boolean(main) && main.innerText.trim().length > 0 && ![...document.querySelectorAll(waiting)].some((sign) => shown(sign) && !isAtWork(sign));
+    return Boolean(main) && main.innerText.trim().length > 0 && ![...document.querySelectorAll(waiting)].some((sign) => shown(sign) && !agentAtWork(sign));
   };
   const look = () => {
     if (watch.firstContentAt === undefined && hasContent()) watch.firstContentAt = performance.now();
