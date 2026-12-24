@@ -24,8 +24,8 @@ export function watchPage() {
   }).observe({ type: 'layout-shift', buffered: true });
 
   const waiting = '.app-loading, [role="progressbar"]:not([aria-valuenow]), .MuiSkeleton-root';
-  /** An agent, or the automation of a card, that works right now: the page itself is there. */
-  const isAtWork = (sign) => sign.closest('.MuiCard-root') !== null || sign.parentElement.querySelector('[data-testid="run-status"]') !== null;
+  /** An agent or an automation that works right now and says so beside the sign: the page itself is there. */
+  const isAtWork = (sign) => sign.closest('[aria-hidden="true"]') !== null || sign.parentElement.querySelector('[data-testid="run-status"]') !== null;
   const shown = (element) => element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? true;
   const hasContent = () => {
     const main = document.querySelector('main');
