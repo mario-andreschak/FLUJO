@@ -122,7 +122,7 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
       records.set(TEAM, record());
       await refused(addUltrateamMember(TEAM, { name: 'lou', role: 'reviewer' }), /Only builders can join/);
       await refused(addUltrateamMember(TEAM, { name: 'Ana', role: 'builder' }), /two members have this name/);
-      await refused(addUltrateamMember(TEAM, { name: 'far', role: 'builder', machineId: 'laptop-2' }), /The machine laptop-2 is not linked to this FLUJO/, 409);
+      await refused(addUltrateamMember(TEAM, { name: 'far', role: 'builder', machineId: 'laptop-2' }), /The machine laptop-2 is not connected to this FLUJO/, 409);
       board.addRefusal = 'CAPACITY: the team has 16 cells.';
       await refused(addUltrateamMember(TEAM, { name: 'bea', role: 'builder' }), /The team's board would not take bea: CAPACITY: the team has 16 cells\./, 409);
       expect(records.get(TEAM)!.members).toHaveLength(3);
@@ -148,10 +148,10 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
     it('names a wrong change and changes nothing', async () => {
       records.set(TEAM, record());
       await refused(setUltrateamMember(TEAM, { name: 'ana', effort: 'enormous' }), /effort is one of minimal, low/);
-      await refused(setUltrateamMember(TEAM, { name: 'ana', machineId: 'nowhere' }), /not linked/);
+      await refused(setUltrateamMember(TEAM, { name: 'ana', machineId: 'nowhere' }), /not connected/);
       await refused(setUltrateamMember(TEAM, { name: 'zed', model: 'x' }), /no member zed/, 404);
       links.set('gone', { machineId: 'gone', revokedAt: '2026-12-01' });
-      await refused(setUltrateamMember(TEAM, { name: 'ana', machineId: 'gone' }), /not linked/);
+      await refused(setUltrateamMember(TEAM, { name: 'ana', machineId: 'gone' }), /not connected/);
       expect(member('ana')).toEqual(record().members[1]);
     });
   });
@@ -271,7 +271,7 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
       const team = { goal: 'x', members: [{ name: 'boss', role: 'lead' }, { name: 'cy', role: 'builder', machineId: THIRD }, { name: 'rita', role: 'reviewer' }] };
       expect(await asCaller(() => executeUltrateamTool('team_start', team, 'chat-busy'))).toMatchObject({ success: false, error: expect.stringMatching(/^The team was not started: .*not on m_zyx/) });
       const unlinked = { ...team, members: team.members.map((entry) => entry.name === 'cy' ? { ...entry, machineId: 'm_unlinkedunlinkedunlinkedun' } : entry) };
-      expect(await executeUltrateamTool('team_start', unlinked, 'chat-busy')).toMatchObject({ success: false, error: expect.stringMatching(/is not linked to this FLUJO/) });
+      expect(await executeUltrateamTool('team_start', unlinked, 'chat-busy')).toMatchObject({ success: false, error: expect.stringMatching(/is not connected to this FLUJO/) });
     });
 
     it('names the machines a member can be placed on as this machine names them: all of them for the person, only itself for the caller', async () => {
