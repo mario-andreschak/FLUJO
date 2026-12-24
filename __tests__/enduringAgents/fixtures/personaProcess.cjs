@@ -3,81 +3,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
-const ts = require('typescript');
-const Module = require('module');
-
-// ---------------------------------------------------------------------------
-// On-disk transpile cache (issue #457).
-//
-// This fixture re-transpiled the entire enduringAgents dependency graph from
-// scratch on every spawn, and the suite spawns eight children. That startup
-// cost — not any product behaviour — is what made the readiness wait time out
-// under CPU contention. Caching the emitted JavaScript by content hash makes
-// every spawn after the first one nearly free, and is shared across the whole
-// run, in a private directory allocated by the parent harness.
-// ---------------------------------------------------------------------------
-const { createTranspileCache } = require('./personaTranspileCache.cjs');
-const transpileCached = createTranspileCache(ts, process.env.FLUJO_PERSONA_TRANSPILE_CACHE_DIR);
-
-const repositoryRoot = process.cwd();
-const stdioOAuthDist = path.join(repositoryRoot, 'node_modules', 'mcp-stdio-oauth', 'dist');
-const stdioOAuthSubpaths = new Map([
-  ['mcp-stdio-oauth/client', path.join(stdioOAuthDist, 'client', 'index.js')],
-  ['mcp-stdio-oauth/client/transport', path.join(stdioOAuthDist, 'client', 'transport.js')],
-  ['mcp-stdio-oauth/protocol', path.join(stdioOAuthDist, 'protocol', 'index.js')],
-]);
-const originalResolve = Module._resolveFilename;
-Module._resolveFilename = function resolveAlias(request, parent, isMain, options) {
-  if (stdioOAuthSubpaths.has(request)) {
-    // The application is transpiled to CommonJS in this deliberately bare
-    // subprocess, while mcp-stdio-oauth exposes import-only ESM conditions.
-    // Resolve its documented subpaths to their artifacts; the .js hook below
-    // performs the same ESM-to-CJS adaptation Jest applies in the parent.
-    request = stdioOAuthSubpaths.get(request);
-  } else if (request.startsWith('@/')) {
-    request = path.join(repositoryRoot, 'src', request.slice(2));
-  }
-  return originalResolve.call(this, request, parent, isMain, options);
-};
-const originalJavaScriptLoader = require.extensions['.js'];
-require.extensions['.js'] = function transpileSelectedEsm(module, filename) {
-  if (!filename.startsWith(stdioOAuthDist + path.sep)) {
-    return originalJavaScriptLoader(module, filename);
-  }
-  const outputText = transpileCached('js', filename, fs.readFileSync(filename, 'utf8'), {
-    allowJs: true,
-    module: ts.ModuleKind.CommonJS,
-    target: ts.ScriptTarget.ES2022,
-    esModuleInterop: true,
-  });
-  module._compile(outputText, filename);
-};
-require.extensions['.ts'] = function transpileTypeScript(module, filename) {
-  const outputText = transpileCached('ts', filename, fs.readFileSync(filename, 'utf8'), {
-    module: ts.ModuleKind.CommonJS,
-    target: ts.ScriptTarget.ES2022,
-    esModuleInterop: true,
-  });
-  module._compile(outputText, filename);
-};
+const { importTasksPackage, root: repositoryRoot } = require('../../helpers/runSources.cjs');
 
 const workspaceId = process.argv[2];
 if (!workspaceId) throw new Error('A workspace id is required.');
 
 async function startPersonaFixture() {
-// Source transpilation emits require, but the Tasks extension exposes only
-// native import conditions. Load the actual public namespaces before importing
-// the source graph, as the worker-transfer child does for stdio OAuth. Do not
-// bypass export maps or replace protocol/schema behavior with fixture stubs.
-const nativeTasks = new Map(await Promise.all([
-  '@modelcontextprotocol/ext-tasks/core',
-  '@modelcontextprotocol/ext-tasks/core/v2',
-  '@modelcontextprotocol/ext-tasks/client',
-].map(async name => [name, await import(name)])));
-const originalLoad = Module._load;
-Module._load = function loadNativeTasks(request, parent, isMain) {
-  return nativeTasks.has(request) ? nativeTasks.get(request) : originalLoad.call(this, request, parent, isMain);
-};
+await importTasksPackage();
 
 const enduringAgents = require(path.join(
   repositoryRoot,

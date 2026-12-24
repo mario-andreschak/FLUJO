@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const Module = require('node:module');
 const assert = require('node:assert/strict');
-const ts = require('typescript');
+const { importTasksPackage } = require('../../helpers/runSources.cjs');
 const instanceId = require('node:crypto').randomUUID();
 const repository = process.cwd();
 const [phase, conversationId, baseUrl] = process.argv.slice(2);
@@ -33,16 +33,6 @@ const catalogue = {
   } },
 };
 const originalLoad = Module._load;
-const originalResolve = Module._resolveFilename;
-// Match the existing Persona source-process loader and Jest's explicit mapping
-// for this installed import-only dependency; the actual library still executes.
-const dependencyRoot = path.dirname(path.dirname(require.resolve('typescript/package.json')));
-const stdioOAuthDist = path.join(dependencyRoot, 'mcp-stdio-oauth/dist');
-const stdioOAuthSubpaths = new Map([
-  ['mcp-stdio-oauth/client', path.join(stdioOAuthDist, 'client/index.js')],
-  ['mcp-stdio-oauth/client/transport', path.join(stdioOAuthDist, 'client/transport.js')],
-  ['mcp-stdio-oauth/protocol', path.join(stdioOAuthDist, 'protocol/index.js')],
-]);
 function sourcePath(request, parent) {
   if (request.startsWith('@/')) return path.join(repository, 'src', request.slice(2));
   if (request.startsWith('.')) return path.resolve(path.dirname(parent.filename), request);
@@ -56,38 +46,8 @@ Module._load = function loadWithCatalogueFixture(request, parent, isMain) {
   }
   return originalLoad.call(this, request, parent, isMain);
 };
-Module._resolveFilename = function resolveSourceAlias(request, parent, isMain, options) {
-  if (stdioOAuthSubpaths.has(request)) request = stdioOAuthSubpaths.get(request);
-  else if (request.startsWith('@/')) request = path.join(repository, 'src', request.slice(2));
-  return originalResolve.call(this, request, parent, isMain, options);
-};
-const originalJavaScriptLoader = require.extensions['.js'];
-require.extensions['.js'] = (module, filename) => {
-  if (!filename.startsWith(stdioOAuthDist + path.sep)) return originalJavaScriptLoader(module, filename);
-  const output = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { fileName: filename, compilerOptions: {
-    allowJs: true, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true,
-  } }).outputText;
-  module._compile(output, filename);
-};
-require.extensions['.ts'] = (module, filename) => {
-  const output = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { fileName: filename, compilerOptions: {
-    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true,
-  } }).outputText;
-  module._compile(output, filename);
-};
 (async () => {
-// Source transpilation emits require. Retain the real public Tasks namespaces
-// through native imports, while preserving the existing catalogue seam.
-const nativeTasks = new Map(await Promise.all([
-  '@modelcontextprotocol/ext-tasks/core',
-  '@modelcontextprotocol/ext-tasks/core/v2',
-  '@modelcontextprotocol/ext-tasks/client',
-].map(async name => [name, await import(name)])));
-const catalogueLoad = Module._load;
-Module._load = function loadNativeTasks(request, parent, isMain) {
-  return nativeTasks.has(request) ? nativeTasks.get(request) : catalogueLoad.call(this, request, parent, isMain);
-};
-
+await importTasksPackage();
 const fromSource = file => require(path.join(repository, 'src', file));
 const journal = fromSource('backend/execution/flow/conversationLog.ts');
 const persistence = fromSource('backend/execution/flow/persistConversationState.ts');

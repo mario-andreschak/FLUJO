@@ -25,7 +25,7 @@ import { waitUntil } from '../helpers/waitFor';
 // The route module imports the flow engine and services at top level; none of
 // them are exercised by PATCH, so stub them to keep the test hermetic.
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
-  FlowExecutor: { conversationStates: new Map(), clearFlowCache: jest.fn() },
+  FlowExecutor: { conversationStates: jest.requireActual('@/backend/execution/flow/conversationStateRegistry').getConversationStates(), clearFlowCache: jest.fn() },
 }));
 jest.mock('@/backend/services/flow', () => ({ flowService: {} }));
 jest.mock('@/backend/services/model', () => ({ modelService: {} }));
@@ -44,6 +44,8 @@ jest.mock('@/backend/services/enduringAgents', () => ({
   getPersona: (personaId: string) => mockGetPersona(personaId),
   getPersonaDeletionTombstone: (personaId: string) =>
     mockGetPersonaDeletionTombstone(personaId),
+}));
+jest.mock('@/backend/services/enduringAgents/store', () => ({
   listPersonaActivities: (...args: unknown[]) => mockListPersonaActivities(...args),
 }));
 type RecoveredTranscriptMock = {

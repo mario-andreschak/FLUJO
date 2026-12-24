@@ -9,6 +9,16 @@ import { testsRunBy } from './script-references.mjs';
 import { checkout } from './test-related.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+
+function thisRepository() {
+  const repository = checkout([], git);
+  const folder = path.join(ROOT, '.github', 'workflows');
+  const { scripts } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  const suites = suitesInCi(readdirSync(folder).map((name) => readFileSync(path.join(folder, name), 'utf8')), scripts,
+    { exists: repository.exists, testsRunBy: (script) => testsRunBy(script, repository) });
+  return { suites, files: git(['ls-files']).split('\n').filter((file) => file && repository.exists(file)) };
+}
 const job = (steps, settings = '') => `jobs:\n  one:\n${settings}    steps:\n${steps.map((step) => `      - ${step}\n`).join('')}`;
 
 test('a suite runs here when any CI job runs it in a plain checkout, npm scripts included', () => {
@@ -47,13 +57,14 @@ test('a secret counts wherever the workflow sets it, and a build inside a chaine
   assert.match(why(job(['run: npm run all']), { all: 'npm run build && node --test scripts/a.test.mjs' }), /^CI runs "npm run all" first$/);
 });
 
+test('a pull request or a full run runs every test of a script, so none can go stale unnoticed', () => {
+  const { suites, files } = thisRepository();
+  const forgotten = files.filter((file) => /^(?:scripts|tooling|desktop)\/.*\.test\.[cm]?js$/.test(file) && !suites.has(file));
+  assert.deepEqual(forgotten, [], 'Add them to "test:checks" in package.json, or to a workflow when they need a build, a browser or Docker.');
+});
+
 test('this repository: release suites run in a plain checkout, packed and built ones do not', () => {
-  const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
-  const repository = checkout([], git);
-  const folder = path.join(ROOT, '.github', 'workflows');
-  const { scripts } = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  const suites = suitesInCi(readdirSync(folder).map((name) => readFileSync(path.join(folder, name), 'utf8')), scripts,
-    { exists: repository.exists, testsRunBy: (script) => testsRunBy(script, repository) });
+  const { suites } = thisRepository();
   for (const name of ['release-arguments', 'image-release', 'bootstrap-launcher', 'local-instance', 'packaged-acceptance', 'test-related', 'export-worker-payload', 'validate-scorecard', 'scorecard-ci-contract']) {
     assert.equal(whyNotHere(`scripts/${name}.test.mjs`, suites), null, name);
   }

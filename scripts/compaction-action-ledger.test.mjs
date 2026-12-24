@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import test from 'node:test';
+import test, { after } from 'node:test';
 import { startActionLedger, ACTION_IDS } from './compaction-action-ledger.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(path.join(repo, 'package.json'));
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StreamableHTTPClientTransport } = require('@modelcontextprotocol/sdk/client/streamableHttp.js');
-const directory = process.env.COMPACTION_LEDGER_TEST_DIR;
-assert(directory, 'Set a private owned COMPACTION_LEDGER_TEST_DIR; cleanup uses flujo-bash');
+const directory = await mkdtemp(path.join(tmpdir(), 'flujo-action-ledger-'));
+after(() => rm(directory, { recursive: true, force: true }));
 
 test('external observations expose only happened rounds and every read stays visible', async () => {
   const observations = Array.from({ length: 11 }, (_, round) => `Source round ${round}: autorización no concedida, destino ñ-${round}`);
