@@ -72,6 +72,12 @@ jest.mock('@/backend/services/mcp/lifecycleCoordinator', () => {
   return { ...actual, waitUntilUnused: jest.fn(actual.waitUntilUnused) };
 });
 
+const foldersForResourceListMock = jest.fn();
+jest.mock('@/backend/services/mcp/roots', () => ({
+  ...jest.requireActual('@/backend/services/mcp/roots'),
+  foldersForResourceList: (...a: unknown[]) => foldersForResourceListMock(...a),
+}));
+
 import { MCPService } from '@/backend/services/mcp';
 import { _resetLifecycleForTests, IN_USE_WAIT_MS, waitUntilUnused } from '@/backend/services/mcp/lifecycleCoordinator';
 import { waitForCalls } from '../helpers/waitFor';
@@ -310,6 +316,25 @@ describe('MCPService.listServerResources', () => {
     expect(result.error).toBeUndefined();
     expect(createNewClientMock).toHaveBeenCalledTimes(1); // no reconnect
     expect(listResourcesMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("MCPService.listServerResources for a chat", () => {
+  it('sends the folders of the chat that asks, keeps the lists of two chats apart and sends none without a chat', async () => {
+    createNewClientMock.mockReturnValue(makeClient({ getServerCapabilities: () => ({ resources: { listChanged: true } }) }));
+    foldersForResourceListMock.mockImplementation(async (_config: unknown, chat: string) => ({ cwd: `/code/${chat}` }));
+    listResourcesMock.mockImplementation(async (_client, _name, _cursor, folders) => ({
+      resources: [{ uri: `file://${folders.cwd ?? 'everything'}`, name: 'file' }],
+    }));
+    const svc = new MCPService();
+    await svc.connectServer('srv');
+    const listed = async (chat?: string) => (await svc.listServerResources('srv', undefined, chat)).resources[0].uri;
+
+    expect(await listed('shop')).toBe('file:///code/shop');
+    expect(await listed('blog')).toBe('file:///code/blog');
+    expect(await listed()).toBe('file://everything');
+    expect(await listed('shop')).toBe('file:///code/shop');
+    expect(listResourcesMock).toHaveBeenCalledTimes(3);
   });
 });
 

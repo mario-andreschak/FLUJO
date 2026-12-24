@@ -16,7 +16,7 @@
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import type { Resource as MCPResource, ReadResourceResult as MCPReadResourceResult } from '@modelcontextprotocol/sdk/types.js';
-import { createLogger, loadEffectiveRoots } from '@flujo-ai/mcp-shared';
+import { createLogger, currentProjectDir, isInside, loadEffectiveRoots, narrowToCallRoots } from '@flujo-ai/mcp-shared';
 import { confineFilesystemPath, FilesystemRootViolation } from './pathConfinement.js';
 
 const MCP_APPS_PROTOCOL_VERSION = '2026-01-26';
@@ -55,6 +55,8 @@ interface TouchedFileEntry {
   op: TouchedFileOp;
   size?: number;
   at: number;
+  /** The project folders of the chats that touched it. */
+  projectDirs: Set<string>;
 }
 
 /** Cap the registry so long sessions can't grow it without bound. */
@@ -81,7 +83,10 @@ export function recordTouchedFile(filePath: string, op: TouchedFileOp, size?: nu
     // Refresh position (delete+set moves the key to newest) and merge size.
     const prev = touchedFiles.get(uri);
     touchedFiles.delete(uri);
-    touchedFiles.set(uri, { uri, filePath, op, size: size ?? prev?.size, at: Date.now() });
+    const projectDirs = prev?.projectDirs ?? new Set<string>();
+    const projectDir = currentProjectDir();
+    if (projectDir) projectDirs.add(projectDir);
+    touchedFiles.set(uri, { uri, filePath, op, size: size ?? prev?.size, at: Date.now(), projectDirs });
     while (touchedFiles.size > MAX_TOUCHED_FILES) {
       const oldest = touchedFiles.keys().next().value;
       if (oldest === undefined) break;
@@ -97,9 +102,20 @@ export function _clearTouchedFilesForTests(): void {
   touchedFiles.clear();
 }
 
-/** MCP resource descriptors for the tracked files, newest-first. */
+/**
+ * One server serves every chat, so a project chat is offered only the files of
+ * its own project folder and those touched from it, within the call's roots. A
+ * caller without a project is offered all of them.
+ */
+function isOfferedToCaller(entry: TouchedFileEntry): boolean {
+  const projectDir = currentProjectDir();
+  return narrowToCallRoots([entry.filePath]).length > 0
+    && (!projectDir || entry.projectDirs.has(projectDir) || isInside(projectDir, entry.filePath));
+}
+
+/** MCP resource descriptors for the tracked files the caller is offered, newest-first. */
 function touchedFileResources(): MCPResource[] {
-  return [...touchedFiles.values()].reverse().map((e) => ({
+  return [...touchedFiles.values()].reverse().filter(isOfferedToCaller).map((e) => ({
     uri: e.uri,
     name: path.basename(e.filePath),
     mimeType: 'text/plain',

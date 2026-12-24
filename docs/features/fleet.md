@@ -961,6 +961,10 @@ them through its own stores, so encryption stays per machine.
   `effort`. A member on another machine runs its turns there through
   `/v1/chat/conversations` over the link; its board tools come back to this
   machine's board through the link (`/api/ultrateam/[teamId]/board`).
+- A team started without a chat (from a linked machine or through
+  `POST /api/ultrateam`) gets a chat with the built-in agent's tools, so its
+  members on that machine have a shell and files. The tests a task was given
+  out with run on the machine that holds the team (`teamGates.ts`, #1965).
 - Members can be added, removed, given another model, effort or machine, or
   "replaced" (a fresh agent takes over the same board seat, which is how a
   failed member's work moves on, #1880).
