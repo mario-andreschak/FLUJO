@@ -124,6 +124,7 @@ export default function AppsPage() {
     <>
       <PageHead title={t('apps.title')} description={t('apps.lead')} action={apps.length > 0 && addButton} />
       <Box sx={{ mt: 3 }}>
+        {isFileOver && <Alert severity="info" role="status" sx={{ mb: 2, position: 'sticky', top: 0, zIndex: 1 }}>{t('apps.drop')}</Alert>}
         {problemText && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => { setFailed(undefined); deletion.forgetFailure(); if (isMissing) address.close(); }}>
             {problemText}
@@ -216,11 +217,6 @@ export default function AppsPage() {
       />
       <Sheet open={isComputerOpen} title={t('apps.computer')} onClose={() => setIsComputerOpen(false)}><ComputerPermissions /></Sheet>
       <RecentlyDeletedDialog kind="mcp-server" open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={load} />
-      {isFileOver && (
-        <Box role="status" sx={{ position: 'fixed', inset: 0, zIndex: 'tooltip', display: 'grid', placeItems: 'center', bgcolor: 'background.default', opacity: 0.92, pointerEvents: 'none' }}>
-          <Typography variant="h2">{t('apps.drop')}</Typography>
-        </Box>
-      )}
       <UndoToast items={[...deletion.toasts, ...adding.toasts]} onDismiss={id => { deletion.dismiss(id); adding.dismiss(id); }} />
     </>
   );

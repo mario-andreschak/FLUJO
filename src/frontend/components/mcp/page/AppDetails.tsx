@@ -83,7 +83,7 @@ export default function AppDetails({ app, status, state, line, problem, usedBy, 
       </Stack>
       <SettingRow label={t('apps.isOn')}>
         {({ id }) => (
-          <Switch checked={!app.disabled} onChange={event => void act.onChange({ disabled: !event.target.checked })} slotProps={{ input: { id } }} />
+          <Switch data-tour="app-switch" checked={!app.disabled} onChange={event => void act.onChange({ disabled: !event.target.checked })} slotProps={{ input: { id } }} />
         )}
       </SettingRow>
       <AppSignIn

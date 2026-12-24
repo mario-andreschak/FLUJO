@@ -786,7 +786,7 @@ export default function PersonaCreationWizard({
                     selected: appRefs.includes(server.name),
                     searchText: `${server.config?.shownName || ''} ${server.name} ${server.config?.rootPath ?? ''}`,
                     onSelect: () => toggleApp(server.name),
-                    content: <ServerCard name={server.name} status={server.error ? 'error' : 'connected'} path={server.config?.rootPath ?? ''} enabled={server.config ? !server.config.disabled : true} transport={server.config?.transport ?? 'stdio'} pickerMode selectionManaged selected={appRefs.includes(server.name)} serverConfig={server.config} onClick={() => {}} />,
+                    content: <ServerCard name={server.name} status={server.error ? 'error' : 'connected'} path={server.config?.rootPath ?? ''} enabled={server.config ? !server.config.disabled : true} transport={server.config?.transport ?? 'stdio'} selectionManaged selected={appRefs.includes(server.name)} serverConfig={server.config} onClick={() => {}} />,
                   }))}
                 />
               </Stack>

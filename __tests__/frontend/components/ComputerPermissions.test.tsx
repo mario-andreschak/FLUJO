@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import ComputerPermissions from '@/frontend/components/mcp/MCPServerManager/ComputerPermissions';
+import ComputerPermissions from '@/frontend/components/mcp/page/ComputerPermissions';
 import PermissionQuestion from '@/frontend/components/Chat/PermissionQuestion';
 
 const view = {

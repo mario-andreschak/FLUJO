@@ -1,6 +1,6 @@
 /**
  * Recognise the most common reasons a local (stdio) MCP server fails to start,
- * from the error text the server printed, so the Test Run can name the real
+ * from the error text the server printed, so the page Apps can name the real
  * cause and the right fix.
  *
  * Python and Node.js report missing files and missing packages differently:
@@ -14,7 +14,7 @@
  *
  * `MODULE_NOT_FOUND` is a Node.js error code; Python never prints it.
  *
- * Pure (no fs, no node `path`) so it runs in the browser-side Test Run.
+ * Pure (no fs, no node `path`) so it runs in the browser.
  */
 
 export type StartupFailureKind =

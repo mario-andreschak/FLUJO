@@ -5,7 +5,7 @@ import PathField from '@/frontend/components/shared/PathField';
 import { Field, SettingRow } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { McpbUserConfigField } from '@/shared/types/mcp/mcpb';
-import type { BundleValue, BundleValues } from './bundleFields';
+import type { BundleValue, BundleValues } from './bundleValues';
 
 /** What a bundle asks for, in the words of its maker. */
 export default function BundleFields({ fields, values, wrong, onChange }: {

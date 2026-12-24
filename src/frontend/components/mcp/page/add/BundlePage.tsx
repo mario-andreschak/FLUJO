@@ -11,7 +11,7 @@ import type { McpbReview } from '@/shared/types/mcp/mcpb';
 import AddFailed from './AddFailed';
 import BundleFields from './BundleFields';
 import BundleReview from './BundleReview';
-import { firstValues, valuesToSend, type BundleValues } from './bundleFields';
+import { firstValues, valuesToSend, type BundleValues } from './bundleValues';
 
 /** Adds an app from a bundle file, or brings the one that is here to the version of the file. */
 export default function BundlePage({ file, onAdded }: { file: File; onAdded: (name: string) => Promise<void> }) {

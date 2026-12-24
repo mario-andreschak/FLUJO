@@ -175,7 +175,6 @@ const WatchToolPanel = ({ config, onChange }: WatchToolPanelProps) => {
         || server.transport === 'streamable'
         ? server.transport
         : 'stdio'}
-      pickerMode
       selected={config.serverName === server.name}
       onClick={() => handlePickServer(server.name)}
     />

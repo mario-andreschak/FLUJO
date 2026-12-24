@@ -71,7 +71,7 @@ export function ListTools({ search, onSearch, view, onView, onChooseSeveral, onF
       <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
         {item(t('apps.chooseSeveral'), onChooseSeveral)}
         <Divider />
-        {item(t('apps.import'), () => files.current?.click())}
+        <MenuItem onClick={() => { setAnchor(null); files.current?.click(); }}>{t('apps.import')}</MenuItem>
         {MCP_FORMATS.map(({ id, label }) => item(t('apps.export', { program: label }), () => onExport(id)))}
         <Divider />
         {item(t('apps.computer'), onComputer)}

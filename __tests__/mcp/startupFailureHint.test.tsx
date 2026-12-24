@@ -1,11 +1,9 @@
+import { render, screen } from '@testing-library/react';
+import AppTrouble from '@/frontend/components/mcp/page/AppTrouble';
+import type { AppConfig } from '@/frontend/components/mcp/page/appFacts';
 import { findStartupFailureHint } from '@/utils/mcp/startupFailureHint';
-import { handleRun } from '@/frontend/components/mcp/MCPServerManager/Modals/ServerModal/tabs/ConfigureTab/utils/formHandlers';
-import { mcpService } from '@/frontend/services/mcp';
-import type { MCPStdioConfig } from '@/shared/types/mcp/mcp';
 
-jest.mock('@/frontend/services/mcp', () => ({
-  mcpService: { testConnectionStreaming: jest.fn() },
-}));
+jest.mock('@/frontend/components/mcp/page/AppHelper', () => () => null);
 
 // Real diagnostics, captured from Python 3.13 and Node.js 22 (Windows) and from
 // the Linux reproduction in issue #518.
@@ -70,51 +68,29 @@ describe('findStartupFailureHint', () => {
   });
 });
 
-describe('Test Run failure message for a local server', () => {
-  const testConnectionStreaming = mcpService.testConnectionStreaming as jest.Mock;
-  const config: MCPStdioConfig = {
-    name: 'weather',
-    transport: 'stdio',
-    command: 'python',
-    args: ['server.py'],
-    env: {},
-    disabled: false,
-    rootPath: 'C:\\srv\\weather',
-    _buildCommand: '',
-    _installCommand: '',
-  };
+describe('why an app does not start', () => {
+  const app = { name: 'weather', transport: 'stdio', command: 'python', args: ['server.py'], env: {}, disabled: false } as unknown as AppConfig;
+  const show = (output: string | undefined, reason = 'Connection closed') =>
+    render(<AppTrouble app={app} state={{ kind: 'broken', reason, output }} onRestart={jest.fn()} onSave={jest.fn()} />);
 
-  async function runAndGetErrorText(stderr: string): Promise<string | undefined> {
-    testConnectionStreaming.mockResolvedValueOnce({ success: false, error: stderr });
-    const setMessage = jest.fn();
-    await handleRun(config, '', '', jest.fn(), jest.fn(), jest.fn(), jest.fn(), setMessage, jest.fn());
-    const errors = setMessage.mock.calls.map(([message]) => message).filter((message) => message?.type === 'error');
-    return errors.at(-1)?.text;
-  }
-
-  it('names the missing Python script and points at Arguments', async () => {
-    const text = await runAndGetErrorText(PYTHON_SCRIPT_MISSING_LINUX);
-    expect(text).toBe(
-      'Python could not find the script /workspace/fastmcp-review-followup/does-not-exist.py. ' +
-      'Check the script path in Arguments (for example server.py) and the MCP server root path.',
-    );
+  it('names the missing Python file and where to correct it', () => {
+    show(PYTHON_SCRIPT_MISSING_LINUX);
+    expect(screen.getByText('Python cannot find the file /workspace/fastmcp-review-followup/does-not-exist.py. Check the arguments and the folder under “Technical details”.')).toBeInTheDocument();
   });
 
-  it('tells the user to install a missing Python package, not to fix paths', async () => {
-    const text = await runAndGetErrorText(PYTHON_PACKAGE_MISSING);
-    expect(text).toContain("Python could not load the module 'fastmcp'");
-    expect(text).toContain('pip install or uv sync');
-    expect(text).not.toMatch(/MODULE_NOT_FOUND|Node\.js/);
+  it('tells a missing Python package from a wrong path', () => {
+    show(PYTHON_PACKAGE_MISSING);
+    expect(screen.getByText('Python is missing the package fastmcp. Install it on the computer of FLUJO, for example with pip or uv.')).toBeInTheDocument();
   });
 
-  it('tells the user to install a missing Node.js package', async () => {
-    const text = await runAndGetErrorText(NODE_DEPENDENCY_MISSING);
-    expect(text).toContain("Node.js could not find the package '@modelcontextprotocol/sdk'");
-    expect(text).toContain('Install dependencies');
+  it('finds the cause also when only the reason holds it, and keeps the words of the program at hand', () => {
+    show(undefined, NODE_DEPENDENCY_MISSING);
+    expect(screen.getByText('The package @modelcontextprotocol/sdk is missing. Install the app again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'What the program wrote' })).toBeInTheDocument();
   });
 
-  it('keeps the generic message when the cause is not recognised', async () => {
-    const text = await runAndGetErrorText('Connection timeout after 30000ms');
-    expect(text).toBe('Connection test failed. See the console for details.');
+  it('says what the app said when the cause is not known', () => {
+    show(undefined, 'Connection timeout after 30000ms');
+    expect(screen.getByText('Connection timeout after 30000ms')).toBeInTheDocument();
   });
 });

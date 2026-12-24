@@ -1224,7 +1224,6 @@ function AppsArea({ detail, busy, mutate, mutationError }: {
                   path={server.config?.rootPath ?? ''}
                   enabled={server.config ? !server.config.disabled : true}
                   transport={server.config?.transport ?? 'stdio'}
-                  pickerMode
                   selectionManaged
                   disabled={busy}
                   selected={selectedConfig === server.name}
@@ -1281,7 +1280,6 @@ function AppsArea({ detail, busy, mutate, mutationError }: {
                         path={server?.config?.rootPath ?? ''}
                         enabled={server?.config ? !server.config.disabled : false}
                         transport={server?.config?.transport ?? 'stdio'}
-                        pickerMode
                         selectionManaged
                         disabled={busy}
                         selected
