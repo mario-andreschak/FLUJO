@@ -16,4 +16,4 @@ Enforced by:
 - `__tests__/frontend/utils/uploadInParts.test.ts`, `__tests__/frontend/utils/keepAttachments.test.ts`
 - `__tests__/frontend/components/ChatFilesNotKept.test.tsx`
 - `__tests__/packages/importManifest.test.ts`
-- `__tests__/settings/backupsOfAnySize.test.ts`, `__tests__/enduringAgents/personaRecoveryOfAnySize.test.ts`
+- `__tests__/settings/backupsOfAnySize.test.ts`, `__tests__/backend/zip/zipFiles.test.ts`
