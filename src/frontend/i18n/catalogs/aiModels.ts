@@ -81,10 +81,6 @@ export const aiModelsMessageRows = {
     'Runs on this computer, costs nothing', 'Funciona en este equipo, no cuesta nada', 'Läuft auf diesem Computer, kostet nichts',
     'Tourne sur cet ordinateur, ne coûte rien', 'Gira su questo computer, non costa nulla', 'Roda neste computador, não custa nada', '在这台电脑上运行，不花钱',
   ],
-  'aiModels.line.ownServer': [
-    'Runs on “{name}”, costs nothing', 'Funciona en «{name}», no cuesta nada', 'Läuft auf „{name}“, kostet nichts',
-    'Tourne sur « {name} », ne coûte rien', 'Gira su «{name}», non costa nulla', 'Roda em “{name}”, não custa nada', '在“{name}”上运行，不花钱',
-  ],
   'aiModels.line.machine': ['Runs on “{name}”', 'Funciona en «{name}»', 'Läuft auf „{name}“', 'Tourne sur « {name} »', 'Gira su «{name}»', 'Roda em “{name}”', '在“{name}”上运行'],
   'aiModels.line.otherMachine': [
     'Runs on another machine', 'Funciona en otra máquina', 'Läuft auf einem anderen Rechner', 'Tourne sur une autre machine', 'Gira su un’altra macchina',

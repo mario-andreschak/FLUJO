@@ -31,7 +31,7 @@ test.afterAll(async () => {
 });
 
 const list = page => page.getByRole('main');
-const names = page => list(page).getByRole('link', { name: /Claude|GPT|Qwen/ });
+const names = page => list(page).locator('[data-model-id]').getByRole('link');
 const open = async (page, address = '/models') => {
   await page.goto(`${environment.baseURL}${address}`);
   await expect(page.locator('h1')).toBeAttached();
@@ -56,7 +56,7 @@ test('a person finds, renames, deletes and brings back an AI with the keyboard a
   await page.getByRole('menuitem', { name: 'Delete' }).focus();
   await page.keyboard.press('Enter');
   await expect(names(page).filter({ hasText: 'Claude at home' })).toHaveCount(0);
-  await expect(names(page).first()).toBeFocused();
+  await expect(names(page).filter({ hasText: /^GPT/ })).toBeFocused();
   await page.getByRole('button', { name: 'Undo' }).focus();
   await page.keyboard.press('Enter');
   await expect(names(page).first()).toContainText('Claude at home');
@@ -88,6 +88,14 @@ test('an AI far down the list opens where the person is', async ({ page }) => {
   await open(page);
   await names(page).last().click();
   await expect(page.locator('section h2')).toBeInViewport({ ratio: 1 });
+});
+
+test('an AI that is opened from the details of another one starts at its top', async ({ page }) => {
+  await closeNotice(page);
+  await page.setViewportSize({ width: page.viewportSize().width, height: 300 });
+  await open(page, '/models?edit=claude');
+  await page.locator('section').getByRole('link', { name: 'First Claude, then GPT' }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'First Claude, then GPT' })).toBeInViewport({ ratio: 1 });
 });
 
 test('"Enter the key" leads to the key at every click, wherever it stands', async ({ page }) => {
