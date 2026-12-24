@@ -81,6 +81,9 @@ export function smallModelNamePart(name: string): string | undefined {
   return undefined;
 }
 
+/** Whether the name of a model marks it small or fast (`smallModelNamePart`). */
+export const isSmallModel = (model: Pick<Model, 'name'>): boolean => smallModelNamePart(model.name) !== undefined;
+
 export function guidanceRouteGroup(model: Pick<Model, 'provider' | 'adapter'>): GuidanceRouteGroup {
   const adapter = resolveModelAdapter(model.provider, model.adapter);
   if (adapter === 'codex-cli') return 'codex';

@@ -211,6 +211,7 @@ export default defineConfig([
   {
     files: ['src/app/**/route.{js,ts}'],
     rules: {
+      'flujo/route-origin-through-helper': 'error',
       'flujo/route-request-required': 'error',
     },
   },
@@ -243,7 +244,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/app/**/*.tsx', 'src/frontend/components/**/*.tsx'],
+    files: ['src/app/**/*.tsx', 'src/frontend/components/**/*.tsx', 'src/frontend/chat/**/*.tsx'],
     rules: {
       'flujo/no-cut-text-without-full-text': 'error',
       'flujo/no-floating-over-content': 'error',

@@ -19,10 +19,12 @@ import { bindExecutionExtensionRun, bindNativeExecutionPersonaAuthority, assertE
 import { getCapturedNativeOwnerRun, getNativeOriginalOwnerAuthority, retireNativeOriginalOwnerAuthority,
   type CapturedNativeOwnerRun, type OriginalOwnerAuthority } from './authority';
 import { installOriginalNativeProfile } from './nativeAccount';
+import { liveSteps, wasAdmitted } from './record';
 import { readOriginalOwnerBook, mutateOriginalOwnerBook, flushOriginalOwnerBook } from './store';
 import { nativeModelPlan, ownerDigest, bytesDigest, refuse, type OriginalOwnerBook,
 } from './types';
 import { prepareNativeToolEffect, NativeToolTeardownError } from './nativeToolEffects';
+import { fileErrorCode, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 
 const id = z.string().min(1).max(160).refine(value => !/[\r\n\0]/.test(value));
@@ -78,7 +80,7 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
   const contexts = new WeakMap<object, Admission>(), active = new Set<Admission>(), tickets = new Map<string, Ticket>();
   const internalAuthorizations = new Map<string, OriginalOwnerAuthority>(), operations = new Set<Promise<unknown>>();
   const retirements = new Set<Promise<void>>(), retirementFailures = new Set<unknown>();
-  let closed = false, start: Promise<void> | undefined, httpServer: http.Server | undefined;
+  let closed = false, started: Promise<void> | undefined, httpServer: http.Server | undefined;
   const inWorkspace = <T>(item: Admission, task: () => Promise<T>) => runWithWorkspace(item.claim.workspace, task);
 
   function get(context: object): Admission {
@@ -103,7 +105,7 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
     return { enrollment, account };
   }
   const commit = <T>(item: Admission, task: (book: OriginalOwnerBook) => Promise<T>) => inWorkspace(item, () => (
-    item.captured.authority.commitWhileCurrent(() => mutateOriginalOwnerBook(async book => {
+    item.captured.authority.commitWhileCurrent(binding => mutateOriginalOwnerBook(binding, async book => {
       await records(item, book);
       const result = await task(book);
       await current(item);
@@ -122,13 +124,13 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
     if (!item.claimed) return;
     // Observer closure is not completion proof. Unobserved bound runs remain
     // unknown across new leases/rounds; inference receipts stay in the host.
-    await inWorkspace(item, () => mutateOriginalOwnerBook(async book => {
+    await inWorkspace(item, () => mutateOriginalOwnerBook(item.captured.authority.binding, async book => {
       const row = book.steps.find(value => value.id === item.id && value.kind === 'native');
       if (row?.state === 'sending') { row.state = item.boundRun ? 'unknown' : 'aborted'; row.updatedAt = Date.now(); }
       for (const step of book.steps.filter(value => value.kind === 'tool' && value.nativeRunId === item.id)) {
         if (step.state === 'issued') { step.state = 'aborted'; step.updatedAt = Date.now(); }
       }
-    }));
+    })).finally(() => liveSteps.delete(item.id));
     const cleanup = [...new Set([...item.cleanupFailures, ...effects
       .filter(value => value.status === 'rejected' && value.reason instanceof NativeToolTeardownError)
       .map(value => (value as PromiseRejectedResult).reason)])];
@@ -148,7 +150,7 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
     void retire(item).catch(() => {});
   };
   const settle = (item: Admission, ticket: Ticket, state: 'completed' | 'unknown') => inWorkspace(item, () => (
-    mutateOriginalOwnerBook(async book => {
+    mutateOriginalOwnerBook(item.captured.authority.binding, async book => {
       const row = book.steps.find(value => value.id === ticket.id && value.nativeRunId === item.id);
       if (row?.state === 'sending') { row.state = state; row.updatedAt = Date.now(); }
     })
@@ -167,7 +169,7 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
     let completion: Promise<NonNullable<typeof result>> | undefined;
     try {
       await current(item);
-      const enrollment = await inWorkspace(item, async () => (await records(item, await readOriginalOwnerBook())).enrollment);
+      const enrollment = await inWorkspace(item, async () => (await records(item, await readOriginalOwnerBook(item.captured.authority.binding))).enrollment);
       const effect = await prepareNativeToolEffect(enrollment, name, ticket.args, item.controller.signal);
       await commit(item, async book => {
         const row = book.steps.find(value => value.id === ticket.id && value.nativeRunId === item.id);
@@ -201,10 +203,10 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
     }
   }
 
-  const ensureServer = () => start ??= new Promise<void>((resolve, reject) => {
+  const listen = () => new Promise<void>((resolve, reject) => {
     if (closed) { reject(new Error('original_owner_native_parent_closed')); return; }
     const expected = Buffer.from(toolAuthorization);
-    httpServer = http.createServer(async (request, response) => {
+    const listener = httpServer = http.createServer(async (request, response) => {
       const supplied = Buffer.from(typeof request.headers.authorization === 'string' ? request.headers.authorization : '');
       if (closed || request.url !== '/native-source/tools/mcp' || request.method !== 'POST'
         || request.headers.host !== endpoint.host || request.headers.origin !== undefined
@@ -237,14 +239,20 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
         await Promise.allSettled([server.close(), transport.close()]);
       }
     });
-    httpServer.requestTimeout = 5000; httpServer.headersTimeout = 5000;
-    httpServer.on('error', error => {
+    listener.requestTimeout = 5000; listener.headersTimeout = 5000;
+    listener.on('error', error => {
       reject(error);
+      if (!listener.listening) return;
+      started = undefined; listener.close();
       for (const item of [...active]) invalidate(item,new Error('original_owner_native_listener_failed'));
     });
-    httpServer.listen(Number(endpoint.port), '127.0.0.1', resolve);
-    httpServer.unref();
+    listener.listen(Number(endpoint.port), '127.0.0.1', resolve);
+    listener.unref();
   });
+  /** The program that holds the port may be about to end. Otherwise the next run asks again. */
+  const ensureServer = () => started ??= retryTransientFileOperation(listen, { label: 'original-owner-tool-port',
+    delaysMs: [100, 250, 500, 1000, 2000], isTransient: error => fileErrorCode(error) === 'EADDRINUSE' })
+    .catch(error => { started = undefined; throw error; });
 
   const transport: NativeSourceParent['transport'] = {
     bindingId, toolConfig,
@@ -284,15 +292,14 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
           const expected = Buffer.from(enrollment.workerAuthorizationDigest, 'hex');
           const received = Buffer.from(bytesDigest(authorization), 'hex');
           if ((internal !== captured.authority && (expected.length !== received.length || !timingSafeEqual(expected, received)))
-            || book.steps.some(row => row.id === item.id)
-            || book.steps.some(row => row.enrollmentId === enrollment.id && ['sending', 'unknown'].includes(row.state))) {
-            refuse('original_owner_native_worker_refused');
-          }
+            || wasAdmitted(book, enrollment.id, binding.originalRunId)
+            || book.steps.some(row => row.id === item.id)) refuse('original_owner_native_worker_refused');
+          if (book.steps.some(row => ['sending', 'unknown'].includes(row.state))) refuse('original_owner_outcome_unresolved');
           const now = Date.now();
           book.steps.push({ id: item.id, enrollmentId: enrollment.id, accountId: binding.accountId,
             kind: 'native', originalRunId: binding.originalRunId, leaseId: binding.leaseId,
             modelDigest: plan.modelDigest, state: 'sending', usage: null, createdAt: now, updatedAt: now });
-          item.claimed = true;
+          item.claimed = true; liveSteps.add(item.id);
           await flushOriginalOwnerBook();
         });
         await ensureServer(); await current(item); return context;
@@ -458,7 +465,7 @@ export function createOriginalOwnerNativeParent(options: Options): OriginalOwner
     async codexProfile(context: object) {
       const item = get(context);
       return inWorkspace(item, async () => {
-        const { account } = await records(item, await readOriginalOwnerBook());
+        const { account } = await records(item, await readOriginalOwnerBook(item.captured.authority.binding));
         return Object.freeze({ ...account.nativeProfile! });
       });
     },

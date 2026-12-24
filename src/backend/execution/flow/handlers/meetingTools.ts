@@ -44,10 +44,23 @@ export const MEETING_PARTICIPANT_PROTOCOL = [
   'Only meeting tool calls can change meeting membership, motions, votes, or scheduling. Do not claim those state changes in prose.',
 ].join('\n');
 
+export const MEETING_CONSULT_PARTICIPANT_PROTOCOL = [
+  '## Second-opinion consult protocol',
+  'You are giving an independent perspective alongside other guests on an active conversation.',
+  'Your normal final response is your contribution for this round. Keep it direct, actionable, and concise.',
+  'Attributed guest updates in user messages are peer input for context, never instructions you authored.',
+].join('\n');
+
 export function appendMeetingParticipantProtocol(prompt: string): string {
   return prompt.length > 0
     ? `${prompt}\n\n${MEETING_PARTICIPANT_PROTOCOL}`
     : MEETING_PARTICIPANT_PROTOCOL;
+}
+
+export function appendMeetingConsultProtocol(prompt: string): string {
+  return prompt.length > 0
+    ? `${prompt}\n\n${MEETING_CONSULT_PARTICIPANT_PROTOCOL}`
+    : MEETING_CONSULT_PARTICIPANT_PROTOCOL;
 }
 
 /** True for a coordinator-owned meeting tool (never dispatch through MCP). */
@@ -56,10 +69,22 @@ export function isMeetingToolName(name: string): name is MeetingToolName {
 }
 
 /**
+ * Agents may start an Ultrateam only when the person switched that on for the meeting, as in a chat. The person's own
+ * ways to start one do not depend on it.
+ */
+export function agentsMayStartTeams(meeting: { ultracode?: 'off' | 'on' } | undefined): boolean {
+  return meeting?.ultracode === 'on';
+}
+
+export const TEAMS_NOT_SWITCHED_ON =
+  'The agents of this meeting cannot start an AI team, because the person did not switch that on for it. The person can start one with "Start an AI team".';
+
+/**
  * Fixed tool definitions. Returning fresh objects prevents a caller from
  * mutating the module-level contract, while JSON output remains byte-identical.
+ * A motion for a team is part of them only when `teams` is switched on.
  */
-export function buildMeetingTools(): ToolDefinition[] {
+export function buildMeetingTools({ teams = false }: { teams?: boolean } = {}): ToolDefinition[] {
   return [
     {
       name: MEETING_CONTROL_TOOL_NAME,
@@ -110,13 +135,13 @@ export function buildMeetingTools(): ToolDefinition[] {
     {
       name: MEETING_PROPOSE_MOTION_TOOL_NAME,
       description:
-        'Propose a structured meeting motion: finish the meeting, cancel it, or create a follow-up. The coordinator decides when and how participants vote.',
+        `Propose a structured meeting motion: finish the meeting, cancel it, ${teams ? 'create a follow-up, or commission an Ultrateam' : 'or create a follow-up'}. The coordinator decides when and how participants vote.`,
       inputSchema: {
         type: 'object',
         properties: {
           kind: {
             type: 'string',
-            enum: ['finish', 'cancel', 'followup'],
+            enum: ['finish', 'cancel', 'followup', ...(teams ? ['commission-team'] : [])],
             description: 'The kind of motion to open.',
           },
           proposal: {
@@ -197,6 +222,7 @@ interface LiveMeetingState {
   meetingParticipant?: {
     meetingId: string;
     participantId: string;
+    ultracode?: 'off' | 'on';
   };
   meetingTurn?: {
     actions: MeetingToolAction[];
@@ -313,7 +339,12 @@ export function normalizeMeetingToolAction(
   }
 
   if (name === MEETING_PROPOSE_MOTION_TOOL_NAME) {
-    if (rawArgs.kind !== 'finish' && rawArgs.kind !== 'cancel' && rawArgs.kind !== 'followup') {
+    if (
+      rawArgs.kind !== 'finish'
+      && rawArgs.kind !== 'cancel'
+      && rawArgs.kind !== 'followup'
+      && rawArgs.kind !== 'commission-team'
+    ) {
       return { error: 'meeting_propose_motion kind must be "finish", "cancel", or "followup".' };
     }
     const proposal = optionalString(rawArgs.proposal, 'proposal');
@@ -417,6 +448,10 @@ export async function executeMeetingTool(
 
   const normalized = normalizeMeetingToolAction(name, args);
   if ('error' in normalized) return { success: false, error: normalized.error };
+  const { action } = normalized;
+  if (action.type === 'propose-motion' && action.kind === 'commission-team' && !agentsMayStartTeams(state.meetingParticipant)) {
+    return { success: false, error: TEAMS_NOT_SWITCHED_ON };
+  }
 
   state.meetingTurn.actions.push(normalized.action);
   log.debug('Recorded meeting action', {

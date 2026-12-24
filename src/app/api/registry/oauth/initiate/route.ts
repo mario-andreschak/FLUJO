@@ -19,6 +19,7 @@ import { isRegistryOAuthProvider } from '@/shared/types/registry';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { requestOrigin } from '@/utils/http/requestOrigin';
 
 const log = createLogger('app/api/registry/oauth/initiate/route');
 
@@ -35,7 +36,7 @@ async function POST_handler(request: NextRequest) {
   }
 
   try {
-    const redirectUrl = new URL('/api/registry/oauth/callback', new URL(request.url).origin);
+    const redirectUrl = new URL('/api/registry/oauth/callback', requestOrigin(request));
     redirectUrl.searchParams.set('workspace', getCurrentWorkspace());
     const redirectUri = redirectUrl.toString();
     const { authorizationUrl } = await beginOAuth(provider, redirectUri);
