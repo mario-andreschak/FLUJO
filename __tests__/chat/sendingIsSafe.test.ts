@@ -60,13 +60,11 @@ describe('the connection', () => {
   });
 });
 
-it.each([
-  ['ask', 'ask'], ['matters', 'ask'], ['never', 'never'],
-] as const)('sets a chat with an AI of its own up as its first message says, and never asks less than wanted (%s)', async (level, asks) => {
+it.each(['ask', 'matters', 'never'] as const)('sets a chat with an AI of its own up as its first message says (%s)', async level => {
   const setup: ChatSetup = { answerer: { kind: 'ai', id: 'played', name: '' }, instructions: 'Answer in one word.', apps: [], level };
   await send('first', { setup });
   await isSaid('first');
-  expect((await open()).setup).toMatchObject({ answerer: { kind: 'ai', id: 'played', name: 'played' }, instructions: 'Answer in one word.', level: asks });
+  expect((await open()).setup).toMatchObject({ answerer: { kind: 'ai', id: 'played', name: 'played' }, instructions: 'Answer in one word.', level });
 });
 
 it('gives a chat its first words as a name, and later the one its AI thinks of', async () => {
