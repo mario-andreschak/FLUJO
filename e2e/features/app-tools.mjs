@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 
 /** Opens an app from its row with the keyboard, as a keyboard or screen reader user must. Its details are the answer. */
 export async function openApp(page, name) {
-  await page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}`) }).focus();
+  await page.getByRole('main').getByRole('link', { name }).focus();
   await page.keyboard.press('Enter');
   const app = page.getByRole('region', { name, exact: true });
   await expect(app).toBeVisible();

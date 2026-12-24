@@ -46,7 +46,7 @@ export default function ToolPresetFields({ tool, value = {}, onChange, workspace
               label={(
                 <Box>
                   <Typography variant="body2" sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>{parameter}</Typography>
-                  <Typography variant="caption" color="text.secondary">{typeof schema.type === 'string' ? schema.type : 'unknown'}</Typography>
+                  <Typography variant="caption" color="text.secondary">{typeof schema.type === 'string' && schema.type}</Typography>
                 </Box>
               )}
             />

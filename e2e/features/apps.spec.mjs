@@ -67,9 +67,6 @@ test('a pasted command becomes an app, and one that does not start says why', as
   await expect(app.getByText('Does not start', { exact: true })).toBeVisible();
   await expect(app.getByText(/^Python cannot find the file .*tides\.py\./)).toBeVisible();
 });
-  await expect(app.getByText('Does not start', { exact: true })).toBeVisible();
-  await expect(app.getByText(/^FLUJO cannot find the program no-such-program\./)).toBeVisible();
-});
 
 test('old addresses lead to the same places, and Back leads to the list', async ({ page }) => {
   await closeNotice(page);

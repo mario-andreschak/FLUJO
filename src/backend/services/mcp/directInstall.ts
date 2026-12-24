@@ -96,6 +96,16 @@ function envValue(value: EnvVarValue | undefined): string {
   return typeof value === 'string' ? value : value?.value ?? '';
 }
 
+const SAYS_NOTHING = /^(?:\.*|index|main|__main__|server|app|cli|run|start|src|dist|build|bin|lib|out)$/i;
+
+/** What a command starts: the package or image, or the file, or its folder when the file is only called "index". */
+function nameOfCommand(command: string, args: readonly string[]): string {
+  const started = args.find(arg => !arg.startsWith('-') && !/^(?:run|exec|x|tool|dlx)$/.test(arg)) ?? command;
+  if (!/\.(?:[cm]?[jt]s|py|rb|jar|dll|exe|cmd|sh)$/i.test(started)) return started;
+  const [file, ...folders] = started.split(/[\\/]/).reverse();
+  return [file.replace(/\.\w+$/, ''), ...folders].find(part => !SAYS_NOTHING.test(part)) ?? started;
+}
+
 function normalizedName(value: string | undefined, fallback: string): string {
   const name = value?.trim() || sanitizeServerName(fallback).slice(0, 64);
   if (!SERVER_NAME.test(name)) {
@@ -506,7 +516,7 @@ export async function resolveDirectMcpInstall(input: DirectInstallInput): Promis
 
   if (typeof source === 'string' && commandLike(source)) {
     const parsed = parseMcpCommandLine(typeof input.source === 'string' ? input.source : source);
-    const fallback = parsed.args.find((arg) => !arg.startsWith('-')) ?? parsed.command;
+    const fallback = nameOfCommand(parsed.command, parsed.args);
     const config = normalizeConfig({ command: parsed.command, args: parsed.args, env: input.env ?? {} }, input, fallback);
     const plan = planFromConfig('command', source, config);
     assertSecretsOutsidePlan(plan, input);

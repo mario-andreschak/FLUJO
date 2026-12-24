@@ -52,6 +52,7 @@ export function useMarket(words: string) {
     const page = await read(found.search, found.next).catch((error: unknown) => ({ results: [], failed: messageOf(error), next: found.next }));
     setFound(before => before?.search !== found.search ? before : {
       ...before,
+      failed: undefined,
       ...page,
       results: [...new Map([...before.results, ...page.results].map(result => [result.server.name, result])).values()],
     });
