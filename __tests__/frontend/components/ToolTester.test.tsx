@@ -11,7 +11,7 @@ jest.mock('@/frontend/contexts/I18nContext', () => ({
 jest.mock('@/frontend/contexts/StorageContext', () => ({
   useStorage: () => ({
     globalEnvVars: {},
-    settings: { experimental: {} },
+    settings: {},
   }),
 }));
 

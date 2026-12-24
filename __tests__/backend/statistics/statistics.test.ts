@@ -16,6 +16,9 @@ import {
   STATISTICS_SCHEMA_VERSION,
   type StatisticsEvent,
 } from '@/shared/types/statistics';
+import { describeStatisticsRun, forgetStatisticsRun } from '@/backend/services/statistics/runContext';
+import { StorageKey } from '@/shared/types/storage';
+import { saveItem } from '@/utils/storage/backend';
 
 describe('metadata-only statistics store', () => {
   let tempDir: string;
@@ -41,6 +44,37 @@ describe('metadata-only statistics store', () => {
       flow: { id: 'flow-1', name: 'Flow One' },
       conversationId: 'conversation-1',
     });
+
+  it('writes on every record of a run which agent, chat and person it was for', async () => {
+    const attempt = () => createStatisticsEvent({
+      type: 'model.attempt', runId: 'run-1', timestamp: '2026-07-30T12:00:00.000Z', model: { id: 'ai-1' },
+      provider: { id: 'service-1' }, attempt: 1, outcome: 'completed', durationMs: 1,
+    });
+    const context = { source: 'chat' as const, flow: { id: 'agent-1' }, conversationId: 'chat-1', personId: 'person-1' };
+    describeStatisticsRun('run-1', { context, personaAttribution: { personaId: 'persona-1' } });
+    await appendStatisticsEvent(attempt());
+    forgetStatisticsRun('run-1');
+    await appendStatisticsEvent(attempt());
+    const [known, forgotten] = await readStatisticsEvents('2026-07-30');
+    expect(known).toMatchObject({ run: context, personaAttribution: { personaId: 'persona-1' } });
+    expect(forgotten).not.toHaveProperty('run');
+  });
+
+  it('writes which machine an app ran on', async () => {
+    const machine = `m_${'b'.repeat(26)}`;
+    await saveItem(StorageKey.MCP_SERVERS, {
+      'far app': { name: 'far app', serverUrl: `http://localhost:4200/api/fleet/machines/${machine}/mcp/far%20app` },
+      'near app': { name: 'near app', serverUrl: 'https://example.com/mcp' },
+    });
+    for (const app of ['far app', 'near app']) {
+      await appendStatisticsEvent(createStatisticsEvent({
+        type: 'tool.invocation', runId: 'run-1', timestamp: '2026-07-30T12:00:00.000Z', tool: { id: 'tool-1', kind: 'mcp' },
+        provider: { id: app }, outcome: 'completed', durationMs: 1,
+      }));
+    }
+    expect((await readStatisticsEvents('2026-07-30')).map(event => (event as { machineId?: string }).machineId))
+      .toEqual([machine, undefined]);
+  });
 
   it('validates schema versions and rebuilds records from the metadata allowlist', () => {
     const event = sanitizeStatisticsEvent({

@@ -2,7 +2,7 @@ import { flowService } from '@/backend/services/flow';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { activateBehaviorBindingRevision, createBehaviorRevision, getBehaviorBinding, listBehaviorRevisions } from '@/backend/services/enduringAgents/store';
 import { BehaviorRevisionSchema, BEHAVIOR_REVISION_SCHEMA_VERSION } from '@/shared/types/enduringAgent';
-import { behaviorRevisionId, hashBehaviorFlow } from '@/backend/services/enduringAgents/behaviorRevisions';
+import { behaviorFlowMatchesContentHash, behaviorRevisionId, hashBehaviorFlow } from '@/backend/services/enduringAgents/behaviorRevisions';
 import { listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { HarnessTargetSchema, HarnessPolicySchema, type HarnessProfile, type HarnessTarget, type HarnessVersion } from '@/shared/types/harnessIntegration';
 import type { HarnessRun } from '@/shared/types/harness';
@@ -27,7 +27,7 @@ export async function harnessProfilesForTarget(target: TargetOwner) {
 }
 export async function readHarnessVersionFlow(profileId: string, version: HarnessVersion): Promise<Flow> {
   const flow = version.flow ?? await loadCollectionItem<Flow | null>(VERSIONS, harnessDigest([profileId, version.id]), null);
-  if (!flow || hashBehaviorFlow(flow) !== version.flowHash) throw new HarnessError('The immutable version snapshot is unavailable or changed.', 409);
+  if (!flow || !behaviorFlowMatchesContentHash(flow, version.flowHash)) throw new HarnessError('The immutable version snapshot is unavailable or changed.', 409);
   return structuredClone(flow);
 }
 export async function saveHarnessProfile(profile: HarnessProfile) {
@@ -40,7 +40,7 @@ export async function saveHarnessProfile(profile: HarnessProfile) {
     if (!version.flow) continue;
     const id = harnessDigest([profile.id, version.id]);
     const existing = await loadCollectionItem<Flow | null>(VERSIONS, id, null);
-    if (existing && hashBehaviorFlow(existing) !== version.flowHash) throw new HarnessError('Version identity already belongs to different content.', 409);
+    if (existing && !behaviorFlowMatchesContentHash(existing, version.flowHash)) throw new HarnessError('Version identity already belongs to different content.', 409);
     if (!existing) await saveCollectionItem(VERSIONS, id, version.flow);
     delete version.flow;
   }

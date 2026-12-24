@@ -3,6 +3,7 @@ import { constants, promises as fs, type Stats } from 'node:fs';
 import path from 'node:path';
 import type { Flow } from '@/shared/types/flow';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
+import { withSavedSessionScopes } from '@/shared/utils/subflowSessions';
 import { assertSafeCollectionId } from '@/utils/storage/backend';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
@@ -68,7 +69,7 @@ export async function readStoredFlow(flowId: string): Promise<Flow | null> {
   assertSafeCollectionId(flowId);
   const bytes = await readArtifact(`db/flows/${flowId}.json`);
   if (!bytes) return null;
-  const flow = FlowSnapshotSchema.parse(JSON.parse(bytes.toString('utf8')));
+  const flow = withSavedSessionScopes(FlowSnapshotSchema.parse(JSON.parse(bytes.toString('utf8'))));
   if (flow.id !== flowId) throw new Error('Flow filename does not match its identity.');
   return flow;
 }

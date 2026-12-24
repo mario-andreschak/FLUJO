@@ -17,8 +17,8 @@ const log = createLogger('backend/services/mcp/resourceNotifications');
  *   that support `resources/subscribe` (Phase 3).
  *
  * Call this on the v1 Client AFTER registering request handlers (roots/sampling/
- * elicitation) but BEFORE client.connect(transport). The v2 beta client is wired
- * separately via the `listChanged.resources` option in its constructor (betaClient.ts).
+ * elicitation) but BEFORE client.connect(transport). The v2 client is wired
+ * separately via the `listChanged.resources` option in its constructor (negotiatingClient.ts).
  */
 /**
  * Register a v1-SDK handler for `notifications/tools/list_changed`, so a reused
