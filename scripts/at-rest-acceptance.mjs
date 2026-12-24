@@ -3,7 +3,7 @@
 // windows is left alone, and every file it reads and every request a window makes is counted.
 // The rule behind it: docs/corrections/flujo-at-rest-does-nothing.md.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -142,6 +142,7 @@ async function seedFinishedWork(dataDir, size = 1) {
             { id: 'Bob', role: 'verifier', parentId: 'Ann', purpose: goal },
           ],
         });
+        await board.supervisor().call('factory_message', { recipient: 'Ann', text: goal });
       } finally {
         board.close();
       }
@@ -270,6 +271,14 @@ export function askedAtRest(requestsByWindow) {
   }, 0);
 }
 
+function readKept(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 async function measure({ minutes = 10, settleMinutes = 11, size = 1, keptData } = {}, log = console.log) {
   const work = mkdtempSync(path.join(os.tmpdir(), 'flujo-at-rest-'));
   const dataDir = keptData ?? path.join(work, 'data');
@@ -279,8 +288,9 @@ async function measure({ minutes = 10, settleMinutes = 11, size = 1, keptData } 
   let browser;
   try {
     await ensureProductionBuild(log);
-    if (existsSync(saved)) {
-      ({ size } = JSON.parse(readFileSync(saved, 'utf8')));
+    const kept = readKept(saved);
+    if (kept) {
+      size = kept.size;
       log(`Using the finished work (size ${size}) in ${dataDir}.`);
     } else {
       log(`Saving finished work (size ${size}) in ${dataDir} ...`);
