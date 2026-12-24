@@ -6,10 +6,11 @@ import {
   wordsForAddress,
   type OwnMessage,
 } from '@/frontend/chat/store';
+import { createChatStore } from '@/frontend/chat/store';
 import { chatStateOf } from '@/shared/types/chatPage';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { aWhile, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';
-import { StandInDevice, standInSetup, StandInServer } from '../../chat/standInServer';
+import { StandInDevice, StandInNetwork, standInSetup, StandInServer } from '../../chat/standInServer';
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -832,6 +833,22 @@ describe('drafts', () => {
     await settle();
     const after = await openWindow(server, { device: page.device });
     expect(after.state().drafts.get('a')?.text).toBe('Hello');
+  });
+
+  it('stand once in a window that is still opening while they are written in another one', async () => {
+    const server = new StandInServer();
+    const device = new StandInDevice();
+    const page = await openWindow(server, { device });
+    const storage = device.storage();
+    let read: () => void = () => undefined;
+    const mayRead = new Promise<void>(resolve => { read = resolve; });
+    const opening = createChatStore(new StandInNetwork(server).api(), { ...storage, readAll: () => mayRead.then(storage.readAll) });
+    opening.start();
+    page.store.changeDraft('a', { text: 'Begun here' });
+    await settle();
+    read();
+    await settle();
+    expect(opening.getState().drafts.get('a')?.text).toBe('Begun here');
   });
 
   it('do not come back in another window after they were sent within the same moment', async () => {

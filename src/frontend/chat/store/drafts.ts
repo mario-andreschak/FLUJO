@@ -28,6 +28,7 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
   const drafts = new Map<string, ChatDraft>();
   const writing = new Set<string>();
   const unsaved = new Set<string>();
+  const newsBeforeThat: ChatDraft[] = [];
   let savedOnesAreRead = false;
 
   const keep = (draft: ChatDraft) => {
@@ -87,10 +88,17 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
     });
   };
 
+  /** Another window changed a draft: the newest one counts. The saved ones come first, so nothing stands there twice. */
+  const takeNews = (draft: ChatDraft) => {
+    if (!savedOnesAreRead) newsBeforeThat.push(draft);
+    else if (draft.updatedAt > (drafts.get(draft.chat)?.updatedAt ?? 0)) keep(draft);
+  };
+
   return {
     change,
     putInFront,
     takeFromFront,
+    takeNews,
     isTrying: (chat: string) => Boolean(drafts.get(chat)?.commands?.length),
     /** What the person wrote in one box goes to another one, with the commands that were being tried. */
     move(from: string, to: string) {
@@ -169,11 +177,8 @@ export function createDrafts({ core, device, asking, uploads }: Options) {
           for (const file of draft.files) uploads.bring(file).catch(() => undefined);
         }
       }
+      for (const draft of newsBeforeThat.splice(0)) takeNews(draft);
       for (const chat of unsaved) void save(chat);
-    },
-    /** Another window changed a draft: the newest one counts. */
-    takeNews(draft: ChatDraft) {
-      if (draft.updatedAt > (drafts.get(draft.chat)?.updatedAt ?? 0)) keep(draft);
     },
     /** Writes what is not on the device yet, without waiting for a write under way. */
     flush() {

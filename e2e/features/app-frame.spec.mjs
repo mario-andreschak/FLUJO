@@ -62,6 +62,13 @@ test('every page stands in the one frame, with one title and one main part, and 
   }
 });
 
+test('signing in has no frame', async ({ page }) => {
+  await page.goto(`${environment.baseURL}/owner/login`);
+  await expect(page.locator('h1')).toBeVisible();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await expect(menuButton(page)).toHaveCount(0);
+});
+
 test('the column stays while the pages change: its place, its one connection, and nothing is asked again', async ({ page }) => {
   test.skip(!isWide(page), 'There the column goes away with each choice.');
   const asked = [];
