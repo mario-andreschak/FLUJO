@@ -177,8 +177,21 @@ need stays behind as a few numbers per enrollment: the model steps and output
 used so far, whether the current run was already handed to a Worker, and which
 calls of that run are spent. Nothing in the record has a fixed size that ends in
 a refusal. The single `book.json` of an earlier FLUJO is split by itself on first
-use; if FLUJO ends in the middle, the next start does it again from the
-unchanged file.
+use, which can take a minute for a full one; if FLUJO ends in the middle, the next
+start goes on from there. An older FLUJO cannot read the new `book.json`: after
+going back to an older version, a workspace that has owner accounts refuses every
+Persona run of a task, also of tasks that were never enrolled, until FLUJO is
+updated again.
+
+Because finished steps leave the record, `GET` of the owner records lists only
+the steps that are still open. What the finished ones used is in `used`
+(`modelSteps`, `outputTokens`) of each enrollment.
+
+A task file that nobody can read (damaged, written by a newer FLUJO, or with
+rights that let other users in) holds only its own task, like interrupted work.
+FLUJO names the file in its log. When a person lets the task go on, the file is
+kept as `unreadable-...json` beside `book.json`, and the task has no enrollment
+until it is enrolled again.
 
 ### Interrupted work
 
@@ -191,6 +204,11 @@ interrupted. What it had already done is not certain." with two choices:
 - "Go on" (`retry`) starts a new run that looks at what is already there first and
   then does the rest.
 - "Start again" (`restart`) also forgets the progress noted so far.
+
+Only the next run of that task is told about the choice. It is also saved while
+another task of the goal is running, or while the goal is paused; the answer then
+has no `admission` if the goal is paused, and the task runs when the goal goes on.
+A task of a stopped or completed goal cannot be started.
 
 Both are `POST /v1/personas/{personaId}/work-items/{workItemId}/control` with
 `{"action": "retry"}` or `{"action": "restart"}`. `GET /v1/personas/{personaId}`

@@ -5,6 +5,7 @@ import { Alert, Button, Stack, Typography } from '@mui/material';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { personasService } from '@/frontend/services/personas';
+import { startedAgain, type PersonaMutate } from './mutate';
 
 /** The way out for work that was stopped or lost in the middle: only a person can say how it goes on. */
 export default function InterruptedWork({ personaId, taskId, title, busy, mutate }: {
@@ -12,12 +13,12 @@ export default function InterruptedWork({ personaId, taskId, title, busy, mutate
   taskId: string;
   title?: string;
   busy: boolean;
-  mutate: (action: () => Promise<unknown>, success?: string) => Promise<boolean>;
+  mutate: PersonaMutate;
 }) {
   const { t } = useI18n();
   const control = (action: 'retry' | 'restart') => void mutate(
     () => personasService.controlWorkItem(personaId, taskId, action),
-    t('personas.tasks.restarted'),
+    startedAgain(t),
   );
   return <Alert severity="warning" sx={{ '& .MuiAlert-message': { minWidth: 0, overflowWrap: 'anywhere' } }}>
     {title && <Typography variant="subtitle2">{title}</Typography>}

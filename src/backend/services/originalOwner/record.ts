@@ -60,8 +60,10 @@ export function closeSteps(book: OriginalOwnerBook, isClosed: (step: OriginalOwn
     closed.outputTokens = add(closed.outputTokens, reservedOutput(step));
     if (!run || step.nodeId === undefined || step.ordinal === undefined) continue;
     const { nodeId, ordinal } = step;
-    const previous = run.spent.find(([node, , last]) => node === nodeId && last === ordinal - 1);
-    if (previous) previous[2] = ordinal; else run.spent.push([nodeId, ordinal, ordinal]);
+    const before = run.spent.find(([node, , last]) => node === nodeId && last === ordinal - 1);
+    const after = run.spent.find(([node, first]) => node === nodeId && first === ordinal + 1);
+    if (before) before[2] = after ? after[2] : ordinal; else if (after) after[1] = ordinal; else run.spent.push([nodeId, ordinal, ordinal]);
+    if (before && after) run.spent.splice(run.spent.indexOf(after), 1);
   }
   book.steps = book.steps.filter(step => !isClosed(step));
 }

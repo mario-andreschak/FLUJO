@@ -7,15 +7,17 @@ import { getWorkspaceDbDir } from '@/utils/workspace';
 import { withWorkspaceRuntimeLock, type PersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { runWithConcurrency } from '@/backend/services/mcp/utils/boundedConcurrency';
 import { mayReadNativeHeldFileAgain, readNativeHeldFile } from '@/backend/execution/flow/handlers/nativeHeldFile';
-import { closeSteps, startRun } from './record';
+import { closeSteps, isUncertain, startRun } from './record';
 import { AccountBookSchema, ownerDigest, refuse, RunBookSchema, SingleBookSchema, TaskBookSchema,
   type OriginalOwnerBook, type OriginalOwnerRun, type OriginalOwnerTask } from './types';
 import { grantsOthers } from '@/utils/privateFileMode';
 import { realpath } from '@/utils/realpath';
+import { createLogger } from '@/utils/logger';
 import { isNotThere, REPLACE_FILE_RETRY_DELAYS_MS, replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 
+const log = createLogger('backend/services/originalOwner/store');
 /** One small file per task and per run, so that saving an entry costs the same however much was done before. */
-const FILES_AT_ONCE = 16;
+export const FILES_AT_ONCE = 16;
 type HeldBook = { book: OriginalOwnerBook; saved: string[]; lock: PersonaRuntimeLock; filename: string; task: string | undefined; active: boolean };
 const scopeRoot = globalThis as typeof globalThis & { __flujoOriginalOwnerBook?: AsyncLocalStorage<HeldBook> };
 const held = scopeRoot.__flujoOriginalOwnerBook ??= new AsyncLocalStorage<HeldBook>();
@@ -26,10 +28,15 @@ export const originalOwnerTaskFilename = (task: OriginalOwnerTask) => directory(
 const runFilename = (run: Pick<OriginalOwnerRun, 'conversationId' | 'runId'>) => (
   directory('runs', `${ownerDigest([run.conversationId, run.runId])}.json`));
 
+async function syncDirectory(name: string): Promise<void> {
+  if (process.platform === 'win32') return;
+  const handle = await fs.open(name, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try { await handle.sync(); } finally { await handle.close(); }
+}
 async function directories(create: boolean, last: string) {
   const database = path.resolve(getWorkspaceDbDir());
   for (const name of new Set([database, path.join(database, 'native-session-origins'), directory(), last])) {
-    if (create) await fs.mkdir(name, { recursive: false, mode: 0o700 }).catch(error => {
+    if (create) await fs.mkdir(name, { recursive: false, mode: 0o700 }).then(() => syncDirectory(path.dirname(name)), error => {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     });
     const stat = await fs.lstat(name);
@@ -64,18 +71,16 @@ async function write<T>(lock: PersonaRuntimeLock, filename: string, schema: z.Zo
     await replaceFileWithRetry(temporary, filename, { label: 'original-owner-book-replace',
       beforeAttempt: async () => { await directories(false, path.dirname(filename)); await lock.assertOwned(); } });
     committed = true;
-    if (process.platform !== 'win32') {
-      const parent = await fs.open(path.dirname(filename), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-      try { await parent.sync(); } finally { await parent.close(); }
-    }
+    await syncDirectory(path.dirname(filename));
   } finally {
     await handle.close().catch(() => {});
     if (!committed) await fs.unlink(temporary).catch(() => {});
   }
 }
 
-/** The single file stays the record until everything in it has its own file, so an end in between only repeats this. */
+/** The single file stays the record until everything in it has its own file. After an end in between, the next start goes on with the runs that are missing. */
 async function split(lock: PersonaRuntimeLock, single: z.infer<typeof SingleBookSchema>): Promise<void> {
+  log.info(`Giving ${single.enrollments.length} task grants and ${single.runs?.length ?? 0} runs of the owner record files of their own. This happens once.`);
   const tasks = new Map(single.enrollments.map(({ personaId, taskId }) => [ownerDigest([personaId, taskId]), { personaId, taskId }]));
   await runWithConcurrency([...tasks.values()], FILES_AT_ONCE, async task => {
     const enrollments = single.enrollments.filter(item => item.personaId === task.personaId && item.taskId === task.taskId);
@@ -90,7 +95,10 @@ async function split(lock: PersonaRuntimeLock, single: z.infer<typeof SingleBook
   });
   const runs = new Map<string, OriginalOwnerRun[]>();
   for (const run of single.runs ?? []) runs.set(runFilename(run), [...runs.get(runFilename(run)) ?? [], run]);
-  await runWithConcurrency([...runs], FILES_AT_ONCE, ([filename, group]) => write(lock, filename, RunBookSchema, { version: 1, runs: group }));
+  await runWithConcurrency([...runs], FILES_AT_ONCE, async ([filename, group]) => {
+    const value = { version: 1 as const, runs: group }, saved = await read(filename, RunBookSchema).catch(() => undefined);
+    if (JSON.stringify(saved) !== JSON.stringify(value)) await write(lock, filename, RunBookSchema, value);
+  });
   await write(lock, originalOwnerFilename(), AccountBookSchema, { version: 2, accounts: single.accounts });
 }
 async function readAccounts(lock?: PersonaRuntimeLock): Promise<OriginalOwnerBook['accounts']> {
@@ -102,7 +110,7 @@ async function readAccounts(lock?: PersonaRuntimeLock): Promise<OriginalOwnerBoo
 }
 const taskBook = ({ enrollments, steps, closed }: OriginalOwnerBook) => ({ version: 1 as const, enrollments, steps, closed });
 const files = (book: OriginalOwnerBook) => [JSON.stringify(book.accounts), JSON.stringify(taskBook(book))];
-async function readTask(filename: string | undefined): Promise<Omit<OriginalOwnerBook, 'accounts'>> {
+export async function readTask(filename: string | undefined): Promise<Omit<OriginalOwnerBook, 'accounts'>> {
   const saved = filename && await read(filename, TaskBookSchema);
   return saved ? { enrollments: saved.enrollments, steps: saved.steps, closed: saved.closed } : { enrollments: [], steps: [] };
 }
@@ -114,15 +122,44 @@ export async function readOriginalOwnerBook(task: OriginalOwnerTask | null): Pro
   const accounts = await readAccounts();
   return { accounts, ...await readTask(filename) };
 }
-/** Every task, for the owner's overview. */
+const unreadable = new Set<string>();
+/** Undefined for a file nobody can read: damaged, written by a newer FLUJO, or no longer private. It holds up nothing but itself. */
+export async function readable<T>(filename: string, load: () => Promise<T>): Promise<T | undefined> {
+  try {
+    const value = await load();
+    unreadable.delete(filename);
+    return value;
+  } catch (error) {
+    if (!unreadable.has(filename)) log.warn(`Could not read the owner record ${filename}:`, error);
+    unreadable.add(filename);
+    return undefined;
+  }
+}
+/** Every task that can be read, for the owner's overview. */
 export async function readOriginalOwnerBooks(): Promise<OriginalOwnerBook[]> {
   const accounts = await readAccounts();
   const names = await fs.readdir(directory('tasks')).catch(error => { if (isNotThere(error)) return []; throw error; });
   const books: OriginalOwnerBook[] = [];
   await runWithConcurrency(names, FILES_AT_ONCE, async name => {
-    books.push({ accounts, ...await readTask(directory('tasks', name)) });
+    const filename = directory('tasks', name), task = await readable(filename, () => readTask(filename));
+    if (task) books.push({ accounts, ...task });
   });
   return books;
+}
+/** A person decided: the uncertain steps stay counted as used, and the task may run again. A record nobody can read is kept under another name. */
+export async function releaseInterruptedTask(task: OriginalOwnerTask): Promise<void> {
+  const filename = originalOwnerTaskFilename(task);
+  await withWorkspaceRuntimeLock('original-owner', async lock => {
+    const saved = await readable(filename, () => readTask(filename));
+    if (!saved) {
+      await replaceFileWithRetry(filename, directory(`unreadable-${Date.now()}-${path.basename(filename)}`),
+        { label: 'original-owner-book-set-aside', beforeAttempt: () => lock.assertOwned() });
+      return;
+    }
+    const book: OriginalOwnerBook = { accounts: [], ...saved };
+    closeSteps(book, isUncertain);
+    await write(lock, filename, TaskBookSchema, taskBook(book));
+  });
 }
 /** A single cross-process writer covers account revocation, step CAS and budget reservations. */
 export async function mutateOriginalOwnerBook<T>(task: OriginalOwnerTask | null, change: (book: OriginalOwnerBook) => Promise<T>): Promise<T> {
@@ -164,7 +201,7 @@ export async function flushOriginalOwnerBook(): Promise<void> {
     current.saved[1] = task;
   }
 }
-/** Which owner a conversation's run belongs to. It stays for as long as the conversation can be read. */
+/** Which owner a conversation's run belongs to. Nothing removes it, also not after the conversation is gone. */
 export async function readOriginalOwnerRuns(run: Pick<OriginalOwnerRun, 'conversationId' | 'runId'>): Promise<OriginalOwnerRun[]> {
   await readOriginalOwnerBook(null);
   return (await read(runFilename(run), RunBookSchema))?.runs ?? [];

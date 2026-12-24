@@ -186,6 +186,7 @@ export const personasMessageRows = {
   'personas.tasks.moveLater': localized("Move later", "Posponer en la cola", "Nach hinten verschieben", "Reculer", "Sposta dopo", "Mover para depois", "延后"),
   'personas.tasks.paused': localized("Work paused.", "Trabajo en pausa.", "Arbeit pausiert.", "Travail en pause.", "Lavoro in pausa.", "Trabalho pausado.", "工作已暂停。"),
   'personas.tasks.stopped': localized("Work stopped.", "Trabajo detenido.", "Arbeit gestoppt.", "Travail arrêté.", "Lavoro interrotto.", "Trabalho interrompido.", "工作已停止。"),
+  'personas.tasks.waitsForGoal': localized("Saved. It goes on when you continue the goal.", "Guardado. Seguirá cuando continúes el objetivo.", "Gespeichert. Es geht weiter, wenn du das Ziel fortsetzt.", "Enregistré. Le travail reprendra quand vous poursuivrez l’objectif.", "Salvato. Riprenderà quando continuerai l’obiettivo.", "Salvo. Continua quando você retomar o objetivo.", "已保存。继续目标后，这项工作会接着进行。"),
   'personas.tasks.restarted': localized("Work started again.", "Trabajo reanudado.", "Arbeit wieder gestartet.", "Travail redémarré.", "Lavoro riavviato.", "Trabalho reiniciado.", "工作已重新开始。"),
   'personas.tasks.movedEarlier': localized("Task moved earlier.", "Tarea adelantada.", "Aufgabe nach vorne verschoben.", "Tâche avancée.", "Attività anticipata.", "Tarefa antecipada.", "任务已提前。"),
   'personas.tasks.movedLater': localized("Task moved later.", "Tarea movida más atrás.", "Aufgabe nach hinten verschoben.", "Tâche reculée.", "Attività spostata più avanti.", "Tarefa movida para depois.", "任务已延后。"),

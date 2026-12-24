@@ -22,7 +22,8 @@ import {
 } from '@/shared/types/enduringAgent';
 import { getCurrentWorkspace } from '@/utils/workspace';
 
-import { isTaskInterrupted, releaseInterruptedTask } from '@/backend/services/originalOwner/interrupted';
+import { isTaskInterrupted } from '@/backend/services/originalOwner/interrupted';
+import { releaseInterruptedTask } from '@/backend/services/originalOwner/store';
 import {
   cancelPersonaFlowDispatchById,
   getPersonaFlowDispatch,
@@ -603,10 +604,16 @@ async function listActiveWorkItemDispatches(
   ));
 }
 
+/** What the owner's word leaves on a Task that starts again: a note for the next run after an interruption, and no old next step when it starts from the beginning. */
+function againFields(again: 'retry' | 'restart', interrupted: boolean): Partial<PersonaWorkItem> {
+  return { ...(interrupted ? { afterInterruption: again } : {}), ...(again === 'restart' ? { nextAction: undefined } : {}) };
+}
+
 async function persistWorkItemControlStatus(
   personaId: string,
   workItemId: string,
-  status: 'open' | 'blocked' | 'cancelled',
+  status: 'open' | 'in_progress' | 'blocked' | 'cancelled',
+  again?: 'retry' | 'restart',
 ): Promise<PersonaWorkItem> {
   return withPersonaRuntimeLock(personaId, async (lock) => {
     await lock.assertOwned();
@@ -617,7 +624,9 @@ async function persistWorkItemControlStatus(
     const goalControlState = existing.parentGoalId
       ? status === 'blocked' ? 'paused' : status === 'cancelled' ? 'stopped' : undefined
       : existing.goalControlState;
-    if (existing.status === status && !revokedDispatchId && existing.goalControlState === goalControlState) return existing;
+    const interrupted = again !== undefined && await isTaskInterrupted(personaId, workItemId);
+    if (existing.status === status && !revokedDispatchId && existing.goalControlState === goalControlState
+      && !interrupted && (again !== 'restart' || existing.nextAction === undefined)) return existing;
     if (existing.status !== status && (existing.status === 'completed' || existing.status === 'cancelled')) {
       throw new PersonaDomainConflictError(
         'This Task is already finished and cannot be changed with a work control.',
@@ -641,6 +650,7 @@ async function persistWorkItemControlStatus(
     const now = Math.max(Date.now(), existing.updatedAt + 1);
     const candidate = PersonaWorkItemSchema.parse({
       ...existing,
+      ...(again ? againFields(again, interrupted) : {}),
       status,
       ...(revokedDispatchId ? { revokedGoalDispatchId: revokedDispatchId } : {}),
       goalControlState,
@@ -650,6 +660,7 @@ async function persistWorkItemControlStatus(
     assertDependencyGraph(personaId, candidate, records);
     await lock.assertOwned();
     const saved = await savePersonaWorkItem(candidate);
+    if (interrupted) await releaseInterruptedTask({ personaId, taskId: workItemId });
     if (revokedDispatchId && root?.goal?.state === 'active') {
       // Child first: its exact revocation fences live commits even if the
       // process exits before releasing this pending round. Native Task updates
@@ -657,35 +668,6 @@ async function persistWorkItemControlStatus(
       await savePersonaWorkItem({ ...root, updatedAt: Math.max(now, root.updatedAt + 1),
         goal: { ...clearPersonaGoalPending(root.goal), nextRunAt: now } });
     }
-    return saved;
-  });
-}
-
-function interruptedRunNote(title: string, action: PersonaWorkItemControlAction): string {
-  return `A run of "${title}" was interrupted, and what it had already done is not certain. ${action === 'restart'
-    ? 'Its owner asked to do the work again from the beginning; the interrupted run may have left something behind, so look first and replace or remove it.'
-    : 'Its owner asked to go on: look at what is already there before doing anything a second time, then do the rest.'}`;
-}
-
-/** The owner's word lets an interrupted Task run again, and tells the next run what to expect. */
-async function continueInterruptedWorkItem(
-  personaId: string,
-  workItemId: string,
-  action: PersonaWorkItemControlAction,
-): Promise<PersonaWorkItem> {
-  return withPersonaRuntimeLock(personaId, async (lock) => {
-    const item = requireOwnedWorkItem(await getPersonaWorkItem(personaId, workItemId), personaId);
-    const interrupted = await isTaskInterrupted(personaId, workItemId);
-    const root = item.parentGoalId ? await getPersonaWorkItem(personaId, item.parentGoalId) : null;
-    await lock.assertOwned();
-    if (interrupted && root?.goal) {
-      await savePersonaWorkItem({ ...root, updatedAt: Math.max(Date.now(), root.updatedAt + 1), goal: { ...root.goal,
-        recoveryNotes: [...root.goal.recoveryNotes ?? [], interruptedRunNote(item.title, action)].slice(-10) } });
-    }
-    const saved = action === 'restart' && item.nextAction !== undefined
-      ? await savePersonaWorkItem({ ...item, nextAction: undefined, updatedAt: Math.max(Date.now(), item.updatedAt + 1) })
-      : item;
-    if (interrupted) await releaseInterruptedTask(personaId, workItemId);
     return saved;
   });
 }
@@ -724,7 +706,7 @@ export async function controlPersonaWorkItem(
     await reconcilePendingPersonaGoalControls(personaId, workItemId);
     inspected = requireOwnedWorkItem(await getPersonaWorkItem(personaId, workItemId), personaId);
   }
-  const again = action === 'retry' || action === 'restart';
+  const again = action === 'retry' || action === 'restart' ? action : undefined;
   if (inspected.goal && action !== 'move_earlier' && action !== 'move_later') {
     const requestedAt = Date.now();
     const controlId = randomEnduringAgentId('goalcontrol');
@@ -755,22 +737,30 @@ export async function controlPersonaWorkItem(
       ));
       if (dispatches.length === 0 && ((action === 'stop' && current.goal.state === 'stopped')
         || (action === 'pause' && current.goal.state === 'paused'))) return { workItem: current, dispatches };
-      if (again && dispatches.length > 0) {
-        if (current.goal.state === 'active') return { workItem: current, dispatches: [] };
+      if (again && dispatches.length > 0 && current.goal.state !== 'active') {
         throw new PersonaDomainConflictError('The previous goal round is still stopping. Try again shortly.');
       }
       const now = Math.max(Date.now(), current.updatedAt + 1);
+      const interrupted = again !== undefined && !dispatches.some((record) => record.admission.source.sourceId === workItemId)
+        && await isTaskInterrupted(personaId, workItemId);
+      const forgotten = again === 'restart' ? { progressSummary: undefined, recoveryNotes: undefined, recoveryCount: undefined } : {};
+      if (again && dispatches.length > 0) {
+        // Another Task of the goal is running. It stays alone; the goal itself follows in a later round.
+        if (interrupted) {
+          await lock.assertOwned();
+          await savePersonaWorkItem({ ...current, ...againFields(again, interrupted), goal: { ...current.goal, ...forgotten }, updatedAt: now });
+          await releaseInterruptedTask({ personaId, taskId: workItemId });
+        }
+        return;
+      }
       const fromState = current.goal.state;
-      const interrupted = again && await isTaskInterrupted(personaId, workItemId);
       const workItem = PersonaWorkItemSchema.parse({
         ...current,
         status: action === 'stop' ? 'cancelled' : action === 'pause' ? 'blocked' : 'open',
-        ...(action === 'restart' ? { nextAction: undefined } : {}),
+        ...(again ? againFields(again, interrupted) : {}),
         goal: {
           ...clearPersonaGoalPending(current.goal),
-          ...(action === 'restart' ? { progressSummary: undefined, recoveryNotes: undefined, recoveryCount: undefined } : {}),
-          ...(interrupted ? { recoveryNotes: [...(action === 'restart' ? [] : current.goal.recoveryNotes ?? []),
-            interruptedRunNote(current.title, action)].slice(-10) } : {}),
+          ...forgotten,
           state: action === 'stop' ? 'stopped' : action === 'pause' ? 'paused' : 'active',
           nextRunAt: again ? now : undefined,
           ...(again ? {
@@ -792,7 +782,7 @@ export async function controlPersonaWorkItem(
       }) as PersonaWorkItem;
       await lock.assertOwned();
       const pendingControl = await savePersonaWorkItem(workItem);
-      if (interrupted) await releaseInterruptedTask(personaId, workItemId);
+      if (interrupted) await releaseInterruptedTask({ personaId, taskId: workItemId });
       return { workItem: pendingControl, dispatches };
     });
     await reconcilePendingPersonaGoalControls(personaId, workItemId);
@@ -872,10 +862,14 @@ export async function controlPersonaWorkItem(
     );
   }
 
-  if (inspected.status === 'blocked') await persistWorkItemControlStatus(personaId, workItemId, 'open');
-  const reopened = await continueInterruptedWorkItem(personaId, workItemId, action);
-  const goal = reopened.parentGoalId && (await getPersonaWorkItem(personaId, reopened.parentGoalId))?.goal;
-  if (goal && goal.state !== 'active') return { action, workItem: reopened };
+  const readGoalState = async () => inspected.parentGoalId && (await getPersonaWorkItem(personaId, inspected.parentGoalId))?.goal?.state;
+  if (['completed', 'stopped'].includes(await readGoalState() ?? '')) {
+    throw new PersonaDomainConflictError('This Task belongs to a goal that is completed or stopped.');
+  }
+  const reopened = await persistWorkItemControlStatus(personaId, workItemId,
+    inspected.status === 'in_progress' ? 'in_progress' : 'open', again);
+  const goalState = await readGoalState();
+  if (goalState && goalState !== 'active') return { action, workItem: reopened };
   const attemptKey = stableEnduringAgentId('taskattempt', {
     purpose: 'persona-work-item-control-attempt-v1',
     workspaceId: getCurrentWorkspace(),
@@ -933,11 +927,13 @@ async function synchronizeAssignedWorkItemRecord(
     const projected = projectPersonaGoalOutcome(root, existing, activity, records, now);
     if (projected.root === root) return existing;
     let task = existing;
-    if (existing.id !== root.id && !['completed', 'cancelled', 'blocked'].includes(existing.status)) {
-      task = PersonaWorkItemSchema.parse({ ...existing, status: projected.taskStatus,
+    const settled = ['completed', 'cancelled', 'blocked'].includes(existing.status);
+    if (existing.id !== root.id && (!settled || existing.afterInterruption)) {
+      task = PersonaWorkItemSchema.parse({ ...existing, afterInterruption: undefined, updatedAt: now, ...(settled ? {} : {
+        status: projected.taskStatus,
         nextAction: activity.outcome?.nextAction ?? existing.nextAction,
         deferredUntil: projected.taskDeferredUntil,
-        updatedAt: now, completedAt: projected.taskStatus === 'completed' ? now : undefined }) as PersonaWorkItem;
+        completedAt: projected.taskStatus === 'completed' ? now : undefined }) }) as PersonaWorkItem;
       assertDependencyGraph(activity.personaId, task, records);
       await savePersonaWorkItem(task);
     }

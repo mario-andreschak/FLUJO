@@ -921,6 +921,8 @@ export interface PersonaWorkItem {
   revokedGoalDispatchId?: string;
   /** Runtime-owned child lifecycle intent, cleared only by an explicit owner retry. */
   goalControlState?: 'paused' | 'stopped';
+  /** The owner's word about an interrupted run of this Task, for the next run of this Task only. */
+  afterInterruption?: 'retry' | 'restart';
   createdByActivityId?: string;
   behaviorRevisionId?: string;
   sourceRefs?: MemorySourceRef[];

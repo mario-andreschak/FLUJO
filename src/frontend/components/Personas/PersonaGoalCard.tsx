@@ -10,12 +10,13 @@ import { personasService } from '@/frontend/services/personas';
 import type { PersonaTaskSummary, PersonaWorkItem } from '@/shared/types/enduringAgent';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import InterruptedWork from './InterruptedWork';
+import type { PersonaMutate } from './mutate';
 
 export default function PersonaGoalCard({ item, interrupted = [], busy, mutate, children }: {
   item: PersonaWorkItem;
   interrupted?: readonly PersonaTaskSummary[];
   busy: boolean;
-  mutate: (action: () => Promise<unknown>, success?: string) => Promise<boolean>;
+  mutate: PersonaMutate;
   children?: ReactNode;
 }) {
   const { t, formatDate } = useI18n();

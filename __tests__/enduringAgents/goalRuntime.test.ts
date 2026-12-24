@@ -1,3 +1,5 @@
+import { promises as fs } from 'node:fs';
+
 const submitMock = jest.fn();
 const mockGoalWarnings: unknown[][] = [];
 let mockGoalWarningObserved: (() => void) | undefined;
@@ -45,7 +47,7 @@ import {
   updatePersonaWorkItem,
 } from '@/backend/services/enduringAgents/workItems';
 import { isTaskInterrupted } from '@/backend/services/originalOwner/interrupted';
-import { mutateOriginalOwnerBook } from '@/backend/services/originalOwner/store';
+import { mutateOriginalOwnerBook, originalOwnerFilename, originalOwnerTaskFilename } from '@/backend/services/originalOwner/store';
 import { _setPersonaRuntimeClockForTests, getPersonaFilesystemClock } from '@/backend/services/enduringAgents/runtimeClock';
 import {
   assertPersonaActivityLease,
@@ -496,7 +498,7 @@ describe('ongoing Persona goal runtime', () => {
       await interrupt(lost);
       await reconcilePersonaGoals(task.personaId);
       expect((await current(task)).goal!.pendingTaskId).toBe(second.id);
-      expect((await current(task)).goal!.pendingPrompt).toContain('interrupted, its owner decides how it goes on');
+      expect((await current(task)).goal!.pendingPrompt).toContain(`Interrupted: ${lost.id}.`);
       expect((await current(lost)).status).toBe('blocked');
       await finish(task, { resolution: 'succeeded' });
 
@@ -504,7 +506,7 @@ describe('ongoing Persona goal runtime', () => {
       now = (await current(task)).goal!.nextRunAt!;
       await reconcilePersonaGoals(task.personaId);
       expect((await current(task)).goal!.pendingTaskId).toBe(lost.id);
-      expect((await current(task)).goal!.pendingPrompt).toContain('A run of "Lost child" was interrupted');
+      expect((await current(task)).goal!.pendingPrompt).toContain('The last run of this Task was interrupted');
     });
   });
 
@@ -514,13 +516,119 @@ describe('ongoing Persona goal runtime', () => {
       const lost = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Lost child' });
       await interrupt(lost);
       await controlPersonaWorkItem(task.personaId, task.id, 'pause');
-      await controlPersonaWorkItem(task.personaId, lost.id, 'restart');
+      expect((await controlPersonaWorkItem(task.personaId, lost.id, 'restart')).admission).toBeUndefined();
       expect(await isTaskInterrupted(task.personaId, lost.id)).toBe(false);
       expect(submitMock).not.toHaveBeenCalled();
       await controlPersonaWorkItem(task.personaId, task.id, 'retry');
       now = (await current(task)).goal!.nextRunAt!;
       await reconcilePersonaGoals(task.personaId);
       expect((await current(task)).goal!.pendingTaskId).toBe(lost.id);
+    });
+  });
+
+  it.each(['retry', 'restart'] as const)('keeps the word %s for an interrupted goal while another of its tasks runs', async (action) => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      const child = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Independent child' });
+      await savePersonaWorkItem({ ...task, nextAction: 'Step seven', goal: { ...task.goal!, progressSummary: 'Six steps are done.' } });
+      await interrupt(task);
+      await reconcilePersonaGoals(task.personaId);
+      const running = (await current(task)).goal!;
+      expect(running.pendingTaskId).toBe(child.id);
+      expect(running.pendingPrompt).toContain(`Interrupted: ${task.id}.`);
+
+      expect((await controlPersonaWorkItem(task.personaId, task.id, action)).admission).toBe('queued');
+      expect(await isTaskInterrupted(task.personaId, task.id)).toBe(false);
+      expect((await current(task)).goal).toMatchObject({ state: 'active', pendingDispatchId: running.pendingDispatchId, pendingTaskId: child.id });
+      expect((await current(task)).goal!.progressSummary).toBe(action === 'retry' ? 'Six steps are done.' : undefined);
+      await finish(task, { resolution: 'succeeded' });
+      now = (await current(task)).goal!.nextRunAt!;
+      await reconcilePersonaGoals(task.personaId);
+      expect((await current(task)).goal!.pendingTaskId).toBe(task.id);
+      expect((await current(task)).goal!.pendingPrompt).toContain(action === 'retry' ? 'Its owner asked to go on' : 'Its owner asked to do the work again');
+    });
+  });
+
+  it.each(['goal', 'child'] as const)('tells only the next run of an interrupted %s what its owner said', async (which) => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      const lost = which === 'goal' ? task
+        : await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Lost child' });
+      await interrupt(lost);
+      await reconcilePersonaGoals(task.personaId);
+      if (which === 'child') await finish(task);
+      await controlPersonaWorkItem(task.personaId, lost.id, 'restart');
+      const prompts: string[] = [];
+      for (let round = 0; round < 2; round++) {
+        now = (await current(task)).goal!.nextRunAt!;
+        await reconcilePersonaGoals(task.personaId);
+        expect((await current(task)).goal!.pendingTaskId).toBe(lost.id);
+        prompts.push((await current(task)).goal!.pendingPrompt!);
+        await finish(task);
+      }
+      expect(prompts.map((prompt) => prompt.includes('Its owner asked to do the work again from the beginning'))).toEqual([true, false]);
+      expect((await current(lost)).afterInterruption).toBeUndefined();
+    });
+  });
+
+  it('keeps an interrupted goal going while one of its tasks only waits for its next attempt', async () => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      const child = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Tries again later' });
+      await savePersonaWorkItem({ ...child, deferredUntil: now + 60_000, updatedAt: child.updatedAt + 1 });
+      await interrupt(task);
+      await reconcilePersonaGoals(task.personaId);
+      expect(submitMock).not.toHaveBeenCalled();
+      expect((await current(task)).goal!.state).toBe('active');
+      now += 60_001;
+      await reconcilePersonaGoals(task.personaId);
+      expect((await current(task)).goal!.pendingTaskId).toBe(child.id);
+    });
+  });
+
+  it('holds only the task whose record cannot be read, and lets it go on with an empty record', async () => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      const damaged = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Damaged child', priority: 'urgent' });
+      const healthy = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Healthy child' });
+      await interrupt(damaged);
+      const filename = originalOwnerTaskFilename({ personaId: task.personaId, taskId: damaged.id });
+      await fs.writeFile(filename, '{ damaged');
+      await reconcilePersonaGoals(task.personaId);
+      expect((await current(task)).goal!.pendingTaskId).toBe(healthy.id);
+      expect((await current(damaged)).status).toBe('blocked');
+      await finish(task, { resolution: 'succeeded' });
+
+      await controlPersonaWorkItem(task.personaId, damaged.id, 'retry');
+      expect(await isTaskInterrupted(task.personaId, damaged.id)).toBe(false);
+      await expect(fs.stat(filename)).rejects.toMatchObject({ code: 'ENOENT' });
+      now = (await current(task)).goal!.nextRunAt!;
+      await reconcilePersonaGoals(task.personaId);
+      expect((await current(task)).goal!.pendingTaskId).toBe(damaged.id);
+    });
+  });
+
+  it('plans rounds although the accounts of the owner cannot be read', async () => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      const lost = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Lost child', priority: 'urgent' });
+      await interrupt(lost);
+      await fs.writeFile(originalOwnerFilename(), '{ damaged');
+      await reconcilePersonaGoals(task.personaId);
+      expect((await current(task)).goal!.pendingTaskId).toBe(task.id);
+      await controlPersonaWorkItem(task.personaId, lost.id, 'retry');
+      expect(await isTaskInterrupted(task.personaId, lost.id)).toBe(false);
+    });
+  });
+
+  it('refuses to start a task of a stopped goal and leaves it as it was', async () => {
+    await inWorkspace(async () => {
+      const { task } = await goal();
+      const lost = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Lost child' });
+      await interrupt(lost);
+      await controlPersonaWorkItem(task.personaId, task.id, 'stop');
+      await expect(controlPersonaWorkItem(task.personaId, lost.id, 'retry')).rejects.toThrow('completed or stopped');
+      expect(await isTaskInterrupted(task.personaId, lost.id)).toBe(true);
     });
   });
 

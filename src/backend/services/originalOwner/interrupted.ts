@@ -1,20 +1,18 @@
-import { closeSteps, isUncertain } from './record';
-import { mutateOriginalOwnerBook, readOriginalOwnerBook } from './store';
+import { runWithConcurrency } from '@/backend/services/mcp/utils/boundedConcurrency';
+import { isUncertain } from './record';
+import { FILES_AT_ONCE, originalOwnerFilename, originalOwnerTaskFilename, readable, readOriginalOwnerBook, readTask } from './store';
 
-/** Tasks whose last run was stopped or lost, so that what it had already done is not certain. No new run starts until a person decides. */
+/** Tasks whose last run was stopped or lost, or whose record nobody can read, so that what was already done is not certain. No new run starts until a person decides. */
 export async function interruptedTasks(personaId: string, taskIds: readonly string[]): Promise<Set<string>> {
   const interrupted = new Set<string>();
-  if (!(await readOriginalOwnerBook(null)).accounts.length) return interrupted;
-  for (const taskId of taskIds) {
-    if ((await readOriginalOwnerBook({ personaId, taskId })).steps.some(isUncertain)) interrupted.add(taskId);
-  }
+  const book = await readable(originalOwnerFilename(), () => readOriginalOwnerBook(null));
+  if (book && !book.accounts.length) return interrupted;
+  await runWithConcurrency(taskIds, FILES_AT_ONCE, async taskId => {
+    const filename = originalOwnerTaskFilename({ personaId, taskId }), task = await readable(filename, () => readTask(filename));
+    if (!task || task.steps.some(isUncertain)) interrupted.add(taskId);
+  });
   return interrupted;
 }
 export async function isTaskInterrupted(personaId: string, taskId: string): Promise<boolean> {
   return (await interruptedTasks(personaId, [taskId])).has(taskId);
-}
-
-/** A person decided: the uncertain steps stay counted as used, and the task may run again. */
-export async function releaseInterruptedTask(personaId: string, taskId: string): Promise<void> {
-  await mutateOriginalOwnerBook({ personaId, taskId }, async book => closeSteps(book, isUncertain));
 }
