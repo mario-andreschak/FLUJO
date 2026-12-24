@@ -4,7 +4,7 @@ import type { ModelInputSnapshot, ModelInputProvenanceEntry } from './types';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { propertyOf } from '@/shared/utils/records';
-import { latestClock, withClock } from './messageClock';
+import { latestFlujoLines, withFlujoLines } from './messageClock';
 import { toolResultModelText } from '@/shared/toolResultModelText';
 
 /** True when this assistant turn is mid-action (made tool calls). */
@@ -112,7 +112,7 @@ export function scopeMessagesForInput(
       // shape valid.
       id: 'isolated-input',
       timestamp: 0,
-      clock: latestClock(messages_),
+      ...latestFlujoLines(messages_),
     };
     return [...system, userMsg, ...currentToolTail(messages_), ...injectedTail];
   }
@@ -527,9 +527,9 @@ export function toApiMessages(
   for (let index = 0; index < stripped.length; index++) {
     const message = stripped[index];
     const sourceIndex = strippedIndexes?.[index];
-    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, toolsLeftOut, fleetRun, fleetText, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, refusedHandoff, ...wire } = message;
+    const { id, timestamp, disabled, processNodeId, depth, usage, usageNotReported, discardedUsage, contextUsage, cutOff, noAnswer, toolsLeftOut, fleetRun, fleetText, injected, flujoNotice, agentMessage, triggerEvent, goalTurn, media, providerMetadata, clock, afterCutOff, workingFolder, refusedHandoff, ...wire } = message;
     const rest = preserveProviderMetadata && providerMetadata ? { ...wire, providerMetadata } : wire;
-    if (rest.role === 'user' && (clock || afterCutOff)) rest.content = withClock(rest.content, clock, afterCutOff);
+    if (rest.role === 'user') rest.content = withFlujoLines(rest.content, message);
 
     if (rest.role === 'tool') {
       // Tool-produced media (captureToolResult) rides on the tool message but

@@ -10,6 +10,7 @@ import {
 } from '@/backend/execution/flow/steeringInbox';
 import { SharedState } from '@/backend/execution/flow/types';
 import { resumeSubflowOrchestrator } from './subflowCommunication';
+import { tellWorkingFolder } from './workingFolder';
 
 const log = createLogger('backend/execution/flow/runSteeringDrain');
 
@@ -76,6 +77,7 @@ export const drainSteering = async (sharedState: SharedState, effectiveConvId: s
     }
     if (newlyFolded.length > 0) {
       sharedState.messages.push(...newlyFolded);
+      await tellWorkingFolder(sharedState.messages, effectiveConvId);
       sharedState.lastUserMessageAt = newlyFolded[newlyFolded.length - 1].timestamp ?? Date.now();
       FlowExecutor.conversationStates.set(effectiveConvId, sharedState);
       emitNewMessages(new Set(newlyFolded.map(message => message.id)));

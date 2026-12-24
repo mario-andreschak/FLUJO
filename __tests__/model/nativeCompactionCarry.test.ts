@@ -41,3 +41,13 @@ it('marks the carry incomplete when instructions or receipts do not fit, so the 
   expect(manyReceipts.text).toContain('earlier receipts are in the full source archive');
   expect(manyReceipts.text).toContain('"call_id":"call-399"');
 });
+
+it('keeps the folder the chat works in now, and no earlier one', () => {
+  const carry = nativeCompactionCarry([
+    user('Never delete files.\n\n[FLUJO] Working folder: /work/old'),
+    user('Carry on.\n\n[FLUJO] Working folder: /work/new'),
+  ])!;
+  expect(carry.text).toContain('[FLUJO] Working folder: /work/new');
+  expect(carry.text).toContain('1. Never delete files.');
+  expect(carry.text).not.toContain('/work/old');
+});

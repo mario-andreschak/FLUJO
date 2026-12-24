@@ -219,6 +219,12 @@ export type FlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   clock?: string;
 
   /**
+   * The chat's working folder when this message was sent, '' once it had lost one.
+   * Sent as a line after the content, like `clock`.
+   */
+  workingFolder?: string;
+
+  /**
    * The reply before this message stopped at its output limit. The model is told
    * so with this message, since a tool call that reply was writing never ran.
    */

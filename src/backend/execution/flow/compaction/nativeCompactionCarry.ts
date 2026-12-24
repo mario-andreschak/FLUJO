@@ -2,6 +2,7 @@ import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { classifyStandingInstruction, userText } from './standingInstructions';
 import { executionReceiptBlock } from '../handlers/summarizingCompaction';
+import { isFolderLine } from '../messageClock';
 
 /** Room the carry may take, so it never crowds out the compacted history. */
 const MAX_CARRY_CHARS = 64_000;
@@ -39,7 +40,8 @@ function asChatMessage(message: OpenAI.ChatCompletionMessageParam, index: number
  * summary of its own (Codex's native compaction). That summary is written by
  * the model alone, so FLUJO's compaction rules (#1091) apply on top of it:
  * every user turn that sets a standing instruction comes back word for word,
- * and every tool call that already ran comes back as an exact receipt.
+ * and every tool call that already ran comes back as an exact receipt, after
+ * the folder the chat works in.
  * Returns undefined when there is nothing to keep.
  */
 export function nativeCompactionCarry(wire: readonly OpenAI.ChatCompletionMessageParam[]): NativeCompactionCarry | undefined {
@@ -51,8 +53,9 @@ export function nativeCompactionCarry(wire: readonly OpenAI.ChatCompletionMessag
     complete = false;
   }
   const instructions = messages.filter(message => classifyStandingInstruction(message))
-    .map(message => userText(message).trim()).filter(Boolean);
-  if (!instructions.length && !receipts) return undefined;
+    .map(message => userText(message).split('\n').filter(line => !isFolderLine(line)).join('\n').trim()).filter(Boolean);
+  const folder = messages.filter(message => message.role === 'user').flatMap(message => userText(message).split('\n')).findLast(isFolderLine);
+  if (!instructions.length && !receipts && !folder) return undefined;
   // Newest instructions win the room; an older one left out makes the carry incomplete.
   let budget = MAX_CARRY_CHARS - receipts.length, first = instructions.length;
   while (first > 0 && instructions[first - 1].length + 8 <= budget) budget -= instructions[--first].length + 8;
@@ -61,6 +64,7 @@ export function nativeCompactionCarry(wire: readonly OpenAI.ChatCompletionMessag
   const text = [
     NATIVE_COMPACTION_CARRY_HEADING,
     'Earlier turns were replaced by a summary. These are FLUJO\'s exact records and they win over that summary. This is not a new request: carry on with the current task.',
+    ...(folder ? [folder] : []),
     ...(kept.length ? ['', '## Standing user instructions (word for word, oldest first)', ...kept] : []),
   ].join('\n') + receipts;
   return { text, complete };
