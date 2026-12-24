@@ -35,7 +35,7 @@ export const DEFERRED_PROFILES = Object.freeze([
 
 /** Features the external audit graded (#563). Dropping one from the README is a scope cut nobody announced. */
 export const AUDITED_FEATURES = Object.freeze([
-  { id: 'models', name: 'model connections', pattern: /model connections|AI Setup/i },
+  { id: 'models', name: 'model connections', pattern: /model connections|AI models/i },
   { id: 'mcp', name: 'MCP servers (Connected Apps)', pattern: /Connected Apps \(MCP\)/ },
   { id: 'agent-builder', name: 'visual agent builder', pattern: /Agent Builder/ },
   { id: 'debugger', name: 'debugger', pattern: /debugg/i },

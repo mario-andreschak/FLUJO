@@ -52,7 +52,7 @@ function problemText(code: AntigravityProblemCode, detail: AntigravityProblemDet
     case 'agy_start_failed': return 'The official Antigravity CLI could not start. Repair its installation and retry.';
     case 'agy_stopped': return 'The Antigravity CLI stopped unexpectedly. FLUJO starts it again on the next run.';
     case 'sign_in_required': return `Antigravity is not signed in to Google on this computer.${detail.browserMayHaveOpened
-      ? ' If a Google sign-in page opened in a browser on this computer by itself, close it.' : ''} Sign in under AI Setup → the model → Sign in with Google, or add a Gemini API key.`;
+      ? ' If a Google sign-in page opened in a browser on this computer by itself, close it.' : ''} Sign in under AI models → the model → Sign in with Google, or add a Gemini API key.`;
     case 'sign_in_not_approved': return 'Google sign-in was not approved. Start sign-in again.';
     case 'sign_in_expired': return 'The sign-in took too long. Start sign-in again.';
     case 'subscription_required': return `Google requires an eligible Antigravity plan for this account. See ${ANTIGRAVITY_PLANS_URL}`;

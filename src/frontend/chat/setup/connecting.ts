@@ -1,11 +1,14 @@
 import isEqual from 'lodash/isEqual';
 import { v4 as uuid } from 'uuid';
 import { buildGuidedModels, type GuidedConnectionKind } from '@/frontend/components/models/connectionWizardCatalog';
+import { flowService } from '@/frontend/services/flow';
 import { modelService } from '@/frontend/services/model';
 import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
 import type { Model } from '@/shared/types/model';
-import { DEFAULT_FALLBACK_TRIGGERS, materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
+import { DEFAULT_FALLBACK_TRIGGERS } from '@/shared/types/model/fallbackPolicy';
 import { sameKeyDestination } from '@/shared/types/model/keyDestination';
+import { isOwnerCredentialBoundModel } from '@/shared/types/model/model';
+import { answersNewChats, canAnswerChats, newChatAiOf } from '@/shared/types/model/newChats';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
 import type {
   DetectedSubscription,
@@ -38,7 +41,7 @@ export interface LocalAis {
 
 /** Ways to connect an AI. Each returns the AI that answers from then on. */
 export interface Connecting {
-  /** The AIs that can answer in a chat, the favorites first. A connection that is being saved counts when it is whole. */
+  /** The AIs that can answer in a chat, the one for new chats first. A connection that is being saved counts when it is whole. */
   ais(): Promise<Model[]>;
   subscriptions(): Promise<DetectedSubscription[]>;
   /** Nothing when the person has to sign in first. */
@@ -65,6 +68,7 @@ function isSameConnection(saved: Model, wanted: Model): boolean {
     && (wanted.provider !== 'azure' || withoutEndSlash(saved.baseUrl) === withoutEndSlash(wanted.baseUrl));
 }
 
+/** `name`, or `name (2)` while another AI has it. */
 function freeName(name: string, saved: readonly Model[]): string {
   const taken = new Set(saved.map(model => nameOfAi(model).trim().toLowerCase()));
   let free = name;
@@ -117,6 +121,29 @@ async function installClaude(): Promise<void> {
   if (!result.success) throw new Error(result.error);
 }
 
+/** The AI a sign-in on this computer brings. Nothing when the person has to sign in first. */
+async function modelOfSignIn(provider: SubscriptionProvider): Promise<Model | undefined> {
+  const answer = await fetch('/api/model/subscriptions', post({ provider }));
+  return answer.status === 409 ? undefined : (await jsonOf<SubscriptionModelSuggestion>(answer)).model;
+}
+
+/** Signing in again repairs `ai` and the others of its plan that have no token. It adds nothing. */
+export function signingInAgain(ai: Model): Pick<Connecting, 'connectSubscription' | 'connectWithKey'> {
+  const adapterOf = (model: Model) => resolveModelAdapter(model.provider, model.adapter);
+  return {
+    connectSubscription: async provider => await modelOfSignIn(provider) && ai,
+    async connectWithKey(_kind, { apiKey }) {
+      const signedOut = (await allModels()).filter(model => model.id === ai.id
+        || (adapterOf(model) === adapterOf(ai) && !model.ApiKey?.trim() && !isOwnerCredentialBoundModel(model)));
+      for (const { id } of signedOut) {
+        const answer = await modelService.changeModel(id, { ApiKey: apiKey });
+        if (!answer.success) throw new Error(answer.error);
+      }
+      return ai;
+    },
+  };
+}
+
 export function createConnecting(): Connecting {
   let installing: Promise<void> | undefined;
   let saving: Promise<void> | undefined;
@@ -134,9 +161,8 @@ export function createConnecting(): Connecting {
         await before;
         models = await allModels();
       } while (saving !== before);
-      return models
-        .filter(model => materializeFallbackPolicy(model, models).supportsTools !== false)
-        .sort((left, right) => Number(right.favorite === true) - Number(left.favorite === true));
+      const first = answersNewChats(models, newChatAiOf(await flowService.loadFlows({ refresh: true })));
+      return models.filter(model => canAnswerChats(model, models)).sort((left, right) => Number(right === first) - Number(left === first));
     },
 
     async subscriptions() {
@@ -147,9 +173,8 @@ export function createConnecting(): Connecting {
     },
 
     async connectSubscription(provider) {
-      const answer = await fetch('/api/model/subscriptions', post({ provider }));
-      if (answer.status === 409) return undefined;
-      return save([(await jsonOf<SubscriptionModelSuggestion>(answer)).model]);
+      const model = await modelOfSignIn(provider);
+      return model && save([model]);
     },
 
     connectWithKey: (kind, values) => save(buildGuidedModels({ kind, ...values }), EVERYDAY[kind]),

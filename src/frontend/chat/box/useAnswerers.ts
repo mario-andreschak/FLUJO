@@ -6,6 +6,7 @@ import type { Persona } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import { answersNewChats, newChatAiOf } from '@/shared/types/model/newChats';
 
 export type Answerer = ChatSetup['answerer'] & { note?: string };
 
@@ -22,6 +23,12 @@ const readAgents = async (): Promise<Answerer[]> => (await flowService.readFlows
 const readAgentsWithMemory = async (): Promise<Answerer[]> => (await personasService.list())
   .filter(canAnswer)
   .map(({ id, name }) => ({ kind: 'memory', id, name }));
+
+/** The AI for new chats the person chose in the FLUJO agent, if any. */
+const readNewChatAi = async (): Promise<Answerer[]> => {
+  const id = newChatAiOf(await flowService.readFlows());
+  return id ? [{ kind: 'ai', id, name: '' }] : [];
+};
 
 const aiOf = ({ id, displayName, name }: Model): Answerer => ({ kind: 'ai', id, name: displayName || name });
 
@@ -61,17 +68,19 @@ export function useAnswerers() {
 }
 
 /**
- * Who answers in a new chat: the first of `wished` who is still there, else the first AI. As long as nobody knows
+ * Who answers in a new chat: the first of `wished` who is still there, else the AI for new chats. As long as nobody knows
  * whether somebody is there, they are.
  */
 export function useFirstAnswerer(isWanted: boolean, wished: ReadonlyArray<ChatSetup['answerer'] | undefined>) {
   const asksFor = (kind: Answerer['kind']) => isWanted && wished.some(answerer => answerer?.kind === kind) ? 0 : undefined;
-  const { all, selectable: [first], loading, failed } = useChatModels(isWanted ? '' : null);
+  const { all, loading, failed } = useChatModels(isWanted ? '' : null);
   const known: Partial<Record<Answerer['kind'], ReadonlyArray<{ id: string }>>> = {
     ai: loading || failed ? undefined : all,
     agent: useList(asksFor('agent'), readAgents).answerers,
     memory: useList(asksFor('memory'), readAgentsWithMemory).answerers,
   };
+  const ofAgent = useList(isWanted ? 0 : undefined, readNewChatAi);
+  const first = ofAgent.answerers || ofAgent.failed ? answersNewChats(all, ofAgent.answerers?.[0]?.id) : undefined;
   const isThere = ({ kind, id }: ChatSetup['answerer']) => known[kind]?.some(one => one.id === id) ?? true;
   return wished.find(answerer => answerer && isThere(answerer)) ?? (first && aiOf(first));
 }

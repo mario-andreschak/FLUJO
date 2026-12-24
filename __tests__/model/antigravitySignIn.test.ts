@@ -331,7 +331,7 @@ describe('Google suspends the sign-in', () => {
     expect(googleSuspensionNotice('403 PERMISSION_DENIED: caller does not have permission')).toBeUndefined();
     const message = antigravitySuspension(CLI_REPORT, true)!.message;
     expect(message).toContain(`Google says: "${GOOGLE}"`);
-    expect(message).toMatch(/schedules, triggers and other automatic flows[\s\S]*appeal once[\s\S]*second violation is permanent[\s\S]*"Test model"/);
+    expect(message).toMatch(/schedules, triggers and other automatic flows[\s\S]*appeal once[\s\S]*second violation is permanent[\s\S]*"Test it"/);
     expect(message).not.toMatch(/person@example|secret-token|cec98619|Private detail/);
   });
 
