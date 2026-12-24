@@ -62,10 +62,37 @@ Tests of different tasks run beside each other, so none waits for another one.
 The **Board** tab shows where a task's tests stand: *Tests are waiting*, *running*,
 *passed* or *failed*.
 
-On the Board you can also give the team more to do: **Add task** asks what should be
-done and which builder does it, until the lead hands in the whole job. If a task should
-be different, open it and use **Tell the lead about this**: the lead sees which task you
-mean. Both also work for a team on another machine.
+## Change the tasks yourself
+
+Until the lead hands in the whole job, you can change what the team does on the **Board**,
+also while it is paused:
+
+- **Add task** asks what should be done and which builder does it.
+- The **…** at a task, and its details, offer
+  - **Change the text**: what should be done, and what counts as done;
+  - **Give to…**: another builder or the lead, each shown with the AI it runs on, or
+    nobody for now;
+  - **Take back**: it is no longer to be done. **Taken back** below the board lists such
+    tasks, and **Bring back** makes them count again.
+
+  Each offers **Undo**.
+- **Tell the lead about this** in a task's details writes to the lead, who sees which task
+  you mean.
+
+The team hears of a change at once. A member that works on the task stops and goes on in the
+same conversation with what the board says now; an outside member (Claude Code or Codex) is
+started again for that. Work on the old text never counts for the new one, also when it was
+handed in already, and its tests stop. **Undo** brings the old text back, not the old
+hand-in: the member hands its work in once more. Work that waits for the reviewer when its
+task gets another owner is still reviewed.
+
+A task that is done stays as it is: a new text for it becomes a new task. Of the whole job
+you can change the text, which is also the team's goal, until the reviewer has accepted it.
+The details of a changed task show **Changes**: what was changed and when, whether you, the
+AI in the chat, another machine or a member of the team did it, and the earlier text.
+
+All of this also works for a team on another machine. If the FLUJO there is too old for it,
+FLUJO says so.
 
 Tests are commands an AI chose, and they run with FLUJO's rights on your computer.
 So FLUJO asks you in the team's chat first (*Tests need your OK in the chat*) when
@@ -119,8 +146,8 @@ The agent then names the program and the folder for that member.
 
 ## For developers
 
-- The chat's agent gets the tools `team_start`, `team_status`, `team_message` and
-  `team_stop`; members get FACTORY's own board tools, bound to their name
+- The chat's agent gets the tools `team_start`, `team_status`, `team_message`,
+  `team_member`, `team_task` (change a task's text or owner, or take it back) and `team_stop`; members get FACTORY's own board tools, bound to their name
   (`factory_workflow`, `factory_submit_workspace`, `factory_review`,
   `factory_message`, `factory_inbox`, `factory_task_progress` and others).
 - `GET /api/ultrateam?conversationId=<id>` returns a chat's teams as the card shows
@@ -130,16 +157,27 @@ The agent then names the program and the folder for that member.
   a part of the team's job, given out by the board's supervisor, checked by the
   reviewer, and told to the lead. It works until the lead hands in the whole job.
   A paused team takes it and starts it when it resumes. **Tell the lead about this**
-  on a task is `{"action": "message", "text": "<message>", "taskId": "<task>"}`. FACTORY keeps
-  a task as it was given out, so its text and its owner cannot change.
+  on a task is `{"action": "message", "text": "<message>", "taskId": "<task>"}`.
+- Changing a task is `{"action": "change-task", "taskId": "<task>"}` with any of `text`,
+  `acceptance`, `name` (`null` for nobody) and `takenBack` (`true` or `false`). `taskChanges.ts`
+  hands it to FACTORY's `factory_change_task`, which the lead can use too; FACTORY keeps every
+  earlier text (`factory_workflow {"action": "history"}`) and writes to the members. Its event
+  `task_changed` says whose work ended (`ended`), and `teamRunner.ts` ends that member's turn,
+  unless the member made the change itself. An outside member's worker is stopped and started
+  again. `teamGates.ts` ends the question and the run of a hand-in that no longer counts.
+- The answer to `change-task` is `{ team, task }`: `task` is the id of the changed task, or of
+  the new one made from a task that was done.
+- `GET /api/ultrateam/[teamId]?changesOf=<task>` adds `changes` to that task: every change with
+  the text before it. The page asks for it when the person opens **Changes**, so the regular
+  reads stay small. FACTORY knows who changed a task only for members; the team's record keeps
+  whether it was the person, the chat or a linked machine (`taskChangeMakers`).
 - Tests are FACTORY gates. `teamGates.ts` runs them as the board's supervisor, one at a
   time per task, for every task in `verification`. The lead must write a `timeoutMs` and
   a program that starts without a shell; otherwise the task is refused with what to write
   instead. A task handed in as a Git commit goes back to its builder, who is told to hand
   in files.
-- FACTORY 0.17.0 stops only the test's own program at the time limit and then waits for
-  everything that keeps the output open. `testPrograms.ts` ends the rest and
-  `testRuns.ts` records the time limit. FACTORY's main branch does this itself, so both
-  can go once FLUJO uses a release with it.
+- FACTORY ends a test and everything it started at the time limit. On Windows it leaves alone
+  what a test that ended by itself left running; `testPrograms.ts` ends that. If the program
+  that runs a test hangs itself, `testRuns.ts` records the time limit.
 - The board lives in the workspace's data folder under `ultrateam/<teamId>/`.
 - `npm run journey:team` checks it end to end with free local stand-in AIs.

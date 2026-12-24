@@ -7,14 +7,16 @@ import { FactoryTeam } from 'flujo-factory/team';
 import type { GatedTask } from '@/backend/services/ultrateam/teamGates';
 import { waitUntil } from '../helpers/waitFor';
 
+let requireApproval = false;
 jest.mock('@/backend/services/ultrateam/teamStore', () => ({
   loadUltrateam: async () => ({ status: 'working', conversationId: 'chat-1', members: [{ name: 'boss', role: 'lead' }] }),
 }));
-jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: async (conversationId: string) => ({ conversationId, flowSnapshot: {} }) }));
+jest.mock('@/backend/execution/flow/loadConversationState', () => ({ loadConversationState: async (conversationId: string) => ({ conversationId, requireApproval, flowSnapshot: {} }) }));
 jest.mock('@/backend/execution/flow/helperAgents/helperFlow', () => ({ findParentStep: () => ({ nodeId: 'chat', servers: [{ name: 'shell' }] }) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { getFlow: async () => null } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [{ name: 'shell', transport: 'stdio', source: { type: 'marketplace', id: '@mario.andreschak/mcp-bash' } }] } }));
 
+import { clearPendingApprovals, listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { TeamGates } from '@/backend/services/ultrateam/teamGates';
 
 /** The tests of a task on FACTORY's real board, in real processes: what a stand-in board cannot show (#1965). */
@@ -35,14 +37,21 @@ describe('a team\'s tests on the real board (#1965)', () => {
       gates: [{ id: 'unit', command: '$node', args: ['test.mjs'], adapter: 'exit-code', scope: 'development', timeoutMs: 1_500, ...gate }],
     });
     await team.member('ana').call('factory_workflow', { action: 'claim', taskId: 'part-1' });
-    await team.member('ana').call('factory_submit_workspace', { taskId: 'part-1', submissionId: 'part-1-v1', summary: 'Done.', files: [{ path: 'test.mjs', content: source }] });
-    await team.member('rita').call('factory_review', { candidateId: 'part-1-v1', accepted: true, rationale: 'Fine.' });
+    await submit('part-1-v1', source);
+  };
+  const submit = async (submissionId: string, source: string) => {
+    await team.member('ana').call('factory_submit_workspace', { taskId: 'part-1', submissionId, summary: 'Done.', files: [{ path: 'test.mjs', content: source }] });
+    await team.member('rita').call('factory_review', { candidateId: submissionId, accepted: true, rationale: 'Fine.' });
+  };
+  const change = async (to: Record<string, unknown>) => {
+    await team.supervisor().call('factory_change_task', { taskId: 'part-1', ...to });
+    gates.look();
   };
 
   beforeEach(async () => {
     folder = await mkdtemp(path.join(tmpdir(), 'team-gates-'));
     team = new FactoryTeam(path.join(folder, 'board.sqlite'));
-    team.create({ mission: 'A tool', agents: [{ id: 'boss', role: 'coordinator' }, { id: 'ana', parentId: 'boss' }, { id: 'rita', role: 'verifier', parentId: 'boss' }] });
+    team.create({ mission: 'A tool', agents: [{ id: 'boss', role: 'coordinator' }, { id: 'ana', parentId: 'boss' }, { id: 'bea', parentId: 'boss' }, { id: 'rita', role: 'verifier', parentId: 'boss' }] });
     gates = new TeamGates('team-1', team, async () => undefined);
   });
   afterEach(async () => {
@@ -132,4 +141,71 @@ describe('a team\'s tests on the real board (#1965)', () => {
     await statusBecomes('accepted');
     expect(await readFile(started, 'utf8')).toBe('x');
   }, 60_000);
+
+  describe('when the task changes meanwhile (#1918)', () => {
+    const newText = { problem: 'Write it better', acceptance: 'It works well' };
+    const asked = () => listPendingToolCalls('chat-1');
+    /** FACTORY takes no hand-in made for the earlier text: the first one brings the new text instead. */
+    const passForNewText = async () => {
+      await expect(submit('part-1-old', 'process.exit(0)')).rejects.toThrow(newText.problem);
+      await submit('part-1-v2', 'process.exit(0)');
+    };
+    afterEach(() => { requireApproval = false; clearPendingApprovals('chat-1'); });
+
+    it('do not keep asking the person about work that no longer counts, and ask about the new one', async () => {
+      requireApproval = true;
+      await handIn('process.exit(1)', { timeoutMs: 60_000 });
+      gates.look();
+      await waitUntil(() => asked().length === 1, { waitingFor: 'the question about the first hand-in' });
+      const [first] = asked();
+      await change(newText);
+      await waitUntil(() => asked().length === 0, { waitingFor: 'the question to be withdrawn' });
+      await passForNewText();
+      gates.look();
+      await waitUntil(() => asked().length === 1, { waitingFor: 'the question about the new hand-in' });
+      expect(asked()[0].id).not.toBe(first.id);
+      await change({ takenBack: true });
+      await waitUntil(() => asked().length === 0, { waitingFor: 'the question to be withdrawn again' });
+      await change({ takenBack: false });
+      await waitUntil(() => asked().length === 1, { waitingFor: 'the question to come back with the task' });
+      resolvePendingApproval('chat-1', asked()[0].id, true);
+      await statusBecomes('accepted');
+      expect(await mail('boss')).not.toContain('did not allow');
+    }, 60_000);
+
+    it('are ended with everything they started, and the new hand-in is tested at once', async () => {
+      const pidFile = path.join(folder, 'pid');
+      await handIn(`
+        import { writeFileSync } from 'node:fs';
+        writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+        setInterval(() => {}, 1000);
+      `, { timeoutMs: 600_000 });
+      gates.look();
+      await waitUntil(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8') !== '', { waitingFor: 'the test to start' });
+      const pid = Number(readFileSync(pidFile, 'utf8'));
+      await change(newText);
+      await passForNewText();
+      gates.look();
+      await statusBecomes('accepted');
+      await waitUntil(() => !alive(pid), { waitingFor: 'the outdated test to end' });
+      expect(await mail('ana')).not.toContain('its test "unit"');
+      expect(await mail('boss')).not.toContain('without a result');
+    }, 60_000);
+
+    it('tell a failure to whoever has the task by then', async () => {
+      const started = path.join(folder, 'started');
+      const finish = path.join(folder, 'finish');
+      await handIn(`
+        import { existsSync, writeFileSync } from 'node:fs';
+        writeFileSync(${JSON.stringify(started)}, '');
+        setInterval(() => { if (existsSync(${JSON.stringify(finish)})) process.exit(1); }, 50);
+      `, { timeoutMs: 60_000 });
+      gates.look();
+      await waitUntil(() => existsSync(started), { waitingFor: 'the test to start' });
+      await change({ assignee: 'bea' });
+      await writeFile(finish, '');
+      await hears('bea', 'its test "unit" failed');
+      expect(await mail('ana')).not.toContain('its test "unit"');
+    }, 60_000);
+  });
 });
