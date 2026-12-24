@@ -86,6 +86,30 @@ from which older (`before`) or newer (`after`) ones are missing; without a name
 the next page follows directly. New messages go behind the last page only when
 the end is loaded. After a gap the page around the reading place is loaded.
 
+## What a part reads by itself
+
+The to-do list of the agent comes with the chat, and the stream keeps it up to
+date. Goal, AI teams, workflows, files, helpers, requests to an AI and the
+debugger do not stand in the copy: only the panel at the right shows them, and
+only while the person looks at them. For each of these topics `chat.changes`
+counts how often the stream said that something is another one. A part reads its
+answer with `ask` when it is opened and again when its count is another one, so
+nothing asks the server at rest. The server says a changed goal and a changed
+team with the live events `goal:update` and `team:update`. They are sent where
+the goal and the team are saved, carry no content and are not kept: a window
+that was away reads the chat again, and with it every topic.
+
+`ask` goes on after trouble like every other request and ends with a no of the
+server or when the part is closed. `readBeside` reads the chat of a helper
+without following it; the page still follows one chat. `readAgain` starts the
+copy of a chat anew after the person went back to an earlier message.
+
+The panel in `src/frontend/chat/details` keeps on this device whether it is
+open, its part and its width, and in this window what was opened in it. The page
+gives it the talk of another chat and the steps of the work (`ChatWithDetails`),
+because the parts of the page do not know each other. Other parts lead into it
+with `useDetails().open({ part, section })`, and to an app view with `openApp`.
+
 ## Drafts
 
 Every change of a box is written to IndexedDB at once, one write at a time, and

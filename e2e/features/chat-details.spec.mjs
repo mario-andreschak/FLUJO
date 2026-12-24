@@ -172,6 +172,6 @@ test('holds the debugger below each other, with everything to press in view', as
   await button(page).click();
   await tab(page, 'Test').click();
   const pane = panel(page).getByRole('tabpanel');
-  for (const name of [/Next Step/, /Continue/, /Cancel/]) await expect(pane.getByRole('button', { name })).toBeInViewport();
+  for (const name of [/Step next/, /Continue/, /^Stop/]) await expect(pane.getByRole('button', { name })).toBeInViewport();
   expect(await pane.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
 });
