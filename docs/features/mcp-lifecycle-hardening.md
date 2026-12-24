@@ -32,19 +32,31 @@ that it belongs to a superseded runtime.
 
 `killProcessTreeAndWait()` (`src/utils/process/killProcessTree.ts`) is the awaitable
 counterpart of `killProcessTree()`: tree kill (`taskkill /T /F` on Windows,
-negative-pid `SIGTERM` on POSIX), wait, `SIGKILL` on POSIX, wait, then report
-`{ exited, forced, durationMs, pid }`.
+`SIGTERM` to the process group on POSIX), wait, `SIGKILL` on POSIX, wait, then report
+`{ exited, forced, durationMs, pid }`. The MCP SDK starts its servers without a
+group of their own, so for them it gets a `ProcessTree` (`bin/process-tree.mjs`,
+shared with the launcher): it follows the wrapper, the real server behind it and
+what that one opened, also when a program in between has already ended. All
+servers share one look at the running programs, and a program that cannot be
+looked at just now counts as still running.
+A server that ends by itself after its input is closed keeps what it put in a
+group of its own, such as the browser window of a login page. A server that has
+to be ended by force takes that browser with it when the tool started it, as on
+Windows, so work not saved in that browser is lost.
 
 `safelyCloseClient()` keeps the graceful path first (close stdin, wait), then
-escalates through the tree killer instead of `child.kill()`. Most stdio servers
+escalates through the tree killer instead of `child.kill()` (`endStdioServer()` in
+`src/backend/services/mcp/stdioProcess.ts`). The SDK's own close, for example
+after a failed connect, takes the same way. Most stdio servers
 run behind a shell / `npx` wrapper, so signalling only the immediate child left
 the real server and anything it spawned running as orphans. The function now
 returns a `SafeCloseResult` so teardown is verifiable rather than assumed.
 
-`MCPService.disconnectAll(reason)` tears down every live connection, clearing retry
-timers first so a pending retry cannot re-fork a server mid-shutdown.
+`MCPService.disconnectAll(reason)` tears down every live connection at the same
+time, clearing retry timers first so a pending retry cannot re-fork a server mid-shutdown.
 `shutdownBackendServices()` in `src/backend/init.ts` runs it for every workspace and
-is armed on `SIGINT`/`SIGTERM`/`SIGHUP` (POSIX) with a 20s cap before force exit.
+is armed on `SIGINT`/`SIGTERM`/`SIGHUP` (POSIX) with a 20s cap. A tool server
+that still runs then is ended with everything it started before FLUJO exits.
 
 Cleanup of a sandbox and its authority never blocks the event loop (#1423). When a
 server stops by itself, the MCP SDK reports it synchronously, so its cleanup
