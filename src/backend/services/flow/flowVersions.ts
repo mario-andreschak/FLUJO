@@ -156,11 +156,12 @@ export async function getFlowVersion(flowId: string, versionId: string): Promise
   }
 }
 
-/** Remove a flow's entire version history (used when the flow is deleted). Best-effort. */
+/** Remove a flow's entire version history and what its tests left (used when the flow is deleted). Best-effort. */
 export async function wipeFlowVersions(flowId: string): Promise<void> {
   try {
     assertSafeCollectionId(flowId);
     await fs.rm(path.join(getWorkspaceDataDir(), 'db', 'flow-versions', flowId), { recursive: true, force: true });
+    await (await import('@/backend/services/harness/worker')).deleteHarnessOwner({ kind: 'flow', flowId });
   } catch (error) {
     log.warn(`Could not remove version history of flow ${flowId}`, error);
   }

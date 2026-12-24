@@ -116,6 +116,21 @@ export function looksLikeUsageLimit(error: { status?: number; code?: string; typ
   return LIMIT_SIGNATURE.test(text) || USED_UP_SIGNATURE.test(text);
 }
 
+/** When a usage limit says it resets, e.g. "resets in 3 hours" or "try again in 20 minutes". */
+export function usageLimitResetAt(message: string, now: number = Date.now()): number | undefined {
+  const relative = /\b(?:in|after)\s+(\d+(?:\.\d+)?)\s*(second|minute|hour|day)s?\b/i.exec(message);
+  if (relative) {
+    const unit = { second: 1_000, minute: 60_000, hour: 3_600_000, day: 86_400_000 }[relative[2].toLowerCase() as 'second'];
+    return now + Math.round(Number(relative[1]) * unit);
+  }
+  const iso = /\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)\b/.exec(message);
+  if (iso) {
+    const at = Date.parse(iso[1]);
+    if (Number.isFinite(at) && at > now) return at;
+  }
+  return undefined;
+}
+
 export interface AutomaticRetryPlan {
   delayMs: number;
   retryAt: number;

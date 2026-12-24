@@ -153,7 +153,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
 
     const moreSections = screen.getByRole('tablist', { name: 'More sections' });
     const tabs = within(moreSections).getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Automations', 'Meetings', 'Packages', 'Experimental', 'Help', 'Settings']);
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Automations', 'Meetings', 'Experimental', 'Help', 'Settings']);
     expect(within(moreSections).getByRole('tab', { name: 'Settings' })).toHaveAttribute('href', '/settings');
   });
 
@@ -174,13 +174,13 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     },
   );
 
-  it('selects Personas in More when a Persona desk is open', () => {
-    mockPathname = '/personas/jim';
+  it.each(['/personas/jim', '/roles', '/packages', '/harness'])('selects Agents when %s is open', (pathname) => {
+    mockPathname = pathname;
     mockStorageValue = { settings: {}, settingsHydrated: true, updateSettings: mockUpdateSettings };
     render(<Navigation />);
 
-    const moreSections = screen.getByRole('tablist', { name: 'More sections' });
-    expect(within(moreSections).getByRole('tab', { name: 'Experimental · Personas' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Agents' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tablist', { name: 'More sections' })).toBeNull();
   });
 
   it('selects Chain Chat in More when its experimental route is open', () => {
@@ -194,7 +194,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     expect(moreSections.closest('.MuiTabs-root')?.querySelector('.MuiTabs-scrollableX')).not.toBeNull();
   });
 
-  it('lists Harness Lab, Personas and the other newer pages in one More menu', () => {
+  it('lists the newer pages in one More menu', () => {
     mockPathname = '/automation/triggers';
     mockStorageValue = { settings: {}, settingsHydrated: true, updateSettings: mockUpdateSettings };
     render(<Navigation />);
@@ -202,7 +202,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     const moreSections = screen.getByRole('tablist', { name: 'More sections' });
     const tabs = within(moreSections).getAllByRole('tab');
     // Newer sections share one menu (#1278).
-    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Automations', 'Meetings', 'Packages', 'Experimental', 'Help', 'Settings']);
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Automations', 'Meetings', 'Experimental', 'Help', 'Settings']);
     expect(within(moreSections).getByRole('tab', { name: 'Automations' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -211,9 +211,9 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     fireEvent.click(within(moreSections).getByRole('tab', { name: 'Experimental' }));
     const menu = screen.getByRole('menu', { name: 'Experimental' });
     const items = within(menu).getAllByRole('menuitem');
-    expect(items.map((item) => item.textContent?.trim())).toEqual(['Harness Lab', 'Personas', 'Roles', 'Activity', 'Chain Chat', 'Waves']);
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Activity', 'Chain Chat', 'Waves']);
     expect(items.map((item) => item.getAttribute('href'))).toEqual([
-      '/harness', '/personas', '/roles', '/statistics', '/chain-chat', '/automation/waves',
+      '/statistics', '/chain-chat', '/automation/waves',
     ]);
   });
 
@@ -230,7 +230,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     );
   });
 
-  it('shows Waves, Personas, and Roles in the compact navigation drawer', () => {
+  it('shows Waves in the compact navigation drawer, and no second entry for agents', () => {
     setCompactNavigation(true);
     mockPathname = '/automation/triggers';
     mockStorageValue = { settings: {}, settingsHydrated: true, updateSettings: mockUpdateSettings };
@@ -243,14 +243,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
       'href',
       '/automation/waves',
     );
-    expect(within(drawer as HTMLElement).getByRole('link', { name: 'Personas' })).toHaveAttribute(
-      'href',
-      '/personas',
-    );
-    expect(within(drawer as HTMLElement).getByRole('link', { name: 'Roles' })).toHaveAttribute(
-      'href',
-      '/roles',
-    );
+    expect(within(drawer as HTMLElement).queryByRole('link', { name: 'Personas' })).not.toBeInTheDocument();
     // The drawer has no Help menu: it names the developer page and offers the tutorials first (#1510).
     const tutorials = within(drawer as HTMLElement).getByRole('button', { name: 'Tutorials' });
     const apiReference = within(drawer as HTMLElement).getByRole('link', { name: 'API reference' });

@@ -23,7 +23,6 @@ import {
 import {
   AccountTreeRounded,
   AddCommentRounded,
-  AutoStoriesRounded,
   BoltRounded,
   Brightness4Rounded,
   Brightness7Rounded,
@@ -33,13 +32,11 @@ import {
   GroupsRounded,
   BubbleChartRounded,
   InsightsRounded,
-  Inventory2Rounded,
   MemoryRounded,
   MenuBookRounded,
   MenuRounded,
   MoreHorizRounded,
   OpenInNewRounded,
-  PeopleAltRounded,
   SatelliteAltRounded,
   SchoolRounded,
   SettingsRounded,
@@ -73,8 +70,6 @@ interface NavLink {
   icon: ElementType;
   aliases?: string[];
   experimental?: boolean;
-  /** Shown nested under this sibling's path (Roles under Personas). */
-  parent?: string;
 }
 
 interface NavGroup {
@@ -89,7 +84,7 @@ type NavItem = NavLink | NavGroup;
 const navItems: NavItem[] = [
   { type: 'link', label: 'nav.aiSetup', path: '/models', tour: 'nav-models', icon: MemoryRounded },
   { type: 'link', label: 'nav.connectedApps', path: '/mcp', tour: 'nav-mcp', icon: HubRounded },
-  { type: 'link', label: 'nav.agents', path: '/flows', tour: 'nav-flows', icon: AccountTreeRounded },
+  { type: 'link', label: 'nav.agents', path: '/flows', aliases: ['/personas', '/roles', '/packages', '/harness'], tour: 'nav-flows', icon: AccountTreeRounded },
   { type: 'link', label: 'nav.talk', path: '/chat', tour: 'nav-chat', icon: ChatBubbleRounded },
   { type: 'link', label: 'nav.fleet', path: '/fleet', tour: 'nav-fleet', icon: SatelliteAltRounded },
   {
@@ -114,27 +109,8 @@ const navItems: NavItem[] = [
         tour: 'nav-meetings',
         icon: GroupsRounded,
       },
-      { type: 'link', label: 'nav.packages', path: '/packages', tour: 'nav-packages', icon: Inventory2Rounded },
       { type: 'link', label: 'nav.help', path: '/docs', tour: 'nav-docs', icon: MenuBookRounded },
       { type: 'link', label: 'nav.settings', path: '/settings', tour: 'nav-settings', icon: SettingsRounded },
-      { type: 'link', label: 'harness.title', path: '/harness', tour: 'nav-harness', icon: ScienceRounded, experimental: true },
-      {
-        type: 'link',
-        label: 'nav.personas',
-        path: '/personas',
-        tour: 'nav-personas',
-        icon: PeopleAltRounded,
-        experimental: true,
-      },
-      {
-        type: 'link',
-        label: 'nav.roles',
-        path: '/roles',
-        tour: 'nav-roles',
-        icon: AutoStoriesRounded,
-        experimental: true,
-        parent: '/personas',
-      },
       {
         type: 'link',
         label: 'nav.activity',
@@ -179,11 +155,11 @@ const PAGE_HELP: Array<{ label: TranslationKey; doc: string }> = [
   { label: 'nav.talk', doc: 'docs/getting-started/README.md' },
   { label: 'nav.fleet', doc: 'docs/features/fleet.md' },
   { label: 'nav.automations', doc: 'docs/features/scheduled-occurrences.md' },
-  { label: 'harness.title', doc: 'docs/features/harness-lab.md' },
+  { label: 'harness.title', doc: 'docs/features/improve-agents.md' },
 ];
 
 const isActive = (item: NavLink, pathname: string) =>
-  pathname === item.path || pathname.startsWith(`${item.path}/`) || item.aliases?.includes(pathname) === true;
+  [item.path, ...item.aliases ?? []].some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
 interface NavigationEntriesProps {
   items: NavItem[];
@@ -225,7 +201,7 @@ function NavigationEntries({ items, pathname, mobile = false, onNavigate, onStar
           sx={{
             mx: 1,
             mb: 0.5,
-            pl: item.parent ? 5 : nested ? 3 : 1.5,
+            pl: nested ? 3 : 1.5,
             minHeight: 48,
             '&.Mui-selected': {
               borderColor: 'primary.main',
@@ -744,7 +720,7 @@ export default function Navigation() {
                   selected={isActive(child, pathname)}
                   data-tour={child.tour}
                   onClick={(event: React.MouseEvent) => { setExperimentalAnchor(null); handleNavClick(child.path)(event); }}
-                  sx={{ pl: child.parent ? 5 : 2 }}
+                  sx={{ pl: 2 }}
                 >
                   <ListItemIcon><Icon fontSize="small" /></ListItemIcon>
                   <ListItemText primary={t(child.label)} />
