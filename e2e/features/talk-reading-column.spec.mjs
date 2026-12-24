@@ -16,11 +16,9 @@ test.afterAll(async () => {
   }
 });
 
-/** Runs in the page, to see what a person sees: every picture the browser paints, and every pause it makes. */
+/** Runs in the page, to see what a person sees: where the browser paints something, picture by picture. */
 function lookAtEveryPicture() {
   const scroller = () => document.querySelector('[data-testid="talk-scroller"]');
-  const pauses = [];
-  new PerformanceObserver(list => pauses.push(...list.getEntries().map(({ duration }) => duration))).observe({ type: 'longtask' });
   const lineOf = side => scroller().getBoundingClientRect()[side];
   /** Where the browser paints this element, picture by picture. A new observer reports once, after all other work of the picture. */
   const watch = (element, look = rect => Math.round(rect.top - lineOf('top'))) => {
@@ -40,10 +38,10 @@ function lookAtEveryPicture() {
       return [...seen];
     };
   };
-  const firstVisible = () => [...scroller().querySelectorAll('[data-message]')]
+  const firstVisible = (what = '[data-message]') => [...scroller().querySelectorAll(what)]
     .find(element => element.getBoundingClientRect().top >= lineOf('top'));
   window.look = {
-    scroller, pauses, watch, firstVisible, lineOf,
+    scroller, watch, firstVisible, lineOf,
     toTop: element => { scroller().scrollTop += element.getBoundingClientRect().top - lineOf('top'); },
     toEnd: () => scroller().scrollHeight - scroller().scrollTop - scroller().clientHeight,
     pictures: count => new Promise(resolve => {
@@ -74,10 +72,10 @@ async function turnWheel(page, by) {
   }).toBe(0);
 }
 
-/** Watches the first visible message while something happens, and says where all it was painted. */
+/** Watches the first visible block while something happens, and says where all it was painted. */
 async function placesOfFirstVisible(page, happens) {
   await page.evaluate(() => {
-    window.stopLooking = window.look.watch(window.look.firstVisible());
+    window.stopLooking = window.look.watch(window.look.firstVisible('[data-message], p, li, tr'));
   });
   await happens();
   await page.evaluate(() => window.look.pictures(10));
@@ -200,28 +198,57 @@ test('a picture without a size does not push the text away when it arrives', asy
   expect(places).toHaveLength(1);
 });
 
+/**
+ * How long the page worked without a break while something happened in it, in milliseconds, longest first. This is the
+ * time the page itself needed the processor: the time on the clock would count other programs on a busy computer too.
+ * No step of Playwright falls into it, because Playwright copies the whole page before and after each of its steps.
+ */
+async function workWithoutBreak(page, happens) {
+  const browser = page.context().browser();
+  await browser.startTracing(page, { categories: ['-*', 'toplevel', 'blink.user_timing'] });
+  await page.evaluate(`(async () => {
+    performance.mark('work begins');
+    await (${happens})();
+    performance.mark('work ends');
+  })()`);
+  const { traceEvents } = JSON.parse(await browser.stopTracing());
+  const [begin, end] = ['work begins', 'work ends'].map(mark => traceEvents.find(({ name }) => name === mark));
+  return traceEvents
+    .filter(({ name, pid, tid, ts }) => name === 'ThreadControllerImpl::RunTask'
+      && pid === begin.pid && tid === begin.tid && ts > begin.ts && ts < end.ts)
+    .map(({ tdur = 0 }) => Math.round(tdur / 1000))
+    .sort((a, b) => b - a);
+}
+
 test('200 words a second in a chat with 100,000 messages: no pause, and the end stays in view', async ({ page }) => {
   await open(page, 'huge');
   await isAtEnd(page);
   await page.evaluate(() => {
-    window.look.pauses.length = 0;
     const { scroller, watch, lineOf } = window.look;
     window.stopLooking = watch(scroller().firstElementChild, rect => rect.bottom - lineOf('bottom') <= 1);
     window.said = [];
     new MutationObserver(() => window.said.push(performance.now()))
       .observe(document.querySelector('[role="log"]'), { childList: true, characterData: true, subtree: true });
   });
-  await goOn(page);
-  await expect(page.getByRole('button', { name: /steps/ }).last()).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText('That is all of it.')).toBeInViewport({ timeout: 60_000 });
-  const seen = await page.evaluate(() => ({ pauses: window.look.pauses, isAtEnd: window.stopLooking(), said: window.said }));
-  test.info().annotations.push({ type: 'pauses', description: JSON.stringify(seen.pauses) });
-  expect(seen.pauses).toEqual([]);
+  const work = await workWithoutBreak(page, async () => {
+    document.querySelector('[aria-label="Go on"]').click();
+    const isWritten = () => [...window.look.scroller().querySelectorAll('[data-message]')].at(-1).textContent.includes('That is all of it.');
+    while (!isWritten()) await new Promise(resolve => setTimeout(resolve, 250));
+  });
+  await expect(page.getByRole('button', { name: /steps/ }).last()).toBeVisible();
+  await expect(talk(page).getByText('That is all of it.')).toBeInViewport();
+  const seen = await page.evaluate(() => ({ isAtEnd: window.stopLooking(), said: window.said }));
+  test.info().annotations.push({ type: 'pauses', description: `${work.length} tasks, longest ${work.slice(0, 5).join(', ')} ms` });
+  expect(work[0], 'the browser said how long the page worked').toBeGreaterThan(0);
+  expect(work[0]).toBeLessThanOrEqual(50);
   expect(seen.isAtEnd).toEqual([true]);
 
   expect(seen.said.length).toBeGreaterThan(2);
   seen.said.slice(1).forEach((at, index) => expect(at - seen.said[index]).toBeGreaterThan(3500));
   expect(await page.locator('[data-message]').count()).toBeLessThan(400);
+  await expect(page.locator('table')).toHaveCount(1);
+  await expect(page.locator('table tr')).toHaveCount(401);
+  await expect(page.locator('ul:has(> li:nth-child(400))')).toHaveCount(1);
 });
 
 test('the talk follows until the person looks further up, and again from the end on', async ({ page }) => {
@@ -233,7 +260,16 @@ test('the talk follows until the person looks further up, and again from the end
   const button = page.getByRole('button', { name: /new$|Go to the end/ });
   await expect(button).toBeVisible();
   expect(await placesOfFirstVisible(page, () => page.waitForTimeout(1500))).toHaveLength(1);
-  await turnWheel(page, 100_000);
+
+  await page.mouse.wheel(0, 100_000);
+  await expect(button).toHaveCount(0);
+  await isAtEnd(page);
+  await page.evaluate(() => getSelection().selectAllChildren(window.look.firstVisible('p, li, tr')));
+  expect(await placesOfFirstVisible(page, () => page.waitForTimeout(1000))).toHaveLength(1);
+  await expect(button).toBeVisible();
+  await page.evaluate(() => getSelection().empty());
+
+  await page.mouse.wheel(0, 100_000);
   await expect(button).toHaveCount(0);
   await page.waitForTimeout(500);
   await isAtEnd(page);

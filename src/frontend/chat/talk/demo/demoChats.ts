@@ -88,9 +88,8 @@ const longAnswer = [
   ...sentences,
   '1. The cache never fits.\n2. Two checks run twice.\n3. The pictures are made again every time.',
   ...Array.from({ length: 30 }, (_, at) => `${sentences[at % 6]} ${sentences[(at + 1) % 6]} ${sentences[(at + 3) % 6]}`),
-  Array.from({ length: 60 }, (_, at) => `- **Step ${at + 1}** ${sentences[at % 6]}`).join('\n'),
-  ['| Part | Before | After |', '| --- | --- | --- |',
-    ...Array.from({ length: 60 }, (_, at) => `| Part ${at + 1} | ${at + 40} s | ${at + 3} s |`)].join('\n'),
+  Array.from({ length: 400 }, (_, at) => `- **Step** ${at + 1}`).join('\n'),
+  ['|Part|Before|', '|---|---|', ...Array.from({ length: 400 }, (_, at) => `|Part ${at + 1}|${at + 40} s|`)].join('\n'),
   `\`\`\`ts\n${Array.from({ length: 160 }, (_, at) => `const part${at} = measure('part ${at}', { again: true });`).join('\n')}\n\`\`\``,
   'That is all of it.',
 ].join('\n\n');
