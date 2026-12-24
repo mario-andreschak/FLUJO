@@ -3,6 +3,7 @@ import type { MessageRow } from '../schema';
 /** Changing a task a team already has (#1918). Order: en, es, de, fr, it, pt, zh. */
 export const ultrateamTaskMessageRows = {
   'ultrateam.task.changeText': ['Change the text', 'Cambiar el texto', 'Text ändern', 'Modifier le texte', 'Cambia il testo', 'Alterar o texto', '修改内容'],
+  'ultrateam.task.save': ['Save', 'Guardar', 'Speichern', 'Enregistrer', 'Salva', 'Salvar', '保存'],
   'ultrateam.task.give': ['Give to…', 'Dar a…', 'Geben an…', 'Confier à…', 'Affida a…', 'Dar a…', '交给…'],
   'ultrateam.task.takeBack': ['Take back', 'Retirar', 'Zurücknehmen', 'Retirer', 'Ritira', 'Retirar', '收回'],
   'ultrateam.task.toNobody': ['Nobody for now', 'Nadie por ahora', 'Vorerst niemand', 'Personne pour l’instant', 'Nessuno per ora', 'Ninguém por enquanto', '暂不分配'],

@@ -22,7 +22,6 @@ jest.mock('@/backend/services/ultrateam/teamRunner', () => ({
 import { addTaskChanges, changeUltrateamTask } from '@/backend/services/ultrateam/taskChanges';
 import { readUltrateamSummaryView } from '@/backend/services/ultrateam/teamFleetSummary';
 import { addUltrateamTask, messageUltrateamLead } from '@/backend/services/ultrateam/teamMembers';
-import { readUltrateamSummaryView } from '@/backend/services/ultrateam/teamFleetSummary';
 
 /** What the person gives a team at work, on FACTORY's real board: its rules decide what a team takes (#1918). */
 describe('a person\'s own tasks on the team\'s board (#1918)', () => {

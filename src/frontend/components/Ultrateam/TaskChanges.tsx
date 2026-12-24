@@ -134,7 +134,7 @@ function NewText({ task, draft: { given, written }, typingRef, isOwnerWorking, b
       {!followsText && <WrittenText name={`${taskId}/acceptance`} typingRef={typingRef} minRows={2} label={t('ultrateam.task.acceptance')} value={written.acceptance} onWrite={(acceptance) => onWrite({ ...written, acceptance })} />}
       <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
         <QuietButton onClick={onClose}>{t('ultrateam.member.cancel')}</QuietButton>
-        <MainButton type="submit" disabled={busy || !written.problem.trim() || (!followsText && !written.acceptance.trim())}>{t('ultrateam.settings.save')}</MainButton>
+        <MainButton type="submit" disabled={busy || !written.problem.trim() || (!followsText && !written.acceptance.trim())}>{t('ultrateam.task.save')}</MainButton>
       </Stack>
     </Stack>
   );
