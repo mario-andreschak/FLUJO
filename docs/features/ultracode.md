@@ -34,8 +34,8 @@ shape of Claude Code's dynamic workflows, so AI models already know how to write
 
 - Helpers never get "limit reached". When many work at once, a new one waits for a free place ("waiting for a free
   place") and starts by itself. How many work at once grows with the computer (up to 16) and follows each AI: an agent
-  program such as Claude Code or Codex, or a model on this computer, gets a smaller share. Settings → "Running many
-  agents" shows and changes the numbers.
+  program such as Claude Code or Codex, or a model on this computer, gets a smaller share. Settings →
+  "Running and limits" shows and changes the numbers.
 - A helper that waits for an answer of its AI, for an app or for its own helpers is never cut off, however long that
   takes; the AI that started it sees "no news since …" and can ask it or stop it. A helper that went quiet with nothing
   under way is continued where it stopped, and may stay quiet for longer each time. It is not declared dead after a

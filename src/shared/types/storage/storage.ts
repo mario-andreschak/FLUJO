@@ -254,11 +254,6 @@ export interface TutorialSettings {
 export interface TelemetrySettings {
   /** Share at most one anonymous active-install pulse per UTC day. */
   enabled: boolean;
-  /**
-   * Show the disclosure every day. Unset shows it once, on the first day; false never.
-   * Replaces `notifyDaily`, which older versions saved as true without asking.
-   */
-  dailyNotice?: boolean;
 }
 
 /** How broadly the FLUJO web server and MCP Apps sandbox are exposed. */

@@ -1,5 +1,5 @@
 /**
- * When an unused tool server closes (Settings > Tool server startup). A closed
+ * When an unused tool server closes (Settings, "Apps that stay ready"). A closed
  * server starts again on its next use, so every choice recovers by itself.
  */
 export const DEFAULT_IDLE_CLOSE_MINUTES = 10;

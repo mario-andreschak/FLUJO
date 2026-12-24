@@ -34,6 +34,7 @@ import {
 import { collectBugReportContext } from '@/frontend/utils/bugReportContext';
 import { openGitHubNewIssue } from '@/frontend/utils/openGitHubIssue';
 import { bugReportService } from '@/frontend/services/bugReport';
+import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 
@@ -43,7 +44,7 @@ export interface BugReportButtonProps {
   /**
    * How to render the trigger:
    *  - 'icon'   → a compact `IconButton` (used in the top navigation bar).
-   *  - 'button' → a labelled `Button` (used inside Settings, if kept).
+   *  - 'button' → a labelled `Button` (used on the Help page).
    */
   variant?: 'icon' | 'button';
 }
@@ -163,9 +164,7 @@ export default function BugReportButton({ variant = 'icon' }: BugReportButtonPro
           </IconButton>
         </Tooltip>
       ) : (
-        <Button variant="contained" startIcon={<BugReportIcon />} onClick={handleOpen}>
-          {t('bugReport.action')}
-        </Button>
+        <QuietButton onClick={handleOpen}>{t('bugReport.action')}</QuietButton>
       )}
 
       {/*

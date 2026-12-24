@@ -1,16 +1,5 @@
-"use client";
+import Help from '@/frontend/components/Help';
 
-import { Box } from '@mui/material';
-import Docs from '@/frontend/components/Docs';
-import { createLogger } from '@/utils/logger';
-
-const log = createLogger('app/docs/page');
-
-export default function DocsPage() {
-  log.debug('Rendering DocsPage');
-  return (
-    <Box component="div" sx={{ minHeight: '100%' }}>
-      <Docs />
-    </Box>
-  );
+export default function HelpPage() {
+  return <Help />;
 }

@@ -167,8 +167,9 @@ can never have its server closed underneath it.
 running server (#1776):
 
 1. It closes each warm server with no lease, no pin or hold, and no request
-   for the workspace's idle time. **Settings > Tool server startup** sets the
-   idle time per workspace: 5, 10 (default), 30 or 60 minutes, or never.
+   for 10 minutes. A workspace that saved another idle time in an earlier
+   version (5, 30 or 60 minutes, or never) keeps it until somebody chooses
+   **Let FLUJO decide** in **Settings → Running and limits**.
 2. While more servers run across all workspaces than the machine's limit (one
    per 2 GiB of memory, between 2 and 16), it closes the least recently used
    idle one, never one used within the last minute. A workspace set to never
@@ -196,9 +197,11 @@ whenever background commands or terminals start running or none is left
 (`serverBusy.ts` on FLUJO's side). A busy server is pinned until it reports
 otherwise or its connection goes, so a detached dev server started by an agent
 is not killed for being idle. Any server may send this notice. `startEnabledServers()` supports
-lazy start (**Settings > Tool server startup** only), which discovers configuration without warming anything except always-on
-servers. It defaults **off**: eager startup may only be retired once every consumer
-acquires a lease before use. Always-on is set per server on the same settings page.
+lazy start, which discovers configuration without warming anything except always-on
+servers. It is **off**: eager startup may only be retired once every consumer
+acquires a lease before use. A workspace that switched it on in an earlier version
+keeps it until somebody chooses **Let FLUJO decide**. Always-on is set per server
+under **Settings → Running and limits → Apps that stay ready**.
 A workspace other than the default one starts lazily at boot whatever the setting
 says, and starts like the default one the first time a person opens it
 (`workspaceToolServerStart.ts`, see [Workspaces](./workspaces.md)).

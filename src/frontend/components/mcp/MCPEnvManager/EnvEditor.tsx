@@ -71,6 +71,7 @@ function rowProblem(variables: readonly EnvVariable[], index: number): RowProble
 interface EnvEditorProps {
   serverName: string;
   shownName?: string;
+  title?: string;
   initialEnv: EnvMap;
   onSave: (env: EnvMap, changes: EnvChanges) => Promise<void>;
   onServerRestart?: (serverName: string) => Promise<void>;
@@ -124,6 +125,7 @@ function variablesFromEnv(initialEnv: EnvEditorProps['initialEnv']): EnvVariable
 const EnvEditor: React.FC<EnvEditorProps> = ({
   serverName,
   shownName,
+  title,
   initialEnv,
   onSave,
   onServerRestart,
@@ -335,11 +337,10 @@ const EnvEditor: React.FC<EnvEditorProps> = ({
     >
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
         <Typography variant="h6" sx={{ fontWeight: 'semibold' }}>
-          {t('mcp.env.title', { server: shownName || serverName })}
+          {title ?? t('mcp.env.title', { server: shownName || serverName })}
         </Typography>
         <Button
-          variant="contained"
-          color="primary"
+          variant="text"
           size="small"
           startIcon={<AddIcon />}
           onClick={handleAddVariable}
