@@ -137,6 +137,20 @@ export interface RecordInput {
   readonly restoredFrom?: string;
   readonly copiedFrom?: HistoryEntry['copiedFrom'];
   readonly at?: number;
+  /** The same person goes on with the same change: one entry for all of it, not one for every pause while typing. */
+  readonly goesOn?: boolean;
+}
+
+/** Takes the newest entry out of the file when `entry` goes on with it, and returns the version before both. */
+async function takeOverLast(file: string, entry: HistoryEntry): Promise<string | null | undefined> {
+  const raw = await withRetry(() => fs.readFile(file)).catch(() => undefined);
+  if (!raw) return undefined;
+  const start = raw.subarray(0, Math.max(0, raw.length - 1)).lastIndexOf(10) + 1;
+  const last = parseEntries(raw.subarray(start).toString('utf8'), entry.kind, entry.itemId)[0];
+  if (last?.action !== 'saved' || entry.action !== 'saved'
+    || last.actor.userId !== entry.actor.userId || last.revision !== entry.previousRevision) return undefined;
+  await withRetry(() => fs.truncate(file, start));
+  return last.previousRevision;
 }
 
 /**
@@ -163,6 +177,8 @@ export async function recordHistory(input: RecordInput): Promise<HistoryEntry | 
   try {
     await runInWriteChain(`history/${input.kind}/${path.basename(file)}`, async () => {
       await fs.mkdir(path.dirname(file), { recursive: true });
+      const before = input.goesOn ? await takeOverLast(file, entry) : undefined;
+      if (before !== undefined) entry.previousRevision = before;
       // A line cut short by a crash must not swallow this entry: start on a new line.
       const separator = (await endsWithNewline(file)) ? '' : '\n';
       await withRetry(() => fs.appendFile(file, `${separator}${JSON.stringify(entry)}\n`, 'utf8'));

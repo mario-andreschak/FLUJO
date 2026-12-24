@@ -125,12 +125,16 @@ export interface FlowBehaviorRulesMigrationResult {
   failedFlowIds: string[];
 }
 
-// Serialize a flow's *content* (everything except the server-managed
-// createdAt/updatedAt) for the version-archiving no-op check, so refreshing a
-// timestamp on save is never mistaken for a real edit (#108).
-function stripTimestamps(flow: Flow): string {
-  const { createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = flow;
+/** What a version is about: how the agent works. Times (#108), the star and the folder are not part of it. */
+function versionedContent(flow: Flow): string {
+  const { createdAt: _createdAt, updatedAt: _updatedAt, favorite: _favorite, folder: _folder, ...rest } = flow;
   return JSON.stringify(rest);
+}
+
+interface SaveFlowOptions {
+  expectedUpdatedAt?: number;
+  /** Asked when a save changes how the agent works: whether what it replaces is kept as a version. Default: always. */
+  keepsVersion?: (previous: Flow) => boolean | Promise<boolean>;
 }
 
 // Run the one-time migration from the legacy single-file array to per-flow
@@ -433,7 +437,7 @@ export class FlowService { // Add export keyword here
   /**
    * Save a flow (create new or update existing)
    */
-  async saveFlow(flow: Flow, options: { expectedUpdatedAt?: number } = {}): Promise<FlowServiceResponse> {
+  async saveFlow(flow: Flow, options: SaveFlowOptions = {}): Promise<FlowServiceResponse> {
     try {
       return await withWorkspaceMutation(() => withFlowMutationLock(() => this.saveFlowWithinMutation(flow, options)));
     } catch (error) {
@@ -450,6 +454,7 @@ export class FlowService { // Add export keyword here
   async updateStoredFlow(
     flowId: string,
     rewrite: (flow: Flow) => Flow,
+    options: Pick<SaveFlowOptions, 'keepsVersion'> = {},
   ): Promise<FlowServiceResponse & { found: boolean; before?: Flow; flow?: Flow }> {
     try {
       return await withWorkspaceMutation(() => withFlowMutationLock(async () => {
@@ -464,7 +469,7 @@ export class FlowService { // Add export keyword here
         if (!stored) return { success: false, found: false };
         const before = canonicalizeFlow(stored);
         const next = rewrite(structuredClone(before));
-        const result = await this.saveFlowWithinMutation(next);
+        const result = await this.saveFlowWithinMutation(next, options);
         return { ...result, found: true, before, flow: next };
       }));
     } catch (error) {
@@ -488,7 +493,7 @@ export class FlowService { // Add export keyword here
 
   private async saveFlowWithinMutation(
     flow: Flow,
-    options: { expectedUpdatedAt?: number } = {},
+    options: SaveFlowOptions = {},
   ): Promise<FlowServiceResponse> {
     try {
       log.debug(`Saving flow: ${flow.id}`, { name: flow.name });
@@ -530,10 +535,8 @@ export class FlowService { // Add export keyword here
       flow.apiName = apiNameToStore(flow, await this.loadFlows(), item => item.name);
       if (!flow.apiName) delete flow.apiName;
 
-      // Compare content ONLY (excluding the server-managed timestamps), so a
-      // save that merely refreshes updatedAt is not treated as a real edit and
-      // does not archive a spurious version.
-      if (previous && stripTimestamps(previous) !== stripTimestamps(flow)) {
+      if (previous && versionedContent(previous) !== versionedContent(flow)
+        && (await options.keepsVersion?.(previous) ?? true)) {
         await archiveFlowVersion(previous, await itemChangedBy('agent', flow.id));
       }
 

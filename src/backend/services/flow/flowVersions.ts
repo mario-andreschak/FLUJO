@@ -28,6 +28,9 @@ import {
 } from '@/utils/storage/backend';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
+import { lastChangeTo, listHistory } from '@/backend/services/sharedItems/history';
+import { itemRevision } from '@/backend/services/sharedItems/kinds';
+import { flowDifference, type FlowDifference } from '@/shared/utils/flowDifference';
 
 const log = createLogger('backend/services/flow/flowVersions');
 
@@ -40,6 +43,8 @@ export interface FlowVersionRecord {
   flow: Flow;
   /** The linked machine whose work made this version (#1926); left out when the person here saved it. */
   changedBy?: MachineChangeView['by'][number];
+  /** The person who made this version, where several people sign in. */
+  person?: string;
 }
 
 export interface FlowVersionSummary {
@@ -49,7 +54,15 @@ export interface FlowVersionSummary {
   nodeCount: number;
   edgeCount: number;
   changedBy?: FlowVersionRecord['changedBy'];
+  person?: string;
+  /** When this version came to be; when it was replaced is `savedAt`. */
+  madeAt?: number;
+  /** What it did in another way than the version before it. Missing for the first one. */
+  difference?: FlowDifference;
 }
+
+const personWhoMade = async (flow: Flow): Promise<string | undefined> =>
+  lastChangeTo(await listHistory('flow', flow.id), itemRevision('flow', flow))?.actor.name;
 
 export const MAX_VERSIONS_PER_FLOW = 25;
 
@@ -75,12 +88,14 @@ export async function archiveFlowVersion(previous: Flow, changedBy: FlowVersionR
     const savedAt = Date.now();
     const versionId = newVersionId(savedAt);
     const canonicalPrevious = FlowSnapshotSchema.parse(previous);
+    const person = await personWhoMade(previous);
     const record: FlowVersionRecord = {
       versionId,
       flowId: canonicalPrevious.id,
       savedAt,
       flow: canonicalPrevious,
       ...(changedBy ? { changedBy } : {}),
+      ...(person ? { person } : {}),
     };
     await saveCollectionItem(collection, versionId, record);
     await pruneOldVersions(previous.id);
@@ -112,13 +127,16 @@ export async function listFlowVersions(flowId: string): Promise<FlowVersionSumma
   const records = await listCollectionItems<FlowVersionRecord>(versionsCollection(flowId));
   return records
     .sort((a, b) => b.savedAt - a.savedAt)
-    .map((r) => ({
+    .map((r, index, versions) => ({
       versionId: r.versionId,
       savedAt: r.savedAt,
       name: r.flow?.name ?? 'unknown',
       nodeCount: r.flow?.nodes?.length ?? 0,
       edgeCount: r.flow?.edges?.length ?? 0,
       ...(r.changedBy ? { changedBy: r.changedBy } : {}),
+      ...(r.person ? { person: r.person } : {}),
+      ...(r.flow?.updatedAt ? { madeAt: r.flow.updatedAt } : {}),
+      ...(r.flow && versions[index + 1]?.flow ? { difference: flowDifference(versions[index + 1].flow, r.flow) } : {}),
     }));
 }
 
