@@ -11,6 +11,7 @@ import {
   workspaceCacheKey,
 } from '@/utils/workspace';
 import { deletePackedPages, historyPage, inPages, listPackedPages, packEntries, readPackedPage, recentCount, writePackedPage, type HistoryPage } from '@/utils/storage/packedPages';
+import { registerWorkspaceCache } from '@/utils/workspaceCaches';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import type { FlowRunEvent } from './flowRunEventBus';
 
@@ -76,6 +77,17 @@ const runPagesDir = (executionId: string) => {
 
 const runIdOf = (record: RunRecord) => record.runId;
 
+/** The last run of each automation, so that the list of all automations does not read every history. Next bundles this module more than once. */
+const shared = globalThis as typeof globalThis & { __flujoLastRuns?: Map<string, Promise<RunRecord | null>> };
+const lastRuns = shared.__flujoLastRuns ??= new Map();
+registerWorkspaceCache(lastRuns);
+const lastRunKey = (executionId: string) => workspaceCacheKey('last-run', executionId);
+
+async function saveRuns(executionId: string, records: RunRecord[]): Promise<void> {
+  await saveItem(runsKey(executionId), records);
+  lastRuns.set(lastRunKey(executionId), Promise.resolve(records.at(-1) ?? null));
+}
+
 /** A run that waits for a person is still going to change, so it is not packed. */
 const isSettled = (record: RunRecord) => record.status !== 'needs_approval';
 
@@ -99,7 +111,7 @@ async function saveRecentRuns(
     }
   }
   await lock.assertOwned();
-  await saveItem(runsKey(executionId), recent);
+  await saveRuns(executionId, recent);
 }
 
 /** One of the RUNS_PER_PAGE newest runs, also when long outputs already moved it into a packed page. */
@@ -199,7 +211,7 @@ export async function anonymizeRunHistoryPersonaAttribution(
         });
         if (changed) {
           await lock.assertOwned();
-          await saveItem(runsKey(executionId), records);
+          await saveRuns(executionId, records);
         }
         const directory = runPagesDir(executionId);
         for (const page of await listPackedPages(directory)) {
@@ -447,7 +459,7 @@ export async function updateRunRecord(
       records[index] = { ...records[index], ...patch, runId };
       updated = records[index];
       await lock.assertOwned();
-      await saveItem(runsKey(executionId), records);
+      await saveRuns(executionId, records);
     },
   ));
   const run = previous
@@ -466,8 +478,16 @@ export async function updateRunRecord(
 
 /** Most recent run, or null. */
 export async function loadLastRunRecord(executionId: string): Promise<RunRecord | null> {
-  const records = await loadRunRecords(executionId);
-  return records.length > 0 ? records[records.length - 1] : null;
+  const key = lastRunKey(executionId);
+  const known = lastRuns.get(key);
+  if (known) return known;
+  const read = loadItem<RunRecord[]>(runsKey(executionId), []).then(records => records.at(-1) ?? null);
+  lastRuns.set(key, read);
+  return read.catch(error => {
+    if (lastRuns.get(key) === read) lastRuns.delete(key);
+    log.error(`Failed to load run history for ${executionId}:`, error);
+    return null;
+  });
 }
 
 export async function deleteRunHistory(executionId: string): Promise<void> {
@@ -486,6 +506,7 @@ export async function deleteRunHistory(executionId: string): Promise<void> {
     }
     await lock.assertOwned();
     await clearItem(runsKey(executionId));
+    lastRuns.delete(lastRunKey(executionId));
     await deletePackedPages(runPagesDir(executionId));
   });
 }

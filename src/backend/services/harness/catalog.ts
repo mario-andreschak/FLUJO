@@ -16,11 +16,11 @@ export async function harnessTargetOptions(): Promise<HarnessTargetOption[]> {
     }
   };
   for (const flow of await flowService.loadFlows()) if (!flow.personaOwnership) add(flow, { kind: 'flow', flowId: flow.id }, flow.name);
-  for (const persona of await listPersonas()) {
-    for (const binding of await listBehaviorBindings(persona.id)) {
-      const revision = await getBehaviorRevision(binding.activeRevisionId);
-      if (revision) add(revision.flowSnapshot, { kind: 'persona', personaId: persona.id, behaviorId: binding.id }, `${persona.name} · ${binding.slotKey}`);
-    }
+  const work = await Promise.all((await listPersonas()).map(async persona =>
+    Promise.all((await listBehaviorBindings(persona.id)).map(async binding =>
+      ({ persona, binding, revision: await getBehaviorRevision(binding.activeRevisionId) })))));
+  for (const { persona, binding, revision } of work.flat()) {
+    if (revision) add(revision.flowSnapshot, { kind: 'persona', personaId: persona.id, behaviorId: binding.id }, `${persona.name} · ${binding.slotKey}`);
   }
   return options;
 }
