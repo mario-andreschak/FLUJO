@@ -43,7 +43,7 @@ export default function ApprovalLevelChoice({ level, onChange, disabled, isInlin
       helperText={means}
       onChange={(event) => onChange(event.target.value as ApprovalLevel)}
       slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
-      sx={{ minWidth: 180, maxWidth: 320 }}
+      sx={{ mt: 1, minWidth: 180, maxWidth: 320 }}
     >
       {options}
     </TextField>
