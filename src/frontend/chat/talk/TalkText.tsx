@@ -34,14 +34,14 @@ const CodePiece = memo(function CodePiece({ text }: { text: string }) {
 function Block({ block }: { block: TextBlock }) {
   if (block.kind === 'code') {
     return (
-      <pre className={styles.block} dir="ltr">
+      <pre className={styles.block} data-text-block="" dir="ltr">
         <code>{block.pieces.map((piece, at) => <CodePiece key={at} text={piece} />)}</code>
       </pre>
     );
   }
   const List = block.kind === 'list' && block.start !== undefined ? 'ol' : 'ul';
   return (
-    <div className={styles.block} dir="auto">
+    <div className={styles.block} data-text-block="" dir="auto">
       {block.kind === 'markdown' && <Markdown text={block.text} />}
       {block.kind === 'list' && (
         <List start={block.start}>

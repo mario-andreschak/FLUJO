@@ -8,11 +8,11 @@ import type { Changes } from './changes';
 import type { Chats } from './chats';
 import type { Core, OwnChange } from './core';
 import type { DeviceStorage, UnsentMessage } from './deviceStorage';
-import type { Drafts, WrittenBefore } from './drafts';
+import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
 import { withWords } from './mentions';
 import { findMessage } from './messagePages';
-import { NEW_CHAT, type ChatContent, type ChatDraft, type ChatProblem, type DraftFile, type OwnMessage } from './state';
+import { NEW_CHAT, type ChatContent, type ChatDraft, type ChatProblem, type DraftFile, type OwnMessage, type WrittenBefore } from './state';
 import { FileNotUploaded, type Uploads } from './uploads';
 
 /** The text and the files as they stand in the box: with names, and also with files that are still on their way. */
@@ -66,7 +66,7 @@ function referenceOf({ reference, id, name, size, type }: DraftFile): FileRefere
   return reference ?? { id, name, size, mimeType: type };
 }
 
-function draftFileOf(reference: FileReference): DraftFile {
+export function draftFileOf(reference: FileReference): DraftFile {
   const { id, name, size = 0, mimeType: type = '' } = reference;
   return { id, name, size, type, reference };
 }
@@ -219,7 +219,8 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
 
   const firstMessage = (chatId: string) => messagesTo(chatId).find(({ message }) => message.setup !== undefined)?.message;
 
-  const send = (box: string, chat: string, given: MessageToSend & { setup?: ChatSetup }) => {
+  /** `box`: where the message was written. It is empty then. */
+  const send = (chat: string, given: MessageToSend & { setup?: ChatSetup }, box?: string) => {
     const { text, mentions, skills, ...rest } = given;
     const message: UnsentMessage = {
       ...rest,
@@ -228,14 +229,20 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       clientId: uuid(),
       chat,
       into: given.setup ? null : runOf(chat),
-      createdAt: drafts.empty(box),
+      createdAt: box === undefined ? Date.now() : drafts.empty(box),
     };
     const sending = show(message, false);
     core.publish();
     void deliver(sending, save(message, box).catch((error: unknown) => {
-      drafts.saveAgain(box);
+      if (box !== undefined) drafts.saveAgain(box);
       throw error;
     }));
+  };
+
+  const start = (message: FirstMessage, box?: string) => {
+    const chat = uuid();
+    send(chat, { ...message, when: 'now' }, box);
+    return chat;
   };
 
   const change = (chatId: string, clientId: string, patch: MessagePatch) => changes.make({
@@ -350,13 +357,15 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       for (const { message } of messagesTo(chatId)) void kept(save(message));
     },
     /** Makes a chat with this message, which was written in the box of the new chat. Returns the id of the chat. */
-    start(message: FirstMessage): string {
-      const chat = uuid();
-      send(NEW_CHAT, chat, { ...message, when: 'now' });
-      return chat;
-    },
+    start: (message: FirstMessage) => start(message, NEW_CHAT),
+    /** Makes a chat with a message that was written elsewhere. What stands in the box of the new chat stays there. */
+    startBeside: (message: FirstMessage) => start(message),
     send(chatId: string, message: MessageToSend) {
-      send(chatId, chatId, { ...message, setup: firstMessage(chatId)?.setup });
+      send(chatId, { ...message, setup: firstMessage(chatId)?.setup }, chatId);
+    },
+    /** Sends what was not written in the message box, such as the words of an app. The box keeps what stands in it. */
+    sendBeside(chatId: string, message: MessageToSend) {
+      send(chatId, { ...message, setup: firstMessage(chatId)?.setup });
     },
     /** Waits for the messages on their way. False when the message that makes the chat was refused or taken back. */
     async isWithServer(chatId: string): Promise<boolean> {
