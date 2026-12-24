@@ -135,6 +135,63 @@ test('Next tracer skips git data and checkouts nested in the project', (t) => {
   assert.deepEqual(report.ordinary, ['.git', 'node_modules'], 'Application filesystem access remains unchanged');
 });
 
+test('Next tracer does not walk installed packages for a project-wide glob, and still finds what a package reads', (t) => {
+  const temporary = path.resolve(tmpdir());
+  const root = mkdtempSync(path.join(temporary, 'flujo-next-trace-test-'));
+  t.after(() => {
+    assert.equal(path.dirname(root), temporary);
+    assert.ok(path.basename(root).startsWith('flujo-next-trace-test-'));
+    rmSync(root, { recursive: true, force: true });
+  });
+  const write = (relative, content) => {
+    const target = path.join(root, relative);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  };
+  write('plugins/first/assets/template.txt', 'Required application asset');
+  write('node_modules/unused/deep/file.txt', 'never needed');
+  write('node_modules/fonts/data/a.bin', 'read by the package');
+  write('node_modules/fonts/node_modules/nested/b.bin', 'left out by nft itself');
+  write('node_modules/fonts/index.js', `
+    require('node:fs').readFileSync(require('node:path').join(__dirname, 'data', process.env.FONT));
+  `);
+  write('entry.cjs', `
+    const fs = require('node:fs'), path = require('node:path');
+    require('fonts');
+    fs.readFileSync(path.join(process.cwd(), process.env.DYNAMIC_DIRECTORY, 'assets', process.env.DYNAMIC_FILE));
+  `);
+  const probe = String.raw`
+    const fs = require('node:fs'), path = require('node:path');
+    const unused = path.join(process.cwd(), 'node_modules', 'unused');
+    let reads = 0;
+    for (const [object, method] of [[fs, 'readdir'], [fs, 'readdirSync'], [fs.promises, 'readdir']]) {
+      const original = object[method];
+      object[method] = function(candidate, ...args) {
+        if (!path.relative(unused, String(candidate)).startsWith('..')) reads++;
+        return original.call(this, candidate, ...args);
+      };
+    }
+    if (process.argv[1]) require(process.argv[1]);
+    require(process.argv[2]).nodeFileTrace(['entry.cjs'], { base: process.cwd(), processCwd: process.cwd() }).then(result => {
+      console.log(JSON.stringify({ reads, files: [...result.fileList].map(file => file.replaceAll('\\', '/')).sort() }));
+    }).catch(error => { console.error(error); process.exitCode = 1; });
+  `;
+  const trace = (hook) => {
+    const result = spawnSync(process.execPath, ['-e', probe, hook, tracer], {
+      cwd: root, encoding: 'utf8', windowsHide: true, timeout: 30_000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const plain = trace('');
+  const pruned = trace(preload);
+  assert.ok(plain.reads > 0, 'Without the pruned view nft walks every installed package');
+  assert.equal(pruned.reads, 0);
+  assert.deepEqual(pruned.files, plain.files);
+  assert.ok(pruned.files.includes('plugins/first/assets/template.txt'));
+  assert.ok(pruned.files.includes('node_modules/fonts/data/a.bin'));
+});
+
 for (const pattern of ['dynamic project-wide glob', 'direct workspace glob', 'host Codex runtime glob']) {
   test(`Next tracer prunes runtime data before traversing a ${pattern}`, (t) => {
     const tempRoot = path.resolve(tmpdir());

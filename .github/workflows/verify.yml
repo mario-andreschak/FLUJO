@@ -23,11 +23,12 @@ on:
         type: boolean
         default: false
 
-# A pull request's newer push replaces its older run. A version commit's check, a rerun on main and a manual run
+# A pull request's newer push replaces its older run, and closing or merging it ends the run
+# (end-closed-pull-request-checks.yml). A version commit's check, a rerun on main and a manual run
 # get a group of their own, so nothing cancels the checks a release waits for. Every other main push
 # shares one group: the running check finishes and a newer merge replaces only the one waiting (#1679).
 concurrency:
-  group: verify-${{ github.workflow }}-${{ github.head_ref || ((github.event_name != 'push' || github.run_attempt != '1' || startsWith(github.event.head_commit.message, 'Bump version to ')) && format('main run {0}', github.run_id)) || 'main push' }}
+  group: verify-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && format('pull request {0}', github.event.pull_request.number)) || ((github.event_name != 'push' || github.run_attempt != '1' || startsWith(github.event.head_commit.message, 'Bump version to ')) && format('main run {0}', github.run_id)) || 'main push' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -631,7 +632,7 @@ jobs:
 
   verification:
     name: verification
-    if: always()
+    if: ${{ !cancelled() }}
     needs: [production-build, release-safety, typecheck, lint, test, test-isolated, workflow-contract, dependency-security, codeql, container-smoke, test-part, test-isolated-part]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

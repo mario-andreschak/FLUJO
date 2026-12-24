@@ -184,6 +184,7 @@ try {
         throw 'Setup did not safely refuse unrelated user files.'
     }
     $result.unrelatedDirectoryRefused = $true
+    $env:FLUJO_TELEMETRY_URL = 'http://127.0.0.1:9/disabled-telemetry'
     # Starting the real generated launcher also verifies its path quoting.
     $server = Start-Process -FilePath $env:ComSpec -ArgumentList @('/d', '/c', "`"$launcher`"") -WorkingDirectory $env:RUNNER_TEMP -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $evidence 'server.stdout.log') -RedirectStandardError (Join-Path $evidence 'server.stderr.log')
     $result.launcherPid = $server.Id
