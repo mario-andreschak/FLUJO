@@ -23,4 +23,5 @@ it('leads every old address to the page Automations and keeps what stood behind 
 
 it('leads the former tab with the teams at work to the page Machines', async () => {
   expect(await opened(automations, { view: 'teams' })).toBe('/fleet');
+  expect(await opened(automations, { view: 'teams', workspace: 'studio', team: 'relaunch' })).toBe('/fleet?workspace=studio&team=relaunch');
 });
