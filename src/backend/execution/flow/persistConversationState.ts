@@ -15,7 +15,7 @@ import { freezeFinishedMessages } from './conversationMessages';
 
 const log = createLogger('backend/execution/flow/persistConversationState');
 const RUNTIME_FIELDS = new Set(['executionTrace', 'emit', 'executionAuthority', 'executionExtensionContext',
-  'personaCoreAppRefs', 'abortSignal', 'mcpContext']);
+  'personaCoreAppRefs', 'abortSignal', 'mcpContext', 'messages']);
 
 /**
  * Persist a conversation's SharedState to storage WITHOUT the debug execution
@@ -68,19 +68,21 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
   const authority = state.executionAuthority;
   const extension = state.executionExtensionContext;
   freezeFinishedMessages(state.messages);
+  const messages = Object.freeze(state.messages.slice());
   return publishConversation(workspaceCacheKey('conversation-publication', idFromKey), hasSubflowFoldFence(state) ? null : state, async snapshot => {
     // A prior ambiguous fold owns the live state. Reconcile it before using the
     // capture; if it changed the winner, capture that resolved state afresh.
     if (await reconcileSubflowFold(state) || snapshot === null) return persistConversationState(key, state);
     freezeConversationSnapshot(snapshot);
+    const durableSnapshot = { ...snapshot, messages } as SharedState;
     // Persona-attributed work may persist only while its exact Activity fence is
     // current. The capability itself remains runtime-only and is stripped from
     // the durable snapshot below.
-    const writeSnapshot = () => saveConversationFile(idFromKey, snapshot);
+    const writeSnapshot = () => saveConversationFile(idFromKey, durableSnapshot);
     if (extension) {
       await commitExecutionExtensionMutation(extension, async () => {
         await writeSnapshot();
-        await persistConversationSummary(idFromKey, snapshot);
+        await persistConversationSummary(idFromKey, durableSnapshot);
       });
       return;
     }
@@ -94,7 +96,7 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
         await authority?.assertCurrent();
         await writeSnapshot();
       }
-      await persistConversationSummary(idFromKey, snapshot);
+      await persistConversationSummary(idFromKey, durableSnapshot);
     });
   }, RUNTIME_FIELDS);
 }

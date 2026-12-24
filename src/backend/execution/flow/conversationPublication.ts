@@ -1,16 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { types } from 'node:util';
-import { getHeapStatistics } from 'node:v8';
-import { pendingAllocationBytes, setAllocationReservation } from './allocationReservations';
-import { getFlowRunAdmissionDiagnostics } from './runAdmission';
+import { setAllocationReservation } from './allocationReservations';
 import { ConversationPublicationError, isConversationPublicationError } from './conversationPublicationError';
 import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from '@/utils/transientFileRetry';
 export { ConversationPublicationError, isConversationPublicationError } from './conversationPublicationError';
 
-const MiB = 1024 * 1024;
 export const CONVERSATION_PUBLICATION_LIMITS = Object.freeze({
-  writers: 4, retainedBytes: 256 * MiB, ownerBytes: 128 * MiB,
-  slots: 262_144, depth: 128, bufferBytes: 64 * 1024, stringChars: 8192,
+  writers: 4, depth: 128, bufferBytes: 64 * 1024, stringChars: 8192,
 });
 type PublicationCode = ConversationPublicationError['code'];
 type Owner = { key: string; live: boolean; bytes: number; quarantined: boolean; descriptorUncertain?: boolean;
@@ -70,20 +66,19 @@ function dataProperty(value: object, key: string): unknown {
 }
 const omitted = (value: unknown) => value === undefined || typeof value === 'function' || typeof value === 'symbol';
 
-/** Two synchronous descriptor passes: validate/reserve first, then copy only
- * containers. String primitives are shared; a 37.6M-character history is never
- * cloned or encoded just to measure admission. Aliases count at every JSON use,
- * bounding serialization amplification as well as the capture itself. */
+/** Two synchronous descriptor passes: validate first, then copy containers.
+ * String primitives are shared, and root message arrays are captured separately
+ * by the segmented conversation writer. */
 function capture<T>(key: string, value: T, omitRootKeys?: ReadonlySet<string>): { value: T; retained: number; bytes: number; borrowed: boolean } {
-  let slots = 0, retained = 0, metadata = 0;
+  let retained = 0, metadata = 0;
   const source = value !== null && typeof value === 'object' ? ledger.captures.get(value) : undefined;
   const current = ledger.context.getStore();
   const borrowed = !!source?.live && source === current && source.owner.live && source.owner.key === key
     && ledger.immutableSnapshots.has(value as object) && !omitRootKeys;
   const ancestors = new Set<object>();
   const visit = (item: unknown, depth: number, copying: boolean): unknown => {
-    if (!copying && (++slots > CONVERSATION_PUBLICATION_LIMITS.slots || depth > CONVERSATION_PUBLICATION_LIMITS.depth)) {
-      refuse('CONVERSATION_PUBLICATION_DATA', 'JSON descriptor work exceeds the bounded publication policy');
+    if (!copying && depth > CONVERSATION_PUBLICATION_LIMITS.depth) {
+      refuse('CONVERSATION_PUBLICATION_DATA', 'JSON data is nested too deeply');
     }
     if (!copying) metadata += 64;
     if (typeof item === 'string') {
@@ -98,7 +93,6 @@ function capture<T>(key: string, value: T, omitRootKeys?: ReadonlySet<string>): 
       try {
         if (array) {
           const length = dataProperty(item, 'length') as number;
-          if (length > CONVERSATION_PUBLICATION_LIMITS.slots) refuse('CONVERSATION_PUBLICATION_DATA', 'array length exceeds publication policy');
           for (let index = 0; index < length; index++) {
             const key = String(index);
             if (!Object.hasOwn(item, key) && key in item) refuse('CONVERSATION_PUBLICATION_DATA', 'inherited array values are unsupported');
@@ -120,23 +114,12 @@ function capture<T>(key: string, value: T, omitRootKeys?: ReadonlySet<string>): 
       if (copying) return result;
     } else if (typeof item === 'bigint') refuse('CONVERSATION_PUBLICATION_DATA', 'BigInt is not JSON data');
     else if (typeof item === 'function') noHooks(item);
-    if (!copying && retained + metadata > CONVERSATION_PUBLICATION_LIMITS.ownerBytes) {
-      refuse('CONVERSATION_PUBLICATION_MEMORY', 'retained data exceeds the per-publication bound');
-    }
     return item;
   };
   if (omitted(value)) refuse('CONVERSATION_PUBLICATION_DATA', 'publication has no JSON value');
   if (!borrowed) visit(value, 0, false);
   // Fixed allowance also covers each owner's bounded encoder/receipt/queue.
   const bytes = metadata * 2 + 512 * 1024;
-  const heap = getHeapStatistics();
-  const pending = pendingAllocationBytes('publication', ledger.bytes + bytes);
-  const rss = process.memoryUsage().rss;
-  if (ledger.retained + retained + metadata > CONVERSATION_PUBLICATION_LIMITS.retainedBytes
-    || pending > heap.heap_size_limit * 0.8 - heap.used_heap_size - 64 * MiB
-    || !Number.isFinite(rss) || rss + pending > getFlowRunAdmissionDiagnostics().maxRssBytes) {
-    refuse('CONVERSATION_PUBLICATION_MEMORY', 'publication allocation capacity is occupied');
-  }
   ledger.bytes += bytes; ledger.retained += retained + metadata;
   setAllocationReservation('publication', ledger.bytes);
   try { return { value: borrowed ? value : visit(value, 0, true) as T, retained: retained + metadata, bytes, borrowed }; }
@@ -167,8 +150,7 @@ export function publishConversation<T, R>(key: string, value: T, task: (owned: T
   if (key.length > 4096) refuse('CONVERSATION_PUBLICATION_DATA', 'publication key is too long');
   const inherited = ledger.context.getStore();
   const nested = inherited?.live && inherited.owner.live && inherited.owner.key === key;
-  // No count cap: a queued publication is bounded by its byte charge (see
-  // capture), not by how many events a burst happens to contain.
+  // Captures retain their measured allocation until the queued publication settles.
   const owned = capture(key, value, omitRootKeys);
   try { prepare?.(owned.value); } catch (error) {
     ledger.bytes -= owned.bytes; ledger.retained -= owned.retained;
@@ -260,20 +242,6 @@ export async function drainConversationPublicationChildren(): Promise<void> {
 /** Whether the current transaction (not an earlier one) recorded an uncertain outcome. */
 export function conversationPublicationIsFenced(): boolean {
   return !!ledger.context.getStore()?.owner.quarantined;
-}
-export function reserveConversationPublicationScratch(bytes: number): void {
-  const owner = ledger.context.getStore()?.owner;
-  if (!owner?.live || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > 32 * MiB) throw new Error('Invalid publication scratch reservation');
-  const additional = Math.max(0, bytes - owner.bytes);
-  const heap = getHeapStatistics();
-  const pending = pendingAllocationBytes('publication', ledger.bytes + additional);
-  const rss = process.memoryUsage().rss;
-  if (pending > heap.heap_size_limit * 0.8 - heap.used_heap_size - 64 * MiB
-    || !Number.isFinite(rss) || rss + pending > getFlowRunAdmissionDiagnostics().maxRssBytes) {
-    refuse('CONVERSATION_PUBLICATION_MEMORY', 'rewrite metadata allocation capacity is occupied');
-  }
-  owner.bytes += additional; ledger.bytes += additional;
-  setAllocationReservation('publication', ledger.bytes);
 }
 export function recordConversationSnapshotCommit(): void {
   const owner = ledger.context.getStore()?.owner;

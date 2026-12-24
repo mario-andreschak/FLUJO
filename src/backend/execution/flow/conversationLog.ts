@@ -25,6 +25,7 @@ import { publishConversation, publishConversationBatch, flushConversationPublica
   fenceConversationPublication, conversationPublicationIsFenced, ConversationPublicationError } from './conversationPublication';
 import { withConversationLogWriter, withConversationPublicationIntent } from './conversationPublicationIO';
 import { traceSpan } from './turnTrace';
+import { freezeFinishedMessages } from './conversationMessages';
 
 const log = createLogger('backend/execution/flow/conversationLog');
 
@@ -416,39 +417,35 @@ export async function replaceConversationTranscript(
     throw new Error('Cannot rewrite a transcript without a safe conversation id.');
   }
 
-  // Future synchronous bus emits already receive their seq before reaching
-  // disk. Reserve a bounded interval now so they cannot overtake this rewrite.
+  freezeFinishedMessages(replacement);
+  const captured = replacement.slice();
+  const reservedEvents = state.messages.length + captured.length;
   let rewriteEnd = 0;
-  return publishConversation(publicationKey(conversationId), replacement, owned => withWorkspaceMutation(() => withConversationPublicationIntent(conversationId, () =>
+  return publishConversation(publicationKey(conversationId), null, () => withWorkspaceMutation(() => withConversationPublicationIntent(conversationId, () =>
     withConversationLogWriter(logFilePath(conversationId), async writer => {
       const originalMessages = state.messages;
       const projectedIds = await writer.activeMessageIds();
       const baselineIds = projectedIds;
       if (!baselineIds.length) {
-        let chars = 0;
         for (const message of originalMessages) {
-          if (message.role === 'system') continue;
-          if (baselineIds.length >= 65_536 || message.id.length > 4096 || (chars += message.id.length) > 1024 * 1024) {
-            throw new ConversationPublicationError('CONVERSATION_PUBLICATION_MEMORY', 'rewrite message IDs exceed the bounded metadata policy');
-          }
-          baselineIds.push(message.id);
+          if (message.role !== 'system') baselineIds.push(message.id);
         }
       }
       let replacementEvents = 0;
-      for (const message of owned) if (message.role !== 'system') replacementEvents++;
+      for (const message of captured) if (message.role !== 'system') replacementEvents++;
       // Seal the reserved high-water mark in the final durable event, so a
       // cold scan after restart cannot regress a successfully rewritten cursor.
       let rewriteSeq = rewriteEnd - baselineIds.length - replacementEvents;
       function* events(): Generator<ExecutionEvent> {
         for (const messageId of baselineIds) yield { type: 'message:removed', messageId, conversationId,
           seq: rewriteSeq++, timestamp: Date.now() } as ExecutionEvent;
-        for (const message of owned) {
+        for (const message of captured) {
           if (message.role !== 'system') yield { type: 'message', message, conversationId,
             seq: rewriteSeq++, timestamp: Date.now() } as ExecutionEvent;
         }
       }
       await commitConversationWrite(state, () => writer.append(events()));
-      state.messages = owned;
+      state.messages = captured;
       const commitsBefore = conversationPublicationSnapshotCommits();
       try { await persistConversationState(`conversations/${conversationId}` as StorageKey, state); }
       catch (error) {
@@ -467,9 +464,9 @@ export async function replaceConversationTranscript(
         }
         throw error;
       }
-    }))), undefined, owned => {
+    }))), undefined, () => {
       const key = initSeqIfNeeded(conversationId);
-      rewriteEnd = nextSeq.get(key)! + 65_536 + owned.length;
+      rewriteEnd = nextSeq.get(key)! + reservedEvents;
       requireAllocatableSequence(rewriteEnd);
       nextSeq.set(key, rewriteEnd);
     });

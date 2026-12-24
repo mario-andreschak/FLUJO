@@ -8,7 +8,7 @@ import { getWorkspaceDataDir } from '@/utils/workspace';
 import { assertWorkspaceMutationOwned } from '@/backend/services/workspace/workspaceMutationGate';
 import { assertBundledFlujoWorkloadEffectCurrent } from '@/backend/services/security/bundledFlujoWorkload';
 import { conversationJsonChunks, fenceConversationPublication, ConversationPublicationError,
-  reserveConversationPublicationScratch, conversationPublicationIsFenced, drainConversationPublicationChildren,
+  conversationPublicationIsFenced, drainConversationPublicationChildren,
   isConversationPublicationError } from './conversationPublication';
 
 type Intent = { filename: string; live: boolean };
@@ -292,18 +292,15 @@ export async function withConversationLogWriter<T>(filename: string, task: (writ
  * second full string or parsed message. Per-line scratch and projected IDs are
  * bounded independently of the file length. */
 async function readActiveMessageIds(handle: FileHandle, size: number): Promise<string[]> {
-  reserveConversationPublicationScratch(32 * 1024 * 1024);
-  const maxLineChars = 1024 * 1024, maxIds = 65_536, maxIdChars = 4096;
+  const maxIdChars = 4096;
   const buffer = Buffer.alloc(64 * 1024);
   const decoder = new StringDecoder('utf8');
   const ids = new Set<string>(), occurrences = new Map<string, number>();
-  let parts: string[] = [], part = '', lineChars = 0, token = '', inString = false, escaped = false, dropped = false, idChars = 0;
-  let pendingDrop = false, invalid = false, unicodeLeft = 0, historicalIdChars = 0, depth = 0, tokens = 0;
-  const limit = () => { throw new ConversationPublicationError('CONVERSATION_PUBLICATION_MEMORY', 'transcript metadata exceeds its bounded rewrite policy'); };
-  const resetLine = () => { parts = []; part = ''; lineChars = 0; depth = 0; tokens = 0; };
+  let parts: string[] = [], part = '', token = '', inString = false, escaped = false, dropped = false;
+  let pendingDrop = false, invalid = false, unicodeLeft = 0, depth = 0;
+  const limit = () => { throw new ConversationPublicationError('CONVERSATION_PUBLICATION_DATA', 'transcript contains invalid message metadata'); };
+  const resetLine = () => { parts = []; part = ''; depth = 0; };
   const emit = (text: string) => {
-    if (lineChars + text.length > maxLineChars) limit();
-    lineChars += text.length;
     for (let start = 0; start < text.length;) {
       const count = Math.min(4096 - part.length, text.length - start);
       part += text.slice(start, start + count); start += count;
@@ -331,16 +328,13 @@ async function readActiveMessageIds(handle: FileHandle, size: number): Promise<s
       if (ids.has(id) && /^stream_codex_item_/.test(id)) {
         const count = (occurrences.get(id) ?? 1) + 1;
         occurrences.set(id, count); id = `${id}_legacy_${count}`;
-      } else if (!occurrences.has(id)) {
-        historicalIdChars += id.length;
-        if (historicalIdChars > 1024 * 1024) limit();
+      } else if (/^stream_codex_item_/.test(id) && !occurrences.has(id)) {
         occurrences.set(id, 1);
       }
-      if (!ids.has(id)) { ids.add(id); idChars += id.length; }
-      if (ids.size > maxIds || occurrences.size > maxIds || idChars > 1024 * 1024) limit();
+      ids.add(id);
     } else if (event?.type === 'message:removed') {
       if (event.messageId === null) limit();
-      if (typeof event.messageId === 'string' && ids.delete(event.messageId)) idChars -= event.messageId.length;
+      if (typeof event.messageId === 'string') ids.delete(event.messageId);
     }
   };
   const accept = (text: string) => {
@@ -359,7 +353,6 @@ async function readActiveMessageIds(handle: FileHandle, size: number): Promise<s
       if (!inString) {
         if (char === '{' || char === '[') { if (++depth > 128) limit(); }
         else if (char === '}' || char === ']') depth--;
-        if ('{[,"'.includes(char) && ++tokens > 262_144) limit();
         if (char === '"') { inString = true; token = '"'; dropped = false; }
         else emit(char);
         continue;

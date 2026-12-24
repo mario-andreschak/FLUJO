@@ -36,6 +36,26 @@ const state = (): SharedState => ({ conversationId: `publication-${sequence++}`,
   title: 'test', createdAt: 1, updatedAt: 1, trackingInfo: { executionId: 'x', startTime: 1, nodeExecutionTracker: [] } } as SharedState);
 const logPath = (value: SharedState) => path.join(directory, `${value.conversationId}.jsonl`);
 const snapshotPath = (value: SharedState) => path.join(directory, 'db', 'conversations', `${value.conversationId}.json`);
+const snapshotMessages = async (value: SharedState): Promise<FlujoChatMessage[]> => {
+  const snapshot = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as {
+    messageSegments: Array<{ file: string }>;
+  };
+  const messageDirectory = path.join(directory, 'db', 'conversation-messages', value.conversationId!);
+  return (await Promise.all(snapshot.messageSegments.map(async segment =>
+    JSON.parse(await fs.readFile(path.join(messageDirectory, segment.file), 'utf8')) as FlujoChatMessage[]))).flat();
+};
+function rejectSnapshotRename(value: SharedState, failure: Error) {
+  const rename = fs.rename.bind(fs);
+  return jest.spyOn(fs, 'rename').mockImplementation((from, to) =>
+    String(to) === snapshotPath(value) ? Promise.reject(failure) : rename(from, to));
+}
+const snapshotBytes = async (value: SharedState): Promise<number> => {
+  const snapshot = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as {
+    messageSegments: Array<{ bytes: number }>;
+  };
+  return (await fs.stat(snapshotPath(value))).size
+    + snapshot.messageSegments.reduce((total, segment) => total + segment.bytes, 0);
+};
 const events = async (value: SharedState): Promise<ExecutionEvent[]> => (await fs.readFile(logPath(value), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
 beforeAll(async () => { directory = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-publication-')); previous = _setConversationLogDirForTests(directory); });
 afterEach(() => {
@@ -64,7 +84,7 @@ it('captures the complete snapshot before authority waits', async () => {
   const saving = persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
   value.messages[0] = { ...value.messages[0], content: 'changed while waiting' };
   blocked.release(); await saving;
-  expect(JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')).messages[0].content).toBe('old');
+  expect((await snapshotMessages(value))[0].content).toBe('old');
 });
 
 it('deep-freezes finished messages after their durable snapshot and permits replacement', async () => {
@@ -82,6 +102,49 @@ it('deep-freezes finished messages after their durable snapshot and permits repl
   await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
   expect(value.messages[0]).toMatchObject({ content: 'after' });
   expect(Object.isFrozen(value.messages[0])).toBe(true);
+});
+
+it('stores messages in bounded segments and rewrites only the changed tail segment', async () => {
+  const value = state();
+  value.messages = Array.from({ length: 201 }, (_, index) => message(`message-${index}`));
+  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
+
+  const firstState = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as {
+    messages: FlujoChatMessage[];
+    messageSegments: Array<{ file: string; count: number; bytes: number }>;
+  };
+  expect(firstState.messages).toEqual([]);
+  expect(firstState.messageSegments.map(segment => segment.count)).toEqual([200, 1]);
+  const messageDirectory = path.join(directory, 'db', 'conversation-messages', value.conversationId!);
+  for (const segment of firstState.messageSegments) {
+    expect((await fs.stat(path.join(messageDirectory, segment.file))).size).toBe(segment.bytes);
+    expect(segment.bytes).toBeLessThanOrEqual(1024 * 1024);
+  }
+
+  const firstFiles = firstState.messageSegments.map(segment => segment.file);
+  const committedFiles: string[] = [];
+  const rename = fs.rename.bind(fs);
+  jest.spyOn(fs, 'rename').mockImplementation(async (...args: Parameters<typeof fs.rename>) => {
+    await rename(...args);
+    const destination = String(args[1]);
+    if (destination === snapshotPath(value) || destination.startsWith(`${messageDirectory}${path.sep}`)) {
+      committedFiles.push(destination);
+    }
+  });
+  value.messages.push(message('message-201'));
+  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
+  const secondState = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as typeof firstState;
+  expect(secondState.messageSegments.map(segment => segment.count)).toEqual([200, 2]);
+  expect(secondState.messageSegments[0].file).toBe(firstFiles[0]);
+  expect(secondState.messageSegments[1].file).not.toBe(firstFiles[1]);
+  expect(committedFiles).toHaveLength(2);
+  expect((await fs.stat(snapshotPath(value))).size + secondState.messageSegments[1].bytes).toBeLessThan(2 * 1024 * 1024);
+  expect((await fs.readdir(messageDirectory)).sort()).toEqual(
+    secondState.messageSegments.map(segment => segment.file).sort(),
+  );
+  const stored = (await Promise.all(secondState.messageSegments.map(async segment =>
+    JSON.parse(await fs.readFile(path.join(messageDirectory, segment.file), 'utf8')) as FlujoChatMessage[]))).flat();
+  expect(stored.map(item => item.id)).toEqual(value.messages.map(item => item.id));
 });
 
 it('coalesces four large live-parent checkpoints and acknowledges every lane outcome only after the trailing snapshot', async () => {
@@ -104,7 +167,7 @@ it('coalesces four large live-parent checkpoints and acknowledges every lane out
   const pending = [persistSubflowParent(value)];
   await entered.promise;
   for (let index = 1; index < 4; index++) { invocation.lanes[index].status = 'running'; pending.push(persistSubflowParent(value)); }
-  expect(getConversationPublicationDiagnostics().retainedBytes).toBeGreaterThan(93_600_000);
+  expect(getConversationPublicationDiagnostics().retainedBytes).toBeGreaterThan(89_000_000);
   expect(getConversationPublicationDiagnostics().retainedBytes).toBeLessThan(128 * 1024 * 1024);
   let acknowledged = 0;
   for (const promise of pending) void promise.then(() => { acknowledged++; });
@@ -118,7 +181,7 @@ it('coalesces four large live-parent checkpoints and acknowledges every lane out
     return persistSubflowParent(value);
   }));
   expect(checkpoints.at(-1)!.slice(0, 4)).toEqual(Array.from({ length: 4 }, (_, index) => ({ status: 'completed', outputText: `owned-result-${index}` })));
-  expect((await fs.stat(snapshotPath(value))).size).toBeGreaterThan(46_800_000);
+  expect(await snapshotBytes(value)).toBeGreaterThan(46_800_000);
   expect(FlowExecutor.conversationStates.get(value.conversationId!)).toBe(value);
   expect(typeof value.messages[0].content).toBe('string');
   expect(value.messages[0].content!.length).toBe(2_000_000);
@@ -148,7 +211,7 @@ it('writes a new cohort for progress arriving after the last dirty check but bef
   let late: Promise<void> | undefined, acknowledged = false;
   try {
     await finishedLoop.promise;
-    expect(JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')).messages).toHaveLength(1);
+    expect(await snapshotMessages(value)).toHaveLength(1);
     value.messages.push(message('late-lane-outcome'));
     late = persistSubflowParent(value);
     void late.then(() => { acknowledged = true; });
@@ -158,8 +221,7 @@ it('writes a new cohort for progress arriving after the last dirty check but bef
     blockedSettlement.release();
     await Promise.all([first, late]);
   }
-  expect(JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')).messages.map((item: FlujoChatMessage) => item.id))
-    .toEqual(['old', 'late-lane-outcome']);
+  expect((await snapshotMessages(value)).map(item => item.id)).toEqual(['old', 'late-lane-outcome']);
   expect(persistConversationSummary).toHaveBeenCalledTimes(2);
   expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: before.owners, fences: before.fences, writers: 0, retainedBytes: 0, allocationBytes: 0 });
 });
@@ -170,7 +232,7 @@ it('releases a coalesced parent cohort on definite storage failure and retries i
   value.executionAuthority = { signal: new AbortController().signal, assertCurrent: async () => { entered.release(); await blocked.promise; } };
   const before = getConversationPublicationDiagnostics();
   // A persistent failure outlasts the transient retries.
-  const rename = jest.spyOn(fs, 'rename').mockRejectedValue(primary);
+  const rename = rejectSnapshotRename(value, primary);
   const first = persistSubflowParent(value); await entered.promise;
   value.messages.push(message('later-outcome'));
   const second = persistSubflowParent(value);
@@ -182,7 +244,7 @@ it('releases a coalesced parent cohort on definite storage failure and retries i
   rename.mockRestore();
   jest.mocked(persistConversationSummary).mockImplementation(async () => {});
   await persistSubflowParent(value);
-  expect(JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')).messages.map((item: FlujoChatMessage) => item.id)).toEqual(['old', 'later-outcome']);
+  expect((await snapshotMessages(value)).map(item => item.id)).toEqual(['old', 'later-outcome']);
 });
 
 it('rejects a coalesced parent from another workspace before publishing cache or timestamp changes', async () => {
@@ -216,16 +278,24 @@ it('accepts a bus marker behind any number of queued publications and persists i
   expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: before.owners, fences: before.fences, writers: 0, retainedBytes: 0, allocationBytes: 0 });
 });
 
-it('refuses a replacement capture before reserving sequence space or changing durable history', async () => {
-  const value = state(); await appendRawForState(value, [{ type: 'message', message: value.messages[0] }]);
-  const before = await fs.readFile(logPath(value), 'utf8');
-  const highWater = await latestSequence(value.conversationId!);
-  await expect(replaceConversationTranscript(value, new Array(262_145) as FlujoChatMessage[]))
-    .rejects.toMatchObject({ code: 'CONVERSATION_PUBLICATION_DATA' });
-  expect(await latestSequence(value.conversationId!)).toBe(highWater);
-  expect(await fs.readFile(logPath(value), 'utf8')).toBe(before);
-  expect(value.messages[0].id).toBe('old');
-});
+it('persists and counts 100,000 messages without a transcript-size limit', async () => {
+  const value = state();
+  await appendRawForState(value, [{ type: 'message', message: value.messages[0] }]);
+  const replacement = Array.from({ length: 100_000 }, (_, index) =>
+    message(`message-${String(index).padStart(6, '0')}`, `text-${index}`));
+  await replaceConversationTranscript(value, replacement);
+
+  const snapshot = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as {
+    messages: FlujoChatMessage[];
+    messageSegments: Array<{ count: number }>;
+  };
+  expect(snapshot.messages).toEqual([]);
+  expect(snapshot.messageSegments).toHaveLength(500);
+  expect(snapshot.messageSegments.reduce((count, segment) => count + segment.count, 0)).toBe(100_000);
+  const stored = await snapshotMessages(value);
+  expect(stored).toHaveLength(100_000);
+  expect([stored[0].id, stored.at(-1)!.id]).toEqual(['message-000000', 'message-099999']);
+}, 120_000);
 
 
 it('preserves exact authority errors raised inside the rewrite intent and atomic snapshot writer', async () => {
@@ -242,7 +312,7 @@ it('preserves exact authority errors raised inside the rewrite intent and atomic
   expect(value.messages[0].id).toBe('old');
 });
 
-it('streams a 2M parent plus eight 5.6M lanes through replacement and its durable snapshot within unchanged bounds', async () => {
+it('streams a 2M parent plus eight 5.6M lanes without retaining transcript bytes in the publication ledger', async () => {
   const value = state(); await appendRawForState(value, [{ type: 'message', message: value.messages[0] }]);
   // Logical JSON is 46.8M characters; immutable aliases keep source allocation small.
   const lane = 'l'.repeat(5_600_000);
@@ -255,19 +325,21 @@ it('streams a 2M parent plus eight 5.6M lanes through replacement and its durabl
     return open(...args);
   });
   await replaceConversationTranscript(value, replacement);
-  expect(peakRetained).toBeGreaterThan(187_200_000);
-  expect(peakRetained).toBeLessThan(256 * 1024 * 1024);
-  for (const filename of [logPath(value), snapshotPath(value)]) {
-    const handle = await fs.open(filename, 'r');
-    try {
-      const size = (await handle.stat()).size;
-      expect(size).toBeGreaterThan(46_800_000);
-      expect(size).toBeLessThan(46_810_000);
-      const tail = Buffer.alloc(1024);
-      await handle.read(tail, 0, tail.length, size - tail.length);
-      expect(tail.toString()).toContain('timestamp');
-    } finally { await handle.close(); }
-  }
+  expect(peakRetained).toBeLessThan(1024 * 1024);
+  const handle = await fs.open(logPath(value), 'r');
+  try {
+    const size = (await handle.stat()).size;
+    expect(size).toBeGreaterThan(46_800_000);
+    expect(size).toBeLessThan(46_810_000);
+    const tail = Buffer.alloc(1024);
+    await handle.read(tail, 0, tail.length, size - tail.length);
+    expect(tail.toString()).toContain('timestamp');
+  } finally { await handle.close(); }
+  expect(await snapshotBytes(value)).toBeGreaterThan(46_800_000);
+  expect(await snapshotBytes(value)).toBeLessThan(46_820_000);
+  const snapshot = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8'));
+  expect(snapshot.messages).toEqual([]);
+  expect(snapshot.messageSegments).toHaveLength(9);
   expect(value.messages).toHaveLength(9);
   expect(value.messages[8].content).toBe(lane);
   expect(Object.isFrozen(value.messages)).toBe(false);
@@ -292,7 +364,7 @@ it('serializes replacement, snapshot, and later appends with monotonic SSE curso
 it('rolls back only the owned suffix after a definitely precommit snapshot failure, then admits the waiting append', async () => {
   const value = state(); await appendRawForState(value, [{ type: 'message', message: value.messages[0] }]);
   const failure = Object.assign(new Error('disk full'), { code: 'ENOSPC' });
-  jest.spyOn(fs, 'rename').mockRejectedValue(failure);
+  rejectSnapshotRename(value, failure);
   const replacing = replaceConversationTranscript(value, [message('replacement')]);
   const appending = appendRawForState(value, [{ type: 'message', message: message('later') }]);
   await expect(replacing).rejects.toMatchObject({ code: 'CONVERSATION_PUBLICATION_IO', cause: failure }); await appending;
@@ -314,10 +386,13 @@ it('seals the reserved rewrite cursor in its final event so a cold restart scan 
 it('retains the winning transcript and log when rename commits and its acknowledgement throws', async () => {
   const value = state(); await appendRawForState(value, [{ type: 'message', message: value.messages[0] }]);
   const failure = new Error('lost acknowledgement'), rename = fs.rename.bind(fs);
-  jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => { await rename(from, to); throw failure; });
+  jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    await rename(from, to);
+    if (String(to) === snapshotPath(value)) throw failure;
+  });
   await expect(replaceConversationTranscript(value, [message('replacement')])).rejects.toMatchObject({ code: 'CONVERSATION_PUBLICATION_IO', cause: failure });
   expect(value.messages.map(item => item.id)).toEqual(['replacement']);
-  expect(JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')).messages[0].id).toBe('replacement');
+  expect((await snapshotMessages(value))[0].id).toBe('replacement');
   expect((await events(value)).map(event => event.type)).toEqual(['message', 'message:removed', 'message']);
 });
 
@@ -333,6 +408,7 @@ it('does not accept an equal-size inode witness whose bytes changed after an amb
   const rename = fs.rename.bind(fs);
   jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
     await rename(from, to);
+    if (String(to) !== snapshotPath(value)) return;
     const handle = await fs.open(to, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     try {
       const info = await handle.stat();
@@ -350,7 +426,11 @@ it('does not accept an equal-size inode witness whose bytes changed after an amb
 it('reports unknown rename outcomes without truncating the log, then lets the next append heal the conversation', async () => {
   const value = state(); await appendRawForState(value, [{ type: 'message', message: value.messages[0] }]);
   const rename = fs.rename.bind(fs);
-  jest.spyOn(fs, 'rename').mockImplementation(async from => { await rename(from, `${from}.unknown`); throw new Error('unknown commit'); });
+  jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (String(to) !== snapshotPath(value)) return rename(from, to);
+    await rename(from, `${from}.unknown`);
+    throw new Error('unknown commit');
+  });
   await expect(replaceConversationTranscript(value, [message('replacement')])).rejects.toMatchObject({ code: 'CONVERSATION_PUBLICATION_UNCERTAIN' });
   expect(value.messages[0].id).toBe('replacement');
   expect((await events(value)).map(event => event.type)).toEqual(['message', 'message:removed', 'message']);
@@ -440,7 +520,7 @@ it('reconciles the existing fold owner before inspecting an invalid stale captur
   (value.messages[0] as unknown as { cycle: unknown }).cycle = value.messages;
   fenceSubflowFold(value, async () => { value.messages = [message('durable-winner')]; });
   await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
-  expect(JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')).messages[0].id).toBe('durable-winner');
+  expect((await snapshotMessages(value))[0].id).toBe('durable-winner');
 });
 
 it('handles partial writes without encoding a whole JSON string', async () => {
@@ -462,7 +542,7 @@ it('handles partial writes without encoding a whole JSON string', async () => {
 it('preserves the primary snapshot failure when rollback also fails', async () => {
   const value = state(); await appendRawForState(value, [{ type: 'message', message: value.messages[0] }]);
   const primary = Object.assign(new Error('snapshot full'), { code: 'ENOSPC' });
-  jest.spyOn(fs, 'rename').mockRejectedValue(primary);
+  rejectSnapshotRename(value, primary);
   const open = fs.open.bind(fs);
   jest.spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
     const handle = await open(...args);

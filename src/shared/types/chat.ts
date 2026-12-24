@@ -369,3 +369,13 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
 };
 
 export type FlujoChatMessage = DeepReadonly<OpenFlujoChatMessage>;
+
+export interface ConversationMessageSegment {
+  file: string;
+  count: number;
+  firstId: string;
+  lastId: string;
+  firstAt: number;
+  lastAt: number;
+  bytes: number;
+}
