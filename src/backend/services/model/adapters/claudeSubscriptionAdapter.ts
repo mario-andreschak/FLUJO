@@ -1421,7 +1421,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         throw new Error('Native Claude SDK dispatch receipt differs from its broker origin.');
       }
     } catch (archiveError) {
-      if (nativeToolPort || archiveError instanceof ModelTurnArchiveMemoryError || isConversationDurabilityError(archiveError)) {
+      if (nativeToolPort || signal?.aborted || archiveError instanceof ModelTurnArchiveMemoryError || isConversationDurabilityError(archiveError)) {
         closeInput();
         abortController.abort();
         signal?.removeEventListener('abort', onExternalAbort);

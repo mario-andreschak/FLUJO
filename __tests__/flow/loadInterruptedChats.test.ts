@@ -1,12 +1,13 @@
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { initializeRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { CONVERSATION_LOG_READ_CONCURRENCY } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, says } from '../helpers/chatOnDisk';
 
 beforeAll(keepLogsNextToChats);
 
 it('opens any number of chats at once whose run ended with the program, and others next to them', async () => {
-  const interrupted = Array.from({ length: 8 }, (_, index) => `interrupted-${index}`);
+  const interrupted = Array.from({ length: CONVERSATION_LOG_READ_CONCURRENCY }, (_, index) => `interrupted-${index}`);
   for (const id of interrupted) {
     const state = newChat(id);
     state.status = 'running';

@@ -117,6 +117,7 @@ export function installPersonaActivitySnapshot(
   sharedState.logicalRunId = undefined;
   sharedState.recovery = undefined;
   sharedState.runDepth = undefined;
+  sharedState.callerFlowIds = undefined;
   sharedState.chainDepth = undefined;
   sharedState.onApprovalRequired = undefined;
   sharedState.forceSummaryTurn = undefined;

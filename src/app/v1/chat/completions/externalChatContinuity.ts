@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import type OpenAI from 'openai';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
@@ -214,11 +213,6 @@ export async function beginExternalChatTurn(request: ExternalChatRequest): Promi
   try {
     if (!(await canContinue(link))) return fresh;
   } catch (error) {
-    // Being busy says nothing about the link, so the client's retry can use it.
-    if (error instanceof ConversationLogReadPressureError) {
-      await saveLink(key, link).catch(() => undefined);
-      throw error;
-    }
     log.warn('Could not load the linked conversation; starting a new one', { error });
     return fresh;
   }

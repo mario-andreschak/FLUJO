@@ -41,7 +41,9 @@ jest.mock('@/backend/services/model/adapters', () => ({
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { COMPACTION_SUMMARY_SECTIONS } from '@/backend/execution/flow/handlers/summarizingCompaction';
 import { _setModelTurnArchiveDirForTests, archiveModelDispatch, readModelTurnSnapshot, readModelTurnSnapshotResponse, updateModelDispatchOutcome } from '@/backend/execution/flow/modelTurnArchive';
-import { getArchiveWritePressure, MODEL_TURN_ARCHIVE_WRITE_LIMITS, withArchiveWriteMemory } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
+import { occupyEveryPlace } from '../helpers/occupyEveryPlace';
+import { waitUntil } from '../helpers/waitFor';
+import { getArchiveWritePressure, withArchiveWriteMemory } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { _setConversationLogDirForTests, allocateSeq, flushConversationLog } from '@/backend/execution/flow/conversationLog';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -517,7 +519,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
   afterEach(async () => {
     // Do not delete underneath a writer, even on a failed assertion.
     const pressure = getArchiveWritePressure();
-    if (pressure.writers || pressure.quarantined || pressure.bytes || fixtureUncertain) {
+    if (pressure.writers || pressure.bytes || fixtureUncertain) {
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       throw new Error(`Archive ownership still pending; preserving ${root}`);
@@ -554,77 +556,30 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
     if (errors.length) throw new AggregateError(errors, 'Offline memory fixture cleanup failed');
   });
 
-  it('refuses the initial canonical clone before entering the actual SDK', async () => {
-    const canonical = new Array<FlujoChatMessage>(MODEL_TURN_ARCHIVE_WRITE_LIMITS.inspectedValues + 1);
-    const result = await invoke([message], canonical);
-    expect(result).toMatchObject({ success: false, error: { code: 'MODEL_TURN_ARCHIVE_MEMORY_LIMIT' } });
-    expect(requests).toHaveLength(0);
-    expect(canonical).toHaveLength(MODEL_TURN_ARCHIVE_WRITE_LIMITS.inspectedValues + 1);
-  });
-
-  it('refuses a fail-fast write before cloning, and queues a protected dispatch before HTTP until the held writers drain', async () => {
-    const gate = deferred();
-    const entered = deferred();
+  it.each([['an ordinary', undefined], ['a protected', { executionAuthority: { assertCurrent: async () => {} } }]] as const)(
+  'lets %s dispatch wait before HTTP and archives it after the held writers drain', async (_kind, durableContext) => {
     const sdkEntered = deferred();
-    let count = 0;
-    const writes = Array.from({ length: MODEL_TURN_ARCHIVE_WRITE_LIMITS.concurrentWrites }, () => withArchiveWriteMemory('held', async () => {
-      if (++count === MODEL_TURN_ARCHIVE_WRITE_LIMITS.concurrentWrites) entered.resolve();
-      await gate.promise;
-    }));
-    const prepare = jest.fn(() => ({ conversationId: 'no-write', nodeId: 'node', modelId: 'model', modelName: 'model',
-      adapter: 'openai', operation: 'create', attempt: 1, canonicalMessages: [message], genericWire: [], sdkRequest: {} }));
-    let running: ReturnType<typeof invoke> | undefined;
-    try {
-      await entered.promise;
-      await expect(archiveModelDispatch(prepare(), prepare)).rejects.toMatchObject({ code: 'MODEL_TURN_ARCHIVE_MEMORY_BUSY' });
-      // One call only builds the input references; deferred clone factory did not run.
-      expect(prepare).toHaveBeenCalledTimes(1);
-      // A Persona or extension dispatch waits its turn like an ordinary one (#757).
-      sdkRequestObserved = sdkEntered.resolve;
-      running = invoke([message], [message], {
-        durableContext: { executionAuthority: { assertCurrent: async () => {} } },
-      });
-      await sdkEntered.promise;
-      expect((globalThis as typeof globalThis & { __flujoArchiveWriteQueue?: unknown[] }).__flujoArchiveWriteQueue).toHaveLength(1);
-      expect(requests).toHaveLength(0);
-    } finally { gate.resolve(); await Promise.allSettled(writes); }
-    expect((await running!).success).toBe(true);
-    expect(requests).toHaveLength(1);
-  });
-
-  it('queues an ordinary dispatch before HTTP and archives it after the held writers drain', async () => {
-    const gate = deferred();
-    const entered = deferred();
-    const sdkEntered = deferred();
-    let count = 0;
-    const writes = Array.from({ length: MODEL_TURN_ARCHIVE_WRITE_LIMITS.concurrentWrites }, () => withArchiveWriteMemory('held', async () => {
-      if (++count === MODEL_TURN_ARCHIVE_WRITE_LIMITS.concurrentWrites) entered.resolve();
-      await gate.promise;
-    }));
+    const active = await occupyEveryPlace(held => withArchiveWriteMemory('held', () => held), () => getArchiveWritePressure().waiting);
     let running: ReturnType<typeof invoke> | undefined;
     let settled = false;
     try {
-      await entered.promise;
       sdkRequestObserved = sdkEntered.resolve;
-      running = invoke([message]).then(result => { settled = true; return result; });
+      running = invoke([message], [message], durableContext && { durableContext }).then(result => { settled = true; return result; });
       await sdkEntered.promise;
-      expect(getArchiveWritePressure().writers).toBe(MODEL_TURN_ARCHIVE_WRITE_LIMITS.concurrentWrites);
-      expect((globalThis as typeof globalThis & { __flujoArchiveWriteQueue?: unknown[] }).__flujoArchiveWriteQueue).toHaveLength(1);
+      await waitUntil(() => getArchiveWritePressure().waiting === 2, { waitingFor: 'the dispatch to wait' });
       expect(settled).toBe(false);
       expect(requests).toHaveLength(0);
-      gate.resolve();
-      await Promise.all(writes);
+      await active.release();
       expect((await running).success).toBe(true);
       expect(requests).toHaveLength(1);
-      expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
+      expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0 });
       const files = (await fs.readdir(path.join(root, 'archives', 'memory-conversation'))).filter(file => file.endsWith('.v2.json.gz'));
       expect(files).toHaveLength(1);
       const snapshot = await readModelTurnSnapshot('memory-conversation', files[0].slice(0, -'.v2.json.gz'.length));
       expect(snapshot!.canonicalMessages).toEqual([message]);
       expect(snapshot!.entry.outcome).toBe('completed');
     } finally {
-      gate.resolve();
-      await Promise.allSettled(writes);
+      await active.release();
       await running;
       sdkRequestObserved = undefined;
     }
@@ -642,7 +597,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
     const snapshots = await Promise.all(files.map(file => readModelTurnSnapshot('memory-conversation', file.slice(0, -'.v2.json.gz'.length))));
     expect(snapshots.map(snapshot => snapshot!.entry.outcome).sort()).toEqual(['completed', 'error']);
     for (const snapshot of snapshots) expect(snapshot!.canonicalMessages).toEqual([message]);
-    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
+    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0 });
   });
 
   it('projects actual Zod schema and omits AbortSignal/environment metadata before actual SDK dispatch', async () => {
@@ -731,7 +686,7 @@ describe('actual ModelHandler / SDK / archive memory boundary', () => {
       release.resolve();
       expect((await running).success).toBe(true);
       expect(requests).toHaveLength(1);
-      expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
+      expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0 });
     } finally {
       release.resolve();
       await running;

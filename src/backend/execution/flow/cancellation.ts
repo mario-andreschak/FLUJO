@@ -1,5 +1,4 @@
 import { SharedState } from './types';
-import { MAX_SUBFLOW_DEPTH } from './constants';
 import { workspaceCacheKey } from '@/utils/workspace';
 
 /** Abort reason used when a background child stops making progress (a failure, not a user stop). */
@@ -96,9 +95,7 @@ export function isCancelledByAncestry(
 ): boolean {
   let currentId = startConversationId;
   const visited = new Set<string>();
-  // The chain is bounded by the subflow depth cap; +1 headroom for the top run.
-  for (let hops = 0; hops <= MAX_SUBFLOW_DEPTH + 1; hops++) {
-    if (!currentId || visited.has(currentId)) return false;
+  while (currentId && !visited.has(currentId)) {
     visited.add(currentId);
     const state = states.get(currentId);
     if (!state) return false;

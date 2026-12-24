@@ -54,10 +54,6 @@ async function GET_handler(
 
   const release = executionStreamAdmission.reserve(conversationId);
   if (!release) return executionStreamCapacityResponse();
-  if (!executionEventBus.ensureConversationProjection(conversationId)) {
-    release();
-    return executionStreamCapacityResponse();
-  }
 
   // Browser reconnect IDs take precedence over the initial URL cursor.
   const lastEventId = request.headers.get('last-event-id');

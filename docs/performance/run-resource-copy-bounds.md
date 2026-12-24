@@ -34,20 +34,15 @@ source origin and producer lineage remain present; destination identity and
 empty read/verification lineage follow the existing copy contract. Links keep
 their original remote origin without a payload copy.
 
-Process-wide admission runs **four copies at once**; all others wait their turn.
-Queued copy tasks have not loaded their source index, opened payload files or
-allocated a copy buffer. Existing media
-callers retain the source reference on any skipped copy. The source payload and
-its owning conversation remain available. `getRunResourceCopyPressure()` exposes
-only active/queued counts and capacity, without resource IDs or content.
-There is no unbounded per-workspace pressure registry.
+Copies take turns in the shared line `run resources: copies`
+(`src/utils/waitingLine.ts`): one per processor, at least four. A copy that finds
+no free place waits; it is never skipped for that. While it waits it has loaded
+no index, opened no payload file and allocated no buffer.
 
 Workspace mutation admission comes before copy admission. A new copy waiting
 behind a recovery snapshot cannot reserve a slot required by an already admitted
-mutation that the snapshot is draining. The four active reservations transfer
-directly to queued work in FIFO order, so a newly arriving request cannot steal
-a released slot. Workspace snapshot/process-writer admission is a separate gate;
-its waiters are outside the copy-queue bound.
+mutation that the snapshot is draining. A free place goes to the copy that has
+waited longest.
 
 The index cache is published only after the atomic index write succeeds. On a
 failed or ambiguous write, the cache entry is invalidated and the next operation
@@ -60,13 +55,13 @@ metadata. Additional fixtures cover partial I/O, text/archive lineage,
 source replacement/growth/truncation, named overwrite/hard links, destination
 failure and foreign replacements during write/close, nanosecond changes hidden
 by numeric rounding, index failures before/after rename, empty/missing/nonregular files,
-overload/draining, and recovery snapshot ordering. Whole-file promotion, stale source-size accounting, excess admission,
+more copies than places, and recovery snapshot ordering. Whole-file promotion, stale source-size accounting, excess admission,
 incorrect snapshot ordering and premature index-cache publication are behavioral
 negative controls to retain with exact-head qualification. Rounded timestamp
 checks, blind failed-copy unlinking, and omitted destination identity checks are
 additional negative controls for the precision/cleanup follow-up.
 
-The copy-buffer envelope is at most **256 KiB per process**; this does not include
+The copy buffers use **64 KiB for each copy at work**; this does not include
 index/metadata objects, filesystem/kernel buffers, ordinary reads/writes, media
 hydration, transcripts, model/SDK clones or archive queues. It is not the #569
 whole-process runtime envelope. Integrated Linux/Windows checks, large-context

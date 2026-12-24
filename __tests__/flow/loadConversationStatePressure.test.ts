@@ -9,20 +9,12 @@ import { loadConversationState, loadConversationStateReadOnly } from '@/backend/
 import { loadItem } from '@/utils/storage/backend';
 import { recoverMessagesFromLog } from '@/backend/execution/flow/conversationLog';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
-it.each([['CONVERSATION_LOG_READ_BUSY', 429], ['CONVERSATION_LOG_READ_MEMORY', 503]] as const)('propagates %s instead of not-found or cache adoption', async (code, status) => {
+it('keeps nothing in memory of a chat whose history could not be read', async () => {
   jest.mocked(loadItem).mockResolvedValueOnce({ conversationId: 'cold', messages: [] });
-  const pressure = new ConversationLogReadPressureError(code, status);
-  jest.mocked(recoverMessagesFromLog).mockRejectedValueOnce(pressure);
-  await expect(loadConversationState('cold')).rejects.toBe(pressure);
+  const failure = new Error('disk trouble');
+  jest.mocked(recoverMessagesFromLog).mockRejectedValueOnce(failure);
+  await expect(loadConversationState('cold', { throwOnReadError: true })).rejects.toBe(failure);
   expect(FlowExecutor.conversationStates.has('cold')).toBe(false);
-});
-
-it('propagates snapshot pressure through both cold load modes without recovery or cache adoption', async () => {
-  jest.mocked(loadItem).mockRejectedValue(new ConversationLogReadPressureError('CONVERSATION_LOG_READ_MEMORY', 503));
-  await expect(loadConversationState('snapshot-pressure')).rejects.toMatchObject({ status: 503 });
-  await expect(loadConversationStateReadOnly('snapshot-pressure')).rejects.toMatchObject({ status: 503 });
-  expect(FlowExecutor.conversationStates.has('snapshot-pressure')).toBe(false);
 });
 
 it('tells a failed read from an unknown chat when the caller asks for it', async () => {
