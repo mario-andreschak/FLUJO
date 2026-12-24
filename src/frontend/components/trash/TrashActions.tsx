@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import {
   Alert,
@@ -96,29 +96,25 @@ export function TrashUndoToast({
   );
 }
 
-/** The deleted things of one kind, or of several that are listed together, the newest first. */
-async function listDeleted(kinds: string, ownerId?: string): Promise<TrashEntry[]> {
-  const lists = await Promise.all(kinds.split(' ').map((kind) => trashService.list(kind, ownerId)));
-  return lists.flat().sort((left, right) => right.deletedAt - left.deletedAt);
-}
-
-interface DeletedThings {
+interface Deleted {
+  /** One kind of thing, or several that stand in one list. */
   kind: string | readonly string[];
   /** Only what belonged to this one thing, like the tasks of one agent. */
   ownerId?: string;
   onRestored: () => void | Promise<void>;
 }
 
-/** What was deleted of one kind of thing, or of several that are listed together: bring it back, or delete it for good. */
-export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: DeletedThings & {
+/** What was deleted: bring it back, or delete it for good. */
+export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: Deleted & {
   open: boolean;
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const titleId = useId();
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={`trash-${kind}`}>
-      <DialogTitle id={`trash-${kind}`}>{t('trash.recentlyDeleted')}</DialogTitle>
-      <DialogContent><DeletedItems kind={kind} {...deleted} /></DialogContent>
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={titleId}>
+      <DialogTitle id={titleId}>{t('trash.recentlyDeleted')}</DialogTitle>
+      <DialogContent><DeletedItems kinds={[kind].flat().join()} {...deleted} /></DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('common.close')}</Button>
       </DialogActions>
@@ -126,9 +122,13 @@ export function RecentlyDeletedDialog({ kind, open, onClose, ...deleted }: Delet
   );
 }
 
-function DeletedItems({ kind, ownerId, onRestored }: DeletedThings) {
+const listDeleted = async (kinds: string, ownerId?: string) => {
+  const found = await Promise.all(kinds.split(',').map(kind => trashService.list(kind, ownerId)));
+  return found.flat().sort((a, b) => b.deletedAt - a.deletedAt);
+};
+
+function DeletedItems({ kinds, ownerId, onRestored }: Omit<Deleted, 'kind'> & { kinds: string }) {
   const { t, formatDate } = useI18n();
-  const kinds = [kind].flat().join(' ');
   const [items, setItems] = useState<TrashEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -206,7 +206,7 @@ function DeletedItems({ kind, ownerId, onRestored }: DeletedThings) {
 }
 
 /** "Recently deleted" behind a button of its own, for pages without a menu. */
-export function RecentlyDeletedMenu(deleted: DeletedThings) {
+export function RecentlyDeletedMenu(deleted: Deleted) {
   const { t } = useI18n();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
