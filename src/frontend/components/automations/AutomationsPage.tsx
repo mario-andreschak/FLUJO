@@ -118,9 +118,9 @@ export default function AutomationsPage() {
     <>
       <PageHead
         title={t('automations.page.title')}
-        action={entries && entries.length > 0 && (
+        action={entries?.length !== 0 && (
           <>
-            {!paused && <QuietButton onClick={() => void setPaused(true)}>{t('automations.page.pauseAll')}</QuietButton>}
+            {entries && !paused && <QuietButton onClick={() => void setPaused(true)}>{t('automations.page.pauseAll')}</QuietButton>}
             {add}
           </>
         )}

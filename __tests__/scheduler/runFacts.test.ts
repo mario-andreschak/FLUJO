@@ -14,6 +14,15 @@ jest.mock('@/utils/storage/backend', () => ({
 const runFlow = jest.fn();
 jest.mock('@/backend/execution/flow/runFlow', () => ({ runFlow: (...args: unknown[]) => runFlow(...args) }));
 
+const callTool = jest.fn();
+const isServerDisabled = jest.fn();
+const getServerStatus = jest.fn();
+jest.mock('@/backend/services/mcp', () => ({ mcpService: {
+  callTool: (...args: unknown[]) => callTool(...args),
+  isServerDisabled: (...args: unknown[]) => isServerDisabled(...args),
+  getServerStatus: (...args: unknown[]) => getServerStatus(...args),
+} }));
+
 const COMPLETED = { status: 'completed', outputText: 'done', messages: [], conversationId: 'x', sharedState: {} };
 const INPUT = { name: 'Digest', enabled: true, flowId: 'flow-1', prompt: 'Go', trigger: { type: 'schedule' as const, cron: '0 9 * * *' } };
 
@@ -82,4 +91,31 @@ it('tells the page why an automation cannot start', async () => {
   expect(scheduler.getStatus(execution)).toMatchObject({
     lastTriggerError: 'The server skipped some events.', startProblem: { kind: 'events-lost' },
   });
+});
+
+it.each([
+  ['requires_authentication', false, { kind: 'app-signed-out', app: 'gmail' }],
+  ['connected', true, { kind: 'app-off', app: 'gmail' }],
+  ['connected', false, undefined],
+])('says which app is in the way when it is %s and switched off is %s', async (status, isOff, startProblem) => {
+  callTool.mockResolvedValue({ success: false, error: 'no answer' });
+  isServerDisabled.mockResolvedValue(isOff);
+  getServerStatus.mockResolvedValue({ status });
+  await scheduler.start();
+  const execution = await create({ trigger: { type: 'mcp-poll', serverName: 'gmail', toolName: 'list', args: {}, cron: '* * * * * *', evaluate: { mode: 'on-change' } } });
+  while (!getServerStatus.mock.calls.length && !(isOff && scheduler.getStatus(execution).startProblem)) await new Promise(resolve => setTimeout(resolve, 20));
+  await new Promise(resolve => setImmediate(resolve));
+  const { lastTriggerError, ...shown } = scheduler.getStatus(execution);
+  expect(lastTriggerError).toBeTruthy();
+  expect(shown.startProblem).toEqual(startProblem);
+  await scheduler.delete(execution.id);
+});
+
+it('stars and moves an automation without starting it anew', async () => {
+  await scheduler.start();
+  const execution = await create();
+  const armed = jest.spyOn(scheduler as unknown as { armExecution: () => void }, 'armExecution');
+  expect((await scheduler.update(execution.id, { favorite: true, folder: 'Mail' })).execution).toMatchObject({ favorite: true, folder: 'Mail' });
+  expect(armed).not.toHaveBeenCalled();
+  expect((await scheduler.list())[0].execution).toMatchObject({ favorite: true });
 });
