@@ -118,7 +118,7 @@ export function armFileWatch(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       log.warn(`Failed to persist file-watch batch for ${root}: ${message}`);
-      onError(message);
+      onError(message, { kind: 'tries-again' });
     } finally {
       flushing = false;
       if (!disposed && pending.length > 0) scheduleFlush();

@@ -55,7 +55,7 @@ describe('why something did not happen', () => {
   const reasons: AutomationReason[] = [
     { kind: 'changed' }, { kind: 'deleted' }, { kind: 'locked' }, { kind: 'still-running' }, { kind: 'exclusive-run' }, { kind: 'condition-not-met' },
     { kind: 'condition-unanswered' }, { kind: 'condition-limit', limit: 1 }, { kind: 'chain-limit', limit: 5 }, { kind: 'person-may-not' }, { kind: 'agent-gone' },
-    { kind: 'ai-signed-out' }, { kind: 'ai-limit' }, { kind: 'app-off', app: 'gmail' }, { kind: 'app-signed-out', app: 'gmail' }, { kind: 'events-lost' }, { kind: 'reconnecting' },
+    { kind: 'ai-signed-out' }, { kind: 'ai-limit' }, { kind: 'app-off', app: 'gmail' }, { kind: 'app-signed-out', app: 'gmail' }, { kind: 'app-refused', app: 'gmail' }, { kind: 'goes-on' }, { kind: 'tries-again' }, { kind: 'events-lost' }, { kind: 'reconnecting' },
     { kind: 'gave-up', tries: 3 }, { kind: 'not-saved' }, { kind: 'website-status', status: 503 }, { kind: 'website-silent' },
   ];
 

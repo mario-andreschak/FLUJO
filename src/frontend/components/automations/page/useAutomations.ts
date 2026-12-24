@@ -4,6 +4,7 @@ import {
   plannedExecutionsService,
   type PlannedExecutionListEntry,
   type PlannedExecutionPatch,
+  type SaveAnswer,
 } from '@/frontend/services/plannedExecutions';
 import { createLogger } from '@/utils/logger';
 
@@ -73,6 +74,19 @@ export function useAutomations() {
     }
   };
 
+  /** What was saved stands in the list at once, however long the next answer takes. */
+  const save = async (send: () => Promise<SaveAnswer>): Promise<SaveAnswer> => {
+    const answer = await write(send);
+    const { execution, status } = answer;
+    if (execution && status) setLoaded(shown => {
+      if (!shown) return shown;
+      const known = shown.entries.find(entry => entry.execution.id === execution.id);
+      const saved = { lastRun: null, ...known, execution, status };
+      return { ...shown, entries: known ? shown.entries.map(entry => entry === known ? saved : entry) : [...shown.entries, saved] };
+    });
+    return answer;
+  };
+
   /** One after another, so hundreds do not ask at the same time. */
   const change = async (ids: readonly string[], changes: AutomationChanges) => {
     setRefused(undefined);
@@ -102,7 +116,7 @@ export function useAutomations() {
     timezone: loaded?.timezone,
     isStale,
     load,
-    write,
+    save,
     change,
     /** What the server said when it refused a change. */
     refused,

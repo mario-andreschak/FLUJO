@@ -465,10 +465,16 @@ export type AutomationReason =
   | { kind: 'ai-limit'; modelId?: string }
   | { kind: 'app-off'; app: string }
   | { kind: 'app-signed-out'; app: string }
+  /** The app is there, but the tool answered with an error. */
+  | { kind: 'app-refused'; app: string }
   | { kind: 'events-lost' }
   | { kind: 'reconnecting' }
   | { kind: 'gave-up'; tries: number }
   | { kind: 'not-saved' }
+  /** One start failed for a reason outside the automation, such as a full disk. Later ones come as before. */
+  | { kind: 'goes-on' }
+  /** The same, and FLUJO keeps trying this start. */
+  | { kind: 'tries-again' }
   | { kind: 'website-status'; status: number }
   | { kind: 'website-silent' };
 

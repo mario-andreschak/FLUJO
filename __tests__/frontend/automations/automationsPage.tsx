@@ -49,13 +49,13 @@ export function renderPage(saved: PlannedExecutionListEntry[], { address = '/aut
   const flujo = { entries: saved, paused: false, trash: new Map<string, PlannedExecutionListEntry>(), runs };
   const changed = (id: string, changes: PlannedExecutionPatch) => {
     flujo.entries = flujo.entries.map(item => item.execution.id === id ? { ...item, execution: { ...item.execution, ...changes } as PlannedExecution } : item);
-    return { success: true, execution: flujo.entries.find(item => item.execution.id === id)!.execution };
+    return { success: true, ...flujo.entries.find(item => item.execution.id === id)! };
   };
   const list = jest.spyOn(plannedExecutionsService, 'list').mockImplementation(async () => ({ paused: flujo.paused, timezone, executions: flujo.entries }));
   const update = jest.spyOn(plannedExecutionsService, 'update').mockImplementation(async (id, changes) => changed(id, changes));
   const create = jest.spyOn(plannedExecutionsService, 'create').mockImplementation(async ({ id = 'made', ...input }) => {
     flujo.entries = [...flujo.entries, entry(id, input as Partial<PlannedExecution>)];
-    return { success: true, execution: flujo.entries.at(-1)!.execution };
+    return { success: true, ...flujo.entries.at(-1)! };
   });
   const remove = jest.spyOn(plannedExecutionsService, 'delete').mockImplementation(async id => {
     flujo.trash.set(`trash-${id}`, flujo.entries.find(item => item.execution.id === id)!);

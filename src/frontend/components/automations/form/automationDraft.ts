@@ -1,3 +1,4 @@
+import defaults from 'lodash/defaults';
 import isEqual from 'lodash/isEqual';
 import omit from 'lodash/omit';
 import pickBy from 'lodash/pickBy';
@@ -38,20 +39,20 @@ export interface AutomationDraft {
 
 export const START_TYPES = ['schedule', 'file-watch', 'mcp-event', 'mcp-poll', 'url-watch', 'flow-event', 'webhook'] as const satisfies readonly TriggerType[];
 
+/** On the clock of the person who makes it, also when FLUJO runs in another time zone. */
 export function newStart(type: TriggerType, timezone?: string): TriggerConfig {
   switch (type) {
     case 'schedule': return { type, cron: '0 9 * * *', timezone };
     case 'webhook': return { type, token: uuid() };
     case 'file-watch': return { type, path: '', events: ['add', 'change'] };
-    case 'mcp-poll': return { type, serverName: '', toolName: '', args: {}, cron: '*/5 * * * *', evaluate: { mode: 'on-change' } };
+    case 'mcp-poll': return { type, serverName: '', toolName: '', args: {}, cron: '*/5 * * * *', timezone, evaluate: { mode: 'on-change' } };
     // FLUJO makes the secret when it saves.
     case 'mcp-event': return { type, serverName: '', eventName: '', arguments: {}, secret: '' };
-    case 'url-watch': return { type, url: '', cron: '*/15 * * * *' };
+    case 'url-watch': return { type, url: '', cron: '*/15 * * * *', timezone };
     case 'flow-event': return { type, source: { flowId: '' }, on: ['completed'] };
   }
 }
 
-/** A new one starts on the clock of the person who makes it, also when FLUJO runs in another time zone. */
 export function draftOf(execution?: PlannedExecution, timezone?: string): AutomationDraft {
   const { startRestriction, superExclusive, emergency } = normalizeStartRestrictions(execution ?? {});
   const { overlapStrategy = 'queue' } = execution ?? {};
@@ -145,8 +146,8 @@ export function patchOf({ condition, personaId, behaviorSlotKey, ...draft }: Aut
   return { ...draft, name, aiGate: condition, personaId: personaId ?? null, behaviorSlotKey: (personaId && behaviorSlotKey) || null };
 }
 
-/** Only what the person changed, so what somebody else changed meanwhile stays. */
+/** Only what differs from what is saved, so what somebody else changed meanwhile stays, and rules in the words of older versions arrive in today's. */
 export function changesOf(draft: AutomationDraft, name: string, before: PlannedExecution): PlannedExecutionPatch {
-  const known: Record<string, unknown> = patchOf(draftOf(before), before.name);
+  const known: Partial<Record<string, unknown>> = { ...defaults({}, before, patchOf(draftOf(), before.name)) };
   return pickBy(patchOf(draft, name), (value, key) => !isEqual(value, known[key]));
 }

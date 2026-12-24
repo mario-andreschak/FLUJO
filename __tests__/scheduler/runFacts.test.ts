@@ -1,7 +1,9 @@
 import { nextTurn, waitForCalls, waitUntil } from '../helpers/waitFor';
 import { installPrivateProfileFixture } from '../utils/privateProfileFixture';
+import { changesOf, draftOf } from '@/frontend/components/automations/form/automationDraft';
 import { SchedulerService } from '@/backend/services/scheduler';
-import type { RunRecord, TriggerFirePayload } from '@/shared/types/plannedExecution';
+import { loadItem, saveItem } from '@/utils/storage/backend';
+import { automationAiGate, type PlannedExecution, type RunRecord, type TriggerFirePayload } from '@/shared/types/plannedExecution';
 
 const store = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
@@ -97,7 +99,8 @@ it('tells the page why an automation cannot start', async () => {
 it.each([
   ['requires_authentication', false, { kind: 'app-signed-out', app: 'gmail' }],
   ['connected', true, { kind: 'app-off', app: 'gmail' }],
-  ['connected', false, undefined],
+  ['connected', false, { kind: 'app-refused', app: 'gmail' }],
+  ['disconnected', false, undefined],
 ])('says which app is in the way when it is %s and switched off is %s', async (status, isOff, startProblem) => {
   callTool.mockResolvedValue({ success: false, error: 'no answer' });
   isServerDisabled.mockResolvedValue(isOff);
@@ -109,6 +112,57 @@ it.each([
   await nextTurn();
   expect(scheduler.getStatus(execution).startProblem).toEqual(startProblem);
   await scheduler.delete(execution.id);
+});
+
+it('says that a start is tried again when it could not begin, and not that something is wrong with its time', async () => {
+  const execution = await create();
+  jest.mocked(loadItem).mockRejectedValueOnce(new Error('disk busy'));
+  const run = scheduler.fire(execution, { kind: 'schedule', summary: 'Schedule' });
+  await waitUntil(() => scheduler.getStatus(execution).lastTriggerError === 'disk busy');
+  expect(scheduler.getStatus(execution).startProblem).toEqual({ kind: 'tries-again' });
+  await expect(run).resolves.toMatchObject({ status: 'completed' });
+  expect(scheduler.getStatus(execution).lastTriggerError).toBeUndefined();
+});
+
+it('keeps a schedule going whose place could not be saved when it was set up', async () => {
+  await scheduler.start();
+  const execution = await create({ enabled: false, trigger: { type: 'schedule', cron: '* * * * * *' } });
+  const save = jest.mocked(saveItem).getMockImplementation()!;
+  jest.mocked(saveItem).mockImplementation(async (key, value) => {
+    if (!String(key).startsWith('planned-execution-state/')) return save(key, value);
+    jest.mocked(saveItem).mockImplementation(save);
+    throw new Error('disk full');
+  });
+  await scheduler.update(execution.id, { enabled: true });
+  expect(scheduler.getStatus(execution)).toMatchObject({ armed: true, startProblem: { kind: 'goes-on' } });
+  await waitForCalls(runFlow);
+  await waitUntil(() => scheduler.getStatus(execution).lastTriggerError === undefined);
+  await scheduler.delete(execution.id);
+});
+
+describe('a change to an automation with rules from before', () => {
+  const change = async (saved: Record<string, unknown>, changes: Partial<ReturnType<typeof draftOf>>) => {
+    const { id } = await create();
+    const file = store.get('planned_executions') as { executions: PlannedExecution[] };
+    store.set('planned_executions', { ...file, executions: [{ ...file.executions[0], ...saved }] });
+    const before = (await scheduler.get(id))!;
+    const { personaId: _personaId, behaviorSlotKey: _behaviorSlotKey, ...patch } = changesOf({ ...draftOf(before), ...changes }, before.name, before);
+    return scheduler.update(id, patch);
+  };
+  const poll = { type: 'mcp-poll' as const, serverName: 'gmail', toolName: 'list', args: {}, cron: '*/5 * * * *' };
+  const condition = { mode: 'llm-gate' as const, condition: 'urgent', modelId: 'm' };
+
+  it('keeps the condition that stood in its start', async () => {
+    const { execution } = await change({ trigger: { ...poll, evaluate: condition } }, { trigger: { ...poll, cron: '*/10 * * * *', evaluate: { mode: 'on-change' } } });
+    expect(execution?.trigger).toMatchObject({ cron: '*/10 * * * *' });
+    expect(automationAiGate(execution!)).toEqual(condition);
+  });
+
+  it('lets one that ran only one at a time run side by side', async () => {
+    const { execution, error } = await change({ startRestriction: 'singleton' }, { overlapStrategy: 'parallel' });
+    expect(error).toBeUndefined();
+    expect(execution).toMatchObject({ overlapStrategy: 'parallel', startRestriction: 'unrestricted' });
+  });
 });
 
 it('stars and moves an automation without starting it anew', async () => {

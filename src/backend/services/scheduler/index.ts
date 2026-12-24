@@ -536,7 +536,7 @@ export class SchedulerService {
         continue;
       }
       if (isIncompletePersonaControlledExecution(execution)) {
-        this.setStartProblem(execution.id, INCOMPLETE_PERSONA_EXECUTION_ERROR);
+        this.setStartProblem(execution.id, INCOMPLETE_PERSONA_EXECUTION_ERROR, { kind: 'agent-gone' });
         log.error(
           `Refusing to arm Persona-controlled execution "${execution.name}" (${execution.id}): `
           + INCOMPLETE_PERSONA_EXECUTION_ERROR,
@@ -621,7 +621,7 @@ export class SchedulerService {
     const { completion } = await this.startOccurrence(execution, payload, occurrence.toISOString(), baseline);
     void completion.catch(error => {
       const reason = error instanceof Error ? error.message : String(error);
-      this.setStartProblem(execution.id, `Schedule catch-up failed: ${reason.slice(0, 1024)}`);
+      this.setStartProblem(execution.id, `Schedule catch-up failed: ${reason.slice(0, 1024)}`, { kind: 'goes-on' });
       log.error(`Catch-up fire failed for ${execution.id}:`, error);
     });
   }
@@ -659,6 +659,7 @@ export class SchedulerService {
         // that I/O waits for initialization rather than disappearing entirely.
         this.armed.set(execution.id, armSchedule(trigger, bind(async (occurrence) => {
           try {
+            initialized = initialized.catch(initialize);
             await initialized;
             const payload: TriggerFirePayload = {
               kind: 'schedule',
@@ -689,12 +690,16 @@ export class SchedulerService {
             // prevents writing the history/cursor for this occurrence.
             const reason = error instanceof Error ? error.message : String(error);
             this.setStartProblem(execution.id,
-              `Schedule occurrence ${occurrence.toISOString()} failed: ${reason.slice(0, 1024)}`);
+              `Schedule occurrence ${occurrence.toISOString()} failed: ${reason.slice(0, 1024)}`, { kind: 'goes-on' });
             log.error(`Scheduled fire failed for ${execution.id}:`, error);
           }
         })));
-        const initialized = this.initializeSchedule(execution, armedAt);
-        await initialized;
+        const initialize = () => this.initializeSchedule(execution, armedAt);
+        let initialized = initialize();
+        await initialized.catch(error => {
+          this.setStartProblem(execution.id, error, { kind: 'goes-on' });
+          log.warn(`Schedule of ${execution.id} is read again at its next start:`, error);
+        });
         break;
       }
       case 'webhook':
@@ -742,7 +747,7 @@ export class SchedulerService {
                 // The watcher can now release its batch: the journal survives a
                 // crash. Retirement happens only after mailbox admission.
                 void this.admitDurableFileWatchIntent(intent).catch((error) => {
-                  this.setStartProblem(execution.id, error);
+                  this.setStartProblem(execution.id, error, { kind: 'goes-on' });
                   log.warn(`File-watch intent ${intent.id} remains pending:`, error);
                 });
                 return;
@@ -1146,14 +1151,17 @@ export class SchedulerService {
     this.setStartProblem(id, message, reason);
   }
 
-  /** Says it at once, and then whether signing in or switching the app on solves it. */
+  /** Says it at once, and then what solves it: signing in, switching the app on, or asking it for something else. */
   private setAppStartProblem(id: string, app: string, message: string, reason?: AutomationReason): void {
     this.setStartProblem(id, message, reason);
     if (reason) return;
     void this.inWorkspace(async () => {
       const { mcpService } = await import('@/backend/services/mcp');
-      const kind = await mcpService.isServerDisabled(app) ? 'app-off'
-        : (await mcpService.getServerStatus(app)).status === 'requires_authentication' ? 'app-signed-out' : undefined;
+      const isOff = await mcpService.isServerDisabled(app);
+      const { status } = await mcpService.getServerStatus(app);
+      const kind = isOff ? 'app-off'
+        : status === 'requires_authentication' ? 'app-signed-out'
+          : status === 'connected' ? 'app-refused' : undefined;
       if (kind && this.startProblems.get(id)?.message === message) this.setStartProblem(id, message, { kind, app });
     }).catch(error => log.warn(`Could not look at app ${app} for ${id}:`, error));
   }
@@ -1161,7 +1169,7 @@ export class SchedulerService {
   private setStartProblem(id: string, problem: unknown, reason?: AutomationReason): void {
     this.startProblems.set(id, {
       message: problem instanceof Error ? problem.message : String(problem),
-      reason: reason ?? (problem instanceof AutomationProblem ? problem.reason : undefined),
+      reason: problem instanceof AutomationProblem ? problem.reason : reason,
     });
   }
 
@@ -2472,7 +2480,7 @@ export class SchedulerService {
       } catch (error) {
         if (live.start.startedAt || isWorkerMode() || error instanceof BundledFlujoWorkloadError) throw error;
         problem = error instanceof Error ? error.message : String(error);
-        this.setStartProblem(start.executionId, error);
+        this.setStartProblem(start.executionId, error, { kind: 'tries-again' });
         log.warn(`Start ${start.runId} of "${live.execution.name}" could not begin and is tried again:`, error);
         await this.tryAgainLater(live, attempts++);
       }

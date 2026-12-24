@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { Alert, Stack } from '@mui/material';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { plannedExecutionsService } from '@/frontend/services/plannedExecutions';
+import { plannedExecutionsService, type SaveAnswer } from '@/frontend/services/plannedExecutions';
 import type { Flow } from '@/frontend/types/flow/flow';
 import type { PlannedExecution, TriggerConfig } from '@/shared/types/plannedExecution';
 import TechnicalText from '../page/TechnicalText';
@@ -33,14 +33,15 @@ export interface AutomationFormProps {
   onWork: (work: AutomationWork) => void;
   onSaved: (id: string) => void;
   onCancel: () => void;
-  /** Runs a change so that no answer from before it is shown. */
-  write: <Answer>(send: () => Promise<Answer>) => Promise<Answer>;
+  /** The person's time zone, when FLUJO runs in another one. */
+  timezone?: string;
+  save: (send: () => Promise<SaveAnswer>) => Promise<SaveAnswer>;
 }
 
 const NO_FLOWS: readonly Flow[] = [];
 const NO_ONE: NonNullable<Agents['withMemory']> = [];
 
-export default function AutomationForm({ work, agents, onWork, onSaved, onCancel, write }: AutomationFormProps) {
+export default function AutomationForm({ work, agents, onWork, onSaved, onCancel, timezone, save }: AutomationFormProps) {
   const { t } = useI18n();
   const [opened] = useState(work);
   const [filledIn, setFilledIn] = useState(work.draft);
@@ -69,26 +70,27 @@ export default function AutomationForm({ work, agents, onWork, onSaved, onCancel
     // An earlier try arrived although its answer did not.
     return made.exists ? plannedExecutionsService.update(work.id, patchOf(draft, name)) : made;
   };
-  const save = async () => {
+  const submit = async () => {
     setIsAsked(true);
     if (missing === 'agent') whatPart.current?.querySelector('input')?.focus();
     if (missing) return;
     setIsSaving(true);
     setRefused(undefined);
-    const answer = await write(send);
+    const answer = await save(send);
     if (answer.success) return onSaved(answer.execution?.id ?? work.id);
     setIsSaving(false);
     setRefused(answer.error ?? '');
   };
 
   return (
-    <Stack component="form" noValidate spacing={3} onSubmit={event => { event.preventDefault(); void save(); }}>
+    <Stack component="form" noValidate spacing={3} onSubmit={event => { event.preventDefault(); void submit(); }}>
       <WhenPart
         trigger={draft.trigger}
         onChange={(trigger: TriggerConfig) => change({ trigger })}
         flows={agents.flows}
         automationId={work.id}
         isSaved={work.isSaved}
+        timezone={timezone}
       />
       <div ref={whatPart}>
         <WhatPart draft={draft} onChange={change} choices={choices} agents={agents} memoryAgent={memoryAgent} isMissing={isAsked && missing === 'agent'} />

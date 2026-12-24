@@ -21,6 +21,8 @@ interface WhenPartProps {
   flows?: readonly Flow[];
   automationId: string;
   isSaved: boolean;
+  /** The person's own, when FLUJO runs in another one. */
+  timezone?: string;
 }
 
 function StartSettings({ trigger, onChange, flows, automationId, isSaved }: WhenPartProps) {
@@ -46,12 +48,12 @@ function StartSettings({ trigger, onChange, flows, automationId, isSaved }: When
 /** Seven ways to start, and what the chosen one needs to know. */
 export default function WhenPart(props: WhenPartProps) {
   const { t } = useI18n();
-  const { trigger, onChange } = props;
+  const { trigger, onChange, timezone } = props;
   // Going back to a way to start brings back what was filled in there.
   const filledIn = useRef(new Map<TriggerType, TriggerConfig>());
   const choose = (type: TriggerType) => {
     filledIn.current.set(trigger.type, trigger);
-    onChange(filledIn.current.get(type) ?? newStart(type));
+    onChange(filledIn.current.get(type) ?? newStart(type, timezone));
   };
   return (
     <Stack spacing={1.5}>

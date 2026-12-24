@@ -22,5 +22,5 @@ export async function problemOf({ name, disabled }: App): Promise<AppProblem | n
 }
 
 export async function problemsOf(apps: readonly App[]): Promise<Map<string, AppProblem | null>> {
-  return new Map(await Promise.all(apps.map(async app => [app.name, await problemOf(app)] as const)));
+  return new Map(await Promise.all(apps.map(async app => [app.name, await problemOf(app).catch(() => null)] as const)));
 }

@@ -34,16 +34,17 @@ export default function AutomationsPage() {
   const i18n = useI18n();
   const { t, tp } = i18n;
   const address = useAutomationAddress();
-  const { entries, paused, at, timezone, isStale, load, write, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
+  const { entries, paused, at, timezone, isStale, load, save, change, refused, forgetRefusal, setPaused, pauseInDoubt } = useAutomations();
   const { agents, names } = useAutomationNames(entries, timezone);
   const hasTeams = useFactoryConfigured();
   const [isTrashOpen, setIsTrashOpen] = useState(false);
   /** The id the next new automation gets, so its form can show its address before it is saved. */
   const [newId, setNewId] = useState(() => uuid());
-  const [left, setLeft] = useState<AutomationWork>();
+  const [left, setLeft] = useState<readonly AutomationWork[]>([]);
   const [resumed, setResumed] = useState<AutomationWork>();
   const deletion = useDeletion({ deleteOne, nameOf, severalText: count => tp('automations.page.deletedSeveral', count), reload: load });
 
+  const ownZone = ownZoneIfNot(timezone);
   const { editId, isAdding, copyOf: sourceId, openId } = address;
   const find = (id: string | undefined) => entries?.find(({ execution }) => execution.id === id)?.execution;
   const workOf = (): AutomationWork | undefined => {
@@ -55,7 +56,8 @@ export default function AutomationsPage() {
     if (!isAdding || !entries) return undefined;
     if (resumed && !resumed.isSaved) return resumed;
     const source = find(sourceId);
-    const draft = source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : draftOf(undefined, ownZoneIfNot(timezone));
+    if (sourceId && !source) return undefined;
+    const draft = source ? copyOf(source, t('automations.page.copyName', { name: source.name })) : draftOf(undefined, ownZone);
     return { id: newId, isSaved: false, source, draft };
   };
   const work = workOf();
@@ -64,9 +66,15 @@ export default function AutomationsPage() {
     return execution && whenText(execution.trigger, i18n, names);
   }, [entries, i18n, names]);
 
-  const leave = useCallback((unsaved: AutomationWork) => { setResumed(undefined); setNewId(uuid()); setLeft(unsaved); }, []);
+  const forgetLeft = useCallback((id: string) => setLeft(works => works.filter(unsaved => unsaved.id !== id)), []);
+  const leave = useCallback((unsaved: AutomationWork) => {
+    setResumed(undefined);
+    setNewId(uuid());
+    forgetLeft(unsaved.id);
+    setLeft(works => [...works, unsaved]);
+  }, [forgetLeft]);
   const goOn = (unsaved: AutomationWork) => {
-    setLeft(undefined);
+    forgetLeft(unsaved.id);
     setResumed(unsaved);
     if (unsaved.isSaved) address.edit(unsaved.id);
     else address.add();
@@ -83,9 +91,9 @@ export default function AutomationsPage() {
   };
 
   const add = <MainButton data-tour="add-execution" onClick={() => address.add()}>{t('automations.page.add')}</MainButton>;
-  const isGone = entries && [openId, editId].some(id => id && !entries.some(({ execution }) => execution.id === id));
+  const isGone = entries && [openId, editId, sourceId].some(id => id && !entries.some(({ execution }) => execution.id === id));
   const view = address.view === 'teams' && !hasTeams ? 'list' : address.view;
-  const toasts: UndoToastItem[] = left ? [{ id: left.id, message: t('automations.form.left'), onUndo: () => goOn(left) }] : [];
+  const toasts: UndoToastItem[] = left.map(unsaved => ({ id: unsaved.id, message: t('automations.form.left'), onUndo: () => goOn(unsaved) }));
 
   const list = () => {
     if (!entries) {
@@ -149,7 +157,7 @@ export default function AutomationsPage() {
                 {t('automations.page.stale')}
               </Alert>
             )}
-            {isGone && <Alert severity="info" onClose={editId ? address.closeForm : address.closeDetails}>{t('magicLink.notFound')}</Alert>}
+            {isGone && <Alert severity="info" onClose={editId || sourceId ? address.closeForm : address.closeDetails}>{t('magicLink.notFound')}</Alert>}
             {deletion.failed && <Alert severity="error" onClose={deletion.forgetFailure}>{deletion.failed}</Alert>}
             {refused !== undefined && (
               <Alert severity="error" onClose={forgetRefusal}>
@@ -168,7 +176,8 @@ export default function AutomationsPage() {
       <AutomationSheet
         work={work}
         agents={agents}
-        write={write}
+        timezone={ownZone}
+        save={save}
         onLeft={leave}
         onSaved={saved}
         onCancel={address.closeForm}
@@ -176,7 +185,7 @@ export default function AutomationsPage() {
       <RecentlyDeletedDialog kind="automation" open={isTrashOpen} onClose={() => setIsTrashOpen(false)} onRestored={load} />
       <UndoToast
         items={[...deletion.toasts, ...toasts]}
-        onDismiss={id => { if (id === left?.id) setLeft(undefined); else deletion.dismiss(id); }}
+        onDismiss={id => { forgetLeft(id); deletion.dismiss(id); }}
       />
     </>
   );

@@ -90,7 +90,8 @@ async function POST_handler(request: NextRequest) {
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
       if (notLocal) return notLocal;
     }
-    const result = await getSchedulerService().create(body);
+    const scheduler = getSchedulerService();
+    const result = await scheduler.create(body);
     if (result.error || !result.execution) {
       // A client-supplied id that collides with an existing execution is a
       // conflict, not a bad request — mirror POST /api/flow's 409 so package
@@ -99,7 +100,7 @@ async function POST_handler(request: NextRequest) {
       return json({ error: result.error ?? 'Failed to create planned execution' }, status);
     }
     const validation = await validateFlowAdvisory(result.execution.flowId);
-    return json({ execution: result.execution, validation }, 201);
+    return json({ execution: result.execution, status: scheduler.getStatus(result.execution), validation }, 201);
   } catch (error) {
     log.error('Error handling POST request', error);
     return json({ error: 'Internal server error' }, 500);

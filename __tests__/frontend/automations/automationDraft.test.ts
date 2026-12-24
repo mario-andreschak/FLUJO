@@ -54,6 +54,7 @@ it('sends only what was changed', () => {
   const before = automation('a', { prompt: 'Old', overlapStrategy: 'skip' });
   expect(changesOf(draftOf(before), 'a', before)).toEqual({});
   expect(changesOf({ ...draftOf(before), prompt: 'New' }, 'a', before)).toEqual({ prompt: 'New' });
+  expect(changesOf(draftOf(automation('a')), 'a', automation('a'))).toEqual({});
 });
 
 it('says what a change takes away', () => {

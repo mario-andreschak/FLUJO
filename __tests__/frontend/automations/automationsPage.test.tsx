@@ -4,6 +4,7 @@ import { act, configure, fireEvent, screen, waitFor, within } from '@testing-lib
 import '@testing-library/jest-dom';
 import { mcpService } from '@/frontend/services/mcp';
 import { personasService } from '@/frontend/services/personas';
+import type { PlannedExecutionListResponse } from '@/frontend/services/plannedExecutions';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { entry, minutesAgo, NOW, run } from './automations';
 import { flows, navigationOfTheWindow, renderPage, rowNames, rowOf } from './automationsPage';
@@ -375,6 +376,40 @@ describe('the form', () => {
     expect(screen.getByRole('textbox', { name: 'Message to the agent' })).toHaveValue('Another job');
   });
 
+  it('shows a new automation at once, however long the next list takes', async () => {
+    const { list } = renderPage([mail()]);
+    await press('New automation');
+    await pick('Agent', 'Writer');
+    let answer: (value: PlannedExecutionListResponse) => void = () => {};
+    list.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+    await press('Save');
+    await waitFor(() => expect(window.location.search).toMatch(/^\?automation=/));
+    expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument();
+    expect(rowOf('Writer')).toBeInTheDocument();
+    await act(async () => answer({ paused: false, executions: [mail()] }));
+    expect(await screen.findByText(/no longer exists/)).toBeInTheDocument();
+  });
+
+  it('says that there is nothing to copy when the automation is gone', async () => {
+    renderPage([mail()], { address: '/automation/triggers?add=1&from=gone' });
+    expect(await screen.findByText(/no longer exists/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps each unsaved sheet, also when a second one is closed', async () => {
+    renderPage([mail()]);
+    for (const text of ['First thought', 'Second thought']) {
+      await press('New automation');
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message to the agent' })).toHaveValue(''));
+      type('Message to the agent', text);
+      await press('Cancel');
+      await waitFor(() => expect(window.location.search).toBe(''));
+    }
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(2));
+    click(screen.getAllByRole('button', { name: 'Undo' })[0]);
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message to the agent' })).toHaveValue('First thought'));
+  });
+
   it('gives back unsaved work with Undo when it was closed', async () => {
     renderPage([mail()]);
     await press('New automation');
@@ -407,7 +442,8 @@ describe('the form', () => {
     type('Message to the agent', 'Not saved');
     const close = async () => { await press('Cancel'); await waitFor(() => expect(window.location.search).toBe('?automation=report')); };
     await close();
-    await press('Undo');
+    click((await screen.findAllByRole('button', { name: 'Undo' })).at(-1)!);
+    await screen.findByRole('dialog', { name: 'Change the automation' });
     await close();
     await press('Edit');
     expect(await screen.findByRole('textbox', { name: 'Message to the agent' })).toHaveValue('');
@@ -553,4 +589,12 @@ it('starts a new one on the clock of this person when FLUJO runs in another time
   await press('Save');
   await waitFor(() => expect(create).toHaveBeenCalled());
   expect(create.mock.calls[0][0].trigger).toMatchObject({ type: 'schedule', timezone: own });
+});
+
+it('keeps to the clock of this person when an automation gets another start', async () => {
+  const own = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { update } = renderPage([report()], { timezone: own === 'Asia/Tokyo' ? 'America/New_York' : 'Asia/Tokyo', address: '/automation/triggers?edit=report' });
+  click(await screen.findByRole('radio', { name: 'At a set time' }));
+  await press('Save');
+  await waitFor(() => expect(update).toHaveBeenCalledWith('report', { trigger: { type: 'schedule', cron: '0 9 * * *', timezone: own } }));
 });

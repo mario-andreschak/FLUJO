@@ -30,6 +30,11 @@ describe('what the list says about an automation', () => {
     expect(stateOf('a', {}, { lastRun: run('1'), status: { ...status, startProblem: { kind: 'gave-up', tries: 3 } } })).toMatchObject({ text: 'It failed 3 times and now waits for the next change', detail: 'Last: done, 3 hours ago' });
   });
 
+  it('sends nobody to a healthy setting when a start failed for another reason', () => {
+    const shown = stateOf('a', {}, { lastRun: run('1'), status: { lastTriggerError: 'ENOSPC', startProblem: { kind: 'tries-again' } } });
+    expect(shown).toEqual({ state: 'failed', text: 'A start could not begin. FLUJO tries again by itself', detail: 'Last: done, 3 hours ago', technical: 'ENOSPC' });
+  });
+
   it('is calm about connecting again, about being switched off and about the pause', () => {
     expect(stateOf('a', {}, { status: { lastTriggerError: 'x', startProblem: { kind: 'reconnecting' } } })).toEqual({ text: 'Connecting again' });
     expect(stateOf('a', { enabled: false }, { status: { lastTriggerError: 'x' } })).toEqual({ text: 'Switched off' });

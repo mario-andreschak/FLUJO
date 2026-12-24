@@ -53,6 +53,15 @@ export interface SchedulePreviewResult {
   unavailable?: boolean;
 }
 
+export interface SaveAnswer {
+  success: boolean;
+  execution?: PlannedExecution;
+  status?: PlannedExecutionStatus;
+  error?: string;
+  /** One with this id is saved already. */
+  exists?: boolean;
+}
+
 export type PlannedExecutionInput = Omit<
   PlannedExecution,
   'id' | 'createdAt' | 'updatedAt'
@@ -108,7 +117,7 @@ class PlannedExecutionsService {
 
   async create(
     input: PlannedExecutionInput
-  ): Promise<{ success: boolean; execution?: PlannedExecution; error?: string; /** One with this id is saved already. */ exists?: boolean }> {
+  ): Promise<SaveAnswer> {
     try {
       return await withRequestDeadline(async (signal) => {
         const response = await fetch('/api/planned-executions', {
@@ -121,7 +130,7 @@ class PlannedExecutionsService {
         if (!response.ok) {
           return { success: false, exists: response.status === 409, error: body?.error || `HTTP ${response.status}` };
         }
-        return { success: true, execution: body.execution };
+        return { success: true, execution: body.execution, status: body.status };
       });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Request failed' };
@@ -131,7 +140,7 @@ class PlannedExecutionsService {
   async update(
     id: string,
     patch: PlannedExecutionPatch
-  ): Promise<{ success: boolean; execution?: PlannedExecution; error?: string }> {
+  ): Promise<SaveAnswer> {
     try {
       return await withRequestDeadline(async (signal) => {
         const response = await fetch(`/api/planned-executions/${id}`, {
@@ -144,7 +153,7 @@ class PlannedExecutionsService {
         if (!response.ok) {
           return { success: false, error: body?.error || `HTTP ${response.status}` };
         }
-        return { success: true, execution: body.execution };
+        return { success: true, execution: body.execution, status: body.status };
       });
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : 'Request failed' };

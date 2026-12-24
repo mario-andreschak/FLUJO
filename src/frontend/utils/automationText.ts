@@ -182,6 +182,7 @@ export function reasonOf(reason: AutomationReason, { t, tp }: Pick<Words, 't' | 
     };
     case 'app-off':
     case 'app-signed-out': return appReason(reason.kind, reason.app, names.app(reason.app), t);
+    case 'app-refused': return { text: t('automations.reason.app-refused', { app: names.app(reason.app) }), fix: change };
     case 'agent-gone': return { text: t('automations.reason.agent-gone'), fix: { label: t('automations.fix.agent') } };
     case 'condition-not-met': {
       const text = t('automations.reason.condition-not-met');

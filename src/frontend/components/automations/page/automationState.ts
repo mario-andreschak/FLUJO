@@ -55,7 +55,7 @@ const lastWord = (run: RunRecord) => waitsForAnswer(run) ? 'lastAsks' : LAST[run
 const joined = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' · ') || undefined;
 
 /** Problems of one start. The automation itself still waits for the next one. */
-const GOES_ON: ReadonlySet<AutomationReason['kind']> = new Set(['events-lost', 'gave-up', 'condition-not-met', 'condition-unanswered', 'condition-limit', 'not-saved']);
+const GOES_ON: ReadonlySet<AutomationReason['kind']> = new Set(['events-lost', 'gave-up', 'condition-not-met', 'condition-unanswered', 'condition-limit', 'not-saved', 'goes-on', 'tries-again']);
 
 /** What the list says about an automation: what it does now, and how it went last time. */
 export function automationState(
