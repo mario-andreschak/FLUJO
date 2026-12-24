@@ -10,6 +10,8 @@ import { GET as searchMemory, POST as rememberMemory } from '@/app/v1/personas/[
 import { GET as listWorkItems, POST as createWorkItem } from '@/app/v1/personas/[personaId]/work-items/route';
 import { POST as createPersona } from '@/app/v1/personas/route';
 import { GET as listRoles } from '@/app/v1/roles/route';
+import { saveMemoryItem } from '@/backend/services/enduringAgents/store';
+import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { StorageKey } from '@/shared/types/storage';
 import { saveItem } from '@/utils/storage/backend';
 import { ensureWorkspaceDirs, runWithWorkspace } from '@/utils/workspace';
@@ -111,6 +113,43 @@ describe('enduring-agent production routes', () => {
     });
     expect(bundle.persona.coreMemoryItemIds).toEqual([bundle.memoryItems[0].id]);
     expect(bundle.persona.composition.memoryRefs).toEqual([bundle.memoryItems[0].id]);
+  });
+
+  it('gives the review list in pages of the size asked for, without notes that are overdue', async () => {
+    const created = await (await createPersona(request('/v1/personas', workspaceA, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Rita', roleVersionId: TEST_ROLE_VERSION_ID, idempotencyKey: 'route-create-rita' }),
+    }) as never)).json();
+    const path = `/v1/personas/${created.persona.id}/memories`;
+    const params = Promise.resolve({ personaId: created.persona.id });
+    const wait = async (content: string): Promise<MemoryItem> => {
+      const response = await rememberMemory(request(path, workspaceA, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          kind: 'semantic', scope: 'persona', content, confidence: 0.8, importance: 0.7, trust: 'explicit_user',
+          sourceRefs: [{ kind: 'user_statement', id: 'user' }],
+        }),
+      }) as never, { params });
+      expect(response.status).toBe(201);
+      return response.json();
+    };
+    const overdue = await wait('The weekly report goes out on Friday.');
+    await runWithWorkspace(workspaceA, () => saveMemoryItem({ ...overdue, expiresAt: Date.now() - 1 }));
+    await wait('The customer prefers short summaries.');
+    await wait('Invoices belong into the shared folder.');
+    const review = async (limit: number) => {
+      const response = await searchMemory(
+        request(`${path}?status=candidate&order=review&limit=${limit}`, workspaceA) as never,
+        { params },
+      );
+      expect(response.status).toBe(200);
+      return (await response.json()).map((result: { item: { content: string } }) => result.item.content).sort();
+    };
+
+    expect(await review(20)).toEqual(['Invoices belong into the shared folder.', 'The customer prefers short summaries.']);
+    expect(await review(1)).toHaveLength(1);
   });
 
   it('lists the explicitly created workspace Role through the real store', async () => {
