@@ -114,7 +114,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
         <>
           <MainSettings model={model} models={models} capabilities={capabilities} onChange={onChange} />
           <Fold title={t('aiModels.details.signIn')} open={props.isTechnicalOpen || props.isEnteringKey} onToggle={props.onTechnical}>
-            <Stack spacing={3} sx={{ pt: 1 }}>
+            <Stack spacing={3}>
               {isElsewhere && <Typography color="textSecondary">{t(isA2AModel(model) ? 'models.outside.modalInfo' : 'models.fleet.modalInfo')}</Typography>}
               {isOwnerCredentialBoundModel(model) && <Typography color="textSecondary">{t('aiModels.ownerBound')}</Typography>}
               {!isElsewhere && !isOwnerCredentialBoundModel(model) && (

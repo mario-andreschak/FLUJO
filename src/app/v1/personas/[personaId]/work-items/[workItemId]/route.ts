@@ -45,7 +45,9 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   if (!validIds(personaId, workItemId)) return NextResponse.json({ error: 'WorkItem not found.' }, { status: 404 });
   const body = await readJsonBodyOr(request, null);
   try {
-    return NextResponse.json(await updatePersonaWorkItem(personaId, workItemId, UpdatePersonaWorkItemInputSchema.parse(body)));
+    return NextResponse.json(await updatePersonaWorkItem(
+      personaId, workItemId, UpdatePersonaWorkItemInputSchema.parse(body), { whileWorking: true },
+    ));
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to update Persona WorkItem', error);
@@ -59,8 +61,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   const { personaId, workItemId } = await params;
   if (!validIds(personaId, workItemId)) return NextResponse.json({ error: 'WorkItem not found.' }, { status: 404 });
   try {
-    await deletePersonaWorkItem(personaId, workItemId);
-    return new NextResponse(null, { status: 204 });
+    return NextResponse.json(await deletePersonaWorkItem(personaId, workItemId));
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to delete Persona WorkItem', error);
