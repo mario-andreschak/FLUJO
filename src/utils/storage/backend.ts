@@ -1113,10 +1113,11 @@ export async function listCollectionItems<T>(collection: string): Promise<T[]> {
  * Fail-closed collection scan for records that participate in runtime
  * uniqueness, ordering, or fencing. Unlike the tolerant UI/listing helper, a
  * malformed, empty, unreadable, or filename-mismatched JSON item aborts the
- * whole authoritative read.
+ * whole authoritative read. `concerns` leaves out items by their id, unopened.
  */
 export async function listCollectionItemEntriesStrict<T>(
   collection: string,
+  concerns: (id: string) => boolean = () => true,
 ): Promise<Array<{ id: string; item: T }>> {
   const dirPath = getCollectionDir(collection);
   let entries: string[];
@@ -1135,6 +1136,7 @@ export async function listCollectionItemEntriesStrict<T>(
     }
     const id = entry.slice(0, -'.json'.length);
     assertSafeCollectionId(id);
+    if (!concerns(id)) continue;
     const filePath = path.join(dirPath, entry);
     const content = await readStoredText(filePath);
     if (content.trim().length === 0) {

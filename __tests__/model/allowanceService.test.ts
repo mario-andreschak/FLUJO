@@ -46,6 +46,40 @@ test('refresh without a configured Codex subscription never starts account colle
   expect(collectCodexAllowance).not.toHaveBeenCalled();
 });
 
+test('pages that ask by themselves have an account asked once while its reading is new; a person has it asked again', async () => {
+  jest.mocked(modelService.listModels).mockResolvedValue({ success: true, models: [{ id: 'codex', name: 'gpt', ApiKey: '', adapter: 'codex-cli' }] });
+  jest.mocked(readCodexAllowanceAccountKey).mockResolvedValue('codex-of-many-windows');
+  const reading = { provider: 'codex' as const, source: 'codex-app-server' as const, windows: [{ id: 'codex:primary', label: 'Five hours', remainingPercent: 70, resetAt: null }] };
+  const now = jest.spyOn(Date, 'now');
+  jest.mocked(collectCodexAllowance).mockImplementation(async () => ({ accountKey: 'codex-of-many-windows', snapshot: { ...reading, observedAt: new Date(Date.now()).toISOString() } }));
+  const byItself = () => refreshWorkspaceAllowance(undefined, undefined, { onlyOutdated: true });
+  await byItself();
+  const second = await byItself();
+  expect(second.models[0].status).toBe('available');
+  expect(collectCodexAllowance).toHaveBeenCalledTimes(1);
+  await refreshWorkspaceAllowance();
+  expect(collectCodexAllowance).toHaveBeenCalledTimes(2);
+  now.mockReturnValue(Date.now() + 24 * 60 * 60_000);
+  await byItself();
+  expect(collectCodexAllowance).toHaveBeenCalledTimes(3);
+  now.mockRestore();
+});
+
+test('a check goes on for the other windows when the one that asked first is closed', async () => {
+  jest.mocked(modelService.listModels).mockResolvedValue({ success: true, models: [{ id: 'codex', name: 'gpt', ApiKey: '', adapter: 'codex-cli' }] });
+  let answer!: (value: Awaited<ReturnType<typeof collectCodexAllowance>>) => void;
+  jest.mocked(collectCodexAllowance).mockReturnValue(new Promise(done => { answer = done; }));
+  const closed = new AbortController();
+  void refreshWorkspaceAllowance(closed.signal);
+  await new Promise(done => setImmediate(done));
+  closed.abort();
+  const other = refreshWorkspaceAllowance();
+  await new Promise(done => setImmediate(done));
+  answer({ accountKey: 'opaque-codex', snapshot: { provider: 'codex', source: 'codex-app-server', observedAt: new Date().toISOString(), windows: [{ id: 'codex:primary', label: 'Five hours', remainingPercent: 41, resetAt: null }] } });
+  expect((await other).models[0].windows[0].remainingPercent).toBe(41);
+  expect(jest.mocked(collectCodexAllowance).mock.calls).toEqual([[]]);
+});
+
 test('overlapping refreshes share one collection for the current workspace', async () => {
   jest.mocked(modelService.listModels).mockResolvedValue({ success: true, models: [{ id: 'codex', name: 'gpt', ApiKey: '', adapter: 'codex-cli' }] });
   let resolve!: (value: Awaited<ReturnType<typeof collectCodexAllowance>>) => void;

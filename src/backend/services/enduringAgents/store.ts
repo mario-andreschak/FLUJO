@@ -159,10 +159,12 @@ async function listRecords<T extends IdentifiedRecord>(options: {
   schema: ZodType<T>;
   /** Runtime authority scans fail closed instead of hiding malformed records. */
   strict?: boolean;
+  /** For strict scans: whether to open the record with this id. */
+  concerns?: (id: string) => boolean;
   validate?: (record: T, raw: unknown) => void;
 }): Promise<T[]> {
   if (options.strict) {
-    const entries = await listCollectionItemEntriesStrict<unknown>(options.collection);
+    const entries = await listCollectionItemEntriesStrict<unknown>(options.collection, options.concerns);
     return entries.map(({ id, item }) => {
       const record = parseRecord(options.recordKind, options.schema, item);
       if (record.id !== id) {
@@ -583,7 +585,17 @@ export function listPersonasStrict(): Promise<Persona[]> {
 const ownerOf = (record: { personaId?: unknown } | null) =>
   typeof record?.personaId === 'string' ? record.personaId : undefined;
 const bindingOwners = collectionIndex(ENDURING_AGENT_COLLECTIONS.behaviorBindings, ownerOf);
+const revisionOwners = collectionIndex(ENDURING_AGENT_COLLECTIONS.behaviorRevisions, ownerOf);
 const grantOwners = collectionIndex(ENDURING_AGENT_COLLECTIONS.appGrants, ownerOf);
+
+/**
+ * Tells by the id whether a record has to be opened to know what one Persona has. One whose owner is not
+ * known, because it is damaged, is opened too, so a strict read still stops at it.
+ */
+async function mayBelongTo(personaId: string, owners: typeof bindingOwners): Promise<(id: string) => boolean> {
+  const known = await owners();
+  return (id) => (known.get(id) ?? personaId) === personaId;
+}
 
 /** One page of Personas, in the order of `listPersonas`; only the records of the page are opened. */
 export async function listPersonaPage(
@@ -956,6 +968,7 @@ export async function listBehaviorRevisions(personaId?: string): Promise<Behavio
     recordKind: 'BehaviorRevision',
     schema: BehaviorRevisionSchema,
     strict: true,
+    concerns: personaId === undefined ? undefined : await mayBelongTo(personaId, revisionOwners),
     validate: assertBehaviorRevisionIntegrity,
   });
   // Revision integrity participates in ownership and ordinal uniqueness. A
@@ -1120,6 +1133,7 @@ export async function listBehaviorBindings(personaId: string): Promise<BehaviorB
     recordKind: 'BehaviorBinding',
     schema: BehaviorBindingSchema,
     strict: true,
+    concerns: await mayBelongTo(personaId, bindingOwners),
   });
   return records.filter((record) => record.personaId === personaId);
 }
