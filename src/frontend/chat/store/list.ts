@@ -14,8 +14,8 @@ interface Options {
   core: Core;
   openedChat: () => string | undefined;
   onMoved: () => void;
-  /** The list was read again, at this number. What the page knew about other chats may be old. */
-  onReadAgain: (known: ReadonlySet<string>, version: number) => void;
+  /** The list was read again and has these chats. What the page knew about others may be old. */
+  onReadAgain: (known: ReadonlySet<string>) => void;
 }
 
 function rowsOf(answer: ChatListAnswer): ConversationListItem[] {
@@ -38,6 +38,8 @@ export function createChatList({ api, asking, core, openedChat, onMoved, onReadA
   const pages = new Map<string, Promise<void>>();
   let query = everything;
   let removed = new Set<string>();
+  let readAt = 0;
+  const oldRows = new Set<string>();
   let timesRead = 0;
 
   const show = () => server.setList(lists.get(keyOf(query)) ?? { query, total: 0, loaded: false });
@@ -97,19 +99,24 @@ export function createChatList({ api, asking, core, openedChat, onMoved, onReadA
       lists.clear();
       const rows = rowsOf(answer);
       const known = new Set(rows.map(row => row.id));
+      readAt = answer.version;
+      oldRows.clear();
       for (const id of server.rowIds()) {
-        if (!known.has(id) && id !== openedChat()) server.setRow(id, undefined);
+        if (known.has(id)) continue;
+        if (id === openedChat()) oldRows.add(id);
+        else server.setRow(id, undefined);
       }
       for (const row of rows) server.setRow(row.id, row);
       keep(everything, answer);
       show();
       if (keyOf(query) !== keyOf(everything)) void readPage(asManyAsShown());
-      onReadAgain(known, answer.version);
+      onReadAgain(known);
       return answer.version;
     },
     apply(word) {
       for (const row of word.rows) {
         removed.delete(row.id);
+        oldRows.delete(row.id);
         server.setRow(row.id, row);
       }
       for (const id of word.removed) {
@@ -140,8 +147,13 @@ export function createChatList({ api, asking, core, openedChat, onMoved, onReadA
     },
     /** A row that came with something else than the list. */
     offerRow(row: ConversationListItem, version: number) {
-      if (!server.row(row.id) || version >= (copy.position() ?? 0)) server.setRow(row.id, row);
+      if (server.row(row.id) && !oldRows.has(row.id) && version < (copy.position() ?? 0)) return;
+      server.setRow(row.id, row);
+      if (version < readAt) oldRows.add(row.id);
+      else oldRows.delete(row.id);
     },
+    /** The row is from before the list was read, and the list did not have this chat. */
+    isRowOld: (chatId: string) => oldRows.has(chatId),
   };
 }
 

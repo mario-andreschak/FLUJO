@@ -35,7 +35,7 @@ export function createChatStore(
     api, asking, core,
     openedChat: () => core.openedChat(),
     onMoved: settle,
-    onReadAgain: (known, version) => chats.listReadAgain(known, version),
+    onReadAgain: known => chats.listReadAgain(known),
   });
   const matters = createMatters({ api, asking, core, onMoved: settle });
   const chats = createChats({

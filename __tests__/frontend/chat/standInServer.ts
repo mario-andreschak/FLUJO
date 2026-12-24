@@ -69,6 +69,7 @@ export class StandInServer {
   pingEvery = 15_000;
   /** Streams stay open but nothing comes any more, as behind a sleeping network card. */
   silent = false;
+  private readonly gotTexts = new Set<string>();
   /** While set, the agent works on for a while after the server was told to stop it. */
   stopsSlowly = false;
   private lives = 1;
@@ -266,7 +267,7 @@ export class StandInServer {
   }
 
   gotText(text: string): boolean {
-    return [...this.chats.values()].some(chat => [...chat.taken.values()].some(entry => entry.text === text));
+    return this.gotTexts.has(text);
   }
 
   talk(chatId: string) {
@@ -326,6 +327,7 @@ export class StandInServer {
     const chat = this.living(chatId);
     const known = chat.taken.get(message.clientId);
     if (known) return { at: this.at(chatId), entry: known };
+    this.gotTexts.add(message.text);
     const waits = message.when === 'after' && chat.run !== undefined;
     const entry: OutboxEntry = {
       clientId: message.clientId,

@@ -236,6 +236,29 @@ function compare({ server, windows, device, sent }: Awaited<ReturnType<typeof pl
 
 const runs = Number(process.env.CHAT_STORE_RUNS ?? 60);
 
+/** Orders that once ended wrong. */
+const foundBefore: Step[][] = [
+  [
+    { do: 'mark', which: 0, chat: 'chat-0', pinned: true },
+    { do: 'holdWords', which: 1 },
+    { do: 'helper', chat: 'chat-1' },
+    { do: 'deliver', which: 1, how: 'without the first' },
+  ],
+  [
+    { do: 'restart' },
+    { do: 'delete', which: 0, chat: 'chat-0' },
+    { do: 'stop', which: 0, chat: 'chat-0' },
+    { do: 'takeOut', which: 0, chat: 'chat-0' },
+  ],
+  [
+    { do: 'open', which: 0, chat: 'chat-1' },
+    { do: 'write', chat: 'chat-1', number: 0 },
+    { do: 'restart' },
+    { do: 'setup', which: 0, chat: 'chat-0', number: 0 },
+    { do: 'delete', which: 0, chat: 'chat-0' },
+  ],
+];
+
 describe('whatever order things happen and arrive in', () => {
   it('both windows end with what the server has, and no message is lost', async () => {
     await fc.assert(fc.asyncProperty(
@@ -251,6 +274,6 @@ describe('whatever order things happen and arrive in', () => {
           for (const page of end.windows) page.stop();
         }
       },
-    ), { numRuns: runs });
+    ), { numRuns: runs, examples: foundBefore.map(steps => [steps]) });
   }, runs * 5_000);
 });
