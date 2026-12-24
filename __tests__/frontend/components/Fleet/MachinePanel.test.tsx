@@ -17,7 +17,11 @@ const t: Translator = (key, values) => translate('en', key, values);
 const realFetch = global.fetch;
 
 beforeEach(() => {
-  global.fetch = jest.fn(async () => ({ ok: true, status: 200, text: async () => '{}', json: async () => ({}) }) as Response) as typeof fetch;
+  const nothingInStep = { kinds: [], withKeys: false, working: false, waiting: 0, away: false, leftAlone: [], failed: [] };
+  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+    const body = String(input).endsWith('/in-step') ? nothingInStep : {};
+    return { ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body } as Response;
+  }) as typeof fetch;
 });
 
 afterEach(() => {

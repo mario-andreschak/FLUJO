@@ -3,7 +3,7 @@
 // the recorded answers in __tests__/fixtures/fleet/ and a stand-in for the live event stream, so no second machine
 // or cloud account is needed.
 //
-//   node scripts/fleet-ui-screens.mjs --base http://127.0.0.1:<port> --out <folder> [--only <name,name>] [--theme dark|light]
+//   node scripts/fleet-ui-screens.mjs --base http://127.0.0.1:<port> --out <folder> [--only <name,name>] [--theme dark|light] [--locale <code>]
 //
 // Start the instance with `node scripts/flujo-drive.mjs launch` and stop it afterwards. Keep the pictures outside
 // the repository.
@@ -106,6 +106,23 @@ async function copyWithSecrets(page) {
   return dialog;
 }
 
+const IN_STEP = {
+  kinds: ['model', 'flow', 'setting'], withKeys: false,
+  leftAlone: [
+    { item: { kind: 'flow', id: 'flow-research' }, name: 'Research assistant', why: 'changed' },
+    { item: { kind: 'setting', id: 'speech_settings' }, name: 'speech_settings', why: 'different' },
+    { item: { kind: 'model', id: 'mdl-qwen' }, name: 'Qwen 3.5 Coder', why: 'deleted' },
+  ],
+};
+
+async function keepInStep(page) {
+  await page.getByRole('navigation').getByRole('button', { name: 'Travel laptop', exact: true }).click();
+  const part = page.getByTestId('fleet-in-step');
+  await part.getByRole('switch').first().waitFor({ timeout: WAIT });
+  await part.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+  await shortly(page, 1600);
+}
+
 const SCENES = [
   { name: '01-empty-desktop', options: { empty: true }, run: async (page) => { await page.getByText('Your FLUJO, everywhere.').waitFor({ timeout: WAIT }); await shortly(page, 1200); } },
   { name: '02-empty-phone', viewport: PHONE, options: { empty: true }, run: async (page) => { await page.getByText('Your FLUJO, everywhere.').waitFor({ timeout: WAIT }); await shortly(page, 1200); } },
@@ -181,6 +198,8 @@ const SCENES = [
       await shortly(page, 900);
     },
   },
+  { name: '06f-in-step', options: { inStep: IN_STEP }, run: keepInStep },
+  { name: '06g-in-step-phone', viewport: PHONE, options: { inStep: IN_STEP }, run: keepInStep },
   {
     name: '07b-team-elsewhere',
     run: async (page) => {
@@ -409,7 +428,7 @@ async function main() {
   const base = options.base ?? positional[0];
   const out = options.out ?? positional[1];
   if (!base || !out) {
-    console.error('Usage: node scripts/fleet-ui-screens.mjs --base http://127.0.0.1:<port> --out <folder> [--only <name,name>] [--theme dark|light]');
+    console.error('Usage: node scripts/fleet-ui-screens.mjs --base http://127.0.0.1:<port> --out <folder> [--only <name,name>] [--theme dark|light] [--locale <code>]');
     return 1;
   }
   const only = options.only ? new Set(String(options.only).split(',')) : null;
@@ -423,7 +442,7 @@ async function main() {
     const theme = scene.theme ?? options.theme ?? 'dark';
     const viewport = scene.viewport ?? DESKTOP;
     const phone = viewport === PHONE;
-    const locale = scene.locale ?? 'en';
+    const locale = scene.locale ?? options.locale ?? 'en';
     const context = await browser.newContext({ viewport, locale: locale === 'en' ? 'en-US' : locale, deviceScaleFactor: phone ? 3 : 1, colorScheme: theme, isMobile: phone, hasTouch: phone });
     await context.addInitScript(fakeFleetStream);
     await context.addInitScript((chosen) => { window.localStorage.setItem('flujo.locale', chosen); }, locale);

@@ -6,7 +6,8 @@
 // #1954), lists B's tool servers and uses one, starts a team on B, sees it on A's map, pauses it from there, changes its members from A (add, set, replace, retire)
 // and resumes and stops it, and runs a team on A with one member on B until it finishes. Last, on A alone, the
 // stand-in AI fails one member's agent three times: the seat gets a fresh agent, which claims and finishes the
-// seat's task on the real FACTORY board (#1880). Prints one line per check and exits 1 when any check fails. Both instances and
+// seat's task on the real FACTORY board (#1880). A also keeps an agent up to date on B: a change arrives by itself, and
+// one that was changed on both stays until it is replaced (#1892). Prints one line per check and exits 1 when any check fails. Both instances and
 // the stand-in are stopped and their temporary folders removed at the end, whatever happened. With --keep the
 // work across machines and the last step (unlinking) are skipped and both stay running, linked, until this script
 // is stopped (Ctrl+C), so the pair can be looked at in a browser.
@@ -108,9 +109,9 @@ function routesOf(a, b, idA, idB) {
     [a, ['/api/fleet/protocol/card', '/api/fleet/protocol/rpc', '/api/fleet/links', `/api/fleet/links/${idB}`, '/api/fleet',
       `/api/fleet/machines/${idB}/resources`, `/api/fleet/machines/${idB}/open`, '/api/model', `/api/fleet/machines/${idB}/copy`,
       `/api/fleet/machines/${idB}/use`, `/api/fleet/machines/${idB}/v1/models`, '/v1/models', '/api/mcp/servers',
-      `/api/fleet/machines/${idB}/teams`, '/api/ultrateam', '/api/fleet/directory']],
+      `/api/fleet/machines/${idB}/teams`, '/api/ultrateam', '/api/fleet/directory', `/api/fleet/machines/${idB}/in-step`, '/api/flow']],
     [b, ['/api/fleet/protocol/card', '/api/fleet/invites', '/api/fleet/protocol/pair', '/api/fleet/protocol/rpc', '/api/fleet/links',
-      `/api/fleet/links/${idA}`, '/v1/models', '/api/fleet/local/describe', '/', '/api/fleet/receive', '/api/fleet/offers',
+      `/api/fleet/links/${idA}`, '/v1/models', '/api/fleet/local/describe', '/', '/api/fleet/receive', '/api/fleet/receive/in-step', '/api/flow', '/api/fleet/changes', '/api/fleet/offers',
       '/api/model', '/api/mcp/servers', '/api/ultrateam', '/api/ultrateam/remote/turn']],
   ];
 }
@@ -183,6 +184,7 @@ async function steps(a, b, cardA, cardB, helpers) {
   }
 
   if (keep) return;
+  await keepsInStep(a, b, cardA, cardB);
   await workAcrossMachines(a, b, cardA, cardB, helpers);
 
   const unlinked = await call(a.port, `/api/fleet/links/${cardB.machineId}`, { method: 'DELETE', headers: OWNER_WRITE });
@@ -326,6 +328,44 @@ async function waitFor(label, read, done, timeoutMs) {
   }
   console.log(`  gave up waiting for ${label} after ${Math.round(timeoutMs / 1000)} s`);
   return last;
+}
+
+/** "Keep up to date there" (#1892): the saves of A reach B on their own, and never replace what was changed on B. */
+async function keepsInStep(a, b, cardA, cardB) {
+  const id = 'fleet-in-step-agent';
+  const agent = (prompt) => ({
+    id, name: 'Kept in step', edges: [{ id: 'e1', source: 's', target: 'p' }],
+    nodes: [
+      { id: 's', type: 'start', position: { x: 0, y: 0 }, data: { label: 'Begin', type: 'start', properties: {} } },
+      { id: 'p', type: 'process', position: { x: 0, y: 200 }, data: { label: 'Write', type: 'process', properties: { promptTemplate: prompt } } },
+    ],
+  });
+  const put = (instance, prompt) => call(instance.port, `/api/flow/${id}`, { method: 'PUT', headers: OWNER_WRITE, body: json(agent(prompt)) });
+  const inStep = `/api/fleet/machines/${cardB.machineId}/in-step`;
+  const patch = (body) => call(a.port, inStep, { method: 'PATCH', headers: OWNER_WRITE, body: json(body) });
+  const promptOnB = async () => (await call(b.port, `/api/flow/${id}`)).json?.nodes?.find((node) => node.id === 'p')?.data?.properties?.promptTemplate;
+  const arrives = async (name, prompt) => {
+    const seen = await waitFor(name, promptOnB, (found) => found === prompt, 120_000);
+    check(name, seen === prompt, String(seen));
+  };
+
+  await postJson(a, '/api/flow', agent('one'), { owner: true });
+  const switchedOn = await patch({ kinds: ['flow'] });
+  if (!check('A keeps its agents up to date on B', switchedOn.status === 200 && json(switchedOn.json?.kinds) === json(['flow']), `${switchedOn.status} ${switchedOn.text.slice(0, 200)}`)) return;
+  await arrives('B gets the agent at once', 'one');
+  for (let save = 1; save <= 5; save += 1) await put(a, `draft ${save}`);
+  await arrives('B gets the newest of five quick saves by itself', 'draft 5');
+
+  const noted = (await call(b.port, '/api/fleet/changes')).json?.changes ?? [];
+  check('B lists it as changed by A', noted.some((change) => change.itemId === id && change.by?.some((entry) => entry.machineId === cardA.machineId)), json(noted.map((change) => change.name)));
+
+  await put(b, 'written on B');
+  await put(a, 'written on A');
+  const left = await waitFor('the conflict', () => call(a.port, inStep), (answer) => answer.json?.leftAlone?.some((entry) => entry.item.id === id), 120_000);
+  check('an agent changed on both stays as it is on B', left?.json?.leftAlone?.some((entry) => entry.item.id === id && entry.why === 'changed') && await promptOnB() === 'written on B', left?.text?.slice(0, 200));
+  await patch({ replace: [{ kind: 'flow', id }] });
+  await arrives('"Replace there" brings A\'s agent to B', 'written on A');
+  await patch({ kinds: [] });
 }
 
 async function workAcrossMachines(a, b, cardA, cardB, helpers) {
