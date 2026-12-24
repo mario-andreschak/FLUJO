@@ -184,7 +184,7 @@ The order below doubles as the sweep order for a broad "did we break the app" pa
 - [Connected Apps](connected-apps.md): connect apps (MCP tool servers) that give agents extra abilities.
 - [Agents](agents.md): the agent (flow) list and the visual builder.
 - [Chats](talk.md): chat with a saved agent, or Quick Chat straight with a model.
-- [Fleet](fleet.md): every FLUJO you can reach on one map: link machines, start cloud FLUJOs, watch swarms.
+- [Machines](fleet.md): every computer FLUJO works with, what it does and what it has; add computers, rent machines, watch the AI teams.
 - [Automations](automations.md): triggers that run agents on their own (also at `/executions`).
 - [Waves](waves.md): a read-only picture of what automations will run and how they connect.
 - [Meetings](meetings.md): several agents discussing a question in rounds.

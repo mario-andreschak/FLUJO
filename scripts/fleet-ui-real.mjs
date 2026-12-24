@@ -66,7 +66,7 @@ async function openAccountForm(page) {
   await page.getByRole('button', { name: 'More for this list' }).first().click();
   await page.getByRole('menuitem', { name: 'Cloud accounts' }).click();
   const accounts = sheet(page, 'Cloud accounts');
-  const add = accounts.getByRole('button', { name: 'Link an account' });
+  const add = accounts.getByRole('button', { name: 'Connect an account' });
   await add.waitFor({ timeout: 10_000 }).then(() => add.click(), () => undefined);
   await accounts.getByRole('combobox', { name: 'Provider' }).click();
   await page.getByRole('option', { name: 'Modal' }).click();

@@ -1,9 +1,10 @@
 [
-  { "do": "expect-text", "text": "Your FLUJO, everywhere." },
-  { "do": "wait-for", "role": "button", "name": "Invite to this FLUJO" },
-  { "do": "wait-for", "role": "button", "name": "Link another FLUJO" },
-  { "do": "wait-for", "role": "button", "name": "Start a cloud FLUJO" },
-  { "do": "wait-for", "role": "navigation", "name": "Machines, swarms and agents" },
+  { "do": "wait-for", "role": "heading", "name": "Machines" },
+  { "do": "expect-text", "text": "Add another computer, and your AIs can work there too." },
+  { "do": "wait-for", "role": "button", "name": "Add a machine" },
+  { "do": "wait-for", "role": "link", "name": "This computer" },
+  { "do": "wait-for", "role": "region", "name": "This computer" },
+  { "do": "expect-text", "text": "How other machines reach this computer" },
   { "do": "shot", "out": "fleet/empty-state.png" },
   { "do": "aria", "out": "fleet/empty-state.yml" }
 ]

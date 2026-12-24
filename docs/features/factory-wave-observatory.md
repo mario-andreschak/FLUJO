@@ -1,49 +1,46 @@
-# FACTORY in the Wave Observatory
+# FACTORY teams on the page Machines
 
-The **FACTORY** view first lists the workspace's **chat teams**: every
-[Ultrateam](./ultrateam.md) started from a chat, with its members, what each is
-doing and how far its board is, live while it works and with a link to its chat.
-These need no configuration: they run on FACTORY boards inside the workspace.
+The page **Machines** lists the teams at work below the machines. Teams a chat
+started ([Ultrateam](./ultrateam.md)) need no configuration: they run on FACTORY
+boards inside the workspace.
 
-Next come the **swarm fleets**: FACTORY cloud-lite fleets, swarms of agent teams
-on cloud machines, each run by FACTORY's fleet operator. Each fleet shows like a
-chat team's card: whether it is working, resting (all machines off until new work
+In the same list stand the **FACTORY teams**: FACTORY cloud-lite fleets, teams of
+agents on rented machines, each run by FACTORY's fleet operator. Opened, one shows
+like a chat's team: whether it is working, resting (all machines off until new work
 comes in) or not reporting; every machine (on or off) with its agents, each with
 its role (lead, builder, reviewer), its state (working, waiting, asleep while its
 machine is off, stuck) and the task it works on; the board in the four columns
 *To do*, *Doing*, *In review* and *Accepted* with each task's checklist and round;
 the agents' latest messages to each other; and the operator's latest notes. While
-a fleet rests, its board is the one seen last, with that time. It refreshes every
-10 seconds while a fleet works, every 30 seconds otherwise.
+a team rests, its board is the one seen last, with that time. It refreshes every
+10 seconds while a team works, every 30 seconds otherwise.
 
-## Changing a fleet from its card (#1817)
+## Changing a FACTORY team (#1817)
 
-When FLUJO holds the fleet server's **control token**, the owner changes each fleet
-right on its card. Every change is a request to the fleet's operator (FACTORY
-`FLEET_OPERATOR.md`, "The control door"); the card shows it as waiting, then done,
+When FLUJO holds the fleet server's **control token**, the owner changes each team
+right in its details. Every change is a request to the fleet's operator (FACTORY
+`FLEET_OPERATOR.md`, "The control door"); the details show it as waiting, then done,
 failed or refused with the operator's own words (the operator takes requests about
 once a minute), and the operator's notes say who made it.
 
-- **Pause** (with a reason, shown on the card while paused: "Paused by Mario since
-  …: Checking the bill") and **Resume**.
-- **Machines**: the planned size, set up or down; parked machines are counted. A
-  machine that keeps failing says so and offers **Start mN again**.
-- **Reasoning effort**: the efforts the fleet's model offers.
-- **Models**: which FLUJO fallback policy the fleet's models come from (for the
-  Velita swarm `policy/velita-swarm`), its models, and **Edit the list**, which
-  opens that policy on AI models.
-- **Goal**: read and **Edit** (up to 4,000 characters); every team lead is told once.
-- **Work queue**: the issues in the order the fleet takes them (the priority set
-  here first, then the others on its board). Drag (or Alt+Arrow) to reorder, put an
-  issue number first, **Save order**. **Hold new work** / **Take new work**. The
-  label that hands an issue to the fleet is shown, with **New issue** when the
-  fleet's repository is known.
+- **Pause** (it says who paused it and since when) and **Resume**.
+- **Size, goal and AI models**: the planned number of machines; parked machines are
+  counted, and a machine that keeps failing says so and offers **Start mN again**.
+  The reasoning efforts the team's model offers. Which FLUJO fallback policy the
+  models come from (for the Velita swarm `policy/velita-swarm`), its models, and
+  **Edit the list**, which opens that policy on AI models. The goal (up to 4,000
+  characters); every team lead is told once.
+- **Work queue**: the issues in the order the team takes them (the priority set
+  here first, then the others on its board). Drag, or **Earlier** and **Later**, to
+  reorder, or put an issue number first. **Hold new work** / **Take new work**. The
+  label that hands an issue to the team is shown, with **New issue** when the
+  team's repository is known.
 - **Board**: per task its issue, **Cancel** and **Retry with a fresh team**, where
   the operator says the task can take them.
 
-Without a control token the card stays read only and says so. A button the fleet
-cannot take now is greyed out with the operator's reason (for example "The fleet
-is paused: resume it first").
+Without a control token the details are only to look at and say so. A button the
+team cannot take now is greyed out with the operator's reason (for example "The
+fleet is paused: resume it first").
 
 ## Setting it up
 
@@ -57,8 +54,8 @@ factory operator present --fleet velita-a=/data/home/swarm/fleet --fleet velita-
 
 Then tell FLUJO where it is, either way:
 
-- **In the app**: Settings → Ultrateam → *Fleet connection*, or Waves → FACTORY →
-  *Fleet connection* under the fleets: the address
+- **In the app**: Machines → "…" → *FACTORY connection* (also in Settings →
+  Ultrateam): the address
   (`http://127.0.0.1:<port>/v1/fleets`, or an `https://` address ending in
   `/v1/fleets`), the viewer token, the control token, who changes are made in the
   name of, and per fleet its model list (`policy/<name>`) and GitHub repository
@@ -90,9 +87,9 @@ browser itself reports can tell the owner's page from another site. FLUJO adds w
 made the change (`by`) itself; the browser cannot set it. Tests:
 `__tests__/utils/http/ownerWrite.test.ts`, `__tests__/backend/services/factory/fleetsRoute.test.ts`.
 
-The Wave Observatory has a separate **FACTORY** view for the durable swarm
-controlled by FACTORY. The existing Playground and Day views continue to show
-FLUJO planned executions, flows, and automation relationships. A FLUJO
+The page **Machines** shows the durable swarm controlled by a FACTORY on this
+computer as one entry among the teams, with its cells and tasks. The page Waves
+shows FLUJO's planned executions, flows, and automation relationships. A FLUJO
 automation is not treated as a FACTORY worker cell.
 
 Run FACTORY's authenticated presentation server on the same machine as FLUJO,
@@ -109,7 +106,7 @@ route works only in localhost exposure mode from a loopback request, or through
 the owner's sign-in proxy (below). It validates
 the FACTORY ID and cell hierarchy, then sends a limited read-only projection to
 the browser. The bearer is never included in the response. Missing configuration
-or an unavailable source appears as an explicit state in the FACTORY view; prior
+or an unavailable source appears as an explicit state in its details; prior
 data is labeled stale when refresh fails. The view does not issue FACTORY commands
 or provision workers.
 
@@ -129,7 +126,7 @@ reverse_proxy 127.0.0.1:4200 {
 ```
 
 Only owner views that opt in accept it: the read-only Waves views (Day and
-Playground via `/api/automation-map` and `/api/waves`, plus this FACTORY view),
+Playground via `/api/automation-map` and `/api/waves`), this view of FACTORY,
 and the fleets' controls with the stricter same-origin rule above. Every
 other local-only route stays loopback-only, the FACTORY tokens stay on the server,
 and in network or public exposure mode the header is ignored.

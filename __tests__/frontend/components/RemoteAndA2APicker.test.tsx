@@ -121,7 +121,7 @@ it('says that the list of machines could not be read instead of showing none', a
   directory = () => json({ error: 'The fleet file is damaged.' }, 500);
   show();
   expect(await screen.findByRole('alert')).toBeInTheDocument();
-  expect(screen.queryByText('No other FLUJO machine is linked yet.')).not.toBeInTheDocument();
+  expect(screen.queryByText('No other machine is connected yet.')).not.toBeInTheDocument();
 });
 
 it('lets a guest be a whole outside agent or one skill of it, and marks what is picked', async () => {
