@@ -750,7 +750,7 @@ export async function reconcilePersonaRoleBehaviors(personaId?: string): Promise
             : []
         )));
         if (
-          bundle.behaviorRevisions.length > 0
+          setup.behaviorRevisions.length > 0
           && !inheritedRoleVersionIds.has(roleVersion.id)
         ) {
           // A post-create Role choice intentionally changes only the frame for
