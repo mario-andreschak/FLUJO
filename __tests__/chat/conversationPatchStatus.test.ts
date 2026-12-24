@@ -54,9 +54,18 @@ const mockRecoverConversationTranscript = jest.fn<Promise<RecoveredTranscriptMoc
   messages: (state.messages ?? []).filter(message => message.role !== 'system') as SharedState['messages'],
   source: 'snapshot' as const,
 }));
+const mockReplaceConversationTranscript = jest.fn(async (
+  state: SharedState,
+  messages: SharedState['messages'],
+) => {
+  state.messages = messages;
+  stored[`conversations/${state.conversationId}`] = state;
+});
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
   deleteConversationLog: jest.fn(),
   recoverConversationTranscript: (...args: [SharedState]) => mockRecoverConversationTranscript(...args),
+  replaceConversationTranscript: (...args: [SharedState, SharedState['messages']]) =>
+    mockReplaceConversationTranscript(...args),
 }));
 jest.mock('@/backend/services/runResources', () => ({
   deleteRunResources: jest.fn(),
@@ -91,6 +100,8 @@ import {
   PATCH,
 } from '@/app/v1/chat/conversations/[conversationId]/route';
 import { GET as GET_MESSAGES } from '@/app/v1/chat/conversations/[conversationId]/messages/route';
+import { POST as POST_TRUNCATE } from '@/app/v1/chat/conversations/[conversationId]/truncate/route';
+import { POST as POST_FORK } from '@/app/v1/chat/conversations/[conversationId]/fork/route';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { registerPendingQuestion, clearPendingQuestions } from '@/backend/services/questionRegistry';
@@ -661,5 +672,85 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
       error: expect.stringMatching(/still queued, running, or waiting/i),
     });
     expect(stored[`conversations/${id}`]).toBeDefined();
+  });
+});
+
+
+describe('server-owned transcript operations', () => {
+  function seedTranscript(id: string) {
+    seedConversation(id, 'completed');
+    stored[`conversations/${id}`].messages = [
+      { id: 'system', role: 'system', content: 'rules', timestamp: 1 },
+      { id: 'user-1', role: 'user', content: 'one', timestamp: 2 },
+      { id: 'assistant-1', role: 'assistant', content: 'two', timestamp: 3 },
+      { id: 'user-2', role: 'user', content: 'three', timestamp: 4 },
+    ] as SharedState['messages'];
+  }
+
+  it('truncates from the selected message without accepting browser history', async () => {
+    seedTranscript('conv-truncate');
+    const response = await POST_TRUNCATE(makeLocalRequest({ body: { messageId: 'assistant-1' } }), {
+      params: Promise.resolve({ conversationId: 'conv-truncate' }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(stored['conversations/conv-truncate'].messages.map(message => message.id))
+      .toEqual(['system', 'user-1']);
+    await expect(response.json()).resolves.toEqual({ messageCount: 2 });
+  });
+
+  it.each([
+    ['head', ['system', 'user-1', 'assistant-1']],
+    ['tail', ['system', 'assistant-1', 'user-2']],
+  ] as const)('forks the %s side on the server', async (half, expectedIds) => {
+    seedTranscript(`conv-fork-${half}`);
+    const response = await POST_FORK(makeLocalRequest({
+      body: { messageId: 'assistant-1', half, title: `Fork ${half}` },
+    }), { params: Promise.resolve({ conversationId: `conv-fork-${half}` }) });
+
+    expect(response.status).toBe(201);
+    const body = await response.json() as { conversationId: string };
+    expect(body.conversationId).toEqual(expect.any(String));
+    expect(stored[`conversations/${body.conversationId}`]).toMatchObject({
+      title: `Fork ${half}`,
+      flowId: 'flow-1',
+      status: 'completed',
+    });
+    expect(stored[`conversations/${body.conversationId}`].messages.map(message => message.id))
+      .toEqual(expectedIds);
+  });
+
+  it('waits for the active run and re-reads its finished state before truncating', async () => {
+    const id = 'conv-truncate-running';
+    seedTranscript(id);
+    let release!: () => void;
+    let entered!: () => void;
+    const enteredLock = new Promise<void>((resolve) => { entered = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const run = withConversationExecutionLock(id, async () => {
+      entered();
+      await gate;
+      stored[`conversations/${id}`] = {
+        ...stored[`conversations/${id}`],
+        messages: [
+          ...stored[`conversations/${id}`].messages,
+          { id: 'assistant-late', role: 'assistant', content: 'late', timestamp: 5 },
+        ] as SharedState['messages'],
+      };
+    });
+    await enteredLock;
+
+    let settled = false;
+    const operation = POST_TRUNCATE(makeLocalRequest({ body: { messageId: 'user-2' } }), {
+      params: Promise.resolve({ conversationId: id }),
+    }).then(response => { settled = true; return response; });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(settled).toBe(false);
+    release();
+    await run;
+
+    expect((await operation).status).toBe(200);
+    expect(stored[`conversations/${id}`].messages.map(message => message.id))
+      .toEqual(['system', 'user-1', 'assistant-1']);
   });
 });
