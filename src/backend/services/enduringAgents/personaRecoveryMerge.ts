@@ -17,13 +17,14 @@ import type { PersonaRecoveryPlanOptions, PersonaRecoveryPlannedFile, PersonaRec
 import { noted, personaRecoveryBytes } from './personaRecoveryZip';
 import { withPersonaRuntimeLock } from './runtimeLock';
 import { getPersona, getPersonaDeletionTombstone } from './store';
+import { WHOLE_RECORDS_FOLDER } from './wholeRecords';
 
 const sharded = new Set<string>(PERSONA_SHARDED_COLLECTIONS);
 
 const jsonOf = async <T>(file: PersonaRecoveryPlannedFile) => JSON.parse((await personaRecoveryBytes(file)).toString('utf8')) as T;
 
 const isOfHome = (file: PersonaRecoveryPlannedFile) => file.path.startsWith('userdata/');
-const LARGE = ['userdata', 'db/model-turns', `db/${CONVERSATION_FILE_FOLDERS.logs}`, `db/${CONVERSATION_FILE_FOLDERS.states}`].map(folder => `${folder}/`);
+const LARGE = ['userdata', ...['model-turns', WHOLE_RECORDS_FOLDER, CONVERSATION_FILE_FOLDERS.logs, CONVERSATION_FILE_FOLDERS.states].map(folder => `db/${folder}`)].map(folder => `${folder}/`);
 const isLarge = (file: PersonaRecoveryPlannedFile) => LARGE.some(folder => file.path.startsWith(folder));
 
 async function exists(file: string): Promise<boolean> {

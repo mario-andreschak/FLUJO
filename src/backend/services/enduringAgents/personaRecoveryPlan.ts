@@ -16,6 +16,7 @@ import type { ZipInput } from '@/backend/utils/zip/zipReader';
 import { readPersonaRecoveryChat, validatePersonaRecoveryArchive } from './personaRecoveryArchive';
 import { openPersonaRecoveryZip, personaRecoveryDigest, personaRecoveryFile, type PersonaRecoveryFile } from './personaRecoveryZip';
 import { mergePersonaRecoveryOrigins } from './personaRecoveryOrigins';
+import { WHOLE_RECORDS_FOLDER } from './wholeRecords';
 import type { PersonaRecoveryRestorePreview } from '@/shared/types/personaRecovery';
 
 export interface PersonaRecoveryRestorePlan {
@@ -141,6 +142,8 @@ async function planFrom(input: ZipInput, destinationWorkspace: string, { signal,
       files.push({ ...file, path: `db/${file.path}`, personaId: recovery.flows.get(itemId)?.personaOwnership?.personaId });
     } else if (kind === 'model-turns' || kind === CONVERSATION_FILE_FOLDERS.logs) {
       files.push({ ...file, path: `db/${file.path}`, personaId: ownerOfConversation(itemId) });
+    } else if (kind === WHOLE_RECORDS_FOLDER) {
+      files.push({ ...file, path: `db/${file.path}`, personaId: item });
     } else if (kind === 'home') {
       files.push({ ...file, path: file.path.replace('home/', 'userdata/personas/'), personaId: item });
     }

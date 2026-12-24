@@ -36,6 +36,7 @@ import { PERSONA_RECOVERY_ORIGIN_PATH } from './personaRecoveryOrigins';
 import { PERSONA_RECOVERY_RECORD_SPECS } from './personaRecoveryRecords';
 import { noted, personaRecoveryBytes, personaRecoveryFile, PersonaRecoveryPaths } from './personaRecoveryZip';
 import { getPersonaFilesystemClock } from './runtimeClock';
+import { WHOLE_RECORDS_FOLDER } from './wholeRecords';
 
 const sharded = new Set<string>(PERSONA_SHARDED_COLLECTIONS);
 const id = (value: unknown) => EnduringAgentIdSchema.parse(value);
@@ -190,6 +191,7 @@ async function collect(chats: ConversationIndexView, { generation, signal, first
     for (const relative of await reader.scan(`db/persona-runtime-events/${personaId}`)) {
       add(await reader.required(relative, relative.replace('db/persona-runtime-events/', 'evidence/runtime-events/'), { grows: relative.endsWith('.jsonl') }));
     }
+    for (const relative of await reader.scan(`db/${WHOLE_RECORDS_FOLDER}/${personaId}`)) add(await reader.required(relative, relative.slice(3)));
     addIfThere(await reader.file(`db/persona-runtime-events/${personaId}.jsonl`, `evidence/runtime-events/${personaId}/legacy.jsonl`, GROWS));
   }
   if (first) await reader.copyChanged(first, copies);

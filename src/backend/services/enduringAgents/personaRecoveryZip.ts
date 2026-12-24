@@ -4,6 +4,7 @@ import { CONVERSATION_FILE_FOLDERS } from '@/backend/execution/flow/conversation
 import { FILE_TYPE } from '@/backend/utils/zip/zipFormat';
 import { readZipMembers, zipMemberChunks, type ZipInput } from '@/backend/utils/zip/zipReader';
 import { PersonaRecoveryError } from './personaRecoveryError';
+import { WHOLE_RECORDS_FOLDER } from './wholeRecords';
 
 /** One file of a recovery archive. Its content is read when it is needed, so the size of the archive does not matter. */
 export interface PersonaRecoveryFile {
@@ -14,7 +15,7 @@ export interface PersonaRecoveryFile {
 }
 
 const ROOTS = new Set(['records', 'flows', 'flow-versions', CONVERSATION_FILE_FOLDERS.states,
-  CONVERSATION_FILE_FOLDERS.logs, CONVERSATION_FILE_FOLDERS.summaries, 'model-turns', 'home', 'evidence']);
+  CONVERSATION_FILE_FOLDERS.logs, CONVERSATION_FILE_FOLDERS.summaries, 'model-turns', 'home', 'evidence', WHOLE_RECORDS_FOLDER]);
 const TYPE_BITS = 0o170000;
 
 export const personaRecoveryFile = (path: string, bytes: Buffer): PersonaRecoveryFile => ({
