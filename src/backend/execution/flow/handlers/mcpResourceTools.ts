@@ -330,7 +330,7 @@ async function executeListMCPResources(
     try {
       await ctx.executionAuthority?.authorizePersonaCoreMcp?.(boundServer, mcpNode.id);
       const [resourcesResult, templatesResult] = await Promise.all([
-        mcpService.listServerResources(boundServer),
+        mcpService.listServerResources(boundServer, undefined, ctx.conversationId),
         mcpService.listServerResourceTemplates(boundServer),
       ]);
 

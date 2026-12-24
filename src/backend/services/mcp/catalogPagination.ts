@@ -1,6 +1,6 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { RequestOptions } from '@modelcontextprotocol/sdk/shared/protocol.js';
-import type { ListResourcesResult, ListResourceTemplatesResult, ListPromptsResult } from '@modelcontextprotocol/sdk/types.js';
+import type { ListResourcesRequest, ListResourcesResult, ListResourceTemplatesResult, ListPromptsResult } from '@modelcontextprotocol/sdk/types.js';
 
 /** Return a complete catalog or fail; never publish a silently truncated inventory. */
 export async function collectCatalogPages<T, R extends { nextCursor?: string }>(
@@ -23,9 +23,11 @@ export async function collectCatalogPages<T, R extends { nextCursor?: string }>(
   throw new Error('MCP catalog exceeded 1000 pages');
 }
 
-export async function listResourcePages(client: Pick<Client, 'listResources'>, cursor?: string, options?: RequestOptions): Promise<ListResourcesResult> {
-  if (cursor !== undefined) return client.listResources({ cursor }, options);
-  const { firstPage, entries } = await collectCatalogPages(next => client.listResources(next === undefined ? undefined : { cursor: next }, options), page => page.resources);
+export async function listResourcePages(client: Pick<Client, 'listResources'>, cursor?: string, options?: RequestOptions,
+  meta: Pick<NonNullable<ListResourcesRequest['params']>, '_meta'> = {}): Promise<ListResourcesResult> {
+  if (cursor !== undefined) return client.listResources({ cursor, ...meta }, options);
+  const { firstPage, entries } = await collectCatalogPages(next => client.listResources(
+    next === undefined ? (meta._meta && meta) : { cursor: next, ...meta }, options), page => page.resources);
   const { nextCursor: _cursor, ...rest } = firstPage;
   return { ...rest, resources: entries };
 }

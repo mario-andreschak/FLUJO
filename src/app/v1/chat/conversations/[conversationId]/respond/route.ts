@@ -267,11 +267,14 @@ async function POST_handler(
   // ongoing events; we just report the remaining approval state.
   if (resolvePendingApproval(conversationId, toolCallId, action === 'approve')) {
     const remaining = listPendingToolCalls(conversationId);
+    // A team asks in its chat also when the chat's own run is over: then nothing goes on in the chat itself (#1965).
+    const chatStatus = responseState?.status ?? 'completed';
+    const chatIsDone = ['completed', 'error', 'capped'].includes(chatStatus);
     log.info('Resolved in-request tool approval', { requestId, conversationId, action, toolCallId, remaining: remaining.length });
     return NextResponse.json(
       remaining.length > 0
         ? { status: 'awaiting_tool_approval', conversation_id: conversationId, pendingToolCalls: remaining }
-        : { status: 'running', conversation_id: conversationId }
+        : { status: 'running', conversation_id: conversationId, ...(chatIsDone ? { chat_status: chatStatus } : {}) }
     );
   }
 
