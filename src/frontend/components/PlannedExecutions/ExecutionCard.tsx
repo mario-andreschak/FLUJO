@@ -637,7 +637,7 @@ const ExecutionCard = ({
       {entry.needsStarter && (
         <Alert
           severity="info"
-          sx={{ mx: modern ? 2 : 0, mb: 1, mt: modern ? 0 : 1 }}
+          sx={{ mx: 2, mb: 1 }}
           action={(
             <Button color="inherit" size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => onTakeOver(execution)}>
               {t('automations.card.takeOver')}
