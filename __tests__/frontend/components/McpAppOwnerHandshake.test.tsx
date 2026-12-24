@@ -160,3 +160,31 @@ it('rebinds same-tool owner changes during initialization and overlapping teardo
   );
   unmount();
 });
+
+it('leads to the address in Settings when the address is the problem, and asks again next time', async () => {
+  jest.mocked(global.fetch).mockResolvedValueOnce({
+    ok: false, status: 503, json: async () => ({ error: 'App views cannot be shown.', code: 'app-view-address' }),
+  } as Response);
+  const frame = <McpAppFrame docked serverName="browser" conversationId="address" uri="ui://browser/address" />;
+  const first = render(frame);
+  expect(await screen.findByRole('link', { name: 'chat.app.addressSettings' })).toHaveAttribute('href', '/settings?section=network');
+  expect(screen.getByText('chat.app.addressHelp')).toBeInTheDocument();
+  first.unmount();
+  const { container } = render(frame);
+  await readyLatestProxy(container, 1);
+});
+
+it('asks for the address again after the frame stayed silent', async () => {
+  jest.useFakeTimers();
+  try {
+    const frame = <McpAppFrame docked serverName="browser" conversationId="silent" uri="ui://browser/silent" />;
+    const first = render(frame);
+    await waitFor(() => expect(first.container.querySelector('iframe')?.src).toContain(sandboxOrigin));
+    await act(async () => { await jest.advanceTimersByTimeAsync(60_000); });
+    expect(screen.getByText('chat.app.proxyTimeout')).toBeInTheDocument();
+    first.unmount();
+    const { container } = render(frame);
+    await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull());
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  } finally { jest.useRealTimers(); }
+});

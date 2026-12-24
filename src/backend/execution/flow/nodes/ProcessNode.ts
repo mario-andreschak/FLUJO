@@ -86,6 +86,7 @@ import {
   learnedToolEncodedNames,
   resolveLearnedToolsForStep,
 } from '../toolLoading/learnedTools';
+import { workStartedAt } from '../conversationStateRegistry';
 import { stepToolResultsFor } from '../stepToolResults';
 import { refusedHandoffCalls } from '../handoffArgumentCheck';
 import OpenAI from 'openai';
@@ -93,6 +94,13 @@ import { v4 as uuidv4 } from 'uuid'; // Import uuid
 
 // Create a logger instance for this file
 const log = createLogger('backend/flow/execution/nodes/ProcessNode');
+
+/** The reasoning effort the step sets for its own AI. An AI that stands in for a deleted one uses its own. */
+function stepReasoningEffort(properties: ProcessNodeParams['properties'] | undefined, answeringModelId: string): string {
+  return properties?.boundModel === answeringModelId && typeof properties.reasoningEffort === 'string'
+    ? properties.reasoningEffort.trim()
+    : '';
+}
 
 /** Keep checked graph bindings stable across awaits and shared-state aliases. */
 function freezePreparedBindings<T>(value: T): T {
@@ -412,7 +420,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     }
     const boundModel = node_params?.properties?.boundModel;
     if (!boundModel) throw new Error('Process node requires a bound model');
-    return this.prepAdmitted(sharedState, node_params, await admitCatalogModel(boundModel));
+    const admission = await admitCatalogModel(boundModel, sharedState.executionExtensionContext ? undefined
+      : { startedAt: workStartedAt(sharedState), allowedModels: sharedState.allowedModels });
+    return this.prepAdmitted(sharedState, node_params, admission);
   }
 
   private async prepAdmitted(
@@ -442,9 +452,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     };
     // A policy is recorded by the members it actually tries, which are not known yet.
     if (!admission.model.fallbackPolicy) recordModelUsed(boundModel);
-    const nodeReasoningEffort = typeof node_params?.properties?.reasoningEffort === 'string'
-      ? node_params.properties.reasoningEffort.trim()
-      : '';
+    const nodeReasoningEffort = stepReasoningEffort(node_params?.properties, boundModel);
     if (nodeReasoningEffort && !admission.model.fallbackPolicy) {
       const caps = getModelConfigurationCapabilities(
         admission.model.provider,
@@ -694,6 +702,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
         const mcpResult = await traceSpan('prep.mcpTools', () => ToolHandler.processMCPNodes({
           mcpNodes,
+          conversationId: sharedState.conversationId,
           contextWindow: admission.model.contextWindow,
           signal: sharedState.abortSignal,
           executionExtensionContext,
@@ -1537,9 +1546,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             maxTokens: node_params?.properties?.maxTokens,
             temperatureOverride: prepResult.temperatureOverride,
             modelOverrides: (() => {
-              const nodeEffort = typeof node_params?.properties?.reasoningEffort === 'string'
-                ? node_params.properties.reasoningEffort.trim()
-                : '';
+              const nodeEffort = stepReasoningEffort(node_params?.properties, prepResult.boundModel);
               if (!nodeEffort) return prepResult.modelOverrides;
               return { reasoningEffort: nodeEffort, ...(prepResult.modelOverrides ?? {}) };
             })(),

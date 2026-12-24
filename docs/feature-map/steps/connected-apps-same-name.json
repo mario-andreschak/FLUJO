@@ -10,7 +10,6 @@
   { "do": "shot", "out": "connected-apps/same-name.png" },
   { "do": "aria", "out": "connected-apps/same-name.yml" },
   { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "article", "name": "bash (bash-2)", "exact": true } },
-  { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "dialog", "name": "Delete “bash (bash-2)”?" } },
-  { "do": "expect-no-text", "text": "bash (bash-2)" },
+  { "do": "expect-no-text", "text": "bash (bash-2)", "within": { "role": "article", "name": "bash (bash-2)", "exact": true } },
   { "do": "wait-for", "role": "article", "name": "bash", "exact": true }
 ]

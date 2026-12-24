@@ -1,0 +1,10 @@
+[
+  { "do": "click", "role": "combobox", "name": "Use a browser" },
+  { "do": "click", "role": "option", "name": "Ask me first" },
+  { "do": "goto", "route": "/mcp" },
+  { "do": "expect-text", "text": "Ask me first" },
+  { "do": "shot", "out": "connected-apps/on-this-computer.png" },
+  { "do": "aria", "out": "connected-apps/on-this-computer.yml" },
+  { "do": "click", "role": "combobox", "name": "Use a browser" },
+  { "do": "click", "role": "option", "name": "Allow every agent" }
+]

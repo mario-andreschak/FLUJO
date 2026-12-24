@@ -428,7 +428,7 @@
     {
       "id": "duplicate-newest-tie",
       "incoming": {
-        "content": "release branch is stable!",
+        "content": "release  branch is stable",
         "kind": "semantic",
         "scope": "persona"
       },
@@ -502,9 +502,9 @@
       ]
     },
     {
-      "id": "empty-normalised",
+      "id": "only-signs",
       "incoming": {
-        "content": "???",
+        "content": "!!!",
         "kind": "semantic",
         "scope": "persona"
       },

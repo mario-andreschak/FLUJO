@@ -17,11 +17,23 @@ function normalizedMode(value) {
   return EXPOSURE_MODES.has(normalized) ? normalized : undefined;
 }
 
+/** Whether FLUJO itself wrote this value into its settings file (src/backend/services/runtimeEnvironment.ts). */
+function enteredInSettings(name, env) {
+  if (!env.FLUJO_RUNTIME_ENV_DIR) return false;
+  let contents;
+  try {
+    contents = fs.readFileSync(path.join(env.FLUJO_RUNTIME_ENV_DIR, '.env.local'), 'utf8');
+  } catch {
+    return false;
+  }
+  const managed = contents.split('# --- FLUJO managed runtime environment ---')[1]?.split('# --- end FLUJO')[0] ?? '';
+  return managed.split(/\r?\n/).includes(`${name}=${JSON.stringify(env[name])}`);
+}
+
+/** Old hosted installs name no access mode. An address entered in Settings is newer than the modes and opens nothing. */
 function legacyMode(env) {
-  if (
-    env.FLUJO_MCP_APP_SANDBOX_PUBLIC_URL?.trim()
-    || env.FLUJO_MCP_APP_HOST_ORIGINS?.trim()
-  ) return 'public';
+  if (['FLUJO_MCP_APP_SANDBOX_PUBLIC_URL', 'FLUJO_MCP_APP_HOST_ORIGINS']
+    .some((name) => env[name]?.trim() && !enteredInSettings(name, env))) return 'public';
   if (
     env.FLUJO_EXTRA_LOCAL_HOSTS
       ?.split(',')

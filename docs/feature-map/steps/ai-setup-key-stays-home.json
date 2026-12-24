@@ -6,7 +6,7 @@
   { "do": "fill", "label": "API key", "value": "stand-in" },
   { "do": "fill", "label": "Technical name", "value": "key-check" },
   { "do": "click", "role": "button", "name": "Save", "exact": true },
-  { "do": "expect-text", "text": "http://127.0.0.1:9/v1" },
+  { "do": "wait-for", "role": "button", "name": "Edit model" },
   { "do": "click", "role": "button", "name": "Edit model" },
   { "do": "expect-state", "role": "textbox", "name": "Base URL", "state": "filled" },
   { "do": "fill", "label": "Base URL", "value": "http://127.0.0.1:19/v1" },
@@ -22,6 +22,11 @@
   { "do": "expect-text", "text": "127.0.0.1:19" },
   { "do": "shot", "out": "ai-setup/saved-without-key.png" },
   { "do": "click", "role": "button", "name": "Delete model" },
-  { "do": "click", "role": "button", "name": "Delete model", "within": { "role": "dialog", "name": "Delete “Key check”?" } },
+  { "do": "expect-text", "text": "Deleted." },
+  { "do": "expect-no-text", "text": "127.0.0.1:19" },
+  { "do": "shot", "out": "ai-setup/deleted.png" },
+  { "do": "click", "role": "button", "name": "Undo" },
+  { "do": "expect-text", "text": "127.0.0.1:19" },
+  { "do": "click", "role": "button", "name": "Delete model" },
   { "do": "expect-no-text", "text": "127.0.0.1:19" }
 ]

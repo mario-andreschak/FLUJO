@@ -60,6 +60,8 @@ describe('generic storage reserved keys', () => {
     'persona_runtime_retention_set_aside',
     'factory_fleets',
     'subscription_auto_setup',
+    'agent_permissions',
+    'avatar_voice',
   ])(
     'refuses raw GET/POST/DELETE access to %s',
     async (key) => {

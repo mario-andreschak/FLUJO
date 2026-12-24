@@ -8,7 +8,7 @@ async function GET_handler(request: NextRequest) {
   const lock = await assertUnlocked();
   if (lock) return lock;
   const kind = request.nextUrl.searchParams.get('kind')?.trim() || undefined;
-  return Response.json(await listTrash({ kind, parentId: null }));
+  return Response.json(await listTrash({ kind }));
 }
 
 export const GET = withWorkspaceRoute(GET_handler);
