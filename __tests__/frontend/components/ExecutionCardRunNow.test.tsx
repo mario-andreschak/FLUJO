@@ -21,7 +21,7 @@ const entry = (status: Partial<PlannedExecutionListEntry['status']> = {}): Plann
   lastRun: null,
 } as unknown as PlannedExecutionListEntry);
 
-const mount = (value: PlannedExecutionListEntry, onRanNow = jest.fn()) => render(
+const mount = (value: PlannedExecutionListEntry, onRanNow = jest.fn(), onTakeOver = jest.fn()) => render(
   <I18nProvider>
     <ExecutionCard
       entry={value}
@@ -30,6 +30,7 @@ const mount = (value: PlannedExecutionListEntry, onRanNow = jest.fn()) => render
       onEdit={jest.fn()}
       onDelete={jest.fn()}
       onToggleEnabled={jest.fn()}
+      onTakeOver={onTakeOver}
       onSetFolder={jest.fn()}
       onRanNow={onRanNow}
     />
@@ -79,5 +80,21 @@ describe('Run now on an automation card (#1553)', () => {
     mount(entry());
     fireEvent.click(runNowButton());
     expect(await screen.findByRole('alert')).toHaveTextContent(translate('en', 'automations.card.alreadyRunning'));
+  });
+});
+
+describe('an automation nobody is recorded for (#1970)', () => {
+  it('asks for somebody to take it over', () => {
+    const value = { ...entry(), needsStarter: true };
+    const onTakeOver = jest.fn();
+    mount(value, jest.fn(), onTakeOver);
+    expect(screen.getByRole('alert')).toHaveTextContent(translate('en', 'automations.card.needsStarter'));
+    fireEvent.click(screen.getByRole('button', { name: translate('en', 'automations.card.takeOver') }));
+    expect(onTakeOver).toHaveBeenCalledWith(value.execution);
+  });
+
+  it('asks nothing when somebody is recorded', () => {
+    mount(entry());
+    expect(screen.queryByRole('button', { name: translate('en', 'automations.card.takeOver') })).not.toBeInTheDocument();
   });
 });
