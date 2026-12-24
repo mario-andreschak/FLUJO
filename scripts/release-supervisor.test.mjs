@@ -4,6 +4,7 @@ import test from 'node:test';
 import YAML from 'yaml';
 import { machineRetryAt, triesUsedUp } from './github-run-watch.mjs';
 import { PROOF_JOB } from './release-github.mjs';
+import { RELEASE_HOLD_LABEL } from './release-hold.mjs';
 import { act, ATTACHES_APPS, attemptFailures, SUPERVISOR_LOGIN, checkSupervisorAwake, COMPLETE_WITHIN_MS, flakyNoteText, FAR_STEP_MS, FULL_CHECK_ATTEMPTS, FULL_CHECK_PAUSE_MS, MAX_RUN_ATTEMPTS, nextWake, planRelease, planVersion, readReleaseFacts, RELEASE_RERUNS, RERUN_WINDOW_MS, WAKE_MS } from './release-supervisor.mjs';
 
 const MINUTE = 60_000;
@@ -635,7 +636,35 @@ test('while a release is in flight the next run starts when the next step is due
   assert.equal(at({ ...sweepNeverShows, runs: [releaseRun({ conclusion: 'success', wrote: true, completedAt: NOW - COMPLETE_WITHIN_MS - MINUTE, failedJobs: [] })] }), null,
     'after 6 hours the issue says what is missing, and the chain stops');
   assert.equal(at(version({ runs: [releaseRun({ conclusion: 'cancelled', stoppedByPerson: true })] })), null, 'only a person can move a cancelled release on');
-  assert.equal(nextWake({ ...ctx, versions: [], hold: { held: true, reason: 'held' } }, planRelease({ ...ctx, versions: [], hold: { held: true, reason: 'held' } })), WAKE_MS, 'a hold is looked at again, so lifting it needs nobody');
+  assert.equal(nextWake({ ...ctx, versions: [], hold: { held: true, reason: 'held' } }, planRelease({ ...ctx, versions: [], hold: { held: true, reason: 'held' } })), null, 'a hold can last for days, and closing its issue starts the supervisor');
+});
+
+test('a full check that stays red keeps no machine asleep: only a newer version can turn it green (3.51.4)', () => {
+  const at = (v) => { const all = { ...ctx, versions: [v] }; return nextWake(all, planRelease(all)); };
+  const red = (fields) => released({ fullChecks: { 'verify-full.yml': { ...green({ id: 701, conclusion: 'failure' }), failedNow: ['Contributor guide (macos-latest)'], ...fields }, 'scorecard-source.yml': green({ id: 702 }) } });
+  assert.equal(at(red({ failure: REAL })), null, 'it failed for a real reason, and the tag runs the same code again');
+  assert.equal(at(red({ failure: GLITCH, attempt: FULL_CHECK_ATTEMPTS })), null, 'its tries are used up');
+  assert.equal(at(red({ stoppedByPerson: true })), null, 'a person stopped it');
+  assert.equal(at(red({ failure: GLITCH })), WAKE_MS, 'it is rerun now');
+  assert.equal(at(red({ failure: { glitch: false, undecided: true, summary: 'its log could not be read' } })), WAKE_MS, 'its log is read again');
+  assert.equal(at({ ...red({ failure: REAL }), assets: [] }), WAKE_MS, 'the release files are still coming');
+  assert.equal(at({ ...red({ failure: REAL }), desktopApp: { ...green({ id: 603 }), status: 'in_progress', conclusion: null } }), WAKE_MS, 'the desktop apps are still being built');
+});
+
+test('lifting a hold starts the supervisor, whether its issue is closed, deleted or loses the label', () => {
+  const { on, permissions, jobs } = workflowFile('release-hold-lifted');
+  assert.deepEqual(on, { issues: { types: ['closed', 'deleted', 'unlabeled'] } });
+  assert.deepEqual(permissions, {});
+  const { start } = jobs;
+  const starts = (event) => new Function('github', 'contains', `return ${start.if.replaceAll('issue.labels.*.name', 'issue.labels.map((label) => label.name)')}`)(
+    { repository: 'mario-andreschak/FLUJO', event }, (list, value) => list.includes(value));
+  const labels = (...names) => names.map((name) => ({ name }));
+  assert.equal(starts({ action: 'closed', issue: { labels: labels('NEW ISSUE', RELEASE_HOLD_LABEL) } }), true);
+  assert.equal(starts({ action: 'unlabeled', label: { name: RELEASE_HOLD_LABEL }, issue: { labels: labels('NEW ISSUE') } }), true);
+  assert.equal(starts({ action: 'closed', issue: { labels: labels('bug') } }), false);
+  assert.equal(starts({ action: 'unlabeled', label: { name: 'bug' }, issue: { labels: labels('NEW ISSUE') } }), false);
+  assert.deepEqual(start.permissions, { actions: 'write' });
+  assert.match(start.steps[0].run, /gh workflow run release-supervisor\.yml --repo "\$GITHUB_REPOSITORY" --ref main/);
 });
 
 test('a release run cancelled before it started counts as no run even though its wake-up job ran (#1684)', async () => {
