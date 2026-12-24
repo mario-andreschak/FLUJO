@@ -4,6 +4,7 @@ import { assertLocalRequest } from '@/utils/http/localRequest';
 import { NextRequest, NextResponse } from 'next/server'; // Import NextRequest
 import { promises as fs } from 'fs';
 import path from 'path';
+import os from 'node:os';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { createLogger } from '@/utils/logger';
 import { SharedState } from '@/backend/execution/flow/types';
@@ -11,7 +12,6 @@ import { Flow } from '@/shared/types/flow';
 import {
   saveCollectionItem,
   assertSafeCollectionId,
-  deleteCollectionItem,
   loadCollectionItem,
 } from '@/utils/storage/backend';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
@@ -23,24 +23,22 @@ import { withConversationExecutionLock } from '@/backend/execution/flow/conversa
 import { markConversationDeleted, unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import { deleteRunResources } from '@/backend/services/runResources';
+import { trashConversationFiles } from '@/backend/execution/flow/conversationTrash';
 import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId } from '@/utils/shared/quickChat';
 import { copyQuickChatSetup } from '@/backend/services/flow/quickChatCopy';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { collectPinnedConversationIds } from '@/utils/shared/conversationPins';
-import { deleteConversationLog } from '@/backend/execution/flow/conversationLog';
+import { flushConversationLog } from '@/backend/execution/flow/conversationLog';
 import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import type { StorageKey } from '@/shared/types/storage';
 import {
   conversationSidebarTitle,
-  deleteConversationSummary,
   listConversationSummaries,
   persistConversationSummary,
   persistConversationSummaryStrict,
 } from '@/backend/execution/flow/conversationSummaryStore';
 import { flowService } from '@/backend/services/flow';
-import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
 import {
   getPersona,
   getPersonaDeletionTombstone,
@@ -54,6 +52,7 @@ import { SESSION_KEY_MAX_LENGTH } from '@/backend/execution/flow/sessionManageme
 // Use frontend type for response structure, maybe rename for clarity?
 import { ConversationListItem as FrontendConversationListItem } from '@/frontend/components/Chat';
 import { readJsonBody } from '@/utils/http/jsonBody';
+import { expandConversationIdsWithHelpers } from '@/backend/execution/flow/conversationList';
 
 const log = createLogger('app/v1/chat/conversations/route');
 
@@ -269,13 +268,22 @@ async function GET_handler(request: NextRequest) {
   log.debug('Conversations directory path', { requestId, path: conversationsDir });
 
   try {
-    const files = await fs.readdir(conversationsDir);
+    const indexedRead = paged && !contentSearch;
+    const indexedFiles = indexedRead ? await listConversationSummaries() : undefined;
+    const files = indexedFiles
+      ? indexedFiles.map(summary => `${summary.id}.json`)
+      : await fs.readdir(conversationsDir);
     log.debug(`Found ${files.length} items in directory`, { requestId });
 
     const jsonFiles: string[] = [];
-    for (const file of files.filter(file => file.endsWith('.json'))) {
-      if (await exposeExecutionConversationInList(file.slice(0, -5))) jsonFiles.push(file);
+    if (indexedFiles) {
+      jsonFiles.push(...files);
+    } else {
+      for (const file of files.filter(file => file.endsWith('.json'))) {
+        if (await exposeExecutionConversationInList(file.slice(0, -5))) jsonFiles.push(file);
+      }
     }
+    const jsonFileIds = new Set(jsonFiles.map(file => file.slice(0, -5)));
     log.debug(`Found ${jsonFiles.length} JSON files`, { requestId });
 
     // The dashboard only needs to know whether saved chats exist. Avoid reading
@@ -287,7 +295,7 @@ async function GET_handler(request: NextRequest) {
         return NextResponse.json({ count: jsonFiles.filter(file => !protectedIds.has(file.slice(0, -5))).length });
       }
       const count = summaries.filter((summary) => (
-        !summary.executionExtensionOwned && jsonFiles.includes(summary.id + '.json')
+        !summary.executionExtensionOwned && jsonFileIds.has(summary.id)
         && !summary.personaOwned && !isPersonaOwnedConversationState(FlowExecutor.conversationStates.get(summary.id))
       )).length;
       return NextResponse.json({ count });
@@ -304,7 +312,7 @@ async function GET_handler(request: NextRequest) {
         ? new Map((await flowService.loadFlows()).map((flow) => [flow.id, flow.name]))
         : new Map<string, string>();
       let visible = summaries
-        .filter((summary) => !summary.executionExtensionOwned && jsonFiles.includes(summary.id + '.json'))
+        .filter((summary) => !summary.executionExtensionOwned && jsonFileIds.has(summary.id))
         .filter((summary) => personaControlAllowed || (
           !summary.personaOwned
           && !isPersonaOwnedConversationState(FlowExecutor.conversationStates.get(summary.id))
@@ -934,6 +942,12 @@ async function DELETE_handler(req: NextRequest) {
   }
 
   const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+  const requested = body.ids.filter((id): id is string => typeof id === 'string' && SAFE_ID.test(id));
+  const invalid = body.ids.filter(id => typeof id !== 'string' || !SAFE_ID.test(id));
+  const ids: unknown[] = [
+    ...expandConversationIdsWithHelpers(requested, await listConversationSummaries()),
+    ...invalid,
+  ];
   let deleted = 0, errors = 0;
   const retryableIds: string[] = [];
   const removeOne = async (rawId: unknown) => {
@@ -971,11 +985,8 @@ async function DELETE_handler(req: NextRequest) {
           // runFlow's final cleanup drops it (tombstoned ids never re-register).
           if (mem.status !== 'running') FlowExecutor.conversationStates.delete(id);
         }
-        await deleteCollectionItem('conversations', id);
-        await deleteConversationLog(id);
-        await deleteRunResources(id);
-        await deleteConversationSummary(id);
-        await deleteChatProject(id);
+        await flushConversationLog(id);
+        await trashConversationFiles(id);
         FlowExecutor.clearFlowCache(quickChatFlowId(id));
         deleted++;
       });
@@ -988,9 +999,9 @@ async function DELETE_handler(req: NextRequest) {
       errors++;
     }
   };
-  const ids = body.ids as unknown[];
   let nextIndex = 0;
-  await Promise.all(Array.from({ length: Math.min(ids.length, CONVERSATION_LOG_READ_CONCURRENCY) }, async () => {
+  const deleteWorkers = Math.max(1, Math.ceil(os.availableParallelism() / 4));
+  await Promise.all(Array.from({ length: Math.min(ids.length, deleteWorkers) }, async () => {
     while (nextIndex < ids.length) await removeOne(ids[nextIndex++]);
   }));
 

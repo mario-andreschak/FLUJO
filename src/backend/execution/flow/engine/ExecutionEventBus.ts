@@ -8,6 +8,25 @@ import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '
 import { boundedEventSnapshot, type EventSnapshot } from './boundedEventSnapshot';
 
 const log = createLogger('backend/execution/flow/engine/ExecutionEventBus');
+const CONVERSATION_INDEX_EVENT_TYPES = new Set<ExecutionEvent['type']>([
+  'run:start',
+  'run:awaiting_question',
+  'run:awaiting_elicitation',
+  'run:awaiting_approval',
+  'run:paused',
+  'run:awaiting_caller_tools',
+  'run:question_resolved',
+  'run:elicitation_resolved',
+  'run:elicitation_cancelled',
+  'node:enter',
+  'model:start',
+  'tool:call',
+  'tool:progress',
+  'node:exit',
+  'model:end',
+  'tool:result',
+  'run:done',
+]);
 
 // How many recent events to retain per conversation for replay on (re)connect.
 const RING_BUFFER_SIZE = 1000;
@@ -296,6 +315,11 @@ export class ExecutionEventBus {
     // above already delivered it (chat is unaffected); this is an extra tap for
     // all-conversations subscribers.
     this.publishGlobal(event);
+    if (CONVERSATION_INDEX_EVENT_TYPES.has(event.type)) {
+      void import('../conversationIndex')
+        .then(module => module.projectConversationIndexEvent(event))
+        .catch(error => log.warn('Could not update the conversation list from an event.', error));
+    }
 
     // Terminal event → the channel becomes garbage once nobody replays it.
     // Any other event (e.g. run:start of a resumed conversation) revives it.

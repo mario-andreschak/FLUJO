@@ -14,6 +14,8 @@ import { simpleGit, type SimpleGit } from 'simple-git';
 import { isSafeBranchName } from '@/utils/git/validation';
 import { sameFilesystemPath } from '@/utils/workspace';
 
+const knownProjectGit = new Map<string, ProjectGitStatus | null>();
+
 /**
  * Inactivity limit for read-only Git queries. A query that hits it is simply
  * reported as "no Git state" for that refresh and retried on the next poll.
@@ -176,9 +178,17 @@ async function listRefs(repo: SimpleGit, namespace: string): Promise<string[]> {
 }
 
 /** Git state of a project folder, or null when the folder is not a repository. */
+export function peekProjectGit(dir: string): ProjectGitStatus | null | undefined {
+  return knownProjectGit.get(path.resolve(dir));
+}
+
 export async function readProjectGit(dir: string): Promise<ProjectGitStatus | null> {
+  const key = path.resolve(dir);
   const repoRoot = await resolveRepoRoot(dir);
-  if (!repoRoot) return null;
+  if (!repoRoot) {
+    knownProjectGit.set(key, null);
+    return null;
+  }
   const repo = git(repoRoot);
   try {
     const [status, branches, remotes, worktreeOutput] = await Promise.all([
@@ -187,7 +197,7 @@ export async function readProjectGit(dir: string): Promise<ProjectGitStatus | nu
       listRefs(repo, 'refs/remotes'),
       repo.raw(['worktree', 'list', '--porcelain']),
     ]);
-    return {
+    const result = {
       repoRoot,
       branch: status.branch,
       head: status.head,
@@ -199,6 +209,8 @@ export async function readProjectGit(dir: string): Promise<ProjectGitStatus | nu
       remoteBranches: remotes.filter(ref => !ref.endsWith('/HEAD') && ref.includes('/')),
       worktrees: parseWorktreeList(worktreeOutput),
     };
+    knownProjectGit.set(key, result);
+    return result;
   } catch (error) {
     throw gitFailure(error);
   }

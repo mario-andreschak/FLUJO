@@ -4,6 +4,15 @@ import { NextRequest } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { executionEventBus, GlobalEvent } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { currentAccountPrincipal } from '@/backend/services/accounts/context';
+import {
+  conversationIndexChangesSince,
+  getConversationIndexSnapshot,
+  subscribeConversationIndex,
+} from '@/backend/execution/flow/conversationIndex';
+import { buildConversationList } from '@/backend/execution/flow/conversationList';
+import { loadConversationMarks } from '@/backend/execution/flow/conversationMarks';
+import type { ConversationListChange, ConversationListEvent } from '@/shared/types/conversationSummary';
 
 import {
   createExecutionStream, executionStreamAdmission, executionStreamCapacityResponse, EXECUTION_SSE_HEADERS,
@@ -45,6 +54,82 @@ export const dynamic = 'force-dynamic';
  * It closes on disconnection or a projection recovery control. Numeric IDs
  * remain the default; cursorVersion=1 binds IDs to the projection epoch.
  */
+async function listEventForChange(
+  change: ConversationListChange,
+  person: string | undefined,
+): Promise<ConversationListEvent> {
+  if (change.type === 'list:removed') {
+    return { type: 'list:removed', ids: [change.id], version: change.version };
+  }
+  const [{ summaries }, marks] = await Promise.all([
+    getConversationIndexSnapshot(),
+    loadConversationMarks(person),
+  ]);
+  const changed = summaries.find(summary => summary.id === change.id);
+  const rootId = changed?.rootConversationId ?? changed?.parentConversationId ?? change.id;
+  const projected = buildConversationList(
+    summaries.filter(summary => !summary.executionExtensionOwned && !summary.personaOwned),
+    marks,
+    { view: 'all' },
+    change.version,
+  );
+  const rows = [
+    ...projected.groups.needsYou,
+    ...projected.groups.working,
+    ...projected.rows,
+  ].filter(row => row.id === rootId);
+  return { type: 'list:changed', rows, version: change.version };
+}
+
+async function openListStream(request: NextRequest): Promise<Response> {
+  const requested = Number(request.nextUrl.searchParams.get('version') ?? '0');
+  const person = currentAccountPrincipal()?.userId;
+  const encoder = new TextEncoder();
+  let unsubscribe: (() => void) | undefined;
+  let lastVersion = requested;
+  let tail = Promise.resolve();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: ConversationListEvent) => {
+        if (event.type !== 'list:reset' && event.version <= lastVersion) return;
+        lastVersion = event.version;
+        controller.enqueue(encoder.encode(`id: ${event.version}\ndata: ${JSON.stringify(event)}\n\n`));
+      };
+      const pending: ConversationListChange[] = [];
+      let replaying = true;
+      const drain = () => {
+        tail = tail.then(async () => {
+          for (;;) {
+            const next = pending.shift();
+            if (!next) return;
+            send(await listEventForChange(next, person));
+          }
+        }).catch(() => undefined);
+      };
+      unsubscribe = await subscribeConversationIndex(change => {
+        pending.push(change);
+        if (!replaying) drain();
+      });
+      const replay = await conversationIndexChangesSince(requested);
+      if (replay.type === 'reset') {
+        send({ type: 'list:reset', version: replay.version });
+      } else {
+        for (const change of replay.changes) send(await listEventForChange(change, person));
+      }
+      replaying = false;
+      drain();
+      request.signal.addEventListener('abort', () => {
+        unsubscribe?.();
+        controller.close();
+      }, { once: true });
+    },
+    cancel() {
+      unsubscribe?.();
+    },
+  });
+  return new Response(stream, { headers: EXECUTION_SSE_HEADERS });
+}
+
 async function GET_handler(request: NextRequest) {
   // Global events do not carry a durable ownership discriminator, so they
   // follow the app-wide exposure policy rather than attempting Persona-level
@@ -53,6 +138,7 @@ async function GET_handler(request: NextRequest) {
   if (notLocal) return notLocal;
   const _lock = await assertUnlocked({ openai: true });
   if (_lock) return _lock;
+  if (request.nextUrl.searchParams.get('scope') === 'list') return openListStream(request);
 
   const release = executionStreamAdmission.reserve();
   if (!release) return executionStreamCapacityResponse();

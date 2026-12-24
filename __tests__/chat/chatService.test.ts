@@ -309,6 +309,18 @@ describe('chatService REST methods', () => {
     }));
   });
 
+  it('deleteChats: POSTs either selected ids or a typed list filter', async () => {
+    fetchMock.mockResolvedValueOnce(makeResponse(200, { deleted: 2, errors: 0 }));
+
+    await chatService.deleteChats({ filter: { view: 'archived', ai: 'gpt-6' } });
+
+    expect(fetchMock).toHaveBeenCalledWith('/v1/chat/conversations/delete', expect.objectContaining({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filter: { view: 'archived', ai: 'gpt-6' } }),
+    }));
+  });
+
   it('respondToToolCall: POST action + toolCallId, returns parsed data', async () => {
     fetchMock.mockResolvedValueOnce(makeResponse(200, { status: 'running' }));
 
@@ -354,6 +366,59 @@ describe('chatService REST methods', () => {
     fetchMock.mockResolvedValueOnce(makeResponse(200, {}));
     await chatService.cancel('c');
     expect(fetchMock).toHaveBeenCalledWith('/v1/chat/conversations/c/cancel', { method: 'POST' });
+  });
+
+  it('listChats: sends the typed index filters and cursor', async () => {
+    const page = { groups: { needsYou: [], working: [] }, rows: [], total: 0, version: 4 };
+    fetchMock.mockResolvedValueOnce(makeResponse(200, page));
+
+    await expect(chatService.listChats({
+      view: 'archived',
+      state: ['running', 'completed'],
+      agent: 'Writer',
+      ai: 'gpt-6',
+      folder: 'FLUJO',
+      machine: 'desk',
+      from: 10,
+      to: 20,
+      q: 'release notes',
+      limit: 25,
+      cursor: 'next',
+    })).resolves.toEqual(page);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/v1/chat/conversations/list?view=archived&state=running&state=completed&agent=Writer&ai=gpt-6&folder=FLUJO&machine=desk&from=10&to=20&q=release+notes&limit=25&cursor=next',
+      undefined,
+    );
+  });
+
+  it('updates marks, loads helpers, restores trash, and subscribes from a list version', async () => {
+    fetchMock
+      .mockResolvedValueOnce(makeResponse(200, { id: 'a', marks: { pinned: true } }))
+      .mockResolvedValueOnce(makeResponse(200, { id: 'a', children: [] }))
+      .mockResolvedValueOnce(makeResponse(200, { id: 'a', restored: true }));
+
+    await chatService.patchChatMarks('a', { pinned: true });
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/v1/chat/conversations/a/marks', expect.objectContaining({
+      method: 'PATCH',
+      body: JSON.stringify({ pinned: true }),
+    }));
+    await chatService.getChatHelpers('a');
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/v1/chat/conversations/a/helpers');
+    await chatService.restoreConversation('a');
+    expect(fetchMock).toHaveBeenNthCalledWith(3, '/v1/chat/conversations/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'a' }),
+    });
+
+    const source = {
+      onopen: null, onmessage: null, onerror: null, close: jest.fn(), addEventListener: jest.fn(),
+    };
+    const eventSourceMock = jest.fn(() => source);
+    (global as any).EventSource = eventSourceMock;
+    chatService.subscribeToConversationList({ version: 12, onEvent: jest.fn() });
+    expect(eventSourceMock).toHaveBeenCalledWith('/v1/chat/events?scope=list&version=12');
   });
 
   it('maps a 500 with an error body to ChatApiError carrying body + status', async () => {

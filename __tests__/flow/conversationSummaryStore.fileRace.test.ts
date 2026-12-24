@@ -9,6 +9,12 @@ jest.mock('@/utils/workspace', () => ({
   getWorkspaceDataDir: () => workspaceDir,
   workspaceCacheKey: (...parts: string[]) => JSON.stringify([workspaceDir, ...parts]),
 }));
+jest.mock('@/backend/services/projects/projectStore', () => ({
+  getChatProject: jest.fn(async () => undefined),
+}));
+jest.mock('@/backend/services/projects/projectGit', () => ({
+  peekProjectGit: jest.fn(() => undefined),
+}));
 jest.mock('@/utils/storage/backend', () => ({
   assertSafeCollectionId: (id: string) => {
     if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('unsafe id');
@@ -21,6 +27,10 @@ jest.mock('@/utils/storage/backend', () => ({
 }));
 
 import { listConversationSummaries } from '@/backend/execution/flow/conversationSummaryStore';
+import {
+  reconcileConversationIndex,
+  resetConversationIndexesForTests,
+} from '@/backend/execution/flow/conversationIndex';
 
 let snapshotPath: string;
 let summaryPath: string;
@@ -39,6 +49,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   jest.restoreAllMocks();
+  await resetConversationIndexesForTests();
   await fs.rm(workspaceDir, { recursive: true, force: true });
 });
 
@@ -81,16 +92,24 @@ it('indexes the checked descriptor when a rename replaces the pathname before re
   expect(closes.every(close => close.mock.calls.length === 1)).toBe(true);
   jest.restoreAllMocks();
 
-  // The sidecar records the old descriptor's fingerprint, so the next listing
-  // notices the replacement and rebuilds rather than serving stale index data.
+  // The sidecar records the old descriptor's fingerprint, so background
+  // reconciliation notices the replacement without slowing the list response.
+  await reconcileConversationIndex();
   expect(await listConversationSummaries()).toEqual([
     expect.objectContaining({ title: 'Replacement snapshot with different size' }),
   ]);
 });
 
-it.each(['cached', 'malformed'] as const)('closes the descriptor on the %s path', async mode => {
-  if (mode === 'cached') await listConversationSummaries();
-  else await fs.writeFile(snapshotPath, '{invalid json');
+it('does not open a cached snapshot on the list path', async () => {
+  await listConversationSummaries();
+  const open = jest.spyOn(fs, 'open');
+
+  await expect(listConversationSummaries()).resolves.toHaveLength(1);
+  expect(open).not.toHaveBeenCalled();
+});
+
+it('closes the descriptor on the malformed path', async () => {
+  await fs.writeFile(snapshotPath, '{invalid json');
   const open = fs.open.bind(fs);
   const closes: jest.Mock[] = [];
   jest.spyOn(fs, 'open').mockImplementation(async (...args: Parameters<typeof fs.open>) => {
@@ -100,8 +119,7 @@ it.each(['cached', 'malformed'] as const)('closes the descriptor on the %s path'
     closes.push(close);
     return handle;
   });
-  const summaries = await listConversationSummaries();
-  expect(summaries).toHaveLength(mode === 'cached' ? 1 : 0);
+  await expect(listConversationSummaries()).resolves.toEqual([]);
   expect(closes).toHaveLength(1);
   expect(closes[0]).toHaveBeenCalledTimes(1);
 });

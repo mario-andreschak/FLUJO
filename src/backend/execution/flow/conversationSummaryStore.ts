@@ -1,8 +1,7 @@
 import path from 'path';
-import { constants, promises as fs } from 'fs';
+import { promises as fs } from 'fs';
 import { createLogger } from '@/utils/logger';
-import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
-import { ConversationLogReadPressureError, withConversationLogReadAdmission } from './conversationLogReadAdmission';
+import { getWorkspaceDataDir } from '@/utils/workspace';
 import {
   assertSafeCollectionId,
   runInWriteChain,
@@ -10,71 +9,14 @@ import {
 } from '@/utils/storage/backend';
 import type { SharedState } from './types';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
-import type { NormalizedChatError } from '@/shared/types/execution/errors';
-import { CONVERSATION_SUMMARY_VERSION as SUMMARY_VERSION } from '@/shared/types/conversationSummary';
+import { CONVERSATION_SUMMARY_VERSION as SUMMARY_VERSION, type ConversationSummary } from '@/shared/types/conversationSummary';
+export type { ConversationStatus, ConversationSummary } from '@/shared/types/conversationSummary';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { commitExecutionExtensionMutation, isExecutionProtectedState } from '@/backend/execution/extensions';
 
 const log = createLogger('backend/execution/flow/conversationSummaryStore');
-const SUMMARY_READ_CONCURRENCY = 32;
-const summaryRuntime = globalThis as typeof globalThis & {
-  __flujoSummaryReads?: Map<string, Promise<ConversationSummary[]>>;
-  __flujoSummaryRebuildTail?: Promise<void>;
-};
-
-/** Concurrent cache misses must not decode several large histories at once. */
-async function rebuildWithAdmission<T>(size: number, read: () => Promise<T>): Promise<T> {
-  const previous = summaryRuntime.__flujoSummaryRebuildTail ?? Promise.resolve();
-  let release!: () => void;
-  summaryRuntime.__flujoSummaryRebuildTail = new Promise<void>(resolve => { release = resolve; });
-  await previous;
-  try { return await withConversationLogReadAdmission(size, read); }
-  finally { release(); }
-}
-
-export type ConversationStatus = NonNullable<SharedState['status']>;
-
-export interface ConversationSummary {
-  id: string;
-  title: string;
-  flowId: string | null;
-  status?: ConversationStatus;
-  createdAt: number;
-  updatedAt: number;
-  lastUserMessageAt?: number | null;
-  plannedExecutionId?: string | null;
-  parentConversationId?: string | null;
-  rootConversationId?: string | null;
-  /** User-facing resolved key for a persisted keyed child session. */
-  sessionKey?: string;
-  /** Internal stable correlation identity; returned for clients that need correlation, never displayed. */
-  sessionIdentity?: string;
-  recovery?: SharedState['recovery'];
-  /** Durable invocation origin used by the chat sidebar's origin filter/chip. */
-  source?: SharedState['source'] | null;
-  /** Internal list-filter marker; never identifies the Persona or grants authority. */
-  personaOwned?: true;
-  /** Protected projections are excluded from ordinary administrative listings. */
-  executionExtensionOwned?: true;
-  /** Non-identifying marker for a read-only anonymized Persona archive. */
-  personaArchived?: true;
-  /** Trusted-local Persona attribution projection (drafts expose only personaId). */
-  personaId?: string;
-  /** User-selected Main role (`primary`) or named Persona Behavior. */
-  personaBehaviorSlotKey?: string;
-  activityId?: string;
-  behaviorRevisionId?: string;
-  /**
-   * Issue #383: a COMPACT error projection only — message/code/class, never
-   * the redacted provider `details` blob or a stack trace — so bulk sidebar
-   * listing stays small. The full `NormalizedChatError` (with `details`) is
-   * only ever served by the single-conversation GET route.
-   */
-  lastError?: { message: string; code?: string; errorClass?: NormalizedChatError['errorClass'] };
-}
-
 interface IndexedConversationSummary extends ConversationSummary {
   version: typeof SUMMARY_VERSION;
   snapshotMtimeMs: number;
@@ -192,9 +134,11 @@ async function writeSummary(
   }
   const write = async () => {
     const snapshotStats = stats ?? await fs.stat(snapshotPath(id));
+    const { upsertConversationIndexState } = await import('./conversationIndex');
+    const summary = await upsertConversationIndexState(id, state, snapshotStats);
     const indexed: IndexedConversationSummary = {
       version: SUMMARY_VERSION,
-      ...summarizeConversation(state, id),
+      ...summary,
       snapshotMtimeMs: snapshotStats.mtimeMs,
       snapshotSize: snapshotStats.size,
     };
@@ -244,6 +188,8 @@ export async function deleteConversationSummary(id: string): Promise<void> {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
     });
+    const { removeConversationFromIndex } = await import('./conversationIndex');
+    await removeConversationFromIndex(id);
   } catch (error) {
     // As with writes, stale derived index data must not turn a successful
     // authoritative conversation deletion into a failed API response.
@@ -251,119 +197,7 @@ export async function deleteConversationSummary(id: string): Promise<void> {
   }
 }
 
-async function loadIndexedSummaries(): Promise<Map<string, IndexedConversationSummary>> {
-  let files: string[];
-  try {
-    files = await fs.readdir(summariesDir());
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map();
-    throw error;
-  }
-
-  const result = new Map<string, IndexedConversationSummary>();
-  let cursor = 0;
-  const worker = async () => {
-    for (;;) {
-      const file = files[cursor++];
-      if (!file) return;
-      if (!file.endsWith('.json') || file.includes('.tmp.') || file.includes('.corrupted.')) continue;
-      try {
-        const parsed = JSON.parse(await fs.readFile(path.join(summariesDir(), file), 'utf8')) as IndexedConversationSummary;
-        const fileId = file.replace(/\.json$/, '');
-        assertSafeCollectionId(fileId);
-        if (parsed.version === SUMMARY_VERSION && typeof parsed.id === 'string') result.set(fileId, parsed);
-      } catch (error) {
-        log.warn(`Skipping unreadable conversation summary ${file}; it will be rebuilt if needed.`, error);
-      }
-    }
-  };
-  await Promise.all(Array.from(
-    { length: Math.min(SUMMARY_READ_CONCURRENCY, Math.max(1, files.length)) },
-    () => worker(),
-  ));
-  return result;
-}
-
-function withoutIndexFields(indexed: IndexedConversationSummary): ConversationSummary {
-  const {
-    version: _version,
-    snapshotMtimeMs: _snapshotMtimeMs,
-    snapshotSize: _snapshotSize,
-    ...summary
-  } = indexed;
-  return summary;
-}
-
-/**
- * List lightweight conversation summaries. Legacy or stale index entries read
- * their full snapshot once and are then persisted as tiny sidecars; unchanged
- * snapshots on later calls and process restarts never need their messages parsed.
- */
-async function scanConversationSummaries(): Promise<ConversationSummary[]> {
-  let files: string[];
-  try {
-    files = (await fs.readdir(conversationsDir())).filter((file) => file.endsWith('.json'));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-
-  const indexed = await loadIndexedSummaries();
-  const results: Array<ConversationSummary | null> = Array(files.length).fill(null);
-  let cursor = 0;
-  const worker = async () => {
-    for (;;) {
-      const index = cursor++;
-      if (index >= files.length) return;
-      const file = files[index];
-      const fallbackId = file.replace(/\.json$/, '');
-      try {
-        assertSafeCollectionId(fallbackId);
-        const filePath = path.join(conversationsDir(), file);
-        // Atomic snapshot replacement can happen while a list is rebuilding.
-        // Read and index the same opened file, never a later pathname occupant.
-        const snapshot = await fs.open(filePath, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
-        try {
-          const stats = await snapshot.stat();
-          if (!stats.isFile()) throw new Error('Invalid conversation snapshot.');
-          const cached = indexed.get(fallbackId);
-          if (
-            cached &&
-            cached.snapshotMtimeMs === stats.mtimeMs &&
-            cached.snapshotSize === stats.size
-          ) {
-            results[index] = withoutIndexFields(cached);
-            continue;
-          }
-
-          await rebuildWithAdmission(stats.size, async () => {
-            const state = JSON.parse(await snapshot.readFile('utf8')) as SharedState;
-            results[index] = summarizeConversation(state, fallbackId);
-            await writeSummary(fallbackId, state, stats);
-          });
-        } finally {
-          await snapshot.close();
-        }
-      } catch (error) {
-        if (error instanceof ConversationLogReadPressureError) throw error;
-        log.warn(`Skipping unreadable conversation snapshot ${file}.`, error);
-      }
-    }
-  };
-  await Promise.all(Array.from(
-    { length: Math.min(SUMMARY_READ_CONCURRENCY, Math.max(1, files.length)) },
-    () => worker(),
-  ));
-  return results.filter((item): item is ConversationSummary => item !== null);
-}
-
-/** Share one metadata scan per workspace; retain no completed scan or history bodies. */
-export function listConversationSummaries(): Promise<ConversationSummary[]> {
-  const key = workspaceCacheKey('conversation-summary-read');
-  const reads = summaryRuntime.__flujoSummaryReads ??= new Map();
-  const existing = reads.get(key);
-  if (existing) return existing;
-  const pending = scanConversationSummaries().finally(() => { reads.delete(key); });
-  reads.set(key, pending);
-  return pending;
+export async function listConversationSummaries(): Promise<ConversationSummary[]> {
+  const { getConversationIndexSnapshot } = await import('./conversationIndex');
+  return (await getConversationIndexSnapshot()).summaries;
 }

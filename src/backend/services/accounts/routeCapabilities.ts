@@ -252,6 +252,10 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/completions': 'workspace',
   '/v1/chat/conversation-chains': 'workspace',
   '/v1/chat/conversations': 'workspace',
+  '/v1/chat/conversations/delete': 'workspace',
+  '/v1/chat/conversations/list': 'workspace',
+  '/v1/chat/conversations/marks': 'workspace',
+  '/v1/chat/conversations/restore': 'workspace',
   '/v1/chat/conversations/[conversationId]': 'workspace',
   '/v1/chat/conversations/[conversationId]/breakpoints': 'workspace',
   '/v1/chat/conversations/[conversationId]/cancel': 'workspace',
@@ -263,6 +267,9 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/edit-state': 'workspace',
   '/v1/chat/conversations/[conversationId]/events': 'workspace',
   '/v1/chat/conversations/[conversationId]/goal': 'workspace',
+  '/v1/chat/conversations/[conversationId]/helpers': 'workspace',
+  '/v1/chat/conversations/[conversationId]/marks': 'workspace',
+  '/v1/chat/conversations/[conversationId]/restore': 'workspace',
   '/v1/chat/conversations/[conversationId]/ultracode': 'workspace', // keeps workflows on for one chat (#1706)
   '/v1/chat/conversations/[conversationId]/workflows': 'workspace', // the chat's workflow runs; runs a saved workflow command (#1706)
   '/v1/chat/conversations/[conversationId]/workflows/[runId]': 'workspace', // a run's card: pause, continue, stop, helpers, save (#1706)
