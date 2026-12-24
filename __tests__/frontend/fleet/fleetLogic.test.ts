@@ -214,6 +214,13 @@ describe('words on the page', () => {
     expect(machineSubtitle(fixture.overview.thisMachine, t)).toBe(t('fleet.map.thisFlujo'));
   });
 
+  it('says in the list and on the map that a machine answers slowly, but keeps what else is true of it', () => {
+    const docker = fixture.overview.machines.find((machine) => machine.machineId === IDS.docker)!;
+    const slow = { ...docker, slowDescriptionAt: new Date().toISOString() };
+    expect(machineSubtitle({ ...slow, state: 'online' }, t)).toBe('Answers slowly');
+    expect(machineSubtitle({ ...slow, state: 'sleeping' }, t)).toBe(t('fleet.state.sleeping'));
+  });
+
   it('says what a team or FACTORY swarm is doing in plain words', () => {
     expect(swarmState('working', t)).toEqual({ label: 'Working', tone: 'success', paused: false, over: false });
     expect(swarmState('paused', t)).toMatchObject({ label: 'Paused', tone: 'warning', paused: true });

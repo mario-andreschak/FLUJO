@@ -19,6 +19,7 @@ import { publishConversation, conversationJsonChunks, recordConversationSnapshot
   fenceConversationPublication, retryConversationPublication } from '@/backend/execution/flow/conversationPublication';
 import { withConversationPublicationIntent, conversationPublicationIO } from '@/backend/execution/flow/conversationPublicationIO';
 import { canonicalRealpath } from '../realpath';
+import { noteSaved } from './saveNotices';
 
 const log = createLogger('utils/storage/backend');
 
@@ -346,6 +347,7 @@ export async function saveItem<T>(key: StorageKey, value: T, assertCurrent?: () 
 
     try {
       await run;
+      noteSaved(key);
       log.verbose(`Successfully saved item to: ${filePath}`); // Changed to verbose
     } catch (error) {
       log.error(`Error saving item with key "${key}" to ${filePath}:`, error);
@@ -482,6 +484,7 @@ export async function clearItem(key: StorageKey): Promise<void> {
       }
     }
   });
+  noteSaved(key);
 }
 
 // --- Per-item collections --------------------------------------------------
@@ -976,6 +979,7 @@ export async function saveCollectionItem<T>(collection: string, id: string, valu
   try {
     await runInWriteChain(`${collection}/${id}`, () =>
       writeFileAtomic(filePath, JSON.stringify(value, null, 2)));
+    noteSaved(collection);
     log.verbose(`Successfully saved collection item: ${filePath}`);
   } catch (error) {
     log.error(`Error saving collection item "${collection}/${id}" to ${filePath}:`, error);

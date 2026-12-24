@@ -9,6 +9,9 @@ export function toolResultContentLabel(callId: string): string {
   return `Content returned by tool call ${callId}:`;
 }
 
+/** A chat `role: "tool"` message has no error flag, so the request translations put this before the result of a tool that failed. */
+export const TOOL_ERROR_MARK = '[tool error] ';
+
 /** Responses names its groups "Image returned by tool call <id>:" (src/shared/openaiResponses/requestToChat.ts). */
 const LABEL = /^(?:Content|Image) returned by tool call (\S+):$/;
 

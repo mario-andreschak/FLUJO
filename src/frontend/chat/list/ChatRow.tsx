@@ -1,0 +1,147 @@
+import { memo } from 'react';
+import ExpandMoreRounded from '@mui/icons-material/ExpandMoreRounded';
+import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
+import PauseRounded from '@mui/icons-material/PauseRounded';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
+import type { ChatDoing } from '../store/state';
+import { useChatStore } from '../store/react';
+import type { PlacedRow } from './listLayout';
+import { NameField } from './NameField';
+import { secondLineOf, signName, signOf, timeOf, type RowSign, type WorthSaying } from './rowFacts';
+import styles from './ChatList.module.css';
+
+const signs: Record<RowSign, React.ReactNode> = {
+  question: <span className={styles.mark} aria-hidden>?</span>,
+  approval: <span className={styles.mark} aria-hidden>!</span>,
+  failed: <span className={`${styles.mark} ${styles.markFailed}`} aria-hidden>!</span>,
+  working: <span className={styles.ring} aria-hidden />,
+  paused: <PauseRounded className={styles.pause} aria-hidden />,
+  unread: <span className={styles.dot} aria-hidden />,
+};
+
+const doingName: Record<ChatDoing, TranslationKey> = {
+  stopping: 'chat.talk.stopping',
+  copying: 'chat.list.copying',
+};
+
+export interface ChatRowProps {
+  placed: PlacedRow;
+  /** Measured from the beginning of its group. */
+  top: number;
+  href: string;
+  startOfToday: number;
+  worthSaying: WorthSaying;
+  /** The number of this row in its group, and how many rows the group has. */
+  position: number;
+  size: number;
+  current: boolean;
+  /** The Tab key comes to this row. */
+  reachable: boolean;
+  chosen: boolean;
+  choosing: boolean;
+  menuOpen: boolean;
+  renaming: boolean;
+  helpers: 'closed' | 'reading' | 'open';
+  onRename: (id: string, title: string | undefined) => void;
+}
+
+/** One chat. What is done with it is caught by the list, which knows the row by `data-chat`. */
+export const ChatRow = memo(function ChatRow(props: ChatRowProps) {
+  const { placed, top, startOfToday, reachable, renaming, onRename } = props;
+  const { id, helper } = placed;
+  const i18n = useI18n();
+  const { t, tp } = i18n;
+  const row = useChatStore(state => state.rows.get(id));
+  const doing = useChatStore(state => state.doing.get(id));
+  const place = {
+    top,
+    height: placed.height,
+    ...(helper ? { paddingInlineStart: 10 + 16 * helper.depth } : {}),
+  };
+  if (!row) return <li className={styles.row} style={place} aria-hidden />;
+
+  const sign = signOf(row);
+  const signText = doing ? t(doingName[doing]) : sign && t(signName[sign]);
+  const second = doing ? signText : secondLineOf(row, props.worthSaying, startOfToday, i18n);
+  const helpers = row.helpers?.total ? tp('chat.list.helpers', row.helpers.total) : undefined;
+  const nameId = `chat-${id}-name`;
+  const className = [
+    styles.row,
+    props.current && (props.choosing ? styles.opened : styles.current),
+    props.chosen && styles.chosen,
+    props.menuOpen && styles.menuOpen,
+    sign === 'unread' && styles.unread,
+  ].filter(Boolean).join(' ');
+
+  return (
+    <li
+      className={className}
+      style={place}
+      data-chat={id}
+      aria-setsize={props.size}
+      aria-posinset={props.position}
+      aria-level={helper ? helper.depth + 1 : undefined}
+    >
+      <a
+        className={styles.link}
+        href={props.href}
+        tabIndex={reachable ? 0 : -1}
+        draggable={false}
+        aria-current={props.current ? 'page' : undefined}
+        aria-labelledby={`${nameId} chat-${id}-sign chat-${id}-second`}
+      />
+      {props.choosing && !helper && (
+        <input
+          type="checkbox"
+          className={`${styles.checkbox} ${styles.touchable}`}
+          checked={props.chosen}
+          readOnly
+          tabIndex={reachable ? 0 : -1}
+          aria-labelledby={nameId}
+          data-part="check"
+        />
+      )}
+      {renaming
+        ? <NameField title={row.title} onEnd={title => onRename(id, title)} />
+        : <span id={nameId} className={styles.title} data-part="title">{row.title}</span>}
+      {placed.twoLines && (
+        <span className={styles.below}>
+          {second && <span id={`chat-${id}-second`} className={styles.second} data-part="second">{second}</span>}
+          {helpers && (
+            <button
+              type="button"
+              className={`${styles.helpers} ${styles.touchable}`}
+              tabIndex={reachable ? 0 : -1}
+              aria-expanded={props.helpers !== 'closed'}
+              aria-busy={props.helpers === 'reading'}
+              aria-label={`${helpers}. ${t('chat.list.showHelpers', { name: row.title })}`}
+              data-part="helpers"
+            >
+              {helpers}
+              <ExpandMoreRounded aria-hidden />
+              {props.helpers === 'reading' && <span className={styles.ring} aria-hidden />}
+            </button>
+          )}
+        </span>
+      )}
+      {!renaming && (
+        <button
+          type="button"
+          className={`${styles.more} ${styles.touchable}`}
+          tabIndex={reachable ? 0 : -1}
+          aria-haspopup="menu"
+          aria-expanded={props.menuOpen}
+          aria-label={t('chat.list.actionsOf', { name: row.title })}
+          data-part="more"
+        >
+          <MoreHorizRounded aria-hidden />
+        </button>
+      )}
+      <span id={`chat-${id}-sign`} className={styles.end}>
+        {doing ? <span className={`${styles.ring} ${styles.doing}`} aria-hidden /> : sign && signs[sign]}
+        {signText ? <span className="sr-only">{signText}</span> : timeOf(row, startOfToday, i18n)}
+      </span>
+    </li>
+  );
+});

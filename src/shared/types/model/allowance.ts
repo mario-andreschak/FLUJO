@@ -51,20 +51,23 @@ export function allowanceLevel(percent: number): AllowanceLevel {
   return percent <= 10 ? 'critical' : percent <= 25 ? 'low' : 'ok';
 }
 
-/** Expired observations never imply that a reset has restored 100% allowance. */
-export function currentAllowanceWindows(snapshot: AllowanceSnapshot, now = Date.now()): AllowanceWindow[] {
-  const observedAt = Date.parse(snapshot.observedAt);
-  const stale = !Number.isFinite(observedAt) || observedAt > now || now - observedAt >= ALLOWANCE_MAX_AGE_MS;
-  return snapshot.windows.map(window => {
+export function isAllowanceOutdated(observedAt: string | null, now = Date.now()): boolean {
+  const age = observedAt === null ? NaN : now - Date.parse(observedAt);
+  return !(age >= 0 && age < ALLOWANCE_MAX_AGE_MS);
+}
+
+/** A window keeps its last number until it resets. A reset never implies that 100% is back. */
+export function currentAllowanceWindows(windows: readonly AllowanceWindow[], now = Date.now()): AllowanceWindow[] {
+  return windows.map(window => {
     const reset = window.resetAt === null ? null : Date.parse(window.resetAt);
     const percent = window.remainingPercent;
     const valid = typeof percent === 'number' && Number.isFinite(percent) && percent >= 0 && percent <= 100;
-    return { ...window, remainingPercent: !stale && valid && (reset === null || (Number.isFinite(reset) && reset > now)) ? percent : null };
+    return { ...window, remainingPercent: valid && (reset === null || (Number.isFinite(reset) && reset > now)) ? percent : null };
   });
 }
 
 export function modelAllowancePercent(allowance: ModelAllowance): number | null {
-  if (allowance.status !== 'available') return null;
+  if (allowance.status !== 'available' && allowance.status !== 'stale') return null;
   const known = allowance.windows.map(window => window.remainingPercent).filter((value): value is number =>
     typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100);
   return known.length ? Math.min(...known) : null;

@@ -21,6 +21,11 @@ export interface StepSentence {
   values?: Record<string, string>;
 }
 
+/** A step in the language of the person, or in the words of the program that works. */
+export function sayStep(step: StepSentence | string, t: (key: StepSentence['key'], values?: StepSentence['values']) => string) {
+  return typeof step === 'string' ? step : t(step.key, step.values);
+}
+
 type Kind =
   | 'read' | 'write' | 'change' | 'delete' | 'run' | 'wait' | 'stop' | 'script' | 'search' | 'look' | 'web' | 'page'
   | 'todo' | 'ask' | 'helper' | 'workflow' | 'tools';

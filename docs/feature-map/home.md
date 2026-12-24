@@ -40,6 +40,7 @@ Preconditions: a throwaway instance from the verify-flujo skill (`launch`); no m
 - The tour opens a step's page only when it moves to that step. Following a highlighted button to another page (for example "Connect AI") ends the tour like "Skip tour" instead of sending you back.
 - On a fresh instance step 2 says "FLUJO agent included" and still offers "Open simple builder": only agents the person made count as "created". The built-in "FLUJO" agent takes the first AI you connect (unless you chose another for it), so "Start talking" works right after step 1.
 - Step 1 says "Saved", not "tested". Saving a model does not prove it works; use "Test model" on AI models.
+- When all three steps are done (a saved AI, an own agent, a chat), the steps go away and the page asks "What do you want to do?" with "Start talking". Replaying the guide shows the steps while it runs.
 - Dismissing a card is saved in settings and survives reloads. Replaying the tour can bring the setup cards back.
 - Never press "Send" in the feedback box during a run: it forwards the feedback to the hosted FLUJO registry.
 - Never press "Update now": it updates and restarts the instance.

@@ -3,7 +3,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { IconButton, MenuItem, Switch } from '@mui/material';
+import { CssBaseline, IconButton, MenuItem, Switch } from '@mui/material';
 import { ThemeProvider } from '@mui/material/styles';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import PageHeader from '@/frontend/components/shared/PageHeader';
@@ -48,6 +48,13 @@ function setTextWidth(element: HTMLElement, needed: number, available: number) {
 function renderUi(children: React.ReactNode) {
   return render(<ThemeProvider theme={createAppTheme('light')}>{children}</ThemeProvider>);
 }
+
+describe('the theme', () => {
+  it('sets the box of every element itself, because inheriting it makes the browser style each element anew', () => {
+    renderUi(<><CssBaseline /><div style={{ boxSizing: 'content-box' }}><span>Row</span></div></>);
+    expect(screen.getByText('Row')).toHaveStyle({ boxSizing: 'border-box' });
+  });
+});
 
 describe('PageHead', () => {
   it('renders one page heading, with the way back and the state beside it, and an action', () => {

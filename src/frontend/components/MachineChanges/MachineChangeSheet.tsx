@@ -9,6 +9,7 @@ import { FLEET_API, fleetRequest } from '@/frontend/components/Fleet/api';
 import FleetProblemAlert from '@/frontend/components/Fleet/FleetProblemAlert';
 import { MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import UndoRounded from '@mui/icons-material/UndoRounded';
+import { changedItem, settingName } from '@/frontend/components/Fleet/settingNames';
 import { changeLine, changeTime } from './changeWords';
 import ValueDifference, { TEXT_BOX } from './ValueDifference';
 import { machineChangeUndone, refreshMachineChanges } from './machineChanges';
@@ -79,14 +80,14 @@ export default function MachineChangeSheet({ change, onClose, onNotice }: {
       return;
     }
     if (action === 'undo') machineChangeUndone(change.kind);
-    onNotice?.(t(action === 'undo' ? 'machineChange.undone' : 'machineChange.kept', { name: change.name }));
+    onNotice?.(t(action === 'undo' ? 'machineChange.undone' : 'machineChange.kept', { name: change.kind === 'setting' ? settingName(change.name, t) : change.name }));
     onClose();
     void refreshMachineChanges();
   };
 
   const nothingToSee = detail && detail.values.length === 0 && !detail.patch;
   return (
-    <Sheet open onClose={onClose} title={t(`machineChange.item.${change.kind}`, { name: change.name })}>
+    <Sheet open onClose={onClose} title={changedItem(change, t)}>
       <Stack spacing={2}>
         <Box>
           <Typography>{changeLine(change, t, formatDate)}</Typography>

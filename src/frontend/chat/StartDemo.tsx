@@ -10,6 +10,7 @@ import { SetupServicesContext } from './setup/services';
 import { SetupSheetOfChat, type SetupPlace } from './setup/SetupSheet';
 import { StartPage, type BoxOfNewChat } from './StartPage';
 import { createChatStore, NEW_CHAT } from './store';
+import { createDeviceStorage } from './store/deviceStorage';
 import { ChatStoreProvider, useChatActions, useChatStore } from './store/react';
 import { TalkOfChat } from './talk/TalkOfChat';
 import styles from './setup/demo/Demo.module.css';
@@ -56,7 +57,7 @@ export function DemoBoxOfNewChat({ setup, isLooking, onStarted, onNoAnswerer, re
 export function StartDemo({ name }: { name: StartDemoName }) {
   const demo: DemoStart & { chat?: string } = startDemos[name];
   const [services] = useState(() => createDemoServices({ isNew: name === 'first' }));
-  const [createStore] = useState(() => () => createChatStore(createDemoServer(demo)));
+  const [createStore] = useState(() => () => createChatStore(createDemoServer(demo), createDeviceStorage('flujo-start-demo')));
   const [chat, setChat] = useState(demo.chat);
   return (
     <div className={styles.page}>

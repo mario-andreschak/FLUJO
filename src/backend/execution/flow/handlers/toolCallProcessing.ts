@@ -103,7 +103,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
   // fenced runs (Persona, extension) keep waiting: their results must land in the step.
   const handBackConversation = conversationId && !input.executionAuthority && !input.executionExtensionContext && !input.personaAttribution
     ? conversationId : undefined;
-  const emit = handBackConversation && input.emit ? withHandBackProgress(handBackConversation, input.emit) : input.emit;
+  const emitRunEvent = handBackConversation && input.emit ? withHandBackProgress(handBackConversation, input.emit) : input.emit;
   const durableContext: FlowDurableMutationContext = {
     executionAuthority: input.executionAuthority,
     executionExtensionContext: input.executionExtensionContext,
@@ -226,6 +226,11 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
 
       const toolCallMessages: FlujoChatMessage[] = [];
       const processedToolCalls: ProcessedToolCall[] = [];
+      let toolFailed = false;
+      const emit: NonNullable<typeof input.emit> = (event) => {
+        if (event.type === 'tool:result' && event.toolCallId === id) toolFailed = event.isError === true;
+        emitRunEvent?.(event);
+      };
       const toolStartedAt = Date.now();
       // When the final authority check rejects, preserve that failure as a
       // run-level stop. The broad per-tool catch below intentionally turns
@@ -280,6 +285,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
             tool_call_id: id,
             content: cancelledReason,
             timestamp: Date.now(),
+            toolFailed: true,
             ...(uiLink ? { ui: { ...uiLink, cancelledReason, isError: true } } : {}),
           });
           processedToolCalls.push({ name, args: {}, id, result: cancelledReason });
@@ -1189,15 +1195,16 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         // dispatch path pushes exactly one message (+ at most one processed
         // entry), so [0] is authoritative; ordering is by callIndex, never by
         // completion time.
-        results[callIndex] = toolCallMessages[0] ?? null;
         const processedCall = processedToolCalls[0];
-        const message = toolCallMessages[0];
+        const answer = toolCallMessages[0];
+        const message = answer && toolFailed ? { ...answer, toolFailed } : answer;
+        results[callIndex] = message ?? null;
         const content = typeof message?.content === 'string' ? message.content : '';
         processed[callIndex] = processedCall
           ? {
               ...processedCall,
               exitCode: processedCall.exitCode
-                ?? classifyToolExitCode(content, Boolean(message?.ui?.isError)),
+                ?? classifyToolExitCode(content, message?.toolFailed),
             }
           : null;
         if (runId) {
@@ -1288,6 +1295,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
           role: 'tool',
           tool_call_id: call.id,
           content: `Error: ${reason}`,
+          toolFailed: true,
           timestamp: Date.now(),
         };
         processed[i] = {
@@ -1296,7 +1304,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
           id: call.id,
           result: `Error: ${reason}`,
         };
-        emit?.({
+        emitRunEvent?.({
           type: 'tool:result',
           toolCallId: call.id,
           name: call.function.name,
@@ -1315,6 +1323,7 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
           role: "tool",
           tool_call_id: toolCalls[i].id,
           content: 'Execution cancelled by user before this tool call ran.',
+          toolFailed: true,
           timestamp: Date.now()
         };
       }

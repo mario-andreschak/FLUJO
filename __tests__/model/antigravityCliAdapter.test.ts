@@ -265,7 +265,18 @@ test('denied approval has no tool side effect and closes the pending tool card',
   });
   const result = await new AntigravityCliAdapter().createCompletion(input({ tools: [fnTool('local')], localToolExecutors: { local: executor }, requestToolApproval: async () => false }));
   expect(executor).not.toHaveBeenCalled();
-  expect(result.transcript![1]).toMatchObject({ role: 'tool', content: 'tool denied' });
+  expect(result.transcript![1]).toMatchObject({ role: 'tool', content: 'tool denied', toolFailed: true });
+});
+
+test.each([
+  [{ success: true, data: { isError: true, content: [{ type: 'text', text: 'No such file.' }] } }, true],
+  [{ success: false, error: 'offline' }, true],
+  [{ success: true, data: { content: [{ type: 'text', text: '{"error":"none"}' }] } }, undefined],
+])('saves whether the tool failed %#', async (outcome, toolFailed) => {
+  mockCallTool.mockResolvedValueOnce(outcome);
+  mockScript.mockImplementation(async prompt => { await prompt.callTool('server__read'); return finish(prompt); });
+  const result = await new AntigravityCliAdapter().createCompletion(input({ tools: [fnTool('bound')], toolNameMap: { bound: { server: 'server', tool: 'read' } } }));
+  expect(result.transcript![1].toolFailed).toBe(toolFailed);
 });
 
 test.each(['nonce', 42, false, null, ['nonce', 42]].map(value => [value]))('normalizes local JSON result %j for Gemini MCP without changing transcript', async value => {

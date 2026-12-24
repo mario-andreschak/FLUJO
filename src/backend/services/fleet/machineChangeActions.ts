@@ -17,9 +17,11 @@ import { modelService } from '@/backend/services/model';
 import { historySnapshot, maskSecretsDeep, MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
 import { shadowRepoService } from '@/backend/services/snapshot/ShadowRepoService';
 import { MASKED_API_KEY } from '@/shared/types/constants';
+import type { StorageKey } from '@/shared/types/storage';
 import { isRecord } from '@/shared/utils/records';
+import { clearItem, loadItem, saveItem } from '@/utils/storage/backend';
 import { FleetError } from './errors';
-import { contentOf, forgetMachineChanges, getMachineChange, machineChangeView, type MachineChange } from './machineChanges';
+import { contentOf, forgetMachineChanges, getMachineChange, machineChangeView, settingContent, type MachineChange } from './machineChanges';
 
 /** Showing and taking back what the work of linked machines changed here (#1926). */
 
@@ -49,6 +51,7 @@ async function currentItem(change: MachineChange): Promise<object | null> {
       const persona = await getPersona(change.itemId);
       return persona && personaSettings(persona);
     }
+    case 'setting': return settingContent(await loadItem<unknown>(change.itemId as StorageKey, null));
     case 'files': return null;
   }
 }
@@ -223,6 +226,12 @@ async function undoPersona(change: MachineChange): Promise<void> {
   }
 }
 
+async function undoSetting(change: MachineChange): Promise<void> {
+  const key = change.itemId as StorageKey;
+  if (change.before === null) await clearItem(key);
+  else await saveItem(key, (change.before as { value: unknown }).value);
+}
+
 async function undoFiles(change: MachineChange): Promise<void> {
   const snapshot = String(change.before);
   const files = new Set(change.files?.map(file => file.path));
@@ -243,6 +252,7 @@ export async function undoMachineChange(id: string): Promise<void> {
     case 'app': await undoApp(change); break;
     case 'persona': await undoPersona(change); break;
     case 'files': await undoFiles(change); break;
+    case 'setting': await undoSetting(change); break;
   }
   await forgetMachineChanges(change.kind, [change.itemId]);
 }
