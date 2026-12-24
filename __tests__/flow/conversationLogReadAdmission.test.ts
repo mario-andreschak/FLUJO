@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import * as v8 from 'node:v8';
 import { _setConversationLogDirForTests, readConversationLog, withConversationLogEvents, recoverMessagesFromLog } from '@/backend/execution/flow/conversationLog';
+import { nextTurn } from '../helpers/waitFor';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { getConversationLogReadAdmission, withConversationLogReadAdmission, type ConversationReadReservation } from '@/backend/execution/flow/conversationLogReadAdmission';
 let directory: string; let previous: string;
@@ -33,7 +34,7 @@ it('reads a history also when little memory is left, one at a time', async () =>
   await ready;
   let secondDone = false;
   const second = readConversationLog('pressure').then(events => { secondDone = true; return events; });
-  await new Promise(resolve => setTimeout(resolve, 50));
+  for (let turn = 0; turn < 50; turn++) await nextTurn();
   expect(secondDone).toBe(false);
   release();
   expect(await Promise.all([first, second])).toEqual([[entry(1)], [entry(1)]]);

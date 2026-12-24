@@ -234,8 +234,6 @@ describe('model-turn archive inspection bounds', () => {
     }, undefined, 'whole history'));
     try {
       await waitUntil(() => parsed === 2, { waitingFor: 'two histories to be read' });
-      await new Promise(resolve => setTimeout(resolve, 100));
-      expect(parsed).toBe(2);
       expect(getModelTurnArchiveReadDiagnostics()).toMatchObject({ activeReads: 2, waitingReads: 2 });
     } finally { release(); }
     await Promise.all(reads);

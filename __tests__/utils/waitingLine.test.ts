@@ -62,7 +62,7 @@ it('keeps waiting for hours while others come and go', async () => {
   try {
     const line = new WaitingLine({ places: () => 1 });
     const minutes = 2 * 60;
-    const work = Array.from({ length: minutes * 3 }, () => line.run(() => new Promise<void>(resolve => { setTimeout(resolve, 20_000); })));
+    const work = Array.from({ length: minutes * 3 }, () => line.run(() => { const { opened, open } = gate(); setTimeout(open, 20_000); return opened; }));
     let served = false;
     const last = line.run(() => { served = true; });
     await jest.advanceTimersByTimeAsync((minutes * 60 - 1) * 1000);

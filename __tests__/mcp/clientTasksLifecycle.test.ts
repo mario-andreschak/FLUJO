@@ -90,7 +90,8 @@ test('any number of tasks of one app finish; only their status questions take tu
   let atOnce = 0; let most = 0;
   jest.mocked(fetchTaskStatus).mockImplementation(async (_client, taskId) => {
     most = Math.max(most, ++atOnce);
-    await new Promise(resolve => setTimeout(resolve, 5));
+    let answer!: () => void; const answered = new Promise<void>(resolve => { answer = resolve; });
+    setTimeout(answer, 5); await answered;
     atOnce--;
     return { ok: true, task: { ...baseTask, taskId, status: 'completed', result } };
   });
