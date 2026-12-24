@@ -312,7 +312,10 @@ describe('the chat list', () => {
     page.store.subscribe(state => lengths.add(state.list.order.length));
     const last = before[before.length - 1];
     server.changeRow(last, { title: 'chat-1 has another name' });
+    page.network.held = [];
     server.restart();
+    for (let leg = 0; leg < 12; leg += 1) await letGoOn(page);
+    page.network.release();
     await settle(aWhile);
     expect(page.state().list.order).toEqual(before);
     expect(page.state().rows.get(last)?.title).toBe('chat-1 has another name');

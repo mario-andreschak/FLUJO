@@ -77,8 +77,9 @@ describe('the list with the keyboard', () => {
     expect(chosen()).toBe(0);
   });
 
-  it('chooses with Shift from the chat that has the focus', async () => {
+  it('chooses with Shift from the chat that has the focus, not from the one that was opened before', async () => {
     await openWithFive();
+    fireEvent.click(linkOf('Chat 1'));
     press('ArrowDown');
     press('ArrowDown');
     press('ArrowDown', { shiftKey: true });
