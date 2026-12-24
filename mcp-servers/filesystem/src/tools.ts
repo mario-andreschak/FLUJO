@@ -265,7 +265,7 @@ export function filesystemToolDefinitions(): Tool[] {
       name: 'read_file',
       annotations: READ_ONLY_ANNOTATIONS,
       description:
-        `Read text or media files. Use "path" for one file or "paths" for up to 25; do not use both. For text, "from"/"to" select lines and "pattern" is a case-insensitive regular expression. Regex metacharacters have their usual meaning and must be escaped for literal matching; invalid expressions or expressions over ${MAX_READ_PATTERN_LENGTH} characters return an error. Files over ${LARGE_FILE_BYTES / 1000} KB need a line range or pattern; the exact pattern "*" is a reserved sentinel that reads the whole file. Media limit: ${MAX_MEDIA_BYTES / (1024 * 1024)} MB. Use the returned contentHash as expectedHash when editing.`,
+        `Read text or media files. Use "path" for one file or "paths" for up to 25; do not use both. For text, "from"/"to" select lines and "pattern" is a case-insensitive regular expression. Regex metacharacters have their usual meaning and must be escaped for literal matching; invalid expressions or expressions over ${MAX_READ_PATTERN_LENGTH} characters return an error. Files over ${LARGE_FILE_BYTES / 1000} KB need a line range or pattern; the exact pattern "*" is a reserved sentinel that reads the whole file. Media limit: ${MAX_MEDIA_BYTES / (1024 * 1024)} MB. Set "lineNumbers" whenever you will name lines, in an answer or as startLine/endLine. Use the returned contentHash as expectedHash when editing.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -279,6 +279,7 @@ export function filesystemToolDefinitions(): Tool[] {
           },
           from: { type: 'number', description: 'Optional 1-based first line to return (inclusive).' },
           to: { type: 'number', description: 'Optional 1-based last line to return (inclusive).' },
+          lineNumbers: { type: 'boolean', description: 'Start every line of the content with its number and a tab. They are not part of the file: leave them out of oldText and of anything written back. A pattern result always names its lines.' },
           pattern: { type: 'string', description: `Case-insensitive regular expression, limited to ${MAX_READ_PATTERN_LENGTH} characters. Regex metacharacters have their usual meaning; escape them for a literal match. Invalid or over-limit expressions return a tool error. Required to read a large file whole without a "from"/"to" range; matching lines plus context are returned instead of the full body. The exact value "*" is reserved to read the whole file.` },
         },
       },
@@ -853,11 +854,13 @@ async function readSingleFileTool(args: Record<string, unknown>, roots: string[]
   to = Math.min(to, totalLines);
 
   let out = hasRange ? lines.slice(from - 1, to).join('\n') : content;
-  let truncated = false;
-  if (out.length > MAX_READ_CHARS) {
-    out = out.slice(0, MAX_READ_CHARS) + '\n…[truncated]';
-    truncated = true;
+  const truncated = out.length > MAX_READ_CHARS;
+  if (truncated) out = out.slice(0, MAX_READ_CHARS);
+  if (args.lineNumbers === true) {
+    const first = hasRange ? from : 1;
+    out = splitLines(out).map((line, index) => `${first + index}\t${line}`).join('\n');
   }
+  if (truncated) out += '\n…[truncated]';
   return dualResult({ path: filePath, from: hasRange ? from : 1, to: hasRange ? to : totalLines, totalLines, truncated, content: out, contentHash: contentHash(content) });
 }
 

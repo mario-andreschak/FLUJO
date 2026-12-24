@@ -50,6 +50,7 @@ jest.mock('@/backend/services/model/adapters/claudeRuntimeHome', () => ({
 }));
 
 import { ClaudeSubscriptionAdapter } from '@/backend/services/model/adapters/claudeSubscriptionAdapter';
+import { RUNTIME_FOLDER_NOTE } from '@/backend/services/model/adapters/runtimeFolderNote';
 import { _clearAllSessionsForTests } from '@/backend/services/model/adapters/claudeSessionStore';
 import { closeAllClaudeSpares } from '@/backend/services/model/adapters/claudeWarmProcess';
 import { readClaudeOAuthAllowance } from '@/backend/services/model/allowance/claudeAccount';
@@ -532,4 +533,11 @@ describe('#756: what is left of the subscription, from a real run', () => {
     expect(standIn.requests.at(-1)).toMatchObject({ status: 429 });
     expect(numbers(projected(token))).toEqual([['five_hour', 0], ['seven_day', 50]]);
   });
+});
+
+it('tells the model that the folder Claude Code runs in is not the person\'s', async () => {
+  const { requests } = await turn([{ role: 'system', content: ENGLISH }, { role: 'user', content: 'Hello' }]);
+  const [body] = requests.map(bodyOf);
+  expect(JSON.stringify(body.messages)).toContain('Primary working directory');
+  expect(systemTextOf(body.system)).toContain(`${ENGLISH}\n\n${RUNTIME_FOLDER_NOTE}`);
 });

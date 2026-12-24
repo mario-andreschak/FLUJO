@@ -605,6 +605,8 @@ describe('CodexAdapter — thread setup', () => {
     expect(opts.config).toEqual({
       service_tier: 'default',
       developer_instructions: CODEX_FLUJO_INSTRUCTIONS,
+      include_environment_context: false,
+      skills: { include_instructions: false },
       features: { shell_tool: false },
       model_catalog_json: 'C:\\flujo\\db\\codex-model-catalog-fixture\\models_cache.json',
     });
@@ -1114,6 +1116,8 @@ describe('CodexAdapter — tool bridging', () => {
     expect(cfg).toEqual({
       service_tier: 'default',
       developer_instructions: CODEX_FLUJO_INSTRUCTIONS,
+      include_environment_context: false,
+      skills: { include_instructions: false },
       features: { shell_tool: false },
       model_catalog_json: 'C:\\flujo\\db\\codex-model-catalog-fixture\\models_cache.json',
       mcp_servers: {
