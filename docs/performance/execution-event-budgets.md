@@ -77,7 +77,7 @@ buffers or draining speed. Source provides no RSS or slow-client qualification.
 
 Default SSE IDs remain numeric. Conversation IDs retain their durable sequence
 meaning. The global route adds `cursorVersion=1`: IDs become `epoch:seq`, and a
-versioned `fromSeq` must use that format. The owned sidebar reader opts in.
+versioned `fromSeq` must use that format.
 Global `Last-Event-ID` now wins over the initial query cursor, as it already did
 for conversation reconnections. Malformed, negative, unsafe or out-of-range
 cursors request recovery. An epoch mismatch is detected only for opted-in
@@ -93,7 +93,7 @@ closes the stream. It is a transport/projection instruction, never an execution
 event or acknowledgement. Existing execution event bodies are unchanged.
 
 The service closes the EventSource before passing a valid control to `onReset`.
-Chat, the sidebar, Chain Chat and Avatar reload their canonical projections and
+Chat, Chain Chat and Avatar reload their canonical projections and
 use a three-second reconnect delay. Conversation readers use activity-only
 recovery and the supplied next sequence; their generation and cleanup guards
 prevent retired streams or timers from reattaching. Latest-run replay clamping,

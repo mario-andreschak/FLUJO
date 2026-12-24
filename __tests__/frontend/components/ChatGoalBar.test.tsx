@@ -18,6 +18,7 @@ jest.mock('@/frontend/services/chat', () => ({
 }));
 
 import ChatGoalBar from '@/frontend/components/Chat/ChatGoalBar';
+import { installChangeStream } from '../../helpers/changeStream';
 
 const goal = (overrides: Partial<ChatGoal> = {}): ChatGoal => ({
   id: 'goal_1', conversationId: 'conv-1', text: 'Make every test pass', state: 'active', createdAt: 1, updatedAt: 1,
@@ -80,7 +81,8 @@ describe('ChatGoalBar', () => {
     expect(screen.queryByRole('button', { name: 'Pause goal' })).toBeNull();
   });
 
-  it('reads an active goal again and reports a new round, so the chat shows the new turn', async () => {
+  it('reads the goal again when it changed and reports a new round, so the chat shows the new turn', async () => {
+    const stream = installChangeStream();
     jest.useFakeTimers();
     try {
       const onProgress = jest.fn();
@@ -89,8 +91,11 @@ describe('ChatGoalBar', () => {
       await act(async () => { await Promise.resolve(); });
       expect(screen.getByRole('status')).toHaveTextContent('round 1');
 
+      await act(() => stream.quiet(60_000, (ms) => jest.advanceTimersByTimeAsync(ms)));
+      expect(getChatGoal).toHaveBeenCalledTimes(1);
+
       getChatGoal.mockResolvedValue(goal({ rounds: 2 }));
-      await act(async () => { jest.advanceTimersByTime(4_000); await Promise.resolve(); });
+      await act(async () => { stream.changed('goals'); await jest.advanceTimersByTimeAsync(2_000); });
       await act(async () => { await Promise.resolve(); });
       expect(screen.getByRole('status')).toHaveTextContent('round 2');
       expect(onProgress).toHaveBeenCalledTimes(1);

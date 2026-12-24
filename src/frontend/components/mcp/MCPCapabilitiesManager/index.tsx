@@ -23,7 +23,7 @@ import { mcpRefusalText } from '@/frontend/utils/mcpRefusalText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 
 const log = createLogger('frontend/components/mcp/MCPCapabilitiesManager');
 
@@ -102,24 +102,12 @@ const MCPCapabilitiesManager: React.FC<MCPCapabilitiesManagerProps> = ({ serverN
     void load();
   }, [load]);
 
-  // Poll the server-status endpoint for a changing resourceListVersion (#240).
-  // When the backend increments it (on a notifications/resources/list_changed event),
-  // evict the frontend cache and re-fetch so the manager auto-refreshes without the
-  // user clicking the Refresh button.
-  // The first poll comes after the initial load, so it does not race with it.
-  useInterval(async () => {
-      try {
-        const status = await mcpService.getServerStatus(serverName);
-        const version = (status as { resourceListVersion?: number }).resourceListVersion ?? 0;
-        const changed = mcpService.checkResourceListVersion(serverName, version);
-        if (changed) {
-          log.debug(`MCPCapabilitiesManager: resource list changed for ${serverName} — auto-refreshing`);
-          await reload();
-        }
-      } catch {
-        // Ignore polling errors — the Refresh button is always available as a fallback.
-      }
-  }, serverName && showResources ? 10000 : null);
+  /** Reads the resources again when the app said that its list changed (#240). */
+  const followResourceList = async () => {
+    const status: { resourceListVersion?: number } = await mcpService.getServerStatus(serverName);
+    if (mcpService.checkResourceListVersion(serverName, status.resourceListVersion ?? 0)) await load();
+  };
+  useUpToDate(['servers'], followResourceList, { of: serverName, enabled: Boolean(serverName) && showResources });
 
   const handleReadResource = async (uri: string, label: string) => {
     setPreviewTitle(t('mcp.capabilities.resourceTitle', { name: label }));
