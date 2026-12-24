@@ -4,13 +4,13 @@ import {
 } from '@/frontend/components/Fleet/cloudSteps';
 import { fingerprintWords } from '@/frontend/components/Fleet/FingerprintWords';
 import {
-  controlWhy, formatCost, formatSize, isOlderVersion, kindName, lastUsedAddress, machineSubtitle, powerText, PROVIDER_NAMES, relativeTime, roleName,
+  controlWhy, formatCost, formatSize, isOlderVersion, kindName, lastUsedAddress, powerText, PROVIDER_NAMES, relativeTime, roleName,
   swarmState,
 } from '@/frontend/components/Fleet/fleetText';
-import { defaultTeam, teamFormProblems, teamStartRequest } from '@/frontend/components/Fleet/teamForm';
-import { clampIdleMinutes, typedIdleMinutes } from '@/frontend/components/Fleet/MachineDialogs';
-import { runpodStorage } from '@/frontend/components/Fleet/CloudPane';
-import { countdownText } from '@/frontend/components/Fleet/InvitePane';
+import { countdownText } from '@/frontend/components/Fleet/sheets/InvitePart';
+import { clampIdleMinutes, typedIdleMinutes } from '@/frontend/components/Fleet/sheets/power';
+import { runpodStorage } from '@/frontend/components/Fleet/sheets/runpodStorage';
+import { defaultTeam, teamFormProblems, teamStartRequest } from '@/frontend/components/Fleet/sheets/teamForm';
 import { mergeEvents, parseFleetEvent, reconnectDelayMs } from '@/frontend/components/Fleet/useFleetOverview';
 import { translate, type Translator } from '@/frontend/i18n/core';
 import { OWNER_ACTION_HEADERS } from '@/frontend/utils/ownerAction';
@@ -205,20 +205,10 @@ describe('words on the page', () => {
     expect(powerText({ managed: undefined }, t)).toBeNull();
   });
 
-  it('names providers by brand and shows a failed machine by its problem', () => {
+  it('names providers by brand', () => {
     expect(PROVIDER_NAMES).toEqual({ docker: 'Docker', modal: 'Modal', runpod: 'RunPod', fly: 'Fly.io' });
     expect(kindName('runpod', t)).toBe('RunPod');
     expect(kindName('desktop', t)).toBe(t('fleet.kind.desktop'));
-    const runpod = fixture.overview.machines.find((machine) => machine.machineId === IDS.runpod);
-    expect(runpod && machineSubtitle(runpod, t)).toBe(runpod?.problem?.message);
-    expect(machineSubtitle(fixture.overview.thisMachine, t)).toBe(t('fleet.map.thisFlujo'));
-  });
-
-  it('says in the list and on the map that a machine answers slowly, but keeps what else is true of it', () => {
-    const docker = fixture.overview.machines.find((machine) => machine.machineId === IDS.docker)!;
-    const slow = { ...docker, slowDescriptionAt: new Date().toISOString() };
-    expect(machineSubtitle({ ...slow, state: 'online' }, t)).toBe('Answers slowly');
-    expect(machineSubtitle({ ...slow, state: 'sleeping' }, t)).toBe(t('fleet.state.sleeping'));
   });
 
   it('says what a team or FACTORY swarm is doing in plain words', () => {
@@ -266,7 +256,7 @@ describe('calling the fleet routes', () => {
   });
 
   it('keeps every problem code the server sends, also the newer ones', () => {
-    for (const code of ['ROUTE_MISMATCH', 'SWARM_NOT_FOUND', 'PROGRAM_MISSING', 'IMAGE_NOT_PUBLISHED', 'ACCOUNT_IN_USE'] as const) {
+    for (const code of ['ROUTE_MISMATCH', 'SWARM_NOT_FOUND', 'PROGRAM_MISSING', 'IMAGE_NOT_PUBLISHED'] as const) {
       expect(problemFromAnswer(409, { error: { code, message: 'words', at: 'x' } }, '', t).code).toBe(code);
     }
     expect(problemFromAnswer(409, { error: { code: 'NOT_A_CODE', message: 'words', at: 'x' } }, '', t).code).toBe('INTERNAL');

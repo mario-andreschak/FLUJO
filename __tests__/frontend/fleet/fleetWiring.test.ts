@@ -1,19 +1,16 @@
 import { made } from '@/frontend/components/Fleet/api';
-import { adapterOf, loadLocalItems } from '@/frontend/components/Fleet/CopyPicker';
-import { noticeText } from '@/frontend/components/Fleet/CopyDialog';
 import {
-  BUILDING_PREFIX, FAILED_VISIBLE_MS, buildingMachine, isBuilding, liveCreations, withBuilding,
+  BUILDING_PREFIX, FAILED_VISIBLE_MS, buildingMachine, isBuilding, liveCreations,
 } from '@/frontend/components/Fleet/creations';
-import { eventMachineId, eventMachineName, machineSubtitle, splitOnName } from '@/frontend/components/Fleet/fleetText';
+import { eventMachineId, splitOnName } from '@/frontend/components/Fleet/fleetText';
 import { layoutFleet, swarmNodeId } from '@/frontend/components/Fleet/layout';
-import { buildProgress, progressArc, ringLabelPoint, wakeBrightness, wakeRipples } from '@/frontend/components/Fleet/mapMotion';
-import { toolStatusKey } from '@/frontend/components/Fleet/MachineResources';
+import { litLinks } from '@/frontend/components/Fleet/map/litLinks';
+import { offerSections } from '@/frontend/components/Fleet/offers';
 import { chatPath } from '@/frontend/components/Fleet/openMachine';
 import { PROBLEM_KEYS, eventLine, problemWords } from '@/frontend/components/Fleet/problemWords';
-import { PULSE_MS, pulsesFor } from '@/frontend/components/Fleet/pulses';
-import { secretsToSend, travelsAnything, withoutSecrets } from '@/frontend/components/Fleet/SecretsConfirm';
-import { offerSections } from '@/frontend/components/Fleet/UseHereDialog';
-import type { LocalItems } from '@/frontend/components/Fleet/CopyPicker';
+import { noticeText } from '@/frontend/components/Fleet/sheets/CopyResults';
+import { adapterOf, loadLocalItems, type LocalItems } from '@/frontend/components/Fleet/sheets/localItems';
+import { secretsToSend, travelsAnything, withoutSecrets } from '@/frontend/components/Fleet/sheets/secretsToSend';
 import { translate, type Translator } from '@/frontend/i18n/core';
 import type { FleetErrorCode, FleetEvent, FleetProblem } from '@/shared/types/fleet';
 import { IDS, fleetFixture } from '../../fixtures/fleet/fleetFixture';
@@ -93,7 +90,6 @@ describe('the activity list', () => {
   it('names the machine a call went to, the one it came from, or the one being built', () => {
     expect(eventMachineId(event({ kind: 'rpc', toMachineId: IDS.laptop }), names)).toBe(IDS.laptop);
     expect(eventMachineId(event({ kind: 'copy', machineId: IDS.laptop }), names)).toBe(IDS.laptop);
-    expect(eventMachineName(event({ kind: 'machine.step', creationId: 'cr-1' }), names)).toBe('Modal helper');
     expect(eventMachineId(event({ kind: 'copy', machineId: IDS.home }), names)).toBeNull();
   });
 
@@ -134,85 +130,35 @@ describe('machines being built', () => {
     expect(machine).toMatchObject({ machineId: `${BUILDING_PREFIX}${creation.creationId}`, kind: 'modal', state: 'creating', name: 'Modal helper' });
     expect(Object.values(machine.controls).every((control) => !control.available && control.why === 'Still being built')).toBe(true);
     expect(buildingMachine({ ...creation, state: 'failed' }, '').state).toBe('failed');
-    expect(machineSubtitle(machine, en)).toBe(en('fleet.map.buildingStep', { step: en('fleet.cloud.step.boot') }));
-  });
-
-  it('adds building machines to the overview, and lays them out with a link to pulse along', () => {
-    expect(withBuilding(fixture.overview, [])).toBe(fixture.overview);
-    const overview = withBuilding(fixture.overview, [buildingMachine(creation, '')]);
-    expect(overview.machines).toHaveLength(fixture.overview.machines.length + 1);
-    const layout = layoutFleet(overview.thisMachine, overview.machines, overview.swarms);
-    expect(layout.links.some((link) => link.id === `link:${BUILDING_PREFIX}${creation.creationId}`)).toBe(true);
   });
 });
 
-describe('pulses on the map', () => {
-  const overview = withBuilding(fixture.overview, [buildingMachine(fixture.building, '')]);
-  const layout = layoutFleet(overview.thisMachine, overview.machines, overview.swarms);
-  const ids = (pulses: ReturnType<typeof pulsesFor>) => pulses.map((pulse) => `${pulse.linkId}${pulse.reverse ? ' <-' : ' ->'}`);
+describe('the lines on the map that light up', () => {
+  const { thisMachine, machines, swarms } = fixture.overview;
+  const layout = layoutFleet(thisMachine, [...machines, buildingMachine(fixture.building, '')], swarms);
+  const lit = (extra: Partial<FleetEvent>) => litLinks(event(extra), layout);
 
-  it('runs a call out to the machine it went to, and back from one that called in', () => {
-    expect(ids(pulsesFor(event({ kind: 'rpc', machineId: IDS.laptop, toMachineId: IDS.laptop }), layout, 0))).toEqual([`link:${IDS.laptop} ->`]);
-    expect(ids(pulsesFor(event({ kind: 'copy', toMachineId: IDS.home }), layout, 0))).toEqual([`link:${IDS.home} ->`]);
-    expect(ids(pulsesFor(event({ kind: 'copy', machineId: IDS.home }), layout, 0))).toEqual([`link:${IDS.home} <-`]);
+  it('are the way to the machine a call went to or came from', () => {
+    expect(lit({ kind: 'rpc', machineId: IDS.laptop, toMachineId: IDS.laptop })).toEqual([`link:${IDS.laptop}`]);
+    expect(lit({ kind: 'copy', toMachineId: IDS.home })).toEqual([`link:${IDS.home}`]);
+    expect(lit({ kind: 'copy', machineId: IDS.home })).toEqual([`link:${IDS.home}`]);
   });
 
-  it('passes a call between two other machines through this one, the second leg a little later', () => {
-    const pulses = pulsesFor(event({ kind: 'rpc', machineId: IDS.laptop, toMachineId: IDS.home }), layout, 100);
-    expect(ids(pulses)).toEqual([`link:${IDS.laptop} <-`, `link:${IDS.home} ->`]);
-    expect(pulses[1].startedAt).toBeGreaterThan(pulses[0].startedAt);
-    expect(pulses[0].duration).toBe(PULSE_MS);
+  it('are both ways when a call passes between two other machines through this one', () => {
+    expect(lit({ kind: 'rpc', machineId: IDS.laptop, toMachineId: IDS.home }).toSorted()).toEqual([`link:${IDS.home}`, `link:${IDS.laptop}`].toSorted());
   });
 
-  it('sends a swarm command out to its machine, then on to the swarm when it is known', () => {
-    expect(ids(pulsesFor(event({ kind: 'swarm', toMachineId: IDS.laptop }), layout, 0))).toEqual([`link:${IDS.laptop} ->`]);
-    expect(ids(pulsesFor(event({ kind: 'swarm', toMachineId: IDS.laptop, swarmId: 'team-docs' }), layout, 0)))
-      .toEqual([`link:${IDS.laptop} ->`, `tether:${swarmNodeId(IDS.laptop, 'team-docs')} ->`]);
-    expect(ids(pulsesFor(event({ kind: 'swarm', swarmId: 'team-relaunch' }), layout, 0))).toEqual([`tether:${swarmNodeId(IDS.studio, 'team-relaunch')} ->`]);
+  it('go on to the team when it is known', () => {
+    expect(lit({ kind: 'swarm', toMachineId: IDS.laptop })).toEqual([`link:${IDS.laptop}`]);
+    expect(lit({ kind: 'swarm', toMachineId: IDS.laptop, swarmId: 'team-docs' }).toSorted()).toEqual([`link:${IDS.laptop}`, `tether:${swarmNodeId(IDS.laptop, 'team-docs')}`]);
+    expect(lit({ kind: 'swarm', swarmId: 'team-relaunch' })).toEqual([`tether:${swarmNodeId(IDS.studio, 'team-relaunch')}`]);
   });
 
-  it('pulses out to a machine being built on each step, and ignores unknown machines', () => {
-    expect(ids(pulsesFor(event({ kind: 'machine.step', creationId: fixture.building.creationId, step: 'boot' }), layout, 0)))
-      .toEqual([`link:${BUILDING_PREFIX}${fixture.building.creationId} ->`]);
-    expect(pulsesFor(event({ kind: 'machine.step', creationId: 'nobody' }), layout, 0)).toEqual([]);
-    expect(pulsesFor(event({ kind: 'rpc', toMachineId: 'm_unknown' }), layout, 0)).toEqual([]);
-    expect(pulsesFor(event({ kind: 'machine.linked', machineId: IDS.laptop }), layout, 0)).toEqual([]);
-  });
-});
-
-describe('map motion', () => {
-  it('lets rings drift out and fade while a machine wakes, and holds still when asked', () => {
-    for (let time = 0; time < 6_000; time += 150) {
-      for (const ripple of wakeRipples(time, false)) {
-        expect(ripple.scale).toBeGreaterThanOrEqual(1.15);
-        expect(ripple.scale).toBeLessThanOrEqual(2.25);
-        expect(ripple.alpha).toBeGreaterThanOrEqual(0);
-        expect(ripple.alpha).toBeLessThanOrEqual(0.5);
-      }
-      const glow = wakeBrightness(time, false);
-      expect(glow).toBeGreaterThanOrEqual(0.7);
-      expect(glow).toBeLessThanOrEqual(1);
-    }
-    expect(wakeRipples(1234, true)).toEqual(wakeRipples(9876, true));
-    expect(wakeBrightness(1234, true)).toBe(wakeBrightness(9876, true));
-  });
-
-  it('fills the building ring step by step, from the top', () => {
-    expect(buildProgress('prepare')).toBeCloseTo(1 / 6);
-    expect(buildProgress('done')).toBe(1);
-    expect(progressArc(0)).toEqual({ start: -Math.PI / 2, end: -Math.PI / 2 });
-    expect(progressArc(2).end).toBeCloseTo(Math.PI * 1.5);
-  });
-
-  it('keeps a ring\'s name tag on the map when its usual place is off the edge', () => {
-    const tag = { width: 100, height: 18 };
-    const wide = { width: 1000, height: 800 };
-    expect(ringLabelPoint({ x: 500, y: 400 }, 200, Math.PI, tag, wide)).toEqual({ x: 300, y: expect.closeTo(400) });
-    const phone = { width: 380, height: 600 };
-    const moved = ringLabelPoint({ x: 190, y: 300 }, 200, Math.PI, tag, phone);
-    expect(moved.x - tag.width / 2).toBeGreaterThanOrEqual(6);
-    expect(Math.hypot(moved.x - 190, moved.y - 300)).toBeCloseTo(200);
-    expect(ringLabelPoint({ x: 0, y: 0 }, 5000, 0, tag, phone)).toEqual({ x: 5000, y: 0 });
+  it('lead to a machine that is being made on each step, and nowhere for one nobody knows', () => {
+    expect(lit({ kind: 'machine.step', creationId: fixture.building.creationId, step: 'boot' })).toEqual([`link:${BUILDING_PREFIX}${fixture.building.creationId}`]);
+    expect(lit({ kind: 'machine.step', creationId: 'nobody' })).toEqual([]);
+    expect(lit({ kind: 'rpc', toMachineId: 'm_unknown' })).toEqual([]);
+    expect(lit({ kind: 'machine.linked', machineId: IDS.laptop })).toEqual([]);
   });
 });
 
@@ -274,11 +220,5 @@ describe('copying and using things', () => {
   it('opens a team\'s chat on the machine that hosts it', () => {
     expect(chatPath('conv 1', 'ws-2')).toBe('/chat?conversation=conv+1&workspace=ws-2');
     expect(chatPath('conv-1')).toBe('/chat?conversation=conv-1');
-  });
-
-  it('says whether a tool server is running, switched off or stopped', () => {
-    expect(toolStatusKey('connected')).toBe('fleet.resources.running');
-    expect(toolStatusKey('disabled')).toBe('fleet.resources.toolOff');
-    expect(toolStatusKey('stopped')).toBe('fleet.resources.toolStopped');
   });
 });

@@ -3,7 +3,6 @@ import { installChangeStream } from '../../helpers/changeStream';
 
 const mockLoad = jest.fn();
 let mockSavedView: string | undefined = 'playground';
-let mockFactoryConfigured = true;
 const mockPlaygroundCanvas = jest.fn((_props: unknown) => <div data-testid="playground-canvas" />);
 
 const emptyMap = {
@@ -28,15 +27,6 @@ jest.mock('@/frontend/hooks/useUiPreference', () => ({
     jest.requireActual<typeof import('react')>('react').useState(key === 'flujo-ui:waves:view' ? mockSavedView ?? initial : initial),
 }));
 
-jest.mock('@/frontend/components/Waves/useFactoryConfigured', () => ({
-  useFactoryConfigured: () => mockFactoryConfigured,
-}));
-
-jest.mock('@/frontend/components/Waves/FactoryObservatoryPanel', () => ({
-  __esModule: true,
-  default: () => <div data-testid="factory-observatory" />,
-}));
-
 jest.mock('@/frontend/components/Waves/PlaygroundCanvas', () => ({
   __esModule: true,
   default: (props: unknown) => mockPlaygroundCanvas(props),
@@ -56,17 +46,18 @@ describe('Waves full-page layout (#325)', () => {
     mockLoad.mockReset();
     mockPlaygroundCanvas.mockClear();
     mockSavedView = 'playground';
-    mockFactoryConfigured = true;
   });
 
-  it('offers the FACTORY view only where FACTORY is set up, and falls back to the calendar otherwise (#1569)', async () => {
-    mockFactoryConfigured = false;
+  it('leads whoever last looked at the teams here to the page Machines, until that is read', async () => {
     mockSavedView = 'factory';
     mockLoad.mockResolvedValue(emptyMap);
     render(<WavesManager />);
     expect(await screen.findByTestId('waves-day-view')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'FACTORY swarm' })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('factory-observatory')).not.toBeInTheDocument();
+    const alert = screen.getByRole('alert');
+    expect(within(alert).getByRole('link', { name: 'Open Machines' })).toHaveAttribute('href', '/fleet');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('waves-day-view')).toBeInTheDocument();
   });
 
   it('opens the calendar with date guidance when no view has been saved', async () => {
@@ -130,14 +121,7 @@ describe('Waves full-page layout (#325)', () => {
     }));
   });
 
-  it('does not load or arm the automation map when the saved view is FACTORY', async () => {
-    mockSavedView = 'factory';
-    render(<WavesManager />);
-    expect(await screen.findByTestId('factory-observatory')).toBeInTheDocument();
-    expect(mockLoad).not.toHaveBeenCalled();
-  });
-
-  it.each(['wave', 'execution', 'playground', 'factory'])('keeps the selected calendar date after visiting %s', async (destination) => {
+  it.each(['wave', 'execution', 'playground'])('keeps the selected calendar date after visiting %s', async (destination) => {
     mockSavedView = 'day';
     const response = {
       paused: false, generatedAt: new Date().toISOString(),
@@ -169,8 +153,8 @@ describe('Waves full-page layout (#325)', () => {
         activeWaveId: destination === 'wave' ? 'wave-1' : null,
       }));
     } else {
-      fireEvent.click(screen.getByRole('button', { name: destination === 'factory' ? 'FACTORY swarm' : 'Playground' }));
-      expect(await screen.findByTestId(destination === 'factory' ? 'factory-observatory' : 'playground-canvas')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Playground' }));
+      expect(await screen.findByTestId('playground-canvas')).toBeInTheDocument();
     }
     expect(screen.queryByTestId('waves-day-view')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Day' }));
@@ -359,11 +343,12 @@ describe('Waves full-page layout (#325)', () => {
   });
 
   it.each(['success', 'failure'])('discards a pending map %s when leaving the view', async (outcome) => {
+    mockSavedView = 'day';
     const departed = deferred<typeof emptyMap>();
     const returning = deferred<typeof emptyMap>();
-    mockLoad.mockReturnValueOnce(departed.promise).mockReturnValueOnce(returning.promise);
+    mockLoad.mockReturnValueOnce(departed.promise).mockReturnValueOnce(new Promise(() => {})).mockReturnValueOnce(returning.promise);
     render(<WavesManager />);
-    fireEvent.click(screen.getByRole('button', { name: 'FACTORY swarm' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Playground' }));
     await act(async () => {
       if (outcome === 'success') departed.resolve(emptyMap);
       else departed.reject(new Error('Departed view is offline'));
@@ -376,10 +361,9 @@ describe('Waves full-page layout (#325)', () => {
     expect(screen.getByTestId('waves-day-view')).toBeInTheDocument();
   });
 
-  it.each(['day', 'playground'])('shows a clear local-only message (not a raw error) when %s gets 403 and links to FACTORY when available', async (view) => {
+  it.each(['day', 'playground'])('shows a clear local-only message (not a raw error) when %s gets 403', async (view) => {
     jest.useFakeTimers();
     mockSavedView = view;
-    mockFactoryConfigured = true;
     mockLoad.mockRejectedValue(new AutomationMapHttpError(403));
     const rendered = render(<WavesManager />);
     try {
@@ -394,24 +378,9 @@ describe('Waves full-page layout (#325)', () => {
       // Does not keep polling a 403 endpoint every 30 s.
       await act(async () => { jest.advanceTimersByTime(60_000); await Promise.resolve(); });
       expect(mockLoad).toHaveBeenCalledTimes(1);
-
-      fireEvent.click(screen.getByRole('button', { name: 'Open FACTORY' }));
-      expect(await screen.findByTestId('factory-observatory')).toBeInTheDocument();
     } finally {
       rendered.unmount();
       jest.useRealTimers();
     }
-  });
-
-  it('omits the Open FACTORY action on a 403 local-only message when FACTORY is not configured', async () => {
-    mockSavedView = 'day';
-    mockFactoryConfigured = false;
-    mockLoad.mockRejectedValueOnce(new AutomationMapHttpError(403));
-    render(<WavesManager />);
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'The Day view is only available on the computer running FLUJO or through the owner’s sign-in gate.',
-    );
-    expect(screen.queryByRole('button', { name: 'Open FACTORY' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 });

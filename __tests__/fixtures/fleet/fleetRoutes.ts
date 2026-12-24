@@ -204,6 +204,7 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
     const record = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
 
     if (path === '/api/model' && method === 'GET') return { status: 200, body: LOCAL_MODELS };
+    if (path === '/v1/personas' && method === 'GET') return { status: 200, body: [{ id: 'p-travel', name: 'Travel planner' }] };
     if (path === '/api/flow' && method === 'GET') return { status: 200, body: LOCAL_FLOWS };
     if (path === '/api/mcp/servers' && method === 'GET') return { status: 200, body: LOCAL_SERVERS };
     if (path === '/api/ultrateam/models' && method === 'GET') {
@@ -413,13 +414,6 @@ export function createFleetMock(fixture: FleetFixture, options: FleetMockOptions
       if (!account) return machineFailure(404, { code: 'ACCOUNT_NOT_LINKED', message: 'That account is not linked.', at: now() });
       if (parts[4] === 'check' && method === 'POST') return { status: 200, body: { account } };
       if (method === 'DELETE') {
-        const users = overview.machines.filter((entry) => entry.managed?.accountId === account.accountId).map((entry) => entry.name);
-        if (users.length > 0) {
-          return machineFailure(409, {
-            code: 'ACCOUNT_IN_USE', message: `This account still runs ${users.length} machines: ${users.join(', ')}.`,
-            action: 'Delete those machines first (Fleet → the machine → Delete), then remove the account.', at: now(),
-          });
-        }
         overview = { ...overview, accounts: overview.accounts.filter((entry) => entry.accountId !== account.accountId) };
         return { status: 200, body: { ok: true } };
       }

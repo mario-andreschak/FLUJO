@@ -1,16 +1,11 @@
 /**
- * The whole team (#1870, #1880, #1889): Members with Replace, the board, the messages, and the graph's replay;
- * the chat's team header and the Waves panel say when a team cannot be read.
+ * The whole team (#1870, #1880, #1889): the board, the members with Replace, the messages, and the replay of who
+ * talked to whom; the chat's team header says when a team cannot be read.
  */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { installChangeStream } from '../../helpers/changeStream';
-import { translate } from '@/frontend/i18n/core';
 import type { UltrateamEvent, UltrateamView } from '@/shared/types/ultrateam';
-
-jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({
-  t: (key: never, values?: Record<string, string | number>) => translate('en', key, values), locale: 'en',
-}) }));
 
 type EdgeView = React.ComponentType<Record<string, unknown>>;
 jest.mock('@xyflow/react', () => ({
@@ -27,10 +22,9 @@ jest.mock('@xyflow/react', () => ({
 }));
 
 import { UltrateamTeamView } from '@/frontend/components/Ultrateam/UltrateamTeamView';
-import { GraphTab } from '@/frontend/components/Ultrateam/GraphTab';
+import TalkGraph from '@/frontend/components/Ultrateam/TalkGraph';
 import { messagesOf, type MessageEvent } from '@/frontend/components/Ultrateam/replay';
 import UltrateamCard from '@/frontend/components/Chat/UltrateamCard';
-import ChatTeamsPanel from '@/frontend/components/Waves/ChatTeamsPanel';
 
 const TEAM = 'team-k1-0123abcd';
 
@@ -88,10 +82,19 @@ beforeEach(() => {
   }) as typeof fetch;
 });
 
+/** Opens one line of the view, such as "Members (4)" or a member in it. */
+const unfold = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name, expanded: false }));
+const showMembers = () => unfold(/^Members/);
+async function openMember(name: string) {
+  await unfold(new RegExp(`^${name}`));
+  return screen.getByRole('listitem', { name });
+}
+
 describe('the team view', () => {
   it('shows members with their AI and last error, and gives a failed member a fresh agent', async () => {
     render(<UltrateamTeamView teamId={TEAM} />);
     expect(await screen.findByRole('heading', { name: 'Guide team' })).toBeTruthy();
+    await showMembers();
     const ana = await screen.findByRole('listitem', { name: 'ana' });
     expect(within(ana).getByText(/The model provider is down\./)).toBeTruthy();
     expect(within(ana).getByText(/Failed turns in a row: 3/)).toBeTruthy();
@@ -105,7 +108,8 @@ describe('the team view', () => {
 
   it('offers only the efforts the chosen AI supports', async () => {
     render(<UltrateamTeamView teamId={TEAM} />);
-    const boss = await screen.findByRole('listitem', { name: 'boss' });
+    await showMembers();
+    const boss = await openMember('boss');
     await waitFor(() => expect(calls.some((call) => call.url.startsWith('/api/ultrateam/models'))).toBe(true));
     fireEvent.mouseDown(within(boss).getAllByRole('combobox')[1]);
     const options = await screen.findAllByRole('option');
@@ -115,20 +119,20 @@ describe('the team view', () => {
     expect(JSON.parse(String(calls.find((call) => call.init?.method === 'PATCH')!.init!.body))).toEqual({ action: 'set-member', name: 'boss', effort: 'high' });
   });
 
-  it('switches between Members, Board, Messages and Graph', async () => {
+  it('shows its board first, and the messages and who talked to whom when they are opened', async () => {
     render(<UltrateamTeamView teamId={TEAM} />);
-    await screen.findByRole('listitem', { name: 'ana' });
-    fireEvent.click(screen.getByRole('tab', { name: 'Board' }));
     expect(await screen.findByText('Write part one')).toBeTruthy();
-    expect(screen.getByText('Write part two')).toBeTruthy();
-    expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Tests are running')).toBeInTheDocument();
-    expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Pause the team and resume it, and FLUJO asks you again.')).toBeInTheDocument();
+    const review = screen.getByRole('group', { name: 'In review' });
+    expect(within(review).getByText('Tests are running')).toBeInTheDocument();
+    fireEvent.click(within(review).getByRole('button', { name: /^Write part four/ }));
+    expect(within(review).getByText('Pause the team and resume it, and FLUJO asks you again.')).toBeInTheDocument();
     expect(within(screen.getByRole('group', { name: 'Accepted' })).getByText('Tests passed')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Messages' }));
+    await unfold(/^Messages \(3\)/);
     expect(await screen.findByText('Part one is ready for review.')).toBeTruthy();
     // A message to everyone is shown once, though the board keeps one row per recipient.
     expect(screen.getAllByText('Thanks, everyone.')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('tab', { name: 'Graph' }));
+    expect(screen.queryByTestId('graph')).toBeNull();
+    await unfold('Who talked to whom');
     expect(await screen.findByTestId('graph')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
   });
@@ -138,33 +142,34 @@ describe('the team view', () => {
     const job = (column: 'doing' | 'review') => ({ taskId: 'goal', title: 'Write a short guide', assignee: 'boss', reviewer: 'rita', status: 'running', column });
     const openBoard = async (view: UltrateamView) => {
       routes[`/api/ultrateam/${TEAM}`] = () => ({ body: { team: view } });
-      render(<UltrateamTeamView teamId={TEAM} initialTab="board" />);
+      render(<UltrateamTeamView teamId={TEAM} />);
       await screen.findByText('Write part one');
     };
 
     it('adds a task for a builder', async () => {
       await openBoard(teamView({ tasks: [job('doing'), ...teamView().tasks] as UltrateamView['tasks'] }));
-      fireEvent.click(screen.getByRole('button', { name: '+ Add task' }));
-      const form = await screen.findByRole('region', { name: 'Add task' });
+      fireEvent.click(screen.getByRole('button', { name: 'Add task' }));
+      const form = await screen.findByRole('form', { name: 'Add task' });
       fireEvent.change(within(form).getByLabelText('What should be done?'), { target: { value: ' Check the spelling. ' } });
       fireEvent.mouseDown(within(form).getByRole('combobox'));
       expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['ana', 'bea']);
       fireEvent.click(screen.getByRole('option', { name: 'bea' }));
       fireEvent.click(within(form).getByRole('button', { name: 'Add' }));
       await waitFor(() => expect(sent()).toEqual([{ action: 'add-task', name: 'bea', text: 'Check the spelling.' }]));
-      await waitFor(() => expect(screen.queryByRole('region', { name: 'Add task' })).toBeNull());
+      await waitFor(() => expect(screen.queryByRole('form', { name: 'Add task' })).toBeNull());
     });
 
     it('offers no new task once the lead handed in the whole job', async () => {
       await openBoard(teamView({ tasks: [job('review'), ...teamView().tasks] as UltrateamView['tasks'] }));
-      expect(screen.queryByRole('button', { name: '+ Add task' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Add task' })).toBeNull();
     });
 
     it('tells the lead about one task', async () => {
       await openBoard(teamView());
       fireEvent.click(screen.getByText('Write part one'));
-      fireEvent.change(await screen.findByLabelText('Tell the lead about this'), { target: { value: 'Shorter, please.' } });
-      fireEvent.click(screen.getAllByRole('button', { name: 'Send' })[1]);
+      const words = await screen.findByLabelText('Tell the lead about this');
+      fireEvent.change(words, { target: { value: 'Shorter, please.' } });
+      fireEvent.submit(words.closest('form')!);
       await waitFor(() => expect(sent()).toEqual([{ action: 'message', text: 'Shorter, please.', taskId: 'part-1' }]));
     });
   });
@@ -180,7 +185,8 @@ describe('the team view', () => {
     };
     const asked = () => calls.filter((call) => call.url.includes('/events')).map((call) => new URL(call.url, 'http://x').searchParams.get('after') ?? '');
     routes[`/api/ultrateam/${TEAM}/events`] = () => ({ body: pages[asked().at(-1)!] });
-    render(<UltrateamTeamView teamId={TEAM} initialTab="messages" />);
+    render(<UltrateamTeamView teamId={TEAM} />);
+    await unfold(/^Messages/);
     expect(await screen.findByText('Part one is ready for review.')).toBeTruthy();
     expect(screen.getByText('Please write part one.')).toBeTruthy();
     await act(async () => { stream.open()[0].hello(); await jest.advanceTimersByTimeAsync(20_000); });
@@ -232,11 +238,12 @@ describe('a team on another machine (#1894)', () => {
     await waitFor(() => expect(calls.some((call) => call.url === `${fleetTeam}/events?limit=1000&teamWorkspace=team-b`)).toBe(true));
     expect(calls.some((call) => call.url.startsWith('/api/ultrateam/'))).toBe(calls.some((call) => call.url.startsWith('/api/ultrateam/models')));
     expect(await screen.findByText('Runs on Studio PC')).toBeTruthy();
+    await showMembers();
     const ana = await screen.findByRole('listitem', { name: 'ana' });
-    expect(within(ana).getAllByText('Studio PC').length).toBeGreaterThan(0);
+    expect(ana).toHaveTextContent('Studio PC');
     await waitFor(() => expect(calls.some((call) => call.url === `/api/ultrateam/models?machineId=${HOST}`)).toBe(true));
 
-    fireEvent.mouseDown(within(screen.getByRole('listitem', { name: 'boss' })).getAllByRole('combobox')[2]);
+    fireEvent.mouseDown(within(await openMember('boss')).getAllByRole('combobox')[2]);
     expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Studio PC', 'This machine', 'GPU Box']);
     fireEvent.click(screen.getByRole('option', { name: 'This machine' }));
     await waitFor(() => expect(calls.some((call) => call.init?.method === 'PATCH')).toBe(true));
@@ -253,23 +260,24 @@ describe('a team on another machine (#1894)', () => {
   it('reads the AIs of a machine only the team\'s machine is linked to through that machine, and says when the team\'s machine cannot name its machines', async () => {
     routes[fleetTeam] = () => ({ body: { team: teamView({ members: teamView().members.map((member) => member.name === 'bea' ? { ...member, machineId: 'm_gpubox' } : member) }), machinesProblem: 'The links file is busy.' } });
     render(<UltrateamTeamView teamId={TEAM} workspace="team-b" machineId={HOST} />);
-    expect(await screen.findByRole('listitem', { name: 'bea' })).toBeTruthy();
+    await showMembers();
     await waitFor(() => expect(calls.some((call) => call.url === `/api/ultrateam/models?machineId=m_gpubox&through=${HOST}`)).toBe(true));
     expect(calls.some((call) => call.url === '/api/ultrateam/models?machineId=m_gpubox')).toBe(false);
-    expect(await screen.findByText('The linked machines could not be read: The links file is busy.')).toBeTruthy();
-    fireEvent.mouseDown(within(screen.getByRole('listitem', { name: 'boss' })).getAllByRole('combobox')[2]);
+    expect(await screen.findByText(/The links file is busy\./)).toBeTruthy();
+    fireEvent.mouseDown(within(await openMember('boss')).getAllByRole('combobox')[2]);
     expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Studio PC', 'This machine']);
   });
 
   it('opens a member\'s chat on the machine that holds it, and says when it cannot be opened', async () => {
     routes[fleetTeam] = () => ({ body: { team: teamView({ members: teamView().members.map((member) => member.name === 'bea' ? { ...member, machineId: HERE } : member) }) } });
     render(<UltrateamTeamView teamId={TEAM} workspace="team-b" machineId={HOST} />);
-    const bea = await screen.findByRole('listitem', { name: 'bea' });
+    await showMembers();
+    const bea = await openMember('bea');
     expect(within(bea).getByRole('link', { name: 'Open chat' }).getAttribute('href')).toBe('/chat?conversation=c-bea');
 
-    const boss = screen.getByRole('listitem', { name: 'boss' });
+    const boss = await openMember('boss');
     expect(within(boss).queryByRole('link', { name: 'Open chat' })).toBeNull();
-    fireEvent.click(within(boss).getByRole('button', { name: 'Open chat' }));
+    fireEvent.click(within(boss).getByRole('button', { name: 'Open chat on Studio PC' }));
     await waitFor(() => expect(popup.location.href).toBe('http://m-studiopc.localhost:4200/?ticket=t1'));
     const opened = calls.find((call) => call.url === `/api/fleet/machines/${HOST}/open`)!;
     expect(opened.init?.method).toBe('POST');
@@ -278,7 +286,7 @@ describe('a team on another machine (#1894)', () => {
     expect(popup.opener).toBeNull();
 
     routes[`/api/fleet/machines/${HOST}/open`] = () => ({ status: 403, body: { error: 'Forbidden', problem: { message: 'Studio PC does not let this machine open its pages.', action: 'Grant impersonate there.' } } });
-    fireEvent.click(within(boss).getByRole('button', { name: 'Open chat' }));
+    fireEvent.click(within(boss).getByRole('button', { name: 'Open chat on Studio PC' }));
     expect(await within(boss).findByText('The chat on Studio PC could not be opened: Studio PC does not let this machine open its pages. Grant impersonate there.')).toBeTruthy();
     expect(popup.close).toHaveBeenCalled();
   });
@@ -288,9 +296,10 @@ describe('a team on another machine (#1894)', () => {
     routes[`/api/ultrateam/${TEAM}/events`] = () => ({ body: { events: [], cursor: null, more: false } });
     routes['/api/fleet/machines/m_laptop/open'] = () => ({ body: { url: 'http://m-laptop.localhost:4200/?ticket=t2', expiresAt: '' } });
     render(<UltrateamTeamView teamId={TEAM} />);
-    const bea = await screen.findByRole('listitem', { name: 'bea' });
-    expect(within(bea).getAllByText('Laptop').length).toBeGreaterThan(0);
-    fireEvent.click(within(bea).getByRole('button', { name: 'Open chat' }));
+    await showMembers();
+    const bea = await openMember('bea');
+    expect(bea).toHaveTextContent('Laptop');
+    fireEvent.click(within(bea).getByRole('button', { name: 'Open chat on Laptop' }));
     await waitFor(() => expect(popup.location.href).toBe('http://m-laptop.localhost:4200/?ticket=t2'));
     expect(JSON.parse(String(calls.find((call) => call.url === '/api/fleet/machines/m_laptop/open')!.init!.body))).toEqual({ path: '/chat?conversation=c-bea' });
     expect(within(screen.getByRole('listitem', { name: 'ana' })).getByRole('link', { name: 'Open chat' }).getAttribute('href')).toBe('/chat?conversation=c-ana');
@@ -310,9 +319,9 @@ describe('the graph replay', () => {
 
   it('plays the messages in order, with a pulse on the edge of the message shown, and can pause, restart, seek and speed up', async () => {
     const messages = messagesOf(history);
-    render(<GraphTab team={teamView()} messages={messages} machines={[]} />);
+    render(<TalkGraph team={teamView()} messages={messages} machines={[]} />);
     expect(screen.queryAllByTestId('graph-pulse')).toHaveLength(0);
-    expect(screen.getByText('Message 1 of 3')).toBeTruthy();
+    expect(screen.getByText(/^Message 1 of 3/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Play' }));
     expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
     step(0);
@@ -321,14 +330,14 @@ describe('the graph replay', () => {
     expect(screen.getByRole('status').textContent).toMatch(/boss to ana[\s\S]*Please write part one\./);
     expect(document.querySelector('[data-node="ana"]')!.getAttribute('data-active')).toBe('true');
     step(950);
-    expect(screen.getByText('Message 2 of 3')).toBeTruthy();
+    expect(screen.getByText(/^Message 2 of 3/)).toBeTruthy();
     expect(screen.getByRole('status').textContent).toMatch(/ana to boss/);
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'From the start' }));
-    expect(screen.getByText('Message 1 of 3')).toBeTruthy();
+    expect(screen.getByText(/^Message 1 of 3/)).toBeTruthy();
     fireEvent.change(screen.getByRole('slider', { name: 'Replay position' }), { target: { value: 3 } });
-    expect(screen.getByText('Message 3 of 3')).toBeTruthy();
+    expect(screen.getByText(/^Message 3 of 3/)).toBeTruthy();
     // A message to everyone lights an edge to every other member.
     expect(screen.getByRole('status').textContent).toMatch(/boss to everyone/);
     expect(['ana', 'bea', 'rita'].map((name) => document.querySelector(`[data-node="${name}"]`)!.getAttribute('data-active'))).toEqual(['true', 'true', 'true']);
@@ -338,10 +347,10 @@ describe('the graph replay', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Play' }));
     step(1000);
     step(1250);
-    expect(screen.getByText('Message 2 of 3')).toBeTruthy();
+    expect(screen.getByText(/^Message 2 of 3/)).toBeTruthy();
     step(1500);
     step(1750);
-    expect(screen.getByText('Message 3 of 3')).toBeTruthy();
+    expect(screen.getByText(/^Message 3 of 3/)).toBeTruthy();
     step(2000);
     step(2250);
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
@@ -349,7 +358,7 @@ describe('the graph replay', () => {
 
   it('groups members by the machine they run on and counts the messages on each edge', () => {
     const team = teamView({ members: teamView().members.map((member) => member.name === 'bea' ? { ...member, machineId: 'laptop-2' } : member) });
-    render(<GraphTab team={team} messages={messagesOf(history)} machines={[{ machineId: 'laptop-2', name: 'Studio laptop', isThis: false } as never]} />);
+    render(<TalkGraph team={team} messages={messagesOf(history)} machines={[{ machineId: 'laptop-2', name: 'Studio laptop', isThis: false } as never]} />);
     expect(screen.getByText('Studio laptop')).toBeTruthy();
     // React Flow hides a node it has no size for and draws no line to a node whose handles it has not measured;
     // this flow keeps no node state, so every node brings its size and every member its handles.
@@ -361,10 +370,10 @@ describe('the graph replay', () => {
   });
 });
 
-describe('the chat\'s team header and the Waves panel', () => {
+describe('the chat\'s team header', () => {
   it('shows a failed member with Replace, and says when the teams cannot be read', async () => {
     const { unmount } = render(<UltrateamCard conversationId="chat-1" refreshKey="1" />);
-    const header = await screen.findByRole('region', { name: 'Ultrateam' });
+    const header = await screen.findByRole('region', { name: 'AI team' });
     expect(within(header).getByText(/ana: .*The model provider is down\./)).toBeTruthy();
     expect(within(header).getByRole('button', { name: 'Replace' })).toBeTruthy();
     unmount();
@@ -378,7 +387,7 @@ describe('the chat\'s team header and the Waves panel', () => {
     const asks = (...waitingCalls: string[]) => { routes['/api/ultrateam'] = () => ({ body: { teams: [teamView({ waitingCalls })] } }); };
     asks();
     const { rerender } = render(<UltrateamCard conversationId="chat-1" refreshKey="1" onProgress={onProgress} />);
-    await screen.findByRole('region', { name: 'Ultrateam' });
+    await screen.findByRole('region', { name: 'AI team' });
     expect(onProgress).not.toHaveBeenCalled();
     asks('tests-1');
     rerender(<UltrateamCard conversationId="chat-1" refreshKey="2" onProgress={onProgress} />);
@@ -386,15 +395,5 @@ describe('the chat\'s team header and the Waves panel', () => {
     asks();
     rerender(<UltrateamCard conversationId="chat-1" refreshKey="3" onProgress={onProgress} />);
     await waitFor(() => expect(onProgress).toHaveBeenCalledTimes(2));
-  });
-
-  it('the Waves panel opens a team and names a failed read', async () => {
-    const { unmount } = render(<ChatTeamsPanel />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Open team' }));
-    expect(await screen.findByRole('tab', { name: 'Graph' })).toBeTruthy();
-    unmount();
-    routes['/api/ultrateam'] = () => ({ status: 500, body: { error: 'The team list is busy.' } });
-    render(<ChatTeamsPanel />);
-    expect(await screen.findByText(/The team list is busy\./)).toBeTruthy();
   });
 });
