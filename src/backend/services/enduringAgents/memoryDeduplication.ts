@@ -4,12 +4,7 @@ import type {
   MemoryTrust,
 } from '@/shared/types/enduringAgent';
 
-import {
-  contentShingles,
-  jaccardSimilarity,
-  MEMORY_DEDUP_SETTINGS,
-  normaliseMemoryContent,
-} from './memoryRanking';
+import { MEMORY_DEDUP_SETTINGS } from './memoryRanking';
 import { normalizeMemorySourceRefs } from './provenance';
 
 export const MEMORY_BACKFILL_VERSION = 1 as const;
@@ -26,11 +21,6 @@ export interface ReinforceMemoryItemOptions {
   incomingTrust: MemoryTrust;
   incomingSourceRefs: readonly MemorySourceRef[];
   canUpgradeTrust?: (trust: MemoryTrust) => boolean;
-}
-
-export interface MemoryDuplicateComponents {
-  components: MemoryItem[][];
-  duplicatePairsFound: number;
 }
 
 function sourceRefIdentity(ref: MemorySourceRef): string {
@@ -71,6 +61,12 @@ export function normalizeAndDeduplicateMemorySourceRefs(
   return result;
 }
 
+/** How many conversations or pieces of work a note comes from; repeating it inside one counts once. */
+export function countMemorySightings(refs: readonly MemorySourceRef[]): number {
+  const evidence = refs.filter(ref => ref.kind !== 'activity' || ref.uri);
+  return new Set((evidence.length > 0 ? evidence : refs).map(ref => ref.uri ?? ref.id)).size;
+}
+
 /**
  * Shared issue #450 reinforcement calculation. Persistence remains at the caller's
  * mutation boundary.
@@ -109,80 +105,37 @@ export function buildReinforcedMemoryItem(
 }
 
 /**
- * Exhaustively find connected components of active near-duplicates. Components
- * never cross Persona, kind, or scope boundaries.
+ * Equal only for notes that say the same with the same words in the same order,
+ * for the same time. One other word can be another customer, place or number, so
+ * a note is never given up for one that is merely similar.
  */
-export function findMemoryDuplicateComponents(
-  memories: readonly MemoryItem[],
-): MemoryDuplicateComponents {
+export function memoryStatementKey(note: MemoryItem): string {
+  const words = note.content
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[.,;:!?。]+(?=\s|$)/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  return JSON.stringify([note.personaId, note.kind, note.scope, note.validFrom, note.validUntil, words]);
+}
+
+/** Groups of active notes that say the same; notes stored as contradicting each other never share one. */
+export function findMemoryDuplicateGroups(memories: readonly MemoryItem[]): MemoryItem[][] {
+  const groupsByStatement = new Map<string, MemoryItem[][]>();
   const active = memories
     .filter((item) => item.status === 'active')
-    .sort((a, b) => a.id.localeCompare(b.id));
-  const groups = new Map<string, MemoryItem[]>();
-
-  for (const item of active) {
-    const key = JSON.stringify([item.personaId, item.kind, item.scope]);
-    const group = groups.get(key);
-    if (group) group.push(item);
-    else groups.set(key, [item]);
+    .sort((left, right) => left.id.localeCompare(right.id));
+  for (const note of active) {
+    const key = memoryStatementKey(note);
+    const groups = groupsByStatement.get(key) ?? [];
+    const group = groups.find((members) => members.every((member) => (
+      !member.conflictsWith?.includes(note.id) && !note.conflictsWith?.includes(member.id)
+    )));
+    if (group) group.push(note);
+    else groups.push([note]);
+    groupsByStatement.set(key, groups);
   }
-
-  const components: MemoryItem[][] = [];
-  let duplicatePairsFound = 0;
-
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-
-    const parent = group.map((_, index) => index);
-    const shingles = group.map((item) => (
-      contentShingles(normaliseMemoryContent(item.content))
-    ));
-
-    const find = (index: number): number => {
-      let root = index;
-      while (parent[root] !== root) root = parent[root];
-      while (parent[index] !== index) {
-        const next = parent[index];
-        parent[index] = root;
-        index = next;
-      }
-      return root;
-    };
-    const union = (left: number, right: number): void => {
-      const leftRoot = find(left);
-      const rightRoot = find(right);
-      if (leftRoot !== rightRoot) parent[rightRoot] = leftRoot;
-    };
-
-    for (let left = 0; left < group.length - 1; left += 1) {
-      for (let right = left + 1; right < group.length; right += 1) {
-        if (
-          jaccardSimilarity(shingles[left], shingles[right])
-          >= MEMORY_DEDUP_SETTINGS.nearDuplicateThreshold
-        ) {
-          duplicatePairsFound += 1;
-          union(left, right);
-        }
-      }
-    }
-
-    const byRoot = new Map<number, MemoryItem[]>();
-    for (let index = 0; index < group.length; index += 1) {
-      const root = find(index);
-      const component = byRoot.get(root);
-      if (component) component.push(group[index]);
-      else byRoot.set(root, [group[index]]);
-    }
-
-    for (const component of byRoot.values()) {
-      if (component.length > 1) {
-        components.push(component.sort((a, b) => a.id.localeCompare(b.id)));
-      }
-    }
-  }
-
-  components.sort((a, b) => a[0].id.localeCompare(b[0].id));
-  return { components, duplicatePairsFound };
+  return [...groupsByStatement.values()].flat().filter((group) => group.length > 1);
 }
 
 /** Pick the same survivor regardless of input or filesystem enumeration order. */

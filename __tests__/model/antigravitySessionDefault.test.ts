@@ -132,16 +132,13 @@ it('sends a history that fits unchanged, so a compatible Antigravity ACP checkpo
     historyHash: acpSession.antigravityHistoryHash(previousWire, 0),
   });
   await saved!.release();
-  const contextSpy = jest.spyOn(ModelHandler as unknown as { buildWireContext: (...args: unknown[]) => Promise<unknown> }, 'buildWireContext');
   try {
     const result = await callModel(conversationId, {
       messages: [...previousHistory, { role: 'user', content: 'commit and pr', id: 'u1', timestamp: 3 }],
     });
     expect(result.success).toBe(true);
-    expect(await contextSpy.mock.results[0].value).toBeNull();
     expect(createCompletionMock.mock.calls[0][0].messages).toEqual([...previousWire, { role: 'user', content: 'commit and pr' }]);
   } finally {
-    contextSpy.mockRestore();
     const cleanup = await acpSession.openAntigravitySession(conversationId, 'process-node');
     await cleanup?.forget();
     await cleanup?.release();

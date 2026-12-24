@@ -38,7 +38,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
     if (rawOrder !== null && rawOrder !== 'review') {
       return NextResponse.json({ error: 'Invalid memory order.' }, { status: 400 });
     }
-    if (rawLimit !== null && !/^[1-9]\\d*$/.test(rawLimit)) {
+    if (rawLimit !== null && !/^[1-9]\d*$/.test(rawLimit)) {
       return NextResponse.json({ error: 'Memory limit must be an integer from 1 to 200.' }, {
         status: 400,
       });

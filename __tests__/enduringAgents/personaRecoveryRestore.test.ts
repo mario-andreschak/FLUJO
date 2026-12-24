@@ -1,11 +1,12 @@
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { capturePersonaRecovery } from '@/backend/services/enduringAgents/personaRecoveryCapture';
 import { planPersonaRecoveryRestore } from '@/backend/services/enduringAgents/personaRecoveryPlan';
-import { restorePersonaRecovery, type PersonaRecoveryRestoreCheckpoint } from '@/backend/services/enduringAgents/personaRecoveryRestore';
+import { removeAbandonedPersonaRecoveries, restorePersonaRecovery, type PersonaRecoveryRestoreCheckpoint } from '@/backend/services/enduringAgents/personaRecoveryRestore';
 import { validatePersonaRecoveryArchive } from '@/backend/services/enduringAgents/personaRecoveryArchive';
 import { decodePersonaRecoveryZip } from '@/backend/services/enduringAgents/personaRecoveryZip';
 import { deletePersona, previewPersonaDeletion } from '@/backend/services/enduringAgents/personaDeletion';
@@ -21,7 +22,7 @@ import {
 import { saveCollectionItem, loadCollectionItem } from '@/utils/storage/backend';
 import {
   createWorkspace, ensureWorkspaceDirs, getCurrentWorkspace, getWorkspaceDataDir,
-  getWorkspaceDir, listWorkspaces, runWithWorkspace, workspaceExists,
+  getWorkspaceDir, getWorkspacesDir, listWorkspaces, runWithWorkspace, workspaceExists,
 } from '@/utils/workspace';
 import { createPersonaFromRole } from './fixtures/personaFactory';
 
@@ -48,6 +49,23 @@ async function fixture() {
   const capture = await capturePersonaRecovery();
   return { persona, goal, source, destination, capture };
 }
+
+describe('unfinished recovery folders without an owner', () => {
+  it('go only once the computer was restarted after their last change, and nothing else goes', async () => fresh(async () => {
+    const root = getWorkspacesDir();
+    const before = new Date(Date.now() - (os.uptime() + 60) * 1000);
+    const names = ['.persona-restore-old', '.persona-restore-new', '.credential-transfer-old'];
+    for (const name of names) await fs.mkdir(path.join(root, name, 'db'), { recursive: true });
+    await fs.writeFile(path.join(root, names[0], '.owner.json'), '{');
+    for (const name of [names[0], names[2]]) await fs.utimes(path.join(root, name), before, before);
+
+    await removeAbandonedPersonaRecoveries();
+
+    const left = await fs.readdir(root);
+    expect(names.filter(name => left.includes(name))).toEqual(names.slice(1));
+    for (const name of names.slice(1)) await fs.rm(path.join(root, name), { recursive: true });
+  }));
+});
 
 describe('frozen Persona recovery publication', () => {
   it('restores current-summary conversations as readable archives and recaptures their source evidence', async () => fresh(async () => {
@@ -91,6 +109,7 @@ describe('frozen Persona recovery publication', () => {
     const result = await restorePersonaRecovery(capture.bytes, destination, plan.preview.previewToken);
     expect(result.status).toBe('restored');
     expect(await workspaceExists(destination)).toBe(true);
+    expect((await fs.readdir(getWorkspaceDir(destination))).filter((name) => name.startsWith('.'))).toEqual(['.workspace.json']);
     const immutable = decodePersonaRecoveryZip(capture.bytes).find((file) => file.path.startsWith(`records/${c.behaviorRevisions}/`))!;
     expect(await fs.readFile(path.join(getWorkspaceDir(destination), 'db', ...immutable.path.split('/').slice(1)))).toEqual(immutable.bytes);
     expect(hash(await fs.readFile(path.join(getWorkspaceDir(destination), 'db/persona-recovery/source.zip')))).toBe(hash(capture.bytes));
