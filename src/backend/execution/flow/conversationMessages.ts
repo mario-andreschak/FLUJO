@@ -1,4 +1,33 @@
-import { FlujoChatMessage } from '@/shared/types/chat';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+
+/** A finished message never changes in place. Only this function freezes one, always as a whole. */
+export function freezeFinishedMessage<T extends FlujoChatMessage>(message: T): T {
+  if (Object.isFrozen(message)) return message;
+  const pending: object[] = [message];
+  const seen = new Set<object>();
+  while (pending.length > 0) {
+    const value = pending.pop()!;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    for (const child of Object.values(value)) {
+      if (child !== null && typeof child === 'object') pending.push(child);
+    }
+    Object.freeze(value);
+  }
+  return message;
+}
+
+export function freezeFinishedMessages(messages: readonly FlujoChatMessage[]): void {
+  for (const message of messages) freezeFinishedMessage(message);
+}
+
+export function ensureMessageId(messages: FlujoChatMessage[], index: number): FlujoChatMessage {
+  const message = messages[index];
+  if (message.id) return message;
+  const identified = { ...message, id: crypto.randomUUID() };
+  messages[index] = identified;
+  return identified;
+}
 
 /**
  * Insert or replace a message in a conversation's message array, keyed by `id`.
@@ -20,4 +49,16 @@ export function upsertMessageById(
     messages.push(message);
   }
   return messages;
+}
+
+/** A new list with every update in place of the message with its id, or at the end. */
+export function upsertMessagesById(messages: readonly FlujoChatMessage[], updates: readonly FlujoChatMessage[]): FlujoChatMessage[] {
+  const updated = [...messages];
+  const places = new Map(messages.map((message, index) => [message.id, index]));
+  for (const update of updates) {
+    const place = places.get(update.id) ?? updated.length;
+    places.set(update.id, place);
+    updated[place] = update;
+  }
+  return updated;
 }

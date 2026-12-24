@@ -1169,7 +1169,9 @@ jobs:
       # The tool tester on that build: all 128 tools by keyboard, a run with its
       # embedded app, unfinished form input kept through slow and failed
       # refreshes with the "earlier list" warning, and seven languages.
-      - name: Test the tool tester on the same build
+      # The reading column of the next chat page: nothing moves what a person reads
+      # (0 px), and no pause above 50 ms while an answer is written.
+      - name: Test the tool tester and the reading column on the same build
         env:
           FEATURE_BROWSER_APP_DIR: ${{ github.workspace }}
         run: npx playwright test --config=playwright.features.config.mjs

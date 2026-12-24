@@ -14,7 +14,9 @@
 (*   "intent"  registered, waits for the conversation's publication intent *)
 (*             file, reclaiming one that was abandoned                     *)
 (*             (conversationPublicationIO.ts, withConversationPublicationIntent) *)
-(*   "write"   holds the intent and appends (withConversationLogWriter)    *)
+(*   "segments" writes every changed message segment under a new generation *)
+(*   "state"   atomically replaces state so it names that complete generation *)
+(*   "cleanup" removes generations the committed state no longer names      *)
 (*   "done"    intent and registration released, slot still held until the *)
 (*             transaction settles (publishConversation's settle step)     *)
 (*                                                                         *)
@@ -53,8 +55,9 @@ ASSUME Legacy \subseteq LegacyBehaviors
 
 Incarnation == 0..MaxCrashes
 Owner == Proc \X Incarnation          \* one process instance (its random token)
-Phase == {"idle", "slot", "admit", "intent", "write", "done"}
-Holding == {"admit", "intent", "write", "done"}
+Phase == {"idle", "slot", "admit", "intent", "segments", "state", "cleanup", "done"}
+Writing == {"segments", "state", "cleanup"}
+Holding == {"admit", "intent", "segments", "state", "cleanup", "done"}
 
 VARIABLES
   up,          \* up[p]: process p is running
@@ -83,7 +86,7 @@ Writers(p) == Cardinality({c \in Conv : phase[p][c] \in Holding})
 Quarantined(p) == Cardinality({c \in Conv : quarantine[p][c]})
 LeaseUsers(p) == Cardinality({c \in Conv : cover[p][c] = "lease"})
 \* The intent's writer is inside its transaction (intentProcess.live).
-IntentLive(c) == Alive(intent[c]) /\ phase[intent[c][1]][c] = "write"
+IntentLive(c) == Alive(intent[c]) /\ phase[intent[c][1]][c] \in Writing
 \* abandonedIntent(): our own instance's leftover, a dead instance's, or an old one.
 \* "Our own" includes an intent whose owner record a full disk refused: the
 \* process keeps its file identity (tornIntents), so intent[c] = Me(p) holds.
@@ -185,7 +188,7 @@ AcquireIntent(p, c) ==
   /\ up[p] /\ phase[p][c] = "intent" /\ intent[c] = NoOwner
   /\ intent' = [intent EXCEPT ![c] = Me(p)]
   /\ aged' = [aged EXCEPT ![c] = FALSE]
-  /\ phase' = SetPC(phase, p, c, "write")
+  /\ phase' = SetPC(phase, p, c, "segments")
   /\ UNCHANGED <<up, inc, demand, cover, ok, uncertain, quarantine, fence,
                  lease, stale, admission, capture, faults, crashes, captures>>
 
@@ -211,15 +214,27 @@ EndAttempt(p, c, success, keepIntent, next) ==
   /\ ok' = SetPC(ok, p, c, success)
   /\ phase' = SetPC(phase, p, c, next)
 
-WriteOk(p, c) ==
-  /\ up[p] /\ phase[p][c] = "write"
+WriteSegments(p, c) ==
+  /\ up[p] /\ phase[p][c] = "segments"
+  /\ phase' = SetPC(phase, p, c, "state")
+  /\ UNCHANGED <<up, inc, demand, cover, ok, uncertain, quarantine, fence, intent, aged,
+                 lease, stale, admission, capture, faults, crashes, captures>>
+
+WriteState(p, c) ==
+  /\ up[p] /\ phase[p][c] = "state"
+  /\ phase' = SetPC(phase, p, c, "cleanup")
+  /\ UNCHANGED <<up, inc, demand, cover, ok, uncertain, quarantine, fence, intent, aged,
+                 lease, stale, admission, capture, faults, crashes, captures>>
+
+WriteCleanup(p, c) ==
+  /\ up[p] /\ phase[p][c] = "cleanup"
   /\ EndAttempt(p, c, TRUE, uncertain[p][c], "done")
   /\ UNCHANGED <<up, inc, demand, uncertain, quarantine, fence, aged,
                  lease, stale, admission, capture, faults, crashes, captures>>
 
-\* The append failed and its owned suffix was rolled back.
+\* Segment or state publication failed before a known commit.
 WriteRolledBack(p, c) ==
-  /\ up[p] /\ phase[p][c] = "write" /\ faults > 0
+  /\ up[p] /\ phase[p][c] \in {"segments", "state"} /\ faults > 0
   /\ faults' = faults - 1
   /\ \E next \in {"admit", "done"} : EndAttempt(p, c, FALSE, uncertain[p][c], next)
   /\ UNCHANGED <<up, inc, demand, uncertain, quarantine, fence, aged,
@@ -228,7 +243,7 @@ WriteRolledBack(p, c) ==
 \* Rollback failed or the outcome is unknown: fence now, keep the intent.
 \* A descriptor whose close is unknown also quarantines a writer slot.
 WriteUncertain(p, c) ==
-  /\ up[p] /\ phase[p][c] = "write" /\ faults > 0
+  /\ up[p] /\ phase[p][c] = "state" /\ faults > 0
   /\ faults' = faults - 1
   /\ uncertain' = SetPC(uncertain, p, c, TRUE)
   /\ fence' = SetPC(fence, p, c, TRUE)
@@ -374,7 +389,8 @@ Next ==
   \/ \E p \in Proc, c \in Conv :
        \/ Request(p, c) \/ RefuseFenced(p, c)
        \/ TakeSlot(p, c) \/ JoinLease(p, c) \/ Register(p, c)
-       \/ AcquireIntent(p, c) \/ ReclaimIntent(p, c) \/ WriteOk(p, c)
+       \/ AcquireIntent(p, c) \/ ReclaimIntent(p, c)
+       \/ WriteSegments(p, c) \/ WriteState(p, c) \/ WriteCleanup(p, c)
        \/ WriteRolledBack(p, c) \/ WriteUncertain(p, c) \/ Busy(p, c)
        \/ Settle(p, c) \/ SaveAgain(p, c)
   \/ \E c \in Conv : Age(c)
@@ -395,7 +411,9 @@ Fairness ==
        /\ WF_vars(JoinLease(p, c) \/ Register(p, c))
        /\ WF_vars(AcquireIntent(p, c))
        /\ WF_vars(ReclaimIntent(p, c))
-       /\ WF_vars(WriteOk(p, c))
+       /\ WF_vars(WriteSegments(p, c))
+       /\ WF_vars(WriteState(p, c))
+       /\ WF_vars(WriteCleanup(p, c))
        /\ WF_vars(Settle(p, c))
        /\ WF_vars(SaveAgain(p, c))
   /\ \A c \in Conv : WF_vars(Age(c))
@@ -416,9 +434,9 @@ Spec == Init /\ [][Next]_vars /\ Fairness
 SlotsBounded == \A p \in Proc : Writers(p) <= Slots
 
 OneWriterPerConversation ==
-  \A c \in Conv, p, q \in Proc : (phase[p][c] = "write" /\ phase[q][c] = "write") => p = q
+  \A c \in Conv, p, q \in Proc : (phase[p][c] \in Writing /\ phase[q][c] \in Writing) => p = q
 
-WriteHoldsIntent == \A p \in Proc, c \in Conv : phase[p][c] = "write" => intent[c] = Me(p)
+WriteHoldsIntent == \A p \in Proc, c \in Conv : phase[p][c] \in Writing => intent[c] = Me(p)
 
 \* A running capture sees no write that its writer locks would have announced.
 CaptureExcludesWrites ==
