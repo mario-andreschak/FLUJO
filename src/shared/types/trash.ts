@@ -11,6 +11,8 @@ export interface TrashEntry {
   deletedAt: number;
   expiresAt: number;
   parentId?: string;
+  /** What it belonged to and is listed under, like the agent whose task this was. */
+  ownerId?: string;
   /** `more`: how many others were deleted together with the one the label names. */
   counts?: Record<string, number>;
 }

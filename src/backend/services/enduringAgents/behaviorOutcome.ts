@@ -128,7 +128,7 @@ export async function snapshotBehaviorOutcomeBaseline(
 
   const id = behaviorOutcomeMetricId(proposal.id);
   const existing = await getBehaviorOutcomeMetric(id);
-  if (existing) return existing;
+  if (existing && existing.verdict !== 'rolled_back') return existing;
 
   const [baseRevision, activatedRevision] = await Promise.all([
     getBehaviorRevision(proposal.baseBehaviorRevisionId),
