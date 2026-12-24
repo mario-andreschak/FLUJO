@@ -287,7 +287,7 @@ it('refuses archive memory pressure before the provider dispatch', async () => {
 
 it.each(['sequence', 'publication'])('propagates %s refusal through the request hook', async kind => {
   const refused = kind === 'sequence' ? new ConversationSequenceSafetyError('CONVERSATION_SEQUENCE_EXHAUSTED', 'fixture')
-    : new ConversationPublicationError('CONVERSATION_PUBLICATION_MEMORY', 'fixture');
+    : new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'fixture');
   await expect(new OpenRouterAgentAdapter().createCompletion({ ...input(),
     onSdkRequest: async () => { throw refused; },
   })).rejects.toBe(refused);

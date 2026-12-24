@@ -5,12 +5,11 @@ import path from 'path';
 import JSZip from 'jszip';
 import {
   assertSafeCollectionId,
-  loadCollectionItem,
   loadItem,
-  saveCollectionItem,
   saveItem,
 } from '@/utils/storage/backend';
 import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { loadConversationFileMetadata, restoreConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
 import { flowService } from '@/backend/services/flow';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
@@ -82,7 +81,7 @@ function historyEntryId(entry: unknown): string | undefined {
 /** A Persona's conversation stays as it is; a restored chat with the same id is added beside it. */
 async function belongsToPersona(conversationId: string): Promise<boolean> {
   return isPersonaConversationSnapshot(
-    await loadCollectionItem<Record<string, unknown> | null>('conversations', conversationId, null),
+    await loadConversationFileMetadata<Record<string, unknown>>(conversationId),
   );
 }
 
@@ -319,7 +318,7 @@ async function POST_handler(request: NextRequest) {
 
     for (const { conversationId, conversation } of conversationRestorePlan) {
       try {
-        await saveCollectionItem('conversations', conversationId, conversation);
+        await restoreConversationFile(conversationId, conversation);
         unmarkConversationDeleted(conversationId);
         await refreshConversationInIndex(conversationId);
         selectionResults.chatHistory.restored++;

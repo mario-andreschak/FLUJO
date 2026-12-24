@@ -254,6 +254,39 @@ const CURATED_GROUPS: ApiGroup[] = [
       },
       {
         method: 'GET',
+        path: '/v1/chat/conversations/{conversationId}/messages',
+        summary: 'One page of a conversation of any length: the newest messages, or the ones before, after or around a message.',
+        paramsLabel: 'Query',
+        params: [
+          { name: 'before', type: 'string', description: 'Message id: the messages before it.' },
+          { name: 'after', type: 'string', description: 'Message id: the messages after it. Use only one of before, after and around.' },
+          { name: 'around', type: 'string', description: 'Message id: a page with that message in it.' },
+          { name: 'limit', type: 'number', description: 'How many messages (200 when omitted).' },
+        ],
+        response: '{ messages, totalCount, startIndex, endIndex, hasMoreBefore, hasMoreAfter, openMessage? } · 400 · 404 unknown conversation or message. openMessage is the text a model is writing right now.',
+      },
+      {
+        method: 'POST',
+        path: '/v1/chat/conversations/{conversationId}/truncate',
+        summary: 'Take a message and everything after it out of a conversation. Waits until a run in it has ended.',
+        paramsLabel: 'Body',
+        params: [{ name: 'messageId', type: 'string', required: true, description: 'First message to take out.' }],
+        response: '{ messageCount } · 400 · 404 · 409 Persona conversation',
+      },
+      {
+        method: 'POST',
+        path: '/v1/chat/conversations/{conversationId}/fork',
+        summary: 'Copy a conversation up to a message, or from it on, into a new one. Does not wait for a run in it.',
+        paramsLabel: 'Body',
+        params: [
+          { name: 'messageId', type: 'string', required: true, description: 'The last message of the head, or the first of the tail.' },
+          { name: 'half', type: "'head' | 'tail'", description: "Which side to copy ('head' when omitted)." },
+          { name: 'title', type: 'string', description: 'Title of the copy (the same title when omitted).' },
+        ],
+        response: '201 { conversationId } · 400 · 404 · 409 Persona conversation',
+      },
+      {
+        method: 'GET',
         path: '/v1/chat/conversations/{conversationId}/events',
         summary:
           'Server-Sent Events stream of execution events (node:enter/exit, message, usage, run:*). Supports Last-Event-ID reconnect.',

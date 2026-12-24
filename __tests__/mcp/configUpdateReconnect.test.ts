@@ -31,6 +31,11 @@ jest.mock('@/backend/services/mcp/tools', () => ({
   callTool: (...a: unknown[]) => callToolMock(...a),
 }));
 
+jest.mock('@/backend/services/mcp/isolation', () => ({
+  ...jest.requireActual('@/backend/services/mcp/isolation'),
+  assertMcpIsolationDispatch: jest.fn(async () => undefined),
+}));
+
 const createNewClientMock = jest.fn();
 const shouldRecreateClientMock = jest.fn();
 const safelyCloseClientMock = jest.fn();
@@ -41,7 +46,6 @@ jest.mock('@/backend/services/mcp/connection', () => ({
   settleMcpRuntimeAuthorityRetirement: jest.requireActual('@/backend/services/mcp/connection').settleMcpRuntimeAuthorityRetirement,
   createNewClient: (...a: unknown[]) => createNewClientMock(...a),
   createTransport: jest.fn(() => ({})),
-  assertMcpIsolationDispatch: jest.fn(async () => undefined),
   resolveConfigHeaders: jest.fn(async (config: unknown) => config),
   shouldRecreateClient: (...a: unknown[]) => shouldRecreateClientMock(...a),
   safelyCloseClient: (...a: unknown[]) => safelyCloseClientMock(...a),

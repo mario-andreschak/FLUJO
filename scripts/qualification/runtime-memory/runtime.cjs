@@ -80,6 +80,7 @@ async function main(output) {
   const { FlowExecutor } = load('backend/execution/flow/FlowExecutor.ts');
   const cache = load('backend/execution/flow/conversationStateCache.ts');
   const logs = load('backend/execution/flow/conversationLog.ts');
+  const chatFiles = load('backend/execution/flow/conversationFiles.ts');
   const archive = load('backend/execution/flow/modelTurnArchive.ts');
   const archiveBudget = load('backend/execution/flow/modelTurnArchiveWriteBudget.ts');
   const archiveRead = load('backend/execution/flow/modelTurnArchiveReadBudget.ts');
@@ -234,7 +235,7 @@ async function main(output) {
     for (const [id, owner] of parked) {
       assert.equal(FlowExecutor.conversationStates.get(id), owner.state);
       assert.equal(hash(JSON.stringify(owner.state.messages)), owner.historySha256);
-      const stored = await storage.loadItem('conversations/' + id);
+      const stored = await chatFiles.loadConversationFile(id);
       assert.equal(hash(JSON.stringify(stored.messages)), owner.historySha256);
       if (owner.kind === 'effect') assert.equal(stored.recovery.currentCheckpoint.effectStatus, 'unknown');
       else assert.equal(stored.status, owner.kind === 'debug' ? 'paused_debug' : 'awaiting_tool_approval');
@@ -440,7 +441,7 @@ async function main(output) {
     phase = 'terminal-durability';
     for (const original of all) {
       const id = original.conversationId;
-      const current = FlowExecutor.conversationStates.get(id) ?? await storage.loadItem('conversations/' + id);
+      const current = FlowExecutor.conversationStates.get(id) ?? await chatFiles.loadConversationFile(id);
       assert(current); assert(['completed', 'error', 'capped'].includes(current.status));
       const childIndex = prepared.children.findIndex(child => child.state.conversationId === id);
       if (childIndex >= 0) childOutcomes.push(assertChildOutcome(childIndex, invocation.lanes[childIndex], current,
@@ -448,7 +449,7 @@ async function main(output) {
       assert.equal(hash(current.messages.find(message => message.id === expected.get(id).id)?.content ?? ''), expected.get(id).sha256,
         'Canonical fixture history changed');
       await terminal(id, current);
-      const stored = await storage.loadItem('conversations/' + id);
+      const stored = await chatFiles.loadConversationFile(id);
       assert.equal(stored.status, current.status);
       assert.equal(hash(stored.messages.find(message => message.id === expected.get(id).id)?.content ?? ''), expected.get(id).sha256);
     }
