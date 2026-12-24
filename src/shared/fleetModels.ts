@@ -25,6 +25,7 @@ export const FLEET_MODEL_PROVIDER = 'fleet' as const;
 /** `fleet:<machineId>:<hash of callAs>`: the id "Use here" gives a Fleet model. */
 const FLEET_MODEL_ID = /^fleet:(m_[a-z2-7]{26}):[0-9a-f]{12}$/;
 const RELAY_PATH = /^\/api\/fleet\/machines\/(m_[a-z2-7]{26})\/v1\/?$/;
+const APP_RELAY_PATH = /^\/api\/fleet\/machines\/(m_[a-z2-7]{26})\/mcp\/[^/]+\/?$/;
 const RELAY_ORIGIN = 'http://relay.invalid';
 
 /** The machine named by a Fleet model id, or null. */
@@ -32,15 +33,20 @@ export function machineOfFleetModelId(id: unknown): string | null {
   return typeof id === 'string' ? FLEET_MODEL_ID.exec(id)?.[1] ?? null : null;
 }
 
-/** The machine whose relay `baseUrl` points at, or null. */
-export function machineOfRelayUrl(baseUrl: unknown): string | null {
-  if (typeof baseUrl !== 'string' || !baseUrl.trim()) return null;
+function machineInPath(url: unknown, path: RegExp): string | null {
+  if (typeof url !== 'string' || !url.trim()) return null;
   try {
-    return RELAY_PATH.exec(new URL(baseUrl, RELAY_ORIGIN).pathname)?.[1] ?? null;
+    return path.exec(new URL(url, RELAY_ORIGIN).pathname)?.[1] ?? null;
   } catch {
     return null;
   }
 }
+
+/** The machine whose relay `baseUrl` points at, or null. */
+export const machineOfRelayUrl = (baseUrl: unknown): string | null => machineInPath(baseUrl, RELAY_PATH);
+
+/** The machine whose app `serverUrl` points at, or null for an app of this machine. */
+export const machineOfAppRelayUrl = (serverUrl: unknown): string | null => machineInPath(serverUrl, APP_RELAY_PATH);
 
 /** The relay address of `machineId` on the FLUJO whose address `baseUrl` starts with. */
 export function relayUrlFor(machineId: string, baseUrl?: string): string {

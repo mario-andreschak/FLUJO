@@ -33,6 +33,7 @@ const saveFlowMock = jest.fn();
 jest.mock('@/backend/services/flow', () => ({
   flowService: {
     loadFlows: (...a: unknown[]) => loadFlowsMock(...a),
+    getFlow: async (id: string) => (await loadFlowsMock()).find((flow: { id: string }) => flow.id === id) ?? null,
     saveFlow: (...a: unknown[]) => saveFlowMock(...a),
   },
 }));
@@ -183,26 +184,32 @@ describe('compileSpec service', () => {
 
     it('applies separate results without retrofitting the opt-in session default', async () => {
       loadFlowsMock.mockResolvedValue([
-        { id: 'flow-1', name: 'wired_flow', nodes: [], edges: [] },
+        { id: 'flow-1', name: 'wired_flow', edges: [], nodes: [
+          { id: 'saved', type: 'subflow', data: { type: 'subflow', label: 'sub', properties: { subflowId: 'child-flow', sessionScope: 'per-visit' } } },
+        ] },
         { id: 'child-flow', name: 'Child', nodes: [], edges: [] },
+        { id: 'other-flow', name: 'Other', nodes: [], edges: [] },
       ]);
       const result = await compileSpec({
         name: 'wired_flow',
         nodes: [
           { key: 's', type: 'start' },
           { key: 'sub', type: 'subflow', flow: 'Child' },
+          { key: 'added', type: 'subflow', flow: 'Other' },
           { key: 'f', type: 'finish' },
         ],
         edges: [
           { from: 's', to: 'sub' },
-          { from: 'sub', to: 'f' },
+          { from: 'sub', to: 'added' },
+          { from: 'added', to: 'f' },
         ],
       }, { updateFlowId: 'flow-1' });
       expect(result.success).toBe(true);
       if (!result.success) return;
-      const properties = result.flow.nodes.find((node) => node.type === 'subflow')!.data.properties!;
-      expect(properties.resultPresentation).toBe('separate');
-      expect(properties).not.toHaveProperty('sessionScope');
+      expect(result.flow.nodes.filter((node) => node.type === 'subflow').map((node) => node.data.properties)).toEqual([
+        expect.objectContaining({ subflowId: 'child-flow', resultPresentation: 'separate', sessionScope: 'per-visit' }),
+        expect.objectContaining({ subflowId: 'other-flow', resultPresentation: 'separate', sessionScope: 'per-key' }),
+      ]);
     });
   });
 });

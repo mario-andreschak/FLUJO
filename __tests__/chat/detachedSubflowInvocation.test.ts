@@ -91,6 +91,11 @@ import { getCurrentWorkspace } from '@/utils/workspace';
 import { DEFAULT_SUBFLOW_TASK_SETTINGS, SUBFLOW_TASK_SCHEME } from '@/shared/types/subflowTasks';
 import type { SharedState, SubflowNodePrepResult } from '@/backend/execution/flow/types';
 import * as backend from '@/utils/storage/backend';
+import { promises as fs } from 'fs';
+import os from 'os';
+import path from 'path';
+import { _setStatisticsDirForTests, flushStatisticsEvents, readStatisticsEvents } from '@/backend/services/statistics';
+import { describeStatisticsRun, forgetStatisticsRun } from '@/backend/services/statistics/runContext';
 import { setAgentCapacitySettings } from '@/backend/execution/flow/agentCapacityNow';
 import { WAITING_FOR_A_PLACE } from '@/backend/execution/flow/backgroundChildJob';
 import {
@@ -224,6 +229,31 @@ describe('executeDetachedSubflowStart', () => {
     expect(done!.outputText).toBe('the answer is 42');
     expect(detachedJobRegistry.has(handle.taskId)).toBe(false);
     expect(publishCompletionMock).toHaveBeenCalledWith(expect.objectContaining({ taskId: handle.taskId, status: 'completed' }));
+  });
+
+  it('counts for the agent, chat and person of its parent run, also when that ended long before', async () => {
+    const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-detached-'));
+    const previous = _setStatisticsDirForTests(folder);
+    try {
+      const child = deferred<{ success: boolean }>();
+      runSubflowLanesMock.mockReturnValue(child.promise);
+      seedParent();
+      const context = { flow: { id: 'flow-parent' }, conversationId: 'conv-parent', personId: 'person-1', startedAt: '2026-07-30T10:00:00.000Z' };
+      describeStatisticsRun('parent-run-1', { context, personaAttribution: { personaId: 'persona-1' } });
+      const { taskId } = (await executeDetachedSubflowStart(TOOL, { task: 'go' }, { conversationId: 'conv-parent' })).data as { taskId: string };
+      forgetStatisticsRun('parent-run-1');
+      const { promise } = detachedJobRegistry.get(taskId)!;
+      child.resolve({ success: true });
+      await promise;
+      await flushStatisticsEvents();
+      const days = (await fs.readdir(folder)).map(file => file.slice(0, 10));
+      expect((await Promise.all(days.map(readStatisticsEvents))).flat()).toEqual([expect.objectContaining({
+        type: 'subflow.invocation', runId: 'parent-run-1', run: context, personaAttribution: { personaId: 'persona-1' },
+      })]);
+    } finally {
+      _setStatisticsDirForTests(previous);
+      await fs.rm(folder, { recursive: true, force: true });
+    }
   });
 
   it('falls back to the node prompt template when no task argument is supplied', async () => {
