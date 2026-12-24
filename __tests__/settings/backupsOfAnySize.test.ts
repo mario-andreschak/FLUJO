@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { promises as fs } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
 import JSZip from 'jszip';
@@ -22,6 +21,7 @@ import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion'
 import type { BackupJob } from '@/shared/types/backup';
 import { getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { addAndSave, keepLogsNextToChats, newChat, restartFlujo, saveChat, says } from '../helpers/chatOnDisk';
+import { placeForLargeFiles } from '../helpers/placeForLargeFiles';
 import { waitUntil } from '../helpers/waitFor';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null, isLocked: async () => false }));
@@ -36,7 +36,7 @@ describe('backups of any size', () => {
 
   beforeEach(async () => {
     before = process.env.FLUJO_DATA_DIR;
-    root = await fs.mkdtemp(path.join(tmpdir(), 'flujo-backups-'));
+    root = await fs.mkdtemp(path.join(await placeForLargeFiles(3500 * MB), 'flujo-backups-'));
     process.env.FLUJO_DATA_DIR = root;
     workspace = 'default-workspace';
     keepLogsNextToChats();
