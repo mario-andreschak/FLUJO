@@ -97,3 +97,16 @@ async function persistConversationStateUntraced(key: StorageKey, state: SharedSt
     });
   }, RUNTIME_FIELDS);
 }
+
+/**
+ * Saves a change a person made while nobody answers in the chat. In a chat of an agent with memory no one holds the
+ * right to work there then, which the ordinary save asks for. The caller holds the chat's execution lock.
+ */
+export async function persistConversationAtRest(conversationId: string, state: SharedState): Promise<void> {
+  if (!state.personaAttribution) return persistConversationState(`conversations/${conversationId}` as StorageKey, state);
+  const chat = captureChat(state);
+  await publishConversation(workspaceCacheKey('conversation-publication', conversationId), state, snapshot => withWorkspaceMutation(async () => {
+    await writeConversationFile(conversationId, snapshot, chat);
+    await persistConversationSummary(conversationId, { ...snapshot, messages: chat.messages } as SharedState);
+  }), RUNTIME_FIELDS);
+}

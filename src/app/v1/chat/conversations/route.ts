@@ -27,7 +27,7 @@ import { conversationNow, openChats } from '@/backend/execution/flow/conversatio
 import { chatsWithText, personaNamesOf } from '@/backend/execution/flow/conversationSearch';
 import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId } from '@/utils/shared/quickChat';
 import { copyQuickChatSetup } from '@/backend/services/flow/quickChatCopy';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
@@ -313,7 +313,7 @@ async function GET_handler(request: NextRequest) {
           if (!personaControlAllowed && isPersonaOwnedConversationState(state)) return null;
           // On the first sidebar load after a process restart, convert a running
           // record owned by the prior process into a durable interrupted state.
-          if (!isPersonaOwnedConversationState(state) && isInterruptedRun(state)) {
+          if (!isAnsweredByPersona(state) && isInterruptedRun(state)) {
             state = await loadConversationFile(conversationIdFromFile, state);
             await reconcileInterruptedRecovery(
               `conversations/${state.conversationId || conversationIdFromFile}` as StorageKey,
@@ -792,7 +792,9 @@ async function DELETE_handler(req: NextRequest) {
   const valid = body.ids.filter((id): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id));
   // Every Persona marker, including a pending target or anonymized archive, is
   // lifecycle-owned. Exposure authorization does not grant generic deletion rights.
-  const result = await deleteConversations(valid, 'never', 'only-these');
+  // A chat where somebody else answers by now goes like any other, on this computer.
+  const isElsewhere = assertLocalRequest(req, { strictLoopback: true }) !== null;
+  const result = await deleteConversations(valid, isElsewhere ? 'never' : 'once-left', 'only-these');
   const deleted = valid.filter(id => result.deleted.has(id)).length;
   const errors = body.ids.length - valid.length + result.kept.size;
 

@@ -19,7 +19,7 @@ import { buildQuestionTool, QUESTION_TOOL_NAME } from '../handlers/runQuestionTo
 import { buildTodoTool, TODO_TOOL_NAME, formatTodoBlock, offersTodoTool } from '../handlers/todoTool';
 import { buildReportProblemTool, offersReportProblem, REPORT_PROBLEM_TOOL_NAME } from '../handlers/reportProblemTool';
 import { buildHandBackTools, isHandBackToolName, offersHandBackTools } from '../handlers/handedBackToolCalls';
-import { hasChosenTools, makesPicturesOrVideos, markToolsLeftOut } from '../mediaModelSteps';
+import { hasChosenTools, makesPicturesOrVideos, markToolsLeftOut, takesNoTools } from '../mediaModelSteps';
 import { stepToolSetNames, toolSetToolsFor } from '../toolSets';
 import {
   agentsMayStartTeams,
@@ -42,9 +42,11 @@ import { buildPersonaTools } from '../handlers/personaTools';
 import { harnessPersonaToolPolicy } from '@/backend/services/harness/executionScope';
 import { buildDetachedSubflowTool, SUBFLOW_DETACHED_TOOL_PREFIX } from '../handlers/subflowDetachedInvocation';
 import { buildSubflowCommunicationTools } from '../subflowCommunication';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { flowService } from '@/backend/services/flow/index';
 import { modelService } from '@/backend/services/model';
 import { replaceResponsesSession } from '@/backend/services/model/adapters/responsesSessionState';
+import { withOverridesOfStep } from '@/shared/types/model/overrides';
 import { getModelConfigurationCapabilities } from '@/shared/types/model/provider';
 import { admitCatalogModel, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { isOwnerCredentialBoundModel, validateOwnerCredentialBinding } from '@/shared/types/model';
@@ -96,12 +98,9 @@ import { v4 as uuidv4 } from 'uuid'; // Import uuid
 // Create a logger instance for this file
 const log = createLogger('backend/flow/execution/nodes/ProcessNode');
 
-/** The reasoning effort the step sets for its own AI. An AI that stands in for a deleted one uses its own. */
-function stepReasoningEffort(properties: ProcessNodeParams['properties'] | undefined, answeringModelId: string): string {
-  return properties?.boundModel === answeringModelId && typeof properties.reasoningEffort === 'string'
-    ? properties.reasoningEffort.trim()
-    : '';
-}
+/** What the step sets for its own AI. An AI that stands in for a deleted one works with its own settings. */
+const ownOptions = (properties: ProcessNodeParams['properties'] | undefined, answeringModelId: string) =>
+  properties?.boundModel === answeringModelId ? properties : undefined;
 
 /** Keep checked graph bindings stable across awaits and shared-state aliases. */
 function freezePreparedBindings<T>(value: T): T {
@@ -210,7 +209,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     // Subflow target's `invocationMode` can be read while partitioning targets.
     let flowNodesById: Map<string, FlowNode> | null = null;
     try {
-      const flow = sharedState.flowSnapshot ?? await flowService.getFlow(sharedState.flowId);
+      const flow = await agentOfChat(sharedState);
       if (flow) {
         flowNodesById = new Map(flow.nodes.map(n => [n.id, n]));
       }
@@ -464,7 +463,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     };
     // A policy is recorded by the members it actually tries, which are not known yet.
     if (!admission.model.fallbackPolicy) recordModelUsed(boundModel);
-    const nodeReasoningEffort = stepReasoningEffort(node_params?.properties, boundModel);
+    const nodeReasoningEffort = withOverridesOfStep(ownOptions(node_params?.properties, boundModel), undefined)?.reasoningEffort;
     if (nodeReasoningEffort && !admission.model.fallbackPolicy) {
       const caps = getModelConfigurationCapabilities(
         admission.model.provider,
@@ -610,8 +609,9 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
       && personaContext.behaviorRevisionId === sharedState.personaAttribution.behaviorRevisionId
       && personaContext.rootFlowId === flowId,
     );
+    const chatInstructions = sharedState.chosen?.instructions;
     const trustedPrompt = appliesPersonaContext
-      ? personaContext!.instruction + '\n\n' + renderedPrompt
+      ? [personaContext!.instruction, renderedPrompt, ...(chatInstructions ? [chatInstructions] : [])].join('\n\n')
       : renderedPrompt;
 
     let completePrompt = executionExtensionContext ? trustedPrompt : await resolveRunResourceRefs(
@@ -850,8 +850,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
         ...buildMeetingTools({ teams: agentsMayStartTeams(sharedState.meetingParticipant) }),
       ];
     }
-    const leavesToolsOut = makesPicturesOrVideos(admission.model);
-    const toolsLeftOut = leavesToolsOut && hasChosenTools(availableTools, sharedState.conversationId);
+    const leavesToolsOut = takesNoTools(admission.model, sharedState.flowId);
+    const toolsLeftOut = makesPicturesOrVideos(admission.model) && hasChosenTools(availableTools, sharedState.conversationId);
     if (leavesToolsOut) availableTools = [];
 
     // Record the model-facing-name -> (server, tool) mapping for MCP tools so the
@@ -1140,7 +1140,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     let collapsedNodeIds = new Set<string>();
     if (!preserveFullHistoryForClaudeResume) {
       try {
-        const flow = sharedState.flowSnapshot ?? await flowService.getFlow(flowId);
+        const flow = await agentOfChat({ ...sharedState, flowId });
         collapsedNodeIds = new Set(
           (flow?.nodes ?? [])
             .filter((n) => n.type === 'process' && n.data?.properties?.outputMode === 'latest-message')
@@ -1557,11 +1557,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             // lets the adapter apply its own default when both are unset.
             maxTokens: node_params?.properties?.maxTokens,
             temperatureOverride: prepResult.temperatureOverride,
-            modelOverrides: (() => {
-              const nodeEffort = stepReasoningEffort(node_params?.properties, prepResult.boundModel);
-              if (!nodeEffort) return prepResult.modelOverrides;
-              return { reasoningEffort: nodeEffort, ...(prepResult.modelOverrides ?? {}) };
-            })(),
+            modelOverrides: withOverridesOfStep(ownOptions(node_params?.properties, prepResult.boundModel), prepResult.modelOverrides),
             // Thread the existing Process-node summarizing-compaction settings;
             // ModelHandler previously resolved them with `undefined` (#356).
             compactionMode: node_params?.properties?.compactionMode,

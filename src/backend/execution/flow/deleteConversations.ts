@@ -1,6 +1,5 @@
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
-import { listPersonaActivities } from '@/backend/services/enduringAgents/store';
-import type { ConversationSummary } from '@/shared/types/conversationSummary';
+import { listPersonaActivities, listPersonas } from '@/backend/services/enduringAgents/store';
 import { createLogger } from '@/utils/logger';
 import { quickChatFlowId } from '@/utils/shared/quickChat';
 import { markConversationDeleted, unmarkConversationDeleted } from './cancellation';
@@ -12,13 +11,14 @@ import { CONVERSATION_LOG_READ_CONCURRENCY } from './conversationLogReadAdmissio
 import { getConversationStates } from './conversationStateRegistry';
 import { moveConversationToTrash } from './conversationTrash';
 import { clearFlowCache } from './flowEngineRegistry';
-import { isPersonaOwnedConversationState } from './personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { stopConversationRun } from './stopConversationRun';
 import type { SharedState } from './types';
 
 const log = createLogger('backend/execution/flow/deleteConversations');
 const UNDER_WAY = new Set<SharedState['status']>(['running', 'awaiting_tool_approval', 'paused_debug']);
 const TERMINAL_PERSONA_ACTIVITY_STATUSES = new Set(['completed', 'cancelled', 'error']);
+const OPEN_DISPATCHES = new Set(['queued', 'running', 'waiting']);
 
 export interface ConversationDeletion {
   /** The chats that are gone. */
@@ -61,6 +61,25 @@ async function personaConversationDeleteConflict(state: ConversationMetadata<Sha
   return null;
 }
 
+/**
+ * Takes back the messages of these chats that an agent with memory was still to answer. It drops them when it comes to
+ * them, which can be long after the chats are gone.
+ */
+async function withdrawFromPersonas(chats: ReadonlySet<string>): Promise<void> {
+  try {
+    if ((await listPersonas()).length === 0) return;
+    const { cancelPersonaFlowDispatchById, listPersonaFlowDispatches, PersonaFlowDispatchTimeoutError } =
+      await import('@/backend/services/enduringAgents/personaDispatcher');
+    const open = (await listPersonaFlowDispatches())
+      .filter(({ flowInput, state }) => flowInput?.conversationId && chats.has(flowInput.conversationId) && OPEN_DISPATCHES.has(state));
+    await Promise.all(open.map(({ id, personaId }) =>
+      cancelPersonaFlowDispatchById({ personaId, dispatchId: id, reason: 'The chat was deleted.' }, { waitForCompletion: true, timeoutMs: 0 })
+        .catch(error => { if (!(error instanceof PersonaFlowDispatchTimeoutError)) throw error; })));
+  } catch (error) {
+    log.warn('Could not take back every message to an agent with memory in chats that are deleted.', error);
+  }
+}
+
 /** Stops the work in a chat and keeps it from saving the chat again. */
 async function stopForDeletion(id: string): Promise<void> {
   const live = getConversationStates().get(id);
@@ -73,41 +92,55 @@ async function stopForDeletion(id: string): Promise<void> {
 }
 
 /**
+ * What may go of the chats a Persona has to do with. `never`: none it ever answered. `once-left`: those where somebody
+ * else answers now. `with-owner-rules`: also those it answers, as soon as it does nothing there any more.
+ */
+export type PersonaChatDeletion = 'with-owner-rules' | 'once-left' | 'never';
+
+/**
  * Deletes chats, and with 'helpers-too' also their helpers: all of them are stopped first, then each moves to the trash
  * as soon as its run has let go of it. A helper that stays stands on its own afterwards, as one of a Persona always does.
  */
 export async function deleteConversations(
   ids: string[],
-  personaChats: 'with-owner-rules' | 'never',
+  personaChats: PersonaChatDeletion,
   reach: 'only-these' | 'helpers-too',
 ): Promise<ConversationDeletion> {
   const result: ConversationDeletion = { deleted: new Set(), kept: new Map() };
   const asked = new Set(ids);
   const chats = await openConversationIndex();
-  const ofPersona = (id: string, summary: ConversationSummary | undefined) => Boolean(summary?.personaOwned)
-    || isPersonaOwnedConversationState(getConversationStates().get(id));
-  const helpers = reach === 'helpers-too' ? helpersBelow(chats, asked).filter(id => !ofPersona(id, chats.get(id))) : [];
+  const stateOf = async (id: string) => {
+    const summary = chats.get(id);
+    return getConversationStates().get(id)
+      ?? (summary && !summary.personaOwned ? undefined : await loadConversationFileMetadata<SharedState>(id));
+  };
+  const isOfPersona = async (id: string) => {
+    const state = await stateOf(id);
+    return isAnsweredByPersona(state) || (personaChats === 'never' && isPersonaOwnedConversationState(state));
+  };
+  const freeOf = async (candidates: string[]) => {
+    const areFree = await Promise.all(candidates.map(id => isOfPersona(id).then(isOwned => !isOwned, () => false)));
+    return candidates.filter((_, index) => areFree[index]);
+  };
+  const free = await freeOf([...asked]);
+  const helpers = reach === 'helpers-too' ? await freeOf(helpersBelow(chats, asked)) : [];
   const family = [...asked, ...helpers];
-  await Promise.all(family.filter(id => !ofPersona(id, chats.get(id))).map(stopForDeletion));
+  if (free.length > 0) await withdrawFromPersonas(new Set([...free, ...helpers]));
+  await Promise.all([...free, ...helpers].map(stopForDeletion));
 
   const deletedAt = Date.now();
   const remove = async (id: string) => {
     try {
       await withConversationExecutionLock(id, async () => {
-        const live = getConversationStates().get(id);
-        const summary = chats.get(id);
-        if (ofPersona(id, summary) || !summary) {
-          const state = live ?? await loadConversationFileMetadata<SharedState>(id);
-          if (state && isPersonaOwnedConversationState(state)) {
-            const conflict = personaChats === 'never'
-              ? 'The chat belongs to a Persona.'
-              : await personaConversationDeleteConflict(state, id);
-            if (conflict) {
-              result.kept.set(id, { reason: conflict });
-              return;
-            }
-            await stopForDeletion(id);
+        if (await isOfPersona(id)) {
+          const conflict = personaChats === 'with-owner-rules'
+            ? await personaConversationDeleteConflict((await stateOf(id))!, id)
+            : 'The chat belongs to a Persona.';
+          if (conflict) {
+            result.kept.set(id, { reason: conflict });
+            return;
           }
+          await stopForDeletion(id);
         }
         getConversationStates().delete(id);
         await moveConversationToTrash(id, deletedAt);

@@ -18,20 +18,21 @@ afterEach(async () => { await privateFixture?.restore(); });
  * The fix passes the stored status through unchanged.
  */
 import type { SharedState } from '@/backend/execution/flow/types';
+import type { ExecutionEvent } from '@/shared/types/execution/events';
 import { NextRequest } from 'next/server';
 import { makeLocalRequest } from '../utils/localRequest';
 import { waitUntil } from '../helpers/waitFor';
 
-// The route module imports the flow engine and services at top level; none of
-// them are exercised by PATCH, so stub them to keep the test hermetic.
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
   FlowExecutor: {
     conversationStates: jest.requireActual('@/backend/execution/flow/conversationStateRegistry').getConversationStates(),
     clearFlowCache: jest.fn(),
   },
 }));
-jest.mock('@/backend/services/flow', () => ({ flowService: {} }));
-jest.mock('@/backend/services/model', () => ({ modelService: {} }));
+jest.mock('@/backend/services/flow/index', () => ({
+  flowService: { getFlow: async (id: string) => ({ id, name: id, nodes: [], edges: [] }) },
+}));
+jest.mock('@/backend/services/model', () => ({ modelService: { loadModels: async () => [] } }));
 let mockPersonaDeleted = false;
 const mockGetPersona = jest.fn(async (_personaId: string) => ({
   id: 'persona-target',
@@ -50,6 +51,9 @@ jest.mock('@/backend/services/enduringAgents', () => ({
 }));
 jest.mock('@/backend/services/enduringAgents/store', () => ({
   listPersonaActivities: (...args: unknown[]) => mockListPersonaActivities(...args),
+  listPersonas: async () => [],
+  getPersona: (personaId: string) => mockGetPersona(personaId),
+  getPersonaDeletionTombstone: (personaId: string) => mockGetPersonaDeletionTombstone(personaId),
 }));
 type RecoveredTranscriptMock = {
   messages: SharedState['messages'];
@@ -67,6 +71,7 @@ const mockReplaceConversationTranscript = jest.fn(async (
   stored[`conversations/${state.conversationId}`] = state;
 });
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
+  recoverMessagesFromLog: jest.fn(),
   recoverConversationTranscript: (...args: [SharedState]) => mockRecoverConversationTranscript(...args),
   replaceConversationTranscript: (...args: [SharedState, SharedState['messages']]) =>
     mockReplaceConversationTranscript(...args),
@@ -85,6 +90,9 @@ jest.mock('@/utils/storage/backend', () => ({
   // The running-conversation save path (#1284) writes through persistConversationState.
   assertSafeCollectionId: jest.fn(),
   loadItem: jest.fn(async (key: string) => stored[key]),
+  withConversationSnapshot: async (id: string, consume: (state: SharedState | undefined, token: unknown) => Promise<unknown>) =>
+    jest.requireActual('@/backend/execution/flow/conversationLogReadAdmission')
+      .withConversationLogReadAdmission(100, async (token: unknown) => consume(stored[`conversations/${id}`], token)),
   saveItem: jest.fn(async (key: string, value: SharedState) => {
     stored[key] = value;
   }),
@@ -105,6 +113,7 @@ import {
 } from '@/app/v1/chat/conversations/[conversationId]/route';
 import { GET as GET_MESSAGES } from '@/app/v1/chat/conversations/[conversationId]/messages/route';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { registerPendingQuestion, clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { registerPendingElicitation, clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
@@ -240,6 +249,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
   beforeEach(async () => {
     for (const key of Object.keys(stored)) delete stored[key];
     FlowExecutor.conversationStates.clear();
+    jest.spyOn(executionEventBus, 'emit').mockImplementation((_id, raw) => Object.assign({ seq: 1 }, raw) as ExecutionEvent);
     mockPersonaDeleted = false;
     mockGetPersona.mockClear();
     mockGetPersonaDeletionTombstone.mockClear();
@@ -455,7 +465,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     expect((await patchFlow('conv-err')).status).toBe('error');
   });
 
-  it('does not let the legacy PATCH route rewrite a Persona-owned snapshot', async () => {
+  it('gives a chat of a Persona to an agent, and remembers who answered in it', async () => {
     seedConversation('conv-persona', 'completed');
     stored['conversations/conv-persona'].personaAttribution = {
       personaId: 'persona-1',
@@ -467,8 +477,9 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
       params: Promise.resolve({ conversationId: 'conv-persona' }),
     });
 
-    expect(response.status).toBe(409);
-    expect(stored['conversations/conv-persona'].flowId).toBe('flow-1');
+    expect(response.status).toBe(200);
+    expect(stored['conversations/conv-persona']).toMatchObject({ flowId: 'flow-2', memoryAgents: ['persona-1'] });
+    expect(stored['conversations/conv-persona'].personaAttribution).toBeUndefined();
   });
 
   it('re-reads an anonymized draft after waiting and preserves its archive on rename', async () => {

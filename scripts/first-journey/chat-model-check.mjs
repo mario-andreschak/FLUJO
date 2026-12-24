@@ -16,7 +16,7 @@ const WAIT = 30_000;
 const PHONE_WIDTH = 600;
 const SLOW_REPLY_MS = 6_000;
 const SLOW_REQUEST_MS = 3_000;
-/** The first stand-in has an effort setting, as a thinking model; the second has Creativity instead. */
+/** Both stand-ins have an effort setting; only the second has Creativity. */
 const STAND_INS = [
   { name: 'gpt-5', label: 'Thinking stand-in', provider: 'openai' },
   { name: 'chat-model-plain', label: 'Plain stand-in', provider: 'ollama' },
@@ -215,13 +215,13 @@ export const STAGES = [
         await dialog.getByText(names[1], { exact: true }).click({ timeout: WAIT });
         await dialog.waitFor({ state: 'detached', timeout: WAIT });
         await chip(area, names[1]).waitFor({ timeout: WAIT });
-        await area.getByRole('button', { name: /^Effort: / }).waitFor({ state: 'detached', timeout: WAIT });
+        await chip(area, 'Effort: High').waitFor({ timeout: WAIT });
       });
       await setParameters(view, { Creativity: '0.7' });
-      expectEqual(await ask(view, 'Who are you now?'), { model: STAND_INS[1].name, maxTokens: 1234, temperature: 0.7 }, 'After the switch');
+      expectEqual(await ask(view, 'Who are you now?'), { model: STAND_INS[1].name, effort: 'high', maxTokens: 1234, temperature: 0.7 }, 'After the switch');
       expectEqual(await newestChat(view), view.firstChat, 'The switch stays in the same chat');
       await pickModel(view, names[1], names[0]);
-      expectEqual(await ask(view, 'And back.'), { model: STAND_INS[0].name, maxTokens: 1234 }, 'After switching back in the picker');
+      expectEqual(await ask(view, 'And back.'), { model: STAND_INS[0].name, effort: 'high', maxTokens: 1234 }, 'After switching back in the picker');
       await pickModel(view, names[0], names[1]);
       await setParameters(view, { Creativity: '0.7' });
     },
@@ -256,11 +256,11 @@ export const STAGES = [
       await visible(page.getByText(/This is a copy of/)).waitFor({ timeout: WAIT });
       await seeChip(view, names[1]);
       await setParameters(view, { Creativity: '1.5' });
-      expectEqual(await ask(view, 'Go on in the copy.'), { model: STAND_INS[1].name, maxTokens: 1234, temperature: 1.5 }, 'In the copy');
+      expectEqual(await ask(view, 'Go on in the copy.'), { model: STAND_INS[1].name, effort: 'high', maxTokens: 1234, temperature: 1.5 }, 'In the copy');
       const copy = await newestChat(view);
       await openChat(view, copy);
       await seeChip(view, /^Creativity: 1\.5/);
-      expectEqual(await ask(view, 'Still the copy.'), { model: STAND_INS[1].name, maxTokens: 1234, temperature: 1.5 }, 'In the copy after a reload');
+      expectEqual(await ask(view, 'Still the copy.'), { model: STAND_INS[1].name, effort: 'high', maxTokens: 1234, temperature: 1.5 }, 'In the copy after a reload');
       await openChat(view, view.firstChat);
       await seeChip(view, /^Creativity: 0\.8/);
     },

@@ -11,7 +11,7 @@ import {
   ancestorsOf, answerOpenCall, approvalResult, hasAllAnswers, isWaitingForPerson, parkWaitingChat, saveChats, settlePendingInput,
   type PendingInput, type PendingInputAnswer, type PendingInputResolution,
 } from '@/backend/execution/flow/pendingInputs';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona } from '@/backend/execution/flow/personaConversationOwnership';
 import { withWorkspaceRunAdmission } from '@/backend/execution/flow/cancellationCoordinator';
 import { withDecidedRun } from '@/backend/execution/flow/decidedRun';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -245,7 +245,7 @@ async function continueThroughPersona(root: SharedState, give?: (install: (state
 async function goOn(root: SharedState): Promise<void> {
   const conversationId = root.conversationId!;
   if (!hasAllAnswers(root)) return;
-  if (isPersonaOwnedConversationState(root)) return withConversationExecutionLock(conversationId, () => continueThroughPersona(root));
+  if (isAnsweredByPersona(root)) return withConversationExecutionLock(conversationId, () => continueThroughPersona(root));
   void outsideConversationExecutionLock(bindToCurrentWorkspace(() => continueChat(conversationId)));
 }
 
@@ -266,8 +266,8 @@ export async function answerPendingInput(conversationId: string, inputId: string
   const parents = state ? await loadWaitingParents(state) : [];
   const chats = [...new Set([chat, conversationId, ...parents.map((parent) => parent.conversationId!)])];
   const root = state && rootOf(state, parents);
-  const throughPersona = isPersonaOwnedConversationState(root);
-  const persona = throughPersona || isPersonaOwnedConversationState(state);
+  const throughPersona = isAnsweredByPersona(root);
+  const persona = throughPersona || isAnsweredByPersona(state);
 
   try {
     const given = earlier();

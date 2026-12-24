@@ -5,6 +5,7 @@ import { appendFromBus, allocateSeq, releaseConversationSequence, warmConversati
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
+import { withRecordOfAnswer } from '../chatSetup/recordOnMessage';
 import { tellConversationIndex } from '../conversationNews';
 import { boundedEventSnapshot, type EventSnapshot } from './boundedEventSnapshot';
 
@@ -268,7 +269,7 @@ export class ExecutionEventBus {
     // Authoritative, durable, per-conversation monotonic seq from the log.
     const seq = allocateSeq(conversationId);
     const event = {
-      ...raw,
+      ...withRecordOfAnswer(conversationId, raw),
       conversationId,
       seq,
       timestamp: Date.now(),
@@ -289,9 +290,11 @@ export class ExecutionEventBus {
 
     const channel = this.getChannel(conversationId);
     const key = workspaceCacheKey(conversationId);
+    // A chat nobody answers in can be set up anew, and then still nobody answers in it.
+    const staysAtRest = raw.type === 'setup:changed' && (channel.seq === 0 || channel.terminalSeq === channel.seq);
     channel.seq = seq + 1; // durable high-water mirror; never grants execution authority
     this.cancelCleanup(key);
-    channel.terminalSeq = raw.type === 'run:done' ? channel.seq : undefined;
+    channel.terminalSeq = raw.type === 'run:done' || staysAtRest ? channel.seq : undefined;
     this.retainConversationReplay(channel, event);
     channel.emitter.emit('event', event);
     // Fan the same event onto the global firehose. The per-conversation channel
@@ -302,7 +305,7 @@ export class ExecutionEventBus {
 
     // Terminal event → the channel becomes garbage once nobody replays it.
     // Any other event (e.g. run:start of a resumed conversation) revives it.
-    if (event.type === 'run:done' && channel.seq === seq + 1 && channel.terminalSeq === seq + 1) {
+    if (channel.seq === seq + 1 && channel.terminalSeq === seq + 1) {
       // A synchronous listener can emit a resumed run. The old terminal event
       // must not schedule cleanup for that newer channel revision.
       this.scheduleCleanup(key, channel, seq + 1);

@@ -29,6 +29,14 @@ test('agents that cannot be read are not taken for none, also when they were rea
   await expect(services.startsOf(chosen)).rejects.toThrow();
 });
 
+test('an agent made of a chat keeps what was chosen for its AI', async () => {
+  answerWith({ '/api/flow/model-agent': () => ({ flowId: 'new', name: 'Travel' }) });
+  const setup = { answerer: { kind: 'ai', id: 'claude', name: 'Claude' }, apps: [], level: 'ask', options: { effort: 'high' } } as const;
+  expect(await createSetupServices().saveAsAgent('id', 'Travel', { ...setup, apps: [] })).toEqual({ id: 'new', name: 'Travel' });
+  const [, { body }] = (fetch as jest.Mock).mock.calls[0];
+  expect(JSON.parse(body)).toMatchObject({ modelId: 'claude', name: 'Travel', options: { effort: 'high' } });
+});
+
 test('an agent that was renamed elsewhere has its new name', async () => {
   const services = createSetupServices();
   answerWith({ '/api/flow': () => [mail] });

@@ -166,6 +166,7 @@ import {
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { validateFlowForRun, validateFlowObjectForRun } from '@/backend/execution/flow/validateFlowForRun';
 import { flowService } from '@/backend/services/flow/index';
+import { modelService } from '@/backend/services/model';
 import { getFlowRunEventBus, type FlowEvent } from '@/backend/services/scheduler/flowRunEventBus';
 import { recordStatisticsEvent } from '@/backend/services/statistics';
 import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
@@ -784,6 +785,11 @@ describe('Flow run admission at the public execution boundary', () => {
 });
 
 describe('saved execution definitions', () => {
+  beforeEach(() => {
+    jest.spyOn(modelService, 'loadModels').mockResolvedValue([{ id: 'research-model', name: 'research', ApiKey: '' }]);
+  });
+  afterEach(() => { jest.spyOn(modelService, 'loadModels').mockRestore(); });
+
   function researchFlow(): Flow {
     return {
       id: FLOW_ID,
@@ -2217,7 +2223,7 @@ describe('Persona execution authority', () => {
       // legacy run. New runs use their snapshot and do not perform that lookup.
       conversationStates.set('persona-terminal-old', {
         trackingInfo: { executionId: 'legacy-terminal', startTime: 1, nodeExecutionTracker: [] },
-        conversationId: 'persona-terminal-old', flowId: FLOW_ID,
+        conversationId: 'persona-terminal-old', flowId: FLOW_ID, personaTargetId: attribution.personaId,
         messages: [], status: 'completed', createdAt: 1, updatedAt: 1,
       } as unknown as SharedState);
       const staleRun = runFlow({

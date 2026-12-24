@@ -2406,6 +2406,7 @@ export class PersonaFlowDispatcher {
       sourceActivityId: source.activityId!,
       sourceKind: source.admission.source.kind,
       conversationId: source.outcome?.conversationId ?? source.flowInput?.conversationId,
+      personaId: source.personaId,
       fallbackOutput: source.outcome?.outputText,
       candidateLimit,
       completedAt: source.completedAt,
