@@ -33,7 +33,6 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
   const id = useId();
   const { thisMachine } = page;
   const [isNaming, setIsNaming] = useState(false);
-  const [isReachOpen, setIsReachOpen] = useState(showsReach);
   const reach = useRef<HTMLDivElement>(null);
   const actions = useMachineActions(thisMachine, page);
   const there = useMachineResources(thisMachine);
@@ -41,7 +40,7 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
   const inGb = (bytes: number) => formatNumber(bytes / GB, { maximumFractionDigits: 0 });
   const problem = actions.problem ?? thisMachine.problem;
 
-  useEffect(() => { if (showsReach) reach.current?.scrollIntoView({ block: 'nearest' }); }, [showsReach]);
+  useEffect(() => { if (showsReach) reach.current?.scrollIntoView({ block: 'start' }); }, [showsReach]);
 
   return (
     <Stack component="section" aria-labelledby={id} data-machine={thisMachine.machineId} spacing={2.5}>
@@ -73,8 +72,8 @@ export default function ThisComputer({ page, showsReach, onInvite, onShowOnMap }
       <OthersMayUse page={page} />
       <MachineChangesList onNotice={page.say} />
       <WhatHappened page={page} />
-      <Box ref={reach}>
-        <Fold title={t('fleet.reach.title')} open={isReachOpen} onToggle={setIsReachOpen}><ReachSettings /></Fold>
+      <Box key={String(showsReach)} ref={reach}>
+        <Fold title={t('fleet.reach.title')} defaultOpen={showsReach}><ReachSettings /></Fold>
         <IntroductionSetting />
       </Box>
     </Stack>

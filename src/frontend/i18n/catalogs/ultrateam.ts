@@ -254,7 +254,6 @@ export const ultrateamMessageRows = {
   "ultrateam.view.sent": ["Sent to the lead.", "Enviado al líder.", "An die Leitung gesendet.", "Envoyé au chef.", "Inviato al capo.", "Enviado ao líder.", "已发送给负责人。"],
   "ultrateam.tab.board": ["Board", "Tablero", "Brett", "Tableau", "Bacheca", "Quadro", "看板"],
   "ultrateam.tab.messages": ["Messages", "Mensajes", "Nachrichten", "Messages", "Messaggi", "Mensagens", "消息"],
-  "ultrateam.tab.graph": ["Graph", "Gráfico", "Grafik", "Graphe", "Grafo", "Gráfico", "关系图"],
   "ultrateam.member.failed": ["stopped after failing", "detenido tras fallar", "nach Fehlern gestoppt", "arrêté après des échecs", "fermato dopo errori", "parado após falhas", "多次失败后已停止"],
   "ultrateam.member.retired": ["left the team", "dejó el equipo", "hat das Team verlassen", "a quitté l’équipe", "ha lasciato il team", "saiu da equipe", "已离开团队"],
   "ultrateam.member.model": ["AI", "IA", "KI", "IA", "IA", "IA", "AI"],

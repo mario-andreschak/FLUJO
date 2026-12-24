@@ -8,6 +8,7 @@ import {
   Checkbox,
   Chip,
   CircularProgress,
+  Link as MuiLink,
   ListItemText,
   Menu,
   MenuItem,
@@ -23,6 +24,7 @@ import FilterAltOutlinedIcon from '@mui/icons-material/FilterAltOutlined';
 import HubRoundedIcon from '@mui/icons-material/HubRounded';
 import ViewInArRoundedIcon from '@mui/icons-material/ViewInArRounded';
 import WavesRoundedIcon from '@mui/icons-material/WavesRounded';
+import Link from 'next/link';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { automationMapService, isAutomationMapLocalOnlyError } from '@/frontend/services/automationMap';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
@@ -48,6 +50,8 @@ const RECOVERY_ALERT_SX = {
 } as const;
 
 type WavesView = 'playground' | 'day';
+/** The view of the teams, which is part of the page Machines now. */
+const TEAMS_VIEW = 'factory';
 
 export type WavesManagerHeight = number | string | {
   xs: number | string;
@@ -77,7 +81,7 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
   const [loadError, setLoadError] = useState<'failed' | 'localOnly' | null>(null);
   const loadRequest = useRef(0);
   const activeLoad = useRef<AbortController | null>(null);
-  const [savedView, setView] = useWorkspaceUiPreference<WavesView>(VIEW_PREF_KEY, 'day');
+  const [savedView, setView] = useWorkspaceUiPreference<WavesView | typeof TEAMS_VIEW>(VIEW_PREF_KEY, 'day');
   const view: WavesView = savedView === 'playground' ? 'playground' : 'day';
   const [mode, setMode] = useWorkspaceUiPreference<PlaygroundMode>(MODE_PREF_KEY, 'simple');
   const [activeWaveId, setActiveWaveId] = useWorkspaceUiPreference<string | null>(ACTIVE_WAVE_PREF_KEY, null);
@@ -223,6 +227,11 @@ export default function WavesManager({ height = '100%' }: WavesManagerProps) {
           pb: { xs: 1, sm: 1.5 },
         }}
       >
+        {savedView === TEAMS_VIEW && (
+          <Alert severity="info" sx={RECOVERY_ALERT_SX} onClose={() => setView('day')}>
+            {t('waves.teamsMoved')} <MuiLink component={Link} href="/fleet">{t('waves.openMachines')}</MuiLink>
+          </Alert>
+        )}
         {data && loadError === 'failed' && (
           <Alert severity="warning" icon={false} aria-busy={loading} sx={RECOVERY_ALERT_SX} action={retryAction}>
             {t('waves.staleMap')}

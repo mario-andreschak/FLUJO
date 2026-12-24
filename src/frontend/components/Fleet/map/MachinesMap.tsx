@@ -20,7 +20,7 @@ import { MachinePlace, TeamPlace } from './Place';
 const NODE_TYPES: NodeTypes = { links: Links, machine: MachinePlace, team: TeamPlace };
 const MOVE_MS = 150;
 /** With room for the names, which keep their size however far away the map is. */
-const ALL = { padding: { top: '24px', right: '56px', bottom: '64px', left: '56px' }, maxZoom: 1.3 } as const;
+const ALL = { padding: { top: '56px', right: '56px', bottom: '64px', left: '56px' }, maxZoom: 1.3 } as const;
 const EDGE = 48;
 
 /** Keeps everything in view until somebody moves the map, and after that what is open or has the keyboard. */

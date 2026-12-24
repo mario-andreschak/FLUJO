@@ -97,7 +97,7 @@ export default function AddSheet({ address, page, accounts, building, onAgentCon
           onStarted={(creationId) => open({ kind: 'machine', id: `${BUILDING_PREFIX}${creationId}` })}
         />
       );
-      case 'agent': return <AgentPart onConnected={onAgentConnected} />;
+      case 'agent': return <AgentPart onConnected={(agent) => { onAgentConnected(agent); open({ kind: 'outside', id: agent.id }); }} />;
       default: return <Ways onChoose={add} />;
     }
   };
