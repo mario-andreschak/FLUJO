@@ -100,8 +100,8 @@ for (const { width, most } of [{ width: 1280, most: 596 }, { width: 768, most: 7
     await expect.poll(panelWidth).toBe(496);
     await page.keyboard.press('End');
     await expect.poll(panelWidth).toBe(most);
-    await page.setViewportSize({ width: 700, height: 800 });
-    await expect.poll(panelWidth).toBe(652);
+    await page.setViewportSize({ width: 620, height: 800 });
+    await expect.poll(panelWidth).toBe(572);
     await page.mouse.click((await edge.boundingBox()).x + 5, 400);
     await page.setViewportSize({ width, height: 800 });
     await expect.poll(panelWidth).toBe(most);
