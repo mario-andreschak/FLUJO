@@ -2,7 +2,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FlowExecutionAuthority, SharedState } from './types';
 import { loadConversationState } from './loadConversationState';
 import { replaceConversationTranscript } from './conversationLog';
-import { flowService } from '@/backend/services/flow';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import { ModelHandler } from './handlers/ModelHandler';
 import {
   compactHistory,
@@ -140,7 +140,7 @@ function lastTurnTokenBudget(messages: FlujoChatMessage[]): number {
 }
 
 async function resolveSummaryModelId(state: SharedState, childFlowId: string): Promise<string | undefined> {
-  const flow = state.flowSnapshot ?? await flowService.getFlow(childFlowId);
+  const flow = await agentOfChat({ ...state, flowId: childFlowId });
   const process = flow?.nodes?.find((node) => node.type === 'process');
   const modelId = process?.data?.properties?.boundModel;
   return typeof modelId === 'string' && modelId ? modelId : undefined;

@@ -10,7 +10,7 @@ import { FlujoChatMessage } from '@/shared/types/chat';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
-import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { isAnsweredByPersona, isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { applyApprovalDecision, refusedHumanStepAnswer } from '@/backend/execution/flow/resumeAfterApproval';
 import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { findDelegatedHumanTask } from '@/backend/execution/flow/humanTask';
@@ -18,7 +18,7 @@ import { answerHumanTask, continueAnsweredHumanTask } from '@/backend/services/h
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
 import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser';
-import { flowService } from '@/backend/services/flow/index';
+import { agentOfChat } from '@/backend/execution/flow/chatSetup/agentOfChat';
 import {
   approvalReceiptOf,
   findPendingApprovalByReceipt,
@@ -98,7 +98,7 @@ async function answerAskedCalls(
     if (notLoopback) return notLoopback;
   }
   if (state?.personaArchived) return json({ error: 'An anonymized Persona archive is read-only.' }, 409);
-  if (isPersonaOwnedConversationState(state) && !state?.personaAttribution) {
+  if (isAnsweredByPersona(state) && !state?.personaAttribution) {
     return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced approval.' }, 409);
   }
   for (const toolCallId of toolCallIds) {
@@ -192,7 +192,7 @@ async function POST_handler(
       const notLoopback = assertLocalRequest(request, { strictLoopback: true });
       if (notLoopback) return notLoopback;
     }
-    if (isPersonaOwnedConversationState(questionState) && !questionState?.personaAttribution) {
+    if (isAnsweredByPersona(questionState) && !questionState?.personaAttribution) {
       return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced response.' }, 409);
     }
     const answered = await answerPendingInput(id, body.questionId, {
@@ -238,7 +238,7 @@ async function POST_handler(
     if (state?.personaArchived) {
       return json({ error: 'An anonymized Persona archive is read-only.' }, 409);
     }
-    if (isPersonaOwnedConversationState(state) && !state?.personaAttribution) {
+    if (isAnsweredByPersona(state) && !state?.personaAttribution) {
       return json({ error: 'Persona conversation attribution is incomplete; refusing an unfenced approval.' }, 409);
     }
     if (entry.resumeDispatchId) {
@@ -525,7 +525,7 @@ async function POST_handler(
     }
 
     // Batch drained → resume the run (identical mechanism to chat /respond).
-    const flow = state.flowSnapshot ?? await flowService.getFlow(state.flowId);
+    const flow = await agentOfChat(state);
     if (!flow) {
       log.error(`Flow not found for resume`, { requestId, flowId: state.flowId });
       return json({ error: `Flow definition not found for ID ${state.flowId}` }, 500);
