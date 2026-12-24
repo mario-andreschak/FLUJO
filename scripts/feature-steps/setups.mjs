@@ -95,7 +95,7 @@ export const SETUPS = {
   'connected-apps-bundle-install.json': {
     async after({ dataDir }) {
       const folder = path.join(dataDir, 'workspaces', 'default-workspace', 'mcp-servers', 'mcpb', 'hello-bundle');
-      expect(existsSync(folder), `The hello-bundle app was restored without its bundle folder: ${folder}`);
+      expect(existsSync(folder), `The hello-bundle app is in the trash without its bundle folder: ${folder}`);
     },
   },
   'connected-apps-bundle-signed.json': {

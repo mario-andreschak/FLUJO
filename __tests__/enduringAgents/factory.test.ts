@@ -198,6 +198,7 @@ describe('workspace-authored Roles', () => {
       badRole.defaultModelId = 'model-test';
       const processNode = badRole.behaviorSlots[1].flowTemplate.nodes.find((entry) => entry.data.type === 'process')!;
       processNode.data.properties = { ...processNode.data.properties, boundModel: 'deleted-model' };
+      badRole.behaviorSlots[1].flowTemplate.allowedModels = ['deleted-model'];
       await createRoleVersion(badRole);
       const result = await getPersonaCreationReadiness({ roleVersionId: badRole.id });
       expect(result.state).toBe('invalid');

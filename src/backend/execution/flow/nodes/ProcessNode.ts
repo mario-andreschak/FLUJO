@@ -91,6 +91,13 @@ import { v4 as uuidv4 } from 'uuid'; // Import uuid
 // Create a logger instance for this file
 const log = createLogger('backend/flow/execution/nodes/ProcessNode');
 
+/** The reasoning effort the step sets for its own AI. An AI that stands in for a deleted one uses its own. */
+function stepReasoningEffort(properties: ProcessNodeParams['properties'] | undefined, answeringModelId: string): string {
+  return properties?.boundModel === answeringModelId && typeof properties.reasoningEffort === 'string'
+    ? properties.reasoningEffort.trim()
+    : '';
+}
+
 /** Keep checked graph bindings stable across awaits and shared-state aliases. */
 function freezePreparedBindings<T>(value: T): T {
   const seen = new WeakSet<object>();
@@ -446,9 +453,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     };
     // A policy is recorded by the members it actually tries, which are not known yet.
     if (!admission.model.fallbackPolicy) recordModelUsed(boundModel);
-    const nodeReasoningEffort = typeof node_params?.properties?.reasoningEffort === 'string'
-      ? node_params.properties.reasoningEffort.trim()
-      : '';
+    const nodeReasoningEffort = stepReasoningEffort(node_params?.properties, boundModel);
     if (nodeReasoningEffort && !admission.model.fallbackPolicy) {
       const caps = getModelConfigurationCapabilities(
         admission.model.provider,
@@ -1537,9 +1542,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             maxTokens: node_params?.properties?.maxTokens,
             temperatureOverride: prepResult.temperatureOverride,
             modelOverrides: (() => {
-              const nodeEffort = typeof node_params?.properties?.reasoningEffort === 'string'
-                ? node_params.properties.reasoningEffort.trim()
-                : '';
+              const nodeEffort = stepReasoningEffort(node_params?.properties, prepResult.boundModel);
               if (!nodeEffort) return prepResult.modelOverrides;
               return { reasoningEffort: nodeEffort, ...(prepResult.modelOverrides ?? {}) };
             })(),

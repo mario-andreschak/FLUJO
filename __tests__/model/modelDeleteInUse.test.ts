@@ -14,6 +14,8 @@ import {
 } from '@/backend/services/model/catalogAdmission';
 import { modelService } from '@/backend/services/model';
 import { flowService } from '@/backend/services/flow';
+import { ProcessNode } from '@/backend/execution/flow/nodes/ProcessNode';
+import type { ProcessNodeParams, SharedState } from '@/backend/execution/flow/types';
 import { validateFlowForRun } from '@/backend/execution/flow/validateFlowForRun';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { loadItem, saveItem } from '@/utils/storage/backend';
@@ -76,6 +78,24 @@ it('lets another AI answer, but never one the agent may not use', isolated(async
   expect(await answering(leaving.id, { startedAt, allowedModels: [leaving.id, local.id] })).toBe(local.id);
   await expect(answering(leaving.id, { startedAt, allowedModels: [leaving.id] })).rejects.toThrow('execution_model_not_found');
   await expect(answering(leaving.id)).rejects.toThrow('execution_model_not_found');
+}));
+
+it('prepares the step for the AI that answers instead, with the settings of that AI', isolated(async () => {
+  await saveItem(StorageKey.MODELS, [{ ...standard, promptTemplate: 'You are Standard.' }, leaving]);
+  const flow = agent('open', 'Open', leaving.id);
+  flow.nodes[1].data.properties!.reasoningEffort = 'only-leaving-knows-this';
+  await flowService.saveFlow(flow);
+  await remove(leaving.id);
+
+  const state = {
+    trackingInfo: { executionId: 'e', startTime: 0, nodeExecutionTracker: [] }, flowId: flow.id, flowSnapshot: flow, runId: 'run',
+    messages: [{ id: 'u', role: 'user', content: 'Hello', timestamp: 1 }], conversationId: 'chat', title: 't', createdAt: 1, updatedAt: 1,
+    statisticsRunStartedAt: Date.now() + 1,
+  } as unknown as SharedState;
+  const prepared = await new ProcessNode().prep(state, { id: 'ask', label: 'Ask', ...flow.nodes[1].data } as ProcessNodeParams);
+
+  expect(prepared.boundModel).toBe(standard.id);
+  expect(prepared.currentPrompt).toContain('You are Standard.');
 }));
 
 it('keeps the deleted AI for a run that began before, also for its later steps', isolated(async () => {

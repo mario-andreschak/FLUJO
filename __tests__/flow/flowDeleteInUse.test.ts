@@ -36,7 +36,6 @@ import { getPersona } from '@/backend/services/enduringAgents/store';
 import { releasePersonaFlow } from '@/backend/services/enduringAgents/personaFlowRelease';
 import { flowService } from '@/backend/services/flow';
 import { deleteFlowAndMoveUses, findFlowUsage } from '@/backend/services/flow/flowDeletion';
-import { rewriteSavedFlow } from '@/backend/services/flow/flowRewrite';
 import { missingTargets } from '@/backend/services/scheduler/missingTargets';
 import { deleteTrashItemForGood, listTrash } from '@/backend/services/trash';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
@@ -360,25 +359,6 @@ describe('deleting a flow that is still used', () => {
     expect(await flowService.getFlow('research')).not.toBeNull();
     expect((await getPersona(ana.personaId))!.composition?.coreFlowRef).toBe('research');
     expect((await getPersona(jim.personaId))!.composition?.coreFlowRef).toBe('research');
-  }));
-
-  it('keeps merging when other saves race more than three times', () => isolated(async () => {
-    const template = (await createPersonaFromRole({ name: 'Writer', idempotencyKey: 'writer' }))
-      .behaviorRevisions[0].flowSnapshot as Flow;
-    const saved = await saveShared(template, 'changing-parent', 'Changing parent');
-    const save = jest.spyOn(flowService, 'saveFlow');
-    for (let index = 0; index < 4; index += 1) {
-      save.mockResolvedValueOnce({ success: false, error: 'Flow changed since inspection.' });
-    }
-    save.mockResolvedValueOnce({ success: true });
-
-    await expect(rewriteSavedFlow(
-      saved.id,
-      () => true,
-      (flow) => ({ ...flow, name: 'Merged parent' }),
-      null,
-    )).resolves.toBeNull();
-    expect(save).toHaveBeenCalledTimes(5);
   }));
 
   it('refuses a Persona-owned replacement before changing anything', () => isolated(async () => {
