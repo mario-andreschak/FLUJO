@@ -156,6 +156,8 @@ interface ChatInputProps {
   slashCommands?: SlashCommandHost;
   /** The chat on screen; a command's answer shows only in the chat it belongs to. */
   slashNoticeKey?: string | null;
+  /** The chat on screen; the "@" list offers the files of its project. */
+  conversationId?: string | null;
 }
 
 const ChatInput: React.FC<ChatInputProps> = ({
@@ -184,6 +186,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
   modelControlActive = false,
   slashCommands,
   slashNoticeKey = null,
+  conversationId,
 }) => {
   const { t, tp } = useI18n();
   const theme = useTheme();
@@ -358,7 +361,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
         enabledResources: string[] | 'all' | undefined;
       } => !!context.server);
   }, [flow, pickerSelectedId]);
-  const referenceContextsKey = JSON.stringify(referenceContexts);
+  const referenceContextsKey = JSON.stringify([conversationId, referenceContexts]);
   const [referenceSuggestions, setReferenceSuggestions] = useKeyedState<PromptReferenceSuggestion[]>(
     referenceContextsKey,
     [],
@@ -392,7 +395,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
         log.warn(`Failed to load chat @ tool suggestions for ${server}`, error);
       }
       try {
-        const result = await mcpService.listServerResources(server);
+        const result = await mcpService.listServerResources(server, conversationId);
         const isResourceEnabled = (uri: string) => enabledResources === undefined
           || enabledResources === 'all'
           || enabledResources.includes(uri);
