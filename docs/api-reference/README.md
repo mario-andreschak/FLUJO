@@ -16,6 +16,7 @@ Select a workspace explicitly with `x-flujo-workspace` or the supported `workspa
 | --- | --- | --- |
 | `/v1/models`, `/v1/chat/completions`, `/v1/responses`, `/v1/messages` | Model discovery and execution: OpenAI Chat Completions and Responses, and the Anthropic Messages API | Curated in-app docs describe supported fields; not every OpenAI feature is implemented. Tools Anthropic or OpenAI define are offered to every model when the calling app runs them; the ones only the provider can run are named in the response header `x-flujo-ignored-tools` ([caller tools](../features/caller-tools.md)) |
 | `/api/model`, `/api/flow`, `/api/mcp` | Manage model, agent, and app configuration | Internal administration; use current schemas and do not forward these endpoints publicly |
+| `/api/flow/quick-chat`, `/api/projects` | Start a chat from an outside program and choose the folder it works in | The in-app reference has a complete example under Conversations & Execution. `/api/projects` answers only programs on the same computer |
 | `/api/workspaces` | GET list; POST create; PATCH rename/roots; DELETE remove | Installation-wide; names and roots are validated; removal affects stored data |
 | `/api/tickets` | Query/create tickets and delete by IDs | Workspace-scoped, local/unlocked; child routes manage individual tickets |
 | `/v1/personas` and child routes | Create/list experimental persistent Personas, goals, and controls | Workspace-scoped; lifecycle and version checks apply |
