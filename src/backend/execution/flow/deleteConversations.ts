@@ -116,12 +116,12 @@ export async function deleteConversations(
     const state = await stateOf(id);
     return isAnsweredByPersona(state) || (personaChats === 'never' && isPersonaOwnedConversationState(state));
   };
-  const sorted = async (candidates: string[]) => {
-    const areOfPersona = await Promise.all(candidates.map(isOfPersona));
-    return candidates.filter((_, index) => !areOfPersona[index]);
+  const freeOf = async (candidates: string[]) => {
+    const areFree = await Promise.all(candidates.map(id => isOfPersona(id).then(isOwned => !isOwned, () => false)));
+    return candidates.filter((_, index) => areFree[index]);
   };
-  const free = await sorted([...asked]);
-  const helpers = reach === 'helpers-too' ? await sorted(helpersBelow(chats, asked)) : [];
+  const free = await freeOf([...asked]);
+  const helpers = reach === 'helpers-too' ? await freeOf(helpersBelow(chats, asked)) : [];
   const family = [...asked, ...helpers];
   if (free.length > 0) await withdrawFromPersonas(new Set([...free, ...helpers]));
   await Promise.all([...free, ...helpers].map(stopForDeletion));

@@ -24,20 +24,19 @@ export async function changeAndSave(
   change: () => boolean | void | Promise<void>,
   save: () => Promise<void>,
 ): Promise<boolean> {
-  const before: Record<string, unknown> = { ...chat };
-  let changed: Record<string, unknown> | undefined;
+  const before = { ...chat };
+  let changed: SharedState | undefined;
   try {
     if (await change() === false) return false;
     changed = { ...chat };
     await save();
     return true;
   } catch (error) {
-    const now = chat as unknown as Record<string, unknown>;
     changed ??= { ...chat };
-    for (const field of new Set([...Object.keys(before), ...Object.keys(changed)])) {
-      if (before[field] === changed[field] || now[field] !== changed[field]) continue;
-      if (field in before) now[field] = before[field];
-      else delete now[field];
+    for (const field of new Set([...Object.keys(before), ...Object.keys(changed)]) as Set<keyof SharedState>) {
+      if (before[field] === changed[field] || chat[field] !== changed[field]) continue;
+      if (field in before) Object.assign(chat, { [field]: before[field] });
+      else Reflect.deleteProperty(chat, field);
     }
     throw error;
   }
