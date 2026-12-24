@@ -166,6 +166,7 @@ async function restore(job: StoredJob, signal: AbortSignal): Promise<void> {
   const before = await readJournal<RestoredEntry>(journal);
   await fs.writeFile(journal, asLines(before), { mode: 0o600 });
   const input = await openZipInput(archive);
+  let done: Partial<StoredJob>;
   try {
     const progress = savesProgress(job);
     const { leftOut = [], ...result } = await readBackup({
@@ -176,13 +177,11 @@ async function restore(job: StoredJob, signal: AbortSignal): Promise<void> {
         await progress(async () => undefined);
       },
     });
-    Object.assign(job, { state: 'finished', leftOut, restore: result });
+    done = { state: 'finished', leftOut, restore: result, ...(result.status === 'complete' ? { size: undefined } : {}) };
   } finally { await input.close(); }
-  if (job.restore?.status === 'complete') {
-    await fs.rm(archive, { force: true });
-    job.size = undefined;
-  }
-  await save(job);
+  await save({ ...job, ...done });
+  if (done.restore?.status === 'complete') await fs.rm(archive, { force: true });
+  Object.assign(job, done);
 }
 
 function reasonOf(error: unknown, { kind }: StoredJob): BackupJob['error'] {
@@ -208,9 +207,9 @@ async function untilDone(job: StoredJob, signal: AbortSignal): Promise<void> {
         if (job.error === 'invalid') await fs.rm(filesOf(job.id).archive, { force: true });
         return save(job);
       }
-      job.state = 'disk-full';
       do {
-        job.missingBytes = await missingRoom(job);
+        const missingBytes = await missingRoom(job);
+        Object.assign(job, { state: 'disk-full', missingBytes });
         await pause(LOOK_AGAIN_MS, undefined, { signal });
       } while (await missingRoom(job) > 0);
     }
