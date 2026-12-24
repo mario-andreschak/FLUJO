@@ -49,7 +49,8 @@ both, and opening the file drops it there.
 - A message for `now` goes to the agent that works, which takes it at its next
   step. When nobody works, it starts the work.
 - A message for `after` starts the next work when this one has ended. Several go
-  out one after the other.
+  out one after the other. One that is written just when the agent has ended goes
+  behind those that wait.
 - While the agent asks the person something, only a message for `now` that was
   written after the question goes on without the answer.
 - After Stop, and after an error, everything that waits stays until the person
@@ -80,7 +81,9 @@ A file comes first, under an id the page makes. The answer names it and says wha
 the AI will get of it. Files of any size come in parts through
 `/api/uploads/{id}`; the same request without a body then names them. With its
 message a file moves to the files of the chat and stays there as long as the
-chat. The server reads it when the message goes out.
+chat. The server reads it when the message goes out. The AI gets more than the
+person wrote: the text of the file, the skills, the time. The message keeps the
+person's own words beside it (`written`), and every page shows those.
 
 ## What goes wrong
 
@@ -104,6 +107,10 @@ with very many lines is one word, `chat-reset`.
 
 `GET …/open` listens while it reads the parts of the chat. What happens
 meanwhile goes into the answer, so its numbers hold for all of it.
+
+A page of messages may cut a turn with thousands of steps. Every message file
+notes what it adds to its turn, so the page can say how that turn began and ends
+(`begin`, `end`) without reading it.
 
 ## Checks
 
