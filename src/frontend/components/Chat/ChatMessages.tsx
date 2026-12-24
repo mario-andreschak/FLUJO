@@ -69,6 +69,7 @@ import { type CapturedToolResource, type ToolCallPair, groupToolCallsByAnchor, c
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
 import McpAppFrame from './McpAppFrame'; // #97: read-only, sandboxed MCP App (ui:// resource) renderer
 import { createLogger } from '@/utils/logger'; // Import the logger
+import { SEND_KEYS } from '@/shared/types/fleet';
 import type { LazyToolPayloadRef, McpAppModelContext } from '@/shared/types/chat';
 import type { QuestionPrompt } from '@/shared/types/execution/events';
 import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
@@ -81,6 +82,7 @@ import {
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import SubflowLaneChip from './SubflowLaneChip';
 import HumanTaskCard, { type HumanTaskAnswerResult } from './HumanTaskCard';
+import SendKeysCard from './SendKeysCard';
 import WorkflowPlanCard from './WorkflowPlanCard';
 import { ElicitationCard, type PendingElicitation } from './ElicitationCard';
 import { parseHumanTaskCall, type HumanAnswer } from '@/utils/shared/humanStep';
@@ -1935,16 +1937,18 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
 }) => {
   const { t, tp } = useI18n();
   const approvalCardId = useId();
-  // A waiting Human step gets its own card; the rest are ordinary tool approvals.
-  const { humanStepCalls, toolCallsToApprove } = useMemo(() => {
+  // A waiting Human step and a question about keys get their own card; the rest are ordinary tool approvals.
+  const { humanStepCalls, keyQuestions, toolCallsToApprove } = useMemo(() => {
     const human: Array<{ call: OpenAI.ChatCompletionMessageFunctionToolCall; task: NonNullable<ReturnType<typeof parseHumanTaskCall>> }> = [];
+    const keys: OpenAI.ChatCompletionMessageFunctionToolCall[] = [];
     const tools: OpenAI.ChatCompletionMessageFunctionToolCall[] = [];
     for (const call of pendingToolCalls ?? []) {
       const task = parseHumanTaskCall(call);
       if (task) human.push({ call, task });
+      else if (call.function.name === SEND_KEYS) keys.push(call);
       else tools.push(call);
     }
-    return { humanStepCalls: human, toolCallsToApprove: tools };
+    return { humanStepCalls: human, keyQuestions: keys, toolCallsToApprove: tools };
   }, [pendingToolCalls]);
   // --- Render window (long-conversation performance) ---
   const [visibleCount, setVisibleCount] = useKeyedState<number>(conversationId, MESSAGES_WINDOW_INITIAL);
@@ -2380,6 +2384,10 @@ const ChatMessages: React.FC<ChatMessagesProps> = ({
 
       {humanStepCalls.map(({ call, task }) => (
         <HumanTaskCard key={call.id} toolCallId={call.id} task={task} onAnswer={onAnswerHumanStep} />
+      ))}
+
+      {keyQuestions.map((call) => (
+        <SendKeysCard key={call.id} toolCallId={call.id} argumentsJson={call.function.arguments} onApprove={onApproveToolCall} onReject={onRejectToolCall} />
       ))}
 
       {/* Display Pending Tool Calls for Approval */}
