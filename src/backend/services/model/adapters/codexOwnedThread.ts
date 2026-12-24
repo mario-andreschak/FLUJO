@@ -94,7 +94,7 @@ export function createOwnedCodexThread(input: {
               try {
                 const event = await Promise.race([
                   new Promise<'output' | 'check'>(resolve => { wake = () => resolve('output'); timer = setTimeout(() => resolve('check'), 30000); }),
-                  child.registration.close.then(() => 'closed' as const),
+                  child.registration.ended.then(() => 'closed' as const),
                 ]);
                 if (event === 'closed') return unavailable();
                 if (event === 'check') {

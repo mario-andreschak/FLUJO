@@ -3,11 +3,12 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { createLogger } from '@/utils/logger';
 import { BASE_REVISION_HEADER, checkBaseRevision, currentSharedEditor } from '@/backend/services/sharedItems/guard';
-import { getHistoryEntry, listHistory, summarize } from '@/backend/services/sharedItems/history';
+import { getHistoryEntry, loadHistoryPage, summarize } from '@/backend/services/sharedItems/history';
 import { isSharedItemId, isSharedItemKind, type SharedItemKind } from '@/backend/services/sharedItems/kinds';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { RestoreError, restoreHistoryEntry } from '@/backend/services/sharedItems/restore';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
+import { parseHistoryCursor } from '@/utils/storage/packedPages';
 
 const log = createLogger('app/api/history/route');
 
@@ -15,6 +16,7 @@ const log = createLogger('app/api/history/route');
  * Change history of flows, models and MCP servers (#575, step 575-3).
  *
  * - `GET ?kind=&id=`: who changed the item and when, newest first (no snapshots).
+ *   `&before=<older>` with the `older` of an answer gives the changes before it.
  * - `GET ?kind=&id=&entry=`: one entry with what the item looked like (secrets masked).
  * - `POST { kind, id, entryId, baseRevision? }`: restore that version as a new
  *   save. Like any save, it answers 409 when someone else saved after
@@ -53,8 +55,10 @@ async function GET_handler(request: NextRequest): Promise<Response> {
       if (!entry) return json({ error: 'That version is no longer in the history.' }, 404);
       return json({ enabled: true, entry });
     }
-    const entries = (await listHistory(item.kind, item.id)).map(summarize).reverse();
-    return json({ enabled: true, kind: item.kind, id: item.id, entries });
+    const before = parseHistoryCursor(url.searchParams.get('before'));
+    if (before === null) return json({ error: '"before" must be the "older" value of a previous answer.' }, 400);
+    const page = await loadHistoryPage(item.kind, item.id, before);
+    return json({ enabled: true, kind: item.kind, id: item.id, entries: page.entries.map(summarize).reverse(), older: page.older });
   } catch (error) {
     log.error('Reading change history failed', error);
     return json({ error: 'Could not read the change history. Try again.' }, 500);

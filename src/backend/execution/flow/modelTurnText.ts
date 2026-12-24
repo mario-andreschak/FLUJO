@@ -14,19 +14,27 @@ const MOST_NAMES_TOGETHER = 256;
 const AT_ONCE_MS = 10;
 const { imul } = Math;
 
-/** Cuts a text where its own content says so: a change moves only the cuts beside it. The rest may go on. */
+const isHalfCharacter = (code: number): boolean => code >= 0xd800 && code < 0xdc00;
+const isInAWord = (code: number): boolean => (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
+  || code === 45 || code === 95;
+
+/**
+ * Cuts a text where its own content says so: a change moves only the cuts beside it. The rest may go on. An id or another
+ * word stays in one piece, so a search through the pieces finds it.
+ */
 export function cutText(text: string): { pieces: string[]; rest: string } {
   const pieces: string[] = [];
-  let start = 0, mark = 0;
+  let start = 0, mark = 0, isDue = false;
   for (let at = SHORTEST_PIECE; at < text.length;) {
     const code = text.charCodeAt(at++);
     mark = (mark << 1) + imul(code, 0x9e3779b1) | 0;
-    const isHalfCharacter = code >= 0xd800 && code < 0xdc00;
-    if (isHalfCharacter || ((mark >>> 0) >= 2 ** 32 / PIECE_CHARACTERS && at - start < LONGEST_PIECE)) continue;
+    isDue ||= (mark >>> 0) < 2 ** 32 / PIECE_CHARACTERS || at - start >= LONGEST_PIECE;
+    if (!isDue || isHalfCharacter(code) || (isInAWord(code) && at - start < 2 * LONGEST_PIECE)) continue;
     pieces.push(text.slice(start, at));
     start = at;
     at += SHORTEST_PIECE;
     mark = 0;
+    isDue = false;
   }
   return { pieces, rest: text.slice(start) };
 }

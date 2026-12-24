@@ -1,4 +1,6 @@
 import { randomUUID } from 'crypto';
+import { promises as fs } from 'fs';
+import path from 'path';
 import { createLogger } from '@/utils/logger';
 import {
   assertSafeCollectionId,
@@ -9,6 +11,7 @@ import {
   runInWriteChain,
   saveCollectionItem,
 } from '@/utils/storage/backend';
+import { readPackedJson, writePackedJson } from '@/utils/storage/packedPages';
 import { StorageKey } from '@/shared/types/storage';
 import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import {
@@ -19,7 +22,10 @@ import {
   type SubflowTaskSettings,
   type SubflowTaskStatus,
 } from '@/shared/types/subflowTasks';
-import { DEFAULT_WORKSPACE, getCurrentWorkspace } from '@/utils/workspace';
+import { isNotThere } from '@/utils/transientFileRetry';
+import type { RemoveChatRecord } from '@/shared/types/storageUsage';
+import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
+import { DEFAULT_WORKSPACE, getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { getDetachedTaskLaunchOwner, isPriorLocalTaskOwner } from './ownership';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
@@ -102,11 +108,83 @@ export async function createTask(input: Omit<SubflowTaskRecord, keyof SubflowTas
   }
 }
 
+/**
+ * Finished tasks of earlier weeks, one gzip file each, in a folder per chat
+ * that started them. So looking at the open tasks stays quick, and a task can
+ * be read as long as its chat exists.
+ */
+const finishedTasksDir = () => path.join(getWorkspaceDataDir(), 'db', 'subflow-tasks-finished');
+const finishedTaskFile = (conversationId: string, taskId: string) => path.join(finishedTasksDir(), conversationId, `${taskId}.json.gz`);
+const PACK_AFTER_MS = 7 * 24 * 60 * 60 * 1_000;
+
+async function namesIn(directory: string): Promise<string[]> {
+  try {
+    return await fs.readdir(directory);
+  } catch (error) {
+    if (isNotThere(error)) return [];
+    throw error;
+  }
+}
+
+async function findFinishedTask(taskId: string): Promise<SubflowTaskRecord | null> {
+  for (const conversationId of await namesIn(finishedTasksDir())) {
+    const task = await readPackedJson(finishedTaskFile(conversationId, taskId));
+    if (task) return task as SubflowTaskRecord;
+  }
+  return null;
+}
+
+async function listFinishedTasks(conversationId: string): Promise<SubflowTaskRecord[]> {
+  assertSafeCollectionId(conversationId);
+  const tasks: SubflowTaskRecord[] = [];
+  for (const name of await namesIn(path.join(finishedTasksDir(), conversationId))) {
+    if (!name.endsWith('.json.gz')) continue;
+    try {
+      const task = await readPackedJson(path.join(finishedTasksDir(), conversationId, name));
+      if (task) tasks.push(task as SubflowTaskRecord);
+    } catch (error) {
+      log.warn('A finished task cannot be read now and is left out of the list', { conversationId, name, error });
+    }
+  }
+  return tasks;
+}
+
+/** Hourly: tasks that ended a while ago move out of the way of the open ones. A chat that is working keeps its tasks at hand. */
+export async function packFinishedTasks(now = Date.now()): Promise<{ packed: number }> {
+  let packed = 0;
+  for (const task of await listCollectionItems<SubflowTaskRecord>(COLLECTION)) {
+    if (!TERMINAL.has(task.status) || task.updatedAt > now - PACK_AFTER_MS) continue;
+    if (['running', 'paused_debug', 'awaiting_tool_approval'].includes(getConversationStates().get(task.originConversationId)?.status ?? '')) continue;
+    try {
+      assertSafeCollectionId(task.originConversationId);
+      await writePackedJson(finishedTaskFile(task.originConversationId, task.taskId), task);
+      await deleteCollectionItem(COLLECTION, task.taskId);
+      packed += 1;
+    } catch (error) {
+      log.warn('A finished task is packed with the next pass', { taskId: task.taskId, error });
+    }
+  }
+  return { packed };
+}
+
+/** The tasks chats started go with the chats. One that still works stays until it has ended. */
+export async function deleteTasksOf(chats: ReadonlySet<string>, remove: RemoveChatRecord): Promise<void> {
+  for (const task of await listCollectionItems<SubflowTaskRecord>(COLLECTION)) {
+    if (!chats.has(task.originConversationId) || !TERMINAL.has(task.status)) continue;
+    await remove(task.originConversationId, () => deleteCollectionItem(COLLECTION, task.taskId));
+  }
+  for (const conversationId of await namesIn(finishedTasksDir())) {
+    if (!chats.has(conversationId)) continue;
+    await remove(conversationId, () => withWorkspaceMutation(() =>
+      fs.rm(path.join(finishedTasksDir(), conversationId), { recursive: true, force: true })));
+  }
+}
+
 export async function getTask(taskId: string): Promise<SubflowTaskRecord | null> {
   try {
     assertSafeCollectionId(taskId);
     const task = await loadCollectionItem<SubflowTaskRecord | null>(COLLECTION, taskId, null);
-    return task ? await reconcileTaskInterruption(task) : null;
+    return task ? await reconcileTaskInterruption(task) : await findFinishedTask(taskId);
   } catch (error) {
     log.warn('Failed to load detached subflow task', { taskId, error });
     return null;
@@ -141,15 +219,17 @@ export async function patchTask(taskId: string, patch: Partial<Omit<SubflowTaskR
   }
 }
 
-export async function listTasks(options: { conversationId?: string; status?: SubflowTaskStatus; limit?: number; offset?: number } = {}): Promise<SubflowTaskRecord[]> {
+/** Newest first: all tasks of one chat, or without one those that are not packed yet. `recent` leaves out the packed ones: a chat that is working has none. */
+export async function listTasks(options: { conversationId?: string; status?: SubflowTaskStatus; recent?: true } = {}): Promise<SubflowTaskRecord[]> {
   try {
     const items = await listCollectionItems<SubflowTaskRecord>(COLLECTION);
     const selected = items.filter(task => !options.conversationId || task.originConversationId === options.conversationId);
     const reconciled = await Promise.all(selected.map(task => reconcileTaskInterruption(task)));
-    const filtered = reconciled
+    const present = new Set(reconciled.map(task => task.taskId));
+    const finished = options.conversationId && !options.recent ? await listFinishedTasks(options.conversationId) : [];
+    return [...reconciled, ...finished.filter(task => !present.has(task.taskId))]
       .filter(task => !options.status || task.status === options.status)
       .sort((a, b) => b.createdAt - a.createdAt);
-    return filtered.slice(options.offset ?? 0, (options.offset ?? 0) + Math.max(1, Math.min(options.limit ?? 100, 500)));
   } catch (error) {
     log.warn('Failed to list detached subflow tasks', error);
     return [];
@@ -160,18 +240,6 @@ export async function requestCancel(taskId: string): Promise<SubflowTaskRecord |
   const current = await getTask(taskId);
   if (!current || TERMINAL.has(current.status)) return current;
   return patchTask(taskId, { status: 'cancelled', cancelRequestedAt: Date.now(), failureReason: 'cancelled' }, { ifStatus: current.status });
-}
-
-export async function sweepOldSubflowTasks(now = Date.now()): Promise<{ removed: number }> {
-  const settings = await getSubflowTaskSettings();
-  if (settings.retentionAgeDays <= 0) return { removed: 0 };
-  const cutoff = now - settings.retentionAgeDays * 24 * 60 * 60 * 1_000;
-  let removed = 0;
-  for (const task of await listCollectionItems<SubflowTaskRecord>(COLLECTION)) {
-    if ((task.expiresAt ?? task.updatedAt) > cutoff) continue;
-    try { await deleteCollectionItem(COLLECTION, task.taskId); removed++; } catch (error) { log.warn('Failed to sweep detached subflow task', { taskId: task.taskId, error }); }
-  }
-  return { removed };
 }
 
 /** Reconcile only proven local launches; imported and legacy tasks stay untouched. */

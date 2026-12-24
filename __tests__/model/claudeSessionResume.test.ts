@@ -328,12 +328,13 @@ describe('ClaudeSubscriptionAdapter — session resume (#154)', () => {
     expect(optionsOf(0).abortController).toMatchObject({ signal: { aborted: true } });
   });
 
-  it.each(['close', 'accounting'] as const)('reports an error dispatch when %s teardown fails after a successful result', async failure => {
+  it.each(['close', 'accounting'] as const)('counts the finished answer when %s teardown fails after it, reports the error dispatch and starts the next turn from the saved chat', async failure => {
     const receipt = jest.fn(async () => undefined);
     const accounting: unknown[] = [];
     const close = jest.fn(() => { if (failure === 'close') throw new Error('teardown failed'); });
     queryMock.mockReturnValueOnce(Object.assign(successStream('teardown-session'), { close }));
-    await expect(new ClaudeSubscriptionAdapter().createCompletion(baseInput({
+    const messages: OpenAI.ChatCompletionMessageParam[] = [{ role: 'user', content: 'first' }];
+    const result = await new ClaudeSubscriptionAdapter().createCompletion(baseInput({ sessionResume: true, messages,
       onSdkRequest: async () => 'dispatch-1', onSdkRequestResult: receipt,
       onSessionEvent: event => {
         if (event.kind === 'accounting') {
@@ -341,11 +342,16 @@ describe('ClaudeSubscriptionAdapter — session resume (#154)', () => {
           if (failure === 'accounting') throw new Error('teardown failed');
         }
       },
-    }))).rejects.toThrow('teardown failed');
+    }));
+    expect(result.completion.choices[0].message.content).toBe('ok');
     expect(receipt).toHaveBeenCalledWith({ dispatchId: 'dispatch-1', outcome: 'error' });
     expect(close).toHaveBeenCalledTimes(1);
     expect(optionsOf(0).abortController).toMatchObject({ signal: { aborted: true } });
     if (failure === 'close') expect(accounting).toEqual([expect.objectContaining({ partial: true })]);
+    queryMock.mockReturnValueOnce(successStream('next-session'));
+    await new ClaudeSubscriptionAdapter().createCompletion(baseInput({ sessionResume: true,
+      messages: [...messages, { role: 'assistant', content: 'ok' }, { role: 'user', content: 'next' }] }));
+    expect(optionsOf(1).resume).toBeUndefined();
   });
 
   it('reports iterator termination and deferred work as incomplete and closes the SDK query', async () => {

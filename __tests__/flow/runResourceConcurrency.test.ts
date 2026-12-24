@@ -37,8 +37,6 @@ jest.mock('@/utils/storage/backend', () => {
     ...actual,
     loadItem: jest.fn(async (_key: unknown, defaultValue: unknown) => ({
       ...(defaultValue as Record<string, unknown>),
-      maxResourceBytes: 4096,
-      maxConversationBytes: 10_000_000,
     })),
   };
 });

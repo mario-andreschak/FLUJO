@@ -32,7 +32,8 @@ Both parts carry a checksum. A frame that does not read as a whole, like the res
 passed over and the next one is found by its first line. A request is on the disk before it is sent.
 
 A piece is named by the first 24 characters of its SHA-256 in base64url. Texts are cut where their own content says so,
-at about 4,000 characters, so a change moves only the cuts beside it. The names of many pieces are pieces themselves:
+at about 4,000 characters, so a change moves only the cuts beside it. An id is never cut: the search for what is left of
+deleted chats (`storageCare/leftovers.ts`) reads the pieces with `archivedTexts`. The names of many pieces are pieces themselves:
 `{ "depth": 1, "pieces": "..." }` means that the named pieces hold names. A finished message never changes, so while it is
 in memory a long chat is recognised by its messages and not written out again (`modelTurnRequest.ts`).
 

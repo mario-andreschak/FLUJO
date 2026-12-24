@@ -14,6 +14,7 @@ import {
   pieceNames,
   readPieces,
   type FinalOutcome,
+  type Frame,
   type FrameContent,
   type SavedTurn,
 } from './modelTurnFrames';
@@ -95,7 +96,9 @@ async function readAt(handle: FileHandle, at: number, length: number): Promise<B
 const readTexts = async (content: FrameContent, texts: Buffer): Promise<Map<string, string>> =>
   readPieces(content, texts.length ? (await decompress(texts)).toString('utf8') : '');
 
-async function* framesIn(handle: FileHandle, from: number, size: number): AsyncGenerator<Omit<StoredFrame, 'file'> & { end: number }> {
+interface FoundFrame extends Omit<StoredFrame, 'file'> { end: number; pieces: Map<string, string> }
+
+async function* framesIn(handle: FileHandle, from: number, size: number): AsyncGenerator<FoundFrame> {
   let bytes: Buffer = Buffer.alloc(0), start = from;
   for (let at = from; at < size;) {
     const frame = frameAt(bytes, at - start), isLast = start + bytes.length >= size;
@@ -104,14 +107,29 @@ async function* framesIn(handle: FileHandle, from: number, size: number): AsyncG
       start = at;
       continue;
     }
-    if (frame && frame !== 'cut' && await readTexts(frame.content, frame.texts).then(() => true, () => false)) {
-      const { content, texts: { length } } = frame, end = start + frame.end;
-      yield { content, at: end - length, length, end };
+    const pieces = frame && frame !== 'cut' ? await readTexts(frame.content, frame.texts).catch(() => undefined) : undefined;
+    if (pieces) {
+      const { content, texts: { length }, end: frameEnd } = frame as Frame, end = start + frameEnd;
+      yield { content, at: end - length, length, end, pieces };
       at = end;
       continue;
     }
     const next = findFrame(bytes, at - start + 1);
     at = next >= 0 ? start + next : isLast ? size : Math.max(at + 1, start + bytes.length - FRAME_MARK_LENGTH + 1);
+  }
+}
+
+/** All texts in one file of an archive, for a search. When it is gone by now, what it held is in the pack beside it. */
+export async function* archivedTexts(file: string): AsyncGenerator<string> {
+  const handle = await openArchiveFile(file) ?? await openArchiveFile(path.join(path.dirname(file), TURN_FILES.packed));
+  if (!handle) return;
+  try {
+    for await (const { content, pieces } of framesIn(handle, 0, (await handle.stat()).size)) {
+      yield JSON.stringify(content);
+      yield [...pieces.values()].join('\n');
+    }
+  } finally {
+    await handle.close();
   }
 }
 
@@ -162,8 +180,8 @@ export class ModelTurnStore {
       const seen = known.files.get(file);
       if (seen?.size === size) continue;
       let read = seen?.read ?? 0;
-      for await (const { end, ...frame } of framesIn(handles.get(file)!, read, size)) {
-        known.add({ file, ...frame });
+      for await (const { content, at, length, end } of framesIn(handles.get(file)!, read, size)) {
+        known.add({ file, content, at, length });
         read = end;
       }
       known.files.set(file, { identity, size, read });

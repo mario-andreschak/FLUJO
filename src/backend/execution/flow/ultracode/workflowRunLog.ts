@@ -6,6 +6,7 @@ import {
 } from '@/utils/storage/backend';
 import { HeldCollection } from '@/utils/storage/heldRecords';
 import { saveProblemOf } from '@/utils/durableSave';
+import type { RemoveChatRecord } from '@/shared/types/storageUsage';
 import type {
   WorkflowHelperState,
   WorkflowHelperView,
@@ -27,7 +28,6 @@ import type {
  */
 
 const log = createLogger('backend/execution/flow/ultracode/workflowRunLog');
-export const MAX_RUN_LOG_LINES = 200;
 
 export interface WorkflowCallEntry {
   /** Order in which the script asked for it in the execution that wrote it. */
@@ -131,6 +131,13 @@ export function workflowRunStored(runId: string): Promise<void> {
   return runLogs.stored(runId);
 }
 
+/** The workflow runs of chats go with the chats. One that is not over stays until it is. */
+export async function deleteWorkflowRunsOf(chats: ReadonlySet<string>, remove: RemoveChatRecord): Promise<void> {
+  for (const run of await listWorkflowRuns()) {
+    if (chats.has(run.conversationId) && run.finishedAt) await remove(run.conversationId, () => runLogs.delete(run.runId));
+  }
+}
+
 export async function listWorkflowRuns(options: { conversationId?: string } = {}): Promise<WorkflowRunRecord[]> {
   try {
     const all = await runLogs.list();
@@ -148,8 +155,7 @@ export async function listWorkflowRuns(options: { conversationId?: string } = {}
 export function summarizeWorkflowResult(record: WorkflowRunRecord): string {
   if (record.status !== 'completed') return record.error ?? 'The workflow did not finish.';
   const value = record.result;
-  const text = typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2);
-  return text.length > 12_000 ? `${text.slice(0, 12_000)}\n…` : text;
+  return typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2);
 }
 
 export function helperView(entry: WorkflowCallEntry, replayed = entry.replayed === true): WorkflowHelperView {
@@ -164,7 +170,7 @@ export function helperView(entry: WorkflowCallEntry, replayed = entry.replayed =
     ...(entry.endedAt ? { endedAt: entry.endedAt } : {}),
     ...(entry.usage ? { usage: entry.usage } : {}),
     ...(replayed ? { replayed: true } : {}),
-    ...(entry.error ? { error: entry.error.slice(0, 500) } : {}),
+    ...(entry.error ? { error: entry.error } : {}),
   };
 }
 
@@ -185,7 +191,7 @@ export function workflowRunView(record: WorkflowRunRecord, unsavedEnd = false): 
     helpers: record.calls.filter((call) => call.kind === 'agent').map((call) => helperView(call)),
     helperCount: record.helpersStarted,
     usage: record.usage,
-    logs: record.logs.slice(-50),
+    logs: record.logs,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     ...(unsavedEnd ? {} : {

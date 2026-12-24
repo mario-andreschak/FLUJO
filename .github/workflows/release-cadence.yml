@@ -4,6 +4,10 @@ name: Release cadence
 # It runs the same `npm run release` command a person would, and the release run and the release
 # supervisor take it from there. See docs/npm-release.md, "Release cadence".
 #
+# It cuts only from a proven main (scripts/release-readiness.mjs): main's check passed, and a full check passed on it
+# less than a day ago. When the full check is missing, it starts one and the job "release-waits" says that a release
+# waits; the full check's last job (release-continues in verify-full.yml) then starts this workflow again.
+#
 # It needs the release tag app's token: a merge made with the built-in token would not start main's
 # check (verify.yml), which the release run requires. Without the app, it says so and cuts nothing.
 
@@ -17,6 +21,10 @@ on:
         type: choice
         options: [auto, patch, minor]
         default: auto
+      full_check:
+        description: Set by a full check on main that just ended, to continue the release that waits for it (its run number)
+        type: string
+        default: ''
 
 concurrency:
   group: release-cadence
@@ -29,7 +37,10 @@ jobs:
   cut:
     if: github.repository == 'mario-andreschak/FLUJO'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
+    outputs:
+      bump: ${{ steps.decide.outputs.bump }}
+      waiting: ${{ steps.cut.outputs.waiting }}
     permissions:
       contents: read
       issues: read
@@ -52,6 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_BUMP: ${{ inputs.bump || 'auto' }}
+          FULL_CHECK: ${{ inputs.full_check }}
         run: |
           set -euo pipefail
           git fetch --quiet origin '+refs/tags/v*:refs/tags/v*'
@@ -59,13 +71,17 @@ jobs:
             echo "Releases are held (an open release-hold issue). Nothing is cut."
             echo "cut=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
+          bump="$REQUESTED_BUMP"
+          if [ -n "$FULL_CHECK" ]; then
+            bump=$(node scripts/release-readiness.mjs "$FULL_CHECK")
+            if [ -z "$bump" ]; then echo "cut=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          fi
           latest=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' origin/main)
           new_commits=$(git rev-list --count "$latest..origin/main")
           if [ "$new_commits" = "0" ]; then
             echo "Nothing merged since $latest. Nothing is cut."
             echo "cut=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          bump="$REQUESTED_BUMP"
           if [ "$bump" = "auto" ]; then
             last_minor=$(git for-each-ref --sort=-creatordate --count=1 --format='%(creatordate:unix)' 'refs/tags/v*.0')
             age_days=$(( ( $(date +%s) - ${last_minor:-0} ) / 86400 ))
@@ -93,9 +109,12 @@ jobs:
       - run: npm ci --include=dev
         if: steps.app-token.outputs.token != ''
       - name: Cut the version with the release command
+        id: cut
         if: steps.app-token.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          RELEASE_CHECKS_TOKEN: ${{ github.token }}
+          RELEASE_CONTINUES: ${{ inputs.full_check != '' }}
           BUMP: ${{ steps.decide.outputs.bump }}
         run: |
           set -uo pipefail
@@ -106,4 +125,19 @@ jobs:
           npm run release -- "$BUMP" || status=$?
           # 3: the previous version is still being released; the release command cut nothing on purpose.
           if [ "$status" = "3" ]; then echo "The previous version is still in flight. Nothing new is cut today."; exit 0; fi
+          # 4: main is not proven yet. 5: main is red. The release waits, and the next full check on main continues it.
+          if [ "$status" = "4" ] || [ "$status" = "5" ]; then echo "waiting=true" >> "$GITHUB_OUTPUT"; fi
+          if [ "$status" = "4" ]; then exit 0; fi
           exit "$status"
+
+  release-waits:
+    # The next run of this workflow reads this job to learn that a release waits, and which one.
+    name: A ${{ needs.cut.outputs.bump }} release waits until main is proven
+    needs: cut
+    if: ${{ !cancelled() && needs.cut.outputs.waiting == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Say what continues it
+        run: echo "The next full check that ends on main continues this release by itself, and so does tomorrow's run."

@@ -1,6 +1,7 @@
 // FLUJO's own lint rules. Each one exists because agents (or people) made the
 // same mistake more than once. See "Corrections become checks" in AGENTS.md.
 import actionIconsFromTable from './rules/action-icons-from-table.mjs';
+import chatFolderImports from './rules/chat-folder-imports.mjs';
 import contentDispositionThroughHelper from './rules/content-disposition-through-helper.mjs';
 import conversationFilesThroughModule from './rules/conversation-files-through-module.mjs';
 import createRequireThroughReflect from './rules/create-require-through-reflect.mjs';
@@ -39,6 +40,7 @@ const flujoPlugin = {
   meta: { name: 'eslint-plugin-flujo' },
   rules: {
     'action-icons-from-table': actionIconsFromTable,
+    'chat-folder-imports': chatFolderImports,
     'content-disposition-through-helper': contentDispositionThroughHelper,
     'conversation-files-through-module': conversationFilesThroughModule,
     'create-require-through-reflect': createRequireThroughReflect,
