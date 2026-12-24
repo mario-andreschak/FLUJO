@@ -184,9 +184,6 @@
   "src/frontend/components/Chat/ModelTurnJsonPreview.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 1
-    },
-    "flujo/ui-text-from-catalogs": {
-      "count": 3
     }
   },
   "src/frontend/components/Chat/ModelTurnTimeline.tsx": {

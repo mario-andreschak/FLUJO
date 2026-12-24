@@ -49,7 +49,7 @@ export function HelperCard({ helper, onChanged }: { helper: ChatHelper; onChange
       {(isWorking || canResume(helper)) && (
         <Buttons>
           {isWorking && (
-            <QuietButton size="small" disabled={isBusy} onClick={() => void start(() => stopChat(helper.id)).then(onChanged)}>
+            <QuietButton size="small" disabled={isBusy} onClick={() => void start(() => stopChat(helper.id, helper.run)).then(onChanged)}>
               {t('chat.details.stop')}
             </QuietButton>
           )}

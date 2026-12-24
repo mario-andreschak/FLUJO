@@ -138,13 +138,14 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
     },
     /**
      * Ends the work the person sees, and the work on a message that is still on its way. Stop never waits in line: with
-     * such a message the server is asked at once and again behind it.
+     * such a message the server is asked at once and again behind it. A chat that is neither open nor in the list, like
+     * a helper, is stopped by the work that its own row showed.
      */
-    async stopChat(chatId: string) {
+    async stopChat(chatId: string, shownRun?: string) {
       const { rows, chats: shown } = core.state.getState();
       const content = shown.get(chatId);
       const work: StopChat = {
-        run: content?.run?.id ?? rows.get(chatId)?.run,
+        run: shownRun ?? content?.run?.id ?? rows.get(chatId)?.run,
         messages: content ? messagesAtWork(content) : [],
       };
       const request = () => api.stopChat(chatId, work);
