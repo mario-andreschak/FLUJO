@@ -1,5 +1,6 @@
 import { modelService } from '@/backend/services/model';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
+import type { CompletionResult } from '@/backend/services/model/adapters/types';
 import { resolveCompletionAdapterRoute } from '@/backend/services/model/adapters/completionRoute';
 import { harnessModelUsable } from '@/shared/harnessModelPolicy';
 import { resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
@@ -7,11 +8,15 @@ import type { Model } from '@/shared/types/model';
 import type { HarnessRuntimeSnapshot } from '@/shared/types/harnessIntegration';
 import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { internalOutputCap } from '@/backend/execution/flow/handlers/maxTokens';
+import { ANTHROPIC_LARGEST_DEFAULT_MAX_TOKENS } from '@/backend/services/model/adapters/anthropicOutputCap';
+import { createLogger } from '@/utils/logger';
 import type { HarnessOperation } from './engine';
 import { HarnessError } from './errors';
 import { harnessDigest, withHarnessExecution, type HarnessExecutionScope } from './executionScope';
 
-/** Room for a judgement or a lesson; new instructions get room for their own length on top. */
+const log = createLogger('backend/services/harness/model');
+
+/** Room for a judgement or a lesson at first; new instructions get room for their own length on top. An answer that needs more gets more. */
 const ANSWER_TOKENS = 4096;
 
 /** What decides how an AI answers. Its key, price or display name does not. */
@@ -28,6 +33,11 @@ export async function getHarnessModel(modelId: string): Promise<Model> {
   return structuredClone(model);
 }
 
+function tokensOf({ completion }: CompletionResult): number | null {
+  const tokens = completion.usage?.total_tokens;
+  return typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0 ? tokens : null;
+}
+
 /** One text answer without tools. `scope` counts the request and keeps the wait for the answer alive. */
 export async function completeHarnessOperation(model: Model, operation: HarnessOperation,
   scope: Pick<HarnessExecutionScope, 'signal' | 'beforeCall' | 'afterCall' | 'activity'>) {
@@ -38,15 +48,29 @@ export async function completeHarnessOperation(model: Model, operation: HarnessO
   const started = Date.now();
   const context: HarnessExecutionScope = { ...scope, runtime: {} as HarnessRuntimeSnapshot, tools: [], calls: 0, replayed: 0,
     prompts: [], trace: [], authorize: async () => scope.signal.throwIfAborted() };
-  const result = await withHarnessExecution(context, () => getCompletionAdapter(model).createCompletion({
+  const answerIn = (maxTokens: number) => withHarnessExecution(context, () => getCompletionAdapter(model).createCompletion({
     model, apiKey, signal: scope.signal, maxTurns: 1, temperature: 0,
     messages: [{ role: 'system', content: operation.system }, { role: 'user', content: operation.user }],
-    maxTokens: internalOutputCap(model, ANSWER_TOKENS + ('answerTokens' in operation ? operation.answerTokens : 0)),
+    maxTokens,
   }));
+  const mostTokens = model.contextWindow ? Math.floor(model.contextWindow / 4) : ANTHROPIC_LARGEST_DEFAULT_MAX_TOKENS;
+  let room = internalOutputCap(model, ANSWER_TOKENS + ('answerTokens' in operation ? operation.answerTokens : 0));
+  let result = await answerIn(room);
+  let tokens = tokensOf(result);
+  while (result.completion.choices[0]?.finish_reason === 'length' && room < mostTokens) {
+    room = Math.min(room * 2, mostTokens);
+    const larger = await answerIn(room).catch((error: unknown) => {
+      scope.signal.throwIfAborted();
+      log.warn('The AI gave no answer with more room; the shorter one is kept', { model: model.name, room, error });
+      return undefined;
+    });
+    if (!larger) break;
+    result = larger;
+    const more = tokensOf(larger);
+    tokens = tokens === null || more === null ? null : tokens + more;
+  }
   const content = result.completion.choices[0]?.message?.content;
-  const tokens = result.completion.usage?.total_tokens;
-  return { output: typeof content === 'string' ? content : '', durationMs: Date.now() - started,
-    tokens: typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0 ? tokens : null };
+  return { output: typeof content === 'string' ? content : '', durationMs: Date.now() - started, tokens };
 }
 
 export async function harnessModelOptions() {

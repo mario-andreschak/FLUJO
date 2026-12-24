@@ -47,7 +47,6 @@ import type { GuidanceLevel } from '@/shared/types/model/guidanceChoice';
 const log = createLogger('backend/services/harness/comparison');
 
 const COLLECTION = 'harness-comparisons';
-const MAX_OUTPUT_CHARS = 16_000;
 const NOT_RUN_RESULT = 'This is a comparison run, so the tool did not run and returned nothing.';
 
 /** Runs in this process. A saved `running` record that is not here was cut off by a restart. */
@@ -82,20 +81,13 @@ interface CaseRun {
   signal: AbortSignal;
 }
 
-/**
- * How long a case waits for FLUJO to admit its run when runs or memory are full. Nobody watches a
- * comparison case live, so it waits longer than a chat; at the deadline it ends with the same
- * retryable refusal, recorded as the case's error, and the next case waits afresh.
- */
-const CASE_ADMISSION_WAIT_MS = 10 * 60_000;
-
 /** A case waits for its run to be admitted before its quiet clock starts, so the wait never reads as a quiet model. */
 async function runCase(run: CaseRun): Promise<HarnessComparisonResult> {
   const waitStarted = Date.now();
   let permit: FlowRunAdmissionPermit;
   try {
     permit = await acquireFlowRunAdmissionWhenAvailable({ prompt: run.example.input, flowDefinition: run.flow },
-      { deadline: waitStarted + CASE_ADMISSION_WAIT_MS, signal: run.signal });
+      { signal: run.signal });
   } catch (error) {
     return notAdmitted(run, error, Date.now() - waitStarted);
   }
@@ -196,7 +188,7 @@ async function runAdmittedCase({ flow, example, variant, guidance, id, repeat, m
     const shared = {
       ...base,
       ...measured(result.messages),
-      output: result.outputText.slice(0, MAX_OUTPUT_CHARS),
+      output: result.outputText,
       modelsUsed: result.modelsUsed ?? [],
       reportedModels: [...reportedModels],
     };
