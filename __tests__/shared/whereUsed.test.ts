@@ -1,15 +1,12 @@
-import { modelUsage, subflowUsage, whereUsedHref } from '@/utils/shared/whereUsed';
+import { modelUsage, subflowStepTargets, whereUsedHref } from '@/utils/shared/whereUsed';
 
 const flows = [
   { id: 'b', name: 'Beta agent', nodes: [
     { data: { type: 'process', properties: { boundModel: 'sonnet' } } },
-    { data: { type: 'subflow', properties: { subflowId: 'helper' } } },
   ] },
   { id: 'a', name: 'Alpha agent', nodes: [
     { data: { type: 'process', properties: { boundModel: 'sonnet' } } },
     { data: { type: 'process', properties: { boundModel: 'sonnet' } } },
-    { data: { type: 'subflow', properties: { subflowId: 'helper' } } },
-    { data: { type: 'subflow', properties: { subflowId: 'a' } } },
   ] },
   { id: 'helper', name: 'Helper', nodes: [{ data: { type: 'process', properties: { boundModel: 'opus' } } }] },
 ];
@@ -22,21 +19,10 @@ describe('where-used (#1278)', () => {
     expect(usage.unused).toBeUndefined();
   });
 
-  it('lists the agents that call a flow as a subflow, ignoring self-references', () => {
-    const usage = subflowUsage(flows);
-    expect(usage.helper.map(ref => ref.name)).toEqual(['Alpha agent', 'Beta agent']);
-    expect(usage.a).toBeUndefined();
-  });
-
-  it('counts flows a step runs side by side, and steps typed only on the node (#1389)', () => {
-    const usage = subflowUsage([
-      { id: 'fan', name: 'Fan out', nodes: [
-        { data: { type: 'subflow', properties: { parallelSubflowIds: ['helper', 'other', 'helper'] } } },
-        { type: 'subflow', data: { properties: { subflowId: 'third' } } },
-      ] },
-    ]);
-    expect(Object.keys(usage).sort()).toEqual(['helper', 'other', 'third']);
-    expect(usage.helper).toHaveLength(1);
+  it('knows every agent a step calls, also side by side and when only the node has the type (#1389)', () => {
+    expect(subflowStepTargets({ data: { type: 'subflow', properties: { subflowId: 'helper', parallelSubflowIds: ['helper', 'other'] } } })).toEqual(['helper', 'other']);
+    expect(subflowStepTargets({ type: 'subflow', data: { properties: { subflowId: 'third' } } })).toEqual(['third']);
+    expect(subflowStepTargets({ data: { type: 'process', properties: { subflowId: 'helper' } } })).toEqual([]);
   });
 
   it('links an agent to its editor and a policy to the model dialog', () => {

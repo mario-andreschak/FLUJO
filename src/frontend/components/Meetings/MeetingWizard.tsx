@@ -785,15 +785,7 @@ export default function MeetingWizard({
                       selected,
                       searchText: `${flow.name} ${flow.description ?? ''}`,
                       onSelect: () => toggleFlow(flow),
-                      content: (
-                        <FlowCard
-                          flow={flow}
-                          selected={selected}
-                          pickerMode
-                          selectionManaged
-                          onSelect={() => {}}
-                        />
-                      ),
+                      content: <FlowCard flow={flow} selected={selected} />,
                     };
                   })}
                 />

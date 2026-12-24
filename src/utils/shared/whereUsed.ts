@@ -62,20 +62,6 @@ export function subflowStepTargets(node: NonNullable<FlowLike['nodes']>[number])
   return [...new Set(targets.filter((target): target is string => typeof target === 'string' && target.length > 0))];
 }
 
-/** Flow id -> agents that call it through a subflow node. */
-export function subflowUsage(flows: readonly FlowLike[]): Record<string, WhereUsedRef[]> {
-  const usage: Record<string, WhereUsedRef[]> = {};
-  for (const flow of flows) {
-    for (const node of flow.nodes ?? []) {
-      for (const target of subflowStepTargets(node)) {
-        if (target !== flow.id) add(usage, target, { kind: 'flow', id: flow.id, name: flow.name || flow.id });
-      }
-    }
-  }
-  for (const list of Object.values(usage)) list.sort(byName);
-  return usage;
-}
-
 export function whereUsedHref(ref: WhereUsedRef): string {
   return ref.kind === 'flow' ? `/flows?flow=${encodeURIComponent(ref.id)}&mode=edit` : `/models?edit=${encodeURIComponent(ref.id)}`;
 }
