@@ -273,6 +273,12 @@ export type OpenFlujoChatMessage = OpenAI.ChatCompletionMessageParam & {
   fleetRun?: import('@/shared/fleetModels').FleetRunInfo;
 
   /**
+   * Display-only: this tool result stayed on another machine of the fleet, or came here shortened (#1967). The chat
+   * says so in the person's language; the content says it in English for the AI. Never sent to a model.
+   */
+  fleetText?: import('@/shared/fleetModels').FleetResultText;
+
+  /**
    * Trusted provenance for an inter-agent delivery. Its user role is a provider
    * transport detail, not a human sender. Persist this metadata for transcript
    * display; strip it from provider wire messages while retaining the textual

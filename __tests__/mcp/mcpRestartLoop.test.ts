@@ -150,6 +150,13 @@ describe('MCPService restart-loop protection', () => {
     });
   });
 
+  it('says by code why a resource or a prompt could not be read when the app may not start', async () => {
+    mockCreateTransport.mockImplementation(() => { throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED'); });
+    const refused = { success: false, error: expect.stringContaining('Owner approval required'), errorCode: 'HOST_CONSENT_REQUIRED' };
+    expect(await service.readResource('srv', 'file:///a')).toEqual(refused);
+    expect(await service.getPrompt('srv', 'greet')).toEqual(refused);
+  });
+
   it.each([true, false])('shares approval status across service instances when startup is %s', async startingUp => {
     global.__mcp_starting_up = startingUp;
     mockCreateTransport.mockImplementationOnce(() => { throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED'); });

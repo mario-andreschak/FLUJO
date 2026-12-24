@@ -12,6 +12,7 @@ import type {
   RecoveryRecord,
   RecoveryToolEffect,
 } from '@/shared/types/execution/events';
+import { PASSING_PROBLEMS } from '@/backend/services/fleet/errors';
 import type { SharedState } from './types';
 import { appendRawForState, flushConversationLog, recoverMessagesFromLog } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
@@ -87,7 +88,8 @@ export function classifyRecoveryFailure(error: unknown): {
   } else if (status === undefined && /tool/.test(normalized)) {
     category = 'tool_failure';
   } else if (
-    status === 408 || status === 502 || status === 503 || status === 504 ||
+    status === 408 || status === 423 || status === 502 || status === 503 || status === 504 ||
+    (code !== undefined && PASSING_PROBLEMS.has(code)) ||
     /timeout|timed out|econnreset|econnrefused|socket|network|fetch failed|connection closed|connection.error|enotfound|eai_again/.test(normalized)
   ) {
     category = 'transport_failure';

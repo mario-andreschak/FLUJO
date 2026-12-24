@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { createLogger } from '@/utils/logger';
 import { StorageKey } from '@/shared/types/storage';
-import type { CreateTicketInput, Ticket, TicketPage, TicketPatch, TicketQuery } from '@/shared/types/ticket';
+import type { CreateTicketInput, Ticket, TicketEvent, TicketPage, TicketPatch, TicketQuery } from '@/shared/types/ticket';
 import { normalizeTicketLabels } from '@/shared/types/ticket';
 import { assertSafeCollectionId, deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { loadConversationFileMetadata } from '@/backend/execution/flow/conversationFiles';
@@ -60,8 +60,13 @@ export interface TicketServiceResponse {
   ticket?: Ticket;
 }
 
+/** The texts of a ticket a search looks through. */
+export type TicketSearchTexts = (ticket: Ticket) => Array<string | undefined>;
+
+const savedTexts: TicketSearchTexts = (ticket) => [ticket.title, ticket.message, ...ticket.labels];
+
 export class TicketService {
-  async listTickets(query: TicketQuery = {}): Promise<TicketPage> {
+  async listTickets(query: TicketQuery = {}, searchTexts = savedTexts): Promise<TicketPage> {
     const items = (await listCollectionItems<Ticket>(TICKETS_COLLECTION))
       .filter((ticket) => ticket && SAFE_TICKET_ID_RE.test(ticket.id) && typeof ticket.message === 'string')
       .filter((ticket) => !query.status || ticket.status === query.status)
@@ -69,7 +74,7 @@ export class TicketService {
       .filter((ticket) => {
         if (!query.search?.trim()) return true;
         const search = query.search.trim().toLocaleLowerCase();
-        return [ticket.title, ticket.message, ...ticket.labels].some((value) => value?.toLocaleLowerCase().includes(search));
+        return searchTexts(ticket).some((value) => value?.toLocaleLowerCase().includes(search));
       })
       .sort((a, b) => b.createdAt - a.createdAt);
     const offset = Math.max(0, query.offset ?? 0);
@@ -86,18 +91,19 @@ export class TicketService {
     }
   }
 
-  async createTicket(input: CreateTicketInput): Promise<TicketServiceResponse> {
+  /** `event` is FLUJO's own account of what happened; what an agent or a request sends never carries one. */
+  async createTicket(input: CreateTicketInput, event?: TicketEvent): Promise<TicketServiceResponse> {
     const parsed = CreateTicketInputSchema.safeParse(input);
     if (!parsed.success) return { success: false, error: 'Ticket message or context is invalid.' };
     try {
-      return await withTicketMutationLock((lock) => this.createUnderLock(lock, parsed.data));
+      return await withTicketMutationLock((lock) => this.createUnderLock(lock, parsed.data, event));
     } catch (error) {
       log.error('Failed to create ticket', error);
       return { success: false, error: 'Failed to create ticket.' };
     }
   }
 
-  private async createUnderLock(lock: PersonaRuntimeLock, data: CreateTicketInput & { labels?: string | string[] }): Promise<TicketServiceResponse> {
+  private async createUnderLock(lock: PersonaRuntimeLock, data: CreateTicketInput, event?: TicketEvent): Promise<TicketServiceResponse> {
     const now = Date.now();
     const ticket: Ticket = {
       id: uuidv4(),
@@ -112,6 +118,7 @@ export class TicketService {
       ...(data.flowId ? { flowId: data.flowId } : {}),
       ...(data.nodeId ? { nodeId: data.nodeId } : {}),
       ...(data.source ? { source: data.source } : {}),
+      ...(event ? { event } : {}),
     };
     await lock.assertOwned();
     await saveCollectionItem(TICKETS_COLLECTION, ticket.id, ticket);
@@ -123,7 +130,10 @@ export class TicketService {
    * calls rewrite its message and open it again. Used for the problems a run
    * nobody watched reported (#1701), so repeats never pile up tickets.
    */
-  async upsertConversationTicket(input: CreateTicketInput & { conversationId: string; label: string }): Promise<TicketServiceResponse> {
+  async upsertConversationTicket(
+    input: CreateTicketInput & { conversationId: string; label: string },
+    event: TicketEvent,
+  ): Promise<TicketServiceResponse> {
     const parsed = CreateTicketInputSchema.safeParse(input);
     if (!parsed.success) return { success: false, error: 'Ticket message or context is invalid.' };
     try {
@@ -132,11 +142,12 @@ export class TicketService {
           && SAFE_TICKET_ID_RE.test(ticket.id)
           && ticket.conversationId === input.conversationId
           && Array.isArray(ticket.labels) && ticket.labels.includes(input.label));
-        if (!existing) return this.createUnderLock(lock, parsed.data);
+        if (!existing) return this.createUnderLock(lock, parsed.data, event);
         const updated: Ticket = {
           ...existing,
           message: parsed.data.message,
           ...(parsed.data.title ? { title: parsed.data.title } : {}),
+          event,
           status: 'open',
           updatedAt: Date.now(),
         };
@@ -192,6 +203,7 @@ export class TicketService {
           ...(labels !== undefined ? { labels: normalizeTicketLabels(labels) } : {}),
           updatedAt: Date.now(),
         };
+        if (patchFields.message !== undefined || patchFields.title !== undefined) delete updated.event;
         assertSafeCollectionId(id);
         await lock.assertOwned();
         await saveCollectionItem(TICKETS_COLLECTION, id, updated);
@@ -216,6 +228,7 @@ export class TicketService {
       kind: 'ticket',
       itemId: first.id,
       label: first.title ?? first.message.trim().split('\n')[0].slice(0, 200),
+      ...(first.event ? { ticketEvent: first.event.kind === 'problem-report' ? { ...first.event, reports: [] } : first.event } : {}),
       counts: { more: tickets.length - 1 },
       payload: tickets,
     });

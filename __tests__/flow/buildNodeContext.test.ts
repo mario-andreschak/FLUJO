@@ -733,6 +733,12 @@ describe('deriveModelInputView (debugger model-input explanation — issue #153)
     expect(stripInternal(snap.wireMessages)).toEqual(toApiMessages(foldedView));
   });
 
+  it('sends a tool result of another machine without the note the chat shows for it', () => {
+    const stayed = { id: 't1', timestamp: 1, role: 'tool', tool_call_id: 'c1', content: 'The result of this tool stayed on Fly.io 1.',
+      fleetText: { code: 'result-stayed', machineName: 'Fly.io 1' } } as Parameters<typeof toApiMessages>[0][number];
+    expect(toApiMessages([stayed])).toEqual([{ role: 'tool', tool_call_id: 'c1', content: 'The result of this tool stayed on Fly.io 1.' }]);
+  });
+
   it('classifies inputMode narrowing as SCOPED-OUT', () => {
     const threaded = [
       sys('NODE', 'node-sys'),

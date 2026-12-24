@@ -296,6 +296,13 @@ describe('ticketService.listTickets', () => {
     expect((await ticketService.listTickets({ search: 'nothing-here' })).items).toEqual([]);
   });
 
+  it('searches the texts the caller shows its reader (#2020)', async () => {
+    seed({ id: 'own', message: 'A run failed', event: { kind: 'saved-values-damaged', file: 'x' } });
+    const german = (ticket: Ticket) => [ticket.event && 'Ein Lauf ist gescheitert'];
+    expect((await ticketService.listTickets({ search: 'EIN LAUF' }, german)).items.map((t) => t.id)).toEqual(['own']);
+    expect((await ticketService.listTickets({ search: 'a run' }, german)).items).toEqual([]);
+  });
+
   it('drops corrupt records instead of returning them', async () => {
     seed({ id: 'good', message: 'fine' });
     store.set('bad-id', { id: '../escape', message: 'nope', labels: [], status: 'open', createdAt: 1, updatedAt: 1 });
@@ -353,6 +360,24 @@ describe('ticketService.updateTicket / deleteTicket', () => {
     await restoreDeletedEntity(bulk.undoId!);
     expect([...store.keys()].sort()).toEqual(['one', 'two']);
     expect(trash.size).toBe(0);
+  });
+
+  it('keeps what happened beside the name in the trash, so the list can name it in any language (#2020)', async () => {
+    const event = { kind: 'saved-values-damaged', file: 'x' } as const;
+    seed({ id: 'own', title: 'Saved values could not be read', event });
+    const { undoId } = await ticketService.deleteTicket('own');
+    expect(trash.get(undoId!)).toMatchObject({ label: 'Saved values could not be read', ticketEvent: event });
+    await restoreDeletedEntity(undoId!);
+    expect(store.get('own')).toMatchObject({ event });
+  });
+
+  it('names a deleted problem ticket without a copy of its reports beside it', async () => {
+    const event = { kind: 'problem-report' as const, agent: 'Inbox', reports: [{ kind: 'other' as const, detail: 'x', canContinue: true, reportedAt: '', count: 1 }] };
+    seed({ id: 'own', event });
+    const { undoId } = await ticketService.deleteTicket('own');
+    expect(trash.get(undoId!)).toMatchObject({ ticketEvent: { kind: 'problem-report', agent: 'Inbox', reports: [] } });
+    await restoreDeletedEntity(undoId!);
+    expect(store.get('own')).toMatchObject({ event });
   });
 
   it('offers Undo also when one of the tickets could not be deleted', async () => {
