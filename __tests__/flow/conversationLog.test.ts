@@ -836,8 +836,8 @@ describe('repairDanglingToolCalls (issue #256)', () => {
     await reconcileConversationLog(state, saved);
 
     const logged = projectMessages((await readConversationLog(state.conversationId!))!);
-    expect(logged.map(message => message.tool_call_id ?? message.tool_calls?.[0].id)).toEqual(['call_0', 'call_0', 'call_1', 'call_2', 'call_2']);
-    expect(repairDanglingToolCalls(state).map(result => result.tool_call_id)).toEqual(['call_1']);
+    expect(logged.map(message => message.role === 'tool' ? message.tool_call_id : message.tool_calls?.[0].id)).toEqual(['call_0', 'call_0', 'call_1', 'call_2', 'call_2']);
+    expect(repairDanglingToolCalls(state).map(result => result.role === 'tool' && result.tool_call_id)).toEqual(['call_1']);
   });
 
   it('keeps the ids of calls a paused run still has to answer', () => {

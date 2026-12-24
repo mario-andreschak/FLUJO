@@ -31,7 +31,7 @@ const getToolSchemaHashMock = jest.fn();
 const listServerToolsMock = jest.fn();
 let sdkToolsMock: Array<{
   name: string;
-  handler: (args: Record<string, unknown>) => Promise<unknown>;
+  handler: (args: Record<string, unknown>, extra?: unknown) => Promise<unknown>;
 }> = [];
 let autoToolSequence = 0;
 

@@ -244,7 +244,7 @@ describe.each(['counts on', 'starts from zero in every reply'])('a model server 
   const turn = (conversationId: string, input: Partial<Parameters<typeof runFlow>[0]>) => settles(runFlow({
     conversationId, flowId: conversationId, source: 'chat', mode: 'conversation', userTurn: true, ...input,
   } as Parameters<typeof runFlow>[0]), 20_000);
-  const answersOf = (messages: NonNullable<WireBody['messages']>) =>
+  const answersOf = (messages: ReadonlyArray<{ role: string; content?: unknown; tool_call_id?: string }>) =>
     messages.flatMap(message => message.role === 'tool' ? [[message.tool_call_id, message.content]] : []);
 
   function withWriter(id: string) {
