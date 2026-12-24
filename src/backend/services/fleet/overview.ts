@@ -1,5 +1,5 @@
 import {
-  type FleetControlReason, type FleetControlState, type FleetCostHint, type FleetEvent, type FleetLinkRecord, type FleetLocalDescription,
+  type FleetControlReason, type FleetControlState, type FleetCostHint, type FleetLinkRecord, type FleetLocalDescription,
   type FleetMachineControl, type FleetMachineState, type FleetMachineView, type FleetOverview, type FleetProblem, type FleetProviderAccountView,
   type FleetProviderMachineRef, type FleetRemoteResources, type FleetResourceCounts, type FleetRouteView, type FleetSwarmSummary,
   type SignedFleetMachineCard,
@@ -11,7 +11,7 @@ import { lastIncomingFleetCallAt } from './activity';
 import { fleetJson, fleetReachability } from './client';
 import { FleetError, problemFrom } from './errors';
 import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from './describeFreshness';
-import { recentFleetEvents, recordFleetEvent } from './events';
+import { fleetActivity, recordFleetEvent, startFleetEvents } from './events';
 import { fingerprint, getThisMachine, isValidCard, thisMachineId } from './identity';
 import { introductionsSoon, introductionsView } from './introductions';
 import { linkName, listLinks, updateLink } from './links';
@@ -522,6 +522,7 @@ async function accountViews(): Promise<FleetProviderAccountView[]> {
 
 /** Everything the Fleet page shows. Peers are read in parallel, each bounded to 10 seconds and cached 30. */
 export async function getFleetOverview(options: { force?: boolean } = {}): Promise<FleetOverview> {
+  await startFleetEvents();
   const local = await describeThisMachine();
   const links = await listLinks();
   const [views, accounts, introductions, secrets] = await Promise.all([
@@ -539,7 +540,6 @@ export async function getFleetOverview(options: { force?: boolean } = {}): Promi
       if (!seen.has(key)) { seen.add(key); swarms.push(swarm); }
     }
   }
-  const events: FleetEvent[] = recentFleetEvents(100);
   introductionsSoon();
-  return { thisMachine: thisMachineView(local), machines, accounts, swarms, events, ...(introductions ? { introductions } : {}), secrets };
+  return { thisMachine: thisMachineView(local), machines, accounts, swarms, events: fleetActivity(), ...(introductions ? { introductions } : {}), secrets };
 }

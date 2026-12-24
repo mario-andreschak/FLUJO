@@ -1,6 +1,6 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { fleetReadDenied } from '@/app/api/fleet/_access';
-import { recentFleetEvents, subscribeFleetEvents } from '@/backend/services/fleet/events';
+import { recentFleetEvents, startFleetEvents, subscribeFleetEvents } from '@/backend/services/fleet/events';
 import type { FleetEvent } from '@/shared/types/fleet';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 
@@ -23,6 +23,7 @@ async function GET_handler(request: Request): Promise<Response> {
   if (denied) return denied;
   const locked = await assertUnlocked();
   if (locked) return locked;
+  await startFleetEvents();
   const after = new URL(request.url).searchParams.get('after');
   const encoder = new TextEncoder();
   let stop: () => void = () => undefined;
