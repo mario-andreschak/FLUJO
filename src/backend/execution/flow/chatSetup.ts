@@ -84,7 +84,7 @@ export async function createChat(chat: string, setup: ChatSetup, firstText: stri
     createdAt: now,
     updatedAt: now,
     source: 'chat',
-    ...(setup.level === 'ask' ? { requireApproval: true } : {}),
+    ...(setup.level === 'never' ? {} : { requireApproval: true }),
   };
   if (project) await bindChatProject(chat, project, setup.folder!.path);
   await saveNewChat(chat, state);

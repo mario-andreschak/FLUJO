@@ -3,7 +3,7 @@
  * and FLUJO itself must both keep it: every test runs against both.
  */
 import type { ChatPageApi } from '@/frontend/chat/api';
-import type { ChatPageWord, ChatSetup, Positions, SendMessage } from '@/shared/types/chatPage';
+import { chatNewsAt, isUnread, type ChatPageWord, type ChatSetup, type Positions, type SendMessage } from '@/shared/types/chatPage';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
 import { StandInNetwork, StandInServer, standInSetup } from '../frontend/chat/standInServer';
 import { RealChatServer, realSetup } from '../helpers/realChatServer';
@@ -248,6 +248,29 @@ describe.each([['the stand-in', standIn], ['FLUJO', flujo]] as const)('%s keeps 
       const page = await api.messages(chat, index ? { after: talk[index - 1].id, limit: 1 } : { before: talk[1].id, limit: 1 });
       expect([ids(page), page.begin, page.end]).toEqual([[id], begin, end]);
     }
+  });
+
+  it('says what the person saw last, when something new came since', async () => {
+    const isNews = () => waitUntil(async () => isUnread((await open()).row), { waitingFor: 'news in the list' });
+    await begin();
+    await finish('first');
+    await ends();
+    await isNews();
+    const { row, messages } = await open();
+    await api.markChats([chat], { seenAt: chatNewsAt(row) });
+    expect((await open()).seen).toBeUndefined();
+
+    await send('second');
+    await isSaid('first', 'second');
+    await works();
+    expect((await open()).seen).toBeUndefined();
+    await finish('second');
+    await ends();
+    await isNews();
+    const { id: messageId, timestamp: at } = messages.at(-1)!;
+    expect((await api.openChat(chat, { limit: 1 })).seen).toEqual({ messageId, at });
+    await server.restart();
+    expect((await open()).seen).toEqual({ messageId, at });
   });
 
   it('tells what waits for the person, and takes the first answer', async () => {

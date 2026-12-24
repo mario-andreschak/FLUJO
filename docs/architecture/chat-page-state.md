@@ -132,7 +132,8 @@ The part that shows the messages names the ones to let go, by their ids
 
 ## What the person has seen
 
-The server says which message the person saw last (`seen`), and the store
+When a chat has news in the list, the server says which message the person saw
+last (`seen`): the newest one up to the time of their mark (`seenAt`). The store
 remembers what was seen here since then (`setLastSeen`). A chat opens at the
 place where it was left, else at the first message after the last seen one, also
 when that is more than a page back. While a chat that was opened before is being

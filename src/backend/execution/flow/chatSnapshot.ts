@@ -1,13 +1,16 @@
 import { followMatters } from '@/backend/services/pendingInputs/matterNews';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ChatSnapshot, MessagePage } from '@/shared/types/chatPage';
+import { isUnread, type ChatSnapshot, type ConversationListItem, type MessagePage, type SeenMessage } from '@/shared/types/chatPage';
+import { belongsToTalk } from '@/shared/utils/talkTurns';
 import type { FollowedEvent } from './chatNews';
 import { openOutbox, outboxEntries } from './chatOutbox';
 import { inOutboxLane } from './chatOutboxStore';
 import { ChatRequestError } from './chatRequestError';
 import { setupOf } from './chatSetup';
 import { chatRunOf } from './chatWork';
-import { ConversationMessageNotFoundError, type ConversationMessagePage, type ConversationMessagePageQuery } from './conversationFiles';
+import {
+  ConversationMessageNotFoundError, savedConversationMessages, type ConversationMessagePage, type ConversationMessagePageQuery,
+} from './conversationFiles';
 import { refreshConversationInIndex } from './conversationIndex';
 import { openChats, rowMaker, type Chats } from './conversationList';
 import { currentSequence, warmConversationSequence } from './conversationLog';
@@ -60,6 +63,19 @@ function withNewer(messages: FlujoChatMessage[], news: FollowedEvent[]): FlujoCh
   return [...all.values()];
 }
 
+/** The newest message the person saw, when something is new since then. */
+async function lastSeen(
+  chat: string, state: ConversationPage['state'], row: ConversationListItem,
+): Promise<SeenMessage | undefined> {
+  if (!isUnread(row)) return undefined;
+  const until = row.seenAt ?? 0;
+  for await (const messages of savedConversationMessages(chat, state, 'backwards', ({ firstAt }) => firstAt <= until)) {
+    const seen = messages.findLast(message => belongsToTalk(message) && message.timestamp <= until);
+    if (seen) return { messageId: seen.id, at: seen.timestamp };
+  }
+  return undefined;
+}
+
 /**
  * Everything a window needs to show a chat, as it is at one moment. What happens while the parts are read is heard and
  * goes into the answer, so the numbers in `at` are true for all of it.
@@ -82,6 +98,7 @@ export async function readChatSnapshot(
       const setup = await setupOf(chat, page.state);
       const matters = await followMatters(personas);
       const marks = await loadConversationMarks();
+      const seen = await lastSeen(chat, page.state, rowMaker(await visibleChats(chat, personas), marks)(chat));
       const chats = await visibleChats(chat, personas);
       if (news.some(isRewrite)) continue;
       const open = getConversationStates().get(chat)?.openMessage;
@@ -99,6 +116,7 @@ export async function readChatSnapshot(
         outbox: outboxEntries(chat),
         matters: matters.of(chat),
         ...(todos?.length ? { todos } : {}),
+        ...(seen ? { seen } : {}),
       };
     }
   } finally {

@@ -110,7 +110,9 @@ only at the computer that runs FLUJO.
 with very many lines is one word, `chat-reset`.
 
 `GET …/open` listens while it reads the parts of the chat. What happens
-meanwhile goes into the answer, so its numbers hold for all of it.
+meanwhile goes into the answer, so its numbers hold for all of it. How a chat is
+set up is told as FLUJO carries it out: a chat that is to ask when it matters
+asks before every tool, as long as FLUJO does not tell the two apart.
 
 A page of messages may cut a turn with thousands of steps. Every message file
 notes what it adds to its turn, so the page can say how that turn began and ends
