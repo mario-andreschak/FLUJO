@@ -30,6 +30,7 @@ const log = createLogger('frontend/components/trash/TrashActions');
 
 export interface DeletedNotice {
   trashId: string;
+  name: string;
   message: string;
 }
 
@@ -66,7 +67,16 @@ export function TrashUndoToast({
   return (
     <>
       <UndoToast
-        items={notices.map(({ trashId, message }) => ({ id: trashId, message, onUndo: (id) => void undo(id) }))}
+        items={notices.map(({ trashId, name, message }) => ({
+          id: trashId,
+          message: (
+            <>
+              <Typography sx={{ fontWeight: 'fontWeightMedium' }}>{name}</Typography>
+              <Typography>{message}</Typography>
+            </>
+          ),
+          onUndo: (id) => void undo(id),
+        }))}
         onDismiss={onClose}
       />
       <Snackbar

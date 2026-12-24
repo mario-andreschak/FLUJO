@@ -10,7 +10,7 @@ export function useDeletedNotices() {
   const { t, tp, formatList } = useI18n();
   const [notices, setNotices] = useState<DeletedNotice[]>([]);
 
-  const showDeleted = useCallback(({
+  const showDeleted = useCallback((name: string, {
     trashId, runningChats = 0, needsReplacement = 0, needsReplacementNames = [], standIn,
   }: Pick<DeletedSummary, 'trashId'> & Partial<DeletedSummary>) => {
     const others = needsReplacement - needsReplacementNames.length;
@@ -21,7 +21,7 @@ export function useDeletedNotices() {
       ...(standIn ? [tp('trash.standIn', standIn.agents, { name: standIn.name, count: standIn.agents })] : []),
       ...(needsReplacement > 0 ? [tp('trash.needsReplacement', needsReplacement, { names: names() })] : []),
     ].join(' ');
-    setNotices((shown) => [...shown, { trashId, message }]);
+    setNotices((shown) => [...shown, { trashId, name, message }]);
   }, [formatList, t, tp]);
 
   const hideDeleted = useCallback((trashId: string) => {

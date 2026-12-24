@@ -10,7 +10,7 @@ Packages bundle a FLUJO setup (agents, models, tool servers by reference, and pl
 - `packages-account`: "Package registry account", folded at the bottom of the page (only publishing needs it), with the tabs "Log in" and "Sign up", "Email" and "Password" fields, "Continue with GitHub" and a "Registry URL" setting. It opens by itself when the page comes back from "Continue with GitHub", so the result shows.
 - `packages-browse`: "Browse registry" searches published packages; choosing one opens the install wizard. Packages published under the signed-in account show a "Delete <package name>" button. The wizard installs exactly the version and contents it showed: if the package changed on the registry after the preview, the install stops with "This package changed after you reviewed it" and nothing is installed.
 - `packages-installed`: "Installed packages" lists what is installed, with a search box, "Refresh" and "Uninstall".
-- `packages-uninstall-in-use`: "Uninstall" removes the package at once, without a question, with its agents, AI models, Connected Apps and automations. A message names what outside the package needs a replacement now and offers "Undo" for 15 seconds; "More options" → "Recently deleted" restores the whole package for 30 days.
+- `packages-uninstall-in-use`: "Uninstall" removes the package at once, without a question, with its agents, AI models, Connected Apps and automations. A message names what outside the package needs a replacement now and offers "Undo" for 10 seconds; "More options" → "Recently deleted" restores the whole package for 30 days.
 
 ## How to get to it (user POV)
 

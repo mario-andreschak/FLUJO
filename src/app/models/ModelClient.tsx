@@ -378,10 +378,11 @@ export default function ModelClient() {
     setIsLoading(true);
     try {
       const service = getModelService();
+      const deleted = models.find(({ id }) => id === modelId);
       const result = await service.deleteModel(modelId);
       const reloaded = await service.tryLoadModels();
       if (reloaded) setModels(reloaded);
-      if (result.deleted) showDeleted(result.deleted);
+      if (result.deleted) showDeleted(deleted?.displayName || deleted?.name || modelId, result.deleted);
       else if (!result.success && (reloaded ?? models).some((model) => model.id === modelId)) setError(t('models.deleteFailed'));
     } catch (error) {
       log.error('Failed to delete model', error);
