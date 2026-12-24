@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { fleetWriteDenied } from '@/app/api/fleet/_access';
-import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
+import { loadConversationMetadataReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { MeetingActionError } from '@/backend/execution/meeting/meetingAccess';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -23,7 +23,7 @@ export async function participantsDenied(request: Request, participants: unknown
   }
   for (const seat of seats) {
     if (!('conversationId' in seat) || typeof seat.conversationId !== 'string') continue;
-    const chat = await loadConversationStateReadOnly(seat.conversationId, undefined, { throwOnReadError: true });
+    const chat = await loadConversationMetadataReadOnly(seat.conversationId, { throwOnReadError: true });
     const notLocal = chat && assertLocalRequest(request, { strictLoopback: isPersonaOwnedConversationState(chat) });
     if (notLocal) return notLocal;
   }

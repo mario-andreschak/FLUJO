@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { setMessagesDisabled } from '@/backend/execution/flow/disabledMessages';
-import { loadConversationStateReadOnly } from '@/backend/execution/flow/loadConversationState';
+import { loadConversationMetadataReadOnly } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { readJsonBody } from '@/utils/http/jsonBody';
@@ -21,7 +21,7 @@ async function PATCH_handler(request: NextRequest, { params }: { params: Promise
     || body.messageIds.some((id) => typeof id !== 'string' || !id) || typeof body.disabled !== 'boolean') {
     return NextResponse.json({ error: 'Send messageIds, a list of message ids, and disabled, true or false.' }, { status: 400 });
   }
-  const chat = await loadConversationStateReadOnly(conversationId);
+  const chat = await loadConversationMetadataReadOnly(conversationId);
   if (!chat) return NextResponse.json({ error: 'Conversation not found.' }, { status: 404 });
   if (isPersonaOwnedConversationState(chat)) {
     return NextResponse.json({
