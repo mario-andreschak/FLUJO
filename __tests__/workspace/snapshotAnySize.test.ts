@@ -69,8 +69,10 @@ describe('a snapshot of a workspace of any size', () => {
   it('copies only what changed while the writers wait', async () => {
     await fs.writeFile(path.join(userdata, 'film.bin'), randomBytes(5 * MB));
     await fs.writeFile(path.join(userdata, 'chat.json'), 'first');
-    await new Promise(done => setTimeout(done, 2_100));
+    const now = Date.now;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now() + 3_000);
     const ahead = await copyWorkspaceAhead('research');
+    clock.mockRestore();
     const copied = ahead.store.size;
     await fs.writeFile(path.join(userdata, 'chat.json'), 'second');
     const captured = await captureWorkspaceSnapshot('research', 1, { recipientKey: key, envelopeVersion: 3, ahead });

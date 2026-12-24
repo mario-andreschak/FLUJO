@@ -21,11 +21,14 @@ import {
 import { createLogger } from '@/utils/logger';
 import { StorageKey } from '@/shared/types/storage';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { UploadDiskFullError } from '@/frontend/utils/uploadInParts';
 import type { TranslationKey } from '@/frontend/i18n';
-import type { RestoreResponse } from '@/shared/types/backup';
+import type { BackupJob } from '@/shared/types/backup';
+import BackupJobs from './BackupJobs';
 import PersonaRecoverySettings from './PersonaRecoverySettings';
 import StorageUsageSettings from './StorageUsageSettings';
 import CredentialTransferSettings from './CredentialTransferSettings';
+import { restoreFile, useBackups } from './useBackups';
 
 const log = createLogger('frontend/components/Settings/BackupSettings');
 
@@ -51,8 +54,14 @@ const backupOptions: BackupOption[] = [
 
 const ordinaryBackupOptions = backupOptions.filter(option => option.key !== 'encryptionKey' && option.key !== 'mcpServersFolder');
 
+const optionNames = Object.fromEntries(backupOptions.map(({ key, labelKey }) => [key, labelKey]));
+
 export default function BackupSettings() {
   const { t } = useI18n();
+  const { backups, file, create, restoreKept, ask } = useBackups();
+  const jobsRef = useRef<HTMLHeadingElement>(null);
+  const restoreRef = useRef<HTMLHeadingElement>(null);
+  const restoreButtonRef = useRef<HTMLButtonElement>(null);
   // State for selected options
   const [backupSelections, setBackupSelections] = useState<Record<string, boolean>>(
     ordinaryBackupOptions.reduce((acc, option) => ({ ...acc, [option.key]: true }), {})
@@ -62,8 +71,7 @@ export default function BackupSettings() {
   );
   
   // State for file handling
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [source, setSource] = useState<File | BackupJob | null>(null);
   
   // UI state
   const [message, setMessage] = useState<{ type: 'success' | 'error' | 'info' | 'warning'; text: string; scope?: 'restore' } | null>(null);
@@ -94,7 +102,8 @@ export default function BackupSettings() {
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files;
     if (files && files.length > 0) {
-      setSelectedFile(files[0]);
+      setSource(files[0]);
+      event.target.value = '';
       setMessage(null);
     }
   };
@@ -120,50 +129,13 @@ export default function BackupSettings() {
         return;
       }
       
-      // Create the backup
-      const response = await fetch('/api/backup', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ selections: selectedOptions }),
-      });
-      
-      if (!response.ok) {
-        throw new Error(t('settings.backup.createFailed'));
-      }
-      
-      // Get the backup as a blob
-      const blob = await response.blob();
-      
-      // Create a download link
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.style.display = 'none';
-      a.href = url;
-      
-      // Generate filename with date
-      const date = new Date().toISOString().replace(/[:.]/g, '-').substring(0, 19);
-      a.download = `flujo-backup-${date}.zip`;
-      
-      // Trigger download
-      document.body.appendChild(a);
-      a.click();
-      
-      // Cleanup
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
-      
-      const partial = response.headers.get('X-Flujo-Backup-Status') === 'partial';
-      setMessage({
-        type: partial ? 'warning' : 'success',
-        text: t(partial ? 'settings.backup.partial' : 'settings.backup.created'),
-      });
+      await create(selectedOptions);
+      jobsRef.current?.focus();
     } catch (error) {
       log.error('Error creating backup:', error);
       setMessage({
         type: 'error',
-        text: error instanceof Error ? error.message : t('settings.backup.createFailed'),
+        text: t(error instanceof UploadDiskFullError ? 'settings.backup.sendingDiskFull' : 'settings.backup.createFailed'),
       });
     } finally {
       setIsLoading(false);
@@ -172,7 +144,7 @@ export default function BackupSettings() {
   
   // Restore from backup
   const handleRestore = () => {
-    if (!selectedFile) {
+    if (!source) {
       setMessage({
         type: 'error',
         text: t('settings.backup.fileRequired'),
@@ -201,7 +173,7 @@ export default function BackupSettings() {
   
   // Confirm restore
   const confirmRestore = async () => {
-    if (restoringRef.current) return;
+    if (restoringRef.current || !source) return;
     restoringRef.current = true;
     log.debug('Restoring from backup with selections:', restoreSelections);
     setIsLoading(true);
@@ -214,53 +186,15 @@ export default function BackupSettings() {
         .filter(([_, selected]) => selected)
         .map(([key]) => key);
       
-      // Create form data
-      const formData = new FormData();
-      formData.append('file', selectedFile as File);
-      formData.append('selections', JSON.stringify(selectedOptions));
-      
-      // Upload the backup
-      const response = await fetch('/api/restore', {
-        method: 'POST',
-        body: formData,
-      });
-      
-      const result = await response.json() as RestoreResponse;
-      if (!response.ok || result.success !== true) {
-        const failedItems = backupOptions
-          .filter(option => (result.selectionResults?.[option.key]?.failed ?? 0) > 0)
-          .map(option => t(option.labelKey));
-        const text = result.code === 'HOST_ACCESS_REQUIRED'
-          ? t('settings.backup.restoreHostAccess')
-          : result.status === 'partial'
-          ? t('settings.backup.restorePartial')
-          : result.status === 'empty'
-            ? t('settings.backup.restoreEmpty')
-            : result.error || t('settings.backup.restoreIncomplete');
-        setMessage({
-          type: result.status === 'partial' ? 'warning' : 'error',
-          text: failedItems.length ? `${text} ${t('settings.backup.restoreNeedsAttention', { items: failedItems.join(', ') })}` : text,
-          scope: 'restore',
-        });
-        return;
-      }
-      
-      setMessage({
-        type: 'success',
-        text: t('settings.backup.restored'),
-        scope: 'restore',
-      });
-      
-      // Reset file input
-      if (fileInputRef.current) {
-        fileInputRef.current.value = '';
-      }
-      setSelectedFile(null);
+      if (source instanceof File) void restoreFile(source, selectedOptions);
+      else await restoreKept(source, selectedOptions);
+      setSource(null);
+      jobsRef.current?.focus();
     } catch (error) {
       log.error('Error restoring from backup:', error);
       setMessage({
         type: 'error',
-        text: t('settings.backup.restoreIncomplete'),
+        text: t(error instanceof UploadDiskFullError ? 'settings.backup.sendingDiskFull' : 'settings.backup.restoreIncomplete'),
         scope: 'restore',
       });
     } finally {
@@ -362,9 +296,24 @@ export default function BackupSettings() {
         </Button>
       </Paper>
 
+      <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
+        <Typography ref={jobsRef} tabIndex={-1} variant="subtitle1" component="h3" gutterBottom sx={{ fontWeight: 'bold' }}>
+          {t('settings.backup.list')}
+        </Typography>
+        <Typography variant="body2" color="text.secondary">{t('settings.backup.listHelp')}</Typography>
+        <BackupJobs
+          backups={backups}
+          file={file}
+          optionNames={optionNames}
+          onRestore={(backup) => { setSource(backup); setMessage(null); restoreRef.current?.focus(); }}
+          onSendAgain={() => { if (file) void restoreFile(file.file, file.selections); }}
+          onAsk={(method, backup) => void ask(method, backup)}
+        />
+      </Paper>
+
       {/* Restore Section */}
       <Paper sx={{ p: { xs: 2, sm: 3 } }}>
-        <Typography variant="subtitle1" component="h3" gutterBottom sx={{ fontWeight: "bold" }}>
+        <Typography ref={restoreRef} tabIndex={-1} variant="subtitle1" component="h3" gutterBottom sx={{ fontWeight: "bold" }}>
           {t('settings.backup.restore')}
         </Typography>
         
@@ -394,13 +343,12 @@ export default function BackupSettings() {
               aria-label={t('settings.backup.selectFile')}
               disabled={isLoading}
               onChange={handleFileSelect}
-              ref={fileInputRef}
             />
           </Button>
           
-          {selectedFile && (
+          {source && (
             <Typography variant="body2" sx={{ ml: 1, overflowWrap: 'anywhere' }}>
-              {t('settings.backup.selectedFile', { name: selectedFile.name })}
+              {t('settings.backup.selectedFile', { name: source instanceof File ? source.name : source.fileName })}
             </Typography>
           )}
         </Box>
@@ -457,9 +405,10 @@ export default function BackupSettings() {
         <Button
           variant="contained"
           color="warning"
+          ref={restoreButtonRef}
           onClick={handleRestore}
           sx={{ minHeight: 44 }}
-          disabled={isLoading || !selectedFile || Object.values(restoreSelections).every(v => !v)}
+          disabled={isLoading || !source || (file !== null && !file.problem) || Object.values(restoreSelections).every(v => !v)}
           startIcon={isLoading ? <CircularProgress size={20} /> : null}
         >
           {isLoading ? t('settings.backup.restoring') : t('settings.backup.restore')}
@@ -470,6 +419,8 @@ export default function BackupSettings() {
       <Dialog
         open={showRestoreConfirm}
         onClose={() => setShowRestoreConfirm(false)}
+        disableRestoreFocus
+        slotProps={{ transition: { onExited: () => (source ? restoreButtonRef : jobsRef).current?.focus() } }}
         aria-labelledby="restore-confirm-title"
       >
         <DialogTitle id="restore-confirm-title">{t('settings.backup.confirmTitle')}</DialogTitle>

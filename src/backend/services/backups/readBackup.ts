@@ -155,7 +155,7 @@ export async function readBackup(run: RestoreRun): Promise<RestoreResponse> {
     const result = results[selection];
     if (key === StorageKey.FLOWS) {
       if (!Array.isArray(data)) throw new Error('Invalid flow collection');
-      const flows = data.filter(isRecord) as unknown as Flow[];
+      const flows = data.filter((flow): flow is Flow => isRecord(flow));
       result.failed += data.length - flows.length;
       const answers = await flowService.restoreFlows(flows);
       const refused = answers.filter(({ success }) => !success);

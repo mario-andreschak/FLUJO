@@ -5,6 +5,7 @@ import { Alert, Box, Button, CircularProgress, Paper, Typography } from '@mui/ma
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { StorageKind, StorageUsage, TidyResult } from '@/shared/types/storageUsage';
+import { useSize } from './useSize';
 
 const NAMES: Readonly<Record<StorageKind, TranslationKey>> = {
   chats: 'settings.storageUsage.chats',
@@ -18,8 +19,6 @@ const NAMES: Readonly<Record<StorageKind, TranslationKey>> = {
   other: 'settings.storageUsage.other',
 };
 
-const UNITS = ['kilobyte', 'megabyte', 'gigabyte', 'terabyte'];
-
 async function ask<T>(method: 'GET' | 'POST'): Promise<T | null> {
   try {
     const response = await fetch('/api/storage-usage', { method });
@@ -31,7 +30,8 @@ async function ask<T>(method: 'GET' | 'POST'): Promise<T | null> {
 
 /** What fills the disk, and a button that removes what belongs to no chat any more. Everything else is kept. */
 export default function StorageUsageSettings() {
-  const { t, formatNumber } = useI18n();
+  const { t } = useI18n();
+  const size = useSize();
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   const [notice, setNotice] = useState<{ severity: 'success' | 'info' | 'error'; text: string } | null>(null);
   const [tidying, setTidying] = useState(false);
@@ -46,12 +46,6 @@ export default function StorageUsageSettings() {
     });
     return () => { cancelled = true; };
   }, [asked, t]);
-
-  const size = (bytes: number) => {
-    const kilobytes = Math.ceil(bytes / 1000);
-    const power = kilobytes < 1000 ? 0 : Math.min(UNITS.length - 1, Math.floor(Math.log10(kilobytes) / 3));
-    return formatNumber(kilobytes / 1000 ** power, { style: 'unit', unit: UNITS[power], maximumFractionDigits: power > 1 ? 1 : 0 });
-  };
 
   const tidy = async () => {
     setTidying(true);

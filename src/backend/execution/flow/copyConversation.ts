@@ -18,9 +18,12 @@ async function logShownMessages(state: SharedState, shown: readonly FlujoChatMes
   }
 }
 
+const isChat = (value: Record<string, unknown>): value is Record<string, unknown> & SharedState =>
+  typeof value.conversationId === 'string' && Array.isArray(value.messages);
+
 /** Saves a chat from a backup. `shown` is all it shows, when that is more than its AI is given. */
 export async function restoreConversation(conversationId: string, chat: Record<string, unknown>, shown: readonly FlujoChatMessage[] = []): Promise<void> {
-  await logShownMessages(chat as unknown as SharedState, shown);
+  if (isChat(chat)) await logShownMessages(chat, shown);
   await restoreConversationFile(conversationId, chat);
 }
 

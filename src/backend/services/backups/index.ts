@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { constants, createReadStream, promises as fs } from 'node:fs';
+import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -14,6 +14,7 @@ import { isUploadId, uploadPath } from '@/backend/services/uploads';
 import { atomicWriteWithoutLinks } from '@/backend/services/workspace/backupRestoreFs';
 import type { BackupJob } from '@/shared/types/backup';
 import { isLocked } from '@/utils/encryption/lockGate';
+import { copyChangingFile } from '@/utils/copyChangingFile';
 import { createLogger } from '@/utils/logger';
 import { fileErrorCode, isNotThere } from '@/utils/transientFileRetry';
 import { waitingLine } from '@/utils/waitingLine';
@@ -130,7 +131,7 @@ async function fetchArchive({ id, source }: StoredJob): Promise<string> {
     const original = filesOf(source.backupId).archive;
     await fs.link(original, archive).catch(async error => {
       if (isNotThere(error)) throw error;
-      await fs.copyFile(original, `${archive}.part`, constants.COPYFILE_FICLONE);
+      await copyChangingFile(original, `${archive}.part`);
       await fs.rename(`${archive}.part`, archive);
     });
   }

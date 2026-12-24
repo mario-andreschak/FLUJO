@@ -64,7 +64,7 @@ try {
   receipt.buildId = (await fs.readFile('.next/BUILD_ID', 'utf8')).trim();
   receipt.applicationInputs = Object.fromEntries(await Promise.all([
     'src/app/api/restore/route.ts', 'src/backend/services/workspace/backupRestoreFs.ts',
-    'src/frontend/components/Settings/BackupSettings.tsx', 'src/frontend/i18n/catalogs/settings.ts',
+    'src/frontend/components/Settings/BackupSettings.tsx', 'src/frontend/components/Settings/BackupJobs.tsx', 'src/frontend/i18n/catalogs/settings.ts',
     'src/shared/types/backup.ts',
   ].map(async file => [file, createHash('sha256').update(await fs.readFile(file)).digest('hex')])));
   const ready = new Promise((resolve, reject) => {
@@ -147,24 +147,23 @@ try {
       await dialog.getByRole('button', { name: locale === 'en' ? 'Restore' : 'Restaurar', exact: true }).click();
     };
     await submit();
-    const alert = restorePaper.getByRole('alert');
-    await expect(alert).toContainText(locale === 'en' ? 'Restore failed' : 'La restauración falló');
-    await expect(alert).toBeFocused();
-    await expect(restorePaper.getByText(fileName, { exact: false })).toBeVisible();
-    assert.equal(await upload.evaluate(input => input.files.length), 1);
+    const row = page.getByRole('listitem').filter({ hasText: fileName });
+    await expect(row.getByRole('status')).toContainText(locale === 'en' ? 'Restore failed' : 'La restauración falló');
+    const again = row.getByRole('button', { name: locale === 'en' ? 'Try again' : 'Intentar de nuevo', exact: true });
+    await expect(again).toBeVisible();
     const bounds = await restoreButton.boundingBox();
     assert.ok(bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: path.join(evidence, `restore-failed-${locale}-${width}.png`) });
-    check(`${locale} ${width}px: visible focused failure, retained upload, large control and fit`);
+    check(`${locale} ${width}px: failure with a way to try again, large control and fit`);
     await fs.rmdir(blocked); // Owned empty obstruction; operation runs via flujo-bash.
-    await submit();
-    await expect(restorePaper.getByRole('status')).toContainText(locale === 'en' ? 'Restore completed successfully' : 'La restauración se completó');
-    assert.equal(await upload.evaluate(input => input.files.length), 0);
+    await again.click();
+    await expect(row.getByRole('status')).toContainText(locale === 'en' ? 'Restore completed successfully' : 'La restauración se completó');
     assert.deepEqual(JSON.parse(await fs.readFile(blocked, 'utf8')), []);
-    check(`${locale} ${width}px: actual file retry succeeds and clears upload`);
+    check(`${locale} ${width}px: trying again succeeds without choosing the file again`);
     await fs.unlink(blocked);
     await fs.mkdir(blocked);
+    await row.getByRole('button', { name: locale === 'en' ? 'Remove' : 'Eliminar', exact: true }).click();
     await context.close();
   }
   assert.deepEqual(receipt.pageErrors, []);

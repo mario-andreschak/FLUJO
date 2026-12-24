@@ -1,0 +1,167 @@
+"use client";
+
+import React, { useState } from 'react';
+import { Box, LinearProgress, Stack, Typography } from '@mui/material';
+import { Fold, LongList, Question, QuietButton, StatusLabel, type StatusState } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { TranslationKey } from '@/frontend/i18n';
+import type { BackupJob, LeftOut, LeftOutReason } from '@/shared/types/backup';
+import { isAtWork, saveBackup, type SendingFile } from './useBackups';
+import { useSize } from './useSize';
+
+const REASONS: Readonly<Record<LeftOutReason, TranslationKey>> = {
+  'agent-memory': 'settings.backup.leftOut.agentMemory',
+  unreadable: 'settings.backup.leftOut.unreadable',
+  incomplete: 'settings.backup.leftOut.incomplete',
+  missing: 'settings.backup.leftOut.missing',
+  'host-access': 'settings.backup.leftOut.hostAccess',
+};
+const ERRORS: Readonly<Record<NonNullable<BackupJob['error']>, TranslationKey>> = {
+  newer: 'settings.backup.newer',
+  invalid: 'settings.backup.invalid',
+  failed: 'settings.backup.restoreIncomplete',
+};
+const RESTORED: Readonly<Record<'complete' | 'partial' | 'failed' | 'empty', [StatusState, TranslationKey]>> = {
+  complete: ['done', 'settings.backup.restored'],
+  partial: ['needs-you', 'settings.backup.restorePartial'],
+  failed: ['failed', 'settings.backup.restoreIncomplete'],
+  empty: ['failed', 'settings.backup.restoreEmpty'],
+};
+
+const leftOutKey = ({ selection, name, chat, reason }: LeftOut) => JSON.stringify([selection, name, chat, reason]);
+
+interface RowProps {
+  title: string;
+  state: StatusState;
+  text: string;
+  detail?: string;
+  progress?: { done: number; total: number };
+  actions: React.ReactNode;
+  children?: React.ReactNode;
+}
+
+function Row({ title, state, text, detail, progress, actions, children }: RowProps) {
+  const percent = progress?.total ? Math.min(100, progress.done / progress.total * 100) : undefined;
+  return (
+    <Box sx={{ py: 1.5, minWidth: 0 }}>
+      <Typography component="h4" sx={{ overflowWrap: 'anywhere' }}>{title}</Typography>
+      <Box role="status"><StatusLabel state={state} label={text} /></Box>
+      {detail && <Typography variant="body2" color="textSecondary" sx={{ overflowWrap: 'anywhere' }}>{detail}</Typography>}
+      {progress && (
+        <LinearProgress aria-label={title} aria-valuetext={detail} variant={percent === undefined ? 'indeterminate' : 'determinate'} value={percent} sx={{ my: 1 }} />
+      )}
+      {children}
+      <Stack direction="row" sx={{ flexWrap: 'wrap', ml: -1 }}>{actions}</Stack>
+    </Box>
+  );
+}
+
+interface BackupJobsProps {
+  backups: readonly BackupJob[];
+  file: SendingFile | null;
+  optionNames: Readonly<Record<string, TranslationKey>>;
+  onRestore: (backup: BackupJob) => void;
+  onSendAgain: () => void;
+  onAsk: (method: 'POST' | 'DELETE', backup: BackupJob) => void;
+}
+
+/** What is being saved or restored, how far it is, and the backups that are kept here. */
+export default function BackupJobs({ backups, file, optionNames, onRestore, onSendAgain, onAsk }: BackupJobsProps) {
+  const { t, formatDate, formatNumber } = useI18n();
+  const size = useSize();
+  const [toRemove, setToRemove] = useState<BackupJob | null>(null);
+  const [asking, setAsking] = useState(false);
+
+  const titleOf = ({ kind, createdAt, fileName }: BackupJob) => kind === 'backup'
+    ? t('settings.backup.of', { date: formatDate(createdAt, { dateStyle: 'medium', timeStyle: 'short' }) })
+    : t('settings.backup.restoreOf', { name: fileName });
+
+  const resultOf = ({ kind, state, error, missingBytes, backup, restore }: BackupJob): [StatusState, string] => {
+    if (state === 'waiting') return ['paused', t('settings.backup.waiting')];
+    if (state === 'disk-full') return ['needs-you', missingBytes ? t('settings.backup.diskFull', { size: size(missingBytes) }) : t('settings.storageUsage.short')];
+    if (state === 'running') return ['working', t(kind === 'backup' ? 'settings.backup.creating' : 'settings.backup.restoring')];
+    if (state === 'failed') return ['failed', t(kind === 'backup' ? 'settings.backup.createFailed' : ERRORS[error ?? 'failed'])];
+    if (kind === 'backup') return backup?.status === 'partial' ? ['needs-you', t('settings.backup.partial')] : ['done', t('settings.backup.created')];
+    if (restore?.code === 'HOST_ACCESS_REQUIRED') return ['needs-you', t('settings.backup.restoreHostAccess')];
+    const [restoreState, text] = RESTORED[restore?.status ?? 'failed'];
+    return [restoreState, t(text)];
+  };
+
+  const nameOf = ({ selection, name, chat, count }: LeftOut) => {
+    if (count !== undefined) return formatNumber(count);
+    const known = name || (optionNames[selection] ? t(optionNames[selection]) : selection);
+    return chat ? t('settings.backup.leftOut.ofChat', { name: known, chat }) : known;
+  };
+
+  const row = (backup: BackupJob) => {
+    const { kind, state, bytesDone, bytesTotal, error, leftOut, restore, path } = backup;
+    const [resultState, text] = resultOf(backup);
+    const atWork = isAtWork(backup);
+    const isKept = kind === 'backup' && state === 'finished';
+    const mayTryAgain = state === 'failed' ? error !== 'invalid' : state === 'finished' && restore !== undefined && restore.status !== 'complete';
+    const detail = atWork
+      ? bytesTotal ? t('settings.backup.progress', { done: size(bytesDone), total: size(bytesTotal) }) : undefined
+      : isKept ? [size(backup.size ?? 0), path && t('settings.backup.path', { path })].filter(Boolean).join(' · ') : undefined;
+    return (
+      <Row
+        title={titleOf(backup)}
+        state={resultState}
+        text={text}
+        detail={detail}
+        progress={state === 'running' ? { done: bytesDone, total: bytesTotal } : undefined}
+        actions={(
+          <>
+            {isKept && <QuietButton onClick={() => saveBackup(backup)}>{t('settings.backup.save')}</QuietButton>}
+            {isKept && <QuietButton onClick={() => onRestore(backup)}>{t('settings.backup.restoreAction')}</QuietButton>}
+            {mayTryAgain && <QuietButton onClick={() => onAsk('POST', backup)}>{t('common.tryAgain')}</QuietButton>}
+            <QuietButton onClick={() => { if (isKept) { setToRemove(backup); setAsking(true); } else onAsk('DELETE', backup); }}>
+              {t(atWork ? 'settings.backup.stop' : 'settings.backup.remove')}
+            </QuietButton>
+          </>
+        )}
+      >
+        {leftOut.length > 0 && !atWork && (
+          <Fold title={t(kind === 'backup' ? 'settings.backup.leftOut.backup' : 'settings.backup.leftOut.restore')}>
+            <LongList items={leftOut} itemKey={leftOutKey}>
+              {entry => (
+                <Typography variant="body2" sx={{ py: 0.5, overflowWrap: 'anywhere' }}>
+                  {t(REASONS[entry.reason], { name: nameOf(entry) })}
+                </Typography>
+              )}
+            </LongList>
+          </Fold>
+        )}
+      </Row>
+    );
+  };
+
+  return (
+    <>
+      {file && (
+        <Row
+          title={t('settings.backup.sending', { name: file.file.name })}
+          state={file.problem ? 'failed' : 'working'}
+          text={t(file.problem === 'disk-full' ? 'settings.backup.sendingDiskFull' : file.problem ? 'settings.backup.sendingFailed' : 'settings.backup.sendingHelp')}
+          detail={t('settings.backup.progress', { done: size(file.sent), total: size(file.file.size) })}
+          progress={file.problem ? undefined : { done: file.sent, total: file.file.size }}
+          actions={(
+            <>
+              {file.problem && <QuietButton onClick={onSendAgain}>{t('common.tryAgain')}</QuietButton>}
+              <QuietButton onClick={file.stop}>{t(file.problem ? 'settings.backup.remove' : 'settings.backup.stop')}</QuietButton>
+            </>
+          )}
+        />
+      )}
+      <LongList items={backups} itemKey={({ id }) => id} label={t('settings.backup.list')}>{row}</LongList>
+      <Question
+        open={asking}
+        title={t('common.deleteConfirm.title', { name: toRemove ? titleOf(toRemove) : '' })}
+        description={t('common.deleteConfirm.body')}
+        actionLabel={t('settings.backup.remove')}
+        safeLabel={t('common.cancel')}
+        onAction={() => { setAsking(false); if (toRemove) onAsk('DELETE', toRemove); }}
+        onClose={() => setAsking(false)}
+      />
+    </>
+  );
+}
