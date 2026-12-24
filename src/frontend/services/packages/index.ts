@@ -112,7 +112,7 @@ class PackageService {
     if (params.pageSize) qs.set('pageSize', String(params.pageSize));
     const response = await fetch(`/api/packages/search${qs.toString() ? `?${qs.toString()}` : ''}`);
     const body = await response.json();
-    if (!response.ok && !body?.items) {
+    if (!response.ok) {
       throw new Error(body?.error || `HTTP ${response.status}`);
     }
     return body as RegistryPackageSearchResult;

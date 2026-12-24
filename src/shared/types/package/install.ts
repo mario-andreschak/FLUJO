@@ -20,6 +20,10 @@ export interface InstallServerResult {
   installed: boolean;
   serverName?: string;
   alreadyExisted?: boolean;
+  /** An update installed the app anew. */
+  replaced?: boolean;
+  /** An update could not install the app anew, so the installed one stays; `error` says why. */
+  keptOld?: boolean;
   disabled?: boolean;
   needsEnv?: string[];
   error?: string;
@@ -155,6 +159,8 @@ export type InstallStepStatus =
   | 'adopted'
   | 'skipped'
   | 'disabled'
+  /** Installed, and waiting for a key or setting. */
+  | 'needs-key'
   | 'failed';
 
 export type InstallStepPhase =
@@ -173,6 +179,10 @@ export interface InstallStep {
   status: InstallStepStatus;
   /** Persisted id / server name, when the step produced one. */
   id?: string;
+  /** The keys or settings an app waits for (`status: 'needs-key'`). */
+  needs?: string[];
+  /** What an update did here: it could not install the app anew, or it turned off an automation the new version dropped. */
+  note?: 'old-app-stays' | 'automation-off';
   /** Sanitized reason — always present for skipped/disabled/failed steps. */
   detail?: string;
 }
@@ -187,6 +197,8 @@ export interface InstallPreview {
   }>;
   models: Array<{ id: string; displayName: string; apiKeyFrom?: string; missingRequiredSecret?: boolean }>;
   installedModels: Array<{ id: string; displayName: string; name: string }>;
+  /** What to use for the package's models unless the person chooses otherwise: an installed model, or '' for its own. */
+  modelMappings?: Record<string, string>;
   flows: Array<{ name: string }>;
   plannedExecutions: Array<{ name: string }>;
   secrets: Array<{ key: string; label?: string; required: boolean; provided: boolean }>;
