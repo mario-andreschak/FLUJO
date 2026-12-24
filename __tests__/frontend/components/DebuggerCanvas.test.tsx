@@ -82,10 +82,10 @@ it('leaves title, frame and switches to a panel that has its own, and shows ever
   const names = () => screen.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent);
   const { rerender } = render(canvas('a'));
   await act(async () => undefined);
-  expect(screen.getByRole('heading', { level: 6 })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Agent debugger' })).toBeInTheDocument();
   const framed = names();
   rerender(<DebuggerCanvas {...canvas('a').props} isHosted />);
-  expect(screen.queryByRole('heading', { level: 6 })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Agent debugger' })).toBeNull();
   expect(names().length).toBeLessThan(framed.length);
   expect(screen.getByRole('button', { name: /Next Step|Step/ })).toBeInTheDocument();
 });

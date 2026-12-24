@@ -26,7 +26,6 @@ beforeEach(() => {
   window.matchMedia = (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
-afterEach(() => jest.useRealTimers());
 
 const section = (name: string | RegExp) => within(screen.getByRole('region', { name }));
 const press = (name: string | RegExp, inside: Pick<typeof screen, 'getByRole'> = screen) =>
@@ -125,7 +124,7 @@ describe('Progress', () => {
   });
 
   it('shows helpers with those that need somebody first, stops one, and opens its chat', async () => {
-    const helper = (id: string, facts: Partial<ChatHelper>) => ({
+    const helper = (id: string, facts: Partial<ChatHelper>): Partial<ChatHelper> & { id: string } => ({
       id, title: `Helper ${id}`, flowId: null, createdAt: 1, updatedAt: 2, status: 'completed', parentConversationId: 'a', rootConversationId: 'a', ...facts,
     });
     const chat = await openedAt('progress', ({ server }) => {
@@ -285,7 +284,6 @@ describe('a part that gets no answer', () => {
       return { resources: [] };
     });
     const page = await chat.show();
-    jest.useFakeTimers();
     await act(async () => {
       page.details().open({ part: 'files' });
       await jest.advanceTimersByTimeAsync(2_000);

@@ -7,7 +7,7 @@ import type { ExecutionEvent } from '@/shared/types/execution/events';
 /** How long the server takes for a page of messages. */
 const ANSWER_AFTER = 80;
 
-export type DemoMessage = Pick<FlujoChatMessage, 'timestamp' | 'tool_calls' | 'changedFiles'> & {
+export type DemoMessage = Pick<FlujoChatMessage, 'timestamp' | 'tool_calls' | 'changedFiles' | 'ui'> & {
   role: 'user' | 'assistant' | 'tool';
   content: string | ChatCompletionContentPart[];
   tool_call_id?: string;

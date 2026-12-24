@@ -7,6 +7,7 @@ import { useDetails, type DetailsControls } from '@/frontend/chat/details/place'
 import { createChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider, useChatActions } from '@/frontend/chat/store/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { settle } from '../chatWindow';
 import { StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
 
 export const CHAT = 'a';
@@ -14,6 +15,8 @@ export const CHAT = 'a';
 /** The parts are loaded when somebody opens them, and the first time that takes as long as compiling them. */
 configure({ asyncUtilTimeout: 30_000 });
 jest.setTimeout(60_000);
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => jest.useRealTimers());
 
 type Answer = unknown | ((sent: unknown) => unknown);
 
@@ -95,7 +98,7 @@ export function chatWithDetails() {
 /** Does something, and lets answers and words that are on their way arrive. */
 export const doing = (work: () => unknown = () => undefined) => act(async () => {
   await work();
-  await new Promise(resolve => setTimeout(resolve, 50));
+  await settle();
 });
 
 export const click = (element: Element) => doing(() => fireEvent.click(element));
