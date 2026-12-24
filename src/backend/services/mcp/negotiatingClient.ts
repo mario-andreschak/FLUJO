@@ -429,7 +429,8 @@ export function getStdioOAuthMrtrController(
 /**
  * Attach the extension retry interceptor only after the SDK has completed era
  * negotiation and the MCP handshake, so the `server/discover` probe and the
- * classic fallback reach the plain transport.
+ * classic fallback reach the plain transport. Only v2 stdio transports have
+ * one; for any other transport this does nothing.
  */
 export function activateStdioOAuthMrtrController(transport: unknown): void {
   const stdioTransport = transport as V2StdioClientTransport;

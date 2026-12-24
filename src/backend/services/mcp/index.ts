@@ -819,7 +819,7 @@ export class MCPService {
         registerExternalAuthorizationClient(
           client,
           config.name,
-          negotiating ? getStdioOAuthMrtrController(transport) : undefined,
+          getStdioOAuthMrtrController(transport),
         );
       }
 
@@ -1035,9 +1035,7 @@ export class MCPService {
       observeHostRequests(transport, () => touchRuntime(config.name, workspace));
       await client.connect(transport);
       if (executionExtensionContext) await this.assertProtectedConnectionIntent(executionExtensionContext, config);
-      if (config.transport === "stdio" && negotiating) {
-        activateStdioOAuthMrtrController(transport);
-      }
+      activateStdioOAuthMrtrController(transport);
 
       // Store the new client (in the shared cross-instance map) and register its
       // transport as the CURRENT one for this server — the reference the

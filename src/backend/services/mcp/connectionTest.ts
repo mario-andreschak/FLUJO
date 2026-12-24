@@ -172,7 +172,7 @@ async function testConnectionAttempt(
       registerExternalAuthorizationClient(
         client,
         connectConfig.name,
-        negotiating ? getStdioOAuthMrtrController(transport) : undefined,
+        getStdioOAuthMrtrController(transport),
       );
     }
 
@@ -235,9 +235,7 @@ async function testConnectionAttempt(
     } finally {
       if (timeoutHandle) clearTimeout(timeoutHandle);
     }
-    if (connectConfig.transport === "stdio" && negotiating) {
-      activateStdioOAuthMrtrController(transport);
-    }
+    activateStdioOAuthMrtrController(transport);
 
     // Handshake succeeded — try to list tools to confirm full protocol compatibility.
     emit({
