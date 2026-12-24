@@ -188,6 +188,8 @@ export interface ChatPageState {
   /** Per chat, what somebody looked at. */
   work: ReadonlyMap<string, ChatWork>;
   connected: boolean;
+  /** Of all windows of a workspace, this one goes on following while nobody looks at it. */
+  keepsWatch: boolean;
 }
 
 export type ProblemAbout =
