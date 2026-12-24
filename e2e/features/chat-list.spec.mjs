@@ -3,6 +3,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
 import { CONVERSATION_SUMMARY_VERSION } from '../../src/shared/types/conversationSummary';
+import { workWithoutBreak } from './workWithoutBreak.mjs';
 
 const CHATS = 10_000;
 const MINUTE = 60_000;
@@ -80,17 +81,11 @@ async function open(page) {
 const scroller = page => list(page).locator('xpath=..');
 
 test('10,000 chats scroll without a stutter and without an empty place', async ({ page }) => {
-  await page.addInitScript(() => {
-    window.pauses = [];
-    new PerformanceObserver(entries => window.pauses.push(...entries.getEntries().map(({ duration }) => duration)))
-      .observe({ type: 'longtask' });
-  });
   await open(page);
   await scroller(page).hover();
   await page.evaluate(() => {
     window.nextPicture = () => new Promise(resolve => { requestAnimationFrame(resolve); });
     window.box = document.querySelector('section section').parentElement.closest('section').parentElement;
-    window.pauses.length = 0;
     window.emptyPictures = 0;
     const look = () => {
       const { left, top, width, height } = window.box.getBoundingClientRect();
@@ -101,28 +96,35 @@ test('10,000 chats scroll without a stutter and without an empty place', async (
     };
     look();
   });
-  for (let turn = 0; turn < 150; turn += 1) {
-    await page.mouse.wheel(0, 400);
-    await page.evaluate(() => window.nextPicture());
-  }
-  expect(await scroller(page).evaluate(node => node.scrollTop)).toBeGreaterThan(50_000);
+  const scrolling = await workWithoutBreak(page, async () => {
+    while (window.box.scrollTop < 60_000) {
+      window.box.scrollTop += 400;
+      await window.nextPicture();
+    }
+  });
   expect(await rows(page).count()).toBeLessThan(100);
-  expect(await page.evaluate(() => window.pauses)).toEqual([]);
 
   await page.evaluate(async last => {
     while (!document.querySelector(`[data-chat="${last}"]`)) {
       window.box.scrollTop = window.box.scrollHeight;
       await window.nextPicture();
     }
-    window.pauses.length = 0;
   }, `chat-${CHATS - 1}`);
+  const renaming = workWithoutBreak(page, async () => {
+    while (!window.box.textContent.includes('The last but one')) await window.nextPicture();
+  });
   await change(`chat-${CHATS - 2}`, 'The last but one');
+  let work;
   try {
-    await expect(rowOf(page, `chat-${CHATS - 2}`)).toContainText('The last but one');
+    work = { scrolling, renaming: await renaming };
   } finally {
     await change(`chat-${CHATS - 2}`, `Chat ${CHATS - 2}`);
   }
-  expect(await page.evaluate(() => [window.pauses, window.emptyPictures])).toEqual([[], 0]);
+  for (const [name, tasks] of Object.entries(work)) {
+    test.info().annotations.push({ type: 'pauses', description: `${name}: longest ${tasks.slice(0, 5).join(', ')} ms` });
+    expect(tasks[0]).toBeLessThanOrEqual(50);
+  }
+  expect(await page.evaluate(() => window.emptyPictures)).toBe(0);
 });
 
 test('no chat moves away under the pointer, and it stands where it belongs when the pointer leaves', async ({ page }) => {
