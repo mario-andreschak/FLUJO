@@ -15,6 +15,7 @@ import type { HumanAnswer } from '@/utils/shared/humanStep';
 import { findDelegatedHumanTask } from '@/backend/execution/flow/humanTask';
 import { answerHumanTask, continueAnsweredHumanTask } from '@/backend/services/humanTasks/answerHumanTask';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
+import { continueLinkedWork } from '@/backend/services/fleet/fleetCaller';
 import { ChatCompletionRequest } from '@/app/v1/chat/completions/requestParser';
 import { flowService } from '@/backend/services/flow/index';
 import {
@@ -530,13 +531,13 @@ async function POST_handler(
       messages: state.messages,
     };
     log.info('Resuming paused headless run after approval', { requestId, conversationId: entry.conversationId });
-    await processChatCompletion(
+    await continueLinkedWork(state, () => processChatCompletion(
       simulatedRequestData,
       true, // flujo
       requireApprovalOf(state.requireApproval),
       false, // flujodebug
       entry.conversationId
-    );
+    ));
 
     // Determine the terminal outcome and reconcile the run-history record.
     const finalState = await loadConversationState(entry.conversationId);

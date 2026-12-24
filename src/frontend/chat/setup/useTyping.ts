@@ -20,10 +20,12 @@ export function useTyping({ value, isRight = () => true, onSave }: {
   const [typed, setTyped] = useState<string>();
   const [isRefused, setIsRefused] = useState(false);
   const isWriting = useRef(false);
+  const lastSaved = useRef<string>(undefined);
 
   const save = useDebouncedCallback(async (text: string) => {
     const isSaved = await onSave(text);
     setIsRefused(!isSaved);
+    lastSaved.current = isSaved ? text : undefined;
     if (isSaved && !isWriting.current) setTyped(now => now === text ? undefined : now);
   }, PAUSE_IN_TYPING);
   useLayoutEffect(() => save.flush, [save]);
@@ -39,7 +41,8 @@ export function useTyping({ value, isRight = () => true, onSave }: {
     },
     leave() {
       isWriting.current = false;
-      if (typed !== undefined && isRight(typed)) save(typed);
+      if (typed !== undefined && typed === lastSaved.current) setTyped(undefined);
+      else if (typed !== undefined && isRight(typed)) save(typed);
       save.flush();
     },
   };

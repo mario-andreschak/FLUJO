@@ -6,6 +6,7 @@ import AltRouteRounded from '@mui/icons-material/AltRouteRounded';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import ComputerRounded from '@mui/icons-material/ComputerRounded';
 import StarRounded from '@mui/icons-material/StarRounded';
+import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import { ItemRow, QuietButton, SIDE_BY_SIDE } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Model } from '@/shared/types/model';
@@ -115,6 +116,7 @@ export default function ModelRow({ model, connection, state, href, isOpen, isCho
           </Stack>
         ) : undefined}
       />
+      {!isChoosing && <Box sx={{ pl: 7.5, pb: 1, '&:empty': { display: 'none' } }}><MachineChangeMark kind="model" itemId={model.id} /></Box>}
     </Box>
   );
 }

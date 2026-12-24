@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useState } from 'react';
+import isEqual from 'lodash/isEqual';
 import maxBy from 'lodash/maxBy';
 import omit from 'lodash/omit';
 import { readWorkspaceUiPreference, writeWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
@@ -11,6 +12,7 @@ import { answererOfAi, isFirstThisThenThat, isSomebody, NOBODY, type Answerer } 
 import { folderAt, folderOf, isSamePath, projectOf, type Folder } from './folders';
 import { useSetupServices, type SetupServices } from './services';
 import { useLoaded } from './useLoaded';
+import { useWhenAisChange } from './useWhenAisChange';
 
 export type SetupChange = Partial<ChatSetup>;
 
@@ -58,14 +60,27 @@ async function answererNow({ ais, agents, agentsWithMemory }: SetupServices, cho
   return answers ? answererOfAi(answers) : NOBODY;
 }
 
-/** Where a chat works as the installation knows it now, and the folder that one is a copy of. `null` when it is gone. */
-async function placeNow({ projects }: SetupServices, path: string): Promise<{ folder: Folder; project: Folder } | null> {
-  const project = projectOf(await projects(), path);
-  if (!project) return null;
-  const copy = isSamePath(project.path, path)
+/**
+ * Where a chat works as the installation knows it now, and the folder that one is a copy of. `null` when it is gone, and
+ * no answer while Git cannot say it.
+ */
+async function placeNow({ projects }: SetupServices, chosen: Folder): Promise<{ folder: Folder; project: Folder } | null> {
+  const known = await projects();
+  const project = projectOf(known, chosen.path);
+  if (!project) {
+    if (known.some(({ gitFailed }) => gitFailed)) throw new Error('The separate copies of a project could not be read.');
+    return null;
+  }
+  const copy = isSamePath(project.path, chosen.path)
     ? undefined
-    : project.git?.worktrees.find(worktree => isSamePath(worktree.path, path));
-  return { folder: copy ? folderAt(project, copy) : folderOf(project), project: folderOf(project) };
+    : project.git?.worktrees.find(({ path }) => isSamePath(path, chosen.path));
+  const folder = copy ? folderAt(project, copy) : folderOf(project);
+  return { folder: project.gitFailed ? { ...folder, branch: chosen.branch } : folder, project: folderOf(project) };
+}
+
+function rememberFolder(services: SetupServices, folder: Folder | undefined): void {
+  if (folder) placeNow(services, folder).then(place => remember({ folder: place?.project }), () => undefined);
+  else remember({ folder: undefined });
 }
 
 /** The chat this person started or used last. */
@@ -97,18 +112,19 @@ export function useSetupOfNewChat(): SetupInHand & {
   );
   const chosen = own ?? first;
 
-  const answerer = useLoaded(
+  const { value: answerer, readAgain: lookAgain } = useLoaded(
     useCallback((known: string) => answererNow(services, JSON.parse(known) as Answerer), [services]),
     JSON.stringify(chosen.answerer),
-  ).value;
+  );
+  useWhenAisChange(lookAgain, answerer !== undefined && !isSomebody(answerer));
   const place = useLoaded(
-    useCallback((path: string) => placeNow(services, path), [services]),
-    chosen.folder?.path ?? null,
+    useCallback((known: string) => placeNow(services, JSON.parse(known) as Folder), [services]),
+    chosen.folder ? JSON.stringify(chosen.folder) : null,
   ).value;
 
   const asItIsNow = useCallback((setup: ChatSetup) => withChange(setup, {
     ...(answerer && setup.answerer.id === chosen.answerer.id ? { answerer } : {}),
-    ...(place !== undefined && setup.folder?.path === chosen.folder?.path ? { folder: place?.folder } : {}),
+    ...(place !== undefined && isEqual(setup.folder, chosen.folder) ? { folder: place?.folder } : {}),
   }), [answerer, place, chosen]);
   const setup = useMemo(() => asItIsNow(chosen), [asItIsNow, chosen]);
   const change = useCallback(async (next: SetupChange) => {
@@ -122,10 +138,11 @@ export function useSetupOfNewChat(): SetupInHand & {
     change,
     isWorking: false,
     isLooking: !isSomebody(setup.answerer) && answerer === undefined,
-    rememberSetup: () => remember({
-      ...setup,
-      folder: place?.project ?? (setup.folder?.path === last.folder?.path ? last.folder : undefined),
-    }),
+    rememberSetup: () => {
+      remember({ answerer: setup.answerer, level: setup.level });
+      if (place) remember({ folder: place.project });
+      else rememberFolder(services, setup.folder);
+    },
   };
 }
 
@@ -140,8 +157,7 @@ export function useSetupOfChat(chatId: string): SetupInHand | undefined {
     const now = getState().chats.get(chatId)?.setup;
     if (!now || !await changeSetup(chatId, withChange(now, next))) return false;
     if (next.answerer) remember({ answerer: next.answerer });
-    if (next.folder) placeNow(services, next.folder.path).then(place => remember({ folder: place?.project }), () => undefined);
-    else if ('folder' in next) remember({ folder: undefined });
+    if ('folder' in next) rememberFolder(services, next.folder);
     return true;
   }, [services, changeSetup, getState, chatId]);
   return useMemo(

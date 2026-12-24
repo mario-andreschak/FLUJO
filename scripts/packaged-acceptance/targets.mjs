@@ -8,6 +8,7 @@ import { mkdir, open, readFile, realpath, stat, writeFile } from 'node:fs/promis
 import { connect, createServer } from 'node:net';
 import path from 'node:path';
 import { previousVersion } from '../operator-runbook/registry.mjs';
+import { UNCOUNTED_CONTAINER, UNCOUNTED_INSTANCE } from '../uncounted-instance.mjs';
 
 export const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
@@ -205,7 +206,7 @@ export function hostEnvironment({ sandbox, dataDir, sandboxPort, node, snapshotT
   const home = path.join(sandbox, 'home');
   const temp = path.join(sandbox, 'temp');
   return {
-    ...env, CI: 'true', NO_COLOR: '1', NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1',
+    ...env, CI: 'true', NO_COLOR: '1', NODE_ENV: 'production', ...UNCOUNTED_INSTANCE,
     HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'roaming'), LOCALAPPDATA: path.join(home, 'local'),
     TEMP: temp, TMP: temp, TMPDIR: temp, npm_config_cache: path.join(sandbox, 'npm-cache'),
     FLUJO_DATA_DIR: dataDir, FLUJO_EXPOSURE_MODE: 'localhost',
@@ -442,7 +443,7 @@ export function createDockerTarget({ label, image, name, mount, port, docker = d
     async start() {
       if (!created) {
         await docker(['run', '--detach', '--name', name, '--label', `${OWNER_LABEL}=${label}`,
-          '--publish', `127.0.0.1:${port}:4200`, '--mount', mount, '--add-host', `${DOCKER_HOST_NAME}:host-gateway`, imageId ?? image]);
+          '--publish', `127.0.0.1:${port}:4200`, '--mount', mount, '--add-host', `${DOCKER_HOST_NAME}:host-gateway`, ...UNCOUNTED_CONTAINER, imageId ?? image]);
         created = true;
       } else {
         await docker(['start', name]);

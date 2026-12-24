@@ -10,7 +10,6 @@ import { shownServerName } from '@/frontend/utils/shownServerName';
 import { serverIsUsable } from '@/shared/config/mcpIdleClose';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
-import { materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { withListedCapabilities } from '@/shared/types/model/listedCapabilities';
 import { getConversationModelCapabilities } from '@/shared/types/model/overrides';
 import { resolveModelAdapter, type ModelConfigurationCapabilities } from '@/shared/types/model/provider';
@@ -52,8 +51,6 @@ export interface FolderContent {
 
 /** What the setup of a chat asks this installation for. */
 export interface SetupServices extends Connecting {
-  /** The AIs that can answer in a chat, the favorites first. */
-  ais(): Promise<Model[]>;
   agents(): Promise<AgentChoice[]>;
   agentsWithMemory(): Promise<AgentChoice[]>;
   startsOf(answerer: Answerer): Promise<StartChoice[]>;
@@ -64,7 +61,8 @@ export interface SetupServices extends Connecting {
   apps(): Promise<AppChoice[]>;
   toolsOf(server: string): Promise<ToolChoice[]>;
   projects(): Promise<ProjectInfo[]>;
-  changeProjects(action: ProjectAction, values: Record<string, unknown>): Promise<ProjectInfo[]>;
+  /** The projects as they are then, and the separate copy when one was made. */
+  changeProjects(action: ProjectAction, values: Record<string, unknown>): Promise<{ projects: ProjectInfo[]; worktree?: string }>;
   folder(path: string): Promise<FolderContent>;
   /** The same `creationId` makes no second agent, for trying again after an answer that got lost. */
   saveAsAgent(creationId: string, name: string, setup: ChatSetup): Promise<AgentChoice>;
@@ -96,13 +94,6 @@ export function createSetupServices(): SetupServices {
 
   return {
     ...createConnecting(),
-
-    async ais() {
-      const models = await allModels();
-      return models
-        .filter(model => materializeFallbackPolicy(model, models).supportsTools !== false)
-        .sort((left, right) => Number(right.favorite === true) - Number(left.favorite === true));
-    },
 
     async agents() {
       return (await flowService.readFlows()).map(({ id, name, description }) => ({ id, name, description }));
@@ -151,8 +142,7 @@ export function createSetupServices(): SetupServices {
     },
 
     async changeProjects(action, values) {
-      const answer = await fetch('/api/projects', post({ action, ...values }));
-      return (await jsonOf<{ projects: ProjectInfo[] }>(answer)).projects;
+      return jsonOf(await fetch('/api/projects', post({ action, ...values })));
     },
 
     async folder(path) {

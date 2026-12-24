@@ -28,7 +28,7 @@ import crypto from 'crypto';
 import { promises as fs } from 'fs';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import { createLogger } from '@/utils/logger';
-import { _setSnapshotStoreDirForTests, snapshotStore } from './SnapshotStore';
+import { _setSnapshotStoreDirForTests, LOOK_REFS, snapshotStore } from './SnapshotStore';
 import { getWorkspaceDataDir } from '@/utils/workspace';
 import { canonicalRealpath } from '@/utils/realpath';
 
@@ -39,6 +39,13 @@ export interface ChangedFile {
   path: string;
   /** git name-status code: A(dded) / M(odified) / D(eleted) / R(enamed) / … */
   status: string;
+}
+
+/** One file on both sides of a comparison: its mode and content id, or null where it does not exist. */
+export interface FileVersions {
+  path: string;
+  was: string | null;
+  now: string | null;
 }
 
 // The shadow-repo root (gitdirs live under here). Overridable for tests via
@@ -90,7 +97,29 @@ function clientFor(root: string): SimpleGit {
 }
 
 function gitArgs(root: string): string[] {
-  return [`--git-dir=${gitDirFor(root)}`, `--work-tree=${path.resolve(root)}`];
+  return [
+    // File names as they are: not quoted in answers, not read as patterns in requests.
+    '--literal-pathspecs', '-c', 'core.quotepath=false',
+    `--git-dir=${gitDirFor(root)}`, `--work-tree=${path.resolve(root)}`,
+  ];
+}
+
+/** A command line holds only so many characters (32,767 on Windows), so long lists are asked for in parts. */
+const PATHS_PER_COMMAND = 100;
+
+function inParts<T>(items: readonly T[]): T[][] {
+  return Array.from({ length: Math.ceil(items.length / PATHS_PER_COMMAND) }, (_part, index) =>
+    items.slice(index * PATHS_PER_COMMAND, (index + 1) * PATHS_PER_COMMAND));
+}
+
+/** The answer of `git diff --raw -z`: `:<mode> <mode> <id> <id> <status>`, then the path. */
+function parseRawDiff(out: string): FileVersions[] {
+  const version = (mode: string, id: string) => /^0+$/.test(id) ? null : `${mode} ${id}`;
+  const fields = out.split('\0');
+  return Array.from({ length: Math.floor(fields.length / 2) }, (_file, index) => {
+    const [modeBefore, modeNow, idBefore, idNow] = fields[index * 2].slice(1).split(' ');
+    return { path: fields[index * 2 + 1], was: version(modeBefore, idBefore), now: version(modeNow, idNow) };
+  });
 }
 
 class ShadowRepoService {
@@ -143,20 +172,25 @@ class ShadowRepoService {
     await git.raw([...gitArgs(root), 'config', 'core.autocrlf', 'false']);
   }
 
-  private async captureCommit(root: string): Promise<string> {
-    await this.ensureShadowRepo(root);
-    const git = clientFor(root);
-    await git.raw([...gitArgs(root), 'add', '-A']);
+  /** The files the index of `git` lists now, as a commit without a parent, so each one can expire on its own. */
+  private async commitIndex(root: string, git: SimpleGit): Promise<string> {
     const tree = (await git.raw([...gitArgs(root), 'write-tree'])).trim();
-    // Parentless commits make captures independently expirable. Each returned
-    // SHA is held by a retention-owned ref until policy explicitly removes it.
-    const sha = (await git.raw([
+    return (await git.raw([
       ...gitArgs(root),
       'commit-tree',
       tree,
       '-m',
       `snapshot ${new Date().toISOString()}`,
     ])).trim();
+  }
+
+  private async captureCommit(root: string): Promise<string> {
+    await this.ensureShadowRepo(root);
+    const git = clientFor(root);
+    await git.raw([...gitArgs(root), 'add', '-A']);
+    // The returned SHA is held by a retention-owned ref until policy
+    // explicitly removes it.
+    const sha = await this.commitIndex(root, git);
     const previousHead = await git.raw([...gitArgs(root), 'rev-parse', '--verify', 'HEAD'])
       .then(value => value.trim())
       .catch(() => '');
@@ -202,15 +236,82 @@ class ShadowRepoService {
         'capture',
         () => this.captureCommit(root),
       );
-      const policy = await snapshotStore.policy();
-      if (policy.enabled && policy.automaticCleanup) {
-        await snapshotStore.cleanup().catch((error: unknown) => log.warn('snapshot cleanup failed', { error }));
-      }
+      await snapshotStore.cleanupWhenNeeded();
       return sha || null;
     } catch (err) {
       log.warn('capture failed — degrading to no snapshot', { root, err });
       return null;
     }
+  }
+
+  private async keepLook(root: string, git: SimpleGit, owner: object): Promise<string> {
+    const state = await this.commitIndex(root, git);
+    await git.raw([...gitArgs(root), 'update-ref', `${LOOK_REFS}${state}`, state]);
+    snapshotStore.hold(state, owner);
+    return state;
+  }
+
+  /**
+   * How `root` is right now, to `compare` with a moment later. Kept until `forgetLook`, or as long as `owner` lives.
+   * Null when the folder keeps no saved states. Unlike `capture` it does not look after the rest of the store.
+   */
+  async look(root: string, owner: object): Promise<string | null> {
+    if (!(await this.isEnabledFor(root)) || !(await snapshotStore.hasFreeSpace())) return null;
+    return snapshotStore.withAccess('capture', async () => {
+      await this.ensureShadowRepo(root);
+      const git = clientFor(root);
+      await git.raw([...gitArgs(root), 'add', '-A']);
+      return this.keepLook(root, git, owner);
+    });
+  }
+
+  /** The files that differ from the look `state`; with an `owner` also a new look when any does. */
+  async compare(root: string, state: string, owner?: object): Promise<{ changed: FileVersions[]; state?: string }> {
+    return snapshotStore.withAccess('capture', async () => {
+      const git = clientFor(root);
+      await git.raw([...gitArgs(root), 'add', '-A']);
+      const changed = parseRawDiff(await git.raw([
+        ...gitArgs(root), 'diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z', state,
+      ]));
+      return { changed, ...(owner && changed.length > 0 ? { state: await this.keepLook(root, git, owner) } : {}) };
+    });
+  }
+
+  async forgetLook(root: string, state: string): Promise<void> {
+    await snapshotStore.withAccess('capture', async () => {
+      await clientFor(root).raw([...gitArgs(root), 'update-ref', '-d', `${LOOK_REFS}${state}`]);
+      snapshotStore.letGo(state);
+    });
+  }
+
+  /**
+   * A state that holds only the files of `versions` as they `was`, beside those `onto` holds already. It takes the
+   * place of `onto` once `save` has stored where it belongs, so cleanup never finds it without an owner.
+   */
+  async addToState(root: string, onto: string | null, versions: readonly FileVersions[], save: (state: string) => Promise<void>): Promise<void> {
+    await snapshotStore.withAccess('capture', async () => {
+      const index = path.join(gitDirFor(root), `index-${crypto.randomUUID()}`);
+      const git = simpleGit({ baseDir: path.resolve(root), unsafe: { allowUnsafeConfigPaths: true }, allowEnvironment: ['GIT_INDEX_FILE'] })
+        .env('GIT_INDEX_FILE', index);
+      try {
+        await git.raw([...gitArgs(root), 'read-tree', onto ?? '--empty']);
+        for (const part of inParts(versions.filter(file => file.was === null))) {
+          await git.raw([...gitArgs(root), 'update-index', '--force-remove', '--', ...part.map(file => file.path)]);
+        }
+        for (const part of inParts(versions.filter(file => file.was !== null))) {
+          await git.raw([
+            ...gitArgs(root), 'update-index', '--add', '--replace',
+            ...part.flatMap(file => ['--cacheinfo', `${file.was!.replace(' ', ',')},${file.path}`]),
+          ]);
+        }
+        const state = await this.commitIndex(root, git);
+        await git.raw([...gitArgs(root), 'update-ref', `${LOOK_REFS}${state}`, state]);
+        await save(state);
+        if (onto && onto !== state) await git.raw([...gitArgs(root), 'update-ref', '-d', `${LOOK_REFS}${onto}`]);
+      } finally {
+        await fs.rm(index, { force: true });
+      }
+    });
   }
 
   /**
@@ -225,7 +326,7 @@ class ShadowRepoService {
         if (to) await this.assertSnapshotAvailable(root, to);
         const git = clientFor(root);
         const range = to ? [from, to] : [from];
-        const out = await git.raw([...gitArgs(root), 'diff', '--name-status', ...range]);
+        const out = await git.raw([...gitArgs(root), 'diff', '--no-renames', '--name-status', ...range]);
         return this.parseNameStatus(out);
       });
     } catch (err) {
@@ -234,15 +335,30 @@ class ShadowRepoService {
     }
   }
 
-  /** Per-file unified patch between two snapshots (or snapshot→worktree). */
-  async diff(root: string, from: string, to?: string): Promise<string> {
+  /** Whether the state `sha` names is still stored. */
+  async isAvailable(root: string, sha: string): Promise<boolean> {
+    try {
+      await snapshotStore.withAccess('read', () => clientFor(root).raw([...gitArgs(root), 'cat-file', '-e', `${sha}^{commit}`]));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Per-file unified patch between two snapshots (or snapshot→worktree), of the given `paths` or of every file. */
+  async diff(root: string, from: string, to?: string, paths?: readonly string[]): Promise<string> {
     try {
       return await snapshotStore.withAccess('read', async () => {
         await this.assertSnapshotAvailable(root, from);
         if (to) await this.assertSnapshotAvailable(root, to);
         const git = clientFor(root);
         const range = to ? [from, to] : [from];
-        return git.raw([...gitArgs(root), 'diff', ...range]);
+        if (!paths) return git.raw([...gitArgs(root), 'diff', ...range]);
+        let patch = '';
+        for (const part of inParts(paths)) {
+          patch += await git.raw([...gitArgs(root), 'diff', '--no-renames', ...range, '--', ...part]);
+        }
+        return patch;
       });
     } catch (err) {
       log.warn('diff() failed', { root, from, to, err });

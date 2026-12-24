@@ -1,7 +1,8 @@
 export async function jsonOf<Value>(response: Response): Promise<Value> {
   const body = await response.json().catch(() => null) as (Value & { error?: unknown }) | null;
   if (response.ok && body) return body;
-  throw new Error(typeof body?.error === 'string' ? body.error : `HTTP ${response.status}`);
+  const { status } = response;
+  throw Object.assign(new Error(typeof body?.error === 'string' ? body.error : `HTTP ${status}`), { status });
 }
 
 export const post = (body: unknown): RequestInit => ({

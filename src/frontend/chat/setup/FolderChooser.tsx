@@ -13,7 +13,7 @@ import { FolderBrowser } from './FolderBrowser';
 import { folderOf, projectOf, type Folder } from './folders';
 import { useSetupServices } from './services';
 import { useDoing } from './useDoing';
-import { Loaded, useLoaded } from './useLoaded';
+import { Loaded, NotLoaded, useLoaded } from './useLoaded';
 import styles from './Setup.module.css';
 
 function AddFolder({ from, onAdded, onChosen, onCancel }: {
@@ -26,7 +26,7 @@ function AddFolder({ from, onAdded, onChosen, onCancel }: {
   const { changeProjects } = useSetupServices();
   const adding = useDoing();
   const add = async (path: string): Promise<Folder> => {
-    const projects = await changeProjects('add', { path });
+    const { projects } = await changeProjects('add', { path });
     onAdded(projects);
     const project = projectOf(projects, path);
     return project ? folderOf(project) : { path, name: folderName(path) };
@@ -70,7 +70,10 @@ export function FolderChooser({ folder, onChange }: {
 
   return (
     <div className={styles.chooser}>
-      <Loaded from={loaded} failed={t('chat.setup.foldersNotLoaded')}>
+      <Loaded
+        from={loaded}
+        failed={t(loaded.isForbidden ? 'chat.setup.foldersNotAllowed' : 'chat.setup.foldersNotLoaded')}
+      >
         {projects => {
           const project = folder && projectOf(projects, folder.path);
           const choices = folder && !project ? [...projects, { ...folder, git: null }] : projects;
@@ -100,6 +103,7 @@ export function FolderChooser({ folder, onChange }: {
                 })}
               </div>
               <QuietButton onClick={() => setIsBrowsing(true)}>{t('chat.setup.otherFolder')}</QuietButton>
+              {project?.gitFailed && <NotLoaded from={loaded}>{t('chat.setup.branchesNotLoaded')}</NotLoaded>}
               {folder && project?.git && (
                 <BranchChooser
                   key={project.path}

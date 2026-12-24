@@ -6,6 +6,7 @@ import { v4 as uuid } from 'uuid';
 import { freeName } from '@/frontend/chat/setup/connecting';
 import { useSetupServices } from '@/frontend/chat/setup/services';
 import { useLoaded } from '@/frontend/chat/setup/useLoaded';
+import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { useModelTest } from '@/frontend/components/models/list/useModelTest';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { RecentlyDeletedDialog } from '@/frontend/components/trash/TrashActions';
@@ -47,6 +48,7 @@ export default function AiModelsPage() {
   const { settings } = useStorage();
   const address = useModelAddress();
   const { models, isLoaded, loadFailed, problems, load, save, change, saveNow } = useModels();
+  useAfterMachineChangeUndone('model', load);
   const { subscriptions } = useSetupServices();
   const found = useLoaded(subscriptions, 'found');
   const flows = useLoaded(loadFlows, 'flows');

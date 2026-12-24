@@ -45,6 +45,11 @@ test('AIs, apps and folders that cannot be read are not taken for none', async (
   await expect(services.projects()).rejects.toThrow();
 });
 
+test('a server that says no is told apart from one that does not answer', async () => {
+  global.fetch = jest.fn(async () => ({ ok: false, status: 403, json: async () => ({ error: 'No' }) })) as unknown as typeof fetch;
+  await expect(createSetupServices().projects()).rejects.toMatchObject({ message: 'No', status: 403 });
+});
+
 test('what the program of an AI lists is asked for apart from what is saved', async () => {
   const services = createSetupServices();
   answerWith({ '/api/model': () => [chatgpt] });

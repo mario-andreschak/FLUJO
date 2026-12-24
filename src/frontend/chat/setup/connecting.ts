@@ -4,7 +4,7 @@ import { buildGuidedModels, type GuidedConnectionKind } from '@/frontend/compone
 import { modelService } from '@/frontend/services/model';
 import { readNdjsonStream } from '@/frontend/utils/ndjsonReader';
 import type { Model } from '@/shared/types/model';
-import { DEFAULT_FALLBACK_TRIGGERS } from '@/shared/types/model/fallbackPolicy';
+import { DEFAULT_FALLBACK_TRIGGERS, materializeFallbackPolicy } from '@/shared/types/model/fallbackPolicy';
 import { sameKeyDestination } from '@/shared/types/model/keyDestination';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
 import type {
@@ -38,6 +38,8 @@ export interface LocalAis {
 
 /** Ways to connect an AI. Each returns the AI that answers from then on. */
 export interface Connecting {
+  /** The AIs that can answer in a chat, the favorites first. A connection that is being saved counts when it is whole. */
+  ais(): Promise<Model[]>;
   subscriptions(): Promise<DetectedSubscription[]>;
   /** Nothing when the person has to sign in first. */
   connectSubscription(provider: SubscriptionProvider): Promise<Model | undefined>;
@@ -87,7 +89,7 @@ export async function allModels(): Promise<Model[]> {
 const mustDropKey = (known: Model) => known.provider === 'antigravity-cli' && Boolean(known.ApiKey);
 
 /** Saves the AIs of one connection. One that is there already gets the new key and keeps everything else. */
-async function save(wanted: readonly Model[], everyday?: string): Promise<Model> {
+async function saveAll(wanted: readonly Model[], everyday?: string): Promise<Model> {
   const saved = await allModels();
   const connected: Model[] = [];
   for (const model of wanted) {
@@ -118,7 +120,26 @@ async function installClaude(): Promise<void> {
 
 export function createConnecting(): Connecting {
   let installing: Promise<void> | undefined;
+  let saving: Promise<void> | undefined;
+  const save = (...connection: Parameters<typeof saveAll>) => {
+    const saved = saveAll(...connection);
+    saving = Promise.allSettled([saving, saved]).then(() => undefined);
+    return saved;
+  };
   return {
+    async ais() {
+      let models: Model[];
+      let before: typeof saving;
+      do {
+        before = saving;
+        await before;
+        models = await allModels();
+      } while (saving !== before);
+      return models
+        .filter(model => materializeFallbackPolicy(model, models).supportsTools !== false)
+        .sort((left, right) => Number(right.favorite === true) - Number(left.favorite === true));
+    },
+
     async subscriptions() {
       const answer = await jsonOf<SubscriptionDetectionResponse>(
         await fetch('/api/model/subscriptions', { cache: 'no-store' }),

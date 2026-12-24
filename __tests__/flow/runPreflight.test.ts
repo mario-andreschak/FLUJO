@@ -21,6 +21,7 @@ jest.mock('@/backend/services/flow/index', () => ({
 }));
 
 import { runPreflightChecks } from '@/backend/execution/flow/runPreflight';
+import { continueLinkedWork, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 import { validateFlowForRun } from '@/backend/execution/flow/validateFlowForRun';
 
 const notRunnable = {
@@ -90,5 +91,16 @@ describe('pre-run checks', () => {
     const newTurn = { ...state(), modelCaller: 'outside-app' } as SharedState;
     await runPreflightChecks({ sharedState: newTurn, input: { ...input, flujo: true }, effectiveConvId: 'conv-preflight', userTurn: true, stateSource: 'storage' });
     expect(newTurn.modelCaller).toBeUndefined();
+  });
+
+  it('remember the linked machine that set a run going, until the person\'s own turn', async () => {
+    (validateFlowForRun as jest.Mock).mockResolvedValue({ issues: [], errorCount: 0, warningCount: 0, isRunnable: true });
+    const run = state() as SharedState;
+    const enter = (userTurn: boolean) => runPreflightChecks({ sharedState: run, input, effectiveConvId: 'conv-preflight', userTurn, stateSource: 'storage' });
+    await runForLinkedMachine('m_abcdefghijklmnopqrstuvwxyz', () => enter(true));
+    await continueLinkedWork(run, () => enter(false));
+    expect(run.linkedMachine).toBe('m_abcdefghijklmnopqrstuvwxyz');
+    await enter(true);
+    expect(run.linkedMachine).toBeUndefined();
   });
 });

@@ -38,6 +38,7 @@ import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { navigateWorkspaceRoute } from '@/frontend/utils/workspaceNavigation';
 import CopyLinkButton from '@/frontend/components/shared/CopyLinkButton';
+import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import FlowDashboard from '@/frontend/components/Flow/FlowDashboard';
 import type { QuickModelChangeResult } from '@/frontend/components/Flow/FlowDashboard/QuickChangeModelsDialog';
 import { Flow } from '@/frontend/types/flow/flow';
@@ -172,6 +173,13 @@ const FlowsPage = () => {
       severity
     });
   }, []);
+
+  const reloadFlows = useCallback(() => {
+    void flowService.loadFlows({ refresh: true }).then(setFlows).catch((error: unknown) => {
+      log.warn('Could not reload agents', error);
+    });
+  }, []);
+  useAfterMachineChangeUndone('agent', reloadFlows);
 
   // Load flows on component mount and when selected flow changes
   useEffect(() => {
@@ -481,7 +489,6 @@ const FlowsPage = () => {
     showSnackbar(t('flows.page.subflowCreated', { name: childFlow.name }), 'success');
   }, [showSnackbar, t]);
 
-  const reloadFlows = async () => setFlows(await flowService.loadFlows({ refresh: true }));
 
   const handleDeleteFlow = async (flowId: string) => {
     if (deletingFlowIdsRef.current.has(flowId)) return;

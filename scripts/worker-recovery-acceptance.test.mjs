@@ -9,8 +9,9 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { captureWorkerRecoveryAttempt, completedTickAfterCatchup, copiedRecoveryPlan, exerciseWorkerRecovery } from './worker-recovery-acceptance.mjs';
 
-test('a recovery preentry refusal retains its allocated evidence without deletion or app entry', async () => {
+test('a recovery preentry refusal retains its allocated evidence without deletion or app entry', async (t) => {
   const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-recovery-retention-test-'));
+  t.after(() => fs.rm(parent, { recursive: true, force: true }));
   const application = path.join(parent, 'application');
   await fs.mkdir(application);
   await fs.writeFile(path.join(application, 'package.json'), JSON.stringify({ version: '3.46.3' }));

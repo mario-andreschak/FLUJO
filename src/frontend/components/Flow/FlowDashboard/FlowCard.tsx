@@ -34,6 +34,7 @@ import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
 import { createLogger } from '@/utils/logger';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
+import MachineChangeMark from '@/frontend/components/MachineChanges/MachineChangeMark';
 import UsedByChip from '@/frontend/components/shared/UsedByChip';
 import type { WhereUsedRef } from '@/utils/shared/whereUsed';
 import { localizeFlowIssue } from '@/frontend/i18n/flowValidation';
@@ -511,6 +512,7 @@ const FlowCard = ({
         <>
           {/* Outside the card's action area so the chip is not a button inside a button. */}
           <Box sx={{ gridArea: 'primary', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', minWidth: 0 }}>
+          <Box sx={{ px: 1.25, pb: 0.75, '&:empty': { display: 'none' } }}><MachineChangeMark kind="agent" itemId={flow.id} /></Box>
           {subflowUsedBy && subflowUsedBy.length > 0 && (
             <Box sx={{ px: 1.25, pb: 0.75 }}><UsedByChip refs={subflowUsedBy} label="subflow" /></Box>
           )}

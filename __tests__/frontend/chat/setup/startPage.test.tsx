@@ -4,6 +4,7 @@ import { DemoBoxOfNewChat } from '@/frontend/chat/StartDemo';
 import { StartPage } from '@/frontend/chat/StartPage';
 import { NEW_CHAT } from '@/frontend/chat/store';
 import type { ProjectInfo } from '@/frontend/hooks/useProjects';
+import { MODEL_CATALOG_CHANGED_EVENT } from '@/frontend/services/model';
 import type { ChatSetup } from '@/shared/types/chatPage';
 import type { Model } from '@/shared/types/model';
 import { heldAnswer, letTheBrowserMeasure, showPart, tryAgainNow } from './setupPage';
@@ -225,6 +226,63 @@ test('an answer that comes after the person went back changes nothing', async ()
   expect(onOpenChat).not.toHaveBeenCalled();
 });
 
+/** The way to an AI with a key, and a connection that ends when the test lets it end. */
+async function connectSlowly() {
+  const connecting = heldAnswer<Model>();
+  const ais: Model[] = [];
+  const page = await start({ isNew: true, services: { ais: async () => [...ais], connectWithKey: () => connecting.answer } });
+  write('Hello');
+  send();
+  await question();
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  const sheet = await sheetOf('Connect an AI');
+  fireEvent.click(sheet.getByRole('button', { name: /^OpenRouter/ }));
+  fireEvent.change(sheet.getByLabelText(/OpenRouter/, { selector: 'input' }), { target: { value: 'made-up' } });
+  fireEvent.click(sheet.getByRole('button', { name: 'Connect' }));
+  const isSaved = () => {
+    ais.push(ai('late', 'Late one'));
+    act(() => { window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED_EVENT)); });
+    return connecting.give(ais[0]);
+  };
+  return { ...page, sheet, ais, isSaved };
+}
+
+test('an AI that is ready after its sheet was closed answers, and nothing is sent by itself', async () => {
+  const { sheet, isSaved, onOpenChat, server } = await connectSlowly();
+  fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await isSaved();
+  expect(await screen.findByRole('button', { name: 'Who answers: Late one' })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Who should answer?' })).toBeNull();
+  expect(document.activeElement).toBe(box());
+  expect(onOpenChat).not.toHaveBeenCalled();
+  send();
+  await waitFor(() => expect(server.gotText('Hello')).toBe(true));
+});
+
+test('an AI that was connected in another window answers when the person comes back', async () => {
+  const { sheet, ais, onOpenChat } = await connectSlowly();
+  fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  ais.push(ai('elsewhere', 'From another window'));
+  fireEvent.focus(window);
+  expect(await screen.findByRole('button', { name: 'Who answers: From another window' })).toBeTruthy();
+  expect(onOpenChat).not.toHaveBeenCalled();
+});
+
+test('a message that waited while the AIs were looked up is not sent by an AI that comes much later', async () => {
+  const looking = heldAnswer<Model[]>();
+  const ais = jest.fn(async () => [ai('later', 'Later one')]).mockReturnValueOnce(looking.answer);
+  const { onOpenChat } = await start({ isNew: true, services: { ais } });
+  write('Hello');
+  send();
+  await looking.give([]);
+  await question();
+  fireEvent.focus(window);
+  expect(await screen.findByRole('button', { name: 'Who answers: Later one' })).toBeTruthy();
+  expect(onOpenChat).not.toHaveBeenCalled();
+});
+
 test('a sheet shows what it was about until it is gone', async () => {
   await start();
   fireEvent.click(await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' }));
@@ -258,29 +316,117 @@ test('who answers and where is checked again, also for a draft', async () => {
   expect(await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' })).toBeTruthy();
 });
 
-test('the next new chat works in the folder itself and not in the separate copy of this one', async () => {
-  const website: ProjectInfo = {
-    path: '/projects/website',
-    name: 'website',
-    git: {
-      repoRoot: '/projects/website', branch: 'main', head: 'a', changes: 0, upstream: null, ahead: 0, behind: 0,
-      branches: ['main'], remoteBranches: [],
-      worktrees: [
-        { path: '/projects/website', branch: 'main', head: 'a', main: true, managed: false },
-        { path: '/copies/look', branch: 'look', head: 'a', main: false, managed: true },
-      ],
-    },
-  };
-  const services = { projects: async () => [website] };
-  await useOnce({ services }, async () => {
-    fireEvent.click(await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' }));
-    const sheet = await sheetOf('Setup of this chat');
-    fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
-    fireEvent.click(await sheet.findByRole('button', { name: /^website/ }));
-    fireEvent.mouseDown(await sheet.findByRole('combobox', { name: 'Works in' }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Separate copy: look' }));
+const website: ProjectInfo = {
+  path: '/projects/website',
+  name: 'website',
+  git: {
+    repoRoot: '/projects/website', branch: 'main', head: 'a', changes: 0, upstream: null, ahead: 0, behind: 0,
+    branches: ['main'], remoteBranches: [],
+    worktrees: [
+      { path: '/projects/website', branch: 'main', head: 'a', main: true, managed: false },
+      { path: '/copies/look', branch: 'look', head: 'a', main: false, managed: true },
+    ],
+  },
+};
+const unreadable: ProjectInfo = { path: '/projects/website', name: 'website', git: null, gitFailed: true };
+const setupIn = (folder: ChatSetup['folder']): ChatSetup =>
+  ({ answerer: { kind: 'ai', id: 'claude', name: 'Claude Sonnet' }, apps: [], level: 'ask', folder });
+
+/** The page "Folder and branch" of a new chat that works in the first project. */
+async function chooseFolder() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' }));
+  const sheet = await sheetOf('Setup of this chat');
+  fireEvent.click(sheet.getByRole('button', { name: /^Folder and branch/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: /^website/ }));
+  await sheet.findByRole('combobox', { name: 'Branch' });
+  const leave = async () => {
     fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  };
+  return { sheet, leave };
+}
+
+async function folderOfStartedChat({ onOpenChat, setupOf }: Awaited<ReturnType<typeof start>>) {
+  write('Go on');
+  send();
+  await waitFor(() => expect(onOpenChat).toHaveBeenCalled());
+  return waitFor(() => setupOf().folder);
+}
+
+test('a new chat starts on the branch that was just chosen or made', async () => {
+  const page = await start();
+  const { sheet, leave } = await chooseFolder();
+  fireEvent.mouseDown(sheet.getByRole('combobox', { name: 'Branch' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'new-look' }));
+  const row = () => sheet.getByRole('button', { name: /^Folder and branch/, hidden: true });
+  await waitFor(() => expect(row().textContent).toContain('website · new-look'));
+
+  fireEvent.change(sheet.getByLabelText('New branch'), { target: { value: 'my-idea' } });
+  fireEvent.click(sheet.getByRole('button', { name: 'Start it in this folder' }));
+  await waitFor(() => expect(row().textContent).toContain('website · my-idea'));
+  await leave();
+  expect(await folderOfStartedChat(page)).toMatchObject({ name: 'website', branch: 'my-idea' });
+});
+
+test('a new chat works in the separate copy that was just made, also when Git cannot be read then', async () => {
+  let projects = [website];
+  const page = await start({ services: {
+    projects: async () => projects,
+    changeProjects: async () => {
+      projects = [unreadable];
+      return { projects, worktree: '/copies/my-idea' };
+    },
+  } });
+  const { sheet, leave } = await chooseFolder();
+  fireEvent.change(sheet.getByLabelText('New branch'), { target: { value: 'my-idea' } });
+  fireEvent.click(sheet.getByRole('button', { name: 'Make a separate copy' }));
+  await sheet.findByText('/copies/my-idea');
+  await leave();
+  expect(await folderOfStartedChat(page)).toEqual({ path: '/copies/my-idea', name: 'website', branch: 'my-idea' });
+});
+
+test('a chosen folder stays while Git cannot say whether it is there, and goes when it is gone', async () => {
+  const copy = { path: '/copies/look', name: 'website', branch: 'look' };
+  const projects = jest.fn(async () => [unreadable]);
+  const { store } = await start({ services: { projects } });
+  act(() => store.changeDraft(NEW_CHAT, { setup: setupIn(copy) }));
+  const line = () => screen.getByRole('button', { name: 'Who answers: Claude Sonnet' });
+  await waitFor(() => expect(projects).toHaveBeenCalled());
+  await tryAgainNow();
+  expect(line().textContent).toContain('website');
+
+  projects.mockResolvedValue([{ ...website, git: { ...website.git!, worktrees: [website.git!.worktrees[0]] } }]);
+  await tryAgainNow();
+  await waitFor(() => expect(line().textContent).not.toContain('website'));
+});
+
+test('the branch of a project stays while Git of it cannot be read', async () => {
+  const page = await start({ services: { projects: async () => [unreadable] } });
+  const folder = { path: '/projects/website', name: 'website', branch: 'look' };
+  act(() => page.store.changeDraft(NEW_CHAT, { setup: setupIn(folder) }));
+  await tryAgainNow();
+  expect(await folderOfStartedChat(page)).toEqual(folder);
+});
+
+test('two folders that differ only in capitals are two folders where the computer says so', async () => {
+  const site = (path: string): ProjectInfo => ({ path, name: path.split(/[\\/]/).at(-1)!, git: null });
+  const { store } = await start({ services: { projects: async () => [site('/srv/Site'), site('/srv/site'), site('C:\\Work\\Shop')] } });
+  const line = () => screen.getByRole('button', { name: 'Who answers: Claude Sonnet' }).textContent;
+  act(() => store.changeDraft(NEW_CHAT, { setup: setupIn({ path: '/srv/site', name: 'old name' }) }));
+  await waitFor(() => expect(line()).toContain('· site ·'));
+  act(() => store.changeDraft(NEW_CHAT, { setup: setupIn({ path: '/srv/SITE', name: 'gone' }) }));
+  await waitFor(() => expect(line()).toBe('Claude Sonnet · Ask first'));
+  act(() => store.changeDraft(NEW_CHAT, { setup: setupIn({ path: 'c:/work/shop', name: 'old name' }) }));
+  await waitFor(() => expect(line()).toContain('· Shop ·'));
+});
+
+test('the next new chat works in the folder itself and not in the separate copy of this one', async () => {
+  const services = { projects: async () => [website] };
+  await useOnce({ services }, async () => {
+    const { sheet, leave } = await chooseFolder();
+    fireEvent.mouseDown(sheet.getByRole('combobox', { name: 'Works in' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Separate copy: look' }));
+    await leave();
   });
 
   const { onOpenChat, setupOf } = await start({ services });

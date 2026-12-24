@@ -3,7 +3,12 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 
 export type Folder = NonNullable<ChatSetup['folder']>;
 
-const plain = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+const isOnWindows = (path: string) => /^(?:[a-z]:|\\\\)/i.test(path);
+
+/** Only Windows takes "Site" and "site" for the same folder. */
+const plain = (path: string) => isOnWindows(path)
+  ? path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  : path.replace(/\/+$/, '');
 
 export const isSamePath = (left: string, right: string): boolean => plain(left) === plain(right);
 

@@ -2,6 +2,7 @@
 
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { machineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { model, navigationOfTheWindow, renderPage, rowNames, rows } from './aiModelsPage';
 
 jest.mock('next/navigation', () => {
@@ -114,6 +115,23 @@ it('brings back a name that was typed just before deleting', async () => {
   await waitFor(() => expect(flujo.models).toHaveLength(2));
   click(await screen.findByRole('button', { name: 'Undo' }));
   await waitFor(() => expect(flujo.models.map(({ displayName }) => displayName)).toEqual(['Claude', 'Mine', 'Qwen']));
+});
+
+it('says below the row that another machine changed an AI, and reads the AIs again once that is taken back', async () => {
+  const realFetch = global.fetch;
+  global.fetch = jest.fn(async (address: string) => ({ ok: true, status: 200, json: async () => (String(address).endsWith('/changes') ? {
+    changes: [{ id: 'model-1', kind: 'model', itemId: 'GPT', name: 'GPT', what: 'changed', by: [{ machineId: 'm', name: 'Studio PC', at: Date.now() }] }],
+  } : {}) })) as unknown as typeof fetch;
+  try {
+    const { flujo } = renderPage(three());
+    const mark = await screen.findByRole('button', { name: /^Changed by Studio PC/ });
+    expect(mark.closest('[data-model-id]')).toHaveAttribute('data-model-id', 'GPT');
+    flujo.models = [model('Claude'), model('GPT', { displayName: 'GPT as before' })];
+    act(() => machineChangeUndone('model'));
+    await waitFor(() => expect(rowNames()).toEqual(['Claude', 'GPT as before']));
+  } finally {
+    global.fetch = realFetch;
+  }
 });
 
 it('does one thing with several chosen ones', async () => {

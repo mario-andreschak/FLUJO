@@ -2,6 +2,7 @@
 
 import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
+import type { MachineChangeView } from '@/shared/types/fleet';
 import type { FlowLabelsChange } from '@/shared/types/flow/flowLabels';
 import { Edge } from '@xyflow/react';
 import { createLogger } from '@/utils/logger';
@@ -26,6 +27,8 @@ export interface FlowVersionSummary {
   name: string;
   nodeCount: number;
   edgeCount: number;
+  /** The linked machine whose work saved this version; absent for the person's own. */
+  changedBy?: MachineChangeView['by'][number];
 }
 
 /** One archived flow version with its full definition. */
