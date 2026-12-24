@@ -140,7 +140,7 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
           presentation: projectPersonaPresentation(snapshot.bundle, {
             activeActivityId: snapshot.runtime.projection.active?.activityId,
             ...(resultByActivityId.size > 0 ? { resultByActivityId } : {}),
-            interruptedTaskIds,
+            ...(interruptedTaskIds.size > 0 ? { interruptedTaskIds } : {}),
           }),
         })
       : NextResponse.json({ error: 'Persona not found.' }, { status: 404 });

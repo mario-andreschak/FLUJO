@@ -3,7 +3,7 @@ import type { Model } from '@/shared/types/model';
 import type { BehaviorRevision, Persona, PersonaActivity, PersonaLease, PersonaWorkItem } from '@/shared/types/enduringAgent';
 import type { FlowExecutionAuthority } from '@/backend/execution/flow/types';
 import type { PersonaFlowDispatchRecord } from '@/backend/services/enduringAgents/personaDispatcher';
-import type { OriginalOwnerBook } from '@/backend/services/originalOwner/types';
+import type { OriginalOwnerBook, OriginalOwnerRun } from '@/backend/services/originalOwner/types';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { promises as fs } from 'node:fs';
 import http from 'node:http';
@@ -17,6 +17,7 @@ let runtime: {
   revision: BehaviorRevision; lease: PersonaLease; head: PersonaLease; dispatch: PersonaFlowDispatchRecord;
 };
 let book: OriginalOwnerBook;
+let runs: OriginalOwnerRun[];
 let model: Model;
 let workspace = 'workspace';
 let approvalCurrent = true;
@@ -80,7 +81,9 @@ jest.mock('@/backend/services/enduringAgents/store', () => ({
 jest.mock('@/backend/services/model', () => ({ modelService: { getModel: async () => model } }));
 jest.mock('@/backend/services/originalOwner/store', () => ({
   readOriginalOwnerBook: async () => book,
-  mutateOriginalOwnerBook: async <T>(task: (value: OriginalOwnerBook) => Promise<T>): Promise<T> => {
+  readOriginalOwnerRuns: async () => runs,
+  addOriginalOwnerRun: async (run: OriginalOwnerRun) => { expect(bookLock.isHeld()).toBe(true); runs.push(run); },
+  mutateOriginalOwnerBook: async <T>(_task: unknown, task: (value: OriginalOwnerBook) => Promise<T>): Promise<T> => {
     if (!nativeSettlement) expect(personaFence.isHeld()).toBe(true);
     expect(bookLock.isHeld()).toBe(false);
     return bookLock.take(async () => {
@@ -118,6 +121,7 @@ import {
   type OriginalOwnerCaptureInput,
 } from '@/backend/services/originalOwner/authority';
 import { captureOriginalOwnerAuthority } from '@/backend/services/originalOwner/producer';
+import { isTaskInterrupted, releaseInterruptedTask } from '@/backend/services/originalOwner/interrupted';
 import { createOriginalOwnerNativeParent, runOriginalOwnerNativeFlow } from '@/backend/services/originalOwner/nativeParent';
 import { createNativeSourceComposition } from '@/backend/execution/extensions/nativeSourceComposition';
 import { registerExecutionExtension, validateExecutionExtensionRun, executionProtectedServerConfig, executionExtensionSignal,
@@ -202,7 +206,8 @@ beforeEach(() => {
       flowInput: { conversationId: 'conversation', runId: 'run' } } as PersonaFlowDispatchRecord,
   };
   const approval = { ownerId: 'owner', credentialId: 'administrator', policyRevision: 'a'.repeat(64) };
-  book = { version: 1, accounts: [{ id: 'account', ownerId: 'owner', modelId: 'model', kind: 'openai',
+  runs = [];
+  book = { accounts: [{ id: 'account', ownerId: 'owner', modelId: 'model', kind: 'openai',
     modelDigest: ownerDigest(accountModelPlan(model)), credential: 'encrypted-fixture',
     routingHeaders: { 'http-referer': '', 'x-title': '', 'openai-organization': '', 'openai-project': '' },
     state: 'active', approval, createdAt: 1, updatedAt: 1 }], enrollments: [{ id: 'enrollment', workspace: 'workspace',
@@ -232,7 +237,7 @@ it('joins the genuine live root and keeps a stable Original run across a new lea
   const next = (await getOriginalOwnerAuthority(nextRoot))!;
   expect(next.binding.originalRunId).toBe(first.authority.binding.originalRunId);
   expect(next.binding.leaseId).not.toBe(first.authority.binding.leaseId);
-  expect(book.runs).toHaveLength(1);
+  expect(runs).toHaveLength(1);
   await expect(first.authority.assertCurrent()).rejects.toThrow('original_owner_lease_or_goal_changed');
 });
 
@@ -241,7 +246,7 @@ it('does not admit JSON, inherited roots, local enrollment intent or cloned capa
   const fake = Object.freeze({ signal: controller.signal, assertCurrent: async () => {},
     commitWhileCurrent: async <T>(task: () => Promise<T>) => task() });
   await expect(captureOriginalOwnerAuthority(fake, input())).rejects.toThrow('dispatcher-owned');
-  expect(book.runs).toBeUndefined(); expect(bookWitness).not.toHaveBeenCalled();
+  expect(runs).toEqual([]); expect(bookWitness).not.toHaveBeenCalled();
   const { root, authority } = await capture();
   await expect(getOriginalOwnerAuthority(Object.create(root))).resolves.toBeUndefined();
   await expect(getOriginalOwnerAuthority({ ...root })).resolves.toBeUndefined();
@@ -252,12 +257,12 @@ it('does not admit JSON, inherited roots, local enrollment intent or cloned capa
 it('durably claims the exact admitted Original root before exposing any runtime capability', async () => {
   const root = genuineRoot();
   atBookFlush = async () => {
-    expect(book.runs).toHaveLength(1);
+    expect(runs).toHaveLength(1);
     await expect(getOriginalOwnerAuthority(root)).resolves.toBeUndefined();
   };
   await captureOriginalOwnerAuthority(root, input());
   const authority = (await getOriginalOwnerAuthority(root))!;
-  expect(book.runs).toEqual([{ id: authority.binding.originalRunId, enrollmentId: 'enrollment', ownerId: 'owner',
+  expect(runs).toEqual([{ id: authority.binding.originalRunId, enrollmentId: 'enrollment', ownerId: 'owner',
     workspace: 'workspace', personaId: 'persona', taskId: 'task', activityId: 'activity', dispatchId: 'dispatch',
     revisionId: 'revision', conversationId: 'conversation', runId: 'run', modelId: 'model',
     modelDigest: book.accounts[0].modelDigest, flowId: 'flow', planDigest: authority.binding.planDigest,
@@ -269,7 +274,7 @@ it('rechecks enrollment under the book writer after waiting for its lock', async
   const root = genuineRoot();
   beforeBookMutation = async () => { book.enrollments[0].state = 'revoked'; };
   await expect(captureOriginalOwnerAuthority(root, input())).rejects.toThrow('original_owner_enrollment_changed');
-  expect(book.runs).toBeUndefined();
+  expect(runs).toEqual([]);
   await expect(getOriginalOwnerAuthority(root)).resolves.toBeUndefined();
 });
 
@@ -288,30 +293,30 @@ it.each(['ownerId', 'enrollmentId', 'workspace', 'personaId', 'taskId', 'activit
   'revisionId', 'conversationId', 'runId', 'modelId', 'modelDigest', 'flowId', 'planDigest'] as const)(
   'refuses to overwrite a saved Original claim with changed %s', async field => {
     await capture();
-    const prior = book.runs![0];
+    const prior = runs[0];
     const changed = { ...prior, [field]: field.endsWith('Digest') ? 'f'.repeat(64) : 'other-identity' };
-    book.runs = [changed];
+    runs = [changed];
     const root = genuineRoot();
     await expect(captureOriginalOwnerAuthority(root, input())).rejects.toThrow('original_owner_run_claim_changed');
-    expect(book.runs).toEqual([changed]);
+    expect(runs).toEqual([changed]);
     await expect(getOriginalOwnerAuthority(root)).resolves.toBeUndefined();
   },
 );
 
 it('preserves an existing claim creation time and appends a genuinely distinct root without overwriting it', async () => {
   await capture();
-  book.runs![0].createdAt = 1;
-  const prior = structuredClone(book.runs![0]);
+  runs[0].createdAt = 1;
+  const prior = structuredClone(runs[0]);
   const sameRoot = genuineRoot();
   await captureOriginalOwnerAuthority(sameRoot, input());
-  expect(book.runs).toEqual([prior]);
+  expect(runs).toEqual([prior]);
   runtime.activity.runId = 'next-run'; runtime.dispatch.flowInput!.runId = 'next-run';
   const nextInput = input(); nextInput.runId = 'next-run';
   const nextRoot = genuineRoot(nextInput);
   await captureOriginalOwnerAuthority(nextRoot, nextInput);
   const authority = (await getOriginalOwnerAuthority(nextRoot))!;
-  expect(book.runs).toHaveLength(2); expect(book.runs![0]).toEqual(prior);
-  expect(book.runs![1]).toMatchObject({ id: authority.binding.originalRunId, runId: 'next-run' });
+  expect(runs).toHaveLength(2); expect(runs[0]).toEqual(prior);
+  expect(runs[1]).toMatchObject({ id: authority.binding.originalRunId, runId: 'next-run' });
   expect(authority.binding.originalRunId).not.toBe(prior.id);
 });
 
@@ -420,6 +425,63 @@ describe('production Native Parent using captured dispatcher authority', () => {
     await expect(parent.transport.admit(authorization,claim)).rejects.toThrow('worker_refused');
     expect(book.steps.filter(step => step.kind === 'native')).toHaveLength(1);
   });
+  /** The goal reserved its next round for the same task: a new dispatch, Activity, conversation and run. */
+  async function nextRound() {
+    controller.abort(); controller = new AbortController();
+    Object.assign(runtime.activity, { id: 'activity-2', conversationId: 'conversation-2', runId: 'run-2' });
+    Object.assign(runtime.dispatch, { id: 'dispatch-2', activityId: 'activity-2',
+      flowInput: { conversationId: 'conversation-2', runId: 'run-2' } });
+    runtime.goal.goal!.pendingDispatchId = 'dispatch-2'; runtime.goal.goal!.rounds += 1;
+    runtime.lease.activityId = runtime.head.activityId = 'activity-2';
+    const next = input();
+    Object.assign(next, { activityId: 'activity-2', dispatchId: 'dispatch-2', conversationId: 'conversation-2', runId: 'run-2',
+      leaseEpoch: bytesDigest(canonicalJson({ workspaceId: 'workspace', personaId: 'persona', activityId: 'activity-2',
+        leaseId: 'lease', holderId: 'holder', fencingToken: 1 })) });
+    root = genuineRoot(next); await captureOriginalOwnerAuthority(root, next);
+    return { ...claim, runId: 'dispatch-2', rootConversationId: 'conversation-2' };
+  }
+  it('holds the task after a run was stopped in the middle, and lets it run again on the word of a person', async () => {
+    await admit();
+    const watch = await parent.transport.observe(context);
+    expect(await isTaskInterrupted('persona', 'task')).toBe(false);
+    controller.abort(new Error('the owner stopped this run')); await watch.close();
+    expect(await isTaskInterrupted('persona', 'task')).toBe(true);
+    const next = await nextRound();
+    await expect(parent.transport.admit(authorization, next)).rejects.toThrow('original_owner_outcome_unresolved');
+
+    await releaseInterruptedTask('persona', 'task');
+    expect(await isTaskInterrupted('persona', 'task')).toBe(false);
+    await expect(parent.transport.admit(authorization, next)).resolves.toBeDefined();
+  });
+  it('lets another Parent go on with a task whose run was lost in the first one', async () => {
+    await admit(); await parent.close();
+    parent = await newParent();
+    const next = await nextRound();
+    await expect(parent.transport.admit(authorization, next)).rejects.toThrow('original_owner_outcome_unresolved');
+    await releaseInterruptedTask('persona', 'task');
+    await expect(parent.transport.admit(authorization, next)).resolves.toBeDefined();
+  });
+  const occupy = async () => {
+    const program = http.createServer(), { port } = new URL(parent.transport.toolConfig.serverUrl);
+    await new Promise<void>(resolve => program.listen(Number(port), '127.0.0.1', resolve));
+    return () => new Promise<void>(resolve => { program.close(() => resolve()); });
+  };
+  it('waits for a tool port that another program is about to give back', async () => {
+    const free = await occupy();
+    const admitted = admit();
+    await waitUntil(() => book.steps.some(step => step.kind === 'native'));
+    await free();
+    await expect(admitted).resolves.toBeDefined();
+    expect((await (await connect()).listTools()).tools).toHaveLength(4);
+  });
+  it('opens the tool port for the next run when it was taken during the one before', async () => {
+    const free = await occupy();
+    await expect(admit()).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    expect(await isTaskInterrupted('persona', 'task')).toBe(false);
+    await free();
+    await expect(parent.transport.admit(authorization, await nextRound())).resolves.toBeDefined();
+    expect((await (await connect()).listTools()).tools).toHaveLength(4);
+  }, 15_000);
   it('combines current authority with exact installed plan and children verification', async () => {
     await admit();
     const plan = await parent.transport.readPlan(context);
@@ -657,7 +719,7 @@ describe('production Native Parent using captured dispatcher authority', () => {
     expect(stopped.map(result => result.success)).toEqual(Array(120).fill(false));
     expect(book.steps.filter(step => step.kind === 'tool' && ['issued', 'sending'].includes(step.state))).toEqual([]);
 
-    controller = new AbortController(); book.steps = []; book.runs = [];
+    controller = new AbortController(); book.steps = []; book.closed = undefined; runs = [];
     root = genuineRoot(); await captureOriginalOwnerAuthority(root, input());
     await parent.close();
     parent = await newParent();
