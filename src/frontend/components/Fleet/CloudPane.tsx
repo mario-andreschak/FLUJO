@@ -41,8 +41,6 @@ export interface CloudPaneProps {
   onLinked: (joined: JoinedMachine) => void;
 }
 
-/** How often the page asks how far a creation got, so progress shows even when the live stream is down. */
-
 /** Where a RunPod machine keeps its data: on its own disk only with a GPU, else (or when chosen) on a network volume. */
 export function runpodStorage(size: FleetMachineSize | null, chosen: FleetMachineStorage | null): FleetMachineStorage {
   if (!size?.gpu) return 'network-volume';

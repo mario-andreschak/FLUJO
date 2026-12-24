@@ -9,7 +9,6 @@ import type { UltrateamView } from '@/shared/types/ultrateam';
 import { readChatTeams, UltrateamRequestError } from '@/frontend/components/Ultrateam/api';
 import { UltrateamTeamDialog, teamStatusColor, teamStatusText } from '@/frontend/components/Ultrateam/UltrateamTeamView';
 
-
 /**
  * Chat teams (#1706 step 5) in the Waves "FACTORY" view: every Ultrateam of
  * this workspace with its members, what each is doing and how far the board is,

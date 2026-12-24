@@ -2,6 +2,7 @@ import { createRef } from 'react';
 import { act, screen, waitFor } from '@testing-library/react';
 import type { MessageBoxHandle } from '@/frontend/chat/box/MessageBox';
 import { rememberSetup } from '@/frontend/chat/box/newChatSetup';
+import { installChangeStream } from '../../../helpers/changeStream';
 import { answerRequests, completeWindow, messageField, openBox, openedChat, option, user } from './boxWindow';
 
 beforeAll(completeWindow);
@@ -152,6 +153,7 @@ it('says above the box what goes on beyond the talk', async () => {
 
 it('keeps what goes on while the server is away, and asks again', async () => {
   jest.useFakeTimers();
+  const stream = installChangeStream();
   const broken = { status: 500 };
   const runs = { runs: [{ status: 'running', helperCount: 12 }] };
   const goal = { goal: { text: 'All tests pass', state: 'active', rounds: 4 } };
@@ -163,5 +165,6 @@ it('keeps what goes on while the server is away, and asks again', async () => {
   expect(await screen.findByText('12 helpers at work', {}, { timeout: 5_000 })).toBeInTheDocument();
   expect(screen.getByText(/^Goal: /)).toBeInTheDocument();
   answerRequests([], { '/a/workflows': runs });
+  await act(async () => { stream.changed('goals'); });
   await waitFor(() => expect(screen.queryByText(/^Goal: /)).not.toBeInTheDocument(), { timeout: 5_000 });
 });

@@ -17,10 +17,10 @@ const FILES_AT_ONCE = 64;
 
 export const USAGE = `Usage: node scripts/at-rest-acceptance.mjs [options]
 
-  --minutes N      How long FLUJO is watched (default 10).
-  --settle N       Minutes it gets to finish starting before that (default 11, because the first look at the notes of
-                   all personas comes within ten). What FLUJO does only once with new data may take longer: the watch
-                   begins after a minute in which it read nothing, or an hour later.
+  --minutes N      How long FLUJO is watched (default 60, so each hourly job has its turn).
+  --settle N       Minutes it gets before that (default 120: each hourly job has then looked once at the new data, and
+                   once more at what the others saved). What FLUJO does only once with new data may take longer: the
+                   watch begins after a minute in which it read nothing, or an hour later.
   --size N         Part of the full amount of saved work: 1 (default) is 10,000 chats, 200 personas with 1,000 records
                    each, 500 finished teams, workflows and goals, and 50 meetings.
   --data FOLDER    Keep the saved work in FOLDER, and use it again the next time.
@@ -30,9 +30,6 @@ export const USAGE = `Usage: node scripts/at-rest-acceptance.mjs [options]
 /** What reads the disk. Writes are listed too, but a file that is written had a reason. */
 const READS = /^(promises\.(open|readFile|readdir|opendir|stat|lstat|access|realpath)|handle\.(read|readFile|stat)|open|openSync|readFile|readFileSync|readdirSync|stat|statSync|lstat|lstatSync|existsSync|accessSync|readSync|fstatSync|realpath|realpathSync)$/;
 
-/** At these minutes of each hour FLUJO tidies up what became too old. FLUJO is watched between two of them. */
-const CLEANUP_MINUTES = [0, 23, 31, 47];
-const CLEANUP_TAKES = 2;
 const ONCE_TAKES_AT_MOST = 60;
 
 /** Each window keeps a connection on which it hears what changed. Opening it again once is its sign of life. */
@@ -231,15 +228,6 @@ export function requestName(method, url) {
   return `${method} ${pathname}${names.length ? `?${names.join('&')}` : ''}`;
 }
 
-/** How many minutes to wait so that `minutes` fit between two cleanups; 0 when they never fit. */
-export function minutesUntilNoCleanup(minuteOfHour, minutes) {
-  for (let pause = 0; pause < 60; pause += 1) {
-    const from = minuteOfHour + pause - CLEANUP_TAKES;
-    if (CLEANUP_MINUTES.every((cleanup) => ((cleanup - from) % 60 + 60) % 60 > minutes + CLEANUP_TAKES)) return pause;
-  }
-  return 0;
-}
-
 /** Reads that belong to a sign of life: those of the minutes in which a window gave one. Any other read needs a reason. */
 export async function readsOfSignsOfLife(readsSoFar, signsSoFar, waitAMinute, minutes) {
   let explained = 0;
@@ -279,7 +267,7 @@ function readKept(file) {
   }
 }
 
-async function measure({ minutes = 10, settleMinutes = 11, size = 1, keptData } = {}, log = console.log) {
+async function measure({ minutes, settleMinutes, size, keptData }, log = console.log) {
   const work = mkdtempSync(path.join(os.tmpdir(), 'flujo-at-rest-'));
   const dataDir = keptData ?? path.join(work, 'data');
   const saved = path.join(dataDir, 'saved-work.json');
@@ -329,10 +317,6 @@ async function measure({ minutes = 10, settleMinutes = 11, size = 1, keptData } 
     const signsSoFar = () => sum(Object.fromEntries(Object.values(windows).map((asked, index) => [index, sum(asked, (name) => SIGNS_OF_LIFE.test(name))])));
     const quiet = await untilNothingIsRead(readsSoFar, () => wait(1));
     log(quiet ? `Nothing was read in minute ${settleMinutes + quiet}.` : `! FLUJO still reads after ${settleMinutes + ONCE_TAKES_AT_MOST} minutes.`);
-    const now = new Date();
-    const pause = minutesUntilNoCleanup(now.getMinutes() + now.getSeconds() / 60, minutes);
-    if (pause > 0) log(`Waiting ${pause} minutes until the hourly cleanup is over ...`);
-    await wait(pause);
     const filesBefore = readCounts(counts);
     const requestsBefore = structuredClone(windows);
     log(`Watching for ${minutes} minutes ...`);
@@ -366,7 +350,7 @@ async function main(argv) {
     return 0;
   }
   const result = await measure({
-    minutes: Number(options.minutes ?? 10), settleMinutes: Number(options.settle ?? 11), size: Number(options.size ?? 1),
+    minutes: Number(options.minutes ?? 60), settleMinutes: Number(options.settle ?? 120), size: Number(options.size ?? 1),
     keptData: options.data && path.resolve(options.data),
   });
   if (options.out) writeFileSync(path.resolve(options.out), JSON.stringify(result, null, 2));

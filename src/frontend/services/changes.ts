@@ -1,5 +1,6 @@
 "use client";
 
+import { ENCRYPTION_UNLOCKED_EVENT } from '@/frontend/utils/encryptionLock';
 import { onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
 import { CHANGE_TOPICS, type ChangeTopic } from '@/shared/types/changes';
 import { hearChanges, type HeardWord } from './changeConnection';
@@ -99,6 +100,14 @@ function look(): void {
   else if (!stopHearing && timer === undefined) open();
 }
 
+/** What kept FLUJO from answering is over, so no pause is waited out. */
+function tryAtOnce(): void {
+  close();
+  failures = 0;
+  look();
+  for (const watcher of [...watchers]) watcher.reachable();
+}
+
 function watchWindow(): () => void {
   const onVisibility = () => {
     look();
@@ -111,9 +120,13 @@ function watchWindow(): () => void {
     tell(CHANGE_TOPICS);
   });
   document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener(ENCRYPTION_UNLOCKED_EVENT, tryAtOnce);
+  window.addEventListener('online', tryAtOnce);
   return () => {
     stopWorkspace();
     document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener(ENCRYPTION_UNLOCKED_EVENT, tryAtOnce);
+    window.removeEventListener('online', tryAtOnce);
   };
 }
 

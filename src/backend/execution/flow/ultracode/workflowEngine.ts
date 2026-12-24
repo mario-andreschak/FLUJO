@@ -32,6 +32,7 @@ import {
   workflowRunStored,
   workflowRunView,
   type WorkflowCallEntry,
+  type WorkflowRunIndexEntry,
   type WorkflowRunRecord,
 } from './workflowRunLog';
 
@@ -694,9 +695,10 @@ export function restartWorkflowHelper(runId: string, position: number, conversat
  */
 export async function resumeInterruptedWorkflowRuns(): Promise<{ resumed: number }> {
   const owner = await currentOwner();
+  const interrupted = (run: WorkflowRunIndexEntry) => ACTIVE_STATUSES.has(run.status) && run.ownerId !== owner;
   let resumed = 0;
-  for (const record of await listWorkflowRuns((run) => ACTIVE_STATUSES.has(run.status) && run.ownerId !== owner)) {
-    if (runs.has(runKey(record.runId))) continue;
+  for (const record of await listWorkflowRuns(interrupted)) {
+    if (runs.has(runKey(record.runId)) || !interrupted(record)) continue;
     try {
       await resumeRecord(record, {});
       resumed++;

@@ -458,10 +458,10 @@ reach that machine's other machines.
   and a moment after the Fleet page reads `GET /api/fleet`, so machines linked
   before this version (two Fly machines made earlier) are introduced after an
   update without anyone doing anything. Only machines I heard from in the last
-  10 minutes are asked (the page reads them every 30 seconds while it is
-  open), and never one that sleeps, so the sweep wakes nothing and adds no
-  failed calls to the activity. A machine that is away is introduced once it
-  is back. One sweep runs at a time and nothing waits for it.
+  10 minutes are asked (an open Fleet page asks every machine at least every
+  5 minutes), and never one that sleeps, so the sweep wakes nothing and adds
+  no failed calls to the activity. A machine that is away is introduced once
+  it is back. One sweep runs at a time and nothing waits for it.
 - **Which way**: the machine with a public address makes the invite, since the
   other one has to call it; when that fails the other way is tried. Both need
   an encrypted route from I (https, Tailscale or this computer), because an

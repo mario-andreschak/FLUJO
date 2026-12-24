@@ -37,7 +37,6 @@ const PAGE_HEIGHT = {
   md: 'calc(100dvh - var(--app-bar-height) - var(--active-subnav-height))',
 } as const;
 const PANEL_WIDTH = 408;
-/** How often the page asks how cloud machines being built are getting on, in case the live stream misses a step. */
 const PANEL_GAP = 12;
 
 const slideIn = keyframes`
