@@ -126,7 +126,7 @@ async function answerRequest(incoming: IncomingMessage, outgoing: ServerResponse
     signal: gone.signal,
     ...(hasBody ? { body: Readable.toWeb(incoming) as ReadableStream, duplex: 'half' as const } : {}),
   }), { params: Promise.resolve(route.params) });
-  outgoing.writeHead(answer.status, Object.fromEntries(answer.headers));
+  outgoing.writeHead(answer.status, { ...Object.fromEntries(answer.headers), Connection: 'close' });
   outgoing.flushHeaders();
   if (answer.body) await pipeline(Readable.fromWeb(answer.body as never), outgoing);
   else outgoing.end();
@@ -250,10 +250,12 @@ export class RealChatServer {
     await server.boot(async () => {
       const { saveItem } = require('@/utils/storage/backend') as typeof import('@/utils/storage/backend');
       const { flowService } = require('@/backend/services/flow') as typeof import('@/backend/services/flow');
+      const { migrateShippedMcpServers } = require('@/backend/services/mcp/shippedServerMigration') as typeof import('@/backend/services/mcp/shippedServerMigration');
       await saveItem('models' as StorageKey, [{
         id: 'played', name: 'played', provider: 'openai', adapter: 'openai', ApiKey: 'played', baseUrl: `http://127.0.0.1:${provider}/v1`,
       }]);
       await flowService.saveFlow(agent);
+      await migrateShippedMcpServers();
     });
     return server;
   }
@@ -282,7 +284,9 @@ export class RealChatServer {
     const { deliveries } = globalThis.__flujoChatDelivery!;
     const { getConversationPublicationDiagnostics } = this.part<typeof import('@/backend/execution/flow/conversationPublication')>(
       'backend/execution/flow/conversationPublication');
-    await waitUntil(() => deliveries.size === 0 && getConversationPublicationDiagnostics().owners === 0, { waitingFor: 'the agents to finish' });
+    const { getFlowRunAdmissionDiagnostics } = this.part<typeof import('@/backend/execution/flow/runAdmission')>('backend/execution/flow/runAdmission');
+    await waitUntil(() => deliveries.size === 0 && getFlowRunAdmissionDiagnostics().activeRuns === 0
+      && getConversationPublicationDiagnostics().owners === 0, { waitingFor: 'the agents to finish' });
   }
 
   async close(): Promise<void> {
