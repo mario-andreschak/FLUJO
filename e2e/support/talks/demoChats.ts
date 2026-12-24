@@ -261,6 +261,3 @@ export const demoChats = {
 
 export type DemoName = keyof typeof demoChats;
 
-export function isDemoName(name: string): name is DemoName {
-  return Object.hasOwn(demoChats, name);
-}

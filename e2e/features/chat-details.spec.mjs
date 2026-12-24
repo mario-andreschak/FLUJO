@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
 import { answerForDetails } from './detailsServer.mjs';
-import { lookAtEveryPicture, placesOfFirstVisible } from './pictures.mjs';
+import { createDetailsDemo } from '../support/talks/detailsDemo';
+import { openTalk } from '../support/talks/openTalk';
+import { placesOfFirstVisible } from './pictures.mjs';
 
 let environment;
 
@@ -23,10 +25,9 @@ const button = page => page.locator('[aria-controls="chat-details"]');
 const tab = (page, name) => panel(page).getByRole('tab', { name, exact: true });
 
 async function open(page, { locale = 'en', ...options } = {}) {
-  await page.addInitScript(lookAtEveryPicture);
   await page.addInitScript(language => localStorage.setItem('flujo.locale', language), locale);
   const server = await answerForDetails(page, options);
-  await page.goto(`${environment.baseURL}/chat/new?demo=details`);
+  await openTalk(page, environment.baseURL, 'details', createDetailsDemo());
   await expect(page.locator('[data-message]').first()).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.look.toEnd())).toBeLessThanOrEqual(1);
   return server;
@@ -152,25 +153,27 @@ test('goes with the work by itself, and asks for nothing while nothing changes',
   await page.clock.runFor(120_000);
   expect(seen.slice(before)).toEqual([]);
   await panel(page).getByRole('button', { name: 'Back' }).click();
-  await page.getByRole('button', { name: 'Go on' }).evaluate(element => element.click());
+  await page.evaluate(() => window.goOn());
   await page.clock.runFor(10_000);
   await expect(panel(page).getByRole('heading', { name: 'To do · 5 of 5' })).toBeVisible();
 });
 
-test('leads from the map to the chat of a helper, and from the card of this chat back to its talk', async ({ page }) => {
+test('leads from the connected chats to the chat of a helper, and from the card of this chat back to its talk', async ({ page }) => {
   await open(page);
   await button(page).click();
-  const openMap = panel(page).getByRole('button', { name: 'Open the whole map' });
-  await openMap.click();
-  await panel(page).getByRole('button', { name: 'Open conversation: Pictures' }).click();
+  await panel(page).getByRole('button', { name: 'Show all of them' }).click();
+  const connected = panel(page).getByRole('listitem');
+  await expect(connected).toHaveCount(3);
+  const pictures = panel(page).getByRole('button', { name: /^Pictures/ });
+  await pictures.click();
   await expect(panel(page).getByText(/Everything is smaller now/)).toBeVisible();
   await panel(page).getByRole('button', { name: 'Back' }).click();
-  await panel(page).getByRole('button', { name: 'Open conversation: Make the start page faster' }).click();
+  await panel(page).getByRole('button', { name: /Main chat · This chat/ }).click();
   await expect(panel(page)).toBeHidden();
   await expect(button(page)).toBeFocused();
   await expect(page.getByTestId('talk-scroller')).toHaveCount(1);
   await button(page).click();
-  await expect(panel(page).getByRole('button', { name: 'Open conversation: Pictures' })).toBeVisible();
+  await expect(pictures).toBeVisible();
 });
 
 test('is reached, used and left with the keyboard alone', async ({ page }) => {

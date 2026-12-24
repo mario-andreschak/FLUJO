@@ -87,7 +87,6 @@ export interface ChatPageApi extends TalkApi {
   deleteForGood(chatIds: readonly string[]): Promise<ChangeAnswer>;
   /** Deletes the deleted chats that fit for good. */
   emptyTrash(query: ChatListQuery): Promise<ChangeAnswer>;
-  /** Makes a chat with everything up to this message. */
   needsYou(): Promise<MattersAnswer>;
   answerMatter(matterId: string, answer: MatterAnswer): Promise<AnsweredMatter>;
   /** Opens the stream and returns what closes it. The handlers are called later, never before it returns. */

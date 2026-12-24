@@ -32,7 +32,7 @@ async function openList(page) {
 }
 
 async function open(page) {
-  await page.goto(`${environment.baseURL}/chat/new`);
+  await page.goto(`${environment.baseURL}/chat`);
   await openList(page);
   await expect(rowOf(page, 'waiting')).toBeVisible();
   await expect(rowOf(page, 'chat-0')).toBeVisible();
@@ -150,7 +150,7 @@ test('the list of the last visit is in the first picture, before the server answ
     });
     observer.observe(document, { childList: true, subtree: true });
   });
-  await page.goto(`${environment.baseURL}/chat/new`);
+  await page.goto(`${environment.baseURL}/chat`);
   await openList(page);
   await expect(rowOf(page, 'waiting')).toBeVisible();
   if (isWide(page)) {
@@ -280,7 +280,7 @@ for (const locale of ['en', 'es', 'de', 'fr', 'it', 'pt', 'zh']) {
     const { width, height } = page.viewportSize();
     for (const zoom of [1, 2]) {
       await page.setViewportSize({ width: Math.max(320, width / zoom), height: height / zoom });
-      await page.goto(`${environment.baseURL}/chat/new`);
+      await page.goto(`${environment.baseURL}/chat`);
       if (!isWide(page)) await page.locator('header button').first().click();
       await expect(rowOf(page, 'waiting')).toBeVisible();
       const cut = await page.evaluate(() => {

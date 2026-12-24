@@ -1,5 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { serveChatPage } from '../support/chatStandIn';
+import { createDemoServer } from '../support/start/demoServer';
+import { startDemos } from '../support/start/demos';
+import { createInstallation } from '../support/start/installation';
 import { cutOff } from './page-checks.mjs';
 
 let environment;
@@ -20,8 +24,12 @@ test.afterAll(async () => {
 const box = page => page.getByLabel('Message', { exact: true });
 
 async function open(page, demo) {
-  await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
-  await expect(box(page)).toBeVisible();
+  const { chat, ...start } = startDemos[demo];
+  const served = await serveChatPage(createDemoServer(start), createInstallation({ isNew: demo === 'first' }));
+  page.once('close', () => { void served.close(); });
+  await served.use(page);
+  await page.goto(`${environment.baseURL}/${chat ? `chat?conversation=${chat}` : ''}`);
+  await expect(page.locator('textarea').first()).toBeVisible();
 }
 
 test('from the first visit to the first answer it takes two clicks', async ({ page }) => {
@@ -92,7 +100,7 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
       const context = await browser.newContext({ viewport, locale, colorScheme, reducedMotion: 'reduce' });
       const page = await context.newPage();
       for (const demo of ['start', 'first', 'setup', 'agent']) {
-        await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
+        await open(page, demo);
         const field = page.locator('textarea').first();
         await field.fill('Hallo');
         await expect.poll(() => cutOff(page)).toEqual([]);

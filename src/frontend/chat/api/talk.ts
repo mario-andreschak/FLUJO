@@ -67,7 +67,7 @@ export interface TalkApi {
   stopStep(chatId: string, stepId: string): Promise<void>;
   /** Another AI reads the chat up to this message and answers into the chat. */
   askAnotherAi(chatId: string, upToMessageId: string, asked: AskedForOpinion): Promise<void>;
-  /** The ones that are not finished. What the others said stands in the chat. */
+  /** The ones the person did not stop or put away. What the others said stands in the chat. */
   secondOpinions(chatId: string): Promise<SecondOpinion[]>;
   actOnSecondOpinion(id: string, action: OpinionAction): Promise<void>;
   goal(chatId: string): Promise<ChatGoal | null>;

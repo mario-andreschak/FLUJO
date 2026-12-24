@@ -94,22 +94,22 @@ describe('Talk agent picker terminology', () => {
     render(<FlowSelector selectedFlowId="flow-research" onSelectFlow={() => undefined} />);
 
     const openPicker = await screen.findByRole('button', { name: 'Research Agent' });
-    expect(screen.getByText('Using “Research Agent” for this conversation')).toBeInTheDocument();
+    expect(screen.getByText('Uses “Research Agent”')).toBeInTheDocument();
 
     fireEvent.click(openPicker);
     const dialog = screen.getByRole('dialog', { name: 'Select an agent' });
-    expect(within(dialog).getByText('Choose the agent for this conversation.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Choose the agent that should work.')).toBeInTheDocument();
     expect(within(dialog).getByPlaceholderText('Search agents…')).toBeInTheDocument();
     expect(within(dialog).queryByText(/\bflows?\b/i)).not.toBeInTheDocument();
   });
 
-  it('prompts for an Agent when the conversation does not have one yet', async () => {
+  it('prompts for an Agent when none is chosen yet', async () => {
     mockLoadFlows.mockResolvedValue(agents);
 
     render(<FlowSelector selectedFlowId={null} onSelectFlow={() => undefined} />);
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Select an agent' })).toBeInTheDocument());
-    expect(screen.getByText('Select an agent for this conversation')).toBeInTheDocument();
+    expect(screen.getByText('Choose an agent')).toBeInTheDocument();
   });
 
   it('uses a one-line selector and full-screen picker in compact mode', async () => {
@@ -124,7 +124,7 @@ describe('Talk agent picker terminology', () => {
     );
 
     const openPicker = await screen.findByRole('button', { name: 'Research Agent' });
-    expect(screen.queryByText('Using “Research Agent” for this conversation')).not.toBeInTheDocument();
+    expect(screen.queryByText('Uses “Research Agent”')).not.toBeInTheDocument();
 
     fireEvent.click(openPicker);
     expect(screen.getByRole('dialog', { name: 'Select an agent' })).toHaveAttribute('data-full-screen', 'true');

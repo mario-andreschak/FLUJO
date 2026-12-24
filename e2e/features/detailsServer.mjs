@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-/** What the server answers about the made-up chat of /chat/new?demo=details. The chat itself is made in the page. */
+/** What the server answers about the chat of createDetailsDemo besides its talk. */
 
 const MINUTE = 60_000;
 const json = body => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -164,7 +164,6 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     const [id, ...rest] = new URL(request.url()).pathname.slice('/v1/chat/conversations/'.length).split('/');
     const path = rest.join('/');
     seen.push(`${request.method()} ${id}/${path}`);
-    if (id === 'list') return route.continue();
     if (path === 'goal' && request.method() !== 'GET') {
       const change = request.postDataJSON();
       if (request.method() === 'DELETE') goal = null;
@@ -179,7 +178,7 @@ export async function answerForDetails(page, { isPaused = false } = {}) {
     const inspected = /^model-turns\/([^/]+)$/.exec(path)?.[1];
     if (inspected) return route.fulfill(requestAnswer(requests.find(entry => entry.id === inspected)));
     const answer = answers[path];
-    return route.fulfill(answer && (id === chat || path === '') ? answer() : { ...json({ error: 'Not found' }), status: 404 });
+    return answer && (id === chat || path === '') ? route.fulfill(answer()) : route.fallback();
   });
   return { seen };
 }

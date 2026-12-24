@@ -40,7 +40,7 @@ async function openChat(page: Page, { working = false, language = 'en', ...setup
 
 async function open(page: Page, query = '', language = 'en') {
   await page.addInitScript(locale => localStorage.setItem('flujo.locale', locale), language);
-  await page.goto(`${environment.baseURL}/chat/new${query}`);
+  await page.goto(`${environment.baseURL}/${query && `chat${query}`}`);
   await expect(field(page)).toBeVisible();
 }
 

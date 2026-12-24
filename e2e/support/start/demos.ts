@@ -42,6 +42,3 @@ export const startDemos = {
   },
 } satisfies Record<string, DemoStart & { chat?: string }>;
 
-export type StartDemoName = keyof typeof startDemos;
-
-export const isStartDemoName = (name: string): name is StartDemoName => Object.hasOwn(startDemos, name);

@@ -6,7 +6,6 @@ import {
   wordsForAddress,
   type OwnMessage,
 } from '@/frontend/chat/store';
-import { createChatStore } from '@/frontend/chat/store';
 import { chatStateOf } from '@/shared/types/chatPage';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
 import { aWhile, openWindow, settle, type ChatWindow } from '../../chat/chatWindow';

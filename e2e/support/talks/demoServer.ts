@@ -35,7 +35,7 @@ export interface DemoChat {
   askedAis?: string[];
   workflows?: WorkflowRunView[];
   teams?: UltrateamView[];
-  /** What happens when somebody presses "Go on". */
+  /** What happens when a test lets the talk go on. */
   goOn?: (tell: DemoTeller) => Promise<void>;
 }
 
@@ -50,10 +50,15 @@ export interface DemoTeller {
   nextId(): string;
 }
 
+export interface DemoServer {
+  api: ChatPageApi;
+  goOn: () => Promise<void> | undefined;
+}
+
 export const pause = (milliseconds: number) => new Promise<void>(resolve => { setTimeout(resolve, milliseconds); });
 
 /** A server that has one chat, for looking at the reading column and measuring it. */
-export function createDemoServer(chatId: string, chat: DemoChat) {
+export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
   const added: DemoMessage[] = [];
   let seq = 0;
   let hidden = 0;

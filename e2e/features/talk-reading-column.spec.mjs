@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
-import { lookAtEveryPicture, placesOfFirstVisible } from './pictures.mjs';
+import { openTalk } from '../support/talks/openTalk';
+import { placesOfFirstVisible } from './pictures.mjs';
 import { workWithoutBreak } from './workWithoutBreak.mjs';
 
 let environment;
@@ -19,13 +20,12 @@ test.afterAll(async () => {
 });
 
 async function open(page, demo) {
-  await page.addInitScript(lookAtEveryPicture);
-  await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
+  await openTalk(page, environment.baseURL, demo);
   await expect(page.locator('[data-message]').first()).toBeVisible();
   await page.waitForTimeout(500);
 }
 
-const goOn = page => page.getByRole('button', { name: 'Go on' }).evaluate(button => button.click());
+const goOn = page => page.evaluate(() => window.goOn());
 const talk = page => page.getByTestId('talk-scroller');
 const isAtEnd = page => expect.poll(() => page.evaluate(() => window.look.toEnd())).toBeLessThanOrEqual(1);
 
@@ -188,7 +188,7 @@ test('200 words a second in a chat with 100,000 messages: no pause, and the end 
       .observe(document.querySelector('[role="log"]'), { childList: true, characterData: true, subtree: true });
   });
   const work = await workWithoutBreak(page, async () => {
-    document.querySelector('[aria-label="Go on"]').click();
+    void window.goOn();
     const isWritten = () => [...window.look.scroller().querySelectorAll('[data-message]')].at(-1).textContent.includes('That is all of it.');
     while (!isWritten()) await new Promise(resolve => setTimeout(resolve, 250));
   });
@@ -246,7 +246,7 @@ test('2,000 more steps in live work that has 10,000: no pause, and only the last
   await expect(page.getByText('Go through all of the files.')).toBeVisible();
   await expect(page.getByRole('button', { name: /9,99\d earlier steps/ })).toBeVisible();
   const work = await workWithoutBreak(page, async () => {
-    document.querySelector('[aria-label="Go on"]').click();
+    void window.goOn();
     const isDone = () => window.look.scroller().textContent.includes('I went through all of them.');
     while (!isDone()) await new Promise(resolve => setTimeout(resolve, 250));
   });

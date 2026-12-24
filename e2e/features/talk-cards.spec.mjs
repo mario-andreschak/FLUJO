@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { openTalk } from '../support/talks/openTalk';
 
 let environment;
 
@@ -17,7 +18,7 @@ test.afterAll(async () => {
 });
 
 async function open(page, demo) {
-  await page.goto(`${environment.baseURL}/chat/new?demo=${demo}`);
+  await openTalk(page, environment.baseURL, demo);
   await expect(page.locator('[data-message]').first()).toBeVisible();
 }
 

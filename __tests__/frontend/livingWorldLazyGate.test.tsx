@@ -6,6 +6,7 @@ import '@testing-library/jest-dom';
 import LivingWorldGate from '@/frontend/components/AmbientWorld/LivingWorldGate';
 
 let mockPathname = '/';
+let mockQuery = '';
 const mockTheme = {
   landscapeMode: 'start' as 'off' | 'start' | 'everywhere',
   themeHydrated: true,
@@ -13,6 +14,7 @@ const mockTheme = {
 
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPathname,
+  useSearchParams: () => new URLSearchParams(mockQuery),
 }));
 
 jest.mock('@/frontend/lazy', () => {
@@ -36,6 +38,7 @@ describe('Living Watershed lazy gate', () => {
     cleanup();
     mockDynamicRiverWorld.mockClear();
     mockPathname = '/';
+    mockQuery = '';
     mockTheme.landscapeMode = 'start';
     mockTheme.themeHydrated = true;
   });
@@ -46,15 +49,17 @@ describe('Living Watershed lazy gate', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('shows the default landscape only on the start page', () => {
+  it.each(['/', '/chat'])('shows the default landscape where a new chat begins, at %s', (pathname) => {
+    mockPathname = pathname;
     const start = render(<LivingWorldGate />);
     expect(start.container.querySelector('[data-living-world-stub]')).toBeInTheDocument();
-    start.unmount();
+  });
 
-    mockDynamicRiverWorld.mockClear();
-    mockPathname = '/settings';
-    const settings = render(<LivingWorldGate />);
-    expect(settings.container).toBeEmptyDOMElement();
+  it.each([['/settings', ''], ['/chat', 'conversation=a']])('shows no default landscape at %s?%s', (pathname, query) => {
+    mockPathname = pathname;
+    mockQuery = query;
+    const { container } = render(<LivingWorldGate />);
+    expect(container).toBeEmptyDOMElement();
     expect(mockDynamicRiverWorld).not.toHaveBeenCalled();
   });
 
