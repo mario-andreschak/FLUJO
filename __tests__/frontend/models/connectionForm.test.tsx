@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
+import type { ConnectionDraft } from '@/frontend/components/models/page/connectionDraft';
 import ConnectionForm from '@/frontend/components/models/page/ConnectionForm';
 import { getModelService } from '@/frontend/services/model';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
@@ -25,7 +26,11 @@ function open(saved: Partial<Model> = {}, isNew = false) {
   const model: Model = {
     id: 'saved', name: 'gpt-test', ApiKey: MASKED_API_KEY, provider: 'openai', adapter: 'openai', baseUrl: 'https://api.openai.com/v1', ...saved,
   };
-  render(<ThemeProvider theme={createAppTheme('light')}><ConnectionForm model={model} isNew={isNew} onSave={onSave} /></ThemeProvider>);
+  const Form = () => {
+    const [draft, setDraft] = React.useState<ConnectionDraft>();
+    return <ConnectionForm model={model} isNew={isNew} draft={draft} onDraft={setDraft} onSave={onSave} />;
+  };
+  render(<ThemeProvider theme={createAppTheme('light')}><Form /></ThemeProvider>);
   return onSave;
 }
 const key = () => screen.getByLabelText('Key');
@@ -87,6 +92,14 @@ it('needs no key for a program on this computer, and says what is missing elsewh
   expect(onSave).not.toHaveBeenCalled();
   chooseService('Ollama');
   expect(await saved(onSave, 'Connect')).toMatchObject({ provider: 'ollama', baseUrl: 'http://localhost:11434/v1', ApiKey: 'ollama' });
+});
+
+it('offers nothing to save before anything was changed, also without a key', async () => {
+  open({ ApiKey: '', provider: 'ollama', baseUrl: 'http://localhost:11434/v1' });
+  await waitFor(() => expect(fetched).toHaveBeenCalled());
+  expect(screen.queryByRole('button', { name: 'Save the connection' })).not.toBeInTheDocument();
+  type('Model at this service', 'mine');
+  expect(screen.getByRole('button', { name: 'Save the connection' })).toBeInTheDocument();
 });
 
 it('offers the sign-in with Google only while there is no key', async () => {

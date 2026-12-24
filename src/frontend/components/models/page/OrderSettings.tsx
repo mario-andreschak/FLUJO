@@ -16,20 +16,22 @@ import NumberField from './NumberField';
 
 const PROGRAM_NAME = /^policy\/[a-z0-9][a-z0-9_-]{0,63}$/;
 
+/** Saved when the person is done with it: programs ask for this name, so no half one is ever there. */
 function NameForPrograms({ name, onChange }: { name: string; onChange: (changes: ModelChanges) => void }) {
   const { t } = useI18n();
   const [text, setText] = useState(name.replace(/^policy\//, ''));
+  const typed = `policy/${text}`;
+  const save = () => { if (typed !== name && PROGRAM_NAME.test(typed)) onChange({ name: typed }); };
   return (
     <Field
       name="name"
       label={t('aiModels.order.forPrograms')}
       help={t('aiModels.order.forProgramsHelp', { name })}
-      error={PROGRAM_NAME.test(`policy/${text}`) ? undefined : t('aiModels.order.forProgramsWrong')}
+      error={PROGRAM_NAME.test(typed) ? undefined : t('aiModels.order.forProgramsWrong')}
       value={text}
-      onChange={event => {
-        setText(event.target.value);
-        if (PROGRAM_NAME.test(`policy/${event.target.value}`)) onChange({ name: `policy/${event.target.value}` });
-      }}
+      onChange={event => setText(event.target.value)}
+      onBlur={save}
+      onKeyDown={event => { if (event.key === 'Enter') save(); }}
     />
   );
 }
@@ -122,10 +124,11 @@ export default function OrderSettings({ model, models, isOpen, onOpen, onChange 
             label={t('aiModels.order.pause')}
             help={t('aiModels.order.pauseHelp')}
             wrong={t('aiModels.order.pauseRange')}
+            isWhole
             min={0}
             max={3600}
             value={policy.cooldownSeconds ?? 60}
-            onNumber={value => change({ cooldownSeconds: value === null ? undefined : Math.floor(value) })}
+            onNumber={value => change({ cooldownSeconds: value ?? undefined })}
           />
           <GuidanceField draft={model} models={models} value={model.guidance} onChange={guidance => onChange({ guidance })} />
           <Typography variant="body2" color="textSecondary">{t('aiModels.order.limits')}</Typography>

@@ -20,6 +20,7 @@ import {
 import {
   classifyStatisticsError,
 } from '@/backend/services/statistics';
+import { propertyOf } from '@/shared/utils/records';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('backend/flow/execution/handlers/providerErrorShape');
@@ -271,7 +272,9 @@ export function shapeCompletionError(
       modelId,
       undefined,
       {
-        code: connectionFailureCode(error),
+        status: propertyOf(error, 'status'),
+        code: propertyOf(error, 'code') ?? connectionFailureCode(error),
+        retryAfter: responseHeader(propertyOf(error, 'headers'), 'retry-after'),
         // Include stack trace if available
         stack: error instanceof Error ? error.stack : undefined
       }

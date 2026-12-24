@@ -5,7 +5,7 @@ import { performance } from 'node:perf_hooks';
 import { createLogger } from '@/utils/logger';
 import { childQuietAllowanceMs } from '@/utils/process/settleChildProcess';
 import { startOwnedCodexAppServer, assertCodexOwnedProcessRegistration, CodexAppServerRpcError, CodexAppServerRequestError } from './codexAppServerProcess';
-import { codexRecord as record, codexFields as fields, codexId as id, parseCodexProtocolUsage, assertSupportedCodexServer, assertCodexActsThroughFlujo, codexApprovalAnswer, describeCodexTurnError, CODEX_DECLINED_ELICITATION } from './codexProtocol';
+import { codexRecord as record, codexFields as fields, codexId as id, parseCodexProtocolUsage, assertSupportedCodexServer, assertCodexActsThroughFlujo, codexApprovalAnswer, codexTurnFailure, CODEX_DECLINED_ELICITATION } from './codexProtocol';
 import type { CodexUsageLike } from './codexUsage';
 import type { ModelContextUsage } from '@/shared/types/model/contextUsage';
 import type { CodexAsyncUserInputResult } from './codexUserInput';
@@ -524,7 +524,7 @@ export function createCodexAppServerThread(input: {
                   break turns;
                 }
                 if (turn.status === 'failed' && turn.error != null) {
-                  yield { type: 'turn.failed', error: { message: describeCodexTurnError(turn.error) } };
+                  yield { type: 'turn.failed', error: codexTurnFailure(turn.error) };
                   finished = true;
                   break turns;
                 }
@@ -697,8 +697,8 @@ export function createCodexAppServerThread(input: {
                 yield completed();
               } else {
                 const error = end.error ?? reportedError;
-                yield { type: 'turn.failed', error: { message: error != null ? describeCodexTurnError(error)
-                  : end.status === 'interrupted' ? 'Codex turn was interrupted.' : 'Codex turn failed.' } };
+                yield { type: 'turn.failed', error: error != null ? codexTurnFailure(error)
+                  : { message: end.status === 'interrupted' ? 'Codex turn was interrupted.' : 'Codex turn failed.' } };
               }
               finished = true;
               break turns;

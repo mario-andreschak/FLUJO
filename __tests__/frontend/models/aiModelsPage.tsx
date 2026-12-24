@@ -8,6 +8,8 @@ import { flowService } from '@/frontend/services/flow';
 import { getModelService } from '@/frontend/services/model';
 import { trashService } from '@/frontend/services/trash';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
+import { WORKSPACE_STORAGE_KEY } from '@/frontend/utils/workspaceSelection';
+import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { changedModel, movedBefore } from '@/shared/types/model/changes';
 
@@ -35,9 +37,16 @@ export const model = (id: string, more: Partial<Model> = {}): Model => ({
   id, name: `${id}-technical`, displayName: id, ApiKey: 'saved', provider: 'openrouter', adapter: 'openai', baseUrl: 'https://openrouter.ai/api/v1', ...more,
 });
 
+let workspaces = 0;
+/** Nothing of another test is there: neither in the browser nor waiting to be saved. */
+export function startAfresh() {
+  window.localStorage.clear();
+  window.localStorage.setItem(WORKSPACE_STORAGE_KEY, `test-${++workspaces}`);
+}
+
 /** A FLUJO that keeps what the page saves. */
-export function renderPage(saved: Model[], { address = '/models', setup = {} }: { address?: string; setup?: Partial<SetupServices> } = {}) {
-  const flujo = { models: saved, trash: new Map<string, { model: Model; at: number }>() };
+export function renderPage(saved: Model[], { address = '/models', agents = [], setup = {} }: { address?: string; agents?: Flow[]; setup?: Partial<SetupServices> } = {}) {
+  const flujo = { models: saved, agents, trash: new Map<string, { model: Model; at: number }>() };
   const changeModel = jest.spyOn(getModelService(), 'changeModel').mockImplementation(async (id, changes) => {
     flujo.models = flujo.models.map(item => item.id === id ? changedModel(item, changes) : item);
     if (changes.before !== undefined) flujo.models = movedBefore(flujo.models, id, changes.before);
@@ -59,7 +68,7 @@ export function renderPage(saved: Model[], { address = '/models', setup = {} }: 
     const kept = flujo.trash.get(trashId)!;
     flujo.models = [...flujo.models.slice(0, kept.at), kept.model, ...flujo.models.slice(kept.at)];
   });
-  jest.spyOn(flowService, 'loadFlows').mockResolvedValue([]);
+  jest.spyOn(flowService, 'loadFlows').mockImplementation(async () => flujo.agents);
   window.history.replaceState(null, '', address);
   const services = { ...createSetupServices(), subscriptions: async () => [], ...setup };
   const page = () => (
