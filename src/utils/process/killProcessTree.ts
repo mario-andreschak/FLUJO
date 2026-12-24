@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from 'child_process';
 import { promises as fs } from 'fs';
+import { signalProgram, type ProcessTree, type Program } from '../../../bin/process-tree.mjs';
 import { createLogger } from '@/utils/logger';
 
 const log = createLogger('utils/process/killProcessTree');
@@ -93,6 +94,28 @@ async function onlyExitedMembersLeft(pgid: number): Promise<boolean> {
   return exitedMembers > 0;
 }
 
+/** Looks until `isOver`, at least once and for at most `milliseconds`. */
+async function overWithin(milliseconds: number, isOver: () => Promise<boolean>): Promise<boolean> {
+  const deadline = Date.now() + milliseconds;
+  for (let pauseMs = 20; !await isOver(); pauseMs = Math.min(pauseMs * 2, 200)) {
+    if (Date.now() >= deadline) return false;
+    await new Promise((resolve) => setTimeout(resolve, pauseMs));
+  }
+  return true;
+}
+
+/** Waits until none of the tree's programs that `counts` runs any more; false when one still runs after `milliseconds`. */
+export function treeProgramsEnd(tree: ProcessTree, milliseconds: number, counts: (program: Program) => boolean = () => true): Promise<boolean> {
+  return overWithin(milliseconds, async () => !(await tree.look()).some(counts));
+}
+
+async function endTree(tree: ProcessTree, graceMs: number, finalWaitMs: number): Promise<boolean> {
+  for (const { pid } of await tree.look()) signalProgram(pid, 'SIGTERM');
+  if (await treeProgramsEnd(tree, graceMs)) return true;
+  await tree.kill();
+  return treeProgramsEnd(tree, finalWaitMs);
+}
+
 /**
  * End what is left of a POSIX process group after its leader exited, and wait
  * until nothing in it runs any more. A program that exits without stopping the
@@ -120,15 +143,8 @@ export async function endProcessGroup(
       return (error as NodeJS.ErrnoException).code === 'EPERM';
     }
   };
-  const endedWithin = async (milliseconds: number): Promise<boolean> => {
-    const deadline = Date.now() + milliseconds;
-    for (let pauseMs = 20; isProcessGroupAlive(pgid!); pauseMs = Math.min(pauseMs * 2, 200)) {
-      if (await onlyExitedMembersLeft(pgid!)) return true;
-      if (Date.now() >= deadline) return false;
-      await new Promise((resolve) => setTimeout(resolve, pauseMs));
-    }
-    return true;
-  };
+  const endedWithin = (milliseconds: number) =>
+    overWithin(milliseconds, async () => !isProcessGroupAlive(pgid!) || await onlyExitedMembersLeft(pgid!));
   if (!signal('SIGTERM') || await endedWithin(graceMs)) return true;
   signal('SIGKILL');
   if (await endedWithin(finalWaitMs)) return true;
@@ -140,7 +156,7 @@ export async function endProcessGroup(
  * Wait for a child process to exit, up to timeoutMs.
  * Resolves true if the process exited (or had already exited), false on timeout.
  */
-function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
+export function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
   if (child.exitCode !== null || child.signalCode !== null) {
     return Promise.resolve(true);
   }
@@ -160,7 +176,7 @@ function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
 
 /** Outcome of an awaited descendant-aware termination (issue #413). */
 export interface KillTreeResult {
-  /** The child has exited, and on POSIX nothing in its process group runs any more. */
+  /** The child has exited, and on POSIX nothing in its process group or tree runs any more. */
   exited: boolean;
   /** True when termination required a signal/taskkill rather than a voluntary exit. */
   forced: boolean;
@@ -181,12 +197,13 @@ export interface KillTreeResult {
  * were still alive.
  *
  * POSIX: `endProcessGroup` ends the whole group, also when the shell that led it
- * is already gone and a program it started ignores the polite stop. Windows:
- * taskkill /T /F, then wait for the exit. Never throws.
+ * is already gone and a program it started ignores the polite stop. A child that
+ * leads no group needs its `tree`. Windows: taskkill /T /F, then wait for the
+ * exit. Never throws.
  */
 export async function killProcessTreeAndWait(
   child: ChildProcess,
-  options?: { graceMs?: number; finalWaitMs?: number },
+  options?: { graceMs?: number; finalWaitMs?: number; tree?: ProcessTree },
 ): Promise<KillTreeResult> {
   const startedAt = Date.now();
   const graceMs = options?.graceMs ?? 2000;
@@ -206,7 +223,8 @@ export async function killProcessTreeAndWait(
     killProcessTree(child, graceMs);
     exited = await waitForExit(child, graceMs + finalWaitMs);
   } else {
-    exited = await endProcessGroup(pid, { graceMs, finalWaitMs }) && await waitForExit(child, finalWaitMs);
+    exited = await (options?.tree ? endTree(options.tree, graceMs, finalWaitMs) : endProcessGroup(pid, { graceMs, finalWaitMs }))
+      && await waitForExit(child, finalWaitMs);
   }
   if (!exited) {
     log.warn(`Process tree for pid ${pid} did not exit after forced escalation`);
