@@ -428,6 +428,54 @@ export interface PlannedExecutionsFile {
   executions: PlannedExecution[];
 }
 
+/** What started a run, so the page can say it in the reader's language. */
+export interface RunCause {
+  kind: TriggerFirePayload['kind'];
+  /** The app, the agent or the signal it came from. */
+  from?: string;
+  /** What the app reported. */
+  event?: string;
+  /** How many files, entries, messages or events came together. */
+  count?: number;
+  /** What happened to the one file. */
+  change?: FileWatchEvent;
+  /** What a check of an app found. */
+  found?: 'change' | 'new-entries' | 'condition';
+  /** How the other agent ended. A signal has no end. */
+  ended?: 'completed' | 'error';
+}
+
+/** Why a run did not happen or an automation cannot start. Anything else stands only in the English text beside it. */
+export type AutomationReason =
+  | { kind: 'changed' }
+  | { kind: 'deleted' }
+  | { kind: 'locked' }
+  | { kind: 'still-running' }
+  | { kind: 'exclusive-run' }
+  | { kind: 'condition-not-met'; because?: string }
+  | { kind: 'condition-unanswered' }
+  | { kind: 'condition-limit'; limit: number }
+  | { kind: 'chain-limit'; limit: number }
+  | { kind: 'person-may-not' }
+  | { kind: 'agent-gone' }
+  | { kind: 'ai-signed-out'; modelId?: string }
+  | { kind: 'ai-limit'; modelId?: string }
+  | { kind: 'app-off'; app: string }
+  | { kind: 'events-lost' }
+  | { kind: 'reconnecting' }
+  | { kind: 'gave-up'; tries: number }
+  | { kind: 'not-saved' }
+  | { kind: 'website-status'; status: number }
+  | { kind: 'website-silent' };
+
+/** A problem with its English text for programs and the reason for the page. */
+export class AutomationProblem extends Error {
+  constructor(message: string, readonly reason: AutomationReason) {
+    super(message);
+    this.name = 'AutomationProblem';
+  }
+}
+
 // 'capped' (issue #253): the run landed gracefully at a Process node's
 // agentic-turn budget with a forced text-only summary — a success-like terminal
 // state, distinct from 'error', so run history shows it apart from a failure.
@@ -457,14 +505,18 @@ export interface RunRecord {
   problemReports?: import('@/shared/types/execution/problemReport').ProblemReport[];
   /** A valid negative verdict consumes a watched change without running work. */
   conditionRejected?: boolean;
-  /** Short human-readable description of what fired ("Schedule", "Webhook", ...). */
+  /** What fired, in English for programs ("Schedule", "Webhook", ...). People read `cause`. */
   triggerSummary: string;
+  /** Missing in records older than this field. */
+  cause?: RunCause;
   /** Final assistant output, truncated for storage. Surfaced in run history and
    *  carried on the flow-run event bus (FlowRunEvent.outputText) so downstream
    *  flow-event triggers can chain it explicitly. */
   outputText?: string;
   usage?: UsageTotals;
+  /** Why the run was skipped or failed, in English for programs. People read `reason` when there is one. */
   error?: string;
+  reason?: AutomationReason;
   /** Bounded Static MCP failure classification, retained even for ephemeral runs.
    * Does not include raw protocol results, arguments, or provider stacks. */
   errorDetails?: {
@@ -546,8 +598,10 @@ export interface TriggerFirePayload {
     | 'mcp-event'
     | 'url-watch'
     | 'flow-event';
-  /** Short human-readable summary, stored on the RunRecord. */
+  /** What fired, in English, stored on the RunRecord. */
   summary: string;
+  /** Details of what fired, beyond `kind`. */
+  cause?: RunCause;
   /** Structured data appended to the run prompt as a fenced JSON block. */
   context?: unknown;
   /**
@@ -589,6 +643,8 @@ export interface PlannedExecutionStatus {
   nextRun?: string | null;
   /** Most recent trigger-level error (e.g. failed poll or watcher error). */
   lastTriggerError?: string;
+  /** The same for the page, when the reason is known. */
+  startProblem?: AutomationReason;
   /**
    * True while a run for this execution is in flight (overlap tracking). Lets
    * the UI show a live "Running…" state without opening the chat and without

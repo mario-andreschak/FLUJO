@@ -1,7 +1,7 @@
 import path from 'path';
 import { realpathSync } from 'fs';
 import { watch } from 'chokidar';
-import { FileWatchEvent, FileWatchTriggerConfig } from '@/shared/types/plannedExecution';
+import { AutomationReason, FileWatchEvent, FileWatchTriggerConfig } from '@/shared/types/plannedExecution';
 import { createLogger } from '@/utils/logger';
 import { ArmedTrigger } from './types';
 
@@ -58,7 +58,7 @@ export function globToRegExp(glob: string): RegExp {
 export function armFileWatch(
   config: FileWatchTriggerConfig,
   onFire: (payload: FileWatchFire) => void | Promise<void>,
-  onError: (message: string) => void
+  onError: (message: string, reason?: AutomationReason) => void
 ): ArmedTrigger {
   const debounceMs = config.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const wanted = new Set<FileWatchEvent>(config.events);
