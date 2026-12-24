@@ -35,10 +35,9 @@ import { stripHandoffPlumbing } from '../buildNodeContext';
 import OpenAI from 'openai';
 import { modelService } from '@/backend/services/model';
 import { admissionModelIds, assertCatalogAdmissionCurrent, assertModelCatalogLeaseOwned, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
-import { markAway } from '@/backend/services/model/awayModels';
-import { fallbackReason } from '@/backend/services/model/adapters/fallbackAdapter';
 import { hydrateRunResourceMedia } from '@/backend/services/model/mediaHandoff';
 import { loadCallModel, loadCallModelFacts } from './callModel';
+import { leftToStandIn, tellAboutRetry } from './providerRecovery';
 import { resolveEffectiveMaxTurns } from './maxTurns';
 import { internalOutputCap, resolveOutputCap } from './maxTokens';
 import {
@@ -1398,10 +1397,8 @@ export class ModelHandler {
           // An outer rate-limit replay must not restart that decision (including
           // a disabled trigger or steering/approval activity observed inside it).
           if (model.fallbackPolicy) return attemptResult;
-          if (opts?.modelCatalogAdmission?.hasStandIn && opts.leaveToStandIn && fallbackReason(attemptResult.error)) {
-            markAway(model, planAutomaticRetry(attemptResult.error)?.retryAt);
-            return { success: false, error: { ...attemptResult.error, details: { ...attemptResult.error.details, leftToStandIn: true } } };
-          }
+          const left = leftToStandIn(model, opts, attemptResult.error);
+          if (left) return left;
           if (['codex-cli', 'antigravity-cli', 'fleet'].includes(resolveModelAdapter(model.provider, model.adapter))) return attemptResult;
           const plan = planAutomaticRetry(attemptResult.error, { retriesUsed: automaticRetryAttempts });
           if (!plan) return attemptResult;
@@ -1417,22 +1414,7 @@ export class ModelHandler {
             code: plan.code,
           });
 
-          try {
-            opts?.onRecoveryRetry?.({
-              attempt: nextAttempt,
-              waitingSince: retryWaitingSince,
-              retryAt: plan.retryAt,
-              failure: {
-                category: plan.reason === 'session_limit' ? 'rate_limit' : 'provider_failure',
-                message: attemptResult.error.message,
-                code: plan.code,
-                status: plan.status,
-                retryable: true,
-              },
-            });
-          } catch (error) {
-            log.warn('recovery:retry observer failed; continuing with the wait', { error });
-          }
+          tellAboutRetry(opts, plan, attemptResult.error, { attempt: nextAttempt, waitingSince: retryWaitingSince });
 
           const waited = await waitForRetryWindow(plan.delayMs, {
             signal: abortController.signal,

@@ -64,6 +64,7 @@
         "__tests__/frontend/components/PersonaGoalCard.test.tsx",
         "__tests__/frontend/components/PersonaGoalValidation.test.tsx",
         "__tests__/frontend/components/BackupSettings.test.tsx",
+        "__tests__/frontend/models/aiModelsPage.test.tsx",
         "__tests__/frontend/components/McpConnectionWizard.test.tsx",
         "__tests__/frontend/components/McpAiConnectionPanel.test.tsx",
         "__tests__/frontend/components/McpServerManagerWizardOwnership.test.tsx",
