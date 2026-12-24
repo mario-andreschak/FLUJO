@@ -19,11 +19,11 @@ function reloadWholePage() {
 }
 
 /**
- * Settings → Users and sign-in: turn multi-user mode on, manage people,
+ * Settings → People: turn multi-user mode on, manage people,
  * workspace owners and API tokens (#574), and teams (#575). Turning the mode on or off reloads
  * the page so every part of the app checks sign-in again.
  */
-export default function UserAccountsSettings({ reloadPage = reloadWholePage }: { reloadPage?: () => void }) {
+export default function UserAccountsSettings({ reloadPage = reloadWholePage }: { open?: boolean; reloadPage?: () => void }) {
   const { t } = useI18n();
   const [reloadKey, setReloadKey] = useState(0);
   const [loaded, setLoaded] = useState<Loaded>({ kind: 'loading' });

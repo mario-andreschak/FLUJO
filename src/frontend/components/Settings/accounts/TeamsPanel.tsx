@@ -5,7 +5,7 @@ import { Alert, Box, Stack, TextField, Typography } from '@mui/material';
 import Trans from '@/frontend/components/shared/Trans';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { TEAM_ROLE_WORDS, type TeamCandidate, type TeamRow, type TeamsList } from './types';
+import { TEAM_ROLE_WORDS, type Notice, type TeamCandidate, type TeamRow, type TeamsList } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
 import TeamCard from './TeamCard';
 

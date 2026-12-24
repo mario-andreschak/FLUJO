@@ -6,7 +6,7 @@ import { Question, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { TEAM_ROLES, type TeamRole } from '@/shared/types/accounts';
 import { createdFolder, isTeamRole } from './accountsApi';
-import { TEAM_ROLE_WORDS, type Notice, type TeamCandidate, type TeamMemberRow, type TeamRow } from './types';
+import { TEAM_ROLE_WORDS, type ApiResult, type Notice, type TeamCandidate, type TeamMemberRow, type TeamRow } from './types';
 import { NoticeAlert, useAccountRequest } from './useAccountRequest';
 
 function RoleOptions() {

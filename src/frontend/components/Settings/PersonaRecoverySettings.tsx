@@ -44,7 +44,7 @@ export default function PersonaRecoverySettings() {
   const inputRef = useRef<HTMLInputElement>(null);
   const prepareRef = useRef<HTMLButtonElement>(null);
   const inspectRef = useRef<HTMLButtonElement>(null);
-  const restoredLinkRef = useRef<HTMLAnchorElement>(null);
+  const restoredLinkRef = useRef<HTMLButtonElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const dialogWorkspaceRef = useRef<string | null>(null);
   const requestRef = useRef<{ controller: AbortController; generation: number } | null>(null);
