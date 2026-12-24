@@ -23,7 +23,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 import { GET as listImprovements } from '@/app/v1/personas/[personaId]/improvements/route';
 import { POST as applyImprovement } from '@/app/v1/personas/[personaId]/improvements/[proposalId]/apply/route';
-import { POST as rejectImprovement } from '@/app/v1/personas/[personaId]/improvements/[proposalId]/reject/route';
+import { DELETE as takeBackRejection, POST as rejectImprovement } from '@/app/v1/personas/[personaId]/improvements/[proposalId]/reject/route';
 import { POST as promoteImprovement } from '@/app/v1/personas/[personaId]/improvements/[proposalId]/promote/route';
 import { POST as undoImprovement } from '@/app/v1/personas/[personaId]/improvements/[proposalId]/undo/route';
 import {
@@ -58,7 +58,7 @@ function inFreshWorkspace<T>(task: () => T): T {
 
 function request(
   path: string,
-  method: 'GET' | 'POST' = 'GET',
+  method: 'GET' | 'POST' | 'DELETE' = 'GET',
   body?: unknown,
 ): NextRequest {
   return new NextRequest(`http://localhost:4200${path}`, {
@@ -270,6 +270,29 @@ describe('Persona Improvements routes', () => {
       expect(durable?.auditTrail.filter((event) => event.action === 'rejected'))
         .toHaveLength(1);
       expect((await listBehaviorProposals(setup.bundle.persona.id))[0]).toEqual(durable);
+    });
+  });
+
+  it('can use a declined improvement after all, and one that was undone again', async () => {
+    await inFreshWorkspace(async () => {
+      const setup = await setupPersona('Jim changes his mind');
+      const proposal = await createProposal(setup);
+      const base = `/v1/personas/${setup.bundle.persona.id}/improvements/${proposal.id}`;
+      const context = proposalContext(setup.bundle.persona.id, proposal.id);
+
+      await rejectImprovement(request(`${base}/reject`, 'POST'), context);
+      const open = await takeBackRejection(request(`${base}/reject`, 'DELETE'), context);
+      expect(await open.json()).toMatchObject({ status: 'awaiting_approval' });
+
+      await rejectImprovement(request(`${base}/reject`, 'POST'), context);
+      for (let round = 0; round < 2; round += 1) {
+        const used = await applyImprovement(request(`${base}/apply`, 'POST'), context);
+        expect(await used.json()).toMatchObject({ status: 'activated' });
+        expect((await getBehaviorBinding(setup.binding.id))?.activeRevisionId)
+          .toBe((await getBehaviorProposal(proposal.id))?.activatedRevisionId);
+        await undoImprovement(request(`${base}/undo`, 'POST'), context);
+        expect((await getBehaviorBinding(setup.binding.id))?.activeRevisionId).toBe(setup.baseRevision.id);
+      }
     });
   });
 

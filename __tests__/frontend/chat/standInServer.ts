@@ -3,20 +3,22 @@
  * a real one: long lists and talks come in pages, waiting messages wait, a restart loses what was not saved yet, and
  * between it and a window lies a network that can hold, repeat and lose what travels.
  */
-import type { ChatPageApi, ChatPageStreamHandlers, MessagePageQuery } from '@/frontend/chat/api';
-import type { DeviceNews, DeviceStorage, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
-import type { ChatDraft } from '@/frontend/chat/store/state';
+import type { ChatPageApi, ChatPageStreamHandlers, FileToUpload, MessagePageQuery } from '@/frontend/chat/api';
+import type { DeviceNews, DeviceStorage, SavedList, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { isEmptyDraft, type ChatDraft, type DraftFile } from '@/frontend/chat/store/state';
 import {
   chatGroupOf,
   compareChats,
   isInChatList,
   type ChatHelper,
+  type ChatListQuery,
   type ChatPageWord,
   type ChatRun,
   type ChatSetup,
   type ChatSnapshot,
   type ConversationListItem,
+  type FileReference,
   type Matter,
   type MatterAnswer,
   type MessagePage,
@@ -42,6 +44,7 @@ export const standInSetup: ChatSetup = {
 };
 
 type Word = Exclude<ChatPageWord, { type: 'hello' | 'ping' }>;
+type ListWord = Extract<ChatPageWord, { type: 'list' }>;
 type ChatWord = Extract<ChatPageWord, { type: 'chat' | 'outbox' | 'setup' | 'chat-reset' }>;
 type Kept<Item extends Word> = { to: number; word: Item };
 /** What the stand-in fills into an event by itself. */
@@ -81,14 +84,19 @@ export class StandInServer {
   private readonly gotTexts = new Set<string>();
   /** While set, the agent works on for a while after the server was told to stop it. */
   stopsSlowly = false;
+  /** While set, messages wait before the agent takes them, as when every place for work is taken. */
+  isFull = false;
+  /** What the server says the AI gets of a file. */
+  noteOfFiles?: FileReference['note'];
   private lives = 1;
   private clock = 1_000;
   private rows = new Map<string, ConversationListItem>();
   private listVersion = 0;
-  private listWords: Array<Kept<Extract<Word, { type: 'list' }>>> = [];
+  private listWords: Array<Kept<ListWord>> = [];
   private chats = new Map<string, ServerChat>();
   private matters = new Map<string, Matter>();
   private answers = new Map<string, MatterAnswer>();
+  private files = new Map<string, FileReference>();
   private mattersVersion = 0;
   private mattersWords: Array<Kept<Extract<Word, { type: 'matters' }>>> = [];
   private listeners = new Set<Listener>();
@@ -301,6 +309,10 @@ export class StandInServer {
     return [...this.matters.keys()].sort();
   }
 
+  uploadedFiles(): string[] {
+    return [...this.files.values()].map(file => file.name);
+  }
+
   gotText(text: string): boolean {
     return this.gotTexts.has(text);
   }
@@ -356,8 +368,21 @@ export class StandInServer {
     return { ...this.page(chat, query), seq: chat.seq };
   }
 
+  upload({ id, name, type }: FileToUpload, size: number): FileReference {
+    const file = { id, name, size, mimeType: type, href: `/api/chat/attachments/${id}`, note: this.noteOfFiles };
+    this.files.set(id, file);
+    return file;
+  }
+
+  /** Nobody used the file for a long time. */
+  forgetFile(id: string): void {
+    this.files.delete(id);
+  }
+
   send(chatId: string, message: SendMessage) {
     if (this.deletedBefore.has(chatId)) throw new StandInApiError('This chat was deleted.', 410);
+    const missing = message.files?.find(file => !this.files.has(file.id));
+    if (missing) throw new StandInApiError(`${missing.name} is not here.`, 400);
     if (!this.chats.has(chatId) && message.setup) {
       this.addChat({ id: chatId, title: message.text, setup: message.setup, source: 'chat' });
     }
@@ -365,20 +390,19 @@ export class StandInServer {
     const known = chat.taken.get(message.clientId);
     if (known) return { at: this.at(chatId), entry: known };
     this.gotTexts.add(message.text);
-    const waits = message.when === 'after' && chat.run !== undefined;
     const entry: OutboxEntry = {
       clientId: message.clientId,
       text: message.text,
       ...(message.files ? { files: message.files } : {}),
-      when: message.when,
+      when: chat.run ? message.when : 'now',
       state: 'waiting',
       acceptedAt: this.now(),
     };
     chat.taken.set(entry.clientId, entry);
     chat.outbox = [...chat.outbox, entry];
-    if (waits) this.sayOutbox(chatId);
-    else this.deliver(chatId, entry.clientId);
-    return { at: this.at(chatId), entry: chat.taken.get(entry.clientId)! };
+    this.sayOutbox(chatId);
+    this.takeSoon(chatId);
+    return { at: this.at(chatId), entry };
   }
 
   patchMessage(chatId: string, clientId: string, patch: { text?: string; when?: 'now' | 'after' }) {
@@ -392,8 +416,8 @@ export class StandInServer {
       const next: OutboxEntry = { ...known, ...patch, state: 'waiting', reason: undefined };
       chat.taken.set(clientId, next);
       chat.outbox = chat.outbox.map(entry => entry.clientId === clientId ? next : entry);
-      if (patch.when === 'now') this.deliver(chatId, clientId);
-      else this.sayOutbox(chatId);
+      this.sayOutbox(chatId);
+      this.takeSoon(chatId);
     }
     return { at: this.at(chatId) };
   }
@@ -468,6 +492,19 @@ export class StandInServer {
     return this.changeRows(ids, row => ({ ...row, deletedAt: undefined }));
   }
 
+  emptyTrash(query: ChatListQuery) {
+    for (const id of this.wholeList({ ...query, view: 'deleted' })) this.purge(id);
+    return { at: { list: this.listVersion } };
+  }
+
+  copyChat(chatId: string, messageId: string, title: string) {
+    const { messages, setup } = this.chat(chatId);
+    const conversationId = `${chatId}-copy`;
+    const end = messages.findIndex(message => message.id === messageId) + 1;
+    this.addChat({ id: conversationId, title, setup, messages: messages.slice(0, end), source: 'chat' });
+    return { conversationId };
+  }
+
   needsYou() {
     return { version: this.mattersVersion, matters: [...this.matters.values()] };
   }
@@ -506,6 +543,7 @@ export class StandInServer {
     };
     const chat = request.chat === undefined ? undefined : this.chats.get(request.chat);
     const list = goOn(request.list, this.listVersion, this.listWords);
+    const listWords = list.words.map(word => this.listWordFor(request.chat, word));
     const matters = goOn(request.matters, this.mattersVersion, this.mattersWords);
     const talk = chat && goOn(request.from, chat.seq, chat.words);
     deliver({
@@ -516,7 +554,7 @@ export class StandInServer {
         from: { list: list.from, matters: matters.from, ...(talk ? { chat: talk.from } : {}) },
       },
     });
-    for (const word of [...list.words, ...matters.words, ...talk?.words ?? []]) deliver(word);
+    for (const word of [...listWords, ...matters.words, ...talk?.words ?? []]) deliver(word);
     ping();
     const listener: Listener = {
       chat: request.chat,
@@ -588,17 +626,36 @@ export class StandInServer {
     };
   }
 
-  /** Gives a message of the person to the agent, which works on it. */
+  /** The server answers first. The agent takes the messages that are meant for now after that. */
+  private takeSoon(chatId: string): void {
+    void Promise.resolve().then(() => { if (!this.isFull) this.takeMessages(chatId); });
+  }
+
+  takeMessages(chatId: string): void {
+    const waiting = this.chats.get(chatId)?.outbox.filter(({ when, state }) => when === 'now' && state === 'waiting') ?? [];
+    for (const { clientId } of waiting) this.deliver(chatId, clientId);
+  }
+
+  /** Gives a message of the person to the agent. The work begins before the message stands in the talk. */
   private deliver(chatId: string, clientId: string): void {
     const chat = this.chat(chatId);
+    this.startRun(chatId);
+    chat.worksOn.add(clientId);
     const entry = chat.taken.get(clientId)!;
     chat.taken.set(clientId, { ...entry, state: 'delivered' });
     chat.outbox = chat.outbox.filter(item => item.clientId !== clientId);
-    this.addMessage(chatId, { id: clientId, role: 'user', content: entry.text });
+    this.addMessage(chatId, {
+      id: clientId,
+      role: 'user',
+      content: entry.text,
+      ...(entry.files?.length ? {
+        media: entry.files.map(({ name, mimeType, href }) => ({
+          type: mimeType?.startsWith('image/') ? 'image' as const : 'file' as const, name, mimeType, url: href,
+        })),
+      } : {}),
+    });
     this.sayOutbox(chatId);
     this.changeRow(chatId, { lastUserMessageAt: this.now() });
-    this.startRun(chatId);
-    chat.worksOn.add(clientId);
   }
 
   private sayOutbox(chatId: string): void {
@@ -620,12 +677,27 @@ export class StandInServer {
   private sayList(rows: ConversationListItem[], removed: string[]): void {
     const from = this.listVersion;
     this.listVersion += 1;
-    const word: Extract<Word, { type: 'list' }> = {
+    const word: ListWord = {
       type: 'list',
       data: copy({ from, version: this.listVersion, rows, removed, total: this.wholeList().length }),
     };
     this.listWords.push({ to: this.listVersion, word });
-    for (const listener of this.listeners) listener.deliver(copy(word));
+    for (const listener of this.listeners) listener.deliver(copy(this.listWordFor(listener.chat, word)));
+  }
+
+  /** The row of a helper is told only where its chat is open. Every window hears of the chat it works for. */
+  private listWordFor(openedChat: string | undefined, word: ListWord): ListWord {
+    const rows = word.data.rows.flatMap(row => {
+      const worksFor = this.chatItWorksFor(row);
+      if (worksFor === row) return row;
+      return row.id === openedChat ? [worksFor, row] : worksFor;
+    });
+    return { ...word, data: { ...word.data, rows } };
+  }
+
+  private chatItWorksFor(row: ConversationListItem): ConversationListItem {
+    const parent = row.parentConversationId ? this.rows.get(row.parentConversationId) : undefined;
+    return parent ? this.chatItWorksFor(parent) : row;
   }
 
   private sayMatters(opened: Matter[], closed: string[]): void {
@@ -700,6 +772,13 @@ export class StandInNetwork {
       sendMessage: (id, message) => ask('sendMessage', () => server.send(id, message)),
       patchMessage: (id, clientId, patch) => ask('patchMessage', () => server.patchMessage(id, clientId, patch)),
       deleteMessage: (id, clientId) => ask('deleteMessage', () => server.deleteMessage(id, clientId)),
+      uploadFile: (file, bytes, { signal, onProgress }) => {
+        onProgress(0.5);
+        return this.travel('uploadFile', () => {
+          signal.throwIfAborted();
+          return server.upload(file, bytes.size);
+        });
+      },
       stopChat: (id, work) => ask('stopChat', () => server.stop(id, work)),
       changeSetup: (id, setup) => ask('changeSetup', () => server.changeSetup(id, setup)),
       renameChat: (id, title) => ask('renameChat', () => server.changeRows([id], row => ({ ...row, title }))),
@@ -709,6 +788,8 @@ export class StandInNetwork {
       }),
       deleteChats: ids => ask('deleteChats', () => server.delete(ids)),
       restoreChats: ids => ask('restoreChats', () => server.restore(ids)),
+      emptyTrash: query => ask('emptyTrash', () => server.emptyTrash(query)),
+      copyChat: (id, messageId, title) => ask('copyChat', () => server.copyChat(id, messageId, title)),
       needsYou: () => ask('needsYou', () => server.needsYou()),
       answerMatter: (id, answer) => ask('answerMatter', () => server.answer(id, answer)),
       stream: (request, handlers) => this.stream(request, handlers),
@@ -769,6 +850,7 @@ export class StandInDevice {
   readonly files = new Map<string, Blob>();
   readonly unsent = new Map<string, UnsentMessage>();
   readonly places = new Map<string, SavedPlace>();
+  list: SavedList | undefined;
   readonly writtenFiles: string[] = [];
   /** While set, the device can neither read nor write. */
   broken = false;
@@ -782,16 +864,26 @@ export class StandInDevice {
       return work();
     };
     const tell = (news: DeviceNews) => {
-      for (const listener of this.windows) if (!listeners.has(listener)) listener(copy(news));
+      for (const listener of this.windows) if (!listeners.has(listener)) listener(structuredClone(news));
+    };
+    const dropFiles = (files: readonly DraftFile[] = []) => {
+      const needed = new Set([...this.drafts.values(), ...this.unsent.values()]
+        .flatMap(item => item.files?.map(file => file.id) ?? []));
+      for (const { id } of files) if (!needed.has(id)) this.files.delete(id);
     };
     const dropDraft = (chat: string, upTo = Infinity) => {
       const saved = this.drafts.get(chat);
       if (!saved || saved.updatedAt > upTo) return;
-      for (const file of saved.files) this.files.delete(file.id);
       this.drafts.delete(chat);
+      dropFiles(saved.files);
+    };
+    const dropUnsent = (clientId: string) => {
+      const files = this.unsent.get(clientId)?.files;
+      this.unsent.delete(clientId);
+      dropFiles(files);
     };
     return {
-      readAll: () => later(() => copy({
+      readAll: () => later(() => structuredClone({
         drafts: [...this.drafts.values()],
         unsent: [...this.unsent.values()],
         places: [...this.places.values()],
@@ -799,27 +891,29 @@ export class StandInDevice {
       putDraft: (draft, files) => later(() => {
         const saved = this.drafts.get(draft.chat);
         if ((saved?.updatedAt ?? 0) > draft.updatedAt) return;
-        for (const { id } of saved?.files ?? []) {
-          if (!draft.files.some(file => file.id === id)) this.files.delete(id);
-        }
         for (const { id } of draft.files) {
           if (this.files.has(id) || !files.has(id)) continue;
           this.files.set(id, files.get(id)!);
           this.writtenFiles.push(id);
         }
-        if (draft.text || draft.files.length || draft.setup) this.drafts.set(draft.chat, copy(draft));
-        else dropDraft(draft.chat);
+        if (isEmptyDraft(draft)) this.drafts.delete(draft.chat);
+        else this.drafts.set(draft.chat, structuredClone(draft));
+        dropFiles(saved?.files);
         tell({ draft });
       }),
       readFile: id => later(() => this.files.get(id)),
-      putUnsent: (message, draftOf) => later(() => {
-        this.unsent.set(message.clientId, copy(message));
+      putUnsent: (message, draftOf, files) => later(() => {
+        this.unsent.set(message.clientId, structuredClone(message));
+        for (const { id } of message.files ?? []) {
+          const blob = files?.get(id);
+          if (blob && !this.files.has(id)) this.files.set(id, blob);
+        }
         if (draftOf === undefined) return;
         dropDraft(draftOf, message.createdAt);
         tell({ draft: { chat: draftOf, text: '', files: [], updatedAt: message.createdAt } });
       }),
       dropUnsent: clientId => later(() => {
-        this.unsent.delete(clientId);
+        dropUnsent(clientId);
         tell({ sent: clientId });
       }),
       putPlace: (chat, place) => later(() => {
@@ -831,10 +925,14 @@ export class StandInDevice {
           dropDraft(id, deletedAt);
           this.places.delete(id);
           for (const message of [...this.unsent.values()]) {
-            if (message.chat === id && message.createdAt < deletedAt) this.unsent.delete(message.clientId);
+            if (message.chat === id && message.createdAt < deletedAt) dropUnsent(message.clientId);
           }
         }
       }),
+      readList: () => this.broken ? undefined : copy(this.list ?? null) ?? undefined,
+      putList: list => {
+        if (!this.broken) this.list = list && copy(list);
+      },
       listen: onNews => {
         listeners.add(onNews);
         this.windows.add(onNews);

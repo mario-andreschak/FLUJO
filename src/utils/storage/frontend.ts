@@ -27,13 +27,15 @@ export function useLocalStorage<T>(
     storedValueRef.current = storedValue;
   }, [storedValue]);
 
+  const chosenSinceLoadRef = useRef(false);
   useEffect(() => {
+    chosenSinceLoadRef.current = false;
     const loadValue = async () => {
       log.verbose('loadValue: Entering method'); // Changed to verbose
       try {
         const response = await fetch(`/api/storage?key=${encodeURIComponent(key)}&defaultValue=${encodeURIComponent(JSON.stringify(initialValue))}`);
         const data = await response.json();
-        if (response.ok) {
+        if (response.ok && !chosenSinceLoadRef.current) {
           setStoredValue(data.value);
         }
       } catch (error) {
@@ -55,6 +57,7 @@ export function useLocalStorage<T>(
     log.verbose('setValue: Entering method'); // Changed to verbose
     try {
       const valueToStore = value instanceof Function ? (value as (prev: T) => T)(storedValueRef.current) : value;
+      chosenSinceLoadRef.current = true;
       setStoredValue(valueToStore);
 
       const response = await fetch('/api/storage', {

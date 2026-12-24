@@ -38,9 +38,7 @@ export const PERSONA_CAPABILITY_AREAS = [
   'setup',
   'memory',
   'tasks',
-  'improvements',
   'automations',
-  'settings',
 ] as const;
 
 export type PersonaCapabilityArea = (typeof PERSONA_CAPABILITY_AREAS)[number];
@@ -105,7 +103,8 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       entryPoints: [
         'src/frontend/components/Personas/PersonasGallery.tsx',
         'src/frontend/components/Personas/PersonaCreationWizard.tsx',
-        'src/frontend/components/Personas/settings/PersonaSettings.tsx',
+        'src/frontend/components/AgentWithMemory/setup/About.tsx',
+        'src/frontend/components/AgentWithMemory/setup/OnItsOwn.tsx',
       ],
     },
     availability: 'always',
@@ -144,11 +143,11 @@ export const PERSONA_CAPABILITY_MANIFEST = [
     ],
     ui: {
       area: 'overview',
-      label: 'Give this Persona a goal',
-      entryPoints: ['src/frontend/components/Personas/index.tsx'],
+      label: 'Give it a goal',
+      entryPoints: ['src/frontend/components/AgentWithMemory/Overview.tsx', 'src/frontend/components/AgentWithMemory/tasks/Tasks.tsx'],
     },
     availability: 'always',
-    recovery: 'Edit, cancel, retry, or remove the goal from Tasks.',
+    recovery: 'Change, stop, go on with, or delete the goal under Tasks; a deleted one can be brought back.',
   },
   {
     id: 'memory',
@@ -163,6 +162,8 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       'memory.pin',
       'memory.unpin',
       'memory.review',
+      'memory.restore',
+      'memory.confirm-by-itself',
     ],
     backendEndpoints: [
       'GET /v1/personas/[personaId]/memories',
@@ -170,18 +171,22 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       'GET /v1/personas/[personaId]/memories/[memoryId]',
       'DELETE /v1/personas/[personaId]/memories/[memoryId]',
       'POST /v1/personas/[personaId]/memories/[memoryId]/resolve-conflict',
+      'DELETE /v1/personas/[personaId]/memories/[memoryId]/resolve-conflict',
       'POST /v1/personas/[personaId]/memories/[memoryId]/activate',
       'POST /v1/personas/[personaId]/memories/[memoryId]/correct',
       'POST /v1/personas/[personaId]/memories/[memoryId]/pin',
       'DELETE /v1/personas/[personaId]/memories/[memoryId]/pin',
+      'POST /v1/personas/[personaId]/memories/[memoryId]/restore',
+      'GET /v1/personas/memory-settings',
+      'PATCH /v1/personas/memory-settings',
     ],
     ui: {
       area: 'memory',
       label: 'Memory',
-      entryPoints: ['src/frontend/components/Personas/PersonaMemoryArea.tsx'],
+      entryPoints: ['src/frontend/components/AgentWithMemory/memory/Memory.tsx'],
     },
     availability: 'configurable',
-    recovery: 'Correct or forget a memory; earlier versions remain in its history.',
+    recovery: 'Correct a note or forget it; a forgotten note and an earlier text can be brought back.',
   },
   {
     id: 'effective-abilities',
@@ -194,9 +199,9 @@ export const PERSONA_CAPABILITY_MANIFEST = [
     backendEndpoints: ['GET /v1/personas/[personaId]/execution-preview'],
     ui: {
       area: 'overview',
-      label: 'What this Persona can do',
+      label: 'What it can do',
       entryPoints: [
-        'src/frontend/components/Personas/index.tsx',
+        'src/frontend/components/AgentWithMemory/CanDo.tsx',
         'src/frontend/components/Flow/FlowManager/FlowBuilder/Modals/ProcessNodePropertiesModal/PersonaAbilities.tsx',
       ],
     },
@@ -224,8 +229,8 @@ export const PERSONA_CAPABILITY_MANIFEST = [
     ],
     ui: {
       area: 'setup',
-      label: 'Behaviors',
-      entryPoints: ['src/frontend/components/Personas/PersonaFlowsArea.tsx'],
+      label: 'Abilities',
+      entryPoints: ['src/frontend/components/AgentWithMemory/setup/HowItWorks.tsx'],
     },
     availability: 'configurable',
     recovery: 'Switch back to the shared Flow or choose the earlier Behavior Flow.',
@@ -250,7 +255,7 @@ export const PERSONA_CAPABILITY_MANIFEST = [
     ui: {
       area: 'setup',
       label: 'Apps',
-      entryPoints: ['src/frontend/components/Personas/PersonaSetup.tsx'],
+      entryPoints: ['src/frontend/components/AgentWithMemory/setup/Apps.tsx'],
     },
     availability: 'configurable',
     recovery: 'Remove or switch an App account from Setup.',
@@ -272,16 +277,17 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       'GET /v1/personas/[personaId]/improvements',
       'POST /v1/personas/[personaId]/improvements/[proposalId]/apply',
       'POST /v1/personas/[personaId]/improvements/[proposalId]/reject',
+      'DELETE /v1/personas/[personaId]/improvements/[proposalId]/reject',
       'POST /v1/personas/[personaId]/improvements/[proposalId]/undo',
       'POST /v1/personas/[personaId]/improvements/[proposalId]/promote',
     ],
     ui: {
-      area: 'improvements',
-      label: 'Improvements',
-      entryPoints: ['src/frontend/components/Personas/PersonaImprovementsArea.tsx'],
+      area: 'setup',
+      label: 'Suggestions',
+      entryPoints: ['src/frontend/components/AgentWithMemory/setup/Suggestions.tsx'],
     },
     availability: 'when-needed',
-    recovery: 'Undo an applied improvement from Improvements.',
+    recovery: 'Go back to before under Suggestions in the setup.',
   },
   {
     id: 'conversations',
@@ -300,7 +306,7 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       area: 'overview',
       label: 'Chat',
       entryPoints: [
-        'src/frontend/components/Personas/PersonaDetailShell.tsx',
+        'src/frontend/components/AgentWithMemory/AgentHead.tsx',
         'src/frontend/components/Chat/ChatTargetSelector.tsx',
       ],
     },
@@ -317,7 +323,7 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       area: 'overview',
       label: 'Meet',
       entryPoints: [
-        'src/frontend/components/Personas/PersonaDetailShell.tsx',
+        'src/frontend/components/AgentWithMemory/AgentHead.tsx',
         'src/frontend/components/Meetings/MeetingWizard.tsx',
       ],
     },
@@ -356,16 +362,16 @@ export const PERSONA_CAPABILITY_MANIFEST = [
     ],
     ui: {
       area: 'overview',
-      label: 'Repair and continue',
-      entryPoints: ['src/frontend/components/Personas/index.tsx'],
+      label: 'Get it going again',
+      entryPoints: ['src/frontend/components/AgentWithMemory/StuckNote.tsx'],
     },
     availability: 'when-needed',
-    recovery: 'Run Repair and continue from the Persona home.',
+    recovery: 'Choose Get it going again on the overview of the agent.',
   },
   {
     id: 'privacy-and-portability',
     name: 'Control Persona data',
-    description: 'Review what an export or deletion will contain before making the change.',
+    description: 'See what a saved file contains, and delete the agent with a way back.',
     backendOperations: [
       'settings.update',
       'export.preview',
@@ -380,12 +386,12 @@ export const PERSONA_CAPABILITY_MANIFEST = [
       'DELETE /v1/personas/[personaId]',
     ],
     ui: {
-      area: 'settings',
-      label: 'Data',
-      entryPoints: ['src/frontend/components/Personas/settings/PersonaSettings.tsx'],
+      area: 'overview',
+      label: 'Save its setup as a file',
+      entryPoints: ['src/frontend/components/AgentWithMemory/SaveCopySheet.tsx', 'src/frontend/components/AgentWithMemory/AgentGone.tsx'],
     },
     availability: 'always',
-    recovery: 'Exports are non-destructive; deletion requires a fresh preview and explicit confirmation.',
+    recovery: 'A deleted agent can be brought back from its page or from the list of agents.',
   },
 ] as const satisfies readonly PersonaCapabilityDefinition[];
 

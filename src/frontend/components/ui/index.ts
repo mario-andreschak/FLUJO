@@ -1,3 +1,7 @@
+export { default as AppFrame, MenuButton, useFrame } from './AppFrame';
+export type { AppFrameProps, Frame } from './AppFrame';
+export { default as Sidebar, isPlainClick } from './Sidebar';
+export type { SidebarProps } from './Sidebar';
 export { default as PageHead } from './PageHead';
 export type { PageHeadProps } from './PageHead';
 export { default as ListAndDetails } from './ListAndDetails';
@@ -24,6 +28,10 @@ export { default as Sheet } from './Sheet';
 export type { SheetProps } from './Sheet';
 export { default as Question } from './Question';
 export type { QuestionProps } from './Question';
+export { default as TabbedContent } from './TabbedContent';
+export type { TabbedContentProps } from './TabbedContent';
+export { default as MoreMenu } from './MoreMenu';
+export type { MoreMenuItem, MoreMenuProps } from './MoreMenu';
 export { default as Fold } from './Fold';
 export type { FoldProps } from './Fold';
 export { default as Section } from './Section';

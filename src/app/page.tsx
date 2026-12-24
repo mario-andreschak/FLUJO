@@ -345,12 +345,12 @@ export default function HomePage() {
           {!encryptionKeySet ? (
             <Alert severity="warning" icon={<ShieldRounded />}>
               {t('home.passwordRequired')}{' '}
-              <Link href="/settings" style={{ fontWeight: 700 }}>{t('common.settings')}</Link>.
+              <Link href="/settings?section=encryption" style={{ fontWeight: 700 }}>{t('common.settings')}</Link>.
             </Alert>
           ) : !isUserEncryption && !passwordHintDismissed ? (
             <Alert severity="info" icon={<LockRounded />} onClose={() => setPasswordHintDismissed(true)} closeText={t('common.close')}>
               {t('home.passwordOptional')}{' '}
-              <Link href="/settings" style={{ fontWeight: 700 }}>{t('common.settings')}</Link>.
+              <Link href="/settings?section=encryption" style={{ fontWeight: 700 }}>{t('common.settings')}</Link>.
             </Alert>
           ) : null}
         </Stack>

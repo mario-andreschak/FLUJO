@@ -182,6 +182,16 @@ const SCENES = [
     },
   },
   {
+    name: '06f-machine-meetings',
+    run: async (page, fixture) => {
+      fixture.resources.older = { chats: 0, meetings: 1_800 };
+      await openMachine(page, 'Travel laptop');
+      await page.getByRole('tab', { name: /^Meetings/ }).click();
+      await page.getByText('Older ones: 1,800').scrollIntoViewIfNeeded();
+      await shortly(page, 1600);
+    },
+  },
+  {
     name: '07b-team-elsewhere',
     run: async (page) => {
       await openMachine(page, 'Docs translation');
