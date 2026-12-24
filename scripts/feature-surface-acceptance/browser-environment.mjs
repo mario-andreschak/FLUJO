@@ -121,12 +121,11 @@ export async function configureFeatureServers(request, selected) {
     // Typed updates also disconnect existing clients and clear retries.
     await request(`/api/mcp/servers/${encodeURIComponent(config.name)}`, { disabled: true }, 15000, 'PUT');
   }
-  const saved = await request('/api/storage?key=mcp_servers');
-  const configs = Object.fromEntries([
-    ...Object.entries(saved.value ?? {}).map(([name, config]) => [name, { ...config, disabled: true }]),
-    ...Object.entries(selected),
-  ]);
-  await request('/api/storage', { key: 'mcp_servers', value: configs });
+  for (const [name, config] of Object.entries(selected)) {
+    const known = existing.some(server => server.name === name);
+    await request(known ? `/api/mcp/servers/${encodeURIComponent(name)}` : '/api/mcp/servers',
+      { ...config, name }, 60000, known ? 'PUT' : 'POST');
+  }
   const expectedNames = Object.entries(selected).filter(([, config]) => config.disabled !== true).map(([name]) => name);
   return { initializationJoined: true, disabledExistingNames: existing.map(config => config.name),
     ...await verifyFeatureServerSelection(request, expectedNames) };

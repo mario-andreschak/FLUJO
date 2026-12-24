@@ -25,6 +25,7 @@ import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
 import type { Flow } from '@/shared/types/flow';
 import appPackage from '../../../../package.json';
+import { canonicalRealpath } from '@/utils/realpath';
 
 const WORKSPACE_METADATA_FILE = '.workspace.json';
 
@@ -160,8 +161,8 @@ async function addWorkspaceMetadata(
   }
   if (before.size > BigInt(maxFileBytes)) throw new SnapshotArchiveError('SIZE_LIMIT', 'Workspace metadata exceeds the configured file limit.');
 
-  const canonicalRoot = await fs.realpath(root);
-  const canonicalMetadata = await fs.realpath(metadataPath);
+  const canonicalRoot = await canonicalRealpath(root);
+  const canonicalMetadata = await canonicalRealpath(metadataPath);
   if (!isInside(canonicalRoot, canonicalMetadata)) {
     throw new SnapshotArchiveError(
       'UNSAFE_ENTRY',
@@ -174,7 +175,7 @@ async function addWorkspaceMetadata(
       expected: before, maxBytes: maxFileBytes, signal, consume: stream?.consume,
       verifyPath: async () => {
         await assertLinkFreeFileParent(root, metadataPath);
-        if (!isInside(canonicalRoot, await fs.realpath(metadataPath))) {
+        if (!isInside(canonicalRoot, await canonicalRealpath(metadataPath))) {
           throw new SnapshotArchiveError('UNSAFE_ENTRY', 'Workspace metadata resolves outside the workspace.');
         }
       },

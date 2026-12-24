@@ -8,8 +8,10 @@ const mockKeepAlive = jest.fn();
 const mockResume = jest.fn();
 const mockRenew = jest.fn();
 const mockRestore = jest.fn();
+const mockCardAnswers = jest.fn();
 
 jest.mock('@/backend/services/fleet/links', () => ({ listLinks: async () => mockLinks }));
+jest.mock('@/backend/services/fleet/routes', () => ({ machineCardAnswers: (...args: unknown[]) => mockCardAnswers(...args) }));
 jest.mock('@/backend/services/fleet/accounts', () => ({ openAccount: async (accountId: string) => ({ accountId, provider: 'runpod', secret: {} }) }));
 jest.mock('@/backend/services/fleet/providers', () => ({
   adapterFor: () => ({ status: (...args: unknown[]) => mockStatus(...args), keepAlive: (...args: unknown[]) => mockKeepAlive(...args) }),
@@ -36,6 +38,7 @@ jest.mock('@/backend/services/fleet/machines', () => {
 
 import { isBusy, stopFleetPower, sweepFleetPower } from '@/backend/services/fleet/power';
 import { noteActivity, powerEntry } from '@/backend/services/fleet/machines';
+import { FleetError } from '@/backend/services/fleet/errors';
 import { recentFleetEvents } from '@/backend/services/fleet/events';
 
 const MINUTE = 60_000;
@@ -58,6 +61,7 @@ beforeEach(() => {
   mockResume.mockReset().mockResolvedValue(true);
   mockRenew.mockReset().mockResolvedValue(true);
   mockRestore.mockReset().mockResolvedValue(false);
+  mockCardAnswers.mockReset().mockResolvedValue(false);
   mockStatus.mockResolvedValue({ state: 'online' });
   mockMachineAction.mockResolvedValue({ state: 'sleeping' });
 });
@@ -132,6 +136,33 @@ test('a machine that does not answer for three sweeps while it is billed is put 
   powerEntry('silent').state = undefined;
   await sweepFleetPower();
   expect(mockMachineAction).toHaveBeenCalledWith('silent', { action: 'sleep' });
+});
+
+async function sweeps(machineId: string, times: number): Promise<void> {
+  for (let sweep = 0; sweep < times; sweep += 1) {
+    powerEntry(machineId).state = undefined;
+    await sweepFleetPower();
+  }
+}
+
+test('a machine too slow to describe itself stays awake while its card answers, and the person is told once', async () => {
+  mockLinks.push(link('slow-card'));
+  idleFor('slow-card', 45);
+  mockFleetJson.mockRejectedValue(FleetError.of('PEER_TIMEOUT', 'The other machine did not answer in time.'));
+  mockCardAnswers.mockResolvedValue(true);
+  await sweeps('slow-card', 9);
+  expect(mockCardAnswers).toHaveBeenCalledTimes(3);
+  expect(mockMachineAction).not.toHaveBeenCalled();
+  expect(recentFleetEvents(100).filter((event) => event.machineId === 'slow-card').map((event) => event.text)).toEqual(['"Machine slow-card" is too slow to say whether it is working; it stays awake until it says it is not.']);
+});
+
+test('a machine that refuses the question is not kept awake because its card answers', async () => {
+  mockLinks.push(link('refuses'));
+  idleFor('refuses', 45);
+  mockFleetJson.mockRejectedValue(FleetError.of('SCOPE_DENIED', 'That machine does not allow this.'));
+  mockCardAnswers.mockResolvedValue(true);
+  await sweeps('refuses', 3);
+  expect(mockMachineAction).toHaveBeenCalledWith('refuses', { action: 'sleep' });
 });
 
 test('always-on machines are never put to sleep; always-on Modal sandboxes are renewed before 24 hours', async () => {

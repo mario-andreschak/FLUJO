@@ -17,6 +17,10 @@ export const board = {
   tasks: [] as Array<Record<string, unknown>>,
   /** Board history: `changes({after})` yields the batch whose `after` matches. */
   history: new Map<string | 0, Batch>(),
+  /** How many boards were opened. */
+  opened: 0,
+  /** Stands in for the board's list of tasks when set: it can fail, or be held up. */
+  listTasks: null as (() => Promise<unknown>) | null,
   addRefusal: null as string | null,
   /** What happens while a board call by that name runs, before it answers. */
   during: new Map<string, () => Promise<unknown>>(),
@@ -26,7 +30,7 @@ export const board = {
   candidateFiles: null as Array<{ path: string; text: string; size?: number; done?: boolean }> | null,
   reset() {
     this.waits.clear(); this.pending.clear(); this.listeners.length = 0; this.supervisorCalls.length = 0; this.memberCalls.length = 0;
-    this.added.length = 0; this.created.length = 0; this.tasks.length = 0; this.history.clear(); this.addRefusal = null; this.paused = false;
+    this.added.length = 0; this.created.length = 0; this.tasks.length = 0; this.history.clear(); this.addRefusal = null; this.paused = false; this.opened = 0; this.listTasks = null;
     this.candidateFiles = null; this.during.clear();
   },
 };
@@ -58,7 +62,7 @@ class FakeMember {
     if (name === 'factory_resume') board.paused = false;
     if (name === 'factory_message' && board.paused) throw new Error('Factory is paused.');
     if (name === 'factory_workflow' && args.action === 'get') return { status: 'working', candidate: { id: 'goal-v1', summary: 'The guide.' } };
-    if (name === 'factory_workflow' && args.action === 'list') return { tasks: board.tasks };
+    if (name === 'factory_workflow' && args.action === 'list') return board.listTasks ? board.listTasks() : { tasks: board.tasks };
     if (name === 'factory_candidate_files' && board.candidateFiles) {
       const sized = board.candidateFiles.map((file) => ({ ...file, size: file.size ?? Buffer.byteLength(file.text) }));
       if (!args.path) return { files: sized.map(({ path, size }) => ({ path, size })) };
@@ -73,7 +77,7 @@ class FakeMember {
 }
 
 export class FactoryTeam {
-  constructor(public database: string) {}
+  constructor(public database: string) { board.opened += 1; }
   member(id: string) { return new FakeMember(id); }
   supervisor() { return new FakeMember('root'); }
   subscribe(listener: (batch: { events: unknown[] }) => void) { board.listeners.push(listener); return () => undefined; }

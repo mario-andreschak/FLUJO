@@ -19,7 +19,6 @@ import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -27,6 +26,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { makeAcceptanceFolder } from './acceptance-folder.mjs';
 import { validateCandidate } from './npm-release.mjs';
 import { cleanupSmokeSandbox, observeSmokeChild, stopSmokeChild, withSmokeCleanup, withTimeout } from './mcp-smoke-cleanup.mjs';
 import { approveSmokeServer, createSmokeOperator } from './smoke-bundled-operator.mjs';
@@ -399,7 +399,7 @@ async function smokePackedArtifacts(candidateDirectory) {
     throw new Error('The root production build is missing. Run `npm run build` before the artifact smoke test.');
   });
 
-  const sandbox = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-packed-artifacts-'));
+  const sandbox = await makeAcceptanceFolder('flujo-packed-artifacts-');
   const tarballsDir = path.join(sandbox, 'tarballs');
   const installDir = path.join(sandbox, 'install');
   const dataDir = path.join(sandbox, 'data');

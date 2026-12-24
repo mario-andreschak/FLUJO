@@ -391,6 +391,8 @@ export interface ClientToolRelay {
   call(call: ClientToolCall, signal: AbortSignal): Promise<import('@modelcontextprotocol/sdk/types.js').CallToolResult>;
   /** Optional: every caller-tool call of one model step, announced before the first one runs, so they leave together. */
   announce?(calls: readonly ClientToolCall[]): void;
+  /** Optional: the model already has an answer for this announced call, so nobody needs to run it. */
+  withdraw?(providerCallId: string): void;
 }
 
 /** Thrown before an adapter starts when an offered tool has no way to run. */

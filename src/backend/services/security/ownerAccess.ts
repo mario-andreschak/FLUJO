@@ -28,7 +28,7 @@ export function isOwnerProtocolException(request: Request): boolean {
   }
   return (pathname === '/api/oauth/callback' && ['GET', 'POST'].includes(request.method))
     || (pathname === '/api/registry/oauth/callback' && request.method === 'GET')
-    || (request.method === 'POST' && /^\/api\/webhooks\/[^/]+$/.test(pathname))
+    || (request.method === 'POST' && /^\/api\/webhooks\/(?:mcp\/)?[^/]+$/.test(pathname))
     || SNAPSHOT_METHODS[pathname] === request.method;
 }
 
