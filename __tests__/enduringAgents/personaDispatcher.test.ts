@@ -23,7 +23,7 @@ import {
   getBehaviorMaintenanceRun,
   saveBehaviorMaintenanceRun,
 } from '@/backend/services/enduringAgents/store';
-import { saveCollectionItem } from '@/utils/storage/backend';
+import { deleteCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import {
   BEHAVIOR_MAINTENANCE_RUN_SCHEMA_VERSION,
   BehaviorMaintenanceRunSchema,
@@ -42,7 +42,7 @@ import {
   _setPersonaRuntimeLockProcessBirthProbeForTests,
   type PersonaRuntimeLock,
 } from '@/backend/services/enduringAgents/runtimeLock';
-import { getPersonaRuntimeClock, type PersonaRuntimeTimer } from '@/backend/services/enduringAgents/runtimeClock';
+import { _setPersonaRuntimeClockForTests, getPersonaFilesystemClock, getPersonaRuntimeClock, type PersonaRuntimeTimer } from '@/backend/services/enduringAgents/runtimeClock';
 import { waitUntil } from '../helpers/waitFor';
 import { linkedMachineCaller, runForLinkedMachine } from '@/backend/services/fleet/fleetCaller';
 
@@ -1043,6 +1043,178 @@ describe('Persona Flow dispatcher', () => {
     await harness.dispatcher.pump('persona_test');
     expect(harness.dependencies.routePersonaMailboxItem).not.toHaveBeenCalled();
     expect(harness.dependencies.runFlow).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads everything said since the last upkeep, in parts, and says how far it is', async () => {
+    const workspaceId = workspace('memory-upkeep-parts');
+    const harness = makeHarness(workspaceId, { enableMemoryMaintenance: true });
+    const conversationId = 'long_chat';
+    const said = (from: number, count: number) => Array.from({ length: count }, (_, index) => ({
+      id: `m${from + index}`, role: index % 2 ? 'assistant' : 'user', timestamp: from + index,
+      content: `Fact ${from + index}: ${'detail '.repeat(1_300)}end of ${from + index}.`,
+    }));
+    const messages = said(0, 60);
+    messages[20].content = `${'A very long report. '.repeat(25_000)}end of the report.`;
+    const saveChat = () => runWithWorkspace(workspaceId, () => saveCollectionItem('conversations', conversationId, { conversationId, messages }));
+    const work = async (key: string) => {
+      const input = dispatchInput('persona_test', key);
+      await harness.dispatcher.submit(
+        { ...input, flowInput: { ...input.flowInput, conversationId } }, { waitForCompletion: true, timeoutMs: 5_000 },
+      );
+      await harness.dispatcher.pump('persona_test');
+      const runs = (await harness.dispatcher.list('persona_test')).filter(({ admission }) => admission.kind === 'maintenance');
+      expect(runs.every(({ state }) => state === 'completed')).toBe(true);
+      return runs.toSorted((left, right) => left.completedAt! - right.completedAt!);
+    };
+    const read = (run: PersonaFlowDispatchRecord) => {
+      const [{ content }] = run.flowInput!.messages as Array<{ content: string }>;
+      return JSON.parse(content.split('<activity_memory_evidence>')[1].split('</activity_memory_evidence>')[0]) as Array<{
+        content: string; already_read?: true; source_refs: Array<{ messageId: string }>;
+      }>;
+    };
+
+    await saveChat();
+    const first = await work('long-chat-1');
+    expect(first.length).toBeGreaterThan(3);
+    const texts = new Map<string, string>();
+    for (const entry of first.flatMap(read).filter(({ already_read }) => !already_read)) {
+      const [{ messageId }] = entry.source_refs;
+      texts.set(messageId, (texts.get(messageId) ?? '') + entry.content);
+    }
+    expect([...texts.keys()]).toEqual(messages.map(({ id }) => id));
+    expect(messages.filter(({ id, content }) => texts.get(id) !== content).map(({ id }) => id)).toEqual([]);
+    const progress = first.map(({ maintenancePlan }) => maintenancePlan!.read!);
+    expect(progress.map(({ done }) => done)).toEqual(progress.map(({ done }) => done).toSorted((a, b) => a - b));
+    expect(progress[0].done).toBeLessThan(60);
+    expect(progress.at(-1)).toMatchObject({ done: 60, of: 60 });
+    const inside = first.find(({ maintenancePlan }) => maintenancePlan!.read!.through.begun)!;
+    expect((inside.flowInput!.messages as Array<{ content: string }>)[0].content).toMatch(/It is read up to \d+ percent of message 21 of 60;/);
+    expect((first[0].flowInput!.messages as Array<{ content: string }>)[0].content)
+      .toContain(`It is read up to message ${progress[0].done} of 60; the next part follows`);
+    expect(harness.dependencies.appendConversationMessage).toHaveBeenCalledWith(
+      expect.any(String), expect.objectContaining({ content: expect.stringContaining(`up to message ${progress[0].done} of 60`) }), expect.anything(),
+    );
+
+    await runWithWorkspace(workspaceId, async () => {
+      for (const record of await harness.dispatcher.list('persona_test')) {
+        await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.flowDispatches, record.id, getFlowDispatchRetentionPolicy().compact(record, Date.now()));
+      }
+    });
+    messages.push(...said(60, 2));
+    await saveChat();
+    const later = (await work('long-chat-2')).slice(first.length);
+    expect(later).toHaveLength(1);
+    expect(read(later[0]).filter(({ already_read }) => !already_read).map(({ content }) => content))
+      .toEqual(messages.slice(60).map(({ content }) => content));
+    expect(read(later[0]).some(({ already_read }) => already_read)).toBe(true);
+
+    expect(await work('nothing-new-said')).toHaveLength(first.length + 1);
+  });
+
+  it('reads a stretch again when the upkeep that should have read it failed', async () => {
+    const workspaceId = workspace('memory-upkeep-failed');
+    const harness = makeHarness(workspaceId, { enableMemoryMaintenance: true });
+    const conversationId = 'chat_with_failure';
+    const messages = [{ id: 'm1', role: 'user', content: 'Invoices go to Huber.', timestamp: 1 }];
+    const work = async (key: string) => {
+      await runWithWorkspace(workspaceId, () => saveCollectionItem('conversations', conversationId, { conversationId, messages }));
+      const input = dispatchInput('persona_test', key);
+      await harness.dispatcher.submit(
+        { ...input, flowInput: { ...input.flowInput, conversationId } }, { waitForCompletion: true, timeoutMs: 5_000 },
+      );
+      await harness.dispatcher.pump('persona_test');
+    };
+    (harness.dependencies.runFlow as jest.Mock).mockImplementation(async (input: FlowRunInput) => {
+      if (input.personaAttribution?.behaviorRevisionId === 'revision_maintenance' && messages.length === 1) throw new Error('The AI is away.');
+      return successfulResult(input);
+    });
+    await work('before');
+    messages.push({ id: 'm2', role: 'assistant', content: 'Noted.', timestamp: 2 });
+    await work('after');
+
+    const [failed, good, rest] = (await harness.dispatcher.list('persona_test')).filter(({ admission }) => admission.kind === 'maintenance');
+    expect(failed.state).toBe('error');
+    const [{ content }] = good.flowInput!.messages as Array<{ content: string }>;
+    expect(content).toContain('Invoices go to Huber.');
+    expect([good, rest].map(({ state, maintenancePlan }) => [state, maintenancePlan?.read?.done])).toEqual([['completed', 1], ['completed', 2]]);
+  });
+
+  it('reads the next part after a crash between the end of a run and its record', async () => {
+    const workspaceId = workspace('memory-upkeep-crash');
+    const harness = makeHarness(workspaceId, { enableMemoryMaintenance: true });
+    const conversationId = 'chat_with_crash';
+    const messages = Array.from({ length: 30 }, (_, index) => ({ id: `m${index}`, role: 'user', content: `${index} ${'detail '.repeat(1_000)}`, timestamp: index + 1 }));
+    await runWithWorkspace(workspaceId, () => saveCollectionItem('conversations', conversationId, { conversationId, messages }));
+    let crashed: PersonaFlowDispatchRecord | undefined;
+    (harness.dependencies.runFlow as jest.Mock).mockImplementation(async (input: FlowRunInput) => {
+      if (!crashed && input.personaAttribution?.behaviorRevisionId === 'revision_maintenance') {
+        crashed = (await harness.dispatcher.list('persona_test')).find(({ admission }) => admission.kind === 'maintenance');
+      }
+      return successfulResult(input);
+    });
+    const input = dispatchInput('persona_test', 'crash');
+    await harness.dispatcher.submit({ ...input, flowInput: { ...input.flowInput, conversationId } }, { waitForCompletion: true, timeoutMs: 5_000 });
+    await harness.dispatcher.pump('persona_test');
+    const upkeep = async () => (await harness.dispatcher.list('persona_test')).filter(({ admission }) => admission.kind === 'maintenance')
+      .toSorted((left, right) => left.maintenancePlan!.read!.done - right.maintenancePlan!.read!.done);
+    const [first, ...rest] = await upkeep();
+    expect(rest.length).toBeGreaterThan(0);
+
+    await runWithWorkspace(workspaceId, async () => {
+      for (const { id } of rest) await deleteCollectionItem(ENDURING_AGENT_COLLECTIONS.flowDispatches, id);
+      await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.flowDispatches, first.id, crashed!);
+    });
+    Object.assign(harness.routedClaims.find(({ activity }) => activity.id === first.activityId)!.activity, { status: 'completed', completedAt: first.completedAt });
+    await harness.dispatcher.reconcileAndDrain();
+    await waitUntil(async () => (await upkeep()).at(-1)?.maintenancePlan?.read?.done === 30 && (await upkeep()).every(({ state }) => state === 'completed'));
+    const again = await upkeep();
+    expect(again[0]).toMatchObject({ id: first.id, state: 'completed' });
+    expect(again[0].maintenanceResult).toBeUndefined();
+    expect(again.map(({ maintenancePlan }) => maintenancePlan!.read!.done)).toEqual([first, ...rest].map(({ maintenancePlan }) => maintenancePlan!.read!.done));
+  });
+
+  it('tries again by itself after a pause when the AI was away', async () => {
+    const workspaceId = workspace('memory-upkeep-retry');
+    const harness = makeHarness(workspaceId, { enableMemoryMaintenance: true });
+    const conversationId = 'chat_with_outage';
+    await runWithWorkspace(workspaceId, () => saveCollectionItem('conversations', conversationId, {
+      conversationId, messages: [{ id: 'm1', role: 'user', content: 'Invoices go to Huber.', timestamp: 1 }],
+    }));
+    let away = true;
+    (harness.dependencies.runFlow as jest.Mock).mockImplementation(async (input: FlowRunInput) => {
+      if (away && input.personaAttribution?.behaviorRevisionId === 'revision_maintenance') throw new Error('The AI is away.');
+      return successfulResult(input);
+    });
+    const system = getPersonaFilesystemClock();
+    const waiting: Array<{ fn: () => void; ms: number }> = [];
+    let ahead = 0;
+    _setPersonaRuntimeClockForTests({
+      ...system,
+      now: () => system.now() + ahead,
+      setTimer: (fn, ms) => {
+        if (ms < 50_000) return system.setTimer(fn, ms);
+        waiting.push({ fn, ms });
+        return { clear: () => undefined, unref: () => undefined };
+      },
+    });
+    try {
+      const input = dispatchInput('persona_test', 'outage');
+      await harness.dispatcher.submit({ ...input, flowInput: { ...input.flowInput, conversationId } }, { waitForCompletion: true, timeoutMs: 5_000 });
+      const upkeep = async () => (await harness.dispatcher.list('persona_test')).filter(({ admission }) => admission.kind === 'maintenance');
+      await waitUntil(() => waiting.length > 0);
+      await harness.dispatcher.pump('persona_test');
+      expect((await upkeep()).map(({ state }) => state)).toEqual(['error']);
+
+      away = false;
+      ahead = 61_000;
+      waiting[0].fn();
+      await waitUntil(async () => (await upkeep()).some(({ state }) => state === 'completed'));
+      expect((await upkeep()).find(({ state }) => state === 'completed')?.maintenancePlan?.read).toMatchObject({ done: 1, of: 1 });
+      await harness.dispatcher.pump('persona_test');
+      expect(await upkeep()).toHaveLength(2);
+    } finally {
+      _setPersonaRuntimeClockForTests(undefined);
+    }
   });
 
   it('returns maintenance validation failures to the tool call and records them in the conversation', async () => {

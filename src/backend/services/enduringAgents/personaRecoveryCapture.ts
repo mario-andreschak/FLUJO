@@ -24,6 +24,7 @@ import {
 import { encodePersonaRecoveryZip, type PersonaRecoveryZipFile } from './personaRecoveryZip';
 import { getPersonaFilesystemClock } from './runtimeClock';
 import { PERSONA_RECOVERY_ORIGIN_PATH } from './personaRecoveryOrigins';
+import { WHOLE_RECORDS_FOLDER } from './wholeRecords';
 
 const sharded = new Set<string>(PERSONA_SHARDED_COLLECTIONS);
 const id = (value: unknown) => EnduringAgentIdSchema.parse(value);
@@ -141,6 +142,9 @@ async function readStored(reader: PersonaRecoveryFileReader, chats: Conversation
   for (const personaId of personaIds) {
     for (const relative of await reader.scan(`db/persona-runtime-events/${personaId}`)) {
       add(relative.replace('db/persona-runtime-events/', 'evidence/runtime-events/'), (await reader.read(relative, true))!);
+    }
+    for (const relative of await reader.scan(`db/${WHOLE_RECORDS_FOLDER}/${personaId}`)) {
+      add(relative.slice(3), (await reader.read(relative, true))!);
     }
     const legacy = await reader.read(`db/persona-runtime-events/${personaId}.jsonl`);
     if (legacy) add(`evidence/runtime-events/${personaId}/legacy.jsonl`, legacy);

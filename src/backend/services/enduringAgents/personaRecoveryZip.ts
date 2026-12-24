@@ -5,6 +5,7 @@ import { PERSONA_RECOVERY_MAX_ARCHIVE_BYTES } from '@/shared/types/personaRecove
 import { MODEL_TURN_OUTCOME_MAX_BYTES } from '@/shared/types/modelTurn';
 import { CONVERSATION_FILE_FOLDERS } from '@/backend/execution/flow/conversationFiles';
 import { isTurnFile } from '@/backend/execution/flow/modelTurnFrames';
+import { WHOLE_RECORDS_FOLDER } from './wholeRecords';
 
 /** ZIP32 intentionally bounds one recovery point; limits apply before and during inflation. */
 export const PERSONA_RECOVERY_ZIP_LIMITS = Object.freeze({
@@ -25,7 +26,7 @@ export const personaRecoveryFileByteLimit = (name: string, limits: Limits = PERS
       ? Math.min(limits.fileBytes, MODEL_TURN_OUTCOME_MAX_BYTES) : limits.fileBytes
 );
 const ROOTS = new Set(['records', 'flows', 'flow-versions', CONVERSATION_FILE_FOLDERS.states,
-  CONVERSATION_FILE_FOLDERS.logs, CONVERSATION_FILE_FOLDERS.summaries, 'model-turns', 'home', 'evidence']);
+  CONVERSATION_FILE_FOLDERS.logs, CONVERSATION_FILE_FOLDERS.summaries, 'model-turns', 'home', 'evidence', WHOLE_RECORDS_FOLDER]);
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
   let value = index;

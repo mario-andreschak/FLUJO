@@ -14,6 +14,7 @@ import { ENDURING_AGENT_COLLECTIONS as c } from './collections';
 import { validatePersonaRecoveryArchive } from './personaRecoveryArchive';
 import { decodePersonaRecoveryZip, type PersonaRecoveryZipFile } from './personaRecoveryZip';
 import { mergePersonaRecoveryOrigins } from './personaRecoveryOrigins';
+import { WHOLE_RECORDS_FOLDER } from './wholeRecords';
 import type { PersonaRecoveryRestorePreview } from '@/shared/types/personaRecovery';
 
 export interface PersonaRecoveryRestorePlan {
@@ -105,6 +106,8 @@ export function planPersonaRecoveryRestore(archive: Buffer, destinationWorkspace
       files.push({ path: `db/${file.path}`, bytes: Buffer.from(file.bytes), personaId: ownerOfFlow(itemId) });
     } else if (kind === 'model-turns' || kind === CONVERSATION_FILE_FOLDERS.logs) {
       files.push({ path: `db/${file.path}`, bytes: Buffer.from(file.bytes), personaId: ownerOfConversation(itemId) });
+    } else if (kind === WHOLE_RECORDS_FOLDER) {
+      files.push({ path: `db/${file.path}`, bytes: Buffer.from(file.bytes), personaId: item });
     } else if (kind === 'home') {
       files.push({ path: file.path.replace('home/', 'userdata/personas/'), bytes: Buffer.from(file.bytes), personaId: item });
     }

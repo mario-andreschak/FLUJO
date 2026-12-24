@@ -168,7 +168,7 @@ export const PersonaInstructionContextSchema = z.object({
   roleMission: NonEmptyText(20_000),
   coreMemoryItemIds: UniqueIdsSchema.optional(),
   coreMemoryDigest: z.string().regex(SHA256_PATTERN).optional(),
-  instruction: z.string().min(1).max(64_000),
+  instruction: z.string().min(1),
 }).strict();
 
 export const PersonaPresentationSchema = z.object({
@@ -1190,14 +1190,14 @@ export const PersonaGoalStateSchema = PersonaGoalConfigSchema.extend({
   dailyWindowStartedAt: TimestampSchema,
   roundsInWindow: z.number().int().nonnegative(),
   recoveryCount: z.number().int().nonnegative().optional(),
-  recoveryNotes: z.array(z.string().max(2_000)).max(10).optional(),
+  recoveryNotes: z.array(z.string()).optional(),
   lastProgressAt: TimestampSchema.optional(),
   progressSummary: z.string().trim().max(20_000).optional(),
   interventionReason: z.string().trim().max(20_000).optional(),
   lastActivityId: EnduringAgentIdSchema.optional(),
   pendingTaskId: EnduringAgentIdSchema.optional(),
   pendingAttemptKey: EnduringAgentIdSchema.optional(),
-  pendingPrompt: z.string().max(100_000).optional(),
+  pendingPrompt: z.string().optional(),
   pendingPriority: z.enum(PERSONA_PRIORITIES).optional(),
   pendingDispatchId: EnduringAgentIdSchema.optional(),
   pendingRoundCause: z.enum(['autonomous', 'manual_retry']).optional(),

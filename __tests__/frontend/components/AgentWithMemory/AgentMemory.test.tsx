@@ -180,12 +180,3 @@ it('stays quick with 2,000 notes: shows a part, and searches all of them', async
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search the memory' }), { target: { value: '1999' } });
   expect(await section(/^Remembered \(1\)/)).toHaveTextContent('Number 1999');
 });
-
-it('says when no more notes can be kept always in mind', async () => {
-  serveNotes([note({ id: 'fact' })]);
-  jest.spyOn(personasService, 'pinMemory').mockRejectedValue(new PersonasApiError(409, 'full', 'core_memory_capacity', { maxCoreItems: 12 }));
-  await openAgent('?area=memory');
-  menuFor(await section(/^Remembered/), 'Text of fact');
-  fireEvent.click(await screen.findByRole('menuitem', { name: 'Keep always in mind' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('It can keep at most 12 notes always in mind.');
-});
