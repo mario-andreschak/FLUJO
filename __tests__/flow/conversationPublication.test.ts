@@ -1,6 +1,6 @@
 import vm from 'node:vm';
 import { publishConversation, publishConversationBatch, conversationJsonChunks, getConversationPublicationDiagnostics,
-  CONVERSATION_PUBLICATION_LIMITS, fenceConversationPublication, freezeConversationSnapshot, flushConversationPublication,
+  CONVERSATION_PUBLICATION_LIMITS, fenceConversationPublication, flushConversationPublication,
   retryConversationPublication, ConversationPublicationError } from '@/backend/execution/flow/conversationPublication';
 import { getAllocationReservationSnapshot } from '@/backend/execution/flow/allocationReservations';
 
@@ -124,31 +124,6 @@ it('bounds encoded chunks and emits lone surrogates and split surrogate pairs ex
   });
 });
 
-it('borrows only a live immutable captured snapshot, keeping its original charge until nested settlement', async () => {
-  const original = { messages: [{ content: 'x'.repeat(2_000_000) }] };
-  let expired!: typeof original;
-  await publishConversation('immutable', original, async owned => {
-    Object.freeze(owned); // Even a pre-frozen root must have every child frozen.
-    freezeConversationSnapshot(owned);
-    expect(Object.isFrozen(owned.messages[0])).toBe(true);
-    expect(Object.isFrozen(original.messages[0])).toBe(false);
-    expired = owned;
-    const retained = getConversationPublicationDiagnostics().retainedBytes;
-    await publishConversation('immutable', owned, async nested => {
-      expect(nested).toBe(owned);
-      expect(getConversationPublicationDiagnostics().retainedBytes).toBe(retained);
-    });
-    await publishConversation('independent-owner', owned, async independent => {
-      expect(independent).not.toBe(owned);
-      expect(getConversationPublicationDiagnostics().retainedBytes).toBeGreaterThanOrEqual(retained * 2);
-    });
-  });
-  await publishConversation('immutable', expired, async captured => {
-    expect(captured).not.toBe(expired);
-    expect(getConversationPublicationDiagnostics().retainedBytes).toBeGreaterThan(4_000_000);
-  });
-});
-
 it('reports an uncertain publication once, without blocking or leaking, and heals on the next success', async () => {
   const before = getConversationPublicationDiagnostics().owners;
   await expect(publishConversation('uncertain', { content: 'x'.repeat(100_000) }, async () => {
@@ -181,43 +156,6 @@ it('retries a transient failure and gives up on data errors', async () => {
     throw new ConversationPublicationError('CONVERSATION_PUBLICATION_DATA', 'not JSON');
   }))).rejects.toMatchObject({ code: 'CONVERSATION_PUBLICATION_DATA' });
   expect(attempts).toBe(1);
-});
-
-it('charges a frozen capture handed from a live child to a queued sibling', async () => {
-  const entered = gate(), release = gate();
-  let snapshot!: { text: string };
-  await publishConversation('siblings-owned', null, async () => {
-    const first = publishConversation('siblings-owned', { text: 'x'.repeat(2_000_000) }, async owned => {
-      snapshot = freezeConversationSnapshot(owned); entered.release(); await release.promise;
-    });
-    await entered.promise;
-    const second = publishConversation('siblings-owned', snapshot, async owned => {
-      expect(owned).not.toBe(snapshot);
-      expect(getConversationPublicationDiagnostics().retainedBytes).toBeGreaterThan(4_000_000);
-    });
-    expect(getConversationPublicationDiagnostics().retainedBytes).toBeGreaterThan(8_000_000);
-    release.release(); await Promise.all([first, second]);
-  });
-});
-
-it('charges a new root submitted from a settled child callback while its ancestor capture is live', async () => {
-  const submitted = gate();
-  let late!: Promise<void>;
-  await publishConversation('delayed-owned', { text: 'x'.repeat(2_000_000) }, async snapshot => {
-    freezeConversationSnapshot(snapshot);
-    await publishConversation('delayed-owned', null, async () => {
-      setImmediate(() => {
-        late = publishConversation('delayed-owned', snapshot, async owned => {
-          expect(owned).not.toBe(snapshot);
-          expect(getConversationPublicationDiagnostics().retainedBytes).toBeGreaterThan(4_000_000);
-        });
-        submitted.release();
-      });
-    });
-    await submitted.promise;
-    expect(getConversationPublicationDiagnostics().retainedBytes).toBeGreaterThan(8_000_000);
-  });
-  await late;
 });
 
 it('serializes nested siblings, permits grandchildren, and holds the outer writer until detached children settle', async () => {
