@@ -30,6 +30,7 @@ import type { UsageTotals } from '@/shared/types/execution/events';
 import type { ModelMediaPart } from '@/shared/types/model/media';
 import type {
   CreateMeetingInput,
+  CreateMeetingParticipantInput,
   MeetingEvent,
   MeetingMotion,
   MeetingParticipant,
@@ -638,6 +639,19 @@ function lastNewAssistantMessage(
     && (Boolean(textFromMessage(message)) || Boolean(message.media?.length)));
 }
 
+/** A chat that exists already is copied, never taken over or refused. */
+async function withAChatOfItsOwn(participant: CreateMeetingParticipantInput): Promise<CreateMeetingParticipantInput> {
+  const { conversationId, ...others } = participant;
+  if (!conversationId || !await loadConversationState(conversationId)) return participant;
+  return { ...others, startsFromConversationId: conversationId };
+}
+
+async function messagesToStartFrom(participant: MeetingParticipant): Promise<FlujoChatMessage[]> {
+  if (!participant.startsFromConversationId) return [];
+  const chat = await loadConversationState(participant.startsFromConversationId);
+  return structuredClone(chat?.messages ?? []);
+}
+
 async function runParticipantTurn(
   meeting: MeetingRecord,
   participant: MeetingParticipant,
@@ -684,7 +698,7 @@ async function runParticipantTurn(
           );
         }
       }
-      const previousMessages = existing?.messages ?? [];
+      const previousMessages = existing?.messages ?? await messagesToStartFrom(participant);
       const previousIds = new Set(previousMessages.map((message) => message.id));
       const executionAuthority = meetingExecutionAuthority(
         meeting.id,
@@ -1133,8 +1147,11 @@ export class MeetingEngine {
     // Validate/normalize the request before deriving a filesystem lock id. When
     // the caller omitted an id, carry this generated id into the eventual
     // persisted constructor so the admission lock protects the exact record.
-    const meetingId = createMeetingRecord(input).id;
-    const creationInput = input.id ? input : { ...input, id: meetingId };
+    const participants = Array.isArray(input.participants)
+      ? await Promise.all(input.participants.map(withAChatOfItsOwn))
+      : input.participants;
+    const meetingId = createMeetingRecord({ ...input, participants }).id;
+    const creationInput = { ...input, participants, id: meetingId };
     const seenPersonaIds = new Set<string>();
     for (const participant of input.participants) {
       if (!participant.personaId) continue;
@@ -1158,12 +1175,6 @@ export class MeetingEngine {
         throw new Error(`Participant flow ${participant.flowId} has no Start node.`);
       }
     }));
-    for (const participant of input.participants) {
-      if (!participant.conversationId) continue;
-      if (await loadConversationState(participant.conversationId)) {
-        throw new Error(`Conversation ${participant.conversationId} is already in use.`);
-      }
-    }
     await this.failpoints.afterCreateValidationBeforePersist?.();
 
     const personaIds = [...seenPersonaIds].sort();

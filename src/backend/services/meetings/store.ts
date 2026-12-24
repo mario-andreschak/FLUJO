@@ -146,6 +146,9 @@ function normalizeParticipants(
       conversationId: candidate.conversationId === undefined
         ? randomUUID()
         : requireSafeId(candidate.conversationId, `participants[${index}].conversationId`),
+      ...(candidate.startsFromConversationId === undefined ? {} : {
+        startsFromConversationId: requireSafeId(candidate.startsFromConversationId, `participants[${index}].startsFromConversationId`),
+      }),
       role: candidate.role ?? 'participant',
       status: 'idle',
       lastDeliveredSeq: -1,

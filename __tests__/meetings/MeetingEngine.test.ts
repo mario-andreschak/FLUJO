@@ -271,6 +271,36 @@ describe('MeetingEngine', () => {
     }
   });
 
+  it('starts from existing chats: each participant goes on from a copy, and the chat stays as it is', async () => {
+    const before = [{ role: 'user', content: 'What we found out so far', id: 'earlier', timestamp: 1 }] as FlujoChatMessage[];
+    const chat = { conversationId: 'my-chat', flowId: 'flow-other', messages: structuredClone(before) } as unknown as SharedState;
+    const chats = loadConversationStateMock.getMockImplementation()!;
+    loadConversationStateMock.mockImplementation(async (id) => id === 'my-chat' ? chat : chats(id));
+    const id = `meeting-${randomUUID()}`;
+    meetingIds.push(id);
+
+    const meeting = await meetingEngine.create({
+      id,
+      title: 'Go on together',
+      openingPrompt: 'Decide.',
+      participants: [
+        { id: 'alpha', name: 'Alpha', flowId: 'flow-alpha', conversationId: 'my-chat' },
+        { id: 'beta', name: 'Beta', flowId: 'flow-beta', conversationId: 'my-chat' },
+      ],
+      policy: { maxRounds: 2, concurrencyLimit: 2, allSilentBehavior: 'continue' },
+    });
+    await meetingEngine.runToCompletion(meeting.id);
+
+    const own = meeting.participants.map((participant) => participant.conversationId);
+    expect(new Set([...own, 'my-chat']).size).toBe(3);
+    expect(runFlowMock).toHaveBeenCalledTimes(4);
+    for (const [input] of runFlowMock.mock.calls) {
+      expect(own).toContain(input.conversationId);
+      expect((input.messages as FlujoChatMessage[]).filter((message) => message.id === 'earlier')).toEqual(before);
+    }
+    expect(chat.messages).toEqual(before);
+  });
+
   it('continues a completed meeting in the same participant conversations', async () => {
     const meeting = await createMeeting(1);
     const conversationIds = meeting.participants.map((participant) => participant.conversationId);
