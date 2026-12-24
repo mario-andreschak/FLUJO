@@ -380,8 +380,8 @@ export interface McpValidationResult {
 /**
  * Validate + pack the selected MCP servers by reference. Local-only servers
  * (no `source`, or `source.type === 'local'`) HARD-ABORT with a clear error —
- * their untrusted code cannot be packaged (#193). Launch-and-connect servers
- * (#392) hard-abort too: the format cannot carry a `launch` spec. Everything
+ * their untrusted code cannot be packaged (#193). Servers
+ * whose program the person starts by hand (`launch`) hard-abort too. Everything
  * else becomes a by-reference entry carrying only env/header declarations.
  */
 export function validateMcpSelection(
@@ -405,13 +405,9 @@ export function validateMcpSelection(
       );
       continue;
     }
-    // #392: a launch-and-connect server carries a `launch` spec describing a
-    // local process that must be running behind its URL. The package format has
-    // no representation for that, and silently dropping it would export a
-    // package that installs an endpoint nobody starts. Reject explicitly.
     if ((config as { launch?: unknown }).launch) {
       errors.push(
-        `MCP server "${name}" is a launch-and-connect server (it runs locally but speaks HTTP). Packages cannot carry its launch command yet, so it cannot be exported.`,
+        `MCP server "${name}" is started by hand, and a package cannot do that. Open the app, choose "Let FLUJO start it" and save it, then try again.`,
       );
       continue;
     }

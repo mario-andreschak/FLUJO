@@ -1,114 +1,108 @@
 /**
- * Launch-and-connect URL templating (#392).
- *
- * A registry package that runs locally but speaks HTTP templates its endpoint
- * against its own declarations. Resolving that template is only safe if the
- * result is verified to be loopback — see the security case below.
+ * Registry packages that run on this computer and answer over HTTP (#392). The entries below are shaped like real
+ * ones: publishers write their address with their own argument and variable names, with a fixed port, or point it at
+ * a hosted server.
  */
-import {
-  argumentBindings,
-  environmentBindings,
-  resolveTransportUrl,
-  runCommandLine
-} from '@/utils/mcp/registry';
+import { buildConfigFromOption, getInstallOptions, startedByFlujo, type RegistryKeyValueInput, type RegistryPackage, type RegistryRemote } from '@/utils/mcp/registry';
+import type { MCPServerConfig, MCPStdioConfig } from '@/shared/types/mcp';
+import { missingRequiredValues, withMcpValues } from '@/utils/mcp/values';
 
-describe('argumentBindings', () => {
-  it('preserves the name→value map that argumentsToTokens flattens away', () => {
-    expect(
-      argumentBindings([
-        { type: 'named', name: '--port', value: '8088' },
-        { type: 'named', name: '--host', default: '127.0.0.1' },
-        { type: 'positional', value: 'serve' }
-      ])
-    ).toEqual({ '--port': '8088', '--host': '127.0.0.1' });
+const entry = (pkg: RegistryPackage, remotes: RegistryRemote[] = []) => ({ name: 'io.github.example/weather', packages: [pkg], remotes });
+const built = (pkg: RegistryPackage) => {
+  const server = entry(pkg);
+  const [option] = getInstallOptions(server);
+  return buildConfigFromOption(server, option) as MCPStdioConfig;
+};
+const http = (url: string, headers?: RegistryKeyValueInput[]) =>
+  ({ type: 'streamable-http', url, ...(headers ? { headers } : {}) });
+
+describe('a registry package that answers over HTTP', () => {
+  it('gets a free port through the argument its address names', () => {
+    const config = built({ registryType: 'npm', identifier: '@example/weather', transport: http('http://localhost:{--port}/mcp'),
+      packageArguments: [{ type: 'positional', value: 'serve' }, { type: 'named', name: '--port', value: '8787' }] });
+    expect(config).toMatchObject({ transport: 'stdio', command: 'npx', args: ['-y', '@example/weather', 'serve', '--port', '${port}'],
+      http: { url: 'http://localhost:${port}/mcp', type: 'streamable' } });
   });
 
-  it('prefers an explicit value over the default', () => {
-    expect(argumentBindings([{ type: 'named', name: '--port', value: '9000', default: '8088' }]))
-      .toEqual({ '--port': '9000' });
+  it('gets a free port through the variable its address names, so the port stays editable in one place', () => {
+    const config = built({ registryType: 'pypi', identifier: 'weather', transport: { type: 'sse', url: 'http://127.0.0.1:{WEATHER_PORT}/sse' },
+      environmentVariables: [{ name: 'WEATHER_PORT', default: '8080' }] });
+    expect(config.env).toEqual({ WEATHER_PORT: '${port}' });
+    expect(config.http).toEqual({ url: 'http://127.0.0.1:${env:WEATHER_PORT}/sse', type: 'sse' });
   });
 
-  it('omits named arguments with neither value nor default', () => {
-    expect(argumentBindings([{ type: 'named', name: '--port' }])).toEqual({});
-  });
-});
-
-describe('environmentBindings', () => {
-  it('resolves value ?? default and skips empty declarations', () => {
-    expect(
-      environmentBindings([
-        { name: 'API_PORT', default: '8088' },
-        { name: 'API_HOST', value: 'localhost', default: '127.0.0.1' },
-        { name: 'API_KEY', isRequired: true }
-      ])
-    ).toEqual({ API_PORT: '8088', API_HOST: 'localhost' });
-  });
-});
-
-describe('resolveTransportUrl', () => {
-  it('resolves {ENV_NAME} from environment-variable declarations', () => {
-    expect(
-      resolveTransportUrl('http://localhost:{DEVICESHELF_API_PORT}/mcp', {
-        env: { DEVICESHELF_API_PORT: '8088' },
-        args: {}
-      })
-    ).toEqual({ url: 'http://localhost:8088/mcp' });
+  it('finds the port setting when the address repeats its number, and keeps a port nobody can change', () => {
+    const pkg = { registryType: 'npm', identifier: 'weather', transport: http('http://localhost:9000/mcp') };
+    expect(built({ ...pkg, environmentVariables: [{ name: 'PORT', default: '9000' }] }).env).toEqual({ PORT: '${port}' });
+    expect(built(pkg).http?.url).toBe('http://localhost:9000/mcp');
   });
 
-  it('resolves {--port} from named arguments', () => {
-    expect(
-      resolveTransportUrl('http://{--host}:{--port}/mcp', {
-        env: {},
-        args: { '--host': '127.0.0.1', '--port': '8088' }
-      })
-    ).toEqual({ url: 'http://127.0.0.1:8088/mcp' });
+  it('publishes a container only on this computer, on a free port', () => {
+    const image = { registryType: 'oci', identifier: 'example/weather:1' };
+    expect(built({ ...image, transport: http('http://localhost:9998/mcp'), runtimeArguments: [{ type: 'named', name: '-p', value: '9998:8000' }] }).args)
+      .toEqual(['run', '-i', '--rm', '-p', '127.0.0.1:${port}:8000', 'example/weather:1']);
+    expect(built({ ...image, transport: http('http://localhost:8484/mcp') })).toMatchObject({
+      args: ['run', '-i', '--rm', '-p', '127.0.0.1:${port}:8484', 'example/weather:1'], http: { url: 'http://localhost:${port}/mcp' } });
+    const bound = built({ ...image, transport: http('http://{HOST}:{PORT}/mcp'),
+      environmentVariables: [{ name: 'HOST', default: '127.0.0.1' }, { name: 'PORT', default: '9001' }] });
+    expect(bound).toMatchObject({ env: { HOST: '0.0.0.0', PORT: '9001' }, http: { url: 'http://127.0.0.1:${port}/mcp' },
+      args: ['run', '-i', '--rm', '-p', '127.0.0.1:${port}:${env:PORT}', '-e', 'HOST', '-e', 'PORT', 'example/weather:1'] });
   });
 
-  it('reports an unresolved placeholder instead of emitting a broken URL', () => {
-    const result = resolveTransportUrl('http://localhost:{--port}/mcp', { env: {}, args: {} });
-    expect(result).toEqual({ error: 'unresolved-placeholder', detail: '--port' });
+  it('leaves the ports of a container on the network of this computer alone', () => {
+    const config = built({ registryType: 'oci', identifier: 'example/weather', transport: http('http://localhost:9001/mcp'),
+      runtimeArguments: [{ type: 'named', name: '--network', value: 'host' }] });
+    expect(config.args).toEqual(['run', '-i', '--rm', '--network', 'host', 'example/weather']);
+    expect(config.http?.url).toBe('http://localhost:9001/mcp');
   });
 
-  it('reports an invalid URL', () => {
-    const result = resolveTransportUrl('not a url', { env: {}, args: {} });
-    expect('error' in result && result.error).toBe('invalid-url');
+  it('asks for keys and parts of the address the package leaves open', () => {
+    const config = built({ registryType: 'npm', identifier: 'weather', transport: http('http://localhost:3577/hives/{HIVE_ID}/mcp',
+      [{ name: 'Authorization', value: 'Bearer {render_key}' }, { name: 'X-Team' }]),
+      environmentVariables: [{ name: 'HIVE_ID' }] });
+    expect(config.http).toEqual({ url: 'http://localhost:3577/hives/${env:HIVE_ID}/mcp', type: 'streamable',
+      headers: { Authorization: 'Bearer ${env:RENDER_KEY}', 'X-Team': '${env:HEADER_X_TEAM}' } });
+    expect(config.env.RENDER_KEY).toEqual({ value: '', metadata: { isSecret: true } });
+    expect(missingRequiredValues(config)).toEqual(['HIVE_ID', 'RENDER_KEY']);
+    expect(missingRequiredValues({ ...config, env: { HIVE_ID: 'h', RENDER_KEY: 'k' } })).toEqual([]);
+    const { HIVE_ID: _removed, ...rest } = config.env;
+    expect(missingRequiredValues(withMcpValues(config, { env: rest }))).toEqual(['RENDER_KEY']);
   });
 
-  it('rejects a non-http protocol', () => {
-    const result = resolveTransportUrl('ftp://localhost:8088/mcp', { env: {}, args: {} });
-    expect('error' in result && result.error).toBe('invalid-url');
+  it('treats an address on the internet as the hosted server it is, once', () => {
+    const pkg = { registryType: 'npm', identifier: 'weather', transport: http('https://mcp.example.com/mcp') };
+    const hosted = { type: 'streamable-http', url: 'https://mcp.example.com/mcp' };
+    expect(getInstallOptions(entry(pkg))).toMatchObject([{ kind: 'remote', remote: hosted }]);
+    expect(getInstallOptions(entry(pkg, [hosted]))).toHaveLength(1);
+    expect(getInstallOptions(entry({ ...pkg, transport: http('http://192.168.1.10:80/mcp') }))).toMatchObject([{ kind: 'remote' }]);
   });
 
-  // The security regression test: registry publishers really do template this
-  // field to public endpoints. Treating one as "trusted local" would point a
-  // config the user believes is local at a third party.
-  it('rejects a public host', () => {
-    const result = resolveTransportUrl('https://mcp.crawlconsole.com/mcp', { env: {}, args: {} });
-    expect(result).toEqual({ error: 'non-loopback', detail: 'mcp.crawlconsole.com' });
-  });
+  it.each([undefined, 'not a url', 'ftp://localhost:1/mcp', 'http://{--host}/mcp', 'https://{TENANT}.example.com/mcp', 'http://localhost:{--port}/mcp'])(
+    'leaves out a package without a usable address (%s)', url => {
+      expect(getInstallOptions(entry({ registryType: 'npm', identifier: 'weather', transport: { type: 'streamable-http', url } }))).toEqual([]);
+    });
 
-  it('rejects a private-but-not-loopback host', () => {
-    const result = resolveTransportUrl('http://192.168.1.10:8088/mcp', { env: {}, args: {} });
-    expect('error' in result && result.error).toBe('non-loopback');
-  });
-
-  it.each([
-    ['http://127.0.0.1:8088/mcp'],
-    ['http://127.5.6.7:8088/mcp'],
-    ['http://localhost:8088/mcp'],
-    ['http://[::1]:8088/mcp']
-  ])('accepts the loopback endpoint %s', (url) => {
-    expect(resolveTransportUrl(url, { env: {}, args: {} })).toHaveProperty('url');
+  it('comes after the choices that need no local port', () => {
+    const server = { name: 'io.github.example/weather', packages: [
+      { registryType: 'npm', identifier: 'over-http', transport: http('http://127.0.0.1:9000/mcp') },
+      { registryType: 'npm', identifier: 'plain', transport: { type: 'stdio' } },
+    ], remotes: [{ type: 'sse', url: 'https://mcp.example.com/sse' }] };
+    expect(getInstallOptions(server).map(({ label }) => label)).toEqual(['npm: plain', 'Remote (SSE): https://mcp.example.com/sse', 'npm: over-http']);
   });
 });
 
-describe('runCommandLine', () => {
-  it('renders the exact command line, quoting tokens that need it', () => {
-    expect(runCommandLine('docker', ['run', '-i', '--rm', 'example/mcp:1.0'])).toBe(
-      'docker run -i --rm example/mcp:1.0'
-    );
-    expect(runCommandLine('npx', ['-y', '@example/mcp', '--name', 'my server'])).toBe(
-      'npx -y @example/mcp --name "my server"'
-    );
+describe('an app whose program was started by hand', () => {
+  const byHand = { name: 'weather', transport: 'streamable', serverUrl: 'http://localhost:8088/mcp', headers: {}, disabled: false, rootPath: '',
+    env: { PORT: '8088' }, _buildCommand: '', _installCommand: '', launch: { command: 'docker', args: ['run', '-i', 'example/weather'] } } as MCPServerConfig;
+
+  it('is started by FLUJO at the same address', () => {
+    expect(startedByFlujo(byHand)).toEqual({ name: 'weather', transport: 'stdio', command: 'docker', disabled: false, rootPath: '',
+      args: ['run', '-p', '127.0.0.1:8088:8088', '-i', 'example/weather'], http: { url: 'http://localhost:8088/mcp', type: 'streamable' },
+      env: { PORT: '8088' }, _buildCommand: '', _installCommand: '' });
+  });
+
+  it('stays as it is when the address is on another computer, or a header would have to move', () => {
+    expect(startedByFlujo({ ...byHand, serverUrl: 'https://mcp.example.com/mcp' } as MCPServerConfig)).toBeNull();
+    expect(startedByFlujo({ ...byHand, headers: { Authorization: 'x' } } as MCPServerConfig)).toBeNull();
   });
 });
