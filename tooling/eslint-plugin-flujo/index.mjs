@@ -18,6 +18,7 @@ import noHandRolledFileRetry from './rules/no-hand-rolled-file-retry.mjs';
 import noLiteralOutputCap from './rules/no-literal-output-cap.mjs';
 import noNodeVm from './rules/no-node-vm.mjs';
 import noRawTimers from './rules/no-raw-timers.mjs';
+import noSyncChildProcess from './rules/no-sync-child-process.mjs';
 import noSyncFs from './rules/no-sync-fs.mjs';
 import noUnboundedChildWait from './rules/no-unbounded-child-wait.mjs';
 import noWorkaroundComment from './rules/no-workaround-comment.mjs';
@@ -49,6 +50,7 @@ export default {
     'no-literal-output-cap': noLiteralOutputCap,
     'no-node-vm': noNodeVm,
     'no-raw-timers': noRawTimers,
+    'no-sync-child-process': noSyncChildProcess,
     'no-sync-fs': noSyncFs,
     'no-unbounded-child-wait': noUnboundedChildWait,
     'no-workaround-comment': noWorkaroundComment,

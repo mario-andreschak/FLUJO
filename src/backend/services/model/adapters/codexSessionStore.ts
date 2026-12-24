@@ -1,7 +1,8 @@
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import type { CodexSessionMetadata, CodexSessionCheckpoint } from '@/backend/execution/flow/types';
 import { getCurrentWorkspace } from '@/utils/workspace';
+import { credentialFingerprint } from '@/backend/services/statistics';
 import { readCodexAuthForTransfer } from './codexAuth';
 import { MESSAGE_NORMALIZATION_POLICY_VERSION } from './messageNormalization';
 
@@ -71,9 +72,10 @@ export function computeCodexPrefixHash(
   return hash.digest('hex');
 }
 
-/** Stable account scope, never credentials; refresh within one account preserves resume. */
+/** Stable account scope, never credentials; refresh within one account preserves resume. A key that cannot be
+ * fingerprinted gets a scope of its own, so the run starts a new session instead of failing. */
 export async function codexSessionAccountScope(apiKey?: string): Promise<string> {
-  if (apiKey) return createHash('sha256').update('api-key\0').update(apiKey).digest('hex');
+  if (apiKey) return await credentialFingerprint(apiKey).catch(() => undefined) ?? randomUUID();
   const bytes = await readCodexAuthForTransfer();
   try {
     const auth = JSON.parse(bytes.toString('utf8')) as { tokens?: { account_id?: unknown; id_token?: unknown } };

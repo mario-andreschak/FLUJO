@@ -13,11 +13,23 @@ jest.mock('simple-git', () => {
 jest.mock('child_process', () => ({
   ...jest.requireActual('child_process'),
   execSync: jest.fn(),
-  spawn: jest.fn(() => ({ on: jest.fn(), unref: jest.fn() })),
+  spawn: jest.fn(() => {
+    const { EventEmitter } = jest.requireActual('events');
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.unref = jest.fn();
+    setImmediate(() => {
+      child.emit('exit', 0, null);
+      child.emit('close', 0);
+    });
+    return child;
+  }),
 }));
 
 import { GET, POST } from '@/app/api/update/route';
 import { makeLocalRequest } from '../utils/localRequest';
+import { EventEmitter } from 'events';
 import fs from 'fs/promises';
 import path from 'path';
 
@@ -134,8 +146,28 @@ describe('safe branch checks', () => {
     expect(response.status).toBe(200);
     expect(mockGit.raw).toHaveBeenCalledWith(['merge', '--ff-only', upstreamRevision]);
     expect(mockGit.pull).not.toHaveBeenCalled();
-    expect(mockExecSync).toHaveBeenNthCalledWith(1, 'npm ci --include=dev', expect.objectContaining({ cwd: process.cwd() }));
-    expect(mockExecSync).toHaveBeenNthCalledWith(2, 'npm run build', expect.anything());
+    expect(mockSpawn).toHaveBeenNthCalledWith(1, 'npm ci --include=dev', expect.objectContaining({ cwd: process.cwd(), shell: true }));
+    expect(mockSpawn).toHaveBeenNthCalledWith(2, 'npm run build', expect.objectContaining({ cwd: process.cwd(), shell: true }));
+  });
+
+  it('waits for an install that prints nothing for a long time', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+    mockGit.status.mockResolvedValue(cleanStatus({ behind: 1 }));
+    const install = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), kill: jest.fn() });
+    mockSpawn.mockReturnValueOnce(install);
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+    try {
+      const response = POST(postReq());
+      while (!mockSpawn.mock.calls.length) await new Promise(resolve => setImmediate(resolve));
+      await jest.advanceTimersByTimeAsync(60 * 60_000);
+      expect(install.kill).not.toHaveBeenCalled();
+      expect(mockSpawn).toHaveBeenCalledTimes(1);
+      install.emit('close', 0);
+      expect((await response).status).toBe(200);
+      expect(mockSpawn).toHaveBeenNthCalledWith(2, 'npm run build', expect.anything());
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('only launches the Windows updater after both preflights pass', async () => {

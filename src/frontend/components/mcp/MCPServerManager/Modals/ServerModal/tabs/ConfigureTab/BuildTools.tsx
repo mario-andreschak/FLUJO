@@ -22,6 +22,8 @@ interface BuildToolsProps {
   setBuildCommand: (command: string) => void;
   onInstall: () => Promise<void>;
   onBuild: () => Promise<void>;
+  onCancelInstall?: () => void;
+  onCancelBuild?: () => void;
   isInstalling: boolean;
   isBuilding: boolean;
   installCompleted: boolean;
@@ -36,6 +38,8 @@ const BuildTools: React.FC<BuildToolsProps> = ({
   setBuildCommand,
   onInstall,
   onBuild,
+  onCancelInstall,
+  onCancelBuild,
   isInstalling,
   isBuilding,
   installCompleted,
@@ -77,8 +81,8 @@ const BuildTools: React.FC<BuildToolsProps> = ({
   return (
     <Stack spacing={3}>
       {/* Error message display */}
-      {buildMessage && buildMessage.type === 'error' && (
-        <Alert severity="error" sx={{ mb: 2 }}>
+      {buildMessage && buildMessage.type !== 'success' && (
+        <Alert severity={buildMessage.type} sx={{ mb: 2 }}>
           {buildMessage.text}
         </Alert>
       )}
@@ -90,6 +94,7 @@ const BuildTools: React.FC<BuildToolsProps> = ({
           fullWidth
           size="small"
           value={installCommand}
+          slotProps={{ htmlInput: { 'aria-label': t('mcp.local.installScript') } }}
           onChange={e => setinstallCommand(e.target.value)}
           variant="outlined"
         />
@@ -111,6 +116,7 @@ const BuildTools: React.FC<BuildToolsProps> = ({
               <Typography variant="body2" color="info.dark" sx={{ fontWeight: "medium" }}>
               {installMessages[installMessageIndex]}
               </Typography>
+              {onCancelInstall && <Button size="small" onClick={onCancelInstall} sx={{ ml: 'auto' }}>{t('mcp.update.cancel')}</Button>}
             </Paper>
           )}
           <Button
@@ -132,6 +138,7 @@ const BuildTools: React.FC<BuildToolsProps> = ({
           fullWidth
           size="small"
           value={buildCommand}
+          slotProps={{ htmlInput: { 'aria-label': t('mcp.local.buildCommand') } }}
           onChange={e => setBuildCommand(e.target.value)}
           variant="outlined"
         />
@@ -153,6 +160,7 @@ const BuildTools: React.FC<BuildToolsProps> = ({
               <Typography variant="body2" color="info.dark" sx={{ fontWeight: "medium" }}>
                 {buildMessages[buildMessageIndex]}
               </Typography>
+              {onCancelBuild && <Button size="small" onClick={onCancelBuild} sx={{ ml: 'auto' }}>{t('mcp.update.cancel')}</Button>}
             </Paper>
           )}
           <Button
