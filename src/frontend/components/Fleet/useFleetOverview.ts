@@ -89,8 +89,8 @@ function withDefaults(overview: FleetOverview): FleetOverview {
 
 /**
  * The whole fleet as `GET /api/fleet` describes it, read again when something in it changed. Live events come over a
- * stream that is open while the page can be seen; when it drops it is opened again with a growing pause and brings what
- * happened meanwhile. A failed read keeps the last picture, reports the problem and is tried again.
+ * stream that is open while the page can be seen; when it drops it is opened again with a growing pause, or as soon as
+ * the fleet could be read, and brings what happened meanwhile. A failed read keeps the last picture, reports the problem and is tried again.
  */
 export function useFleetOverview(): FleetOverviewState {
   const { t } = useI18n();
@@ -117,6 +117,7 @@ export function useFleetOverview(): FleetOverviewState {
         setOverview(withDefaults(result.data));
         setProblem(null);
         setRefreshedAt(Date.now());
+        setRetryDelay((pause) => (pause === null ? null : 0));
         return true;
       }
       setProblem(result.ok
