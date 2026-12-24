@@ -37,7 +37,7 @@ function Now({ item, at }: { item: AgentItem; at: number }) {
   if (item.state) return <StatusLabel state={item.state} label={t(`agents.state.${item.state}`)} />;
   const used = item.usedAt ? t('agents.used', { when: relativeTime(new Date(item.usedAt).toISOString(), languageTag, t, at) })
     : item.kind === 'agent' ? t('agents.neverUsed') : '';
-  return <Typography component="span" variant="body2" color="textSecondary">{used}</Typography>;
+  return used && <Typography component="span" variant="body2" color="textSecondary" sx={{ flexShrink: 0 }}>{used}</Typography>;
 }
 
 /** One agent: its name, what it does, who answers and what it does now. */
@@ -48,7 +48,6 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
   const isUnfinished = item.kind === 'unfinished';
   const name = item.name || t('agents.noName');
   const kind = item.kind === 'agent' ? '' : t('agents.withMemory');
-  const about = [item.about, kind].filter(Boolean).join(' · ');
   const Icon = isUnfinished ? EditNoteRounded : PersonOutlineRounded;
   const ai = aiText(item);
 
@@ -72,10 +71,18 @@ export default function ListRow({ item, at, href, isOpen, isChosen, onSelect, on
             {item.isStarred && <StarRounded role="img" aria-label={t('ui.list.starred')} fontSize="inherit" sx={{ color: 'text.secondary' }} />}
           </Stack>
         )}
-        secondary={about && <CutText lines={2} variant="body2">{about}</CutText>}
+        secondary={(item.about || kind) && (
+          <Box component="span" sx={{ display: 'flex', whiteSpace: 'pre' }}>
+            {item.about && <CutText variant="body2">{item.about}</CutText>}
+            {kind && <span>{item.about ? ` · ${kind}` : kind}</span>}
+          </Box>
+        )}
         state={isUnfinished ? undefined : (
-          <Stack sx={{ ml: 'auto', maxWidth: 200, textAlign: 'right' }}>
-            {ai && <Typography component="span" variant="body2" color={item.needsAi ? 'error' : 'textSecondary'} sx={{ overflowWrap: 'anywhere' }}>{ai}</Typography>}
+          <Stack
+            direction={{ xs: 'row', sm: 'column' }}
+            sx={{ columnGap: 1.5, flexBasis: { xs: '100%', sm: 'auto' }, minWidth: 0, maxWidth: { sm: 220 }, alignItems: { sm: 'flex-end' }, justifyContent: { xs: 'space-between', sm: 'flex-start' } }}
+          >
+            {ai && <CutText variant="body2" color={item.needsAi ? 'error' : 'textSecondary'}>{ai}</CutText>}
             <Now item={item} at={at} />
           </Stack>
         )}
