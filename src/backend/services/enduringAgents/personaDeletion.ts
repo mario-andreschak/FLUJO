@@ -34,6 +34,7 @@ import {
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { forgetMachineChanges } from '@/backend/services/fleet/machineChanges';
 import { flowService } from '@/backend/services/flow';
+import { deleteTrashItemForGood, listTrash } from '@/backend/services/trash';
 
 import {
   deletePersonaRuntimeRecoveryReceipt,
@@ -461,6 +462,9 @@ async function erasePersonaOwnedState(personaId: string): Promise<void> {
     deletePersonaHome(personaId),
     deletePersonaEmbeddings(personaId),
   ]);
+  for (const task of await listTrash({ kind: 'persona-task', ownerId: personaId })) {
+    await deleteTrashItemForGood(task.id);
+  }
 
   // Sweep each Persona shard through the same dirty-generation protocol. This
   // removes source files that a clean-but-incomplete sidecar failed to list and

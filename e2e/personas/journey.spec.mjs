@@ -70,10 +70,11 @@ test(journeyTestTitle, async ({ page, context }, testInfo) => {
     });
     await step(journeySteps[4], async () => {
       await journey.addAndCorrectMemory(page);
-      await journey.previewForget(page);
-      await expect(page.getByRole('dialog')).toContainText(/future work|history/);
-      await journey.confirmForget(page);
-      await expect(page.getByRole('region', { name: /^Forgotten/ })).toContainText('The journey meeting is on Wednesday.');
+      await journey.forgetAndUndo(page);
+      expect((await detail()).memoryItems.find(item => item.content === 'The journey meeting is on Wednesday.').status).toBe('active');
+      await journey.forget(page);
+      await journey.showForgotten(page);
+      await expect(page.getByText('The journey meeting is on Wednesday.', { exact: true })).toBeVisible();
       const state = await detail();
       expect(state.memoryItems.find(item => item.content === 'The journey meeting is on Wednesday.').status).toBe('forgotten');
       expect(state.memoryItems.find(item => item.content === 'The journey meeting is on Tuesday.').status).toBe('superseded');
@@ -102,9 +103,8 @@ test(journeyTestTitle, async ({ page, context }, testInfo) => {
       await busyPage.goto(taskPageURL);
       await journey.sendChat(busyPage, 'JOURNEY_BUSY: call the granted local receipt App and wait for its result.');
       await expect.poll(() => environment.fixture.events.some(event => event.kind === 'app_started' && event.token === 'JOURNEY_BUSY'), { timeout: 30_000 }).toBe(true);
-      await journey.assignTask(page);
-      await expect(page.getByText(/Task queued for this Persona|Waiting \/ queued/).first()).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Assigned', exact: true })).toBeDisabled();
+      await journey.startTask(page);
+      await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
       const before = await detail();
       const task = before.workItems.find(item => item.title === 'Journey saved receipt');
       expect(before.mailboxItems.filter(item => item.source.sourceId === task.id && item.status === 'queued')).toHaveLength(1);
@@ -113,8 +113,8 @@ test(journeyTestTitle, async ({ page, context }, testInfo) => {
       environment.fixture.releaseBusy();
       await page.reload();
       await expect.poll(async () => (await detail()).workItems.find(item => item.id === task.id).status, { timeout: 60_000 }).toBe('completed');
-      await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Journey saved receipt', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Done and stopped (1)', exact: true }).click();
+      await expect(page.getByText('Journey saved receipt', { exact: true })).toBeVisible();
       const after = await detail();
       expect(after.mailboxItems.filter(item => item.source.sourceId === task.id)).toHaveLength(1);
       const assignments = after.activities.filter(activity => activity.kind === 'assignment');
@@ -129,13 +129,13 @@ test(journeyTestTitle, async ({ page, context }, testInfo) => {
     });
     await step(journeySteps[7], async () => {
       await journey.filterTaskHistory(page, since);
-      await expect(page.getByLabel('On or after', { exact: true })).toHaveValue(since);
+      await expect(page.getByLabel('Since', { exact: true })).toHaveValue(since);
       await expect(page.getByText('Journey saved receipt', { exact: true })).toBeVisible();
       await expect(page.getByRole('link', { name: 'Open chat', exact: true })).toHaveCount(1);
       await journey.previewExport(page);
-      await expect(page.getByRole('dialog')).toContainText('It does not contain private runtime or account data.');
+      await expect(page.getByRole('dialog')).toContainText('Not in the file');
       const pendingDownload = page.waitForEvent('download');
-      await page.getByRole('button', { name: 'Download configuration', exact: true }).click();
+      await page.getByRole('button', { name: 'Download file', exact: true }).click();
       const download = await pendingDownload;
       const exportedPath = testInfo.outputPath('persona-configuration.flujo.json');
       await download.saveAs(exportedPath);
@@ -145,11 +145,13 @@ test(journeyTestTitle, async ({ page, context }, testInfo) => {
       expect(JSON.stringify(exported)).not.toContain('The journey meeting is on');
       expect(exported.personaTemplates).toHaveLength(1);
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
-      await journey.previewDeletion(page);
-      await expect(page.getByRole('dialog')).toContainText(/backups.*expiry|backups.*expire/i);
-      await expect(page.getByRole('dialog').getByRole('button', { name: 'Delete Persona', exact: true })).toBeDisabled();
-      await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Delete Persona', exact: true })).toBeFocused();
+      const beforeDeletion = await detail();
+      await journey.deleteAgent(page);
+      expect(await environment.request('/v1/personas')).toEqual([]);
+      await journey.bringAgentBack(page);
+      const restored = await detail();
+      expect(restored.memoryItems).toHaveLength(beforeDeletion.memoryItems.length);
+      expect(restored.workItems).toHaveLength(beforeDeletion.workItems.length);
       expect((await detail()).persona.name).toBe(journey.names.persona);
     });
     await step(journeySteps[8], async () => {

@@ -311,6 +311,7 @@ Route files: 350.
 | `/v1/persona-drafts` | GET, POST | [source](../../src/app/v1/persona-drafts/route.ts) |
 | `/v1/persona-drafts/{draftId}` | DELETE, GET, PATCH | [source](../../src/app/v1/persona-drafts/[draftId]/route.ts) |
 | `/v1/personas` | GET, POST | [source](../../src/app/v1/personas/route.ts) |
+| `/v1/personas/memory-settings` | GET, PATCH | [source](../../src/app/v1/personas/memory-settings/route.ts) |
 | `/v1/personas/readiness` | POST | [source](../../src/app/v1/personas/readiness/route.ts) |
 | `/v1/personas/settings-options` | GET | [source](../../src/app/v1/personas/settings-options/route.ts) |
 | `/v1/personas/summary` | GET | [source](../../src/app/v1/personas/summary/route.ts) |
@@ -331,14 +332,15 @@ Route files: 350.
 | `/v1/personas/{personaId}/improvements` | GET | [source](../../src/app/v1/personas/[personaId]/improvements/route.ts) |
 | `/v1/personas/{personaId}/improvements/{proposalId}/apply` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/apply/route.ts) |
 | `/v1/personas/{personaId}/improvements/{proposalId}/promote` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/promote/route.ts) |
-| `/v1/personas/{personaId}/improvements/{proposalId}/reject` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/reject/route.ts) |
+| `/v1/personas/{personaId}/improvements/{proposalId}/reject` | DELETE, POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/reject/route.ts) |
 | `/v1/personas/{personaId}/improvements/{proposalId}/undo` | POST | [source](../../src/app/v1/personas/[personaId]/improvements/[proposalId]/undo/route.ts) |
 | `/v1/personas/{personaId}/memories` | GET, POST | [source](../../src/app/v1/personas/[personaId]/memories/route.ts) |
 | `/v1/personas/{personaId}/memories/{memoryId}` | DELETE, GET | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/route.ts) |
 | `/v1/personas/{personaId}/memories/{memoryId}/activate` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/activate/route.ts) |
 | `/v1/personas/{personaId}/memories/{memoryId}/correct` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/correct/route.ts) |
 | `/v1/personas/{personaId}/memories/{memoryId}/pin` | DELETE, POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/pin/route.ts) |
-| `/v1/personas/{personaId}/memories/{memoryId}/resolve-conflict` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict/route.ts) |
+| `/v1/personas/{personaId}/memories/{memoryId}/resolve-conflict` | DELETE, POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/resolve-conflict/route.ts) |
+| `/v1/personas/{personaId}/memories/{memoryId}/restore` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/restore/route.ts) |
 | `/v1/personas/{personaId}/runtime-recovery` | POST | [source](../../src/app/v1/personas/[personaId]/runtime-recovery/route.ts) |
 | `/v1/personas/{personaId}/storage-stats` | GET | [source](../../src/app/v1/personas/[personaId]/storage-stats/route.ts) |
 | `/v1/personas/{personaId}/work-items` | GET, POST | [source](../../src/app/v1/personas/[personaId]/work-items/route.ts) |

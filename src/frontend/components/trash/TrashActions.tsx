@@ -97,8 +97,10 @@ export function TrashUndoToast({
 }
 
 /** What was deleted of one kind of thing: bring it back, or delete it for good. */
-export function RecentlyDeletedDialog({ kind, open, onClose, onRestored }: {
+export function RecentlyDeletedDialog({ kind, ownerId, open, onClose, onRestored }: {
   kind: string;
+  /** Only what belonged to this one thing, like the tasks of one agent. */
+  ownerId?: string;
   open: boolean;
   onClose: () => void;
   onRestored: () => void | Promise<void>;
@@ -107,7 +109,7 @@ export function RecentlyDeletedDialog({ kind, open, onClose, onRestored }: {
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" aria-labelledby={`trash-${kind}`}>
       <DialogTitle id={`trash-${kind}`}>{t('trash.recentlyDeleted')}</DialogTitle>
-      <DialogContent><DeletedItems kind={kind} onRestored={onRestored} /></DialogContent>
+      <DialogContent><DeletedItems kind={kind} ownerId={ownerId} onRestored={onRestored} /></DialogContent>
       <DialogActions>
         <Button onClick={onClose}>{t('common.close')}</Button>
       </DialogActions>
@@ -115,7 +117,7 @@ export function RecentlyDeletedDialog({ kind, open, onClose, onRestored }: {
   );
 }
 
-function DeletedItems({ kind, onRestored }: { kind: string; onRestored: () => void | Promise<void> }) {
+function DeletedItems({ kind, ownerId, onRestored }: { kind: string; ownerId?: string; onRestored: () => void | Promise<void> }) {
   const { t, formatDate } = useI18n();
   const [items, setItems] = useState<TrashEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -123,7 +125,7 @@ function DeletedItems({ kind, onRestored }: { kind: string; onRestored: () => vo
 
   useEffect(() => {
     let shown = true;
-    trashService.list(kind).then(
+    trashService.list(kind, ownerId).then(
       entries => { if (shown) setItems(entries); },
       cause => {
         log.warn('Failed to load deleted items', cause);
@@ -131,7 +133,7 @@ function DeletedItems({ kind, onRestored }: { kind: string; onRestored: () => vo
       },
     );
     return () => { shown = false; };
-  }, [kind, t]);
+  }, [kind, ownerId, t]);
 
   const attempt = async (failed: TranslationKey, task: () => Promise<void>) => {
     setBusy(true);
@@ -139,7 +141,7 @@ function DeletedItems({ kind, onRestored }: { kind: string; onRestored: () => vo
     try {
       await task();
       await onRestored();
-      setItems(await trashService.list(kind));
+      setItems(await trashService.list(kind, ownerId));
     } catch (cause) {
       log.warn(failed, cause);
       setError(t(failed));
@@ -195,9 +197,11 @@ function DeletedItems({ kind, onRestored }: { kind: string; onRestored: () => vo
 /** "Recently deleted" behind a button of its own, for pages without a menu. */
 export function RecentlyDeletedMenu({
   kind,
+  ownerId,
   onRestored,
 }: {
   kind: string;
+  ownerId?: string;
   onRestored: () => void | Promise<void>;
 }) {
   const { t } = useI18n();
@@ -217,7 +221,7 @@ export function RecentlyDeletedMenu({
       <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
         <MenuItem onClick={() => { setAnchor(null); setOpen(true); }}>{t('trash.recentlyDeleted')}</MenuItem>
       </Menu>
-      <RecentlyDeletedDialog kind={kind} open={open} onClose={() => setOpen(false)} onRestored={onRestored} />
+      <RecentlyDeletedDialog kind={kind} ownerId={ownerId} open={open} onClose={() => setOpen(false)} onRestored={onRestored} />
     </>
   );
 }
