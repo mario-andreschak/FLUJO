@@ -1175,7 +1175,8 @@ jobs:
       # embedded app, unfinished form input kept through slow and failed
       # refreshes with the "earlier list" warning, and seven languages.
       # The reading column of the next chat page: nothing moves what a person reads
-      # (0 px), and no pause above 50 ms while an answer is written.
+      # (0 px), and no pause above 50 ms while an answer is written. Its cards: every
+      # answer with the keyboard alone, finding words, going back, German at 200 %.
       # Its message box: a message goes out once, whatever happens to keys, files,
       # windows and connection.
       - name: Test the tool tester and the next chat page on the same build

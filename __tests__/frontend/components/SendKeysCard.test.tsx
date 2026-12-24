@@ -1,4 +1,3 @@
-/** @jest-environment jsdom */
 /** An agent asks to send keys to another machine (#1917): the person sees the machine and every key, then says yes or no. */
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
