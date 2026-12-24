@@ -79,6 +79,12 @@ beforeEach(() => {
 });
 
 describe('Persona conversation injection route', () => {
+  it.each([null, [], 'text'])('answers 400 for the body %j', async (body) => {
+    expect((await POST(makeLocalRequest({ rawBody: JSON.stringify(body) }), {
+      params: Promise.resolve({ conversationId: CONVERSATION_ID }),
+    })).status).toBe(400);
+  });
+
   it('durably steers an attributed running conversation without double-delivering in memory', async () => {
     conversationStates.set(CONVERSATION_ID, state({
       personaAttribution: {

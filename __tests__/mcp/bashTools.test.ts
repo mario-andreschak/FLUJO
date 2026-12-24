@@ -225,6 +225,15 @@ describe('bash run (foreground)', () => {
     expect(text(r)).toContain('timedOut');
   }, 20000);
 
+  (isWin ? it.skip : itWithRealShell)('also ends a program that ignores the stop signal and outlives the shell', async () => {
+    const command = `trap '' TERM; sleep 60 </dev/null >/dev/null 2>&1 & trap - TERM; echo "left $!"; sleep 60`;
+    const r = await bashCallTool('run', { command, timeout: 1 });
+    const left = /left (\d+)/.exec(parse(r).output as string)?.[1];
+    expect(left).toBeDefined();
+    const state = () => spawnSync('ps', ['-o', 'stat=', '-p', left!], { encoding: 'utf8' }).stdout.trim();
+    await waitUntil(() => !state() || state().startsWith('Z'), { waitingFor: 'the program the shell left behind to end' });
+  }, 20000);
+
   itWithRealShell('normalizes CRLF to LF when requested', async () => {
     const r = await bashCallTool('run', { command: 'echo hi', normalizeNewlines: true });
     expect(text(r)).not.toContain('\r');

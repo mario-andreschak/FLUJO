@@ -161,7 +161,7 @@ describe('bundled browser MCP', () => {
     expect(() => new Function(viewScript!)).not.toThrow();
   });
 
-  it('persists immutable screenshots with artifact identity and hashes', async () => {
+  it('persists screenshots with artifact identity and hashes', async () => {
     const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-browser-screenshot-test-'));
     const previousDataDir = process.env.FLUJO_DATA_DIR;
     process.env.FLUJO_DATA_DIR = dataDir;
@@ -239,12 +239,13 @@ describe('bundled browser MCP', () => {
         new AbortController().signal,
       );
       expect((explicit.structuredContent as { path: string }).path).toBe(explicitPath);
-      const refusedOverwrite = await browserCallTool(
+      await fs.writeFile(explicitPath, 'an older picture');
+      const overwritten = await browserCallTool(
         'browser_screenshot',
         { outputPath: explicitPath },
         new AbortController().signal,
       );
-      expect(refusedOverwrite.isError).toBe(true);
+      expect((overwritten.structuredContent as { path: string }).path).toBe(explicitPath);
       await expect(fs.readFile(explicitPath)).resolves.toEqual(png);
     } finally {
       if (previousDataDir === undefined) delete process.env.FLUJO_DATA_DIR;
@@ -660,6 +661,36 @@ describe('bundled browser MCP', () => {
         code: 'NAVIGATION_BLOCKED',
       });
     }
+  });
+
+  it.each([
+    '10.1.2.3', '169.254.169.254', '192.168.0.10', '198.18.0.1',
+    '[::1]', '[fd00::1]', '[fe90::1]', '[ff02::1]',
+    '[::ffff:10.1.2.3]', '[::ffff:7f00:1]', '[::10.1.2.3]', '[::ffff:0:10.1.2.3]',
+    '[64:ff9b::a9fe:a9fe]', '[2002:c0a8:1::]',
+  ])('blocks the private address %s in restricted mode', async (host) => {
+    process.env.FLUJO_BROWSER_RESTRICT_NAVIGATION = '1';
+    process.env.FLUJO_BROWSER_ALLOW_PRIVATE_HOSTS = '0';
+    await expect(assertNavigationAllowed(`http://${host}/`)).rejects.toMatchObject({ code: 'NAVIGATION_BLOCKED' });
+  });
+
+  it.each(['8.8.8.8', '[2606:4700:4700::1111]', '[::ffff:8.8.8.8]', '[64:ff9b::808:808]'])(
+    'still opens the public address %s in restricted mode',
+    async (host) => {
+      process.env.FLUJO_BROWSER_RESTRICT_NAVIGATION = '1';
+      process.env.FLUJO_BROWSER_ALLOW_PRIVATE_HOSTS = '0';
+      await expect(assertNavigationAllowed(`http://${host}/`)).resolves.toBeInstanceOf(URL);
+    },
+  );
+
+  it('opens local files only while private destinations are allowed', async () => {
+    process.env.FLUJO_BROWSER_RESTRICT_NAVIGATION = '1';
+    await expect(assertNavigationAllowed(__filename)).resolves.toMatchObject({ protocol: 'file:' });
+    process.env.FLUJO_BROWSER_ALLOW_PRIVATE_HOSTS = '0';
+    await expect(assertNavigationAllowed(__filename)).rejects.toMatchObject({ code: 'NAVIGATION_BLOCKED' });
+    delete process.env.FLUJO_BROWSER_ALLOW_PRIVATE_HOSTS;
+    process.env.FLUJO_BROWSER_ALLOWED_ORIGINS = 'https://allowed.example';
+    await expect(assertNavigationAllowed(__filename)).rejects.toMatchObject({ code: 'NAVIGATION_BLOCKED' });
   });
 
   it('enforces exact configured origins and clamps timeouts', async () => {

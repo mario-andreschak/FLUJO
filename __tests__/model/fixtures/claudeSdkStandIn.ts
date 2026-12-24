@@ -171,7 +171,7 @@ export function createClaudeSdkRelay(relay: ClaudeSdkRelayOptions) {
         }
         return result;
       }
-      return tools[call.server!].find(definition => definition.name === call.name)!.handler(call.args[0], {});
+      return tools[call.server!].find(definition => definition.name === call.name)!.handler(call.args[0], call.args[1]);
     };
 
     async function* run() {

@@ -7,9 +7,9 @@
  */
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
-import { killProcessTreeAndWait } from '../../mcp-servers/shared/src/index';
+import { killProcessTree, killProcessTreeAndWait } from '../../mcp-servers/shared/src/index';
 
-describe('mcp-shared killProcessTreeAndWait', () => {
+describe('mcp-shared killProcessTree', () => {
   const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
 
   afterEach(() => {
@@ -32,6 +32,37 @@ describe('mcp-shared killProcessTreeAndWait', () => {
     error.code = 'ESRCH';
     return error;
   }
+
+  it('still kills what a shell left in its group when the shell itself is gone', () => {
+    jest.useFakeTimers();
+    try {
+      Object.defineProperty(process, 'platform', { value: 'linux' });
+      const child = runningChild(6140);
+      const kill = jest.spyOn(process, 'kill').mockImplementation((() => true) as never);
+      killProcessTree(child, 50)();
+      jest.advanceTimersByTime(50);
+      expect(kill).toHaveBeenLastCalledWith(-6140, 'SIGKILL');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('sends nothing more once the group is empty', () => {
+    jest.useFakeTimers();
+    try {
+      Object.defineProperty(process, 'platform', { value: 'linux' });
+      const child = runningChild(6141);
+      const kill = jest.spyOn(process, 'kill').mockImplementation(((_target: number, signal?: NodeJS.Signals | number) => {
+        if (signal === 0) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+        return true;
+      }) as never);
+      killProcessTree(child, 50)();
+      jest.advanceTimersByTime(50);
+      expect(kill).not.toHaveBeenCalledWith(-6141, 'SIGKILL');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 
   it('waits on POSIX until the process group is empty even after close fires', async () => {
     Object.defineProperty(process, 'platform', { value: 'linux' });

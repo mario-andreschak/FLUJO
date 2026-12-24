@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { FlujoServer, answers } from '../src/server.mjs';
 
@@ -87,12 +88,16 @@ test('says so when FLUJO keeps ending, and tries again when asked', async (t) =>
   await reach('ready');
 });
 
-test('ends a FLUJO that does not react to the stop message', async (t) => {
-  const { server, reach } = await playing(t, 'deaf');
+test('ends a FLUJO that does not react to the stop message, with the tools it started', async (t) => {
+  const { server, reach, logFile } = await playing(t, 'deaf');
   server.start();
   const { url } = await reach('ready');
+  const tool = Number(/started tool (\d+)/.exec(await readFile(logFile, 'utf8'))[1]);
+  const toolRuns = () => { try { return process.kill(tool, 0); } catch { return false; } };
+  assert.equal(toolRuns(), true);
   await server.stop();
   assert.equal(await answers(url), false);
+  while (toolRuns()) await delay(20);
 });
 
 test('a locked or signed-out FLUJO answers; one that is still starting does not', async () => {
