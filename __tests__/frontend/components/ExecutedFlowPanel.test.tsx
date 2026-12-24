@@ -111,6 +111,7 @@ it('tries again by itself while the agent could not be loaded', async () => {
 
     ofChat.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(agent('agent-2', 'other step'));
     rerender(panel({ flowId: 'agent-2' }));
+    await act(async () => undefined);
     await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
     expect(screen.getByText('other step')).toBeInTheDocument();
   } finally { jest.useRealTimers(); }
