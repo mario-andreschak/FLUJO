@@ -3,7 +3,7 @@
   "hotspots": [
     {
       "file": "src/backend/execution/flow/runFlow.ts",
-      "maxLines": 1955,
+      "maxLines": 1935,
       "modules": [
         "src/backend/execution/flow/runFlowContract.ts",
         "src/backend/execution/flow/runFlowEvents.ts",
@@ -32,7 +32,7 @@
     },
     {
       "file": "src/backend/execution/flow/handlers/ModelHandler.ts",
-      "maxLines": 1543,
+      "maxLines": 1537,
       "modules": [
         "src/backend/execution/flow/handlers/toolCallProcessing.ts",
         "src/backend/execution/flow/handlers/modelMedia.ts",
@@ -56,7 +56,7 @@
     },
     {
       "file": "src/backend/services/mcp/index.ts",
-      "maxLines": 2431,
+      "maxLines": 2429,
       "modules": [
         "src/backend/services/mcp/serviceRegistries.ts",
         "src/backend/services/mcp/serverConfigSave.ts",

@@ -9,7 +9,7 @@ jest.mock('@/frontend/contexts/I18nContext', () => ({
   useI18n: () => ({ t: (key: string) => key, formatNumber: String }),
 }));
 jest.mock('@/frontend/contexts/StorageContext', () => ({
-  useStorage: () => ({ globalEnvVars: {}, settings: { experimental: {} } }),
+  useStorage: () => ({ globalEnvVars: {}, settings: {} }),
 }));
 jest.mock('@/frontend/utils/theme', () => ({
   useThemeUtils: () => ({ getThemeValue: (light: string) => light }),

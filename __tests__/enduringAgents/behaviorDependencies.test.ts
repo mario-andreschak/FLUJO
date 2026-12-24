@@ -108,11 +108,16 @@ describe('immutable executable Behavior dependency closure', () => {
     expect(() => resolveBehaviorSubflowSnapshot(pinned, 'delegate', 'worker', 'different-workspace')).toThrow('another workspace');
   });
 
-  it('rejects excessive dependency depth and closure size before publication', async () => {
+  it('takes along dependencies of any depth', async () => {
     for (let index = 0; index < 18; index += 1) {
       children.set(`deep-${index}`, graph(`deep-${index}`, index < 17 ? [call('next', { subflowId: `deep-${index + 1}` })] : []));
     }
-    await expect(snapshotBehaviorFlowDependencies(graph('core', [call('delegate', { subflowId: 'deep-0' })]))).rejects.toThrow('depth exceeds 8');
+    const pinned = await snapshotBehaviorFlowDependencies(graph('core', [call('delegate', { subflowId: 'deep-0' })]));
+    expect(pinned.executionDependencies!.flows).toHaveLength(18);
+    expect(() => verifyBehaviorDependencies(pinned)).not.toThrow();
+  });
+
+  it('rejects excessive closure size before publication', async () => {
     const targets = Array.from({ length: 129 }, (_, index) => `wide-${index}`);
     for (const id of targets) children.set(id, graph(id));
     await expect(snapshotBehaviorFlowDependencies(graph('core', [call('delegate', { parallelSubflowIds: targets })]))).rejects.toThrow('exceeds 128');

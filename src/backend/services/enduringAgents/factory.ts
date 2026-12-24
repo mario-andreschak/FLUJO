@@ -46,6 +46,7 @@ import {
   stableEnduringAgentId,
 } from './ids';
 import { ensurePersonaNamespaces } from './namespaces';
+import { notePersonaSave } from './personaChangeNotes';
 import { resolveAvailablePersonaAppRefs } from './personaCoreApps';
 import { withPersonaRuntimeLock } from './runtimeLock';
 import {
@@ -715,6 +716,7 @@ export async function createPersonaFromRole(value: unknown): Promise<PersonaBund
         },
         updatedAt: Date.now(),
       }), lock);
+      await notePersonaSave(null, persona);
     }
 
     const bundle = await listPersonaBundle(persona.id);

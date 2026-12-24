@@ -3,6 +3,7 @@
  * Handles per-run and per-key session identity resolution, registry lookup, and updates.
  */
 
+import type { SubflowSessionScope } from '@/shared/utils/subflowSessions';
 import { SharedState } from './types';
 
 export const SESSION_KEY_MAX_LENGTH = 128;
@@ -72,7 +73,7 @@ export function activeSessionCoordinatorCount(): number {
 export function resolveSessionIdentity(
   parentRunId: string | undefined,
   nodeId: string,
-  sessionScope: 'per-visit' | 'per-run' | 'per-key' | undefined,
+  sessionScope: SubflowSessionScope | undefined,
   sessionKey: string | undefined,
 ): string | undefined {
   if (!parentRunId || !nodeId || !sessionScope || sessionScope === 'per-visit') return undefined;

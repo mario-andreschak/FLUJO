@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { MCPStdioConfig } from '@/shared/types/mcp';
 import { createStdioTransport, resolveStdioLaunch } from '@/backend/services/mcp/connection';
-import { createBetaTransport, createNewBetaClient } from '@/backend/services/mcp/betaClient';
+import { createNegotiatingTransport, createNegotiatingClient } from '@/backend/services/mcp/negotiatingClient';
 import { getManagedTrustedHost } from '@/backend/services/mcp/trustedHost';
 import { replaceServerConfigs } from '@/backend/services/mcp/config';
 import { resolveRuntimeHomeIsolation } from '@/backend/services/mcp/runtimeHomeIsolation';
@@ -119,12 +119,12 @@ afterAll(() => {
   fs.rmSync(resolved, { recursive: true, force: true });
 });
 
-test.each(['v1', 'beta'])('%s starts the reviewed package via genuine offline npx within the original deadline', era => ownedCase(async () => {
+test.each(['v1', 'v2'])('%s starts the reviewed package via genuine offline npx within the original deadline', era => ownedCase(async () => {
   const ignoredConfig = path.join(config.cwd!, '.npmrc');
   fs.writeFileSync(ignoredConfig, 'script-shell=unreviewed-shell-that-does-not-exist\nregistry=https://example.invalid\n');
   const transport = era === 'v1' ? await createStdioTransport(config, { isolateRuntimeHome: true })
-    : await createBetaTransport(config, { isolateRuntimeHome: true });
-  const client = era === 'v1' ? new Client({ name: 'synthetic-probe-client', version: '1.0.0' }) : createNewBetaClient(config);
+    : await createNegotiatingTransport(config, { isolateRuntimeHome: true });
+  const client = era === 'v1' ? new Client({ name: 'synthetic-probe-client', version: '1.0.0' }) : createNegotiatingClient(config);
   try {
     await client.connect(transport, { timeout: 10_000 });
     const result = era === 'v1' ? await client.callTool({ name: 'probe', arguments: {} }, undefined, { timeout: 10_000 })
@@ -141,15 +141,15 @@ test.each(['v1', 'beta'])('%s starts the reviewed package via genuine offline np
   } finally { await client.close(); fs.unlinkSync(ignoredConfig); }
 }), caseTimeout);
 
-test.each(['v1', 'beta'])('%s refuses durable revocation before genuine SDK startup', async era => {
+test.each(['v1', 'v2'])('%s refuses durable revocation before genuine SDK startup', async era => {
   const transport = era === 'v1' ? await createStdioTransport(config, { isolateRuntimeHome: true })
-    : await createBetaTransport(config, { isolateRuntimeHome: true });
+    : await createNegotiatingTransport(config, { isolateRuntimeHome: true });
   ledger.approvals = []; persist();
   try { await expect(transport.start()).rejects.toMatchObject({ code: 'HOST_CONSENT_REQUIRED' }); }
   finally { await transport.close(); }
 });
 
-test.each(['v1', 'beta'])('%s honors a genuinely approved package-runner host-home mode', era => ownedCase(async () => {
+test.each(['v1', 'v2'])('%s honors a genuinely approved package-runner host-home mode', era => ownedCase(async () => {
   const policy = trustedHostMcpPolicySchema.parse(config.trustedHost);
   const home = path.join(directory, 'reviewed-host-home');
   const cwd = path.join(directory, 'reviewed-host-cwd');
@@ -160,8 +160,8 @@ test.each(['v1', 'beta'])('%s honors a genuinely approved package-runner host-ho
   approve(host);
   expect(await replaceServerConfigs(new Map([[host.name, host]]))).toMatchObject({ success: true });
   const transport = era === 'v1' ? await createStdioTransport(host, { isolateRuntimeHome: false })
-    : await createBetaTransport(host, { isolateRuntimeHome: false });
-  const client = era === 'v1' ? new Client({ name: 'synthetic-host-probe', version: '1.0.0' }) : createNewBetaClient(host);
+    : await createNegotiatingTransport(host, { isolateRuntimeHome: false });
+  const client = era === 'v1' ? new Client({ name: 'synthetic-host-probe', version: '1.0.0' }) : createNegotiatingClient(host);
   try {
     await client.connect(transport, { timeout: 10_000 });
     const result = era === 'v1' ? await client.callTool({ name: 'probe', arguments: {} }, undefined, { timeout: 10_000 })
@@ -191,17 +191,17 @@ test('effective runtime home follows only the server setting', async () => {
   expect(await resolveRuntimeHomeIsolation({ ...config, runtimeHomeMode: 'isolated' })).toBe(true);
 });
 
-test.each(['v1', 'beta'])('%s refuses an isolated approval requested with host launch mode', async era => {
+test.each(['v1', 'v2'])('%s refuses an isolated approval requested with host launch mode', async era => {
   await expect(era === 'v1' ? createStdioTransport(config, { isolateRuntimeHome: false })
-    : createBetaTransport(config, { isolateRuntimeHome: false })).rejects.toThrow();
+    : createNegotiatingTransport(config, { isolateRuntimeHome: false })).rejects.toThrow();
 });
 
-test.each(['v1', 'beta'])('%s refuses a host approval requested with isolated launch mode', async era => {
+test.each(['v1', 'v2'])('%s refuses a host approval requested with isolated launch mode', async era => {
   const policy = trustedHostMcpPolicySchema.parse(config.trustedHost);
   const host = { ...config, runtimeHomeMode: 'host' as const, trustedHost: { ...policy, runtimeHome: 'host' as const } };
   approve(host);
   await expect(era === 'v1' ? createStdioTransport(host, { isolateRuntimeHome: true })
-    : createBetaTransport(host, { isolateRuntimeHome: true })).rejects.toThrow();
+    : createNegotiatingTransport(host, { isolateRuntimeHome: true })).rejects.toThrow();
 });
 
 test.each(['HOME', 'NPM_CONFIG_CACHE'])('a reviewed stale %s cannot silently change the effective runtime profile', async field => {

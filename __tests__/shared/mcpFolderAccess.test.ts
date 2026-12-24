@@ -3,7 +3,7 @@
  * old on/off switch carries over.
  */
 import { mcpFolderAccessOf, withMigratedFolderAccess } from '@/shared/config/mcpFolderAccess';
-import { withoutRetiredSettings } from '@/shared/config/retiredSettings';
+import { readSavedSettings } from '@/shared/config/savedSettings';
 
 describe('folder access setting', () => {
   it('defaults to auto when nothing was ever saved', () => {
@@ -30,10 +30,9 @@ describe('folder access setting', () => {
       mcp: { lazyStart: true },
       experimental: { restrictMcpFilesystemToRoots: true, requireMcpAppLaunchClick: true },
     };
-    expect(withoutRetiredSettings(saved)).toEqual({
+    expect(readSavedSettings(saved)).toEqual({
       speech: { enabled: true },
-      mcp: { lazyStart: true, folderAccess: 'always' },
-      experimental: { requireMcpAppLaunchClick: true },
+      mcp: { lazyStart: true, folderAccess: 'always', requireAppLaunchClick: true },
     });
     expect(withMigratedFolderAccess({ experimental: { restrictMcpFilesystemToRoots: false } }))
       .toEqual({ experimental: {}, mcp: { folderAccess: 'off' } });
@@ -42,6 +41,6 @@ describe('folder access setting', () => {
   it('leaves settings without the old switch untouched', () => {
     const settings = { speech: { enabled: true }, experimental: {} };
     expect(withMigratedFolderAccess(settings)).toBe(settings);
-    expect(mcpFolderAccessOf(withoutRetiredSettings(settings))).toBe('auto');
+    expect(mcpFolderAccessOf(readSavedSettings(settings))).toBe('auto');
   });
 });

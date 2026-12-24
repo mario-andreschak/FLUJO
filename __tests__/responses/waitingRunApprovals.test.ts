@@ -22,6 +22,7 @@ jest.mock('@/backend/execution/flow/resumeAfterApproval', () => ({
 import { decideRunApprovals } from '@/app/v1/agentRuns/waitingRuns';
 import { processChatCompletion } from '@/app/v1/chat/completions/chatCompletionService';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
+import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 
 function paused(modelCaller?: 'outside-app') {
   return {
@@ -40,6 +41,14 @@ it('lets a run a linked machine started go on for that machine once its approval
   const [data, flujo, requireApproval, , conversationId, , , , , , fleet] = jest.mocked(processChatCompletion).mock.calls[0];
   expect(data).toMatchObject({ model: 'flow-Writer' });
   expect([flujo, requireApproval, conversationId, fleet]).toEqual([false, true, 'c', { kind: 'agent' }]);
+});
+
+it('keeps the linked machine\'s mark on its run when the person here decides', async () => {
+  jest.mocked(loadConversationState).mockResolvedValue({ ...paused(), linkedMachine: 'm_abcdefghijklmnopqrstuvwxyz' } as never);
+  let mark: string | undefined;
+  jest.mocked(processChatCompletion).mockImplementationOnce(async () => { mark = linkedMachineMark(); return new Response('{}') as never; });
+  await decideRunApprovals('c', [{ toolCallId: 'r1', approve: true }]);
+  expect(mark).toBe('m_abcdefghijklmnopqrstuvwxyz');
 });
 
 it('lets a run of this FLUJO go on as before', async () => {

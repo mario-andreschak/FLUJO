@@ -2,6 +2,7 @@ import { BundledFlujoWorkloadError } from '@/backend/services/security/bundledFl
 import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
 import { FlowSnapshotSchema } from '@/shared/types/enduringAgent';
+import { withSavedSessionScopes } from '@/shared/utils/subflowSessions';
 import { 
   FlowServiceResponse, 
   FlowOperationResponse, 
@@ -20,6 +21,7 @@ import {
 import { StorageKey } from '@/shared/types/storage';
 import { Edge } from '@xyflow/react';
 import { createLogger } from '@/utils/logger';
+import { forgetMachineChanges, itemChangedBy, noteItemSave } from '@/backend/services/fleet/machineChanges';
 import {
   generatedFlowName,
   validateFlowDisplayName,
@@ -62,7 +64,7 @@ export interface MigrateMcpServerReferencesResponse extends FlowServiceResponse 
 }
 
 function canonicalizeFlow(value: unknown): Flow {
-  return FlowSnapshotSchema.parse(value);
+  return withSavedSessionScopes(FlowSnapshotSchema.parse(value));
 }
 
 /** Remove runtime/legacy data before a flow crosses the persistence boundary. */
@@ -481,7 +483,7 @@ export class FlowService { // Add export keyword here
       // save that merely refreshes updatedAt is not treated as a real edit and
       // does not archive a spurious version.
       if (previous && stripTimestamps(previous) !== stripTimestamps(flow)) {
-        await archiveFlowVersion(previous);
+        await archiveFlowVersion(previous, await itemChangedBy('agent', flow.id));
       }
 
       // Stamp server-managed timestamps (#108) authoritatively, so a client
@@ -514,6 +516,8 @@ export class FlowService { // Add export keyword here
       // the process restarts. Lazy import to avoid a static circular dependency
       // (FlowExecutor → PocketflowEngine → this flowService).
       await this.invalidateExecutionCache(flow.id);
+      // The agents made for a new Persona belong to it, and so does the note about them.
+      if (previous || !flow.personaOwnership) await noteItemSave('agent', { itemId: flow.id, name: flow.name, before: previous, after: flow });
 
       log.info(`Flow ${flow.id} saved successfully`);
       return { success: true };
@@ -746,7 +750,10 @@ export class FlowService { // Add export keyword here
       const { getPersonaDeletionTombstone } = await import('@/backend/services/enduringAgents/store');
       if (!await getPersonaDeletionTombstone(personaId)) throw new Error('Owned Flow erasure requires a durable Persona deletion intent.');
       const inspection = await inspectPersonaOwnedFlowsWithinLock(personaId);
-      try { await erasePersonaOwnedFlowFilesWithinLock(inspection); }
+      try {
+        await erasePersonaOwnedFlowFilesWithinLock(inspection);
+        await forgetMachineChanges('agent', inspection.flowIds);
+      }
       finally {
         // Drop even partially erased records; a failed deletion remains retryable.
         this.flowsCache = null;
@@ -759,6 +766,7 @@ export class FlowService { // Add export keyword here
     try {
       log.debug(`Deleting flow: ${flowId}`);
       await ensureFlowsMigrated();
+      const previous = await readStoredFlow(flowId);
 
       // Remove only this flow's file.
       await deleteCollectionItem(FLOWS_COLLECTION, flowId);
@@ -774,6 +782,7 @@ export class FlowService { // Add export keyword here
 
       // A deleted flow's version history goes with it (best-effort).
       await wipeFlowVersions(flowId);
+      if (previous) await noteItemSave('agent', { itemId: flowId, name: previous.name, before: previous, after: null });
 
       log.info(`Flow ${flowId} deleted successfully`);
       return { success: true };
@@ -821,25 +830,6 @@ export class FlowService { // Add export keyword here
     }
     // The id is pinned to the live flow id (defensive — records store it too).
     return this.saveFlow({ ...record.flow, id: flowId });
-  }
-
-  /**
-   * Create a new node of the specified type at the given position
-   */
-  createNode(type: string, position: { x: number; y: number }): FlowNode {
-    log.debug(`Creating new node of type: ${type}`, { position });
-    const node = {
-      id: uuidv4(),
-      type,
-      position,
-      data: {
-        label: `${type === 'mcp' ? 'MCP' : type.charAt(0).toUpperCase() + type.slice(1)} Node`,
-        type,
-        properties: {},
-      },
-    };
-    log.debug(`Node created with ID: ${node.id}`);
-    return node;
   }
 
   /**

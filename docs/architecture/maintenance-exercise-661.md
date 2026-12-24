@@ -101,7 +101,7 @@ not a record of a person doing it.
 - **Guide missing:** the events row covers events FLUJO asks for (list,
   subscribe, stream, poll), not messages a server sends on its own. Where those
   handlers are registered, and that newer-protocol clients need them in
-  `betaClient.ts`, was not written down.
+  `negotiatingClient.ts`, was not written down.
 - **Checks:** `npm run check:hotspots` failed: `index.ts` grew from 2,532 to
   2,535 lines. Every handler was registered inside `connectServer`, so any new
   server message made the big file grow. The check's message did not say what

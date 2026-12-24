@@ -19,13 +19,12 @@ import { assertExecutionToolDispatch, normalizeExecutionToolArguments, execution
 // and external interpolation are deterministic seams; their stores have their
 // own disk/ownership suites. No provider, account or real network is involved.
 jest.mock('@/backend/utils/resolveGlobalVars', () => ({ resolveGlobalVars: jest.fn(async value => value) }));
-jest.mock('@/backend/services/mcp/betaClient', () => ({ isBetaClient: (client: { split?: boolean }) => client.split === true }));
+jest.mock('@/backend/services/mcp/negotiatingClient', () => ({ isNegotiatingClient: (client: { split?: boolean }) => client.split === true }));
 jest.mock('@/backend/services/mcp/remoteTaskStore', () => ({
   resolveServerIdentity: jest.fn(async () => 'synthetic-http-identity'),
   getMcpRemoteTaskSettings: jest.fn(async () => ({ requestedTtlMs: 60000, minPollIntervalMs: 1,
     maxPollIntervalMs: 20, defaultPollIntervalMs: 5, fallbackTtlMs: 60000,
     inputRequiredTimeoutMs: 200, maxTransientPollFailures: 0 })),
-  acquirePollSlot: jest.fn(async () => ({ release: jest.fn() })),
   createRemoteTaskRecord: jest.fn(async input => ({ recordId: 'synthetic-record', ...input })),
   patchRemoteTaskRecord: jest.fn(async (_id, patch) => ({ recordId: 'synthetic-record', ...patch })),
 }));

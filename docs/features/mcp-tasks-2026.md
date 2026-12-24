@@ -77,16 +77,17 @@ an answered key fail closed. Abort/timeout removes a pending form and propagates
 through sampling and the flow's runtime execution authority.
 
 Cancellation is cooperative. Terminal states are immutable; cancellation does
-not prove an arbitrary external effect was undone. Slots remain occupied until
-the callback actually settles or its process dies, even after cancellation.
+not prove an arbitrary external effect was undone.
 The client sends cancellation at most once, only on its still-current authorized
 connection. Aborted creation replies have a bounded best-effort late-handle
 cleanup window; a timeout or crash cannot guarantee that no remote job exists.
 
 ## Durability, privacy, and bounds
 
-The server persists a handle and encrypted envelope **before** starting a flow.
-The global ledger is under the data root's `.mcp-server-tasks/ledger.json`.
+The server persists a handle **before** starting a flow, and checks first that it can encrypt.
+The global ledger is under the data root's `.mcp-server-tasks/ledger.json`; each
+encrypted payload is a file of its own beside it, named by the ledger, so checking on
+a running task costs the same however large the finished answers are.
 Results, input requests and response mailboxes are encrypted with the workspace
 key and cryptographically bound to task/credential/workspace/policy identity.
 The ledger does not store bearer tokens, original arguments, plaintext results,
@@ -94,12 +95,11 @@ or user answers. Ordinary flow/model archive behavior remains separate.
 Storage/encryption failure prevents admission. Metadata and file reads are
 bounded; corrupt ledgers/payloads fail closed.
 
-Server limits: **128 retained records**, **32 running callbacks globally**,
-**4 per owner across credentials**, **16 input keys**, and **32 KiB per encrypted JSON
-payload**. The request body limit is **256 KiB**, including the era classifier.
+Any number of tasks can run and be kept, of any size; the runs behind them take
+turns like every other run in FLUJO. A task can ask for at most **16 answers**.
+The request body limit is **256 KiB**, including the era classifier.
 The default server task lifetime is ten minutes and its maximum is 24 hours; expired
-handles are unavailable. Active expired callbacks still retain their execution
-slot. Revoked/expired credentials lose access and abort owned live execution.
+handles are unavailable. Revoked/expired credentials lose access and abort owned live execution.
 Process ownership uses PID plus a birth marker. A live task can be polled,
 updated or cancelled through another process. After process death, unfinished
 tasks become `TASK_INTERRUPTED`, with **no replay**. Completed encrypted results
@@ -112,7 +112,7 @@ cancellation remains final.
 
 Remote client records retain only opaque request tags, task IDs, ownership,
 protocol generation, status and bounded diagnostics. They store neither input
-nor result payloads. Polling has global/per-server concurrency limits, clamped
+nor result payloads. Status questions take turns per app, with clamped
 intervals, transient-failure backoff, caller timeout and TTL bounds. Restart
 resumes observability only when the connection identity and protocol generation
 match; it cannot deliver a result to a lost originating run. A disconnect during

@@ -713,7 +713,7 @@ describe('bundled browser MCP', () => {
 
     for (const descriptor of SHIPPED_MCP_SERVERS) {
       expect(createShippedServerConfig(descriptor, env).enableMcpApps).toBe(
-        descriptor.enableMcpApps ?? false,
+        descriptor.enableMcpApps,
       );
     }
   });

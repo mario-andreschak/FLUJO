@@ -1,6 +1,8 @@
 /** Durable server Tasks. Only metadata and workspace-key encrypted payloads reach disk.
  * A persisted handle precedes execution. Dead process owners fail without replay;
  * uncertain process observations retain ownership rather than stealing a job.
+ * Each payload lies in a file of its own beside the ledger, so looking at the ledger
+ * costs the same however much the tasks have answered.
  * A job that hands over to a saved FLUJO run (a flow that waits for a person, #1095)
  * keeps no process at all: its status, input requests and result are read from that
  * run, so the handle survives a restart.
@@ -56,8 +58,8 @@ export interface ServerTaskContinuations {
   cancel(conversationId: string): Promise<void>;
 }
 export class ServerTaskError extends Error {
-  constructor(readonly code: 'TASK_ACCESS_DENIED' | 'TASK_NOT_FOUND' | 'TASK_LIMIT' | 'TASK_INPUT_INVALID'
-    | 'TASK_STORAGE_UNAVAILABLE' | 'TASK_PAYLOAD_LIMIT' | 'TASK_RETIRED') {
+  constructor(readonly code: 'TASK_ACCESS_DENIED' | 'TASK_NOT_FOUND' | 'TASK_INPUT_INVALID'
+    | 'TASK_STORAGE_UNAVAILABLE' | 'TASK_RETIRED') {
     super(code); this.name = 'ServerTaskError';
   }
 }
@@ -66,7 +68,11 @@ interface TaskRecord extends ServerTaskMetadata {
   ownerId: string; credentialId: string; workspaceId: string; policyRevision: string;
   expiresAt: number; process: RuntimeProcessIdentity;
   executionPending: boolean;
-  payload?: string; errorCode?: 'TASK_INTERRUPTED' | 'TASK_FAILED' | 'TASK_AUTH_REVOKED' | 'TASK_EXPIRED';
+  /** The encrypted payload: only until the ledger is written, and in ledgers of older versions. */
+  payload?: string;
+  /** The file that holds the encrypted payload. */
+  payloadFile?: string;
+  errorCode?: 'TASK_INTERRUPTED' | 'TASK_FAILED' | 'TASK_AUTH_REVOKED' | 'TASK_EXPIRED';
   acceptedInputIds: string[];
   /** The saved run this task follows; no process owns the job any more. */
   boundConversationId?: string;
@@ -92,10 +98,11 @@ const shared: SharedTasks = globalThis.__flujo_server_tasks_v1 ??= { live: new M
 shared.settled ??= new Map();
 shared.snapshots ??= new Map();
 const MONITOR_INTERVAL_MS = 200;
-const LIMITS = Object.freeze({ records: 128, active: 32, perOwnerActive: 4, payloadBytes: 32 * 1024,
-  ledgerBytes: 6 * 1024 * 1024, inputCount: 16, ttlMs: 24 * 60 * 60 * 1000 });
+const LIMITS = Object.freeze({ inputCount: 16, ttlMs: 24 * 60 * 60 * 1000 });
 const terminal = (status: ServerTaskStatus) => ['completed', 'failed', 'cancelled'].includes(status);
 const BOUND_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const PAYLOAD_FILE = /^[0-9a-f-]{36}\.payload$/;
+const forgetPayload = (task: TaskRecord): void => { delete task.payload; delete task.payloadFile; };
 
 /** Let bound tasks read and answer their saved runs. */
 export function setServerTaskContinuations(continuations: ServerTaskContinuations): void {
@@ -106,45 +113,30 @@ const metadata = (record: TaskRecord): ServerTaskMetadata => ({ taskId: record.t
   createdAt: record.createdAt, lastUpdatedAt: record.lastUpdatedAt, ttlMs: record.ttlMs, pollIntervalMs: record.pollIntervalMs });
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
-/** Validate JSON incrementally before stringify can allocate an oversized string. */
-function boundedJson(value: unknown, maxBytes: number): string {
-  let bytes = 0, nodes = 0;
+/** Only plain data becomes JSON: no getters, class instances, circles or endless nesting. */
+function plainJson(value: unknown): string {
   const seen = new Set<object>();
   const visit = (item: unknown, depth: number): void => {
-    if (++nodes > 8192 || depth > 32) fail('TASK_PAYLOAD_LIMIT');
-    if (typeof item === 'string') {
-      if (Buffer.byteLength(item) > maxBytes) fail('TASK_PAYLOAD_LIMIT');
-      bytes += Buffer.byteLength(JSON.stringify(item));
+    if (item === null || typeof item === 'string' || typeof item === 'boolean' || Number.isFinite(item)) return;
+    if (typeof item !== 'object' || depth > 32 || seen.has(item) || (!Array.isArray(item)
+      && Object.getPrototypeOf(item) !== Object.prototype && Object.getPrototypeOf(item) !== null)) fail('TASK_INPUT_INVALID');
+    seen.add(item);
+    for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(item))) {
+      if (!descriptor.enumerable) continue;
+      if (!('value' in descriptor)) fail('TASK_INPUT_INVALID');
+      visit(descriptor.value, depth + 1);
     }
-    else if (item === null || typeof item === 'boolean') bytes += 5;
-    else if (typeof item === 'number' && Number.isFinite(item)) bytes += 32;
-    else if (typeof item === 'object' && item !== null) {
-      if (seen.has(item) || (!Array.isArray(item) && Object.getPrototypeOf(item) !== Object.prototype
-        && Object.getPrototypeOf(item) !== null)) fail('TASK_INPUT_INVALID');
-      seen.add(item); bytes += 2;
-      for (const key of Object.keys(item)) {
-        const descriptor = Object.getOwnPropertyDescriptor(item, key);
-        if (!descriptor || !('value' in descriptor)) fail('TASK_INPUT_INVALID');
-        if (Buffer.byteLength(key) > maxBytes) fail('TASK_PAYLOAD_LIMIT');
-        bytes += Buffer.byteLength(JSON.stringify(key)) + 2;
-        if (bytes > maxBytes) fail('TASK_PAYLOAD_LIMIT');
-        visit(descriptor.value, depth + 1);
-      }
-      seen.delete(item);
-    } else fail('TASK_INPUT_INVALID');
-    if (bytes > maxBytes) fail('TASK_PAYLOAD_LIMIT');
+    seen.delete(item);
   };
   visit(value, 0);
-  const text = JSON.stringify(value);
-  if (Buffer.byteLength(text) > maxBytes) fail('TASK_PAYLOAD_LIMIT');
-  return text;
+  return JSON.stringify(value);
 }
 
 /** The ledger's own shape check for one stored task. */
 function isStoredTaskRecord(item: unknown): item is TaskRecord {
   return !(!isRecord(item) || typeof item.taskId !== 'string' || !/^[0-9a-f-]{36}$/.test(item.taskId)
     || Object.keys(item).some(key => !['taskId', 'status', 'createdAt', 'lastUpdatedAt', 'ttlMs', 'pollIntervalMs',
-      'ownerId', 'credentialId', 'workspaceId', 'policyRevision', 'expiresAt', 'process', 'payload', 'errorCode', 'acceptedInputIds', 'executionPending',
+      'ownerId', 'credentialId', 'workspaceId', 'policyRevision', 'expiresAt', 'process', 'payload', 'payloadFile', 'errorCode', 'acceptedInputIds', 'executionPending',
       'boundConversationId'].includes(key))
     || !['working', 'input_required', 'completed', 'failed', 'cancelled'].includes(String(item.status))
     || !isValidWorkspaceName(item.workspaceId) || typeof item.ownerId !== 'string' || item.ownerId.length > 64
@@ -165,16 +157,19 @@ function isStoredTaskRecord(item: unknown): item is TaskRecord {
     || !Array.isArray(item.acceptedInputIds) || item.acceptedInputIds.length > LIMITS.inputCount
     || item.acceptedInputIds.some(id => typeof id !== 'string' || id.length > 128)
     || (item.errorCode !== undefined && !['TASK_INTERRUPTED', 'TASK_FAILED', 'TASK_AUTH_REVOKED', 'TASK_EXPIRED'].includes(String(item.errorCode)))
-    || (item.payload !== undefined && (typeof item.payload !== 'string' || !item.payload.startsWith('v2:')
-      || Buffer.byteLength(item.payload) > LIMITS.payloadBytes * 2)));
+    || (item.payloadFile !== undefined && (typeof item.payloadFile !== 'string' || !PAYLOAD_FILE.test(item.payloadFile)))
+    || (item.payload !== undefined && (typeof item.payload !== 'string' || !item.payload.startsWith('v2:'))));
 }
 
 /** One instance may serve many requests; jobs also survive Next route-bundle recreation. */
 export class ServerTaskStore {
   private readonly filename: string;
+  private readonly directory: string;
   constructor(private readonly options: { now?: () => number; directory?: string } = {}) {
-    this.filename = path.join(path.resolve(options.directory ?? getDataDir()), '.mcp-server-tasks', 'ledger.json');
+    this.directory = path.join(path.resolve(options.directory ?? getDataDir()), '.mcp-server-tasks');
+    this.filename = path.join(this.directory, 'ledger.json');
   }
+  private readonly verifyPath = () => assertLinkFreeFileParent(path.dirname(this.directory), this.filename);
   private now() { return (this.options.now ?? Date.now)(); }
   private key(id: string) { return `${this.filename}:${id}`; }
   private async assertAuthority(auth: OwnerRequestAuthorization, workspace: string): Promise<void> {
@@ -197,11 +192,10 @@ export class ServerTaskStore {
   }
   private async read(): Promise<Ledger> {
     try {
-      const raw = await readPlainFile(this.filename, { maxBytes: LIMITS.ledgerBytes,
-        verifyPath: () => assertLinkFreeFileParent(path.dirname(path.dirname(this.filename)), this.filename) });
+      const raw = await readPlainFile(this.filename, { verifyPath: this.verifyPath });
       const value: unknown = JSON.parse(raw.toString('utf8'));
       if (!isRecord(value) || value.schemaVersion !== 1 || !Array.isArray(value.tasks)
-        || value.tasks.length > LIMITS.records || Object.keys(value).some(key => !['schemaVersion', 'tasks'].includes(key))) fail('TASK_STORAGE_UNAVAILABLE');
+        || Object.keys(value).some(key => !['schemaVersion', 'tasks'].includes(key))) fail('TASK_STORAGE_UNAVAILABLE');
       const tasks: TaskRecord[] = [];
       const ids = new Set<string>();
       for (const item of value.tasks) {
@@ -216,13 +210,27 @@ export class ServerTaskStore {
     }
   }
   private async write(ledger: Ledger, guard?: () => Promise<void>): Promise<void> {
-    const text = boundedJson(ledger, LIMITS.ledgerBytes);
-    await fs.mkdir(path.dirname(this.filename), { recursive: true, mode: 0o700 });
-    await assertLinkFreeFileParent(path.dirname(path.dirname(this.filename)), this.filename);
-    try { await writeFileAtomic(this.filename, text, async () => { await guard?.();
-      await assertLinkFreeFileParent(path.dirname(path.dirname(this.filename)), this.filename); }); }
-    catch (error) { throw error instanceof ServerTaskError ? error : new ServerTaskError('TASK_STORAGE_UNAVAILABLE'); }
+    await fs.mkdir(this.directory, { recursive: true, mode: 0o700 });
+    await this.verifyPath();
+    try {
+      for (const task of ledger.tasks) {
+        if (task.payload === undefined) continue;
+        const payloadFile = `${randomUUID()}.payload`;
+        await writeFileAtomic(path.join(this.directory, payloadFile), task.payload, this.verifyPath);
+        delete task.payload;
+        task.payloadFile = payloadFile;
+      }
+      await writeFileAtomic(this.filename, JSON.stringify(ledger), async () => { await guard?.(); await this.verifyPath(); });
+    } catch (error) { throw error instanceof ServerTaskError ? error : new ServerTaskError('TASK_STORAGE_UNAVAILABLE'); }
     finally { shared.snapshots.delete(this.filename); }
+    await this.deleteUnusedPayloads(ledger);
+  }
+  /** Runs under the ledger lock, where every payload that counts is named by the ledger just written. */
+  private async deleteUnusedPayloads(ledger: Ledger): Promise<void> {
+    const used = new Set(ledger.tasks.map(task => task.payloadFile));
+    const files = await fs.readdir(this.directory).catch(() => []);
+    await Promise.allSettled(files.filter(file => PAYLOAD_FILE.test(file) && !used.has(file))
+      .map(file => fs.unlink(path.join(this.directory, file))));
   }
   /**
    * One unlocked look at the ledger, shared by every live task's monitor within
@@ -243,18 +251,24 @@ export class ServerTaskStore {
       withWorkspaceRuntimeLock('mcp-server-tasks', lock => runWithWorkspace(workspace, async () => {
         await lock.assertOwned();
         const ledger = await this.read();
-        // At most the ledger's admitted execution cap can await settlement
-        // repair. Snapshot receipts so a later callback cannot be erased here.
+        // Snapshot receipts so a later callback cannot be erased here.
         const settled = new Set(shared.settled.get(this.filename));
+        const processes = new Map<string, Promise<boolean>>();
+        const processAlive = (owner: RuntimeProcessIdentity) => {
+          const key = JSON.stringify([owner.pid, owner.processInstanceId, owner.processBirthMarkerV2]);
+          const known = processes.get(key) ?? isRuntimeProcessIdentityAlive(owner);
+          processes.set(key, known);
+          return known;
+        };
         let changed = false;
         for (const task of ledger.tasks) {
           const callbackSettled = settled.has(task.taskId);
-          const dead = task.executionPending && !callbackSettled && !(await isRuntimeProcessIdentityAlive(task.process));
+          const dead = task.executionPending && !callbackSettled && !(await processAlive(task.process));
           if (task.executionPending && (dead || callbackSettled)) { task.executionPending = false; changed = true; }
           if (!terminal(task.status) && (task.expiresAt <= this.now() || dead || callbackSettled)) {
             task.status = 'failed'; task.errorCode = task.expiresAt <= this.now() ? 'TASK_EXPIRED'
               : callbackSettled ? 'TASK_FAILED' : 'TASK_INTERRUPTED';
-            delete task.payload; task.lastUpdatedAt = new Date(this.now()).toISOString(); changed = true;
+            forgetPayload(task); task.lastUpdatedAt = new Date(this.now()).toISOString(); changed = true;
             this.retire(task.taskId);
           }
         }
@@ -271,18 +285,19 @@ export class ServerTaskStore {
     finally { if (shared.chains.get(this.filename) === current) shared.chains.delete(this.filename); }
   }
   private async seal(task: TaskRecord, payload: TaskPayload): Promise<string> {
-    const serialized = boundedJson({ format: 'flujo-server-task-v1', taskId: task.taskId,
+    const serialized = plainJson({ format: 'flujo-server-task-v1', taskId: task.taskId,
       workspaceId: task.workspaceId, ownerId: task.ownerId, credentialId: task.credentialId,
-      policyRevision: task.policyRevision, payload }, LIMITS.payloadBytes);
+      policyRevision: task.policyRevision, payload });
     const ciphertext = await encryptWithPassword(serialized);
-    if (!ciphertext?.startsWith('v2:') || Buffer.byteLength(ciphertext) > LIMITS.payloadBytes * 2) fail('TASK_STORAGE_UNAVAILABLE');
+    if (!ciphertext?.startsWith('v2:')) fail('TASK_STORAGE_UNAVAILABLE');
     return ciphertext;
   }
   private async open(task: TaskRecord): Promise<TaskPayload> {
-    if (!task.payload) return {};
+    if (!task.payload && !task.payloadFile) return {};
     try {
-      const serialized = await decryptWithPassword(task.payload);
-      if (!serialized || Buffer.byteLength(serialized) > LIMITS.payloadBytes) fail('TASK_STORAGE_UNAVAILABLE');
+      const sealed = task.payload ?? (await readPlainFile(path.join(this.directory, task.payloadFile!), { verifyPath: this.verifyPath })).toString('utf8');
+      const serialized = await decryptWithPassword(sealed);
+      if (!serialized) fail('TASK_STORAGE_UNAVAILABLE');
       const envelope: unknown = JSON.parse(serialized);
       if (!isRecord(envelope) || envelope.format !== 'flujo-server-task-v1' || envelope.taskId !== task.taskId
         || envelope.workspaceId !== task.workspaceId || envelope.ownerId !== task.ownerId
@@ -308,18 +323,15 @@ export class ServerTaskStore {
       || !Number.isSafeInteger(pollIntervalMs) || pollIntervalMs < 100 || pollIntervalMs > 60_000) fail('TASK_INPUT_INVALID');
     const task = await this.transaction(workspace, async ledger => {
       await this.assertAuthority(auth, workspace);
-      // Expired terminal metadata is pruned only under the global admission lock.
+      // Expired terminal metadata is pruned only under the ledger lock.
       ledger.tasks = ledger.tasks.filter(record => record.expiresAt > this.now() || record.executionPending);
-      const active = ledger.tasks.filter(record => record.executionPending);
-      if (ledger.tasks.length >= LIMITS.records || active.length >= LIMITS.active
-        || active.filter(record => record.ownerId === auth.principal.ownerId).length >= LIMITS.perOwnerActive) fail('TASK_LIMIT');
       const now = this.now();
       const record: TaskRecord = { taskId: randomUUID(), status: 'working', createdAt: new Date(now).toISOString(),
         lastUpdatedAt: new Date(now).toISOString(), ttlMs, pollIntervalMs, expiresAt: Math.min(now + ttlMs, auth.principal.expiresAt),
         ownerId: auth.principal.ownerId, credentialId: auth.principal.credentialId, policyRevision: auth.principal.policyRevision,
         workspaceId: workspace, process: await getRuntimeProcessIdentity(), acceptedInputIds: [], executionPending: true };
       // Refuse effects up front if the workspace cannot retain private task results.
-      record.payload = await this.seal(record, {});
+      await this.seal(record, {});
       ledger.tasks.push(record);
       await this.write(ledger, () => this.assertAuthority(auth, workspace));
       return record;
@@ -368,8 +380,7 @@ export class ServerTaskStore {
     await this.transaction(workspace, async ledger => {
       const task = ledger.tasks.find(record => record.taskId === id);
       if (!task) return;
-      // A cancelled callback retains its execution slot until it actually settles.
-      // Releasing that lease changes no terminal outcome or persisted result.
+      // A cancelled callback stays pending until it actually settles.
       if (terminal(task.status)) {
         if (task.executionPending) { task.executionPending = false; await this.write(ledger); }
         return;
@@ -380,7 +391,7 @@ export class ServerTaskStore {
         task.payload = await this.seal(task, { result });
         await this.assertAuthority(auth, workspace);
         task.status = 'completed';
-      } else { task.status = 'failed'; task.errorCode = permitted ? 'TASK_FAILED' : 'TASK_AUTH_REVOKED'; delete task.payload; }
+      } else { task.status = 'failed'; task.errorCode = permitted ? 'TASK_FAILED' : 'TASK_AUTH_REVOKED'; forgetPayload(task); }
       task.lastUpdatedAt = new Date(this.now()).toISOString();
       task.executionPending = false;
       await this.write(ledger, permitted ? () => this.assertAuthority(auth, workspace) : undefined);
@@ -414,7 +425,7 @@ export class ServerTaskStore {
       task.payload = await this.seal(task, { result: view.result });
       task.status = 'completed';
     } else {
-      task.status = 'failed'; task.errorCode = 'TASK_FAILED'; delete task.payload;
+      task.status = 'failed'; task.errorCode = 'TASK_FAILED'; forgetPayload(task);
     }
     task.lastUpdatedAt = new Date(this.now()).toISOString();
     await this.write(ledger, () => this.assertAuthority(auth, workspace));
@@ -441,7 +452,7 @@ export class ServerTaskStore {
     const bound = await this.transaction(workspace, async ledger => {
       const task = await this.owned(ledger, auth, workspace, id);
       if (!terminal(task.status)) {
-        task.status = 'cancelled'; delete task.payload; task.lastUpdatedAt = new Date(this.now()).toISOString();
+        task.status = 'cancelled'; forgetPayload(task); task.lastUpdatedAt = new Date(this.now()).toISOString();
         await this.write(ledger, () => this.assertAuthority(auth, workspace));
         this.retire(id);
         return task.boundConversationId;
@@ -454,7 +465,7 @@ export class ServerTaskStore {
   }
   async update(auth: OwnerRequestAuthorization, workspace: string, id: string, responses: InputResponsesV2): Promise<{ resultType: 'complete' }> {
     await this.assertAuthority(auth, workspace);
-    boundedJson(responses, LIMITS.payloadBytes);
+    plainJson(responses);
     const ids = Object.keys(responses);
     if (ids.length > LIMITS.inputCount || ids.some(key => key.length > 128 || !key.length)) fail('TASK_INPUT_INVALID');
     const bound = await this.transaction(workspace, async ledger => {
@@ -493,7 +504,7 @@ export class ServerTaskStore {
   }
   private async requestInput(auth: OwnerRequestAuthorization, workspace: string, id: string, live: LiveTask,
     requests: InputRequestsV2): Promise<InputResponsesV2> {
-    boundedJson(requests, LIMITS.payloadBytes);
+    plainJson(requests);
     const ids = Object.keys(requests);
     if (!ids.length || ids.length > LIMITS.inputCount || ids.some(key => key.length > 128 || !key.length)) fail('TASK_INPUT_INVALID');
     let resolve!: (responses: InputResponsesV2) => void, reject!: (error: unknown) => void;
@@ -523,7 +534,7 @@ export class ServerTaskStore {
     return !!task && !terminal(task.status) && task.expiresAt > this.now();
   }
   private async monitor(auth: OwnerRequestAuthorization, workspace: string, id: string, live: LiveTask): Promise<void> {
-    // A locked transaction per running task and tick would let 32 running
+    // A locked transaction per running task and tick would let the running
     // tasks keep every create, get and cancel waiting behind their checks.
     if (await this.unchanged(auth, workspace, id, live)) return;
     await this.transaction(workspace, async ledger => {
@@ -531,14 +542,14 @@ export class ServerTaskStore {
       if (!task || terminal(task.status)) { this.retire(id); return; }
       try { await this.assertAuthority(auth, workspace); }
       catch {
-        task.status = 'failed'; task.errorCode = 'TASK_AUTH_REVOKED'; delete task.payload;
+        task.status = 'failed'; task.errorCode = 'TASK_AUTH_REVOKED'; forgetPayload(task);
         task.lastUpdatedAt = new Date(this.now()).toISOString();
         await this.write(ledger); this.retire(id); return;
       }
       if (task.status !== 'input_required' || !live.pending) return;
       const payload = await this.open(task), ids = Object.keys(payload.inputRequests ?? {});
       if (!ids.length || ids.some(key => !Object.hasOwn(payload.inputResponses ?? {}, key))) return;
-      task.status = 'working'; delete task.payload; task.lastUpdatedAt = new Date(this.now()).toISOString();
+      task.status = 'working'; forgetPayload(task); task.lastUpdatedAt = new Date(this.now()).toISOString();
       await this.write(ledger, () => this.assertAuthority(auth, workspace));
       await this.assertAuthority(auth, workspace);
       const pending = live.pending; live.pending = undefined;

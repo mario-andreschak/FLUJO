@@ -44,7 +44,6 @@ const SETTING_LABELS: Record<string, TranslationKey> = {
   agent_capacity_settings: 'fleet.copy.setting.agent_capacity_settings',
   mcp_remote_task_settings: 'fleet.copy.setting.mcp_remote_task_settings',
   kv_store_settings: 'fleet.copy.setting.kv_store_settings',
-  experimental_settings: 'fleet.copy.setting.experimental_settings',
 };
 
 /** An item's name in the person's language. */

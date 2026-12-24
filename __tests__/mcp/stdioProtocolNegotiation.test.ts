@@ -31,13 +31,12 @@ jest.mock('@/backend/services/mcp/remoteTaskStore', () => ({
   getMcpRemoteTaskSettings: jest.fn(async () => ({ requestedTtlMs: 60000, minPollIntervalMs: 1,
     maxPollIntervalMs: 20, defaultPollIntervalMs: 5, fallbackTtlMs: 60000,
     inputRequiredTimeoutMs: 200, maxTransientPollFailures: 3 })),
-  acquirePollSlot: jest.fn(async () => ({ release: jest.fn() })),
   createRemoteTaskRecord: jest.fn(async (input: object) => ({ recordId: 'stdio-record', ...input })),
   patchRemoteTaskRecord: jest.fn(async (_id: string, patch: object) => ({ recordId: 'stdio-record', ...patch })),
 }));
 
 import { MCPService } from '@/backend/services/mcp';
-import { negotiatedProtocolVersion } from '@/backend/services/mcp/betaClient';
+import { negotiatedProtocolVersion } from '@/backend/services/mcp/negotiatingClient';
 import { forgetStdioNegotiationForTests } from '@/backend/services/mcp/stdioNegotiation';
 import { createRemoteTaskRecord } from '@/backend/services/mcp/remoteTaskStore';
 import * as configModule from '@/backend/services/mcp/config';

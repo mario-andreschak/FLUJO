@@ -16,6 +16,7 @@ import {
 } from '@mui/material';
 import { alpha, useTheme } from '@mui/material/styles';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useAfterMachineChangeUndone } from '@/frontend/components/MachineChanges/machineChanges';
 import { useInterval } from '@/frontend/hooks/timing';
 
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -148,6 +149,7 @@ export default function PersonasGallery({
     }
   }, [busy, items.length, load, loading, loadingMore]);
   useInterval(refreshVisible, 10_000);
+  useAfterMachineChangeUndone('persona', refreshVisible);
   useEffect(() => {
     window.addEventListener('focus', refreshVisible);
     document.addEventListener('visibilitychange', refreshVisible);

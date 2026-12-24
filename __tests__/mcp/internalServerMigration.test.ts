@@ -48,7 +48,7 @@ describe('shipped MCP package migration (#347)', () => {
         command: 'node',
         disabled: false,
         exposeAsMcpServer: true,
-        enableMcpApps: descriptor.enableMcpApps ?? false,
+        ...(descriptor.enableMcpApps ? { enableMcpApps: true } : {}),
         roots: [],
         source: { type: 'marketplace', id: descriptor.packageId },
       });
