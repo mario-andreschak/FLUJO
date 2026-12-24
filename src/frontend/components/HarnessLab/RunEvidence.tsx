@@ -28,10 +28,15 @@ function ExampleRow({ run, example, workspace }: { run: HarnessRunView; example:
   const versionName = useVersionName(run);
   const [evidence, setEvidence] = useState<HarnessExampleEvidence>();
   const [problem, setProblem] = useState<Problem>();
+  const [open, setOpen] = useState(false);
   const untestable = run.untestable?.[example.id];
   const load = () => harnessRequest<HarnessExampleEvidence>(workspace, `/${run.id}?${new URLSearchParams({ example: example.id })}`)
     .then(found => { setEvidence(found); setProblem(undefined); }, cause => setProblem(problemOf(cause)));
-  return <Box component="details" sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2 }} onToggle={event => { if ((event.currentTarget as HTMLDetailsElement).open) void load(); }}>
+  return <Box component="details" sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 2 }} onToggle={event => {
+    const opened = (event.currentTarget as HTMLDetailsElement).open;
+    setOpen(opened);
+    if (opened) void load();
+  }}>
     <Box component="summary" sx={{ cursor: 'pointer', ...text }}>
       {example.input.length > 160 ? `${example.input.slice(0, 160)}…` : example.input}
       <Typography variant="body2" color="text.secondary" component="div">
@@ -43,7 +48,7 @@ function ExampleRow({ run, example, workspace }: { run: HarnessRunView; example:
     </Box>
     <Stack spacing={2} sx={{ mt: 2 }}>
       {problem && <ProblemNote problem={problem} />}
-      {!evidence && !problem && <CircularProgress size={20} aria-label={t('common.loading')} />}
+      {open && !evidence && !problem && <CircularProgress size={20} aria-label={t('common.loading')} />}
       {evidence && evidence.case.input.length > 160 && <Typography variant="body2" sx={text}>{evidence.case.input}</Typography>}
       {evidence?.probes.map(probe => <Box key={probe.candidateId} sx={{ bgcolor: 'action.hover', borderRadius: 1, p: 2 }}>
         <Typography variant="subtitle2">{versionName(probe.candidateId)} · {percent(Math.min(probe.quality, probe.compliance))}</Typography>
@@ -64,8 +69,8 @@ function ExampleRow({ run, example, workspace }: { run: HarnessRunView; example:
   </Box>;
 }
 
-export default function RunEvidence({ run, busy, workspace, onAction, onAgain, onDelete }: {
-  run: HarnessRunView; busy: boolean; workspace: string;
+export default function RunEvidence({ run, modelName, inUse, busy, workspace, onAction, onAgain, onDelete }: {
+  run: HarnessRunView; modelName: string; inUse: boolean; busy: boolean; workspace: string;
   onAction: (action: RunAction) => void; onAgain: () => void; onDelete: () => void;
 }) {
   const { t, formatDate } = useI18n();
@@ -81,7 +86,7 @@ export default function RunEvidence({ run, busy, workspace, onAction, onAgain, o
       {run.used && <Chip size="small" color="success" label={t('harness.used')} />}
     </Stack>
     {working && <LinearProgress aria-label={t('harness.state.working')} />}
-    <Typography variant="body2" color="text.secondary">{t('harness.progress', { tried, count: run.modelCallsStarted ?? 0 })} · {run.model.name}</Typography>
+    <Typography variant="body2" color="text.secondary">{t('harness.progress', { tried, count: run.modelCallsStarted ?? 0 })} · {modelName}</Typography>
     {working && run.waiting && <Alert severity="info">{t(run.waiting.reason === 'plan' ? 'harness.waiting.plan' : 'harness.waiting.busy',
       { time: formatDate(run.waiting.until, { dateStyle: 'medium', timeStyle: 'short' }) })}</Alert>}
     {run.paused === 'real-tools' && <Alert severity="warning">{t('harness.paused.realTools')}</Alert>}
@@ -101,7 +106,7 @@ export default function RunEvidence({ run, busy, workspace, onAction, onAgain, o
       <Button component="a" href={withWorkspaceUrl(`/api/harness/${run.id}?download=1`, workspace)}>{t('harness.export')}</Button>
       <Button color="error" disabled={busy} onClick={onDelete}>{t('harness.delete')}</Button>
     </Stack>
-    {run.used && run.input.target && <Typography variant="body2">{t('harness.used.help')}</Typography>}
+    {inUse && <Typography variant="body2">{t('harness.used.help')}</Typography>}
     {better && <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
       {[{ id: 'baseline', prompt: run.input.basePrompt }, better].map(version => <Box key={version.id} sx={{ flex: 1, minWidth: 0 }}>
         <Typography variant="subtitle2">{versionName(version.id)}</Typography>

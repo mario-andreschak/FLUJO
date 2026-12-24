@@ -130,7 +130,8 @@ export default function ImproveAgents() {
         <Paper variant="outlined" sx={card}>
           {run ? <Stack spacing={2}>
             <Button sx={{ alignSelf: 'flex-start' }} onClick={() => setRun(undefined)}>{t('harness.new')}</Button>
-            <RunEvidence key={run.id} run={run} busy={busy} workspace={workspace} onAction={action => void act(action)} onAgain={() => void again()} onDelete={() => setDeleting(true)} />
+            <RunEvidence key={run.id} run={run} modelName={models.find(model => model.id === run.model.id)?.label ?? run.model.name}
+              inUse={profiles.some(({ versions, activeVersionId }) => versions.some(version => version.id === activeVersionId && version.experimentId === run.id))} busy={busy} workspace={workspace} onAction={action => void act(action)} onAgain={() => void again()} onDelete={() => setDeleting(true)} />
           </Stack> : draft && <NewTest workspace={workspace} option={option} models={models} draft={draft} busy={busy} onChange={setDraft}
             onStart={request => void perform(async () => {
               setRun(await harnessRequest<HarnessRunView>(workspace, '', { body: request }));
