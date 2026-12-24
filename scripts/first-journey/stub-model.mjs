@@ -5,6 +5,7 @@
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { withoutSentLine } from '../compaction-source-task-check.mjs';
 
@@ -20,7 +21,44 @@ export const STUB_GOAL_DONE = 'GOAL ACHIEVED';
 export function stubGoalReply(round) {
   return round >= STUB_GOAL_ROUNDS ? `Round ${round}: checked the result again.` : `Round ${round}: made progress.`;
 }
-const MAX_BODY = 4 * 1024 * 1024;
+
+/**
+ * Models that behave like an AI service does on good and bad days, chosen by the model's name. Any other speed works
+ * too: "stand-in-50-words-a-second". A question that names a length ("answer in 3000 words") gets that length.
+ */
+export const STAND_IN_MODELS = {
+  'stand-in-fast': { wordsPerSecond: 200 },
+  'stand-in-slow': { wordsPerSecond: 3 },
+  'stand-in-many-tools': { wordsPerSecond: 200, toolRounds: 40 },
+  'stand-in-error': { fails: true },
+  'stand-in-never': { neverAnswers: true },
+};
+
+export function standInOf(modelId) {
+  const speed = /^stand-in-(\d+)-words-a-second$/.exec(String(modelId))?.[1];
+  return speed ? { wordsPerSecond: Number(speed) } : STAND_IN_MODELS[modelId];
+}
+
+const PROSE = ('The plan is ready and every step has an owner. First we read the notes, then we compare the numbers with last month '
+  + 'and write down what changed. **Two things** stand out: the delivery is a day early, and one invoice is still open. ')
+  .split(/(?<= )/);
+
+/** `words` words of plain Markdown, with a paragraph every sixty words. */
+export function standInWords(words) {
+  return Array.from({ length: words }, (_, index) => PROSE[index % PROSE.length] + ((index + 1) % 60 === 0 ? '\n\n' : ''));
+}
+
+function standInMessage(body, { toolRounds = 0 }) {
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const asked = messages.findLastIndex((message) => message.role === 'user');
+  const rounds = messages.slice(asked + 1).filter((message) => message.role === 'tool').length;
+  if (rounds < toolRounds) {
+    const { tool_calls } = planCompletion({ ...body, messages: messages.slice(0, asked + 1) });
+    if (tool_calls) return { role: 'assistant', content: null, tool_calls };
+  }
+  const length = /(\d+) words/.exec(asked < 0 ? '' : text(messages[asked].content))?.[1];
+  return { role: 'assistant', content: standInWords(Number(length ?? 400)).join('') };
+}
 
 function text(content) {
   if (typeof content === 'string') return content;
@@ -82,11 +120,38 @@ export function planCompletion(body, { preferredTools = ['get_allowed_directorie
   return { role: 'assistant', content: STUB_TEST_REPLY };
 }
 
-function send(response, status, payload) {
+export function send(response, status, payload) {
   response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(payload));
 }
 
-export async function startStubModel({ port = 0, host = '127.0.0.1', onEvent = () => {}, plan = planCompletion } = {}) {
+/** The JSON a request carries, or undefined for an empty one. */
+export async function json(request) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  const body = Buffer.concat(chunks).toString('utf8');
+  return body ? JSON.parse(body) : undefined;
+}
+
+function deltaOf(message) {
+  return message.tool_calls
+    ? { role: 'assistant', content: null, tool_calls: message.tool_calls.map((call, index) => ({ ...call, index })) }
+    : { role: 'assistant', content: message.content };
+}
+
+/** Calls `write` with the next words as they are due, until all are out or the reader has gone. */
+async function speak(answer, wordsPerSecond, response, write) {
+  const words = answer.split(/(?<=\s)(?=\S)/);
+  const started = performance.now();
+  for (let said = 0; said < words.length && !response.destroyed;) {
+    const due = Math.min(words.length, Math.floor((performance.now() - started) / 1000 * wordsPerSecond) + 1);
+    if (due > said) write(words.slice(said, due).join(''));
+    said = due;
+    await sleep(Math.max(15, 1000 / wordsPerSecond));
+  }
+}
+
+/** `serve(url, request, response)` answers further addresses of the same server; it returns true when it did. */
+export async function startStubModel({ port = 0, host = '127.0.0.1', onEvent = () => {}, plan = planCompletion, serve = () => false } = {}) {
   const events = [];
   const record = (event) => {
     const entry = { at: new Date().toISOString(), ...event };
@@ -99,22 +164,25 @@ export async function startStubModel({ port = 0, host = '127.0.0.1', onEvent = (
       const url = new URL(request.url, 'http://stub.invalid');
       const route = url.pathname.replace(/\/+$/, '');
       if (request.method === 'GET' && (route === '/v1/models' || route === '/models')) {
-        send(response, 200, { object: 'list', data: [{ id: STUB_MODEL_ID, object: 'model', created: 0, owned_by: 'flujo-first-journey' }] });
+        send(response, 200, {
+          object: 'list',
+          data: [STUB_MODEL_ID, ...Object.keys(STAND_IN_MODELS)].map((id) => ({ id, object: 'model', created: 0, owned_by: 'flujo-first-journey' })),
+        });
         return;
       }
+      if (await serve(url, request, response)) return;
       if (request.method !== 'POST' || !(route === '/v1/chat/completions' || route === '/chat/completions')) {
         send(response, 404, { error: { message: `The stub model only serves /v1/models and /v1/chat/completions, not ${request.method} ${route}.` } });
         return;
       }
-      const chunks = [];
-      let size = 0;
-      for await (const chunk of request) {
-        size += chunk.length;
-        if (size > MAX_BODY) throw new Error('Request is larger than 4 MiB.');
-        chunks.push(chunk);
+      const body = await json(request) ?? {};
+      const standIn = standInOf(body.model);
+      if (standIn?.fails) {
+        send(response, 500, { error: { message: 'The stand-in AI is out of order, as asked.', type: 'server_error' } });
+        return;
       }
-      const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-      const message = await plan(body);
+      if (standIn?.neverAnswers) return;
+      const message = standIn ? standInMessage(body, standIn) : await plan(body);
       record({
         kind: 'completion',
         model: body.model,
@@ -128,15 +196,16 @@ export async function startStubModel({ port = 0, host = '127.0.0.1', onEvent = (
       if (body.stream) {
         response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
         const emit = (chunk) => response.write(`data: ${JSON.stringify({ ...identity, object: 'chat.completion.chunk', ...chunk })}\n\n`);
-        const delta = message.tool_calls
-          ? { role: 'assistant', content: null, tool_calls: message.tool_calls.map((call, index) => ({ ...call, index })) }
-          : { role: 'assistant', content: message.content };
-        emit({ choices: [{ index: 0, delta, finish_reason: null }] });
+        if (standIn && !message.tool_calls) {
+          await speak(message.content, standIn.wordsPerSecond, response,
+            (content) => emit({ choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }] }));
+        } else emit({ choices: [{ index: 0, delta: deltaOf(message), finish_reason: null }] });
         emit({ choices: [{ index: 0, delta: {}, finish_reason: finishReason }] });
         if (body.stream_options?.include_usage) emit({ choices: [], usage });
         response.end('data: [DONE]\n\n');
         return;
       }
+      if (standIn && !message.tool_calls) await speak(message.content, standIn.wordsPerSecond, response, () => {});
       send(response, 200, { ...identity, object: 'chat.completion', choices: [{ index: 0, message, finish_reason: finishReason }], usage });
     } catch (error) {
       record({ kind: 'error', message: String(error?.message ?? error) });

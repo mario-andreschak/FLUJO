@@ -12,6 +12,9 @@ import { findPages, pageRoutes } from './check-feature-map.mjs';
 import {
   MODES, buildFreshness, buildInProgress, buildInputFiles, fileStat, inputFingerprint, memoryReport, processTreeBytes, readProcessTable, recordBuild, withBuildLock,
 } from './flujo-drive-instance.mjs';
+import {
+  SEED_SIZES, assertOwnDataDir, claimDataDir, fillDataDir, readNote, seedRequest, startChat, startStandIns,
+} from './flujo-drive-seed.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR_PREFIX = 'flujo-drive-data-';
@@ -67,6 +70,12 @@ Instance (one per checkout, never the instance on port 4200):
   warm [ROUTE...]     Load every page once (default: all pages without [params]) so dev mode compiles them
                       before you drive; the first compile of a large page takes up to a few minutes.
                       Not needed with --mode start.
+  seed [--size ${SEED_SIZES.join('|')}] [--seed N] [--today YYYY-MM-DD] [--data-dir DIR]
+                      Fill the running instance with realistic data in every state: little (default, a new person
+                      after a week), much (a heavy user after a year) or huge (10,000 chats, one with 100,000
+                      messages). It closes FLUJO, fills its data folder and starts it again. The same number and day
+                      give the same data. With --data-dir it fills a new folder for a later launch --data-dir.
+                      The data brings its own stand-in AI models: fast, slow, with many tools, failing, never answering.
   stop                Stop only the instance this tool started and delete the data folder it created.
                       Evidence is kept.
 
@@ -376,12 +385,19 @@ async function launch(options, log) {
   if (mode === 'start') await ensureProductionBuild(log);
   const ownsDataDir = !options['data-dir'];
   const dataDir = path.resolve(options['data-dir'] || mkdtempSync(path.join(os.tmpdir(), DATA_DIR_PREFIX)));
-  mkdirSync(dataDir, { recursive: true });
+  claimDataDir(dataDir);
+  return start({ mode, port, dataDir, ownsDataDir, realAgy: Boolean(options['real-agy']), timeout: Number(options.timeout || 1800) }, log);
+}
+
+/** Starts FLUJO on a data folder, and what a seeded folder needs around it, and waits until a page renders. */
+async function start({ mode, port, dataDir, ownsDataDir, realAgy, timeout }, log) {
+  const { seeded } = readNote(dataDir) ?? {};
+  const standInsPid = seeded && await startStandIns(seeded.standIns, path.join(HOME, `stand-ins-${port}.log`));
   const logFile = path.join(HOME, `instance-${port}.log`);
   const out = openSync(logFile, 'w');
   const child = spawn(process.execPath, ['scripts/launch-next.mjs', ...nextArgs(mode, port)], {
     cwd: ROOT,
-    env: instanceEnv(process.env, { dataDir, port, realAgy: Boolean(options['real-agy']) }, log),
+    env: instanceEnv(process.env, { dataDir, port, realAgy }, log),
     detached: true,
     stdio: ['ignore', out, out],
     windowsHide: true,
@@ -389,13 +405,13 @@ async function launch(options, log) {
   closeSync(out);
   child.unref();
   const baseUrl = `http://127.0.0.1:${port}/`;
-  const state = { pid: child.pid, port, baseUrl, mode, dataDir, ownsDataDir, logFile, root: ROOT, startedAt: new Date().toISOString() };
+  const state = { pid: child.pid, standInsPid, port, baseUrl, mode, dataDir, ownsDataDir, realAgy, timeout, logFile, root: ROOT, startedAt: new Date().toISOString() };
   writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
   log(mode === 'dev'
     ? `Starting FLUJO in dev mode at ${baseUrl} (pid ${child.pid}, data ${dataDir}). The first page compile can take ten minutes or more.`
     : `Starting FLUJO from the production build at ${baseUrl} (pid ${child.pid}, data ${dataDir}).`);
   const started = Date.now();
-  const deadline = started + Number(options.timeout || 1800) * 1000;
+  const deadline = started + timeout * 1000;
   let minutes = 0;
   let answers = false;
   let folderUnknown = false;
@@ -415,6 +431,7 @@ async function launch(options, log) {
           + `A variable in this shell points it at another FLUJO's data; start it from a shell without ${[...HOST_INSTANCE_VARIABLES].filter((name) => process.env[name] !== undefined).join(', ') || 'them'}.`);
       }
       if (folder === 'own') {
+        for (const chat of seeded?.working ?? []) await startChat(baseUrl, chat);
         log(`Ready: ${baseUrl}\nLog: ${logFile}`);
         return 0;
       }
@@ -431,6 +448,23 @@ async function launch(options, log) {
   if (folderUnknown) throw new Error(`${FOLDER_UNKNOWN} It is still running; use "stop". Log: ${logFile}`);
   if (answers) throw new Error(`${STARTUP_FAILURE} It is still running; use "stop". Log: ${logFile}`);
   throw new Error(`FLUJO did not become ready in time. It is still running; use "doctor" or "stop". Last log lines:\n${tail(logFile)}`);
+}
+
+async function seed(options, log) {
+  const running = readState();
+  const dataDir = options['data-dir'] ? path.resolve(options['data-dir']) : running?.dataDir;
+  if (!dataDir) throw new Error('No instance to fill. Run "launch" first, or name a new folder with --data-dir.');
+  const request = { ...seedRequest(options), standIns: `http://127.0.0.1:${options['stand-ins-port'] ?? await freePort()}` };
+  claimDataDir(dataDir);
+  assertOwnDataDir(dataDir);
+  const restart = running && samePath(running.dataDir, dataDir) && isAlive(running.pid);
+  if (restart) await endInstance(running);
+  log(`Filling ${dataDir} with ${request.size} data (number ${request.seed}, up to ${request.today}).`);
+  const seeded = await fillDataDir(dataDir, request, instanceEnv(process.env, { dataDir, port: running?.port ?? 0 }, log), log);
+  log(`Chats worth opening: ${Object.entries(seeded.chats).map(([what, id]) => `${what} /chat?conversation=${id}`).join(', ')}`);
+  if (restart) return start(running, log);
+  log(`Start it with: node scripts/flujo-drive.mjs launch --data-dir "${dataDir}"`);
+  return 0;
 }
 
 async function doctor(log) {
@@ -517,6 +551,19 @@ export async function waitForExit(pid, { alive = groupAlive, kill = signalGroup,
   }
 }
 
+async function endProcess(pid) {
+  if (!Number.isInteger(pid) || pid <= 0 || !isAlive(pid)) return;
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+  else signalGroup(pid, 'SIGTERM');
+  await waitForExit(pid);
+}
+
+/** Ends FLUJO first, so it never sees its stand-in AI models go away. */
+async function endInstance({ pid, standInsPid }) {
+  await endProcess(pid);
+  await endProcess(standInsPid);
+}
+
 async function stop(log) {
   const file = stateFile();
   const state = readJson(file);
@@ -525,11 +572,7 @@ async function stop(log) {
     return 0;
   }
   const { pid, dataDir } = stopPlan(state);
-  if (pid !== undefined && isAlive(pid)) {
-    if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
-    else signalGroup(pid, 'SIGTERM');
-    await waitForExit(pid);
-  }
+  if (pid !== undefined) await endInstance(state);
   if (dataDir) rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
   else if (state.ownsDataDir && typeof state.dataDir === 'string') {
     log(`! ${state.dataDir} is not a data folder this tool created in ${os.tmpdir()}, so it was left in place.`);
@@ -794,6 +837,7 @@ export async function main(argv = process.argv.slice(2), log = console.log) {
     case 'launch': return launch(options, log);
     case 'doctor': return doctor(log);
     case 'warm': return warm(positional, options, log);
+    case 'seed': return seed(options, log);
     case 'stop': return stop(log);
     case 'open': case 'text': case 'aria': case 'shot': case 'click': case 'fill': case 'steps':
       if (command === 'shot' && !options.out) throw new Error('shot needs --out FILE.png');
