@@ -58,7 +58,7 @@ export const morePlaces: Place[] = [
 
 const otherPages: Page[] = [
   { name: 'meetings.title', path: '/meetings' },
-  { name: 'settings.world', path: '/world' },
+  { name: 'frame.world', path: '/world' },
 ];
 
 export const isAt = ({ path, others = [] }: Page, pathname: string): boolean =>

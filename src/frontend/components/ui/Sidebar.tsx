@@ -62,6 +62,7 @@ function PlaceLinks({ of, className, iconsOnly, onIcons }: {
             <Tooltip title={iconsOnly ? name : ''} placement="right">
               <Link
                 href={place.path}
+                prefetch
                 className={styles.place}
                 data-tour={tour}
                 aria-current={isHere ? (open && !iconsOnly ? 'true' : 'page') : undefined}
@@ -78,6 +79,7 @@ function PlaceLinks({ of, className, iconsOnly, onIcons }: {
                   <li key={page.path}>
                     <Link
                       href={page.path}
+                      prefetch
                       className={styles.place}
                       aria-current={page === open ? 'page' : undefined}
                       onClick={event => going(event, page.path)}
@@ -145,7 +147,7 @@ export default function Sidebar({ workspace, head, isSearching, children, below 
   );
   const brand = (name: string) => (
     <Tooltip title={narrow ? t('frame.start') : ''} placement="right">
-      <Link href={START} className={styles.brand} aria-label={t('frame.start')} onClick={event => going(event, START)}>
+      <Link href={START} prefetch className={styles.brand} aria-label={t('frame.start')} onClick={event => going(event, START)}>
         {name}
       </Link>
     </Tooltip>

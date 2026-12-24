@@ -343,7 +343,7 @@ function MeetingsPage() {
         )}
       />
 
-      <Box component="main" sx={{ width: '100%', maxWidth: 1440, mx: 'auto', px: { xs: 2, sm: 3, lg: 4 }, py: { xs: 2.5, sm: 3.5 } }}>
+      <Box sx={{ width: '100%', maxWidth: 1440, mx: 'auto', px: { xs: 2, sm: 3, lg: 4 }, py: { xs: 2.5, sm: 3.5 } }}>
         {!selectedId && listError && <Alert severity="error" sx={{ mb: 2 }}>{listError}</Alert>}
         {selectedId ? (
           detailLoading && !selectedMeeting ? (

@@ -133,9 +133,12 @@ describe('deleting and bringing back', () => {
 });
 
 it('says what the chats can be filtered by, and gives the ones with helpers', async () => {
-  await fs.mkdir(inDb('chat-projects'), { recursive: true });
-  for (const [id, folder] of [['chat-a', '/work/shop'], ['chat-b', '/old/shop']]) {
-    await fs.writeFile(inDb('chat-projects', `${id}.json`), JSON.stringify({ project: folder, path: folder }));
+  const { addProject, bindChatProject } = jest.requireActual<typeof import('@/backend/services/projects/projectStore')>(
+    '@/backend/services/projects/projectStore');
+  const folders = [inDb('one', 'shop'), inDb('two', 'shop')];
+  for (const [index, folder] of folders.entries()) {
+    await fs.mkdir(folder, { recursive: true });
+    await bindChatProject(['chat-a', 'chat-b'][index], await addProject(folder));
   }
   await saveChat(server, 'chat-a', { flowId: 'f', flowSnapshot: { id: 'f', name: 'Gardener', nodes: [], edges: [] }} as never);
   await saveChat(server, 'chat-b');
@@ -146,7 +149,7 @@ it('says what the chats can be filtered by, and gives the ones with helpers', as
   expect(json).toEqual({
     agent: [{ value: 'Gardener', name: 'Gardener' }],
     ai: [],
-    folder: [{ value: '/work/shop', name: 'shop' }, { value: '/old/shop', name: 'shop' }],
+    folder: folders.map(value => ({ value, name: 'shop' })),
     machine: [],
   });
   expect(await listed('?only=with-helpers')).toEqual(['chat-a']);

@@ -18,6 +18,7 @@
 .identity{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px!important}.talkIdentity{width:100%;font-size:10px!important;margin:0 0 12px;padding:7px!important}
 .world[data-exploring=true] .transcript{visibility:hidden;pointer-events:none}
 .setup{max-height:min(90vh,100%)}
+.topStart{display:flex;align-items:center;gap:8px;min-width:0}.world button[data-menu-button]{padding:0;border:0}
 .wordmark{flex-shrink:0}.topActions,.identity{min-width:0}.topActions{max-width:calc(100% - 76px)}.topActions select,.mapToggle{flex-shrink:0}
 
 /* The world is the primary surface; controls and the full record appear on demand. */

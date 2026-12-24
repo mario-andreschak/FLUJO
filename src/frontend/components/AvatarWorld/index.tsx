@@ -19,6 +19,7 @@ import ResourcePreview from './ResourcePreview';
 import QuickActionsMenu from './QuickActionsMenu';
 import VoiceChoice from './VoiceChoice';
 import WorldLink from './WorldLink';
+import { MenuButton } from '@/frontend/components/ui';
 import WorldScene from './WorldScene';
 import '@flujo-ai/avatar-sdk/styles.css';
 import styles from './world.module.css';
@@ -181,7 +182,10 @@ export default function AvatarWorld({ voiceTransport }: { voiceTransport?: Nativ
     <WorldScene snapshot={snapshot} phase={phase} level={voice.audioLevel} exploring={exploring} />
     <div className={styles.grain} aria-hidden="true" />
     <header className={styles.topbar}>
-      <Link href="/" className={styles.wordmark} aria-label="Flujo">flujo<span>◌</span></Link>
+      <div className={styles.topStart}>
+        <MenuButton />
+        <Link href="/" className={styles.wordmark} aria-label="Flujo">flujo<span>◌</span></Link>
+      </div>
       <div className={styles.topActions}>
         <button onClick={() => { setExploring(value => !value); setControls(false); setDetails(false); }} className={styles.mapToggle} aria-pressed={exploring} aria-label={t('world.world')}>{exploring ? '×' : '◌'}<span>{t('world.world')}</span></button>
         <button className={styles.menuToggle} aria-label={t('world.controls')} aria-expanded={controls} onClick={() => setControls(value => !value)}>···</button>
