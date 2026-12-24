@@ -51,12 +51,13 @@ same steps as the code:
 | Join the process's shared writer registration, or publish a private one | `withWorkspaceProcessMutation` and `SharedWriterLease` in `src/backend/services/enduringAgents/runtimeLock.ts` |
 | Take the conversation's intent file, reclaiming one that was left behind | `withConversationPublicationIntent` and `abandonedIntent` in `src/backend/execution/flow/conversationPublicationIO.ts` |
 | Append, roll back a failed append, or fence an unknown outcome | `withConversationLogWriter` in `conversationPublicationIO.ts` |
+| Write new message files, replace the state file, then remove the files it no longer names | `writeConversationFile` in `conversationFiles.ts` |
 | Settle: release the slot and any quarantine; clear the fence on success | `publishConversation` in `conversationPublication.ts` |
 | A backup or restore waits until no live writer lock is left | `withWorkspaceProcessSnapshot` in `runtimeLock.ts` |
 | A crash keeps the files and loses everything in memory; a restart is a new process instance | |
 
-Faults the model injects: a failed append that is rolled back, an outcome that
-stays unknown, an unknown descriptor close (which quarantines a slot), a lock
+Faults the model injects: a segment or state write that fails before commit, an
+outcome that stays unknown, an unknown descriptor close (which quarantines a slot), a lock
 file that fails to unlink, a crash, a foreign writer that keeps the intent file
 too long, and a backup that times out. Each kind has a small budget, so the
 liveness rules say "once faults stop, everything heals".
@@ -64,7 +65,7 @@ liveness rules say "once faults stop, everything heals".
 Rules that must hold in every state:
 
 - `SlotsBounded`: never more writers than slots.
-- `OneWriterPerConversation`, `WriteHoldsIntent`: one appender per conversation, across processes.
+- `OneWriterPerConversation`, `WriteHoldsIntent`: one segment/state writer per conversation, across processes.
 - `CaptureExcludesWrites`: a running backup sees no covered write.
 - `QuarantineOnlyWhileOwned`: a quarantined slot belongs to a transaction that has not settled.
 
@@ -114,6 +115,10 @@ Known simplifications:
   `ABANDONED_INTENT_AGE_MS` (10 minutes), as the code does.
 - Lock and timer waits are modeled as waiting with fair progress, without exact
   times.
+- The message files are only the ordered steps `segments`, `state` and `cleanup`
+  here. That the state file never names a missing one is checked by
+  `__tests__/flow/chatFilesPowerCut.test.ts`, which cuts the real code off at
+  every change to the disk.
 
 The property test `__tests__/flow/conversationPublication.property.test.ts`
 checks the in-process half of the same rules against the real code with

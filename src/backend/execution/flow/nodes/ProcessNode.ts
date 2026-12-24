@@ -75,7 +75,7 @@ import { assertFlowExecutionCurrent, rethrowFlowExecutionAuthorityError } from '
 import { takeExecutionModelStepOrdinal } from '../modelStepOrdinals';
 import { ExecutionExtensionError, assertExecutionExtensionCurrent, assertExecutionModelStepNodeId, executionExtensionProtectedServer, executionExtensionSignal, executionExtensionSinglePhysicalAttempt, isExecutionProtectedState } from '@/backend/execution/extensions';
 import { combineAbortSignals } from '../combineAbortSignals';
-import { upsertMessageById } from '../conversationMessages';
+import { upsertMessagesById } from '../conversationMessages';
 import type { DecodedTool } from '../handlers/toolNamespace';
 import { MODEL_FAILURE_PREFIX } from '@/shared/types/execution/errors';
 import { addLoadedDeferredTools, attachRuntimeOnly, planStepTools } from '../toolLoading/planStepTools';
@@ -2112,11 +2112,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     if (execResult.messages && execResult.messages.length > 0) {
       // Absence from a model-facing/result projection is never deletion. Upsert
       // returned canonical messages and preserve every existing canonical id.
-      const canonicalMessages = [...sharedState.messages];
-      for (const message of execResult.messages) {
-        if (message.role !== 'system') upsertMessageById(canonicalMessages, message);
-      }
-      sharedState.messages = canonicalMessages;
+      sharedState.messages = upsertMessagesById(sharedState.messages, execResult.messages.filter(message => message.role !== 'system'));
 
       log.info('Updated canonical messages in sharedState (system prompt excluded)', {
         messagesCount: sharedState.messages.length

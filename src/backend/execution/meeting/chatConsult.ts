@@ -4,7 +4,7 @@ import { SECOND_OPINION_TITLE, type CreateMeetingParticipantInput, type MeetingE
 import type { StorageKey } from '@/shared/types/storage';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { appendRawForState, savedMessageId } from '@/backend/execution/flow/conversationLog';
+import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { deletedConversations } from '@/backend/execution/flow/conversationTrash';
 import { withoutDisabledMessages } from '@/backend/execution/flow/disabledMessages';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -47,7 +47,7 @@ export function chatCharactersFor(contextTokens = DEFAULT_CONTEXT_TOKENS): numbe
 /** The chat up to and including the chosen message, whatever kind that is; the whole chat when none is chosen. */
 function messagesUpTo(messages: FlujoChatMessage[], messageId: string | undefined): FlujoChatMessage[] {
   if (!messageId) return messages;
-  const chosen = messages.findIndex((message, index) => savedMessageId(message, index) === messageId);
+  const chosen = messages.findIndex(({ id }) => id === messageId);
   if (chosen < 0) throw new MeetingActionError('upToMessageId is not a message of this chat.', 400);
   return messages.slice(0, chosen + 1);
 }
@@ -129,7 +129,7 @@ export async function buildConsultPromptFromConversation(
       goal && `The goal of this chat:\n${goal.text}`,
       `Question / Request:\n${ask || DEFAULT_ASK}`,
     ].filter(Boolean).join('\n\n'),
-    ...(read.length ? { upToMessageId: savedMessageId(read[read.length - 1], read.length - 1) } : {}),
+    upToMessageId: read.at(-1)?.id,
     ...(state.flowId && !quickModelId ? { hostFlowId: state.flowId } : {}),
     ...(quickModelId ? { hostModelId: quickModelId } : {}),
     isPersonaChat: isPersonaOwnedConversationState(state),

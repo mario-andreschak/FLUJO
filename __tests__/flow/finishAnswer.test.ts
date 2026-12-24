@@ -53,7 +53,8 @@ describe('markNoAnswer and latestTurnHasNoAnswer', () => {
 
     expect(latestTurnHasNoAnswer(messages)).toBe(false);
     markNoAnswer(messages, 'process');
-    expect(silent.noAnswer).toBe(true);
+    expect(messages[2]).toMatchObject({ id: silent.id, noAnswer: true });
+    expect(messages[2]).not.toBe(silent);
     expect(handoff.noAnswer).toBeUndefined();
     expect(latestTurnHasNoAnswer(messages)).toBe(true);
     expect(latestTurnHasNoAnswer([...messages, message({ role: 'user', content: 'Hello?' })])).toBe(false);

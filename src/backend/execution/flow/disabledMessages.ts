@@ -1,12 +1,12 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { RawExecutionEvent } from '@/shared/types/execution/events';
 import type { StorageKey } from '@/shared/types/storage';
 import { checkpointsAfterEdit } from './context/checkpoint';
 import { withConversationExecutionLock } from './conversationExecutionLock';
-import { appendRawForState, recoverConversationTranscript, savedMessageId } from './conversationLog';
+import { appendRawForState, withLoggedMessages } from './conversationLog';
 import { loadConversationState } from './loadConversationState';
 import { persistConversationState } from './persistConversationState';
 import { chatThatTakesChanges } from './restingChat';
+import { eventsOfShownMessages, shownMessages } from './shownMessages';
 import type { SharedState } from './types';
 
 /**
@@ -23,35 +23,17 @@ export function withoutDisabledMessages(messages: FlujoChatMessage[]): FlujoChat
 }
 
 async function markMessages(state: SharedState, messageIds: ReadonlySet<string>, disabled: boolean): Promise<string[]> {
-  const shown = (await recoverConversationTranscript(state)).messages.filter(({ id }) => messageIds.has(id));
-  const origins = new Map(shown.map((message) => [message.id, message.executionOrigin]));
-  const events: RawExecutionEvent[] = [];
-  const marked = new Set<string>();
+  const mark = (message: FlujoChatMessage): FlujoChatMessage => ({ ...message, disabled: disabled || undefined });
+  const marked = shownMessages(await withLoggedMessages(state)).filter(({ id }) => messageIds.has(id)).map(mark);
   state.messages.forEach((message, index) => {
-    const id = savedMessageId(message, index);
-    if (!messageIds.has(id)) return;
-    Object.assign(message, { id, disabled: disabled || undefined });
-    state.contextCheckpoints = checkpointsAfterEdit(state.contextCheckpoints, state.messages, id);
-    const messageOrigin = origins.get(id);
-    events.push({ type: 'message', message, ...(messageOrigin ? { messageOrigin } : {}) });
-    marked.add(id);
+    if (!messageIds.has(message.id)) return;
+    state.messages[index] = mark(message);
+    state.contextCheckpoints = checkpointsAfterEdit(state.contextCheckpoints, state.messages, message.id);
   });
-  for (const { executionOrigin: messageOrigin, changedFiles: _changedFiles, ...message } of shown) {
-    if (marked.has(message.id)) continue;
-    const depth = message.depth ?? 0;
-    events.push({
-      type: 'message',
-      message: { ...message, disabled: disabled || undefined } as FlujoChatMessage,
-      ...(depth > 0 ? { depth } : {}),
-      ...(messageOrigin ? { messageOrigin } : {}),
-    });
-    // The page still shows it, but it left the AI's memory before, and marking it does not bring it back there.
-    if (depth === 0) events.push({ type: 'message:removed', messageId: message.id });
-    marked.add(message.id);
-  }
-  await appendRawForState(state, events);
+  await appendRawForState(state, eventsOfShownMessages(marked));
   await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
-  return [...messageIds].filter((id) => !marked.has(id));
+  const known = new Set(marked.map(({ id }) => id));
+  return [...messageIds].filter((id) => !known.has(id));
 }
 
 /** Saves in the chat which of its messages are disabled. Answers the ids the chat does not have, or null without the chat. */

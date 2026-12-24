@@ -3,6 +3,7 @@
 import actionIconsFromTable from './rules/action-icons-from-table.mjs';
 import chatFolderImports from './rules/chat-folder-imports.mjs';
 import contentDispositionThroughHelper from './rules/content-disposition-through-helper.mjs';
+import conversationFilesThroughModule from './rules/conversation-files-through-module.mjs';
 import createRequireThroughReflect from './rules/create-require-through-reflect.mjs';
 import disableNeedsReason from './rules/disable-needs-reason.mjs';
 import dialogThroughShell from './rules/dialog-through-shell.mjs';
@@ -36,12 +37,13 @@ import singleToolApprovalGate from './rules/single-tool-approval-gate.mjs';
 import uiTextFromCatalogs from './rules/ui-text-from-catalogs.mjs';
 import visuallyHiddenFromMui from './rules/visually-hidden-from-mui.mjs';
 
-export default {
+const flujoPlugin = {
   meta: { name: 'eslint-plugin-flujo' },
   rules: {
     'action-icons-from-table': actionIconsFromTable,
     'chat-folder-imports': chatFolderImports,
     'content-disposition-through-helper': contentDispositionThroughHelper,
+    'conversation-files-through-module': conversationFilesThroughModule,
     'create-require-through-reflect': createRequireThroughReflect,
     'disable-needs-reason': disableNeedsReason,
     'dialog-through-shell': dialogThroughShell,
@@ -76,3 +78,5 @@ export default {
     'visually-hidden-from-mui': visuallyHiddenFromMui,
   },
 };
+
+export default flujoPlugin;

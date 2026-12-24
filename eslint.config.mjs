@@ -233,6 +233,7 @@ export default defineConfig([
     rules: {
       'flujo/json-body-through-helper': 'error',
       'flujo/content-disposition-through-helper': 'error',
+      'flujo/conversation-files-through-module': 'error',
     },
   },
   {
