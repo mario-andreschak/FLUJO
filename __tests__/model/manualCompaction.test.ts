@@ -39,14 +39,16 @@ jest.mock('@/backend/services/model/adapters', () => ({
   getCompletionAdapter: () => ({ createCompletion: jest.fn() }),
 }));
 
-import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
+import { buildWireContext, type WireContextStep } from '@/backend/execution/flow/context/wireContext';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 
 const conversationStates = FlowExecutor.conversationStates as Map<string, SharedState>;
-const runtime = ModelHandler as unknown as {
-  buildWireContext: (...args: unknown[]) => Promise<{ wireMessages: SharedState['messages']; summarizedMessageIds: string[] } | null>;
-  generateCompletion: (...args: unknown[]) => Promise<{ success: true; value: { content: string } }>;
-};
+const generate = jest.fn();
+const build = (messages: SharedState['messages'], conversationId: string, step: Partial<WireContextStep> = {}) => buildWireContext(
+  { generateCompletion: generate, isConversationCancelled: () => false },
+  { conversationId, nodeId: 'node-1', view: 'full-history', model, maxTokens: 100, ...step },
+  messages,
+);
 const summary = 'The person wants the work continued and nothing published.';
 // A large window keeps every call far below the automatic threshold.
 const model = { id: 'model-1', contextWindow: 1_000_000 };
@@ -68,12 +70,9 @@ function seed(conversationId: string, request?: SharedState['compactionRequest']
   return state;
 }
 
-const compact = (conversationId: string, messages: SharedState['messages']) =>
-  runtime.buildWireContext(messages, conversationId, 'node-1', 'full-history', model, 100);
+const compact = (conversationId: string, messages: SharedState['messages']) => build(messages, conversationId);
 const checkpointText = (wire: SharedState['messages'] | undefined) =>
   String(wire?.find(message => String(message.content).startsWith(COMPACTION_SUMMARY_MARKER))?.content ?? '');
-
-let generate: jest.SpiedFunction<typeof runtime.generateCompletion>;
 
 beforeEach(() => {
   conversationStates.clear();
@@ -81,10 +80,8 @@ beforeEach(() => {
   writeRunResourceMock.mockReset().mockImplementation(async (input: { conversationId: string; name: string }) => ({
     uri: `flujo://run/${input.conversationId}/${input.name}`, size: 1, kind: 'text', mimeType: 'application/json',
   }));
-  generate = jest.spyOn(runtime, 'generateCompletion').mockResolvedValue({ success: true, value: { content: summary } });
+  generate.mockReset().mockResolvedValue({ success: true, value: { content: summary } });
 });
-
-afterEach(() => jest.restoreAllMocks());
 
 describe('manual compaction request', () => {
   it('leaves a chat below the threshold alone when nobody asked', async () => {
@@ -131,24 +128,24 @@ describe('manual compaction request', () => {
 
   it('respects a Process node that switched summaries off, and still uses the request up', async () => {
     const state = seed('off', { requestedAt: 1 });
-    expect(await runtime.buildWireContext(source, 'off', 'node-1', 'full-history', model, 100, { compactionMode: 'off' })).toBeNull();
+    expect(await build(source, 'off', { nodeCompaction: { compactionMode: 'off' } })).toBeNull();
     expect(generate).not.toHaveBeenCalled();
     expect(state.compactionRequest?.attemptedAt).toEqual(expect.any(Number));
   });
 });
 
 describe('keep setting', () => {
-  const small = { id: 'model-1', contextWindow: 20_000 };
+  const small = { id: 'model-1', contextWindow: 200_000 };
   const long: SharedState['messages'] = [
     ...Array.from({ length: 12 }, (_, turn): SharedState['messages'] => [
       { id: `u-${turn}`, role: 'user', content: `Question ${turn}.`, timestamp: turn * 2 + 1 },
-      { id: `a-${turn}`, role: 'assistant', content: `answer ${turn} `.repeat(700), timestamp: turn * 2 + 2 },
+      { id: `a-${turn}`, role: 'assistant', content: `answer ${turn} `.repeat(7_000), timestamp: turn * 2 + 2 },
     ]).flat(),
     { id: 'u-now', role: 'user', content: 'Continue.', timestamp: 100 },
   ];
   const keptWordForWord = async (conversationId: string, nodeCompaction?: { compactionKeepTokens: number }) => {
     seed(conversationId);
-    const result = await runtime.buildWireContext(long, conversationId, 'node-1', 'full-history', small, 100, nodeCompaction);
+    const result = await build(long, conversationId, { model: small, nodeCompaction });
     expect(result).not.toBeNull();
     return result!.wireMessages.filter(message => long.some(original => original.id === message.id)).length;
   };

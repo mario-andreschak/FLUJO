@@ -163,18 +163,19 @@ class MCPService {
 
   /**
    * List resources and resource templates published by an MCP server (#15), with caching.
-   * Returns `{ resources, resourceTemplates, error? }`.
+   * Returns `{ resources, resourceTemplates, error? }`. With a chat, the answer is what that
+   * chat is offered now, so it is asked for each time.
    */
-  async listServerResources(serverName: string): Promise<ServerResourcesResult> {
+  async listServerResources(serverName: string, conversationId?: string | null): Promise<ServerResourcesResult> {
     try {
-      const cached = this.resourcesCache.get(serverName);
+      const cached = conversationId ? undefined : this.resourcesCache.get(serverName);
       const now = Date.now();
       if (cached && now - cached.timestamp < this.CACHE_TTL) {
         log.debug(`Using cached resources for server ${serverName}`);
         return cached.data;
       }
 
-      const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}/resources`);
+      const response = await fetch(`/api/mcp/servers/${encodeURIComponent(serverName)}/resources${conversationId ? `?conversationId=${encodeURIComponent(conversationId)}` : ''}`);
       const data: unknown = await response.json();
       const responseBody = data && typeof data === 'object'
         ? data as Record<string, unknown>
@@ -198,7 +199,7 @@ class MCPService {
         error: responseBody.error === undefined ? undefined : String(responseBody.error),
       };
 
-      if (!result.error) {
+      if (!result.error && !conversationId) {
         this.resourcesCache.set(serverName, { data: result, timestamp: now });
       }
       return result;

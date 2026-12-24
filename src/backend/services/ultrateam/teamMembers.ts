@@ -285,7 +285,7 @@ export async function startUltrateamTeam(input: unknown): Promise<UltrateamStart
     if (!model) {
       throw new UltrateamActionError(wanted ? `There is no AI called "${wanted}" here.` : 'This FLUJO has no AI that can use tools yet. Add one on the Models page first.', 409);
     }
-    conversationId = await createTeamChat({ title: (title.set && title.value) || `Team: ${checked.team.goal.split('\n')[0].slice(0, 80)}`, modelId: model.id });
+    conversationId = await createTeamChat({ title: (title.set && title.value) || `Team: ${checked.team.goal.split('\n')[0].slice(0, 80)}`, modelId: model.id, agentTools: true });
   }
   const record = await startUltrateam(conversationId, checked.team, title.set && title.value ? { title: title.value } : {});
   enableUltrateamChat(conversationId);
