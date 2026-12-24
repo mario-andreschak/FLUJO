@@ -94,7 +94,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
       'Connected Apps',
       'Agents',
       'Chats',
-      'Fleet',
+      'Machines',
       'More',
     ]);
     expect(primaryLinks.map((link) => link.getAttribute('href'))).toEqual([

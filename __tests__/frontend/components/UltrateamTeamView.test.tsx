@@ -148,7 +148,6 @@ describe('the team view', () => {
 
   it('goes on by itself after the team could not be read, and then rests', async () => {
     jest.useFakeTimers({ advanceTimers: true });
-    const stream = installChangeStream();
     const [team, events] = [`/api/ultrateam/${TEAM}`, `/api/ultrateam/${TEAM}/events`].map(path => ({ path, answer: routes[path] }));
     for (const { path } of [team, events]) routes[path] = () => ({ status: 500, body: { error: 'The board is locked.' } });
     render(<UltrateamTeamView teamId={TEAM} />);
@@ -385,7 +384,6 @@ describe('the team view', () => {
 
   it('reads its history once, page by page, and after that only what is new, when the team changed', async () => {
     jest.useFakeTimers({ advanceTimers: true });
-    const stream = installChangeStream();
     const board = Array.from({ length: 5_000 }, () => ({ topic: 'task', type: 'task_updated', at: 'x' }) as unknown as UltrateamEvent);
     const pages: Record<string, { events: UltrateamEvent[]; cursor: string; more: boolean }> = {
       '': { events: [...board, history[0]], cursor: 'one', more: true },

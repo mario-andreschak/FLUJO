@@ -1,3 +1,4 @@
+import type { OldAddressProps } from '@/app/automation/oldAddress';
 import executions from '@/app/executions/page';
 import oldWaves from '@/app/waves/page';
 import waves from '@/app/automation/waves/page';
@@ -6,7 +7,7 @@ import automations from '@/app/automation/triggers/page';
 const redirect = jest.fn();
 jest.mock('next/navigation', () => ({ redirect: (address: string) => redirect(address) }));
 
-const opened = async (page: typeof executions, query: Record<string, string | string[]> = {}) => {
+const opened = async (page: (props: OldAddressProps) => Promise<unknown>, query: Record<string, string | string[]> = {}) => {
   redirect.mockClear();
   await page({ searchParams: Promise.resolve(query) });
   return redirect.mock.calls[0][0];
