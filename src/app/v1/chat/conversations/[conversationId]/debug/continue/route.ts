@@ -1,4 +1,3 @@
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -181,7 +180,6 @@ async function POST_handler(
 
   } catch (error) {
 
-    if (error instanceof ConversationLogReadPressureError) throw error;
     log.error('Error during debug continue execution', {
       requestId,
       conversationId,

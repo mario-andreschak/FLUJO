@@ -213,7 +213,7 @@ it.each([[1, 0], [16, 1], [16, 2]])('profiles real saved-model dispatch (concurr
       }
       const pressure = getArchiveWritePressure();
       peak.bytes = Math.max(peak.bytes, pressure.bytes); peak.writers = Math.max(peak.writers, pressure.writers);
-      peak.waiters = Math.max(peak.waiters, (globalThis as typeof globalThis & { __flujoArchiveWriteQueue?: unknown[] }).__flujoArchiveWriteQueue?.length ?? 0);
+      peak.waiters = Math.max(peak.waiters, getArchiveWritePressure().waiting);
     }, 10);
     let submissions: PromiseSettledResult<Awaited<ReturnType<typeof runFlow>>>[];
     try {
@@ -280,7 +280,7 @@ it.each([[1, 0], [16, 1], [16, 2]])('profiles real saved-model dispatch (concurr
       eventLoop: { meanMs: delay.mean / 1e6, p99Ms: delay.percentile(99) / 1e6, maxMs: delay.max / 1e6 },
     };
     summaries.push(result); console.info('DISPATCH_ADMISSION_PROFILE', JSON.stringify(result));
-    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0, quarantined: 0 });
+    expect(getArchiveWritePressure()).toMatchObject({ bytes: 0, writers: 0 });
     expect(getFlowRunAdmissionDiagnostics()).toMatchObject({ activeRuns: 0, reservedBytes: 0, workspaceActiveRuns: 0 });
     expect(getConversationPublicationDiagnostics()).toMatchObject({ owners: 0, writers: 0, allocationBytes: 0,
       retainedBytes: 0, queuedWriters: 0, openBatches: 0, chains: 0, fences: 0, receipts: 0, quarantinedWriterSlots: 0 });

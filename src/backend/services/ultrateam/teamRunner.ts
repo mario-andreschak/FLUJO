@@ -290,7 +290,7 @@ async function markFailed(live: LiveTeam, name: string, error: string): Promise<
     kind: 'message',
     senderConversationId: member.childConversationId,
     senderName: memberLabel(member),
-    content: `${name} paused its work: its turns failed ${FAILED_TURNS_IN_A_ROW} times in a row, also after it got a fresh start. The last error: ${error}\n\nThe rest of the team goes on, and ${name} tries again by itself in ${restAfter(1) / 60_000} minutes (if it keeps failing, it waits longer each time and you are not told again). To go on at once, team_member {action:"replace", name:"${name}"} gives the seat a fresh agent (you can name another model, effort or machine). Tell the person if you cannot fix it.`,
+    content: `${name} paused its work: its turns failed ${FAILED_TURNS_IN_A_ROW} times in a row, also after it got a fresh start. The last error: ${error}\n\nThe rest of the team goes on, and ${name} tries again by itself in ${restAfter(1) / 60_000} minutes (if it keeps failing, it waits longer each time and you are not told again). To go on at once, team_member {teamId:"${record.teamId}", action:"replace", name:"${name}"} gives the seat a fresh agent (you can name another model, effort or machine). Tell the person if you cannot fix it.`,
   });
 }
 
@@ -304,7 +304,7 @@ async function tellMachineOutOfReach(live: LiveTeam, seat: UltrateamMemberRecord
     kind: 'message',
     senderConversationId: seat.childConversationId,
     senderName: memberLabel(seat),
-    content: `${seat.name} has not reached its machine ${seat.machineId} for ${minutes} minutes: ${error}\n\nFLUJO keeps trying by itself, and ${seat.name}'s work waits for it. To go on without that machine, team_member {action:"replace", name:"${seat.name}", machineId:""} gives the seat a fresh agent on the team's machine (or name another machine). Tell the person if that machine should be switched on.`,
+    content: `${seat.name} has not reached its machine ${seat.machineId} for ${minutes} minutes: ${error}\n\nFLUJO keeps trying by itself, and ${seat.name}'s work waits for it. To go on without that machine, team_member {teamId:"${record.teamId}", action:"replace", name:"${seat.name}", machineId:""} gives the seat a fresh agent on the team's machine (or name another machine). Tell the person if that machine should be switched on.`,
   });
 }
 
@@ -530,7 +530,7 @@ async function forwardToChat(live: LiveTeam, event: Extract<TeamEvent, { type: '
     kind: 'message',
     senderConversationId: sender?.childConversationId ?? record.conversationId,
     senderName: sender ? memberLabel(sender) : event.from,
-    content: `${event.kind ? `(${event.kind}) ` : ''}${event.text}\n\nAnswer with team_message (recipient ${event.from}${event.messageId ? `, replyTo ${event.messageId}` : ''}).`,
+    content: `${event.kind ? `(${event.kind}) ` : ''}${event.text}\n\nAnswer with team_message (teamId ${record.teamId}, recipient ${event.from}${event.messageId ? `, replyTo ${event.messageId}` : ''}).`,
   });
   await live.team.supervisor().call('factory_inbox', { markRead: [event.messageId] }).catch(() => undefined);
 }

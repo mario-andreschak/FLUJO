@@ -34,8 +34,6 @@ jest.mock('@/utils/logger', () => ({
 
 import { GET as listResources } from '@/app/v1/chat/conversations/[conversationId]/resources/route';
 import { GET as readResource } from '@/app/v1/chat/conversations/[conversationId]/resources/[resourceId]/content/route';
-import { RunResourceIndexPressureError } from '@/backend/services/runResources/indexCache';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 
 const conversationContext = {
   params: Promise.resolve({ conversationId: 'conversation_persona' }),
@@ -49,14 +47,10 @@ function request(path: string) {
 }
 
 describe('Persona run-resource HTTP boundaries', () => {
-  it.each([
-    ['CONVERSATION_LOG_READ_BUSY', 429],
-    ['CONVERSATION_LOG_READ_MEMORY', 503],
-  ] as const)('preserves %s for the shared HTTP wrapper before reading resources', async (code, status) => {
-    const pressure = new ConversationLogReadPressureError(code, status);
-    loadConversationStateMock.mockRejectedValue(pressure);
-    await expect(listResources(request('/v1/chat/conversations/conversation_persona/resources'), conversationContext)).rejects.toBe(pressure);
-    await expect(readResource(request('/v1/chat/conversations/conversation_persona/resources/resource_1/content'), resourceContext)).rejects.toBe(pressure);
+  it('reads no resources when it cannot tell whose chat it is', async () => {
+    loadConversationStateMock.mockRejectedValue(new Error('disk trouble'));
+    await expect(listResources(request('/v1/chat/conversations/conversation_persona/resources'), conversationContext)).rejects.toThrow('disk trouble');
+    await expect(readResource(request('/v1/chat/conversations/conversation_persona/resources/resource_1/content'), resourceContext)).rejects.toThrow('disk trouble');
     expect(listRunResourcesMock).not.toHaveBeenCalled();
     expect(readRunResourceRangeMock).not.toHaveBeenCalled();
   });
@@ -149,30 +143,20 @@ describe('Persona run-resource HTTP boundaries', () => {
     }
   });
 
-  it('hands out a large file piece by piece', async () => {
-    loadConversationStateMock.mockResolvedValue({ conversationId: 'conversation_persona' });
-    const film = Buffer.alloc(9 * 1024 * 1024, 7);
-    readRunResourceRangeMock.mockImplementation(async (_uri: string, start: number, end: number) => ({
-      entry: { id: 'resource_1', name: 'film.mp4', kind: 'file', mimeType: 'video/mp4' },
-      data: film.subarray(start, end + 1), start, end: Math.min(end, film.length - 1), total: film.length,
-    }));
-    const response = await readResource(request('/v1/chat/conversations/conversation_persona/resources/resource_1/content'), resourceContext);
-    expect(response.headers.get('content-length')).toBe(String(film.length));
-    expect(Buffer.from(await response.arrayBuffer()).equals(film)).toBe(true);
-    expect(readRunResourceRangeMock).toHaveBeenCalledTimes(3);
-  });
-
-  it('returns actionable redacted index pressure after the local authority gate', async () => {
-    assertLocalRequestMock.mockReturnValue(null);
-    listRunResourcesMock.mockRejectedValueOnce(new RunResourceIndexPressureError());
-    const response = await listResources(request('/v1/chat/conversations/conversation_persona/resources'), conversationContext);
-    expect(response.status).toBe(503);
-    expect(response.headers.get('Retry-After')).toBe('1');
-    expect(await response.json()).toEqual({ code: 'RUN_RESOURCE_INDEX_PRESSURE', retryable: true,
-      error: 'Resource index reads are busy. Retry after current reads finish.' });
-  });
-
-  it('keeps unrelated index failures redacted and distinct from pressure', async () => {
+  it('hands out a large file piece by piece', async () => {
+    loadConversationStateMock.mockResolvedValue({ conversationId: 'conversation_persona' });
+    const film = Buffer.alloc(9 * 1024 * 1024, 7);
+    readRunResourceRangeMock.mockImplementation(async (_uri: string, start: number, end: number) => ({
+      entry: { id: 'resource_1', name: 'film.mp4', kind: 'file', mimeType: 'video/mp4' },
+      data: film.subarray(start, end + 1), start, end: Math.min(end, film.length - 1), total: film.length,
+    }));
+    const response = await readResource(request('/v1/chat/conversations/conversation_persona/resources/resource_1/content'), resourceContext);
+    expect(response.headers.get('content-length')).toBe(String(film.length));
+    expect(Buffer.from(await response.arrayBuffer()).equals(film)).toBe(true);
+    expect(readRunResourceRangeMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps index failures redacted', async () => {
     assertLocalRequestMock.mockReturnValue(null);
     listRunResourcesMock.mockRejectedValueOnce(new Error('private fixture index path'));
     const response = await listResources(request('/v1/chat/conversations/conversation_persona/resources'), conversationContext);

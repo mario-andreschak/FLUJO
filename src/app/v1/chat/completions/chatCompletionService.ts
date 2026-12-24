@@ -108,10 +108,6 @@ function pinCompletionStream(conversationId: string, releaseReader: () => void):
     try { releasePin(); } finally { releaseReader(); }
   };
   try {
-    if (!executionEventBus.ensureConversationProjection(conversationId)) {
-      release();
-      return undefined;
-    }
     // A listener pins the projection through an awaited Persona submission.
     // It must not emit into a response before that submission has settled.
     unsubscribePin = executionEventBus.subscribe(conversationId, () => {});

@@ -188,9 +188,6 @@ async function discoveryPage(search: string, cursor: string, limit: number, requ
     if (!snapshot) {
       let pending = pendingSnapshots.get(key);
       if (!pending) {
-        if (pendingSnapshots.size >= 8) {
-          return NextResponse.json({ success: false, error: 'Registry discovery is busy; try again shortly' }, { status: 503 });
-        }
         pending = (async () => {
           const acquired = await discoverRegistryServers(search);
           const servers = await rankRegistryResults(search, acquired.servers);
