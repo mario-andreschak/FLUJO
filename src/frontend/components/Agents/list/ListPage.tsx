@@ -20,7 +20,7 @@ import AgentMenu from './AgentMenu';
 import MemoryDetails from './MemoryDetails';
 import { useAskFlujoAgents } from './useAskFlujoAgents';
 
-/** What can be done with all chosen agents. Without an entry it is not possible for all of them. */
+/** What can be done with all chosen agents. */
 export interface ForSeveral {
   changeAi: (ids: string[]) => void;
   share: (ids: string[]) => void;
@@ -41,18 +41,18 @@ const KINDS_IN_TRASH = ['flow', 'persona', 'persona-draft'];
 function ForChosen({ items, folders, actions, onDone }: { items: AgentItem[]; folders: string[]; actions: ForSeveral; onDone: () => void }) {
   const { t } = useI18n();
   const [folderAt, setFolderAt] = useState<HTMLElement | null>(null);
-  const ids = items.map(({ id }) => id);
-  const areAgents = items.every(({ kind }) => kind === 'agent');
+  const ids = items.filter(({ kind }) => kind === 'agent').map(({ id }) => id);
+  const areAllAgents = ids.length === items.length;
   return (
     <>
-      {areAgents && (
+      {ids.length > 0 && <QuietButton onClick={() => actions.changeAi(ids)}>{t('agents.changeAi')}</QuietButton>}
+      {areAllAgents && (
         <>
-          <QuietButton onClick={() => actions.changeAi(ids)}>{t('agents.changeAi')}</QuietButton>
           <QuietButton onClick={() => actions.label(ids, { favorite: true })}>{t('ui.list.star')}</QuietButton>
           <QuietButton onClick={event => setFolderAt(event.currentTarget)}>{t('ui.list.folder')}</QuietButton>
-          <QuietButton onClick={() => actions.share(ids)}>{t('agents.shareTogether')}</QuietButton>
         </>
       )}
+      {ids.length > 0 && <QuietButton onClick={() => actions.share(ids)}>{t('agents.shareTogether')}</QuietButton>}
       <QuietButton onClick={() => { actions.remove(items); onDone(); }}>{t('ui.list.delete')}</QuietButton>
       <FolderAssignMenu
         anchorEl={folderAt}

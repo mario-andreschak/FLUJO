@@ -98,6 +98,21 @@ describe('the list', () => {
     await waitFor(() => expect(flujo.agents.map(({ name }) => name)).toContain('Read my mail'));
   });
 
+  it('changes the AI of the agents among all that were chosen', async () => {
+    const payload = { step: 0, name: 'Mina', mission: '', avatarUrl: '', roleVersionId: '', coreFlowRef: '', behaviorFlowRefs: [], appRefs: [], appsEdited: false, memories: [], idempotencyKey: 'key' };
+    const { flujo } = renderAgents({ agents: [report(), report('mail', 'Read my mail')], models: [ai('Claude'), ai('Other')], unfinished: [{ id: 'draft_1', payload } as never] });
+    click(await screen.findByRole('button', { name: 'More for this list' }));
+    click(screen.getByRole('menuitem', { name: 'Choose several' }));
+    click(button('Choose all'));
+    expect(await screen.findByText('3 chosen')).toBeInTheDocument();
+    click(button('Change the AI'));
+    const claude = await screen.findByRole('combobox', { name: 'Claude' });
+    fireEvent.mouseDown(claude);
+    click(await screen.findByRole('option', { name: 'Other' }));
+    click(within(screen.getByRole('dialog', { name: 'Change the AI' })).getByRole('button', { name: 'Change' }));
+    await waitFor(() => expect(flujo.agents.map(agent => valuesOf(agent, 'write'))).toEqual([expect.objectContaining({ boundModel: 'Other' }), expect.objectContaining({ boundModel: 'Other' })]));
+  });
+
   it('sends only the star, never the agent as the page read it', async () => {
     const { flujo } = renderAgents({ agents: [report()] });
     const label = jest.spyOn(flowService, 'setFlowLabels').mockResolvedValue({ success: true, flow: flujo.agents[0] });

@@ -26,8 +26,8 @@ export default function ChosenBar({ count, onAll, children, onDone }: ChosenBarP
       spacing={0.5}
       sx={{ position: 'sticky', bottom: 0, zIndex: 1, flexWrap: 'wrap', alignItems: 'center', py: 1, px: 2, bgcolor: 'background.default', borderTop: 1, borderColor: 'divider' }}
     >
-      <Typography role="status" sx={{ mr: 'auto' }}>{count ? tp('ui.list.chosen', count) : t('ui.list.chooseSome')}</Typography>
-      <QuietButton onClick={onAll}>{t('ui.list.chooseAll')}</QuietButton>
+      <Typography role="status">{count ? tp('ui.list.chosen', count) : t('ui.list.chooseSome')}</Typography>
+      <QuietButton onClick={onAll} sx={{ mr: 'auto' }}>{t('ui.list.chooseAll')}</QuietButton>
       {count > 0 ? children : null}
       <QuietButton onClick={onDone}>{t('ui.list.chosenDone')}</QuietButton>
     </Stack>
