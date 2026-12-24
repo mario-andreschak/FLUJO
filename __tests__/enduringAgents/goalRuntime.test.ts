@@ -449,11 +449,12 @@ describe('ongoing Persona goal runtime', () => {
       await reconcilePersonaGoals();
       expect((await current(task)).goal!.pendingTaskId).toBe(second.id);
       await finish(task, { resolution: 'succeeded' });
-      await expect(updatePersonaWorkItem(task.personaId, task.id, { status: 'completed' })).rejects.toThrow('remaining Tasks');
       now = (await current(task)).goal!.nextRunAt!;
       await reconcilePersonaGoals();
       await finish(task, { resolution: 'succeeded', goalAchieved: true });
       expect((await current(task)).goal!.state).toBe('active');
+      await updatePersonaWorkItem(task.personaId, task.id, { status: 'completed' });
+      expect((await current(task)).goal!.state).toBe('completed');
     });
   });
 
@@ -717,12 +718,13 @@ describe('ongoing Persona goal runtime', () => {
       expect((await current(task)).goal!.pendingDispatchId).toBe(beforeStale.goal!.pendingDispatchId);
       await controlPersonaWorkItem(task.personaId, task.id, 'stop');
       expect((await current(task)).goal!.state).toBe('stopped');
-      await expect(updatePersonaWorkItem(task.personaId, task.id, { status: 'open' })).rejects.toThrow('cannot be reopened');
       expect([...dispatches.values()].every((item) => ['completed', 'cancelled'].includes(item.state))).toBe(true);
       stopPersonaGoalRuntime();
       notifyPersonaGoalChanged(task.personaId);
       await reconcilePersonaGoals();
       expect(submitMock).toHaveBeenCalledTimes(2);
+      await updatePersonaWorkItem(task.personaId, task.id, { status: 'open' });
+      expect((await current(task)).goal!.state).toBe('active');
     });
   });
 
@@ -984,7 +986,7 @@ describe('ongoing Persona goal runtime', () => {
     });
   });
 
-  it('routes manual child assignment and retry through the same autonomous controller and rejects lifecycle PATCH bypasses', async () => {
+  it('routes manual child assignment and retry through the same autonomous controller, also when the owner only sets a state', async () => {
     await inWorkspace(async () => {
       const { task } = await goal();
       const child = await createPersonaWorkItem({ personaId: task.personaId, parentGoalId: task.id, title: 'Child assigned from UI' });
@@ -996,9 +998,8 @@ describe('ongoing Persona goal runtime', () => {
       await controlPersonaWorkItem(child.personaId, child.id, 'retry');
       await reconcilePersonaGoals();
       expect(submitMock).toHaveBeenCalledTimes(1);
-      await expect(updatePersonaWorkItem(task.personaId, task.id, { status: 'cancelled' })).rejects.toThrow('controls');
-      await expect(updatePersonaWorkItem(task.personaId, task.id, { status: 'blocked' })).rejects.toThrow('controls');
-      await controlPersonaWorkItem(task.personaId, task.id, 'pause');
+      await updatePersonaWorkItem(task.personaId, task.id, { status: 'blocked' });
+      expect((await current(task)).goal!.state).toBe('paused');
       expect([...dispatches.values()].every((item) => item.state === 'cancelled')).toBe(true);
     });
   });

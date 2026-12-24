@@ -112,27 +112,6 @@ it('writes a new note that only counts for a time', async () => {
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 });
 
-it('corrects the newest text when the note changed in the meantime, and brings an earlier text back', async () => {
-  const server = serveNotes([
-    note({ id: 'first', content: 'Due after 10 days', status: 'superseded' }),
-    note({ id: 'second', content: 'Due after 14 days', supersedes: ['first'] }),
-  ]);
-  const correct = jest.spyOn(personasService, 'correctMemory')
-    .mockImplementationOnce(async () => {
-      setNote(server, 'second', { status: 'superseded' });
-      server.detail = { ...server.detail, memoryItems: [...server.detail.memoryItems, note({ id: 'third', content: 'Due after 15 days', supersedes: ['second'] })] };
-      throw new PersonasApiError(409, 'changed', 'memory_changed');
-    })
-    .mockResolvedValue(note({ id: 'fourth' }));
-  await openAgent('?area=memory&section=second');
-  const sheet = await screen.findByRole('dialog', { name: 'Note' });
-  fireEvent.change(within(sheet).getByRole('textbox', { name: /What should it know/ }), { target: { value: 'Due after 30 days' } });
-  fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(correct).toHaveBeenCalledTimes(2));
-  expect(correct.mock.calls[1][1].id).toBe('third');
-  expect(correct.mock.calls[1][2]).toBe('Due after 30 days');
-});
-
 it('shows an earlier text that was brought back as the text of the note, and undoes it', async () => {
   const server = serveNotes([
     note({ id: 'first', content: 'Due after 10 days', status: 'superseded' }),

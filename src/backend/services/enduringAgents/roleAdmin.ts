@@ -440,14 +440,12 @@ export async function restoreRoleFromTrash({ id }: RoleDefinition): Promise<void
 
 /** Its time in the trash is over: everything goes that no agent uses. */
 export async function forgetDeletedRole(roleId: string): Promise<void> {
-  await roleLock(roleId, async () => {
-    const state = await readRoleState(roleId);
-    if (state?.definition.deletedAt === undefined) return;
-    const { pinnedRoleVersionIds } = await listRoleVersionReferences(new Set(state.versions.map(({ id }) => id)));
-    if (pinnedRoleVersionIds.length > 0) return;
-    for (const { id } of state.versions) await deleteRoleVersionRecord(id);
-    await deleteRoleDefinitionRecord(roleId);
-  });
+  const state = await readRoleState(roleId);
+  if (state?.definition.deletedAt === undefined) return;
+  const { pinnedRoleVersionIds } = await listRoleVersionReferences(new Set(state.versions.map(({ id }) => id)));
+  if (pinnedRoleVersionIds.length > 0) return;
+  for (const { id } of state.versions) await deleteRoleVersionRecord(id);
+  await deleteRoleDefinitionRecord(roleId);
 }
 
 export async function applyRoleLifecycle(roleId: string, value: unknown): Promise<PublicRole | TrashEntry> {

@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { PersonasApiError, personasService } from '@/frontend/services/personas';
 import { trashService } from '@/frontend/services/trash';
+import type { PersonaVersion } from '@/shared/types/enduringAgent';
 import { goal, openAgent, serve, task, trashEntry, workItem } from './agentPageHarness';
 
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
@@ -25,7 +26,7 @@ it('starts, pauses, moves and stops tasks, and a stop can be undone', async () =
   await openAgent('?area=tasks');
 
   fireEvent.click(await screen.findByRole('button', { name: 'Start' }));
-  await waitFor(() => expect(assign).toHaveBeenCalledWith('ada', 'ready', { expectedUpdatedAt: 77, idempotencyKey: expect.any(String) }));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith('ada', 'ready', { idempotencyKey: expect.any(String) }));
 
   fireEvent.click(screen.getByRole('button', { name: 'More for Task one' }));
   await screen.findByRole('menuitem', { name: 'Do it later' });
@@ -257,7 +258,7 @@ it('never gives a goal twice when the answer was lost', async () => {
   const { id } = create.mock.calls[0][1];
   get.mockResolvedValue(workItem({ id: id!, updatedAt: 9 }));
   fireEvent.click(within(sheet).getByRole('button', { name: 'Try again' }));
-  await waitFor(() => expect(assign).toHaveBeenCalledWith('ada', id, { expectedUpdatedAt: 9, idempotencyKey: expect.any(String) }));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith('ada', id, { idempotencyKey: expect.any(String) }));
   expect(new Set(create.mock.calls.map(([, input]) => input.id)).size).toBe(1);
 });
 
@@ -283,4 +284,18 @@ it('shows a goal with its work and changes its limits in place', async () => {
   await more('Goal mails', 'Stop this goal');
   await undo();
   await waitFor(() => expect(control).toHaveBeenCalledWith('ada', 'mails', 'retry'));
+});
+
+it('reads the versions of a task page by page', async () => {
+  serve({ tasks: [task({ id: 'mail', title: 'Answer the mail' })] });
+  const version = (title: string): PersonaVersion => ({ id: title, changedAt: 9, fields: [{ field: 'title', text: title }] });
+  const list = jest.spyOn(personasService, 'versions')
+    .mockResolvedValueOnce({ versions: [version('Answer the post')], older: 5 })
+    .mockResolvedValueOnce({ versions: [version('Answer letters')], older: null });
+  await openAgent('?area=tasks&section=mail');
+  fireEvent.click(await screen.findByRole('button', { name: 'Versions' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Show earlier ones' }));
+  expect(await screen.findByText('Answer letters')).toBeInTheDocument();
+  expect(screen.getByText('Answer the post')).toBeInTheDocument();
+  expect(list).toHaveBeenLastCalledWith('ada', { taskId: 'mail', before: 5 });
 });

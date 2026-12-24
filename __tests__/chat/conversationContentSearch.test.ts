@@ -371,7 +371,7 @@ describe('GET /v1/chat/conversations content search (issue #182)', () => {
     expect(await remote('?search=needle&dimension=content')).toEqual([]);
   });
 
-  it('bulk deletion leaves Persona-owned conversations intact', async () => {
+  it('bulk deletion takes the chats of a Persona as well', async () => {
     await writeConv('legacy', { title: 'Legacy', messages: [] });
     await writeConv('persona', {
       title: 'Persona private',
@@ -389,12 +389,12 @@ describe('GET /v1/chat/conversations content search (issue #182)', () => {
     }));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ deleted: 1, errors: 1 });
+    expect(await response.json()).toEqual({ deleted: 2, errors: 0 });
     await expect(fs.access(path.join(convDir, 'legacy.json'))).rejects.toThrow();
-    await expect(fs.access(path.join(convDir, 'persona.json'))).resolves.toBeUndefined();
+    await expect(fs.access(path.join(convDir, 'persona.json'))).rejects.toThrow();
   });
 
-  it('bulk deletion leaves a pending Persona draft intact', async () => {
+  it('bulk deletion takes a pending Persona draft', async () => {
     await writeConv('persona-draft', {
       flowId: '',
       title: 'Pending Persona draft',
@@ -408,8 +408,8 @@ describe('GET /v1/chat/conversations content search (issue #182)', () => {
     }));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ deleted: 0, errors: 1 });
-    await expect(fs.access(path.join(convDir, 'persona-draft.json'))).resolves.toBeUndefined();
+    expect(await response.json()).toEqual({ deleted: 1, errors: 0 });
+    await expect(fs.access(path.join(convDir, 'persona-draft.json'))).rejects.toThrow();
   });
 
   it.each([
@@ -443,8 +443,8 @@ describe('GET /v1/chat/conversations content search (issue #182)', () => {
 
     const response = await deletion;
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ deleted: 0, errors: 1 });
-    const durable = JSON.parse(await fs.readFile(path.join(convDir, `${id}.json`), 'utf-8'));
-    expect(durable).toMatchObject(personaMarkers);
+    expect(await response.json()).toEqual({ deleted: 1, errors: 0 });
+    const { deletedConversations } = await import('@/backend/execution/flow/conversationTrash');
+    expect((await deletedConversations()).get(id)?.summary.title).toBe('Persona-owned after mutation');
   });
 });

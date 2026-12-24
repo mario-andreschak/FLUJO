@@ -5,7 +5,7 @@ import { useMcpAppsDiscovery } from '@/frontend/components/mcp/useMcpAppsDiscove
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import { personaSettingsService } from '@/frontend/services/personas/settings';
-import type { BehaviorProposalWithOutcome, PersonaAppGrant, PersonaComposition } from '@/shared/types/enduringAgent';
+import type { BehaviorProposalWithOutcome, PersonaAppGrant, PersonaComposition, PersonaVersion } from '@/shared/types/enduringAgent';
 import { agent, openAgent, serve } from './agentPageHarness';
 
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
@@ -90,7 +90,7 @@ it('changes the template against the newest state of the agent', async () => {
   await openAgent('?area=setup');
   server.detail = { ...server.detail, persona: agent({ updatedAt: 42 }) };
   await choose(/^Template/, 'Sales');
-  await waitFor(() => expect(update).toHaveBeenCalledWith('ada', { roleVersionId: 'sales-v1', expectedUpdatedAt: 42 }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith('ada', { roleVersionId: 'sales-v1' }));
 });
 
 it('opens an old address at the abilities', async () => {
@@ -203,7 +203,7 @@ it('adds, swaps and removes apps, and an app comes back with the tools it had', 
   fireEvent.click(await within(apps).findByRole('button', { name: 'More for Mail' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Use another app instead' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Calendar' }));
-  await waitFor(() => expect(change).toHaveBeenCalledWith('ada', 'grant-1', { mcpServerName: 'calendar', expectedUpdatedAt: 3 }));
+  await waitFor(() => expect(change).toHaveBeenCalledWith('ada', 'grant-1', { mcpServerName: 'calendar' }));
 
   fireEvent.click(await within(apps).findByRole('button', { name: 'More for Mail' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
@@ -234,7 +234,7 @@ it('keeps a refused suggestion usable, and the refusal can be undone', async () 
   await waitFor(() => expect(use).toHaveBeenCalledWith('ada', 's1'));
 });
 
-it('has an address for what is open, so Back closes it, and says why there is no more room for abilities', async () => {
+it('has an address for what is open, so Back closes it, and takes more than 64 abilities', async () => {
   const many = composition();
   serveSetup({}, { ...many, behaviors: Array.from({ length: 64 }, () => many.behaviors[0]) });
   await openAgent('?area=setup');
@@ -243,8 +243,7 @@ it('has an address for what is open, so Back closes it, and says why there is no
   expect(window.location.search).toContain('section=check');
   act(() => window.history.pushState(null, '', '/personas/ada?area=setup'));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(screen.queryByRole('button', { name: 'Add ability' })).not.toBeInTheDocument();
-  expect(screen.getByText('An agent can have 64 abilities. Remove one to add another.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Add ability' })).toBeEnabled();
 });
 
 it('uses a suggestion, goes back again, and puts one into the template', async () => {
@@ -273,4 +272,24 @@ it('uses a suggestion, goes back again, and puts one into the template', async (
   fireEvent.change(within(sheet).getByRole('textbox', { name: /Why is this better/ }), { target: { value: 'Shorter is better' } });
   fireEvent.click(within(sheet).getByRole('button', { name: 'Save the new version' }));
   await waitFor(() => expect(share).toHaveBeenCalledWith('ada', 's1', { confirmation: 'PROMOTE', migrationNotes: 'Shorter is better' }));
+});
+
+it('shows what was there before each change, brings it back, and undoes that', async () => {
+  serveSetup();
+  const earlier: PersonaVersion = { id: 'old', changedAt: Date.UTC(2026, 11, 24, 10), fields: [{ field: 'mission', text: 'Answer calls' }] };
+  const list = jest.spyOn(personasService, 'versions')
+    .mockResolvedValue({ versions: [{ ...earlier, changedBy: 'Mario' }], older: null });
+  const restore = jest.spyOn(personasService, 'restoreVersion').mockImplementation(async () => {
+    list.mockResolvedValue({ versions: [{ ...earlier, id: 'replaced', fields: [{ field: 'mission', text: 'Answer mail' }] }, earlier], older: null });
+  });
+  await openAgent('?area=setup');
+  expect(list).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', { name: 'Versions' }));
+  expect(await screen.findByText('Answer calls')).toBeInTheDocument();
+  expect(screen.getByText(/then changed by Mario$/)).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Bring back' }));
+  await waitFor(() => expect(restore).toHaveBeenCalledWith('ada', 'old', undefined));
+  await undo();
+  await waitFor(() => expect(restore).toHaveBeenLastCalledWith('ada', 'replaced', undefined));
 });

@@ -18,13 +18,13 @@ const originalFetch = global.fetch;
 const response = (value: unknown) => ({ ok: true, json: async () => value });
 const preview = {
   sourceWorkspace: 'source-workspace', destinationWorkspace: 'restored-workspace', capturedAt: 1,
-  sourceCounts: { personas: 1, 'persona-memories': 2, flows: 3 }, requiredModelIds: ['model-a'], requiredAppNames: ['App A'], previewToken: 'reviewed-token',
+  sourceCounts: { personas: 1, 'persona-memories': 2, flows: 3 }, requiredModelIds: ['model-a'], requiredAppNames: ['App A'], destinationExists: false, keptPersonas: [] as string[],
 };
 
 function chooseFile(size = 4) {
   const file = new File([new Uint8Array(size)], 'persona-backup.zip', { type: 'application/zip' });
   fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
-  fireEvent.change(screen.getByRole('textbox', { name: 'New workspace name' }), { target: { value: 'restored-workspace' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Into which workspace?' }), { target: { value: 'restored-workspace' } });
   return file;
 }
 
@@ -55,12 +55,12 @@ describe('Persona recovery owner review', () => {
     const file = chooseFile();
     fireEvent.click(screen.getByRole('button', { name: 'Preview recovery' }));
     const dialog = await screen.findByRole('dialog', { name: 'Preview recovery' });
-    expect(within(dialog).getByText(/Nothing resumes automatically/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Nothing starts by itself/)).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore into new workspace' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Bring back' }));
     expect(within(dialog).getByRole('status')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
-    expect(fetchMock.mock.calls[1][1]).toMatchObject({ body: file, headers: { 'x-persona-recovery-preview': 'reviewed-token', 'x-persona-recovery-action': 'restore' } });
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ body: file, headers: { 'x-persona-recovery-action': 'restore' } });
     await act(async () => finish(response({ workspace: 'restored-workspace' })));
     expect(await screen.findByRole('link', { name: 'Open restored workspace' })).toHaveAttribute('href', '/settings?workspace=restored-workspace');
     await waitFor(() => expect(screen.getByRole('link', { name: 'Open restored workspace' })).toHaveFocus());
@@ -88,7 +88,7 @@ describe('Persona recovery owner review', () => {
     expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
     await act(async () => finish(response(preview)));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'New workspace name' })).toHaveValue('');
+    expect(screen.getByRole('textbox', { name: 'Into which workspace?' })).toHaveValue('other-workspace');
     expect(screen.queryByText('persona-backup.zip')).not.toBeInTheDocument();
   });
 
@@ -103,7 +103,7 @@ describe('Persona recovery owner review', () => {
     await act(async () => { fireEvent.click(inspect); });
     expect(screen.getByText(message).closest('[role="alert"]')).toHaveFocus();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.getByRole('textbox', { name: 'New workspace name' })).toHaveValue('restored-workspace');
+    expect(screen.getByRole('textbox', { name: 'Into which workspace?' })).toHaveValue('restored-workspace');
   });
 
   it('shows a backup summary before creating a download', async () => {
@@ -182,7 +182,7 @@ describe('Persona recovery owner review', () => {
     render(<PersonaRecoverySettings />); chooseFile();
     fireEvent.click(screen.getByRole('button', { name: 'Preview recovery' }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore into new workspace' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Bring back' }));
     const errors = await screen.findAllByText(translate('en', 'settings.personaRecovery.restoreFailed'));
     expect(errors).toHaveLength(1);
     expect(errors[0].closest('[role="alert"]')).toHaveFocus();
@@ -191,26 +191,18 @@ describe('Persona recovery owner review', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Preview recovery' })).toHaveFocus();
-    expect(screen.getByRole('textbox', { name: 'New workspace name' })).toHaveValue('restored-workspace');
+    expect(screen.getByRole('textbox', { name: 'Into which workspace?' })).toHaveValue('restored-workspace');
   });
 
-  it.each([
-    ['The recovery destination already exists; choose a new workspace name.', 'settings.personaRecovery.destinationExists'],
-    ['A case-equivalent recovery workspace already exists.', 'settings.personaRecovery.destinationExists'],
-    ['The destination contains a different recovery or existing workspace.', 'settings.personaRecovery.destinationExists'],
-    ['Recovery preview changed; inspect the archive and destination again.', 'settings.personaRecovery.previewChanged'],
-  ] as const)('keeps specific restore guidance localized for %s', async (backendMessage, key) => {
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'es');
-    fetchMock.mockResolvedValueOnce(response(preview));
-    fetchMock.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ error: backendMessage }) });
-    render(<I18nProvider><PersonaRecoverySettings /></I18nProvider>);
+  it('starts with the workspace that is open, and says what stays when it is brought back there', async () => {
+    fetchMock.mockResolvedValueOnce(response({ ...preview, destinationWorkspace: selected, destinationExists: true, keptPersonas: ['Jim', 'Ana'] }));
+    render(<PersonaRecoverySettings />);
     fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['zip'], 'persona-backup.zip')] } });
-    fireEvent.change(screen.getByRole('textbox', { name: translate('es', 'settings.personaRecovery.destination') }), { target: { value: 'restored-workspace' } });
-    fireEvent.click(screen.getByRole('button', { name: translate('es', 'settings.personaRecovery.inspect') }));
+    expect(screen.getByRole('textbox', { name: 'Into which workspace?' })).toHaveValue('source-workspace');
+    fireEvent.click(screen.getByRole('button', { name: 'Preview recovery' }));
     const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: translate('es', 'settings.personaRecovery.restore') }));
-    expect((await within(dialog).findByText(translate('es', key))).closest('[role="alert"]')).toHaveFocus();
-    expect(screen.queryByText(backendMessage)).not.toBeInTheDocument();
+    expect(within(dialog).getByText(translate('en', 'settings.personaRecovery.addsMissing'))).toBeInTheDocument();
+    expect(within(dialog).getByText('Still there, so they stay as they are: Jim and Ana')).toBeInTheDocument();
   });
 
   it.each(SUPPORTED_LOCALES)('uses the selected $code locale for the capture date', async ({ code }) => {

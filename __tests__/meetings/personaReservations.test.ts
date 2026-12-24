@@ -353,6 +353,26 @@ describe('meeting Persona reservation coordinator', () => {
       .toContain('# TRUSTED PERSONA CONTEXT');
   });
 
+  it('waits for a Persona that is turned off, says so once, and starts as soon as it is on', async () => {
+    let turnedOff = true;
+    getPersonaMock.mockImplementation(async (id: string) => ({ ...persona(id), lifecycleState: turnedOff && id === 'persona_z' ? 'disabled' : 'idle' }));
+    claimMock.mockImplementation(async (input: { personaId: string }) =>
+      claimFor(input.personaId, input.personaId === 'persona_a' ? 'participant_a' : 'participant_z'));
+    const onWaiting = jest.fn();
+    jest.useFakeTimers();
+    try {
+      const reserving = reserveMeetingPersonas(meeting(), { onWaiting });
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(onWaiting).toHaveBeenCalledTimes(1);
+      expect(routeMock).not.toHaveBeenCalled();
+      turnedOff = false;
+      await jest.advanceTimersByTimeAsync(3_000);
+      await expect(reserving).resolves.toHaveLength(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('serializes overlapping multi-Persona route-and-claim assembly', async () => {
     const firstMeeting = { ...meeting(), id: 'meeting_a' };
     const secondMeeting = { ...meeting(), id: 'meeting_b' };

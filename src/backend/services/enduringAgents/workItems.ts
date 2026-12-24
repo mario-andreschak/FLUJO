@@ -517,7 +517,6 @@ export async function assignPersonaWorkItem(
         sourceId: workItemId,
       },
       relationKey: assignmentRelationKey(workItemId),
-      ...(!options.attemptKey ? { assignmentExpectedUpdatedAt: parsed.expectedUpdatedAt } : {}),
       summary: inspected.title,
       flowInput: {
         messages: [{ role: 'user', content: assignmentPrompt(inspected) }],

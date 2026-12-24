@@ -69,8 +69,7 @@ export type PersonaProcessCommand =
   | { type: 'catalogAdmissionProbe'; modelId: string }
   | { type: 'captureRecovery' }
   | { type: 'removeAbandonedRecoveries' }
-  | { type: 'previewRecovery'; archive: string; destination: string }
-  | { type: 'restoreRecovery'; archive: string; destination: string; previewToken: string; holdAt?: 'file_written' | 'before_publish' | 'published' }
+  | { type: 'restoreRecovery'; archive: string; destination: string; holdAt?: 'file_written' | 'before_publish' | 'published' }
   | { type: 'recoveryCheckpoint' }
   | { type: 'retentionCleanupOn' }
   | { type: 'retentionSweep'; now: number; holdAfterWrites?: number }

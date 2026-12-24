@@ -6,6 +6,7 @@ const listPersonaFlowDispatchesMock = jest.fn();
 const cancelPersonaFlowDispatchByIdMock = jest.fn();
 const reprioritizePersonaWorkItemDispatchesMock = jest.fn();
 const movePersonaWorkItemDispatchMock = jest.fn();
+const reconcilePersonaFlowDispatchesMock = jest.fn();
 
 jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({
   submitPersonaFlowDispatch: (...args: unknown[]) => submitPersonaFlowDispatchMock(...args),
@@ -16,6 +17,7 @@ jest.mock('@/backend/services/enduringAgents/personaDispatcher', () => ({
   reprioritizePersonaWorkItemDispatches: (...args: unknown[]) => (
     reprioritizePersonaWorkItemDispatchesMock(...args)
   ),
+  reconcilePersonaFlowDispatches: (...args: unknown[]) => reconcilePersonaFlowDispatchesMock(...args),
   movePersonaWorkItemDispatch: (...args: unknown[]) => movePersonaWorkItemDispatchMock(...args),
 }));
 
@@ -108,7 +110,7 @@ describe('Persona Task work controls', () => {
       const saved = new Map<string, unknown>();
       getPersonaFlowDispatchMock.mockImplementation(async (id: string) => saved.get(id) ?? null);
       submitPersonaFlowDispatchMock.mockImplementationOnce(async (
-        input: { idempotencyKey: string; assignmentExpectedUpdatedAt?: number },
+        input: { idempotencyKey: string },
         options: { validateAdmission?: () => Promise<void> },
       ) => {
         await options.validateAdmission?.();
@@ -118,8 +120,7 @@ describe('Persona Task work controls', () => {
           personaId,
           idempotencyDigest: createHash('sha256').update(input.idempotencyKey).digest('hex'),
           admission: { kind: 'assignment', source: { kind: 'assignment', sourceId: task.id },
-            relationKey: 'persona-task:' + task.id,
-            assignmentExpectedUpdatedAt: input.assignmentExpectedUpdatedAt },
+            relationKey: 'persona-task:' + task.id },
           state: 'queued', mailboxItemId: 'mailbox_saved',
         });
         throw new Error('ACK lost after dispatch save');
@@ -144,11 +145,8 @@ describe('Persona Task work controls', () => {
 
       const routed = saved.get(recovered.dispatchId!) as Record<string, unknown>;
       saved.set(recovered.dispatchId!, { ...routed, mailboxItemId: undefined });
-      await expect(assignPersonaWorkItem(personaId, task.id, input)).rejects.toMatchObject({
-        code: 'PERSONA_WORK_ITEM_ADMISSION_UNCONFIRMED',
-        details: { dispatchId: recovered.dispatchId },
-      });
-      expect(submitPersonaFlowDispatchMock).toHaveBeenCalledTimes(2);
+      await expect(assignPersonaWorkItem(personaId, task.id, input)).resolves.toMatchObject({ dispatchId: recovered.dispatchId });
+      expect(reconcilePersonaFlowDispatchesMock).toHaveBeenCalledTimes(1);
     });
   });
 

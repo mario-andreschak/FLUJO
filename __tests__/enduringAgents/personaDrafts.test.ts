@@ -6,6 +6,7 @@ import {
   listPersonas,
   updatePersonaCreationDraft,
 } from '@/backend/services/enduringAgents';
+import { listTrash } from '@/backend/services/trash';
 import { restoreDeletedEntity } from '@/backend/services/trash/entityRestore';
 import { runWithWorkspace } from '@/utils/workspace';
 
@@ -98,11 +99,12 @@ describe('Persona creation drafts', () => {
 
     await runWithWorkspace(firstWorkspace, async () => {
       expect((await getPersonaCreationDraft(first.id))?.payload.name).toBe('');
-      const entry = await deletePersonaCreationDraft(first.id);
+      await deletePersonaCreationDraft(first.id);
       expect(await getPersonaCreationDraft(first.id)).toBeNull();
       expect(await listPersonaCreationDrafts()).toEqual([]);
 
-      await restoreDeletedEntity(entry!.id);
+      const [entry] = await listTrash({ kind: 'persona-draft' });
+      await restoreDeletedEntity(entry.id);
       expect(await getPersonaCreationDraft(first.id)).toEqual(first);
       await deletePersonaCreationDraft(first.id);
     });

@@ -81,11 +81,13 @@ import {
 import { startReservationHeartbeat, type ReservationHeartbeat } from './reservationHeartbeat';
 import {
   getBehaviorRevision,
+  getPersona,
   getPersonaDeletionTombstone,
   listBehaviorBindings,
 } from '@/backend/services/enduringAgents/store';
 import { resolvePersonaCoreRevision } from '@/backend/services/enduringAgents/personaCoreResolver';
 import { finishPersonaProvisioning } from '@/backend/services/enduringAgents/domainMutation';
+import type { Persona } from '@/shared/types/enduringAgent';
 import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { withMeetingControlLock as withControlLock } from '@/backend/services/meetings/controlLock';
 
@@ -155,8 +157,15 @@ async function withSortedPersonaRuntimeLocks<T>(
   return acquire(0);
 }
 
+/** Making this Persona was interrupted: it is finished now. Takes the lock of the Persona, so nothing may hold it. */
+async function finishedPersona(personaId: string): Promise<Persona | null> {
+  const persona = await getPersona(personaId);
+  return persona?.provisioningState === 'pending' ? finishPersonaProvisioning(personaId) : persona;
+}
+
 async function resolvePersonaBehaviorRevisionPins(
   participants: CreateMeetingInput['participants'],
+  readPersona = getPersona,
 ): Promise<Map<string, string>> {
   const pins = new Map<string, string>();
   await Promise.all(participants.map(async (participant) => {
@@ -167,7 +176,9 @@ async function resolvePersonaBehaviorRevisionPins(
     if (await getPersonaDeletionTombstone(participant.personaId)) {
       throw new Error(`Participant Persona ${participant.personaId} is pending deletion.`);
     }
-    await finishPersonaProvisioning(participant.personaId);
+    if (!await readPersona(participant.personaId)) {
+      throw new Error(`Participant Persona ${participant.personaId} was not found.`);
+    }
     const slotKey = participant.behaviorSlotKey ?? 'primary';
     // The visible Core Flow is authoritative for the primary slot. Resolve it
     // before freezing the meeting pin so mailbox admission cannot immediately
@@ -1264,7 +1275,9 @@ async function validateMeetingPersonaBehaviorPins(
   let changed = false;
   await Promise.all(meeting.participants.map(async (participant) => {
     if (!isActivePersonaParticipant(participant)) return;
-    await finishPersonaProvisioning(participant.personaId);
+    if (!await finishedPersona(participant.personaId)) {
+      throw new Error(`Participant Persona ${participant.personaId} was not found.`);
+    }
 
     const slotKey = participant.behaviorSlotKey ?? 'primary';
     if (slotKey === 'primary') {
@@ -1348,7 +1361,7 @@ export class MeetingEngine {
     // This first pass gives callers prompt validation errors without entering a
     // multi-owner critical section. It is deliberately repeated under the
     // meeting -> sorted Persona lock order immediately before persistence.
-    await resolvePersonaBehaviorRevisionPins(input.participants);
+    await resolvePersonaBehaviorRevisionPins(input.participants, finishedPersona);
     await Promise.all(input.participants.map(async (participant) => {
       if (participant.personaId) return;
       if (participant.modelId || participant.fleet || participant.a2a) return;
@@ -1898,7 +1911,7 @@ export class MeetingEngine {
     if (!admitted) throw new Error(`Meeting ${meetingId} not found.`);
     const workOfMachine = meetingWorkCaller(admitted);
     const pins = normalized.personaId
-      ? await resolvePersonaBehaviorRevisionPins([participantInput])
+      ? await resolvePersonaBehaviorRevisionPins([participantInput], finishedPersona)
       : new Map<string, string>();
     if (!normalized.personaId) {
       if (normalized.modelId || normalized.fleet || normalized.a2a) {

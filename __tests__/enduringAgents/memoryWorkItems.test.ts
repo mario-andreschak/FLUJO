@@ -118,7 +118,7 @@ describe('issue #415 phase 4 WorkItems', () => {
     });
   });
 
-  it('orders tasks by readiness, priority and deadline, and lets the owner begin one that waits for another', async () => {
+  it('orders tasks by readiness, priority and deadline, and says it when one still waits for another', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'work-jim' });
       const dependency = await createPersonaWorkItem({
@@ -137,7 +137,7 @@ describe('issue #415 phase 4 WorkItems', () => {
       });
 
       await expect(updatePersonaWorkItem(persona.id, dependent.id, { status: 'in_progress' }))
-        .resolves.toMatchObject({ status: 'in_progress' });
+        .rejects.toBeInstanceOf(PersonaDomainConflictError);
 
       const completedDependency = await updatePersonaWorkItem(persona.id, dependency.id, {
         status: 'completed',
