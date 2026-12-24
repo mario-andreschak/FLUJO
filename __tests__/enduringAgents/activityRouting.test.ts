@@ -87,6 +87,30 @@ afterEach(() => {
 });
 
 describe('enduring-agent Activity routing', () => {
+  it('joins running work only with input of the same origin; the other waits as its own work (#1926)', async () => {
+    await inFreshWorkspace(async () => {
+      const studio = 'm_abcdefghijklmnopqrstuvwxyz';
+      const { persona } = await createPersona('related_only', 'origins');
+      const send = (key: string, linkedMachine?: string) => routePersonaMailboxItem(assignment(persona.id, key, {
+        relationKey: 'conversation-1', relatedAction: 'steer',
+      }), { linkedMachine });
+
+      await send('theirs', studio);
+      const theirs = await claim(persona.id);
+      const mine = await send('mine');
+      expect(mine).toMatchObject({ decision: 'queued', item: { status: 'queued' } });
+      expect(mine.item).not.toHaveProperty('linkedMachine');
+      expect(await send('theirs-more', studio)).toMatchObject({ decision: 'steered', targetActivityId: theirs.activity.id });
+      expect(await send('another-machine', 'm_zyxwvutsrqponmlkjihgfedcba')).toMatchObject({ decision: 'queued' });
+
+      await completePersonaActivity({ ...fence(theirs), status: 'completed' });
+      const next = await claim(persona.id);
+      expect(next.mailboxItem.id).toBe(mine.item.id);
+      expect(await send('theirs-late', studio)).toMatchObject({ decision: 'queued' });
+      expect(await send('mine-more')).toMatchObject({ decision: 'steered', targetActivityId: next.activity.id });
+    });
+  });
+
   it('keeps queue policy and the legacy enqueue API queue-only', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersona('queue', 'queue-policy');

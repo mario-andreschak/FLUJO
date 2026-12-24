@@ -1,0 +1,22 @@
+# GitHub lets the checks of a merged or closed pull request run on and keeps their places in the queue. This run
+# takes the pull request's place in the group of verify.yml, which ends them. Its only job never needs a machine.
+name: end checks of closed pull requests
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+concurrency:
+  group: verify-verify-pull request ${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  ended:
+    name: Checks ended with the pull request
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo 'The checks of this pull request were ended.'
