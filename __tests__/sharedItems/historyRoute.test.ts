@@ -99,11 +99,11 @@ describe('with multi-user mode on', () => {
   it('restores when the version still matches', async () => {
     loadSharedItem.mockResolvedValue({ id: 'f1', updatedAt: 5 });
     checkBaseRevision.mockResolvedValue(null);
-    restoreHistoryEntry.mockResolvedValue({ item: { id: 'f1' }, entry: entry('1800000000002-cccccc', 3) });
+    restoreHistoryEntry.mockResolvedValue({ item: { id: 'f1' }, entry: entry('1800000000002-cccccc', 3), keyNeeded: 'api.openai.com' });
     const response = await post(restoreRequest({ kind: 'flow', id: 'f1', entryId: '1800000000000-aaaaaa' }, { 'x-flujo-base-revision': 'f5' }));
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body).toMatchObject({ restored: true, item: { id: 'f1' }, entry: { entryId: '1800000000002-cccccc' } });
+    expect(body).toMatchObject({ restored: true, item: { id: 'f1' }, entry: { entryId: '1800000000002-cccccc' }, keyNeeded: 'api.openai.com' });
     expect(body.entry).not.toHaveProperty('snapshot');
     expect(restoreHistoryEntry).toHaveBeenCalledWith(editor, 'flow', 'f1', '1800000000000-aaaaaa');
   });
