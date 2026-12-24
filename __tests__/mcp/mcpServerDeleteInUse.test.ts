@@ -184,7 +184,7 @@ describe('deleting a Connected App that is still used', () => {
 
     await restoreDeletedEntity(outcome.deleted.trashId);
 
-    expect(configs.find((config) => config.name === 'github-old (2)'))
+    expect(configs.find((config) => config.name === 'github-old-2'))
       .toMatchObject({ env: { TOKEN: { value: 'encrypted:abc' } } });
     expect(configs.filter((config) => config.name === 'github-old')).toHaveLength(1);
   }));

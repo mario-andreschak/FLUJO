@@ -489,7 +489,6 @@ const FlowsPage = () => {
     showSnackbar(t('flows.page.subflowCreated', { name: childFlow.name }), 'success');
   }, [showSnackbar, t]);
 
-
   const handleDeleteFlow = async (flowId: string) => {
     if (deletingFlowIdsRef.current.has(flowId)) return;
     deletingFlowIdsRef.current.add(flowId);

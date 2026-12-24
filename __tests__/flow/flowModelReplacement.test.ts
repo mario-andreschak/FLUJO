@@ -27,6 +27,9 @@ describe('the AI that answers for a deleted one', () => {
     expect(standInModel(models)?.id).toBe('a');
     expect(standInModel(models, ['b', 'list'])?.id).toBe('b');
     expect(standInModel(models, ['owned', 'gone'])).toBeUndefined();
+    const pictures = { id: 'pictures', supportsTools: false };
+    expect(standInModel([pictures, ...models])?.id).toBe('a');
+    expect(standInModel([pictures])?.id).toBe('pictures');
     expect(standInModel(models, [])).toBeUndefined();
   });
 
