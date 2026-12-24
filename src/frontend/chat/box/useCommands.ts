@@ -1,0 +1,138 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  createChatSlashCommands,
+  GOAL_CONTROL_WORDS,
+  type ChatSlashContext,
+} from '@/frontend/components/Chat/chatSlashCommands';
+import {
+  literalSlashText,
+  parseSlashCommand,
+  type SlashCommandId,
+  type SlashCommandNotice,
+  type SlashCommandSpec,
+} from '@/frontend/components/Chat/slashCommands';
+import { chatSlashServices } from '@/frontend/components/Chat/useChatSlashCommands';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { chatService } from '@/frontend/services/chat';
+import { workflowService } from '@/frontend/services/workflows';
+import type { ChatSetup } from '@/shared/types/chatPage';
+import { waitingMessages, withWords, type ChatContent, type ChatDraft } from '../store';
+import { useChatActions } from '../store/react';
+
+export interface CommandNote extends SlashCommandNotice {
+  /** The box it stands above. */
+  box: string;
+}
+
+interface Options {
+  box: string;
+  /** Missing while there is no chat yet. */
+  chatId: string | undefined;
+  setup: Partial<ChatSetup> | undefined;
+  /** Sends a text as the Send button does. Returns the chat it went to. */
+  onSend: (text: string) => string | undefined;
+  onNewChat?: () => void;
+  /** A goal or a workflow of the chat changed. */
+  onChanged: () => void;
+}
+
+/** What only the server knows, asked for when a command wants to say it. */
+const needsFacts: ReadonlySet<SlashCommandId> = new Set(['context', 'status', 'ultracode']);
+
+async function readFacts(chatId: string): Promise<Partial<ChatSlashContext>> {
+  const [chat, ultracode] = await Promise.all([
+    chatService.getConversation(chatId, { messageLimit: 1 }).catch(() => undefined),
+    workflowService.getChatUltracode(chatId).catch(() => undefined),
+  ]);
+  return {
+    ultracode,
+    ...(chat ? {
+      contextInfo: chat.contextInfo,
+      usage: chat.usage,
+      messageCount: chat.transcriptWindow?.totalCount ?? chat.messages.length,
+    } : {}),
+  };
+}
+
+const countOf = (chat: ChatContent | undefined) =>
+  (chat?.pages ?? []).reduce((sum, page) => sum + page.messages.length, 0) + (chat?.outbox.length ?? 0);
+
+/** The commands behind "/": the ones of FLUJO and the workflows people saved as commands. */
+export function useCommands({ box, chatId, setup, onSend, onNewChat, onChanged }: Options) {
+  const { t, tp, formatNumber } = useI18n();
+  const store = useChatActions();
+  const [workflowCommands, setWorkflowCommands] = useState<ChatSlashContext['workflowCommands']>();
+  const [note, setNote] = useState<CommandNote>();
+  const answerer = setup?.answerer;
+
+  const loadCommands = useCallback(() => {
+    void workflowService.listCommands().then(setWorkflowCommands, () => undefined);
+  }, []);
+  useEffect(loadCommands, [loadCommands]);
+
+  const hostFor = (id: string | undefined, facts: Partial<ChatSlashContext> = {}, send: (text: string) => void = onSend) => {
+    const { chats, rows } = store.getState();
+    const chat = id === undefined ? undefined : chats.get(id);
+    return createChatSlashCommands({
+      conversationId: id ?? null,
+      title: id === undefined ? undefined : rows.get(id)?.title,
+      agentName: answerer?.name,
+      ...(answerer?.kind === 'memory' ? { personaId: answerer.id, personaName: answerer.name } : {}),
+      readOnly: false,
+      messageCount: countOf(chat),
+      runState: chat?.run ? 'running' : 'idle',
+      queuedCount: waitingMessages(chat).length,
+      requireApproval: setup?.level !== 'never',
+      workflowCommands,
+      ...facts,
+    }, {
+      startNewConversation: () => onNewChat?.(),
+      forkConversation: () => null,
+      goalChanged: onChanged,
+      workflowsChanged: onChanged,
+      sendMessage: send,
+    }, chatSlashServices, { t, tp, formatNumber });
+  };
+
+  const host = hostFor(chatId);
+  const commands = (host.commands ?? []).filter(({ id }) => id !== 'fork' && (id !== 'new' || onNewChat));
+
+  /** The goal of a new chat is also its first message. The goals of an agent with memory need no chat. */
+  const canBeginChat = ({ id }: SlashCommandSpec) => chatId === undefined && id === 'goal' && answerer?.kind !== 'memory';
+  const isGoal = (args: string) => args !== '' && !GOAL_CONTROL_WORDS.has(args.toLowerCase());
+
+  return {
+    commands,
+    loadCommands,
+    whyNot(command: SlashCommandSpec): string | undefined {
+      const answer = host.availability(command.id);
+      return answer.available || canBeginChat(command) ? undefined : answer.reason;
+    },
+    find: (text: string) => parseSlashCommand(text, commands),
+    /** "//goal" is the way to say "/goal" to the AI. */
+    asText: (text: string) => literalSlashText(text, commands) ?? text,
+    /** Runs a command. The text of `written` stands in the box again when the command did nothing. */
+    async run(command: SlashCommandSpec, args: string, written?: ChatDraft): Promise<void> {
+      const beginsChat = canBeginChat(command) && isGoal(args);
+      const chat = beginsChat ? onSend(args) : chatId;
+      if (beginsChat && chat === undefined) return;
+      const place = chat ?? box;
+
+      const work = async () => {
+        if (beginsChat && !await store.isWithServer(place)) return false;
+        let isSent = true;
+        const facts = chat !== undefined && needsFacts.has(command.id) ? await readFacts(chat) : {};
+        const answer = await hostFor(chat, facts, text => { isSent = onSend(text) !== undefined; })
+          .run(command.id, command.id === 'goal' ? withWords(args, written?.mentions) : args, command.name);
+        setNote(answer ? { ...answer, box: place } : undefined);
+        return isSent && answer?.tone !== 'error' && answer?.tone !== 'warning';
+      };
+      if (written) await store.tryCommand(place, withWords(written.text, written.mentions), work);
+      else await work();
+    },
+    note: note?.box === box ? note : undefined,
+    dismissNote: () => setNote(undefined),
+  };
+}
+
+export type Commands = ReturnType<typeof useCommands>;
