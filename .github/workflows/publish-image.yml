@@ -108,7 +108,7 @@ jobs:
           }
           trap cleanup EXIT
           docker volume create "$volume" >/dev/null
-          docker run -d --name "$container" -p 127.0.0.1:4200:4200 -v "$volume:/app/data" "$image_id"
+          docker run -d --name "$container" --env FLUJO_TELEMETRY_URL=http://127.0.0.1:9/disabled-telemetry -p 127.0.0.1:4200:4200 -v "$volume:/app/data" "$image_id"
           node scripts/smoke-mcp-artifacts.mjs --proxy-only http://127.0.0.1:4200
           echo "image_id=$image_id" >> "$GITHUB_OUTPUT"
           mkdir -p "$IMAGE_EVIDENCE_DIR"

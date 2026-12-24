@@ -17,6 +17,7 @@ import { Client as LegacyClient } from '@modelcontextprotocol/sdk/client/index.j
 import { StreamableHTTPClientTransport as LegacyTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createSmokeOperator } from './smoke-bundled-operator.mjs';
 import { ensurePrivateDirectory, writePrivateJson } from './local-instance.mjs';
+import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 
 if (process.argv.slice(2).join(' ') !== '--production') throw new Error('Usage: smoke-mcp-tasks.mjs --production (build first)');
 const application = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,7 +74,7 @@ function safeEnvironment() {
   for (const [name, value] of Object.entries(process.env)) {
     if (/^(path|systemroot|windir|comspec|pathext|systemdrive|programfiles(?:\(x86\))?)$/i.test(name) && value) safe[name] = value;
   }
-  return { ...safe, NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1',
+  return { ...safe, NODE_ENV: 'production', ...UNCOUNTED_INSTANCE,
     HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'),
     APPDATA: path.join(root, 'home', 'roaming'), LOCALAPPDATA: path.join(root, 'home', 'local'),
     XDG_CONFIG_HOME: path.join(root, 'home', 'config'), XDG_CACHE_HOME: path.join(root, 'home', 'cache'),

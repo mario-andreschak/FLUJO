@@ -108,7 +108,7 @@ function safeEnvironment() {
   for (const [name, value] of Object.entries(process.env)) {
     if (/^(path|systemroot|windir|comspec|pathext|systemdrive|programfiles(?:\(x86\))?)$/i.test(name) && value) safe[name] = value;
   }
-  return { ...safe, NODE_ENV: production ? 'production' : 'development', NEXT_TELEMETRY_DISABLED: '1',
+  return { ...safe, NODE_ENV: production ? 'production' : 'development', ...UNCOUNTED_INSTANCE,
     ...(production ? { FLUJO_CONTAINER: '1', FLUJO_BUILD_REVISION: process.env.FLUJO_BUILD_REVISION } : {}),
     HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'),
     TMP: path.join(root, 'temp'), TEMP: path.join(root, 'temp'), TMPDIR: path.join(root, 'temp') };
@@ -482,7 +482,7 @@ function safeEnvironment() {
   for (const [name, value] of Object.entries(process.env)) {
     if (/^(path|systemroot|windir|comspec|pathext|systemdrive|programfiles(?:\(x86\))?)$/i.test(name) && value) safe[name] = value;
   }
-  return { ...safe, NODE_ENV: production ? 'production' : 'development', NEXT_TELEMETRY_DISABLED: '1',
+  return { ...safe, NODE_ENV: production ? 'production' : 'development', ...UNCOUNTED_INSTANCE,
     ...(production ? { FLUJO_RUNTIME_ENV_DIR: application,
       FLUJO_BUILD_REVISION: process.env.FLUJO_BUILD_REVISION } : {}),
     HOME: path.join(root, 'home'), USERPROFILE: path.join(root, 'home'),
@@ -660,6 +660,7 @@ async function performSmoke() {
   const harness = path.join(root, 'next-harness.mjs');
   if (!production) await fs.writeFile(harness, `import {createRequire} from 'node:module';
 import http from 'node:http';
+import { UNCOUNTED_INSTANCE } from './uncounted-instance.mjs';
 const require=createRequire(${JSON.stringify(path.join(runtimeApplication, 'package.json'))});
 const next=require('next');
 const app=next({dev:true,dir:${JSON.stringify(runtimeApplication)},webpack:true});
