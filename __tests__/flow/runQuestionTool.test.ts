@@ -28,6 +28,8 @@ import {
   listAllPendingQuestions,
   clearPendingQuestions,
 } from '@/backend/services/questionRegistry';
+import { translate } from '@/frontend/i18n';
+import { problemReportLine } from '@/frontend/utils/ticketText';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
 import { isUnattendedFlowInvocation, type SharedState } from '@/backend/execution/flow/types';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
@@ -101,16 +103,21 @@ describe('executeQuestionTool — guards', () => {
       expect(live.problemReports).toEqual([expect.objectContaining({
         kind: 'missing_input', canContinue: true, nodeId: 'sorter',
         detail: 'Asked while nobody could answer: Which folder holds the invoices? (inbox / archive)',
+        systemDetail: { kind: 'unanswered_question', asked: 'Which folder holds the invoices? (inbox / archive)' },
       })]);
+      const [report] = live.problemReports!;
+      expect(problemReportLine(report, (key, values) => translate('en', key, values))).toBe(`Missing input · it went on: ${report.detail}`);
 
       getConversationStates().delete('c-unattended');
       getConversationStates().set('unsaved', { ...live, logicalRunId: 'run-7', ephemeral: true } as SharedState);
       const unsaved = await executeQuestionTool(
-        { questions: [{ prompt: 'Which printer?', options: ['A'] }] },
+        { questions: [{ prompt: 'Which printer?' }, { prompt: 'Which password: is-it-hunter22 ?', options: ['A'] }] },
         { runId: 'run-7', unattended: true },
       );
       expect(unsaved.success).toBe(true);
-      expect(getConversationStates().get('unsaved')?.problemReports?.at(-1)).toMatchObject({ kind: 'missing_input' });
+      expect(getConversationStates().get('unsaved')?.problemReports?.at(-1)).toMatchObject({
+        kind: 'missing_input', systemDetail: { asked: 'Which printer?; Which [hidden] ? (A)' },
+      });
       getConversationStates().delete('unsaved');
       getConversationStates().set('c-unattended', live);
 

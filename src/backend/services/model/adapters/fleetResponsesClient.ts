@@ -20,7 +20,8 @@ export interface FleetResponseEvents {
   onText(text: string): void;
   /** Tool steps the other machine started together. */
   onStepCalls(calls: FleetStepCall[]): void;
-  onStepResult(id: string, output: string): void;
+  /** `dropped`: how many characters of the result stayed on the other machine. */
+  onStepResult(id: string, output: string, dropped?: number): void;
 }
 
 /** A call of a tool this machine offered. */
@@ -48,6 +49,7 @@ export interface FleetResponseOutcome {
   usage?: { input: number; output: number; cached: number };
   functionCalls: FleetFunctionCall[];
   approvals: FleetApprovalRequest[];
+  /** `message` is empty when the other machine gave no reason. */
   failure?: { code?: string; message: string };
   /** The response reached its end (completed, incomplete, failed or cancelled). False when the connection broke first. */
   ended: boolean;
@@ -102,7 +104,7 @@ class FleetResponseReader {
     } else if (type === 'response.output_item.done' && isObject(data.item)) {
       this.item(data.item);
     } else if (type === 'error') {
-      this.outcome.failure = { code: text(data.code) || undefined, message: text(data.message) || 'The other machine reported an error.' };
+      this.outcome.failure = { code: text(data.code) || undefined, message: text(data.message) };
     }
     if (isObject(data.response)) this.response(data.response, TERMINAL.has(type));
   }
@@ -126,7 +128,7 @@ class FleetResponseReader {
       this.outcome.usage = { input: count(response.usage.input_tokens), output: count(response.usage.output_tokens), cached: count(details.cached_tokens) };
     }
     if (isObject(response.error)) {
-      this.outcome.failure = { code: text(response.error.code) || undefined, message: text(response.error.message) || 'The other machine reported an error.' };
+      this.outcome.failure = { code: text(response.error.code) || undefined, message: text(response.error.message) };
     }
     for (const item of Array.isArray(response.output) ? response.output : []) {
       if (!isObject(item)) continue;
@@ -171,7 +173,8 @@ class FleetResponseReader {
       if (!id || this.finished.has(id) || (item.status !== 'completed' && item.status !== 'failed')) return;
       this.finished.add(id);
       const error = isObject(item.error) ? text(item.error.content) || text(item.error.message) : text(item.error);
-      this.events.onStepResult(id, item.status === 'failed' ? `Error: ${error || 'the tool failed.'}` : text(item.output));
+      this.events.onStepResult(id, item.status === 'failed' ? `Error: ${error || 'the tool failed.'}` : text(item.output),
+        typeof item.flujo_dropped === 'number' ? item.flujo_dropped : undefined);
     } else if (item.type === 'function_call') {
       const callId = text(item.call_id);
       if (!callId || this.outcome.functionCalls.some(call => call.callId === callId)) return;

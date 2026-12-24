@@ -19,6 +19,7 @@ import {
 import { mcpService } from '@/frontend/services/mcp';
 import { MCPResource, MCPResourceTemplate, MCPPrompt } from '@/shared/types/mcp';
 import { createLogger } from '@/utils/logger';
+import { mcpRefusalText } from '@/frontend/utils/mcpRefusalText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
@@ -128,7 +129,7 @@ const MCPCapabilitiesManager: React.FC<MCPCapabilitiesManagerProps> = ({ serverN
     try {
       const result = await mcpService.readResource(serverName, uri);
       if (!result.success) {
-        setPreviewError(result.error || t('mcp.capabilities.readFailed'));
+        setPreviewError(mcpRefusalText(result, t) || result.error || t('mcp.capabilities.readFailed'));
       } else {
         setPreviewContent(formatResourceContents(result.data, t, formatNumber));
       }
@@ -145,7 +146,7 @@ const MCPCapabilitiesManager: React.FC<MCPCapabilitiesManagerProps> = ({ serverN
     try {
       const result = await mcpService.getPrompt(serverName, prompt.name, promptArgs[prompt.name]);
       if (!result.success) {
-        setPreviewError(result.error || t('mcp.capabilities.promptFailed'));
+        setPreviewError(mcpRefusalText(result, t) || result.error || t('mcp.capabilities.promptFailed'));
       } else {
         setPreviewContent(formatPromptResult(result.data, t));
       }
