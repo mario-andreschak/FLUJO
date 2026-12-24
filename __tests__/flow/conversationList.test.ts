@@ -106,6 +106,24 @@ describe('how a chat is shown', () => {
     expect((await row('crashed')).activity).toBeUndefined();
   });
 
+  it('says its last step as a sentence until the next step or the end of the work', async () => {
+    await saveChat(server, 'chat', { status: 'running' });
+    works('chat');
+    const happens = (event: object) => server.bus.emit('chat', event as never);
+    happens({ type: 'tool:call', toolCallId: 't', name: 'read_file', args: JSON.stringify({ path: 'src/page.tsx' }) });
+    const reading = { key: 'chat.step.read', values: { target: 'src/page.tsx' } };
+    expect((await row('chat')).activity).toEqual(reading);
+    happens({ type: 'tool:result', toolCallId: 't', name: 'read_file', result: 'ok', isError: false });
+    happens({ type: 'node:enter', node: { nodeId: 'n', nodeName: 'Agent', nodeType: 'process' } });
+    expect((await row('chat')).activity).toEqual(reading);
+    happens({ type: 'tool:call', toolCallId: 'u', name: 'run_command', args: JSON.stringify({ command: 'npm test' }) });
+    expect((await row('chat')).activity).toEqual({ key: 'chat.step.ran', values: { command: 'npm test' } });
+    happens({ type: 'tool:progress', toolCallId: 'u', name: 'run_command', message: '3 of 8 tests' });
+    expect((await row('chat')).activity).toBe('3 of 8 tests');
+    happens({ type: 'run:done', status: 'completed' });
+    expect((await row('chat')).activity).toBeUndefined();
+  });
+
   it('is done, without news, when the person stopped it', async () => {
     await saveChat(server, 'chat', { status: 'error', recovery: { classification: 'cancelled' } as never, updatedAt: Date.now() + 1_000 });
     const stopped = await row('chat');

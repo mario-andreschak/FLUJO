@@ -26,7 +26,7 @@ import BuildRoundedIcon from '@mui/icons-material/BuildRounded';
 import type { NodeType } from '@/frontend/types/flow/flow';
 import { flowNodeColors, flowNodeLightColors } from '@/frontend/utils/flowPaletteTokens';
 import { buildNodeInformation } from './nodeInformation';
-import { FlowNamesContext } from './flowNamesContext';
+import { FlowNamesContext, ShownServerNamesContext } from './flowNamesContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useTimeout } from '@/frontend/hooks/timing';
 import { HUMAN_ROUTE_HANDLES } from '@/utils/shared/humanStep';
@@ -253,9 +253,10 @@ const CustomNode = ({ id, data, nodeType, selected }: CustomNodeProps & { select
   const theme = useTheme();
   const { t, tp, formatList } = useI18n();
   const flowNames = useContext(FlowNamesContext);
+  const shownServerNames = useContext(ShownServerNamesContext);
   const [hoverReady, setHoverReady] = useState(false);
   const [hovering, setHovering] = useState(false);
-  const information = buildNodeInformation(data, nodeType, { t, tp, formatList }, flowNames);
+  const information = buildNodeInformation(data, nodeType, { t, tp, formatList }, flowNames, shownServerNames);
 
   // Selection opens the inspector and pins the add-and-connect controls. This
   // keeps the common "select, then continue building" gesture to one click.

@@ -118,7 +118,7 @@ export function claudeAllowanceFixtures(now: number): ClaudeAllowanceFixture[] {
       { kind: 'rate-limit-event', info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: epoch(1) } }],
     shows: { text: '0% left', bar: { percent: 0, colour: 'error' } } },
     { name: 'stale: a reading older than five minutes', steps: [{ kind: 'usage-page', status: 200, body: plenty, ageMs: 6 * 60_000 }],
-      shows: { text: 'Outdated', detail: 'Checked 6 minutes ago' } },
+      shows: { text: '65% left', bar: { percent: 65, colour: 'success' }, detail: 'Checked 6 minutes ago' } },
     { name: 'stale: a window reset after the reading', steps: [{ kind: 'usage-page', status: 200, ageMs: 120_000,
       body: { five_hour: window(90, new Date(now - 60_000).toISOString()), seven_day: window(30, inHours(30)) } }],
     shows: { text: 'Partial reading' } },

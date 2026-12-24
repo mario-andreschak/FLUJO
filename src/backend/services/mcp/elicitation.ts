@@ -127,7 +127,7 @@ export function formResult(result: ElicitResult, toolIsGone = false): PendingInp
   const said = result.action === 'accept'
     ? `The person answered${result.content ? `: ${JSON.stringify(result.content)}` : ' and finished the link'}.`
     : 'The person did not want to answer.';
-  return { action: result.action, toolResult: `This tool did not finish: FLUJO ended it while it waited for the person. ${said} Check what it already did before you call it again.` };
+  return { action: result.action, toolFailed: true, toolResult: `This tool did not finish: FLUJO ended it while it waited for the person. ${said} Check what it already did before you call it again.` };
 }
 
 /**

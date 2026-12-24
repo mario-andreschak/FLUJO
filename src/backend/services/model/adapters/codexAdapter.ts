@@ -214,13 +214,6 @@ export class CodexAdapter implements CompletionAdapter {
   async createCompletion(input: CompletionInput): Promise<CompletionResult> {
     const harnessExecution = getHarnessExecution();
     assertOwnerCredentialAdapterRoute(input.model, 'codex-cli');
-    if (input.harnessTextOnly && (input.apiKey || input.model.ApiKey?.trim() || input.model.baseUrl?.trim()
-      || !input.signal || input.tools?.length || input.localToolExecutors || input.nativeToolPort
-      || input.nativeOriginalProcessHost || input.executionExtensionContext || input.conversationId
-      || input.nodeId || input.codexSession || input.sessionResume || input.steering
-      || testSetting('FLUJO_CODEX_APP_SERVER') === '0')) {
-      throw new Error('Harness text inference requires a fresh, tool-free Codex subscription request.');
-    }
     const invocationStartedAt = Date.now();
     const {
       model,
@@ -379,17 +372,18 @@ export class CodexAdapter implements CompletionAdapter {
         signal: requestSignal,
       }); } finally { recordToolCall(ti, messageId); }
     };
-    const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { media?: import('@/shared/types/model/media').ModelMediaPart[] }): void => {
+    const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { failed: boolean; media?: import('@/shared/types/model/media').ModelMediaPart[] }): void => {
       if (!unansweredTools.delete(ti.id)) return;
       recordMessage({
         role: 'tool',
         tool_call_id: ti.id,
         content: ti.resultContent,
+        ...(ti.failed ? { toolFailed: true } : {}),
         ...(ti.media?.length ? { media: ti.media } : {}),
         ...(ti.ui ? { ui: ti.ui } : {}),
       });
     };
-    const recordToolPair = (ti: ToolInteraction): void => {
+    const recordToolPair = (ti: ToolInteraction & { failed: boolean }): void => {
       recordToolCall(ti);
       recordToolResult(ti);
     };
@@ -417,7 +411,7 @@ export class CodexAdapter implements CompletionAdapter {
         requestSignal?.throwIfAborted();
       } catch (error) {
         if (requestSignal?.aborted) recordToolResult({ id: callId,
-          resultContent: 'The user input request ended before approval; no answer was submitted.' });
+          failed: true, resultContent: 'The user input request ended before approval; no answer was submitted.' });
         throw error;
       }
       if (approved) return null;
@@ -426,6 +420,7 @@ export class CodexAdapter implements CompletionAdapter {
       recordToolResult({
         id: callId,
         resultContent: rejectionText,
+        failed: true,
         ...(ui ? { ui } : {}),
       });
       return { content: [{ type: 'text', text: rejectionText }], isError: true };
@@ -463,7 +458,7 @@ export class CodexAdapter implements CompletionAdapter {
               const callSignal = requestSignal ? AbortSignal.any([requestSignal, abortController.signal]) : abortController.signal;
               const result = await clientToolRelay!.call({ name: fnName, arguments: argsJson, providerCallId: callId }, callSignal);
               callSignal.throwIfAborted();
-              recordToolResult({ id: callId, resultContent: callerToolResultText(result) });
+              recordToolResult({ id: callId, resultContent: callerToolResultText(result), failed: result.isError === true });
               return result;
             },
           };
@@ -539,19 +534,22 @@ export class CodexAdapter implements CompletionAdapter {
                 let resultContent: string;
                 let localMedia: CallToolResult['content'] = [];
                 let isError = false;
+                let failed = false;
                 try {
                   const localResult = await localExec(args ?? {}, { signal: requestSignal, toolCallId: callId });
                   const split = splitToolResultMedia(localResult as CallToolResult);
                   localMedia = split.mediaItems;
+                  failed = split.textResult?.isError === true;
                   // Replay evidence already contains the original serialized tool result.
                   resultContent = harnessExecution && typeof localResult === 'string' ? localResult : JSON.stringify(split.textResult);
                 } catch (err) {
                   if ((err as { code?: unknown })?.code === 'flow_execution_authority_lost') throw err;
                   resultContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
                   isError = true;
+                  failed = true;
                 }
                 requestSignal?.throwIfAborted();
-                recordToolResult({ id: callId, resultContent, media: extractNativeMediaParts(localMedia) });
+                recordToolResult({ id: callId, resultContent, failed, media: extractNativeMediaParts(localMedia) });
                 if (runId) {
                   recordStatisticsEvent(createStatisticsEvent({
                     type: 'tool.invocation',
@@ -568,7 +566,7 @@ export class CodexAdapter implements CompletionAdapter {
                   : { content: [{ type: 'text', text: toolResultModelText(resultContent) }, ...localMedia] };
               } catch (error) {
                 if (requestSignal?.aborted && unansweredTools.has(callId)) recordToolResult({ id: callId,
-                  resultContent: 'The user input request ended before completion; no answer was submitted.' });
+                  failed: true, resultContent: 'The user input request ended before completion; no answer was submitted.' });
                 throw error;
               }
             },
@@ -606,7 +604,7 @@ export class CodexAdapter implements CompletionAdapter {
             // arguments paced into the card while they are still being read (#337).
             try { await streamToolCall({ id: callId, name: readableName, argsJson }, callSignal); } catch (error) {
               if (callSignal.aborted && unansweredTools.has(callId)) recordToolResult({ id: callId,
-                resultContent: 'The run ended before this tool call started; it did not run.' });
+                failed: true, resultContent: 'The run ended before this tool call started; it did not run.' });
               throw error;
             }
             const effectiveArgs = await applyPresetArguments(args ?? {}, presetArgs, context);
@@ -636,7 +634,7 @@ export class CodexAdapter implements CompletionAdapter {
             // boundary, before touching a re-registered tool.
             const freshness = await toolIdentities.check(fnName);
             if (!freshness.ok) {
-              recordToolResult({ id: callId, resultContent: freshness.reason });
+              recordToolResult({ id: callId, resultContent: freshness.reason, failed: true });
               return { content: [{ type: 'text', text: freshness.reason }], isError: true };
             }
             log.debug('Codex tool call', { server, tool: originalTool, exposedAs: readableName });
@@ -748,6 +746,7 @@ export class CodexAdapter implements CompletionAdapter {
             recordToolResult({
               id: callId,
               resultContent,
+              failed: callResult.isError === true,
               ...(ui ? { ui } : {}),
             });
             return callResult;
@@ -781,7 +780,7 @@ export class CodexAdapter implements CompletionAdapter {
                     endSpawning = true;
                   }
                 }
-                recordToolResult({ id: requestIdentity, resultContent: dispatched.transcriptText });
+                recordToolResult({ id: requestIdentity, resultContent: dispatched.transcriptText, failed: dispatched.result.isError === true });
                 recordedNativeResults.add(requestIdentity);
                 if (dispatched.kind === 'handoff' && !dispatched.result.isError) {
                   await nativeOriginalProcessHost!.requestHandoffTermination(nativeToolPort.invocationId);
@@ -1033,7 +1032,7 @@ export class CodexAdapter implements CompletionAdapter {
             code_mode_host: true,
             default_mode_request_user_input: Boolean(ordinaryQuestion) } : {}),
         },
-        ...(executionExtensionContext || nativeToolPort || input.harnessTextOnly || getHarnessExecution() ? RESTRICTED_CODEX_CONFIG : {}),
+        ...(executionExtensionContext || nativeToolPort || getHarnessExecution() ? RESTRICTED_CODEX_CONFIG : {}),
         // CodeModeOnly models need the computational bridge to access recorded FLUJO tools.
         ...(harnessExecution && ordinaryThreadPath ? { features: { ...RESTRICTED_CODEX_CONFIG.features, code_mode_host: true } } : {}),
         ...(modelCatalogPath ? { model_catalog_json: modelCatalogPath } : {}),
@@ -1072,7 +1071,7 @@ export class CodexAdapter implements CompletionAdapter {
         workingDirectory: runtime.workingDirectory,
         skipGitRepoCheck: true,
         approvalPolicy: 'never',
-        ...(executionExtensionContext || nativeToolPort || input.harnessTextOnly || getHarnessExecution() ? RESTRICTED_CODEX_THREAD_OPTIONS : {}),
+        ...(executionExtensionContext || nativeToolPort || getHarnessExecution() ? RESTRICTED_CODEX_THREAD_OPTIONS : {}),
       } as const;
       const ownedThread = nativeOriginalProcessHost ? createOwnedCodexThread({
         host: nativeOriginalProcessHost, env: nativeCodexEnvironment(runtime.env, apiKey),
@@ -1348,6 +1347,7 @@ export class CodexAdapter implements CompletionAdapter {
                   name: 'shell',
                   argsJson: JSON.stringify({ command: item.command }),
                   resultContent: item.aggregated_output ?? '',
+                  failed: item.status === 'failed',
                 });
               } else if (item.type === 'error') {
                 log.warn('Codex reported a non-fatal item', { message: item.message });
@@ -1463,7 +1463,7 @@ export class CodexAdapter implements CompletionAdapter {
           continue;
         }
         if (endedByCaller || !attemptFailure || handoffCalls.length > 0) break;
-        if (!input.harnessTextOnly && !getHarnessExecution() && !ordinaryThread && !nativeToolPort && !executionExtensionContext && !connectionRetryUsed && !abortController.signal.aborted && isRetryableCodexConnectionClose(attemptFailure)) {
+        if (!getHarnessExecution() && !ordinaryThread && !nativeToolPort && !executionExtensionContext && !connectionRetryUsed && !abortController.signal.aborted && isRetryableCodexConnectionClose(attemptFailure)) {
           connectionRetryUsed = true;
           nextTurnInput = continuationInput;
           nextTurnWireMessages = [{ role: 'user', content: continuationInput }];
@@ -1488,7 +1488,7 @@ export class CodexAdapter implements CompletionAdapter {
       // Retry exactly once from the full flattened history on a new thread, as
       // long as Codex cannot have received this request yet.
       // Cancellation is terminal and must not start a replacement run.
-      if (!input.harnessTextOnly && !getHarnessExecution() && !ordinaryThread?.inputSent() && !nativeToolPort && (resumeThreadId || forkCandidate)
+      if (!getHarnessExecution() && !ordinaryThread?.inputSent() && !nativeToolPort && (resumeThreadId || forkCandidate)
         && !signal?.aborted && handoffCalls.length === 0 && !endedByCaller && transcript.length === 0) {
         log.warn('Codex could not go on with its own conversation; starting a new one from the saved chat', {
           conversationId,

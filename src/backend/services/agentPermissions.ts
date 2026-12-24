@@ -17,6 +17,7 @@ import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEven
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
 import { linkedMachineCaller } from '@/backend/services/fleet/fleetCaller';
+import { getHarnessExecution } from '@/backend/services/harness/executionScope';
 import {
   declinePendingQuestion,
   listAllPendingQuestions,
@@ -133,7 +134,8 @@ async function askPerson(capability: AgentCapability, conversationId: string | u
   const state = conversationId ? getConversationStates().get(conversationId) : undefined;
   const chatId = state?.approvalConversationId ?? conversationId;
   const chat = chatId ? getConversationStates().get(chatId) : undefined;
-  if (!state?.flowId || !chatId || !chat || chat.unattended) return 'nobody-to-ask';
+  // Nobody sees the chat of a test.
+  if (!state?.flowId || !chatId || !chat || chat.unattended || getHarnessExecution()) return 'nobody-to-ask';
   if (declinedRuns.get(state)?.has(capability) && declinedRuns.get(state)?.get(capability) === state.logicalRunId) return 'declined';
   if (!await mayStartHostProgram()) return 'not-permitted';
   const { everyone } = (await readPermissions())[capability];

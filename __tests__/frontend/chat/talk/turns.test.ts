@@ -55,6 +55,8 @@ describe('turnsOf', () => {
     const failed = { id: 'a', toolName: 'read_file', startedAt: 2000, endedAt: 3000, state: 'failed' as const };
     expect(stepsOf(turnsIn(messages, run([failed]))[0]).map(step => step.state)).toEqual(['failed', 'failed']);
     expect(stepsOf(turnsIn(messages)[0]).map(step => step.state)).toEqual(['done', 'failed']);
+    const marked = [asks('1'), calls('2', 'a'), results('3', 'a', 'No such file', { toolFailed: true })];
+    expect(stepsOf(turnsIn(marked)[0]).map(step => step.state)).toEqual(['failed']);
     const fine = [asks('1'), calls('2', 'a'), results('3', 'a', '{"error":false}'), calls('4', 'b'), results('5', 'b', '{"error":""}')];
     expect(stepsOf(turnsIn(fine)[0]).map(step => step.state)).toEqual(['done', 'done']);
   });

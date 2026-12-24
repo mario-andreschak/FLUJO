@@ -18,7 +18,9 @@ import { loadConversationMarks, newestMarks, type PersonMarks } from './conversa
 import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
+import { hasAllAnswers } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
+import { hasRunHere } from './runsHere';
 import { conversationSidebarTitle, lineOf, savedWaitOf } from './summarizeConversation';
 import { listLiveApprovals } from './toolApprovalRegistry';
 
@@ -40,10 +42,12 @@ export interface Chats {
 export function conversationNow(summary: ConversationSummary): ConversationSummary {
   const live = getConversationStates().get(summary.id);
   const saved = live?.status ?? summary.status;
-  const runIsGone = saved === 'running' && (!live || executionEventBus.currentSeq(summary.id) === 0);
+  const answered = live !== undefined && hasAllAnswers(live);
+  const runIsGone = saved === 'running' && !hasRunHere(summary.id)
+    && (!live || executionEventBus.currentSeq(summary.id) === 0);
   const { lastError, waitingFor, waitingSince, waitingText, finishedAt, ...rest } = summary;
   const waits = waitingFor || !live ? { waitingFor, waitingSince, waitingText } : savedWaitOf(live);
-  const status = !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
+  const status = answered ? 'running' : !runIsGone ? saved : waits.waitingFor ? 'awaiting_tool_approval' : 'error';
   const recovery = live?.recovery ?? summary.recovery;
   const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
   return {

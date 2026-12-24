@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
@@ -30,7 +31,6 @@ const globalCoordinator = globalThis as typeof globalThis & {
   __flujoAdmissionBarriers?: Map<string, AdmissionBarrier>;
   __flujoAdmissionBarrierToken?: number;
   __flujoAdmittedUnder?: AsyncLocalStorage<string | undefined>;
-  __flujoBarrierRunsToCome?: Map<string, Set<string>>;
 };
 
 const runRegistries = globalCoordinator.__flujoCancellableRuns
@@ -40,8 +40,6 @@ const barriers = globalCoordinator.__flujoAdmissionBarriers
 /** The barrier holder a run was let in under. Everything that run starts belongs to the holder too. */
 const admittedUnder = globalCoordinator.__flujoAdmittedUnder
   ?? (globalCoordinator.__flujoAdmittedUnder = new AsyncLocalStorage());
-const barrierRunsToCome = globalCoordinator.__flujoBarrierRunsToCome
-  ?? (globalCoordinator.__flujoBarrierRunsToCome = new Map());
 
 function runsKey(): string {
   return workspaceCacheKey('cancellable-runs');
@@ -193,31 +191,19 @@ export async function acquireWorkspaceRunBarrierWhenAvailable(
 }
 
 /**
- * Let a run take the barrier itself when it starts. For a run that first waits
- * in a Persona's mailbox: a barrier taken earlier would stop the work ahead of
- * it, which it waits for. Returns how to take the announcement back.
- */
-export function takeWorkspaceRunBarrierOnStart(runId: string): () => void {
-  const key = barrierKey();
-  const announced = barrierRunsToCome.get(key) ?? new Set<string>();
-  barrierRunsToCome.set(key, announced.add(runId));
-  return () => {
-    announced.delete(runId);
-    if (announced.size === 0 && barrierRunsToCome.get(key) === announced) barrierRunsToCome.delete(key);
-  };
-}
-
-/**
  * Run `task` once the barrier lets this run in. A run that waits here has not
  * taken a run place yet, so waiting runs cannot use up the places the holder
- * needs for its own subflows.
+ * needs for its own subflows. A Super-Exclusive run holds the barrier for as
+ * long as `task` takes. It takes it only here: a run that first waits in a
+ * Persona's mailbox would otherwise stop the work ahead of it.
  */
 export async function withWorkspaceRunAdmission<T>(
-  input: { runId?: string; signal?: AbortSignal },
+  input: { runId?: string; superExclusive?: boolean; signal?: AbortSignal },
   task: () => Promise<T>,
 ): Promise<T> {
-  const { runId, signal } = input;
-  const release = runId && barrierRunsToCome.get(barrierKey())?.has(runId)
+  const { signal } = input;
+  const runId = input.runId ?? (input.superExclusive ? randomUUID() : undefined);
+  const release = runId && input.superExclusive
     ? await acquireWorkspaceRunBarrierWhenAvailable(runId, signal)
     : undefined;
   try {

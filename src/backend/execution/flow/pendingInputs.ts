@@ -70,10 +70,12 @@ export interface PendingInputAnswer {
   toolResult: string;
   /** The tool got the answer and went on with it, so its call has a result of its own. */
   toolGoesOn?: true;
+  /** With this answer the tool did not do its work. */
+  toolFailed?: true;
   answeredAt: number;
 }
 
-export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value' | 'toolResult' | 'toolGoesOn'>;
+export type PendingInputResolution = Pick<PendingInputAnswer, 'action' | 'value' | 'toolResult' | 'toolGoesOn' | 'toolFailed'>;
 
 /** What a call gets that waited for a person who wrote a new message instead. */
 export const NEW_MESSAGE_RESULT = 'The person did not answer and wrote a new message instead.';
@@ -222,9 +224,10 @@ export function answerOpenCall(state: SharedState, toolCallId: string | undefine
   const isOpen = state.messages.some((message) => message.role === 'assistant' && message.tool_calls?.some((call) => call.id === toolCallId))
     && !state.messages.some((message) => message.role === 'tool' && message.tool_call_id === toolCallId);
   if (!isOpen) return [];
-  const content = (state.pendingInputAnswers ?? []).flatMap((answer) => answer.toolCallId === toolCallId ? [answer.toolResult] : []).join('\n');
+  const answers = (state.pendingInputAnswers ?? []).filter((answer) => answer.toolCallId === toolCallId);
   const result: FlujoChatMessage = {
-    id: randomUUID(), role: 'tool', tool_call_id: toolCallId, content, timestamp: Date.now(),
+    id: randomUUID(), role: 'tool', tool_call_id: toolCallId, content: answers.map(({ toolResult }) => toolResult).join('\n'),
+    ...(answers.some(({ toolFailed }) => toolFailed) ? { toolFailed: true } : {}), timestamp: Date.now(),
     ...(state.currentNodeId ? { processNodeId: state.currentNodeId } : {}),
   };
   state.messages.push(result);
@@ -237,10 +240,10 @@ export function approvalResult(
 ): PendingInputResolution {
   const { name } = toolCall.function;
   const action = approved ? 'approve' : 'reject';
-  if (!approved && toolCall.id === toolCallId) return { action, toolResult: 'tool denied' };
+  if (!approved && toolCall.id === toolCallId) return { action, toolResult: 'tool denied', toolFailed: true };
   if (!programIsGone) return { action, toolResult: `The person ${approved ? 'allowed' : 'did not allow'} ${name}.`, toolGoesOn: true };
   return {
-    action,
+    action, toolFailed: true,
     toolResult: approved
       ? `The person allowed ${name}, but it did not run because FLUJO had to end this call while it waited. Make the same call again: nobody is asked a second time.`
       : `The person did not allow ${name}, so it did not run, and FLUJO had to end this call while it waited. Check what it already did before you call it again.`,
@@ -262,10 +265,13 @@ export async function useAllowedCall(state: SharedState, name: string, args: str
 }
 
 /** What a call gets whose run ended first: the person's answer to it, or `interrupted` when the tool had gone on with that answer. */
-export function resultOfLostCall(state: Pick<SharedState, 'pendingInputAnswers'>, toolCallId: string, interrupted: string): string {
+export function resultOfLostCall(
+  state: Pick<SharedState, 'pendingInputAnswers'>, toolCallId: string, interrupted: string,
+): { content: string; toolFailed?: true } {
   const answers = (state.pendingInputAnswers ?? []).filter((answer) => answer.toolCallId === toolCallId);
   const last = answers.at(-1);
-  return last && !last.toolGoesOn ? last.toolResult : [interrupted, ...answers.flatMap((answer) => answer.action === 'approve' ? [] : [answer.toolResult])].join('\n');
+  if (last && !last.toolGoesOn) return { content: last.toolResult, ...(last.toolFailed ? { toolFailed: true } : {}) };
+  return { content: [interrupted, ...answers.flatMap((answer) => answer.action === 'approve' ? [] : [answer.toolResult])].join('\n'), toolFailed: true };
 }
 
 /**
@@ -276,7 +282,7 @@ export function dropPendingInputs(state: SharedState, toolResult: string): Array
   const answered = new Set(state.messages.flatMap((message) => message.role === 'tool' ? [message.tool_call_id] : []));
   state.pendingInputAnswers = state.pendingInputAnswers?.filter(({ toolCallId }) => toolCallId && !answered.has(toolCallId));
   const open = state.pendingInputs ?? [];
-  for (const { id } of open) settlePendingInput(state, id, { action: 'cancel', toolResult });
+  for (const { id, kind } of open) settlePendingInput(state, id, { action: 'cancel', toolResult, ...(kind === 'question' ? {} : { toolFailed: true }) });
   state.pendingInputs = undefined;
   state.helperCalls = undefined;
   state.allowedCalls = undefined;

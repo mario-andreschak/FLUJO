@@ -272,11 +272,12 @@ describe('the tools this chat offers', () => {
       { chunks: callsBack({ id: 'call_flujo_4', name: 'files__read', arguments: '{}' }), mark: { conversationId: 'b-1' } },
       { chunks: [delta('ok'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
     );
-    await run(fleetModel(), {
+    const { result } = await run(fleetModel(), {
       tools: [{ type: 'function', function: { name: 'files__read', parameters: {} } }],
       toolNameMap: { files__read: { server: 'files', tool: 'read' } },
       requestToolApproval: async () => false,
     });
+    expect(result.transcript![1]).toMatchObject({ role: 'tool', toolFailed: true });
     expect(mcpService.callTool).not.toHaveBeenCalled();
     expect(sent(1).input).toEqual([{ type: 'function_call_output', call_id: 'call_flujo_4', output: 'tool denied' }]);
   });
@@ -420,6 +421,26 @@ describe('who may use it', () => {
 });
 
 describe('what comes back', () => {
+  it('marks a step that failed there, and a tool of this machine that failed here', async () => {
+    jest.mocked(mcpService.callTool).mockResolvedValue({ success: true, data: { isError: true, content: [{ type: 'text', text: 'No such file.' }] } } as never);
+    machineAnswers(
+      { chunks: [
+        { flujo_step: { type: 'tool_call', calls: [{ id: 'c1', name: 'look', arguments: '{}', server: 'flujo', tool: 'look' }] } },
+        { flujo_step: { type: 'tool_result', toolCallId: 'c1', content: 'Nothing there.', failed: true } },
+        ...callsBack({ id: 'call_flujo_6', name: 'files__read', arguments: '{}' }),
+      ], mark: { conversationId: 'b-1' } },
+      { chunks: [delta('ok'), ended('completed'), '[DONE]'], mark: { conversationId: 'b-1' } },
+    );
+    const { result } = await run(fleetModel(), {
+      tools: [{ type: 'function', function: { name: 'files__read', parameters: {} } }],
+      toolNameMap: { files__read: { server: 'files', tool: 'read' } },
+    });
+    expect(result.transcript!.flatMap(message => message.role === 'tool' ? [[message.content, message.toolFailed]] : [])).toEqual([
+      ['Nothing there.', true],
+      [expect.stringContaining('No such file.'), true],
+    ]);
+  });
+
   it('streams the answer and shows each tool step of the other machine, then the answer with where it ran', async () => {
     machineAnswers({ chunks: [
       delta('Let me look.'),

@@ -14,6 +14,7 @@ const FIELD_KEYS: Readonly<Record<string, TranslationKey>> = {
   provider: 'machineChange.field.provider', temperature: 'machineChange.field.temperature', contextWindow: 'machineChange.field.contextWindow',
   command: 'machineChange.field.command', args: 'machineChange.field.arguments', rootPath: 'machineChange.field.folder',
   disabled: 'machineChange.field.off', folder: 'machineChange.field.folder',
+  value: 'machineChange.field.value',
 };
 const WRAPPERS: ReadonlySet<string> = new Set(['properties', 'value']);
 

@@ -12,6 +12,8 @@ import {
   type PendingInput, type PendingInputAnswer, type PendingInputResolution,
 } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
+import { withWorkspaceRunAdmission } from '@/backend/execution/flow/cancellationCoordinator';
+import { withDecidedRun } from '@/backend/execution/flow/decidedRun';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { emitErrorOnce } from '@/backend/execution/flow/normalizeError';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
@@ -181,6 +183,13 @@ async function endWithError(conversationId: string, error: unknown): Promise<voi
 }
 
 async function startAnsweredRun(conversationId: string, onStart: () => void): Promise<void> {
+  const waiting = await loadConversationState(conversationId);
+  if (!waiting || !hasAllAnswers(waiting)) return;
+  await withWorkspaceRunAdmission({ runId: waiting.logicalRunId, superExclusive: waiting.superExclusive }, () => runWhenPlaceIsFree(conversationId, onStart));
+  await reconcileScheduledRun(conversationId);
+}
+
+async function runWhenPlaceIsFree(conversationId: string, onStart: () => void): Promise<void> {
   for (;;) {
     const state = await loadConversationState(conversationId);
     if (!state || !hasAllAnswers(state)) return;
@@ -192,15 +201,13 @@ async function startAnsweredRun(conversationId: string, onStart: () => void): Pr
       if (isFlowRunPressureError(error) && error.code !== 'FLOW_RUN_INPUT_TOO_LARGE') continue;
       throw error;
     }
-    await withFlowRunAdmission(permit, () => withConversationExecutionLock(conversationId, async () => {
+    return withFlowRunAdmission(permit, () => withConversationExecutionLock(conversationId, async () => {
       onStart();
       if (!hasAllAnswers(state)) return;
       await continueLinkedWork(state, () => runFlow({
         conversationId, mode: 'conversation', flujo: state.modelCaller !== 'outside-app', requireApproval: requireApprovalOf(state.requireApproval), userTurn: false, source: 'chat',
       }));
     }));
-    await reconcileScheduledRun(conversationId);
-    return;
   }
 }
 
@@ -286,11 +293,18 @@ export async function answerPendingInput(conversationId: string, inputId: string
     resolutionOf(state, input, answer, true);
     const receipt = await new Promise<{ answer?: PendingInputAnswer; repeat?: boolean } | undefined>((resolve, reject) => {
       const give = () => answerParkedChat(state, input, answer, (saved) => resolve({ answer: saved }));
-      withConversationExecutionLock(throughPersona ? root.conversationId! : chat, async () => {
+      const inTurn = answer.kind === 'approval' ? withDecidedRun : withConversationExecutionLock;
+      inTurn(throughPersona ? root.conversationId! : chat, async () => {
         const first = earlier();
         if (first) return { answer: first, repeat: true };
         if (!state.pendingInputs?.includes(input)) return undefined;
-        if (!throughPersona) return { answer: await give() };
+        if (!throughPersona) {
+          const taken = { answer: await give() };
+          resolve(taken);
+          // Such a run holds other work back from the approved tool to its end.
+          if (state.superExclusive) await continueChat(chat);
+          return taken;
+        }
         let answered: PendingInputAnswer | undefined;
         await continueThroughPersona(root, async (install) => {
           install(state);

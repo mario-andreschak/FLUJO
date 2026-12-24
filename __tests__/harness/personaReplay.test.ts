@@ -77,5 +77,5 @@ it('replays a prepared Persona outcome tool without invoking its live executor',
     } as CompletionInput);
   });
   expect(live).not.toHaveBeenCalled();
-  expect(current.trace).toEqual([{ name: 'report_activity_outcome', arguments: args, matched: true }]);
+  expect(current.trace).toEqual([{ name: 'report_activity_outcome', arguments: args, matched: true, answeredBy: 'recorded' }]);
 });

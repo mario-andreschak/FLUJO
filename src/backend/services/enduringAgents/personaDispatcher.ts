@@ -126,6 +126,7 @@ import {
   commitPersonaActivityMutation,
   completePersonaActivity,
   completePersonaActivityWithinRuntimeLock,
+  isPersonaActivityLost,
   listPendingPersonaActivityDeliveries,
   movePersonaMailboxItemWithinRuntimeLock,
   persistPersonaActivitySnapshot,
@@ -319,6 +320,7 @@ export type SerializablePersonaFlowRunInput = Pick<
   | 'source'
   | 'plannedExecutionId'
   | 'plannedExecutionName'
+  | 'superExclusive'
   | 'chainDepth'
   | 'onApprovalRequired'
   | 'meetingParticipant'
@@ -1884,6 +1886,7 @@ export class PersonaFlowDispatcher {
     let leaseLost = false;
     let interruption = false;
     let cancellation = false;
+    let heldUntil = runtimeClock.now() + this.leaseTtlMs;
     let timer: PersonaRuntimeTimer | undefined;
     let inFlight: Promise<void> | undefined;
 
@@ -1902,18 +1905,22 @@ export class PersonaFlowDispatcher {
                 + `${this.leaseTtlMs} ms lifetime; the lease has expired, so this dispatch stops as lease-lost.`);
               throw new Error('Persona lease renewal did not answer.');
             }
-          } catch {
-            leaseLost = true;
-            abortController.abort();
-            inFlight = undefined;
-            return;
+            heldUntil = renewal.value.expiresAt;
+          } catch (error) {
+            if (isPersonaActivityLost(error, fence) || runtimeClock.now() >= heldUntil) {
+              leaseLost = true;
+              abortController.abort();
+              inFlight = undefined;
+              return;
+            }
+            log.warn(`Could not renew the Persona lease of dispatch ${dispatchId}; trying again`, error);
           }
           try {
             interruption = await this.interruptionRequested(fence);
             if (interruption) abortController.abort();
           } catch {
-            // Renewal succeeded; a read failure is not proof that authority was
-            // lost, so retry the observation on the next bounded heartbeat.
+            // A read failure is not proof that authority was lost, so retry the
+            // observation on the next bounded heartbeat.
           }
           try {
             const current = await this.get(dispatchId);

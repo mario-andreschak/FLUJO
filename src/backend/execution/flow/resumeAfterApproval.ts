@@ -122,7 +122,7 @@ export const INTERRUPTED_APPROVED_TOOL_RESULT =
   'This approved tool call was interrupted before FLUJO saved its result. It may already have taken effect, so FLUJO did not run it again. Check the result before asking for it again.';
 
 function interruptedApprovedResult(toolCallId: string): FlujoChatMessage {
-  return { role: 'tool', tool_call_id: toolCallId, content: INTERRUPTED_APPROVED_TOOL_RESULT, id: uuidv4(), timestamp: Date.now() };
+  return { role: 'tool', tool_call_id: toolCallId, content: INTERRUPTED_APPROVED_TOOL_RESULT, toolFailed: true, id: uuidv4(), timestamp: Date.now() };
 }
 
 /**
@@ -264,6 +264,7 @@ export async function applyApprovalDecision(
         role: 'tool',
         tool_call_id: toolCallId,
         content: `Error processing approved tool call ${toolCallToProcess.function.name}: ${toolProcessingResult.error?.message || 'Unknown error'}`,
+        toolFailed: true,
         id: uuidv4(),
         timestamp: Date.now(),
       };
@@ -317,6 +318,7 @@ export async function applyApprovalDecision(
       role: 'tool',
       tool_call_id: toolCallId,
       content: rejectionReason,
+      toolFailed: true,
       id: uuidv4(),
       timestamp: Date.now(),
       ...(ui ? { ui } : {}),

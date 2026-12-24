@@ -882,7 +882,7 @@ export function repairDanglingToolCalls(
         id: crypto.randomUUID(),
         role: 'tool',
         tool_call_id: tc.id!,
-        content: resultOfLostCall(state, tc.id!, content),
+        ...resultOfLostCall(state, tc.id!, content),
         timestamp: Date.now(),
         ...(m.processNodeId !== undefined ? { processNodeId: m.processNodeId } : {}),
         ...(m.depth !== undefined ? { depth: m.depth } : {}),

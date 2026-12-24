@@ -1,12 +1,11 @@
 import { isFleetMachineBusy, type FleetLinkRecord, type FleetLocalBusyState, type FleetProviderMachineRef } from '@/shared/types/fleet';
 import { openAccount } from './accounts';
-import { fleetJson } from './client';
+import { fleetJson, machineAnswers } from './client';
 import { problemFrom } from './errors';
 import { recordFleetEvent } from './events';
 import { listLinks } from './links';
 import { machineAction, machineName, powerEntry, renewMachine, restoreMachine, resumeCreations, sandboxStartedAt } from './machines';
 import { adapterFor } from './providers';
-import { machineCardAnswers } from './routes';
 
 /**
  * Sleep when idle (#1885). Every minute this FLUJO looks at the machines it made in sleep-when-idle mode:
@@ -154,7 +153,7 @@ async function sweepOne(link: FleetLinkRecord & { managed: FleetProviderMachineR
     entry.unreachable = (entry.unreachable ?? 0) + 1;
     if (entry.unreachable < UNREACHABLE_SWEEPS_BEFORE_SLEEP) return;
     const problem = problemFrom(failure);
-    if (problem.code === 'PEER_TIMEOUT' && await machineCardAnswers(link)) {
+    if (problem.code === 'PEER_TIMEOUT' && await machineAnswers(link)) {
       entry.unreachable = 0;
       if (!entry.toldSlow) {
         entry.toldSlow = true;

@@ -332,8 +332,12 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
           conversationId, nodeId, emit, signal: input.signal ?? input.executionAuthority?.signal, toolCallId: call.toolCallId, approve: requestToolApproval,
           stepTools: { toolNameMap: toolNameMap ?? {}, catalog: input.toolCatalog, offeredToolNames: (tools ?? []).filter((t) => t.type === 'function').map((t) => t.function.name) },
         });
-        if (!outcome.success) throw new Error(outcome.error ?? `${toolName} failed`);
         const media = (outcome.media ?? []).flatMap(part => toolItemFromMediaPart(part) ?? []);
+        if (!outcome.success) {
+          const reason = outcome.error ?? `${toolName} failed`;
+          if (!media.length) throw new Error(reason);
+          return { content: [{ type: 'text', text: reason }, ...media], isError: true };
+        }
         if (media.length) return { content: [{ type: 'text', text: outcome.text ?? JSON.stringify(outcome.data ?? null) }, ...media] };
         return outcome.text ?? outcome.data;
       };
