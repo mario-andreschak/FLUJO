@@ -104,6 +104,9 @@ describe('route guard drift', () => {
   // them centrally.
   const CROWN_JEWELS = [
     'api/backup',
+    'api/backups',
+    'api/backups/[backupId]',
+    'api/backups/[backupId]/file',
     'api/browse',
     'api/cwd',
     'api/env',

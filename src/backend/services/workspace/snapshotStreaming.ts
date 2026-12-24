@@ -1,70 +1,56 @@
 import { constants, promises as fs, type BigIntStats } from 'node:fs';
-import { createCipheriv, createHash, randomBytes } from 'node:crypto';
-import { SNAPSHOT_ENCRYPTION, getSnapshotLimits } from './snapshotTransfer';
+import { createHash } from 'node:crypto';
+import { ANY_SIZE_VERSION, getOperatorLimits, getSnapshotLimits, type EnvelopeVersion } from './snapshotTransfer';
+import { wrapSnapshot } from './snapshotEnvelope';
+import { sameFileIdentity } from './backupRestoreFs';
 import { Readable } from 'node:stream';
 
 /** Persist only wire bytes; ZIP and base64 chunks never become whole-archive strings. */
-export async function writeSnapshotStream(source: Readable, destination: string, key: Buffer | null, signal?: AbortSignal) {
+export async function writeSnapshotStream(source: Readable, destination: string, key: Buffer | null, signal?: AbortSignal, version: EnvelopeVersion = 2) {
   const observeError = () => undefined;
   source.on('error', observeError);
   const wireHash = createHash('sha256');
   const plainHash = createHash('sha256');
   let setup;
   try {
-    const limits = getSnapshotLimits();
-    const iv = key ? randomBytes(12) : undefined;
-    const cipher = key ? createCipheriv('aes-256-gcm', key, iv!) : undefined;
-    if (cipher) cipher.setAAD(Buffer.from(SNAPSHOT_ENCRYPTION.v2Aad));
+    const limits = version === ANY_SIZE_VERSION ? getOperatorLimits() : getSnapshotLimits();
+    const wrapping = wrapSnapshot(key, version);
     signal?.throwIfAborted();
     const output = await fs.open(destination, 'wx', 0o600);
-    setup = { limits, iv, cipher, output };
+    setup = { limits, wrapping, output };
   }
   catch (error) { source.destroy(); throw error; }
-  const { limits, iv, cipher, output } = setup;
+  const { limits, wrapping, output } = setup;
   let plaintextSize = 0;
-  let carry = Buffer.alloc(0);
   let size = 0;
-  const write = async (bytes: Buffer) => {
-    signal?.throwIfAborted();
-    if (size + bytes.length > (key ? limits.maxEncryptedBytes : limits.maxArchiveBytes)) throw new Error('Snapshot exceeds the archive size limit.');
-    for (let offset = 0; offset < bytes.length;) {
-      const result = await output.write(bytes, offset, bytes.length - offset);
-      if (!result.bytesWritten) throw new Error('Snapshot write made no progress.');
-      offset += result.bytesWritten;
+  const write = async (pieces: Iterable<Buffer>) => {
+    for (const bytes of pieces) {
+      signal?.throwIfAborted();
+      if (size + bytes.length > (key ? limits.maxEncryptedBytes : limits.maxArchiveBytes)) throw new Error('Snapshot exceeds the archive size limit.');
+      for (let offset = 0; offset < bytes.length;) {
+        const result = await output.write(bytes, offset, bytes.length - offset);
+        if (!result.bytesWritten) throw new Error('Snapshot write made no progress.');
+        offset += result.bytesWritten;
+      }
+      wireHash.update(bytes);
+      size += bytes.length;
     }
-    wireHash.update(bytes);
-    size += bytes.length;
-  };
-  const encode = async (bytes: Buffer, final = false) => {
-    const joined = carry.length ? Buffer.concat([carry, bytes]) : bytes;
-    const end = final ? joined.length : joined.length - joined.length % 3;
-    // JSZip emits small chunks; also cap conversions when supplied another source.
-    for (let offset = 0; offset < end;) {
-      const length = Math.min(48 * 1024, end - offset);
-      await write(Buffer.from(joined.subarray(offset, offset + length).toString('base64')));
-      offset += length;
-    }
-    carry = Buffer.from(joined.subarray(end));
   };
   const abort = () => source.destroy(signal?.reason instanceof Error ? signal.reason : new Error('Snapshot aborted.'));
   signal?.addEventListener('abort', abort, { once: true });
   let primaryFailure = false;
   try {
     signal?.throwIfAborted();
-    if (iv) await write(Buffer.from(`{"format":"flujo-workspace-encrypted","version":2,"iv":"${iv.toString('base64')}","data":"`));
+    await write(wrapping.open());
     for await (const value of source) {
       signal?.throwIfAborted();
       const bytes = Buffer.isBuffer(value) ? value : Buffer.from(value);
       plaintextSize += bytes.length;
       if (plaintextSize > limits.maxArchiveBytes) throw new Error('Snapshot exceeds the archive size limit.');
       plainHash.update(bytes);
-      if (cipher) await encode(cipher.update(bytes));
-      else await write(bytes);
+      await write(wrapping.add(bytes));
     }
-    if (cipher) {
-      await encode(cipher.final(), true);
-      await write(Buffer.from(`","tag":"${cipher.getAuthTag().toString('base64')}"}`));
-    }
+    await write(wrapping.close());
     await output.sync();
     return { sha256: wireHash.digest('hex'), plaintextSha256: plainHash.digest('hex'), size };
   } catch (error) { primaryFailure = true; throw error; } finally {
@@ -75,15 +61,14 @@ export async function writeSnapshotStream(source: Readable, destination: string,
 }
 
 export async function openSnapshotDownload(filename: string, expectedSize: number, expectedHash: string,
-  signal: AbortSignal, checkSession: () => void) {
+  signal: AbortSignal, checkSession: () => void, { start = 0, identity }: { start?: number; identity?: BigIntStats } = {}) {
   const file = await fs.open(filename, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   let closing: Promise<void> | undefined;
   const close = () => closing ??= file.close();
   let handedOff = false;
   try {
     const initial = await file.stat({ bigint: true });
-    const same = (value: BigIntStats) => ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'mode', 'uid', 'gid', 'nlink']
-      .every(field => initial[field as keyof BigIntStats] === value[field as keyof BigIntStats]);
+    const same = (value: BigIntStats) => sameFileIdentity(initial, value) && (!identity || sameFileIdentity(identity, value));
     const verify = async () => {
       signal.throwIfAborted(); checkSession();
       const named = await fs.lstat(filename, { bigint: true });
@@ -101,20 +86,15 @@ export async function openSnapshotDownload(filename: string, expectedSize: numbe
       }
       return bytes;
     };
-    await verify(); const hash = createHash('sha256');
-    for (let position = 0; position < expectedSize; position += 64 * 1024) {
-      signal.throwIfAborted(); checkSession(); hash.update(await read(position));
-    }
     await verify();
-    if (hash.digest('hex') !== expectedHash) throw new Error('Snapshot archive failed its integrity check.');
     const stream = Readable.from((async function* () {
       try {
         const delivered = createHash('sha256');
-        for (let position = 0; position < expectedSize; position += 64 * 1024) {
+        for (let position = start; position < expectedSize; position += 64 * 1024) {
           await verify(); const bytes = await read(position); delivered.update(bytes); yield bytes;
         }
         await verify();
-        if (delivered.digest('hex') !== expectedHash) throw new Error('Snapshot archive failed its integrity check.');
+        if (start === 0 && delivered.digest('hex') !== expectedHash) throw new Error('Snapshot archive failed its integrity check.');
       } finally { await close(); }
     })(), { objectMode: false, highWaterMark: 64 * 1024 });
     const abort = () => stream.destroy(new Error('Snapshot session is no longer available.'));
