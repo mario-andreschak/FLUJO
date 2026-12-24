@@ -44,7 +44,9 @@ function teamView(change: Partial<UltrateamView> = {}): UltrateamView {
     ],
     tasks: [
       { taskId: 'part-1', title: 'Write part one', assignee: 'ana', reviewer: 'rita', status: 'running', column: 'doing', problem: 'Explain the setup.', acceptance: 'Readers can follow it.', checklistItems: [{ content: 'Draft', status: 'completed' }] },
-      { taskId: 'part-2', title: 'Write part two', assignee: 'bea', reviewer: 'rita', status: 'accepted', column: 'done' },
+      { taskId: 'part-2', title: 'Write part two', assignee: 'bea', reviewer: 'rita', status: 'accepted', column: 'done', tests: 'passed' },
+      { taskId: 'part-3', title: 'Write part three', assignee: 'bea', reviewer: 'rita', status: 'verification', column: 'review', tests: 'running' },
+      { taskId: 'part-4', title: 'Write part four', assignee: 'bea', reviewer: 'rita', status: 'verification', column: 'review', tests: 'declined' },
     ],
     messages: [],
     ...change,
@@ -118,6 +120,9 @@ describe('the team view', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Board' }));
     expect(await screen.findByText('Write part one')).toBeTruthy();
     expect(screen.getByText('Write part two')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Tests are running')).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'In review' })).getByText('Pause the team and resume it, and FLUJO asks you again.')).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Accepted' })).getByText('Tests passed')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Messages' }));
     expect(await screen.findByText('Part one is ready for review.')).toBeTruthy();
     // A message to everyone is shown once, though the board keeps one row per recipient.
@@ -307,6 +312,21 @@ describe('the chat\'s team header and the Waves panel', () => {
     routes['/api/ultrateam'] = () => ({ status: 500, body: { error: 'The team list is busy.' } });
     render(<UltrateamCard conversationId="chat-1" refreshKey="2" />);
     expect(await screen.findByText(/The team list is busy\./)).toBeTruthy();
+  });
+
+  it('has the chat read itself again when the team asks the person something or takes it back (#1965)', async () => {
+    const onProgress = jest.fn();
+    const asks = (...waitingCalls: string[]) => { routes['/api/ultrateam'] = () => ({ body: { teams: [teamView({ waitingCalls })] } }); };
+    asks();
+    const { rerender } = render(<UltrateamCard conversationId="chat-1" refreshKey="1" onProgress={onProgress} />);
+    await screen.findByRole('region', { name: 'Ultrateam' });
+    expect(onProgress).not.toHaveBeenCalled();
+    asks('tests-1');
+    rerender(<UltrateamCard conversationId="chat-1" refreshKey="2" onProgress={onProgress} />);
+    await waitFor(() => expect(onProgress).toHaveBeenCalledTimes(1));
+    asks();
+    rerender(<UltrateamCard conversationId="chat-1" refreshKey="3" onProgress={onProgress} />);
+    await waitFor(() => expect(onProgress).toHaveBeenCalledTimes(2));
   });
 
   it('the Waves panel opens a team and names a failed read', async () => {

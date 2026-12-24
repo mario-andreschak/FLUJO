@@ -8,7 +8,6 @@ import {
   Dialog,
   DialogActions,
   DialogContent,
-  DialogContentText,
   DialogTitle,
   FormControl,
   FormControlLabel,
@@ -29,6 +28,7 @@ import { createLogger } from '@/utils/logger';
 import type { Ticket, TicketStatus } from '@/shared/types/ticket';
 
 import { TicketCard } from './TicketCard';
+import { TrashUndoToast, type DeletedNotice } from '@/frontend/components/trash/TrashActions';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
@@ -55,7 +55,7 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
   // A link can open the list already filtered, also when the dialog first mounts open (Home's first load).
   const [label, setLabel] = useState(initialLabel ?? '');
   const [error, setError] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
+  const [deleted, setDeleted] = useState<DeletedNotice | null>(null);
 
   // Only the newest request may fill the list, and every request reads the
   // filters as they are now: fast typing starts one request per key press, an
@@ -101,7 +101,7 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
       return;
     }
     setSelected([]);
-    setPendingDelete(null);
+    setDeleted(null);
   });
 
   const labelOptions = useMemo(
@@ -110,14 +110,14 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
     [items],
   );
 
-  const confirmDelete = async () => {
-    // A search answer may have hidden some of them since Delete was pressed.
+  const removeTickets = async (requested: string[]) => {
     const shown = new Set(items.map((ticket) => ticket.id));
-    const ids = (pendingDelete ?? []).filter((id) => shown.has(id));
-    setPendingDelete(null);
+    const ids = requested.filter((id) => shown.has(id));
     if (!ids.length) return;
     try {
-      await ticketService.deleteTickets(ids);
+      const result = await ticketService.deleteTickets(ids);
+      if (result.undoId) setDeleted({ trashId: result.undoId, message: t('trash.deleted') });
+      if (result.errors > 0) setError(t('tickets.toast.actionFailed'));
       setSelected((current) => current.filter((id) => !ids.includes(id)));
       await load();
       onChanged();
@@ -221,7 +221,7 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
                 size="small"
                 startIcon={<ActionIcon.Delete />}
                 disabled={!visibleSelected.length}
-                onClick={() => setPendingDelete(visibleSelected)}
+                onClick={() => void removeTickets(visibleSelected)}
               >
                 {t('tickets.bulk.deleteSelected')}
               </Button>
@@ -240,7 +240,7 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
                     setSelected((ids) => (ids.includes(id) ? ids.filter((current) => current !== id) : [...ids, id]))
                   }
                   onToggleStatus={(target) => void toggleStatus(target)}
-                  onDelete={(id) => setPendingDelete([id])}
+                  onDelete={(id) => void removeTickets([id])}
                 />
               ))
             )}
@@ -249,21 +249,11 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
         <DialogActions>
           <Button onClick={onClose}>{t('common.close')}</Button>
         </DialogActions>
-      </Dialog>
-
-      <Dialog open={pendingDelete !== null} onClose={() => setPendingDelete(null)}>
-        <DialogTitle>{t('tickets.confirm.deleteTitle')}</DialogTitle>
-        <DialogContent>
-          <DialogContentText>
-            {t('tickets.confirm.deleteBody', { count: pendingDelete?.length ?? 0 })}
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setPendingDelete(null)}>{t('common.cancel')}</Button>
-          <Button color="error" autoFocus onClick={() => void confirmDelete()}>
-            {t('tickets.confirm.deleteAction')}
-          </Button>
-        </DialogActions>
+        <TrashUndoToast
+          notice={deleted}
+          onClose={() => setDeleted(null)}
+          onRestored={async () => { await load(); onChanged(); }}
+        />
       </Dialog>
     </>
   );

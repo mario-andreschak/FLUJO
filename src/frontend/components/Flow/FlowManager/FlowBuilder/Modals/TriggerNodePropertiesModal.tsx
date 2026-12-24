@@ -120,7 +120,7 @@ const TriggerNodePropertiesModal = ({
   const [name, setName] = useState(t('flows.trigger.defaultName'));
   const [enabled, setEnabled] = useState(true);
   const [trigger, setTrigger] = useState<TriggerConfig>(DEFAULT_SCHEDULE);
-  const [overlapStrategy, setOverlapStrategy] = useState<OverlapStrategy>('skip');
+  const [overlapStrategy, setOverlapStrategy] = useState<OverlapStrategy>('queue');
   const [prompt, setPrompt] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -142,7 +142,7 @@ const TriggerNodePropertiesModal = ({
       setName(typeof props.name === 'string' ? props.name : t('flows.trigger.defaultName'));
       setEnabled(props.enabled !== false);
       setTrigger((props.trigger as TriggerConfig) || DEFAULT_SCHEDULE);
-      setOverlapStrategy((props.overlapStrategy as OverlapStrategy) || 'skip');
+      setOverlapStrategy((props.overlapStrategy as OverlapStrategy) || 'queue');
       setPrompt(typeof props.prompt === 'string' ? props.prompt : '');
       if (typeof props.executionId === 'string' && props.executionId) {
         setExecutionId(props.executionId);

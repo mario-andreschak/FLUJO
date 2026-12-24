@@ -10,6 +10,8 @@ import type { Ticket } from '@/shared/types/ticket';
 
 import { AllTicketsDialog } from './AllTicketsDialog';
 import { TicketCard } from './TicketCard';
+import { RecentlyDeletedMenu, TrashUndoToast, type DeletedNotice } from '@/frontend/components/trash/TrashActions';
+import { trashService } from '@/frontend/services/trash';
 
 const log = createLogger('frontend/components/Tickets/TicketsSection');
 
@@ -23,6 +25,8 @@ export function TicketsSection() {
   const [total, setTotal] = useState(0);
   const [allOpen, setAllOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState<DeletedNotice | null>(null);
+  const [hasDeleted, setHasDeleted] = useState(false);
   // `/?tickets=<label>` opens the full list filtered to that label (#1701: links from run history).
   const [linkedLabel, setLinkedLabel] = useState<string | undefined>();
   const linkRead = useRef(false);
@@ -50,7 +54,10 @@ export function TicketsSection() {
       setItems([]);
       setTotal(0);
       setError(t('tickets.toast.loadFailed'));
-    }), [t]);
+    })
+    .then(() => trashService.list('ticket'))
+    .then((entries) => setHasDeleted(entries.length > 0))
+    .catch((trashError) => log.warn('Failed to look for deleted tickets', trashError)), [t]);
 
   useEffect(() => {
     void load();
@@ -65,7 +72,8 @@ export function TicketsSection() {
 
   const removeTicket = async (id: string) => {
     try {
-      await ticketService.deleteTicket(id);
+      const result = await ticketService.deleteTicket(id);
+      if (result.undoId) setDeleted({ trashId: result.undoId, message: t('trash.deleted') });
       await load();
     } catch (deleteError) {
       log.warn('Failed to delete ticket', deleteError);
@@ -85,7 +93,7 @@ export function TicketsSection() {
 
   // Keep the dashboard quiet when there is nothing to hand back to the human,
   // including while the first check runs: most people have no tickets.
-  if (total === 0 && !error) return null;
+  if (total === 0 && !error && !hasDeleted) return null;
 
   return (
     <Box component="section" sx={{ mt: 3, mb: 3 }}>
@@ -97,11 +105,13 @@ export function TicketsSection() {
             </Badge>
             <Typography variant="body2" color="text.secondary">{t('tickets.section.subtitle')}</Typography>
           </Box>
-          <Button onClick={() => setAllOpen(true)}>{t('tickets.section.seeAll', { count: total })}</Button>
+          <Box sx={{ display: 'flex', alignItems: 'center' }}>
+            <Button onClick={() => setAllOpen(true)}>{t('tickets.section.seeAll', { count: total })}</Button>
+            <RecentlyDeletedMenu kind="ticket" onRestored={load} />
+          </Box>
         </Stack>
 
         {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-
         {items.length === 0 ? (
           <Typography variant="body2" color="text.secondary">{t('tickets.section.empty')}</Typography>
         ) : (
@@ -117,6 +127,7 @@ export function TicketsSection() {
       </Stack>
 
       <AllTicketsDialog open={allOpen} initialLabel={linkedLabel} onClose={() => setAllOpen(false)} onChanged={() => void load()} />
+      <TrashUndoToast notice={deleted} onClose={() => setDeleted(null)} onRestored={load} />
     </Box>
   );
 }

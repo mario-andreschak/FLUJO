@@ -88,6 +88,44 @@ export const STAGES = [
     },
   },
   {
+    id: 'team-tests',
+    title: 'Part one\'s test asks in the chat (this agent has no shell), fails once, and passes on the second hand-in',
+    async run({ page, baseUrl, log, notes }) {
+      const conversationId = new URL(page.url()).searchParams.get('conversation');
+      if (!conversationId) throw new Error(`The chat has no conversation id in its address: ${page.url()}`);
+      const partOne = async () => (await teamOf(baseUrl, conversationId))?.tasks.find((task) => task.taskId === PARTS[0].taskId);
+      const reaches = async (tests, round) => {
+        for (const until = Date.now() + WAIT; Date.now() < until; await page.waitForTimeout(500)) {
+          const task = await partOne();
+          if (task?.tests === tests && (task.round ?? 1) === round) return;
+        }
+        throw new Error(`Part one never showed the tests as "${tests}" in round ${round}: ${JSON.stringify(await partOne())}`);
+      };
+      await showTab(page, 'Board');
+      for (const round of [1, 2]) {
+        await reaches('asking', round);
+        await seeText(teamView(page), 'Tests need your OK in the chat');
+        await save(page, 'shot', path.join(notes.evidence, `team-tests-round-${round}.png`), log);
+        await visible(teamView(page).getByRole('button', { name: 'Close' })).click({ timeout: WAIT });
+        await teamView(page).waitFor({ state: 'hidden', timeout: WAIT });
+        // The question comes into the open chat by itself, and outlives a reload although the chat's own run is over.
+        if (round === 2) {
+          await gotoWithRetry(page, page.url(), log);
+          await settle(page, log);
+        }
+        await seeText(page, /run_tests/);
+        await save(page, 'shot', path.join(notes.evidence, `team-tests-question-${round}.png`), log);
+        await visible(page.getByRole('button', { name: 'Approve', exact: true })).click({ timeout: WAIT });
+        await visible(page.getByRole('button', { name: 'Stop', exact: true })).waitFor({ state: 'hidden', timeout: 10_000 });
+        await visible(card(page).getByRole('button', { name: 'Open', exact: true })).click({ timeout: WAIT });
+        await showTab(page, 'Board');
+      }
+      await reaches('passed', 2);
+      await seeText(teamView(page), 'Tests passed');
+      await settle(page, log);
+    },
+  },
+  {
     id: 'team-works',
     title: 'The team finishes: part two is sent back and fixed, and the builders message each other',
     async run({ page, baseUrl, log, notes }) {
@@ -111,10 +149,10 @@ export const STAGES = [
   },
   {
     id: 'team-board',
-    title: 'The Board tab shows every task accepted, part two after a second round',
+    title: 'The Board tab shows every task accepted, both parts after a second round',
     async run({ page, log }) {
       await showTab(page, 'Board');
-      await visible(teamView(page).getByRole('group', { name: 'Accepted' })).getByText('round 2').waitFor({ timeout: WAIT });
+      await visible(teamView(page).getByRole('group', { name: 'Accepted' })).getByText('round 2').nth(1).waitFor({ timeout: WAIT });
       await settle(page, log);
     },
   },
@@ -160,7 +198,7 @@ export const STAGES = [
 export async function runTeamJourney({ baseUrl, viewport, out, log = console.log }) {
   const stub = await startStubModel({ plan: planTeamCompletion });
   const evidence = path.join('team-journey', out);
-  const report = { startedAt: new Date().toISOString(), baseUrl, viewport, stubModel: stub.url, stages: [], notes: {}, problems: [] };
+  const report = { startedAt: new Date().toISOString(), baseUrl, viewport, stubModel: stub.url, stages: [], notes: { evidence }, problems: [] };
   let browser;
   let failed = false;
   try {
