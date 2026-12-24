@@ -50,7 +50,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_MCP_TRUSTED_HOST_FILE: 'Host-owned list of tool servers allowed to run on the host itself.',
     FLUJO_MCP_ISOLATION_FILE: 'Host-owned isolation policy for tool servers.',
     FLUJO_SKILLSPECTOR_IMAGE: 'Pinned local container image for skill security reviews.',
-    FLUJO_SYSTEM_SCREENSHOT_ENABLED: 'Privacy: lets a model see the whole desktop, so the FLUJO tool server only offers it when its host turns it on.',
+    FLUJO_SYSTEM_SCREENSHOT_ENABLED: 'Privacy: whoever hosts FLUJO lets every agent see the whole desktop without a question. Everybody else is asked in the chat.',
     FLUJO_EXTRA_LOCAL_HOSTS: 'Old hosted installs that never saved Settings > Network exposure keep their trusted host names.',
     FLUJO_AVATAR_OPENROUTER_KEY: 'Separate key for the avatar voice service.',
     FLUJO_OWNER_GATE_TOKEN: 'Shared secret the owner\'s sign-in proxy adds to requests, so read-only owner views work behind it.',
@@ -65,7 +65,7 @@ export const ENVIRONMENT_ALLOWLIST: Readonly<Record<string, EnvironmentEntry>> =
     FLUJO_FLEET_PUBLIC_URL: 'The host owner names the public addresses other FLUJOs reach this one at; Fleet sets it on cloud FLUJOs it makes.',
   }),
   ...entries('install', {
-    FLUJO_BROWSER_ENABLED: 'Host can leave the bundled browser tool off.',
+    FLUJO_BROWSER_ENABLED: 'Host turns the browser of the agents off (0) or on (1); without it the choice stands on the Connected apps page.',
     FLUJO_BROWSER_ALLOWED_ORIGINS: 'Host limit on the sites the bundled browser may open.',
     FLUJO_BROWSER_ALLOW_PRIVATE_HOSTS: 'Host limit on private network addresses for the bundled browser.',
     FLUJO_BROWSER_RESTRICT_NAVIGATION: 'Host limit on navigation for the bundled browser.',

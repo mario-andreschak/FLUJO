@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { getSelectedWorkspace } from '@/frontend/utils/workspaceSelection';
 import { openOAuthPopup, reserveOAuthPopup } from '@/frontend/utils/oauth';
+import ComputerPermissions from './ComputerPermissions';
 import ServerList from './ServerList';
 import ServerModal from './Modals/ServerModal/index';
 import EditConflictHost from '@/frontend/components/shared/sharedEditing/EditConflictHost';
@@ -988,6 +989,8 @@ const ServerManager: React.FC<ServerManagerProps> = ({ onServerModalToggle }) =>
       {!journeyDismissed && !servers.some((server) => serverIsUsable(server)) && (
         <McpAgentJourney servers={servers} onConnect={handleConnectApp} onInspect={handleOpenDetails} onDismiss={dismissJourney} />
       )}
+
+      <ComputerPermissions />
 
       {/* Toolbar with search, sort, and bulk actions */}
       {/* #372: the outer spacing lives on the sticky wrapper (as padding rather

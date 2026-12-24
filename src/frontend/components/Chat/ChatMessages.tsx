@@ -53,6 +53,8 @@ import RestoreIcon from '@mui/icons-material/Restore';
 import LinkRoundedIcon from '@mui/icons-material/LinkRounded';
 import DnsRoundedIcon from '@mui/icons-material/DnsRounded';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
+import PermissionQuestion from './PermissionQuestion';
+import type { AgentCapability } from '@/shared/agentPermissions';
 import { ChatMessage } from './index';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
@@ -135,6 +137,7 @@ export interface PendingQuestionPrompt {
   options: string[];
   multiple?: boolean;
   custom?: boolean;
+  permission?: AgentCapability;
 }
 
 /** Shape of a pending question surfaced from the `run:awaiting_question` SSE event. */
@@ -1816,6 +1819,11 @@ const QuestionCard: React.FC<QuestionCardProps> = ({ question, onAnswer, onDecli
   const handleDecline = () => {
     if (onDecline) onDecline(questionId);
   };
+
+  const permission = questions[0]?.permission;
+  if (permission) {
+    return <PermissionQuestion permission={permission} onAnswer={onAnswer && (answer => onAnswer(questionId, [[answer]]))} />;
+  }
 
   return (
     <Paper

@@ -1,6 +1,8 @@
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import type { AgentCapability } from '@/shared/agentPermissions';
+import { calledFromOutside } from '@/backend/services/accounts/outsideCaller';
 import type { EmitFn, NodeRef } from '@/shared/types/execution/events';
 
 const log = createLogger('backend/services/questionRegistry');
@@ -37,6 +39,8 @@ export interface QuestionSpec {
   multiple?: boolean;
   /** Whether a free-text "Type your own answer" option is offered. */
   custom?: boolean;
+  /** FLUJO asks whether the agent may do this on the computer. */
+  permission?: AgentCapability;
 }
 
 /** How a pending question was resolved. */
@@ -157,6 +161,9 @@ export function resolvePendingQuestion(
       || new Set(selected).size !== selected.length
       || selected.some(answer => typeof answer !== 'string' || !answer.trim()
         || (pending.questions[index].custom === false && !pending.questions[index].options.includes(answer))))) {
+    throw new InvalidQuestionAnswerError();
+  }
+  if (calledFromOutside() && pending.questions.some(question => question.permission === 'screen')) {
     throw new InvalidQuestionAnswerError();
   }
   return settle(key, pending, { action: 'answer', answers: answers.map(selected => [...selected]) });

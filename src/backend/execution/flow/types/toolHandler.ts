@@ -14,6 +14,8 @@ export interface ToolPreparationResult {
 // Input for MCP node processing
 export interface MCPNodeProcessingInput {
   mcpNodes: MCPNodeReference[];
+  /** The chat whose person can be asked to turn the browser on. */
+  conversationId?: string;
   /** Ends when the run is stopped. */
   signal?: AbortSignal;
   /** Current owner capability for protected discovery and root-update suppression. */

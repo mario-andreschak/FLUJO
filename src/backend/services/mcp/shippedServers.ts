@@ -9,7 +9,6 @@ export type ShippedMcpServerDescriptor = {
   packageId: string;
   legacyPackageIds?: readonly string[];
   packageDirectory: string;
-  disabledByDefault?: (env: Environment) => boolean;
   enableMcpApps?: boolean;
   icons: MCPServerIcon[];
   hostPathAccess?: MCPHostPathAccessConfig;
@@ -139,7 +138,6 @@ export function shippedServerEnv(
     // A new browser server starts with the host's security limits and the
     // places its programs live. Everything else is the server's own setting.
     for (const key of [
-      'FLUJO_BROWSER_ENABLED',
       'FLUJO_BROWSER_ALLOWED_ORIGINS',
       'FLUJO_BROWSER_ALLOW_PRIVATE_HOSTS',
       'FLUJO_BROWSER_RESTRICT_NAVIGATION',
@@ -215,7 +213,7 @@ export function createShippedServerConfig(
     args: ['./dist/index.js'],
     env: shippedServerEnv(descriptor, env),
     cwd: packageRoot,
-    disabled: descriptor.disabledByDefault?.(env) ?? false,
+    disabled: false,
     rootPath: packageRoot,
     roots: [],
     _buildCommand: '',

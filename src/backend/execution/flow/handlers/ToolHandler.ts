@@ -16,6 +16,7 @@ import { extractUiResourceUri } from '@/shared/utils/mcpApps';
 import OpenAI from 'openai';
 import { hidePresetParameters, mergeToolParameterPresets } from '@/utils/shared/toolParameterPresets';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import { offerBrowser } from '@/backend/services/agentPermissions';
 import { toolTimeoutFor } from '@/backend/services/fleet/fleetCaller';
 import { ExecutionExtensionError, assertExecutionExtensionCurrent, executionExtensionProtectedServer } from '@/backend/execution/extensions';
 
@@ -267,6 +268,9 @@ export class ToolHandler {
           const enabledTools = properties.enabledTools || [];
           const toolTimeout = properties.toolTimeout;
           const serverConfig = serverConfigs.find((config) => config.name === boundServer);
+
+          const browser = input.executionExtensionContext ? 'unavailable' : await offerBrowser(serverConfig, input.conversationId);
+          if (browser === 'declined') continue;
 
           // Node-level roots (issue 46): register this node's workspace-folder overlay
           // BEFORE connecting, so roots/list answers with the union of server-level and
