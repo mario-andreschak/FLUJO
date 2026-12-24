@@ -6,6 +6,7 @@ import { SchedulerService } from '@/backend/services/scheduler';
 import { backgroundWorkPause } from '@/backend/services/accounts/background';
 import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
 import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
+import { unattributedAutomationsNeedSomeone } from '@/backend/services/accounts/automationStarter';
 import { mutateAccounts, resetAccountsStoreCache } from '@/backend/services/accounts/store';
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
 import { passwordHash } from './fixtures';
@@ -208,6 +209,15 @@ describe('whose rights an automatic run has on the server computer (#1970)', () 
     expect(taken.execution).toMatchObject({ enabled: true, startedBy: ids.anna });
     await scheduler.fire(taken.execution!, { kind: 'schedule', summary: 'Schedule' });
     expect(allowed).toEqual([true, false]);
+  });
+
+  it('only somebody who may change a team\'s automations is asked to take one over', async () => {
+    await mutateAccounts(() => team(ids.ben, ids.anna));
+    const asked = (userId: string) => runWithAccountPrincipal(session(userId), () => unattributedAutomationsNeedSomeone());
+    expect([await asked(ids.anna), await asked(ids.ben)]).toEqual([true, true]);
+    await mutateAccounts(current => ({ ...current!, teams: current!.teams.map(item => ({ ...item, members: item.members.map(member =>
+      member.userId === ids.anna ? { ...member, role: 'viewer' as const } : member) })) }));
+    expect([await asked(ids.anna), await asked(ids.ben)]).toEqual([false, true]);
   });
 
   it('"Run now" uses the rights of the person who presses it', async () => {

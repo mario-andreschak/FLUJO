@@ -214,12 +214,13 @@ describe('planned execution Persona trust boundary', () => {
     const entries = [
       { execution: { id: 'old', flowId: 'flow_1' }, status: {}, lastRun: null },
       { execution: { id: 'new', flowId: 'flow_1', startedBy: 'u_anna000000000000000' }, status: {}, lastRun: null },
+      { execution: { id: 'read-only', flowId: 'flow_1', personaArchived: true }, status: {}, lastRun: null },
     ];
     listMock.mockResolvedValue(entries);
     const listed = async () => (await (await listExecutions(request('/api/planned-executions'))).json()).executions;
     expect(await listed()).toEqual(entries);
     needSomeoneMock.mockResolvedValueOnce(true);
-    expect(await listed()).toEqual([{ ...entries[0], needsStarter: true }, entries[1]]);
+    expect(await listed()).toEqual([{ ...entries[0], needsStarter: true }, entries[1], entries[2]]);
   });
 
   it('filters Persona targets from remote lists without initializing or arming them', async () => {

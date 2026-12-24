@@ -7,6 +7,11 @@ import { runForAutomationStarter, runWithAccountPrincipal } from '@/backend/serv
 import { HostAccessRequiredError, assertHostAccess, mayStartHostProgram, mayUseComputerSignIn } from '@/backend/services/accounts/hostAccess';
 import { mutateAccounts } from '@/backend/services/accounts/store';
 import { MCPService } from '@/backend/services/mcp';
+import { encryptSecretForSave } from '@/backend/services/mcp/serverConfigSave';
+import { restoreServerConfigs } from '@/backend/services/mcp/serverConfigRestore';
+import { loadItem, saveItem } from '@/utils/storage/backend';
+import { StorageKey } from '@/shared/types/storage';
+import { MASKED_API_KEY } from '@/shared/types/constants';
 import { attachHostAccessCheck } from '@/backend/services/mcp/connection';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { runWithWorkspace } from '@/utils/workspace';
@@ -157,6 +162,50 @@ describe('saving what a local app starts (#1970)', () => {
     expect(await as(ids.anna, 'files', { name: 'renamed' })).toMatchObject({ name: 'renamed', command: 'node' });
     await expect(runWithAccountPrincipal(session(ids.anna), () => service.deleteServerConfig('renamed'))).resolves.toMatchObject({ success: true });
     expect(await saved('renamed')).toBeUndefined();
+  });
+
+  const secret = (value: string) => ({ value, metadata: { isSecret: true } });
+  it.each([
+    ['a plain secret from older data', async () => 'abc'],
+    ['a plain value marked as secret', async () => secret('abc')],
+    ['an encrypted secret', async () => secret(await encryptSecretForSave('abc'))],
+  ])('can still rename it and switch it through the form when its environment holds %s', async (_what, stored) => {
+    const { name: _name, ...app } = { ...local, env: { API_KEY: await stored(), KEYBOARD: 'us' }, disabled: false, alwaysOn: false };
+    await saveItem(StorageKey.MCP_SERVERS, { files: app });
+    const typed = async (value: string) => ({ ...(await saved()), env: { API_KEY: secret(value), KEYBOARD: 'us' } }) as MCPServerConfig;
+
+    await expect(as(ids.anna, 'files', await typed('other'))).resolves.toEqual(refusal);
+    await expect(as(ids.anna, 'files', await typed('${global:OTHER}'))).resolves.toEqual(refusal);
+    expect(await as(ids.anna, 'files', { ...(await saved()), disabled: true } as MCPServerConfig)).not.toHaveProperty('error');
+    expect(await as(ids.anna, 'files', { ...(await typed(MASKED_API_KEY)), name: 'renamed' })).not.toHaveProperty('error');
+    expect(await saved('renamed')).toMatchObject({ disabled: true, env: { API_KEY: { value: expect.stringMatching(/^encrypted:/) } } });
+  });
+
+  it('a rename keeps a running app running, also when the person renaming it may not start it', async () => {
+    await mutateAccounts(current => ({ ...current!, workspaces: {
+      'default-workspace': { ownerType: 'user', ownerId: ids.ben, assignedAt: now },
+    } }));
+    const mayStart: boolean[] = [];
+    const internals = service as unknown as { clients: Map<string, unknown>; handleConnectionStateChange: () => Promise<void> };
+    jest.spyOn(internals, 'handleConnectionStateChange').mockImplementation(async () => { mayStart.push(await mayStartHostProgram()); });
+    jest.spyOn(service, 'disconnectServer').mockResolvedValue({ success: true });
+
+    await as(ids.anna, 'files', { name: 'stopped' });
+    internals.clients.set('stopped', {});
+    await as(ids.anna, 'stopped', { name: 'running' });
+    expect(mayStart).toEqual([false, true]);
+  });
+
+  it('a backup brings back everything but what a person without host access may not start', async () => {
+    const remote = { transport: 'streamable', serverUrl: 'https://notes.example/mcp', disabled: true };
+    const before = await loadItem<Record<string, unknown>>(StorageKey.MCP_SERVERS, {});
+    const backup = { files: { ...before.files as object, command: 'sh' }, extra: { command: 'sh', args: [] }, notes: remote };
+    const restoreAs = (userId: string) => runWithAccountPrincipal(session(userId), () => restoreServerConfigs(backup));
+
+    await expect(restoreAs(ids.anna)).resolves.toEqual({ keptAsIs: ['files', 'extra'] });
+    expect(await loadItem(StorageKey.MCP_SERVERS, {})).toEqual({ files: before.files, notes: remote });
+    await expect(restoreAs(ids.ben)).resolves.toEqual({ keptAsIs: [] });
+    expect(await loadItem(StorageKey.MCP_SERVERS, {})).toEqual(backup);
   });
 
   it('changes nothing while multi-user mode is off', async () => {

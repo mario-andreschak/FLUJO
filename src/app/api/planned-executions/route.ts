@@ -27,7 +27,8 @@ async function GET_handler(request: Request) {
     const scheduler = getSchedulerService();
     const markUnattributed = await unattributedAutomationsNeedSomeone();
     const marked = (entries: Awaited<ReturnType<typeof scheduler.list>>) => markUnattributed
-      ? entries.map(entry => (entry.execution.startedBy ? entry : { ...entry, needsStarter: true }))
+      ? entries.map(entry => (entry.execution.startedBy || entry.execution.personaRetired || entry.execution.personaArchived
+        ? entry : { ...entry, needsStarter: true }))
       : entries;
     // Inspect persisted targets before backend initialization: initialization
     // may reconcile and arm triggers, which is itself a Persona control-plane

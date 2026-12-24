@@ -1,5 +1,6 @@
 import { getCurrentWorkspace } from '@/utils/workspace';
 import { currentAccountPrincipal, currentAutomationStarter } from './context';
+import { decideWorkspaceAccess } from './access';
 import { loadEnabledAccounts } from './store';
 
 /**
@@ -25,13 +26,15 @@ export function withAutomationStarter<T>(body: T): T {
 }
 
 /**
- * Whether automations without a recorded person need somebody to take them
- * over: in a team workspace they were set up before FLUJO remembered who did
- * it, so they still act for the team's owners.
+ * Whether this person should be asked to take over automations without a
+ * recorded person: in a team workspace they were set up before FLUJO remembered who did
+ * it, so they still act for the team's owners. Somebody who may only look is
+ * not asked.
  */
-export async function unattributedAutomationsNeedSomeone(): Promise<boolean> {
+export async function unattributedAutomationsNeedSomeone(now = Date.now()): Promise<boolean> {
   const accounts = await loadEnabledAccounts();
   const workspace = getCurrentWorkspace();
   return accounts !== null && Object.prototype.hasOwnProperty.call(accounts.workspaces, workspace)
-    && accounts.workspaces[workspace].ownerType === 'team';
+    && accounts.workspaces[workspace].ownerType === 'team'
+    && decideWorkspaceAccess(accounts, currentAccountPrincipal(), workspace, 'edit', now).allowed;
 }
