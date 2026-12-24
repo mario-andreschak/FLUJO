@@ -23,13 +23,10 @@ jest.mock('@/frontend/hooks/useAutoFocusSearch', () => ({ useAutoFocusSearch: ()
 jest.mock('@/frontend/hooks/useScrollRestoration', () => ({ useScrollRestoration: () => ({ ref: React.useRef(null) }) }));
 jest.mock('@/frontend/components/mcp/MCPServerManager/ServerList', () => ({
   __esModule: true,
-  default: ({ servers: listed, onServerSelect, onServerDelete }: {
-    servers: typeof servers; onServerSelect: (name: string) => void; onServerDelete: (name: string) => void;
-  }) => listed.map((server) => (
+  default: ({ servers: listed, onServerSelect }: { servers: typeof servers; onServerSelect: (name: string) => void }) => listed.map((server) => (
     <div key={server.name} data-testid="listed-app">
       {server.name}
       <button onClick={() => onServerSelect(server.name)}>Open {server.name}</button>
-      <button onClick={() => onServerDelete(server.name)}>Delete {server.name}</button>
     </div>
   )),
 }));
@@ -49,11 +46,6 @@ describe('an app of another machine has one name on the Apps page', () => {
     const appWindow = await screen.findByRole('dialog');
     expect(within(appWindow).getByText('Tool Manager — github · Rechner im Arbeitszimmer')).toBeInTheDocument();
     expect(appWindow).not.toHaveTextContent('github-studio-pc');
-  });
-
-  it('in the question before it is deleted', async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Delete github-studio-pc' }));
-    expect(within(await screen.findByRole('dialog')).getByText('Delete “github · Rechner im Arbeitszimmer”?')).toBeInTheDocument();
   });
 
   it('and is found by it', () => {

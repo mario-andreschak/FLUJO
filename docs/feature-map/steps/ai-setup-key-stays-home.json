@@ -21,5 +21,12 @@
   { "do": "shot", "out": "ai-setup/saved-without-key.png" },
   { "do": "click", "role": "button", "name": "More for Key check" },
   { "do": "click", "role": "menuitem", "name": "Delete" },
+  { "do": "expect-text", "text": "Deleted." },
+  { "do": "expect-text", "text": "No AI is connected yet." },
+  { "do": "shot", "out": "ai-setup/deleted.png" },
+  { "do": "click", "role": "button", "name": "Undo" },
+  { "do": "expect-text", "text": "The key is missing" },
+  { "do": "click", "role": "button", "name": "More for Key check" },
+  { "do": "click", "role": "menuitem", "name": "Delete" },
   { "do": "expect-text", "text": "No AI is connected yet." }
 ]

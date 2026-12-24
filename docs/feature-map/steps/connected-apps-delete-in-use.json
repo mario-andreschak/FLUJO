@@ -10,5 +10,7 @@
   { "do": "wait-for", "role": "dialog", "name": "Recently deleted" },
   { "do": "expect-text", "text": "notes-app", "within": { "role": "dialog", "name": "Recently deleted" } },
   { "do": "click", "role": "button", "name": "Restore", "within": { "role": "dialog", "name": "Recently deleted" } },
+  { "do": "expect-no-text", "text": "notes-app", "within": { "role": "dialog", "name": "Recently deleted" } },
+  { "do": "click", "role": "button", "name": "Close", "within": { "role": "dialog", "name": "Recently deleted" } },
   { "do": "wait-for", "role": "article", "name": "notes-app", "exact": true }
 ]

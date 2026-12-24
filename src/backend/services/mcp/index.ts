@@ -487,13 +487,8 @@ export class MCPService {
     }
 
     const config = serverConfigInUse(configs, serverName);
-
-    if (!config) {
-      log.warn(`getServerConfig: Server ${serverName} not found in configs`);
-      return null;
-    }
-
-    return config;
+    if (!config) log.warn(`getServerConfig: Server ${serverName} not found in configs`);
+    return config ?? null;
   }
 
   /**
@@ -2359,10 +2354,6 @@ export class MCPService {
 
   restoreServerConfig(deleted: MCPServerConfig): Promise<void> {
     return serverConfigUpdate.restoreServerConfig(this.configUpdateHost(), deleted);
-  }
-
-  forgetDeleted(deleted: MCPServerConfig): Promise<void> {
-    return serverConfigUpdate.forgetDeletedServer(this.configUpdateHost(), deleted);
   }
 
   /**

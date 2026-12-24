@@ -76,6 +76,7 @@ import { ExecutionExtensionError, assertExecutionExtensionCurrent, assertExecuti
 import { combineAbortSignals } from '../combineAbortSignals';
 import { upsertMessageById } from '../conversationMessages';
 import type { DecodedTool } from '../handlers/toolNamespace';
+import { MODEL_FAILURE_PREFIX } from '@/shared/types/execution/errors';
 import { addLoadedDeferredTools, attachRuntimeOnly, planStepTools } from '../toolLoading/planStepTools';
 import {
   addLearnedTools,
@@ -91,6 +92,13 @@ import { v4 as uuidv4 } from 'uuid'; // Import uuid
 
 // Create a logger instance for this file
 const log = createLogger('backend/flow/execution/nodes/ProcessNode');
+
+/** The reasoning effort the step sets for its own AI. An AI that stands in for a deleted one uses its own. */
+function stepReasoningEffort(properties: ProcessNodeParams['properties'] | undefined, answeringModelId: string): string {
+  return properties?.boundModel === answeringModelId && typeof properties.reasoningEffort === 'string'
+    ? properties.reasoningEffort.trim()
+    : '';
+}
 
 /** Keep checked graph bindings stable across awaits and shared-state aliases. */
 function freezePreparedBindings<T>(value: T): T {
@@ -458,11 +466,8 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     };
     // A policy is recorded by the members it actually tries, which are not known yet.
     if (!admission.model.fallbackPolicy) recordModelUsed(boundModel);
-    const nodeReasoningEffort = typeof node_params?.properties?.reasoningEffort === 'string'
-      ? node_params.properties.reasoningEffort.trim()
-      : '';
-    const isBoundModel = boundModel === node_params?.properties?.boundModel;
-    if (nodeReasoningEffort && isBoundModel && !admission.model.fallbackPolicy) {
+    const nodeReasoningEffort = stepReasoningEffort(node_params?.properties, boundModel);
+    if (nodeReasoningEffort && !admission.model.fallbackPolicy) {
       const caps = getModelConfigurationCapabilities(
         admission.model.provider,
         admission.model.adapter,
@@ -573,7 +578,6 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
     await assertModelCatalogLeaseOwned();
     const renderedPrompt = await traceSpan('prep.renderPrompt', () => promptRenderer.renderPrompt(flowId, nodeId, {
       admittedModel: admission.model,
-      admittedFor: node_params?.properties?.boundModel,
       renderMode: 'rendered',
       includeConversationHistory: false,
       excludeModelPrompt: executionExtensionContext ? true : excludeModelPrompt,
@@ -1551,9 +1555,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
             maxTokens: node_params?.properties?.maxTokens,
             temperatureOverride: prepResult.temperatureOverride,
             modelOverrides: (() => {
-              const nodeEffort = typeof node_params?.properties?.reasoningEffort === 'string'
-                ? node_params.properties.reasoningEffort.trim()
-                : '';
+              const nodeEffort = stepReasoningEffort(node_params?.properties, prepResult.boundModel);
               if (!nodeEffort) return prepResult.modelOverrides;
               return { reasoningEffort: nodeEffort, ...(prepResult.modelOverrides ?? {}) };
             })(),
@@ -1709,7 +1711,7 @@ export class ProcessNode extends BaseNode<ProcessNodeParams, SharedState, Proces
 
         // CHANGE: Instead of returning an error result, throw a custom error
       const modelError = Object.assign(
-        new Error(`Model execution failed: ${modelResult.error.message}`),
+        new Error(`${MODEL_FAILURE_PREFIX}${modelResult.error.message}`),
         { isModelError: true, details: {
         message: modelResult.error.message,
         type: modelResult.error.type,

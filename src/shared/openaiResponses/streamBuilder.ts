@@ -1,4 +1,4 @@
-import type { FleetAgentMark, FleetAgentStatus, FleetAgentStep } from '@/shared/fleetModels';
+import { FLEET_RUN_FAILED, type FleetAgentMark, type FleetAgentStatus, type FleetAgentStep } from '@/shared/fleetModels';
 import type { ModelContextUsage } from '@/shared/types/model/contextUsage';
 import { FleetStepItems, type FleetApprovalCall, type OpenFleetStep } from './fleetSteps';
 import { messageItem, toolCallItem } from './outputItems';
@@ -163,7 +163,7 @@ export class ResponsesStreamBuilder {
       return this.end('failed', { code: 'server_error', message: 'The model reported an error before it finished.' });
     }
     if (fleetEnd?.status === 'failed') {
-      return this.end('failed', { code: 'server_error', message: 'The run on this machine stopped with an error before it answered.' });
+      return this.end('failed', FLEET_RUN_FAILED);
     }
     if (fleetEnd) return this.end(fleetEnd.status, undefined, fleetEnd.incompleteReason);
     return this.finishReason === 'length' ? this.end('incomplete', undefined, 'max_output_tokens') : this.end('completed');

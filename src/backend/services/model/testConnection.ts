@@ -11,6 +11,7 @@ import {
   resolveOpenRouterMediaRoute,
 } from './adapters';
 import type { OpenRouterMediaKind } from './adapters';
+import { FleetModelError } from './adapters/fleetModelError';
 import { fromResponse } from './adapters/openaiResponsesAdapter';
 import { testModelToolConnection } from './testToolConnection';
 import { inspectAntigravityRuntime } from './adapters/antigravityCliDiscovery';
@@ -266,6 +267,7 @@ async function attemptViaAdapter(model: Model, apiKey: string): Promise<ModelTes
         name: error instanceof Error ? error.name : undefined,
         message: error instanceof Error ? error.message : String(error),
         stack: error instanceof Error ? error.stack : undefined,
+        ...(error instanceof FleetModelError ? { fleet: error.text } : {}),
       },
     };
   }

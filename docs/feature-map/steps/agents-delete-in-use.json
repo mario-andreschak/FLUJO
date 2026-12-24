@@ -15,10 +15,17 @@
   { "do": "wait-for", "role": "article", "name": "Research", "exact": true },
   { "do": "click", "role": "button", "name": "Delete agent", "within": { "role": "article", "name": "Research", "exact": true } },
   { "do": "expect-text", "text": "Deleted." },
+  { "do": "goto", "route": "/automation/triggers" },
+  { "do": "expect-text", "text": "The agent of this automation was deleted." },
+  { "do": "wait-for", "role": "button", "name": "Choose", "exact": true },
+  { "do": "shot", "out": "agents/delete-in-use-automation.png" },
+  { "do": "goto", "route": "/flows" },
   { "do": "click", "role": "button", "name": "More options" },
   { "do": "click", "role": "menuitem", "name": "Recently deleted" },
   { "do": "wait-for", "role": "dialog", "name": "Recently deleted" },
   { "do": "expect-text", "text": "Research", "within": { "role": "dialog", "name": "Recently deleted" } },
   { "do": "click", "role": "button", "name": "Restore", "within": { "role": "dialog", "name": "Recently deleted" } },
+  { "do": "expect-no-text", "text": "Research", "within": { "role": "dialog", "name": "Recently deleted" } },
+  { "do": "click", "role": "button", "name": "Close", "within": { "role": "dialog", "name": "Recently deleted" } },
   { "do": "wait-for", "role": "article", "name": "Research", "exact": true }
 ]

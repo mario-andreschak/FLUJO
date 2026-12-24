@@ -447,7 +447,7 @@ export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted:
 }
 
 /** The trash let go of an app: the unpacked files of its MCP bundle go too (#1230), unless another app uses them. */
-export async function forgetDeletedServer(host: ServerConfigUpdateHost, deleted: MCPServerConfig): Promise<void> {
+export async function forgetDeletedServer(host: Pick<ServerConfigUpdateHost, 'loadServerConfigs'>, deleted: MCPServerConfig): Promise<void> {
   const configs = await host.loadServerConfigs();
   if (!Array.isArray(configs)) throw new Error(configs.error);
   if (!configs.some((config) => config.rootPath === deleted.rootPath)) await removeMcpbServerFiles(deleted);

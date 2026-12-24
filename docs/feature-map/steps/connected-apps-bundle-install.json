@@ -39,5 +39,7 @@
   { "do": "click", "role": "button", "name": "Undo" },
   { "do": "wait-for", "role": "article", "name": "hello-bundle", "exact": true },
   { "do": "shot", "out": "connected-apps/bundle-install.png" },
-  { "do": "aria", "out": "connected-apps/bundle-install.yml" }
+  { "do": "aria", "out": "connected-apps/bundle-install.yml" },
+  { "do": "click", "role": "button", "name": "Delete app", "within": { "role": "article", "name": "hello-bundle", "exact": true } },
+  { "do": "expect-no-text", "text": "hello-bundle" }
 ]
