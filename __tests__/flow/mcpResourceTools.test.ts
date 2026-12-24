@@ -281,6 +281,18 @@ describe('executeMCPResourceTool(list_mcp_resources)', () => {
 // executeNativeReadResource
 // ---------------------------------------------------------------------------
 
+it('lists what the chat is offered and still reads a file picked for the step from another project', async () => {
+  const picked = 'file:///code/blog/post.txt';
+  mockListServerResources.mockImplementation(async (_server: string, _cursor?: string, chat?: string) => ({
+    resources: chat ? [] : [sampleResource(picked)],
+  }));
+  mockReadResource.mockResolvedValue({ success: true, data: { contents: [{ text: 'small' }] } });
+  const ctx = { mcpNodes: [mcpRef('filesystem', [picked], [])], conversationId: 'conv-1' };
+
+  await expect(executeMCPResourceTool('list_mcp_resources', { server_filter: 'filesystem' }, ctx)).resolves.toMatchObject({ data: { servers: [] } });
+  await expect(executeNativeReadResource(picked, ctx)).resolves.toMatchObject({ success: true, data: { content: 'small' } });
+});
+
 describe('executeNativeReadResource', () => {
   it('returns inline text for small content', async () => {
     const smallText = 'hello world'; // Below 100-char threshold

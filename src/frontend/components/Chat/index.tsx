@@ -6476,6 +6476,7 @@ const Chat: React.FC = () => {
             modelControlActive={viewingQuickChat && Boolean(quickChatConfig.config.modelOverrides)}
             slashCommands={slashCommands}
             slashNoticeKey={currentConversationId}
+            conversationId={currentConversationId}
           />
         </Box>}
         </Box> {/* End Chat Area */}
