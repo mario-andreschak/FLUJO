@@ -6,6 +6,7 @@ import { endStdioServersNow } from '@/backend/services/mcp/stdioProcess';
 import { armIdleToolServerSweep } from '@/backend/services/mcp/idleToolServerSweep';
 import { sweepOldRunResources } from '@/backend/services/runResources';
 import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults';
+import { packStatistics } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
@@ -308,6 +309,7 @@ function armRetentionSweep(): void {
       void sweepEveryWorkspace('run-resource', () => sweepOldRunResources());
       void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
       void sweepEveryWorkspace('abandoned upload', () => sweepAbandonedUploads());
+      void sweepEveryWorkspace('finished day of usage numbers', () => packStatistics());
     });
     log.info('Armed run-resource retention sweep (hourly)');
   }

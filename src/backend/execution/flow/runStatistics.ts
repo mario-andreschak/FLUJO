@@ -8,6 +8,9 @@ import {
 import { queueSubflowRunOutcome, type SubflowRunner } from '@/backend/execution/flow/subflowRecovery';
 import type { FlowRunInput, FlowRunResult } from './runFlowContract';
 import { traceSpan } from './turnTrace';
+import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
+import { describeStatisticsRun, forgetStatisticsRun } from '@/backend/services/statistics/runContext';
+import { STATISTICS_WORKSPACE_OWNER } from '@/shared/types/statistics';
 import { flowService } from '@/backend/services/flow/index';
 import { statisticsRevisionId } from '@/backend/services/statistics/metadata';
 import { fileProblemReportTicket } from './problemReportTickets';
@@ -53,7 +56,21 @@ export function createRunStatistics(context: RunStatisticsContext): {
   const runRevisions = () => (state().statisticsFlowRevisionId
     ? { flowRevisionId: state().statisticsFlowRevisionId }
     : undefined);
+  // Every record names the run's agent, chat and person, so work past midnight or after a restart counts for them.
+  const describeRun = () => describeStatisticsRun(logicalRunId, {
+    context: {
+      source: input.source,
+      flow: flowSnapshot(),
+      plannedExecution,
+      conversationId: effectiveConvId,
+      personId: currentAccountPrincipal()?.userId ?? currentAutomationStarter() ?? STATISTICS_WORKSPACE_OWNER,
+      parentRunId: state().parentRunId,
+      flowRevisionId: state().statisticsFlowRevisionId,
+    },
+    ...(runPersonaAttribution ? { personaAttribution: runPersonaAttribution } : {}),
+  });
   const ensureRunStarted = () => {
+    describeRun();
     if (state().statisticsRunStarted) return;
     recordStatisticsEvent(createStatisticsEvent({
       type: 'run.started',
@@ -119,6 +136,7 @@ export function createRunStatistics(context: RunStatisticsContext): {
     }
     const reports = state().problemReports;
     const finalized = { ...result, runId: logicalRunId, ...(reports?.length ? { problemReports: reports } : {}) };
+    forgetStatisticsRun(logicalRunId);
     queueSubflowRunOutcome(finalized, runFlow);
     return finalized;
   };

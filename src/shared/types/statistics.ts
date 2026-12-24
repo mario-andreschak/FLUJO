@@ -1,5 +1,6 @@
 import type { PersonaAttribution } from './enduringAgent/enduringAgent';
 import { isFlujoNoticeKind, type FlujoNoticeKind } from './flujoNotice';
+import type { AllowanceWindow, ModelAllowance } from './model/allowance';
 
 export const STATISTICS_SCHEMA_VERSION = 1 as const;
 
@@ -144,12 +145,29 @@ export interface StatisticsUsage {
   reportedCostUsd?: number;
 }
 
+/**
+ * What a run is about, written on each of its records. A record can then be
+ * counted for its agent, chat and person on its own, also when the run
+ * started on another day.
+ */
+export interface StatisticsRunContext {
+  source?: StatisticsRunSource;
+  flow?: StatisticsSnapshot;
+  plannedExecution?: StatisticsSnapshot;
+  conversationId?: string;
+  /** The signed-in person the run works for. */
+  personId?: string;
+  parentRunId?: string;
+  flowRevisionId?: string;
+}
+
 interface StatisticsEventBase {
   schemaVersion: typeof STATISTICS_SCHEMA_VERSION;
   eventId: string;
   timestamp: string;
   runId: string;
   personaAttribution?: PersonaAttribution;
+  run?: StatisticsRunContext;
 }
 
 export interface RunStartedStatisticsEvent extends StatisticsEventBase {
@@ -230,7 +248,10 @@ export interface ToolInvocationStatisticsEvent extends StatisticsEventBase {
   type: 'tool.invocation';
   node?: StatisticsSnapshot;
   tool: StatisticsSnapshot & { kind: 'handoff' | 'mcp' | 'resource' | 'synthetic' | 'unknown' };
+  /** The app the tool belongs to. */
   provider?: StatisticsSnapshot;
+  /** The machine the app runs on, when it is another one. */
+  machineId?: string;
   outcome: StatisticsOperationOutcome;
   durationMs: number;
   errorClass?: StatisticsErrorClass;
@@ -303,10 +324,11 @@ const OPERATION_OUTCOMES = new Set<StatisticsOperationOutcome>(['completed', 'er
 const SUBFLOW_OUTCOMES = new Set<StatisticsSubflowOutcome>([
   'completed', 'error', 'cancelled', 'timeout', 'incomplete',
 ]);
-const ERROR_CLASSES = new Set<StatisticsErrorClass>([
+export const STATISTICS_ERROR_CLASSES = [
   'authentication', 'authorization', 'cancelled', 'configuration', 'context_limit',
   'network', 'provider', 'rate_limit', 'timeout', 'validation', 'unknown',
-]);
+] as const;
+const ERROR_CLASSES = new Set<StatisticsErrorClass>(STATISTICS_ERROR_CLASSES);
 const SKIP_REASONS = new Set<StatisticsSkipReason>([
   'disabled', 'deleted', 'duplicate', 'encryption_locked', 'exclusive_lock',
   'ineligible', 'overlap', 'paused', 'queue_full', 'unknown',
@@ -447,6 +469,28 @@ function personaAttribution(value: unknown): PersonaAttribution | undefined {
   };
 }
 
+function runContext(value: unknown): StatisticsRunContext | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const record = value as Record<string, unknown>;
+  const flow = snapshot(record.flow);
+  const plannedExecution = snapshot(record.plannedExecution);
+  const conversationId = stringValue(record.conversationId);
+  const personId = metadataId(record.personId);
+  const parentRunId = metadataId(record.parentRunId);
+  const flowRevisionId = metadataId(record.flowRevisionId);
+  const source = record.source as StatisticsRunSource;
+  const result: StatisticsRunContext = {
+    ...(RUN_SOURCES.has(source) ? { source } : {}),
+    ...(flow ? { flow } : {}),
+    ...(plannedExecution ? { plannedExecution } : {}),
+    ...(conversationId ? { conversationId } : {}),
+    ...(personId ? { personId } : {}),
+    ...(parentRunId ? { parentRunId } : {}),
+    ...(flowRevisionId ? { flowRevisionId } : {}),
+  };
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
 function base(value: unknown): StatisticsEventBase & Record<string, unknown> | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const record = value as Record<string, unknown>;
@@ -482,12 +526,14 @@ export function sanitizeStatisticsEvent(value: unknown): StatisticsEvent | undef
   const record = base(value);
   if (!record || typeof record.type !== 'string') return undefined;
   const attribution = personaAttribution(record.personaAttribution);
+  const run = runContext(record.run);
   const common = {
     schemaVersion: STATISTICS_SCHEMA_VERSION,
     eventId: record.eventId,
     timestamp: record.timestamp,
     runId: record.runId,
     ...(attribution ? { personaAttribution: attribution } : {}),
+    ...(run ? { run } : {}),
   } as const;
   const errorClass = ERROR_CLASSES.has(record.errorClass as StatisticsErrorClass)
     ? record.errorClass as StatisticsErrorClass
@@ -562,7 +608,8 @@ export function sanitizeStatisticsEvent(value: unknown): StatisticsEvent | undef
       if (!toolBase || !toolKind || !TOOL_KINDS.has(toolKind) || !OPERATION_OUTCOMES.has(outcome) || durationMs === undefined) return undefined;
       const node = snapshot(record.node);
       const provider = snapshot(record.provider);
-      return { ...common, type: record.type, tool: { ...toolBase, kind: toolKind }, outcome, durationMs, ...(node ? { node } : {}), ...(provider ? { provider } : {}), ...(errorClass ? { errorClass } : {}), ...(invocationId ? { invocationId } : {}), ...(payload ? { payload } : {}), ...(cacheOutcome ? { cacheOutcome } : {}), ...(phases ? { phases } : {}), ...(revisions ? { revisions } : {}) };
+      const machineId = metadataId(record.machineId);
+      return { ...common, type: record.type, tool: { ...toolBase, kind: toolKind }, outcome, durationMs, ...(node ? { node } : {}), ...(provider ? { provider } : {}), ...(machineId ? { machineId } : {}), ...(errorClass ? { errorClass } : {}), ...(invocationId ? { invocationId } : {}), ...(payload ? { payload } : {}), ...(cacheOutcome ? { cacheOutcome } : {}), ...(phases ? { phases } : {}), ...(revisions ? { revisions } : {}) };
     }
     case 'subflow.invocation': {
       const subflow = snapshot(record.subflow);
@@ -616,7 +663,7 @@ export function isStatisticsEvent(value: unknown): value is StatisticsEvent {
 }
 
 
-/** Inclusive UTC date range accepted by the aggregate statistics API. */
+/** Inclusive calendar days in the person's time zone. */
 export interface StatisticsDateRange {
   from: string;
   to: string;
@@ -644,7 +691,23 @@ export interface StatisticsFilters {
   cacheOutcomes?: readonly StatisticsCacheOutcome[];
   contentCategories?: readonly StatisticsContentCategory[];
   parentRunIds?: readonly string[];
+  conversationIds?: readonly string[];
+  personIds?: readonly string[];
+  appIds?: readonly string[];
+  machineIds?: readonly string[];
 }
+
+/** What rows of numbers can be made for. */
+export const STATISTICS_DIMENSIONS = [
+  'flows', 'plannedExecutions', 'models', 'providers', 'credentials', 'nodes', 'tools', 'subflows', 'revisions',
+  'apps', 'machines', 'personas', 'people', 'chats',
+] as const;
+export type StatisticsDimension = typeof STATISTICS_DIMENSIONS[number];
+
+/** The machine id of work this FLUJO did itself. */
+export const STATISTICS_THIS_MACHINE = 'this';
+/** The person id of runs nobody signed in for, as on a FLUJO with one person. */
+export const STATISTICS_WORKSPACE_OWNER = 'workspace-owner';
 
 export type StatisticsSortField =
   | 'activity'
@@ -659,6 +722,7 @@ export type StatisticsSortField =
   | 'toolFailures'
   | 'subflowCalls'
   | 'tokens'
+  | 'cost'
   | 'duration'
   | 'cacheHitRate'
   | 'requestBytes'
@@ -673,22 +737,31 @@ export interface StatisticsSort {
 
 export interface StatisticsAggregateRequest {
   range: StatisticsDateRange;
+  /** IANA name of the person's time zone; days are UTC days without one. */
+  timeZone?: string;
   filters?: StatisticsFilters;
   sort?: StatisticsSort;
 }
 
-export interface StatisticsDurationMetrics {
+export interface StatisticsDurationTotals {
   count: number;
   totalMs: number;
   averageMs: number;
+}
+
+/** Percentiles are off by one percent at most. */
+export interface StatisticsDurationMetrics extends StatisticsDurationTotals {
   p50Ms: number;
   p95Ms: number;
 }
 
-export interface StatisticsSizeMetrics {
+export interface StatisticsSizeTotals {
   count: number;
   totalBytes: number;
   averageBytes: number;
+}
+
+export interface StatisticsSizeMetrics extends StatisticsSizeTotals {
   p50Bytes: number;
   p95Bytes: number;
 }
@@ -717,16 +790,17 @@ export interface StatisticsCacheTotals {
   hitRate: number;
 }
 
-export interface StatisticsPayloadTotals {
-  request: StatisticsSizeMetrics;
-  response: StatisticsSizeMetrics;
+/** Dollars the AI servers reported themselves, and for how many calls; never estimated. */
+export interface StatisticsCost {
+  usd: number;
+  calls: number;
 }
 
 export type StatisticsErrorClassTotals = Partial<Record<StatisticsErrorClass, number>>;
 export type StatisticsContentCategoryTotals = Partial<Record<StatisticsContentCategory, number>>;
-export type StatisticsPhaseTotals = Partial<Record<StatisticsPhase, StatisticsDurationMetrics>>;
 
-export interface StatisticsSummary {
+/** The numbers of one day, or of one agent, AI, app … */
+export interface StatisticsNumbers {
   runs: number;
   successes: number;
   errors: number;
@@ -741,11 +815,13 @@ export interface StatisticsSummary {
   toolCalls: number;
   toolFailures: number;
   usage: StatisticsUsageTotals;
+  /** Absent when no AI server reported a price. */
+  cost?: StatisticsCost;
   peakContextUtilization: number;
-  runDuration: StatisticsDurationMetrics;
-  providerDuration: StatisticsDurationMetrics;
-  stepDuration: StatisticsDurationMetrics;
-  toolDuration: StatisticsDurationMetrics;
+  runDuration: StatisticsDurationTotals;
+  providerDuration: StatisticsDurationTotals;
+  stepDuration: StatisticsDurationTotals;
+  toolDuration: StatisticsDurationTotals;
   /** Parent-side subflow calls. Child runs are counted in `runs` separately. */
   subflowCalls: number;
   subflowFailures: number;
@@ -753,55 +829,73 @@ export interface StatisticsSummary {
   subflowIncomplete: number;
   /** Runs that started but never produced a terminal or paused record. */
   runsIncomplete: number;
-  subflowDuration: StatisticsDurationMetrics;
-  subflowWaitDuration: StatisticsDurationMetrics;
+  subflowDuration: StatisticsDurationTotals;
+  subflowWaitDuration: StatisticsDurationTotals;
   cache: StatisticsCacheTotals;
-  toolPayload: StatisticsPayloadTotals;
+  toolPayload: { request: StatisticsSizeTotals; response: StatisticsSizeTotals };
   errorClasses: StatisticsErrorClassTotals;
   contentCategories: StatisticsContentCategoryTotals;
-  phases: StatisticsPhaseTotals;
+  phases: Partial<Record<StatisticsPhase, StatisticsDurationTotals>>;
   /** FLUJO nudges and retries by kind; absent when there were none. */
   steering?: Partial<Record<FlujoNoticeKind, number>>;
 }
 
+/** The numbers of a whole range, with percentiles. */
+export interface StatisticsSummary extends StatisticsNumbers {
+  runDuration: StatisticsDurationMetrics;
+  providerDuration: StatisticsDurationMetrics;
+  stepDuration: StatisticsDurationMetrics;
+  toolDuration: StatisticsDurationMetrics;
+  subflowDuration: StatisticsDurationMetrics;
+  subflowWaitDuration: StatisticsDurationMetrics;
+  toolPayload: { request: StatisticsSizeMetrics; response: StatisticsSizeMetrics };
+  phases: Partial<Record<StatisticsPhase, StatisticsDurationMetrics>>;
+}
+
 export interface StatisticsDailyBucket {
   date: string;
-  summary: StatisticsSummary;
+  summary: StatisticsNumbers;
 }
 
 /** A common aggregate-only row used by every ranking dimension. */
-export interface StatisticsRankingRow extends StatisticsSummary {
+export interface StatisticsRankingRow extends StatisticsNumbers {
   id: string;
   name?: string;
 }
 
-export interface StatisticsRankings {
-  flows: StatisticsRankingRow[];
-  plannedExecutions: StatisticsRankingRow[];
-  models: StatisticsRankingRow[];
-  providers: StatisticsRankingRow[];
-  credentials: StatisticsRankingRow[];
-  nodes: StatisticsRankingRow[];
-  tools: StatisticsRankingRow[];
-  subflows: StatisticsRankingRow[];
-  revisions: StatisticsRankingRow[];
-}
+/** The first rows for everything but chats, which can be many thousands. */
+export type StatisticsRankings = Record<Exclude<StatisticsDimension, 'chats'>, StatisticsRankingRow[]>;
 
 export interface StatisticsAggregateResponse {
   range: StatisticsDateRange;
+  timeZone?: string;
   filters: StatisticsFilters;
   sort?: StatisticsSort;
   summary: StatisticsSummary;
+  /** One entry per day, from the first day there are records of. */
   daily: StatisticsDailyBucket[];
   rankings: StatisticsRankings;
-  /** Set when a ranking dimension was capped for response-size safety. */
-  truncatedDimensions?: string[];
+  /** Where `view=ranking` goes on, for each ranking that has more rows. */
+  rankingCursors?: Partial<Record<keyof StatisticsRankings, string>>;
+}
+
+export interface StatisticsRankingRequest extends StatisticsAggregateRequest {
+  dimension: StatisticsDimension;
+  cursor?: string;
+  limit?: number;
+}
+
+export interface StatisticsRankingResponse {
+  dimension: StatisticsDimension;
+  rows: StatisticsRankingRow[];
+  nextCursor?: string;
 }
 
 export type StatisticsDetailKind = 'runs' | 'tools' | 'subflows';
 
 export interface StatisticsDetailRequest {
   range: StatisticsDateRange;
+  timeZone?: string;
   filters?: StatisticsFilters;
   kind: StatisticsDetailKind;
   cursor?: string;
@@ -842,6 +936,7 @@ export interface StatisticsToolDetailRow {
   toolKind: ToolInvocationStatisticsEvent['tool']['kind'];
   nodeId?: string;
   providerId?: string;
+  machineId?: string;
   outcome: StatisticsOperationOutcome;
   errorClass?: StatisticsErrorClass;
   durationMs: number;
@@ -881,6 +976,8 @@ export interface StatisticsDetailResponse {
   rows: StatisticsDetailRow[];
   nextCursor?: string;
   total: number;
+  /** Set when single calls before this day are gone because the disk is full; their totals remain. */
+  recordsFrom?: string;
 }
 
 export type StatisticsComparisonMetric =
@@ -901,6 +998,7 @@ export interface StatisticsCohortSelector {
 
 export interface StatisticsComparisonRequest {
   range: StatisticsDateRange;
+  timeZone?: string;
   filters?: StatisticsFilters;
   baseline: StatisticsCohortSelector;
   candidate: StatisticsCohortSelector;
@@ -936,4 +1034,49 @@ export interface StatisticsComparisonResponse {
   candidate: StatisticsComparisonCohort;
   deltas: StatisticsComparisonDelta[];
   warnings: StatisticsComparisonWarning[];
+}
+
+export interface StatisticsUsageRequest extends StatisticsRankingRequest {
+  /** 1 is Monday, 7 is Sunday. */
+  weekStartsOn?: number;
+}
+
+/** One account and what is left of its plan; several AI models can share it. */
+export interface StatisticsPlan {
+  provider: string;
+  modelIds: string[];
+  modelNames: string[];
+  status: ModelAllowance['status'];
+  reason?: ModelAllowance['reason'];
+  observedAt: string | null;
+  /** The lowest of all windows, or null while it is not known. */
+  remainingPercent: number | null;
+  windows: AllowanceWindow[];
+}
+
+export interface StatisticsUsageRow extends StatisticsRankingRow {
+  /** How an AI model is paid, when rows are AI models that still exist. */
+  billing?: ModelAllowance['billing'];
+}
+
+/** Everything the Usage page shows, in one answer. */
+export interface StatisticsUsageResponse {
+  range: StatisticsDateRange;
+  timeZone: string;
+  filters: StatisticsFilters;
+  /** The first day there are numbers for. */
+  firstDay: string | null;
+  /** Null when the AI models could not be read. */
+  plans: StatisticsPlan[] | null;
+  today: StatisticsNumbers;
+  week: StatisticsNumbers;
+  month: StatisticsNumbers;
+  total: StatisticsSummary;
+  daily: StatisticsDailyBucket[];
+  /** AI services that reported prices in this range. */
+  costs: Array<{ id: string; name?: string } & StatisticsCost>;
+  by: StatisticsDimension;
+  rows: StatisticsUsageRow[];
+  /** `view=ranking` with this cursor goes on. */
+  nextCursor?: string;
 }

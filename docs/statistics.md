@@ -4,9 +4,20 @@ FLUJO records local, metadata-only execution statistics for the experimental sta
 
 ## Storage and lifecycle
 
-Events are appended as one JSON object per line beneath `db/statistics/`, partitioned by UTC day as `YYYY-MM-DD.jsonl`. Appends are serialized independently per partition so concurrent runs retain their event order without blocking other days. Recording is best-effort: serialization, append, recovery, and retention failures never reject or change a flow execution.
+Events are appended as one JSON object per line beneath `db/statistics/`, partitioned by UTC day as `YYYY-MM-DD.jsonl`. Writers of one day take turns, so concurrent runs retain their event order without blocking other days. Recording is best-effort: a failure while writing, adding up or packing never rejects or changes a flow execution.
 
-Partitions older than 90 days are pruned asynchronously after a successful append. Retention cleanup is isolated from the write result and may be retried by a later append.
+A finished UTC day is added up once:
+
+| File | Holds | Kept |
+| --- | --- | --- |
+| `YYYY-MM-DD.jsonl` | every record of the day | until the hourly clean-up packs it |
+| `YYYY-MM-DD.jsonl.gz` | the same records, packed | as long as all packed records take less room than the disk has left; then the oldest go first |
+| `runs/YYYY-MM-DD.json.gz` | every run of the day with its calls added up per quarter of an hour | for good |
+| `totals/YYYY-MM-DD.jsonl` | the totals of the day, then one line of rows per dimension | for good |
+
+The `runs` and `totals` files are made on the first question about a day or by the hourly clean-up. They name the format and the records they were made from, so a missing, damaged or outdated one is made again by itself, also when a late record joins a finished day. When the packed records of a day are gone, its totals are made from its `runs` file; only the list of single tool and helper calls ends there, and the answer says from which day on it is complete (`recordsFrom`).
+
+Each record of a run also names what the run was for (`run`: source, flow, planned execution, chat, person, parent run and flow revision), and a tool call names the machine its app runs on when that is another one (`machineId`).
 
 Each event adds a small, bounded number of optional fields (correlation ids, revision fingerprints, byte counts, a cache outcome, and phase durations). Every field is a scalar or a fixed-key record, so partition growth stays proportional to the number of runs, attempts, tool calls, and subflow calls rather than to payload size. If a workload produces unacceptable partition growth, reduce dimension cardinality at the producer; payload capture is never an option.
 
@@ -32,7 +43,8 @@ All fields added after the first release are OPTIONAL additions to schema versio
 - revision: `revisions.flowRevisionId`, `revisions.promptRevisionId`, `revisions.nodeConfigRevisionId`, `revisions.toolDefinitionRevisionId`;
 - payload metadata: `payload.requestBytes`, `payload.responseBytes`, `payload.requestChars`, `payload.responseChars`, `payload.requestCategory`, `payload.responseCategory`;
 - cache: `cacheOutcome`;
-- timing: `phases.<phase>`.
+- timing: `phases.<phase>`;
+- what a run is for: `run`; where an app runs: `machineId`.
 
 Older version-1 records therefore replay unchanged, and records that carry the new fields are readable by any version-1 reader. Unknown schema versions are still rejected outright. A future change whose meaning is incompatible with version 1 must raise the schema version and add an explicit normalizer rather than redefining an existing field.
 
@@ -87,18 +99,24 @@ Cached and cache-write token totals remain available separately under `usage`.
 
 ## Aggregation
 
-The aggregate API reads only the selected UTC partitions, deduplicates by event id, and groups events by logical `runId`. Run-level filters apply to the run; model, provider, credential, node, tool, subflow, cache, and content filters include a run when at least one matching contribution exists, and only matching contributions supply the corresponding metrics.
+A question about whole finished days without filters is answered from their `totals` files alone, so its cost grows with the number of days and not with the number of calls. Filters, and the two days a time zone cuts out of UTC days, are answered from the `runs` files. Today is read on from where the last question stopped. A run that worked past midnight is put together again from its days and counts once, with the outcome it had in the end.
 
-Aggregates report counts, failure counts, duration metrics (count/total/average/p50/p95), token usage, cache totals with an explicit denominator, tool request/response size metrics, classified failure counts, normalized content-category counts, and phase timings, both overall and per UTC day. Rankings are produced for flows, planned executions, models, providers, credentials, nodes, tools, subflows, and revisions.
+Days are those of the person who asks: `timeZone` takes an IANA name such as `America/Bogota` and follows its clock changes, so a day may have 23 or 25 hours. Without it days are UTC days.
 
-Ranking order is user-selectable (`sort` and `direction`) and always deterministic: the requested metric first, then the identifier as a stable tiebreak. Every dimension is capped at `STATISTICS_MAX_RANKING_ROWS` rows and the capped dimensions are reported in `truncatedDimensions`. Ranges are limited to 90 days, filters to 50 values per dimension, and aggregate responses are cached for five minutes with a partition-freshness check on both sides of the read.
+Records are deduplicated by event id and grouped by logical `runId`. Run-level filters apply to the run; model, provider, credential, node, tool, app, machine, subflow, cache, and content filters include a run when at least one matching contribution exists, and only matching contributions supply the corresponding metrics.
+
+Aggregates report counts, failure counts, duration metrics (count/total/average/p50/p95), token usage, cache totals with an explicit denominator, tool request/response size metrics, classified failure counts, normalized content-category counts, and phase timings, both overall and per day. Percentiles exist for the whole range only and are within one percent of the exact value. Rankings are produced for flows, planned executions, models, providers, credentials, nodes, tools, subflows, revisions, apps, machines, personas (agents with memory), people, and chats.
+
+Ranking order is user-selectable (`sort` and `direction`) and always deterministic: the requested metric first, then the identifier as a stable tiebreak. Rankings and lists have no end: each answer holds a page of rows and a cursor to the next one, and paging goes on at the same place even when the numbers changed in between. Ranges have no longest length either. The finished days of a question are remembered for five minutes and today is added live.
 
 ## API views
 
 `GET /api/statistics` keeps the local-request guard, the encryption-lock guard, generic error bodies, and `Cache-Control: private, no-store` for every view.
 
-- `view=aggregate` (default): aggregates, daily buckets, and rankings.
-- `view=detail`: a bounded, cursor-paginated page of metadata-only rows for `kind=runs|tools|subflows`. Pages default to 50 rows and are capped at 200; the candidate scan is capped at 5,000 rows. Rows contain only allowlisted metadata — identifiers, outcomes, error classes, durations, byte counts, categories, and cache outcomes.
+- `view=usage`: everything the Usage page shows in one answer: what is left per plan (`plans`, one entry per account; `null` when it cannot be read), the numbers of `today`, this `week` (`weekStartsOn`, 1 for Monday to 7 for Sunday) and this `month`, the `total` and one entry per day of the range, reported `costs` per provider, and a table by one dimension (`by`, with `sort`, `direction`, `cursor` and `limit`). `firstDay` is the first day there are numbers for.
+- `view=aggregate` (default): aggregates, daily buckets, and the first 100 rows of every ranking except chats, with `rankingCursors` for those that go on.
+- `view=ranking`: further rows of one `dimension`, from `cursor` on.
+- `view=detail`: single runs, tool calls or subflow calls (`kind=runs|tools|subflows`), newest first, 50 per page unless `limit` says otherwise (200 at most per page), with `nextCursor` until the last one. Rows contain only allowlisted metadata — identifiers, outcomes, error classes, durations, byte counts, categories, and cache outcomes.
 - `view=compare`: exactly two cohorts, each selected by revision id and/or its own date range, evaluated under the same dimension filters. The response returns each cohort's sample size and summary plus absolute and relative deltas for run count, run failure rate, run duration P95, tokens, tool calls, tool failure rate, provider failure rate, cache hit rate, and subflow failure rate.
 
 Comparisons are OBSERVATIONAL: cohorts can differ in traffic, provider, retry, and source mix. Sample sizes are always returned, a cohort below `STATISTICS_MIN_COMPARISON_SAMPLES` runs is flagged, differing cohort ranges are flagged, and a percentage delta is `null` when the baseline value is zero.

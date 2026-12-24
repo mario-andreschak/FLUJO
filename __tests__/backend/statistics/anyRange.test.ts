@@ -1,0 +1,318 @@
+import { promises as fs } from 'fs';
+import os from 'os';
+import path from 'path';
+import {
+  _setStatisticsDirForTests,
+  anonymizeStatisticsPersonaAttribution,
+  appendStatisticsEvent,
+  createStatisticsEvent,
+  flushStatisticsEvents,
+  packStatistics,
+  readStatisticsEvents,
+} from '@/backend/services/statistics';
+import {
+  _clearStatisticsAggregateCacheForTests,
+  aggregateStatistics,
+  statisticsRanking,
+} from '@/backend/services/statistics/aggregation';
+import { statisticsDetails } from '@/backend/services/statistics/details';
+import { startOfDay } from '@/backend/services/statistics/timeZones';
+import type { StatisticsAggregateRequest, StatisticsDetailRow, StatisticsRankingRow } from '@/shared/types/statistics';
+
+type Input = Parameters<typeof createStatisticsEvent>[0];
+
+const files = async (folder: string) => (await fs.readdir(folder).catch(() => [])).sort();
+
+describe('usage numbers for any range of days', () => {
+  let folder: string;
+  let previous: string;
+
+  beforeEach(async () => {
+    folder = path.join(await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-usage-')), 'statistics');
+    previous = _setStatisticsDirForTests(folder);
+    _clearStatisticsAggregateCacheForTests();
+  });
+
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await flushStatisticsEvents();
+    _setStatisticsDirForTests(previous);
+    await fs.rm(path.dirname(folder), { recursive: true, force: true });
+  });
+
+  /** Writes records the way the recorder does, many at once. */
+  async function write(...inputs: Input[]): Promise<void> {
+    const days = Map.groupBy(inputs.map(input => createStatisticsEvent(input)), event => event.timestamp.slice(0, 10));
+    await fs.mkdir(folder, { recursive: true });
+    for (const [day, events] of days) {
+      await fs.appendFile(path.join(folder, `${day}.jsonl`), `${events.map(event => JSON.stringify(event)).join('\n')}\n`);
+    }
+  }
+
+  const call = (runId: string, timestamp: string, more: Partial<Extract<Input, { type: 'model.attempt' }>> = {}): Input => ({
+    type: 'model.attempt', runId, timestamp, model: { id: 'ai-1', name: 'AI One' }, provider: { id: 'service-1' },
+    attempt: 1, outcome: 'completed', durationMs: 100, usage: { inputTokens: 8, outputTokens: 2, totalTokens: 10 }, ...more,
+  });
+  const started = (runId: string, timestamp: string, flow = 'agent-1'): Input =>
+    ({ type: 'run.started', runId, timestamp, source: 'chat', flow: { id: flow } });
+  const finished = (runId: string, timestamp: string, flow = 'agent-1'): Input =>
+    ({ type: 'run.finished', runId, timestamp, source: 'chat', flow: { id: flow }, outcome: 'completed', durationMs: 1000 });
+  const run = (runId: string, day: string): Input[] =>
+    [started(runId, `${day}T10:00:00.000Z`), call(runId, `${day}T10:00:01.000Z`), finished(runId, `${day}T10:00:02.000Z`)];
+
+  /** The answer without anything remembered from the last one. */
+  function ask(request: StatisticsAggregateRequest) {
+    _clearStatisticsAggregateCacheForTests();
+    return aggregateStatistics(request);
+  }
+
+  it('adds up more than a year and has one entry for each of its days', async () => {
+    await write(...run('first', '2025-03-01'), ...run('last', '2026-07-30'));
+    const answer = await ask({ range: { from: '2025-03-01', to: '2026-07-30' } });
+    expect(answer.summary.runs).toBe(2);
+    expect(answer.daily).toHaveLength(517);
+    expect(answer.daily.at(-1)).toMatchObject({ date: '2026-07-30', summary: { runs: 1 } });
+  });
+
+  it('answers a range from the beginning of time to its end', async () => {
+    await write(...run('only', '2026-07-30'));
+    const answer = await ask({ range: { from: '0001-01-01', to: '9999-12-31' } });
+    expect(answer.summary.runs).toBe(1);
+  });
+
+  it('leads through a ranking to its last row, each row once', async () => {
+    const calls = Array.from({ length: 250 }, (_, index) =>
+      call('run-1', '2026-07-30T10:00:00.000Z', { attempt: index + 1, model: { id: `ai-${index}` }, usage: { totalTokens: index % 7 } }));
+    await write(started('run-1', '2026-07-30T09:00:00.000Z'), ...calls);
+    const request = { range: { from: '2026-07-30', to: '2026-07-30' }, sort: { field: 'tokens', direction: 'desc' } } as const;
+    const first = await ask(request);
+    const rows: StatisticsRankingRow[] = [...first.rankings.models];
+    let cursor = first.rankingCursors?.models;
+    while (cursor) {
+      const page = await statisticsRanking({ ...request, dimension: 'models', cursor });
+      rows.push(...page.rows);
+      cursor = page.nextCursor;
+    }
+    expect(first.rankings.models).toHaveLength(100);
+    expect(new Set(rows.map(row => row.id)).size).toBe(250);
+    expect(rows).toHaveLength(250);
+    expect(rows.map(row => row.usage.totalTokens)).toEqual(rows.map(row => row.usage.totalTokens).sort((a, b) => b - a));
+  });
+
+  describe('days of the person', () => {
+    const daysOf = async (timeZone: string, ...moments: string[]) => {
+      await write(...moments.map((moment, index) => call(`run-${index}`, moment)));
+      const { daily } = await ask({ range: { from: '2026-01-01', to: '2026-12-31' }, timeZone });
+      return Object.fromEntries(daily.filter(day => day.summary.providerAttempts > 0)
+        .map(day => [day.date, day.summary.providerAttempts]));
+    };
+
+    it('gives the day of the spring clock change 23 hours', async () => {
+      expect(await daysOf('America/New_York',
+        '2026-03-08T04:59:00.000Z', '2026-03-08T05:00:00.000Z', '2026-03-09T03:59:00.000Z', '2026-03-09T04:00:00.000Z',
+      )).toEqual({ '2026-03-07': 1, '2026-03-08': 2, '2026-03-09': 1 });
+    });
+
+    it('gives the day of the autumn clock change 25 hours', async () => {
+      expect(await daysOf('Europe/Berlin',
+        '2026-10-24T21:59:00.000Z', '2026-10-24T22:00:00.000Z', '2026-10-25T22:59:00.000Z', '2026-10-25T23:00:00.000Z',
+      )).toEqual({ '2026-10-24': 1, '2026-10-25': 2, '2026-10-26': 1 });
+    });
+
+    it('follows zones that differ from UTC by a quarter of an hour', async () => {
+      expect(await daysOf('Asia/Kathmandu', '2026-07-30T18:14:59.000Z', '2026-07-30T18:15:00.000Z'))
+        .toEqual({ '2026-07-30': 1, '2026-07-31': 1 });
+    });
+
+    it.each([
+      ['Pacific/Kiritimati', '2026-07-30', '2026-07-29T10:00:00.000Z'],
+      ['Pacific/Pago_Pago', '2026-07-30', '2026-07-30T11:00:00.000Z'],
+      // The clock goes from 24:00 straight to 01:00.
+      ['America/Santiago', '2026-09-06', '2026-09-06T04:00:00.000Z'],
+    ])('knows when a day begins in %s', (timeZone, day, moment) => {
+      expect(new Date(startOfDay(day, timeZone)).toISOString()).toBe(moment);
+    });
+
+    it('cuts the first and last day out of finished UTC days, with every ranking', async () => {
+      await write(
+        started('run-1', '2026-07-29T20:00:00.000Z'),
+        call('run-1', '2026-07-29T20:00:01.000Z'),
+        call('run-1', '2026-07-30T05:00:00.000Z', { attempt: 2 }),
+        finished('run-1', '2026-07-30T05:00:01.000Z'),
+      );
+      const request = { range: { from: '2026-07-30', to: '2026-07-30' }, timeZone: 'America/Bogota' };
+      for (const filters of [{}, { modelIds: ['ai-1'] }]) {
+        const { summary, rankings } = await ask({ ...request, filters });
+        expect(summary).toMatchObject({ runs: 1, successes: 1, providerAttempts: 1 });
+        expect(rankings.models).toEqual([expect.objectContaining({ id: 'ai-1', runs: 1, providerAttempts: 1 })]);
+        expect(rankings.flows).toEqual([expect.objectContaining({ id: 'agent-1', runs: 1 })]);
+      }
+    });
+  });
+
+  it('counts a run that worked past midnight once, with the outcome it had in the end', async () => {
+    await write(
+      started('long', '2026-07-28T23:00:00.000Z'), call('long', '2026-07-28T23:30:00.000Z'),
+      call('long', '2026-07-29T12:00:00.000Z', { attempt: 2 }),
+      call('long', '2026-07-30T01:00:00.000Z', { attempt: 3 }), finished('long', '2026-07-30T01:00:01.000Z'),
+    );
+    const range = { from: '2026-07-28', to: '2026-07-30' };
+    for (const filters of [{}, { statuses: ['completed'] as const }, { modelIds: ['ai-1'] }]) {
+      const { summary, rankings } = await ask({ range, filters });
+      expect(summary).toMatchObject({ runs: 1, successes: 1, runsIncomplete: 0, providerAttempts: 3 });
+      expect(rankings.models[0]).toMatchObject({ runs: 1, providerAttempts: 3 });
+      const list = await statisticsDetails({ range, filters, kind: 'runs' });
+      expect(list).toMatchObject({ total: 1, rows: [{ runId: 'long', status: 'completed', providerAttempts: 3 }] });
+    }
+  });
+
+  describe('finished days', () => {
+    const range = { from: '2026-07-01', to: '2026-07-31' };
+    const numbers = async () => {
+      const { summary, daily, rankings } = await ask({ range });
+      const filtered = await ask({ range, filters: { modelIds: ['ai-1'] } });
+      return { summary, daily, rankings, filtered: filtered.summary };
+    };
+
+    it('keep their numbers when the records are packed and when they are gone', async () => {
+      await write(...run('a', '2026-07-10'), ...run('b', '2026-07-11'));
+      const before = await numbers();
+      await packStatistics();
+      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', '2026-07-11.jsonl.gz', 'runs', 'totals']);
+      expect(await numbers()).toEqual(before);
+      expect(await readStatisticsEvents('2026-07-10')).toHaveLength(3);
+
+      for (const day of ['2026-07-10', '2026-07-11']) await fs.rm(path.join(folder, `${day}.jsonl.gz`));
+      await fs.rm(path.join(folder, 'totals'), { recursive: true });
+      expect(await numbers()).toEqual(before);
+    });
+
+    it.each(['are missing', 'are damaged', 'come from another version'])('are added up again when their totals %s', async (what) => {
+      await write(...run('a', '2026-07-10'));
+      const before = await numbers();
+      await packStatistics();
+      for (const kind of ['runs', 'totals']) {
+        for (const file of await files(path.join(folder, kind))) {
+          const target = path.join(folder, kind, file);
+          if (what === 'are missing') await fs.rm(target);
+          else if (what === 'are damaged') await fs.writeFile(target, 'not what it was');
+          else if (kind === 'totals') {
+            await fs.writeFile(target, (await fs.readFile(target, 'utf8')).replace('"format":1', '"format":0'));
+          }
+        }
+      }
+      expect(await numbers()).toEqual(before);
+      expect(await files(path.join(folder, 'totals'))).toHaveLength(1);
+    });
+
+    it('take in a record that comes late, before and after they were packed', async () => {
+      await write(...run('a', '2026-07-10'));
+      await numbers();
+      await write(...run('b', '2026-07-10'));
+      expect((await numbers()).summary.runs).toBe(2);
+      await packStatistics();
+      await write(...run('c', '2026-07-10'));
+      expect((await numbers()).summary.runs).toBe(3);
+      await packStatistics();
+      expect((await numbers()).summary.runs).toBe(3);
+      expect(await readStatisticsEvents('2026-07-10')).toHaveLength(9);
+      expect(await files(folder)).toEqual(['2026-07-10.jsonl.gz', 'runs', 'totals']);
+    });
+
+    it('are answered from their totals alone, which do not grow with the number of calls', async () => {
+      const calls = (runId: string, day: string, count: number) => Array.from({ length: count }, (_, index) =>
+        call(runId, `${day}T10:00:01.000Z`, { attempt: index + 1 }));
+      await write(...run('few', '2026-07-10'), ...calls('few', '2026-07-10', 20));
+      await write(...run('many', '2026-07-11'), ...calls('many', '2026-07-11', 4000));
+      await packStatistics();
+      const size = async (day: string) => (await fs.stat(path.join(folder, 'totals', `${day}.jsonl`))).size;
+      expect(await size('2026-07-11') / await size('2026-07-10')).toBeLessThan(1.2);
+
+      for (const day of ['2026-07-10', '2026-07-11']) {
+        await fs.writeFile(path.join(folder, 'runs', `${day}.json.gz`), 'unreadable');
+        await fs.writeFile(path.join(folder, `${day}.jsonl.gz`), 'unreadable');
+      }
+      const { summary, rankings } = await ask({ range });
+      expect(summary).toMatchObject({ runs: 2, providerAttempts: 4022 });
+      expect(rankings.models[0].providerAttempts).toBe(4022);
+    });
+
+    it('give the oldest records away when the disk has less room left than all of them take', async () => {
+      await write(...run('a', '2026-07-10'), ...run('b', '2026-07-11'), ...run('c', '2026-07-12'));
+      const before = await numbers();
+      jest.spyOn(fs, 'statfs').mockResolvedValue({ bavail: 300, bsize: 1 } as Awaited<ReturnType<typeof fs.statfs>>);
+      await packStatistics();
+      const left = (await files(folder)).filter(file => file.endsWith('.gz'));
+      expect(left.length).toBeLessThan(3);
+      expect(left).not.toContain('2026-07-10.jsonl.gz');
+      expect(await numbers()).toEqual(before);
+
+      const calls = await statisticsDetails({ range, kind: 'tools' });
+      expect(calls.recordsFrom).toBe(left[0]?.slice(0, 10) ?? range.to);
+      expect((await statisticsDetails({ range, kind: 'runs' })).rows).toHaveLength(3);
+    });
+
+    it('are packed even when one of them cannot be, and the oldest make room on a full disk', async () => {
+      await write(...run('a', '2026-07-10'));
+      await packStatistics();
+      await write(...run('b', '2026-07-11'), ...run('c', '2026-07-12'));
+      const before = await numbers();
+      await fs.mkdir(path.join(folder, '2026-07-11.jsonl.gz.tmp'));
+      jest.spyOn(fs, 'statfs').mockResolvedValue({ bavail: 0, bsize: 4096 } as Awaited<ReturnType<typeof fs.statfs>>);
+      expect(await packStatistics()).toEqual({ packed: 1 });
+      expect(await files(folder)).toEqual(expect.arrayContaining(['2026-07-11.jsonl']));
+      expect(await files(folder)).not.toContain('2026-07-10.jsonl.gz');
+      expect(await numbers()).toEqual(before);
+    });
+
+    it('forget a deleted agent with memory everywhere', async () => {
+      const personaAttribution = { personaId: 'persona-1' };
+      await write(...run('a', '2026-07-10').map(event => ({ ...event, personaAttribution })), ...run('b', '2026-07-10'));
+      await packStatistics();
+      expect((await ask({ range, filters: { personaIds: ['persona-1'] } })).summary.runs).toBe(1);
+      expect(await anonymizeStatisticsPersonaAttribution('persona-1')).toBe(3);
+      expect(await anonymizeStatisticsPersonaAttribution('persona-1')).toBe(0);
+      expect(JSON.stringify(await readStatisticsEvents('2026-07-10'))).not.toContain('persona-1');
+      expect((await ask({ range, filters: { personaIds: ['persona-1'] } })).summary.runs).toBe(0);
+      const answer = await ask({ range });
+      expect(answer.summary.runs).toBe(2);
+      expect(answer.rankings.personas).toEqual([]);
+    });
+  });
+
+  it('adds today live to what it remembers of the finished days', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    const request = { range: { from: yesterday, to: today } };
+    await write(...run('a', yesterday), started('b', `${today}T00:00:00.000Z`));
+    expect((await aggregateStatistics(request)).summary).toMatchObject({ runs: 2, providerAttempts: 1 });
+    await appendStatisticsEvent(createStatisticsEvent(call('b', `${today}T00:00:01.000Z`)));
+    expect((await aggregateStatistics(request)).summary).toMatchObject({ runs: 2, providerAttempts: 2 });
+    await fs.appendFile(path.join(folder, `${today}.jsonl`), JSON.stringify(createStatisticsEvent(call('b', `${today}T00:00:02.000Z`, { attempt: 2 }))));
+    expect((await aggregateStatistics(request)).summary.providerAttempts).toBe(2);
+    await fs.appendFile(path.join(folder, `${today}.jsonl`), '\n');
+    expect((await aggregateStatistics(request)).summary.providerAttempts).toBe(3);
+  });
+
+  it('lists every single call, newest first, over as many pages as it takes', async () => {
+    const tools = Array.from({ length: 130 }, (_, index): Input => ({
+      type: 'tool.invocation', runId: 'run-1', timestamp: new Date(Date.UTC(2026, 6, 1 + Math.floor(index / 3), 12)).toISOString(),
+      tool: { id: `tool-${index}`, kind: 'mcp' }, provider: { id: 'My app' }, outcome: 'completed', durationMs: 1,
+    }));
+    await write(started('run-1', '2026-07-01T00:00:00.000Z'), ...tools);
+    await packStatistics();
+    const rows: StatisticsDetailRow[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await statisticsDetails({
+        range: { from: '2026-01-01', to: '2026-12-31' }, kind: 'tools', limit: 40, cursor, filters: { appIds: ['My app'] },
+      });
+      expect(page.total).toBe(130);
+      rows.push(...page.rows);
+      cursor = page.nextCursor;
+    } while (cursor);
+    expect(new Set(rows.map(row => row.kind === 'tool' && row.toolId)).size).toBe(130);
+    expect(rows).toHaveLength(130);
+    expect(rows.map(row => row.timestamp)).toEqual(rows.map(row => row.timestamp).sort().reverse());
+  });
+});

@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
-import path from 'path';
+import { machineOfAppRelayUrl } from '@/shared/fleetModels';
+import { StorageKey } from '@/shared/types/storage';
 import {
   sanitizeStatisticsEvent,
   STATISTICS_SCHEMA_VERSION,
@@ -9,38 +10,38 @@ import {
   type StatisticsSkipReason,
 } from '@/shared/types/statistics';
 import { createLogger } from '@/utils/logger';
-import { writeFileAtomic } from '@/utils/storage/backend';
-import { getWorkspaceDataDir } from '@/utils/workspace';
+import { loadItem, writeFileAtomic } from '@/utils/storage/backend';
+import { eventsOf, forgetPersonaInTotals, packFinishedDays } from './days';
+import {
+  absentAs,
+  allTurnsTaken,
+  dayFiles,
+  inTurn,
+  isDay,
+  linesOf,
+  listDays,
+  overrideStatisticsDir,
+  packedFile,
+  recordsFile,
+  replacePackedLines,
+  statisticsDir,
+} from './files';
 import { loadInstallationKey } from './installationKey';
+import { knownStatisticsRun } from './runContext';
 
 const log = createLogger('backend/services/statistics');
-const SAFE_UTC_DAY = /^\d{4}-\d{2}-\d{2}$/;
-export const STATISTICS_RETENTION_DAYS = 90;
-
 type StatisticsEventInput = StatisticsEvent extends infer Event
   ? Event extends StatisticsEvent
     ? Omit<Event, 'schemaVersion' | 'eventId' | 'timestamp'> & { timestamp?: string }
     : never
   : never;
 
-// Per-call resolution: statistics live in the selected workspace's db/ (#406).
-let statisticsDirOverride: string | undefined;
-const statisticsDir = () =>
-  statisticsDirOverride ?? path.join(getWorkspaceDataDir(), 'db', 'statistics');
-// All three are keyed by the resolved statistics directory: a day partition,
-// installation HMAC key, and "already pruned today" marker all belong to one
-// concrete workspace tree, even if the ambient data root later changes.
-const appendChains = new Map<string, Promise<unknown>>();
+/** Keyed by folder: the installation key belongs to one workspace, whichever is selected later. */
 const keyPromises = new Map<string, Promise<Buffer>>();
-const lastPrunedDay = new Map<string, string>();
 
 export function _setStatisticsDirForTests(dir: string | undefined): string {
-  const previous = statisticsDir();
-  statisticsDirOverride = dir;
-  appendChains.clear();
   keyPromises.clear();
-  lastPrunedDay.clear();
-  return previous;
+  return overrideStatisticsDir(dir);
 }
 
 export function createStatisticsEvent(input: StatisticsEventInput): StatisticsEvent {
@@ -56,43 +57,23 @@ export function createStatisticsEvent(input: StatisticsEventInput): StatisticsEv
 
 function utcDay(timestamp: string): string {
   const day = timestamp.slice(0, 10);
-  if (!SAFE_UTC_DAY.test(day) || !Number.isFinite(Date.parse(`${day}T00:00:00.000Z`))) {
-    throw new TypeError('Statistics event timestamp does not contain a valid UTC day');
-  }
+  if (!isDay(day)) throw new TypeError('Statistics event timestamp does not contain a valid UTC day');
   return day;
 }
 
-function eventFile(directory: string, day: string): string {
-  if (!SAFE_UTC_DAY.test(day)) throw new TypeError('Invalid statistics day');
-  return path.join(directory, `${day}.jsonl`);
-}
-
-function statisticsStorageKey(directory: string, ...parts: string[]): string {
-  return [path.resolve(directory), ...parts].join('\u0000');
-}
-
-async function pruneOldPartitions(directory: string, today: string): Promise<void> {
-  const pruneKey = statisticsStorageKey(directory, 'statistics-prune');
-  if (lastPrunedDay.get(pruneKey) === today) return;
-  lastPrunedDay.set(pruneKey, today);
-  const cutoff = Date.parse(`${today}T00:00:00.000Z`) - STATISTICS_RETENTION_DAYS * 86_400_000;
-  try {
-    const entries = await fs.readdir(directory, { withFileTypes: true });
-    await Promise.all(entries.map(async entry => {
-      if (!entry.isFile() || !entry.name.endsWith('.jsonl')) return;
-      const day = entry.name.slice(0, -'.jsonl'.length);
-      if (!SAFE_UTC_DAY.test(day)) return;
-      if (Date.parse(`${day}T00:00:00.000Z`) < cutoff) {
-        await fs.unlink(path.join(directory, entry.name));
-      }
-    }));
-  } catch {
-    // Retention is best-effort, like event writes themselves.
-  }
+/** The other machine an app runs on, or undefined when it runs on this one. */
+async function machineOfApp(app: string): Promise<string | undefined> {
+  const apps = await loadItem<Record<string, { serverUrl?: unknown }>>(StorageKey.MCP_SERVERS, {}).catch(() => undefined);
+  return machineOfAppRelayUrl(apps?.[app]?.serverUrl) ?? undefined;
 }
 
 export function appendStatisticsEvent(event: StatisticsEvent): Promise<void> {
-  const sanitized = sanitizeStatisticsEvent(event);
+  const run = knownStatisticsRun(event.runId);
+  const sanitized = sanitizeStatisticsEvent(run ? {
+    ...event,
+    run: { ...run.context, ...event.run },
+    personaAttribution: event.personaAttribution ?? run.personaAttribution,
+  } : event);
   if (!sanitized) {
     return Promise.reject(new TypeError('Invalid or unsupported statistics event'));
   }
@@ -101,28 +82,18 @@ export function appendStatisticsEvent(event: StatisticsEvent): Promise<void> {
   // and test/runtime teardown can restore it while this append is waiting on a
   // previous write. A queued event must never migrate to that later root.
   const directory = statisticsDir();
-  // Same UTC day in two workspace trees = two different files, so the append
-  // chain is per (resolved directory, day) rather than per day (#406).
-  return runInStatisticsPartitionChain(directory, day, async () => {
+  const machine = sanitized.type === 'tool.invocation' && sanitized.provider && !sanitized.machineId
+    ? machineOfApp(sanitized.provider.id)
+    : undefined;
+  return inTurn(directory, day, async () => {
+    const machineId = await machine;
     await fs.mkdir(directory, { recursive: true });
-    await fs.appendFile(eventFile(directory, day), `${JSON.stringify(sanitized)}\n`, 'utf8');
-    await pruneOldPartitions(directory, day);
+    await fs.appendFile(
+      recordsFile(directory, day),
+      `${JSON.stringify(machineId ? { ...sanitized, machineId } : sanitized)}\n`,
+      'utf8',
+    );
   });
-}
-
-function runInStatisticsPartitionChain<T>(
-  directory: string,
-  day: string,
-  operation: () => Promise<T>,
-): Promise<T> {
-  const chain = statisticsStorageKey(directory, 'statistics', day);
-  const previous = appendChains.get(chain) ?? Promise.resolve();
-  const next = previous.catch(() => undefined).then(operation);
-  appendChains.set(chain, next);
-  void next.finally(() => {
-    if (appendChains.get(chain) === next) appendChains.delete(chain);
-  }).catch(() => undefined);
-  return next;
 }
 
 const SAFE_PERSONA_ATTRIBUTION_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -138,51 +109,56 @@ function malformedLineTargetsPersona(line: string, personaId: string): boolean {
   return pattern.test(line);
 }
 
+/** The line without the Persona, or undefined when it does not name it. */
+function lineWithoutPersona(line: string, personaId: string): string | undefined {
+  if (!line.includes(personaId)) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line) as unknown;
+  } catch {
+    return malformedLineTargetsPersona(line, personaId) ? '' : undefined;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+  const record = parsed as Record<string, unknown>;
+  const attribution = record.personaAttribution;
+  if (
+    !attribution
+    || typeof attribution !== 'object'
+    || Array.isArray(attribution)
+    || (attribution as Record<string, unknown>).personaId !== personaId
+  ) return undefined;
+
+  delete record.personaAttribution;
+  // Valid records remain canonical. An invalid/manual record stays invalid
+  // and otherwise byte-equivalent in meaning, but no longer contains the
+  // deleted Persona identity.
+  return JSON.stringify(sanitizeStatisticsEvent(record) ?? record);
+}
+
 async function anonymizeStatisticsPartition(
   directory: string,
   day: string,
   personaId: string,
 ): Promise<number> {
-  let body: string;
-  try {
-    body = await fs.readFile(eventFile(directory, day), 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
-    throw error;
-  }
-
   let changed = 0;
-  const rewritten = body.split('\n').map((line) => {
-    if (!line.trim()) return line;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line) as unknown;
-    } catch {
-      if (malformedLineTargetsPersona(line, personaId)) {
-        changed += 1;
-        return '';
-      }
-      return line;
-    }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return line;
-    const record = parsed as Record<string, unknown>;
-    const attribution = record.personaAttribution;
-    if (
-      !attribution
-      || typeof attribution !== 'object'
-      || Array.isArray(attribution)
-      || (attribution as Record<string, unknown>).personaId !== personaId
-    ) return line;
-
-    delete record.personaAttribution;
-    changed += 1;
-    // Valid records remain canonical. An invalid/manual record stays invalid
-    // and otherwise byte-equivalent in meaning, but no longer contains the
-    // deleted Persona identity.
-    return JSON.stringify(sanitizeStatisticsEvent(record) ?? record);
-  }).join('\n');
-
-  if (changed > 0) await writeFileAtomic(eventFile(directory, day), rewritten);
+  const without = (line: string) => {
+    const replaced = lineWithoutPersona(line, personaId);
+    if (replaced !== undefined) changed += 1;
+    return replaced ?? line;
+  };
+  const body = await fs.readFile(recordsFile(directory, day), 'utf8').catch(absentAs(undefined));
+  if (body !== undefined) {
+    const rewritten = body.split('\n').map(without).join('\n');
+    if (changed > 0) await writeFileAtomic(recordsFile(directory, day), rewritten);
+  }
+  const changedInRecords = changed;
+  const packed = packedFile(directory, day);
+  if ((await dayFiles(directory, day)).packed) {
+    await replacePackedLines(packed, async function* () {
+      for await (const { lines } of linesOf(packed, { packed: true })) yield lines.map(without);
+    }, () => changed > changedInRecords);
+  }
+  await forgetPersonaInTotals(directory, day, personaId);
   return changed;
 }
 
@@ -200,23 +176,9 @@ export async function anonymizeStatisticsPersonaAttribution(personaId: string): 
   // Include every event already enqueued by the quiesced Persona runtime before
   // taking the partition inventory.
   await flushStatisticsEvents();
-  let entries: import('fs').Dirent[];
-  try {
-    entries = await fs.readdir(directory, { withFileTypes: true });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
-    throw error;
-  }
-  const days = entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
-    .map((entry) => entry.name.slice(0, -'.jsonl'.length))
-    .filter((day) => SAFE_UTC_DAY.test(day));
-  const counts = await Promise.all(days.map((day) =>
-    runInStatisticsPartitionChain(
-      directory,
-      day,
-      () => anonymizeStatisticsPartition(directory, day, personaId),
-    )));
+  const days = await listDays(directory);
+  const counts = await Promise.all(days.map(({ day }) =>
+    inTurn(directory, day, () => anonymizeStatisticsPartition(directory, day, personaId))));
   return counts.reduce((total, count) => total + count, 0);
 }
 
@@ -227,71 +189,25 @@ export function recordStatisticsEvent(event: StatisticsEvent): void {
   });
 }
 
-export async function flushStatisticsEvents(): Promise<void> {
-  // A producer can enqueue another event while an earlier snapshot is being
-  // awaited. Keep draining until every chain (including those later arrivals)
-  // has settled and removed itself from the registry.
-  while (appendChains.size > 0) {
-    await Promise.allSettled([...appendChains.values()]);
-  }
-}
-
-export interface StatisticsPartitionMetadata {
-  day: string;
-  exists: boolean;
-  mtimeMs?: number;
-  size?: number;
-}
-
-/** Reads freshness for one selected partition without enumerating history. */
-export async function getStatisticsPartitionMetadata(day: string): Promise<StatisticsPartitionMetadata> {
-  const directory = statisticsDir();
-  try {
-    const stat = await fs.stat(eventFile(directory, day));
-    return { day, exists: true, mtimeMs: stat.mtimeMs, size: stat.size };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { day, exists: false };
-    throw error;
-  }
-}
+export const flushStatisticsEvents = allTurnsTaken;
 
 export async function readStatisticsEvents(day: string): Promise<StatisticsEvent[]> {
-  const directory = statisticsDir();
-  let body: string;
-  try {
-    body = await fs.readFile(eventFile(directory, day), 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
   const events: StatisticsEvent[] = [];
-  let invalidRecords = 0;
-  for (const line of body.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const parsed = sanitizeStatisticsEvent(JSON.parse(line) as unknown);
-      if (parsed) events.push(parsed);
-      else invalidRecords += 1;
-    } catch {
-      invalidRecords += 1;
-      // Corrupt middle records and truncated tails are ignored independently.
-    }
-  }
-  if (invalidRecords > 0) {
-    log.warn('Ignored invalid statistics records', { day, count: invalidRecords });
-  }
+  for await (const event of eventsOf(statisticsDir(), day)) events.push(event);
   return events;
 }
+
+/** Part of the hourly clean-up of each workspace. */
+export const packStatistics = (): Promise<{ packed: number }> => packFinishedDays(statisticsDir());
 
 /** Stable installation-local grouping. Neither the credential nor HMAC key is serialized. */
 export async function credentialFingerprint(credential: string | undefined | null): Promise<string | undefined> {
   if (!credential) return undefined;
   const directory = statisticsDir();
-  const installationKeyId = statisticsStorageKey(directory, 'statistics-installation-key');
-  let keyPromise = keyPromises.get(installationKeyId);
+  let keyPromise = keyPromises.get(directory);
   if (!keyPromise) {
     keyPromise = loadInstallationKey(directory);
-    keyPromises.set(installationKeyId, keyPromise);
+    keyPromises.set(directory, keyPromise);
   }
   const key = await keyPromise;
   return `cred_${createHmac('sha256', key).update(credential).digest('base64url').slice(0, 22)}`;
