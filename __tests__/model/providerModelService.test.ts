@@ -83,7 +83,7 @@ describe('profile-aware provider model service', () => {
     await expect(modelService.fetchProviderModels('', undefined, undefined, undefined, 'antigravity-cli')).rejects.toBe(refusal);
   });
 
-  it('passes on an Antigravity problem such as "not signed in", so AI Setup can offer sign-in (#1478)', async () => {
+  it('passes on an Antigravity problem such as "not signed in", so AI models can offer sign-in (#1478)', async () => {
     const discovery = jest.requireMock('@/backend/services/model/adapters/antigravityCliDiscovery') as { fetchAntigravityCliModels: jest.Mock };
     const problem = antigravityProblem('sign_in_required');
     discovery.fetchAntigravityCliModels.mockRejectedValueOnce(problem);

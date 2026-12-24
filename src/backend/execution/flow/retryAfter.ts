@@ -15,8 +15,8 @@ const BUSY_SIGNATURE = /concurren|overload|too many requests|rate[\s_-]?limit|th
 const UNREACHABLE_SIGNATURE = /ECONN|ENET|EHOST|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|UND_ERR|timed out|fetch failed|network error|connection[\s_](error|failed|lost|reset|refused)|socket hang up/i;
 /** The address answers, but no wait makes this connection work: a certificate, an encryption or an address problem. */
 const PERMANENT_CONNECTION_CODE = /CERT|SIGNATURE|ERR_TLS|ERR_SSL|EPROTO|ERR_INVALID/;
-const NOT_BUSY_SIGNATURE = /insufficient[\s_-]?(quota|credits?|balance)|out of credits|credit balance|quota exceeded|exceeded your [a-z ]{0,24}quota|(usage|session|message|token)[\s_-]{0,3}limit|reached your limit|resets? (at|in|on)\b/i;
-const LIMIT_SIGNATURE = /(session|usage|rate|quota|message|token)[\s_-]{0,3}limit|limit reached|reached your limit|too many requests|rate[\s_-]?limited|quota exceeded|exceeded your [a-z ]{0,24}quota|resets? (at|in|on)\b/i;
+const NOT_BUSY_SIGNATURE = /insufficient[\s_-]?(quota|credits?|balance)|out of credits|credit balance|quota exceeded|exceeded your [a-z ]{0,24}quota|(usage|session|weekly|message|token)[\s_-]{0,3}limit|reached your limit|resets? (at|in|on)\b/i;
+const LIMIT_SIGNATURE = /(session|weekly|usage|rate|quota|message|token)[\s_-]{0,3}limit|limit reached|reached your limit|too many requests|rate[\s_-]?limited|quota exceeded|exceeded your [a-z ]{0,24}quota|resets? (at|in|on)\b/i;
 const MAX_RETRY_PAUSE_MS = 5 * 60 * 1000;
 const FIRST_RETRY_PAUSE_MS = 5_000;
 /** The shortest pause after a provider refused again at the very time it had named: 1, 2, 4 ... seconds, at most a minute. */
@@ -116,7 +116,7 @@ export function looksLikeUsageLimit(error: { status?: number; code?: string; typ
   return LIMIT_SIGNATURE.test(text) || USED_UP_SIGNATURE.test(text);
 }
 
-/** When a usage limit says it resets, e.g. "resets in 3 hours" or "try again in 20 minutes". */
+/** When a usage limit says it resets, e.g. "resets in 3 hours", "try again at 3:05 PM" or, as Codex says it, "try again at Jan 1st, 2030 12:00 AM". */
 export function usageLimitResetAt(message: string, now: number = Date.now()): number | undefined {
   const relative = /\b(?:in|after)\s+(\d+(?:\.\d+)?)\s*(second|minute|hour|day)s?\b/i.exec(message);
   if (relative) {
@@ -126,6 +126,12 @@ export function usageLimitResetAt(message: string, now: number = Date.now()): nu
   const iso = /\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)\b/.exec(message);
   if (iso) {
     const at = Date.parse(iso[1]);
+    if (Number.isFinite(at) && at > now) return at;
+  }
+  const onClock = /\bat (?:([A-Z][a-z]{2} \d{1,2})(?:st|nd|rd|th), (\d{4}) )?(\d{1,2}:\d{2} [AP]M)\b/.exec(message);
+  if (onClock) {
+    const day = onClock[1] ? `${onClock[1]}, ${onClock[2]}` : new Date(now).toDateString();
+    const at = Date.parse(`${day} ${onClock[3]}`);
     if (Number.isFinite(at) && at > now) return at;
   }
   return undefined;

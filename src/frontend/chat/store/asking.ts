@@ -54,6 +54,9 @@ export interface AskOptions {
   signal?: AbortSignal;
 }
 
+/** How somebody waits for something that is asked for until there is an answer. */
+export type Waiting = Pick<AskOptions, 'onTrouble' | 'signal'>;
+
 /**
  * Asks the server until there is an answer, with longer and longer pauses. Everything the page asks for may be asked
  * twice: the server gives the same answer again.
@@ -67,15 +70,17 @@ export function createAsking() {
     for (const goOn of [...sleeping]) goOn();
   };
 
-  const pause = (attempt: number) => new Promise<void>(resolve => {
+  const pause = (attempt: number, signal?: AbortSignal) => new Promise<void>(resolve => {
     const goOn = () => {
       clearTimeout(timer);
       sleeping.delete(goOn);
+      signal?.removeEventListener('abort', goOn);
       resolve();
     };
     const length = Math.min(LONGEST_PAUSE_MS, FIRST_PAUSE_MS * 2 ** attempt);
     const timer = setTimeout(goOn, length * (0.75 + Math.random() / 2));
     sleeping.add(goOn);
+    signal?.addEventListener('abort', goOn);
   });
 
   const once = <Value>(request: () => Promise<Value>) => new Promise<Value>((resolve, reject) => {
@@ -85,7 +90,6 @@ export function createAsking() {
 
   const until = async <Value>(request: () => Promise<Value>, { isFinal, onTrouble, signal }: AskOptions): Promise<Value> => {
     let troubled = false;
-    signal?.addEventListener('abort', wake);
     for (let attempt = 0; ; attempt += 1) {
       signal?.throwIfAborted();
       try {
@@ -97,13 +101,15 @@ export function createAsking() {
         if (signal?.aborted || isFinal(error)) throw error;
         troubled = true;
         onTrouble?.(error);
-        await pause(attempt);
+        await pause(attempt, signal);
       }
     }
   };
 
   return {
     until,
+    /** Asks for something a part of a page shows, until there is an answer or a no. */
+    ask: <Value>(request: () => Promise<Value>, waiting: Waiting = {}) => until(request, { isFinal: isNoAnswer, ...waiting }),
     pause,
     wake,
     /** The connection broke and is back. A request from before may never be answered, so it is asked again. */

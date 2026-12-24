@@ -19,13 +19,13 @@ FLUJO is an open-source, local-first AI workspace. Save your model and app conne
 
 Your workspace is stored on your computer. Cloud models and connected services receive the requests you send them. [Privacy and workspace controls](#privacy-and-workspace-controls).
 
-[![FLUJO dashboard with AI Setup, Connected Apps, Agents and Talk](githubpages/film/media/walkthrough/act1-dashboard.png)](githubpages/film/media/walkthrough/act1-dashboard.png)
+[![FLUJO dashboard with AI models, Connected Apps, Agents and Talk](githubpages/film/media/walkthrough/act1-dashboard.png)](githubpages/film/media/walkthrough/act1-dashboard.png)
 
 *Connect your AI, create an agent, then use it. Walkthrough screenshots show real FLUJO 3.46.2 screens; select an image to view it at full size.*
 
 > FLUJO feels complicated, you're missing a feature, or you're stuck? [Join Discord](https://discord.gg/KPyrjTSSat) or [open a GitHub issue](https://github.com/mario-andreschak/FLUJO/issues). **We can only improve if we know what's wrong.**
 
-[AI Setup](#ai-setup) · [Connected Apps](#connected-apps-mcp) · [Agent Builder](#agent-builder) · [Talk & debugging](#talk-and-debugging) · [Automations](#automations) · [Meetings](#meetings--experimental) · [Personas](#personas-and-roles--experimental) · [Integrations](#external-tool-integration) · [Project vision](#project-vision--soontm)
+[AI models](#ai-models) · [Connected Apps](#connected-apps-mcp) · [Agent Builder](#agent-builder) · [Talk & debugging](#talk-and-debugging) · [Automations](#automations) · [Meetings](#meetings--experimental) · [Personas](#personas-and-roles--experimental) · [Integrations](#external-tool-integration) · [Project vision](#project-vision--soontm)
 
 <a id="-quick-install-recommended"></a>
 
@@ -63,13 +63,13 @@ Open [localhost:4200](http://localhost:4200) and keep the FLUJO server running. 
 
 ## Key features
 
-### AI Setup
+### AI models
 
 - **Choose your provider:** OpenAI, Azure OpenAI, Anthropic, Google Gemini, X.ai, OpenRouter, supported subscription connections, or local models through Ollama.
-- **Guided or expert setup:** use a gentle walkthrough, a faster guided path or the complete configuration form. Test the saved connection before using it.
+- **Found first:** plans you are already signed in to on this computer are one click away; any other service takes an address and a key. Test an AI before using it.
 - **Subscription and CLI options:** Claude Subscription uses the Claude Agent SDK; Codex and Google's official Antigravity CLI have their own login and host requirements. Provider access and allowance still apply. An Antigravity Google sign-in serves only your own flows and chats, as [Google's terms](docs/features/models/antigravity-runtime.md#staying-within-googles-terms) require; other apps and other people need a Gemini API key.
 - **Reuse and organize:** keep connections in folders, mark favorites and select different models for different AI steps.
-- **Fallback policies:** try ordered backup connections for selected limits or outages, before output or tool activity begins.
+- **Stand-ins:** choose which other AI answers when one is used up or down, before output or tool activity begins.
 
 [![A saved AI connection passes the provider and FLUJO tool-round-trip checks](githubpages/film/media/walkthrough/act1-model-test-success.png)](githubpages/film/media/walkthrough/act1-model-test-success.png)
 
@@ -249,7 +249,7 @@ Open **/docs** in the running app for searchable HTTP documentation with example
 
 ## Getting started and examples
 
-1. Install FLUJO and open **AI Setup → Connect AI**. Save and test a model connection.
+1. Install FLUJO and open **AI models → Add an AI**. Connect one and test it.
 2. Add any tools your task needs under **Connected Apps**; test an operation before attaching them.
 3. Open **Agents → Start simple**, describe the steps, bind their models and tools, name the agent and **Save**.
 4. Choose **Try it** to talk to the agent. Return to its editor to change instructions or use the Expert graph.

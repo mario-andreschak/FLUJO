@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { rememberSetup } from '@/frontend/chat/box/newChatSetup';
+import { rememberSetup } from '@/frontend/chat/store/newChatSetup';
 import { StandInDevice, StandInServer } from '../../chat/standInServer';
 import { answerRequests, completeWindow, messageField, openBox, openedChat, option, said, user } from './boxWindow';
 

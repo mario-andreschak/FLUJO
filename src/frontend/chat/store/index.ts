@@ -1,7 +1,7 @@
 import { createChatPageApi, type ChatPageApi, type MessagePageQuery } from '@/frontend/chat/api';
 import type { ChatPageWord, ConversationListItem, Positions } from '@/shared/types/chatPage';
 import { createActions } from './actions';
-import { createAsking, detailOf, isNoAnswer, type AskOptions } from './asking';
+import { createAsking, detailOf } from './asking';
 import { createChanges } from './changes';
 import { createChats } from './chats';
 import { contentOf } from './chatWords';
@@ -24,14 +24,9 @@ export type { ChatWord } from './chatWords';
 export type { DraftChange } from './drafts';
 export { freeName, withNames, withWords, wordsForAddress } from './mentions';
 export type { FirstMessage, MessageToSend } from './sending';
-export { problemOf } from './asking';
-export { OTHER_NOT_TAKEN, type Waiting } from './talkActions';
+export { problemOf, type Waiting } from './asking';
+export { OTHER_NOT_TAKEN } from './talkActions';
 export type { WorkTopic } from './work';
-
-export interface AskForPart extends Pick<AskOptions, 'onTrouble'> {
-  /** The part is gone and nobody waits for the answer. */
-  signal?: AbortSignal;
-}
 
 /** How long a chat waits for the reading place this device has for it. What the device says later still counts. */
 const DEVICE_ANSWERS_WITHIN_MS = 1_000;
@@ -232,11 +227,7 @@ export function createChatStore(
     readContent: async (chatId: string, limit: number) => contentOf(await api.openChat(chatId, { limit }), undefined),
     readMessages: (chatId: string, query: MessagePageQuery) => api.messages(chatId, query),
 
-    /** Asks the server something for a part of the page, again and again while it cannot answer. */
-    ask: <Value>(request: () => Promise<Value>, { signal, onTrouble }: AskForPart = {}) => asking.until(
-      () => signal?.aborted ? Promise.reject(signal.reason) : request(),
-      { isFinal: error => signal?.aborted === true || isNoAnswer(error), onTrouble },
-    ),
+    ask: asking.ask,
 
     openChat: chats.open,
     showBeside: chats.showBeside,

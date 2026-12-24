@@ -5,7 +5,7 @@ import { Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { statusOf } from '../store/asking';
-import { useChatActions } from '../store/react';
+import { useAsk } from '../store/react';
 import styles from './Setup.module.css';
 
 export interface Loadable<Value> {
@@ -37,7 +37,7 @@ export function useLoaded<Of extends string, Value>(
   read: (of: Of) => Promise<Value>,
   of: Of | null,
 ): Loadable<Value> {
-  const { ask } = useChatActions();
+  const ask = useAsk();
   const [answer, setAnswer] = useState<Answer<Of, Value>>();
   const [round, setRound] = useState(0);
 
