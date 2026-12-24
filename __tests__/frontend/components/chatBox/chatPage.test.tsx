@@ -1,0 +1,128 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { ChatPage } from '@/frontend/chat/ChatPage';
+import { createChatStore } from '@/frontend/chat/store';
+import { StandInDevice, StandInNetwork, StandInServer } from '../../chat/standInServer';
+import { answerRequests, completeWindow, messageField, user } from './boxWindow';
+
+// These ship ESM, which Jest cannot load. The browser checks show real Markdown.
+jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
+
+beforeAll(() => {
+  completeWindow();
+  global.CSS = { escape: (text: string) => text } as typeof CSS;
+});
+beforeEach(() => {
+  window.localStorage.clear();
+  window.history.replaceState(null, '', '/chat/new');
+  answerRequests();
+});
+
+async function openPage(chatId?: string) {
+  const server = new StandInServer();
+  const network = new StandInNetwork(server);
+  const store = createChatStore(network.api(), new StandInDevice().storage());
+  render(<ChatPage chatId={chatId} create={() => store} />);
+  await act(async () => {});
+  const setOnline = (isOnline: boolean) => act(async () => {
+    network.offline = !isOnline;
+    if (isOnline) window.dispatchEvent(new Event('online'));
+  });
+  const send = async (text: string) => {
+    await user.type(text);
+    await user.press('Enter');
+  };
+  return { server, network, store, setOnline, send };
+}
+
+async function openNewChat() {
+  const page = await openPage();
+  await screen.findByRole('button', { name: 'Who answers: Claude' });
+  return page;
+}
+
+const openedChat = () => new URLSearchParams(window.location.search).get('conversation');
+const newChat = () => screen.findByRole('heading', { name: 'What should we do?' });
+const textsOf = (server: StandInServer) => server.wholeList().map(id => server.talk(id).messages.map(({ content }) => content));
+
+describe('the first message of a new chat, before it is with the server', () => {
+  it.each([
+    ['Take back', ''],
+    ['Edit', 'Hello'],
+  ])('leaves the page of the new chat with "%s", and what is written there makes a chat', async (action, text) => {
+    const { server, setOnline, send } = await openNewChat();
+    await setOnline(false);
+    await send('Hello');
+    expect(openedChat()).not.toBeNull();
+    await user.click(await screen.findByRole('button', { name: action }));
+    expect(await newChat()).toBeInTheDocument();
+    expect(openedChat()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Who answers: Claude' })).toBeInTheDocument();
+    expect(messageField()).toHaveValue(text);
+    await waitFor(() => expect(messageField()).toHaveFocus());
+    await setOnline(true);
+    act(() => messageField().setSelectionRange(0, text.length));
+    await send('Second');
+    await waitFor(() => expect(textsOf(server)).toEqual([['Second']]));
+    expect(openedChat()).toBe(server.wholeList()[0]);
+  });
+
+  it('that the agent has already stays, and the page says so in its chat', async () => {
+    const { server, network, send } = await openNewChat();
+    network.loseNextAnswer('sendMessage');
+    await send('Hello');
+    const chatId = openedChat();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(await screen.findByText(/^The agent already has this message/)).toBeInTheDocument();
+    expect(openedChat()).toBe(chatId);
+    expect(messageField()).toHaveValue('');
+    expect(textsOf(server)).toEqual([['Hello']]);
+  });
+});
+
+it('"Try again" at a refused message brings the cursor back into the text', async () => {
+  const { server, network, send } = await openNewChat();
+  network.refuseNext('sendMessage', 400);
+  await send('Hello');
+  await user.click(await screen.findByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(textsOf(server)).toEqual([['Hello']]));
+  await waitFor(() => expect(messageField()).toHaveFocus());
+});
+
+it('says that a chat is not there any more', async () => {
+  await openPage('gone');
+  expect(await screen.findByText(/^This chat was deleted/)).toBeInTheDocument();
+});
+
+describe('a recording that is not finished when the first message makes the chat', () => {
+  beforeEach(() => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => undefined }] }) },
+    });
+    global.MediaRecorder = class {
+      static isTypeSupported = () => true;
+      state = 'inactive';
+      mimeType = 'audio/webm';
+      stream = { getTracks: () => [] };
+      ondataavailable?: (event: { data: Blob }) => void;
+      onstop?: () => void;
+      start() { this.state = 'recording'; }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob(['sound'], { type: this.mimeType }) });
+        this.onstop?.();
+      }
+    } as unknown as typeof MediaRecorder;
+  });
+
+  it('comes into the box of this chat', async () => {
+    const { store, send } = await openNewChat();
+    await user.click(screen.getByRole('button', { name: 'Speak instead of typing' }));
+    const finish = await screen.findByRole('button', { name: 'Finish recording' });
+    await send('Hello');
+    await user.click(finish);
+    expect(await screen.findByText(/^Your recording is added as a file/)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /^Remove / })).toBeInTheDocument();
+    expect([...store.getState().drafts.keys()]).toEqual([openedChat()]);
+  });
+});

@@ -12,7 +12,7 @@ function count(note: AttachmentNote, name: string): number {
 }
 
 /** The short line under a chip's file name: what is sent for this file (#1224). */
-export function attachmentStatusText(attachment: Attachment, t: Translate, tp: TranslatePlural, formatNumber: (value: number) => string): string | undefined {
+export function attachmentStatusText(attachment: Pick<Attachment, 'note' | 'stored'>, t: Translate, tp: TranslatePlural, formatNumber: (value: number) => string): string | undefined {
   const { note, stored } = attachment;
   if (!note) return undefined;
   let text: string;

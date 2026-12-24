@@ -115,7 +115,7 @@ function ask(capability: AgentCapability, state: SharedState, chatId: string, ag
     prompt: QUESTIONS[capability], options: Object.values(PERMISSION_ANSWERS), custom: false, permission: capability,
   }];
   const node = state.currentNodeId ? { nodeId: state.currentNodeId } : undefined;
-  const pending = registerPendingQuestion(chatId, questionId, questions, { node });
+  const pending = registerPendingQuestion(chatId, questionId, questions, null, { node });
   executionEventBus.emitterFor(chatId)({ type: 'run:awaiting_question', node, questionId, questions });
   const verdict = pending.then(async (resolution): Promise<Verdict> => {
     const answer = resolution.action === 'answer' ? resolution.answers[0]?.[0] : undefined;
@@ -130,10 +130,9 @@ function ask(capability: AgentCapability, state: SharedState, chatId: string, ag
 
 /** Asks the person in the chat once, however many calls wait for the answer, and until no call waits any more. */
 async function askPerson(capability: AgentCapability, conversationId: string | undefined, signal: AbortSignal | undefined): Promise<Verdict> {
-  const states = getConversationStates();
-  const state = conversationId ? states.get(conversationId) : undefined;
+  const state = conversationId ? getConversationStates().get(conversationId) : undefined;
   const chatId = state?.approvalConversationId ?? conversationId;
-  const chat = chatId ? states.get(chatId) : undefined;
+  const chat = chatId ? getConversationStates().get(chatId) : undefined;
   if (!state?.flowId || !chatId || !chat || chat.unattended) return 'nobody-to-ask';
   if (declinedRuns.get(state)?.has(capability) && declinedRuns.get(state)?.get(capability) === state.logicalRunId) return 'declined';
   if (!await mayStartHostProgram()) return 'not-permitted';
@@ -160,7 +159,10 @@ async function askPerson(capability: AgentCapability, conversationId: string | u
   }
 }
 
-const agentOf = (conversationId: string | undefined) => (conversationId ? getConversationStates().get(conversationId)?.flowId : undefined);
+async function agentOf(conversationId: string | undefined): Promise<string | undefined> {
+  if (!conversationId) return undefined;
+  return getConversationStates().get(conversationId)?.flowId;
+}
 
 const REFUSALS: Record<Exclude<Verdict, 'allowed'>, string> = {
   declined: 'The person said "Not now". Go on without it and do not ask again in this run.',
@@ -185,7 +187,7 @@ export async function permissionRefusal(
     if (unavailable) return SCREEN_REFUSALS[unavailable];
   }
   const permission = (await readPermissions())[capability];
-  const agent = agentOf(conversationId);
+  const agent = await agentOf(conversationId);
   if (agent && (permission.everyone || permission.agents.includes(agent))) return null;
   if (capability === 'browser' && permission.everyone) return null;
   const verdict = await askPerson(capability, conversationId, signal);
