@@ -64,13 +64,11 @@ import {
 } from '@/utils/shared/plannedExecutionGrouping';
 import { useWorkspaceUiPreference } from '@/frontend/hooks/useUiPreference';
 import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
-import { useListScrollNav } from '@/frontend/hooks/useListScrollNav';
+import { useScrollRestoration } from '@/frontend/hooks/useScrollRestoration';
 import { useInterval } from '@/frontend/hooks/timing';
 import CollapsibleCardSection from '@/frontend/components/shared/CollapsibleCardSection';
 import PageHeader from '@/frontend/components/shared/PageHeader';
 import StickySearchBar from '@/frontend/components/shared/StickySearchBar';
-import ScrollNavCluster from '@/frontend/components/shared/ScrollNavCluster';
-import { useThemeUtils } from '@/frontend/utils/theme';
 import ExecutionCard from './ExecutionCard';
 import ExecutionModal from './ExecutionModal';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -86,8 +84,6 @@ type GroupMode = 'none' | 'folder' | 'trigger' | 'status';
 const PlannedExecutionsManager = () => {
   const theme = useTheme();
   const { t, tp, formatNumber } = useI18n();
-  const { visualStyle } = useThemeUtils();
-  const modern = visualStyle === 'modern';
   const [entries, setEntries] = useState<PlannedExecutionListEntry[]>([]);
   const [paused, setPaused] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -342,21 +338,19 @@ const PlannedExecutionsManager = () => {
   const hasActiveFilters =
     searchTerm.trim() !== '' || statusFilter !== 'all' || triggerFilter !== 'all';
 
-  const { ref: scrollRef, clusterProps: scrollNavProps } = useListScrollNav<HTMLDivElement>(
+  const { ref: scrollRef } = useScrollRestoration<HTMLDivElement>(
     'flujo-ui:scroll:automations',
-    { deps: [loaded, filteredEntries.length], groupsEnabled: groupMode !== 'none' },
+    { deps: [loaded, filteredEntries.length] },
   );
 
   const renderEntries = (items: PlannedExecutionListEntry[]) => (
     <Box
-      sx={modern
-        ? {
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' },
-            gap: 2,
-            alignItems: 'start',
-          }
-        : { display: 'flex', flexDirection: 'column', gap: 2 }}
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: { xs: '1fr', lg: 'repeat(2, minmax(0, 1fr))' },
+        gap: 2,
+        alignItems: 'start',
+      }}
     >
       {items.map(entry => (
         <ExecutionCard
@@ -380,7 +374,6 @@ const PlannedExecutionsManager = () => {
   return (
     <Box ref={scrollRef} sx={{ width: '100%' }}>
       <PageHeader
-        eyebrowKey="automations.list.eyebrow"
         titleKey="automations.list.title"
         descriptionKey="automations.list.description"
         icon={ScheduleRoundedIcon}
@@ -406,7 +399,6 @@ const PlannedExecutionsManager = () => {
                 disabled={!loaded || changingPause || deletePending}
                 onChange={(e) => handleTogglePaused(!e.target.checked)}
                 slotProps={{ input: { 'aria-label': t('automations.list.runSchedules') } }}
-                sx={{ height: 44, '& .MuiSwitch-switchBase': { top: 3 }, '& .MuiSwitch-track': { height: 14, mt: '3px' } }}
               />
             }
             label={!loaded
@@ -659,7 +651,6 @@ const PlannedExecutionsManager = () => {
           : groups.map(group => (
               <CollapsibleCardSection
                 key={group.key}
-                groupKey={group.key}
                 label={group.label}
                 count={group.items.length}
                 expanded={!collapsedKeys.has(group.key)}
@@ -755,8 +746,6 @@ const PlannedExecutionsManager = () => {
           <ListItemText primary={sortLabel('last-run')} />
         </MenuItem>
       </Menu>
-
-      <ScrollNavCluster {...scrollNavProps} />
 
       <ExecutionModal
         open={modalOpen}

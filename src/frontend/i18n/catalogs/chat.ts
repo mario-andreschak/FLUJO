@@ -34,7 +34,6 @@ export const chatMessageRows = {
   'chat.stats.contextLabel': ["Context", "Contexto", "Kontext", "Contexte", "Contesto", "Contexto", "上下文"],
   'chat.stats.processed': ["Processed", "Procesado", "Verarbeitet", "Traité", "Elaborati", "Processado", "已处理"],
   'chat.stats.inputOutput': ["{input} in · {output} out", "{input} ent. · {output} sal.", "{input} ein · {output} aus", "{input} ent. · {output} sort.", "{input} in · {output} out", "{input} ent. · {output} saí.", "{input} 输入 · {output} 输出"],
-  'chat.title': ['Talk', 'Conversar', 'Chat', 'Discussion', 'Chat', 'Conversar', '对话'],
   'chat.talk.messages': ['Messages', 'Mensajes', 'Nachrichten', 'Messages', 'Messaggi', 'Mensagens', '消息'],
   'chat.talk.today': ['Today', 'Hoy', 'Heute', 'Aujourd’hui', 'Oggi', 'Hoje', '今天'],
   'chat.talk.yesterday': ['Yesterday', 'Ayer', 'Gestern', 'Hier', 'Ieri', 'Ontem', '昨天'],
@@ -814,7 +813,6 @@ export const chatMessageRows = {
   'chat.app.consentSaveFailed': ['Could not update MCP App consent.', 'No se pudo actualizar el consentimiento de la aplicación MCP.', 'Die MCP-App-Zustimmung konnte nicht aktualisiert werden.', 'Impossible de mettre à jour le consentement de l’application MCP.', 'Impossibile aggiornare il consenso dell’app MCP.', 'Não foi possível atualizar o consentimento do aplicativo MCP.', '无法更新 MCP 应用授权。'],
   // Chain Chat (issue #405) — experimental, read-only conversation-chain map.
   'chainChat.title': ['Chain Chat', 'Chat en cadena', 'Ketten-Chat', 'Chat en chaîne', 'Chat a catena', 'Chat em cadeia', '对话链'],
-  'chainChat.eyebrow': ['Conversation map', 'Mapa de conversación', 'Unterhaltungsübersicht', 'Carte de conversation', 'Mappa della conversazione', 'Mapa da conversa', '对话地图'],
   'chainChat.subtitle': ['One conversation, branching into every subflow. Expand a message to read its chat here.', 'Una conversación que se ramifica en cada subflujo. Expande un mensaje para leer el chat aquí.', 'Eine Unterhaltung mit allen abzweigenden Unterflüssen. Klappe eine Nachricht auf, um den Chat hier zu lesen.', 'Une conversation qui se ramifie dans chaque sous-flux. Développez un message pour lire la discussion ici.', 'Una conversazione che si dirama in ogni sottoflusso. Espandi un messaggio per leggere qui la chat.', 'Uma conversa que se ramifica em cada subfluxo. Expanda uma mensagem para ler o chat aqui.', '一段对话向下分支为各个子流程。展开消息即可在此阅读对话。'],
   'chainChat.experimental': ['Experimental', 'Experimental', 'Experimentell', 'Expérimental', 'Sperimentale', 'Experimental', '实验性'],
   'chainChat.loading': ['Mapping conversation chains…', 'Trazando las cadenas de conversación…', 'Unterhaltungsketten werden abgebildet…', 'Cartographie des chaînes de conversation…', 'Mappatura delle catene di conversazione…', 'Mapeando as cadeias de conversa…', '正在绘制对话链…'],

@@ -211,7 +211,6 @@ export default function Docs() {
   return (
     <>
       <PageHeader
-        eyebrow={t('docs.eyebrow')}
         title={t('docs.title')}
         description={t('docs.description')}
         icon={MenuBookRoundedIcon}

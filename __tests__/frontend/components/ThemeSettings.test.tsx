@@ -3,63 +3,64 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import ThemeSettings from '@/frontend/components/Settings/ThemeSettings';
 
-const setThemePreset = jest.fn();
-const setLivingWorldEnabled = jest.fn();
+const setMode = jest.fn();
+const setLandscapeMode = jest.fn();
 
 jest.mock('@/frontend/contexts/ThemeContext', () => ({
   useTheme: () => ({
+    mode: 'system',
+    resolvedMode: 'light',
     isDarkMode: false,
-    livingWorldEnabled: true,
+    landscapeMode: 'start',
     themeHydrated: true,
-    visualStyle: 'modern',
     toggleTheme: jest.fn(),
-    setVisualStyle: jest.fn(),
-    setLivingWorldEnabled,
-    setThemePreset,
+    setMode,
+    setLandscapeMode,
   }),
 }));
 
 describe('ThemeSettings', () => {
   beforeEach(() => {
-    setThemePreset.mockClear();
-    setLivingWorldEnabled.mockClear();
+    setMode.mockClear();
+    setLandscapeMode.mockClear();
   });
 
-  it('offers all four complete visual presets', () => {
+  it('offers Light, Dark, and Same as my computer without a legacy switch', () => {
     render(
       <ThemeProvider theme={createTheme()}>
         <ThemeSettings />
       </ThemeProvider>,
     );
 
-    expect(screen.getByRole('radio', { name: 'Modern Light' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('radio', { name: 'Modern Dark' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Legacy Light' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Legacy Dark' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Same as my computer' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Light' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Dark' })).toBeInTheDocument();
+    expect(screen.queryByText(/legacy/i)).not.toBeInTheDocument();
   });
 
-  it('selects style and mode together', () => {
+  it('changes the color choice directly', () => {
     render(
       <ThemeProvider theme={createTheme()}>
         <ThemeSettings />
       </ThemeProvider>,
     );
 
-    fireEvent.click(screen.getByRole('radio', { name: 'Legacy Dark' }));
-    expect(setThemePreset).toHaveBeenCalledWith({ style: 'legacy', mode: 'dark' });
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    expect(setMode).toHaveBeenCalledWith('dark');
   });
 
-  it('offers a default-on animated landscape preference', () => {
+  it('offers Off, On the start page, and Everywhere around the page for the landscape', () => {
     render(
       <ThemeProvider theme={createTheme()}>
         <ThemeSettings />
       </ThemeProvider>,
     );
 
-    const landscape = screen.getByRole('switch', { name: 'Animated landscape' });
-    expect(landscape).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'On the start page' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Off' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Everywhere around the page' })).toBeInTheDocument();
 
-    fireEvent.click(landscape);
-    expect(setLivingWorldEnabled).toHaveBeenCalledWith(false);
+    fireEvent.click(screen.getByRole('radio', { name: 'Everywhere around the page' }));
+    expect(setLandscapeMode).toHaveBeenCalledWith('everywhere');
   });
 });

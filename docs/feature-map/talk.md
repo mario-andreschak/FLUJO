@@ -1,4 +1,4 @@
-# Talk
+# Chats
 
 Routes: `/chat`. The unlinked `/chat/new?demo=<name>` page is the browser-test surface for the next chat page and is not part of production navigation.
 
@@ -8,7 +8,7 @@ Here a user chats. They can talk to one of their saved agents, or start a Quick 
 
 - `talk-reading-column`: the next chat page's reading column groups each request, work and answer into a turn; keeps a paged window around the reading place; keeps the first visible message still while older pages, work details or pictures appear; follows a live answer until the reader moves up; and then offers "↓ N new". Work in progress shows its latest three steps, finished work folds under one "Worked …" line, helper work stays nested, new visits are marked, and message actions appear on hover, focus or touch. Question, approval, file, workflow and app cards have typed slots for their later page steps. The unlinked browser-test surface has generated `short`, `pages`, `picture`, `stream` and `huge` demos; `huge` represents 100,000 messages without putting them all in the page.
 - `talk-history`: the "Conversations" sidebar with search and filters, or "No conversations yet" / "Start a new conversation" when empty.
-- `talk-new-conversation`: the "New" button starts a chat with the last picked, favorite or first agent.
+- `talk-new-conversation`: the "New" button on the page and the "New chat" button in the top bar (on every page, and first in the menu of narrow windows) start a chat with the last picked, favorite or first agent.
 - `talk-choose-agent`: the "Select an agent, Persona or model" button opens a picker with "Agents", "Personas" and "Models" tabs (see `talk-choose-model`). With no agents it says "No agents available. Create an agent first."
 - `talk-choose-model`: the "Models" tab of that picker lists the connected AIs that can use tools, or "Connect an AI to start" with a "Connect AI" link. Choosing one starts a Quick Chat with it; inside a Quick Chat it switches that chat's AI. The picker button of a Quick Chat shows its AI's name and opens on this tab.
 - `talk-model-settings`: under the "Message" box a Quick Chat shows its AI ("Change model") and the settings that AI has: "Effort: …" or "Thinking level: …", "Standard" or "Priority (faster)" (Codex), and "Parameters" ("Creativity" and "Max output tokens", with "Reset to defaults" and "Apply"). On a phone they are in "Run options" under "Model & parameters". A changed setting is filled in colour, applies from the next message, stays after a reload, and changes neither the saved AI nor another chat; "Default" goes back to the AI's own setting. While a reply runs they are off ("You can change this when the reply is finished."). For Codex and Antigravity the effort list shows only the levels their own model list names.
@@ -37,7 +37,7 @@ Here a user chats. They can talk to one of their saved agents, or start a Quick 
 
 ## How to get to it (user POV)
 
-- Choose `Talk` in the top navigation (`data-tour="nav-chat"`). Below 1200 px wide, first choose `Open navigation menu`.
+- Choose `Chats` in the top navigation (`data-tour="nav-chat"`); it opens the list and starts nothing. Below 1200 px wide, first choose `Open navigation menu`.
 - Open `http://127.0.0.1:<port>/chat`.
 - Choose `Use` on an agent card in Agents, or "Try it" / "Try my agent" in the agent editor.
 - Follow a chat link (`/chat?conversation=<id>`).

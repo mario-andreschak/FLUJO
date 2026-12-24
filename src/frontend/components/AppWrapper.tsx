@@ -1,15 +1,14 @@
 "use client";
 
 import React, { Suspense } from 'react';
+import { Box, Paper, Stack, Typography } from '@mui/material';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import LivingWorldGate from './AmbientWorld/LivingWorldGate';
 import { HealAfterChunkFailure, isChunkLoadError, lazyEssential, lazyOptional } from '@/frontend/lazy';
-import RouteStage from './shared/RouteStage';
 import { createLogger } from '@/utils/logger';
 import { I18nProvider, useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
-import useCompactAppChrome from '@/frontend/hooks/useCompactAppChrome';
 import { AskFlujoProvider } from '@/frontend/contexts/AskFlujoContext';
 import WorkspaceBootstrap from './WorkspaceBootstrap';
 import { AllowanceProvider } from '@/frontend/contexts/AllowanceContext';
@@ -17,6 +16,7 @@ import PhoneHostBoundary from './PhoneHostBoundary';
 import AvatarPanelBridge from './AvatarWorld/AvatarPanelBridge';
 import './AvatarWorld/embed.css';
 import { useBrowserValue } from '@/frontend/hooks/useBrowserValue';
+import MainButton from './ui/MainButton';
 
 const log = createLogger('frontend/components/AppWrapper');
 
@@ -30,8 +30,7 @@ function AppLoading({ message = 'shell.loading.preparing', compact = false }: { 
         style={{
           height: 'var(--app-bar-height)',
           borderBottom: '1px solid var(--border)',
-          background: 'var(--surface-glass)',
-          backdropFilter: 'blur(20px)',
+          background: 'var(--side)',
         }}
       />
     );
@@ -111,43 +110,22 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, Error
 export function AppErrorFallback({ healing }: { healing: boolean }) {
   const { t } = useI18n();
   return (
-    <div className="app-loading" role="alert">
-      <div
-        className="premium-surface"
-        style={{
-          width: 'min(92vw, 520px)',
-          padding: '42px',
-          borderRadius: '28px',
-          textAlign: 'center',
-        }}
-      >
-        <div className="app-loading__mark" style={{ margin: '0 auto 24px' }} aria-hidden="true">
-          <span>!</span>
-        </div>
-        <h2 style={{ margin: '0 0 10px', letterSpacing: '-0.035em' }}>
-          {t('shell.error.title')}
-        </h2>
-        <p style={{ margin: '0 auto 24px', maxWidth: 380, color: 'var(--text-secondary)' }}>
-          {t(healing ? 'shell.error.healing' : 'shell.error.body')}
-        </p>
-        <button
-          onClick={() => window.location.reload()}
-          style={{
-            minHeight: 46,
-            padding: '0 22px',
-            border: 0,
-            borderRadius: 14,
-            cursor: 'pointer',
-            color: '#fff',
-            background: 'linear-gradient(135deg, #9b8cff, #6253e8 55%, #18b8d7)',
-            boxShadow: '0 14px 34px rgba(102, 87, 245, 0.32)',
-            fontWeight: 700,
-          }}
-        >
-          {t('shell.error.reload')}
-        </button>
-      </div>
-    </div>
+    <Box className="app-loading" role="alert">
+      <Paper variant="outlined" sx={{ width: 'min(92vw, 520px)', p: 4, textAlign: 'center' }}>
+        <Stack spacing={2} sx={{ alignItems: 'center' }}>
+          <Box className="app-loading__mark" aria-hidden="true"><span>!</span></Box>
+          <Typography component="h2" variant="h2">
+            {t('shell.error.title')}
+          </Typography>
+          <Typography color="text.secondary">
+            {t(healing ? 'shell.error.healing' : 'shell.error.body')}
+          </Typography>
+          <MainButton onClick={() => window.location.reload()}>
+            {t('shell.error.reload')}
+          </MainButton>
+        </Stack>
+      </Paper>
+    </Box>
   );
 }
 
@@ -195,8 +173,6 @@ function LocalizedAppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const embedded = useBrowserValue(isAvatarPanelFrame, false);
   const world = pathname === '/world';
-  useCompactAppChrome();
-
   return (
     <div className={`app-shell ${world ? 'avatar-world-shell' : ''} ${embedded ? 'avatar-panel-shell' : ''}`}>
       <Link
@@ -217,7 +193,7 @@ function LocalizedAppShell({ children }: { children: React.ReactNode }) {
       </Suspense>
       {embedded && <AvatarPanelBridge />}
       <main id="main-content" className="app-main" tabIndex={-1}>
-        <RouteStage>{children}</RouteStage>
+        {children}
       </main>
       {/* Persistent owner for Quick Actions MCP Apps. It remains mounted across
           route changes, so a live iframe/bridge is never reparented or lost. */}

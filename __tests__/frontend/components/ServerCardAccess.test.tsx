@@ -7,7 +7,7 @@ jest.mock('@/frontend/contexts/I18nContext', () => ({
   useI18n: () => ({ t: (key: string, values?: { name?: string }) => (values?.name ? `${key} ${values.name}` : key) }),
 }));
 jest.mock('@/frontend/utils/theme', () => ({ useThemeUtils: () => ({
-  visualStyle: 'modern', getThemeColor: (color: string) => color,
+  getThemeColor: (color: string) => color,
 }) }));
 jest.mock('@/frontend/utils/workspaceSelection', () => ({
   getSelectedWorkspace: () => 'default-workspace', withWorkspaceUrl: (url: string) => url,

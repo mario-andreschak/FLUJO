@@ -818,6 +818,8 @@ export const mcpMessageRows = {
     "Os aplicativos rodam no sandbox isolado de aplicativos MCP do FLUJO.",
     "应用通过 FLUJO 现有的隔离 MCP 应用沙箱运行。",
   ],
+  "mcp.apps.open": ['Open app', 'Abrir aplicación', 'App öffnen', 'Ouvrir l’application', 'Apri app', 'Abrir aplicativo', '打开应用'],
+  "mcp.apps.openHelp": ['The app stays open while you use other pages', 'La aplicación sigue abierta mientras usas otras páginas', 'Die App bleibt offen, während du andere Seiten benutzt', 'L’application reste ouverte pendant que vous utilisez d’autres pages', 'L’app resta aperta mentre usi altre pagine', 'O aplicativo continua aberto enquanto você usa outras páginas', '使用其他页面时，应用会保持打开'],
   "mcp.apps.preview": [
     "Preview — {app}",
     "Vista previa — {app}",
@@ -1380,15 +1382,6 @@ export const mcpMessageRows = {
     "Atualizar",
     "更新",
   ],
-  "mcp.server.eyebrow": [
-    "Connect",
-    "Conectar",
-    "Verbinden",
-    "Connecter",
-    "Collega",
-    "Conectar",
-    "连接",
-  ],
   "mcp.server.title": [
     "Connected Apps",
     "Aplicaciones conectadas",
@@ -1433,15 +1426,6 @@ export const mcpMessageRows = {
     "Formato {name}",
     "Formato {name}",
     "{name} 格式",
-  ],
-  "mcp.server.add": [
-    "Add app",
-    "Añadir app",
-    "App hinzufügen",
-    "Ajouter une appli",
-    "Aggiungi app",
-    "Adicionar app",
-    "添加应用",
   ],
   "mcp.server.connectApp": [
     "Connect App",
@@ -6031,6 +6015,9 @@ export const mcpMessageRows = {
   "mcp.delete.personaCopy": ["{persona}’s own copy of an agent", "Copia propia de un agente de {persona}", "Eigene Kopie eines Agenten von {persona}", "Copie d’un agent propre à {persona}", "Copia di un agente propria di {persona}", "Cópia própria de um agente de {persona}", "{persona} 自己的智能体副本"],
   "mcp.delete.removeWarning": ["{names} will stop using this app. A step without an app does nothing until you choose another one, and a turned-off automation stays off until you turn it on again.", "{names} dejará de usar esta app. Un paso sin app no hace nada hasta que elijas otra, y una automatización desactivada sigue apagada hasta que la vuelvas a activar.", "{names} nutzt diese App nicht mehr. Ein Schritt ohne App tut nichts, bis du eine andere wählst, und eine ausgeschaltete Automatisierung bleibt aus, bis du sie wieder einschaltest.", "{names} n’utilisera plus cette appli. Une étape sans appli ne fait rien tant que vous n’en choisissez pas une autre, et une automatisation désactivée reste éteinte jusqu’à ce que vous la réactiviez.", "{names} smetterà di usare questa app. Un passaggio senza app non fa nulla finché non ne scegli un’altra, e un’automazione disattivata resta spenta finché non la riattivi.", "{names} deixará de usar este app. Uma etapa sem app não faz nada até você escolher outro, e uma automação desligada continua desligada até você ligá-la de novo.", "{names} 将不再使用此应用。没有应用的步骤在你选择其他应用之前不会执行任何操作，已关闭的自动化在你重新开启之前保持关闭。"],
   "mcp.delete.failed": ["Could not delete “{name}”.", "No se pudo eliminar «{name}».", "„{name}“ konnte nicht gelöscht werden.", "Impossible de supprimer « {name} ».", "Impossibile eliminare “{name}”.", "Não foi possível excluir “{name}”.", "无法删除“{name}”。"],
+  'mcp.configure.toolParametersLoading': ['Loading tool parameters…', 'Cargando los parámetros de las herramientas…', 'Tool-Parameter werden geladen…', 'Chargement des paramètres des outils…', 'Caricamento dei parametri degli strumenti…', 'Carregando os parâmetros das ferramentas…', '正在加载工具参数…'],
+  'mcp.configure.toolParametersTitle': ['Tool parameters for this app', 'Parámetros de herramientas de esta aplicación', 'Tool-Parameter für diese App', 'Paramètres des outils de cette application', 'Parametri degli strumenti per questa app', 'Parâmetros de ferramentas deste aplicativo', '此应用的工具参数'],
+  'mcp.configure.toolParametersDescription': ['These values are used everywhere this app runs. An app step can replace individual values.', 'Estos valores se usan siempre que se ejecuta la aplicación. Un paso de aplicación puede sustituir valores individuales.', 'Diese Werte gelten überall, wo die App läuft. Ein App-Schritt kann einzelne Werte ersetzen.', 'Ces valeurs sont utilisées partout où l’application s’exécute. Une étape d’application peut remplacer certaines valeurs.', 'Questi valori vengono usati ovunque venga eseguita l’app. Un passaggio app può sostituire singoli valori.', 'Estes valores são usados sempre que o aplicativo é executado. Uma etapa de aplicativo pode substituir valores individuais.', '此应用在任何位置运行时都会使用这些值。应用步骤可以替换个别值。'],
 } satisfies Record<string, MessageRow>;
 
 export default mcpMessageRows;
