@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 
 /** Well below what one request may carry; every part is one request. */
-const PART_BYTES = 16 * 1024 * 1024;
+export const PART_BYTES = 16 * 1024 * 1024;
 export const RETRY_AFTER_MS = [500, 2_000, 8_000];
 
 export class UploadDiskFullError extends Error {

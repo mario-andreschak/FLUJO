@@ -103,6 +103,11 @@ export function toClaudeFormat(
 
     switch (server.transport) {
       case 'stdio': {
+        if (server.http) {
+          entry.type = 'http';
+          entry.url = exposedProxyUrl(proxyBaseUrl, server.name, options.workspace);
+          break;
+        }
         // stdio is Claude's default transport, so we omit `type` to match the
         // canonical `.mcp.json` examples exactly.
         entry.command = server.command;

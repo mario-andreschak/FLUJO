@@ -12,6 +12,7 @@ import { mcpMessageRows } from './catalogs/mcp';
 import { mcpBundleMessageRows } from './catalogs/mcpBundles';
 import { flowMessageRows } from './catalogs/flows';
 import { chatMessageRows } from './catalogs/chat';
+import { chatBoxMessageRows } from './catalogs/chatBox';
 import { chatSetupMessageRows } from './catalogs/chatSetup';
 import { chatSlashMessageRows } from './catalogs/chatSlash';
 import { ultrateamMessageRows } from './catalogs/ultrateam';
@@ -20,6 +21,7 @@ import { validationMessageRows } from './catalogs/validation';
 import { ticketsMessageRows } from './catalogs/tickets';
 import { trashMessageRows } from './catalogs/trash';
 import { meetingsMessageRows } from './catalogs/meetings';
+import { agentMemoryMessageRows, agentPageMessageRows, agentSetupMessageRows } from './catalogs/agentPage';
 import { personasMessageRows } from './catalogs/personas';
 import { rolesMessageRows } from './catalogs/roles';
 import { harnessMessageRows } from './catalogs/harness';
@@ -255,6 +257,7 @@ const messageRows = {
   ...mcpBundleMessageRows,
   ...flowMessageRows,
   ...chatMessageRows,
+  ...chatBoxMessageRows,
   ...chatSetupMessageRows,
   ...chatSlashMessageRows,
   ...ultrateamMessageRows,
@@ -263,6 +266,9 @@ const messageRows = {
   ...ticketsMessageRows,
   ...trashMessageRows,
   ...meetingsMessageRows,
+  ...agentPageMessageRows,
+  ...agentMemoryMessageRows,
+  ...agentSetupMessageRows,
   ...personasMessageRows,
   ...rolesMessageRows,
   ...harnessMessageRows,

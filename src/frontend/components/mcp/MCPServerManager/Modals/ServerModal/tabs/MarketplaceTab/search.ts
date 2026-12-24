@@ -1,7 +1,6 @@
 import {
   displayName,
   getInstallOptions,
-  isAutoInstallable,
   isVerifiedStatus,
   verificationStatusOf,
   type RegistryServerResult,
@@ -34,7 +33,7 @@ export function hasActiveMarketplaceFilters(filters: MarketplaceSearchFilters): 
 }
 
 function isAutomaticallyInstallable(result: RegistryServerResult): boolean {
-  return getInstallOptions(result.server).some(isAutoInstallable);
+  return getInstallOptions(result.server).length > 0;
 }
 
 function descendingQuality(
