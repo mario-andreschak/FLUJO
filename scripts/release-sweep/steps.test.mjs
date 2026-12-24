@@ -27,11 +27,11 @@ test('an open command becomes a visit plus the heading it promises', () => {
 });
 
 test('a click command keeps its role and name, and a leading quote after → is checked as text', () => {
-  const check = parseBullet('ai-setup', '- **Open the wizard**: `node scripts/flujo-drive.mjs click /models --role button --name "Connect AI" --then-shot ai-setup-wizard.png` → "Let’s connect your AI!" with three experience choices.');
+  const check = parseBullet('ai-setup', '- **Add an AI**: `node scripts/flujo-drive.mjs click /models --role button --name "Add an AI" --then-shot ai-setup-add.png` → "With your sign-in", "With a key" and "On this computer".');
   assert.deepEqual(check.steps, [
     { do: 'goto', route: '/models' },
-    { do: 'click', role: 'button', name: 'Connect AI' },
-    { do: 'expect-text', text: 'Let’s connect your AI!' },
+    { do: 'click', role: 'button', name: 'Add an AI' },
+    { do: 'expect-text', text: 'With your sign-in' },
   ]);
 });
 

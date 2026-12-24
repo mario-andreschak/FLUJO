@@ -43,12 +43,12 @@ describe('Claude rate-limit events', () => {
   test('utilization is a 0-1 fraction and the reset time is in epoch seconds', () => {
     const signals = claudeRateLimitSignals({ status: 'allowed_warning', rateLimitType: 'seven_day', utilization: 0.905, resetsAt: 1_900_000_000 }, '2026-11-25T00:00:00.000Z');
     expect(signals).toEqual([{ provider: 'claude', source: 'claude-rate-limit-event', observedAt: '2026-11-25T00:00:00.000Z',
-      windows: [{ id: 'seven_day', label: 'Weekly', remainingPercent: expect.closeTo(9.5, 5), resetAt: new Date(1_900_000_000_000).toISOString() }] }]);
+      windows: [{ id: 'seven_day', label: '10080 minutes', remainingPercent: expect.closeTo(9.5, 5), resetAt: new Date(1_900_000_000_000).toISOString() }] }]);
   });
 
   test('a rejection is a used-up window and "allowed" clears earlier signals', () => {
     expect(claudeRateLimitSignals({ status: 'rejected', rateLimitType: 'seven_day_sonnet' })).toEqual([expect.objectContaining({
-      windows: [{ id: 'seven_day_sonnet', label: 'Weekly Sonnet', remainingPercent: 0, modelFamily: 'sonnet', resetAt: null }] })]);
+      windows: [{ id: 'seven_day_sonnet', label: 'Sonnet · 10080 minutes', remainingPercent: 0, modelFamily: 'sonnet', resetAt: null }] })]);
     expect(claudeRateLimitSignals({ status: 'allowed' })).toEqual(['clear']);
   });
 
@@ -91,9 +91,9 @@ describe('Claude usage shapes', () => {
       { group: 'weekly', percent: 99 },
     ] } }, 'account');
     expect(result.windows).toEqual([
-      { key: 'five_hour', label: 'Five hours', remainingPercent: 90, resetAt: null, model: null },
-      { key: 'limit:1', label: 'Weekly Opus', remainingPercent: 50, resetAt: null, model: 'Opus' },
-      { key: 'limit:2', label: 'Weekly Claude Code', remainingPercent: 70, resetAt: null, model: null },
+      { key: 'five_hour', label: '300 minutes', remainingPercent: 90, resetAt: null, model: null },
+      { key: 'limit:1', label: 'Opus · 10080 minutes', remainingPercent: 50, resetAt: null, model: 'Opus' },
+      { key: 'limit:2', label: 'Claude Code · 10080 minutes', remainingPercent: 70, resetAt: null, model: null },
     ]);
   });
 

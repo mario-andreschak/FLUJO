@@ -11,10 +11,11 @@ import {
   Typography,
 } from '@mui/material';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useUpToDate } from '@/frontend/hooks/useUpToDate';
 import { personasService } from '@/frontend/services/personas';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
@@ -38,9 +39,13 @@ export default function PersonasDesk() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const fetchDrafts = useCallback(() => personasService.listDrafts()
-    .then(setDrafts)
+    .then((saved) => {
+      setDrafts(saved);
+      setDraftsError(null);
+    })
     .catch((cause) => {
       setDraftsError(cause instanceof Error ? cause.message : t('personas.create.draftsLoadFailed'));
+      return false;
     })
     .finally(() => {
       setDraftsLoading(false);
@@ -52,7 +57,7 @@ export default function PersonasDesk() {
     return fetchDrafts();
   }, [fetchDrafts]);
 
-  useEffect(() => { void fetchDrafts(); }, [fetchDrafts]);
+  useUpToDate(['personas'], fetchDrafts, { apartMs: 5_000 });
 
   const discardDraft = useCallback(async (draft: PersonaCreationDraft) => {
     setBusy(true);

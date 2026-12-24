@@ -5,7 +5,7 @@ import { DEFAULT_WORKSPACE, getCurrentWorkspace } from "@/utils/workspace";
 import { MCPServiceResponse } from "@/shared/types/mcp";
 import { isClientConnectionClosed } from "@/utils/mcp/utils";
 import { createLogger } from "@/utils/logger";
-import { ToldMap, ToldSet } from "@/utils/workspaceChanges";
+import { tellChange, ToldMap, ToldSet } from "@/utils/workspaceChanges";
 
 const log = createLogger("backend/services/mcp/serviceRegistries");
 
@@ -133,6 +133,25 @@ export function scopedRegistry<T extends Map<unknown, unknown> | Set<unknown>>(
     perWorkspace.set(name, registry);
   }
   return registry as T;
+}
+
+/** Whether the apps of the current workspace are being started. */
+export function isStartingUp(): boolean {
+  const workspace = getCurrentWorkspace();
+  return workspace === DEFAULT_WORKSPACE
+    ? global.__mcp_starting_up === true
+    : global.__mcp_starting_up_by_workspace?.get(workspace) === true;
+}
+
+export function setStartingUp(value: boolean): void {
+  const workspace = getCurrentWorkspace();
+  if (workspace === DEFAULT_WORKSPACE) {
+    global.__mcp_starting_up = value;
+  } else {
+    (global.__mcp_starting_up_by_workspace ??= new Map<string, boolean>()).set(workspace, value);
+  }
+  tellChange("servers");
+  log.info(`Backend startup state set to: ${value ? "starting" : "complete"}`);
 }
 
 /**

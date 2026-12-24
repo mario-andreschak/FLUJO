@@ -15,7 +15,7 @@ authoritative.
 | Conversation | `/chat?conversation=<id>` | select that conversation |
 | Message | `/chat?conversation=<id>&message=<msgId>` | select conversation, scroll to + highlight message |
 | New chat bound to a flow | `/chat?flow=<id>` | create a new conversation for that flow (one-shot) |
-| Model | `/models?edit=<id>` | open the edit modal |
+| Model | `/models?edit=<id>` | open that AI beside the list |
 | MCP server | `/mcp?server=<id>` | open that server's details modal |
 
 Rules:
@@ -67,25 +67,20 @@ its own `useState`. Pressing Back:
    `router.replace('/flows')` instead of `router.back()`, so Back can never
    leave the app entirely.
 
-## Back means Back for the MCP server & model-editor modals
+## Back means Back
 
 Opening the MCP server details modal (`handleOpenDetails` in
-`MCPServerManager/index.tsx`) and the model edit/add modal (`ModelClient.tsx`)
-both `router.push()` their `?server=<id>` / `?edit=<id>` / `?add=<...>` URL, so
-opening is a real history entry, not just local `useState`. Each tracks
-whether *it* pushed the current entry (`detailsPushedByUsRef` /
-`modalPushedByUsRef`) so closing prefers `router.back()` (popping that same
-entry) and only falls back to `router.replace()`/`router.push('/models')` when
-the modal was opened from a deep link with nothing safe to pop back to. The
-MCP server modal additionally listens for `popstate` while open so pressing
-Back (not just the in-modal close button) clears the local `detailsServerName`
-state in step with the URL. `ModelClient.tsx`'s `isModalOpen`/`currentModel`
-are still derived directly from `searchParams.get('edit'|'add')` on every
-render (like `isEditing` in `/flows`) rather than resolved once via
-`useEntityDeepLink` — that hook is for one-shot/durable *resolution into a
-separate state*, and this modal's open/closed-ness already has the URL as its
-single source of truth, so migrating it would add a redundant copy of state
-rather than remove one.
+`MCPServerManager/index.tsx`) pushes its `?server=<id>` URL, so opening is a
+real history entry, not just local `useState`. It tracks whether *it* pushed
+the current entry (`detailsPushedByUsRef`), so closing prefers `router.back()`
+and only falls back to `router.replace()` when the modal was opened from a deep
+link with nothing safe to pop back to. It also listens for `popstate` while
+open, so pressing Back clears the local `detailsServerName` state.
+
+The page AI models does the same without any state of its own: what is open is
+read from the address on every render (`useModelAddress.ts`). The first thing
+that opens adds one history entry; going from one AI to the next replaces it,
+so Back always leads to the plain list.
 
 ## Known follow-ups (out of scope for this pass)
 

@@ -32,7 +32,7 @@
     },
     {
       "file": "src/backend/execution/flow/handlers/ModelHandler.ts",
-      "maxLines": 1497,
+      "maxLines": 1486,
       "modules": [
         "src/backend/execution/flow/handlers/toolCallProcessing.ts",
         "src/backend/execution/flow/handlers/modelMedia.ts",
@@ -56,11 +56,13 @@
     },
     {
       "file": "src/backend/services/mcp/index.ts",
-      "maxLines": 2393,
+      "maxLines": 2389,
       "modules": [
         "src/backend/services/mcp/serviceRegistries.ts",
         "src/backend/services/mcp/serverConfigSave.ts",
         "src/backend/services/mcp/serverStatus.ts",
+        "src/backend/services/mcp/appStatuses.ts",
+        "src/backend/services/mcp/toolCounts.ts",
         "src/backend/services/mcp/serviceSkills.ts",
         "src/backend/services/mcp/transportInspection.ts",
         "src/backend/services/mcp/headerAuthScopes.ts",
