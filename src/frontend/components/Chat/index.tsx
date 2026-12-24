@@ -80,6 +80,7 @@ import { liveToolOutput } from './liveToolOutput';
 import TodoDock from './TodoDock';
 import ConversationStats from './ConversationStats';
 import { useChatSlashCommands } from './useChatSlashCommands';
+import AgentTurnedOffNote from './AgentTurnedOffNote';
 import ChatGoalBar from './ChatGoalBar';
 import WorkflowDock from './WorkflowDock';
 import { useChatWorkflows } from './useChatWorkflows';
@@ -6501,6 +6502,10 @@ const Chat: React.FC = () => {
                 />
               ))}
             </Box>
+          )}
+
+          {slashPersonaId && (
+            <AgentTurnedOffNote personaId={slashPersonaId} refreshKey={`${currentConversationId}|${viewedConversationRunning}`} />
           )}
 
           {currentConversationId && !slashPersonaId && (

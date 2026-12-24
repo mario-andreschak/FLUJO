@@ -1,0 +1,52 @@
+import type { ReactNode } from 'react';
+import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { ChatRun, MessagePage } from '@/shared/types/chatPage';
+
+export interface WorkStep {
+  id: string;
+  toolName: string;
+  app?: string;
+  arguments?: string;
+  startedAt: number;
+  endedAt?: number;
+  state: 'working' | 'done' | 'failed' | 'stopped';
+  helpers: readonly { chat: string; name?: string }[];
+  /** What the tool answered, as it is written in the chat. */
+  result?: string;
+}
+
+export interface WorkTurn {
+  key: string;
+  /** The message of the person that started it. */
+  request?: { message: FlujoChatMessage; text: string };
+  startedAt: number;
+  endedAt: number;
+  live: boolean;
+  steps: readonly WorkStep[];
+}
+
+/** What the panel shows with parts of the page it does not own. The page puts them together. */
+export interface TalkForDetails {
+  /** The talk of another chat, to be read in the panel. */
+  renderChat: (chatId: string) => ReactNode;
+  /** Asks what goes back before the chat returns to a message of the person. */
+  renderGoBack: (message: FlujoChatMessage, onClose: () => void) => ReactNode;
+  /** Makes the work of messages, again and again for one chat. */
+  createWorkReader: () => (pages: readonly MessagePage[], run: ChatRun | undefined) => readonly WorkTurn[];
+  /** An app says something in the name of the person. */
+  onAppMessage?: McpAppFrameProps['onAppMessage'];
+  /** What an app wants the AI to know with the next message. */
+  onAppContext?: McpAppFrameProps['onUpdateModelContext'];
+}
+
+/** Something opened inside a part. */
+export interface ItemProps {
+  chatId: string;
+  id: string;
+}
+
+export interface PartProps {
+  chatId: string;
+  talk: TalkForDetails;
+}

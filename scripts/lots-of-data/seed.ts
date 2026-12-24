@@ -1,3 +1,4 @@
+import { saveConversationIndexNow } from '@/backend/execution/flow/conversationIndex';
 import { flowService } from '@/backend/services/flow';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { ChatSeeder, LONGEST_CHAT_WORDS, messagesOf } from './chats';
@@ -53,6 +54,7 @@ export async function seed(request: SeedRequest, log: (line: string) => void): P
   const chats = await step('Chats', () => new ChatSeeder({ ...plan, agents, projects }).all());
   await step('A deleted agent', () => flowService.deleteFlow(agents[agents.length - 1].id));
   await step('Automations go on', () => getSchedulerService().setPaused(false));
+  await step('The list of chats', () => saveConversationIndexNow());
 
   const speeds = ['stand-in-never', 'stand-in-slow', 'stand-in-many-tools'];
   return {

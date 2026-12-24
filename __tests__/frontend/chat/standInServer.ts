@@ -31,7 +31,7 @@ import {
   type SendMessage,
   type StopChat,
 } from '@/shared/types/chatPage';
-import type { ExecutionEvent } from '@/shared/types/execution/events';
+import type { ExecutionEvent, TodoEventItem } from '@/shared/types/execution/events';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import { turnsCutBy } from '@/shared/utils/talkTurns';
@@ -60,6 +60,7 @@ interface ServerChat {
   messages: FlujoChatMessage[];
   open?: FlujoChatMessage;
   run?: ChatRun;
+  todos?: TodoEventItem[];
   /** The messages of the person the run works on. */
   worksOn: Set<string>;
   outbox: OutboxEntry[];
@@ -75,6 +76,11 @@ interface Listener {
   deliver: (word: ChatPageWord) => void;
   end: () => void;
 }
+
+/** What a chat does right now stands in its row. */
+const changesRow = new Set<ExecutionEvent['type']>([
+  'node:enter', 'model:start', 'model:end', 'tool:call', 'tool:result', 'run:start', 'run:done',
+]);
 
 const copy = <Value>(value: Value): Value => JSON.parse(JSON.stringify(value)) as Value;
 
@@ -169,7 +175,9 @@ export class StandInServer {
     chat.seq += 1;
     if (saved) chat.savedSeq = chat.seq;
     const event = { conversationId: chatId, seq: chat.seq, timestamp: this.now(), ...facts } as ExecutionEvent;
+    if (event.type === 'todo:update' && !event.depth) chat.todos = event.todos;
     this.sayChat(chatId, chat.seq, { type: 'chat', data: { from, event } });
+    if (changesRow.has(event.type)) this.sayList([this.rows.get(chatId)!], []);
   }
 
   /** The AI writes. The text is kept only when the message is finished. */
@@ -444,6 +452,7 @@ export class StandInServer {
       ...(chat.open ? { open: { message: chat.open } } : {}),
       ...(chat.run ? { run: chat.run } : {}),
       ...(seen ? { seen } : {}),
+      ...(chat.todos ? { todos: chat.todos } : {}),
       outbox: chat.outbox,
       matters: [...this.matters.values()].filter(matter => matter.chat === chatId || matter.helper === chatId),
     };
@@ -773,12 +782,14 @@ export class StandInServer {
     for (const listener of this.listeners) listener.deliver(copy(this.listWordFor(listener.chat, word)));
   }
 
-  /** The row of a helper is told only where its chat is open. Every window hears of the chat it works for. */
+  /** The row of a helper is told only where a chat of its family is open. Every window hears of the chat it works for. */
   private listWordFor(openedChat: string | undefined, word: ListWord): ListWord {
+    const opened = openedChat === undefined ? undefined : this.rows.get(openedChat);
+    const family = opened && this.chatItWorksFor(opened).id;
     const rows = word.data.rows.flatMap(row => {
       const worksFor = this.chatItWorksFor(row);
       if (worksFor === row) return row;
-      return row.id === openedChat ? [worksFor, row] : worksFor;
+      return worksFor.id === family ? [worksFor, row] : worksFor;
     });
     return { ...word, data: { ...word.data, rows } };
   }

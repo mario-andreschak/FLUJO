@@ -80,7 +80,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
     const { reviewed, ...payload } = body ?? {};
     return NextResponse.json(await rememberMemory(
       { ...payload, personaId } as never,
-      { reviewed: reviewed === true, whileWorking: true },
+      { reviewed: reviewed === true },
     ), { status: 201 });
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;

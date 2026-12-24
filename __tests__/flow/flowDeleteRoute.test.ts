@@ -127,12 +127,12 @@ it('refuses unreadable choices and keeps the encryption lock first', async () =>
   expect(mockFindUsage).not.toHaveBeenCalled();
 });
 
-it('says plainly when a busy Persona kept the flow', async () => {
+it('says plainly why a flow could not be deleted', async () => {
   mockFindUsage.mockResolvedValue(usedByPersona);
-  mockDelete.mockResolvedValue({ status: 'refused', busy: true, error: 'Persona "Jim" is working right now.' });
+  mockDelete.mockResolvedValue({ status: 'refused', error: 'The disk is full.' });
 
   const response = await DELETE(request(plan), ctx);
 
   expect(response.status).toBe(409);
-  await expect(response.json()).resolves.toEqual({ error: 'Persona "Jim" is working right now.', code: 'PERSONA_BUSY' });
+  await expect(response.json()).resolves.toEqual({ error: 'The disk is full.', code: 'FLOW_DELETE_REFUSED' });
 });

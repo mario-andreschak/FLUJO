@@ -33,7 +33,6 @@ import {
   PATCH,
 } from '@/app/v1/persona-drafts/[draftId]/route';
 import { GET, POST } from '@/app/v1/persona-drafts/route';
-import { PersonaDraftConflictError } from '@/backend/services/enduringAgents';
 
 function request(path: string, method = 'GET', body?: unknown): NextRequest {
   return new NextRequest(`http://localhost:4200${path}`, {
@@ -56,7 +55,7 @@ describe('Persona draft routes', () => {
     assertUnlockedMock.mockResolvedValue(undefined);
     listDraftsMock.mockResolvedValue([]);
     getDraftMock.mockResolvedValue({ id: 'draft_route', revision: 2 });
-    deleteDraftMock.mockResolvedValue(undefined);
+    deleteDraftMock.mockResolvedValue({ id: 'trash_draft' });
   });
 
   it('lists and creates drafts through a separate resource', async () => {
@@ -76,49 +75,15 @@ describe('Persona draft routes', () => {
     expect(await createResponse.json()).toEqual(draft);
   });
 
-  it('maps stale draft updates to HTTP 409 with stable details', async () => {
-    updateDraftMock.mockRejectedValue(new PersonaDraftConflictError(
-      'Changed elsewhere.',
-      { reason: 'STALE_REVISION', currentRevision: 3 },
-    ));
+  it('deletes a draft without asking which version was seen', async () => {
+    const response = await DELETE(request('/v1/persona-drafts/draft_route', 'DELETE'), context);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ id: 'trash_draft' });
+    expect(deleteDraftMock).toHaveBeenCalledWith('draft_route');
 
-    const response = await PATCH(
-      request('/v1/persona-drafts/draft_route', 'PATCH', {
-        expectedRevision: 2,
-        payload: {},
-      }),
-      context,
-    );
-
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({
-      code: 'PERSONA_DRAFT_CONFLICT',
-      details: { reason: 'STALE_REVISION', currentRevision: 3 },
-    });
-  });
-
-  it('deletes a draft with its revision and treats a repeated delete as idempotent', async () => {
-    const first = await DELETE(
-      request('/v1/persona-drafts/draft_route', 'DELETE', {
-        expectedRevision: 2,
-      }),
-      context,
-    );
-    const retry = await DELETE(
-      request('/v1/persona-drafts/draft_route', 'DELETE', {
-        expectedRevision: 2,
-      }),
-      context,
-    );
-
-    expect(first.status).toBe(204);
-    expect(retry.status).toBe(204);
-    expect(deleteDraftMock).toHaveBeenNthCalledWith(1, 'draft_route', {
-      expectedRevision: 2,
-    });
-    expect(deleteDraftMock).toHaveBeenNthCalledWith(2, 'draft_route', {
-      expectedRevision: 2,
-    });
+    deleteDraftMock.mockResolvedValue(undefined);
+    const again = await DELETE(request('/v1/persona-drafts/draft_route', 'DELETE'), context);
+    expect(again.status).toBe(204);
   });
 
   it('gates every draft operation behind the encryption lock', async () => {

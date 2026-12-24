@@ -8,7 +8,7 @@ The first browser capture found a conversation projection still marked running a
 
 Settings → Backup & Restore needs a **Persona recovery** category, distinct from the existing configuration export. It covers the selected workspace, including private Memory, saved Tasks/goals and conversation/history evidence. The preview must show included categories, omitted credentials/external files, source workspace, timestamp, and record counts before download. A partial archive must never be called a successful recovery point.
 
-Restore creates a new, isolated workspace in one transaction. It does not merge into or overwrite a populated workspace. The restored Personas remain disabled, ongoing goals remain paused, and old work never runs automatically. The owner reviews model/App connections and explicitly enables future work. A recovery archive may contain sensitive content even when account credentials are excluded.
+Restore into a new name creates an isolated workspace in one transaction. Restore into a workspace that exists adds only the Personas that are missing there, with everything that belongs to them, and overwrites nothing. The restored Personas remain disabled, ongoing goals remain paused, and old work never runs automatically. The owner reviews model/App connections and explicitly enables future work. A recovery archive may contain sensitive content even when account credentials are excluded.
 
 ## Data inventory
 
@@ -30,7 +30,7 @@ Flow dependencies need an explicit plan: include shared/owned Flows and their re
 
 1. Require local, unlocked, explicitly workspace-scoped authority. Reject workers or unsupported capture contexts.
 2. Use `withWorkspaceRecoveryCapture` outside any `withWorkspaceMutation` call. Existing `runInWriteChain` admission covers complete Persona/Role domain mutations and nested writes. The wrapper drains the local gate before holding filesystem admission and draining registered writers in other processes. Calling it inside a mutation is rejected.
-3. Inspect live runtime authority and unfinished provisioning/deletion, and reject unsupported in-flight states with a user-facing retry instruction. All processes accessing the workspace must implement this registration protocol. Older/unregistered processes and external writes bypass it; the archive must not claim filesystem-wide coherence or protection from arbitrary external writers. Persona home-file capture still needs the link/change checks and active-work rejection below.
+3. Capture while Personas work: wait for what is half written and try again, save running work as interrupted, and leave out Personas in the trash. All processes accessing the workspace must implement this registration protocol. Older/unregistered processes and external writes bypass it; the archive must not claim filesystem-wide coherence or protection from arbitrary external writers. Persona home-file capture still needs the link/change checks below.
 4. Read strict, bounded, link-free records and files into immutable capture inputs. Fail the whole capture on malformed/unsupported records, unsafe links, duplicate IDs or a changing file. Do not reuse the legacy backup route's skip-and-continue behavior.
 5. Validate the complete reference graph and produce the manifest while the boundary is held. Release promptly; compress and download the immutable inputs after release.
 

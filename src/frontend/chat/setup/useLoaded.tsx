@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Typography } from '@mui/material';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { isRefusal, statusOf } from '../store/asking';
+import { statusOf } from '../store/asking';
 import { useAsk } from '../store/react';
 import styles from './Setup.module.css';
 
@@ -29,8 +29,6 @@ interface Answer<Of, Value> {
   isForbidden?: boolean;
 }
 
-const isNo = (error: unknown) => isRefusal(error) && statusOf(error) !== 500;
-
 /**
  * Reads something of the installation when a part of the page shows it, and tries until there is an answer. What was
  * read stays while it is read again. `null` reads nothing.
@@ -51,15 +49,16 @@ export function useLoaded<Of extends string, Value>(
 
   useEffect(() => {
     if (of === null) return undefined;
-    let isWanted = true;
-    ask(() => isWanted ? read(of) : Promise.reject(new Error('Nobody waits for this any more.')), {
-      isFinal: error => !isWanted || isNo(error),
-      onTrouble: error => { if (error !== undefined && isWanted) keep({ failed: true }); },
+    const gone = new AbortController();
+    const { signal } = gone;
+    ask(() => read(of), {
+      signal,
+      onTrouble: error => { if (error !== undefined && !signal.aborted) keep({ failed: true }); },
     }).then(
-      value => { if (isWanted) keep({ value, failed: false }); },
-      error => { if (isWanted) keep({ failed: true, isForbidden: statusOf(error) === 403 }); },
+      value => { if (!signal.aborted) keep({ value, failed: false }); },
+      error => { if (!signal.aborted) keep({ failed: true, isForbidden: statusOf(error) === 403 }); },
     );
-    return () => { isWanted = false; };
+    return () => gone.abort();
   }, [ask, read, of, keep]);
 
   const current = answer?.read === read && answer.of === of ? answer : undefined;

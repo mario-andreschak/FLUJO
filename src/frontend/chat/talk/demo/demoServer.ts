@@ -12,7 +12,7 @@ import { createDemoTalk } from './demoTalk';
 const ANSWER_AFTER = 80;
 
 export type DemoMessage = Pick<
-  FlujoChatMessage, 'timestamp' | 'tool_calls' | 'changedFiles' | 'agentMessage' | 'setupChange'
+  FlujoChatMessage, 'timestamp' | 'tool_calls' | 'changedFiles' | 'ui' | 'agentMessage' | 'setupChange'
 > & {
   role: 'user' | 'assistant' | 'tool' | 'system';
   content: string | ChatCompletionContentPart[];

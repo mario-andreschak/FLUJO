@@ -9,7 +9,9 @@ import type {
   OutboxEntry,
   SeenMessage,
 } from '@/shared/types/chatPage';
+import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { TodoEventItem } from '@/shared/types/execution/events';
 import type { UltrateamView } from '@/shared/types/ultrateam';
 import type { WorkflowRunView } from '@/shared/types/workflow';
 import type { SecondOpinion } from '../api';
@@ -17,7 +19,7 @@ import { findMessage } from './messagePages';
 
 /** A sentence for the person: a key of the catalogs. `detail` is technical and belongs behind "Details". */
 export interface ChatProblem {
-  key: string;
+  key: TranslationKey;
   detail?: string;
   /** Where it is said when the thing it is about is gone. */
   chats?: readonly string[];
@@ -33,6 +35,9 @@ export interface OwnMessage extends Omit<OutboxEntry, 'state'> {
   problem?: ChatProblem;
 }
 
+/** What belongs to a chat and does not stand in the talk. A part that shows it reads it when it is opened. */
+export type ChatTopic = 'goal' | 'team' | 'workflows' | 'files' | 'usage' | 'helpers' | 'debugger';
+
 export interface ChatContent {
   /** Missing while the chat is not loaded: then only own messages are known. */
   setup?: ChatSetup;
@@ -47,6 +52,9 @@ export interface ChatContent {
   seen?: SeenMessage;
   /** The chat was opened again, and what happened meanwhile may still be on its way. */
   catchingUp?: true;
+  todos?: readonly TodoEventItem[];
+  /** Counts how often each topic changed. Whoever shows a topic reads it again when its number is another one. */
+  changes?: Readonly<Record<ChatTopic, number>>;
   /** The number of the newest message that came while the end of the talk was not loaded. */
   unplacedSeq?: number;
 }

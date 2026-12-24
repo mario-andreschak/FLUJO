@@ -20,6 +20,7 @@ A Persona is an agent with memory: a long-lived AI teammate made from a Role. It
 - `personas-interrupted-work`: when a run on another machine was stopped or lost in the middle, the task or goal says "This work was interrupted. What it had already done is not certain." with "Go on" and "Start again", under "Needs you" on "Overview" and in "Tasks". Nothing starts again before one of them is chosen.
 - `personas-goal`: a goal can be paused, stopped and, with "Undo" or "Go on", continued. "When it ends and how often it works" holds its limits (900 seconds between two times and 48 times a day at first).
 - `personas-history`: "Chats" with this agent, and "What it did" with the filters "Kind", "Outcome" and "Since".
+- `personas-versions`: "Versions" at the end of "Setup", and inside every task and goal, shows what was there before each change, until when and, with several people, who changed it. "Bring back" makes the earlier version count again; the present one is then in the list, and "Undo" returns to it.
 - `personas-delete`: "Delete agent" deletes at once and shows "Bring back", which returns it with its memory, tasks and history for as long as "Recently deleted" keeps things.
 
 ## How to get to it (user POV)
@@ -38,6 +39,7 @@ Preconditions: a throwaway instance from the verify-flujo skill with a working m
 - **Look at one part**: `node scripts/flujo-drive.mjs click /personas/<id> --role tab --name "Tasks" --then-aria personas-tasks.aria.txt` → "Goals" and "Tasks" with "New task".
 - **Forget a note and bring it back** (needs the stand-in model and a Persona "Mia" made from a Role "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-memory-bring-back.json` → the note leaves "Remembered", stands under "Forgotten", and is remembered again after "Bring back".
 - **Delete a task and bring it back** (needs the stand-in model and a Persona "Mia" made from a Role "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-task-bring-back.json` → "Read chapter one" leaves "Tasks", stands under "Recently deleted", and is a task again after "Restore".
+- **Change what it is for and bring the earlier text back** (needs the stand-in model and a Persona "Mia" made from a Role "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-version-bring-back.json` → the earlier text stands under "Versions" and is in the field again after "Bring back".
 - **Delete an agent and bring it back** (needs the stand-in model and a Persona "Mia" made from a Role "Reader"): `node scripts/flujo-drive.mjs steps /personas --file docs/feature-map/steps/personas-delete-bring-back.json` → "Mia is deleted", then the page of Mia again.
 - **Proof**: an ARIA snapshot and a screenshot of the new Persona's page on "Overview".
 
@@ -48,5 +50,7 @@ Preconditions: a throwaway instance from the verify-flujo skill with a working m
 - The page button and the wizard's final button are both called "Create Persona"; the driver clicks the first match.
 - Closing the wizard with unsaved input asks first ("Keep editing" or discard).
 - "Chat" leaves the page for a new conversation in Chats.
-- A change made while the agent works waits until it has finished and says so at the top; nothing has to be saved again.
+- A change made while the agent works is saved at once. The work that runs ends with what it started with; the next one uses the change.
+- Two windows can change the same agent: what they did to different things is kept from both, for the same field the newest counts and the other text is under "Versions".
+- An agent that is turned off takes work and messages, and they wait: its chat says so and offers "Turn on".
 - "Undo" is offered for a few seconds. After that, notes come back from "Forgotten", agents and tasks from "Recently deleted".
