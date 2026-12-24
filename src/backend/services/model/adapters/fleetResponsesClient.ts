@@ -51,7 +51,7 @@ export interface FleetResponseOutcome {
   approvals: FleetApprovalRequest[];
   /** `message` is empty when the other machine gave no reason. */
   failure?: { code?: string; message: string };
-  /** The response reached its end (completed, incomplete, failed or cancelled) instead of breaking off. */
+  /** The response reached its end (completed, incomplete, failed or cancelled). False when the connection broke first. */
   ended: boolean;
   /** Reading stopped at the start: the other machine began its answer without FLUJO's mark (`stopUnmarked`). */
   unmarked?: boolean;
@@ -198,11 +198,11 @@ function dataOf(block: string): Json | undefined {
   }
 }
 
-/** Reads one answer of the other machine, as a stream of Responses events or one JSON Response. */
+/** Reads one answer of the other machine, as a stream of Responses events or one JSON Response, as far as it came. */
 export async function readFleetResponse(response: Response, events: FleetResponseEvents, options: FleetReadOptions = {}): Promise<FleetResponseOutcome> {
   const reader = new FleetResponseReader(events, options);
   if ((response.headers.get('content-type') ?? '').includes('application/json')) {
-    const body: unknown = await response.json();
+    const body: unknown = await response.json().catch(() => undefined);
     if (isObject(body)) reader.response(body, true);
     reader.close();
     return reader.outcome;
@@ -212,7 +212,7 @@ export async function readFleetResponse(response: Response, events: FleetRespons
   const decoder = new TextDecoder();
   let buffered = '';
   for (;;) {
-    const { value, done } = await stream.read();
+    const { value, done } = await stream.read().catch(() => ({ value: undefined, done: true }));
     buffered = (buffered + decoder.decode(value, { stream: !done })).replace(/\r\n/g, '\n');
     for (let end = buffered.indexOf('\n\n'); end >= 0; end = buffered.indexOf('\n\n')) {
       const data = dataOf(buffered.slice(0, end));

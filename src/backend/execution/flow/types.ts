@@ -1057,6 +1057,8 @@ export interface SharedState extends DebuggerStateView {
         participantId: string;
         participantName: string;
         role: 'participant' | 'moderator';
+        controlsMode?: 'full' | 'none';
+        ultracode?: 'off' | 'on';
     };
     /** Fresh, coordinator-owned action buffer for the current barrier round. */
     meetingTurn?: {
