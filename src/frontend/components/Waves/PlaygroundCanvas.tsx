@@ -28,7 +28,7 @@ import HubRoundedIcon from '@mui/icons-material/HubRounded';
 import type { AutomationMapResponse } from '@/shared/types/waves/automationMap';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useDebouncedCallback } from '@/frontend/hooks/timing';
-import { nodeTypes as flowBuilderNodeTypes, edgeTypes as flowBuilderEdgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/Canvas';
+import { nodeTypes as flowBuilderNodeTypes, edgeTypes as flowBuilderEdgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { FlowNamesContext } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes/flowNamesContext';
 import {
   PlaygroundFlowFrameNode,

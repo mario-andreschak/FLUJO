@@ -21,7 +21,7 @@ import {
 } from '@xyflow/react';
 import { useTheme } from '@mui/material/styles';
 import { Flow, FlowNode } from '@/shared/types/flow';
-import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/Canvas';
+import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/stepTypes';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 
 // Only these node kinds can host a chat turn — the rest (mcp, finish, resource,
