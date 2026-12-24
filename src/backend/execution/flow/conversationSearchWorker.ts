@@ -180,7 +180,7 @@ export function askForPlaces(chat: string, words: string[], signal?: AbortSignal
   return currentSearch().ask({ type: 'findPlaces', chat, words }, signal);
 }
 
-/** Lets go of the file. Needed before the folder of the workspace is moved or deleted. */
+/** Lets go of the file. Needed before the folder of the workspace is deleted. */
 export async function closeConversationSearch(): Promise<void> {
   const key = getWorkspaceDataDir();
   const search = host.__flujoConversationSearches?.get(key);

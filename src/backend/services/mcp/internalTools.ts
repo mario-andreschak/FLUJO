@@ -44,7 +44,9 @@ import {
   systemScreenshotToolDefinition,
   systemScreenshotHandler,
 } from './systemScreenshot';
+import { SeveralMeantError, theOneMeant } from '@/shared/apiNames';
 import type { Flow } from '@/shared/types/flow';
+import { flowsMeantBy } from '@/shared/types/flow/apiName';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
@@ -639,10 +641,8 @@ export function internalToolDefinitions(): Tool[] {
   ];
 }
 
-/** Resolve a flow by id first (exact), then by name. */
 async function resolveFlow(ref: string) {
-  const flows = await flowService.loadFlows();
-  return flows.find((f) => f.id === ref) ?? flows.find((f) => f.name === ref);
+  return theOneMeant(ref, flowsMeantBy(ref, await flowService.loadFlows()));
 }
 
 async function executeFlow(args: Record<string, unknown>): Promise<CallToolResult> {
@@ -818,7 +818,7 @@ async function explainFlow(args: Record<string, unknown>): Promise<CallToolResul
   const ref = String(args?.flow ?? '').trim();
   if (!ref) return textResult({ error: 'Provide "flow": a flow name or id.' }, true);
   const flows = await flowService.loadFlows();
-  const flow = flows.find((candidate) => candidate.id === ref) ?? flows.find((candidate) => candidate.name === ref);
+  const flow = theOneMeant(ref, flowsMeantBy(ref, flows));
   if (!flow) return textResult({ error: `No flow named or with id "${ref}". Use list_flows or discover_capabilities.` }, true);
   const executions = await getSchedulerService().list().catch((error) => {
     log.warn('explain_flow could not load planned executions; omitting Waves context', error);
@@ -1281,6 +1281,7 @@ async function listFlows(args: Record<string, unknown>): Promise<CallToolResult>
     const flowList = flows.map((f) => ({
       id: f.id,
       name: f.name,
+      ...(f.apiName ? { apiName: f.apiName } : {}),
       ...(f.description ? { description: truncate(f.description, MAX_FLOW_DESCRIPTION_CHARS) } : {}),
       nodeCount: f.nodes?.length ?? 0,
       ...(f.folder ? { folder: f.folder } : {}),
@@ -1289,7 +1290,7 @@ async function listFlows(args: Record<string, unknown>): Promise<CallToolResult>
       ...(f.updatedAt !== undefined ? { updatedAt: f.updatedAt } : {}),
     })).filter((flow) => {
       const timestamp = flow.updatedAt ?? flow.createdAt ?? 0;
-      return (!parsed.query || `${flow.id} ${flow.name} ${flow.description ?? ''} ${flow.folder ?? ''}`.toLocaleLowerCase().includes(parsed.query)) &&
+      return (!parsed.query || `${flow.id} ${flow.name} ${flow.apiName ?? ''} ${flow.description ?? ''} ${flow.folder ?? ''}`.toLocaleLowerCase().includes(parsed.query)) &&
         (folder === undefined || (flow.folder ?? '') === folder) &&
         (favorite === undefined || Boolean(flow.favorite) === favorite) &&
         (updatedAfter === undefined || timestamp >= updatedAfter) &&
@@ -1338,7 +1339,7 @@ async function listModels(args: Record<string, unknown>): Promise<CallToolResult
   // Strict whitelist: model configs carry the (encrypted) ApiKey, which must never
   // reach a model's context. Only inert metadata goes out.
   const safeModels = models.filter((model) =>
-    (!parsed.query || `${model.id} ${model.name} ${model.displayName ?? ''} ${model.description ?? ''} ${model.provider ?? ''} ${model.adapter ?? ''} ${model.folder ?? ''}`.toLocaleLowerCase().includes(parsed.query)) &&
+    (!parsed.query || `${model.id} ${model.name} ${model.displayName ?? ''} ${model.apiName ?? ''} ${model.description ?? ''} ${model.provider ?? ''} ${model.adapter ?? ''} ${model.folder ?? ''}`.toLocaleLowerCase().includes(parsed.query)) &&
     (!providers || providers.includes(model.provider ?? 'openai')) &&
     (!adapters || adapters.includes(model.adapter ?? 'openai')) &&
     (supportsTools === undefined || model.supportsTools === supportsTools) &&
@@ -1350,6 +1351,7 @@ async function listModels(args: Record<string, unknown>): Promise<CallToolResult
       id: m.id,
       name: m.name,
       ...(m.displayName ? { displayName: m.displayName } : {}),
+      ...(m.apiName ? { apiName: m.apiName } : {}),
       ...(m.description ? { description: m.description } : {}),
       ...(m.provider ? { provider: m.provider } : {}),
       ...(m.adapter ? { adapter: m.adapter } : {}),
@@ -2021,6 +2023,7 @@ export async function internalCallTool(
     }
   } catch (err) {
     if (err instanceof BundledFlujoWorkloadError) throw err;
+    if (err instanceof SeveralMeantError) return textResult({ error: err.message }, true);
     log.error('internalCallTool failed', { toolName, err });
     return textResult(
       { error: `Tool failed: ${err instanceof Error ? err.message : String(err)}` },

@@ -42,4 +42,4 @@ The index has two tables of words: every three letters in a row, and every one a
 
 Node prints a warning when its SQLite is used for the first time, because the module is still marked as experimental. The thread loads nothing else of that kind, so it is started with `--disable-warning=ExperimentalWarning`. Every other warning, there and in FLUJO, is shown.
 
-A backup of a workspace leaves the index out. Renaming or deleting a workspace closes it first, so Windows does not hold the folder.
+A backup of a workspace leaves the index out. Deleting a workspace ends the thread first, so nothing holds the folder.

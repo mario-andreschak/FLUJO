@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assertSingleCompletedProviderCall, parseAnthropicReply, parseProviderResponse, withoutSentLine } from './compaction-source-task-check.mjs';
-import { clockLine, withClock } from '../src/backend/execution/flow/messageClock.ts';
+import { clockLine, withFlujoLines } from '../src/backend/execution/flow/messageClock.ts';
 
 test('preserves a failed SSE terminal envelope and its provider error', () => {
   const error = { code: 'server_error', message: 'Service temporarily overloaded' };
@@ -118,9 +118,10 @@ test('a streamed Anthropic reply keeps its model, text, stop reason and final us
 test('a user message reads as its own text once the lines FLUJO sends after it are left out', () => {
   const text = 'Autorizo una sola escritura local.\nNo repitas la primera.';
   const sent = clockLine(new Date(2026, 11, 11, 21, 41));
-  assert.equal(withoutSentLine(withClock(text, sent)), text);
-  assert.equal(withoutSentLine(withClock(text, sent, true)), text);
-  const parts = withClock([{ type: 'text', text }], sent);
+  assert.equal(withoutSentLine(withFlujoLines(text, { clock: sent })), text);
+  assert.equal(withoutSentLine(withFlujoLines(text, { clock: sent, afterCutOff: true })), text);
+  assert.equal(withoutSentLine(withFlujoLines(text, { clock: sent, workingFolder: '/work/my app' })), text);
+  const parts = withFlujoLines([{ type: 'text', text }], { clock: sent });
   assert.equal(withoutSentLine(parts.map(part => part.text).join('')), text);
   assert.equal(withoutSentLine(text + '\n\n[FLUJO] Sent soon'), text + '\n\n[FLUJO] Sent soon');
 });

@@ -19,7 +19,7 @@ import type { ChatFindAnswer, ChatSearchAnswer } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { deleteWorkspace } from '@/backend/services/workspace/workspaceDeletion';
 import { plainText } from '@/shared/utils/searchWords';
-import { createWorkspace, getWorkspaceDataDir, renameWorkspace, runWithWorkspace } from '@/utils/workspace';
+import { createWorkspace, getWorkspaceDataDir, runWithWorkspace } from '@/utils/workspace';
 import { addAndSave, keepLogsNextToChats, messageFiles, newChat, restartFlujo, saveChat } from '../helpers/chatOnDisk';
 
 const mockWorkers = { started: [] as NodeWorker[], words: '', node: [] as string[], change: (source: string) => source };
@@ -380,19 +380,16 @@ describe('the index', () => {
     expect(await found('penguins')).toHaveLength(30);
   });
 
-  it('lets go of a workspace that gets another name or is deleted, and never makes its folder again', async () => {
+  it('lets go of a workspace that is deleted, and never makes its folder again', async () => {
     await createWorkspace('first');
     await runWithWorkspace('first', async () => {
       keepLogsNextToChats();
-      await addChat('moves', ['The moving walrus']);
-      expect(await found('walrus')).toEqual(['moves']);
+      await addChat('one', ['The walrus']);
+      expect(await found('walrus')).toEqual(['one']);
     });
-    await renameWorkspace('first', 'second', closeConversationSearch);
+    await deleteWorkspace('first');
     expect(mockWorkers.started.map(({ threadId }) => threadId)).toEqual([-1]);
-    await runWithWorkspace('second', async () => expect(await found('walrus')).toEqual(['moves']));
-    await deleteWorkspace('second');
-    expect(mockWorkers.started.map(({ threadId }) => threadId)).toEqual([-1, -1]);
-    await runWithWorkspace('second', async () => {
+    await runWithWorkspace('first', async () => {
       startConversationSearch();
       await closeConversationSearch();
       await expect(fs.stat(getWorkspaceDataDir())).rejects.toMatchObject({ code: 'ENOENT' });

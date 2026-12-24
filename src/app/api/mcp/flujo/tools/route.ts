@@ -1,5 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
+import { screenUnavailable } from '@/backend/services/agentPermissions';
+import { SYSTEM_SCREENSHOT_DEFINITION, systemScreenshotEnabled } from '@/backend/services/mcp/systemScreenshot';
 import { json } from '@/app/api/mcp/_helpers';
 import { assertBundledFlujoWorkloadAction, getAuthorizedBundledFlujoWorkloadToolNames } from '@/backend/services/security/bundledFlujoWorkload';
 
@@ -11,7 +13,10 @@ async function GET_handler(_request: Request) {
   const { internalToolDefinitions } = await import('@/backend/services/mcp/internalTools');
   await assertBundledFlujoWorkloadAction('listTools', 'GET', '/api/mcp/flujo/tools');
   const allowed = getAuthorizedBundledFlujoWorkloadToolNames();
-  return json({ tools: internalToolDefinitions().filter(tool => allowed === undefined || allowed.includes(tool.name)) }, 200);
+  const tools = internalToolDefinitions();
+  if (allowed) return json({ tools: tools.filter(tool => allowed.includes(tool.name)) }, 200);
+  const offersScreen = !systemScreenshotEnabled() && !screenUnavailable();
+  return json({ tools: offersScreen ? [...tools, SYSTEM_SCREENSHOT_DEFINITION] : tools }, 200);
 }
 
 const GET_workspaceRoute = withWorkspaceRoute(GET_handler);

@@ -360,16 +360,9 @@ const FlowsPage = () => {
       return t('flows.page.nameCharacters');
     }
     
-    // Check for duplicate names
-    const isDuplicate = flows.some(flow => flow.name.trim().toLowerCase() === name.trim().toLowerCase());
-    if (isDuplicate) {
-      log.debug('Flow name validation failed: duplicate name');
-      return t('flows.page.nameDuplicate');
-    }
-    
     log.debug('Flow name validation passed');
     return null;
-  }, [flows, t]);
+  }, [t]);
 
   const handleSaveFlow = async (flow: Flow): Promise<boolean> => {
     log.info('Saving flow', { flowId: flow.id, flowName: flow.name });

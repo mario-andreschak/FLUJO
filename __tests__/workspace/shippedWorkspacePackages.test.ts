@@ -454,11 +454,11 @@ describe('workspace copies of shipped application packages', () => {
     await expect(fs.readFile(copied('original', 'bash/src/index.ts'), 'utf8')).resolves.toBe('original source');
   });
 
-  it('keeps launch and data paths in the renamed workspace without rewriting package code', async () => {
+  it('keeps launch and data paths of a workspace that was renamed', async () => {
     await createWorkspace('before-rename');
     const config = runWithWorkspace('before-rename', () => createShippedServerConfig(SHIPPED_MCP_SERVERS[1]));
-    await renameWorkspace('before-rename', 'after-rename', async () => undefined);
-    await runWithWorkspace('after-rename', async () => {
+    await renameWorkspace('before-rename', 'after-rename');
+    await runWithWorkspace('before-rename', async () => {
       const owner = installBundledFixtureOwner();
       try {
         await expect(resolveStdioLaunch(config)).rejects.toThrow('explicit owner consent');
@@ -468,8 +468,8 @@ describe('workspace copies of shipped application packages', () => {
           runtimeHome: 'host', reviewedDigest: preview.policyDigest, expiresAt: owner.expiresAt,
         });
         const launch = await resolveStdioLaunch(approved.config);
-        expect(launch.cwd).toBe(copied('after-rename', 'filesystem'));
-        expect(launch.env.FLUJO_DATA_DIR).toBe(getWorkspaceDir('after-rename'));
+        expect(launch.cwd).toBe(copied('before-rename', 'filesystem'));
+        expect(launch.env.FLUJO_DATA_DIR).toBe(getWorkspaceDir('before-rename'));
         await expect(fs.stat(path.resolve(launch.cwd, launch.args[0]))).resolves.toBeDefined();
       } finally { owner.restore(); }
     });

@@ -13,6 +13,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
+import { distinctFlowNames } from '@/utils/shared/distinctNames';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import UseChoiceRow, {
   REMOVE_CHOICE,
@@ -114,11 +115,12 @@ function PlaceChoice({ use, flows, value, disabled, onChange }: {
       ? t('flows.delete.remove.personaBehavior')
       : place.kind === 'automation' ? t('flows.delete.remove.automation') : t('flows.delete.remove.subflow');
   const suggested = use.suggestedFlowId ? flows.find((flow) => flow.id === use.suggestedFlowId) : undefined;
+  const names = distinctFlowNames(flows);
   const options = [
-    ...(suggested ? [{ value: itemChoiceValue(FLOW, suggested.id), label: t('flows.delete.original', { name: suggested.name }) }] : []),
+    ...(suggested ? [{ value: itemChoiceValue(FLOW, suggested.id), label: t('flows.delete.original', { name: names.get(suggested.id)! }) }] : []),
     ...flows
       .filter((flow) => flow.id !== use.suggestedFlowId && !(place.kind === 'subflow' && flow.id === place.flowId))
-      .map((flow) => ({ value: itemChoiceValue(FLOW, flow.id), label: flow.name })),
+      .map((flow) => ({ value: itemChoiceValue(FLOW, flow.id), label: names.get(flow.id)! })),
   ];
 
   return (

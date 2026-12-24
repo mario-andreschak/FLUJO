@@ -40,8 +40,8 @@ describe('Save & Authenticate from the add dialog (#1551)', () => {
   const previousFetch = global.fetch;
   beforeEach(() => {
     jest.clearAllMocks();
-    addServerMock.mockResolvedValue({ ok: true });
-    updateServerMock.mockResolvedValue({ ok: true });
+    addServerMock.mockResolvedValue({ ok: true, savedAs: 'notes-2' });
+    updateServerMock.mockResolvedValue({ ok: true, savedAs: 'notes-2' });
     global.fetch = jest.fn(async () => ({
       ok: false,
       json: async () => ({ needsClientCredentials: true, error: 'Enter a client ID' }),
@@ -49,7 +49,7 @@ describe('Save & Authenticate from the add dialog (#1551)', () => {
   });
   afterAll(() => { global.fetch = previousFetch; });
 
-  it('updates the app it already saved when the user tries again', async () => {
+  it('updates the app it already saved, under the name it was saved with, when the user tries again', async () => {
     render(<ThemeProvider theme={createTheme()}><ServerManager /></ThemeProvider>);
 
     await act(async () => {
@@ -59,7 +59,7 @@ describe('Save & Authenticate from the add dialog (#1551)', () => {
     await act(async () => { await modalProps.onSaveAndAuthenticate(withClient); });
 
     expect(addServerMock).toHaveBeenCalledTimes(1);
-    expect(updateServerMock).toHaveBeenCalledWith(withClient, 'notes');
+    expect(updateServerMock).toHaveBeenCalledWith(withClient, 'notes-2');
   });
 
   it('adds again after the dialog was closed', async () => {
