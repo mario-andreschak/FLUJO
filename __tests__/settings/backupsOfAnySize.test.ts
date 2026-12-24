@@ -206,7 +206,7 @@ describe('backups of any size', () => {
   it('leaves a backup to the other FLUJO on this data folder that works on it, until that one is gone', async () => {
     const other = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
     try {
-      await addAndSave(newChat('talk'), [says('m-1')]);
+      await addAndSave(newChat('shared'), [says('m-1')]);
       const { id } = await finished((await start({ selections: ['chatHistory'] })).id);
       await host.__flujoBackupWork!.values().next().value?.ended;
       const record = path.join(path.dirname(archiveOf(id)), 'job.json');
