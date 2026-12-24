@@ -1,7 +1,7 @@
 // The handlers for messages an MCP server sends on its own, set up on each new client before it connects.
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { bindToCurrentWorkspace } from "@/utils/workspace";
-import type { ExtensionNotificationHandlers } from "./betaClient";
+import type { ExtensionNotificationHandlers } from "./negotiatingClient";
 import { registerResourceNotificationHandlers, registerToolListChangedHandler } from "./resourceNotifications";
 import { CLAUDE_CHANNEL_METHOD, receiveClaudeChannelNotification, registerClaudeChannelHandler } from "./inboundEvents";
 import { MCP_EVENT_NOTIFICATIONS, registerMcpEventStreamHandlers, routeMcpEventNotification } from "./serverEventStream";

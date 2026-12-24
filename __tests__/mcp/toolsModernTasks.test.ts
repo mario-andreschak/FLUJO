@@ -21,7 +21,7 @@ const task = { resultType: 'task', taskId: 'modern-tool-task', status: 'working'
   pollIntervalMs: 1000, createdAt: '2026-10-09T00:00:00Z', lastUpdatedAt: '2026-10-09T00:00:00Z' };
 beforeEach(() => jest.clearAllMocks());
 
-it.each([false, true])('dispatches modern tasks through the owned extension session (beta=%s)', async beta => {
+it.each([false, true])('dispatches modern tasks through the owned extension session (v2=%s)', async v2 => {
   const progress = jest.fn();
   const controller = new AbortController();
   const request = jest.fn(async (_request: unknown, schema: z.ZodType, options: { onprogress: (value: unknown) => void }) => {
@@ -29,7 +29,7 @@ it.each([false, true])('dispatches modern tasks through the owned extension sess
     return schema.parse(task);
   });
   const classic = jest.fn();
-  const client = { __flujoBeta: beta, callTool: classic, request,
+  const client = { __flujoNegotiating: v2, callTool: classic, request,
     getServerCapabilities: () => ({ extensions: { [MCP_TASKS_EXTENSION_ID]: {} } }),
     taskSession: { callTool: async (params: Record<string, unknown>, options: unknown) => {
       progress({ progress: 2, total: 3, message: 'progress' });
@@ -60,15 +60,15 @@ it.each([false, true])('dispatches modern tasks through the owned extension sess
   }));
 });
 
-it.each([false, true])('preserves classic SDK call signatures (beta=%s)', async beta => {
+it.each([false, true])('preserves classic SDK call signatures (v2=%s)', async v2 => {
   const request = jest.fn(async () => { throw new Error('MethodNotFound'); });
   const classic = jest.fn(async () => ({ content: [] }));
-  const client = { __flujoBeta: beta, callTool: classic, request } as unknown as Client;
+  const client = { __flujoNegotiating: v2, callTool: classic, request } as unknown as Client;
   expect((await callTool(client, 'srv', 'demo', {}, 10)).success).toBe(true);
   const args = classic.mock.calls[0] as unknown as unknown[];
   expect(args[0]).toEqual({ name: 'demo', arguments: {} });
-  expect(args).toHaveLength(beta ? 2 : 3);
-  expect(args[beta ? 1 : 2]).toMatchObject({ timeout: 10000, resetTimeoutOnProgress: true });
+  expect(args).toHaveLength(v2 ? 2 : 3);
+  expect(args[v2 ? 1 : 2]).toMatchObject({ timeout: 10000, resetTimeoutOnProgress: true });
   expect(runRemoteTaskLifecycle).not.toHaveBeenCalled();
 });
 

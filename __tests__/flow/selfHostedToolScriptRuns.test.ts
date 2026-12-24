@@ -16,6 +16,10 @@ import { StorageKey } from '@/shared/types/storage';
 
 const mockFlows = new Map<string, Flow>();
 let mockBaseUrl = '';
+// Naming the chat asks the model once more, in the background (chatNames.test.ts); here only the turns count.
+jest.mock('@/backend/execution/flow/chatName', () => ({
+  ...jest.requireActual('@/backend/execution/flow/chatName'), nameChatByItsAi: () => undefined,
+}));
 jest.mock('@/backend/services/flow', () => ({
   flowService: {
     getFlow: async (id: string) => mockFlows.get(id) ?? null,

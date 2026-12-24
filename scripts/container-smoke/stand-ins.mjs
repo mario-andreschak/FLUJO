@@ -9,6 +9,7 @@ import { performance } from 'node:perf_hooks';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { STUB_CHAT_NAME, asksForChatName } from '../first-journey/stub-model.mjs';
 import { closer, listen, publicErrorMessage, readBody, startAnthropicStandIn, systemTextOf, textOf } from '../anthropic-stand-in.mjs';
 
 export const TOOL_MARKER = '[smoke:tool]';
@@ -49,6 +50,7 @@ export async function startClaudeStandIn({ port = 0, host = '127.0.0.1', clock =
   const standIn = await startAnthropicStandIn({
     port, host, requireCredential: false,
     reply: ({ body, record }) => {
+      if (asksForChatName(systemTextOf(body.system))) return { blocks: [{ type: 'text', text: STUB_CHAT_NAME }], usage: { output_tokens: 8 } };
       const block = planClaudeReply(body);
       requests.push({ arrival: clock(), model: body.model, stream: body.stream === true, oauth: record.oauth,
         tools: (body.tools ?? []).length, answer: block.type });
