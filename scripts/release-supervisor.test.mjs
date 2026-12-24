@@ -3,14 +3,20 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
 import { machineRetryAt, triesUsedUp } from './github-run-watch.mjs';
-import { act, attemptFailures, SUPERVISOR_LOGIN, checkSupervisorAwake, COMPLETE_WITHIN_MS, flakyNoteText, FAR_STEP_MS, FULL_CHECK_ATTEMPTS, MAX_RUN_ATTEMPTS, nextWake, planRelease, planVersion, readReleaseFacts, RELEASE_RERUNS, RERUN_WINDOW_MS, WAKE_MS } from './release-supervisor.mjs';
+import { PROOF_JOB } from './release-github.mjs';
+import { act, ATTACHES_APPS, attemptFailures, SUPERVISOR_LOGIN, checkSupervisorAwake, COMPLETE_WITHIN_MS, flakyNoteText, FAR_STEP_MS, FULL_CHECK_ATTEMPTS, FULL_CHECK_PAUSE_MS, MAX_RUN_ATTEMPTS, nextWake, planRelease, planVersion, readReleaseFacts, RELEASE_RERUNS, RERUN_WINDOW_MS, WAKE_MS } from './release-supervisor.mjs';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2026-12-10T12:00:00Z');
 const S = 'a'.repeat(40);
 const H = 'b'.repeat(40);
 const ago = (minutes) => NOW - minutes * MINUTE;
-const ctx = { now: NOW, mainSha: S, mainVersion: '3.50.0' };
+/** What release-readiness.mjs says about the full checks of main; `minutes` ago the newest one began. */
+const fullCheck = (state, { sha = S, minutes = 90, ...fields } = {}) => {
+  const run = { id: 70, head_sha: sha, html_url: 'https://github.com/run/70', created_at: new Date(ago(minutes)).toISOString(), updated_at: new Date(ago(minutes - 60)).toISOString() };
+  return { state, going: null, ended: run, ...(state === 'open' ? {} : { run }), ...(state === 'red' ? { why: 'First-use journey › Walk it: not ok 3' } : {}), ...fields };
+};
+const ctx = { now: NOW, mainSha: S, mainVersion: '3.50.0', fullCheck: fullCheck('green') };
 const GLITCH = { glitch: true, summary: 'verify-main › Require successful exact-commit main-push verification (passing glitch: ECONNRESET)' };
 const REAL = { glitch: false, summary: 'verify-main › Require successful exact-commit main-push verification: FAIL __tests__/flow.test.ts' };
 const releaseRun = (fields = {}) => ({ id: 500, sha: S, titleSha: S, status: 'completed', conclusion: 'failure', attempt: 1,
@@ -34,6 +40,40 @@ const released = (fields = {}) => version({
 test('rule 1: a version commit on main with no release run gets one once the release command had its chance', () => {
   assert.deepEqual(planVersion(version(), ctx).map(({ kind, sha }) => [kind, sha]), [['dispatch-release', S]]);
   assert.deepEqual(kinds(planVersion(version({ bumpAgeMs: 5 * MINUTE }), ctx)), ['wait']);
+});
+
+test('a release starts only from a commit a full check proved: it waits for a running one, and starts the missing one with a pause between them', () => {
+  const moved = (check) => planVersion(version({ runs: [releaseRun({ attempt: 2, completedAt: ago(1), failure: REAL })] }), { ...ctx, mainSha: H, fullCheck: check });
+  assert.deepEqual(kinds(moved(fullCheck('green'))), ['dispatch-release']);
+  const old = moved(fullCheck('open', { minutes: 26 * 60 }));
+  assert.deepEqual(old.map(({ kind, workflow, ref }) => [kind, workflow, ref]), [['dispatch', 'verify-full.yml', 'main'], ['wait', undefined, undefined]]);
+  assert.deepEqual(kinds(planVersion(version(), { ...ctx, fullCheck: fullCheck('open', { ended: null }) })), ['dispatch', 'wait'], 'the same for a version whose run was never started');
+  const going = moved(fullCheck('open', { going: { html_url: 'https://github.com/run/71' } }));
+  assert.deepEqual(kinds(going), ['wait']);
+  assert.match(going[0].why, /waits for a full check of main: https:\/\/github\.com\/run\/71 is going/);
+  const justEnded = moved(fullCheck('open', { minutes: 70 }));
+  assert.deepEqual(justEnded.map(({ kind, dueAt }) => [kind, dueAt]), [['wait', ago(70) + FULL_CHECK_PAUSE_MS]], 'it decided nothing, so the next one waits a little');
+  assert.deepEqual(kinds(planVersion(version(), { ...ctx, fullCheck: undefined })), ['wait'], 'never on a guess');
+});
+
+test('a red full check of main is reported and holds the release back; once main moved on, the newest commit is checked again', () => {
+  const plan = (check, mainSha) => planVersion(version(), { ...ctx, mainSha, fullCheck: check });
+  const red = plan(fullCheck('red', { minutes: 200 }), S);
+  assert.deepEqual(kinds(red), ['issue'], 'nothing changed, so another full check would say the same');
+  assert.match(red[0].problems[0], /Main is red, so 3\.50\.0 is not released yet\. The full check at aaaaaaaa failed for a real reason: First-use journey › Walk it: not ok 3\..* Fix it on main\. The supervisor then/);
+  assert.deepEqual(kinds(plan(fullCheck('red', { minutes: 60 }), H)), ['wait', 'issue']);
+  assert.deepEqual(kinds(plan(fullCheck('red', { minutes: 130 }), H)), ['dispatch', 'wait', 'issue']);
+  assert.deepEqual(kinds(plan(fullCheck('red', { going: { html_url: 'x' } }), H)), ['wait'], 'the check of the fix is going');
+  const late = planVersion(version({ bumpAgeMs: COMPLETE_WITHIN_MS }), { ...ctx, fullCheck: fullCheck('open', { minutes: 30 }) });
+  assert.match(late.find(({ kind }) => kind === 'issue').problems[0], /has been on main for more than 6 hours, and no full check has proved main since/);
+});
+
+test('a release run that only lacked the full check runs again once that check has passed, not before and not twice', () => {
+  const refused = (fields = {}) => version({ runs: [releaseRun({ failedJobs: [PROOF_JOB], failure: REAL, completedAt: ago(60), ...fields })] });
+  assert.deepEqual(planVersion(refused(), { ...ctx, fullCheck: fullCheck('green') }).map(({ kind, runId }) => [kind, runId]), [['rerun', 500]]);
+  assert.deepEqual(kinds(planVersion(refused(), { ...ctx, fullCheck: fullCheck('open', { minutes: 26 * 60 }) })), ['dispatch', 'wait']);
+  assert.deepEqual(kinds(planVersion(refused({ completedAt: ago(10) }), { ...ctx, fullCheck: fullCheck('green') })), ['issue'], 'it refused although the check had passed: running it again would not help');
+  assert.deepEqual(kinds(planVersion(refused({ failedJobs: [PROOF_JOB, 'Refuse a red main'] }), { ...ctx, fullCheck: fullCheck('green') })), ['issue']);
 });
 
 test('never dispatches when any run exists for the version or npm holds part of it', () => {
@@ -258,12 +298,13 @@ test('the actions carried out use the official repository and rerun only failed 
   const github = actionsGitHub({ 500: 1 });
   await act({ run: github.run, facts: { versions: [] }, log: () => {}, wait: async () => {}, actions: [
     { kind: 'rerun', runId: 500, attempt: 1, version: '3.50.0' }, { kind: 'cancel', runId: 501, version: '3.50.0' },
-    { kind: 'dispatch', workflow: 'release-sweep.yml', version: '3.50.0' }, { kind: 'dispatch-release', version: '3.50.0', sha: S },
+    { kind: 'dispatch', workflow: 'release-sweep.yml', version: '3.50.0' }, { kind: 'dispatch', workflow: 'verify-full.yml', ref: 'main', version: '3.50.0' }, { kind: 'dispatch-release', version: '3.50.0', sha: S },
   ] });
   assert.deepEqual(github.calls, [
     ['run', 'rerun', '500', '--repo', 'mario-andreschak/FLUJO', '--failed'],
     ['run', 'cancel', '501', '--repo', 'mario-andreschak/FLUJO'],
     ['workflow', 'run', 'release-sweep.yml', '--repo', 'mario-andreschak/FLUJO', '--ref', 'main', '-f', 'version=3.50.0'],
+    ['workflow', 'run', 'verify-full.yml', '--repo', 'mario-andreschak/FLUJO', '--ref', 'main'],
     ['workflow', 'run', 'publish-npm.yml', '--repo', 'mario-andreschak/FLUJO', '--ref', 'main', '-f', `expected_sha=${S}`, '-f', 'version=3.50.0'],
   ]);
 });
@@ -364,8 +405,10 @@ const job = (fields = {}) => ({ id: 1, name: 'verify-main', status: 'completed',
 const listed = (fields = {}) => ({ id: 500, status: 'completed', conclusion: 'failure', run_attempt: 1, head_sha: S, head_branch: 'main', event: 'workflow_dispatch',
   display_title: `Release FLUJO 3.50.0 at ${S}`, created_at: iso(120), run_started_at: iso(120), updated_at: iso(60), ...fields });
 
+const MAIN_FULL_CHECK = { id: 70, path: '.github/workflows/verify-full.yml', event: 'workflow_dispatch', status: 'completed', conclusion: 'success', head_branch: 'main', head_sha: S, run_attempt: 1,
+  created_at: iso(200), updated_at: iso(140), html_url: 'https://github.com/run/70' };
 /** A read-only GitHub that answers from tables; any endpoint it does not know fails the test. */
-function readOnlyGitHub({ tags = {}, runs = {}, jobs = {}, attempts = {}, annotations = {}, assets = {}, logs = {}, mainVersion = '3.50.0', issues = {}, closedBy = {} }) {
+function readOnlyGitHub({ tags = {}, runs = {}, jobs = {}, attempts = {}, annotations = {}, assets = {}, logs = {}, mainVersion = '3.50.0', issues = {}, closedBy = {}, mainFullChecks = [MAIN_FULL_CHECK] }) {
   const calls = [];
   const run = (command, args) => {
     assert.equal(command, 'gh');
@@ -393,8 +436,10 @@ function readOnlyGitHub({ tags = {}, runs = {}, jobs = {}, attempts = {}, annota
     if (endpoint.startsWith('commits?')) return '[]';
     if (endpoint.startsWith('compare/')) return 'identical';
     const list = /^actions\/workflows\/([\w-]+\.yml)\/runs\?/.exec(endpoint);
+    if (list && args.includes('--jq')) return JSON.stringify(mainFullChecks);
     if (list) return JSON.stringify({ workflow_runs: runs[list[1]] ?? [] });
     const attempt = /^actions\/runs\/(\d+)\/attempts\/(\d+)\/jobs/.exec(endpoint);
+    if (attempt?.[1] === String(MAIN_FULL_CHECK.id)) return JSON.stringify({ jobs: [job({ id: 70, name: 'verification' })] });
     if (attempt) return JSON.stringify({ jobs: attempts[`${attempt[1]}/${attempt[2]}`] ?? [] });
     const all = /^actions\/runs\/(\d+)\/jobs/.exec(endpoint);
     if (all && args.includes('--paginate')) {
@@ -468,6 +513,12 @@ test('a release run that stopped itself because main was red goes on at main\'s 
   const facts = await readFacts(github);
   assert.equal(facts.versions[0].runs[0].stoppedByPerson, false);
   assert.deepEqual(kinds(planRelease(facts)), ['dispatch-release']);
+  assert.equal(facts.fullCheck.state, 'green');
+
+  const unchecked = readOnlyGitHub({ runs: { 'publish-npm.yml': [listed({ id: 500, conclusion: 'cancelled', head_sha: 'c'.repeat(40), updated_at: iso(1) })] }, jobs: { 500: stopped }, attempts: { '500/1': stopped }, mainFullChecks: [] });
+  const later = planRelease(await readFacts(unchecked));
+  assert.deepEqual(kinds(later), ['dispatch', 'wait'], 'main\'s next commit is released only after a full check');
+  assert.equal(nextWake({ now: NOW, versions: [] }, later), WAKE_MS, 'the release stays in flight meanwhile');
 });
 
 test('a person who cancels a release run after one of its jobs hit its time limit still stops it (#1684)', async () => {
@@ -1107,6 +1158,31 @@ test('desktop apps GitHub had no Mac for are built again by themselves; a build 
   }
   const broken = await desktop([mac, ranJob(9303, 'Desktop app (windows)', 'failure')], 'failure');
   assert.equal(broken.rerun, undefined);
+});
+
+test('apps that were ready before the release existed are attached once the installer run passed, and only then', async () => {
+  const passedCheck = { started: at('18:04:23'), ended: at('18:35:09'), jobs: [] };
+  const plan = (name, gaveUp, ended = gaveUp) => planAfter([passedCheck], { conclusion: 'success', issue: null, moreAttempts: { '603/1': [{ ...ranJob(9304, name, 'failure'), completed_at: gaveUp }] },
+    runs: { 'desktop-app.yml': [{ id: 603, status: 'completed', conclusion: 'failure', run_attempt: 1, head_branch: 'v3.51.3', event: 'workflow_dispatch', created_at: at('15:35:00'), updated_at: ended }] } });
+  const early = await plan(ATTACHES_APPS, at('16:30:00'));
+  assert.deepEqual([early.rerun?.runId, early.rerun?.attempt], [603, 1]);
+  assert.match(early.rerun.why, /stopped waiting before its installer run had passed/);
+  assert.equal((await plan(ATTACHES_APPS, at('16:30:00'), at('17:20:00'))).rerun?.runId, 603, 'another app was still being built when the release appeared; the run is red and stays so without this');
+  assert.equal((await plan(ATTACHES_APPS, at('17:20:00'))).rerun, undefined, 'the release was there, so this is a real failure with a report of its own');
+  assert.equal((await plan('Desktop app (windows)', at('16:30:00'))).rerun, undefined, 'an app that cannot be built is not rerun');
+  assert.equal(workflowFile('desktop-app').jobs['keep-links'].name, ATTACHES_APPS);
+});
+
+test('a release whose desktop apps were never started gets them from the supervisor, on its tag', async () => {
+  const passedCheck = { started: at('17:03:24'), ended: at('17:35:09'), jobs: [] };
+  const { actions } = await planAfter([passedCheck], { conclusion: 'success', issue: null, runs: { 'desktop-app.yml': [] } });
+  const start = actions.find(({ workflow }) => workflow === 'desktop-app.yml');
+  assert.deepEqual([start?.kind, start?.ref], ['dispatch', 'v3.51.3']);
+  const github = recorder();
+  await act({ run: github.run, facts: { versions: [] }, actions: [start], log: () => {} });
+  assert.ok(github.calls.some((call) => /workflow run desktop-app\.yml .*--ref v3\.51\.3$/.test([call].flat().join(' '))), JSON.stringify(github.calls));
+  const late = await planAfter([passedCheck], { conclusion: 'success', issue: null, minutes: 24 * 60, runs: { 'desktop-app.yml': [] } });
+  assert.equal(late.actions.some(({ workflow }) => workflow === 'desktop-app.yml'), false);
 });
 
 test('a job that really failed stays named while it waits for a machine, and the issue never says that nothing failed', async () => {

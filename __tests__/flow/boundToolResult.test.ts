@@ -96,7 +96,7 @@ describe('boundToolResult FLUJO boundary', () => {
     const content = ['START_DIAGNOSTIC', ...Array.from({ length: 8 }, (_, index) => `MIDDLE_${index} ${'café🙂'.repeat(30)}`), 'END_DIAGNOSTIC'].join('\n');
     expect(Buffer.byteLength(content, 'utf8')).toBeLessThan(10_000);
     writeRunResourceMock.mockResolvedValue(spill === 'stored'
-      ? { uri: 'flujo://run/conv-1/error-lines', size: Buffer.byteLength(content, 'utf8') } : { skipped: 'size-cap' });
+      ? { uri: 'flujo://run/conv-1/error-lines', size: Buffer.byteLength(content, 'utf8') } : { skipped: 'disk-full' });
     const outcome = await boundToolResult({ ...baseInput(content), settings: {
       ...DEFAULT_RUN_RESOURCE_SETTINGS, toolResultTruncationEnabled: true, toolResultMaxBytes: 10_000, toolResultMaxLines: 2,
     } });
@@ -166,7 +166,7 @@ describe('boundToolResult FLUJO boundary', () => {
   it.each(['stored', 'refused'])('still moves a result too big for the model when the limit is off (%s spill)', async (spill) => {
     // Unknown window ⇒ 128K tokens ⇒ a 262,144-byte safety ceiling.
     const content = `START${'x'.repeat(300_000)}END`;
-    if (spill === 'refused') writeRunResourceMock.mockResolvedValue({ skipped: 'size-cap' });
+    if (spill === 'refused') writeRunResourceMock.mockResolvedValue({ skipped: 'disk-full' });
 
     const outcome = await boundToolResult({
       ...baseInput(content),

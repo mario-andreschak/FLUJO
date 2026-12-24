@@ -73,7 +73,11 @@ export async function qualifyCodexConversation(input: {
         else if (event.type === 'turn.completed') completed = true;
         else if (event.type === 'turn.failed') throw new Error('Codex qualification turn failed');
       }
-    } finally { await thread.close(); }
+    } finally {
+      await thread.close();
+      // The folder below goes next; a helper still running in it would hold it.
+      await thread.whenClosed();
+    }
     if (!completed || text !== REPLY || service.calls() !== 1
       || usage?.input_tokens !== INPUT_TOKENS || usage.output_tokens !== OUTPUT_TOKENS) {
       throw new Error('Codex conversation protocol changed');

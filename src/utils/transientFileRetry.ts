@@ -35,6 +35,11 @@ export function fileErrorCode(error: unknown): string | undefined {
   return typeof code === 'string' ? code : undefined;
 }
 
+/** No such file or folder: also when a plain file lies where a folder is expected. */
+export function isNotThere(error: unknown): boolean {
+  return ['ENOENT', 'ENOTDIR'].includes(fileErrorCode(error) ?? '');
+}
+
 export function isTransientFileError(error: unknown): boolean {
   const code = fileErrorCode(error);
   return code !== undefined && TRANSIENT_FILE_ERROR_CODES.has(code);

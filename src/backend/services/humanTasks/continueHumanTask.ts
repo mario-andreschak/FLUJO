@@ -24,8 +24,6 @@ import { syncHumanTaskEntry, updateHumanTaskEntry } from './humanTaskIndex';
 
 const log = createLogger('backend/services/humanTasks/continueHumanTask');
 
-/** Final assistant output kept in scheduled run history, as for approvals. */
-const MAX_STORED_OUTPUT_CHARS = 4096;
 /** Sub-flows nest at most this deep when FLUJO looks for the run that waits. */
 const MAX_CHAIN = 16;
 
@@ -54,9 +52,7 @@ export interface HumanTaskAnswerOption {
 
 function outputText(state: SharedState | undefined): string | undefined {
   const last = state?.messages[state.messages.length - 1];
-  const text = last && last.role === 'assistant' && typeof last.content === 'string' ? last.content : undefined;
-  if (!text) return undefined;
-  return text.length > MAX_STORED_OUTPUT_CHARS ? `${text.slice(0, MAX_STORED_OUTPUT_CHARS)}…` : text;
+  return (last?.role === 'assistant' && typeof last.content === 'string' && last.content) || undefined;
 }
 
 /** Bring a scheduled run's history and approval inbox up to date after it went on. */
