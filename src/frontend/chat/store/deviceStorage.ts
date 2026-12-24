@@ -38,7 +38,7 @@ export interface DeviceStorage {
 }
 
 export function isEmptyDraft(draft: ChatDraft): boolean {
-  return !draft.text && !draft.files.length && !draft.setup;
+  return !draft.text && !draft.files.length && !draft.setup && draft.typed === undefined;
 }
 
 const stores = {
@@ -186,7 +186,9 @@ export function createDeviceStorage(named: string | (() => Promise<string>) = na
       }
       for (const chat of gone) {
         transaction.objectStore('places').delete(chat);
-        await dropDraft(transaction, chat, deletedAt);
+        const inIt = IDBKeyRange.bound(`${chat}/`, `${chat}/\uffff`);
+        const boxes = await resultOf(transaction.objectStore('drafts').getAllKeys(inIt));
+        for (const box of [chat, ...boxes]) await dropDraft(transaction, String(box), deletedAt);
       }
     }),
     listen(onNews) {

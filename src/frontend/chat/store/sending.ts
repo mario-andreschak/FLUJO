@@ -7,7 +7,7 @@ import type { Changes } from './changes';
 import type { Chats } from './chats';
 import type { Core, OwnChange } from './core';
 import type { DeviceStorage, UnsentMessage } from './deviceStorage';
-import { joinTexts, type Drafts } from './drafts';
+import type { Drafts } from './drafts';
 import type { Lanes } from './lanes';
 import { findMessage } from './messagePages';
 import { NEW_CHAT, type ChatContent, type ChatProblem, type OwnMessage } from './state';
@@ -164,14 +164,22 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
 
   const firstMessage = (chatId: string) => messagesTo(chatId).find(({ message }) => message.setup !== undefined)?.message;
 
-  const send = (box: string, chat: string, given: Omit<SendMessage, 'clientId'>) => {
-    const message: UnsentMessage = { ...given, clientId: uuid(), chat, createdAt: drafts.empty(box) };
+  /** `box`: where the message was written. It is empty then. */
+  const send = (chat: string, given: Omit<SendMessage, 'clientId'>, box?: string) => {
+    const createdAt = box === undefined ? Date.now() : drafts.empty(box);
+    const message: UnsentMessage = { ...given, clientId: uuid(), chat, createdAt };
     const sending = show(message, false);
     core.publish();
     void deliver(sending, device.putUnsent(message, box).catch((error: unknown) => {
-      drafts.saveAgain(box);
+      if (box !== undefined) drafts.saveAgain(box);
       throw error;
     }));
+  };
+
+  const start = (message: FirstMessage, box?: string) => {
+    const chat = uuid();
+    send(chat, { ...message, when: 'now' }, box);
+    return chat;
   };
 
   const change = (chatId: string, clientId: string, patch: MessagePatch) => changes.make({
@@ -249,19 +257,15 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       for (const { message } of messagesTo(chatId)) void kept(device.putUnsent(message));
     },
     /** Makes a chat with this message, which was written in the box of the new chat. Returns the id of the chat. */
-    start(message: FirstMessage): string {
-      const chat = uuid();
-      send(NEW_CHAT, chat, { ...message, when: 'now' });
-      return chat;
-    },
+    start: (message: FirstMessage) => start(message, NEW_CHAT),
     /** Makes a chat with a message that was written elsewhere. What stands in the box of the new chat stays there. */
-    startBeside(message: FirstMessage): string {
-      const chat = uuid();
-      send(chat, chat, { ...message, when: 'now' });
-      return chat;
-    },
+    startBeside: (message: FirstMessage) => start(message),
     send(chatId: string, message: MessageToSend) {
-      send(chatId, chatId, { ...message, setup: firstMessage(chatId)?.setup });
+      send(chatId, { ...message, setup: firstMessage(chatId)?.setup }, chatId);
+    },
+    /** Sends what was not written in the message box, such as the words of an app. The box keeps what stands in it. */
+    sendBeside(chatId: string, message: MessageToSend) {
+      send(chatId, { ...message, setup: firstMessage(chatId)?.setup });
     },
     /** Messages from before a reload. */
     goOn(unsent: readonly UnsentMessage[]) {
@@ -306,21 +310,7 @@ export function createSending({ api, asking, core, changes, lanes, device, draft
       const setup = 'setup' in message ? message.setup : undefined;
       if (!await takeOut(chatId, clientId)) return undefined;
       const box = setup && !firstMessage(chatId) && !core.server.content(chatId) ? NEW_CHAT : chatId;
-      const draft = drafts.get(box);
-      drafts.change(box, {
-        text: joinTexts(message.text, draft?.text ?? ''),
-        files: [
-          ...(message.files ?? []).map(reference => ({
-            id: uuid(),
-            name: reference.name,
-            size: reference.size ?? 0,
-            type: reference.mimeType ?? '',
-            reference,
-          })),
-          ...draft?.files ?? [],
-        ],
-        setup: draft?.setup ?? setup,
-      });
+      drafts.bringBack(box, message, setup);
       return box;
     },
   };

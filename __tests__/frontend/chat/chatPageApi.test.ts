@@ -49,7 +49,7 @@ describe('the requests of the chat page', () => {
     ['needsYou', () => api.needsYou(), 'GET', '/api/needs-you', undefined],
     ['answerMatter', () => api.answerMatter('q/1', { action: 'approve' }), 'POST', '/api/needs-you/q%2F1', { action: 'approve' }],
     ['findInChat', () => api.findInChat('a/b', 'one two'), 'GET', `${chat}/search?q=one+two`, undefined],
-    ['branchChat', () => api.branchChat('a/b', 'm', 'New'), 'POST', `${chat}/fork`, { messageId: 'm', half: 'head', title: 'New' }],
+    ['branchChat', () => api.branchChat('a/b', 'm', 'New', 'id'), 'POST', `${chat}/fork`, { messageId: 'm', half: 'head', title: 'New', id: 'id' }],
     ['leaveOut', () => api.leaveOut('a/b', 'm', true), 'PATCH', `${chat}/disabled-messages`, { messageIds: ['m'], disabled: true }],
     ['askAnotherAi', () => api.askAnotherAi('a/b', 'm'), 'POST', '/v1/meetings/consult', { conversationId: 'a/b', upToMessageId: 'm' }],
     ['stopSecondOpinion', () => api.stopSecondOpinion('o/1'), 'POST', '/v1/meetings/o%2F1/cancel', undefined],

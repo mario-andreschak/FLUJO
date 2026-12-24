@@ -10,8 +10,15 @@
   flex: 1;
 }
 
-.end {
-  display: grid;
-  min-width: 0;
-  gap: 12px;
+.notice {
+  display: flex;
+  max-width: 808px;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto;
+  padding: 4px 12px 4px 24px;
+}
+
+.notice > :first-child {
+  flex: 1;
 }

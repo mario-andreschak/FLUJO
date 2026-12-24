@@ -289,6 +289,26 @@ svg.chevron {
   text-decoration: line-through;
 }
 
+.plan {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.parts {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.parts strong {
+  font-weight: 570;
+}
+
+.saved {
+  display: flex;
+  align-items: center;
+  padding-right: 6px;
+}
+
 .group {
   margin: 4px 0 0;
   color: var(--text-3);
@@ -315,6 +335,7 @@ svg.chevron {
   border-radius: 12px;
 }
 
+.files > .list + .list,
 .files > .list > li + li {
   border-top: 1px solid var(--line);
 }
@@ -378,4 +399,10 @@ svg.chevron {
 .path {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.end {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
 }

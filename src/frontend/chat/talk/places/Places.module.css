@@ -106,35 +106,6 @@
   font-weight: 620;
 }
 
-.choices {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.choices > legend {
-  margin-bottom: 4px;
-  padding: 0;
-  font-weight: 620;
-}
-
-.choice {
-  display: flex;
-  min-height: 36px;
-  align-items: center;
-  gap: 10px;
-  cursor: pointer;
-}
-
-.choice input {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  margin: 0;
-  accent-color: var(--accent);
-}
-
 .files {
   margin: 0;
   overflow: hidden;
@@ -177,10 +148,6 @@
   line-height: 20px;
 }
 
-.problem {
-  color: var(--bad);
-}
-
 .buttons {
   display: flex;
   flex-wrap: wrap;
@@ -193,27 +160,8 @@
   margin: 8px 0 24px;
 }
 
-.notice {
-  display: flex;
-  max-width: 808px;
-  align-items: center;
-  gap: 8px;
-  margin: 0 auto;
-  padding: 4px 12px 4px 24px;
-  color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 21px;
-}
-
-.notice > span {
-  min-width: 0;
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-
 @media (pointer: coarse) {
-  .hit,
-  .choice {
+  .hit {
     min-height: 44px;
   }
 }

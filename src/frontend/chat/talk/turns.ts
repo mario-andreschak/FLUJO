@@ -2,10 +2,11 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, MessagePage, StepLine } from '@/shared/types/chatPage';
 import { SUBFLOW_TOOL_PREFIX } from '@/shared/utils/handoffNaming';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
-import { HUMAN_STEP_REJECTED_RESULT, HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
+import { HUMAN_STEP_REJECTED_RESULT } from '@/utils/shared/humanStep';
+import { answeredOf } from './cards/answered';
 import { checklistOf } from './checklist';
-import { isSummary, mediaOf, saysSomething, textOf } from './messageContent';
-import type { TalkHelper, TalkPart, TalkSlot, TalkStep, TalkTurn } from './types';
+import { isSummary, mediaOf, savedFileOf, saysSomething, textOf } from './messageContent';
+import type { SavedFile, TalkHelper, TalkPart, TalkSlot, TalkStep, TalkTurn } from './types';
 
 type Messages = readonly FlujoChatMessage[];
 
@@ -76,13 +77,13 @@ function saysError(message: FlujoChatMessage): boolean {
 function createWork(isLive: boolean) {
   const parts: TalkPart[] = [];
   const steps: TalkStep[] = [];
+  const saved = new Map<string, SavedFile>();
   const unfinished: TalkStep['state'] = isLive ? 'working' : 'stopped';
 
-  /** One card for one thing: it moves down to where it was used last. */
+  /** One card for one thing. It stays where it is and shows what is new: the view of an app does not begin again. */
   const addSlot = (slot: TalkSlot) => {
     const shown = parts.findIndex(part => part.id === slot.id);
-    if (shown >= 0) parts.splice(shown, 1);
-    parts.push({ kind: 'slot', id: slot.id, slot });
+    parts.splice(shown < 0 ? parts.length : shown, 1, { kind: 'slot', id: slot.id, slot });
   };
 
   /** Behind what was said and done, and before the line that says what is different from the next message on. */
@@ -152,9 +153,10 @@ function createWork(isLive: boolean) {
     const isDenied = textOf(message) === HUMAN_STEP_REJECTED_RESULT;
     step.state = isDenied ? 'stopped' : saysError(message) ? 'failed' : 'done';
     if (isHelperCall(step)) step.helpers = helpersIn(message.content);
-    if (isDenied || step.toolName === HUMAN_STEP_TOOL_NAME || stepLineOf(step).key === 'chat.step.askedYou') {
-      replaceWithCard(step, { kind: 'answered', id: `answered:${step.id}`, step });
-    }
+    const answered = answeredOf(step);
+    if (answered) replaceWithCard(step, { kind: 'answered', id: `answered:${step.id}`, step, answered });
+    const file = step.toolName.endsWith('write_resource') && savedFileOf(message);
+    if (file) saved.set(file.name, file);
     const teamId = step.toolName.endsWith('team_start') && /"teamId"\s*:\s*"([^"]+)"/.exec(textOf(message))?.[1];
     if (teamId) addSlot({ kind: 'team', id: `team:${teamId}`, teamId });
     if (message.ui) {
@@ -177,14 +179,18 @@ function createWork(isLive: boolean) {
     else addStep({ ...fact, helpers });
   };
 
-  /** The to-do list as the agent wrote it last. */
+  /** The to-do list as the agent wrote it last. Nothing in it is in progress once the work is over. */
   const addChecklist = (id: string) => {
     const items = steps.map(step => stepLineOf(step).key === 'chat.step.todo' ? checklistOf(step.arguments) : [])
       .findLast(list => list.length > 0);
-    if (items) addAtEnd({ kind: 'checklist', id, items });
+    if (!items) return;
+    addAtEnd({
+      kind: 'checklist', id,
+      items: isLive ? items : items.map(item => item.state === 'now' ? { ...item, state: 'open' } : item),
+    });
   };
 
-  return { parts, addSlot, addAtEnd, addAnswer, addResult, addFact, addChecklist };
+  return { parts, saved, addSlot, addAtEnd, addAnswer, addResult, addFact, addChecklist };
 }
 
 function isHelperCall({ toolName }: TalkStep): boolean {
@@ -219,8 +225,10 @@ function partsOf(messages: Messages, hasEnd: boolean, run: ChatRun | undefined, 
   }
   work.addChecklist(`checklist:${messages[0].id}`);
   const files = new Map(messages.flatMap(message => message.changedFiles ?? []).map(file => [file.path, file]));
-  if (files.size && hasEnd && !run) {
-    work.addAtEnd({ kind: 'files', id: `files:${messages[0].id}`, files: [...files.values()] });
+  if ((files.size || work.saved.size) && hasEnd && !run) {
+    work.addAtEnd({
+      kind: 'files', id: `files:${messages[0].id}`, files: [...files.values()], saved: [...work.saved.values()],
+    });
   }
   return work.parts;
 }

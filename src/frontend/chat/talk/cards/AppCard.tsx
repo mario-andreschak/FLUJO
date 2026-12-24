@@ -1,6 +1,7 @@
 'use client';
 
 import type { McpAppFrameProps } from '@/frontend/components/Chat/McpAppFrame';
+import { useStorage } from '@/frontend/contexts/StorageContext';
 import { lazyEssential } from '@/frontend/lazy';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { useChatActions } from '../../store/react';
@@ -14,7 +15,10 @@ const McpAppFrame = lazyEssential(() => import('@/frontend/components/Chat/McpAp
 
 export type AppContext = NonNullable<McpAppFrameProps['onUpdateModelContext']>;
 
-/** The view of an app. One that comes while the person looks opens by itself, an older one opens on demand. */
+/**
+ * The view of an app. One that comes while the person looks opens by itself, unless they want to be asked in the
+ * settings. An older one opens on demand.
+ */
 export function AppCard({ chatId, message, step, isNew, onAppContext }: {
   chatId: string;
   message: FlujoChatMessage;
@@ -22,7 +26,8 @@ export function AppCard({ chatId, message, step, isNew, onAppContext }: {
   isNew: boolean;
   onAppContext?: AppContext;
 }) {
-  const { send } = useChatActions();
+  const { sendBeside } = useChatActions();
+  const { settings } = useStorage();
   const { ui } = message;
   if (!ui) return null;
   return (
@@ -37,10 +42,10 @@ export function AppCard({ chatId, message, step, isNew, onAppContext }: {
       toolCancelledReason={ui.cancelledReason}
       toolIsError={ui.isError}
       toolUpdateId={message.id}
-      defaultExpanded={isNew}
+      defaultExpanded={isNew && !settings?.experimental?.requireMcpAppLaunchClick}
       onUpdateModelContext={onAppContext}
       onAppMessage={text => {
-        send(chatId, { text, when: 'now' });
+        sendBeside(chatId, { text, when: 'now' });
         return true;
       }}
     />

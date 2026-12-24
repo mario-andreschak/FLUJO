@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from 'react';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, Matter, MessagePage, SetupChange, StepLine } from '@/shared/types/chatPage';
 import type { OwnMessage, ReadingPlace } from '../store';
+import type { Answered } from './cards/answered';
 
 /** A chat of its own in which a helper did its part. */
 export interface TalkHelper {
@@ -23,18 +24,24 @@ export interface TalkStep extends Omit<StepLine, 'state' | 'helperChat' | 'helpe
 export type TalkSlot =
   /** A question, a form, an approval or a decision, for example after an error. */
   | { kind: 'matter'; id: string; matter: Matter }
-  | { kind: 'files'; id: string; files: ReadonlyArray<{ path: string; status: string }> }
+  | { kind: 'files'; id: string; files: ReadonlyArray<{ path: string; status: string }>; saved: readonly SavedFile[] }
   | { kind: 'workflow'; id: string; step: TalkStep }
   | { kind: 'team'; id: string; teamId: string }
   /** The view of an app: a tool result with `ui`. */
   | { kind: 'app'; id: string; message: FlujoChatMessage; step: TalkStep }
   /** A step the person decided about: their answer to a question, or their no. */
-  | { kind: 'answered'; id: string; step: TalkStep }
+  | { kind: 'answered'; id: string; step: TalkStep; answered: Answered }
   | { kind: 'checklist'; id: string; items: readonly ChecklistItem[] }
   /** Stands for the older messages once they were summarized for the AI. */
   | { kind: 'summary'; id: string; message: FlujoChatMessage }
   /** The person changed who answers, or with what. */
   | { kind: 'setup'; id: string; change: SetupChange };
+
+/** A file the agent keeps with the chat. */
+export interface SavedFile {
+  name: string;
+  url: string;
+}
 
 export interface ChecklistItem {
   text: string;
@@ -120,6 +127,8 @@ export interface ReadingColumnProps {
   readAloud?: string;
   /** The message that was copied just now. */
   copied?: string;
+  /** The past of this chat cannot be changed or branched: its agent remembers it. */
+  onlyForward?: boolean;
   /** Cards at the end of the talk, below what waits for the person. */
   end?: ReactNode;
   renderSlot?: (slot: TalkSlot) => ReactNode;

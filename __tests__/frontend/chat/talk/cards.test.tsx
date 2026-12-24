@@ -1,71 +1,15 @@
 /** @jest-environment jsdom */
-import { useEffect, useState } from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { createChatStore } from '@/frontend/chat/store';
-import { ChatStoreProvider } from '@/frontend/chat/store/react';
-import { ChatTalk } from '@/frontend/chat/talk/ChatTalk';
-import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { act, fireEvent, screen, within } from '@testing-library/react';
+import { UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { Matter } from '@/shared/types/chatPage';
 import type { WorkflowRunView } from '@/shared/types/workflow';
-import { settle } from '../chatWindow';
-import { StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
+import { aWhile } from '../chatWindow';
+import { choose, click, fieldOf, messageWith, openTalk, wait, withMatter, write } from './openTalk';
 import { answers, asks, calls, results, says } from './talkFixtures';
 
-// These ship ESM, which Jest cannot load. The browser checks show real Markdown.
-jest.mock('react-markdown', () => ({ __esModule: true, default: ({ children }: { children: string }) => children }));
-jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
-
-beforeAll(() => {
-  global.ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  Element.prototype.scrollIntoView = () => {};
-  global.CSS = { escape: (text: string) => text } as typeof CSS;
-  window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
-});
-beforeEach(() => jest.useFakeTimers());
-afterEach(() => jest.useRealTimers());
-
-const wait = (milliseconds?: number) => act(() => settle(milliseconds));
-
-/** Two windows on one server: the one that is painted, and what another one would do. */
-async function openTalk(messages: FlujoChatMessage[] = [asks('1'), answers('2')], prepare?: (server: StandInServer) => void) {
-  const server = new StandInServer();
-  server.addChat({ id: 'chat', title: 'Shop', messages });
-  prepare?.(server);
-  const network = new StandInNetwork(server);
-  const store = createChatStore(network.api(), new StandInDevice().storage());
-  const onOpenChat = jest.fn();
-  const onShow = jest.fn();
-  function Page() {
-    const [chat] = useState('chat');
-    useEffect(() => store.openChat(chat), [chat]);
-    return <ChatTalk chatId={chat} onOpenChat={onOpenChat} onShow={onShow} />;
-  }
-  render(<I18nProvider><ChatStoreProvider create={() => store}><Page /></ChatStoreProvider></I18nProvider>);
-  await wait();
-  return { server, network, store, onOpenChat, onShow };
-}
-
-const click = async (name: string | RegExp, within_: { getByRole: typeof screen.getByRole } = screen) => {
-  fireEvent.click(within_.getByRole('button', { name }));
-  await wait();
-};
-const fieldOf = (label: string | RegExp) =>
-  screen.getByLabelText<HTMLInputElement | HTMLTextAreaElement>(label, { selector: 'input, textarea' });
-const write = (label: string | RegExp, value: string) => fireEvent.change(fieldOf(label), { target: { value } });
-
-async function withMatter(facts: Partial<Matter>) {
-  const page = await openTalk();
-  const given = jest.spyOn(page.server, 'answer');
-  page.server.ask('chat', 'matter', facts);
-  await wait();
-  return { ...page, given: () => given.mock.calls.at(-1)?.[1] };
-}
+const mayRun = { kind: 'approval', text: 'bash__run', actions: ['approve', 'reject'] } satisfies Partial<Matter>;
 
 describe('what waits for the person', () => {
   it('takes one choice, or own words instead of it', async () => {
@@ -95,7 +39,7 @@ describe('what waits for the person', () => {
 
   it('says what a tool wants to do, all of it, and lets the person say no with a word to the AI', async () => {
     const { given } = await withMatter({
-      kind: 'approval', text: 'bash__run', why: 'It deletes files.', actions: ['approve', 'reject'],
+      kind: 'approval', text: 'bash__run', why: 'It deletes files.', actions: ['approve', 'reject'], takesReason: true,
       options: { tool: 'bash__run', arguments: '{"cwd":"/shop","command":"rm -rf old"}' },
     });
     const card = screen.getByRole('region', { name: 'Run this command?' });
@@ -106,6 +50,36 @@ describe('what waits for the person', () => {
     write('What should the AI do instead?', 'Move it');
     await click('Don’t allow');
     expect(given()).toEqual({ action: 'reject', reason: 'Move it' });
+  });
+
+  it('asks for no word to the AI where nobody would read it', async () => {
+    const { given } = await withMatter(mayRun);
+    await click('Don’t allow');
+    expect(given()).toEqual({ action: 'reject' });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('tells a workflow and a team as a plan, with the whole request behind it', async () => {
+    const script = `export const meta = {
+      name: 'Check the shop', description: 'Looks at every page', phases: [{ title: 'Look', detail: 'Two helpers' }, { title: 'Report' }],
+    }
+    return await agent('Look')`;
+    const { server } = await withMatter({ ...mayRun, options: { tool: 'run_workflow', arguments: JSON.stringify({ script }) } });
+    const plan = within(screen.getByRole('region', { name: 'Start this workflow with several helpers?' }));
+    expect(plan.getByText('Check the shop')).toBeTruthy();
+    expect(plan.getByText('Looks at every page')).toBeTruthy();
+    expect(plan.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Look · Two helpers', 'Report']);
+    expect(plan.queryByText(/await agent/)).toBeNull();
+    await click('Show the whole request');
+    expect(plan.getByText(/await agent/)).toBeTruthy();
+
+    server.ask('chat', 'team', { ...mayRun, options: { tool: 'team_start', arguments: JSON.stringify({
+      goal: 'A new shop', members: [{ name: 'Anna', role: 'lead', instructions: 'Decide' }, { name: 'Ben', role: 'builder' }],
+    }) } });
+    await wait();
+    const team = within(screen.getByRole('region', { name: /team/ }));
+    expect(team.getByText('A new shop')).toBeTruthy();
+    expect(team.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Anna · lead · Decide', 'Ben · builder']);
   });
 
   it('allows once or always', async () => {
@@ -131,6 +105,7 @@ describe('what waits for the person', () => {
     fireEvent.click(screen.getByLabelText('Gift'));
     await click('Send');
     expect(given()).toEqual({ action: 'submit', content: { street: 'Main 1', gift: true } });
+    expect(screen.queryByText(/already answered/)).toBeNull();
   });
 
   it('opens the page an app asks for only after a click, and then waits until the person is finished', async () => {
@@ -182,8 +157,7 @@ describe('what waits for the person', () => {
     });
     server.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini' }];
     await click('Use another AI');
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: /Who answers from here on/ }));
-    fireEvent.click(screen.getByRole('option', { name: 'Gemini' }));
+    choose(/Who answers from here on/, 'Gemini');
     await click('Go on');
     expect(given()).toEqual({ action: 'retry' });
     expect(server.openChat('chat', {}).setup.answerer.name).toBe('Gemini');
@@ -212,11 +186,68 @@ describe('what waits for the person', () => {
     expect(fieldOf('Your answer').value).toBe('The blue one');
   });
 
-  it('gives the focus back to the talk when an answered card goes', async () => {
-    await withMatter({ kind: 'approval', text: 'bash__run', actions: ['approve', 'reject'] });
-    act(() => screen.getByRole('button', { name: 'Allow' }).focus());
+  it('hands the focus to the next card that asks, and after the last one to the last message', async () => {
+    const { server } = await withMatter(mayRun);
+    server.ask('chat', 'second', { ...mayRun, text: 'mail__send' });
+    await wait();
+    const [first] = screen.getAllByRole('button', { name: 'Allow' });
+    act(() => first.focus());
+    fireEvent.click(first);
+    await wait();
+    const second = screen.getByRole('region', { name: 'Use send in mail?' });
+    expect(document.activeElement).toBe(second);
+    act(() => within(second).getByRole('button', { name: 'Allow' }).focus());
     await click('Allow');
-    expect(document.activeElement).toBe(screen.getByTestId('talk-scroller'));
+    expect(document.activeElement).toBe(messageWith('2'));
+  });
+
+  it('says that an answer is still on its way', async () => {
+    const { server, network } = await withMatter(mayRun);
+    network.offline = true;
+    await click('Allow');
+    expect(screen.queryByRole('region', { name: /Run this command/ })).toBeNull();
+    expect(screen.getByText('Not saved yet. FLUJO keeps trying.')).toBeTruthy();
+    network.offline = false;
+    await wait(aWhile);
+    expect(server.openMatters()).toEqual([]);
+    expect(screen.queryByText('Not saved yet. FLUJO keeps trying.')).toBeNull();
+  });
+
+  it('says that nobody waits for an answer any more', async () => {
+    const { server, network } = await withMatter(mayRun);
+    network.held = [];
+    await click('Allow');
+    network.refuseNext('answerMatter', 404);
+    server.answer('matter', { action: 'reject' });
+    act(() => network.release());
+    await wait(1000);
+    expect(screen.getByText('Nobody waits for this answer any more. Your answer was not used.')).toBeTruthy();
+  });
+
+  it('keeps what was typed when the page is loaded again, but no passwords, and forgets it with the answer', async () => {
+    const page = await withMatter({
+      kind: 'form', text: 'Where to?', actions: ['submit', 'decline'], options: { app: 'Parcels' },
+      schema: { type: 'object', properties: { street: { type: 'string', title: 'Street' }, password: { type: 'string', title: 'Password' } } },
+    });
+    write(/^Street/, 'Main 1');
+    write(/^Password/, 'secret');
+    const { device } = await page.reload();
+    expect([fieldOf(/^Street/).value, fieldOf(/^Password/).value]).toEqual(['Main 1', '']);
+    expect(JSON.stringify([...device.drafts])).not.toContain('secret');
+    await click('Send');
+    await wait(2000);
+    expect(page.given()).toEqual({ action: 'submit', content: { street: 'Main 1' } });
+    expect([...device.drafts]).toEqual([]);
+  });
+
+  it('remembers that the page of an app was opened when this page is loaded again', async () => {
+    const page = await withMatter({
+      kind: 'form', text: 'Sign in', actions: ['done', 'decline'], options: { app: 'Parcels', url: 'https://example.com/in' },
+    });
+    fireEvent.click(screen.getByRole('link', { name: 'Open the page' }));
+    await page.reload();
+    await click('I’ve finished');
+    expect(page.given()).toEqual({ action: 'done' });
   });
 });
 
@@ -241,10 +272,16 @@ describe('what is finished', () => {
 
   it('keeps one to-do list in its newest state', async () => {
     const list = (id: string, status: string) => calls(id, `t${id}`, 'TodoWrite', { todos: [{ content: 'Read', status: 'completed' }, { content: 'Write', status }] });
-    await openTalk([asks('1'), list('2', 'pending'), results('3', 't2'), list('4', 'in_progress'), results('5', 't4'), answers('6')]);
+    const { server } = await openTalk(
+      [asks('1'), list('2', 'pending'), results('3', 't2'), list('4', 'in_progress'), results('5', 't4'), answers('6')],
+      on => on.startRun('chat'),
+    );
     await click('1 of 2 done: Write');
     expect(within(screen.getByRole('list', { name: 'Tasks' })).getAllByRole('listitem').map(item => item.textContent))
       .toEqual(['Readdone', 'Writein progress']);
+    server.finishRun('chat');
+    await wait();
+    expect(screen.getByRole('button', { name: '1 of 2 done' })).toBeTruthy();
   });
 
   it('lists the files of the turn and opens one beside the talk', async () => {
@@ -255,6 +292,20 @@ describe('what is finished', () => {
     await click('f7.ts');
     expect(onShow).toHaveBeenCalledWith({ kind: 'file', path: 'f7.ts' });
     expect(screen.getByRole('button', { name: 'f0.ts New' })).toBeTruthy();
+  });
+
+  it('says that nobody could be asked in a run without a person', async () => {
+    await openTalk([asks('1'), question, results('3', 'q', UNATTENDED_QUESTION_REPLY), answers('4')]);
+    expect(screen.getByRole('button', { name: 'Nobody could be asked: Which one?' })).toBeTruthy();
+  });
+
+  it('gives the person the files the agent saved with the chat', async () => {
+    const saved = JSON.stringify({ written: true, name: 'report.md', uri: 'flujo://run/chat/r-1', mimeType: 'text/markdown', size: 4 });
+    await openTalk([asks('1'), calls('2', 's', 'write_resource', { name: 'report.md' }), results('3', 's', saved), answers('4')]);
+    const [file, download] = within(screen.getByRole('list', { name: 'Files saved with this chat' })).getAllByRole('link');
+    expect(file.textContent).toBe('report.md');
+    expect(file.getAttribute('href')).toMatch(/^\/v1\/chat\/conversations\/chat\/resources\/r-1\/content/);
+    expect(download.getAttribute('download')).toBe('report.md');
   });
 
   it('stands for older messages with one line, and says when the setup changed', async () => {
@@ -293,6 +344,37 @@ describe('what is finished', () => {
     expect(network.count('workflows')).toBe(asked);
   });
 
+  it('asks once for all workflows of a chat, never twice at the same time, and rests while none of them works', async () => {
+    const many = Array.from({ length: 12 }, (_, index) => [
+      calls(`${2 * index + 2}`, `w${index}`, 'run_workflow'), results(`${2 * index + 3}`, `w${index}`, `{"runId":"wf-${index}"}`),
+    ]).flat();
+    const { server, network } = await openTalk([asks('1'), ...many], on =>
+      on.workflows.set('chat', many.map((_, index) => run({ runId: `wf-${index}`, name: `Check ${index}`, status: index ? 'completed' : 'running' }))));
+    expect(screen.getAllByText(/^Workflow: Check/)).toHaveLength(12);
+    network.calls.workflows = 0;
+    await wait(60_000);
+    expect(network.count('workflows')).toBeLessThanOrEqual(20);
+    network.held = [];
+    await wait(60_000);
+    expect(network.held).toHaveLength(1);
+    act(() => network.release());
+    server.workflows.get('chat')![0].status = 'paused';
+    await wait(4000);
+    network.calls.workflows = 0;
+    await wait(60_000);
+    expect(network.count('workflows')).toBe(0);
+  });
+
+  it('does not ask again after a real no', async () => {
+    const { network } = await openTalk(started, on => { on.opinions.set('chat', [{ id: 'o', participantNames: ['Gemini'] }]); });
+    expect(screen.getByText('Asking Gemini')).toBeTruthy();
+    network.refuseNext('secondOpinions', 403);
+    await wait(4000);
+    network.calls.secondOpinions = 0;
+    await wait(60_000);
+    expect(network.count('secondOpinions')).toBe(0);
+  });
+
   it('shows the last known state of a workflow while the server does not answer', async () => {
     const { network } = await openTalk(started, on => on.workflows.set('chat', [run({})]));
     network.refuseNext('workflows', 503);
@@ -301,180 +383,6 @@ describe('what is finished', () => {
     const asked = network.count('workflows');
     await wait(4000);
     expect(network.count('workflows')).toBeGreaterThan(asked);
-  });
-});
-
-describe('a place in the talk', () => {
-  const long = Array.from({ length: 200 }, (_, index) =>
-    index % 2 ? answers(`${index}`, `Answer ${index}`) : asks(`${index}`, `Question ${index}`));
-
-  const actionsOf = async (id: string) => {
-    const message = document.querySelector<HTMLElement>(`[data-message="${id}"]`)!;
-    fireEvent.pointerEnter(message);
-    await wait();
-    return within(message);
-  };
-
-  it('is found in the whole chat, also where it is not loaded', async () => {
-    await openTalk(long);
-    expect(document.querySelector('[data-message="3"]')).toBeNull();
-    fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
-    await wait(300);
-    const panel = within(screen.getByRole('search'));
-    expect(panel.getByRole('status').textContent).toBe('100 messages');
-    expect(panel.getAllByRole('listitem')[0].textContent).toMatch(/^Question 198/);
-    expect(panel.getAllByRole('listitem')).toHaveLength(50);
-    fireEvent.scroll(panel.getByRole('list'));
-    expect(panel.getAllByRole('listitem')).toHaveLength(100);
-    write('Find in this chat', 'answer 3');
-    await wait(300);
-    expect(panel.getByRole('status').textContent).toBe('6 messages');
-    const field = fieldOf('Find in this chat');
-    fireEvent.keyDown(field, { key: 'Enter', shiftKey: true });
-    await wait(300);
-    expect(panel.getByRole('status').textContent).toBe('6 of 6');
-    expect(document.querySelector('[data-message="3"]')).toBeTruthy();
-    fireEvent.keyDown(field, { key: 'Escape' });
-    expect(screen.queryByRole('search')).toBeNull();
-    expect(document.activeElement).toBe(document.querySelector('[data-message="3"]'));
-  });
-
-  it('leaves Ctrl+F to the browser when the whole talk is here, and the second time', async () => {
-    await openTalk();
-    expect(fireEvent.keyDown(document, { key: 'f', ctrlKey: true })).toBe(true);
-    expect(screen.queryByRole('search')).toBeNull();
-  });
-
-  it('is looked for beside a menu that stays in the page while it is closed, not from inside an open dialog', async () => {
-    await openTalk(long);
-    const dialog = document.body.appendChild(document.createElement('div'));
-    dialog.setAttribute('aria-modal', 'true');
-    const button = dialog.appendChild(document.createElement('button'));
-    button.focus();
-    fireEvent.keyDown(button, { key: 'f', ctrlKey: true });
-    expect(screen.queryByRole('search')).toBeNull();
-    button.blur();
-    fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
-    expect(screen.getByRole('search')).toBeTruthy();
-    dialog.remove();
-  });
-
-  it('is found among the loaded messages while the server cannot search', async () => {
-    const { network } = await openTalk(long);
-    network.refuseNext('findInChat', 404);
-    network.refuseNext('findInChat', 404);
-    fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
-    write('Find in this chat', 'answer 19');
-    await wait(300);
-    expect(screen.getByText(/Older messages are still being read/)).toBeTruthy();
-    await wait(4000);
-    expect(screen.getByText('6 messages')).toBeTruthy();
-    expect(screen.queryByText(/Older messages are still being read/)).toBeNull();
-  });
-
-  it('is where the person goes back to: files are named first, the words return into the box, and all of it can be undone', async () => {
-    const { server, store } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')], on => {
-      on.changedFiles = [{ path: 'new.ts', status: 'A' }, { path: 'gone.ts', status: 'D' }, { path: 'same.ts', status: 'M' }];
-    });
-    await click('Go back to here', await actionsOf('3'));
-    const sheet = within(screen.getByRole('dialog'));
-    expect(sheet.getAllByRole('listitem').map(item => item.textContent)).toEqual([
-      'new.tswill be deleted, it did not exist then', 'gone.tscomes back', 'same.tsbecomes as it was then',
-    ]);
-    expect(sheet.getByText(/^2 messages go out of the chat\. Your message goes back into the message box\./)).toBeTruthy();
-    await click('Go back', sheet);
-    expect(server.talk('chat').messages.map(({ id }) => id)).toEqual(['1', '2']);
-    expect(store.getState().drafts.get('chat')?.text).toBe('Second');
-    await click('Undo');
-    expect(server.talk('chat').messages.map(({ id }) => id)).toEqual(['1', '2', '3', '4']);
-    expect(store.getState().drafts.get('chat')).toBeUndefined();
-  });
-
-  it('keeps the answer the person goes back to, and only takes out what came after it', async () => {
-    const { server } = await openTalk([asks('1'), answers('2'), asks('3'), answers('4')]);
-    await click('Go back to here', await actionsOf('2'));
-    expect(screen.getByText(/No snapshotted file changes/)).toBeTruthy();
-    await click('Go back', within(screen.getByRole('dialog')));
-    expect(server.talk('chat').messages.map(({ id }) => id)).toEqual(['1', '2']);
-  });
-
-  it('is where another chat begins, with another AI when the person wants', async () => {
-    const { server, onOpenChat } = await openTalk([asks('1'), answers('2'), asks('3'), answers('4')], on => {
-      on.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini' }];
-    });
-    await click('Branch from here', await actionsOf('2'));
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: /Who answers there/ }));
-    fireEvent.click(screen.getByRole('option', { name: 'Gemini' }));
-    await click('Start the new chat');
-    const [branch] = onOpenChat.mock.calls.at(-1)!;
-    expect(server.openChat(branch, {}).messages.map(({ id }) => id)).toEqual(['1', '2']);
-    expect(server.openChat(branch, {}).setup.answerer.name).toBe('Gemini');
-    expect(server.row(branch).title).toBe('Split from Shop');
-    expect(server.talk('chat').messages).toHaveLength(4);
-  });
-
-  it('is changed in a chat of its own', async () => {
-    const { server, onOpenChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')]);
-    await click('Edit', await actionsOf('3'));
-    write('Change your message', 'Better');
-    expect(screen.getByText(/answered in a new chat/)).toBeTruthy();
-    await click('Send');
-    const [branch] = onOpenChat.mock.calls.at(-1)!;
-    expect(server.talk(branch).messages.map(({ content }) => content)).toEqual(['First', 'Done', 'Better']);
-    expect(server.talk('chat').messages.map(({ content }) => content)).toEqual(['First', 'Done', 'Second', 'Done']);
-  });
-
-  it('is read by another AI: the talk says so until it has answered', async () => {
-    const { server } = await openTalk();
-    await click('More', await actionsOf('2'));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Ask another AI about this' }));
-    await wait();
-    expect(screen.getByText('Asking Gemini')).toBeTruthy();
-    server.opinions.set('chat', []);
-    server.addMessage('chat', { id: '9', role: 'user', content: 'I agree.', agentMessage: { senderName: 'Gemini', senderConversationId: 'g', recipientConversationId: 'chat', kind: 'message' } });
-    await wait(4000);
-    expect(screen.queryByText('Asking Gemini')).toBeNull();
-    expect(screen.getByText('I agree.')).toBeTruthy();
-  });
-
-  it('is left out for the AI and says when that was not saved', async () => {
-    const { server, network } = await openTalk();
-    await click('More', await actionsOf('2'));
-    network.refuseNext('leaveOut', 400);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Leave out for the AI' }));
-    await wait();
-    expect(screen.getByText('This change was not saved. Everything is as it was before.')).toBeTruthy();
-    expect(server.talk('chat').messages[1].disabled).toBeFalsy();
-    await click('Close');
-    for (const [id, action] of [['1', 'Leave out for the AI'], ['2', 'Leave out for the AI'], ['2', 'Show to the AI again']]) {
-      await click('More', await actionsOf(id));
-      fireEvent.click(screen.getByRole('menuitem', { name: action }));
-      await wait();
-    }
-    expect(server.talk('chat').messages.map(({ disabled }) => Boolean(disabled))).toEqual([true, false]);
-    expect((await actionsOf('1')).getByText('The AI does not see this message')).toBeTruthy();
-    expect(screen.getAllByText('The AI does not see this message')).toHaveLength(1);
-  });
-
-  it('is copied and read aloud', async () => {
-    const said: string[] = [];
-    const writeText = jest.fn(async () => undefined);
-    Object.assign(navigator, { clipboard: { writeText } });
-    Object.assign(globalThis, {
-      SpeechSynthesisUtterance: class { constructor(readonly text: string) {} },
-      speechSynthesis: { speak: ({ text }: { text: string }) => said.push(text), cancel: jest.fn() },
-    });
-    await openTalk([asks('1'), answers('2', '**All** is [well](https://example.com).')]);
-    const message = await actionsOf('2');
-    await click('Copy', message);
-    expect(writeText).toHaveBeenCalledWith('**All** is [well](https://example.com).');
-    expect(message.getByRole('status').textContent).toBe('Copied');
-    await click('More', message);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Read aloud' }));
-    await wait();
-    expect(said).toEqual(['All is well.']);
-    await click('More', message);
-    expect(screen.getByRole('menuitem', { name: 'Stop reading aloud' })).toBeTruthy();
   });
 });
 

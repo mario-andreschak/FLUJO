@@ -3,10 +3,10 @@
 import { useId, useState } from 'react';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { CUSTOM_OPTION_LABEL } from '@/shared/questionTool';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { AskCard } from './Card';
-import { useKept } from './keep';
-import { useMatter } from './matterCards';
+import { useMatter, useTyped } from './matterCards';
 import styles from './Cards.module.css';
 
 type Asked = MatterOptions['question'][number];
@@ -15,9 +15,6 @@ interface Choice {
   chosen: string[];
   own: string;
 }
-
-/** The server adds this to the choices of a question that takes own words. The card has a field for them. */
-const OWN_WORDS = 'Type your own answer';
 
 function answersOf({ chosen, own }: Choice): string[] {
   return own.trim() ? [...chosen, own.trim()] : chosen;
@@ -32,7 +29,7 @@ function Choices({ asked, isOnly, choice, isMissing, onChange }: {
 }) {
   const { t } = useI18n();
   const name = useId();
-  const options = asked.options.filter(option => option !== OWN_WORDS);
+  const options = asked.options.filter(option => option !== CUSTOM_OPTION_LABEL);
   const takesOwnWords = asked.custom !== false || options.length === 0;
   const choose = (option: string, isChosen: boolean) => onChange(asked.multiple
     ? { ...choice, chosen: options.filter(other => other === option ? isChosen : choice.chosen.includes(other)) }
@@ -71,7 +68,7 @@ export function QuestionCard({ matter }: { matter: Matter }) {
   const { from, problem, answer, offers } = useMatter(matter);
   const questions = (matter.options as MatterOptions['question'] | undefined)
     ?? [{ prompt: matter.text, options: [] }];
-  const [choices, setChoices] = useKept<Choice[]>(matter.id, () => questions.map(() => ({ chosen: [], own: '' })));
+  const [choices, setChoices] = useTyped<Choice[]>(matter, () => questions.map(() => ({ chosen: [], own: '' })));
   const [hasTried, setTried] = useState(false);
   const isOnly = questions.length === 1;
   const send = () => {

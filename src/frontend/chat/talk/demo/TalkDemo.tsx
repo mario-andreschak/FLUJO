@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { createChatStore } from '../../store';
+import { createChatStore, NEW_CHAT } from '../../store';
 import { ChatStoreProvider, useChatActions } from '../../store/react';
 import { ChatTalk } from '../ChatTalk';
 import type { TalkTarget } from '../types';
@@ -19,7 +19,7 @@ function OpenedDemo({ name }: { name: DemoName }) {
     const messages = demoChats[name]().helpers?.[chat] ?? [];
     setHelpers(known => new Map(known).set(chat, messages));
   }, [name]);
-  const open = useCallback((chatId: string) => setDone(`open ${chatId}`), []);
+  const open = useCallback((chatId = NEW_CHAT) => setDone(`open ${chatId}`), []);
   const show = useCallback((target: TalkTarget) => setDone(`show ${Object.values(target).join(' ')}`), []);
   return (
     <>

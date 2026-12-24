@@ -54,10 +54,10 @@ describe('a place in a talk', () => {
     const { page, done } = await openChat(talk(4));
     page.store.changeDraft('a', { text: 'Already here' });
     const preview = await done(page.store.previewGoBack('a', 'm-2'));
-    const operation = await done(page.store.goBack('a', preview, 'chat-only', { text: 'Text 2' }));
+    await done(page.store.goBack('a', preview, 'chat-only', { text: 'Text 2' }));
     expect(page.state().drafts.get('a')?.text).toBe('Text 2\n\nAlready here');
     expect(page.messages().map(({ id }) => id)).toEqual(['m-0', 'm-1']);
-    await done(page.store.undoGoBack('a', operation, { text: 'Text 2' }));
+    await done(page.store.undoGoBack([...page.state().wentBack.keys()][0]));
     expect(page.state().drafts.get('a')?.text).toBe('Already here');
     expect(page.messages().map(({ id }) => id)).toEqual(['m-0', 'm-1', 'm-2', 'm-3']);
   });

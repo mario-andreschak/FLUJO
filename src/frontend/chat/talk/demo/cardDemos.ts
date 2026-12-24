@@ -1,3 +1,4 @@
+import { CUSTOM_OPTION_LABEL } from '@/shared/questionTool';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import type { UltrateamView } from '@/shared/types/ultrateam';
@@ -79,9 +80,16 @@ export function finishedCards(): DemoChat {
       { role: 'tool', tool_call_id: 'workflow', content: '{"runId":"wf-prices"}', timestamp: at + 7 * MINUTE },
       {
         role: 'assistant', content: '', timestamp: at + 8 * MINUTE,
-        tool_calls: [call('team', 'team_start', { goal: 'Move the shop to the new payment page' })],
+        tool_calls: [
+          call('team', 'team_start', { goal: 'Move the shop to the new payment page' }),
+          call('report', 'write_resource', { name: 'All prices.csv', text: 'coffee;4.90' }),
+        ],
       },
       { role: 'tool', tool_call_id: 'team', content: '{"teamId":"team-shop"}', timestamp: at + 9 * MINUTE },
+      {
+        role: 'tool', tool_call_id: 'report', timestamp: at + 9 * MINUTE,
+        content: '{"written":true,"name":"All prices.csv","uri":"flujo://run/cards/report"}',
+      },
       {
         role: 'assistant', timestamp: at + 30 * MINUTE,
         content: 'Three prices were wrong. I corrected them in the shop.\n\nThe page with the overview is new.',
@@ -119,11 +127,11 @@ const waiting: Matter[] = [
   matter('question', 'question', {
     text: 'Where should the shop run?', actions: ['answer', 'decline'],
     options: [
-      { prompt: 'Where should the shop run?', options: ['On the old server', 'On the new server', 'On both', 'Type your own answer'] },
+      { prompt: 'Where should the shop run?', options: ['On the old server', 'On the new server', 'On both', CUSTOM_OPTION_LABEL] },
     ],
   }),
   matter('approval', 'approval', {
-    text: 'bash__run', actions: ['approve', 'always', 'reject'],
+    text: 'bash__run', actions: ['approve', 'always', 'reject'], takesReason: true,
     why: 'It deletes files outside of the folder of this chat.',
     options: { tool: 'bash__run', arguments: JSON.stringify({ command: 'rm -rf ../old-shop && npm run build -- --mode production' }) },
   }),

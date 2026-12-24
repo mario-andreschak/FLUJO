@@ -9,6 +9,7 @@ import { AskCard, LineCard, Mark } from './Card';
 import { useMatter } from './matterCards';
 import { useOtherAi } from './OtherAi';
 import { toolRequestOf } from './request';
+import { RequestView } from './RequestView';
 import styles from './Cards.module.css';
 
 const actions: Record<string, TranslationKey> = {
@@ -27,7 +28,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
   });
   const { error, ai, tool, arguments: args } = (matter.options ?? {}) as MatterOptions['decision'];
   const kind = error?.errorClass;
-  const whole = tool && toolRequestOf(tool, args).whole;
+  const request = tool ? toolRequestOf(tool, args) : undefined;
   const details = error && [error.message, error.code, error.httpStatus && `HTTP ${error.httpStatus}`].filter(Boolean).join('\n');
   const canSignIn = kind === 'authentication' || kind === 'authorization' || kind === 'configuration';
   const [first, ...others] = matter.actions;
@@ -55,7 +56,7 @@ export function DecisionCard({ matter }: { matter: Matter }) {
       )}
     >
       {tool && <p className={styles.small}>{tool.replace(/^mcp__/, '').split('__').join(' · ')}</p>}
-      {whole && <pre className={styles.code}>{whole}</pre>}
+      {request?.whole && <RequestView id={matter.id} request={request} />}
       {details && (
         <div>
           <LineCard id={`details:${matter.id}`} mark={<Mark icon={InfoOutlined} />} words={t('chat.card.details')}>

@@ -9,6 +9,9 @@ import type {
   OutboxEntry,
 } from '@/shared/types/chatPage';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import type { UltrateamView } from '@/shared/types/ultrateam';
+import type { WorkflowRunView } from '@/shared/types/workflow';
+import type { SecondOpinion } from '../api';
 import { findMessage } from './messagePages';
 
 /** A sentence for the person: a key of the catalogs. `detail` is technical and belongs behind "Details". */
@@ -67,7 +70,30 @@ export interface ChatDraft {
   text: string;
   files: readonly DraftFile[];
   setup?: ChatSetup;
+  /** What was typed or chosen in a card, the way the card needs it. */
+  typed?: unknown;
   updatedAt: number;
+}
+
+export interface NewWords {
+  text: string;
+  files?: readonly FileReference[];
+}
+
+/** The person went back in this chat and may undo it. */
+export interface WentBack {
+  chat: string;
+  operationId: string;
+  /** What went from the talk into the message box. */
+  words?: NewWords;
+}
+
+/** Work beside the talk of a chat, as the server told it last. */
+export interface ChatWork {
+  workflows?: readonly WorkflowRunView[];
+  teams?: readonly UltrateamView[];
+  /** Other AIs that read the chat now. */
+  opinions?: readonly SecondOpinion[];
 }
 
 export interface ReadingPlace {
@@ -77,6 +103,19 @@ export interface ReadingPlace {
 
 /** The draft and the setup of the chat that does not exist yet. */
 export const NEW_CHAT = 'new';
+
+/** What is typed into a part of a chat is a draft like the message, in a box of its own. */
+export function boxIn(chatId: string, part: string): string {
+  return `${chatId}/${part}`;
+}
+
+export function boxOfMatter({ id, chat }: Matter): string {
+  return boxIn(chat, `matter:${id}`);
+}
+
+export function matterOfBox(box: string): string | undefined {
+  return /\/matter:(.+)$/.exec(box)?.[1];
+}
 
 /** What the page shows: the server's copies with the person's own changes on top. */
 export interface ChatPageState {
@@ -89,6 +128,10 @@ export interface ChatPageState {
   /** Per chat, the parts the person opened. */
   unfolded: ReadonlyMap<string, ReadonlySet<string>>;
   problems: ReadonlyMap<string, ChatProblem>;
+  /** By the id of the operation. */
+  wentBack: ReadonlyMap<string, WentBack>;
+  /** Per chat, what somebody looked at. */
+  work: ReadonlyMap<string, ChatWork>;
   connected: boolean;
 }
 
@@ -104,6 +147,7 @@ export type ProblemAbout =
   | 'stop'
   | 'setup'
   | 'message'
+  | 'go-back'
   | 'matter'
   | 'draft'
   | 'device';
@@ -121,6 +165,13 @@ export function messageOf(state: ChatPageState, chatId: string, messageId: strin
 /** What is open in this chat, also when it is the chat of a helper. */
 export function mattersOf(state: ChatPageState, chatId: string): Matter[] {
   return [...state.matters.values()].filter(matter => matter.chat === chatId || matter.helper === chatId);
+}
+
+const atWork = new Set<ConversationListItem['status']>(['running', 'awaiting_tool_approval', 'paused_debug']);
+
+/** The agent works, or stands in the middle of its work. */
+export function isAtWork(state: ChatPageState, chatId: string): boolean {
+  return state.chats.get(chatId)?.run !== undefined || atWork.has(state.rows.get(chatId)?.status);
 }
 
 function standsInTalk(message: OwnMessage): boolean {

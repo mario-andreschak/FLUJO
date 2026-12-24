@@ -28,38 +28,49 @@ test('everything that waits can be answered with the keyboard alone', async ({ p
   await open(page, 'needs-you');
   await expect(cards(page)).toHaveCount(8);
   const press = async (...keys) => { for (const key of keys) await page.keyboard.press(key); };
+  const isFocused = target => target.evaluate(node => node === document.activeElement);
+  const tabTo = async target => {
+    for (let left = 15; left && !await isFocused(target); left -= 1) await press('Tab');
+    await expect(target).toBeFocused();
+  };
   const goneAfter = async (name, act) => {
-    await expect(page.getByRole('region', { name })).toBeVisible();
+    const card = page.getByRole('region', { name });
+    const next = page.getByRole('region', { name: await card.evaluate(node => {
+      const all = [...document.querySelectorAll('[data-asks]')];
+      return all[all.indexOf(node) + 1].querySelector('h3').textContent;
+    }) });
     await act();
-    await expect(page.getByRole('region', { name })).toHaveCount(0);
-    await expect(talk(page)).toBeFocused();
+    await expect(card).toHaveCount(0);
+    await expect(next).toBeFocused();
+    await expect(next).toBeInViewport();
   };
 
+  await page.getByRole('radio', { name: 'On the old server' }).focus();
   await goneAfter('Where should the shop run?', async () => {
-    await page.getByRole('radio', { name: 'On the old server' }).focus();
     await press('ArrowDown', 'Tab', 'Tab');
     await expect(page.getByRole('radio', { name: 'On the new server' })).toBeChecked();
     await press('Enter');
   });
   await goneAfter('Run this command?', async () => {
-    await page.getByRole('button', { name: 'Allow', exact: true }).focus();
+    await tabTo(page.getByRole('button', { name: 'Allow', exact: true }));
     await press('Tab', 'Tab', 'Enter');
     await expect(page.getByLabel('What should the AI do instead?')).toBeFocused();
     await page.keyboard.type('Only build it');
     await press('Tab', 'Enter');
   });
   await goneAfter('Parcels needs something from you', async () => {
-    await page.getByLabel('Street and number').focus();
+    await tabTo(page.getByLabel('Street and number'));
     await press('Enter');
     await expect(page.getByLabel('Street and number')).toBeFocused();
     await page.keyboard.type('Main Street 1');
     await press('Tab');
     await press('Space', 'f', 'Enter');
     await expect(page.getByRole('combobox', { name: 'Country' })).toHaveText('France');
-    await page.getByRole('region', { name: 'Parcels needs something from you' }).getByRole('button', { name: 'Send' }).press('Enter');
+    await tabTo(page.getByRole('region', { name: 'Parcels needs something from you' }).getByRole('button', { name: 'Send' }));
+    await press('Enter');
   });
   await goneAfter('Check the letter', async () => {
-    await page.getByRole('button', { name: 'Approve' }).focus();
+    await tabTo(page.getByRole('button', { name: 'Approve' }));
     await press('Enter');
   });
   await expect(cards(page)).toHaveCount(4);
@@ -72,11 +83,12 @@ test('words are found in a chat with 100,000 messages, and the place is loaded a
   await expect(field).toBeFocused();
   await expect(page.getByRole('search').getByRole('status')).toHaveText('25,000 messages');
   await page.keyboard.type('question 77:');
-  await expect(page.getByRole('search').getByRole('status')).toHaveText('1 message');
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('search').getByRole('status')).toHaveText('1 of 1');
   const place = talk(page).locator('[data-message]').filter({ hasText: 'Question 77: what' });
   await expect(place).toBeInViewport();
-  await expect.poll(() => page.evaluate(() => [...CSS.highlights.get('talk-found') ?? []].map(String))).toContain('Question 77:');
+  await expect.poll(() => page.evaluate(() => [...CSS.highlights.get('talk-found') ?? []]
+    .map(({ startContainer, startOffset, endOffset }) => startContainer.data.slice(startOffset, endOffset)))).toContain('Question 77:');
   const colours = await place.getByText('Question 77').evaluate(node =>
     [getComputedStyle(node, '::highlight(talk-found)').backgroundColor, getComputedStyle(node).backgroundColor]);
   expect(colours[0]).not.toBe(colours[1]);

@@ -1,12 +1,15 @@
 'use client';
 
-import { useState, type KeyboardEvent } from 'react';
+import type { KeyboardEvent } from 'react';
 import { Field, MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { FlujoChatMessage } from '@/shared/types/chat';
+import { boxIn } from '../../store';
 import { useChatActions } from '../../store/react';
 import { useKept } from '../cards/keep';
-import { mediaOf, textOf } from '../messageContent';
+import { filesOf, textOf } from '../messageContent';
+import { Trouble } from '../Trouble';
+import { useDoing } from '../useDoing';
 import { useBranchTitle } from './useBranchTitle';
 import styles from './Places.module.css';
 
@@ -20,30 +23,25 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
   const { t } = useI18n();
   const { sendInBranch } = useChatActions();
   const title = useBranchTitle(chatId);
-  const [text, setText] = useKept(`edit:${message.id}`, () => textOf(message));
-  const [isBusy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
-  const files = mediaOf(message).flatMap(({ name, mimeType, url, data }, index) => {
-    const uri = url ?? (data && `data:${mimeType ?? 'application/octet-stream'};base64,${data}`);
-    return uri ? [{ id: `${message.id}:${index}`, uri, name: name ?? '', mimeType }] : [];
-  });
-  const send = async () => {
+  const [text, keep, forget] = useKept(boxIn(chatId, `edit:${message.id}`), () => textOf(message));
+  const { isBusy, problem, run, cancel } = useDoing();
+  const files = filesOf(message);
+  const send = () => {
     if (isBusy || (!text.trim() && !files.length)) return;
-    setBusy(true);
-    setProblem(undefined);
-    try {
-      const branch = await sendInBranch(chatId, message.id, { text, ...(files.length ? { files } : {}) }, title);
-      setText(textOf(message));
-      onDone(branch);
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
-      setBusy(false);
-    }
+    void run(async waiting => {
+      const branch = await sendInBranch(chatId, message.id, { text, files }, title, waiting);
+      forget();
+      return branch;
+    }, onDone);
+  };
+  const close = () => {
+    cancel();
+    onClose();
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === 'Escape') onClose();
-    else if (event.key === 'Enter' && !event.shiftKey) void send();
+    if (event.key === 'Escape') close();
+    else if (event.key === 'Enter' && !event.shiftKey) send();
     else return;
     event.preventDefault();
   };
@@ -55,14 +53,14 @@ export function MessageEditor({ chatId, message, onDone, onClose }: {
         maxRows={14}
         label={t('chat.edit.title')}
         help={t('chat.edit.help')}
-        error={problem && t('chat.card.didNotWork', { problem })}
         value={text}
-        onChange={event => setText(event.target.value)}
+        onChange={event => keep(event.target.value)}
         onKeyDown={onKeyDown}
       />
+      <Trouble problem={problem} />
       <div className={styles.buttons}>
-        <MainButton disabled={isBusy} onClick={() => void send()}>{t('chat.card.send')}</MainButton>
-        <QuietButton onClick={onClose}>{t('chat.card.cancel')}</QuietButton>
+        <MainButton disabled={isBusy} onClick={send}>{t('chat.card.send')}</MainButton>
+        <QuietButton onClick={close}>{t('chat.card.cancel')}</QuietButton>
       </div>
     </div>
   );

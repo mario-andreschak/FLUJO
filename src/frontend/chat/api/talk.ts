@@ -21,11 +21,11 @@ export interface TalkApi {
   /** Without words: the messages of the person. */
   findInChat(chatId: string, words: string): Promise<ChatFindAnswer>;
   previewGoBack(chatId: string, messageId: string): Promise<RevertPreview>;
-  /** Takes out this message and everything behind it. */
-  goBack(chatId: string, messageId: string, previewId: string, mode: RestoreMode): Promise<{ operationId: string }>;
+  /** Takes out this message and everything behind it. Asked again with the same id it is done once. */
+  goBack(chatId: string, messageId: string, previewId: string, mode: RestoreMode, operationId: string): Promise<void>;
   undoGoBack(chatId: string, operationId: string): Promise<void>;
-  /** A new chat with everything up to this message, and the message. Returns its id. */
-  branchChat(chatId: string, messageId: string, title: string): Promise<string>;
+  /** A new chat with everything up to this message, and the message. Asked again with the same id it is one chat. */
+  branchChat(chatId: string, messageId: string, title: string, branchId: string): Promise<string>;
   leaveOut(chatId: string, messageId: string, disabled: boolean): Promise<ChangeAnswer>;
   /** Another AI reads the chat up to this message and answers into the chat. */
   askAnotherAi(chatId: string, upToMessageId: string): Promise<void>;
@@ -47,10 +47,12 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
   return {
     findInChat: (chatId, words) => ask(`${chat(chatId)}/search?${new URLSearchParams({ q: words })}`),
     previewGoBack: (chatId, messageId) => chatService.previewRevert(chatId, messageId),
-    goBack: (chatId, messageId, previewId, mode) => chatService.revertToMessage(chatId, messageId, previewId, mode),
+    async goBack(chatId, messageId, previewId, mode, operationId) {
+      await chatService.revertToMessage(chatId, messageId, previewId, mode, operationId);
+    },
     undoGoBack: (chatId, operationId) => chatService.undoRevert(chatId, operationId),
-    branchChat: async (chatId, messageId, title) => (await ask<{ conversationId: string }>(
-      `${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', title },
+    branchChat: async (chatId, messageId, title, id) => (await ask<{ conversationId: string }>(
+      `${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', title, id },
     )).conversationId,
     leaveOut: async (chatId, messageId, disabled) => ({
       at: {},
@@ -67,7 +69,8 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
     teams: chatId => readChatTeams(chatId),
     actOnTeam: async (teamId, action) => { await actOnTeam(teamId, action); },
     async answerers() {
-      const [models, agents] = await Promise.all([modelService.loadModels(), flowService.loadFlows()]);
+      const [models, agents] = await Promise.all([modelService.tryLoadModels(), flowService.loadFlows()]);
+      if (!models) throw new Error('The AIs could not be loaded.');
       return [
         ...models.map(({ id, name, displayName }) => ({ kind: 'ai' as const, id, name: displayName || name })),
         ...agents.map(({ id, name }) => ({ kind: 'agent' as const, id, name })),

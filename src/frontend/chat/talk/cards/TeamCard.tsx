@@ -3,10 +3,9 @@
 import GroupsOutlined from '@mui/icons-material/GroupsOutlined';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { UltrateamView } from '@/shared/types/ultrateam';
-import { useChatActions, useChatStore } from '../../store/react';
+import { useChatActions, useChatWork } from '../../store/react';
 import type { TalkTarget } from '../types';
 import { LineCard, Mark, Working } from './Card';
-import { useLive } from './live';
 import { WorkButtons, type WorkAction } from './WorkButtons';
 import styles from './Cards.module.css';
 
@@ -35,19 +34,10 @@ export function TeamCard({ id, chatId, teamId, onShow }: {
   onShow: (target: TalkTarget) => void;
 }) {
   const { t } = useI18n();
-  const { teams, actOnTeam } = useChatActions();
-  const runId = useChatStore(state => state.chats.get(chatId)?.run?.id);
-  const { value: known, readAgain } = useLive(
-    () => teams(chatId),
-    all => all.some(team => team.teamId === teamId && team.status === 'working'),
-    runId,
-  );
-  const team = known?.find(other => other.teamId === teamId);
+  const { actOnTeam } = useChatActions();
+  const team = useChatWork(chatId, 'teams')?.find(other => other.teamId === teamId);
   if (!team) return null;
-  const act = (action: 'pause' | 'resume' | 'stop') => async () => {
-    await actOnTeam(teamId, { action });
-    await readAgain();
-  };
+  const act = (action: 'pause' | 'resume' | 'stop') => () => actOnTeam(chatId, teamId, { action });
   const actions: WorkAction[] = [
     ...(team.status === 'working' ? [{ name: 'chat.card.pause' as const, run: act('pause') }] : []),
     ...(team.status === 'paused' ? [{ name: 'chat.card.goOn' as const, run: act('resume') }] : []),

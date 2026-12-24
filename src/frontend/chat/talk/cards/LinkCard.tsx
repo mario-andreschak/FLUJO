@@ -1,13 +1,12 @@
 'use client';
 
-import { useState } from 'react';
 import OpenInNewRounded from '@mui/icons-material/OpenInNewRounded';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { vetElicitationUrl } from '@/shared/utils/elicitationUrl';
 import { AskCard } from './Card';
-import { useMatter } from './matterCards';
+import { useMatter, useTyped } from './matterCards';
 import styles from './Cards.module.css';
 
 /** An app wants the person to do something on a page, mostly to sign in there. */
@@ -16,7 +15,7 @@ export function LinkCard({ matter }: { matter: Matter }) {
   const { from, problem, answer, offers } = useMatter(matter);
   const { app, url } = matter.options as MatterOptions['form'];
   const address = vetElicitationUrl(url);
-  const [wasOpened, setOpened] = useState(false);
+  const [wasOpened, setOpened] = useTyped(matter, () => false);
   const no = ['decline', 'cancel'].find(offers);
   const link = address && {
     href: address.href,

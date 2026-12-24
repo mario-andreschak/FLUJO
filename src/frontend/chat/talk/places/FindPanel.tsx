@@ -6,11 +6,15 @@ import CloseRounded from '@mui/icons-material/CloseRounded';
 import KeyboardArrowDownRounded from '@mui/icons-material/KeyboardArrowDownRounded';
 import KeyboardArrowUpRounded from '@mui/icons-material/KeyboardArrowUpRounded';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { useHits } from './useHits';
+import { useHits, type Hits } from './useHits';
 import styles from './Places.module.css';
 
 /** More hits are painted when somebody gets near the last one. */
 const PAINT_AT_ONCE = 50;
+
+const remarks = {
+  reading: 'chat.find.partial', silent: 'chat.find.silent', loaded: 'chat.find.onlyLoaded',
+} as const satisfies Record<NonNullable<Hits['missing']>, string>;
 
 interface FindPanelProps {
   chatId: string;
@@ -26,22 +30,30 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
   const panel = useRef<HTMLDivElement>(null);
   const [chosen, setChosen] = useState<string>();
   const [painted, setPainted] = useState(PAINT_AT_ONCE);
-  const found = useHits(chatId, words);
-  const hits = found?.hits ?? [];
-  const at = hits.findIndex(({ messageId }) => messageId === chosen);
+  /** Enter was pressed before the answer was there: that is what the person wants from it. */
+  const wish = useRef<1 | -1>(undefined);
 
-  const choose = (index: number) => {
-    const hit = hits.at(index % hits.length);
+  const choose = (among: Hits['hits'], index: number) => {
+    const hit = among.at(index % among.length);
     if (!hit) return;
     setChosen(hit.messageId);
-    if (hits.indexOf(hit) === painted) setPainted(painted + PAINT_AT_ONCE);
+    setPainted(before => Math.max(before, among.indexOf(hit) + PAINT_AT_ONCE));
     onGoTo(hit.messageId);
   };
+  const { found, isSearching } = useHits(chatId, words, answer => {
+    if (!wish.current || answer.words !== words.trim()) return;
+    choose(answer.hits, wish.current === 1 ? 0 : -1);
+    wish.current = undefined;
+  });
+  const hits = found?.hits ?? [];
+  const at = hits.findIndex(({ messageId }) => messageId === chosen);
   useEffect(() => {
     if (chosen) panel.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest' });
   }, [chosen]);
-  const next = () => choose(at + 1);
-  const previous = () => choose(at < 0 ? -1 : at - 1);
+  const go = (step: 1 | -1) => {
+    if (isSearching) wish.current = step;
+    else choose(hits, at < 0 && step < 0 ? -1 : at + step);
+  };
 
   const moveFocus = (step: 1 | -1) => {
     const stops = [...panel.current!.querySelectorAll<HTMLElement>('input, li > button')];
@@ -53,14 +65,14 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
     if (event.key === 'Escape') onClose();
     else if (event.key === 'ArrowDown') moveFocus(1);
     else if (event.key === 'ArrowUp') moveFocus(-1);
-    else if (event.key === 'Enter' && isInField) (event.shiftKey ? previous : next)();
+    else if (event.key === 'Enter' && isInField) go(event.shiftKey ? -1 : 1);
     else return;
     event.preventDefault();
     event.stopPropagation();
   };
 
-  const count = !found ? '' : hits.length === 0
-    ? t(found.words ? 'chat.find.nothing' : 'chat.find.noMessages')
+  const count = isSearching ? t('chat.find.searching') : hits.length === 0
+    ? t(found?.words ? 'chat.find.nothing' : 'chat.find.noMessages')
     : at >= 0 ? t('chat.find.place', { place: formatNumber(at + 1), count: formatNumber(hits.length) }) : tp('chat.find.count', hits.length, { count: formatNumber(hits.length) });
 
   return (
@@ -73,21 +85,22 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
           value={words}
           inputProps={{ 'aria-label': t('chat.find.title'), type: 'search', enterKeyHint: 'search' }}
           onChange={event => {
+            wish.current = undefined;
             setChosen(undefined);
             setPainted(PAINT_AT_ONCE);
             onWords(event.target.value);
           }}
         />
         <span className={styles.count} role="status">{count}</span>
-        <IconButton aria-label={t('chat.find.previous')} disabled={!hits.length} onClick={previous}>
+        <IconButton aria-label={t('chat.find.previous')} disabled={!isSearching && !hits.length} onClick={() => go(-1)}>
           <KeyboardArrowUpRounded />
         </IconButton>
-        <IconButton aria-label={t('chat.find.next')} disabled={!hits.length} onClick={next}>
+        <IconButton aria-label={t('chat.find.next')} disabled={!isSearching && !hits.length} onClick={() => go(1)}>
           <KeyboardArrowDownRounded />
         </IconButton>
         <IconButton aria-label={t('ui.close')} onClick={onClose}><CloseRounded /></IconButton>
       </div>
-      {found?.isPartial && <p className={styles.note} role="status">{t('chat.find.partial')}</p>}
+      {found?.missing && <p className={styles.note} role="status">{t(remarks[found.missing])}</p>}
       {hits.length > 0 && (
         <ul
           className={styles.hits}
@@ -102,7 +115,7 @@ export function FindPanel({ chatId, words, onWords, onGoTo, onClose }: FindPanel
                 type="button"
                 className={styles.hit}
                 aria-current={hit.messageId === chosen || undefined}
-                onClick={() => choose(index)}
+                onClick={() => choose(hits, index)}
               >
                 <span className={styles.hitText} dir="auto">{hit.text}</span>
                 <span className={styles.when}>

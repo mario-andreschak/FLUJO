@@ -1,6 +1,7 @@
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import crypto from 'crypto';
 import path from 'path';
+import { validate as isUuid } from 'uuid';
 import { NextRequest, NextResponse } from 'next/server';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
@@ -221,6 +222,14 @@ function runningConflict() {
   );
 }
 
+function restored(operationId: string, mode: RestoreMode) {
+  return NextResponse.json({
+    operationId,
+    restoredChat: restoresChat(mode),
+    restoredFiles: restoresFiles(mode),
+  });
+}
+
 async function GET_handler(
   request: NextRequest,
   { params }: { params: Promise<{ conversationId: string }> },
@@ -267,20 +276,24 @@ async function POST_handler(
       { status: 409 },
     );
   }
-  if (state.status && ACTIVE_STATUSES.has(state.status)) return runningConflict();
   const body = await readJsonBodyOr(request, ({})) as {
     messageId?: string;
     previewId?: string;
+    /** Made by the caller, so that the same request can be made again when its answer was lost. */
     operationId?: string;
     action?: 'undo';
     mode?: RestoreMode;
   };
+  if (body.action !== 'undo' && body.operationId !== undefined && !isUuid(body.operationId)) {
+    return NextResponse.json({ error: 'operationId must be a UUID' }, { status: 400 });
+  }
+  const operation = body.operationId ? state.revertOperations?.[body.operationId] : undefined;
+  if (operation && body.action !== 'undo') return restored(body.operationId!, operation.mode ?? 'files-only');
+  if (operation?.undoneAt) return new NextResponse(null, { status: 204 });
+  if (state.status && ACTIVE_STATUSES.has(state.status)) return runningConflict();
 
   if (body.action === 'undo') {
-    const operation = body.operationId ? state.revertOperations?.[body.operationId] : undefined;
-    if (!operation || operation.undoneAt) {
-      return NextResponse.json({ error: 'Undo operation not found or already used' }, { status: 404 });
-    }
+    if (!operation) return NextResponse.json({ error: 'Undo operation not found' }, { status: 404 });
     const mode = operation.mode ?? 'files-only';
     const executeUndo = async (events: ExecutionEvent[] | undefined) => {
       let restoredMessages: Array<{ message: FlujoChatMessage; depth?: number }> | null = null;
@@ -385,7 +398,7 @@ async function POST_handler(
       await appendRawForState(state, removals);
     }
 
-    const operationId = crypto.randomUUID();
+    const operationId = body.operationId ?? crypto.randomUUID();
     state.revertOperations = {
       ...(state.revertOperations ?? {}),
       [operationId]: {
@@ -410,11 +423,7 @@ async function POST_handler(
     state.updatedAt = Date.now();
     FlowExecutor.conversationStates.set(conversationId, state);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
-    return NextResponse.json({
-      operationId,
-      restoredChat: restoresChat(mode),
-      restoredFiles: restoresFiles(mode),
-    });
+    return restored(operationId, mode);
   });
 }
 

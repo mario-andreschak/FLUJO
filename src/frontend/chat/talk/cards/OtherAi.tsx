@@ -3,9 +3,9 @@
 import { useState } from 'react';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { TranslationKey } from '@/frontend/i18n';
 import { problemId } from '../../store';
 import { useChatActions, useChatStore } from '../../store/react';
+import { Trouble } from '../Trouble';
 import { AnswererField, type Answerer } from './AnswererField';
 import styles from './Cards.module.css';
 
@@ -36,7 +36,7 @@ function OtherAi({ chatId, onChanged, onClose }: OtherAiProps & { onClose: () =>
         </MainButton>
         <QuietButton onClick={onClose}>{t('chat.card.cancel')}</QuietButton>
       </div>
-      {problem && <p className={styles.problem} role="alert">{t(problem.key as TranslationKey)}</p>}
+      <Trouble problem={problem} />
     </div>
   );
 }

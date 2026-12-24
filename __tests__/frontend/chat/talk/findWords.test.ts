@@ -14,7 +14,13 @@ describe('finding words', () => {
 
   it('marks a word that is made of several pieces', () => {
     document.body.innerHTML = '<p>One wo<b>r</b>d and a <i>word</i></p>';
-    expect(rangesOf('word', document.body).map(range => range.toString())).toEqual(['word', 'word']);
+    const marked = rangesOf('word', document.body).map(({ startContainer, startOffset, endContainer, endOffset }) => {
+      const range = document.createRange();
+      range.setStart(startContainer, startOffset);
+      range.setEnd(endContainer, endOffset);
+      return range.toString();
+    });
+    expect(marked).toEqual(['word', 'word']);
   });
 
   it('gives the newest place first with some text around it, and the messages of the person without words', () => {

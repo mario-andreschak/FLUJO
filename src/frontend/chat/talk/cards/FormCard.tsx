@@ -3,16 +3,16 @@
 import { useMemo, useState } from 'react';
 import {
   elicitationContentOf, elicitationErrors, elicitationFieldsOf, initialElicitationValues,
-  type ElicitationContent, type ElicitationField,
+  type ElicitationContent, type ElicitationField, type ElicitationValue,
 } from '@/frontend/components/Chat/elicitationForm';
 import { MainButton, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Matter, MatterAnswer, MatterOptions } from '@/shared/types/chatPage';
+import { isSecretEnvVar } from '@/utils/shared/common';
 import type { HumanField } from '@/utils/shared/humanStep';
 import { AskCard } from './Card';
 import { FormField } from './FormField';
-import { useKept } from './keep';
-import { useMatter } from './matterCards';
+import { useMatter, useTyped } from './matterCards';
 
 const kinds = {
   text: 'text', longText: 'text', number: 'number', integer: 'integer', boolean: 'boolean',
@@ -39,7 +39,13 @@ interface FormProps {
 function Form({ matter, title, why, fields, long, answerOf }: FormProps) {
   const { t } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
-  const [values, setValues] = useKept(matter.id, () => initialElicitationValues(fields));
+  const [kept, keep] = useTyped(matter, () => initialElicitationValues(fields));
+  const [secrets, setSecrets] = useState<Record<string, ElicitationValue>>({});
+  const values = { ...kept, ...secrets };
+  const change = ({ key, label }: ElicitationField, value: ElicitationValue) => {
+    if (isSecretEnvVar(key) || isSecretEnvVar(label)) setSecrets({ ...secrets, [key]: value });
+    else keep({ ...kept, [key]: value });
+  };
   const [hasTried, setTried] = useState(false);
   const errors = elicitationErrors(fields, values);
   const send = () => {
@@ -73,7 +79,7 @@ function Form({ matter, title, why, fields, long, answerOf }: FormProps) {
                 max: field.maximum ?? field.maxLength ?? field.maxItems ?? '',
               })
             : undefined}
-          onChange={value => setValues({ ...values, [field.key]: value })}
+          onChange={value => change(field, value)}
         />
       ))}
     </AskCard>

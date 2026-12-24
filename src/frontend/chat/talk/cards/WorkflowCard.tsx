@@ -4,11 +4,10 @@ import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import { helpersByPhase } from '@/frontend/components/Chat/WorkflowDock';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { WorkflowHelperState, WorkflowRunView } from '@/shared/types/workflow';
-import { useChatActions, useChatStore } from '../../store/react';
+import { useChatActions, useChatWork } from '../../store/react';
 import { textOf } from '../messageContent';
 import type { TalkStep, TalkTarget } from '../types';
 import { LineCard, Mark, Working } from './Card';
-import { useLive } from './live';
 import { WorkButtons, type WorkAction } from './WorkButtons';
 import styles from './Cards.module.css';
 
@@ -28,10 +27,6 @@ const helperStates = {
   cancelled: 'chat.card.stopped',
 } as const satisfies Record<WorkflowHelperState, string>;
 
-function isAlive({ status }: WorkflowRunView): boolean {
-  return status === 'running' || status === 'paused';
-}
-
 /** The run this step started: its result names it, and until there is one it is the first that began after the call. */
 function runOf(step: TalkStep, runs: readonly WorkflowRunView[]): WorkflowRunView | undefined {
   const id = step.result && /"runId"\s*:\s*"([^"]+)"/.exec(textOf(step.result))?.[1];
@@ -48,23 +43,14 @@ export function WorkflowCard({ id, chatId, step, onShow }: {
   onShow: (target: TalkTarget) => void;
 }) {
   const { t } = useI18n();
-  const { workflows, actOnWorkflow } = useChatActions();
-  const runId = useChatStore(state => state.chats.get(chatId)?.run?.id);
-  const { value: runs = [], readAgain } = useLive(
-    () => workflows(chatId),
-    known => step.state === 'working' || known.some(isAlive),
-    `${runId} ${step.state}`,
-  );
-  const run = runOf(step, runs);
+  const { actOnWorkflow } = useChatActions();
+  const run = runOf(step, useChatWork(chatId, 'workflows') ?? []);
   if (!run) return null;
-  const act = (action: 'pause' | 'continue' | 'stop') => async () => {
-    await actOnWorkflow(chatId, run.runId, action);
-    await readAgain();
-  };
+  const act = (action: 'pause' | 'continue' | 'stop') => () => actOnWorkflow(chatId, run.runId, action);
   const actions: WorkAction[] = [
     ...(run.status === 'running' ? [{ name: 'chat.card.pause' as const, run: act('pause') }] : []),
     ...(run.status === 'paused' ? [{ name: 'chat.card.goOn' as const, run: act('continue') }] : []),
-    ...(isAlive(run) ? [{ name: 'chat.card.stop' as const, run: act('stop') }] : []),
+    ...(run.status === 'running' || run.status === 'paused' ? [{ name: 'chat.card.stop' as const, run: act('stop') }] : []),
     { name: 'chat.card.showAll', run: () => onShow({ kind: 'workflow', runId: run.runId }) },
   ];
   const done = run.helpers.filter(({ state }) => state === 'completed').length;

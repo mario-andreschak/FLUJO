@@ -4,16 +4,26 @@ import { useId, useLayoutEffect, useRef, type FormEvent, type ReactNode, type Re
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import type { SvgIconComponent } from '@mui/icons-material';
 import { CutText } from '@/frontend/components/ui';
+import type { ChatProblem } from '../../store';
 import { useUnfold } from '../Steps';
+import { Trouble } from '../Trouble';
 import styles from './Cards.module.css';
 
-/** An answered card goes. The focus then stays in the talk around it instead of falling out of the page. */
+/**
+ * An answered card goes. The focus then goes on to the next card that asks, or stays at the last message instead of
+ * falling out of the page.
+ */
 function useFocusStays(card: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const element = card.current;
-    const around = element?.parentElement?.closest<HTMLElement>('[tabindex]');
+    const talk = element?.closest<HTMLElement>('[role="list"]');
     return () => {
-      if (element?.contains(document.activeElement)) around?.focus({ preventScroll: true });
+      if (!element?.contains(document.activeElement)) return;
+      const places = [...talk?.querySelectorAll<HTMLElement>('[data-asks], [data-message][tabindex]') ?? []];
+      const cards = places.filter(place => place.dataset.asks !== undefined && place !== element);
+      const next = cards.find(other => element.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const place = next ?? cards[0] ?? places.findLast(({ dataset }) => dataset.message !== undefined);
+      place?.focus({ preventScroll: place.dataset.asks === undefined });
     };
   }, [card]);
 }
@@ -24,7 +34,7 @@ interface AskCardProps {
   tone?: 'needs-you' | 'failed' | 'plain';
   from?: string;
   why?: string;
-  problem?: string;
+  problem?: ChatProblem;
   buttons: ReactNode;
   children?: ReactNode;
   onSubmit?: () => void;
@@ -42,13 +52,15 @@ export function AskCard({ title, tone = 'needs-you', from, why, problem, buttons
   const body = (
     <>
       {children && <div className={styles.inside}>{children}</div>}
-      {problem && <p className={styles.problem} role="alert">{problem}</p>}
+      {problem && <div className={styles.problem}><Trouble problem={problem} /></div>}
       {buttons && <div className={styles.buttons}>{buttons}</div>}
     </>
   );
   return (
     <section
       ref={card}
+      tabIndex={-1}
+      data-asks=""
       aria-labelledby={titleId}
       className={[styles.ask, tone === 'failed' && styles.failed, tone === 'plain' && styles.plain].filter(Boolean).join(' ')}
     >

@@ -6,9 +6,9 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Matter, MatterOptions } from '@/shared/types/chatPage';
 import { TalkText } from '../TalkText';
 import { AskCard } from './Card';
-import { useKept } from './keep';
-import { useMatter } from './matterCards';
+import { useMatter, useTyped } from './matterCards';
 import { toolRequestOf } from './request';
+import { RequestView } from './RequestView';
 import styles from './Cards.module.css';
 
 interface DecideProps {
@@ -21,12 +21,21 @@ interface DecideProps {
   children?: ReactNode;
 }
 
-/** Yes, always yes, or no with a word to the AI. */
+/** Yes, always yes, or no. Where the server takes a word to the AI with the no, the card asks for it. */
 function Decide({ matter, title, why, yes, no, digest, children }: DecideProps) {
   const { t } = useI18n();
   const { from, problem, answer, offers } = useMatter(matter);
-  const [reason, setReason] = useKept<string | null>(matter.id, () => null);
-  const [saysNo, setSaysNo] = useState(reason !== null);
+  const [{ saysNo, reason }, keep] = useTyped(matter, () => ({ saysNo: false, reason: '' }));
+  const [wasPressed, setPressed] = useState(false);
+  const sayNo = () => {
+    if (!matter.takesReason) return answer({ action: 'reject' });
+    setPressed(true);
+    keep({ saysNo: true, reason });
+  };
+  const goBack = () => {
+    setPressed(true);
+    keep({ saysNo: false, reason });
+  };
   if (saysNo) {
     return (
       <AskCard
@@ -34,21 +43,21 @@ function Decide({ matter, title, why, yes, no, digest, children }: DecideProps) 
         from={from}
         title={title}
         problem={problem}
-        onSubmit={() => answer({ action: 'reject', ...(reason?.trim() ? { reason: reason.trim() } : {}) })}
+        onSubmit={() => answer({ action: 'reject', ...(reason.trim() ? { reason: reason.trim() } : {}) })}
         buttons={(
           <>
             <MainButton type="submit">{no}</MainButton>
-            <QuietButton onClick={() => setSaysNo(false)}>{t('ui.back')}</QuietButton>
+            <QuietButton onClick={goBack}>{t('ui.back')}</QuietButton>
           </>
         )}
       >
         {children}
         <Field
-          autoFocus
+          autoFocus={wasPressed}
           label={t('chat.card.wordToTheAi')}
           help={t('chat.card.wordIsOptional')}
-          value={reason ?? ''}
-          onChange={event => setReason(event.target.value)}
+          value={reason}
+          onChange={event => keep({ saysNo, reason: event.target.value })}
         />
       </AskCard>
     );
@@ -66,7 +75,7 @@ function Decide({ matter, title, why, yes, no, digest, children }: DecideProps) 
           {offers('always') && (
             <QuietButton onClick={() => answer({ action: 'always' })}>{t('chat.card.alwaysAllow')}</QuietButton>
           )}
-          <QuietButton onClick={() => setSaysNo(true)}>{no}</QuietButton>
+          <QuietButton autoFocus={wasPressed} onClick={sayNo}>{no}</QuietButton>
         </>
       )}
     >
@@ -79,10 +88,16 @@ function Decide({ matter, title, why, yes, no, digest, children }: DecideProps) 
 export function ApprovalCard({ matter }: { matter: Matter }) {
   const { t } = useI18n();
   const { tool, arguments: args } = (matter.options ?? { tool: matter.text }) as MatterOptions['approval'];
-  const { key, values, whole } = toolRequestOf(tool, args);
+  const request = toolRequestOf(tool, args);
   return (
-    <Decide matter={matter} title={t(key, values)} why={matter.why} yes={t('chat.card.allow')} no={t('chat.card.dontAllow')}>
-      {whole && <pre className={styles.code}>{whole}</pre>}
+    <Decide
+      matter={matter}
+      title={t(request.key, request.values)}
+      why={matter.why}
+      yes={t('chat.card.allow')}
+      no={t('chat.card.dontAllow')}
+    >
+      {request.whole && <RequestView id={matter.id} request={request} />}
     </Decide>
   );
 }
@@ -100,7 +115,7 @@ export function TaskApprovalCard({ matter }: { matter: Matter }) {
       no={t('chat.approval.reject')}
       digest={digest}
     >
-      {candidate && <div className={styles.result}><TalkText text={candidate} /></div>}
+      {candidate && <div className={styles.result} tabIndex={0}><TalkText text={candidate} /></div>}
     </Decide>
   );
 }

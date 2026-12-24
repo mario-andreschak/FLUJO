@@ -1,3 +1,5 @@
+import type { ChatProblem } from './state';
+
 /** The answer to a request may still come, but nobody waits for it: the connection it went over is gone. */
 class ConnectionRenewed extends Error {}
 
@@ -24,6 +26,18 @@ export function isGone(error: unknown): boolean {
 
 export function detailOf(error: unknown): string | undefined {
   return error instanceof Error ? error.message : undefined;
+}
+
+/** The words for an error nobody has better ones for. */
+export function problemOf(error: unknown): ChatProblem {
+  const status = statusOf(error);
+  const isUnanswered = error instanceof TypeError || (status !== undefined && !isRefusal(error));
+  return {
+    key: isUnanswered ? 'chat.page.notReached'
+      : isGone(error) ? 'chat.page.notThereAnyMore'
+        : status === 409 ? 'chat.page.changedMeanwhile' : 'chat.page.didNotWork',
+    detail: detailOf(error),
+  };
 }
 
 export interface AskOptions {

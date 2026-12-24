@@ -2,7 +2,7 @@ import type { ChangeAnswer, Positions } from '@/shared/types/chatPage';
 import { detailOf, isGone, isRefusal, statusOf, type Asking } from './asking';
 import type { Core, OwnChange } from './core';
 import type { Lanes } from './lanes';
-import type { ProblemAbout } from './state';
+import type { ChatProblem, ProblemAbout } from './state';
 
 export interface ChangeOrder<Answer extends ChangeAnswer> extends OwnChange {
   /** Changes with a lane in common go to the server one after the other. */
@@ -10,6 +10,8 @@ export interface ChangeOrder<Answer extends ChangeAnswer> extends OwnChange {
   request: () => Promise<Answer>;
   about: ProblemAbout;
   id: string;
+  /** The chats that say what went wrong, for something that no longer stands there itself. */
+  saidIn?: readonly string[];
   /** The sentence for a no. */
   refused: string;
   /** Other sentences for a no with a certain number. */
@@ -57,8 +59,10 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
     settleWhen,
     /** Returns the server's answer, or nothing when it said no. */
     async make<Answer extends ChangeAnswer>(order: ChangeOrder<Answer>): Promise<Answer | undefined> {
-      const { about, id } = order;
-      core.setProblem(about, id, undefined);
+      const { about, id, saidIn } = order;
+      const say = (problem?: ChatProblem) =>
+        core.setProblem(about, id, problem && { ...problem, ...(saidIn ? { chats: saidIn } : {}) });
+      say();
       core.addChange(order);
       core.publish();
       asking.wake();
@@ -69,23 +73,18 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
           return order.request();
         }, {
           isFinal: isRefusal,
-          onTrouble: error => core.setProblem(about, id, error
-            ? { key: 'chat.page.notSavedYet', detail: detailOf(error) }
-            : undefined),
+          onTrouble: error => say(error ? { key: 'chat.page.notSavedYet', detail: detailOf(error) } : undefined),
         })).catch((error: unknown) => {
           if (isGone(error)) onStale();
           if (!isGone(error) || !order.whenGone) throw error;
-          core.setProblem(about, id, undefined);
+          say();
           return order.whenGone;
         });
         settleWhen(order, () => reached(answer.at) && (order.isIn?.() ?? true));
         return answer;
       } catch (error) {
         core.dropChange(order);
-        core.setProblem(about, id, {
-          key: order.refusedWith?.[statusOf(error) ?? 0] ?? order.refused,
-          detail: detailOf(error),
-        });
+        say({ key: order.refusedWith?.[statusOf(error) ?? 0] ?? order.refused, detail: detailOf(error) });
         core.publish();
         return undefined;
       }

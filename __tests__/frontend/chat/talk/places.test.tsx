@@ -1,0 +1,368 @@
+/** @jest-environment jsdom */
+import { act, fireEvent, screen, within } from '@testing-library/react';
+import { actionsOf, choose, chooseAction, click, fieldOf, messageWith, openTalk, wait, write } from './openTalk';
+import { aWhile } from '../chatWindow';
+import { standInSetup } from '../standInServer';
+import { answers, asks } from './talkFixtures';
+
+describe('a place in the talk', () => {
+  const long = Array.from({ length: 200 }, (_, index) =>
+    index % 2 ? answers(`${index}`, `Answer ${index}`) : asks(`${index}`, `Question ${index}`));
+
+  it('is found in the whole chat, also where it is not loaded', async () => {
+    await openTalk(long);
+    expect(document.querySelector('[data-message="3"]')).toBeNull();
+    fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
+    await wait(300);
+    const panel = within(screen.getByRole('search'));
+    expect(panel.getByRole('status').textContent).toBe('100 messages');
+    expect(panel.getAllByRole('listitem')[0].textContent).toMatch(/^Question 198/);
+    expect(panel.getAllByRole('listitem')).toHaveLength(50);
+    fireEvent.scroll(panel.getByRole('list'));
+    expect(panel.getAllByRole('listitem')).toHaveLength(100);
+    write('Find in this chat', 'answer 3');
+    await wait(300);
+    expect(panel.getByRole('status').textContent).toBe('6 messages');
+    const field = fieldOf('Find in this chat');
+    fireEvent.keyDown(field, { key: 'Enter', shiftKey: true });
+    await wait(300);
+    expect(panel.getByRole('status').textContent).toBe('6 of 6');
+    expect(document.querySelector('[data-message="3"]')).toBeTruthy();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.queryByRole('search')).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector('[data-message="3"]'));
+  });
+
+  it('leaves Ctrl+F to the browser when the whole talk is here, and the second time', async () => {
+    await openTalk();
+    expect(fireEvent.keyDown(document, { key: 'f', ctrlKey: true })).toBe(true);
+    expect(screen.queryByRole('search')).toBeNull();
+  });
+
+  it('is looked for beside a menu that stays in the page while it is closed, not from inside an open dialog', async () => {
+    await openTalk(long);
+    const dialog = document.body.appendChild(document.createElement('div'));
+    dialog.setAttribute('aria-modal', 'true');
+    const button = dialog.appendChild(document.createElement('button'));
+    button.focus();
+    fireEvent.keyDown(button, { key: 'f', ctrlKey: true });
+    expect(screen.queryByRole('search')).toBeNull();
+    button.blur();
+    fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
+    expect(screen.getByRole('search')).toBeTruthy();
+    dialog.remove();
+  });
+
+  const find = async (words: string) => {
+    fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
+    if (words) write('Find in this chat', words);
+    await wait(300);
+    return within(screen.getByRole('search'));
+  };
+
+  it('is gone to by Enter right behind the words, as soon as it is found', async () => {
+    const { network } = await openTalk(long);
+    const panel = await find('');
+    network.held = [];
+    write('Find in this chat', 'question 76');
+    fireEvent.keyDown(fieldOf('Find in this chat'), { key: 'Enter' });
+    await wait(1000);
+    expect(panel.getAllByRole('status')[0].textContent).toBe('Searching');
+    expect(document.querySelector('[aria-current]')).toBeNull();
+    act(() => network.release());
+    await wait(300);
+    expect(panel.getByRole('status').textContent).toBe('1 of 1');
+    expect(messageWith('76')).toBeTruthy();
+  });
+
+  it('is found by a server that needs long, without asking it twice at once', async () => {
+    const { server, network } = await openTalk(long);
+    const [place] = server.findInChat('chat', 'question 76').hits;
+    const search = jest.spyOn(server, 'findInChat').mockReturnValue({ hits: [place], indexed: 0.5 } as never);
+    network.held = [];
+    const panel = await find('question 76');
+    network.calls.findInChat = 0;
+    await wait(14_000);
+    expect(network.count('findInChat')).toBe(0);
+    act(() => network.release());
+    await wait(100);
+    expect(panel.getByText('1 message')).toBeTruthy();
+    expect(panel.getByText(/Older messages are still being read/)).toBeTruthy();
+    network.refuseNext('findInChat', 503);
+    await wait(3000);
+    expect(panel.getByText('1 message')).toBeTruthy();
+    expect(panel.getByText(/FLUJO does not answer right now. There may be more places/)).toBeTruthy();
+  });
+
+  it('is found among the loaded messages while the server cannot search', async () => {
+    const { network } = await openTalk(long);
+    network.refuseNext('findInChat', 404);
+    network.refuseNext('findInChat', 404);
+    fireEvent.keyDown(document, { key: 'f', ctrlKey: true });
+    write('Find in this chat', 'answer 19');
+    await wait(300);
+    expect(screen.getByText(/Only the messages loaded here were searched so far/)).toBeTruthy();
+    await wait(4000);
+    expect(screen.getByText('6 messages')).toBeTruthy();
+    expect(screen.queryByText(/Only the messages loaded here/)).toBeNull();
+  });
+
+  it('is where the person goes back to: files are named first, the words return into the box, and all of it can be undone', async () => {
+    const { server, store } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')], on => {
+      on.changedFiles = [{ path: 'new.ts', status: 'A' }, { path: 'gone.ts', status: 'D' }, { path: 'same.ts', status: 'M' }];
+    });
+    await click('Go back to here', await actionsOf('3'));
+    const sheet = within(screen.getByRole('dialog'));
+    expect(sheet.getAllByRole('listitem').map(item => item.textContent)).toEqual([
+      'new.tswill be deleted, it did not exist then', 'gone.tscomes back', 'same.tsbecomes as it was then',
+    ]);
+    expect(sheet.getByText(/^2 messages go out of the chat\. Your message goes back into the message box\./)).toBeTruthy();
+    await click('Go back', sheet);
+    expect(server.talk('chat').messages.map(({ id }) => id)).toEqual(['1', '2']);
+    expect(store.getState().drafts.get('chat')?.text).toBe('Second');
+    await click('Undo');
+    expect(server.talk('chat').messages.map(({ id }) => id)).toEqual(['1', '2', '3', '4']);
+    expect(store.getState().drafts.get('chat')).toBeUndefined();
+  });
+
+  it('keeps the answer the person goes back to, and only takes out what came after it', async () => {
+    const { server } = await openTalk([asks('1'), answers('2'), asks('3'), answers('4')]);
+    await click('Go back to here', await actionsOf('2'));
+    expect(screen.getByText(/No snapshotted file changes/)).toBeTruthy();
+    await click('Go back', within(screen.getByRole('dialog')));
+    expect(server.talk('chat').messages.map(({ id }) => id)).toEqual(['1', '2']);
+  });
+
+  it('is where another chat begins, with another AI when the person wants', async () => {
+    const { server, onOpenChat } = await openTalk([asks('1'), answers('2'), asks('3'), answers('4')], on => {
+      on.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini' }];
+    });
+    await click('Branch from here', await actionsOf('2'));
+    choose(/Who answers there/, 'Gemini');
+    await click('Start the new chat');
+    const [branch] = onOpenChat.mock.calls.at(-1)!;
+    expect(server.openChat(branch, {}).messages.map(({ id }) => id)).toEqual(['1', '2']);
+    expect(server.openChat(branch, {}).setup.answerer.name).toBe('Gemini');
+    expect(server.row(branch).title).toBe('Split from Shop');
+    expect(server.talk('chat').messages).toHaveLength(4);
+  });
+
+  it('is changed in a chat of its own', async () => {
+    const { server, onOpenChat } = await openTalk([asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')]);
+    await click('Edit', await actionsOf('3'));
+    write('Change your message', 'Better');
+    expect(screen.getByText(/answered in a new chat/)).toBeTruthy();
+    await click('Send');
+    const [branch] = onOpenChat.mock.calls.at(-1)!;
+    expect(server.talk(branch).messages.map(({ content }) => content)).toEqual(['First', 'Done', 'Better']);
+    expect(server.talk('chat').messages.map(({ content }) => content)).toEqual(['First', 'Done', 'Second', 'Done']);
+  });
+
+  it('is read by another AI: the talk says so until it has answered', async () => {
+    const { server } = await openTalk();
+    await chooseAction('2', 'Ask another AI about this');
+    expect(screen.getByText('Asking Gemini')).toBeTruthy();
+    server.opinions.set('chat', []);
+    server.addMessage('chat', { id: '9', role: 'user', content: 'I agree.', agentMessage: { senderName: 'Gemini', senderConversationId: 'g', recipientConversationId: 'chat', kind: 'message' } });
+    await wait(4000);
+    expect(screen.queryByText('Asking Gemini')).toBeNull();
+    expect(screen.getByText('I agree.')).toBeTruthy();
+  });
+
+  it('is left out for the AI and says when that was not saved', async () => {
+    const { server, network } = await openTalk();
+    network.refuseNext('leaveOut', 400);
+    await chooseAction('2', 'Leave out for the AI');
+    expect(screen.getByText('This change was not saved. Everything is as it was before.')).toBeTruthy();
+    expect(server.talk('chat').messages[1].disabled).toBeFalsy();
+    await click('Close');
+    for (const [id, action] of [['1', 'Leave out for the AI'], ['2', 'Leave out for the AI'], ['2', 'Show to the AI again']]) {
+      await chooseAction(id, action);
+    }
+    expect(server.talk('chat').messages.map(({ disabled }) => Boolean(disabled))).toEqual([true, false]);
+    expect((await actionsOf('1')).getByText('The AI does not see this message')).toBeTruthy();
+    expect(screen.getAllByText('The AI does not see this message')).toHaveLength(1);
+  });
+
+  it('is copied and read aloud', async () => {
+    const said: string[] = [];
+    const writeText = jest.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    Object.assign(globalThis, {
+      SpeechSynthesisUtterance: class { constructor(readonly text: string) {} },
+      speechSynthesis: { speak: ({ text }: { text: string }) => said.push(text), cancel: jest.fn() },
+    });
+    await openTalk([asks('1'), answers('2', '**All** is [well](https://example.com).')]);
+    const message = await actionsOf('2');
+    await click('Copy', message);
+    expect(writeText).toHaveBeenCalledWith('**All** is [well](https://example.com).');
+    expect(message.getByRole('status').textContent).toBe('Copied');
+    await click('More', message);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Read aloud' }));
+    await wait();
+    expect(said).toEqual(['All is well.']);
+    await click('More', message);
+    expect(screen.getByRole('menuitem', { name: 'Stop reading aloud' })).toBeTruthy();
+  });
+
+  const four = [asks('1', 'First'), answers('2'), asks('3', 'Second'), answers('4')];
+  const goBackTo = async (id: string) => {
+    await click('Go back to here', await actionsOf(id));
+    return within(screen.getByRole('dialog'));
+  };
+
+  it('is gone back to once, also when the answer of the server is lost, and the same with the undoing', async () => {
+    const { server, network, store } = await openTalk(four);
+    network.loseNextAnswer('goBack');
+    await click('Go back', await goBackTo('3'));
+    await wait(1000);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(server.talk('chat').messages).toHaveLength(2);
+    expect(store.getState().drafts.get('chat')?.text).toBe('Second');
+    network.offline = true;
+    await click('Undo');
+    expect(screen.getByText('Not saved yet. FLUJO keeps trying.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+    network.offline = false;
+    network.loseNextAnswer('undoGoBack');
+    await wait(aWhile);
+    expect(server.talk('chat').messages.map(({ id }) => id)).toEqual(['1', '2', '3', '4']);
+    expect(store.getState().drafts.get('chat')).toBeUndefined();
+    expect(screen.queryByText('You went back.')).toBeNull();
+  });
+
+  it('can still be undone after a look into another chat, and says when that did not work', async () => {
+    const { network, showChat } = await openTalk(four, on => on.addChat({ id: 'other', title: 'Other' }));
+    await click('Go back', await goBackTo('3'));
+    await showChat('other');
+    expect(screen.queryByText('You went back.')).toBeNull();
+    await showChat('chat');
+    network.refuseNext('undoGoBack', 500, 'Disk full');
+    await click('Undo');
+    expect(screen.getByText('That did not work. Try again.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+  });
+
+  it('gives back the files of a message as well, and takes exactly them out again', async () => {
+    const image = 'data:image/png;base64,AAAA';
+    const { store } = await openTalk([
+      asks('1'), answers('2'), asks('3', 'Look at this', { media: [{ type: 'image', url: image, name: 'plan.png', mimeType: 'image/png' }] }), answers('4'),
+    ]);
+    const files = () => (store.getState().drafts.get('chat')?.files ?? []).map(({ name, reference }) => [name, reference?.uri]);
+    await click('Go back', await goBackTo('3'));
+    expect(files()).toEqual([['plan.png', image]]);
+    act(() => store.changeDraft('chat', { text: 'Look at this, and this' }));
+    await click('Undo');
+    expect(files()).toEqual([]);
+  });
+
+  it('is gone back to while the agent works: the person stops it first', async () => {
+    const { server } = await openTalk(four, on => on.startRun('chat'));
+    const sheet = await goBackTo('3');
+    expect(sheet.getByText(/The agent is still working/)).toBeTruthy();
+    expect(sheet.queryByRole('button', { name: 'Go back' })).toBeNull();
+    await click('Stop the agent', sheet);
+    await click('Go back', sheet);
+    expect(server.talk('chat').messages.map(({ id }) => id)).toEqual(['1', '2']);
+  });
+
+  it('says in plain words why going back did not work, and tries again', async () => {
+    const { network } = await openTalk(four);
+    network.refuseNext('previewGoBack', 502, 'Bad gateway');
+    const sheet = await goBackTo('3');
+    expect(sheet.getByRole('alert').textContent).toContain('FLUJO does not answer right now. Try again.');
+    expect(sheet.getByText('Bad gateway').closest('details')).toBeTruthy();
+    await click('Try again', sheet);
+    expect(sheet.getByRole('button', { name: 'Go back' })).toBeTruthy();
+  });
+
+  it('begins one other chat, also when the answer is lost, and none when the person cancels', async () => {
+    const { server, network, onOpenChat } = await openTalk(four);
+    const before = server.wholeList().length;
+    network.loseNextAnswer('branchChat');
+    await click('Branch from here', await actionsOf('2'));
+    await click('Start the new chat');
+    await wait(1000);
+    expect(onOpenChat).toHaveBeenCalledTimes(1);
+    expect(server.wholeList()).toHaveLength(before + 1);
+    await click('Branch from here', await actionsOf('2'));
+    network.held = [];
+    await click('Start the new chat');
+    await click('Cancel');
+    act(() => network.release());
+    await wait(1000);
+    expect(onOpenChat).toHaveBeenCalledTimes(1);
+    expect(server.wholeList()).toHaveLength(before + 1);
+  });
+
+  it('goes on with the AI of before when the other one was refused, and says so there', async () => {
+    const { server, network, onOpenChat, showChat } = await openTalk(four, on => {
+      on.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini' }];
+    });
+    await click('Branch from here', await actionsOf('2'));
+    choose(/Who answers there/, 'Gemini');
+    network.refuseNext('changeSetup', 400);
+    await click('Start the new chat');
+    const [branch] = onOpenChat.mock.calls.at(-1)!;
+    await showChat(branch);
+    expect(screen.getByRole('region', { name: /^This chat still has the AI of the chat before/ })).toBeTruthy();
+    await click('Use another AI');
+    choose(/Who answers from here on/, 'Gemini');
+    await click('Go on');
+    expect(server.openChat(branch, {}).setup.answerer.name).toBe('Gemini');
+    expect(screen.queryByText(/^This chat still has the AI of the chat before/)).toBeNull();
+  });
+
+  it('keeps a changed message until it is sent, gives the focus back, and does not take the person away from another chat', async () => {
+    const page = await openTalk(four, on => on.addChat({ id: 'other', title: 'Other' }));
+    await click('Edit', await actionsOf('3'));
+    write('Change your message', 'Better');
+    fireEvent.keyDown(fieldOf('Change your message'), { key: 'Escape' });
+    await wait();
+    expect(document.activeElement).toBe(messageWith('3'));
+    const { server, network, onOpenChat, showChat, device } = await page.reload();
+    await click('Edit', await actionsOf('3'));
+    expect(fieldOf('Change your message').value).toBe('Better');
+    const before = server.wholeList().length;
+    network.held = [];
+    await click('Send');
+    await showChat('other');
+    act(() => network.release());
+    await wait(3000);
+    expect(onOpenChat).not.toHaveBeenCalled();
+    expect(server.wholeList()).toHaveLength(before + 1);
+    expect([...device.drafts]).toEqual([]);
+  });
+
+  it('leads to the new chat with the words when the first message of a chat was refused and is edited', async () => {
+    const { network, store, onOpenChat, showChat } = await openTalk();
+    network.refuseNext('sendMessage', 400);
+    let chat = '';
+    act(() => { chat = store.startChat({ text: 'Hello', setup: standInSetup }); });
+    await showChat(chat);
+    await click('Edit');
+    expect(onOpenChat).toHaveBeenCalledWith(undefined);
+    expect(store.getState().drafts.get('new')?.text).toBe('Hello');
+  });
+
+  it('is only read in a chat with an agent with memory', async () => {
+    await openTalk(undefined, on => on.addChat({
+      id: 'chat', title: 'Anna', messages: four, setup: { ...standInSetup, answerer: { kind: 'memory', id: 'anna', name: 'Anna' } },
+    }));
+    const actions = await actionsOf('1');
+    expect(actions.getByRole('button', { name: 'Copy' })).toBeTruthy();
+    for (const name of ['Edit', 'Go back to here', 'Branch from here']) expect(actions.queryByRole('button', { name })).toBeNull();
+  });
+
+  it('is read by another AI: the page says so at once, and in plain words when that did not work', async () => {
+    const { network } = await openTalk();
+    network.held = [];
+    await chooseAction('2', 'Ask another AI about this');
+    expect(screen.getByText('Asking another AI')).toBeTruthy();
+    network.refuseNext('askAnotherAi', 403, 'Forbidden');
+    act(() => network.release());
+    await wait();
+    expect(screen.queryByText('Asking another AI')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('That did not work. Try again.');
+  });
+});

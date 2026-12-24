@@ -51,6 +51,7 @@ export function TalkOfChat({ chatId, onAction, ...rest }: TalkOfChatProps) {
       place={store.readingPlace(chatId)}
       unfolded={unfolded}
       folder={chat.setup?.folder?.path}
+      onlyForward={chat.setup?.answerer.kind === 'memory'}
     />
   );
 }

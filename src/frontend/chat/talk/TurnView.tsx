@@ -10,7 +10,7 @@ import { saysSomething } from './messageContent';
 import { FoldLine, LastSteps, Steps, useDuration, useUnfold } from './Steps';
 import { useTalk } from './talkContext';
 import { answersOf, canFold, stepsOf } from './turns';
-import type { TalkPart, TalkTurn } from './types';
+import type { TalkPart, TalkSlot, TalkTurn } from './types';
 import styles from './ReadingColumn.module.css';
 
 function filesOf(turn: TalkTurn): number {
@@ -69,8 +69,10 @@ interface TurnViewProps {
 }
 
 /** Cards that need nobody are lines of a list. */
+const lines = new Set<TalkSlot['kind']>(['answered', 'workflow', 'team', 'checklist', 'summary']);
+
 function isLine(part: TalkPart): boolean {
-  return part.kind === 'slot' && !['matter', 'files', 'app', 'setup'].includes(part.slot.kind);
+  return part.kind === 'slot' && lines.has(part.slot.kind);
 }
 
 export const TurnView = memo(function TurnView({

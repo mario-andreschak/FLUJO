@@ -294,6 +294,8 @@ export interface Matter {
   options?: unknown;
   schema?: Record<string, unknown>;
   actions: string[];
+  /** The no may come with a word to the AI: `reason`. */
+  takesReason?: true;
   askedAt: number;
 }
 
@@ -325,7 +327,7 @@ export interface MattersAnswer {
 }
 
 export interface AnsweredMatter extends ChangeAnswer {
-  /** The answer that counts: the first one the server got. */
+  /** The answer that counts: the first one the server got. It may leave out what the person wrote. */
   answer: MatterAnswer;
 }
 

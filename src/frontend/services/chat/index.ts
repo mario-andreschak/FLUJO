@@ -823,11 +823,13 @@ class ChatService {
     messageId: string,
     previewId: string,
     mode: RestoreMode,
+    /** With the same id the same request can be made again: the server does it once. */
+    operationId?: string,
   ): Promise<{ operationId: string; restoredChat: boolean; restoredFiles: boolean }> {
     const response = await fetch(`${BASE}/${encodeURIComponent(id)}/revert`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messageId, previewId, mode }),
+      body: JSON.stringify({ messageId, previewId, mode, operationId }),
     });
     return parse<{ operationId: string; restoredChat: boolean; restoredFiles: boolean }>(response);
   }

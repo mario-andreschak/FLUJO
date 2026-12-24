@@ -1,15 +1,22 @@
+import isEqual from 'lodash/isEqual';
 import { v4 as uuid } from 'uuid';
+import type { ChatSetup, FileReference } from '@/shared/types/chatPage';
 import { detailOf, type Asking } from './asking';
 import type { Core } from './core';
 import { isEmptyDraft, type DeviceStorage } from './deviceStorage';
-import type { ChatDraft, DraftFile } from './state';
+import type { ChatDraft, DraftFile, NewWords } from './state';
 
-export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'files' | 'setup'>>;
+export type DraftChange = Partial<Pick<ChatDraft, 'text' | 'files' | 'setup' | 'typed'>>;
 export type DraftFileChange = Partial<Omit<DraftFile, 'id'>>;
 
 /** Two texts that are both wanted: nothing the person wrote is overwritten. */
 export function joinTexts(...texts: string[]): string {
   return texts.filter(Boolean).join('\n\n');
+}
+
+function draftFileOf(reference: FileReference): DraftFile {
+  const { name, size = 0, mimeType: type = '' } = reference;
+  return { id: uuid(), name, size, type, reference };
 }
 
 interface Options {
@@ -76,9 +83,32 @@ export function createDrafts({ core, device, asking }: Options) {
         files: before.files.flatMap(file => file.id !== fileId ? [file] : next ? [{ ...file, ...next }] : []),
       });
     },
-    /** This device may have something else for this box. */
+    /** Something from the talk is written again. It stands in front of what is in the box. */
+    bringBack(chat: string, { text, files = [] }: NewWords, setup?: ChatSetup) {
+      const draft = drafts.get(chat);
+      change(chat, {
+        text: joinTexts(text, draft?.text ?? ''),
+        files: [...files.map(draftFileOf), ...draft?.files ?? []],
+        setup: draft?.setup ?? setup,
+      });
+    },
+    /** The other way round. What the person changed since stays. */
+    takeAway(chat: string, { text, files = [] }: NewWords) {
+      const draft = drafts.get(chat);
+      if (!draft) return;
+      change(chat, {
+        text: draft.text.startsWith(text) ? draft.text.slice(text.length).replace(/^\n\n/, '') : draft.text,
+        files: draft.files.filter(({ reference }) => !files.some(file => isEqual(file, reference))),
+      });
+    },
+    /** This device may have something else for this chat. */
     saveAgain(chat: string) {
-      if (drafts.has(chat)) change(chat, {});
+      for (const box of drafts.keys()) if (box === chat || box.startsWith(`${chat}/`)) change(box, {});
+    },
+    forget(isOver: (box: string) => boolean) {
+      for (const [box, draft] of drafts) {
+        if (isOver(box) && !isEmptyDraft(draft)) change(box, { text: '', files: [], setup: undefined, typed: undefined });
+      }
     },
     readFile: async (fileId: string) => files.get(fileId) ?? device.readFile(fileId),
     /** The text goes out as a message, and the device keeps it there from now on. Returns the time of the message. */
@@ -99,6 +129,7 @@ export function createDrafts({ core, device, asking }: Options) {
             text: joinTexts(draft.text, typed.text),
             files: [...draft.files, ...typed.files],
             setup: typed.setup ?? draft.setup,
+            typed: typed.typed ?? draft.typed,
           });
         } else keep(draft);
       }

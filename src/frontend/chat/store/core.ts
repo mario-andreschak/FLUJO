@@ -46,6 +46,8 @@ const emptyState: ChatPageState = {
   drafts: new Map(),
   unfolded: new Map(),
   problems: new Map(),
+  wentBack: new Map(),
+  work: new Map(),
   connected: false,
 };
 

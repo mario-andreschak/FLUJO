@@ -32,7 +32,6 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
     },
     async goBack(_, messageId) {
       setHidden(total() - messages().findIndex(({ id }) => id === messageId));
-      return { operationId: messageId };
     },
     async undoGoBack() { setHidden(0); },
     branchChat: async (_, messageId) => `branch-of-${messageId}`,

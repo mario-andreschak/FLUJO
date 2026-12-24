@@ -1,5 +1,7 @@
 import type { TranslationKey } from '@/frontend/i18n';
+import type { UltrateamStartRequest } from '@/shared/types/ultrateam';
 import { stepLineOf, type StepSentence } from '@/shared/utils/stepLineOf';
+import { parseWorkflowScript } from '@/shared/workflowScript';
 
 /** What a tool does, asked before it does it. */
 const questions: Partial<Record<StepSentence['key'], TranslationKey>> = {
@@ -24,16 +26,17 @@ function written(value: unknown): string {
   return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 }
 
-/** Everything the AI wants to give to the tool. Nothing is left out: the person decides about all of it. */
-function wholeOf(args: string | undefined): string {
-  if (!args?.trim()) return '';
-  let given: unknown;
+function givenIn(args: string | undefined): unknown {
   try {
-    given = JSON.parse(args);
+    return JSON.parse(args ?? '');
   } catch {
-    return args;
+    return args ?? '';
   }
-  if (typeof given !== 'object' || given === null || Array.isArray(given)) return written(given);
+}
+
+/** Everything the AI wants to give to the tool. Nothing is left out: the person decides about all of it. */
+function wholeOf(given: unknown): string {
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) return written(given).trim();
   const entries = Object.entries(given);
   const first = subject.find(name => typeof (given as Record<string, unknown>)[name] === 'string');
   return [
@@ -42,18 +45,51 @@ function wholeOf(args: string | undefined): string {
   ].join('\n');
 }
 
+/** Work with several helpers, the way a person reads it. */
+export interface Plan {
+  name?: string;
+  about?: string;
+  parts: ReadonlyArray<{ name: string; about?: string; role?: TranslationKey }>;
+}
+
+const roles: Record<string, TranslationKey | undefined> = {
+  lead: 'ultrateam.role.lead', builder: 'ultrateam.role.builder', reviewer: 'ultrateam.role.reviewer',
+};
+
+function planOf(key: StepSentence['key'], given: unknown): Plan | undefined {
+  if (key === 'chat.step.ranWorkflow') {
+    const workflow = parseWorkflowScript((given as { script?: unknown } | null)?.script);
+    if (!workflow.ok) return undefined;
+    const { name, description, phases = [] } = workflow.meta;
+    return { name, about: description, parts: phases.map(({ title, detail }) => ({ name: title, about: detail })) };
+  }
+  if (key === 'chat.step.startedTeam') {
+    const { goal, members } = (given ?? {}) as Partial<UltrateamStartRequest>;
+    if (typeof goal !== 'string' || !Array.isArray(members)) return undefined;
+    return {
+      about: goal,
+      parts: members.map(({ name, role, instructions }) => ({
+        name: String(name), role: roles[role], about: instructions,
+      })),
+    };
+  }
+  return undefined;
+}
+
 export interface ToolRequest {
   key: TranslationKey;
   values?: Record<string, string>;
+  plan?: Plan;
   /** The command, address or file in full, with everything else the tool gets. */
   whole: string;
 }
 
 export function toolRequestOf(toolName: string, args: string | undefined): ToolRequest {
-  const whole = wholeOf(args);
+  const given = givenIn(args);
+  const whole = wholeOf(given);
   const { key } = stepLineOf({ toolName, arguments: args });
   const question = questions[key];
-  if (question) return { key: question, whole };
+  if (question) return { key: question, plan: planOf(key, given), whole };
   const [tool, app] = toolName.replace(/^mcp__/, '').split('__').reverse();
   return app
     ? { key: 'chat.card.mayUseInApp', values: { tool, app }, whole }

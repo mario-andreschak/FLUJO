@@ -43,7 +43,9 @@ interface MessageActionsProps {
 
 export function MessageActions({ message, isMine, menuAt, onMenu }: MessageActionsProps) {
   const { t } = useI18n();
-  const { onAction, readAloud, copied } = useTalk();
+  const { onAction, readAloud, copied, onlyForward } = useTalk();
+  const shown = (Object.keys(icons) as Array<keyof typeof icons>)
+    .filter(action => action === 'copy' || (!onlyForward && (isMine || action !== 'edit')));
   const inMenu: Array<keyof typeof names> = [
     ...(isMine ? [] : ['compare' as const]),
     ...(canReadAloud() ? [readAloud === message.id ? 'stop-reading' as const : 'read-aloud' as const] : []),
@@ -53,7 +55,7 @@ export function MessageActions({ message, isMine, menuAt, onMenu }: MessageActio
   ];
   return (
     <div className={styles.actions} role="group" aria-label={t('chat.talk.actions')}>
-      {(Object.keys(icons) as Array<keyof typeof icons>).filter(action => isMine || action !== 'edit').map(action => {
+      {shown.map(action => {
         const isCopied = action === 'copy' && copied === message.id;
         const Icon = isCopied ? CheckRounded : icons[action];
         return (

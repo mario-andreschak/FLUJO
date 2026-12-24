@@ -1,5 +1,7 @@
 'use client';
 
+import isEqual from 'lodash/isEqual';
+import { memo } from 'react';
 import type { TalkSlot, TalkTarget } from '../types';
 import { AnsweredCard } from './AnsweredCard';
 import { AppCard, type AppContext } from './AppCard';
@@ -14,18 +16,18 @@ import { WorkflowCard } from './WorkflowCard';
 export interface SlotCardProps {
   slot: TalkSlot;
   chatId: string;
-  /** When the person opened the chat. */
+  /** The time of the newest message when the person opened the chat. */
   openedAt: number;
   onShow: (target: TalkTarget) => void;
   onAppContext?: AppContext;
 }
 
-/** Everything in the talk that is more than text and steps. */
-export function SlotCard({ slot, chatId, openedAt, onShow, onAppContext }: SlotCardProps) {
+/** Everything in the talk that is more than text and steps. It is not painted again for every word the AI writes. */
+export const SlotCard = memo(function SlotCard({ slot, chatId, openedAt, onShow, onAppContext }: SlotCardProps) {
   switch (slot.kind) {
     case 'matter': return <MatterCard matter={slot.matter} />;
-    case 'answered': return <AnsweredCard id={slot.id} step={slot.step} />;
-    case 'files': return <FilesCard files={slot.files} onShow={onShow} />;
+    case 'answered': return <AnsweredCard id={slot.id} step={slot.step} answered={slot.answered} />;
+    case 'files': return <FilesCard id={slot.id} files={slot.files} saved={slot.saved} onShow={onShow} />;
     case 'checklist': return <ChecklistCard id={slot.id} items={slot.items} />;
     case 'workflow': return <WorkflowCard id={slot.id} chatId={chatId} step={slot.step} onShow={onShow} />;
     case 'team': return <TeamCard id={slot.id} chatId={chatId} teamId={slot.teamId} onShow={onShow} />;
@@ -36,9 +38,9 @@ export function SlotCard({ slot, chatId, openedAt, onShow, onAppContext }: SlotC
         chatId={chatId}
         message={slot.message}
         step={slot.step}
-        isNew={slot.message.timestamp >= openedAt}
+        isNew={slot.message.timestamp > openedAt}
         onAppContext={onAppContext}
       />
     );
   }
-}
+}, isEqual);

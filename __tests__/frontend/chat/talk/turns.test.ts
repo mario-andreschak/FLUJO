@@ -6,7 +6,9 @@ import { answersOf, canFold, stepsOf, turnsOf } from '@/frontend/chat/talk/turns
 import type { TalkPart, TalkTurn } from '@/frontend/chat/talk/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun, ChatSnapshot } from '@/shared/types/chatPage';
+import { DECLINED_QUESTION_REPLY, LATE_QUESTION_REPLY, UNATTENDED_QUESTION_REPLY } from '@/shared/questionTool';
 import type { ExecutionEvent } from '@/shared/types/execution/events';
+import { HUMAN_STEP_TOOL_NAME } from '@/utils/shared/humanStep';
 import { answers, asks, calls, pagesOf, results, says } from './talkFixtures';
 
 const turnsIn = (messages: FlujoChatMessage[], run?: ChatRun) => turnsOf(pagesOf(messages), run, []);
@@ -110,6 +112,42 @@ describe('turnsOf', () => {
     expect(slotsOf(turn)).toContainEqual(expect.objectContaining({
       items: [{ text: 'Look', state: 'done' }, { text: 'Build', state: 'open' }],
     }));
+  });
+});
+
+describe('what the person decided', () => {
+  const asked = { questions: [{ prompt: 'Which?', options: ['A'] }] };
+  const slotsOf = (messages: FlujoChatMessage[], live = false) =>
+    turnsOf(pagesOf(messages), live ? run() : undefined, [])[0].parts.flatMap(part => part.kind === 'slot' ? [part.slot] : []);
+  const kindOf = (result: string, name = 'question', args: object = asked, facts = {}) => {
+    const messages = [asks('1'), calls('2', 'q', name, args), results('3', 'q', result, facts)];
+    const [slot] = slotsOf(messages);
+    return slot?.kind === 'answered' ? slot.answered.kind : stepsOf(turnsIn(messages)[0]).map(({ state }) => state);
+  };
+
+  it('is told by what the tool says, and nothing else is taken for a decision', () => {
+    expect(kindOf('User has answered your questions: "Which?" = "A".')).toBe('answer');
+    expect(kindOf(DECLINED_QUESTION_REPLY)).toBe('no-answer');
+    expect(kindOf(`${UNATTENDED_QUESTION_REPLY} Report it.`)).toBe('nobody');
+    expect(kindOf(JSON.stringify({ error: LATE_QUESTION_REPLY }))).toBe('too-late');
+    expect(kindOf('{"error":"questions must be a list"}')).toEqual(['failed']);
+    expect(kindOf('approved', HUMAN_STEP_TOOL_NAME, { title: 'Send it?' })).toBe('yes');
+    expect(kindOf('{"error":"No such step"}', HUMAN_STEP_TOOL_NAME, { title: 'Send it?' })).toEqual(['failed']);
+  });
+
+  it('leaves the view of an app where it is when the app is used again', () => {
+    const shows = (id: string, call: string) => results(id, call, 'map', { ui: { serverName: 'maps', uri: 'ui://map' } });
+    const parts = turnsIn([
+      asks('1'), calls('2', 'a', 'maps__show'), shows('3', 'a'), answers('4', 'Paris'), calls('5', 'b', 'maps__show'), shows('6', 'b'),
+    ])[0].parts;
+    expect(parts.map(({ kind }) => kind)).toEqual(['steps', 'slot', 'text', 'steps']);
+    expect(parts[1].kind === 'slot' && parts[1].slot.kind === 'app' && parts[1].slot.message.id).toBe('6');
+  });
+
+  it('shows nothing as in progress once the work is over', () => {
+    const list = [asks('1'), calls('2', 't', 'TodoWrite', { todos: [{ content: 'Write', status: 'in_progress' }] }), results('3', 't')];
+    const stateIn = (live: boolean) => slotsOf(list, live).flatMap(slot => slot.kind === 'checklist' ? slot.items.map(({ state }) => state) : []);
+    expect([stateIn(true), stateIn(false)]).toEqual([['now'], ['open']]);
   });
 });
 

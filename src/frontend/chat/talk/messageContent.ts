@@ -1,6 +1,8 @@
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import type { ModelMediaPart } from '@/shared/types/model/media';
+import type { FileReference } from '@/shared/types/chatPage';
+import { mediaDataUrl, type ModelMediaPart } from '@/shared/types/model/media';
 import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
+import type { SavedFile } from './types';
 
 function partsOf({ content }: FlujoChatMessage) {
   return Array.isArray(content) ? content : [];
@@ -24,6 +26,27 @@ export function mediaOf(message: FlujoChatMessage): ModelMediaPart[] {
     return [];
   });
   return [...attached, ...(message.media ?? [])];
+}
+
+/** The files of a message, the way another message takes them along. */
+export function filesOf(message: FlujoChatMessage): FileReference[] {
+  return mediaOf(message).flatMap((part, index) => {
+    const uri = mediaDataUrl(part);
+    return uri ? [{ id: `${message.id}:${index}`, uri, name: part.name ?? '', mimeType: part.mimeType }] : [];
+  });
+}
+
+/** What the tool that keeps a file with the chat says about it. */
+export function savedFileOf(result: FlujoChatMessage): SavedFile | undefined {
+  try {
+    const { name, uri } = JSON.parse(textOf(result)) as { name?: unknown; uri?: unknown };
+    const [, chat, id] = /^flujo:\/\/run\/([^/]+)\/([^/]+)$/.exec(String(uri)) ?? [];
+    return typeof name === 'string' && id
+      ? { name, url: `/v1/chat/conversations/${encodeURIComponent(chat)}/resources/${encodeURIComponent(id)}/content` }
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function isSummary(message: FlujoChatMessage): boolean {

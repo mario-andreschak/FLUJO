@@ -20,7 +20,7 @@ export function placesOf(words: string, text: string): Array<[from: number, to: 
 }
 
 /** The words in what an element shows, also where a word is made of several pieces of text. */
-export function rangesOf(words: string, element: Node): Range[] {
+export function rangesOf(words: string, element: Node): StaticRange[] {
   const pieces: Array<{ node: Node; from: number }> = [];
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   let text = '';
@@ -28,14 +28,17 @@ export function rangesOf(words: string, element: Node): Range[] {
     pieces.push({ node: walker.currentNode, from: text.length });
     text += walker.currentNode.nodeValue ?? '';
   }
-  const pieceAt = (at: number) => pieces.findLast(({ from }) => from <= at)!;
+  let reached = 0;
+  const pieceAt = (at: number) => {
+    while (pieces[reached + 1]?.from <= at) reached += 1;
+    return pieces[reached];
+  };
   return placesOf(words, text).map(([from, to]) => {
-    const range = document.createRange();
     const first = pieceAt(from);
     const last = pieceAt(to - 1);
-    range.setStart(first.node, from - first.from);
-    range.setEnd(last.node, to - last.from);
-    return range;
+    return new StaticRange({
+      startContainer: first.node, startOffset: from - first.from, endContainer: last.node, endOffset: to - last.from,
+    });
   });
 }
 
