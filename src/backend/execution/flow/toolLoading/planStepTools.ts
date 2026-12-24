@@ -8,7 +8,6 @@ import {
   buildScriptBindings,
   offersCodeMode,
 } from '../codeMode/codeModeTool';
-import { defaultScriptLimits } from '../codeMode/sandbox';
 
 export interface StepToolPlanInput {
   /** Every tool the step offers, after all filters. */
@@ -57,10 +56,7 @@ export function planStepTools(input: StepToolPlanInput): StepToolPlan {
       server: tool.server ?? '',
       tool: tool.originalName ?? tool.name,
     })));
-    tools.push(buildRunToolScriptTool(bindings, {
-      timeoutSeconds: Math.round(defaultScriptLimits().timeoutMs / 1000),
-      deferring: plan.deferring,
-    }));
+    tools.push(buildRunToolScriptTool(bindings, { deferring: plan.deferring }));
   }
   return {
     tools,

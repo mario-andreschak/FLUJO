@@ -21,7 +21,10 @@ export function problemReportLine(report: ProblemReport, t: Translator): string 
     t(report.canContinue ? 'automations.card.problem.wentOn' : 'automations.card.problem.stopped'),
     ...(report.count > 1 ? [t('automations.card.problem.times', { count: report.count })] : []),
   ].join(' · ');
-  return `${facts}: ${report.detail}`;
+  const detail = report.systemDetail?.kind === 'step_circle'
+    ? t('automations.card.problem.stepCircle', { step: report.systemDetail.step })
+    : report.detail;
+  return `${facts}: ${detail}`;
 }
 
 export function ticketEventText(event: TicketEvent, t: Translator): Required<TicketText> {

@@ -221,6 +221,7 @@ describe('tickets FLUJO files itself (#2020)', () => {
       reports: [
         { kind: 'credential', detail: 'The mail server refused {agent}.', canContinue: false, reportedAt: '', count: 2 },
         { kind: 'environment', detail: 'No disk space.', canContinue: true, reportedAt: '', count: 1 },
+        { kind: 'other', detail: 'Went around in a circle.', systemDetail: { kind: 'step_circle', step: 'Writer' }, canContinue: false, reportedAt: '', count: 1 },
       ],
     },
   });
@@ -236,6 +237,7 @@ describe('tickets FLUJO files itself (#2020)', () => {
       'Ein Lauf, bei dem niemand zusah, hat Probleme gemeldet, die er nicht selbst lösen konnte:',
       '- Anmeldung oder Schlüssel · konnte nicht weitergehen · 2-mal: The mail server refused {agent}.',
       '- Umgebung · ging weiter: No disk space.',
+      `- Sonstiges · konnte nicht weitergehen: ${translate('de', 'automations.card.problem.stepCircle', { step: 'Writer' })}`,
       '- Weitere Probleme, die hier fehlen: 4',
     ].join(' '));
     expect(screen.getByText('Gemeldetes Problem')).toBeInTheDocument();

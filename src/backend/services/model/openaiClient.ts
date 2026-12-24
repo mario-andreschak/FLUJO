@@ -1,6 +1,6 @@
 import OpenAI, { AzureOpenAI } from 'openai';
 import { Agent, fetch as undiciFetch } from 'undici';
-import { LLM_REQUEST_TIMEOUT_MS } from '@/shared/config/timeouts';
+import { LLM_REQUEST_TIMEOUT_MS, LLM_TRANSPORT_TIMEOUT_MS } from '@/shared/config/timeouts';
 import { AZURE_OPENAI_DEFAULT_API_VERSION } from '@/shared/types/model/provider';
 import type { ExecutionOwnerModelRouting } from '@/backend/execution/extensions';
 
@@ -13,13 +13,8 @@ export { AZURE_OPENAI_DEFAULT_API_VERSION } from '@/shared/types/model/provider'
  */
 const openAITransport = new Agent({
   pipelining: 0,
-  // Undici otherwise applies its own 300-second header/body inactivity
-  // timeouts. The OpenAI SDK retries those failures twice by default, turning
-  // one slow local-model request into a misleading ~15-minute timeout even
-  // though the SDK-level request ceiling below is five hours. Keep every
-  // transport layer on the same budget so the SDK timeout remains authoritative.
-  headersTimeout: LLM_REQUEST_TIMEOUT_MS,
-  bodyTimeout: LLM_REQUEST_TIMEOUT_MS,
+  headersTimeout: LLM_TRANSPORT_TIMEOUT_MS,
+  bodyTimeout: LLM_TRANSPORT_TIMEOUT_MS,
 });
 
 // eslint-disable-next-line flujo/no-double-cast -- the OpenAI SDK takes a DOM-typed fetch; Undici's fetch is the same call with its own Request and Response classes.

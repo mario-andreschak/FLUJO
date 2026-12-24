@@ -26,6 +26,7 @@ import { runInWriteChain } from '@/utils/storage/backend';
 import { assertFlowExecutionCurrent, commitFlowDurableMutation, rethrowFlowExecutionAuthorityError, subflowExecutionAuthority } from '../executionAuthority';
 import { pinnedSubflowDefinition } from '../subflowDependencies';
 import { runBackgroundChildJob, WAITING_FOR_A_PLACE } from '../backgroundChildJob';
+import { executionEventBus } from '../engine/ExecutionEventBus';
 import { backgroundPlaceDiagnostics } from '../backgroundPlaces';
 import { agentCapacityNow } from '../agentCapacityNow';
 import { requireApprovalOf } from '../toolApprovalGate';
@@ -120,7 +121,6 @@ async function runDetachedJob(
       // Metadata instrumentation never changes detached subflow behaviour.
     }
   };
-  const parentEmit = prep.emit;
   prep.executionAuthority?.signal.addEventListener('abort', () => controller.abort(), { once: true });
   try {
     const finished = await runBackgroundChildJob({
@@ -132,9 +132,10 @@ async function runDetachedJob(
       canRestart: async () => !prep.personaAttribution
         && !getConversationStates().get(task.childConversationId)?.recovery?.manualActionRequired,
       run: async (attempt) => {
-        const emit: EmitFn | undefined = parentEmit
-          ? (event) => { attempt.touch(event.type === 'recovery:retry' ? event.retryAt : undefined); parentEmit(event); }
-          : undefined;
+        const watched = (target: EmitFn | undefined): EmitFn => (event) => {
+          attempt.touch(event.type === 'recovery:retry' ? event.retryAt : undefined);
+          target?.(event);
+        };
         const { runFlow } = await import('../runFlow');
         if (attempt.restart) {
           // Continue the stalled child where it stopped; it gets no new input.
@@ -142,6 +143,7 @@ async function runDetachedJob(
             conversationId: task.childConversationId, mode: 'conversation', source: 'subflow', flujo: true,
             requireApproval: requireApprovalOf(prep.requireApproval), userTurn: false,
             depth: prep.depth, chainDepth: prep.chainDepth, parentRunId: prep.parentRunId, abortSignal: attempt.signal,
+            emit: watched(executionEventBus.emitterFor(task.childConversationId)),
             ...(prep.executionAuthority ? { executionAuthority: prep.executionAuthority } : {}),
           });
           return outcome.status === 'completed' || outcome.status === 'capped'
@@ -149,7 +151,7 @@ async function runDetachedJob(
             : { status: 'failed', error: outcome.error?.message ?? 'Detached subflow failed.' };
         }
         const { runSubflowLanes } = await import('../nodes/SubflowNode');
-        const result = await runSubflowLanes({ ...prep, abortSignal: attempt.signal, emit }, withChecklist(runFlow, checklist), nodeRef, input);
+        const result = await runSubflowLanes({ ...prep, abortSignal: attempt.signal, emit: watched(prep.emit) }, withChecklist(runFlow, checklist), nodeRef, input);
         try {
           return result.success
             ? { status: 'completed', outputText: result.outputText }
