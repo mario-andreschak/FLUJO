@@ -649,7 +649,6 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
     if (!remoteSearch || settledRemoteSearch !== remoteSearch || !parsed) return;
     let cancelled = false;
     if (parsed.scope === 'conversation') {
-      setFileSearch(null);
       void chatService.listConversationPage({ limit: 50, search: parsed.query, dimension: 'content' })
         .then((page) => page.items.map((conversation) => ({
           kind: 'mention' as const,
@@ -664,7 +663,8 @@ const GlobalReferenceEditor = forwardRef<GlobalReferenceEditorRef, GlobalReferen
           category: 'conversation' as const,
         })))
         .then((items) => { if (!cancelled) setAsyncSuggestions(items); })
-        .catch(() => { if (!cancelled) setAsyncSuggestions([]); });
+        .catch(() => { if (!cancelled) setAsyncSuggestions([]); })
+        .finally(() => { if (!cancelled) setFileSearch(null); });
       return () => { cancelled = true; };
     }
     const roots = workspaceRoots?.length ? workspaceRoots : configuredRoots;

@@ -5,7 +5,7 @@ import os from 'node:os';
 import {
   writeRunResource, copyRunResourceToConversation, listRunResources, getRunResourceLocalPath,
   getRunResourceCopyPressure, _setRunResourcesDirForTests, _clearRunResourceSettingsCache,
-  type CopyRunResourceResult,
+  type WriteRunResourceResult,
 } from '@/backend/services/runResources';
 import { writeFileAtomic } from '@/utils/storage/backend';
 import { withWorkspaceMutation, beginWorkspaceSnapshotBoundary } from '@/backend/services/workspace/workspaceMutationGate';
@@ -27,7 +27,7 @@ const producer = { source: 'capture' as const, nodeId: 'parent-node' };
 const destination = 'parent-copy';
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const payload = (resource: RunResourceEntry) => path.join(root, resource.conversationId, resource.id + '.dat');
-function resource(result: CopyRunResourceResult | null): RunResourceEntry {
+function resource(result: WriteRunResourceResult | null): RunResourceEntry {
   if (!result || 'skipped' in result) throw new Error('Expected a copied resource');
   return result;
 }

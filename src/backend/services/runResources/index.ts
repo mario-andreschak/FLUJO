@@ -18,6 +18,7 @@ import {
 import type { MCPReadResourceResult } from '@/shared/types/mcp';
 import type { VisualArchiveResourceMetadata } from '@/shared/types/visualArchive';
 import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMutationGate';
+import { copyChangingFile } from '@/utils/copyChangingFile';
 import { readPayloadProjection } from './readPayloadProjection';
 import { copyPayloadSnapshot, fingerprintPayloadSnapshot } from './copyPayloadSnapshot';
 import { prepareJsonPayload } from './jsonPayload';
@@ -276,7 +277,7 @@ export async function writeRunResource(input: WriteRunResourceInput): Promise<Wr
       persist: async filename => {
         await fs.rename(source, filename).catch(async (error: NodeJS.ErrnoException) => {
           if (error.code !== 'EXDEV') throw error;
-          await fs.copyFile(source, filename, constants.COPYFILE_EXCL);
+          await copyChangingFile(source, filename);
           await fs.rm(source, { force: true });
         });
         return undefined;
