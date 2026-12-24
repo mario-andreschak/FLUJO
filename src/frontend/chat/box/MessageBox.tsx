@@ -106,7 +106,7 @@ export function MessageBox({ ref, chatId, onStarted, onNewChat, onNoAnswerer, on
     if (!isTouchDevice()) focus();
     const found = commands.find(written.text);
     if (!found) {
-      deliver(commands.asText(written.text));
+      deliver(commands.asText(written.text).trim());
       return;
     }
     store.changeDraft(box, { text: '' });

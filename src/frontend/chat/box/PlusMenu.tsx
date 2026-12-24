@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ChangeEvent, type ReactNode } from 'react';
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import AddRounded from '@mui/icons-material/AddRounded';
 import AlternateEmailRounded from '@mui/icons-material/AlternateEmailRounded';
@@ -41,31 +41,21 @@ export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, onClosed }: Plus
   const { t } = useI18n();
   const [button, setButton] = useState<HTMLElement | null>(null);
   const [isNarrow, setNarrow] = useState(false);
-  const anyFiles = useRef<HTMLInputElement>(null);
-  const pictures = useRef<HTMLInputElement>(null);
+  const [anyFiles, setAnyFiles] = useState<HTMLInputElement | null>(null);
+  const [pictures, setPictures] = useState<HTMLInputElement | null>(null);
 
   const close = () => {
     setButton(null);
     onClosed();
   };
-  const field = (ref: typeof anyFiles, name: string, accept?: string) => (
-    <input
-      ref={ref}
-      type="file"
-      multiple
-      hidden
-      accept={accept}
-      data-testid={name}
-      onChange={({ currentTarget }) => {
-        onFiles([...currentTarget.files ?? []]);
-        currentTarget.value = '';
-      }}
-    />
-  );
+  const take = ({ currentTarget }: ChangeEvent<HTMLInputElement>) => {
+    onFiles([...currentTarget.files ?? []]);
+    currentTarget.value = '';
+  };
 
   const entries: Entry[] = [
-    { icon: <AttachFileRounded fontSize="small" />, name: 'chat.box.addFiles', act: () => anyFiles.current?.click() },
-    { icon: <ImageOutlined fontSize="small" />, name: 'chat.box.addPictures', act: () => pictures.current?.click() },
+    { icon: <AttachFileRounded fontSize="small" />, name: 'chat.box.addFiles', act: () => anyFiles?.click() },
+    { icon: <ImageOutlined fontSize="small" />, name: 'chat.box.addPictures', act: () => pictures?.click() },
     ...(canTakeScreenPicture() ? [{
       icon: <ScreenshotMonitorOutlined fontSize="small" />,
       name: 'chat.box.addScreenPicture' as const,
@@ -97,8 +87,8 @@ export function PlusMenu({ onFiles, onBegin, onFolder, onLevel, onClosed }: Plus
       >
         <AddRounded />
       </IconButton>
-      {field(anyFiles, 'box-files')}
-      {field(pictures, 'box-pictures', 'image/*')}
+      <input ref={setAnyFiles} type="file" multiple hidden onChange={take} />
+      <input ref={setPictures} type="file" multiple hidden accept="image/*" onChange={take} />
       <Menu
         open={button !== null}
         anchorEl={button}
