@@ -685,8 +685,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          # The lint ratchet compares eslint-suppressions.json with the first parent.
-          fetch-depth: 2
+          # The lint ratchet reads the first parent, and some script tests read older commits.
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22.23.4'
@@ -1160,6 +1160,11 @@ jobs:
         env:
           FLUJO_DRIVE_HOME: ${{ runner.temp }}/flujo-drive
         run: npm run journey:multi-user
+      # The Persona acceptance programs that need this build: the browser
+      # journey's own FLUJO never touches a listener that is not its own and
+      # keeps its data over a restart, and the goal's terminal finds the tools.
+      - name: Test the Persona acceptance programs on the same build
+        run: node --test scripts/persona-browser-acceptance/environment.test.mjs scripts/persona-goal-acceptance/terminal-fixture.test.mjs
       # Connect a 128-tool app over Streamable HTTP and SSE through the screens,
       # reach its last tool by keyboard and test it with a filled-in form.
       - name: Reach every tool of a 128-tool app on the same build

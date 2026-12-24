@@ -47,6 +47,7 @@ export const decideHeldCallsLive = async (sharedState: SharedState, runtimeAbort
       role: 'tool',
       tool_call_id: call.id,
       content: 'tool denied',
+      toolFailed: true,
       timestamp: Date.now(),
       processNodeId: sharedState.currentNodeId,
     } as FlujoChatMessage);

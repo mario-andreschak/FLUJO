@@ -9,7 +9,7 @@ import type { StorageKey } from '@/shared/types/storage';
 
 jest.mock('@/utils/logger', () => ({ createLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), verbose: jest.fn() }) }));
 jest.mock('@/utils/storage/backend', () => ({ saveItem: jest.fn(), loadItem: jest.fn(), assertSafeCollectionId: jest.fn() }));
-jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: new Map() } }));
+jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: jest.requireActual('@/backend/execution/flow/conversationStateRegistry').getConversationStates() } }));
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ persistConversationSummary: jest.fn() }));
 
 describe('private context persistence and reloaded protected conversation boundary', () => {

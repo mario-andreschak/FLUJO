@@ -1,24 +1,16 @@
 // Cold Source worker; authenticated production restore, no model/provider call.
 const fs = require('node:fs');
 const path = require('node:path');
-const Module = require('node:module');
-const ts = require(process.argv[3]);
-const resolve = Module._resolveFilename;
-Module._resolveFilename = function (request, ...rest) {
-  return resolve.call(this, request.startsWith('@/') ? path.join(process.argv[2], 'src', request.slice(2)) : request, ...rest);
-};
-require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-}).outputText, filename);
+const { importTasksPackage, root } = require('../../helpers/runSources.cjs');
 let stage = 'restore';
 (async () => {
-  const { restoreConfiguredWorkerSnapshot, unlockWorkerSnapshot } = require(path.join(process.argv[2], 'src/backend/services/workspace/snapshotRestore.ts'));
-  const secure = require(path.join(process.argv[2], 'src/utils/encryption/secure.ts'));
-  const { getServerDek } = require(path.join(process.argv[2], 'src/utils/encryption/session.ts'));
-  const { runWithWorkspace, getWorkspaceDataDir } = require(path.join(process.argv[2], 'src/utils/workspace.ts'));
-  const { loadItem } = require(path.join(process.argv[2], 'src/utils/storage/backend.ts'));
-  const { decryptApiKey } = require(path.join(process.argv[2], 'src/backend/services/model/encryption.ts'));
-  const { readOAuthTokens } = require(path.join(process.argv[2], 'src/backend/services/mcp/oauthCredentialStorage.ts'));
+  const { restoreConfiguredWorkerSnapshot, unlockWorkerSnapshot } = require(path.join(root, 'src/backend/services/workspace/snapshotRestore.ts'));
+  const secure = require(path.join(root, 'src/utils/encryption/secure.ts'));
+  const { getServerDek } = require(path.join(root, 'src/utils/encryption/session.ts'));
+  const { runWithWorkspace, getWorkspaceDataDir } = require(path.join(root, 'src/utils/workspace.ts'));
+  const { loadItem } = require(path.join(root, 'src/utils/storage/backend.ts'));
+  const { decryptApiKey } = require(path.join(root, 'src/backend/services/model/encryption.ts'));
+  const { readOAuthTokens } = require(path.join(root, 'src/backend/services/mcp/oauthCredentialStorage.ts'));
   const result = await restoreConfiguredWorkerSnapshot();
   stage = 'initial-lock';
   await runWithWorkspace(result.workspace, async () => {
@@ -41,19 +33,9 @@ let stage = 'restore';
     if (await secure.decryptWithPassword(ciphertext) !== 'cold-worker-new-secret') throw new Error('Worker encryption mismatch');
     process.env.FLUJO_WORKER_SNAPSHOT_SOURCE = '1';
     process.env.FLUJO_WORKER_SNAPSHOT_KEY = require('node:crypto').randomBytes(32).toString('base64');
-    // Source transpilation emits require; load genuine import-only namespaces
-    // through Node's native ESM loader, without substituting their behavior.
     stage = 'load-snapshot-source';
-    const native = new Map();
-    for (const name of [
-      'mcp-stdio-oauth/protocol', 'mcp-stdio-oauth/client', 'mcp-stdio-oauth/client/transport',
-      '@modelcontextprotocol/ext-tasks/core', '@modelcontextprotocol/ext-tasks/core/v2', '@modelcontextprotocol/ext-tasks/client',
-    ]) {
-      native.set(name, await import(name));
-    }
-    const load = Module._load;
-    Module._load = function (name, ...rest) { return native.has(name) ? native.get(name) : load.call(this, name, ...rest); };
-    const { captureWorkspaceSnapshot, writeWorkspaceSnapshotArchive } = require(path.join(process.argv[2], 'src/backend/services/workspace/snapshotArchive.ts'));
+    await importTasksPackage();
+    const { captureWorkspaceSnapshot, writeWorkspaceSnapshotArchive } = require(path.join(root, 'src/backend/services/workspace/snapshotArchive.ts'));
     stage = 'recapture';
     const captured = await captureWorkspaceSnapshot(result.workspace, 2);
     let reexported;

@@ -39,6 +39,7 @@ const reconcilePersonaRoleBehaviorsMock = jest.fn();
 const inspectPersonaRuntimeMock = jest.fn();
 const startPersonaFlowDispatcherMock = jest.fn();
 const startPersonaGoalRuntimeMock = jest.fn();
+const mockResumeHarnessRuns = jest.fn(async () => undefined);
 const reconcilePersonaSchedulerProjectionsMock = jest.fn();
 const restoreWorkerSnapshotMock = jest.fn();
 const unlockWorkerSnapshotMock = jest.fn();
@@ -123,6 +124,8 @@ jest.mock('@/backend/services/flow/defaultAgent', () => ({
 jest.mock('@/backend/services/model/subscriptionAutoSetup', () => ({
   addDetectedSubscriptionModels: jest.fn(async () => []),
 }));
+jest.mock('@/backend/services/harness/worker', () => ({ startHarnessWorker: jest.fn() }));
+jest.mock('@/backend/services/harness/driver', () => ({ resumeHarnessRuns: () => mockResumeHarnessRuns() }));
 jest.mock('@/backend/services/enduringAgents', () => ({
   listPersonas: (...a: unknown[]) => listPersonasMock(...a),
   reconcilePersonaRoleBehaviors: (...a: unknown[]) => reconcilePersonaRoleBehaviorsMock(...a),
@@ -208,6 +211,7 @@ describe('backend init startup gating (#78)', () => {
     expect(startEnabledServersMock).toHaveBeenCalledTimes(1);
     expect(schedulerStartMock).toHaveBeenCalledTimes(1);
     expect(startPersonaGoalRuntimeMock).toHaveBeenCalledTimes(1);
+    expect(mockResumeHarnessRuns).toHaveBeenCalledTimes(1);
     // Ordering: migration completes before the MCP sweep, which completes before
     // the scheduler arms.
     expect(migrateInternalMcpServersMock.mock.invocationCallOrder[0]).toBeLessThan(
@@ -262,6 +266,7 @@ describe('backend init startup gating (#78)', () => {
     expect(startEnabledServersMock).not.toHaveBeenCalled();
     expect(schedulerStartMock).not.toHaveBeenCalled();
     expect(startPersonaGoalRuntimeMock).not.toHaveBeenCalled();
+    expect(mockResumeHarnessRuns).not.toHaveBeenCalled();
   });
 
   it('locked by the system key: retries in the background and starts the deferred services once it opens (#1443)', async () => {

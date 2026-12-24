@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import RoleActionMenu from '@/frontend/components/Roles/RoleActionMenu';
 import RoleVersionHistory from '@/frontend/components/Roles/RoleVersionHistory';

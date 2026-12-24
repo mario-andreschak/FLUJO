@@ -191,7 +191,7 @@ describe('gatherCopy', () => {
     expect(items.map(item => item.item.id)).toEqual(['theme']);
     expect(items[0].data).toBe('dark');
     expect(failures.map(failure => [failure.item.id, failure.problem?.code])).toEqual([
-      ['gone', 'INVALID_REQUEST'], ['p1', 'COPY_PARTIAL'], ['encryption_key', 'INVALID_REQUEST'], ['codex', 'INVALID_REQUEST'],
+      ['gone', 'INVALID_REQUEST'], ['p1', 'INVALID_REQUEST'], ['encryption_key', 'INVALID_REQUEST'], ['codex', 'INVALID_REQUEST'],
     ]);
   });
 });

@@ -1,5 +1,3 @@
-/** @jest-environment jsdom */
-
 import { CreatePersonaInputSchema, LINK_MAX_LENGTH, LONG_TEXT_MAX_LENGTH, NAME_MAX_LENGTH } from '@/shared/types/enduringAgent';
 import {
   act,

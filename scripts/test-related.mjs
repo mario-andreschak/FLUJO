@@ -316,11 +316,6 @@ export const OPT_IN_JEST_SUITES = [
     requires: 'FLUJO_RECOVERY_ACCEPTANCE=1 and FLUJO_RECOVERY_ACCEPTANCE_ROOT',
   },
   {
-    file: '__tests__/flow/nativeArchiveFifo.test.ts',
-    enabled: (_env, platform) => platform !== 'win32',
-    requires: 'a POSIX host',
-  },
-  {
     file: '__tests__/mcp/sandboxShutdownPaths.test.ts',
     enabled: (_env, platform) => platform !== 'win32',
     requires: 'a POSIX host',

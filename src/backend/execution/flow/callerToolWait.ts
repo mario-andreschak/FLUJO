@@ -213,8 +213,7 @@ function outcomeOf(result: CallToolResult): ToolSetOutcome {
   const media = result.content.flatMap(item => mediaPartFromToolItem(item) ?? []);
   const words = result.content.filter(item => !isMediaContentItem(item)).map(textOfPart).join('\n');
   const text = words || splitToolResultMedia(result).textResult.content.map(textOfPart).join('\n');
-  if (result.isError) return { success: false, error: text };
-  return { success: true, text, ...(media.length ? { media } : {}) };
+  return { ...(result.isError ? { success: false, error: text } : { success: true, text }), ...(media.length ? { media } : {}) };
 }
 
 const callerToolSet = {

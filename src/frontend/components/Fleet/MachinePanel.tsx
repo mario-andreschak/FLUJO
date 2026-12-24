@@ -25,6 +25,7 @@ import { FLEET_API } from './api';
 import ControlButton from './ControlButton';
 import CopyDialog from './CopyDialog';
 import FleetProblemAlert from './FleetProblemAlert';
+import KeepInStep from './KeepInStep';
 import KindLogo from './KindLogo';
 import MachineResources from './MachineResources';
 import { defaultOpenWindow, openMachine, reserveWindow, type OpenWindow } from './openMachine';
@@ -36,7 +37,7 @@ import ScopeEditor from './ScopeEditor';
 import StartTeamDialog from './StartTeamDialog';
 import { ConfirmMachineDialog, PowerDialog, ResizeDialog, UpdateMachineDialog } from './MachineDialogs';
 import {
-  CONTROL_KEYS, NOT_ENCRYPTED_KEYS, ROUTE_HELP_KEYS, ROUTE_KEYS, SCOPE_KEYS, STATE_KEYS, formatCost, formatSize, isOlderVersion, kindName, powerText, relativeTime,
+  CONTROL_KEYS, NOT_ENCRYPTED_KEYS, ROUTE_HELP_KEYS, ROUTE_KEYS, SCOPE_KEYS, answersSlowly, formatCost, formatSize, isOlderVersion, kindName, machineStateName, powerText, relativeTime,
 } from './fleetText';
 import { STATE_COLORS, stateTone } from './visuals';
 import type { FleetActionRunner } from './useFleetAction';
@@ -223,7 +224,7 @@ export default function MachinePanel({
             )}
             <Stack direction="row" spacing={0.75} useFlexGap sx={{ mt: 0.75, flexWrap: 'wrap' }}>
               <Chip size="small" label={machine.isThis ? t('fleet.map.thisFlujo') : kindName(machine.kind, t)} variant="outlined" />
-              <Chip size="small" color={stateTone(machine.state)} label={t(STATE_KEYS[machine.state])} />
+              <Chip size="small" color={answersSlowly(machine) ? 'warning' : stateTone(machine.state)} label={machineStateName(machine, t)} />
               {!machine.isThis && (
                 <Tooltip title={t(ROUTE_HELP_KEYS[machine.route])}>
                   <Chip size="small" variant="outlined" label={t(ROUTE_KEYS[machine.route])} />
@@ -235,7 +236,7 @@ export default function MachinePanel({
         </Stack>
       </Box>
 
-      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', px: 2.25, py: 1.75 }}>
+      <Box sx={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'auto', px: 2.25, py: 1.75 }}>
         <Stack spacing={2}>
           {(machine.slowDescriptionAt || machine.stillReading) && (
             <Typography role="status" variant="body2" color="text.secondary">
@@ -342,6 +343,8 @@ export default function MachinePanel({
           {machine.isThis && <IntroductionSetting />}
 
           {!machine.isThis && <ScopeEditor key={machine.scopesGranted.join(',')} machine={machine} actions={actions} onSaved={(text) => { onNotice(text); onChanged(); }} />}
+
+          {!machine.isThis && <KeepInStep key={machine.machineId} machine={machine} />}
 
           {!machine.isThis && (machine.homeNetworkNotEncrypted || (machine.routes && machine.routes.length > 0)) && (
             <MachineAddresses

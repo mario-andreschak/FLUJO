@@ -9,6 +9,7 @@ import {
   portableConversation,
   portableConversationStateFiles,
 } from '@/backend/execution/flow/conversationFiles';
+import { isArchived } from '@/backend/execution/flow/modelTurnOldFiles';
 import { PERSONA_SHARDED_COLLECTIONS } from '@/utils/storage/backend';
 import { getCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { withWorkspaceRecoveryCapture } from '@/backend/services/workspace/workspaceMutationGate';
@@ -173,7 +174,10 @@ function captureOnce(signal: AbortSignal | undefined) {
         const bytes = await reader.read(`db/${kind}/${conversationId}.${extension}`);
         if (bytes) add(`${kind}/${conversationId}.${extension}`, bytes);
       }
-      for (const relative of await reader.scan(`db/model-turns/${conversationId}`)) add(relative.slice(3), (await reader.read(relative, true))!);
+      const turns = `db/model-turns/${conversationId}`;
+      for (const relative of await reader.scan(turns)) {
+        if (isArchived(relative.slice(turns.length + 1))) add(relative.slice(3), (await reader.read(relative, true))!);
+      }
     }
     for (const personaId of personaIds) {
       for (const relative of await homes.scan(`userdata/personas/${personaId}`)) {

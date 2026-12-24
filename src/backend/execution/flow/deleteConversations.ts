@@ -1,16 +1,16 @@
 import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
-import { cancelPersonaFlowDispatchById, listPersonaFlowDispatches } from '@/backend/services/enduringAgents';
 import type { ConversationSummary } from '@/shared/types/conversationSummary';
 import { createLogger } from '@/utils/logger';
 import { quickChatFlowId } from '@/utils/shared/quickChat';
-import { FlowExecutor } from './FlowExecutor';
 import { markConversationDeleted, unmarkConversationDeleted } from './cancellation';
 import { withConversationExecutionLock } from './conversationExecutionLock';
 import { loadConversationFileMetadata, type ConversationMetadata } from './conversationFiles';
 import { openConversationIndex } from './conversationIndex';
 import { helpersBelow } from './conversationList';
 import { CONVERSATION_LOG_READ_CONCURRENCY } from './conversationLogReadAdmission';
+import { getConversationStates } from './conversationStateRegistry';
 import { moveConversationToTrash } from './conversationTrash';
+import { clearFlowCache } from './flowEngineRegistry';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { stopConversationRun } from './stopConversationRun';
 import type { SharedState } from './types';
@@ -28,9 +28,10 @@ export interface ConversationDeletion {
 
 /** What an agent with memory does or still has to do in this chat ends first, so nothing writes the chat again. */
 async function stopPersonaWork(id: string): Promise<void> {
-  const state = FlowExecutor.conversationStates.get(id) ?? await loadConversationFileMetadata<SharedState>(id);
+  const state = getConversationStates().get(id) ?? await loadConversationFileMetadata<SharedState>(id);
   const personaId = state?.personaAttribution?.personaId ?? state?.personaInstructionContext?.personaId ?? state?.personaTargetId;
   if (!personaId) return;
+  const { cancelPersonaFlowDispatchById, listPersonaFlowDispatches } = await import('@/backend/services/enduringAgents');
   const work = (await listPersonaFlowDispatches(personaId)).filter(({ state: status, outcome, flowInput }) => (
     !FINISHED.has(status) && (outcome?.conversationId ?? flowInput?.conversationId) === id
   ));
@@ -41,7 +42,7 @@ async function stopPersonaWork(id: string): Promise<void> {
 
 /** Stops the work in a chat and keeps it from saving the chat again. */
 async function stopForDeletion(id: string): Promise<void> {
-  const live = FlowExecutor.conversationStates.get(id);
+  const live = getConversationStates().get(id);
   if (live && UNDER_WAY.has(live.status) && !live.executionAuthority?.signal?.aborted) {
     await stopConversationRun(id, live, `delete-${id}`)
       .catch(error => log.warn(`Could not note that chat ${id} was stopped before it is deleted.`, error));
@@ -63,7 +64,7 @@ export async function deleteConversations(
   const asked = new Set(ids);
   const chats = await openConversationIndex();
   const ofPersona = (id: string, summary: ConversationSummary | undefined) => Boolean(summary?.personaOwned)
-    || isPersonaOwnedConversationState(FlowExecutor.conversationStates.get(id));
+    || isPersonaOwnedConversationState(getConversationStates().get(id));
   const helpers = reach === 'helpers-too' ? helpersBelow(chats, asked).filter(id => !ofPersona(id, chats.get(id))) : [];
   const family = [...asked, ...helpers];
   await Promise.all(family.map(async (id) => {
@@ -77,7 +78,7 @@ export async function deleteConversations(
   const remove = async (id: string) => {
     try {
       await withConversationExecutionLock(id, async () => {
-        const live = FlowExecutor.conversationStates.get(id);
+        const live = getConversationStates().get(id);
         const summary = chats.get(id);
         if (ofPersona(id, summary) || !summary) {
           const state = live ?? await loadConversationFileMetadata<SharedState>(id);
@@ -89,10 +90,10 @@ export async function deleteConversations(
             await stopForDeletion(id);
           }
         }
-        FlowExecutor.conversationStates.delete(id);
+        getConversationStates().delete(id);
         await moveConversationToTrash(id, deletedAt);
         await forgetWaitingResponsesOf(id);
-        FlowExecutor.clearFlowCache(quickChatFlowId(id));
+        clearFlowCache(quickChatFlowId(id));
         result.deleted.add(id);
       });
     } catch (error) {

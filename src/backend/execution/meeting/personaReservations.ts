@@ -6,9 +6,6 @@ import type {
 } from '@/backend/execution/flow/types';
 import {
   PersonaBusyError,
-  PersonaLeaseLostError,
-  PersonaRuntimeCorruptionError,
-  PersonaRuntimeNotFoundError,
   PersonaRuntimeUnavailableError,
   assertPersonaActivityLease,
   cancelPersonaMailboxItem,
@@ -17,6 +14,7 @@ import {
   commitPersonaActivityMutation,
   completePersonaActivity,
   releasePersonaActivityLease,
+  isPersonaActivityLost,
   renewPersonaActivityLease,
   routePersonaMailboxItem,
   updatePersonaActivityReferences,
@@ -477,16 +475,6 @@ export async function cancelMeetingPersonaReservations(
     cancelMeetingPersonaReservationsWhileCoordinated(meeting, attemptId));
 }
 
-/** This Persona no longer works for the meeting. Any other error may pass, and the reservation is still held. */
-function isReservationLost(error: unknown, { personaId, fence }: MeetingPersonaReservation): boolean {
-  if (error instanceof PersonaRuntimeNotFoundError) {
-    return error.recordId === personaId || error.recordId === fence.activityId;
-  }
-  return (error instanceof PersonaLeaseLostError
-    || error instanceof PersonaRuntimeUnavailableError
-    || error instanceof PersonaRuntimeCorruptionError) && error.personaId === personaId;
-}
-
 /** Keep every participant lease alive for the full meeting lifetime. */
 export function startMeetingPersonaHeartbeat(
   reservations: MeetingPersonaReservation[],
@@ -502,7 +490,7 @@ export function startMeetingPersonaHeartbeat(
     intervalMs: Math.min(5_000, Math.floor(MEETING_PERSONA_LEASE_TTL_MS / 3)),
     ttlMs: MEETING_PERSONA_LEASE_TTL_MS,
     renew: () => renewPersonaActivityLease({ ...reservation.fence, ttlMs: MEETING_PERSONA_LEASE_TTL_MS }),
-    isLost: (error) => isReservationLost(error, reservation),
+    isLost: (error) => isPersonaActivityLost(error, reservation.fence),
     onLost: lose,
   }));
   const whileReserved = async <T>(reservation: MeetingPersonaReservation, work: () => Promise<T>): Promise<T> => {
@@ -512,7 +500,7 @@ export function startMeetingPersonaHeartbeat(
     try {
       return await work();
     } catch (error) {
-      if (isReservationLost(error, reservation)) lose(error);
+      if (isPersonaActivityLost(error, reservation.fence)) lose(error);
       throw error;
     }
   };

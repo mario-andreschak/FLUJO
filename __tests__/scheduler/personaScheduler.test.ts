@@ -279,7 +279,7 @@ describe('SchedulerService Persona dispatch adapter', () => {
       mockSubmitPersonaFlowDispatch.mockImplementationOnce(async (input: Record<string, any>) => {
         (await registerCancellableRun({ conversationId: 'earlier-mailbox-work' })).release();
         order.push('earlier mailbox work');
-        await withWorkspaceRunAdmission({ runId: input.flowInput.runId }, async () => {
+        await withWorkspaceRunAdmission({ runId: input.flowInput.runId, superExclusive: input.flowInput.superExclusive }, async () => {
           startOther();
           await new Promise((resolve) => setImmediate(resolve));
           order.push('Super-Exclusive run');

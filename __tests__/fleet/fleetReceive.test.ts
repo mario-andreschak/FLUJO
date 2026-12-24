@@ -112,7 +112,7 @@ describe('receiveItems', () => {
       items: [transfer('model', 'haiku', { id: 'haiku', name: 'claude-haiku', displayName: 'Haiku', ApiKey: 'sk-plain' }, { carriesSecrets: true })],
     });
     expect(result.results[0]).toMatchObject({ ok: true, name: 'Haiku' });
-    expect(modelService.addModel).toHaveBeenCalledWith(expect.objectContaining({ id: 'haiku', ApiKey: 'sk-plain' }));
+    expect(modelService.addModel).toHaveBeenCalledWith(expect.objectContaining({ id: 'haiku', ApiKey: 'sk-plain' }), { withDeletedMembers: true });
   });
 
   it('refuses a key that arrives with a copy made without secrets', async () => {
@@ -126,7 +126,7 @@ describe('receiveItems', () => {
   it('keeps the key already stored here when a copy without secrets updates a model', async () => {
     store.models = [{ id: 'haiku', name: 'claude-haiku', displayName: 'Haiku', ApiKey: 'encrypted:mine' }];
     await receiveItems(principal('manage'), { items: [transfer('model', 'haiku', { id: 'haiku', name: 'claude-haiku-2', displayName: 'Haiku', ApiKey: '' })] });
-    expect(modelService.updateModel).toHaveBeenCalledWith(expect.objectContaining({ name: 'claude-haiku-2', ApiKey: MASKED_API_KEY }));
+    expect(modelService.updateModel).toHaveBeenCalledWith(expect.objectContaining({ name: 'claude-haiku-2', ApiKey: MASKED_API_KEY }), { withDeletedMembers: true });
   });
 
   it('says that the key stored here is needed again when the copy has another address', async () => {
@@ -148,7 +148,7 @@ describe('receiveItems', () => {
     });
     expect(result.results[0]).toMatchObject({
       ok: false,
-      problem: expect.objectContaining({ code: 'COPY_PARTIAL', message: expect.stringContaining('switched off'), action: expect.stringContaining('uvx') }),
+      problem: expect.objectContaining({ code: 'APP_PROGRAM_MISSING', message: expect.stringContaining('switched off'), action: expect.stringContaining('uvx') }),
     });
     expect(store.servers).toEqual([expect.objectContaining({ name: 'fetch', disabled: true })]);
   });
@@ -158,7 +158,10 @@ describe('receiveItems', () => {
     const result = await receiveItems(principal('manage'), {
       items: [transfer('mcp-server', 'fetch', { name: 'fetch', transport: 'stdio', command: 'uvx' })],
     });
-    expect(result.results[0].problem?.message).toMatch(/Kept the tool server "fetch"/);
+    expect(result.results[0].problem).toMatchObject({
+      message: 'The app "fetch" stayed as it was there. Missing on that machine: the program "uvx".',
+      action: 'Install the program "uvx" there, then copy the app again.',
+    });
     expect(mcpService.updateServerConfig).not.toHaveBeenCalled();
   });
 
@@ -194,7 +197,7 @@ describe('receiveItems', () => {
       ['codex', true, 'This machine now use'],
       ['claude:sub', true, 'This is your own Cla'],
       ['antigravity', false, 'LOGIN_NOT_COPYABLE'],
-      ['p1', false, 'COPY_PARTIAL'],
+      ['p1', false, 'INVALID_REQUEST'],
     ]);
   });
 

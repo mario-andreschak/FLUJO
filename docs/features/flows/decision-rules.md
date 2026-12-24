@@ -83,7 +83,7 @@ A rule protects only the paths that go through it. If an edge leads from a model
 
 Decision rules before the first model step run on every user turn, as a condition there does.
 
-In a Harness Lab run a human gate does not wait and saves no answer, so a rule that demands `from: "person"` does not apply there.
+In a [test of an agent](../improve-agents.md) a human gate does not wait and saves no answer, so a rule that demands `from: "person"` does not apply there.
 
 ## The record
 

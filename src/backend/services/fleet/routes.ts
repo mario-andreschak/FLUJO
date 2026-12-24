@@ -31,7 +31,7 @@ const log = createLogger('backend/services/fleet/routes');
  * relays go before it). Then the machine's other links are asked where it is now.
  */
 
-const CHECK_TIMEOUT_MS = 8_000;
+export const CHECK_TIMEOUT_MS = 8_000;
 const VERIFIED_FOR_MS = 30 * 60_000;
 const MISMATCH_SKIP_MS = 10 * 60_000;
 const FAILED_SKIP_MS = [15_000, 60_000, 5 * 60_000];
@@ -73,13 +73,17 @@ export interface RouteCall {
 }
 
 const RECEIVE_PATH = '/api/fleet/receive';
+const IN_STEP_PATH = `${RECEIVE_PATH}/in-step`;
+/** Deleting names an item and carries no key, so the home network may carry it. */
+export const REMOVE_PATH = '/api/fleet/remove';
 const WITHOUT_KEYS = 'keys=none';
 /** A machine's name, which the FLUJO that may change it sets: a name is no secret, so the home network may carry it. */
 const NAME_PATH = '/api/fleet/this';
 
 /** Where a copy goes: a copy that carries no keys or logins says so, and may then use the home network. */
-export function receivePath(carriesKeys: boolean): string {
-  return carriesKeys ? RECEIVE_PATH : `${RECEIVE_PATH}?${WITHOUT_KEYS}`;
+export function receivePath(carriesKeys: boolean, inStep = false): string {
+  const path = inStep ? IN_STEP_PATH : RECEIVE_PATH;
+  return carriesKeys ? path : `${path}?${WITHOUT_KEYS}`;
 }
 
 /**
@@ -89,7 +93,8 @@ export function receivePath(carriesKeys: boolean): string {
  */
 export function carriesSecrets(call: RouteCall): boolean {
   const [pathname, query = ''] = call.path.split('?');
-  if (pathname === RECEIVE_PATH) return new URLSearchParams(query).get('keys') !== 'none';
+  if (pathname === RECEIVE_PATH || pathname === IN_STEP_PATH) return new URLSearchParams(query).get('keys') !== 'none';
+  if (pathname === REMOVE_PATH) return false;
   if (pathname === NAME_PATH && call.method.toUpperCase() === 'PATCH') return false;
   if (pathname.startsWith(RECEIVE_PATH) || pathname.startsWith('/api/fleet/logins/')) return true;
   try {

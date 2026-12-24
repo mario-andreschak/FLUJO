@@ -15,6 +15,7 @@ import {
   PersonaCompositionSchema,
   PersonaSchema,
   UpdatePersonaCompositionInputSchema,
+  type BehaviorBinding,
   type CopyPersonaFlowInput,
   type CopyPersonaFlowResult,
   type MemoryItem,
@@ -305,7 +306,7 @@ async function projectBundle(bundle: PersonaBundle): Promise<PersonaComposition>
   const appRefs = preferences?.appRefs ?? bundle.appGrants.map((grant) => grant.mcpServerName);
   const unavailableApps = await appIssues(appRefs);
 
-  const memoryRefs = persona.coreMemoryItemIds ?? [];
+  const memoryRefs = persona.coreMemoryItemIds ?? preferences?.memoryRefs ?? [];
 
   const rawBehaviors = await Promise.all(
     (preferences?.behaviors ?? await legacyBehaviorProjection(bundle))
@@ -481,6 +482,39 @@ function nextPreferences(
 }
 
 
+/** The durable binding of one Behavior. A new one starts with a first revision made from `source`. */
+export async function bindBehavior(
+  { persona, behaviorBindings, behaviorRevisions }: PersonaBundle,
+  behavior: { id: string; slotKey: string },
+  source: Flow,
+): Promise<BehaviorBinding> {
+  const existing = behaviorBindings.find((binding) => binding.id === behavior.id);
+  if (existing) return existing;
+  const identity = { personaId: persona.id, slotKey: behavior.slotKey };
+  const snapshot = await snapshotBehaviorFlowDependencies({
+    ...source,
+    id: stableEnduringAgentId('flow', { behaviorId: behavior.id, revision: 1 }),
+  });
+  const contentHash = hashBehaviorFlow(snapshot);
+  const now = Date.now();
+  const existingRevision = behaviorRevisions
+    .filter((candidate) => candidate.behaviorId === behavior.id && candidate.slotKey === behavior.slotKey)
+    .sort((left, right) => right.revision - left.revision)[0];
+  const revision = existingRevision ?? await createBehaviorRevision(BehaviorRevisionSchema.parse({
+    schemaVersion: BEHAVIOR_REVISION_SCHEMA_VERSION,
+    id: behaviorRevisionId({ personaId: persona.id, behaviorId: behavior.id, revision: 1, contentHash }),
+    ...identity, behaviorId: behavior.id, revision: 1, contentHash,
+    flowSnapshot: snapshot,
+    source: { kind: 'persona_override', sourceFlowRef: source.id, selectedFlowRef: source.id },
+    createdAt: now,
+  }));
+  return createBehaviorBindingIfAbsent(BehaviorBindingSchema.parse({
+    schemaVersion: BEHAVIOR_BINDING_SCHEMA_VERSION,
+    id: behavior.id, ...identity, activeRevisionId: revision.id,
+    createdAt: revision.createdAt, updatedAt: now,
+  }));
+}
+
 /**
  * Attach a specialist after creation. Install its immutable initial revision and
  * durable binding before publishing the composition reference. Interrupted
@@ -513,33 +547,7 @@ export async function addPersonaCompositionBehavior(
         personaId, source: 'selected-flow', flowRef: source.id,
       });
       if (behaviors.some((behavior) => behavior.ref === behaviorId)) return;
-      let durableBinding = bundle.behaviorBindings.find((binding) => binding.id === behaviorId);
-      if (!durableBinding) {
-        const slotKey = `picked_${behaviorId.slice(-40)}`;
-        const snapshot = await snapshotBehaviorFlowDependencies({
-          ...source,
-          id: stableEnduringAgentId('flow', { behaviorId, revision: 1 }),
-        });
-        const contentHash = hashBehaviorFlow(snapshot);
-        const now = Date.now();
-        const existingRevision = bundle.behaviorRevisions
-          .filter((candidate) => candidate.behaviorId === behaviorId && candidate.slotKey === slotKey)
-          .sort((left, right) => right.revision - left.revision)[0];
-        const revision = existingRevision ?? BehaviorRevisionSchema.parse({
-          schemaVersion: BEHAVIOR_REVISION_SCHEMA_VERSION,
-          id: behaviorRevisionId({ personaId, behaviorId, revision: 1, contentHash }),
-          personaId, behaviorId, slotKey, revision: 1, contentHash,
-          flowSnapshot: snapshot,
-          source: { kind: 'persona_override', sourceFlowRef: source.id, selectedFlowRef: source.id },
-          createdAt: now,
-        });
-        if (!existingRevision) await createBehaviorRevision(revision);
-        durableBinding = await createBehaviorBindingIfAbsent(BehaviorBindingSchema.parse({
-          schemaVersion: BEHAVIOR_BINDING_SCHEMA_VERSION,
-          id: behaviorId, personaId, slotKey, activeRevisionId: revision.id,
-          createdAt: revision.createdAt, updatedAt: now,
-        }));
-      }
+      const durableBinding = await bindBehavior(bundle, { id: behaviorId, slotKey: `picked_${behaviorId.slice(-40)}` }, source);
       let binding: PersonaFlowBinding = { mode: 'shared', sharedFlowRef: source.id };
       if (input.mode === 'persona_copy') {
         const cloned = await flowService.cloneFlowForPersona(source.id, personaId, `${source.name} · ${persona.name}`);

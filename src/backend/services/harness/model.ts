@@ -1,82 +1,58 @@
-import { createHash } from 'node:crypto';
 import { modelService } from '@/backend/services/model';
 import { getCompletionAdapter } from '@/backend/services/model/adapters';
 import { resolveCompletionAdapterRoute } from '@/backend/services/model/adapters/completionRoute';
-import { inspectCodexLogin } from '@/backend/services/model/adapters/codexAuth';
-import { harnessModelRoute } from '@/shared/harnessModelPolicy';
+import { harnessModelUsable } from '@/shared/harnessModelPolicy';
+import { resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
 import type { Model } from '@/shared/types/model';
-import type { HarnessOperation } from './engine';
-import { testSetting } from '@/shared/testSetting';
+import type { HarnessRuntimeSnapshot } from '@/shared/types/harnessIntegration';
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { internalOutputCap } from '@/backend/execution/flow/handlers/maxTokens';
+import type { HarnessOperation } from './engine';
+import { HarnessError } from './errors';
+import { harnessDigest, withHarnessExecution, type HarnessExecutionScope } from './executionScope';
 
-/** Room for one Harness Lab answer; a thinking model also gets room to think (`internalOutputCap`). */
-const HARNESS_ANSWER_TOKENS = 4096;
+/** Room for a judgement or a lesson; new instructions get room for their own length on top. */
+const ANSWER_TOKENS = 4096;
 
-export const modelFingerprint = (model: Model) => createHash('sha256').update(JSON.stringify(model)).digest('hex');
+/** What decides how an AI answers. Its key, price or display name does not. */
+export const modelFingerprint = (model: Model) => harnessDigest(
+  [model.provider, model.adapter, model.name, model.baseUrl, model.reasoningEffort, model.fallbackPolicy]);
 
-export class HarnessModelError extends Error {}
-
-export async function getHarnessModel(modelId: string, fingerprint?: string) {
-  const loaded = await modelService.getModel(modelId);
-  const model = loaded ? structuredClone(loaded) : null;
-  const route = model && harnessModelRoute(model);
-  if (!model || !route) throw new HarnessModelError('Choose a keyless Codex Luna, Terra or Sol connection, or an explicit approved OpenRouter text model. Routers and fallback policies are not supported.');
-  if (fingerprint && fingerprint !== modelFingerprint(model)) throw new HarnessModelError('The model configuration changed. Start a new experiment for a controlled comparison.');
-  if (route === 'codex-subscription') {
-    if (testSetting('FLUJO_CODEX_APP_SERVER') === '0') throw new HarnessModelError('Harness Lab requires the managed Codex app-server transport.');
-    if ((await inspectCodexLogin()).authentication !== 'login-detected') throw new HarnessModelError('Connect a Codex ChatGPT subscription login in AI Setup first. API-key authentication is not supported for this route.');
+/** Tests of saved agents and the AI that improves them may use every AI that writes text and cannot act on its own. */
+export async function getHarnessModel(modelId: string): Promise<Model> {
+  const models = await modelService.loadModels();
+  const model = models.find(item => item.id === modelId);
+  if (!model || !harnessModelUsable(model, models)) {
+    throw new HarnessError(model ? `${model.displayName || model.name} cannot be used in a test.` : 'This AI is no longer set up in FLUJO.', 409, 'ai-unusable');
   }
-  return { model, route };
+  return structuredClone(model);
 }
 
-export async function completeHarnessOperation(model: Model, operation: HarnessOperation, signal: AbortSignal) {
-  const route = harnessModelRoute(model);
-  if (!route) throw new Error('Unsupported model route.');
-  const apiKey = route === 'codex-subscription' ? '' : await modelService.resolveAndDecryptApiKey(model.ApiKey);
-  if (apiKey === null || (route === 'openrouter' && !apiKey)) throw new Error('The selected model credentials are unavailable.');
-  const controller = new AbortController();
-  const cancel = () => controller.abort();
-  signal.addEventListener('abort', cancel, { once: true });
-  const timeout = setTimeout(cancel, 180_000);
-  let outputChars = 0;
+/** One text answer without tools. `scope` counts the request and keeps the wait for the answer alive. */
+export async function completeHarnessOperation(model: Model, operation: HarnessOperation,
+  scope: Pick<HarnessExecutionScope, 'signal' | 'beforeCall' | 'afterCall' | 'activity'>) {
+  const localSignIn = supportsLocalModelAuth(resolveModelAdapter(model.provider, model.adapter));
+  const needsNoKey = Boolean(model.fallbackPolicy) || (localSignIn && !model.ApiKey?.trim());
+  const apiKey = await modelService.resolveAndDecryptApiKey(model.ApiKey) || (needsNoKey ? '' : null);
+  if (apiKey === null) throw new HarnessError(`The key of ${model.displayName || model.name} cannot be read.`, 409, 'ai-sign-in');
   const started = Date.now();
-  try {
-    signal.throwIfAborted();
-    const adapter = getCompletionAdapter(model);
-    const result = await adapter.createCompletion({
-      model, apiKey, signal: controller.signal,
-      messages: [{ role: 'system', content: operation.system }, { role: 'user', content: operation.user }],
-      maxTokens: internalOutputCap(model, HARNESS_ANSWER_TOKENS), maxTurns: 1, temperature: 0,
-      ...(route === 'codex-subscription' ? { harnessTextOnly: true } : { readOnlyAssessment: true }),
-      onModelDelta: delta => {
-        outputChars += delta.contentDelta?.length ?? 0;
-        if (outputChars > 32000) controller.abort();
-      },
-    });
-    controller.signal.throwIfAborted();
-    if (result.completion.model.replace(/:free$/, '') !== model.name.replace(/:free$/, '')) {
-      throw new Error('The provider returned a different model identity.');
-    }
-    const message = result.completion.choices[0]?.message;
-    if (typeof message?.content !== 'string' || !message.content.trim() || message.content.length > 32000
-      || message.tool_calls?.length || result.transcript?.some(item => item.role === 'tool' || item.tool_calls?.length)
-      || result.completion.choices[0]?.finish_reason === 'length') {
-      throw new Error('The model did not return a complete bounded text answer.');
-    }
-    const tokens = result.completion.usage?.total_tokens;
-    return { output: message.content, durationMs: Date.now() - started,
-      tokens: typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0 ? tokens : null };
-  } finally {
-    clearTimeout(timeout);
-    signal.removeEventListener('abort', cancel);
-  }
+  const context: HarnessExecutionScope = { ...scope, runtime: {} as HarnessRuntimeSnapshot, tools: [], calls: 0, replayed: 0,
+    prompts: [], trace: [], authorize: async () => scope.signal.throwIfAborted() };
+  const result = await withHarnessExecution(context, () => getCompletionAdapter(model).createCompletion({
+    model, apiKey, signal: scope.signal, maxTurns: 1, temperature: 0,
+    messages: [{ role: 'system', content: operation.system }, { role: 'user', content: operation.user }],
+    maxTokens: internalOutputCap(model, ANSWER_TOKENS + ('answerTokens' in operation ? operation.answerTokens : 0)),
+  }));
+  const content = result.completion.choices[0]?.message?.content;
+  const tokens = result.completion.usage?.total_tokens;
+  return { output: typeof content === 'string' ? content : '', durationMs: Date.now() - started,
+    tokens: typeof tokens === 'number' && Number.isFinite(tokens) && tokens >= 0 ? tokens : null };
 }
 
 export async function harnessModelOptions() {
   const models = await modelService.loadModels();
-  return models.filter(model => harnessModelRoute(model)).map(model => ({
-    id: model.id, name: model.name, label: model.displayName || model.name,
-    authentication: harnessModelRoute(model)!, adapter: resolveCompletionAdapterRoute(model),
-  })).sort((a, b) => Number(b.authentication === 'codex-subscription') - Number(a.authentication === 'codex-subscription')
-    || Number(b.name.includes('luna')) - Number(a.name.includes('luna')) || a.label.localeCompare(b.label));
+  const names = distinctModelNames(models);
+  return models.filter(model => harnessModelUsable(model, models)).map(model => ({
+    id: model.id, name: model.name, label: names.get(model.id)!, adapter: resolveCompletionAdapterRoute(model),
+  })).sort((a, b) => a.label.localeCompare(b.label));
 }

@@ -10,13 +10,20 @@ import os from 'os';
 import path from 'path';
 import fs from 'fs';
 import { TextDecoder, TextEncoder } from 'node:util';
+import { expect as jestExpect } from '@jest/globals';
 import { setWorkspaceLayoutPreparation } from '@/backend/services/workspace/layoutReadiness';
+import { deriveEachKeyOnce } from './__tests__/helpers/derivedKeys';
 
 // Backend modules imported by jsdom tests also use the platform UTF-8 codecs.
 if (typeof globalThis.TextEncoder === 'undefined') Object.defineProperty(globalThis, 'TextEncoder', { value: TextEncoder, configurable: true, writable: true });
 if (typeof globalThis.TextDecoder === 'undefined') Object.defineProperty(globalThis, 'TextDecoder', { value: TextDecoder, configurable: true, writable: true });
 
 jest.setTimeout(15_000);
+
+deriveEachKeyOnce();
+
+// Jest compares bytes one by one, as if each were a property: seconds for a few megabytes. Unequal bytes still get its full answer.
+jestExpect.addEqualityTesters([(a, b) => (Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b) ? true : undefined)]);
 
 // A shared workspace writer registration retires on an idle timer (#1404). Keep
 // one registration per write in ordinary suites, so a deferred release never

@@ -11,7 +11,7 @@ import { DayFolder, joinRun, runMoment, slotOf, type DayRecords, type RunPart } 
 import { dayRecords, eventsOf } from './days';
 import { utcToday, type DayFiles } from './files';
 import { addTally, emptyTotals, numbersOf, summaryOf } from './numbers';
-import { matchingCells, runMatches, type RangeTotals } from './rangeTotals';
+import type { RangeTotals } from './rangeTotals';
 import {
   assertRequest,
   canonicalFilters,
@@ -20,6 +20,7 @@ import {
   readCursor,
   STATISTICS_DEFAULT_DETAIL_LIMIT,
 } from './requests';
+import { isFiltered, matchingCells, runMatches } from './selection';
 
 interface Entry { timestamp: string; id: string; row: StatisticsDetailRow }
 type Place = Pick<Entry, 'timestamp' | 'id'>;
@@ -187,6 +188,7 @@ export async function statisticsDetails(request: StatisticsDetailRequest): Promi
   for (const day of range.days.toReversed()) {
     if (entries.length > limit) break;
     if (shown && day.from > Date.parse(shown.timestamp)) continue;
+    if (isFiltered(filters) && !range.totals.activeDays.has(day.files.day)) continue;
     const ofDay: Entry[] = [];
     const all = kind === 'runs' ? runEntries(range, runs, day, filters) : callEntries(range, runs, day, filters, kind);
     for await (const entry of all) if (!shown || newestFirst(entry, shown) > 0) ofDay.push(entry);

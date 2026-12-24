@@ -36,14 +36,14 @@ test('real authenticated GET projects only known metadata, preserves unknown win
   assert.deepEqual(requests, [{ method: 'GET', url: '/api/model/allowance?workspace=workspace-a', authorization: 'Bearer synthetic-owner-token', accept: 'application/json' }]);
 });
 
-test('owner policy can be absent; stale and elapsed resets never become fresh percentages', async t => {
+test('owner policy can be absent; an old number stays marked as old and an elapsed reset has none', async t => {
   const input = source(); input.models[0].status = 'unknown';
   const { requests, baseUrl } = await fixture(t, (_request, response) => json(response, input));
   assert.equal((await readSubscriptionAllowance({ baseUrl })).models[0].windows[0].remainingPercent, null);
   assert.equal(requests[0].authorization, undefined);
   const now = Date.now(), stale = source(now - 300000);
   assert.equal(projectSubscriptionAllowance(stale, now).models[0].status, 'stale');
-  assert.equal(projectSubscriptionAllowance(stale, now).models[0].windows[0].remainingPercent, null);
+  assert.equal(projectSubscriptionAllowance(stale, now).models[0].windows[0].remainingPercent, 75);
   const reset = source(now); reset.models[0].windows[0].resetAt = new Date(now).toISOString();
   assert.equal(projectSubscriptionAllowance(reset, now).models[0].windows[0].remainingPercent, null);
 });

@@ -51,6 +51,8 @@ jest.mock('@/backend/services/enduringAgents', () => ({
   getPersona: (personaId: string) => mockGetPersona(personaId),
   getPersonaDeletionTombstone: (personaId: string) =>
     mockGetPersonaDeletionTombstone(personaId),
+}));
+jest.mock('@/backend/services/enduringAgents/store', () => ({
   listPersonaActivities: (...args: unknown[]) => mockListPersonaActivities(...args),
 }));
 type RecoveredTranscriptMock = {

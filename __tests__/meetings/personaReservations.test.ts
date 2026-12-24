@@ -14,22 +14,17 @@ const getRoleVersionMock = jest.fn();
 const pumpMock = jest.fn();
 
 jest.mock('@/backend/services/enduringAgents/activityRuntime', () => {
-  class PersonaBusyError extends Error {}
-  class PersonaProblem extends Error {
-    constructor(readonly personaId: string, message: string) { super(message); }
-  }
-  class PersonaRuntimeUnavailableError extends PersonaProblem {}
-  class PersonaLeaseLostError extends PersonaProblem {}
-  class PersonaRuntimeCorruptionError extends PersonaProblem {}
-  class PersonaRuntimeNotFoundError extends Error {
-    constructor(readonly recordKind: string, readonly recordId: string) { super(`${recordKind} ${recordId} not found`); }
-  }
+  const {
+    PersonaBusyError, PersonaRuntimeUnavailableError, PersonaLeaseLostError, PersonaRuntimeCorruptionError,
+    PersonaRuntimeNotFoundError, isPersonaActivityLost,
+  } = jest.requireActual('@/backend/services/enduringAgents/activityRuntime');
   return {
     PersonaBusyError,
     PersonaRuntimeUnavailableError,
     PersonaLeaseLostError,
     PersonaRuntimeCorruptionError,
     PersonaRuntimeNotFoundError,
+    isPersonaActivityLost,
     routePersonaMailboxItem: (...args: unknown[]) => routeMock(...args),
     claimPersonaMailboxItem: (...args: unknown[]) => claimMock(...args),
     releasePersonaActivityLease: (...args: unknown[]) => releaseMock(...args),
@@ -662,7 +657,7 @@ describe('meeting Persona reservation coordinator', () => {
       .rejects.toThrow('the tool refused its input');
     await expect(authority.commitWhileCurrent!(async () => {
       throw new PersonaRuntimeNotFoundError('Persona', 'somebody_else');
-    })).rejects.toThrow('Persona somebody_else not found');
+    })).rejects.toThrow('"somebody_else" not found');
 
     expect(heartbeat.lost()).toBe(false);
     expect(abortController.signal.aborted).toBe(false);

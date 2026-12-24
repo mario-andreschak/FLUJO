@@ -78,6 +78,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await (await import('@/backend/execution/flow/conversationIndex')).saveConversationIndexNow();
   delete process.env.FLUJO_DATA_DIR;
   await fs.rm(tmpDir, { recursive: true, force: true });
 });

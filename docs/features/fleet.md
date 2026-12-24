@@ -80,7 +80,9 @@ From the map the person can:
    Modal's 24 hours only while this computer is on; always-on RunPod and Fly
    machines cost money all the time.
 7. **Copy**: copy models, logins, agents, tool servers and settings to a
-   machine. Keeping chosen kinds in step is tracked separately (#1892).
+   machine, once ("Copy to it") or by itself from then on ("Keep up to date
+   there": what is changed here goes over a few seconds later, and never
+   replaces what was changed there; see "Keeping a machine in step").
 8. **Decide what each machine may do here**: the machine's panel lists every
    permission in a plain sentence and changes them ("What it may do here"),
    and shows each address of the machine, whether it worked when last tried
@@ -320,6 +322,7 @@ Every path Fleet itself reaches on another machine has its rule (#1894,
 `/api/ultrateam/**` need `read`; changing a team (`/api/ultrateam/**`) and
 `POST /api/fleet/swarms/*/action` need `operate`; a fresh Codex login
 (`POST /api/fleet/logins/codex`) needs `logins`; `POST /api/fleet/receive`,
+`POST /api/fleet/remove`,
 `POST /api/fleet/introductions/*` and `PATCH /api/fleet/this` (a machine's
 name) need `manage` (#1945, #1946).
 
@@ -340,7 +343,7 @@ linked machine starts here runs marked as that machine's
   the dispatcher's pump itself and every other dispatch run unmarked.
 
 In such work, unless its mark ends in `+person`, the fleet tools of the built-in FLUJO tool server (`fleet_ask`,
-`fleet_start_team`, `fleet_team`, `fleet_power`, `fleet_machines`) answer
+`fleet_start_team`, `fleet_team`, `fleet_copy`, `fleet_remove`, `fleet_power`, `fleet_machines`) answer
 403 with a plain refusal instead of running (`answerWithoutServer` in
 `src/backend/services/mcp/callWithoutServer.ts`), so text a linked machine
 sends an agent here cannot make it act on this machine's other machines.
@@ -361,8 +364,9 @@ server out for a caller without `impersonate`.
 
 An AI that another machine set to work here may change this FLUJO's agents,
 AI models, apps, agents with memory and project files, as it always could.
-FLUJO notes each change (`machineChanges.ts`), so the person sees who made it
-and can take it back:
+A machine that keeps this one in step (#1892) changes agents, AI models, apps
+and settings too. FLUJO notes each change (`machineChanges.ts`), so the person
+sees who made it and can take it back:
 
 - The note keeps the item as it was before the first change the person has
   not looked at yet, and every machine that changed it since. It ends when
@@ -374,9 +378,12 @@ and can take it back:
   they are stored, and the difference shows them masked.
 - The activity list gets one line when a machine first changes an item, not
   one per save. An agent's version history says which machine saved a version.
-- "Undo" on an item that work added deletes it, also where it is used; on a
-  deleted one it brings it back with its key. An app that work installed is
-  taken out of the list; its downloaded files stay.
+- "Undo" on an item that work added moves it to the trash, also where it is
+  used; on a deleted one it brings it back with its key.
+- A copy to an agent with memory also notes the apps it could use and every
+  memory it changed (`PersonaParts`). "Undo" gives these back and forgets the
+  memories the copy brought. A memory that was corrected or forgotten since
+  stays that way.
 - Files are noted for each app call that can change them (`toolCallFiles.ts`),
   with apps that keep saved states of the project folder (the built-in files
   and terminal apps in a git folder). An allowed folder may hold many projects: the ones a call
@@ -823,8 +830,10 @@ $0.10). The key is read from the file and never printed.
   with their duration in the log.
 - A linked machine whose background description gets `PEER_TIMEOUT` while its
   signed card still answers keeps its last complete description and stays
-  online (a cloud machine keeps the state its provider names). Its panel says
-  "Answers slowly, seen ..." quietly instead of showing a red problem. When the
+  online (a cloud machine keeps the state its provider names). The card is asked
+  at its addresses, and else down its open line or through a machine that passes
+  calls on. The list, the map and the panel say "Answers slowly", and the panel
+  adds when it was seen, instead of showing a red problem. When the
   card does not answer either, it is offline as before.
 - Use wakes, looking does not: `fleetFetch` wakes a sleeping machine
   (`ensureAwake`) and counts as use (`noteActivity`) unless the call is made
@@ -974,6 +983,63 @@ them through its own stores, so encryption stays per machine.
   `docs/corrections/antigravity-never-touch-agy-credentials.md`). The UI offers
   "Sign in on that machine" through the impersonated UI instead.
 
+### Keeping a machine in step (#1892)
+
+"Keep up to date there" in a machine's panel sends what the person changes
+here to that machine by itself: AI models, apps, agents and settings, each
+with its own switch, for the workspace that is open. It is the copy above,
+repeated in one direction, not a merge:
+
+- Every save is noticed where files are saved (`saveNotices.ts`). Ten seconds
+  after the first one a pass compares everything of the chosen kinds with what
+  went over last, and sends only what differs, in its newest state. So a
+  burst of saves, a restart or a week away all end in one copy.
+- FLUJO keeps no copy of what it sent, only two fingerprints per item: the
+  item here and the item there when they last belonged together
+  (`<data>/fleet/keep-in-step.json`). They are made without the keys inside;
+  a second one covers the keys and is mixed with a secret of the machine that
+  made it, so nobody can test a guessed key against it.
+- The receiver (`POST /api/fleet/receive/in-step`, peer, scope `manage`, keys
+  also `logins`) replaces an item only when it is still as the sender left it.
+  An item that was there before and is different, was changed there, or was
+  deleted there is left alone and named under "Not replaced on …" with
+  "Replace there" or "Add again there". What is the same is recognised and
+  not saved again. An app stays switched on or off as it is there.
+- The receiver writes down what it stored for each sending workspace, before
+  and after storing it, and the sender forgets its own fingerprint until the
+  answer is here. So an answer that gets lost, or a FLUJO that stops in the
+  middle, is not mistaken for a change the person made there.
+- What was replaced is listed there under "Changed by other machines", where
+  "Undo" brings the old one back, settings included.
+- Deleting something here deletes nothing there.
+- Two machines may keep each other in step. The receiver writes down the
+  sender's fingerprint, so nothing goes back and forth.
+- Keys and passwords go along only after the person said yes for this machine;
+  once no AI models, apps or agents are kept in step any more, the next time
+  asks again. A key that is empty there is filled in. One the person entered
+  there stays, and the item is listed as different, until "Replace there".
+  Removing a key here removes it there only when it came from here.
+  Logins are not part of it: the Codex login already follows by itself once it
+  was copied, and Antigravity sign-ins are never copied.
+- An AI model or app that an agent needs, of a kind that is not kept in step,
+  is added once when it is missing there and never replaced.
+- Apps that come with FLUJO, its FLUJO agent as long as nobody edited it,
+  outside agents connected here, and models and apps made by "Use here" belong
+  to their machine and are left out. Agents with memory are not copied yet
+  (#1916).
+- When `keep-in-step.json` is damaged and its copy too, both are moved aside
+  (`.damaged`), everything is off, and the activity list says so.
+- It never wakes a machine. A machine made by Fleet that sleeps is not called;
+  one that cannot be reached is tried again after a minute, then less often,
+  at most every ten minutes, and at once when it is heard of again. What
+  failed or was left alone is asked again when it changes and once an hour.
+  With nothing waiting there is no timer.
+- A FLUJO before this feature does not know the call; the panel then says that
+  it has to be updated (`VERSION_MISMATCH`). The old copy route is not used
+  instead, because it would replace what was changed there.
+- The activity list gets one line per pass for what went over and one for what
+  was not replaced (`in-step`).
+
 ### Swarms across machines
 
 - Ultrateam members get `machineId` (default: this machine), `model` and
@@ -1029,17 +1095,49 @@ The built-in FLUJO tool server gains: `fleet_machines` (list machines and
 what they offer), `fleet_ask` (run an agent or model on a machine and return
 its answer), `fleet_start_team` (start a team on a machine: exactly one
 `lead`, exactly one `reviewer` and at least one `builder`, each with optional
-`instructions`), `fleet_team` (status, message, pause, resume, stop, and the
+`instructions`), `fleet_team` (status, message, also about one task
+(`taskId`), `add-task` (`name`, `text`), pause, resume, stop, and the
 member changes `add-member`, `set-member`, `replace-member`, `retire-member`,
 `stop-member` with `name`, `model`, `effort`, `memberMachineId`,
-`instructions`), `fleet_power` (wake or sleep a machine). They call this
+`instructions`), `fleet_copy` and `fleet_remove` (below), `fleet_power`
+(wake or sleep a machine). They call this
 FLUJO's own `/api/fleet/*` routes and mark every change as the person's own
 (`X-Flujo-Owner-Action: 1`), which those routes require (#1894).
 
-The default FLUJO agent lists them from version 4
-(`DEFAULT_FLUJO_AGENT_VERSION`, `DEFAULT_FLUJO_AGENT_FLEET_TOOLS` in
-`src/backend/services/flow/defaultAgent.ts`). Saved agents move up one
-version at a time (no tools, then the shell note, then the fleet tools); an
+An agent changes another machine with two tools (#1917):
+
+- `fleet_copy {machine, items: [{kind, name}], with_memories?, with_keys?}`
+  copies agents, agents with memory (`agent_with_memory`),
+  models and apps of this FLUJO there, with what they need. What is
+  there already is updated, so an agent changes a thing here and copies it
+  again. Making something only there stays with `fleet_ask`. Settings are the
+  person's to copy, on the Fleet page.
+- `fleet_remove {machine, kind, name}` moves an agent, a model or an app
+  there to the trash. Being in use is no reason to refuse: what uses it keeps
+  naming it, the answer lists it (`usedBy`), and "Undo" or restoring it from
+  the trash makes all of it work as before.
+- Both need `manage` on that machine, and keys also `logins`. A name that
+  fits nothing or several things answers with what there is; the agents an
+  agent with memory is made of are not among it.
+- With `with_keys` the copy is put together first. Then FLUJO asks the person
+  in the chat of the run that called the tool, with the machine and every key
+  that would go (the card `send_keys`, through the one approval gate), also
+  when that chat needs no approvals. Without a yes nothing is copied; a run
+  nobody watches is refused. When no key would travel nobody is asked.
+- What they change counts as this machine's work there: it is in "Changed by
+  other machines" on the other machine and can be taken back, also when the
+  link allows `impersonate` (`byAgent` in `FleetReceiveRequest`,
+  `asWorkOf` in `fleetCaller.ts`). For an agent with memory that includes its
+  apps and each memory a copy changed. A Codex sign-in that replaced the one
+  there is not listed and cannot be taken back: sign in again there. An older
+  FLUJO keeps no such list, and the answer of the tool says so.
+- `fleet_copy` has no time limit of its own: it waits for the person's yes and
+  for the copy, until the run is stopped.
+
+The default FLUJO agent lists them from version 4, copying and deleting from
+version 5 (`DEFAULT_FLUJO_AGENT_VERSION` in
+`src/backend/services/flow/defaultAgent.ts`). Saved agents move up on their
+own (no tools, then the shell note, then the fleet tools); an
 agent the person changed keeps its own tool list. The server still hides the
 fleet tools in worker mode and for a bundled workload credential, and a tool
 the server does not offer is never given to the model.
@@ -1052,7 +1150,8 @@ peer's own words; `action` says what to do next. Nothing is swallowed: the
 UI shows each problem where it happened (on the machine, the account or the
 step). `ROUTE_MISMATCH` (502) means another machine answered at an address;
 `PROGRAM_MISSING` (424) means a program FLUJO needs (tailscale, cloudflared) is
-not on this computer, with how to install it.
+not on this computer, with how to install it. `APP_PROGRAM_MISSING` (424)
+means the machine a copied app went to has no program the app starts with.
 
 ## Provider rules followed
 
@@ -1073,8 +1172,7 @@ not on this computer, with how to install it.
 
 - Finding your FLUJOs through the GitHub or Google account of the package
   registry, with one-click linking (#1891).
-- Following another machine's settings, models and tool servers (#1892).
-  Two-way merging of one chat edited on two machines is not planned; chats
+- Two-way merging of one chat edited on two machines is not planned; chats
   can be opened remotely, copied and moved.
 
 ## Code map
@@ -1092,6 +1190,7 @@ not on this computer, with how to install it.
 | `copyRules.ts`, `copyShape.ts`, `programCheck.ts`, `codexLogin.ts`, `offers.ts`, `relayTokens.ts`, `relayHolders.ts`, `remoteWork.ts`, `answers.ts`, `stateFile.ts` | what may be copied and how it is shaped, the Codex login file, offers and the machine directory, relay tokens, asking and teams on another machine, route answers, small state files | #1887, #1884, #1890 |
 | `swarms.ts`, `swarmActions.ts` + `services/ultrateam/*` | swarm summaries, pausing, resuming and stopping swarms on any machine, members across machines | #1889, #1894 |
 | `challenge.ts`, `addressKinds.ts`, `routes.ts`, `machineCertificate.ts`, `listener.ts`, `pull.ts`, `tailscale.ts`, `cloudflared.ts`, `programRun.ts`, `reach.ts`, `reachStore.ts`, `advertised.ts`, `addressNotices.ts` | routes between machines: the address check, the home-network listener, Tailscale, Cloudflare tunnels, telling linked machines about new addresses | #1894 |
+| `keepInStep.ts`, `inStepPass.ts`, `inStepItems.ts`, `inStepStore.ts`, `inStepChoices.ts`, `receiveInStep.ts` | keeping a machine in step: when a pass runs, what it sends, the items and their fingerprints, what is stored about them, what the page shows and changes, and the receiving side | #1892 |
 | `machineChanges.ts`, `machineChangeActions.ts` | what another machine's work changed here, comparing it and taking it back | #1926 |
 | `introductions.ts`, `introductionStore.ts` | introducing linked machines to each other, telling them to forget a removed one, giving machines their names | #1945, #1946 |
 | `mcp-servers/flujo/src/fleet*.ts` | agent tools | #1890 |
@@ -1151,7 +1250,8 @@ home network, then loopback. The kind comes from `FLUJO_FLEET_KIND` (`docker`,
   starts a team without a chat command and answers `{teamId, conversationId}`
   (a new chat is created when no `conversationId` is given).
 - `PATCH /api/ultrateam/[teamId]` actions: `pause`, `resume`, `stop`,
-  `message {text}` (to the lead), `add-member {member}`, `set-member {name,
+  `message {text, taskId?}` (to the lead), `add-task {name, text}` (a further
+  part of the job for a builder), `add-member {member}`, `set-member {name,
   model?, effort?, machineId?, instructions?}`, `replace-member {name, model?,
   effort?, machineId?}`, `retire-member {name}`.
 - `GET /api/ultrateam/[teamId]/events?after=<cursor>&limit=<n>` pages the
@@ -1688,7 +1788,7 @@ fleet `problem` event and leaves the teams in the answer.
 default one.
 ### Copy and receive on the wire (#1887)
 - `POST /api/fleet/machines/[machineId]/copy` (owner) takes `FleetCopyRequest`
-  `{items[{kind, id}], withSecrets?}` (1 to 200 items) and answers
+  `{items[{kind, id}], withSecrets?, withMemories?}` and answers
   `FleetCopyResult`: one result per item, each with the name it got on the
   other machine, who needed it (`neededBy`), a `notice` and what was `leftOut`.
   When any item failed, `problem` is `COPY_PARTIAL` with the count.
@@ -1696,7 +1796,7 @@ default one.
   tool servers and sub-agents; a fallback model its member models; a tool
   server its sampling model; a Codex model the Codex login (only with
   secrets). Settings first, then logins, models (members before the model
-  that picks between them), tool servers, agents.
+  that picks between them), tool servers, agents, agents with memory.
 - Without `withSecrets` every key, secret variable, header, client secret and
   the user part of a model address is left out and listed in `leftOut`; the
   receiver keeps a key it already has. With it, keys travel in plain text
@@ -1706,21 +1806,40 @@ default one.
   server", OAuth tokens, an owner's credential binding, flow timestamps and
   persona ownership. Settings are copied only from an allow-list of plain
   settings (`copyRules.ts`).
-- Personas are refused (`COPY_PARTIAL`): there is no importer for a persona
-  without its package yet.
+- An agent with memory (a Persona, #1916; `enduringAgents/personaCopy.ts`)
+  brings its settings, its role, the agents it owns, the shared agents and
+  the apps it uses with the tools it may use there, and what it remembers.
+  `withMemories: false` leaves the memories out. It keeps its id and the ids
+  of what it owns, so the next copy updates it. After it was deleted there,
+  it gets a new id, always the same one. Everything a Persona is travels
+  encrypted, but needs only `manage`.
+- Its memories (active ones and candidates) go over 100 at a time, each batch
+  in a request of its own, so any number arrives. The newer version of a
+  memory stays, and one forgotten or replaced here since the last copy is
+  forgotten there too (only its id is sent).
+- Sign-ins of its apps, open tasks, chats and automations stay here
+  (`leftOut`). An app or agent that could not come along has its own failed
+  line. While the Persona works there, the copy waits about 15 seconds, then
+  says so.
 - A copy without keys or logins is sent to `/api/fleet/receive?keys=none`,
   so it may travel over the home network; one with keys or logins only over
   an encrypted route (see "Address check"). A user name and password inside a
   model's address or a tool server's address count as a login: without
   secrets they are left out and listed, with secrets the copy needs an
   encrypted route.
+- `fleet_copy` sends `agent: {run?}` with it (#1917): each `id` may then be a
+  name, and keys leave only after the person's yes in the chat of that run
+  (`agentCopy.ts`). `byAgent` goes along to the receiver.
 - The receiver, `POST /api/fleet/receive` (peer), takes `FleetReceiveRequest`
-  `{withSecrets, items: FleetTransferItem[]}` (up to 400) and needs `manage`;
+  `{withSecrets, items: FleetTransferItem[]}` and needs `manage`;
   each item carrying a key or login also needs `logins`. Everything lands in
   the default workspace through the normal stores. A model whose display name
   is taken gets "(from <machine>)", an agent " from <machine>". A tool server
   whose program is missing here is saved switched off (or the existing one is
   kept) and answered as `COPY_PARTIAL` naming the program to install.
+- `POST /api/fleet/receive/in-step` (peer) takes `FleetInStepRequest`: the same
+  items with the fingerprints the two machines last agreed on, and answers per
+  item whether it was stored, was the same, or was left alone and why.
 ### Logins (#1887)
 - **Codex (ChatGPT login)**: the machine that copies its login out is the
   login's home; receivers are copies and remember their home (`loginHomes`
@@ -2002,6 +2121,9 @@ and reads every answer with the contract types in `src/shared/types/fleet.ts`.
 | `POST /api/fleet/machines` | `FleetCreateMachineRequest` (`storage?` for RunPod) | 202 `FleetCreateMachineResult`; progress arrives as `machine.step` events with its `creationId`, and the page also reads `GET /api/fleet/machines` every few seconds while a creation runs | #1885 |
 | `POST /api/fleet/machines/[machineId]/actions` | `FleetMachineAction` (`{ action: 'update' }` from "Update to <version>", offered when a machine Fleet made runs an older FLUJO than this one; on or off as the machine's `update` control says) | `FleetMachineActionResult` | #1885, #1894 |
 | `POST /api/fleet/machines/[machineId]/copy` | `FleetCopyRequest` | `FleetCopyResult`, always 200: when some items did not arrive it carries `problem` (`COPY_PARTIAL`) and each item says why | #1887 |
+| `POST /api/fleet/machines/[machineId]/remove` | `FleetRemoveRequest` `{kind: model \| mcp-server \| flow, name}` (name or id), passed on to that machine's `POST /api/fleet/remove` (peer, `manage`) | `FleetRemoveResult` `{kind, id, name, usedBy[]}` | #1917 |
+| `GET /api/fleet/machines/[machineId]/in-step` | | `FleetKeepInStepView`: what of this workspace is kept in step there, what waits, what was left alone and what failed | #1892 |
+| `PATCH /api/fleet/machines/[machineId]/in-step` | `FleetKeepInStepChange` | `FleetKeepInStepView`; what is new goes over at once | #1892 |
 | `GET /api/fleet/copyable-settings` | | `FleetCopyableSettings`: the storage keys of the allowed settings (`COPYABLE_SETTINGS`) that have a value in this workspace, which the picker offers under "Settings" | #1887 |
 | `POST /api/fleet/machines/[machineId]/teams` | `FleetTeamStartRequest` ("Start a team" on a machine's panel; needs `operate` held there) | 201 `FleetTeamStartResult`; the page selects the team on the map | #1890, #1894 |
 | `GET /api/ultrateam/models?machineId=[&through=]` | | `{ models: UltrateamModelChoice[] }`: the AIs a team member can use on that machine (`through` asks it through the team's own machine) | #1889, #1894 |

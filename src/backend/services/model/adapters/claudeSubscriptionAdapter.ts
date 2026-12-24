@@ -9,7 +9,6 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { SDKMessage, SDKPartialAssistantMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { createLogger } from '@/utils/logger';
 import { isFlowExecutionAuthorityError, rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
-import { ModelTurnArchiveMemoryError } from '@/backend/execution/flow/modelTurnArchiveWriteBudget';
 import { assertNativeToolPort } from '@/backend/execution/flow/handlers/nativeToolBroker';
 import { assertNativeOriginalProcessHost } from '@/backend/execution/flow/handlers/nativeOriginalHost';
 import { createClaudeOwnedProcessSpawner } from './claudeOwnedProcess';
@@ -46,7 +45,7 @@ import {
 } from './messageUtils';
 import { normalizeMessageInput, isMalformedToolCallProse } from './messageNormalization';
 import { embedSchemaInDescription, type ToolInputShape } from './jsonSchemaToZod';
-import { createOwnedToolSchemaBuilder } from './ownedArchiveSchema';
+import { buildOwnedToolInputShape } from './ownedArchiveSchema';
 import { mapSdkUsage, type SdkUsage } from './claudeUsage';
 import { ClaudeUsageTracker } from './claudeUsageTracker';
 import { RUNTIME_FOLDER_NOTE } from './runtimeFolderNote';
@@ -648,12 +647,13 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         tool_calls: [{ id: ti.id, type: 'function', function: { name: ti.name, arguments: ti.argsJson } }],
       }, messageId);
     };
-    const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { media?: import('@/shared/types/model/media').ModelMediaPart[] }): void => {
+    const recordToolResult = (ti: Pick<ToolInteraction, 'id' | 'resultContent' | 'ui'> & { failed: boolean; media?: import('@/shared/types/model/media').ModelMediaPart[] }): void => {
       if (!unansweredTools.delete(ti.id)) return;
       recordMessage({
         role: 'tool',
         tool_call_id: ti.id,
         content: ti.resultContent,
+        ...(ti.failed ? { toolFailed: true } : {}),
         ...(ti.media?.length ? { media: ti.media } : {}),
         ...(ti.ui ? { ui: ti.ui } : {}),
       });
@@ -715,7 +715,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           recordToolCall({ id: callId, name, argsJson: canonicalSessionValue(args) });
           recordedToolCallIds.add(callId);
         }
-        recordToolResult({ id: callId, resultContent: rejectionText, ...(ui ? { ui } : {}) });
+        recordToolResult({ id: callId, resultContent: rejectionText, failed: true, ...(ui ? { ui } : {}) });
       }
       return { content: [{ type: 'text', text: rejectionText }], isError: true };
     };
@@ -746,6 +746,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         recordToolResult({
           id: block.tool_use_id,
           resultContent: withoutCredential(extractText(block.content as Parameters<typeof extractText>[0])) || 'Tool call failed.',
+          failed: block.is_error === true,
         });
       }
     };
@@ -755,7 +756,6 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
     // tools (e.g. the flow generator's marketplace search/install) dispatch to the
     // executor supplied via localToolExecutors. Every other tool belongs to
     // whoever asked and goes to them through clientToolRelay.
-    const buildToolInputShape = createOwnedToolSchemaBuilder();
     const hostToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
     const nativeToolShapes: Array<{ name: string; properties: Readonly<Record<string, unknown>> }> = [];
     const toolIdentities = liveSessionToolIdentities(toolNameMap, Boolean(executionExtensionContext));
@@ -770,7 +770,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         // Build the Zod raw shape and, when a composed/ref schema couldn't be
         // faithfully translated, surface the original JSON Schema in the
         // description so the model still sees the real contract (issue #232).
-        const { shape: schemaShape, fallbackSchema, archiveShape } = buildToolInputShape(t.function.parameters);
+        const { shape: schemaShape, fallbackSchema, archiveShape } = buildOwnedToolInputShape(t.function.parameters);
         hostToolShapes.push({ name: fnName, properties: archiveShape });
         const description = embedSchemaInDescription(t.function.description ?? '', fallbackSchema);
 
@@ -784,7 +784,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               { name: fnName, arguments: JSON.stringify(args ?? {}), providerCallId: callId }, abortController.signal);
             abortController.signal.throwIfAborted();
             if (toolScopeClosed) throw new Error('Claude tool scope has ended.');
-            recordToolResult({ id: callId, resultContent: callerToolResultText(result) });
+            recordToolResult({ id: callId, resultContent: callerToolResultText(result), failed: result.isError === true });
             return result;
           });
         }
@@ -851,12 +851,14 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             let resultContent: string;
             let localMedia: CallToolResult['content'] = [];
             let isError = false;
+            let failed = false;
             try {
               abortController.signal.throwIfAborted();
               await beforeToolDispatch?.();
               abortController.signal.throwIfAborted();
               const split = splitToolResultMedia(await localExec(args ?? {}) as CallToolResult);
               localMedia = split.mediaItems;
+              failed = split.textResult?.isError === true;
               resultContent = JSON.stringify(split.textResult);
               await afterToolDispatch?.();
               abortController.signal.throwIfAborted();
@@ -865,12 +867,14 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
               rethrowFlowExecutionAuthorityError(err);
               resultContent = `Error: ${err instanceof Error ? err.message : String(err)}`;
               isError = true;
+              failed = true;
             }
             abortController.signal.throwIfAborted();
             if (toolScopeClosed) throw new Error('Claude tool scope has ended.');
             recordToolResult({
               id: callId,
               resultContent,
+              failed,
               media: extractNativeMediaParts(localMedia),
             });
             if (runId) {
@@ -927,7 +931,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           // outlive the advertised MCP client. Check after all async gates.
           const freshness = await toolIdentities.check(fnName);
           if (!freshness.ok) {
-            recordToolResult({ id: callId, resultContent: freshness.reason });
+            recordToolResult({ id: callId, resultContent: freshness.reason, failed: true });
             return { content: [{ type: 'text', text: freshness.reason }], isError: true };
           }
           const result = await mcpService.callTool(
@@ -1048,6 +1052,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           recordToolResult({
             id: callId,
             resultContent,
+            failed: callResult.isError === true,
             ...(ui ? { ui } : {}),
           });
           return callResult;
@@ -1055,7 +1060,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
       });
     const effectiveSdkTools = nativeToolPort
       ? nativeToolPort.advertised.map(advertised => {
-          const { shape, fallbackSchema, archiveShape } = buildToolInputShape(advertised.inputSchema);
+          const { shape, fallbackSchema, archiveShape } = buildOwnedToolInputShape(advertised.inputSchema);
           nativeToolShapes.push({ name: advertised.name, properties: archiveShape });
           return tool(advertised.name,
             embedSchemaInDescription(advertised.description, fallbackSchema), shape,
@@ -1080,7 +1085,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
                       plainHandoffUseIds.add(callId);
                     }
                   }
-                  recordToolResult({ id: callId, resultContent: dispatched.transcriptText });
+                  recordToolResult({ id: callId, resultContent: dispatched.transcriptText, failed: dispatched.result.isError === true });
                   recordedNativeToolResults.add(callId);
                   if (dispatched.kind === 'handoff' && !dispatched.result.isError) {
                     await nativeOriginalProcessHost!.requestHandoffTermination(nativeToolPort.invocationId);
@@ -1382,6 +1387,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
             recordToolResult({
               id: opts.toolUseID,
               resultContent: rejectionText,
+              failed: true,
               ...(uiLink
                 ? {
                     ui: {
@@ -1422,7 +1428,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
         throw new Error('Native Claude SDK dispatch receipt differs from its broker origin.');
       }
     } catch (archiveError) {
-      if (nativeToolPort || signal?.aborted || archiveError instanceof ModelTurnArchiveMemoryError || isConversationDurabilityError(archiveError)) {
+      if (nativeToolPort || signal?.aborted || isConversationDurabilityError(archiveError)) {
         closeInput();
         abortController.abort();
         signal?.removeEventListener('abort', onExternalAbort);
@@ -1902,7 +1908,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           }
           await nativeOriginalProcessHost?.observeSdkUsage(message);
           for (const denial of message.permission_denials ?? []) {
-            if (unansweredTools.has(denial.tool_use_id)) recordToolResult({ id: denial.tool_use_id, resultContent: 'tool denied by Claude permission policy' });
+            if (unansweredTools.has(denial.tool_use_id)) recordToolResult({ id: denial.tool_use_id, resultContent: 'tool denied by Claude permission policy', failed: true });
           }
           if (message.subtype === 'success' && !message.is_error) {
             resultText = (message as { result?: string }).result ?? '';

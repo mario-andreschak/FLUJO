@@ -19,6 +19,7 @@ import { getConversationStates } from './conversationStateRegistry';
 import { deletedConversations, type DeletedConversation } from './conversationTrash';
 import { executionEventBus } from './engine/ExecutionEventBus';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
+import { hasRunHere } from './runsHere';
 import { conversationSidebarTitle, lineOf, savedWaitOf } from './summarizeConversation';
 import { listLiveApprovals } from './toolApprovalRegistry';
 
@@ -40,7 +41,8 @@ export interface Chats {
 export function conversationNow(summary: ConversationSummary): ConversationSummary {
   const live = getConversationStates().get(summary.id);
   const saved = live?.status ?? summary.status;
-  const interrupted = saved === 'running' && (!live || executionEventBus.currentSeq(summary.id) === 0);
+  const interrupted = saved === 'running' && !hasRunHere(summary.id)
+    && (!live || executionEventBus.currentSeq(summary.id) === 0);
   const status = interrupted ? 'error' : saved;
   const recovery = live?.recovery ?? summary.recovery;
   const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
@@ -101,6 +103,13 @@ export async function openChats(personas: boolean): Promise<Chats> {
   const chats = chatsOf(index, personas);
   await chats.learn(index.ids());
   return chats;
+}
+
+/** One chat, when it is there and this caller may see it. */
+export async function openChat(id: string, personas: boolean): Promise<ConversationSummary | undefined> {
+  const chats = chatsOf(await openConversationIndex(), personas);
+  await chats.learn([id]);
+  return chats.get(id);
 }
 
 /** The chats in the trash. Only what was deleted together still belongs together. */
@@ -235,10 +244,11 @@ export async function deletedRowMaker(personas: boolean): Promise<{ chats: Chats
   return { chats, rowOf: id => ({ ...rowOf(id), deletedAt: deleted.get(id)!.deletedAt }) };
 }
 
-/** All chats of a list in their order, and the version they were read at. */
+/** All chats of a list in their order, and the version they were read at. `eachHelper`: also the chats of helpers, as chats like all others. */
 export async function chatsInList(
   query: ChatListQuery,
   personas: boolean,
+  eachHelper = false,
 ): Promise<{ rows: ConversationListItem[]; version: number; chats: Chats }> {
   const [live, marks] = await Promise.all([openChats(personas), loadConversationMarks()]);
   const { chats, rowOf } = query.view === 'deleted'
@@ -246,9 +256,9 @@ export async function chatsInList(
     : { chats: live, rowOf: rowMaker(live, marks) };
   const rows: ConversationListItem[] = [];
   for (const id of chats.ids()) {
-    if (rootOf(chats, id) !== id) continue;
+    if (!eachHelper && rootOf(chats, id) !== id) continue;
     const row = rowOf(id);
-    if (isInChatList(row, query)) rows.push(row);
+    if (isInChatList(eachHelper ? { ...row, parentConversationId: undefined } : row, query)) rows.push(row);
   }
   return { rows: rows.sort(compareChats), version: live.version, chats };
 }

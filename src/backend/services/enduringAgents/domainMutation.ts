@@ -55,6 +55,8 @@ export async function finishPersonaProvisioning(personaId: string): Promise<Pers
 export interface PersonaDomainMutationOptions {
   /** Present only inside a trusted Persona Flow/meeting execution. */
   executionAuthority?: FlowExecutionAuthority;
+  /** The task itself makes everything a Persona needs whose making was cut short. */
+  makesPersona?: boolean;
   /** Administrative capability for one exact future-Activity Role selection. */
   nextRoleVersionId?: string;
 }
@@ -94,7 +96,7 @@ export async function withPersonaDomainMutation<T>(
     if (!stored || await getPersonaDeletionTombstone(personaId)) {
       throw new PersonaDomainNotFoundError('Persona', personaId);
     }
-    const persona = await finishedIfPossible(stored, lock);
+    const persona = options.makesPersona ? stored : await finishedIfPossible(stored, lock);
     return task({
       persona,
       updatePersona: async (next) => {
@@ -104,7 +106,7 @@ export async function withPersonaDomainMutation<T>(
               expectedCurrentRoleVersionId: persona.roleVersionId,
               nextRoleVersionId: options.nextRoleVersionId,
             }, lock));
-        await notePersonaSave(persona, saved);
+        await notePersonaSave(persona.provisioningState === 'pending' ? null : persona, saved);
         return saved;
       },
     });
