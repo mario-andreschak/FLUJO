@@ -1,7 +1,7 @@
 'use client';
 
 import { mcpElicitationEnabled } from '@/shared/utils/mcpClientFeatures';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import AdvancedSection from '@/frontend/components/shared/AdvancedSection';
 import { TabProps, MessageState } from '../../types';
 import { MCPServerConfig, MCPStdioConfig, MCPSSEConfig, MCPStreamableConfig } from '@/shared/types/mcp/mcp';
@@ -16,6 +16,7 @@ import RootsManager from './RootsManager';
 import SamplingManager from './SamplingManager';
 import ElicitationManager from './ElicitationManager';
 import RuntimeHomeManager from './RuntimeHomeManager';
+import RequiredValues from './RequiredValues';
 import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
 import {
   handleSubmit,
@@ -35,6 +36,7 @@ import {
   Grid,
   Paper,
   Stack,
+  TextField,
   Accordion,
   AccordionSummary,
   AccordionDetails,
@@ -48,6 +50,8 @@ import ToolParameterPresetsEditor from '@/frontend/components/mcp/ToolParameterP
 import { useServerTools } from '@/frontend/hooks/useServerTools';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useCancelableWork } from '@/frontend/hooks/useCancelableWork';
+import { startedByFlujo } from '@/utils/mcp/registry';
+import { missingRequiredValues, withMcpValues } from '@/utils/mcp/values';
 
 /**
  * The single configure-and-verify sink for every transport and every
@@ -117,6 +121,9 @@ const ConfigureTab: React.FC<TabProps> = ({
     initialConfig,
     isOpen: true // Always pass true here since we're already in the component
   });
+  const missingAtFirst = useMemo(() => initialConfig ? missingRequiredValues(initialConfig) : [], [initialConfig]);
+  const askedValues = missingAtFirst.filter(name => localConfig.requiredValues?.includes(name));
+  const asksBeforeRun = missingAtFirst.length > 0 && initialConfig?.transport === 'stdio';
   const presetServerName = initialConfig?.name || (runCompleted ? localConfig.name : '');
   const { tools: presetTools, isLoading: isLoadingPresetTools } = useServerTools(presetServerName);
   
@@ -316,6 +323,7 @@ const ConfigureTab: React.FC<TabProps> = ({
     // this also lets a later success transition collapse the section again.
     setRunCompleted(false);
     setTestRunError(null);
+    const leftOpen = missingRequiredValues(localConfig);
     await handleRun(
       localConfig,
       websocketUrl,
@@ -328,7 +336,12 @@ const ConfigureTab: React.FC<TabProps> = ({
         setMessage(nextMessage);
         setTestRunError(nextMessage?.type === 'error' ? nextMessage.text : null);
       },
-      setRunCompleted,
+      (completed) => {
+        setRunCompleted(completed);
+        if (completed && leftOpen.length > 0) {
+          setLocalConfig(prev => ({ ...prev, requiredValues: prev.requiredValues?.filter(name => !leftOpen.includes(name)) }));
+        }
+      },
       // Pass the pre-edit server name so masked secret headers hydrate from the saved
       // config on Test Connection, even after a rename (#137).
       initialConfig?.name,
@@ -405,6 +418,10 @@ const ConfigureTab: React.FC<TabProps> = ({
     // otherwise the run would see the empty default config
     if (localConfig.name !== initialConfig.name) return;
     autoRunStartedForRef.current = handoffKey;
+    if (asksBeforeRun) {
+      setExpandedSections({ define: false, build: false, run: false });
+      return;
+    }
     const prepareGitHubSource = initialConfig.source?.type === 'github';
     setExpandedSections({
       define: false,
@@ -443,7 +460,7 @@ const ConfigureTab: React.FC<TabProps> = ({
     };
 
     void prepareAndRun();
-  }, [autoTestRun, handoffId, initialConfig, localConfig.name, installCommand, buildCommand]);
+  }, [autoTestRun, handoffId, initialConfig, localConfig.name, installCommand, buildCommand, asksBeforeRun]);
 
   // Successful runs are already summarized by the green accordion header. Keep
   // the detailed controls out of the way after the transition, including runs
@@ -515,9 +532,8 @@ const ConfigureTab: React.FC<TabProps> = ({
     return 'default';
   };
 
-  // Launch-and-connect servers (#392) carry the process that has to be running
-  // behind their URL. Shown read-only: Phase 2 owns actually spawning it.
   const launchSpec = (localConfig as { launch?: { command: string; args?: string[] } }).launch;
+  const letFlujoStart = launchSpec ? startedByFlujo({ ...localConfig, serverUrl } as MCPServerConfig) : null;
 
   const applyTroubleshootPatch = (patch: McpTroubleshootPatch) => {
     setLocalConfig((current) => {
@@ -589,11 +605,23 @@ const ConfigureTab: React.FC<TabProps> = ({
             below it; the 8/4 split only applies from `md` up (#394). */}
         <Grid size={{ xs: 12, md: isConsoleVisible ? 8 : 12 }}>
           <Stack spacing={3}>
-            {/* Launch-and-connect (#392): read-only. FLUJO does not start this
-                process yet — the user does, then FLUJO connects to serverUrl. */}
+            {askedValues.length > 0 && (
+              <RequiredValues
+                names={askedValues}
+                config={localConfig}
+                onChange={(changes) => setLocalConfig(prev => withMcpValues(prev, changes))}
+              />
+            )}
             {launchSpec && (
-              <Alert severity="info">
-                <Typography variant="body2">{t('mcp.registry.manualLaunch.description')}</Typography>
+              <Alert
+                severity="info"
+                action={letFlujoStart && (
+                  <Button color="inherit" size="small" onClick={() => setLocalConfig(letFlujoStart)}>
+                    {t('mcp.configure.letFlujoStart')}
+                  </Button>
+                )}
+              >
+                <Typography variant="body2">{t('mcp.configure.startedByHand')}</Typography>
                 <Typography
                   variant="caption"
                   component="code"
@@ -651,8 +679,8 @@ const ConfigureTab: React.FC<TabProps> = ({
               </AccordionSummary>
               <AccordionDetails sx={{ px: 3, py: 2 }}>
                 <LocalServerForm
-                  name={localConfig.name}
-                  setName={(name) => setLocalConfig({ ...localConfig, name })}
+                  name={localConfig.givenName ?? localConfig.name}
+                  setName={(name) => setLocalConfig({ ...localConfig, name, givenName: undefined })}
                   rootPath={localConfig.rootPath || ''}
                   setRootPath={(rootPath) => setLocalConfig({ ...localConfig, rootPath })}
                   onRootPathSelect={onRootPathSelect}
@@ -809,7 +837,7 @@ const ConfigureTab: React.FC<TabProps> = ({
                     headers={(localConfig.transport === 'sse' || localConfig.transport === 'streamable')
                       ? ((localConfig as MCPSSEConfig | MCPStreamableConfig).headers || {})
                       : {}}
-                    onHeadersChange={(headers) => setLocalConfig(prev => ({ ...prev, headers }))}
+                    onHeadersChange={(headers) => setLocalConfig(prev => withMcpValues(prev, { headers }))}
                     oauthClientId={(localConfig as MCPStreamableConfig).oauthClientId || ''}
                     oauthClientSecret={(localConfig as MCPStreamableConfig).oauthClientSecret || ''}
                     oauthIssuer={(localConfig as MCPStreamableConfig).oauthIssuer || ''}
@@ -826,6 +854,18 @@ const ConfigureTab: React.FC<TabProps> = ({
                     isAuthenticating={isAuthenticating}
                   />
                   
+                  {localConfig.transport === 'stdio' && localConfig.http && (
+                    <TextField
+                      fullWidth
+                      size="small"
+                      label={t('mcp.configure.programAddress')}
+                      helperText={t('mcp.configure.programAddressHelp', { port: '${port}' })}
+                      value={localConfig.http.url}
+                      onChange={(event) => setLocalConfig(prev => prev.transport === 'stdio' && prev.http
+                        ? { ...prev, http: { ...prev.http, url: event.target.value } } : prev)}
+                    />
+                  )}
+
                   <Box>
                     <ArgumentsManager
                       args={localConfig.transport === 'stdio' ? localConfig.args || [] : []}

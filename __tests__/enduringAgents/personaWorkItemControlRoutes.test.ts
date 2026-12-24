@@ -64,7 +64,7 @@ describe('Persona Task control route', () => {
     ) => ({ action, workItem: { id: workItemId, personaId } }));
   });
 
-  it.each(['pause', 'stop', 'retry', 'move_earlier', 'move_later'] as const)(
+  it.each(['pause', 'stop', 'retry', 'restart', 'move_earlier', 'move_later'] as const)(
     'accepts the plain %s control and keeps it Persona scoped',
     async (action) => {
       const response = await POST(request(action), context());

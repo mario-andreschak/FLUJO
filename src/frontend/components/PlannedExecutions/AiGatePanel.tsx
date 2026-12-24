@@ -1,5 +1,6 @@
 "use client";
 
+import { distinctFlowNames, distinctModelNames } from '@/utils/shared/distinctNames';
 import { useEffect, useState } from 'react';
 import { Alert, Box, Button, FormControl, InputLabel, MenuItem, Select, TextField, Typography } from '@mui/material';
 import PsychologyIcon from '@mui/icons-material/Psychology';
@@ -95,7 +96,7 @@ export default function AiGatePanel({ config, onChange, flows, loadingFlows }: {
                   {models.length === 0 && <MenuItem value="" disabled>
                     {t(loadingModels ? 'common.loading' : 'automations.tool.noModels')}
                   </MenuItem>}
-                  {models.map(m => <MenuItem key={m.id} value={m.id}>{m.displayName || m.name}</MenuItem>)}
+                  {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
                 </Select>
               </FormControl>
             ) : (
@@ -107,7 +108,7 @@ export default function AiGatePanel({ config, onChange, flows, loadingFlows }: {
                   {flows.length === 0 && <MenuItem value="" disabled>
                     {t(loadingFlows ? 'common.loading' : 'automations.tool.noFlows')}
                   </MenuItem>}
-                  {flows.map(f => <MenuItem key={f.id} value={f.id}>{f.name}</MenuItem>)}
+                  {[...distinctFlowNames(flows)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
                 </Select>
               </FormControl>
             )}

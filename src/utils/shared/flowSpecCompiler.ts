@@ -36,7 +36,10 @@
  */
 import { v4 as uuidv4 } from 'uuid';
 import type { Edge } from '@xyflow/react';
+import { whichOne } from '@/shared/apiNames';
 import { Flow, FlowNode } from '@/shared/types/flow';
+import { flowsMeantBy } from '@/shared/types/flow/apiName';
+import { modelsMeantBy } from '@/shared/types/model/apiName';
 import { getModelConfigurationCapabilities, type ModelAdapter, type ModelProvider } from '@/shared/types/model/provider';
 import { findBindings } from './mcpBinding';
 import { decisionRuleIssues, type DecisionRule } from './decisionRules';
@@ -428,6 +431,7 @@ export interface CompileContext {
     id: string;
     name?: string;
     displayName?: string;
+    apiName?: string;
     provider?: ModelProvider;
     adapter?: ModelAdapter;
     reasoningEffortOptions?: string[];
@@ -438,7 +442,7 @@ export interface CompileContext {
   /** Tool names per server; used to default enabledTools and warn on unknown tools. */
   serverTools?: Record<string, string[]>;
   /** Existing flows, for resolving subflow targets and de-duplicating the flow name. */
-  flows?: Array<{ id: string; name: string }>;
+  flows?: Array<{ id: string; name: string; apiName?: string }>;
 }
 
 /** Bounds for nested (subflowSpec) compilation. Clamped to the hard caps above. */
@@ -634,29 +638,21 @@ function defaultLabel(type: string): string {
 const FINISH_NODE_LABEL = 'Finish Node';
 
 
-/** Resolve a model reference: exact id, then case-insensitive displayName, then name. */
-function resolveModel(
+/** The id of the one item a reference means, or why it means none. */
+function resolved<T extends { id: string; name?: string; displayName?: string; apiName?: string }>(
   ref: string,
-  models: NonNullable<CompileContext['models']>
-): string | null {
-  if (models.some((m) => m.id === ref)) return ref;
-  const lower = ref.toLowerCase();
-  const byDisplay = models.find((m) => m.displayName?.toLowerCase() === lower);
-  if (byDisplay) return byDisplay.id;
-  const byName = models.find((m) => m.name?.toLowerCase() === lower);
-  return byName ? byName.id : null;
+  meant: readonly T[],
+  unknown: string,
+): { id: string } | { id: null; problem: string } {
+  if (meant.length === 1) return { id: meant[0].id };
+  return { id: null, problem: meant.length ? whichOne(ref, meant) : unknown };
 }
 
-/** Resolve a subflow reference: exact id, then case-insensitive name. */
-function resolveFlowRef(
-  ref: string,
-  flows: Array<{ id: string; name: string }>
-): string | null {
-  if (flows.some((f) => f.id === ref)) return ref;
-  const lower = ref.toLowerCase();
-  const byName = flows.find((f) => f.name.toLowerCase() === lower);
-  return byName ? byName.id : null;
-}
+const resolveModel = (ref: string, models: NonNullable<CompileContext['models']>) =>
+  resolved(ref, modelsMeantBy(ref, models), `model "${ref}" does not match any configured model (by id, display name, or name).`);
+
+const resolveFlowRef = (ref: string, flows: NonNullable<CompileContext['flows']>) =>
+  resolved(ref, flowsMeantBy(ref, flows), `flow "${ref}" does not match any existing flow (by id or name).`);
 
 /** A standard flow-control edge, shaped exactly like `createEdgeFromConnection`'s non-MCP branch.
  * Exported so the auto-repair module (flowAutoRepair.ts) builds injected edges through the
@@ -846,14 +842,14 @@ export function compileFlowSpec(
         properties.promptTemplate = procText;
 
         if (specNode.model) {
-          const resolved = resolveModel(specNode.model, models);
-          if (resolved) {
-            properties.boundModel = resolved;
+          const model = resolveModel(specNode.model, models);
+          if (model.id !== null) {
+            properties.boundModel = model.id;
           } else {
             // Keep the raw reference so the intent stays visible in the builder;
             // validateFlow raises the blocking 'process-model-missing' error.
             properties.boundModel = specNode.model;
-            warn('model-unresolved', `Node "${key}": model "${specNode.model}" does not match any configured model (by id, display name, or name).`, key);
+            warn('model-unresolved', `Node "${key}": ${model.problem}`, key);
           }
         }
 
@@ -1164,11 +1160,11 @@ export function compileFlowSpec(
             if (typeof ref !== 'string' || !ref) {
               error('model-decision-no-model', `${label}: a model decision needs a model.`, key);
             } else if (!decisionIssues.some((issue) => issue.severity === 'error')) {
-              const resolved = resolveModel(ref, models);
-              if (!resolved) warn('model-unresolved', `${label}: model "${ref}" does not match any configured model (by id, display name, or name).`, key);
+              const model = resolveModel(ref, models);
+              if (model.id === null) warn('model-unresolved', `${label}: ${model.problem}`, key);
               clean.push({
                 kind: 'modelDecision',
-                boundModel: resolved ?? ref,
+                boundModel: model.id ?? ref,
                 captureVariable: entry.captureVariable as string,
                 question: entry.question as DecisionQuestion,
                 ...(typeof entry.target === 'string' ? { target: entry.target as EdgeConditionTarget } : {}),
@@ -1544,9 +1540,9 @@ export function compileFlowSpec(
         issues.push({ severity: 'error', code: 'invalid-allowed-models', message: 'allowedModels must be a list of model ids or names.' });
       } else {
         for (const ref of levelSpec.allowedModels) {
-          const resolved = resolveModel(ref, context.models ?? []);
-          if (resolved) allowedModels.push(resolved);
-          else issues.push({ severity: 'error', code: 'allowed-model-unknown', message: `allowedModels names "${ref}", which is not a known model.` });
+          const model = resolveModel(ref, context.models ?? []);
+          if (model.id !== null) allowedModels.push(model.id);
+          else issues.push({ severity: 'error', code: 'allowed-model-unknown', message: `allowedModels: ${model.problem}` });
         }
       }
     }
@@ -1699,11 +1695,11 @@ export function compileFlowSpec(
         error('subflow-cycle', `Node "${key}": flow "${specNode.flow}" refers to an ancestor flow, which would create a cycle.`, key);
         return;
       }
-      const resolved = resolveFlowRef(specNode.flow, [...(context.flows ?? []), ...bundleRefs]);
-      if (resolved) {
-        properties.subflowId = resolved;
+      const target = resolveFlowRef(specNode.flow, [...(context.flows ?? []), ...bundleRefs]);
+      if (target.id !== null) {
+        properties.subflowId = target.id;
       } else {
-        error('subflow-unresolved', `Node "${key}": flow "${specNode.flow}" does not match any existing flow (by id or name).`, key);
+        error('subflow-unresolved', `Node "${key}": ${target.problem}`, key);
       }
       return;
     }
@@ -1739,11 +1735,11 @@ export function compileFlowSpec(
           error('subflow-cycle', `Node "${key}": parallel flow "${ref}" refers to an ancestor flow, which would create a cycle.`, key);
           continue;
         }
-        const resolved = resolveFlowRef(ref, [...(context.flows ?? []), ...bundleRefs]);
-        if (resolved) {
-          if (!laneIds.includes(resolved)) laneIds.push(resolved);
+        const target = resolveFlowRef(ref, [...(context.flows ?? []), ...bundleRefs]);
+        if (target.id !== null) {
+          if (!laneIds.includes(target.id)) laneIds.push(target.id);
         } else {
-          error('parallel-flow-unresolved', `Node "${key}": parallel flow "${ref}" does not match any existing flow (by id or name).`, key);
+          error('parallel-flow-unresolved', `Node "${key}": ${target.problem}`, key);
         }
       }
       if (laneIds.length > 0) {

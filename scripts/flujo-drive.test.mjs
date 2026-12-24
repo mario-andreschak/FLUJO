@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -7,11 +7,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  FOLDER_UNKNOWN, HOST_INSTANCE_VARIABLES, SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, dataFolderVerdict, defaultDriveHome, evidencePath, instanceEnv, servesFromDataDir, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, startupStillFailing, stateFileFor, stopPlan, validateSteps, waitForExit,
+  FOLDER_UNKNOWN, HOST_INSTANCE_VARIABLES, SHARING_NOTICE_TEXT, closeSharingNoticeWhenShown, dataFolderVerdict, defaultDriveHome, evidencePath, instanceEnv, isAlive, servesFromDataDir, isOwnedDataDir, launchMode, main, nextArgs, parseArgs, parseViewport, routeUrl, startupProblem, startupStillFailing, stateFileFor, stopPlan, validateSteps, waitForExit,
 } from './flujo-drive.mjs';
 import {
   MEMORY_SHARE, buildFreshness, buildInProgress, distDir, fileStat, inputFingerprint, memoryReport, parseCimProcesses, parsePs, processTreeBytes, recordBuild, withBuildLock,
 } from './flujo-drive-instance.mjs';
+import { claimDataDir, writeNote } from './flujo-drive-seed.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./flujo-drive.mjs', import.meta.url));
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -203,6 +204,45 @@ test('stop in one checkout leaves an instance started from another checkout alon
   } finally {
     rmSync(sandbox, { recursive: true, force: true });
   }
+});
+
+test('seed closes the running FLUJO only when it can fill the folder, and says so when filling fails after that', async (t) => {
+  const sandbox = mkdtempSync(path.join(os.tmpdir(), 'flujo-drive-test-'));
+  const flujo = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore', windowsHide: true });
+  t.after(() => { flujo.kill(); rmSync(sandbox, { recursive: true, force: true }); });
+  const home = path.join(sandbox, 'home');
+  const dataDir = path.join(sandbox, 'data');
+  const fullDisk = path.join(sandbox, 'full-disk.cjs').replaceAll('\\', '/');
+  writeFileSync(fullDisk, "if (process.argv[1]?.endsWith('seed-folder.cjs')) throw new Error('The disk is full.');");
+  const seed = (...args) => new Promise((resolve) => {
+    execFile(process.execPath, [SCRIPT, 'seed', ...args], { env: { ...process.env, FLUJO_DRIVE_HOME: home, NODE_OPTIONS: `--require "${fullDisk}"` }, windowsHide: true },
+      (error, stdout, stderr) => resolve({ code: error?.code, stderr }));
+  });
+  const runsFor = (root) => {
+    rmSync(home, { recursive: true, force: true });
+    mkdirSync(home);
+    writeFileSync(stateFileFor(root, home), JSON.stringify({ pid: flujo.pid, baseUrl: 'http://127.0.0.1:1/', dataDir, root }));
+  };
+  runsFor(ROOT);
+
+  claimDataDir(dataDir);
+  writeNote(dataDir, { seeded: { size: 'little', seed: 1 } });
+  const refused = await seed();
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /seeded before \(little, number 1\)/);
+  assert.equal(isAlive(flujo.pid), true);
+
+  writeNote(dataDir);
+  runsFor(path.join(sandbox, 'other-checkout'));
+  const elsewhere = await seed('--data-dir', dataDir);
+  assert.match(elsewhere.stderr, /started from .*other-checkout, is running on/);
+  assert.equal(isAlive(flujo.pid), true);
+
+  runsFor(ROOT);
+  const broken = await seed();
+  assert.equal(broken.code, 1);
+  assert.match(broken.stderr, /The disk is full[^]*FLUJO was closed for this and is not running now/);
+  assert.equal(isAlive(flujo.pid), false);
 });
 
 test('launch runs dev mode unless --mode start asks for the production build (#1562)', () => {

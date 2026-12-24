@@ -31,14 +31,14 @@ export const RUNTIME_ENVIRONMENT_DEFINITIONS: RuntimeEnvironmentDefinition[] = [
     FLUJO_BASE_URL: 'Canonical URL used by FLUJO and bundled MCP clients.',
     FLUJO_BROWSER_URL: 'URL opened after startup; falls back to FLUJO_BASE_URL.',
     FLUJO_EXPOSURE_MODE: 'Listener mode: localhost, network, or public.',
-    FLUJO_OLLAMA_URL: 'Ollama endpoint (default http://localhost:11434). Setting it also offers local models while Ollama starts.',
+    FLUJO_OLLAMA_URL: 'Ollama endpoint (default http://localhost:11434), also asked for when you add a local AI model. Works without a restart.',
     FLUJO_REGISTRY_BASE_URL: 'Use your own FLUJO package registry instead of the public one.',
     FLUJO_EXTRA_CA_CERTS: 'Path to an additional PEM CA bundle.',
   }),
   ...definitions('mcpApps', {
     FLUJO_MCP_APP_SANDBOX_PORT: 'MCP Apps sandbox listener port (default 4201).',
     FLUJO_MCP_APP_SANDBOX_HOST: 'Explicit MCP Apps sandbox bind address.',
-    FLUJO_MCP_APP_SANDBOX_PUBLIC_URL: 'Browser-visible sandbox URL; supports an {app} hostname label.',
+    FLUJO_MCP_APP_SANDBOX_PUBLIC_URL: 'Address for app views behind https; supports an {app} hostname label. Also under Network access. Works without a restart.',
     FLUJO_MCP_APP_HOST_ORIGINS: 'Comma-separated exact HTTP(S) origins allowed to embed the sandbox.',
     FLUJO_MCP_APP_ORIGIN_NAMESPACE: 'Deployment namespace for isolating derived MCP App origins.',
   }),
@@ -63,3 +63,21 @@ export const RUNTIME_ENVIRONMENT_DEFINITIONS: RuntimeEnvironmentDefinition[] = [
 export const RUNTIME_ENVIRONMENT_NAMES = new Set(
   RUNTIME_ENVIRONMENT_DEFINITIONS.map(({ name }) => name),
 );
+
+/** Addresses read on every use, so a change in the app works without a restart. */
+export const LIVE_ADDRESS_NAMES = ['FLUJO_OLLAMA_URL', 'FLUJO_MCP_APP_SANDBOX_PUBLIC_URL'] as const;
+export type LiveAddressName = typeof LIVE_ADDRESS_NAMES[number];
+
+export function isLiveAddressName(name: unknown): name is LiveAddressName {
+  return LIVE_ADDRESS_NAMES.some((candidate) => candidate === name);
+}
+
+/** The process runs with a value that did not come from FLUJO's own settings file. */
+export function isSetByAdministrator(
+  name: string,
+  active: Readonly<Record<string, string | undefined>>,
+  configured: Readonly<Record<string, string | undefined>>,
+): boolean {
+  const value = active[name]?.trim();
+  return Boolean(value) && value !== configured[name]?.trim();
+}

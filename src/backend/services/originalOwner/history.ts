@@ -37,16 +37,16 @@ export async function assertOriginalOwnerHistoryAccess(state: unknown, conversat
   };
   if (saved.conversationId !== conversationId || typeof saved.logicalRunId !== 'string' || !saved.personaAttribution) return false;
   try {
-    const { readOriginalOwnerBook } = await import('./store');
-    const book = await readOriginalOwnerBook();
-    const claims = book.runs?.filter(run => run.workspace === access.workspace
-      && run.conversationId === conversationId && run.runId === saved.logicalRunId) ?? [];
+    const { readOriginalOwnerBook, readOriginalOwnerRuns } = await import('./store');
+    const claims = (await readOriginalOwnerRuns({ conversationId, runId: saved.logicalRunId }))
+      .filter(run => run.workspace === access.workspace);
     if (claims.length !== 1) return false;
     const run = claims[0], ownerId = access.authorization.principal.ownerId;
     if (run.ownerId !== ownerId || run.personaId !== saved.personaAttribution.personaId
       || run.activityId !== saved.personaAttribution.activityId || run.revisionId !== saved.personaAttribution.behaviorRevisionId
       || (saved.flowId !== undefined && saved.flowId !== run.flowId)
       || (saved.flowSnapshot !== undefined && saved.flowSnapshot?.id !== run.flowId)) return false;
+    const book = await readOriginalOwnerBook(run);
     const enrollment = book.enrollments.find(value => value.id === run.enrollmentId);
     const account = enrollment && book.accounts.find(value => value.id === enrollment.accountId);
     if (!enrollment || !account || enrollment.workspace !== run.workspace || enrollment.ownerId !== ownerId

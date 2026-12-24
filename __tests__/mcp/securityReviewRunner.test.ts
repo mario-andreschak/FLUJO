@@ -2,6 +2,8 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 const spawnMock = jest.fn();
 jest.mock('node:child_process', () => ({ spawn: (...args: unknown[]) => spawnMock(...args) }));
+import { waitUntil } from '../helpers/waitFor';
+import { prepareSourceScanner, sourceScannerState } from '@/backend/services/mcp/securityReview/preparation';
 import { runSkillSpector, scannerSourceArchive, ScannerUnavailableError } from '@/backend/services/mcp/securityReview/runner';
 
 const image = `sha256:${'a'.repeat(64)}`, seedId = 'b'.repeat(64), scannerId = 'c'.repeat(64);
@@ -41,7 +43,7 @@ beforeEach(() => {
     const child = new EventEmitter() as EventEmitter & { stdin: PassThrough; stdout: PassThrough; stderr: PassThrough; kill: jest.Mock };
     child.stdin = new PassThrough(); child.stdout = new PassThrough(); child.stderr = new PassThrough();
     let closed = false;
-    const close = (code: number) => { if (!closed) { closed = true; child.emit('close', code); } };
+    const close = (code: number) => { if (!closed) { closed = true; child.emit('exit', code, null); child.emit('close', code); } };
     child.kill = jest.fn(() => { killed.push(args); process.nextTick(() => close(137)); return true; });
     process.nextTick(() => {
       const normal = reply(args), response = override(args) ?? normal;
@@ -148,4 +150,74 @@ it.each([
   await expect(runSkillSpector(invalidFiles, new AbortController().signal)).rejects.toThrow(ScannerUnavailableError);
   await expect(runSkillSpector(invalidFiles, new AbortController().signal)).rejects.toThrow(reason);
   expect(spawnMock).not.toHaveBeenCalled();
+});
+
+describe('without an image from the administrator', () => {
+  const missing = (args: string[]) => args[0] === 'version' ? { output: 'linux\n' }
+    : args[0] === 'image' ? { code: 1 } : undefined;
+  beforeEach(() => { delete process.env.FLUJO_SKILLSPECTOR_IMAGE; });
+
+  it('reviews with the engine prepared here, and runs the exact image behind its name', async () => {
+    expect(await run()).toMatchObject({ imageId: image });
+    expect(calls()[0]).toEqual(['image', 'inspect', 'flujo-skillspector:2.12.0']);
+    expect(calls().filter(args => args[0] === 'create').every(args => args.includes(image))).toBe(true);
+  });
+
+  it('prepares once from the pinned file alone, reports progress and is ready afterwards', async () => {
+    let prepared = false;
+    override = args => prepared ? (args[0] === 'version' ? { output: 'linux' } : undefined)
+      : args[0] === 'build' ? { hang: true } : missing(args);
+    expect(await sourceScannerState()).toEqual({ state: 'not-prepared' });
+    const sent: Buffer[] = [];
+    const spawnReply = spawnMock.getMockImplementation()!;
+    spawnMock.mockImplementation((command: string, args: string[]) => {
+      const child = spawnReply(command, args);
+      if (args[0] === 'build') child.stdin.on('data', (data: Buffer) => sent.push(data));
+      return child;
+    });
+    expect(await prepareSourceScanner()).toMatchObject({ state: 'preparing' });
+    await prepareSourceScanner();
+    await waitUntil(() => calls().some(args => args[0] === 'build'));
+    const builds = spawnMock.mock.calls.flatMap((call, index) => call[1][0] === 'build' ? [index] : []);
+    expect(builds).toHaveLength(1);
+    expect(spawnMock.mock.calls[builds[0]][1].at(-1)).toBe('-');
+    const child = spawnMock.mock.results[builds[0]].value;
+    child.stderr.write('#1 [internal] load build definition\n#1 DONE 0.0s\n#2 [builder 1/4] FROM python\n');
+    await waitUntil(async () => (await sourceScannerState() as { steps?: number }).steps === 2);
+    expect(await sourceScannerState()).toEqual({ state: 'preparing', done: 1, steps: 2 });
+    prepared = true;
+    child.emit('exit', 0, null); child.emit('close', 0);
+    await waitUntil(async () => (await sourceScannerState()).state !== 'preparing');
+    expect(await sourceScannerState()).toEqual({ state: 'ready' });
+    expect(Buffer.concat(sent).toString()).toContain('org.flujo.skillspector.revision');
+  });
+
+  it('tells what Docker said when preparing fails, and can be tried again', async () => {
+    override = args => args[0] === 'build' ? { code: 1 } : missing(args);
+    await prepareSourceScanner();
+    await waitUntil(async () => (await sourceScannerState()).state !== 'preparing');
+    expect(await sourceScannerState()).toEqual({ state: 'not-prepared', failure: 'docker build ended with code 1' });
+  });
+
+  it('names the missing part of Docker instead of starting a build that cannot work', async () => {
+    override = args => args[0] === 'buildx' ? { code: 1 } : missing(args);
+    expect(await prepareSourceScanner()).toEqual({ state: 'no-buildx' });
+    expect(calls().some(args => args[0] === 'build')).toBe(false);
+  });
+
+  it('tells a missing Docker from one that is not running', async () => {
+    override = args => args[0] === 'version' ? { code: 1 } : undefined;
+    expect(await sourceScannerState()).toEqual({ state: 'docker-stopped' });
+    const spawnReply = spawnMock.getMockImplementation()!;
+    spawnMock.mockImplementation((command: string, args: string[]) => {
+      const child = spawnReply(command, args);
+      process.nextTick(() => child.emit('error', Object.assign(new Error('spawn docker ENOENT'), { code: 'ENOENT' })));
+      return child;
+    });
+    override = () => ({ hang: true });
+    const state = sourceScannerState();
+    await new Promise(resolve => setImmediate(resolve));
+    spawnMock.mock.results.at(-1)!.value.emit('close', -2);
+    expect(await state).toEqual({ state: 'no-docker' });
+  });
 });

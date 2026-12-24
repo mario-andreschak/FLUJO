@@ -1,5 +1,6 @@
 'use client';
 
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import { useState } from 'react';
 import {
   Alert, Box, Button, Checkbox, Chip, Dialog, DialogActions, DialogContent,
@@ -26,7 +27,7 @@ export default function FallbackPolicyDialog({ model, models, onSave, onClose }:
   const { t } = useI18n();
   const [name, setName] = useState(model.displayName ?? '');
   const [alias, setAlias] = useState(model.name.replace(/^policy\//, ''));
-  const [ids, setIds] = useState(model.fallbackPolicy?.modelIds ?? []);
+  const [ids, setIds] = useState(() => (model.fallbackPolicy?.modelIds ?? []).filter((id) => models.some((candidate) => candidate.id === id)));
   const [triggers, setTriggers] = useState<FallbackTrigger[]>(model.fallbackPolicy?.triggers ?? DEFAULT_FALLBACK_TRIGGERS);
   const [cooldown, setCooldown] = useState(model.fallbackPolicy?.cooldownSeconds ?? 60);
   const [guidance, setGuidance] = useState(model.guidance);
@@ -85,7 +86,7 @@ export default function FallbackPolicyDialog({ model, models, onSave, onClose }:
               })}
               <TextField select label={t('models.policy.addModel')} value="" fullWidth disabled={saving || !available.length || ids.length >= MAX_FALLBACK_MODELS}
                 onChange={event => setIds([...ids, event.target.value])}>
-                {available.map(item => <MenuItem key={item.id} value={item.id}>{item.displayName || item.name}</MenuItem>)}
+                {[...distinctModelNames(available)].map(([id, label]) => <MenuItem key={id} value={id}>{label}</MenuItem>)}
               </TextField>
             </Stack>
           </Box>

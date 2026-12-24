@@ -7,11 +7,13 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
 import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
+import { freeName } from '@/shared/apiNames';
 import { saveConfig } from "./config";
 import { noteItemSave } from "@/backend/services/fleet/machineChanges";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
-import { pinServer, unpinServer } from "./mcpLeasePool";
-import { removeMcpbServerFiles } from "./mcpb/files";
+import { mayRunBeside, pinServer, retireServer, unpinServer } from "./mcpLeasePool";
+import { rememberServerRename } from "./renamedServers";
+import { forgetRetiringServer } from "./retiringServers";
 import {
   hasMaskedStoredHeaders,
   hasStoredSecretHeaders,
@@ -34,7 +36,7 @@ export type ServerConfigUpdateHost = {
   loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse>;
   getClient(serverName: string): Client | undefined;
   connectServer(configOrName: MCPServerConfig | string): Promise<MCPServiceResponse>;
-  disconnectServer(serverName: string): Promise<MCPServiceResponse>;
+  disconnectServer(serverName: string, options?: { onlyIf?: () => boolean; afterRunningCalls?: boolean }): Promise<MCPServiceResponse>;
   clearRetryTimer(serverName: string): void;
   notifyRootsChanged(serverName: string): void;
   /** Service methods so a test can replace them, as before the move. */
@@ -42,8 +44,23 @@ export type ServerConfigUpdateHost = {
   handleConnectionStateChange(serverName: string, config: MCPServerConfig): Promise<void>;
 };
 
-/** `createOnly`: refuse a name already in use (409) instead of changing that server. */
-export type UpdateServerConfigOptions = { readonly createOnly?: boolean };
+/**
+ * `createOnly`: refuse a name already in use (409) instead of changing that server.
+ * `addBeside`: always add a server; when its name is in use, it gets a free `name-2` and keeps the person's name as `givenName`.
+ */
+export type UpdateServerConfigOptions = { readonly createOnly?: boolean; readonly addBeside?: boolean };
+
+/** Agents and other programs address a server by `name`, so that one stays unique while people name servers as they like. */
+function freeNames(asked: string, others: readonly MCPServerConfig[]): Pick<MCPServerConfig, 'name' | 'givenName'> {
+  const taken = new Set(others.map(config => config.name.toLowerCase()));
+  const name = freeName(asked, candidate => taken.has(candidate.toLowerCase()));
+  return { name, givenName: name === asked ? undefined : asked };
+}
+
+/** What a page adds to an app while showing it. None of it belongs to the saved config. */
+const SHOWN_ONLY = ['shownName', 'status', 'error', 'stderrOutput', 'stdioOAuth', 'tools', 'path'];
+const withoutShownState = <T extends Partial<MCPServerConfig>>(config: T) =>
+  Object.fromEntries(Object.entries(config).filter(([field]) => !SHOWN_ONLY.includes(field))) as T;
 
 /**
  * Update an MCP server configuration
@@ -62,12 +79,14 @@ export async function updateServerConfig(
   const saved = await withServerConfigTurn(turn => saveUpdate(host, serverName, updates, options, turn));
   if (!('updatedConfig' in saved)) return saved;
   const { config, updatedConfig, isRename, effectiveRootsChanged } = saved;
+  forgetRetiringServer(updatedConfig.name);
 
   // Remote and Registry package servers have no clone step, so create their
   // managed root explicitly. A failure here must never block the config update.
   await host.ensureManagedServerRootDir(updatedConfig);
 
   if (isRename) {
+    rememberServerRename(serverName, updatedConfig.name);
     // Flow nodes persist MCP bindings by server name (`properties.boundServer`).
     // Once the config has been safely re-keyed, cascade the rename through every
     // saved flow so those references do not become dangling. Keep this import lazy:
@@ -110,7 +129,7 @@ export async function updateServerConfig(
     // under the NEW name.
     const wasRunning = host.clients().has(serverName);
     if (wasRunning) {
-      const disconnected = await host.disconnectServer(serverName);
+      const disconnected = await host.disconnectServer(serverName, { afterRunningCalls: mayRunBeside(serverName, config) });
       if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') {
         throw new McpRuntimeAuthorityRetirementError([], 'MCP authority retirement remains uncertain.');
       }
@@ -128,7 +147,7 @@ export async function updateServerConfig(
     const startedByFlujo = wasRunning && updatedConfig.transport === 'stdio' && !(await mayStartHostProgram());
     await (startedByFlujo ? runWithoutAccountPrincipal(reconnect) : reconnect());
   } else {
-    await host.handleConnectionStateChange(serverName, updatedConfig);
+    await host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
   }
 
   if ((config.alwaysOn === true) !== (updatedConfig.alwaysOn === true)) {
@@ -160,8 +179,8 @@ async function saveUpdate(
   options: UpdateServerConfigOptions,
   turn: ServerConfigTurn,
 ): Promise<SavedUpdate | MCPServiceResponse> {
-  updates = { ...updates };
-  delete updates.shownName;
+  updates = withoutShownState(updates);
+  delete updates.givenName;
 
   // Load all configs from storage
   const configsResult = await host.loadServerConfigs();
@@ -174,6 +193,10 @@ async function saveUpdate(
   }
 
   const configs = configsResult;
+  if (options.addBeside && updates.name) {
+    Object.assign(updates, freeNames(updates.name, configs));
+    serverName = updates.name;
+  }
   let config = configs.find((c) => c.name === serverName);
   const isNew = !config;
   if (options.createOnly && config) {
@@ -185,22 +208,13 @@ async function saveUpdate(
   // re-keys the entry, but the live connection and per-name state are still keyed by
   // the old name and must be migrated explicitly (see the connection handling at the
   // end of this method).
+  if (config?.givenName && updates.name === config.givenName) updates.name = serverName;
   const isRename =
     !!config &&
     typeof updates.name === "string" &&
     updates.name !== serverName;
 
-  // Refuse to rename onto a name another server already uses: the configs are keyed by
-  // name, so saving would silently drop one of the two. Surface it as an error instead.
-  if (isRename && configs.some((c) => c.name === updates.name)) {
-    log.warn(
-      `updateServerConfig: Refusing to rename ${serverName} -> ${updates.name}: name already in use`,
-    );
-    return {
-      success: false,
-      error: `A server named "${updates.name}" already exists`,
-    };
-  }
+  if (isRename) Object.assign(updates, freeNames(updates.name!, configs.filter(c => c !== config)));
 
   if (!config && updates.name) {
     // New HTTP servers must not inherit the stdio launch surface.
@@ -268,11 +282,7 @@ async function saveUpdate(
   }
 
   // Update the config with the protected values.
-  let updatedConfig: MCPServerConfig = { ...config };
-  updatedConfig = {
-    ...config,
-    ...updates,
-  } as MCPServerConfig;
+  const updatedConfig = { ...withoutShownState(config), ...updates } as MCPServerConfig;
   const refused = await launchChangeRefused(config, updatedConfig);
   if (refused) return refused;
 
@@ -395,42 +405,38 @@ export async function handleConnectionStateChange(
 export async function removeServerConfig(host: ServerConfigUpdateHost, serverName: string): Promise<MCPServiceResponse> {
   log.debug(`deleteServerConfig: Entering method for server ${serverName}`);
 
-  // First disconnect if connected
-  if (host.clients().has(serverName)) {
-    log.info(
-      `deleteServerConfig: Disconnecting server ${serverName} before deletion`,
-    );
-    const disconnected = await host.disconnectServer(serverName);
-    if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') return disconnected;
-  }
-
   const removal = await withServerConfigTurn(async (turn) => {
     const configsResult = await host.loadServerConfigs();
     if (!Array.isArray(configsResult)) {
       log.warn(`deleteServerConfig: Failed to load configs:`, configsResult.error);
-      return { saveResult: configsResult, removed: undefined };
+      return { saveResult: configsResult, close: undefined };
     }
     const configs = configsResult;
     const index = configs.findIndex((c) => c.name === serverName);
     if (index === -1) {
       log.warn(`deleteServerConfig: Server ${serverName} not found in configs`);
-      return { saveResult: { success: false, error: `Server ${serverName} not found` }, removed: undefined };
+      return { saveResult: { success: false, error: `Server ${serverName} not found` }, close: undefined };
     }
     const [removed] = configs.splice(index, 1);
     log.debug(`deleteServerConfig: Saving updated configs after deleting ${serverName}`);
     await assertBundledFlujoWorkloadEffectCurrent();
+    const close = retireServer(host, removed, async () => {
+      const { releaseServerFiles } = await import('./serverDeletion');
+      await releaseServerFiles(removed);
+    });
     const saveResult = await saveConfig(new Map(configs.map((c) => [c.name, c])), turn);
     if (saveResult.success) await noteItemSave('app', { itemId: serverName, name: serverName, before: removed, after: null });
-    return { saveResult, removed };
+    return { saveResult, close };
   });
-  const { saveResult, removed } = removal;
-  if (!removed) return saveResult;
+  const { saveResult, close } = removal;
+  if (!close) return saveResult;
 
   if (saveResult.success) {
     log.info(`deleteServerConfig: Successfully deleted server ${serverName}`);
-    // An MCP bundle's unpacked files belong to its server (#1230).
-    await removeMcpbServerFiles(removed);
+    unpinServer(serverName, "always-on");
+    await close();
   } else {
+    forgetRetiringServer(serverName);
     log.warn(
       `deleteServerConfig: Error saving configs after deleting ${serverName}:`,
       saveResult.error,
@@ -438,4 +444,23 @@ export async function removeServerConfig(host: ServerConfigUpdateHost, serverNam
   }
 
   return saveResult;
+}
+
+/** Brings a deleted app back. An app that has its name by now keeps it; the old one then gets another. */
+export async function restoreServerConfig(host: ServerConfigUpdateHost, deleted: MCPServerConfig): Promise<string> {
+  const restored = await withServerConfigTurn(async (turn) => {
+    const configs = await host.loadServerConfigs();
+    if (!Array.isArray(configs)) throw new Error(configs.error);
+    const { name, givenName = deleted.givenName } = freeNames(deleted.name, configs);
+    const config = { ...deleted, name, ...(givenName ? { givenName } : {}) };
+    const saved = await saveConfig(new Map([...configs, config].map((c) => [c.name, c])), turn);
+    if (!saved.success) throw new Error(saved.error);
+    await noteItemSave('app', { itemId: name, name, before: null, after: config });
+    return config;
+  });
+  forgetRetiringServer(restored.name);
+  if (restored.alwaysOn) pinServer(restored.name, "always-on");
+  await handleConnectionStateChange(host, restored.name, restored)
+    .catch((error: unknown) => log.warn(`Brought ${restored.name} back, but could not start it yet`, error));
+  return restored.name;
 }

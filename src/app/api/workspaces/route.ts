@@ -5,8 +5,8 @@ import {
   InvalidWorkspaceNameError,
   WorkspaceMutationError,
   assertWorkspaceRoots,
-  createWorkspace,
   listWorkspaces,
+  createNamedWorkspace,
   renameWorkspace,
   runWithWorkspace,
   updateWorkspaceRoots,
@@ -29,7 +29,7 @@ import {
 import {
   hasHostAccess, listAccessibleWorkspaces, mayCreateWorkspaceFor, workspaceActions,
 } from '@/backend/services/accounts/access';
-import { recordWorkspaceCreated, recordWorkspaceRenamed } from '@/backend/services/accounts/admin';
+import { recordWorkspaceCreated, recordWorkspaceDeleted } from '@/backend/services/accounts/admin';
 import { AccountsDamagedError } from '@/backend/services/accounts/store';
 import { readJsonBodyOr } from '@/utils/http/jsonBody';
 
@@ -90,7 +90,7 @@ function mutationErrorResponse(error: unknown, action: string): NextResponse {
     );
   }
   if (error instanceof WorkspaceMutationError) {
-    const status = error.code === 'WORKSPACE_INVALID_ROOTS'
+    const status = error.code === 'WORKSPACE_INVALID_ROOTS' || error.code === 'WORKSPACE_NAME_REQUIRED'
       ? 400
       : error.code === 'WORKSPACE_NOT_FOUND'
       ? 404
@@ -195,7 +195,7 @@ export async function POST(request: Request) {
     if (person && teamId && !mayCreateWorkspaceFor(person.accounts, person.user, { ownerType: 'team', ownerId: teamId })) {
       return NextResponse.json({ error: 'No such team, or you are not one of its owners.' }, { status: 404 });
     }
-    const workspace = await createWorkspace(body.name as string);
+    const workspace = await createNamedWorkspace(body.name);
     await recordWorkspaceCreated(workspace.name, person?.user.id ?? null, Date.now(), teamId);
     return NextResponse.json(
       { workspace, workspaces: await visibleWorkspaces(request, person) },
@@ -222,22 +222,15 @@ export async function PATCH(request: Request) {
     const refused = workspaceChangeRefused(person, body.name, Object.prototype.hasOwnProperty.call(body, 'roots'));
     if (refused) return refused;
     const currentName = body.name as string;
-    const newName = body.newName as string;
-    if (Object.prototype.hasOwnProperty.call(body, 'roots')) assertWorkspaceRoots(body.roots);
-    const renamed = currentName === newName
-      ? (await listWorkspaces()).find(workspace => workspace.name === currentName)
-      : await renameWorkspace(currentName, newName);
-    if (!renamed) {
-      throw new WorkspaceMutationError(
-        'WORKSPACE_NOT_FOUND',
-        `Workspace ${JSON.stringify(currentName)} does not exist.`,
-      );
-    }
-    if (renamed.name !== currentName) await recordWorkspaceRenamed(currentName, renamed.name);
-    const workspace = Object.prototype.hasOwnProperty.call(body, 'roots')
+    const changesRoots = Object.prototype.hasOwnProperty.call(body, 'roots');
+    if (changesRoots) assertWorkspaceRoots(body.roots);
+    const { newName = currentName } = body;
+    const onlyRoots = changesRoots && body.title === undefined && newName === currentName;
+    const renamed = onlyRoots ? { name: currentName } : await renameWorkspace(currentName, body.title ?? newName);
+    const workspace = changesRoots
       ? await updateWorkspaceRoots(renamed.name, body.roots)
       : renamed;
-    if (Object.prototype.hasOwnProperty.call(body, 'roots')) {
+    if (changesRoots) {
       runWithWorkspace(workspace.name, () => mcpService.notifyAllRootsChanged());
     }
     return NextResponse.json({ workspace, workspaces: await visibleWorkspaces(request, person) });
@@ -260,7 +253,7 @@ export async function DELETE(request: Request) {
     if (refused) return refused;
     const name = body.name as string;
     await deleteWorkspace(name);
-    await recordWorkspaceRenamed(name, null);
+    await recordWorkspaceDeleted(name);
     return NextResponse.json({ deleted: name, workspaces: await visibleWorkspaces(request, person) });
   } catch (error) {
     return mutationErrorResponse(error, 'delete');

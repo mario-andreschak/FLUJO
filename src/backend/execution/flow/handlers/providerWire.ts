@@ -6,6 +6,7 @@ import { FlujoChatMessage } from '@/shared/types/chat';
 import { Result } from '../errors';
 import { createModelError } from '../errorFactory';
 import { toApiMessages } from '../buildNodeContext';
+import { withoutWorkingFolder } from '../messageClock';
 import { compactForWire, couldCompact } from './compactForWire';
 import {
   emergencyRefitMessages,
@@ -24,7 +25,7 @@ import {
 import { adaptMediaInputsForModel } from '@/backend/services/chatAttachments/modelInput';
 import { prepareImageInput } from './prepareImageInput';
 import { type Model } from '@/shared/types/model';
-import { resolveModelAdapter } from '@/shared/types/model/provider';
+import { resolveModelAdapter, worksOnAnotherComputer } from '@/shared/types/model/provider';
 import {
   CODEX_EMERGENCY_COMPACTION_MARKER,
   CodexInputLimitError,
@@ -127,7 +128,10 @@ export async function prepareProviderWire(
     : messagesWithMaterializedMedia;
   const projectedSourceIndexes: Array<number | undefined> = [];
   const routeAdapter = resolveModelAdapter(model.provider, model.adapter);
-  const projectedMessages = toApiMessages(wireInputMessages, routeAdapter === 'gemini', projectedSourceIndexes);
+  const projectedMessages = toApiMessages(
+    worksOnAnotherComputer(routeAdapter) ? withoutWorkingFolder(wireInputMessages) : wireInputMessages,
+    routeAdapter === 'gemini', projectedSourceIndexes,
+  );
   // Antigravity CLI rejects unsupported attachments explicitly in its preflight.
   // Filtering them here would turn an image request into text before that
   // check and allow a response from a model that never received the image.

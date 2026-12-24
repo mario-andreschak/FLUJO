@@ -11,6 +11,7 @@ import {
   isValidWorkspaceName,
   listWorkspaces,
   loadWorkspaceRoots,
+  createNamedWorkspace,
   renameWorkspace,
   runWithWorkspace,
   updateWorkspaceRoots,
@@ -37,14 +38,11 @@ describe('workspace path safety', () => {
     await fs.rm(dataRoot, { recursive: true, force: true });
   });
 
-  it.each([
-    ['deleted', async () => { await deleteWorkspace('customer'); }],
-    ['renamed', async () => { await renameWorkspace('customer', 'former-customer'); }],
-  ])('a new workspace never sees the saved values of a %s one with the same name', async (_change, vacate) => {
+  it('a new workspace never sees the saved values of a deleted one with the same name', async () => {
     const inCustomer = <T>(task: () => Promise<T>) => runWithWorkspace('customer', task);
     await createWorkspace('customer');
     await inCustomer(() => kvSet('global', 'secret-plan', 'old customer'));
-    await vacate();
+    await deleteWorkspace('customer');
     await createWorkspace('customer');
     expect(await inCustomer(() => kvGet('global', 'secret-plan'))).toBeUndefined();
     await inCustomer(() => kvSet('global', 'greeting', 'hello'));
@@ -124,21 +122,19 @@ describe('workspace path safety', () => {
     await expect(ensureWorkspaceDirs('research')).rejects.toThrow(/real directory|symlink|junction/i);
   });
 
-  it('creates, renames, and deletes a workspace without losing data during the rename', async () => {
+  it('creates, renames, and deletes a workspace; its folder and data stay where they are during the rename', async () => {
     const created = await createWorkspace('research');
     expect(created).toMatchObject({ name: 'research', isDefault: false });
     await fs.writeFile(path.join(dataRoot, 'workspaces', 'research', 'userdata', 'note.txt'), 'kept');
 
     const renamed = await renameWorkspace('research', 'planning');
-    expect(renamed).toMatchObject({ name: 'planning', isDefault: false });
+    expect(renamed).toMatchObject({ name: 'research', title: 'planning', isDefault: false });
     await expect(
-      fs.readFile(path.join(dataRoot, 'workspaces', 'planning', 'userdata', 'note.txt'), 'utf8'),
+      fs.readFile(path.join(dataRoot, 'workspaces', 'research', 'userdata', 'note.txt'), 'utf8'),
     ).resolves.toBe('kept');
-    await expect(workspaceExists('research')).resolves.toBe(false);
-    await expect(workspaceExists('planning')).resolves.toBe(true);
 
-    await deleteWorkspace('planning');
-    await expect(workspaceExists('planning')).resolves.toBe(false);
+    await deleteWorkspace('research');
+    await expect(workspaceExists('research')).resolves.toBe(false);
   });
 
   it('stops the ongoing-goal poll before deleting its workspace', async () => {
@@ -227,36 +223,38 @@ describe('workspace path safety', () => {
 
     const renamed = await renameWorkspace('research', 'planning');
     expect(renamed.roots).toEqual([first, second]);
-    await expect(updateWorkspaceRoots('planning', ['relative/path'])).rejects.toMatchObject({
+    await expect(updateWorkspaceRoots('research', ['relative/path'])).rejects.toMatchObject({
       code: 'WORKSPACE_INVALID_ROOTS',
     });
   });
 
-  it('never renames, replaces, or deletes the default workspace', async () => {
+  it('renames the first workspace, while it runs, and never deletes it', async () => {
     await ensureWorkspaceDirs(DEFAULT_WORKSPACE);
-    await ensureWorkspaceDirs('research');
-
-    await expect(renameWorkspace(DEFAULT_WORKSPACE, 'renamed-default')).rejects.toMatchObject({
-      code: 'DEFAULT_WORKSPACE_PROTECTED',
+    await runWithWorkspace(DEFAULT_WORKSPACE, async () => {
+      await kvSet('global', 'note', 'kept');
+      await expect(renameWorkspace(DEFAULT_WORKSPACE, '  Zuhause  ')).resolves.toMatchObject({
+        name: DEFAULT_WORKSPACE, title: 'Zuhause', isDefault: true,
+      });
+      expect(await kvGet('global', 'note')).toBe('kept');
     });
-    await expect(renameWorkspace('research', DEFAULT_WORKSPACE)).rejects.toMatchObject({
-      code: 'DEFAULT_WORKSPACE_PROTECTED',
-    });
+    expect((await renameWorkspace(DEFAULT_WORKSPACE, DEFAULT_WORKSPACE)).title).toBeUndefined();
+    await expect(renameWorkspace(DEFAULT_WORKSPACE, '  ')).rejects.toMatchObject({ code: 'WORKSPACE_NAME_REQUIRED' });
     await expect(deleteWorkspace(DEFAULT_WORKSPACE)).rejects.toMatchObject({
       code: 'DEFAULT_WORKSPACE_PROTECTED',
     });
     await expect(workspaceExists(DEFAULT_WORKSPACE)).resolves.toBe(true);
   });
 
-  it('rejects case-insensitive collisions in create and rename operations', async () => {
-    await createWorkspace('Research');
-    await createWorkspace('planning');
-
-    await expect(createWorkspace('research')).rejects.toMatchObject({
-      code: 'WORKSPACE_ALREADY_EXISTS',
-    });
-    await expect(renameWorkspace('planning', 'RESEARCH')).rejects.toMatchObject({
-      code: 'WORKSPACE_ALREADY_EXISTS',
-    });
+  it('creates and renames workspaces to any name, also one another workspace has, each in a folder of its own', async () => {
+    await expect(createNamedWorkspace('Research')).resolves.toMatchObject({ name: 'Research' });
+    const [second, third] = await Promise.all([createNamedWorkspace('research'), createNamedWorkspace('research')]);
+    expect([second, third].map(({ name, title }) => ({ name, title })).sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+      { name: 'research-2', title: 'research' }, { name: 'research-3', title: 'research' },
+    ]);
+    await expect(createNamedWorkspace('Kunden Süd / 2026')).resolves.toMatchObject({ name: 'Kunden-Sud-2026', title: 'Kunden Süd / 2026' });
+    await expect(createNamedWorkspace('客户')).resolves.toMatchObject({ name: 'workspace', title: '客户' });
+    await expect(createNamedWorkspace(DEFAULT_WORKSPACE)).resolves.toMatchObject({ name: `${DEFAULT_WORKSPACE}-2`, title: DEFAULT_WORKSPACE });
+    await expect(renameWorkspace('research-2', 'Kunden Süd / 2026')).resolves.toMatchObject({ name: 'research-2', title: 'Kunden Süd / 2026' });
+    await expect(renameWorkspace('Research', 'RESEARCH')).resolves.toMatchObject({ name: 'Research', title: 'RESEARCH' });
   });
 });

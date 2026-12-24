@@ -1,10 +1,10 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { createChatStore, type ChatStore } from '.';
-import type { ChatPageState } from './state';
+import { uploadedShare, type ChatPageState, type OwnMessage } from './state';
 
 const ChatStoreContext = createContext<ChatStore | undefined>(undefined);
 
@@ -27,4 +27,13 @@ export function useChatActions(): ChatStore {
 /** What a part shows. It is painted again only when this changes; a list or object of values is compared by its values. */
 export function useChatStore<Value>(select: (state: ChatPageState) => Value): Value {
   return useStore(useChatActions(), useShallow(select));
+}
+
+/** These messages, with how far their files are. */
+export function useWithUploads(messages: readonly OwnMessage[]): readonly OwnMessage[] {
+  const shares = useChatStore(({ uploads }) => messages.map(message => uploadedShare(message, uploads)));
+  return useMemo(
+    () => messages.map((message, index) => shares[index] === undefined ? message : { ...message, uploaded: shares[index] }),
+    [messages, shares],
+  );
 }

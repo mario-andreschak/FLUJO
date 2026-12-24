@@ -30,7 +30,7 @@ export const FINAL_PREFIX = 'The team finished the guide:';
 
 function text(content) {
   // FLUJO notes when a message arrived ("[FLUJO] Sent …"); a person's words end before that note.
-  const plain = (value) => value.replace(/\s*\[FLUJO\] Sent [^\n]*$/g, '');
+  const plain = (value) => value.replace(/\s*\[FLUJO\] Sent [^\n]*(?:\n\[FLUJO\] Working folder: [^\n]*)?$/, '');
   if (typeof content === 'string') return plain(content);
   if (Array.isArray(content)) return plain(content.map((part) => (typeof part === 'string' ? part : part?.text ?? '')).join(''));
   return content == null ? '' : JSON.stringify(content);

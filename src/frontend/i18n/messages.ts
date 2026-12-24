@@ -12,6 +12,7 @@ import { mcpMessageRows } from './catalogs/mcp';
 import { mcpBundleMessageRows } from './catalogs/mcpBundles';
 import { flowMessageRows } from './catalogs/flows';
 import { chatMessageRows } from './catalogs/chat';
+import { chatBoxMessageRows } from './catalogs/chatBox';
 import { chatSetupMessageRows } from './catalogs/chatSetup';
 import { chatSlashMessageRows } from './catalogs/chatSlash';
 import { ultrateamMessageRows } from './catalogs/ultrateam';
@@ -104,8 +105,7 @@ const messageRows = {
   'nav.workspaces.edit': ['Edit {workspace}', 'Editar {workspace}', '{workspace} bearbeiten', 'Modifier {workspace}', 'Modifica {workspace}', 'Editar {workspace}', '编辑 {workspace}'],
   'nav.workspaces.delete': ['Delete {workspace}', 'Eliminar {workspace}', '{workspace} löschen', 'Supprimer {workspace}', 'Elimina {workspace}', 'Excluir {workspace}', '删除 {workspace}'],
   'nav.workspaces.name': ['Workspace name', 'Nombre del espacio', 'Name des Arbeitsbereichs', 'Nom de l’espace', 'Nome dello spazio', 'Nome do espaço', '工作区名称'],
-  'nav.workspaces.nameHelp': ['Use 1–64 letters, numbers, hyphens, or underscores. Start with a letter or number.', 'Usa entre 1 y 64 letras, números, guiones o guiones bajos. Empieza con una letra o un número.', 'Verwende 1–64 Buchstaben, Zahlen, Bindestriche oder Unterstriche. Beginne mit einem Buchstaben oder einer Zahl.', 'Utilisez 1 à 64 lettres, chiffres, tirets ou traits de soulignement. Commencez par une lettre ou un chiffre.', 'Usa da 1 a 64 lettere, numeri, trattini o trattini bassi. Inizia con una lettera o un numero.', 'Use de 1 a 64 letras, números, hífens ou sublinhados. Comece com uma letra ou um número.', '使用 1–64 个字母、数字、连字符或下划线，并以字母或数字开头。'],
-  'nav.workspaces.nameExists': ['A workspace with that name already exists.', 'Ya existe un espacio con ese nombre.', 'Ein Arbeitsbereich mit diesem Namen existiert bereits.', 'Un espace portant ce nom existe déjà.', 'Esiste già uno spazio con questo nome.', 'Já existe um espaço com esse nome.', '已存在同名工作区。'],
+  'nav.workspaces.nameHelp': ['You can change it any time. Two workspaces may have the same name.', 'Puedes cambiarlo cuando quieras. Dos espacios pueden tener el mismo nombre.', 'Du kannst ihn jederzeit ändern. Zwei Arbeitsbereiche dürfen gleich heißen.', 'Vous pouvez le changer à tout moment. Deux espaces peuvent porter le même nom.', 'Puoi cambiarlo in qualsiasi momento. Due spazi possono avere lo stesso nome.', 'Você pode mudá-lo quando quiser. Dois espaços podem ter o mesmo nome.', '可以随时更改。两个工作区可以同名。'],
   'nav.workspaces.createTitle': ['Create workspace', 'Crear espacio de trabajo', 'Arbeitsbereich erstellen', 'Créer un espace de travail', 'Crea spazio di lavoro', 'Criar espaço de trabalho', '创建工作区'],
   'nav.workspaces.editTitle': ['Edit workspace', 'Editar espacio de trabajo', 'Arbeitsbereich bearbeiten', 'Modifier l’espace de travail', 'Modifica spazio di lavoro', 'Editar espaço de trabalho', '编辑工作区'],
   'nav.workspaces.folders': ['Projects', 'Proyectos', 'Projekte', 'Projets', 'Progetti', 'Projetos', '项目'],
@@ -256,6 +256,7 @@ const messageRows = {
   ...mcpBundleMessageRows,
   ...flowMessageRows,
   ...chatMessageRows,
+  ...chatBoxMessageRows,
   ...chatSetupMessageRows,
   ...chatSlashMessageRows,
   ...ultrateamMessageRows,
