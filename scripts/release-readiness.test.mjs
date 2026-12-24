@@ -287,11 +287,11 @@ test('the cadence cuts only through the proof, says that a release waits, and is
   const full = workflow('verify-full.yml').jobs;
   const next = full['release-continues'];
   assert.equal(next.needs, 'verification');
-  assert.equal(next.if, "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}");
+  assert.equal(next.if, "${{ !cancelled() && github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}");
   assert.equal(next['continue-on-error'], true);
   assert.deepEqual(next.permissions, { actions: 'write' });
   assert.match(next.steps[0].run, /gh workflow run "\$@" --repo "\$GITHUB_REPOSITORY" --ref main && return 0/);
-  assert.match(next.steps[0].run, /^start release-cadence\.yml -f full_check="\$GITHUB_RUN_ID" \|\| \{/m);
-  assert.match(next.steps[0].run, /^start release-supervisor\.yml \|\| \{/m, 'a version already on main goes on too');
+  assert.match(next.steps[0].run, /^if \[ "\$GITHUB_REF" = "refs\/heads\/main" \]; then\n {2}start release-cadence\.yml -f full_check="\$GITHUB_RUN_ID" \|\| \{/m, 'the check of a tag proves nothing about main');
+  assert.match(next.steps[0].run, /^start release-supervisor\.yml \|\| \{/m, 'a version already on main, or one whose tag was checked again by hand, goes on too');
   assert.equal(full.verification.needs.includes('release-continues'), false);
 });

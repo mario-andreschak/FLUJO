@@ -549,7 +549,15 @@ const antigravityJob = files => files['verify.yml'].jobs['antigravity-cli'];
 const antigravityStep = (files, prefix) => antigravityJob(files).steps.find(step => step.run?.startsWith(prefix));
 const journeyJob = files => files['verify.yml'].jobs['first-use-journey'];
 const claudeCodeJob = files => files['verify.yml'].jobs['claude-code'];
-const journeyStep = (files, prefix) => journeyJob(files).steps.find(step => step.run?.startsWith(prefix));
+const stepOf = (job, prefix) => job.steps.find(step => step.run?.startsWith(prefix));
+const journeyStep = (files, prefix) => stepOf(journeyJob(files), prefix);
+const featureJob = files => files['verify.yml'].jobs['feature-steps'];
+const isUnpack = step => step.uses?.startsWith('actions/download-artifact@');
+/** Moves a step in front of the one that unpacks the production build. */
+const beforeTheBuild = (job, run) => {
+  const [moved] = job.steps.splice(job.steps.findIndex(step => step.run === run), 1);
+  job.steps.splice(job.steps.findIndex(isUnpack), 0, moved);
+};
 for (const [label, change, expected] of [
   ['a missing official Antigravity CLI job', files => { delete files['verify.yml'].jobs['antigravity-cli']; }, /official Antigravity CLI suite on macOS and Windows/],
   ['an Antigravity job without macOS', files => { antigravityJob(files).strategy.matrix.os = ['windows-latest']; }, /official Antigravity CLI suite/],
@@ -575,11 +583,7 @@ for (const [label, change, expected] of [
     journeyJob(files).steps = journeyJob(files).steps.filter(step => !step.run?.includes('--viewport 390x844'));
   }, /first-use journey/],
   ['an optional first-use journey', files => { journeyStep(files, 'npm run journey:first-use')['continue-on-error'] = true; }, /first-use journey/],
-  ['a first-use journey before the production build', files => {
-    const steps = journeyJob(files).steps;
-    const [build] = steps.splice(steps.findIndex(step => step.run === 'npm run build'), 1);
-    steps.push(build);
-  }, /first-use journey/],
+  ['a first-use journey before the production build', files => { beforeTheBuild(journeyJob(files), 'npm run journey:first-use'); }, /first-use journey/],
   ['a first-use journey without the 128-tool app', files => {
     journeyJob(files).steps = journeyJob(files).steps.filter(step => !step.run?.includes('playwright.features-first-use.config.mjs'));
   }, /128-tool app/],
@@ -615,11 +619,7 @@ for (const [label, change, expected] of [
     journeyJob(files).steps = journeyJob(files).steps.filter(step => step.run !== 'npm run journey:front-door');
   }, /signed-in front door/],
   ['an optional front door check', files => { journeyStep(files, 'npm run journey:front-door')['continue-on-error'] = true; }, /first-use journey/],
-  ['a front door check before the production build', files => {
-    const steps = journeyJob(files).steps;
-    const [check] = steps.splice(steps.findIndex(step => step.run === 'npm run journey:front-door'), 1);
-    steps.splice(steps.findIndex(step => step.run === 'npm run build'), 0, check);
-  }, /signed-in front door/],
+  ['a front door check before the production build', files => { beforeTheBuild(journeyJob(files), 'npm run journey:front-door'); }, /first-use journey/],
   ['a front door check that drops its evidence', files => {
     const upload = journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
     upload.with.path = upload.with.path.split('\n').filter(line => !line.includes('/evidence/front-door/')).join('\n');
@@ -628,11 +628,7 @@ for (const [label, change, expected] of [
     journeyJob(files).steps = journeyJob(files).steps.filter(step => step.run !== 'npm run journey:tool-approval');
   }, /tool approvals in the browser/],
   ['an optional tool approval check', files => { journeyStep(files, 'npm run journey:tool-approval')['continue-on-error'] = true; }, /first-use journey/],
-  ['a tool approval check before the production build', files => {
-    const steps = journeyJob(files).steps;
-    const [check] = steps.splice(steps.findIndex(step => step.run === 'npm run journey:tool-approval'), 1);
-    steps.splice(steps.findIndex(step => step.run === 'npm run build'), 0, check);
-  }, /tool approvals in the browser/],
+  ['a tool approval check before the production build', files => { beforeTheBuild(journeyJob(files), 'npm run journey:tool-approval'); }, /first-use journey/],
   ['a tool approval check that drops its evidence', files => {
     const upload = journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
     upload.with.path = upload.with.path.split('\n').filter(line => !line.includes('/evidence/tool-approval-journey/')).join('\n');
@@ -641,31 +637,40 @@ for (const [label, change, expected] of [
     journeyJob(files).steps = journeyJob(files).steps.filter(step => step.run !== 'npm run check:tool-result-limit');
   }, /tool result size limit/],
   ['an optional tool result size limit check', files => { journeyStep(files, 'npm run check:tool-result-limit')['continue-on-error'] = true; }, /first-use journey/],
-  ['a tool result size limit check before the production build', files => {
-    const steps = journeyJob(files).steps;
-    const [check] = steps.splice(steps.findIndex(step => step.run === 'npm run check:tool-result-limit'), 1);
-    steps.splice(steps.findIndex(step => step.run === 'npm run build'), 0, check);
-  }, /tool result size limit/],
+  ['a tool result size limit check before the production build', files => { beforeTheBuild(journeyJob(files), 'npm run check:tool-result-limit'); }, /first-use journey/],
   ['a tool result size limit check that drops its evidence', files => {
     const upload = journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
     upload.with.path = upload.with.path.split('\n').filter(line => !line.includes('/evidence/tool-result-limit/')).join('\n');
   }, /tool result size limit/],
   ...['npm run journey:feature-steps', 'npm run journey:multi-user'].flatMap(command => [
-    [`a first-use job without ${command}`, files => {
-      journeyJob(files).steps = journeyJob(files).steps.filter(step => step.run !== command);
+    [`no ${command}`, files => {
+      featureJob(files).steps = featureJob(files).steps.filter(step => step.run !== command);
     }, /every feature map step file/],
-    [`an optional ${command}`, files => { journeyStep(files, command)['continue-on-error'] = true; }, /first-use journey/],
-    [`a skipped ${command}`, files => { journeyStep(files, command).if = 'false'; }, /first-use journey/],
-    [`${command} narrowed to some checks`, files => { journeyStep(files, command).run += ' -- --only agents'; }, /every feature map step file/],
-    [`${command} before the production build`, files => {
-      const steps = journeyJob(files).steps;
-      const [check] = steps.splice(steps.findIndex(step => step.run === command), 1);
-      steps.splice(steps.findIndex(step => step.run === 'npm run build'), 0, check);
-    }, /every feature map step file/],
-    [`${command} without its evidence folder`, files => { delete journeyStep(files, command).env; }, /every feature map step file/],
+    [`an optional ${command}`, files => { stepOf(featureJob(files), command)['continue-on-error'] = true; }, /every feature map step file/],
+    [`a skipped ${command}`, files => { stepOf(featureJob(files), command).if = 'false'; }, /every feature map step file/],
+    [`${command} narrowed to some checks`, files => { stepOf(featureJob(files), command).run += ' -- --only agents'; }, /every feature map step file/],
+    [`${command} before the production build`, files => { beforeTheBuild(featureJob(files), command); }, /every feature map step file/],
+    [`${command} without its evidence folder`, files => { delete stepOf(featureJob(files), command).env; }, /every feature map step file/],
   ]),
-  ...['feature-steps', 'multi-user'].map(folder => [`a first-use job that drops the ${folder} evidence`, files => {
-    const upload = journeyJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  ['no job for the feature map step files', files => { delete files['verify.yml'].jobs['feature-steps']; }, /every feature map step file/],
+  ['a verification gate that ignores the feature map step files', files => { const gate = files['verify.yml'].jobs.verification; gate.needs = gate.needs.filter(id => id !== 'feature-steps'); }, /evaluate every prerequisite/],
+  // The journeys, the pilot and the load test take the build this run made instead of making their own.
+  ...[['first-use-journey', /first-use journey/], ['feature-steps', /every feature map step file/], ['scripted-pilot', /scripted pilot/], ['chat-burst-load', /chat burst load test/]].flatMap(([id, expected]) => {
+    const job = files => files['verify.yml'].jobs[id];
+    return [
+      [`${id} without the build`, files => { job(files).steps = job(files).steps.filter(step => !isUnpack(step)); }, expected],
+      [`${id} building again`, files => { job(files).steps.push({ run: 'npm run build' }); }, expected],
+      [`${id} on the build of another run`, files => { job(files).steps.find(isUnpack).with['run-id'] = '1'; }, expected],
+      [`${id} on the other system's build`, files => { job(files).steps.find(isUnpack).with.name = 'production-build-macos-latest-${{ github.sha }}-${{ github.run_id }}'; }, expected],
+      [`${id} on a build that may be missing`, files => { job(files).steps.find(isUnpack)['continue-on-error'] = true; }, expected],
+      [`${id} not waiting for the build`, files => { delete job(files).needs; }, expected],
+      [`${id} skipped when only the other system's build failed`, files => { delete job(files).if; }, expected],
+    ];
+  }),
+  ['a journey that runs only when another one failed', files => { journeyStep(files, 'npm run journey:tool-approval').if = 'failure()'; }, /first-use journey/],
+  ['journeys that cannot tell whether they have the build', files => { delete journeyJob(files).steps.find(isUnpack).id; }, /first-use journey/],
+  ...['feature-steps', 'multi-user'].map(folder => [`a feature step job that drops the ${folder} evidence`, files => {
+    const upload = featureJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
     upload.with.path = upload.with.path.split('\n').filter(line => !line.includes(`/evidence/${folder}/`)).join('\n');
   }, /every feature map step file/]),
 ]) {
@@ -714,7 +719,7 @@ for (const [label, change, expected] of [
 test('the main pull-request bridge does not need the broad-only jobs, and the broad gate waits for them', () => {
   const files = Object.fromEntries(readdirSync(directory).filter(file => /\.ya?ml$/.test(file))
     .map(file => [file, YAML.parse(readFileSync(new URL(file, directory), 'utf8'))]));
-  const broadOnly = ['mcp-artifact-smoke', 'npm-package-acceptance', 'operator-runbook', 'antigravity-consumer', 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'scripted-pilot', 'claude-code', 'chat-burst-load'];
+  const broadOnly = ['mcp-artifact-smoke', 'npm-package-acceptance', 'operator-runbook', 'antigravity-consumer', 'antigravity-cli', 'installed-windows-acceptance', 'image-acceptance', 'system-key-store', 'system-key-store-linux', 'contributor-guide', 'first-use-journey', 'feature-steps', 'scripted-pilot', 'claude-code', 'chat-burst-load'];
   for (const id of broadOnly) assert.equal(files['verify.yml'].jobs[id], undefined, id);
   assert.deepEqual(files['verify-full.yml'].jobs.verification.needs.slice(-broadOnly.length), broadOnly);
 });
@@ -816,18 +821,15 @@ const pilotJob = files => files['verify.yml'].jobs['scripted-pilot'];
 const pilotStep = (files, prefix) => pilotJob(files).steps.find(step => step.run?.startsWith(prefix) || step.uses?.startsWith(prefix));
 for (const [label, change, expected] of [
   ['a missing scripted pilot job', files => { delete files['verify.yml'].jobs['scripted-pilot']; }, /scripted pilot/],
-  ['a pilot without Windows', files => { pilotJob(files).strategy.matrix.os = ['ubuntu-24.04']; }, /scripted pilot/],
+  ['a pilot without Windows', files => { pilotJob(files).strategy.matrix.os = ['ubuntu-latest']; }, /scripted pilot/],
   ['a pilot with extra matrix rows', files => { pilotJob(files).strategy.matrix.include = [{ os: 'macos-latest' }]; }, /scripted pilot/],
   ['a skipped pilot job', files => { pilotJob(files).if = 'false'; }, /scripted pilot/],
   ['an optional pilot', files => { pilotStep(files, 'npm run pilot:scripted')['continue-on-error'] = true; }, /scripted pilot/],
   ['a pilot that only runs sometimes', files => { pilotStep(files, 'npm run pilot:scripted').if = "github.event_name == 'push'"; }, /scripted pilot/],
   ['a pilot on the development server', files => { pilotStep(files, 'npm run pilot:scripted').run = pilotStep(files, 'npm run pilot:scripted').run.replace('--mode start', '--mode dev'); }, /scripted pilot/],
   ['a pilot limited to one tester', files => { pilotStep(files, 'npm run pilot:scripted').run += ' --only p01-desk'; }, /scripted pilot/],
-  ['a pilot run before the production build', files => {
-    const steps = pilotJob(files).steps;
-    const [build] = steps.splice(steps.findIndex(step => step.run === 'npm run build'), 1);
-    steps.push(build);
-  }, /scripted pilot/],
+  ['a pilot run before the production build', files => { beforeTheBuild(pilotJob(files), pilotStep(files, 'npm run pilot:scripted').run); }, /scripted pilot/],
+  ['a pilot on a floating runner', files => { pilotJob(files)['runs-on'] = '${{ matrix.os }}'; }, /scripted pilot/],
   ['a pilot whose result is lost when it fails', files => { delete pilotStep(files, 'actions/upload-artifact@').if; }, /scripted pilot/],
   ['a pilot whose result may be missing', files => { pilotStep(files, 'actions/upload-artifact@').with['if-no-files-found'] = 'warn'; }, /scripted pilot/],
   ['a pilot job without the verified Node runtime', files => {
@@ -858,11 +860,7 @@ for (const [label, change, expected] of [
   ['a burst that leaves out the start of FLUJO', files => { burstJob(files).steps = burstJob(files).steps.filter(step => step.run !== cold300); }, /chat burst load test/],
   ['a burst with extra settings', files => { burstStep(files, cold300).env = { FLUJO_CHAT_ADMISSION_WAIT_MS: '900000' }; }, /chat burst load test/],
   ['a burst against another server', files => { burstStep(files, stream300).run = `${stream300} --url http://127.0.0.1:4200 --flow plain`; }, /chat burst load test/],
-  ['a burst run before the production build', files => {
-    const steps = burstJob(files).steps;
-    const [build] = steps.splice(steps.findIndex(step => step.run === 'npm run build'), 1);
-    steps.push(build);
-  }, /chat burst load test/],
+  ['a burst run before the production build', files => { beforeTheBuild(burstJob(files), stream300); }, /chat burst load test/],
   ['burst results lost when a run fails', files => { delete burstJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).if; }, /chat burst load test/],
   ['burst results that may be missing', files => { burstJob(files).steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).with['if-no-files-found'] = 'warn'; }, /chat burst load test/],
   ['a chat burst job without the verified Node runtime', files => {
@@ -883,7 +881,6 @@ for (const [label, change, expected] of [
 
 const buildKeep = files => files['verify.yml'].jobs['production-build'].steps.find(step => step.with?.name === PRODUCTION_BUILD_ARTIFACT);
 const qualificationJob = (files, id) => files['verify.yml'].jobs[id];
-const isUnpack = step => step.uses?.startsWith('actions/download-artifact@');
 for (const [label, change] of [
   ['a build that is not kept for the qualification jobs', files => {
     const job = files['verify.yml'].jobs['production-build'];

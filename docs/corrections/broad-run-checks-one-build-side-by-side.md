@@ -6,9 +6,12 @@ package acceptance, the operator runbook and the Antigravity consumer, about 30
 minutes each. A full run took over 100 minutes. Now `production-build` keeps
 its finished build, and each check has its own job on Ubuntu and Windows that
 installs on the build's Node, unpacks the build of its own system and run, and
-never builds again. The container smoke likewise has its own job beside `test`.
+never builds again. Since December 24, 2026 the first-use journey, the feature
+map steps, the scripted pilot and the chat burst take that build too instead of
+making their own (about 35 minutes of machine time per run). The container smoke likewise has its own job beside `test`.
 
 Enforced by:
+- `sharedBuildAt` in `scripts/workflow-contract.mjs`
 - `assertProductionQualificationJobs` in `scripts/workflow-contract.mjs`
 - `assertContainerSmoke` in `scripts/workflow-contract.mjs`
 - `scripts/workflow-contract.test.mjs`

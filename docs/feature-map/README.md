@@ -136,7 +136,7 @@ person added, a team with a team workspace and an agent, both editing it,
 "Someone else saved first", "Who changed what", copying into the team,
 removing a member, sign-in turned off again). Evidence goes to `multi-user/`.
 
-The `First-use journey` job of `verify-full.yml` runs both on the production
+The `Feature steps and several people` job of `verify-full.yml` runs both on the production
 build; `scripts/workflow-contract.mjs` refuses removing, skipping or
 narrowing them.
 

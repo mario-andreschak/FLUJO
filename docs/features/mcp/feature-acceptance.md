@@ -67,8 +67,8 @@ node scripts/run-local-jest.cjs --selectProjects jsdom --runInBand --runTestsByP
 
 ## Checked automatically on every broad run (#572)
 
-The `First-use journey` job of `.github/workflows/verify-full.yml` builds FLUJO
-with `npm run build`, starts that production build on a fresh data folder with
+The `First-use journey` job of `.github/workflows/verify-full.yml` takes the
+production build of the same run, starts it on a fresh data folder with
 the memory capped at 4 GB, and walks the newcomer path with
 `npm run journey:first-use` on a desktop and a phone screen: connect and test an
 AI, inspect and test an app's tool, build an agent in the simple builder, run it

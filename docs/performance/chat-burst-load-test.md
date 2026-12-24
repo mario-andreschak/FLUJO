@@ -39,7 +39,7 @@ percentile of FLUJO's time before its first model call stays under 45 s
 Otherwise the exit code is 2. The rules are fixed in `PASS_RULES` in the
 script, so the CI job cannot loosen them.
 
-`verify-full.yml` runs, on a fresh production build on Ubuntu:
+`verify-full.yml` runs, on the production build of the run on Ubuntu:
 
 ```bash
 node scripts/chat-burst-load-test.mjs --parallel 300 --mode stream
