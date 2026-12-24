@@ -8,12 +8,13 @@ export interface EmptyStateProps {
   action: React.ReactNode;
   description?: React.ReactNode;
   example?: React.ReactNode;
+  wholePage?: boolean;
 }
 
-export default function EmptyState({ title, action, description, example }: EmptyStateProps) {
+export default function EmptyState({ title, action, description, example, wholePage = false }: EmptyStateProps) {
   return (
     <Stack spacing={1.5} sx={{ alignItems: 'center', py: 6, px: 2, textAlign: 'center' }}>
-      <Typography component="h2" variant="h2">
+      <Typography component={wholePage ? 'h1' : 'h2'} variant="h2">
         {title}
       </Typography>
       {description ? <Typography color="textSecondary">{description}</Typography> : null}

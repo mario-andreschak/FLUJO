@@ -94,9 +94,12 @@ export function TrashUndoToast({
 /** "Recently deleted" for one kind of thing: bring it back, or delete it for good. */
 export function RecentlyDeletedMenu({
   kind,
+  parentId,
   onRestored,
 }: {
   kind: string;
+  /** Only what belonged to this one thing, like the tasks of one agent. */
+  parentId?: string;
   onRestored: () => void | Promise<void>;
 }) {
   const { t, formatDate } = useI18n();
@@ -119,7 +122,7 @@ export function RecentlyDeletedMenu({
     }
   };
 
-  const load = async () => setItems(await trashService.list(kind));
+  const load = async () => setItems(await trashService.list(kind, parentId));
 
   const nameOf = (item: TrashEntry) => {
     const event = readTicketEvent(item.ticketEvent);

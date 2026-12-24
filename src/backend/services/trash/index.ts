@@ -72,12 +72,12 @@ export async function putInTrash<T>(input: PutInTrashInput<T>, options?: TrashOp
 }
 
 /** What a person can bring back, newest first. Members of an entry come back with it, so only the entry is listed. */
-export async function listTrash({ kind, ...options }: TrashOptions & { kind?: string } = {}): Promise<TrashEntry[]> {
+export async function listTrash({ kind, parentId, ...options }: TrashOptions & { kind?: string; parentId?: string } = {}): Promise<TrashEntry[]> {
   await clearExpiredTrash(options);
   const items = await readTrashItems(options);
   const ids = new Set(items.map(({ id }) => id));
   return items
-    .filter(item => (!kind || item.kind === kind) && !(item.parentId && ids.has(item.parentId)))
+    .filter(item => (!kind || item.kind === kind) && (!parentId || item.parentId === parentId) && !(item.parentId && ids.has(item.parentId)))
     .map(metadata);
 }
 

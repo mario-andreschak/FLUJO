@@ -24,6 +24,8 @@ import {
   type Persona,
 } from '@/shared/types/enduringAgent';
 
+import type { PersonaActivityMutationContext } from '@/backend/execution/flow/types';
+
 import {
   PersonaDomainConflictError,
   PersonaDomainNotFoundError,
@@ -68,6 +70,7 @@ import {
   getRoleVersion,
   listMemoryItems,
   saveMemoryItem,
+  saveMemoryItems,
 } from './store';
 
 const log = createLogger('backend/services/enduringAgents/memoryKernel');
@@ -248,6 +251,10 @@ async function linkContradictions(
   return addConflictLinks(note, targets.map(target => target.id));
 }
 
+function reviewDeadline(now: number, { candidateExpiryDays }: { candidateExpiryDays: number }): number | undefined {
+  return candidateExpiryDays > 0 ? now + candidateExpiryDays * 24 * 60 * 60 * 1000 : undefined;
+}
+
 async function createMemoryWithinMutation(
   input: CreateMemoryItemInput,
   options: MemoryMutationOptions,
@@ -260,10 +267,7 @@ async function createMemoryWithinMutation(
   const status: 'candidate' | 'active' = invokedByFlow ? 'candidate' : input.status ?? 'candidate';
   const refs = [...input.sourceRefs];
 
-  let expiresAt: number | undefined;
-  if (status === 'candidate' && settings.candidateExpiryDays > 0) {
-    expiresAt = now + (settings.candidateExpiryDays * 24 * 60 * 60 * 1000);
-  }
+  const expiresAt = status === 'candidate' ? reviewDeadline(now, settings) : undefined;
   if (activityId && !refs.some((ref) => ref.kind === 'activity' && ref.id === activityId)) {
     refs.push({ kind: 'activity', id: activityId, observedAt: now });
   }
@@ -423,6 +427,91 @@ export async function getPersonaMemory(personaId: string, memoryId: string): Pro
   return requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
 }
 
+function withIds(note: MemoryItem, field: 'supersedes' | 'conflictsWith', ids: readonly string[]): MemoryItem {
+  const { [field]: _before, ...rest } = note;
+  return ids.length > 0 ? { ...rest, [field]: [...new Set(ids)].sort() } : rest;
+}
+
+/** The note that says today what the given one said, which is the note itself when nothing took its place. */
+function currentVersion(memoryId: string, notes: readonly MemoryItem[]): MemoryItem | undefined {
+  const seen = new Set<string>();
+  let current = notes.find(({ id }) => id === memoryId);
+  while (current && !seen.has(current.id)) {
+    const { id } = current;
+    seen.add(id);
+    current = notes.find(({ supersedes }) => supersedes?.includes(id)) ?? current;
+  }
+  return current;
+}
+
+/** Both notes count again as before the decision, and they contradict each other again. */
+async function takeBackDecision(
+  { persona, updatePersona }: Pick<PersonaActivityMutationContext, 'persona' | 'updatePersona'>,
+  { resolutionId, memoryIds, winnerId, before }: ConflictResolutionAudit,
+): Promise<void> {
+  const now = Date.now();
+  const settings = await getMemorySettings();
+  const notes = await listMemoryItems(persona.id);
+  const byId = new Map(notes.map((note) => [note.id, note]));
+  const changed = new Set<string>();
+  const edit = (id: string, change: (note: MemoryItem) => MemoryItem) => {
+    const note = byId.get(id);
+    if (!note) return;
+    byId.set(id, { ...change(note), updatedAt: Math.max(now, note.updatedAt + 1) });
+    changed.add(id);
+  };
+  const droppedId = winnerId === undefined ? undefined : memoryIds.find((id) => id !== winnerId);
+  const today = memoryIds.map((id) => (id === droppedId ? id : currentVersion(id, notes)?.id ?? id));
+
+  for (const id of memoryIds) {
+    edit(id, ({ conflictResolutions = [], ...note }) => {
+      const others = conflictResolutions.filter((audit) => audit.resolutionId !== resolutionId);
+      return { ...note, ...(others.length > 0 ? { conflictResolutions: others } : {}) };
+    });
+  }
+  if (winnerId && droppedId) {
+    edit(winnerId, (note) => withIds(note, 'supersedes', (note.supersedes ?? []).filter((id) => id !== droppedId)));
+    edit(droppedId, (note) => (note.status === 'superseded' ? {
+      ...note,
+      status: before?.status ?? 'active',
+      ...(before?.status === 'candidate' ? { expiresAt: reviewDeadline(now, settings) } : {}),
+    } : note));
+  }
+  today.forEach((id, index) => {
+    edit(id, (note) => withIds(note, 'conflictsWith', [...note.conflictsWith ?? [], today[1 - index]]));
+  });
+  await saveMemoryItems(persona.id, [...changed].flatMap((id) => byId.get(id) ?? []));
+
+  if (!before) return;
+  const core = persona.coreMemoryItemIds ?? [];
+  const rest = core.filter((id) => !today.includes(id));
+  const found = core.findIndex((id) => today.includes(id));
+  const place = found < 0 ? rest.length : found;
+  const next = [...rest.slice(0, place), ...before.core.map((id) => today[memoryIds.indexOf(id)] ?? id), ...rest.slice(place)];
+  if (JSON.stringify(next) !== JSON.stringify(core)) {
+    await updatePersona({ ...persona, coreMemoryItemIds: next, updatedAt: Math.max(now, persona.updatedAt + 1) });
+  }
+}
+
+/** Undo for a decision between two notes, also for "both are right". */
+export async function reopenMemoryConflict(
+  personaId: string,
+  memoryId: string,
+  resolutionId: string,
+  options: PersonaDomainMutationOptions = {},
+): Promise<MemoryItem> {
+  if (options.executionAuthority) {
+    throw new PersonaDomainConflictError('A model-run tool cannot take back a decision about memory.');
+  }
+  return withPersonaDomainMutation(personaId, options, async (context) => {
+    const item = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
+    const decision = item.conflictResolutions?.find((audit) => audit.resolutionId === resolutionId);
+    if (!decision) return item;
+    await takeBackDecision(context, decision);
+    return requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
+  });
+}
+
 export async function resolveMemoryConflict(
   personaId: string,
   memoryId: string,
@@ -503,6 +592,7 @@ export async function resolveMemoryConflict(
     const winnerId = parsed.action === 'keep_left'
       ? left.id
       : parsed.action === 'keep_right' ? right.id : undefined;
+    const dropped = parsed.action === 'keep_left' ? right : parsed.action === 'keep_right' ? left : undefined;
     const audit: ConflictResolutionAudit = replay ?? {
       resolutionId,
       memoryIds: [left.id, right.id],
@@ -512,6 +602,12 @@ export async function resolveMemoryConflict(
       authority: 'manual_api',
       reason: parsed.reason,
       resolvedAt: Date.now(),
+      ...(dropped ? {
+        before: {
+          status: dropped.status === 'candidate' ? 'candidate' : 'active',
+          core: (persona.coreMemoryItemIds ?? []).filter((id) => id === left.id || id === right.id),
+        },
+      } : {}),
     };
     const appendAudit = (item: MemoryItem): ConflictResolutionAudit[] => {
       const history = item.conflictResolutions ?? [];
@@ -797,6 +893,45 @@ export async function searchPersonaMemory(
   });
 }
 
+/** A new text takes the place of a note: among the notes always in mind too, and the note becomes its earlier text. */
+async function replaceMemoryWithinMutation(
+  { persona, activity, updatePersona }: PersonaActivityMutationContext,
+  original: MemoryItem,
+  text: CorrectMemoryInput,
+  options: MemoryMutationOptions,
+): Promise<MemoryItem> {
+  const invokedByFlow = Boolean(options.executionAuthority);
+  const correction = await createMemoryWithinMutation({
+    personaId: original.personaId,
+    kind: original.kind,
+    scope: original.scope,
+    status: invokedByFlow ? 'candidate' : 'active',
+    content: text.content,
+    confidence: text.confidence ?? original.confidence,
+    importance: text.importance ?? original.importance,
+    sourceRefs: text.sourceRefs,
+    trust: invokedByFlow ? 'model_inference' : 'explicit_user',
+    ...(text.validFrom !== undefined ? { validFrom: text.validFrom } : {}),
+    ...(text.validUntil !== undefined ? { validUntil: text.validUntil } : {}),
+    supersedes: [original.id],
+  }, options, activity?.id);
+
+  if (correction.status !== 'active') return correction;
+  if (persona.coreMemoryItemIds?.includes(original.id)) {
+    await updatePersona({
+      ...persona,
+      coreMemoryItemIds: persona.coreMemoryItemIds.map((id) => (id === original.id ? correction.id : id)),
+      updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
+    });
+  }
+  await saveMemoryItem({
+    ...original,
+    status: 'superseded',
+    updatedAt: Math.max(Date.now(), original.updatedAt + 1),
+  });
+  return correction;
+}
+
 export async function correctMemory(
   personaId: string,
   memoryId: string,
@@ -806,8 +941,8 @@ export async function correctMemory(
   EnduringAgentIdSchema.parse(personaId);
   EnduringAgentIdSchema.parse(memoryId);
   const parsed = CorrectMemoryInputSchema.parse(input) as CorrectMemoryInput;
-  return withPersonaDomainMutation(personaId, options, async ({ persona, activity, updatePersona }) => {
-    assertPersonaMayChangeMemory(persona, options);
+  return withPersonaDomainMutation(personaId, options, async (context) => {
+    assertPersonaMayChangeMemory(context.persona, options);
     const original = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
     if (original.status === 'forgotten') {
       throw new PersonaDomainConflictError('Forgotten memory cannot be corrected in place.');
@@ -826,39 +961,7 @@ export async function correctMemory(
         { currentUpdatedAt: original.updatedAt },
       );
     }
-    const invokedByFlow = Boolean(options.executionAuthority);
-    const correction = await createMemoryWithinMutation({
-      personaId,
-      kind: original.kind,
-      scope: original.scope,
-      status: invokedByFlow ? 'candidate' : 'active',
-      content: parsed.content,
-      confidence: parsed.confidence ?? original.confidence,
-      importance: parsed.importance ?? original.importance,
-      sourceRefs: parsed.sourceRefs,
-      trust: invokedByFlow ? 'model_inference' : 'explicit_user',
-      ...(parsed.validFrom !== undefined ? { validFrom: parsed.validFrom } : {}),
-      ...(parsed.validUntil !== undefined ? { validUntil: parsed.validUntil } : {}),
-      supersedes: [original.id],
-    }, options, activity?.id);
-
-    if (correction.status !== 'active') return correction;
-    const wasCore = persona.coreMemoryItemIds?.includes(original.id) ?? false;
-    if (wasCore) {
-      await updatePersona({
-        ...persona,
-        coreMemoryItemIds: (persona.coreMemoryItemIds ?? []).map(
-          (id) => id === original.id ? correction.id : id,
-        ),
-        updatedAt: Math.max(Date.now(), persona.updatedAt + 1),
-      });
-    }
-    await saveMemoryItem({
-      ...original,
-      status: 'superseded',
-      updatedAt: Math.max(Date.now(), original.updatedAt + 1),
-    });
-    return correction;
+    return replaceMemoryWithinMutation(context, original, parsed, options);
   });
 }
 
@@ -930,6 +1033,55 @@ export async function forgetMemory(
       status: 'forgotten',
       updatedAt: Math.max(Date.now(), item.updatedAt + 1),
     });
+  });
+}
+
+/**
+ * Brings back a note, and answers with the note that says its text from now on. An earlier text takes the place
+ * of the one that replaced it. A note dropped by a decision comes back with the question. A forgotten note was
+ * looked at by the person who brings it back, so it is remembered from now on; with `toReview`, and for text
+ * from outside, it goes back to the notes that wait for a look.
+ */
+export async function restoreMemory(
+  personaId: string,
+  memoryId: string,
+  options: PersonaDomainMutationOptions & { toReview?: boolean } = {},
+): Promise<MemoryItem> {
+  if (options.executionAuthority) {
+    throw new PersonaDomainConflictError('A model-run tool cannot bring back forgotten memory.');
+  }
+  return withPersonaDomainMutation(personaId, options, async (context) => {
+    const item = requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
+    if (item.status !== 'forgotten' && item.status !== 'superseded') return item;
+    const { lifecycleReason: _reason, ...kept } = item;
+    const now = Date.now();
+    const updatedAt = Math.max(now, item.updatedAt + 1);
+    if (item.status === 'superseded') {
+      const decision = item.conflictResolutions?.find(({ winnerId }) => winnerId !== undefined && winnerId !== item.id);
+      if (decision) {
+        await takeBackDecision(context, decision);
+        return requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
+      }
+      const notes = await listMemoryItems(personaId);
+      const current = currentVersion(item.id, notes);
+      if (current && (current.status === 'active' || current.status === 'candidate') && item.trust !== 'external_untrusted') {
+        return replaceMemoryWithinMutation(context, current, {
+          content: item.content,
+          confidence: item.confidence,
+          importance: item.importance,
+          validFrom: item.validFrom,
+          validUntil: item.validUntil,
+          sourceRefs: [{ kind: 'user_statement', id: `brought-back-${item.id}`, observedAt: now }],
+        }, options);
+      }
+      await saveMemoryItems(personaId, notes.filter(({ supersedes }) => supersedes?.includes(item.id)).map((note) => ({
+        ...withIds(note, 'supersedes', note.supersedes!.filter((id) => id !== item.id)),
+        updatedAt: Math.max(now, note.updatedAt + 1),
+      })));
+    }
+    return saveMemoryItem(options.toReview || item.trust === 'external_untrusted'
+      ? { ...kept, status: 'candidate', expiresAt: reviewDeadline(now, await getMemorySettings()), updatedAt }
+      : { ...kept, status: 'active', reviewedAt: now, updatedAt });
   });
 }
 

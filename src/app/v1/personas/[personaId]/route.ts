@@ -10,6 +10,7 @@ import {
   listPersonaFlowDispatches,
   listPersonaRuntimeRecordsStrict,
   nothingNewSummary,
+  movePersonaToTrash,
   pumpPersonaFlowDispatches,
   projectPersonaPresentation,
   readPersonaRuntimeSnapshot,
@@ -17,7 +18,7 @@ import {
   updatePersonaSettings,
 } from '@/backend/services/enduringAgents';
 import { interruptedTasks } from '@/backend/services/originalOwner/interrupted';
-import { EnduringAgentIdSchema } from '@/shared/types/enduringAgent';
+import { EnduringAgentIdSchema, type PersonaMemoryUpkeepResult } from '@/shared/types/enduringAgent';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { assertLocalRequest } from '@/utils/http/localRequest';
 import { createLogger } from '@/utils/logger';
@@ -74,10 +75,13 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
       listPersonaRuntimeRecordsStrict(personaId),
     ]);
     const resultByActivityId = new Map<string, string>();
+    const memoryUpkeepByActivityId = new Map<string, PersonaMemoryUpkeepResult>();
     for (const dispatch of dispatches) {
       if (dispatch.state === 'completed' && dispatch.admission.kind === 'maintenance') {
         const activityId = dispatch.activityId ?? dispatch.outcome?.activityId;
         if (activityId && dispatch.maintenanceResult) {
+          const { status, createdCount } = dispatch.maintenanceResult;
+          memoryUpkeepByActivityId.set(activityId, { status, createdCount });
           resultByActivityId.set(activityId, maintenanceResultSummary(dispatch.maintenanceResult));
         }
         continue;
@@ -142,8 +146,9 @@ async function GET_handler(request: NextRequest, { params }: RouteContext) {
           runtime: snapshot.runtime,
           presentation: projectPersonaPresentation(snapshot.bundle, {
             activeActivityId: snapshot.runtime.projection.active?.activityId,
-            ...(resultByActivityId.size > 0 ? { resultByActivityId } : {}),
-            ...(interruptedTaskIds.size > 0 ? { interruptedTaskIds } : {}),
+            resultByActivityId,
+            memoryUpkeepByActivityId,
+            interruptedTaskIds,
           }),
         })
       : NextResponse.json({ error: 'Persona not found.' }, { status: 404 });
@@ -176,6 +181,7 @@ async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
   }
 }
 
+/** Without a body the Persona goes to the trash; with a deletion preview's token it is erased for good. */
 async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   const notLocal = assertLocalRequest(request); if (notLocal) return notLocal;
   const locked = await assertUnlocked({ openai: true }); if (locked) return locked;
@@ -185,7 +191,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   }
   const body = await readJsonBodyOr(request, null);
   try {
-    return NextResponse.json(await deletePersona(personaId, body));
+    return NextResponse.json(body ? await deletePersona(personaId, body) : await movePersonaToTrash(personaId));
   } catch (error) {
     if (error instanceof ZodError) {
       return NextResponse.json({ error: 'Invalid Persona deletion confirmation.' }, { status: 400 });

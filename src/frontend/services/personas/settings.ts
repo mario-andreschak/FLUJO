@@ -3,20 +3,12 @@
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { contentDispositionFilename } from '@/shared/contentDisposition';
 import type {
-  DeletePersonaInput,
-  Persona,
-  PersonaDeletionPreview,
-  PersonaDeletionTombstone,
   PersonaExportPreview,
   PersonaExportSelection,
   PersonaSettingsOptions,
-  UpdatePersonaInput,
 } from '@/shared/types/enduringAgent';
 
-import {
-  PersonasApiError,
-  type PersonaDetail,
-} from './index';
+import { PersonasApiError } from './index';
 
 const BASE = '/v1/personas';
 
@@ -43,20 +35,13 @@ async function apiError(response: Response): Promise<PersonasApiError> {
   );
 }
 
-async function json<T>(
-  path: string,
-  method = 'GET',
-  body?: unknown,
-): Promise<T> {
-  const response = await fetch(withWorkspaceUrl(path), {
-    method,
-    headers: body === undefined
-      ? undefined
-      : { 'Content-Type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+async function json<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(withWorkspaceUrl(path), body === undefined ? undefined : {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
   });
   if (!response.ok) throw await apiError(response);
-  if (response.status === 204) return undefined as T;
   return await response.json() as T;
 }
 
@@ -68,19 +53,12 @@ export const personaSettingsService = {
   options(): Promise<PersonaSettingsOptions> {
     return json<PersonaSettingsOptions>(`${BASE}/settings-options`);
   },
-  get(personaId: string): Promise<PersonaDetail> {
-    return json<PersonaDetail>(personaPath(personaId));
-  },
-  update(personaId: string, input: UpdatePersonaInput): Promise<Persona> {
-    return json<Persona>(personaPath(personaId), 'PATCH', input);
-  },
   exportPreview(
     personaId: string,
     selection: PersonaExportSelection,
   ): Promise<PersonaExportPreview> {
     return json<PersonaExportPreview>(
       personaPath(personaId, '/export-preview'),
-      'POST',
       selection,
     );
   },
@@ -102,20 +80,5 @@ export const personaSettingsService = {
       filename: attachmentFilename(response),
       sha256: response.headers.get('X-Content-SHA256') ?? undefined,
     };
-  },
-  deletionPreview(personaId: string): Promise<PersonaDeletionPreview> {
-    return json<PersonaDeletionPreview>(
-      personaPath(personaId, '/deletion-preview'),
-    );
-  },
-  delete(
-    personaId: string,
-    input: DeletePersonaInput,
-  ): Promise<PersonaDeletionTombstone> {
-    return json<PersonaDeletionTombstone>(
-      personaPath(personaId),
-      'DELETE',
-      input,
-    );
   },
 };

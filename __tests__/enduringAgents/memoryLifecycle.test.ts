@@ -608,6 +608,23 @@ describe('memory candidate lifecycle', () => {
       });
     });
 
+    it('looks again as soon as a Persona may learn by itself', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        await setMemorySettings({ autoPromoteEnabled: true });
+        await seeInFourConversations(personaId);
+        const mayLearn = async (autonomyLevel: 'locked' | 'learn_hints') => {
+          const persona = (await getPersona(personaId))!;
+          await updatePersona({ ...persona, autonomyLevel, updatedAt: persona.updatedAt + 1 });
+        };
+        const later = Date.now() + 2 * DAY_MS;
+
+        await mayLearn('locked');
+        expect((await sweepMemoryCandidates(later)).promoted).toBe(0);
+        await mayLearn('learn_hints');
+        expect((await sweepMemoryCandidates(later)).promoted).toBe(1);
+      });
+    });
+
     it('keeps two waiting notes that differ in one name', async () => {
       await inFreshWorkspace(async (personaId) => {
         const say = (customer: string, conversation: string) => storeMemoryCandidate(userCandidate(personaId, {

@@ -10,6 +10,12 @@ import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import { ticketService } from '@/backend/services/ticket';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
+import {
+  restorePersonaFromTrash,
+  restorePersonaWorkItems,
+  type DeletedPersonaTasks,
+} from '@/backend/services/enduringAgents';
+import type { Persona } from '@/shared/types/enduringAgent';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import type { Ticket } from '@/shared/types/ticket';
 import { createLogger } from '@/utils/logger';
@@ -38,6 +44,8 @@ export function restoreDeletedEntity(id: string): Promise<TrashEntry | null> {
     if (kind === 'mcp-server') return shared(kind, mcpService.restoreServerConfig(payload as MCPServerConfig));
     if (kind === 'model') return shared(kind, modelService.restoreModel(payload as DeletedModel));
     if (kind === 'package') return restoreInstalledPackage(payload as DeletedPackage);
+    if (kind === 'persona') return restorePersonaFromTrash(payload as Persona);
+    if (kind === 'persona-task') return restorePersonaWorkItems(payload as DeletedPersonaTasks);
     throw new Error(`FLUJO cannot restore "${kind}"`);
   });
 }
