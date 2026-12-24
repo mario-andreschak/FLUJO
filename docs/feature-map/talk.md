@@ -4,6 +4,8 @@ Routes: `/chat`
 
 Here a user chats. They can talk to one of their saved agents, or start a Quick Chat straight with an AI model, which finds connected apps and saved agents on its own. A "Conversations" sidebar lists past chats; they can be searched, filtered, pinned, renamed, stopped or deleted. While a chat runs, the user can watch the steps the agent carried out, approve tool use, attach files of almost any kind, and open a debugger.
 
+The replacement page is being built beside this page and is not visible yet. Its shared types, typed requests, one-window stream, page store and durable drafts are described in [the chat page state contract](../architecture/chat-page-state.md). Later chat-page pieces use the stand-in server from that contract before the replacement is mounted.
+
 ## Sub-features
 
 - `talk-history`: the "Conversations" sidebar with search and filters, or "No conversations yet" / "Start a new conversation" when empty.

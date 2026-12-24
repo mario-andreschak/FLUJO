@@ -27,6 +27,9 @@ Docker probes do not qualify an installed FLUJO artifact or shared/team deployme
 
 ## Decision Records
 
+- [New chat page state contract](./chat-page-state.md): shared page and server
+  types, the single-window stream, pending changes, draft recovery and feature
+  folder ownership.
 - [Multi-user and teams plan](./multi-user-plan.md): opt-in accounts, the
   workspace as the unit of ownership, team workspaces, data layout, migration
   and the step order for #573, #574 and #575 (epic #212).
