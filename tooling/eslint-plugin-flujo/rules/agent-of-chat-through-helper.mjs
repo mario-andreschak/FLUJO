@@ -18,7 +18,7 @@ function readsSavedAgent(node) {
   return false;
 }
 
-export default {
+const rule = {
   meta: { type: 'problem', schema: [], messages: { ownRule: MESSAGE } },
   create(context) {
     return {
@@ -30,3 +30,5 @@ export default {
     };
   },
 };
+
+export default rule;
