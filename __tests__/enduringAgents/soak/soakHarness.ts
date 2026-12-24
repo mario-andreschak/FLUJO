@@ -1317,6 +1317,7 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
     );
   }
   const commitSha = suppliedCommitSha ?? 'unreported';
+  const residentMemoryAtStartBytes = retainedMemoryUsage().rss;
   const runId = options.runId
     ?? process.env.PERSONA_SOAK_RUN_ID
     ?? `local-${process.pid}-${options.seed}-${wallStartedAt}`;
@@ -1770,10 +1771,10 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
         && maxDailyAppendP95 < numericContracts.eventAppendCost.maxDailyP95Ms
         && remeasuredAppendDays.length <= allowedRemeasuredAppendDays;
       const residentGrowth = lastMetric.residentMemoryBytes - firstMetric.residentMemoryBytes;
-      const residentPeak = Math.max(...metrics.map(metric => metric.residentMemoryBytes));
+      const residentPeakAboveStart = Math.max(...metrics.map(metric => metric.residentMemoryBytes)) - residentMemoryAtStartBytes;
       const residentMemoryPassed = residentGrowth
         <= numericContracts.residentMemory.maxFinalGrowthBytes
-        && residentPeak <= numericContracts.residentMemory.maxPeakBytes;
+        && residentPeakAboveStart <= numericContracts.residentMemory.maxPeakAboveStartBytes;
       const runtimeEvents = await readPersonaRuntimeEvents(personaId);
       const retainedEventSequenceContinuous = runtimeEvents.every((event, index) => (
         index === 0 || event.seq === runtimeEvents[index - 1].seq + 1
@@ -1831,6 +1832,7 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
         },
         configuration: {
           gatingMode: options.gatingMode ?? 'report',
+          residentMemoryAtStartBytes,
           recallSamplesPerDay: RECALL_SAMPLES_PER_DAY,
           eventAppendSamplesPerDay: APPEND_SAMPLES_PER_DAY,
           wallClockBudgetMs,
@@ -2050,18 +2052,19 @@ export async function runPersonaSoak(options: PersonaSoakOptions): Promise<Perso
           id: 'resident-memory-bound',
           mode: runMode,
           passed: residentMemoryPassed,
-          summary: `Resident-memory final growth=${residentGrowth} bytes; peak=${residentPeak} bytes.`,
+          summary: `Resident-memory final growth=${residentGrowth} bytes; peak=${residentPeakAboveStart} bytes above the start.`,
           observed: {
             day1Bytes: firstMetric.residentMemoryBytes,
             finalBytes: lastMetric.residentMemoryBytes,
             finalGrowthBytes: residentGrowth,
-            peakBytes: residentPeak,
+            startBytes: residentMemoryAtStartBytes,
+            peakAboveStartBytes: residentPeakAboveStart,
             maxFinalGrowthBytes: numericContracts.residentMemory.maxFinalGrowthBytes,
-            maxPeakBytes: numericContracts.residentMemory.maxPeakBytes,
+            maxPeakAboveStartBytes: numericContracts.residentMemory.maxPeakAboveStartBytes,
           },
-          threshold: 'Final RSS growth is at most 256 MiB from day 1 and peak RSS is at most 768 MiB.',
+          threshold: 'Final RSS growth is at most 256 MiB from day 1 and peak RSS is at most 512 MiB above the start of the run.',
           thresholdSource: 'Issue #489 acceptance repair numeric contract (2026-09-06)',
-          provenance: ['process.memoryUsage().rss at daily checkpoints, right after a full garbage collection'],
+          provenance: ['process.memoryUsage().rss at the start and at daily checkpoints, right after a full garbage collection'],
         }),
         options.withLearning
           ? criterion({

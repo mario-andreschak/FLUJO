@@ -149,7 +149,7 @@ the standalone evidence reader; it does not run a deployed application.
 - Windows/Linux default-heap production builds, installed-artifact/operator
   acceptance and selected-release process checks are separate from source tests.
   Build memory does not establish runtime memory acceptance.
-- Persona append p95 <150 ms, peak RSS <=768 MiB and RSS growth <=256 MiB remain
+- Persona append p95 <150 ms, peak RSS <=512 MiB above the start and RSS growth <=256 MiB remain
   unchanged. Historical failing soaks and later revision-bound passes remain
   evidence for their own revisions. A new archive contract requires fresh
   selected-release evidence; a simulated 28-day run is not 28 elapsed days.

@@ -16,7 +16,8 @@ whole soak to get past a noisy day.
 
 The resident-memory peak is not measured again: it is read after a full
 garbage collection, and a busy machine cannot make this process hold more
-memory.
+memory. What earlier suites left in the process is read at the start and taken
+off, so it does not matter which ones ran before.
 
 Enforced by:
 - `scripts/persona-soak-numeric-evidence.test.mjs`

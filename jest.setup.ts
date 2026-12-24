@@ -21,6 +21,9 @@ jest.setTimeout(15_000);
 
 deriveEachKeyOnce();
 
+// Jest compares bytes one by one, as if each were a property: seconds for a few megabytes. Unequal bytes still get its full answer.
+expect.addEqualityTesters([(a, b) => (Buffer.isBuffer(a) && Buffer.isBuffer(b) && a.equals(b) ? true : undefined)]);
+
 // A shared workspace writer registration retires on an idle timer (#1404). Keep
 // one registration per write in ordinary suites, so a deferred release never
 // lands inside a later test that observes the filesystem. The writer lease

@@ -80,7 +80,8 @@ export const SOAK_ACCEPTANCE_NUMERIC_CONTRACTS = {
   },
   residentMemory: {
     maxFinalGrowthBytes: 256 * 1024 * 1024,
-    maxPeakBytes: 768 * 1024 * 1024,
+    /** Above what the process held when the run began, so suites that ran in it before do not count. */
+    maxPeakAboveStartBytes: 512 * 1024 * 1024,
   },
   /** A nearest-rank p95 of fewer samples is just their largest value. */
   dailyLatencySamples: {
@@ -118,6 +119,7 @@ export interface SoakRunIdentity {
   };
   configuration: {
     gatingMode: 'enforce' | 'warn' | 'report';
+    residentMemoryAtStartBytes: number;
     recallSamplesPerDay: number;
     eventAppendSamplesPerDay: number;
     wallClockBudgetMs: number;
@@ -348,6 +350,8 @@ export function validateSoakEvidence(document: SoakEvidenceDocument): string[] {
   if (
     !configuration
     || !['enforce', 'warn', 'report'].includes(configuration.gatingMode)
+    || !Number.isSafeInteger(configuration.residentMemoryAtStartBytes)
+    || configuration.residentMemoryAtStartBytes <= 0
     || !Number.isSafeInteger(configuration.recallSamplesPerDay)
     || configuration.recallSamplesPerDay < SOAK_ACCEPTANCE_NUMERIC_CONTRACTS.dailyLatencySamples.minimumPerDay
     || !Number.isSafeInteger(configuration.eventAppendSamplesPerDay)

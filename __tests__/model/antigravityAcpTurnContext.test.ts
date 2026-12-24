@@ -31,28 +31,36 @@ jest.mock('@/backend/services/model/adapters/antigravityAcpProfile', () => {
 import { leaseAntigravitySession, _resetAntigravityPoolForTests, type AntigravityLease } from '@/backend/services/model/adapters/antigravityAcpPool';
 import { antigravityAccountProfile, _resetAntigravityProfileSweepForTests } from '@/backend/services/model/adapters/antigravityAcpProfile';
 import { antigravitySignInRunCount, withAntigravitySignInRun, _resetAntigravitySignInForTests } from '@/backend/services/model/adapters/antigravitySignIn';
+import { waitUntil } from '../helpers/waitFor';
 
 const tools = [{ name: 'srv__subflow', description: 'Runs a sub-flow.', inputSchema: { type: 'object', properties: {} } }];
-const lease = (resumeId?: string) => leaseAntigravitySession({ profile: antigravityAccountProfile(), apiKey: '', tools, model: 'default',
-  deadlineAt: Date.now() + 20_000, ...(resumeId ? { resumeId } : {}) });
 
-async function bridgeUrl(): Promise<string> {
-  const text = await fs.readFile(mockPeerLog, 'utf8');
-  const opened = text.split('\n').filter(Boolean).map(line => JSON.parse(line)).find(entry => entry.message?.method === 'session/new');
-  return opened.message.params.mcpServers[0].url;
+/** A turn takes a session. agy lists the tools of a new one by itself, and FLUJO waits for that before it asks anything. */
+async function lease(resumeId?: string): Promise<AntigravityLease> {
+  const leased = leaseAntigravitySession({ profile: antigravityAccountProfile(), apiKey: '', tools, model: 'default',
+    deadlineAt: Date.now() + 20_000, ...(resumeId ? { resumeId } : {}) });
+  if (!resumeId) await withAgysClient(client => client.listTools());
+  return leased;
 }
 
-/** agy's own MCP client calling the tool. */
-async function agyCallsTool(url: string): Promise<string> {
+async function sessionsOpened(): Promise<Array<{ mcpServers: Array<{ url: string }> }>> {
+  const text = await fs.readFile(mockPeerLog, 'utf8').catch(() => '');
+  return text.split('\n').slice(0, -1).map(line => JSON.parse(line).message).filter(message => message?.method === 'session/new').map(message => message.params);
+}
+
+/** agy's own MCP client, which reaches FLUJO's tools from outside any turn. */
+async function withAgysClient<T>(use: (client: Client) => Promise<T>): Promise<T> {
+  await waitUntil(async () => (await sessionsOpened()).length > 0, { waitingFor: 'agy to be asked for a session' });
+  const [{ mcpServers: [bridge] }] = await sessionsOpened();
   const client = new Client({ name: 'antigravity-client', version: '1.0.0' });
-  await client.connect(new StreamableHTTPClientTransport(new URL(url)));
-  try {
-    const result = await client.callTool({ name: 'srv__subflow', arguments: {} });
-    return (result.content as Array<{ text: string }>)[0].text;
-  } finally {
-    await client.close();
-  }
+  await client.connect(new StreamableHTTPClientTransport(new URL(bridge.url)));
+  try { return await use(client); } finally { await client.close(); }
 }
+
+const agyCallsTool = () => withAgysClient(async client => {
+  const result = await client.callTool({ name: 'srv__subflow', arguments: {} });
+  return (result.content as Array<{ text: string }>)[0].text;
+});
 
 beforeEach(async () => {
   mockRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-acp-turn-context-'));
@@ -81,7 +89,7 @@ test('a sub-flow started by a tool call borrows the place of the turn holding th
     const held = await lease();
     sessionId = held.sessionId;
     bind(held);
-    const seen = await agyCallsTool(await bridgeUrl());
+    const seen = await agyCallsTool();
     await held.release(true);
     return seen;
   });
@@ -96,7 +104,7 @@ test('a sub-flow started by a tool call borrows the place of the turn holding th
       const held = await lease(sessionId);
       expect(held.continued).toBe(true);
       bind(held);
-      const seen = await agyCallsTool(await bridgeUrl());
+      const seen = await agyCallsTool();
       await held.release(false);
       return seen;
     });
@@ -105,4 +113,4 @@ test('a sub-flow started by a tool call borrows the place of the turn holding th
     finishOthers();
     await Promise.all(others);
   }
-}, 30_000);
+});

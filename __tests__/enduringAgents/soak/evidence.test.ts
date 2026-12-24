@@ -41,6 +41,7 @@ function identity(): SoakRunIdentity {
     },
     configuration: {
       gatingMode: 'enforce',
+      residentMemoryAtStartBytes: 256 * 1024 * 1024,
       recallSamplesPerDay: 50,
       eventAppendSamplesPerDay: 50,
       wallClockBudgetMs: 10 * 60_000,
@@ -153,7 +154,7 @@ describe('Persona soak evidence schema', () => {
       },
       residentMemory: {
         maxFinalGrowthBytes: 256 * 1024 * 1024,
-        maxPeakBytes: 768 * 1024 * 1024,
+        maxPeakAboveStartBytes: 512 * 1024 * 1024,
       },
       dailyLatencySamples: {
         minimumPerDay: 20,
