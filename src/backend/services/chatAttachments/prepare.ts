@@ -1,22 +1,24 @@
+import { promises as fs } from 'node:fs';
 import { classifyAttachment, looksLikeText, type AttachmentClassification } from '@/shared/chatAttachments/formats';
-import type { AttachmentNote, ChatAttachmentLimits } from '@/shared/chatAttachments/limits';
+import type { AttachmentNote, ChatAttachmentLimits, StoredAttachmentFile } from '@/shared/chatAttachments/limits';
+import { discardUpload, DiskFullError, TextUpload, uploadedFile, type UploadedFile } from '@/backend/services/uploads';
 import { createLogger } from '@/utils/logger';
 import { extractArchiveText } from './archiveText';
 import { isCompoundFile, LegacyOfficeError } from './compoundFile';
 import { convertImage, ImageConvertError } from './imageConvert';
 import { extractLegacyOfficeText } from './legacyOffice';
-import { maxPartBytes } from './limits';
-import { detectOfficeKind, extractOfficeText, type ExtractLimits } from './officeText';
-import { PdfReadError } from './pdfText';
-import { cachedPdfText } from './pdfTextCache';
+import { heldCharacters, readableFileBytes } from './limits';
+import { detectOfficeKind, extractOfficeText } from './officeText';
+import { extractPdfText, PdfReadError } from './pdfText';
+import { TextBudget, yieldToEventLoop } from './textBudget';
 import { openZip } from './zipEntries';
 
 const log = createLogger('backend/services/chatAttachments/prepare');
 
 /** What the chat composer attaches after the server looked at a file (#1224). */
-export type PreparedAttachment =
-  /** Text that replaces the file: extracted from a document, archive or oversized PDF. */
-  | { kind: 'text'; text: string; note: AttachmentNote }
+export type ReadAttachment =
+  /** Text that replaces the file, up to the limit: extracted from a document, archive or oversized PDF. */
+  | { kind: 'text'; text: string; total: number; note: AttachmentNote }
   /** A converted or shrunk image to send instead of the original. */
   | { kind: 'image'; dataUrl: string; mimeType: string; note: AttachmentNote }
   /** The PDF is sent as it is; models that cannot read PDFs get its text later. */
@@ -24,27 +26,42 @@ export type PreparedAttachment =
   /** Nothing readable: only a short note with the name reaches the model. */
   | { kind: 'note'; note: AttachmentNote };
 
+/** `stored`: what does not go with the message itself, for the chat to keep. */
+export type PreparedAttachment = ReadAttachment & { stored?: StoredAttachmentFile[] };
+
 function extensionOf(name: string): string {
   const base = name.toLowerCase();
   if (base.endsWith('.tar.gz')) return 'tgz';
   return base.includes('.') ? base.slice(base.lastIndexOf('.') + 1) : '';
 }
 
-function failed(reason: string): PreparedAttachment {
+function failed(reason: string): ReadAttachment {
   return { kind: 'note', note: { code: 'failed', values: { reason } } };
 }
 
-function plainText(bytes: Uint8Array, maxCharacters: number): PreparedAttachment {
-  const text = new TextDecoder('utf-8').decode(bytes);
-  const kept = text.slice(0, maxCharacters);
+/** The text of a document as read so far, and whether anything of it had to be left out. */
+function documentText(out: TextBudget, note: AttachmentNote): Extract<ReadAttachment, { kind: 'text' }> {
   return {
     kind: 'text',
-    text: kept,
-    note: {
-      code: 'text',
-      ...(kept.length < text.length ? { shortened: { unit: 'character' as const, kept: kept.length, total: text.length } } : {}),
-    },
+    text: out.toString() || '(The document has no text.)',
+    total: out.length,
+    note: out.cut ? { ...note, incomplete: true } : note,
   };
+}
+
+/** A text file as it is: its start, and how long the whole is. */
+async function plainText(bytes: Uint8Array, maxCharacters: number): Promise<ReadAttachment> {
+  const decoder = new TextDecoder('utf-8');
+  const pieceBytes = 1024 * 1024;
+  let text = '';
+  let total = 0;
+  for (let at = 0; at < bytes.length; at += pieceBytes) {
+    const piece = decoder.decode(bytes.subarray(at, at + pieceBytes), { stream: at + pieceBytes < bytes.length });
+    text += piece.slice(0, Math.max(0, maxCharacters - total));
+    total += piece.length;
+    await yieldToEventLoop();
+  }
+  return { kind: 'text', text, total, note: { code: 'text' } };
 }
 
 const startsWithZip = (bytes: Uint8Array) => bytes[0] === 0x50 && bytes[1] === 0x4b;
@@ -58,72 +75,123 @@ async function officeDocument(
   bytes: Uint8Array,
   name: string,
   kind: AttachmentClassification,
-  extract: ExtractLimits,
-): Promise<PreparedAttachment> {
+  out: TextBudget,
+  maxCharacters: number,
+): Promise<ReadAttachment> {
   if (isCompoundFile(bytes)) {
-    const result = await extractLegacyOfficeText(bytes, extract);
-    return {
-      kind: 'text',
-      text: result.text || '(The document has no text.)',
-      note: { code: 'text-extracted', values: { format: result.format }, ...(result.shortened ? { shortened: result.shortened } : {}) },
-    };
+    const format = await extractLegacyOfficeText(bytes, out);
+    return documentText(out, { code: 'text-extracted', values: { format } });
   }
   if (startsWithZip(bytes) || kind.family === 'document') {
     const zip = await openZip(bytes);
     const office = await detectOfficeKind(zip, extensionOf(name));
     if (!office) return failed('not-a-document');
-    const result = await extractOfficeText(zip, office, extract);
-    return {
-      kind: 'text',
-      text: result.text || '(The document has no text.)',
-      note: { code: 'text-extracted', values: { format: kind.format }, ...(result.shortened ? { shortened: result.shortened } : {}) },
-    };
+    await extractOfficeText(zip, office, out);
+    return documentText(out, { code: 'text-extracted', values: { format: kind.format } });
   }
-  if (looksLikeText(bytes.subarray(0, 4096))) return plainText(bytes, extract.maxTextCharacters);
+  if (looksLikeText(bytes.subarray(0, 4096))) return plainText(bytes, maxCharacters);
   return { kind: 'note', note: { code: 'legacy-office', values: { format: kind.format } } };
 }
 
-export async function prepareChatAttachment(input: {
+let lastReader: Promise<void> = Promise.resolve();
+
+/** One file is open at a time, so several large ones never share the memory; the others wait their turn. */
+function inTurn<T>(read: () => Promise<T>): Promise<T> {
+  const turn = lastReader.then(read);
+  lastReader = turn.then(() => undefined, () => undefined);
+  return turn;
+}
+
+/** What a message can carry of a file. */
+export interface FileForMessage {
+  read: ReadAttachment;
+  /** The upload that holds the whole text, when only its start goes with the message. */
+  wholeText?: string;
+  /** The file itself is needed for what the message does not carry. */
+  needsFile: boolean;
+}
+
+interface ReadingOptions { name: string; mimeType?: string; limits: ChatAttachmentLimits }
+
+export function readFileForMessage(file: UploadedFile, { name, mimeType, limits }: ReadingOptions): Promise<FileForMessage> {
+  return inTurn(async () => {
+    if (file.size > readableFileBytes()) return { read: { kind: 'note', note: { code: 'too-large' } }, needsFile: true };
+
+    const whole = await TextUpload.create();
+    try {
+      const out = new TextBudget({ maxCharacters: limits.maxTextCharacters, maxHeldCharacters: heldCharacters(), store: whole });
+      const read = await readChatAttachment({ bytes: await fs.readFile(file.path), name, mimeType, limits, out });
+      if (read.kind === 'note') {
+        await whole.discard();
+        return { read, needsFile: true };
+      }
+      const isShortened = read.kind === 'text' && read.total > limits.maxTextCharacters;
+      const answer = {
+        ...read,
+        note: { ...read.note, ...(isShortened ? { shortened: { kept: limits.maxTextCharacters, total: read.total } } : {}) },
+      };
+      if (isPlainText(read)) return { read: answer, needsFile: isShortened };
+      const wholeText = read.kind === 'pdf' && !read.hasText ? undefined : await whole.finish();
+      if (!wholeText) await whole.discard();
+      return { read: answer, ...(wholeText ? { wholeText } : {}), needsFile: read.note.code === 'archive' || read.note.incomplete === true };
+    } catch (error) {
+      await whole.discard();
+      throw error;
+    }
+  });
+}
+
+const isPlainText = (read: ReadAttachment) => read.kind === 'text' && read.note.code === 'text';
+
+/**
+ * Reads one uploaded file for the chat. What is too long for the message is
+ * kept whole for the AI to read by itself; a file that nothing, or not all,
+ * can be read from is kept as it is, and so is an archive, for what is in it
+ * besides text.
+ */
+export async function prepareUploadedAttachment(
+  { uploadId, ...options }: ReadingOptions & { uploadId: string },
+): Promise<PreparedAttachment> {
+  const file = await uploadedFile(uploadId);
+  if (!file) return failed('damaged');
+  const { read, wholeText, needsFile } = await readFileForMessage(file, options);
+  if (!needsFile) await discardUpload(uploadId);
+  const stored: StoredAttachmentFile[] = [
+    ...(wholeText ? [{ uploadId: wholeText, text: true }] : []),
+    ...(needsFile ? [{ uploadId, ...(isPlainText(read) ? { text: true } : {}) }] : []),
+  ];
+  return stored.length > 0 ? { ...read, stored } : read;
+}
+
+export async function readChatAttachment(input: {
   bytes: Uint8Array;
   name: string;
   mimeType?: string;
   limits: ChatAttachmentLimits;
-}): Promise<PreparedAttachment> {
+  out?: TextBudget;
+}): Promise<ReadAttachment> {
   const { bytes, name, limits } = input;
+  const { out = new TextBudget({ maxCharacters: limits.maxTextCharacters }) } = input;
   const kind = classifyAttachment(name, input.mimeType);
-  const extract = { maxPages: limits.maxPages, maxTextCharacters: limits.maxTextCharacters, maxPartBytes: maxPartBytes(limits) };
 
   try {
     switch (kind.family) {
       case 'document':
       case 'legacy-office':
-        return await officeDocument(bytes, name, kind, extract);
+        return await officeDocument(bytes, name, kind, out, limits.maxTextCharacters);
       case 'archive': {
-        const result = await extractArchiveText(bytes, name, extract);
-        return {
-          kind: 'text',
-          text: result.text,
-          note: { code: 'archive', values: { files: result.files }, ...(result.shortened ? { shortened: result.shortened } : {}) },
-        };
+        const { files } = await extractArchiveText(bytes, name, out);
+        return documentText(out, { code: 'archive', values: { files } });
       }
       case 'pdf': {
-        const pdf = await cachedPdfText(bytes, limits);
+        const { pages, hasText } = await extractPdfText(bytes, out);
         if (bytes.byteLength <= limits.maxInlineBytes) {
-          return {
-            kind: 'pdf',
-            pages: pdf.pages,
-            hasText: pdf.hasText,
-            note: { code: pdf.hasText ? 'pdf' : 'pdf-no-text', values: { pages: pdf.pages } },
-          };
+          return { kind: 'pdf', pages, hasText, note: { code: hasText ? 'pdf' : 'pdf-no-text', values: { pages } } };
         }
-        if (!pdf.hasText) {
+        if (!hasText) {
           return { kind: 'note', note: { code: 'too-large-to-send', values: { limit: limits.maxInlineBytes } } };
         }
-        return {
-          kind: 'text',
-          text: pdf.text,
-          note: { code: 'pdf-as-text', values: { pages: pdf.pages }, ...(pdf.shortened ? { shortened: pdf.shortened } : {}) },
-        };
+        return documentText(out, { code: 'pdf-as-text', values: { pages } });
       }
       case 'image':
       case 'image-convert': {
@@ -152,11 +220,12 @@ export async function prepareChatAttachment(input: {
       }
       case 'text':
         if (!looksLikeText(bytes.subarray(0, 4096))) return { kind: 'note', note: { code: 'name-only' } };
-        return plainText(bytes, limits.maxTextCharacters);
+        return await plainText(bytes, limits.maxTextCharacters);
       default:
         return { kind: 'note', note: { code: 'name-only' } };
     }
   } catch (error) {
+    if (error instanceof DiskFullError) throw error;
     if (error instanceof PdfReadError) return failed(error.reason === 'password' ? 'password' : 'damaged');
     if (error instanceof LegacyOfficeError) {
       if (error.reason === 'unsupported') return { kind: 'note', note: { code: 'legacy-office', values: { format: kind.format } } };

@@ -249,6 +249,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/ultrateam/settings': 'host', // outside team members run Claude Code or Codex on the server (#1706)
   '/api/update': 'admin', // updates the installation
   '/api/waves': 'workspace',
+  '/api/uploads/[uploadId]': 'workspace', // parts of a file on its way into the selected workspace
   '/api/webhooks/[id]': 'protocol', // webhook secret
   '/api/webhooks/mcp/[id]': 'protocol', // signed MCP event
   '/api/worker/status': 'protocol', // worker bearer

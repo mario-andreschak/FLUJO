@@ -77,15 +77,15 @@ const pageRange = (count: number) => (count === 1 ? 'page 1' : `pages 1-${count}
 /** About what one page picture costs a vision model, in tokens. */
 const TOKENS_PER_PAGE_PICTURE = 1600;
 /** Used when a model does not say how much it can read at once. */
-const ASSUMED_CONTEXT_WINDOW = 32_768;
+const ASSUMED_CONTEXT_WINDOW = 200_000;
 
 /**
  * Pages drawn as pictures: as many as fit in half of the model's context
- * window, at least one, never more than the page setting.
+ * window, at least one.
  */
-export function pagePictureCount(model: ModelIdentity, limits: ChatAttachmentLimits): number {
+export function pagePictureCount(model: ModelIdentity): number {
   const window = model.contextWindow && model.contextWindow > 0 ? model.contextWindow : ASSUMED_CONTEXT_WINDOW;
-  return Math.max(1, Math.min(limits.maxPages, Math.floor((window / 2) / TOKENS_PER_PAGE_PICTURE)));
+  return Math.max(1, Math.floor((window / 2) / TOKENS_PER_PAGE_PICTURE));
 }
 
 async function pdfForModel(
@@ -103,13 +103,11 @@ async function pdfForModel(
     log.warn('Could not turn a PDF attachment into text for a model without PDF support', error);
     return [{ type: 'text', text: `[${label} not sent: it could not be read.]` }];
   }
-  const textPart = pdf.shortened?.unit === 'page'
-    ? `; first ${pdf.shortened.kept} of ${pdf.shortened.total ?? pdf.pages} pages`
-    : pdf.shortened ? '; shortened' : '';
+  const textPart = pdf.cut ? `; the first ${limits.maxTextCharacters} characters of its text` : '';
 
   if (modelSeesImages(model)) {
     try {
-      const pictures = await cachedPdfPages(bytes, { maxPages: pagePictureCount(model, limits), maxBytes: limits.maxInlineBytes });
+      const pictures = await cachedPdfPages(bytes, { maxPages: pagePictureCount(model), maxBytes: limits.maxInlineBytes });
       if (pictures.images.length > 0) {
         const shown = pictures.images.length;
         const rest = shown < pdf.pages

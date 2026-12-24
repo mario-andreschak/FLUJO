@@ -85,7 +85,7 @@ async function giveToPersona(chat: string, state: SharedState, outbox: Outbox): 
     outbox.given.set(next.clientId, 'run');
     outbox.held = undefined;
     try {
-      const message = await talkMessageOf(next);
+      const message = await talkMessageOf(chat, next);
       const { dispatch } = await runForAutomationStarter(next.sentBy, () => submitPersonaFlowDispatch({
         personaId,
         idempotencyKey: `chat-message:${chat}:${next.clientId}`,
@@ -138,7 +138,7 @@ function giveToWorkingAgent(chat: string): Promise<void> {
       if (waiting.skills?.length || waiting.appContexts) return;
       let message: FlujoChatMessage;
       try {
-        message = await talkMessageOf(waiting);
+        message = await talkMessageOf(chat, waiting);
       } catch (error) {
         void failMessage(chat, waiting, reasonOf(error));
         continue;
@@ -201,7 +201,7 @@ async function freePlace(chat: string, message: FlujoChatMessage, signal: AbortS
 
 /** Starts a run with this message. Says why, when the message did not get into the talk. */
 async function startWith(chat: string, waiting: WaitingMessage, stop: AbortSignal): Promise<string | undefined> {
-  const message = await talkMessageOf(waiting);
+  const message = await talkMessageOf(chat, waiting);
   const permit = await freePlace(chat, message, stop);
   const { runFlow } = await import('./runFlow');
   return withFlowRunAdmission(permit, () => withConversationExecutionLock(chat, async () => {

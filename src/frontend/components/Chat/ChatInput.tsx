@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useMemo, useState, useRef } from 'react';
 import { createLogger } from '@/utils/logger';
 import { transcribe } from '@/frontend/services/transcription';
 import { useStorage } from '@/frontend/contexts/StorageContext';
@@ -43,6 +43,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { Attachment } from '@/shared/chatAttachments/apiContent';
 import { filesToAttachments, pendingAttachment, resolveIntakeLimits } from './attachmentIntake';
 import { attachmentStatusText } from './attachmentStatus';
+import { discardUpload } from '@/frontend/utils/uploadInParts';
 import { isNameOnlyNote } from '@/shared/chatAttachments/limits';
 import GlobalReferenceEditor, { GlobalReferenceEditorRef } from '@/frontend/components/shared/GlobalReferenceEditor';
 import { mcpService } from '@/frontend/services/mcp';
@@ -97,7 +98,13 @@ function readTicketDraft(): string {
   }
 }
 
+export interface ChatInputHandle {
+  /** Puts a message that could not be sent back into the box, before what is there by now. */
+  giveBack: (content: string, attachments: Attachment[]) => void;
+}
+
 interface ChatInputProps {
+  ref?: React.Ref<ChatInputHandle>;
   onSendMessage: (content: string, attachments: Attachment[]) => void;
   resizable?: boolean;
   resizeContainerRef?: React.RefObject<HTMLElement | null>;
@@ -162,6 +169,7 @@ interface ChatInputProps {
 }
 
 const ChatInput: React.FC<ChatInputProps> = ({
+  ref,
   onSendMessage,
   resizable = false,
   resizeContainerRef,
@@ -189,7 +197,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
   slashNoticeKey = null,
   conversationId,
 }) => {
-  const { t, tp } = useI18n();
+  const { t, tp, formatNumber } = useI18n();
   const theme = useTheme();
   const isPhoneLayout = useMediaQuery(theme.breakpoints.down('sm'), { noSsr: true });
   const { settings, globalEnvVars } = useStorage();
@@ -203,6 +211,12 @@ const ChatInput: React.FC<ChatInputProps> = ({
   const [message, setMessage] = useState(readTicketDraft);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const attachmentsPending = attachments.some(attachment => attachment.pending);
+  useImperativeHandle(ref, () => ({
+    giveBack: (content, files) => {
+      setMessage(current => [content, current].filter(text => text.trim()).join('\n\n'));
+      setAttachments(current => [...files, ...current]);
+    },
+  }), []);
   const composerRef = useRef<HTMLDivElement>(null);
   const [preferredEditorHeight, setPreferredEditorHeight] = useState<number | null>(readSavedComposerHeight);
   const [editorMetrics, setEditorMetrics] = useState({ height: MIN_EDITOR_HEIGHT, maxHeight: 240 });
@@ -1024,6 +1038,9 @@ const ChatInput: React.FC<ChatInputProps> = ({
   // Remove attachment
   const handleRemoveAttachment = (id: string) => {
     log.debug('Removing attachment', { id });
+    for (const { uri, uploadId } of attachments.find(attachment => attachment.id === id)?.stored ?? []) {
+      if (!uri) discardUpload(uploadId);
+    }
     setAttachments(prev => prev.filter(att => att.id !== id));
   };
   
@@ -1124,7 +1141,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
               const name = attachment.originalName || t('chat.input.attachment', { type: attachment.type });
               const status = attachment.pending
                 ? t('chat.attachments.reading')
-                : attachment.note ? attachmentStatusText(attachment.note, t, tp) : undefined;
+                : attachmentStatusText(attachment, t, tp, formatNumber);
               const nameOnly = isNameOnlyNote(attachment.note);
               return (
               <Paper
@@ -1161,14 +1178,13 @@ const ChatInput: React.FC<ChatInputProps> = ({
                   <MicIcon fontSize="small" sx={{ mr: 1 }} />
                 )}
                 <Tooltip title={status ? `${name} · ${status}` : name}>
-                  <Box sx={{ minWidth: 0, maxWidth: 220 }}>
+                  <Box sx={{ minWidth: 0, maxWidth: 260 }}>
                     <Typography variant="body2" noWrap>
                       {name}
                     </Typography>
                     {status && (
                       <Typography
                         variant="caption"
-                        noWrap
                         component="div"
                         data-testid="chat-attachment-status"
                         color={nameOnly ? 'warning.main' : 'text.secondary'}
