@@ -95,7 +95,7 @@ test('deleting an account that is gone answers 409 with the words of the service
   mockDeleteAccount.mockRejectedValue(FleetError.of('ACCOUNT_NOT_LINKED', 'This provider account is not connected here.'));
   const answer = await accountRoute.DELETE(send('/api/fleet/accounts/acct_1', 'DELETE', own), params({ accountId: 'acct_1' }));
   expect(answer.status).toBe(409);
-  expect((await answer.json()).error.message).toContain('not linked here');
+  expect((await answer.json()).error.message).toContain('not connected here');
 });
 
 test('checking an account and acting on a machine pass the ids from the path', async () => {
