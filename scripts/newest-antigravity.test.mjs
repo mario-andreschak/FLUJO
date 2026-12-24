@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import YAML from 'yaml';
-import { checkedRelease, look, report, SYSTEMS, TITLE } from './newest-antigravity.mjs';
+import { check, checkedRelease, look, readResults, report, SYSTEMS, TITLE } from './newest-antigravity.mjs';
 
 const REPOSITORY = 'mario-andreschak/FLUJO';
 const passed = { success: true, testResults: [{ assertionResults: [{ status: 'passed', title: 'answers', failureMessages: [] }] }] };
@@ -30,6 +32,11 @@ function github({ issues = [], proofs = [], newest = '1.6.4\n' } = {}) {
   return { issues, written, look: (day) => look({ run, repository: REPOSITORY, now: () => Date.parse(`${day}T10:00:00Z`) }),
     report: (version, results) => report({ run, repository: REPOSITORY, version, checked: '1.6.3', results, runUrl: 'https://example.test/run/1', wait: async () => {} }) };
 }
+const folderFor = (t) => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'newest-antigravity-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  return folder;
+};
 const on = (linux, windows) => Object.fromEntries(Object.entries({ 'ubuntu-24.04': linux, 'windows-latest': windows }).filter(([, results]) => results));
 
 test('the newest version is checked once a day, and again at once when Google releases another one', async () => {
@@ -45,7 +52,7 @@ test('a version that fails opens one issue with the reason, comments only when s
   assert.equal(await hub.report('1.6.4', on(failed, passed)), 'broken');
   const [issue] = hub.issues;
   assert.equal(issue.title, TITLE);
-  assert.match(issue.body, /version 1\.6\.4, fails FLUJO's check/);
+  assert.match(issue.body, /fails FLUJO's check: 1\.6\.4 on ubuntu-24\.04\. /);
   assert.match(issue.body, /On ubuntu-24\.04:\n- answers: Error: Antigravity 1\.6\.4 does not keep to the limits\n/);
   assert.doesNotMatch(issue.body, /On windows-latest|\u001b|at somewhere/);
   await hub.report('1.6.4', on(failed, passed));
@@ -54,7 +61,7 @@ test('a version that fails opens one issue with the reason, comments only when s
   assert.match(hub.issues[0].body, /On ubuntu-24\.04:\n- ● Test suite failed to run/);
   assert.equal(await hub.report('1.6.6', on(passed, passed)), 'works');
   assert.deepEqual(hub.issues, []);
-  assert.match(hub.written.at(-1)[1], /1\.6\.6, the newest version, works with FLUJO/);
+  assert.match(hub.written.at(-1)[1], /works with FLUJO: 1\.6\.6 on ubuntu-24\.04, 1\.6\.6 on windows-latest\. https/);
 });
 
 test('a system without results neither closes the issue nor counts as checked', async () => {
@@ -63,6 +70,48 @@ test('a system without results neither closes the issue nor counts as checked', 
   assert.equal(await hub.report('1.6.4', {}), 'unknown');
   assert.deepEqual(hub.written, []);
   assert.equal(await hub.report('1.6.4', on(failed)), 'broken');
+});
+
+test('an older version than the one looked for says nothing about the new one; a newer one counts and is named', async () => {
+  const hub = github({ issues: [{ number: 7, title: TITLE, body: '' }] });
+  assert.equal(await hub.report('1.6.10', on({ ...passed, version: '1.6.10' }, { ...passed, version: '1.6.9' })), 'unknown');
+  assert.equal(await hub.report('1.6.10', on({ ...failed, version: '1.6.9' }, { ...passed, version: '1.6.10' })), 'unknown');
+  assert.deepEqual(hub.written, []);
+  assert.equal(await hub.report('1.6.10', on({ ...failed, version: '1.6.11' }, { ...passed, version: '1.6.10' })), 'broken');
+  assert.match(hub.issues[0].body, /fails FLUJO's check: 1\.6\.11 on ubuntu-24\.04\. /);
+});
+
+test('the report reads the files of both systems, of one, and of none', (t) => {
+  const folder = folderFor(t);
+  assert.deepEqual(readResults(path.join(folder, 'missing')), {});
+  writeFileSync(path.join(folder, 'ubuntu-24.04.json'), JSON.stringify(failed));
+  assert.deepEqual(readResults(folder), on(failed));
+  writeFileSync(path.join(folder, 'windows-latest.json'), JSON.stringify(passed));
+  assert.deepEqual(readResults(folder), on(failed, passed));
+});
+
+test('a check keeps the version it tested, also when that version cannot start or its tests never end', async (t) => {
+  const folder = folderFor(t);
+  const env = { GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' };
+  const file = path.join(folder, 'ubuntu-24.04.json');
+  const install = async () => ({ binary: '/home/runner/.local/bin/agy', version: '1.6.5' });
+  await check({ file, env, install, runTests: (binary) => {
+    assert.equal(binary, '/home/runner/.local/bin/agy');
+    writeFileSync(file, JSON.stringify(passed));
+  } });
+  assert.deepEqual(readResults(folder), on({ ...passed, version: '1.6.5' }));
+
+  await check({ file, env, install, runTests: () => {} });
+  assert.equal(await github().report('1.6.5', readResults(folder)), 'broken');
+
+  const hub = github();
+  await check({ file, env, install: async () => { throw Object.assign(new Error('Antigravity CLI 2.0.0 is newer than FLUJO supports'), { version: '2.0.0' }); }, runTests: assert.fail });
+  assert.equal(await hub.report('2.0.0', readResults(folder)), 'broken');
+  assert.match(hub.issues[0].body, /On ubuntu-24\.04:\n- Antigravity CLI 2\.0\.0 is newer than FLUJO supports\n/);
+});
+
+test('Google\'s installer never runs on a person\'s computer', async () => {
+  await assert.rejects(check({ file: 'unused.json', env: { CI: 'true', GITHUB_ACTIONS: 'true' }, install: assert.fail, runTests: assert.fail }), /only on a GitHub-hosted runner/);
 });
 
 test('raising the checked release records Google\'s own SHA-256 of every download', () => {
@@ -86,6 +135,10 @@ test('the workflow tests Google\'s newest release on main, never on a pull reque
   assert.match(jobs.look.if, /github\.ref == 'refs\/heads\/main'/);
   assert.deepEqual(jobs.check.strategy.matrix.os, SYSTEMS);
   assert.equal(jobs.check['continue-on-error'], true);
-  assert.equal(jobs.check.steps.find((step) => step.env?.FLUJO_TEST_AGY).env.FLUJO_TEST_AGY, 'newest');
+  const stepOf = (job, use) => job.steps.find((step) => (step.uses ?? step.run).startsWith(use));
+  const file = /newest-antigravity\.mjs check (.+)$/.exec(stepOf(jobs.check, 'node scripts/newest-antigravity.mjs').run)[1];
+  assert.equal(file, '${{ matrix.os }}.json');
+  assert.equal(stepOf(jobs.check, 'actions/upload-artifact').with.path, file);
+  assert.equal(stepOf(jobs.report, 'actions/download-artifact').with['merge-multiple'], true);
   assert.deepEqual(jobs.report.permissions, { contents: 'read', issues: 'write' });
 });

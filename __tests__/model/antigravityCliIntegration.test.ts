@@ -8,8 +8,8 @@
  * Which agy runs (scripts/agy-test-mode.cjs): the release FLUJO was last
  * checked with, or the copy FLUJO_TEST_AGY names, from this run's private
  * folders; Google's installer never runs and the person's own agy is never
- * started or updated. Only newest-antigravity.yml installs Google's newest
- * release, on a GitHub-hosted runner. See
+ * started or updated. newest-antigravity.yml installs Google's newest release
+ * on a GitHub-hosted runner and names it. See
  * docs/features/models/antigravity-runtime.md for the local recipe.
  */
 import http, { type ServerResponse } from 'node:http';
@@ -31,7 +31,7 @@ let mockUnknownAgent = false;
 let mockBridgeUrls: string[] = [];
 let mockAgyChildren: ChildProcess[] = [];
 let mockMcpCallTool = jest.fn();
-/** The only agy this run may start, unless it tests Google's newest release. */
+/** The only agy this run may start. */
 let mockExpectedAgy: string | undefined;
 jest.mock('node:child_process', () => {
   const actual = jest.requireActual('node:child_process');
@@ -235,10 +235,9 @@ function killTree(pid: number): void {
 }
 
 /** Environment this suite changes for its run, restored afterwards. */
-const SAVED_KEYS = ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy', 'NO_PROXY', 'no_proxy', 'SSH_CONNECTION', 'HOME', 'PATH'] as const;
+const SAVED_KEYS = ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy', 'NO_PROXY', 'no_proxy', 'SSH_CONNECTION', 'HOME'] as const;
 const outsideJest = createRequire(path.join(process.cwd(), 'package.json'));
-const { agyTestMode, checkedAgy } = outsideJest('./scripts/agy-test-mode.cjs') as { agyTestMode(): 'checked' | 'newest' | 'skip'; checkedAgy(folder: string): string };
-const RUN_MODE = agyTestMode();
+const { agyTestMode, checkedAgy } = outsideJest('./scripts/agy-test-mode.cjs') as { agyTestMode(): 'checked' | 'skip'; checkedAgy(folder: string): string };
 /** The runtime lookup FLUJO uses, loaded the way FLUJO loads it (outside Jest's module registry). */
 const runtime: { findBinary(): string | undefined } = outsideJest('./bin/antigravity-runtime.cjs');
 
@@ -255,6 +254,7 @@ async function useCheckedAgy(source: string): Promise<string> {
   } else {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-agy-home-'));
     process.env.HOME = home;
+    jest.spyOn(os, 'homedir').mockReturnValue(home);
     target = path.join(home, '.local', 'bin', 'agy');
   }
   await fs.mkdir(path.dirname(target), { recursive: true });
@@ -264,28 +264,26 @@ async function useCheckedAgy(source: string): Promise<string> {
   return target;
 }
 
-(RUN_MODE === 'skip' ? describe.skip : describe)('the official Antigravity CLI over ACP', () => {
+(agyTestMode() === 'skip' ? describe.skip : describe)('the official Antigravity CLI over ACP', () => {
   let proxy: Awaited<ReturnType<typeof startDenyProxy>>;
   const saved: Record<string, string | undefined> = {};
   beforeAll(async () => {
     for (const key of SAVED_KEYS) saved[key] = process.env[key];
-    // Downloads and installs come before the proxy closes the way out.
-    if (RUN_MODE === 'newest') await resolveAgyRuntime();
-    else mockExpectedAgy = await useCheckedAgy(checkedAgy(await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-agy-release-'))));
+    // The download comes before the proxy closes the way out.
+    mockExpectedAgy = await useCheckedAgy(checkedAgy(await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-agy-release-'))));
     proxy = await startDenyProxy();
     Object.assign(process.env, { HTTPS_PROXY: proxy.url, HTTP_PROXY: proxy.url, https_proxy: proxy.url, http_proxy: proxy.url,
       NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1' });
     // agy never offers a browser sign-in.
     process.env.SSH_CONNECTION = '127.0.0.1 0 127.0.0.1 0';
-    // Pay the first start of the large executable once; nothing is installed or updated any more.
-    const { binary } = await resolveAgyRuntime({ install: false });
-    // FLUJO still finds it while a test uses another home folder.
-    process.env.PATH = [path.dirname(binary), process.env.PATH].join(path.delimiter);
+    // Pay the first start of the large executable once; nothing is installed or updated.
+    await resolveAgyRuntime({ install: false });
   }, 300_000);
   afterAll(async () => {
     for (const key of SAVED_KEYS) {
       if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
     }
+    jest.restoreAllMocks();
     await proxy?.close();
   });
   beforeEach(async () => {

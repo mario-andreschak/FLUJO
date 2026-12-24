@@ -557,7 +557,7 @@ for (const [label, change, expected] of [
   ['an optional Antigravity suite', files => { antigravityStep(files, 'node scripts/run-local-jest.cjs')['continue-on-error'] = true; }, /official Antigravity CLI suite/],
   ['a skipped Antigravity job', files => { antigravityJob(files).if = 'false'; }, /official Antigravity CLI suite/],
   ['an Antigravity suite filtered to fewer cases', files => { antigravityStep(files, 'node scripts/run-local-jest.cjs').run += ' -t effort'; }, /official Antigravity CLI suite/],
-  ['an Antigravity suite that runs Google\'s newest release', files => { antigravityStep(files, 'node scripts/run-local-jest.cjs').env = { FLUJO_TEST_AGY: 'newest' }; }, /with the checked release/],
+  ['an Antigravity suite that runs another release', files => { antigravityStep(files, 'node scripts/run-local-jest.cjs').env = { FLUJO_TEST_AGY: '/newest/agy' }; }, /with the checked release/],
   ['an Antigravity job without the verified Node runtime', files => {
     antigravityJob(files).steps = antigravityJob(files).steps.filter(step => !step.run?.startsWith('node scripts/verify-ci-node.mjs'));
   }, /verify official binary identity/],

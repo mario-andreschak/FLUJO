@@ -8,9 +8,10 @@ already had 1.6.4 could not use it in FLUJO.
 Pull requests and releases use the release in `scripts/agy-checked-release.json`.
 `newest-antigravity.yml` tests main with Google's newest release once a day and
 as soon as a new one is out, and keeps one issue open with the version and the
-failed tests until it passes. Codex and Claude Code come from `package.json` and
-the lock file, so a new version of them reaches FLUJO only through its own pull
-request.
+failed tests until it passes. Codex and Claude Code are pinned already: pull
+requests test the ones in the lock file. FLUJO downloads a newer Codex by itself
+once a day and uses it only after its own check
+(`docs/features/models/codex-updates.md`).
 
 Enforced by:
 - `scripts/newest-antigravity.test.mjs`

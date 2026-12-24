@@ -71,16 +71,14 @@ jobs:
       - name: Verify exact official Node runtime
         run: node scripts/verify-ci-node.mjs 22.23.4 --record
       - run: npm ci --include=dev
-      - name: Run Google's newest Antigravity against the local stand-in model
-        env:
-          FLUJO_TEST_AGY: newest
-        run: node scripts/run-local-jest.cjs --ci --selectProjects node --runInBand --json --outputFile=results.json --runTestsByPath __tests__/model/antigravityCliIntegration.test.ts
+      - name: Install Google's newest Antigravity the way FLUJO does and run it against the local stand-in model
+        run: node scripts/newest-antigravity.mjs check ${{ matrix.os }}.json
       - name: Keep the results for the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: newest-antigravity-results-${{ matrix.os }}
-          path: results.json
+          path: ${{ matrix.os }}.json
           if-no-files-found: ignore
           overwrite: true
           retention-days: 7
@@ -106,18 +104,19 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: newest-antigravity-results-*
+          merge-multiple: true
           path: results
       - name: Open, update or close the issue
         id: report
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.look.outputs.version }}
-          RESULTS: results
-        run: node scripts/newest-antigravity.mjs report
+        run: node scripts/newest-antigravity.mjs report results
       - name: Remember that this version was checked today
         if: steps.report.outputs.result != 'unknown'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ needs.look.outputs.proof }}
           path: results
+          overwrite: true
           retention-days: 7

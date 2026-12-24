@@ -13,16 +13,17 @@ const SYSTEMS = { linux: 'linux', darwin: 'mac', win32: 'windows' };
  * Which agy a test may start, chosen with FLUJO_TEST_AGY.
  * - `checked`: the copy at the path it names, or with the word `checked` the release in
  *   agy-checked-release.json. On a GitHub-hosted runner that release is the choice when nothing is
- *   named, so a new agy never turns a pull request red.
- * - `newest`: Google's newest release, installed the way FLUJO installs it. Only on a GitHub-hosted
- *   runner that is thrown away after the run (newest-antigravity.yml).
+ *   named, so a new agy never turns a pull request red; newest-antigravity.yml names Google's newest.
  * - `skip`: anything else. `CI=1` alone never counts: people set it on their own computer,
  *   where installing or updating agy would change the agy they use themselves.
  */
 function agyTestMode(env = process.env) {
-  const hosted = env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted';
-  if (env.FLUJO_TEST_AGY === 'newest') return hosted ? 'newest' : 'skip';
-  return env.FLUJO_TEST_AGY || hosted ? 'checked' : 'skip';
+  return env.FLUJO_TEST_AGY || onHostedRunner(env) ? 'checked' : 'skip';
+}
+
+/** A GitHub-hosted runner is thrown away after the run, so nobody's own agy can be there. */
+function onHostedRunner(env = process.env) {
+  return env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted';
 }
 
 /** The path of the agy to test with; the checked release is downloaded into `folder` and compared with its recorded SHA-256. */
@@ -46,4 +47,4 @@ function checkedAgy(folder, env = process.env) {
 
 const AGY_TEST_SKIP_REASON = 'needs a checked agy: set FLUJO_TEST_AGY=checked (docs/features/models/antigravity-runtime.md)';
 
-module.exports = { agyTestMode, checkedAgy, AGY_TEST_SKIP_REASON };
+module.exports = { agyTestMode, onHostedRunner, checkedAgy, AGY_TEST_SKIP_REASON };

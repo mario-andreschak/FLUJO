@@ -16,7 +16,7 @@ let verified;
 /** The identity of an older 1.x binary Google's installer already ran for; it is not run again for it. */
 let updatedFrom;
 
-function candidates(env = process.env, platform = process.platform, home = (platform === 'win32' ? undefined : env.HOME) || os.homedir()) {
+function candidates(env = process.env, platform = process.platform, home = os.homedir()) {
   const name = platform === 'win32' ? 'agy.exe' : 'agy';
   const known = platform === 'win32'
     ? [path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'agy', 'bin', name)]

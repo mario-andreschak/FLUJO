@@ -59,7 +59,9 @@ If agy still tries a tool of its own, or a tool of another server, FLUJO stops
 the turn with "Antigravity CLI attempted an unbound native tool." agy
 runs its own agent, with its own tools, when it cannot use FLUJO's, and does not
 say so. FLUJO therefore puts a sign into the private agy folder that agy lists
-only for its own agent, and sends nothing to an agy that lists it. Before a
+only for its own agent, and sends nothing to an agy that lists it. When agy
+lists nothing at all within two seconds, FLUJO goes on and relies on stopping the
+turn at the first tool that is not FLUJO's. Before a
 FLUJO tool runs, agy asks; FLUJO answers that request itself and then shows its
 own approval card as usual, so **Require tool approval** works the same as
 for other models. agy 1.5.22 offers FLUJO's tools to the model one by one;
@@ -336,11 +338,12 @@ SHA-256 recorded there, so a new agy never turns a pull request red. The release
 pre-flight in `scripts/antigravity-cli-artifact.test.mjs` follows the same rule
 (`scripts/agy-test-mode.cjs`).
 
-Google releases a new agy every few days. The workflow **Newest Antigravity**
+Google releases a new agy almost every day. The workflow **Newest Antigravity**
 runs the same tests on main with Google's newest release, installed the way
 FLUJO installs it, on a GitHub-hosted runner that is thrown away after the run.
 It runs once a day, and again on the next push to main after Google released a
-new version. When the newest release fails, it opens the issue "The newest
+new version. When Google's installer still brings the version before, the result
+says nothing and the next push asks again. When the newest release fails, it opens the issue "The newest
 Antigravity version does not work with FLUJO" with the version and the failed
 tests, keeps it up to date and closes it when the newest release passes. After
 the fix, `node scripts/newest-antigravity.mjs raise` makes the newest release the
