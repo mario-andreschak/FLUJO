@@ -2,6 +2,7 @@ import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import { createLogger } from '@/utils/logger';
+import { diskSpace } from '@/backend/services/storageCare/diskSpace';
 import { loadItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage/storage';
 import {
@@ -30,6 +31,7 @@ import { withWorkspaceMutation } from '@/backend/services/workspace/workspaceMut
 const log = createLogger('backend/services/snapshot/SnapshotStore');
 const REPOSITORY_ID = /^[a-f0-9]{16}$/i;
 const MIN_CAPTURE_FREE_BYTES = 64 * 1024 * 1024;
+const SHARE_OF_THE_DISK = 1 / 20;
 /** States that are kept for as long as something needs them, not by their number or age. */
 export const LOOK_REFS = 'refs/flujo/looks/';
 
@@ -205,15 +207,23 @@ export class SnapshotStore {
   }
 
   async policy(): Promise<SnapshotRetentionPolicy> {
+    return await this.savedPolicy() ?? await this.automaticPolicy();
+  }
+
+  /** The policy somebody saved, which counts instead of the automatic one. */
+  async savedPolicy(): Promise<SnapshotRetentionPolicy | undefined> {
     try {
       const saved = await loadItem<unknown>(StorageKey.SNAPSHOT_RETENTION_POLICY, undefined);
-      return isSnapshotRetentionPolicy(saved)
-        ? saved
-        : { ...DEFAULT_SNAPSHOT_RETENTION_POLICY };
+      return isSnapshotRetentionPolicy(saved) ? saved : undefined;
     } catch (error: unknown) {
       log.warn('Could not load snapshot retention policy', { error });
-      return { ...DEFAULT_SNAPSHOT_RETENTION_POLICY };
+      return undefined;
     }
+  }
+
+  private async automaticPolicy(): Promise<SnapshotRetentionPolicy> {
+    const share = await diskSpace().then(({ total }) => Math.floor(total * SHARE_OF_THE_DISK), () => 0);
+    return { ...DEFAULT_SNAPSHOT_RETENTION_POLICY, maxBytes: Math.max(DEFAULT_SNAPSHOT_RETENTION_POLICY.maxBytes, share) };
   }
 
   async updatePolicy(policy: SnapshotRetentionPolicy): Promise<SnapshotRetentionPolicy> {
@@ -429,25 +439,24 @@ export class SnapshotStore {
         }
       }
 
-      // Enforce the workspace byte ceiling by expiring oldest remaining refs one
-      // at a time, those something still needs last. Each pass compacts before
-      // re-accounting actual on-disk bytes.
+      // Too much on the disk: the oldest tenth goes at a time, what something still needs last, until the rest fits.
       let current = await this.usage();
       while (policy.enabled && current.onDiskBytes > policy.maxBytes) {
-        let oldest: { repository: SnapshotRepositoryUsage; capture: CaptureRef } | undefined;
         const lastToGo = (capture: CaptureRef) => (needed.has(capture.sha) ? now : 0) + capture.createdAt;
+        const spare: { repositoryId: string; capture: CaptureRef }[] = [];
         for (const repository of current.repositories) {
           if (repository.health !== 'healthy' || !REPOSITORY_ID.test(repository.id)) continue;
           const refs = await captureRefs(
             path.join(snapshotRoot(), repository.id, 'git'),
           ).catch(() => []);
-          if (refs.length <= 1) continue;
-          const capture = refs.reduce((first, item) => lastToGo(item) < lastToGo(first) ? item : first);
-          if (!oldest || lastToGo(capture) < lastToGo(oldest.capture)) {
-            oldest = { repository, capture };
-          }
+          refs.sort((left, right) => lastToGo(left) - lastToGo(right));
+          spare.push(...refs.slice(0, -1).map(capture => ({ repositoryId: repository.id, capture })));
         }
-        if (!oldest) {
+        const notNeeded = spare.filter(({ capture }) => !needed.has(capture.sha));
+        const oldest = (notNeeded.length ? notNeeded : spare)
+          .sort((left, right) => lastToGo(left.capture) - lastToGo(right.capture));
+        oldest.length = Math.ceil(oldest.length / 10);
+        if (!oldest.length) {
           const victim = [...current.repositories]
             .filter(repository => REPOSITORY_ID.test(repository.id))
             .sort((left, right) => (
@@ -457,9 +466,9 @@ export class SnapshotStore {
           await fs.rm(path.join(snapshotRoot(), victim.id), { recursive: true, force: true });
           if (!deletedRepositoryIds.includes(victim.id)) deletedRepositoryIds.push(victim.id);
         } else {
-          const gitDir = path.join(snapshotRoot(), oldest.repository.id, 'git');
-          await gitForSnapshot(gitDir).raw(['update-ref', '-d', oldest.capture.ref]);
-          await compactRepository(gitDir);
+          const gitDirOf = (repositoryId: string) => path.join(snapshotRoot(), repositoryId, 'git');
+          for (const { repositoryId, capture } of oldest) await gitForSnapshot(gitDirOf(repositoryId)).raw(['update-ref', '-d', capture.ref]);
+          for (const repositoryId of new Set(oldest.map(item => item.repositoryId))) await compactRepository(gitDirOf(repositoryId));
         }
         current = await this.usage();
       }

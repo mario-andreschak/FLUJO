@@ -14,7 +14,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import type { SnapshotRetentionPolicy, SnapshotStatus } from '@/shared/types/snapshot';
+import { NO_SNAPSHOT_LIMIT, type SnapshotRetentionPolicy, type SnapshotStatus } from '@/shared/types/snapshot';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { TranslationValues } from '@/frontend/i18n/core';
@@ -26,7 +26,11 @@ const GIB = 1024 * 1024 * 1024;
 const DAY = 24 * 60 * 60 * 1000;
 type SnapshotPolicyNumberField = 'maxBytes' | 'maxAgeMs' | 'maxCapturesPerRoot';
 
+/** An empty field is no limit. */
+const shown = (value: number, unit = 1) => value === NO_SNAPSHOT_LIMIT ? '' : value / unit;
+
 function parsePolicyNumber(value: string, multiplier: number): number | null {
+  if (!value) return NO_SNAPSHOT_LIMIT;
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < 0) return null;
   const normalized = Math.round(parsed * multiplier);
@@ -222,7 +226,7 @@ export default function SnapshotStorageSettings() {
             <TextField
               label={t('settings.snapshots.maxSize')}
               type="number"
-              value={draft.maxBytes / GIB}
+              value={shown(draft.maxBytes, GIB)}
               slotProps={{ htmlInput: { min: 0, step: 0.1 } }}
               onChange={(event) => setPolicyNumber('maxBytes', event.target.value, GIB)}
               fullWidth
@@ -230,7 +234,8 @@ export default function SnapshotStorageSettings() {
             <TextField
               label={t('settings.snapshots.maxAge')}
               type="number"
-              value={draft.maxAgeMs / DAY}
+              value={shown(draft.maxAgeMs, DAY)}
+              placeholder={t('settings.snapshots.noLimit')}
               slotProps={{ htmlInput: { min: 0, step: 1 } }}
               onChange={(event) => setPolicyNumber('maxAgeMs', event.target.value, DAY)}
               fullWidth
@@ -238,7 +243,8 @@ export default function SnapshotStorageSettings() {
             <TextField
               label={t('settings.snapshots.maxCaptures')}
               type="number"
-              value={draft.maxCapturesPerRoot}
+              value={shown(draft.maxCapturesPerRoot)}
+              placeholder={t('settings.snapshots.noLimit')}
               slotProps={{ htmlInput: { min: 0, step: 1 } }}
               onChange={(event) => setPolicyNumber('maxCapturesPerRoot', event.target.value)}
               fullWidth

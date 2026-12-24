@@ -12,6 +12,7 @@ import {
   type SnapshotFolderLauncher,
 } from '@/backend/services/snapshot/openSnapshotFolder';
 import { DEFAULT_SNAPSHOT_RETENTION_POLICY } from '@/shared/types/snapshot';
+import { diskSpace } from '@/backend/services/storageCare/diskSpace';
 import { StorageKey } from '@/shared/types/storage';
 import { clearItem } from '@/utils/storage/backend';
 import * as snapshotLeases from '@/backend/services/snapshot/snapshotLock';
@@ -50,9 +51,16 @@ describe('SnapshotStore', () => {
   });
 
   describe('policy management', () => {
-    it('loads the default policy on first access', async () => {
-      const policy = await store.policy();
-      expect(policy).toEqual(DEFAULT_SNAPSHOT_RETENTION_POLICY);
+    it('decides by the size of the disk until somebody saves a policy', async () => {
+      const { total } = await diskSpace();
+      expect(await store.policy()).toEqual({
+        ...DEFAULT_SNAPSHOT_RETENTION_POLICY,
+        maxBytes: Math.max(DEFAULT_SNAPSHOT_RETENTION_POLICY.maxBytes, Math.floor(total / 20)),
+      });
+      expect(await store.savedPolicy()).toBeUndefined();
+      const own = { ...DEFAULT_SNAPSHOT_RETENTION_POLICY, maxBytes: 1024 ** 3 };
+      await store.updatePolicy(own);
+      expect(await store.policy()).toEqual(own);
     });
 
     it('persists and reloads custom policies', async () => {
@@ -96,7 +104,7 @@ describe('SnapshotStore', () => {
   describe('status reporting', () => {
     it('reports initial empty status', async () => {
       const status = await store.status();
-      expect(status.policy).toEqual(DEFAULT_SNAPSHOT_RETENTION_POLICY);
+      expect(status.policy).toMatchObject({ enabled: true, automaticCleanup: true });
       expect(status.usage.repositories).toEqual([]);
       expect(status.usage.onDiskBytes).toBe(0);
       expect(status.usage.logicalBytes).toBe(0);
