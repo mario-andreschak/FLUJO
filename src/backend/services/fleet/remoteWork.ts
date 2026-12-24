@@ -8,7 +8,7 @@ import { normalizeWorkspaceName } from '@/utils/workspace';
 import { fleetFetch, fleetJson } from './client';
 import { FleetError } from './errors';
 import { recordFleetEvent } from './events';
-import { getLink } from './links';
+import { getLink, linkName } from './links';
 import { machineOffers } from './offers';
 import { findOffered } from './use';
 
@@ -307,6 +307,8 @@ export async function readTeamOn(machineId: string, teamId: string, workspace?: 
   return fleetJson<TeamOnMachine>(machineId, teamPath(teamId, workspace), { timeoutMs: TEAM_TIMEOUT_MS });
 }
 
+const DONE: Partial<Record<FleetTeamChangeRequest['action'], string>> = { pause: 'Paused', resume: 'Resumed', stop: 'Stopped' };
+
 /** A change to a team on another machine (that machine's `PATCH /api/ultrateam/[teamId]`), answered with the team. */
 export async function changeTeamOn(machineId: string, teamId: string, change: FleetTeamChangeRequest, workspace?: string): Promise<{ team: unknown }> {
   const link = await linked(machineId);
@@ -317,7 +319,7 @@ export async function changeTeamOn(machineId: string, teamId: string, change: Fl
     body: JSON.stringify(checked),
     timeoutMs: TEAM_TIMEOUT_MS,
   });
-  recordFleetEvent({ kind: 'swarm', toMachineId: machineId, swarmId: teamId, text: `Team ${teamId} on ${link.card.name}: ${checked.action}.` });
+  recordFleetEvent({ kind: 'swarm', toMachineId: machineId, swarmId: teamId, text: `${DONE[checked.action] ?? 'Changed'} a team on ${linkName(link)}.` });
   return answer;
 }
 

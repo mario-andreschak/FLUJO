@@ -74,14 +74,12 @@ export const fleetMessageRows = {
   'fleet.map.zoomIn': ['Zoom in', 'Acercar', 'Vergrößern', 'Zoom avant', 'Ingrandisci', 'Aproximar', '放大'],
   'fleet.map.zoomOut': ['Zoom out', 'Alejar', 'Verkleinern', 'Zoom arrière', 'Riduci', 'Afastar', '缩小'],
   'fleet.map.fit': ['Show everything', 'Mostrar todo', 'Alles zeigen', 'Tout afficher', 'Mostra tutto', 'Mostrar tudo', '显示全部'],
-  'fleet.map.thisFlujo': ["This computer", "Este ordenador", "Dieser Rechner", "Cet ordinateur", "Questo computer", "Este computador", "这台电脑"],
 
 
   'fleet.kind.desktop': ["Computer", "Ordenador", "Rechner", "Ordinateur", "Computer", "Computador", "电脑"],
   'fleet.kind.server': ['Server', 'Servidor', 'Server', 'Serveur', 'Server', 'Servidor', '服务器'],
 
   'fleet.state.online': ['Online', 'En línea', 'Online', 'En ligne', 'Online', 'On-line', '在线'],
-  'fleet.state.slow': ['Answers slowly', 'Responde despacio', 'Antwortet langsam', 'Répond lentement', 'Risponde lentamente', 'Responde devagar', '响应较慢'],
   'fleet.state.offline': ['Offline', 'Sin conexión', 'Offline', 'Hors ligne', 'Offline', 'Off-line', '离线'],
   'fleet.state.sleeping': ['Asleep', 'Dormida', 'Schläft', 'En veille', 'In pausa', 'Dormindo', '休眠中'],
   'fleet.state.waking': ['Waking up', 'Despertando', 'Wacht auf', 'Se réveille', 'Si sta svegliando', 'Acordando', '正在唤醒'],
@@ -92,11 +90,6 @@ export const fleetMessageRows = {
   'fleet.state.failed': ['Needs attention', 'Necesita atención', 'Braucht Aufmerksamkeit', 'Demande votre attention', 'Richiede attenzione', 'Precisa de atenção', '需要处理'],
   'fleet.state.unknown': ['Unknown', 'Desconocido', 'Unbekannt', 'Inconnu', 'Sconosciuto', 'Desconhecido', '未知'],
 
-  'fleet.route.local': ["This computer", "Este ordenador", "Dieser Rechner", "Cet ordinateur", "Questo computer", "Este computador", "这台电脑"],
-  'fleet.route.direct': ['Direct', 'Directo', 'Direkt', 'Direct', 'Diretto', 'Direto', '直连'],
-  'fleet.route.reverse': ['It calls in', 'Se conecta ella', 'Meldet sich selbst', 'Il se connecte à vous', 'Si collega lei', 'Ela se conecta', '由对方连入'],
-  'fleet.route.relay': ["Through another machine", "A través de otra máquina", "Über einen anderen Rechner", "Par une autre machine", "Tramite un’altra macchina", "Por outra máquina", "通过另一台机器"],
-  'fleet.route.none': ['Not reachable', 'Inalcanzable', 'Nicht erreichbar', 'Injoignable', 'Non raggiungibile', 'Inacessível', '无法连接'],
   'fleet.route.localHelp': [
     "This is the computer FLUJO runs on.",
     "Es el ordenador en el que funciona FLUJO.",
@@ -155,8 +148,6 @@ export const fleetMessageRows = {
   'fleet.member.done': ['Done', 'Terminado', 'Fertig', 'Terminé', 'Finito', 'Concluído', '已完成'],
   'fleet.member.unknown': ['Unknown', 'Desconocido', 'Unbekannt', 'Inconnu', 'Sconosciuto', 'Desconhecido', '未知'],
 
-  'fleet.swarm.kind.ultrateam': ['Team in a chat', 'Equipo en un chat', 'Team in einem Chat', 'Équipe dans une discussion', 'Team in una chat', 'Equipe em uma conversa', '对话中的团队'],
-  'fleet.swarm.kind.factory': ["FACTORY team", "Equipo de IA de FACTORY", "FACTORY-Team", "Équipe FACTORY", "Team FACTORY", "Equipe do FACTORY", "FACTORY 团队"],
   'fleet.swarm.state.working': ['Working', 'Trabajando', 'Arbeitet', 'Au travail', 'Al lavoro', 'Trabalhando', '工作中'],
   'fleet.swarm.state.starting': ['Starting', 'Arrancando', 'Startet', 'Démarrage', 'Avvio', 'Iniciando', '正在启动'],
   'fleet.swarm.state.resting': ['Resting', 'En reposo', 'Ruht', 'Au repos', 'A riposo', 'Descansando', '休息中'],
@@ -166,8 +157,6 @@ export const fleetMessageRows = {
   'fleet.swarm.state.failed': ['Ran into a problem', 'Tuvo un problema', 'Hatte ein Problem', 'A rencontré un problème', 'Ha avuto un problema', 'Teve um problema', '遇到问题'],
   'fleet.swarm.state.silent': ['Not answering', 'No responde', 'Antwortet nicht', 'Ne répond pas', 'Non risponde', 'Sem resposta', '无响应'],
   'fleet.swarm.openOn': ['Open on {name}', 'Abrir en {name}', 'Auf {name} öffnen', 'Ouvrir sur {name}', 'Apri su {name}', 'Abrir em {name}', '在 {name} 上打开'],
-  'fleet.swarm.pause': ['Pause', 'Pausar', 'Pausieren', 'Mettre en pause', 'Metti in pausa', 'Pausar', '暂停'],
-  'fleet.swarm.stop': ['Stop', 'Detener', 'Stoppen', 'Arrêter', 'Ferma', 'Parar', '停止'],
   'fleet.swarm.stoppedNotice': ['{name} has stopped.', '{name} se ha detenido.', '{name} wurde gestoppt.', '{name} est arrêté.', '{name} si è fermato.', '{name} parou.', '{name} 已停止。'],
   'fleet.swarm.pauseReason': ["Paused on the page Machines", "En pausa desde la página Máquinas", "Auf der Seite Rechner angehalten", "Mise en pause depuis la page Machines", "In pausa dalla pagina Macchine", "Pausada pela página Máquinas", "已在“机器”页面暂停"],
   'fleet.swarm.controlsThere': [
@@ -196,7 +185,6 @@ export const fleetMessageRows = {
   'fleet.panel.buildFailed': ['Couldn’t be built on {provider}', 'No se pudo crear en {provider}', 'Konnte bei {provider} nicht gebaut werden', 'Impossible de la créer chez {provider}', 'Impossibile crearla su {provider}', 'Não foi possível criá-la em {provider}', '无法在 {provider} 上创建'],
   'fleet.panel.removeFailedBuild': ['Remove from the list', 'Quitar de la lista', 'Aus der Liste entfernen', 'Retirer de la liste', 'Rimuovi dall’elenco', 'Remover da lista', '从列表中移除'],
   'fleet.panel.failedBuildRemoved': ['{name} was removed from the list.', '{name} se quitó de la lista.', '{name} wurde aus der Liste entfernt.', '{name} a été retiré de la liste.', '{name} è stato rimosso dall’elenco.', '{name} foi removida da lista.', '已将 {name} 从列表中移除。'],
-  'fleet.map.buildingStep': ['Being built · {step}', 'Creándose · {step}', 'Wird gebaut · {step}', 'En création · {step}', 'In costruzione · {step}', 'Sendo criada · {step}', '创建中 · {step}'],
   'fleet.map.buildingWhy': [
     "It is still being made. It connects by itself once it is ready.",
     "Todavía se está creando. Se conecta sola cuando está lista.",
@@ -548,7 +536,6 @@ export const fleetMessageRows = {
     "Isto não é um convite do FLUJO. Copie o link novamente no outro computador.",
     "这不是 FLUJO 的邀请。请在另一台电脑上重新复制链接。",
   ],
-  'fleet.link.paste': ['Paste', 'Pegar', 'Einfügen', 'Coller', 'Incolla', 'Colar', '粘贴'],
   'fleet.link.checking': ["Asking the other computer…", "Preguntando al otro ordenador…", "Der andere Rechner wird gefragt …", "Demande à l’autre ordinateur…", "Chiedo all’altro computer…", "Perguntando ao outro computador…", "正在询问另一台电脑…"],
   'fleet.link.anotherFlujo': ["Another machine", "Otra máquina", "Ein anderer Rechner", "Une autre machine", "Un’altra macchina", "Outra máquina", "另一台机器"],
   'fleet.link.compare': ['Do these words match the ones on the other screen?', '¿Coinciden estas palabras con las de la otra pantalla?', 'Stimmen diese Wörter mit denen auf dem anderen Bildschirm überein?', 'Ces mots correspondent-ils à ceux de l’autre écran ?', 'Queste parole coincidono con quelle dell’altro schermo?', 'Estas palavras são iguais às da outra tela?', '这些词和另一个屏幕上的一致吗？'],
@@ -948,7 +935,6 @@ export const fleetMessageRows = {
   'fleet.team.role': ['Role', 'Rol', 'Rolle', 'Rôle', 'Ruolo', 'Papel', '角色'],
   'fleet.team.model': ['AI', 'IA', 'KI', 'IA', 'IA', 'IA', 'AI'],
   'fleet.team.usualModel': ['Its usual AI', 'Su IA habitual', 'Seine übliche KI', 'Son IA habituelle', 'La sua IA abituale', 'A IA de sempre', '它常用的 AI'],
-  'fleet.team.remove': ['Remove member', 'Quitar miembro', 'Mitglied entfernen', 'Retirer le membre', 'Rimuovi membro', 'Remover membro', '移除成员'],
   'fleet.team.removeNamed': ['Remove {name}', 'Quitar a {name}', '{name} entfernen', 'Retirer {name}', 'Rimuovi {name}', 'Remover {name}', '移除 {name}'],
   'fleet.team.addMember': ['Add a member', 'Añadir un miembro', 'Mitglied hinzufügen', 'Ajouter un membre', 'Aggiungi un membro', 'Adicionar um membro', '添加成员'],
   'fleet.team.modelsUnreadable': ['Couldn’t ask which AIs it has', 'No se pudo preguntar qué IA tiene', 'Konnte nicht fragen, welche KIs es hat', 'Impossible de demander quelles IA elle a', 'Impossibile chiedere quali IA ha', 'Não deu para perguntar quais IAs ela tem', '无法询问它有哪些 AI'],

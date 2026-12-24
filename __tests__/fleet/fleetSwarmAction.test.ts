@@ -259,6 +259,7 @@ describe('pausing, resuming and stopping a swarm from the Fleet map', () => {
       { machineId: ids.a, toMachineId: undefined, swarmId: TEAM },
       { machineId: undefined, toMachineId: ids.b, swarmId: TEAM },
     ]);
+    expect(seen.map(event => event.text)).toEqual(['Paused a team.', expect.stringMatching(/^Paused a team on (?!m_)\S.*\.$/)]);
   });
 
   it('the route checks what it is sent and answers every failure as a fleet problem', async () => {

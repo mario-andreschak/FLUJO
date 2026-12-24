@@ -8,7 +8,7 @@ import { FleetError } from './errors';
 import { recordFleetEvent } from './events';
 import { linkedMachineCaller } from './fleetCaller';
 import { isMachineId, thisMachineId } from './identity';
-import { getLink } from './links';
+import { getLink, linkName } from './links';
 
 /**
  * Pause, resume or stop a swarm from the Fleet map (#1889, #1894), wherever it runs:
@@ -90,7 +90,7 @@ function factoryProblem(error: FleetRequestError): FleetError {
     case 'FACTORY_CONFIG_INVALID':
       return FleetError.of('SWARM_NOT_FOUND', 'This FLUJO is not connected to a FACTORY server.', { detail, action: 'Connect FACTORY teams on the page Machines first.' });
     case 'CONTROL_TOKEN_MISSING':
-      return FleetError.of('SCOPE_DENIED', 'This FLUJO can only show the FACTORY teams; it cannot change them.', { detail, action: 'Add the control token on the page Machines, in the details of a FACTORY team, under "FACTORY connection".' });
+      return FleetError.of('SCOPE_DENIED', 'This FLUJO can only show the FACTORY teams; it cannot change them.', { detail, action: 'On the page Machines, open "…", then "FACTORY connection", and add the control token.' });
     case 'FACTORY_UNAVAILABLE':
       return FleetError.of('PEER_UNREACHABLE', 'The FACTORY server does not answer.', { detail, action: 'Try again in a minute.' });
     default:
@@ -155,9 +155,11 @@ export async function actOnSwarm(swarmId: string, request: FleetSwarmActionReque
     ? await actOnOtherMachine(swarmId, request)
     : TEAM_ID.test(swarmId) ? await actOnLocalTeam(swarmId, request) : await actOnFactoryFleet(swarmId, request);
   const verb = { pause: 'Paused', resume: 'Resumed', stop: 'Stopped' }[request.action];
+  const team = TEAM_ID.test(swarmId) ? 'a team' : `the team "${swarmId}"`;
+  const link = here ? null : await getLink(request.machineId);
   recordFleetEvent({
     kind: 'swarm', ...(here ? { machineId: request.machineId } : { toMachineId: request.machineId }), swarmId,
-    text: `${verb} ${swarmId}${here ? '' : ' on a linked machine'}.`,
+    text: `${verb} ${team}${link ? ` on ${linkName(link)}` : ''}.`,
   });
   return result;
 }
