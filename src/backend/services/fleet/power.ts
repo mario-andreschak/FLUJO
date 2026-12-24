@@ -6,6 +6,7 @@ import { recordFleetEvent } from './events';
 import { listLinks } from './links';
 import { machineAction, machineName, powerEntry, renewMachine, restoreMachine, resumeCreations, sandboxStartedAt } from './machines';
 import { adapterFor } from './providers';
+import { machineCardAnswers } from './routes';
 
 /**
  * Sleep when idle (#1885). Every minute this FLUJO looks at the machines it made in sleep-when-idle mode:
@@ -143,14 +144,24 @@ async function sweepOne(link: FleetLinkRecord & { managed: FleetProviderMachineR
   try {
     described = await fleetJson<FleetLocalBusyState>(link.machineId, DESCRIBE_PATH, { timeoutMs: 20_000, background: true });
     entry.unreachable = 0;
+    entry.toldSlow = undefined;
   } catch (error) {
     failed = true;
     failure = error;
-    entry.unreachable = (entry.unreachable ?? 0) + 1;
   }
   if (entry.calls !== callsBefore) return;
   if (failed) {
-    if ((entry.unreachable ?? 0) < UNREACHABLE_SWEEPS_BEFORE_SLEEP) return;
+    entry.unreachable = (entry.unreachable ?? 0) + 1;
+    if (entry.unreachable < UNREACHABLE_SWEEPS_BEFORE_SLEEP) return;
+    const problem = problemFrom(failure);
+    if (problem.code === 'PEER_TIMEOUT' && await machineCardAnswers(link)) {
+      entry.unreachable = 0;
+      if (!entry.toldSlow) {
+        entry.toldSlow = true;
+        recordFleetEvent({ kind: 'problem', machineId: link.machineId, text: `"${machineName(link)}" is too slow to say whether it is working; it stays awake until it says it is not.`, problem });
+      }
+      return;
+    }
     reportOnce(`"${machineName(link)}" has not answered for ${entry.unreachable} minutes while its provider runs it; it is put to sleep.`, failure, link.machineId);
   }
   if (described && isFleetMachineBusy(described)) {

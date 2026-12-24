@@ -10,6 +10,8 @@ jest.mock('@/backend/services/model', () => ({
   modelService: { generateChatCompletion: jest.fn() },
 }));
 
+import OpenAI from 'openai';
+import { toResponseInputItems } from 'openai/lib/responses/ResponseInputItems';
 import { NextRequest } from 'next/server';
 import { handleResponsesRequest } from '@/app/v1/responses/responsesService';
 import { modelService } from '@/backend/services/model';
@@ -146,5 +148,58 @@ describe('POST /v1/responses', () => {
     const response = await post([1, 2]);
     expect(response.status).toBe(400);
     expect((await response.json()).error.code).toBe('CHAT_INPUT_INVALID');
+  });
+});
+
+describe('the OpenAI SDK with tools OpenAI defines (#1980)', () => {
+  const client = new OpenAI({
+    apiKey: 'placeholder', baseURL: 'http://localhost/v1', maxRetries: 0,
+    fetch: async (_url, init) => post(JSON.parse(String(init?.body))),
+  });
+  const tools: OpenAI.Responses.Tool[] = [{ type: 'shell', environment: { type: 'local' } }, { type: 'apply_patch' }, { type: 'web_search' }];
+  const toolCalls = [
+    { id: 'call_1', type: 'function', function: { name: 'shell', arguments: '{"commands":["ls"]}' } },
+    { id: 'call_2', type: 'function', function: { name: 'apply_patch', arguments: '{"type":"delete_file","path":"a.txt"}' } },
+  ];
+  const calls = completion({ content: null, tool_calls: toolCalls }, 'tool_calls');
+  const results: OpenAI.Responses.ResponseInputItem[] = [
+    { type: 'shell_call_output', call_id: 'call_1', output: [{ stdout: 'a.txt', stderr: '', outcome: { type: 'exit', exit_code: 0 } }] },
+    { type: 'apply_patch_call_output', call_id: 'call_2', status: 'completed' },
+  ];
+
+  it.each([
+    ['the whole conversation', false, false], ['the whole conversation', true, false], ['previous_response_id', false, true], ['previous_response_id', true, true],
+  ])('runs them in the app and goes on with %s (stream: %s)', async (_way, stream, previous) => {
+    const ask = async (params: OpenAI.Responses.ResponseCreateParamsNonStreaming) =>
+      stream ? client.responses.stream({ ...params, stream: true }).finalResponse() : client.responses.create(params);
+    generateChatCompletion.mockResolvedValueOnce(calls).mockResolvedValueOnce(completion({ content: 'Done.' }));
+    const first = await ask({ model: 'model-Test', input: 'Go', tools });
+    expect(first.output).toMatchObject([
+      { type: 'shell_call', call_id: 'call_1', action: { commands: ['ls'] } },
+      { type: 'apply_patch_call', call_id: 'call_2', operation: { type: 'delete_file', path: 'a.txt' } },
+    ]);
+
+    const second = await ask(previous
+      ? { model: 'model-Test', tools, previous_response_id: first.id, input: results }
+      : { model: 'model-Test', tools, input: [{ role: 'user', content: 'Go' }, ...toResponseInputItems(first.output), ...results] });
+    expect(second.output_text).toBe('Done.');
+    const sent = generateChatCompletion.mock.calls[1][0].messages;
+    expect(sent.slice(1)).toEqual([
+      { role: 'user', content: 'Go' },
+      { role: 'assistant', content: null, tool_calls: toolCalls },
+      { role: 'tool', tool_call_id: 'call_1', content: 'a.txt\nExit code: 0' },
+      { role: 'tool', tool_call_id: 'call_2', content: 'completed' },
+    ]);
+  });
+
+  it('names the tools it left out in a header a page can read, streamed and not', async () => {
+    generateChatCompletion.mockResolvedValue(completion({ content: 'Hello' }));
+    for (const stream of [false, true]) {
+      const response = await post({ model: 'model-Test', input: 'Hi', stream, tools });
+      expect(response.headers.get('x-flujo-ignored-tools')).toBe('web_search');
+      expect(response.headers.get('access-control-expose-headers')).toBe('x-flujo-ignored-tools');
+      await response.text();
+    }
+    expect((await post({ model: 'model-Test', input: 'Hi', tools: [weatherTool] })).headers.has('x-flujo-ignored-tools')).toBe(false);
   });
 });

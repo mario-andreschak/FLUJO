@@ -85,6 +85,17 @@ it('sends the calls of one step together, also when the model announces them fir
   expect(await answer(announced, ['x', 'y'])).toEqual({ kind: 'done', result: done('xy') });
 });
 
+it('never hands out an announced call the model already has an answer for', async () => {
+  const stop = await start(async (relay, hooks) => {
+    relay.announce!([{ name: 'a', arguments: '{"city":1}', providerCallId: 'refused' }]);
+    relay.withdraw!('refused');
+    relay.announce!([{ name: 'a', arguments: '{"city":"Graz"}', providerCallId: 'retried' }]);
+    return done(textOf(await relay.call({ name: 'a', arguments: '{"city":"Graz"}', providerCallId: 'retried' }, hooks.signal)));
+  });
+  expect(calls(stop).map(call => call.arguments)).toEqual(['{"city":"Graz"}']);
+  expect(await answer(stop, ['sunny'])).toEqual({ kind: 'done', result: done('sunny') });
+});
+
 it('releases a run nobody answers, and a late result then finds no run to continue', async () => {
   process.env.FLUJO_TEST_CALLER_TOOL_WAIT_MS = '40';
   let runSignal!: AbortSignal;

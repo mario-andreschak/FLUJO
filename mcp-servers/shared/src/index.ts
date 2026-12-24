@@ -238,6 +238,11 @@ export async function loadEffectiveRoots(
   return narrowToCallRoots(confined.length > 0 ? confined : ceiling, ceiling);
 }
 
+/**
+ * The returned function drops the pending SIGKILL once nothing of the group is
+ * left. A shell often ends before the programs it started, so its own exit is
+ * not enough.
+ */
 export function killProcessTree(child: ChildProcess, graceMs = 2000): () => void {
   const pid = child.pid;
   if (pid === undefined) return () => undefined;
@@ -271,7 +276,7 @@ export function killProcessTree(child: ChildProcess, graceMs = 2000): () => void
     }
   }, graceMs);
   escalation.unref?.();
-  return () => clearTimeout(escalation);
+  return () => { if (!isProcessGroupAlive(pid)) clearTimeout(escalation); };
 }
 
 function isProcessGroupAlive(pid: number): boolean {

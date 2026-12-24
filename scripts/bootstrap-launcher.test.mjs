@@ -6,18 +6,21 @@ import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
+// FLUJO refuses a data folder behind a link, which is what macOS gives as its temporary folder.
+const temporaryRoot = realpathSync.native(os.tmpdir());
 const repository = fileURLToPath(new URL('../', import.meta.url));
 function fixture(t) {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'flujo-bootstrap-launcher-'));
+  const root = mkdtempSync(path.join(temporaryRoot, 'flujo-bootstrap-launcher-'));
   t.after(() => {
-    assert.equal(path.dirname(root), path.resolve(os.tmpdir()));
+    assert.equal(path.dirname(root), temporaryRoot);
     assert.ok(path.basename(root).startsWith('flujo-bootstrap-launcher-'));
     rmSync(root, { recursive: true, force: true });
   });
   const app = path.join(root, 'package');
-  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/node-runtime.mjs',
+  for (const relative of ['bin/flujo.mjs', 'bin/launcher-port.mjs', 'bin/process-tree.mjs', 'bin/node-runtime.mjs',
     'bin/app-node-runtime-preflight.mjs', 'bin/node-runtime-update.mjs', 'bin/node-heap.mjs',
     'bin/node-runtime-preflight.mjs', 'scripts/bootstrap-directory.mjs', 'scripts/launch-next.mjs',
     'scripts/local-instance.mjs', 'scripts/exposure-mode.mjs', 'scripts/canonical-data-root.mjs']) {
@@ -244,3 +247,58 @@ test('FLUJO stops cleanly when the desktop app is gone', async (t) => {
   assert.deepEqual(await closed, [0, null]);
   assert.match(output(), /SERVER_TOLD flujo:stop/);
 });
+
+const signalsReachTheLauncher = { skip: process.platform === 'win32' && 'Windows ends the launcher itself at once.' };
+
+test('a tool that needs longer than ten seconds to close still saves its work', signalsReachTheLauncher, async (t) => {
+  const f = fixture(t);
+  const saved = path.join(f.root, 'saved');
+  writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+    const slow = "process.on('SIGTERM', () => {}); process.stdin.resume().once('end', () => setTimeout(() => {"
+      + "require('node:fs').writeFileSync(process.env.SAVED, ''); process.exit(); }, 11_000)); console.log('READY');";
+    const tool = require('node:child_process').spawn(process.execPath, ['-e', slow], {
+      stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, SAVED: ${JSON.stringify(saved)} } });
+    process.on('SIGTERM', () => tool.stdin.end());
+    tool.once('exit', () => process.exit());
+    tool.stdout.once('data', () => console.log('STARTED'));
+  `);
+  const launcher = spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', '43553'], {
+    cwd: f.app, env: f.env, stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  let output = '';
+  launcher.stdout.on('data', (data) => { output += data; });
+  while (!output.includes('STARTED')) await once(launcher.stdout, 'data');
+  const ended = once(launcher, 'exit');
+  launcher.kill('SIGTERM');
+  await ended;
+  assert.ok(existsSync(saved));
+});
+
+test('a server that does not react to the end of FLUJO is ended with the tools it started',
+  signalsReachTheLauncher, async (t) => {
+    const f = fixture(t);
+    const entry = path.join(f.app, 'bin/flujo.mjs');
+    const source = readFileSync(entry, 'utf8');
+    const impatient = source.replace(/(STOP_GRACE_MS = )[\d_]+/, '$1500');
+    assert.notEqual(impatient, source);
+    writeFileSync(entry, impatient);
+    writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+      const deaf = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);";
+      const tool = require('node:child_process').spawn(process.execPath, ['-e', deaf], { detached: true, stdio: 'ignore' });
+      eval(deaf);
+      console.log('STARTED ' + process.pid + ' ' + tool.pid);
+    `);
+    const launcher = spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', '43552'], {
+      cwd: f.app, env: f.env, stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    let output = '';
+    launcher.stdout.on('data', (data) => { output += data; });
+    while (!output.includes('STARTED')) await once(launcher.stdout, 'data');
+    const started = /STARTED (\d+) (\d+)/.exec(output).slice(1).map(Number);
+    const runs = (pid) => { try { return process.kill(pid, 0); } catch { return false; } };
+    t.after(() => { for (const pid of started) if (runs(pid)) process.kill(pid, 'SIGKILL'); });
+    const ended = once(launcher, 'exit');
+    launcher.kill('SIGTERM');
+    assert.deepEqual(await ended, [null, 'SIGTERM']);
+    while (started.some(runs)) await delay(20);
+  });

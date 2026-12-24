@@ -67,6 +67,11 @@ describe('PATCH /v1/chat/conversations/:id title (rename)', () => {
     privateFixture = await installPrivateProfileFixture(metadata => { Object.assign(stored, { encryption_key: metadata }); });
   });
 
+  it.each(['null', '"text"', '[]'])('answers 400 for the body %s', async (rawBody) => {
+    const res = await PATCH(makeLocalRequest({ rawBody }), { params: Promise.resolve({ conversationId: 'conv-1' }) });
+    expect(res.status).toBe(400);
+  });
+
   it('renames the conversation and returns the new title', async () => {
     seedConversation('conv-1', 'Old title', 1000);
     const res = await patch('conv-1', { title: 'A much better title' });
