@@ -13,5 +13,5 @@ Enforced by:
 - `__tests__/model/providerModelService.test.ts`
 - `__tests__/model/keyStaysAtItsOrigin.test.ts`
 - `__tests__/sharedItems/keyStaysHome.test.ts`
-- `__tests__/frontend/components/ModelModalKeyStaysHome.test.tsx`
+- `__tests__/frontend/models/connectionForm.test.tsx`
 - `keyForDestination` in `src/backend/services/model/storedKey.ts`

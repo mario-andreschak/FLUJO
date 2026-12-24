@@ -50,7 +50,11 @@ export function useConnectionTitle(): (connection: Connection) => string {
 }
 
 /** Every way to connect an AI: with a sign-in, with a key, or one that runs on this computer. */
-export function ConnectMenu({ onOpen }: { onOpen: (connection: Connection) => void }) {
+export function ConnectMenu({ onOpen, onOtherWay }: {
+  onOpen: (connection: Connection) => void;
+  /** Another provider or address, where the page has a place for it. Otherwise the AI models page opens. */
+  onOtherWay?: () => void;
+}) {
   const { t } = useI18n();
   const titleOf = useConnectionTitle();
   const group = (title: string, connections: readonly Connection[], about: (connection: Connection) => string) => (
@@ -83,7 +87,7 @@ export function ConnectMenu({ onOpen }: { onOpen: (connection: Connection) => vo
       {group(t('chat.connect.withSignIn'), keysOf(signIns), connection => signInAbout[connection as SignIn])}
       {group(t('chat.connect.withKey'), keysOf(services), connection => keyAbout[connection as KeyService])}
       {group(t('chat.connect.runsHere'), ['local'], () => t('chat.connect.localAbout'))}
-      <QuietButton href="/models?add=manual">{t('chat.connect.otherWays')}</QuietButton>
+      <QuietButton {...(onOtherWay ? { onClick: onOtherWay } : { href: '/models?add=manual' })}>{t('chat.connect.otherWays')}</QuietButton>
     </div>
   );
 }

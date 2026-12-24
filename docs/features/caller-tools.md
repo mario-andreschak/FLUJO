@@ -76,7 +76,7 @@ answered from the conversation, as above.
 
 ## Checking it
 
-"Test model" on a model card runs a tool call. For the Claude subscription, Codex and
+"Test it" on an AI runs a tool call. For the Claude subscription, Codex and
 Antigravity it runs one twice: once in a chat and once the way an app that calls
 FLUJO does. The details say which one failed.
 

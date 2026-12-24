@@ -65,7 +65,8 @@ function isSameConnection(saved: Model, wanted: Model): boolean {
     && (wanted.provider !== 'azure' || withoutEndSlash(saved.baseUrl) === withoutEndSlash(wanted.baseUrl));
 }
 
-function freeName(name: string, saved: readonly Model[]): string {
+/** `name`, or `name (2)` while another AI has it. */
+export function freeName(name: string, saved: readonly Model[]): string {
   const taken = new Set(saved.map(model => nameOfAi(model).trim().toLowerCase()));
   let free = name;
   for (let number = 2; taken.has(free.trim().toLowerCase()); number += 1) free = `${name} (${number})`;

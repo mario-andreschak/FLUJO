@@ -24,7 +24,7 @@ export async function getHarnessModel(modelId: string, fingerprint?: string) {
   if (fingerprint && fingerprint !== modelFingerprint(model)) throw new HarnessModelError('The model configuration changed. Start a new experiment for a controlled comparison.');
   if (route === 'codex-subscription') {
     if (testSetting('FLUJO_CODEX_APP_SERVER') === '0') throw new HarnessModelError('Harness Lab requires the managed Codex app-server transport.');
-    if ((await inspectCodexLogin()).authentication !== 'login-detected') throw new HarnessModelError('Connect a Codex ChatGPT subscription login in AI Setup first. API-key authentication is not supported for this route.');
+    if ((await inspectCodexLogin()).authentication !== 'login-detected') throw new HarnessModelError('Connect a Codex ChatGPT subscription login in AI models first. API-key authentication is not supported for this route.');
   }
   return { model, route };
 }

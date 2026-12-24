@@ -78,6 +78,8 @@ export const MODEL_FIELDS = {
   favorite: 'copy',
   /** Its members must already exist in the target workspace. */
   fallbackPolicy: 'copy',
+  /** The team workspace has its own AIs. */
+  standInId: 'drop',
   /** A reference to the copying person's own credential: never shared. */
   ownerCredentialBinding: 'drop',
   /** Which machine of the fleet a Fleet model runs on; its relay key is scrubbed with ApiKey. */

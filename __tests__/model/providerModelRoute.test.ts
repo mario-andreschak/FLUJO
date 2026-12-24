@@ -117,7 +117,7 @@ describe('provider model discovery route', () => {
     ['sign_in_required', 401],
     ['agy_outdated', 503],
     ['api_key_rejected', 502],
-  ] as const)('passes the Antigravity problem %s on with its code, so AI Setup can offer sign-in (#1478)', async (code, status) => {
+  ] as const)('passes the Antigravity problem %s on with its code, so AI models can offer sign-in (#1478)', async (code, status) => {
     const problem = antigravityProblem(code);
     mockFetchProviderModels.mockRejectedValue(problem);
     const response = await invoke({ baseUrl: '', profileId: 'antigravity-cli' });

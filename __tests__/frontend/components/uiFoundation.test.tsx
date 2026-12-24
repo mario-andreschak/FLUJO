@@ -11,6 +11,8 @@ import {
   CutText,
   EmptyState,
   Field,
+  Fold,
+  GrowingList,
   ItemRow,
   ListAndDetails,
   MainButton,
@@ -93,7 +95,7 @@ describe('ListAndDetails', () => {
     const row = screen.getByRole('button', { name: 'Second' });
     row.focus();
     fireEvent.click(row);
-    expect(screen.getByText('Details').parentElement).toHaveFocus();
+    expect(screen.getByText('Details').closest('[tabindex="-1"]')).toHaveFocus();
     expect(row).not.toBeVisible();
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
@@ -131,6 +133,55 @@ describe('ItemRow', () => {
   it('is a link when it leads to a page', () => {
     renderUi(<ItemRow href="/mcp?server=calendar" primary="Calendar" />);
     expect(screen.getByRole('link', { name: 'Calendar' })).toHaveAttribute('href', '/mcp?server=calendar');
+  });
+});
+
+describe('ItemRow with an address and a choice', () => {
+  it('chooses on a plain click and leaves the address to a new tab', () => {
+    const onSelect = jest.fn();
+    renderUi(<ItemRow primary="Claude" state={<span>41 % left</span>} href="/models?edit=claude" onSelect={onSelect} />);
+    const row = screen.getByRole('link', { name: 'Claude 41 % left' });
+    expect(fireEvent.click(row, { ctrlKey: true })).toBe(true);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(fireEvent.click(row)).toBe(false);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Fold', () => {
+  it('makes its content when it opens, and says whether it is open', () => {
+    const Folded = () => {
+      const [open, setOpen] = React.useState(false);
+      return <Fold title="Technical details" open={open} onToggle={setOpen}><p>Address</p></Fold>;
+    };
+    renderUi(<Folded />);
+    const head = screen.getByRole('button', { name: 'Technical details' });
+    expect(head).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Address')).not.toBeInTheDocument();
+    fireEvent.click(head);
+    expect(head).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Address')).toBeInTheDocument();
+  });
+});
+
+describe('GrowingList', () => {
+  it('makes the first rows, the wanted one, and more when the end comes near', () => {
+    let reachEnd: () => void = () => undefined;
+    global.IntersectionObserver = class {
+      constructor(callback: IntersectionObserverCallback) {
+        reachEnd = () => callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+      }
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+    const items = Array.from({ length: 2_000 }, (_, index) => index);
+    const view = renderUi(<GrowingList items={items}>{item => <li key={item}>{item}</li>}</GrowingList>);
+    expect(screen.getAllByRole('listitem')).toHaveLength(100);
+    act(() => reachEnd());
+    expect(screen.getAllByRole('listitem')).toHaveLength(200);
+    view.unmount();
+    renderUi(<GrowingList items={items} atLeast={1_500}>{item => <li key={item}>{item}</li>}</GrowingList>);
+    expect(screen.getByText('1500')).toBeInTheDocument();
   });
 });
 

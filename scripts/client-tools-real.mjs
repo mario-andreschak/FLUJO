@@ -237,8 +237,9 @@ async function cardScreenshots(instance) {
     for (const label of [CLAUDE_DISPLAY, CODEX_DISPLAY]) {
       await gotoWithRetry(page, `${instance.baseUrl}/models`, console.log);
       await settle(page, console.log);
-      const card = page.locator('.MuiCard-root', { hasText: label }).first();
-      await card.getByRole('button', { name: 'Test model' }).first().click();
+      await page.getByRole('link', { name: label }).first().click();
+      await page.getByRole('button', { name: `More for ${label}` }).click();
+      await page.getByRole('menuitem', { name: 'Test it' }).click();
       const dialog = page.getByRole('dialog');
       await dialog.getByText(/The AI answered\.|The AI did not answer\./).first().waitFor({ timeout: answerMs });
       const warned = await dialog.getByText('It could not use tools yet', { exact: false }).count();
