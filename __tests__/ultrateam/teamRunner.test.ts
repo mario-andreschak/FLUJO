@@ -710,6 +710,7 @@ describe('the Ultrateam runner (#1706)', () => {
       await expect(assign({ scope: 'release' })).rejects.toThrow(/scope "development" only[\s\S]*Write scope "development"/);
       await expect(assign({ timeoutMs: undefined })).rejects.toThrow(/"unit" a timeoutMs/);
       await expect(callMemberBoardTool('team-t14', handle as never, 'factory_workflow', { action: 'create', input: { taskId: 'part-1', gates: [{ ...gate(), scope: 'live' }] } })).rejects.toThrow(/scope "development"/);
+      await expect(callMemberBoardTool('team-t14', handle as never, 'factory_verification', { action: 'run', candidateId: 'part-1-v1', gateId: 'unit' })).rejects.toThrow(/FLUJO runs a task's tests by itself/);
       expect(handle.call).not.toHaveBeenCalled();
       await expect(assign({})).resolves.toMatchObject({ taskId: 'part-1' });
       await expect(callMemberBoardTool('team-t14', handle as never, 'factory_workflow', { action: 'submit', taskId: 'part-1', input: { source: { repository: 'x', commit: 'y' } } })).rejects.toThrow(/factory_submit_workspace/);
