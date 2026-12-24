@@ -74,6 +74,13 @@ function imagePart(block: JsonObject, param: string): ChatUserPart {
   throw new MessagesRequestError(`${param}: FLUJO reads images sent as base64 or url sources only.`, param);
 }
 
+function decodeBase64Text(data: string, param: string): string {
+  let bytes: string;
+  try { bytes = atob(data); }
+  catch { throw new MessagesRequestError(`${param}: must be valid base64 data.`, param); }
+  return new TextDecoder().decode(Uint8Array.from(bytes, char => char.charCodeAt(0)));
+}
+
 function documentPart(block: JsonObject, param: string, converted: ConvertedBlocks): void {
   const source = isObject(block.source) ? block.source : undefined;
   const title = text(block.title);
@@ -86,7 +93,7 @@ function documentPart(block: JsonObject, param: string, converted: ConvertedBloc
     return;
   }
   if (source?.type === 'base64' && typeof source.data === 'string' && mediaType?.startsWith('text/')) {
-    converted.texts.push(new TextDecoder().decode(Uint8Array.from(atob(source.data), char => char.charCodeAt(0))));
+    converted.texts.push(decodeBase64Text(source.data, `${param}.source.data`));
     return;
   }
   if (source?.type === 'url' && typeof source.url === 'string') {

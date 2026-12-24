@@ -9,6 +9,9 @@ use `readJsonBodyOr(request, fallback)`. Never put `readJsonBody` in a try whose
 catch lets the body through: its 400 comes first, so cancelling a meeting with no
 body failed until it used `readJsonBodyOr`.
 
+A body that is JSON but no object (`null`, a list) has no fields either and made
+routes fail the same way, so `readJsonBody` answers 400 for it too.
+
 Enforced by:
 - `flujo/json-body-through-helper`
 - `__tests__/utils/jsonBody.test.ts`
