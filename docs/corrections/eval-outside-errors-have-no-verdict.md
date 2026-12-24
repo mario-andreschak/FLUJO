@@ -9,7 +9,7 @@ runs as failures and printed 0%.
 Now an outside error (FLUJO busy or short of memory, connection, provider, rate limit, a silent
 provider) has no verdict and is left out of the pass rate; the table prints how many each group
 had, and a group with too few verdicts is "not decided". The runner tries such runs again with a
-growing pause. Harness Lab comparisons wait for a free run instead of being refused at once.
+growing pause. Comparisons wait for a free run instead of being refused at once.
 Summaries record FLUJO's mode, and `--compare` refuses summaries of different modes, case sets
 or commits.
 

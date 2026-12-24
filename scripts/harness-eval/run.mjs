@@ -4,7 +4,7 @@
  *
  * Starts a throwaway FLUJO (scripts/flujo-drive.mjs, never the instance on port 4200),
  * a stand-in MCP server that only lists the case set's tools, imports the eval flows and
- * runs the case set (unhobble-core.json) as Harness Lab comparisons, one model, flow and
+ * runs the case set (unhobble-core.json) as comparisons, one model, flow and
  * repeat at a time. Results go to a folder outside the checkout: every comparison as
  * returned, and summary.json with one row per model (pass counts per group and case,
  * tokens, labelled cost, characters sent).

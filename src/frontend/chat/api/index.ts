@@ -1,5 +1,6 @@
 'use client';
 
+import { PART_BYTES } from '@/frontend/utils/uploadInParts';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type {
   AnsweredMatter,
@@ -13,6 +14,7 @@ import type {
   ChatSetup,
   ChatSnapshot,
   DeleteAnswer,
+  FileReference,
   MatterAnswer,
   MattersAnswer,
   MessagePageAnswer,
@@ -39,6 +41,18 @@ export interface MessagePatch {
   when?: 'now' | 'after';
 }
 
+export interface FileToUpload {
+  id: string;
+  name: string;
+  type: string;
+}
+
+export interface UploadHandlers {
+  signal: AbortSignal;
+  /** From 0 to 1. */
+  onProgress(share: number): void;
+}
+
 export interface ChatPageStreamHandlers {
   onWord(word: ChatPageWord): void;
   /** The line is down, for whatever reason, and stays down. */
@@ -53,12 +67,18 @@ export interface ChatPageApi {
   sendMessage(chatId: string, message: SendMessage): Promise<SendAnswer>;
   patchMessage(chatId: string, clientId: string, patch: MessagePatch): Promise<ChangeAnswer>;
   deleteMessage(chatId: string, clientId: string): Promise<ChangeAnswer>;
+  /** The page makes the id. The same file sent twice is one file. */
+  uploadFile(file: FileToUpload, bytes: Blob, handlers: UploadHandlers): Promise<FileReference>;
   stopChat(chatId: string, work: StopChat): Promise<ChangeAnswer>;
   changeSetup(chatId: string, setup: ChatSetup): Promise<ChangeAnswer>;
   renameChat(chatId: string, title: string): Promise<ChangeAnswer>;
   markChats(chatIds: readonly string[], marks: ChatMarks): Promise<ChangeAnswer>;
   deleteChats(chatIds: readonly string[]): Promise<DeleteAnswer>;
   restoreChats(chatIds: readonly string[]): Promise<ChangeAnswer>;
+  /** Deletes the deleted chats that fit for good. */
+  emptyTrash(query: ChatListQuery): Promise<ChangeAnswer>;
+  /** Makes a chat with everything up to this message. */
+  copyChat(chatId: string, messageId: string, title: string): Promise<{ conversationId: string }>;
   needsYou(): Promise<MattersAnswer>;
   answerMatter(matterId: string, answer: MatterAnswer): Promise<AnsweredMatter>;
   /** Opens the stream and returns what closes it. The handlers are called later, never before it returns. */
@@ -108,6 +128,43 @@ async function answerOf<Value>(response: Response): Promise<Value> {
   throw new ChatPageApiError(said || `HTTP ${response.status}`, response.status);
 }
 
+/** `fetch` does not say how much of a body has gone out. */
+function put(path: string, body: Blob | null, { signal, onProgress }: UploadHandlers): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const request = new XMLHttpRequest();
+    const abort = () => request.abort();
+    request.open('PUT', withWorkspaceUrl(path));
+    if (body) request.setRequestHeader('Content-Type', 'application/octet-stream');
+    request.upload.onprogress = ({ loaded }) => onProgress(loaded);
+    request.onload = () => resolve(new Response(request.responseText, { status: request.status }));
+    request.onerror = () => reject(new TypeError('Failed to upload'));
+    request.onabort = () => reject(signal.reason);
+    request.onloadend = () => signal.removeEventListener('abort', abort);
+    signal.addEventListener('abort', abort, { once: true });
+    request.send(body);
+  });
+}
+
+/** Sends the parts the server does not have yet, then names the file. After a cut it goes on where it was. */
+async function uploadFile(file: FileToUpload, bytes: Blob, { signal, onProgress }: UploadHandlers): Promise<FileReference> {
+  const id = encodeURIComponent(file.id);
+  const { size } = bytes;
+  let received = 0;
+  while (received < size) {
+    const offset = received;
+    const part = bytes.slice(offset, offset + PART_BYTES);
+    const response = await put(withQuery(`/api/uploads/${id}`, { offset, size }), part, {
+      signal, onProgress: sent => onProgress((offset + sent) / size),
+    });
+    const serverHasLess = response.status === 409;
+    const answer: { received: number } = await (serverHasLess ? response.json() : answerOf(response));
+    received = answer.received;
+  }
+  const named = withQuery(`/api/chat/attachments/${id}`, { name: file.name, type: file.type });
+  return answerOf<FileReference>(await put(named, null, { signal, onProgress: () => undefined }));
+}
+
 export function createChatPageApi(): ChatPageApi {
   const ask = async <Value>(path: string, method = 'GET', body?: unknown): Promise<Value> => answerOf<Value>(
     await fetch(withWorkspaceUrl(path), {
@@ -131,12 +188,15 @@ export function createChatPageApi(): ChatPageApi {
     sendMessage: (chatId, sent) => ask(`${chat(chatId)}/messages`, 'POST', sent),
     patchMessage: (chatId, clientId, patch) => ask(message(chatId, clientId), 'PATCH', patch),
     deleteMessage: (chatId, clientId) => ask(message(chatId, clientId), 'DELETE'),
+    uploadFile,
     stopChat: (chatId, work) => ask(`${chat(chatId)}/stop`, 'POST', work),
     changeSetup: (chatId, setup) => ask(`${chat(chatId)}/setup`, 'PATCH', setup),
     renameChat: (chatId, title) => ask(chat(chatId), 'PATCH', { title }),
     markChats: (ids, marks) => ask(`${chats}/marks`, 'PATCH', { updates: ids.map(id => ({ id, marks })) }),
     deleteChats: ids => ask(`${chats}/delete`, 'POST', { ids }),
     restoreChats: ids => ask(`${chats}/restore`, 'POST', { ids }),
+    emptyTrash: query => ask(`${chats}/delete`, 'POST', { filter: { ...query, view: 'deleted' } }),
+    copyChat: (chatId, messageId, title) => ask(`${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', title }),
     needsYou: () => ask('/api/needs-you'),
     answerMatter: (matterId, answer) => ask(`/api/needs-you/${encodeURIComponent(matterId)}`, 'POST', answer),
     stream(request, handlers) {

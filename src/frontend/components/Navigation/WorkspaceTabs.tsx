@@ -33,6 +33,7 @@ import {
   WorkspacesOutlined,
   FolderOutlined,
 } from '@mui/icons-material';
+import CutText from '@/frontend/components/ui/CutText';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useWorkspaces } from '@/frontend/hooks/useWorkspaces';
 import {
@@ -45,8 +46,8 @@ import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog'
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface WorkspaceTabsProps {
-  /** 'bar' = desktop navbar button, 'drawer' = compact/mobile full-width button. */
-  variant?: 'bar' | 'drawer';
+  /** 'bar' = desktop navbar button, 'drawer' = compact/mobile full-width button, 'name' = only the name, in the left column. */
+  variant?: 'bar' | 'drawer' | 'name';
   /** Called after a switch, so the navigation drawer can close itself. */
   onSwitch?: () => void;
 }
@@ -149,7 +150,21 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
 
   return (
     <>
-      <Box sx={isDrawer ? { px: 1.4, pb: 1.2 } : undefined}>
+      {variant === 'name' ? (
+        <Button
+          variant="text"
+          size="small"
+          aria-label={t('nav.workspaceSelected', { workspace: selected })}
+          aria-controls={menuOpen ? 'workspace-menu' : undefined}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen ? 'true' : undefined}
+          onClick={event => setAnchorEl(event.currentTarget)}
+          endIcon={<ExpandMoreRounded />}
+          sx={{ minWidth: 0, color: 'text.secondary', fontWeight: 400, '& .MuiButton-endIcon': { ml: 0.25 } }}
+        >
+          <CutText>{selected === DEFAULT_WORKSPACE ? t('nav.workspaces.main') : selected}</CutText>
+        </Button>
+      ) : <Box sx={isDrawer ? { px: 1.4, pb: 1.2 } : undefined}>
         <Button
           variant="outlined"
           size="small"
@@ -200,7 +215,7 @@ export function WorkspaceTabs({ variant = 'bar', onSwitch }: WorkspaceTabsProps)
         >
           {t('nav.workspaces')}
         </Button>
-      </Box>
+      </Box>}
 
       <Menu
         id="workspace-menu"

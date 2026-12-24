@@ -1,7 +1,8 @@
 # Chat page state contract
 
-The new chat page is built beside the current page in `src/frontend/chat`. It is
-not mounted at `/chat` yet. This page says how the new page, its parts and the
+The new chat page is built beside the current page in `src/frontend/chat` and
+opens at `/chat/new`, not at `/chat` yet. `usesNewFrame` in `addresses.ts` is the
+one place that says which addresses have the new left column. This page says how the new page, its parts and the
 server agree on what is shown.
 
 ## Owners
@@ -20,6 +21,7 @@ server agree on what is shown.
 | `chatWords.ts`, `messagePages.ts` | What a word does to a chat; pages of messages and their gaps |
 | `changes.ts`, `actions.ts` | The person's own changes and what can be done with chats |
 | `sending.ts`, `drafts.ts`, `deviceStorage.ts` | Messages on their way, message boxes, and how both survive a reload |
+| `uploads.ts`, `mentions.ts` | Files on their way; the names in a text and the words they stand for |
 | `connection.ts`, `asking.ts`, `lanes.ts` | The stream; asking again after trouble; one after the other |
 | `core.ts`, `state.ts` | Putting copies and own changes together, and the state that parts read |
 
@@ -89,7 +91,22 @@ nothing goes out by itself. When one of them had arrived after all, the server's
 copy of it counts.
 
 A message stands either in the pages or in `outbox`, never in both.
-`messagesAtTheEnd` and `waitingMessages` say where an own message is shown.
+`standsInTalk` decides once where an own message is shown: at the end of the talk,
+or above the box when it was sent into a run that goes on. The server first answers
+`waiting` to every message, so its answer never moves a message to another place.
+
+A message that is not with the agent yet can be edited or taken back. When it is
+edited, its text and files are in the box at once, also without a connection. When
+the server says that the agent already has it, they leave the box again, the
+message stays, and a sentence above the box says so.
+
+A chat exists when one of its messages is with the server. When the last message
+that could make it is edited or taken back, there is no chat: what stands in its
+box, a command that was being tried there, and its setup go to the box of the new
+chat, and the page shows that one (`onMove` of `editMessage` and
+`removeMessage`). When it turns out that the server has the chat after all, because
+only its answer was lost or slow, the page goes back to it with everything that
+stands in the box.
 
 ## Messages
 
@@ -119,14 +136,82 @@ when that is more than a page back. While a chat that was opened before is being
 brought up to date it is `catchingUp`; this ends with the first `ping` that
 covers the numbers from `hello`.
 
+## The list
+
+The list is read in pages. Only the first one is read when the page opens, the
+next ones as the person scrolls near the end, and as many again as were shown
+after a gap. The whole list and the search or filter that is shown are then read
+together and replaced in one step, so nothing is empty in between. "All chats"
+(choose all, delete all, grouped by folder) reads to the end first (`showAll`).
+A search asks the server when the typing pauses; until then it shows what is
+known.
+
+The first page of the last visit is kept on the device and stands there in the
+first picture, before the server answers. The server's answer replaces it whole.
+It is not kept where several people sign in, because the next visit may be of
+somebody else, and it is forgotten as soon as the server refuses the list.
+
+A working chat's row says its last step. The server sends the step as a sentence
+of the catalogs with its values (`ChatActivity`), so every window says it in its
+own language.
+
+The parts in `src/frontend/chat/list` place the rows by known heights without
+asking the browser and draw only those near the view. While the pointer rests over
+the list every chat and every opened helper keeps its place (`heldEntries`,
+`heldHelpers`); what changed shows inside the rows. The order follows when the
+pointer leaves, when the person writes somewhere or goes to another window, and
+when an action was done with a chat.
+
+The rows of helpers are not in the list. They come when a person opens the helpers
+of a chat (`helpersOf`) and stand among the other rows of the state, so that a
+row, its menu and "Stop" know a helper the same way as a chat.
+
+A chat that is being stopped or duplicated says so in its row (`state.doing`,
+taken from the own changes on top of the server's copy). What can be done with
+chats is decided in one place, `actionsFor`: the menu, the bar for several chats
+and the keys ask it.
+
 ## Drafts
 
 Every change of a box is written to IndexedDB at once, one write at a time, and
 compared by time inside the transaction, so of two windows the newest wins. The
-bytes of a file are stored once and leave with the file. Drafts, unsent messages
-and reading places belong to one workspace and, with sign-in for several people,
-to one person. A slow device does not hold up the page: after a second the chat
-opens at its end.
+bytes of a file are stored once and stay until no draft and no message on its
+way has the file. Drafts, unsent messages and reading places belong to one
+workspace and, with sign-in for several people, to one person. A slow device
+does not hold up the page: after a second the chat opens at its end.
+
+Beside text, names and files a draft keeps the skills chosen for the next message,
+with their names, and, for a new chat, what the person chose of who answers, folder
+and level. Only what was chosen is kept: a new chat begins with the last choice of
+this device, which `box/` remembers, and somebody who is not there any more is
+replaced by the first AI.
+
+The text of a command leaves the box while `tryCommand` tries it. The draft keeps it
+meanwhile, so it stands in the box again when the command did nothing or the page
+was closed.
+
+A name such as `@Invoice checker` is short in the box and exact in the message:
+the draft keeps what each name stands for, and the message gets a link instead,
+`[@Invoice checker](/flows?flow=…)`. The talk shows the link, and a message that
+is edited comes back with the name.
+
+## Files
+
+A file goes to the server as soon as it is in a box, three at a time so that the
+stream and the person's actions keep their connections. It has the same id here
+and there, so an upload that is made twice gives one file. It goes in parts
+(`PUT /api/uploads/[id]`), so after a cut or a reload it goes on where it was;
+`PUT /api/chat/attachments/[id]?name=&type=` then gives it its name and answers
+what the AI gets of it. `uploads` in the state says how far each one is.
+
+Sending never waits for an upload in front of the person: the message leaves the
+box, stands in the talk as sending, and goes out when its files are on the
+server. An upload without an answer goes on by itself, also after a reload. One
+that the server refuses keeps the message on this device as failed, with "Try
+again" and "Edit". "Try again" also brings a file the server has thrown away
+because nobody used it for a long time. When a file changed on the disk before it
+was uploaded, the copy on this device goes to the server; without a copy the
+person is asked to add it again.
 
 ## Setup
 

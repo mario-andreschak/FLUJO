@@ -3,7 +3,7 @@ import { contrastHarnessCandidates } from '@/backend/services/harness/contrast';
 import type { HarnessCandidate, HarnessRun } from '@/shared/types/harness';
 
 it('judges against original execution prompts and the executed trace, including conversation context', () => {
-  const run = { input: { basePrompt: 'Original task instructions', rubric: 'Follow the task and grounding requirements.' },
+  const run = { model: {}, input: { basePrompt: 'Original task instructions', rubric: 'Follow the task and grounding requirements.', cases: [] },
     caseMessages: { task: [{ role: 'user', content: 'Earlier context' }] } } as unknown as HarnessRun;
   const baseline = [{ nodeId: 'agent', text: 'Persona identity + Start + Model + FLUJO + authored prompt', hash: 'pinned' }];
   const operation = harnessAssessmentOperation(run, { id: 'task', split: 'train', input: 'Do the task', required: [], forbidden: [] },

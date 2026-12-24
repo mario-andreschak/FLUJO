@@ -180,8 +180,34 @@ test('deduplicates shared accounts and chooses most constrained window without a
   expect(grouped[0].windows).toHaveLength(2);
 });
 
-test('expired, reset and unknown observations never become zero or full allowance', () => {
-  expect(modelAllowancePercent(groupAllowances([row('old', { observedAt: new Date(now - 300_000).toISOString() })], now)[0])).toBeNull();
+test('an old reading keeps its number and says how old it is, also while a new check runs or fails', async () => {
+  const old = row('one', { observedAt: new Date(now - 2 * hour).toISOString() });
+  let finishCheck = (_: unknown) => {};
+  fetchMock.mockImplementation(async (_url: string, options?: RequestInit) => options?.method === 'POST'
+    ? new Promise(resolve => { finishCheck = resolve; }) : respond(snapshot([old])));
+  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  expect(await screen.findByText('30% left')).toBeInTheDocument();
+  expect(screen.getByText('Checked 2 hours ago')).toBeInTheDocument();
+  await waitFor(() => expect(fetchMock.mock.calls.some(call => call[1].method === 'POST')).toBe(true));
+  expect(screen.getByText('30% left')).toBeInTheDocument();
+  await act(async () => finishCheck({ ok: false }));
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '30');
+  expect(screen.getByText('Checked 2 hours ago')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /^Subscription allowance/ }));
+  expect(screen.getByText('Codex 30% left (Checked 2 hours ago)')).toBeInTheDocument();
+});
+
+test('an old reading shows the smallest number still known after its short window has reset', async () => {
+  const [short, long] = row().windows;
+  fetchMock.mockImplementation(async (_url: string, options?: RequestInit) => options?.method === 'POST' ? { ok: false } : respond(snapshot([
+    row('one', { observedAt: new Date(now - 6 * hour).toISOString(), windows: [{ ...short, resetAt: new Date(now - hour).toISOString() }, { ...long, remainingPercent: 19 }] })])));
+  render(<AllowanceProvider><AllowanceBar overview /></AllowanceProvider>);
+  expect(await screen.findByText('19% left')).toBeInTheDocument();
+  expect(screen.getByText('Checked 6 hours ago')).toBeInTheDocument();
+  expect(screen.getByText(/^Weekly · /)).toBeInTheDocument();
+});
+
+test('reset and unknown observations never become zero or full allowance', () => {
   expect(modelAllowancePercent(groupAllowances([row('reset', { windows: [{ id: 'short', label: 'Short', remainingPercent: 70, resetAt: new Date(now).toISOString() }] })], now)[0])).toBeNull();
   expect(modelAllowancePercent(groupAllowances([row('unknown', { status: 'unknown', windows: [] })], now)[0])).toBeNull();
 });
@@ -282,7 +308,7 @@ test('renders an offline expanded policy fixture with shared, unknown and stale 
     <p>Expanded fallback policy. No real account data or provider requests.</p>
     <AllowanceBar modelIds={['policy']} />
   </main></AllowanceProvider>);
-  await screen.findByRole('progressbar');
+  expect(await screen.findAllByRole('progressbar')).toHaveLength(2);
   // One account opens at a time and lists only its own models (#1510).
   const [codex, claude] = screen.getAllByRole('button', { name: /Subscription allowance/ });
   fireEvent.click(codex);

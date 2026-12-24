@@ -11,7 +11,7 @@ import { tellChange, tellChangeEverywhere } from '@/utils/workspaceChanges';
 import { accountViewsKeptFresh } from './accounts';
 import { lastIncomingFleetCallAt } from './activity';
 import { isEncryptedRoute, isPlainHomeAddress } from './addressKinds';
-import { fleetJson, fleetReachability } from './client';
+import { fleetJson, fleetReachability, machineAnswers } from './client';
 import { FleetError, problemFrom } from './errors';
 import { isDescriptionCurrent, noteDescriptionChanged, startDescribeRead } from './describeFreshness';
 import { fleetActivity, recordFleetEvent, startFleetEvents } from './events';
@@ -20,7 +20,7 @@ import { hasOpenInbox } from './inbox';
 import { introductionsSoon, introductionsView } from './introductions';
 import { getLink, linkName, listLinks, updateLink } from './links';
 import { describeManaged, recentState } from './machines';
-import { machineCardAnswers, routeViews, type RouteView } from './routes';
+import { routeViews, type RouteView } from './routes';
 import { isSameMachine } from './sameMachine';
 import { fleetSecretsView } from './sealing';
 import { installState } from './store';
@@ -42,7 +42,7 @@ const ASK_CARD_AFTER_MS = 2_000;
 const MAX_CHATS = 200;
 const MAX_MEETINGS = 200;
 const ACTIVE_CHAT = new Set(['running', 'awaiting_tool_approval', 'paused_debug']);
-const ASLEEP: ReadonlySet<FleetMachineState> = new Set(['sleeping', 'stopping', 'deleting', 'creating', 'failed', 'offline']);
+export const ASLEEP: ReadonlySet<FleetMachineState> = new Set(['sleeping', 'stopping', 'deleting', 'creating', 'failed', 'offline']);
 
 interface CachedDescription {
   at: number;
@@ -355,7 +355,7 @@ async function describePeer(link: FleetLinkRecord, force = false): Promise<Cache
   const tick = startDescribeRead();
   const work = (async (): Promise<CachedDescription> => {
     let card: Promise<boolean> | undefined;
-    const askCard = () => (card ??= machineCardAnswers(link));
+    const askCard = () => (card ??= machineAnswers(link));
     const timer = cached?.value ? setTimeout(askCard, ASK_CARD_AFTER_MS) : undefined;
     try {
       const value = await fleetJson<FleetLocalDescription>(link.machineId, DESCRIBE_PATH, {
@@ -366,9 +366,9 @@ async function describePeer(link: FleetLinkRecord, force = false): Promise<Cache
       return { at, tick, value, valueAt: at };
     } catch (error) {
       const problem = problemFrom(error);
-      if (!cached?.value) return { at: Date.now(), tick, problem };
       const slow = problem.code === 'PEER_TIMEOUT' && await askCard();
-      return { at: Date.now(), tick, value: cached.value, valueAt: cached.valueAt ?? cached.at, problem, ...(slow ? { slow } : {}) };
+      const before = cached?.value ? { value: cached.value, valueAt: cached.valueAt ?? cached.at } : {};
+      return { at: Date.now(), tick, ...before, problem, ...(slow ? { slow } : {}) };
     } finally {
       clearTimeout(timer);
     }
@@ -544,7 +544,7 @@ function viewOf(link: FleetLinkRecord, myPublicKey: string, answer: Omit<Machine
     ...(link.managed ? { managed: managedView(link.managed) } : {}),
     ...(cost ? { cost } : {}),
     ...(description ? { resources: description.counts } : {}),
-    ...(slow && peer?.valueAt ? { slowDescriptionAt: new Date(peer.valueAt).toISOString() } : {}),
+    ...(peer?.slow ? { slowDescriptionAt: new Date(peer.valueAt ?? peer.at).toISOString() } : {}),
     ...(description?.stillReading?.length ? { stillReading: true } : {}),
     swarms: description?.swarms ?? [],
     controls: controlsFor(link, state),

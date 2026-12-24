@@ -1,5 +1,7 @@
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import isEqual from 'lodash/isEqual';
+import mapValues from 'lodash/mapValues';
 import { constants, promises as fs } from 'node:fs';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { createLogger } from '@/utils/logger';
@@ -8,7 +10,9 @@ import { fileErrorCode, isTransientFileError, retryTransientFileOperation } from
 import { bindToCurrentWorkspace, getWorkspaceDataDir } from '@/utils/workspace';
 import { tellChange } from '@/utils/workspaceChanges';
 import { getChatProject } from '@/backend/services/projects/projectStore';
+import type { ChatActivity } from '@/shared/types/chatPage';
 import { CONVERSATION_SUMMARY_VERSION, type ConversationSummary } from '@/shared/types/conversationSummary';
+import { stepLineOf } from '@/shared/utils/stepLineOf';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import { isConversationDeleted } from './cancellation';
 import { conversationStateFiles, conversationSummaryFiles } from './conversationFiles';
@@ -34,8 +38,8 @@ interface ConversationIndex {
   summariesDir: string;
   entries: Map<string, Entry>;
   helpers: Map<string, Set<string>>;
-  /** What a running chat does right now. It is gone when the run ends or the server stops. */
-  activity: Map<string, string>;
+  /** The last step of a running chat. It is gone when the run ends or the server stops. */
+  activity: Map<string, ChatActivity>;
   /** The number of the last change of each chat. */
   changedAt: Map<string, number>;
   firstVersion: number;
@@ -440,7 +444,7 @@ export function touchConversationsInIndex(ids: Iterable<string>): number {
   return index.version;
 }
 
-export function conversationActivity(id: string): string | undefined {
+export function conversationActivity(id: string): ChatActivity | undefined {
   return currentIndex().activity.get(id);
 }
 
@@ -463,24 +467,26 @@ function take(index: ConversationIndex, news: ConversationNews): void {
     const entry = index.entries.get(id);
     if (entry) index.entries.set(id, { ...entry, summary: { ...entry.summary, ...fields } });
   };
-  const does = (value: string | undefined) => {
-    const text = lineOf(value);
-    if (text === index.activity.get(id)) return;
-    if (text) index.activity.set(id, text);
-    else index.activity.delete(id);
+  const does = (activity: ChatActivity) => {
+    if (isEqual(activity, index.activity.get(id))) return;
+    index.activity.set(id, activity);
     changed(index, id);
   };
   switch (news.type) {
-    case 'node:enter': does(news.node.nodeName ?? news.node.nodeType); break;
     case 'model:start':
       if (news.model) patch({ ai: news.model });
-      does(news.node?.nodeName ?? news.node?.nodeType);
       break;
-    case 'tool:call': does(news.name); break;
-    case 'tool:progress': does(news.message ?? news.name); break;
-    case 'node:exit':
-    case 'model:end':
-    case 'tool:result': does(undefined); break;
+    case 'tool:call': {
+      const folder = index.entries.get(id)?.summary.folder?.path;
+      const { key, values } = stepLineOf({ toolName: news.name, arguments: news.args }, folder);
+      does({ key, ...(values ? { values: mapValues(values, value => lineOf(value) ?? '') } : {}) });
+      break;
+    }
+    case 'tool:progress': {
+      const text = lineOf(news.message);
+      if (text) does(text);
+      break;
+    }
     case 'run:start':
       patch({ finishedAt: undefined, waitingFor: undefined, waitingSince: undefined, waitingText: undefined });
       changed(index, id);

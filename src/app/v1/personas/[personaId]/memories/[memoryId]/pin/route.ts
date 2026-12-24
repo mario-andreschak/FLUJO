@@ -20,8 +20,8 @@ async function mutate(request: NextRequest, context: RouteContext, pin: boolean)
   }
   try {
     return NextResponse.json(pin
-      ? await pinMemoryToCore(personaId, memoryId)
-      : await unpinMemoryFromCore(personaId, memoryId));
+      ? await pinMemoryToCore(personaId, memoryId, { whileWorking: true })
+      : await unpinMemoryFromCore(personaId, memoryId, { whileWorking: true }));
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to update Persona core memory', error);

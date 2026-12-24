@@ -26,6 +26,7 @@ import { runBackgroundChildJob, WAITING_FOR_A_PLACE, type BackgroundAttempt } fr
 import { setAgentCapacitySettings } from '@/backend/execution/flow/agentCapacityNow';
 import { acquireBackgroundPlace, backgroundPlaceDiagnostics } from '@/backend/execution/flow/backgroundPlaces';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { hasRunHere } from '@/backend/execution/flow/runsHere';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
 import { registerToolCall, releaseToolCall } from '@/backend/execution/flow/toolCancelRegistry';
 import { waitUntil } from '../helpers/waitFor';
@@ -79,8 +80,10 @@ it('marks a waiting child and clears the note once it runs', async () => {
   });
   for (let i = 0; i < 20 && tasks.get('t3')?.statusMessage !== WAITING_FOR_A_PLACE; i++) await new Promise(resolve => setImmediate(resolve));
   expect(tasks.get('t3')).toMatchObject({ statusMessage: WAITING_FOR_A_PLACE });
+  expect(hasRunHere('child-t3')).toBe(true);
   holder.release();
   await job;
+  expect(hasRunHere('child-t3')).toBe(false);
   expect(states).toEqual(['waiting', 'running', 'completed']);
   expect(tasks.get('t3')!.statusMessage).toBeUndefined();
   expect(tasks.get('t3')!.waitingSince).toBeUndefined();

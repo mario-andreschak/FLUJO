@@ -9,6 +9,7 @@ export const INBOX_PATH = '/api/fleet/protocol/inbox';
 export const REPLY_PATH = '/api/fleet/protocol/reply';
 export const PAIR_PATH = '/api/fleet/protocol/pair';
 export const CARD_PATH = '/api/fleet/protocol/card';
+export const REACH_CARD_PATH = '/api/fleet/reach/card';
 export const UNLINK_PATH = '/api/fleet/protocol/unlink';
 
 const PROTOCOL_PATHS = [RPC_PATH, INBOX_PATH, REPLY_PATH, PAIR_PATH, CARD_PATH, UNLINK_PATH] as const;

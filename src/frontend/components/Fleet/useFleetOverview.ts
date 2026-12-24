@@ -41,10 +41,10 @@ const OVERVIEW_TIMEOUT_MS = 20_000;
 const ACCOUNT_READING_POLL_MS = 5_000;
 const REFRESH_KINDS = new Set<FleetEvent['kind']>([
   'machine.linked', 'machine.unlinked', 'machine.introduced', 'machine.named', 'machine.state', 'machine.reachable', 'machine.created', 'machine.deleted',
-  'swarm', 'problem', 'copy',
+  'swarm', 'problem', 'copy', 'in-step',
 ]);
 /** Events that change what another machine holds, so its counts are asked again instead of read from the cache. */
-const FRESH_KINDS = new Set<FleetEvent['kind']>(['copy', 'swarm']);
+const FRESH_KINDS = new Set<FleetEvent['kind']>(['copy', 'in-step', 'swarm']);
 
 /** The server-sent event name `GET /api/fleet/events` uses for every `FleetEvent`. */
 export const FLEET_EVENT_NAME = 'fleet';

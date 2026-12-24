@@ -147,6 +147,14 @@ export async function writeFleetFile(name: string, value: unknown): Promise<void
   noteFleetWrite();
 }
 
+/** Keeps a file nobody can read beside the one that takes its place. */
+export async function setFleetFileAside(name: string): Promise<void> {
+  const file = fleetFile(name);
+  for (const damaged of [file, `${file}.bak`]) {
+    await fs.rename(damaged, `${damaged}.damaged`).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
+  }
+}
+
 async function signatureOf(file: string): Promise<string | null> {
   try {
     const stat = await fs.stat(file);

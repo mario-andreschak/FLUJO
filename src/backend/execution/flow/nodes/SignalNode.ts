@@ -5,6 +5,7 @@ import { SharedState, SignalNodeParams } from '../types';
 import { resolveRunVars } from '@/utils/shared/resolveRunVars';
 import { getFlowRunEventBus, FlowRunFiredBy } from '@/backend/services/scheduler/flowRunEventBus';
 import { assertFlowExecutionCurrent } from '../executionAuthority';
+import { getHarnessExecution, noteHarnessStandIn } from '@/backend/services/harness/executionScope';
 
 const log = createLogger('backend/flow/execution/nodes/SignalNode');
 
@@ -22,6 +23,8 @@ const log = createLogger('backend/flow/execution/nodes/SignalNode');
  * Design rules from the issue:
  *  - Transparent: it must NOT touch the conversation/messages (unlike StartNode,
  *    which injects a system message) so it is safe to drop inline on any path.
+ *  - In a test of an agent the signal is shown and not sent, because it would
+ *    start real automations.
  *  - Fire-and-forget: the emit must never block or fail the emitting run; a bus
  *    error is logged, not propagated.
  *  - NOT suppressed by subflow depth (unlike completion events, which only emit
@@ -77,7 +80,9 @@ export class SignalNode extends BaseNode<
     // Fire-and-forget emit. A missing topic means nothing can match, so skip
     // (still transparent). Any failure is logged, never propagated.
     const topic = prepResult.topic;
-    if (topic) {
+    if (topic && getHarnessExecution()) {
+      noteHarnessStandIn(`signal:${topic}`, { message: resolveRunVars(prepResult.payloadTemplate ?? '', sharedState.variables) });
+    } else if (topic) {
       try {
         const payload = resolveRunVars(prepResult.payloadTemplate ?? '', sharedState.variables);
         const firedBy: FlowRunFiredBy =
