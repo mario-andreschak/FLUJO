@@ -90,10 +90,18 @@ function useOrder(helpers: readonly ChatHelper[]) {
   };
 }
 
+const none: readonly ChatHelper[] = [];
+
+/** The rows go on with the words of the server, so they are newer than what was read. */
+function useNewestRows(helpers: readonly ChatHelper[]): readonly ChatHelper[] {
+  const rows = useChatStore(state => helpers.map(({ id }) => state.rows.get(id)));
+  return helpers.map((helper, index) => ({ ...rows[index] ?? helper, children: helper.children }));
+}
+
 /** The helpers of this chat, those that need somebody first. A press shows the helper's own chat. */
 export function Helpers({ copy }: { copy: ServerCopy<ChatHelper[]> }) {
   const { t } = useI18n();
-  const helpers = copy.value ?? [];
+  const helpers = useNewestRows(copy.value ?? none);
   const { inOrder, pointer } = useOrder(helpers);
   if (hasNothing(copy)) return null;
   return (
