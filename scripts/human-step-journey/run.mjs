@@ -207,7 +207,7 @@ export const STAGES = [
       const card = question(page, 'How many copies?');
       const send = card.getByRole('button', { name: 'Send', exact: true });
       await send.click({ timeout: WAIT });
-      await seeText(page, 'This answer is needed.');
+      await seeText(page, 'Please fill this in.');
       await save(page, 'shot', path.join('human-step-journey', 'phone-wrong-answer.png'), log);
       const copies = card.getByLabel('Copies');
       await copies.fill('9');

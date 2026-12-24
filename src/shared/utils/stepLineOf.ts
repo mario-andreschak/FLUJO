@@ -48,7 +48,7 @@ const toolsOfKind: Record<Kind, string> = {
   web: 'web_search search_web google_web_search',
   page: 'web_fetch fetch read_url_content open_url browser_open browser_navigate',
   todo: 'todo todo_write todo_read update_plan',
-  ask: 'question ask_user ask_question ask_user_question request_user_input',
+  ask: 'question ask_user ask_question ask_user_question request_user_input human_step',
   helper: 'subflow task agent spawn_agent',
   workflow: 'run_workflow workflow',
   team: 'team_start',

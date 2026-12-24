@@ -275,7 +275,7 @@ export const STAGES = [
       }
       await open(page, baseUrl, `chat?conversation=${encodeURIComponent(notes.conversationB)}`, log);
       const openIn = async (title, level) => {
-        await visible(page.getByRole('region', { name: 'Chats' }).getByText(title, { exact: true })).click();
+        await visible(page.getByRole('region', { name: 'Chats' }).getByRole('link', { name: title })).click();
         await page.waitForURL(new RegExp(`conversation=${title.endsWith('A') ? notes.conversationA : notes.conversationB}`), { timeout: WAIT });
         await levelIs(page, level);
       };

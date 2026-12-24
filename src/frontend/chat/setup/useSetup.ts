@@ -34,10 +34,13 @@ function completed(chosen: Partial<ChatSetup> | undefined, first: ChatSetup): Ch
   return answerer && apps && level ? { ...chosen, answerer, apps, level } : { ...first, ...chosen };
 }
 
-/** Another AI has other levels, and another agent other steps. */
+const isAi = ({ kind }: Answerer) => kind === 'ai' || kind === 'choice';
+
+/** Another AI takes over how it should answer, as far as it knows these settings. Another agent has steps of its own. */
 function withChange(setup: ChatSetup, change: SetupChange): ChatSetup {
-  const isAnother = change.answerer !== undefined && change.answerer.id !== setup.answerer.id;
-  return { ...setup, ...(isAnother ? { options: undefined, newerVersion: undefined } : {}), ...change };
+  const { answerer } = change;
+  if (!answerer || answerer.id === setup.answerer.id) return { ...setup, ...change };
+  return { ...setup, newerVersion: undefined, options: isAi(answerer) && isAi(setup.answerer) ? setup.options : undefined, ...change };
 }
 
 /**

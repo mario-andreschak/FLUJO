@@ -153,6 +153,20 @@ describe('what the person decided', () => {
     expect(kindOf('{"error":"No such step"}', HUMAN_STEP_TOOL_NAME, { title: 'Send it?' })).toEqual(['failed']);
   });
 
+  it('tells what the person typed or changed for a step that waited for them', () => {
+    const saidTo = (value: unknown, fields?: object[]) => {
+      const [slot] = slotsOf([
+        asks('1'), calls('2', 'q', HUMAN_STEP_TOOL_NAME, { title: 'Send it?', fields }),
+        results('3', 'q', JSON.stringify({ outcome: 'submitted', value })),
+      ]);
+      return slot.kind === 'answered' && slot.answered.said;
+    };
+    expect(saidTo('Dear Ben, see you on Monday.')).toEqual([{ question: 'Send it?', answer: 'Dear Ben, see you on Monday.' }]);
+    expect(saidTo({ copies: 3, colours: ['red', 'blue'], urgent: false }, [{ name: 'copies', label: 'Copies' }])).toEqual([
+      { question: 'Copies', answer: '3' }, { question: 'colours', answer: 'red, blue' }, { question: 'urgent', answer: false },
+    ]);
+  });
+
   it('leaves the view of an app where it is when the app is used again', () => {
     const shows = (id: string, call: string) => results(id, call, 'map', { ui: { serverName: 'maps', uri: 'ui://map' } });
     const parts = turnsIn([

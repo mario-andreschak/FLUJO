@@ -89,13 +89,17 @@ test('words typed right before the sheet is closed are saved', async () => {
   await waitFor(() => expect(saved().instructions).toBe('Only in Spanish.'));
 });
 
-test('another AI does not keep the settings only the first one has', async () => {
+test('another AI goes on with the settings of the chat, and an agent does not', async () => {
   const { sheet, saved } = await openSetup({ options: { effort: 'high' } });
   fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
   fireEvent.click(await sheet.findByRole('button', { name: /^ChatGPT/ }));
   await waitFor(() => expect(saved().answerer).toMatchObject({ kind: 'ai', id: 'chatgpt' }));
-  expect(saved().options).toBeUndefined();
+  expect(saved().options).toEqual({ effort: 'high' });
   expect(sheet.getByRole('button', { name: /^Who answers/ }).textContent).toContain('ChatGPT');
+  fireEvent.click(sheet.getByRole('button', { name: /^Who answers/ }));
+  fireEvent.click(await sheet.findByRole('button', { name: /^Mail helper/ }));
+  await waitFor(() => expect(saved().answerer).toMatchObject({ kind: 'agent' }));
+  expect(saved().options).toBeUndefined();
 });
 
 test('single tools of an app are chosen on a page of their own', async () => {

@@ -99,6 +99,8 @@ export const chatCardMessageRows = {
   'chat.card.youDidNotAnswer': ['You did not answer', 'No respondiste', 'Du hast nicht geantwortet', 'Vous n’avez pas répondu', 'Non hai risposto', 'Você não respondeu', '你没有回答'],
   'chat.card.youSaidYes': ['You approved: {question}', 'Aprobaste: {question}', 'Du hast zugestimmt: {question}', 'Vous avez approuvé : {question}', 'Hai approvato: {question}', 'Você aprovou: {question}', '你同意了：{question}'],
   'chat.card.youSaidNo': ['You declined: {question}', 'Rechazaste: {question}', 'Du hast abgelehnt: {question}', 'Vous avez refusé : {question}', 'Hai rifiutato: {question}', 'Você recusou: {question}', '你拒绝了：{question}'],
+  'chat.card.yes': ['Yes', 'Sí', 'Ja', 'Oui', 'Sì', 'Sim', '是'],
+  'chat.card.no': ['No', 'No', 'Nein', 'Non', 'No', 'Não', '否'],
   'chat.card.youDidNotAllow': ['You did not allow: {what}', 'No permitiste: {what}', 'Du hast nicht erlaubt: {what}', 'Vous n’avez pas autorisé : {what}', 'Non hai consentito: {what}', 'Você não permitiu: {what}', '你没有允许：{what}'],
   'chat.card.nobodyAnswered': ['Nobody answered in time: {question}', 'Nadie respondió a tiempo: {question}', 'Niemand hat rechtzeitig geantwortet: {question}', 'Personne n’a répondu à temps : {question}', 'Nessuno ha risposto in tempo: {question}', 'Ninguém respondeu a tempo: {question}', '没有人及时回答：{question}'],
   'chat.card.nobodyAsked': ['Nobody could be asked: {question}', 'No se pudo preguntar a nadie: {question}', 'Niemand konnte gefragt werden: {question}', 'Personne n’a pu être interrogé : {question}', 'Non è stato possibile chiedere a nessuno: {question}', 'Não foi possível perguntar a ninguém: {question}', '无人可询问：{question}'],
