@@ -80,6 +80,14 @@ it('chooses which other AI answers when this one cannot', async () => {
   await waitFor(() => expect(flujo.models[0].standInId).toBe('GPT'));
 });
 
+it('tells AIs with the same name apart where one is chosen', async () => {
+  renderPage([...three(), model('other', { displayName: 'GPT' })]);
+  openChoices(await screen.findByRole('combobox', { name: 'When it cannot answer' }));
+  const names = screen.getAllByRole('option').map(({ textContent }) => textContent).filter(name => name?.includes('GPT'));
+  expect(names).toHaveLength(2);
+  expect(new Set(names).size).toBe(2);
+});
+
 it('makes another AI answer new chats from the menu and with the keyboard', async () => {
   const { flujo } = renderPage(three(), { address: '/models?edit=Qwen' });
   await screen.findByRole('heading', { level: 2, name: 'Qwen' });

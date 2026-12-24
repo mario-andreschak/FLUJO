@@ -96,7 +96,7 @@ it('does not wait for an outside agent that cannot be reached', isolated([
 }));
 
 it('never uses a stand-in the agent may not use', isolated([model('claude', 'gpt'), model('gpt')], async () => {
-  const hasStandIn = (allowedModels?: string[]) => withModelCatalogLease(async () => (await admitCatalogModel('claude', { allowedModels })).hasStandIn);
+  const hasStandIn = async (allowedModels?: string[]) => (await admitCatalogModel('claude', { allowedModels })).hasStandIn;
   expect(await hasStandIn()).toBe(true);
   expect(await hasStandIn(['claude', 'gpt'])).toBe(true);
   expect(await hasStandIn(['claude'])).toBeUndefined();
