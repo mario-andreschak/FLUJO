@@ -5,6 +5,7 @@ import { MCPServerConfig, MCPStdioConfig, MCPWebSocketConfig, MCPSSEConfig, MCPS
 import { MessageState } from '../../../types';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
+import { withMcpValues } from '@/utils/mcp/values';
 
 // Type guards
 export const isStdioConfig = (config: MCPServerConfig): config is MCPStdioConfig => {
@@ -222,19 +223,7 @@ export const useLocalServerState = ({ initialConfig, isOpen = true }: UseLocalSe
 
   // Handle environment variable changes
   const handleEnvChange = (env: Record<string, EnvVarValue>) => {
-    setLocalConfig(prev => {
-      // Create a copy of the previous config with the updated env
-      const updatedConfig = { ...prev, env };
-      
-      // Ensure we maintain the correct type
-      if (isStdioConfig(prev)) {
-        return updatedConfig as MCPStdioConfig;
-      } else if (isWebSocketConfig(prev)) {
-        return updatedConfig as MCPWebSocketConfig;
-      }
-      
-      return prev;
-    });
+    setLocalConfig(prev => isStdioConfig(prev) || isWebSocketConfig(prev) ? withMcpValues(prev, { env }) : prev);
   };
 
   // Reset state when modal is opened or initialConfig changes
