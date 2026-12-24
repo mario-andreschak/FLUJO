@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Alert, Chip, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material';
+import { Alert, Chip, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { AgentCapability, AgentPermissionsView, AgentPermissionView } from '@/shared/agentPermissions';
 
@@ -74,13 +74,10 @@ export default function ComputerPermissions() {
   };
 
   return (
-    <Paper component="section" aria-labelledby="computer-permissions" variant="outlined" sx={{ mx: { xs: 2, md: 3, lg: 4 }, mt: 3, p: 2, borderRadius: 3 }}>
-      <Typography id="computer-permissions" variant="h6" component="h2" sx={{ mb: 1.5 }}>{t('mcp.computer.title')}</Typography>
-      <Stack spacing={2}>
-        {row('browser', permissions.browser)}
-        {row('screen', permissions.screen)}
-      </Stack>
-      {failed && <Alert severity="error" sx={{ mt: 2 }}>{t('mcp.computer.saveFailed')}</Alert>}
-    </Paper>
+    <Stack spacing={2}>
+      {row('browser', permissions.browser)}
+      {row('screen', permissions.screen)}
+      {failed && <Alert severity="error">{t('mcp.computer.saveFailed')}</Alert>}
+    </Stack>
   );
 }

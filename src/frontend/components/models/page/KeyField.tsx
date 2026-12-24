@@ -11,7 +11,10 @@ const SHARED_KEY = /^\$\{global:([^}]+)\}$/;
 export const sharedKeyName = (key: string | undefined): string | undefined => SHARED_KEY.exec(key ?? '')?.[1];
 
 /** A key typed here, or one that is kept in Settings and used in many places. */
-export default function KeyField({ value, help, error, autoFocus, onType, onChooseShared }: {
+export default function KeyField({ name = 'ApiKey', label, value, help, error, autoFocus, onType, onChooseShared }: {
+  name?: string;
+  /** "Key" when missing. */
+  label?: string;
   value: string;
   help: string;
   error?: string;
@@ -28,8 +31,8 @@ export default function KeyField({ value, help, error, autoFocus, onType, onChoo
   return (
     <div>
       <Field
-        name="ApiKey"
-        label={t('aiModels.key.label')}
+        name={name}
+        label={label ?? t('aiModels.key.label')}
         type={shared ? 'text' : 'password'}
         autoComplete="off"
         autoFocus={autoFocus}

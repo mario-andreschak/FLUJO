@@ -775,6 +775,9 @@ async function POST_handler(request: NextRequest) {
           // `reset --hard` only touches tracked files, so an untracked .env survives.
           log.info(`Fetching origin/${fetchRef} for ${repoRoot} [${requestId}]`);
           await git.raw(['fetch', '--depth', '1', 'origin', fetchRef]);
+          const ownChanges = (await git.raw(['stash', 'create'])).trim();
+          const keptAs = ownChanges && `before-update-${ownChanges.slice(0, 10)}`;
+          if (keptAs) await git.raw(['branch', keptAs, ownChanges]);
           await git.raw(['reset', '--hard', 'FETCH_HEAD']);
 
           const newSha = (await git.revparse(['HEAD'])).trim();
@@ -784,7 +787,8 @@ async function POST_handler(request: NextRequest) {
             repoRoot,
             oldSha,
             newSha,
-            updated: oldSha !== newSha
+            updated: oldSha !== newSha,
+            ...(keptAs ? { keptAs } : {})
           });
         } catch (error) {
           log.error(`Pull updates failed for ${savePath} [${requestId}]`, error);

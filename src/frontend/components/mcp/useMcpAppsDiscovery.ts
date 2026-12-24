@@ -3,7 +3,7 @@
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { mcpService } from '@/frontend/services/mcp';
-import { MCPServerConfig } from '@/shared/types/mcp';
+import type { MCPResource, MCPServerConfig, MCPToolResponse } from '@/shared/types/mcp';
 import {
   extractUiResourceUri,
   isMcpAppMimeType,
@@ -112,6 +112,60 @@ interface DiscoveryOutcome {
   error: string | null;
 }
 
+/** The views an app publishes, as its files and its tools name them. */
+export function viewsIn(serverName: string, resources: readonly MCPResource[], tools: readonly MCPToolResponse[]): McpDiscoveredApp[] {
+  const toolsByResource = new Map<string, string[]>();
+  for (const tool of tools) {
+    const uri = extractUiResourceUri(tool?._meta);
+    if (!uri || typeof tool?.name !== 'string' || !tool.name.trim()) continue;
+    const linked = toolsByResource.get(uri) || [];
+    // A server may advertise the same tool twice (paging/duplicates);
+    // the menu renders one entry per tool, so deduplicate here.
+    if (!linked.includes(tool.name)) linked.push(tool.name);
+    toolsByResource.set(uri, linked);
+  }
+
+  const appsByUri = new Map<string, McpDiscoveredApp>();
+  for (const resource of resources) {
+    if (!isUiResourceUri(resource?.uri) || !isMcpAppMimeType(resource?.mimeType)) continue;
+    const title = typeof resource.title === 'string' && resource.title.trim()
+      ? resource.title.trim()
+      : typeof resource.name === 'string' && resource.name.trim()
+        ? resource.name.trim()
+        : resource.uri;
+    // Keyed by URI, so a resource listed twice yields a single app.
+    appsByUri.set(resource.uri, {
+      serverName,
+      uri: resource.uri,
+      name: title,
+      description: typeof resource.description === 'string' && resource.description.trim()
+        ? resource.description.trim()
+        : undefined,
+      mimeType: resource.mimeType ?? MCP_APP_MIME_TYPE,
+      toolNames: toolsByResource.get(resource.uri) || [],
+      listedResource: true,
+    });
+  }
+
+  // MCP Apps are primarily discovered through tool metadata, and the
+  // extension explicitly permits servers to omit UI-only resources from
+  // resources/list. Include those linked URIs as launchable candidates;
+  // McpAppFrame still performs the authoritative resources/read MIME,
+  // URI, CSP, and HTML validation before anything is rendered.
+  for (const [uri, toolNames] of toolsByResource) {
+    if (appsByUri.has(uri)) continue;
+    appsByUri.set(uri, {
+      serverName,
+      uri,
+      name: appNameFromUri(uri),
+      mimeType: MCP_APP_MIME_TYPE,
+      toolNames,
+      listedResource: false,
+    });
+  }
+  return Array.from(appsByUri.values());
+}
+
 /** One discovery run. Never throws: failures come back as `error`. */
 async function discoverMcpApps({
   refresh,
@@ -156,18 +210,13 @@ async function discoverMcpApps({
         mcpService.listServerResources(server.name),
         mcpService.listServerTools(server.name),
       ]);
-      const toolsByResource = new Map<string, string[]>();
-      for (const tool of Array.isArray(toolResult?.tools) ? toolResult.tools : []) {
-        const uri = extractUiResourceUri(tool?._meta);
-        if (!uri || typeof tool?.name !== 'string' || !tool.name.trim()) continue;
-        const linked = toolsByResource.get(uri) || [];
-        // A server may advertise the same tool twice (paging/duplicates);
-        // the menu renders one entry per tool, so deduplicate here.
-        if (!linked.includes(tool.name)) linked.push(tool.name);
-        toolsByResource.set(uri, linked);
-      }
+      const apps = viewsIn(
+        server.name,
+        Array.isArray(resourceResult?.resources) ? resourceResult.resources : [],
+        Array.isArray(toolResult?.tools) ? toolResult.tools : [],
+      );
 
-      if (resourceResult?.error && toolsByResource.size === 0) {
+      if (resourceResult?.error && apps.length === 0) {
         return {
           name: server.name,
           config: server,
@@ -176,49 +225,10 @@ async function discoverMcpApps({
         };
       }
 
-      const appsByUri = new Map<string, McpDiscoveredApp>();
-      for (const resource of Array.isArray(resourceResult?.resources) ? resourceResult.resources : []) {
-        if (!isUiResourceUri(resource?.uri) || !isMcpAppMimeType(resource?.mimeType)) continue;
-        const title = typeof resource.title === 'string' && resource.title.trim()
-          ? resource.title.trim()
-          : typeof resource.name === 'string' && resource.name.trim()
-            ? resource.name.trim()
-            : resource.uri;
-        // Keyed by URI, so a resource listed twice yields a single app.
-        appsByUri.set(resource.uri, {
-          serverName: server.name,
-          uri: resource.uri,
-          name: title,
-          description: typeof resource.description === 'string' && resource.description.trim()
-            ? resource.description.trim()
-            : undefined,
-          mimeType: resource.mimeType ?? MCP_APP_MIME_TYPE,
-          toolNames: toolsByResource.get(resource.uri) || [],
-          listedResource: true,
-        });
-      }
-
-      // MCP Apps are primarily discovered through tool metadata, and the
-      // extension explicitly permits servers to omit UI-only resources from
-      // resources/list. Include those linked URIs as launchable candidates;
-      // McpAppFrame still performs the authoritative resources/read MIME,
-      // URI, CSP, and HTML validation before anything is rendered.
-      for (const [uri, toolNames] of toolsByResource) {
-        if (appsByUri.has(uri)) continue;
-        appsByUri.set(uri, {
-          serverName: server.name,
-          uri,
-          name: appNameFromUri(uri),
-          mimeType: MCP_APP_MIME_TYPE,
-          toolNames,
-          listedResource: false,
-        });
-      }
-
       return {
         name: server.name,
         config: server,
-        apps: Array.from(appsByUri.values()),
+        apps,
       };
     }));
 

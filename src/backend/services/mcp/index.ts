@@ -2347,7 +2347,11 @@ export class MCPService {
     const host = this.statusHost(async (name) => byName.get(name) ?? null);
     return Object.fromEntries(await Promise.all(configs.map(async ({ name }) => {
       const status = await readServerStatus(host, name);
-      return [name, { ...status, ...this.toolCountFor(name, status.status) }] as const;
+      return [name, {
+        ...status,
+        ...this.toolCountFor(name, status.status),
+        resourceListVersion: this.getResourceListVersion(name),
+      }] as const;
     })));
   }
 

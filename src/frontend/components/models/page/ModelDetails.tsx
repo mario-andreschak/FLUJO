@@ -1,9 +1,9 @@
 'use client';
 
 import { useId, useState, type ReactNode } from 'react';
-import Link from 'next/link';
-import { Link as TextLink, Stack, Typography } from '@mui/material';
+import { Stack, Typography } from '@mui/material';
 import AllowanceBar from '@/frontend/components/shared/AllowanceBar';
+import UsedByList from '@/frontend/components/shared/UsedByList';
 import ChangeHistoryDialog from '@/frontend/components/shared/sharedEditing/ChangeHistoryDialog';
 import { Fold, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -13,7 +13,7 @@ import type { Model } from '@/shared/types/model';
 import type { ModelChanges } from '@/shared/types/model/changes';
 import { isOwnerCredentialBoundModel } from '@/shared/types/model/model';
 import { getModelConfigurationCapabilities } from '@/shared/types/model/provider';
-import { whereUsedHref, type WhereUsedRef } from '@/utils/shared/whereUsed';
+import type { WhereUsedRef } from '@/utils/shared/whereUsed';
 import ConnectionForm from './ConnectionForm';
 import MainSettings from './MainSettings';
 import { connectionLine, connectionOf } from './modelFacts';
@@ -43,23 +43,6 @@ export interface ModelDetailsProps {
   onRestored: () => void;
 }
 
-function UsedBy({ refs }: { refs: readonly WhereUsedRef[] }) {
-  const { t, tp } = useI18n();
-  if (!refs.length) return <Typography variant="body2" color="textSecondary">{t('whereUsed.modelUnused')}</Typography>;
-  return (
-    <div>
-      <Typography component="h4" sx={{ fontWeight: 570 }}>{tp('aiModels.usedBy', refs.length, { count: refs.length })}</Typography>
-      <Stack component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
-        {refs.map(ref => (
-          <li key={`${ref.kind}:${ref.id}`}>
-            <TextLink component={Link} href={whereUsedHref(ref)} sx={{ display: 'inline-block', py: 0.5, overflowWrap: 'anywhere' }}>{ref.name}</TextLink>
-          </li>
-        ))}
-      </Stack>
-    </div>
-  );
-}
-
 /** What an AI can do, as far as its provider says. */
 function Abilities({ model }: { model: Model }) {
   const { t, formatList, formatNumber } = useI18n();
@@ -74,7 +57,7 @@ function Abilities({ model }: { model: Model }) {
 /** Everything about one AI. Every change is saved by itself. */
 export default function ModelDetails(props: ModelDetailsProps) {
   const { model, models, state, problem, usedBy, menu, onChange } = props;
-  const { t, formatList } = useI18n();
+  const { t, tp, formatList } = useI18n();
   const stateText = useStateText();
   const titleId = useId();
   const { enabled: hasManyPeople, others } = useEditLease('model', model.id, true, { registerBase: false });
@@ -84,6 +67,9 @@ export default function ModelDetails(props: ModelDetailsProps) {
   const isElsewhere = runsElsewhere(model);
   const isBroken = state?.kind === 'signedOut' || state?.kind === 'noKey' || state?.kind === 'fails';
   const { fallbackPolicy } = model;
+  const usedByList = usedBy && (
+    <UsedByList refs={usedBy} title={tp('aiModels.usedBy', usedBy.length, { count: usedBy.length })} unused={t('whereUsed.modelUnused')} />
+  );
 
   return (
     <Stack component="section" aria-labelledby={titleId} data-ask-flujo-model-id={model.id} spacing={2.5} sx={{ minWidth: 0, pb: 4 }}>
@@ -122,7 +108,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
             onOpen={props.onTechnical}
             onChange={onChange}
           />
-          {usedBy && <UsedBy refs={usedBy} />}
+          {usedByList}
         </>
       ) : (
         <>
@@ -142,7 +128,7 @@ export default function ModelDetails(props: ModelDetailsProps) {
                 <QuietButton onClick={props.onTest}>{t('aiModels.do.test')}</QuietButton>
               </div>
               <MoreSettings model={model} capabilities={capabilities} onChange={onChange} />
-              {usedBy && <UsedBy refs={usedBy} />}
+              {usedByList}
             </Stack>
           </Fold>
         </>

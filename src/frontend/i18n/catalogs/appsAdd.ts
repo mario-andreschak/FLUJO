@@ -1,0 +1,96 @@
+import type { MessageRow } from '../schema';
+
+/** Every way to add an app. */
+export const appsAddMessageRows = {
+  'apps.add': ['Add an app', 'Añadir una app', 'App hinzufügen', 'Ajouter une application', 'Aggiungi un’app', 'Adicionar um app', '添加应用'],
+  'apps.add.field': [
+    'What do you need? Or paste an address, a GitHub link or a command', '¿Qué necesitas? O pega una dirección, un enlace de GitHub o un comando', 'Was brauchst du? Oder füge eine Adresse, einen GitHub-Link oder einen Befehl ein',
+    'De quoi avez-vous besoin ? Ou collez une adresse, un lien GitHub ou une commande', 'Di cosa hai bisogno? Oppure incolla un indirizzo, un link GitHub o un comando', 'Do que você precisa? Ou cole um endereço, um link do GitHub ou um comando',
+    '你需要什么？也可以粘贴地址、GitHub 链接或命令',
+  ],
+  'apps.add.fieldHelp': [
+    'A bundle file can be dropped anywhere on this page.', 'Puedes soltar un archivo de paquete en cualquier lugar de esta página.', 'Eine Paketdatei kannst du überall auf dieser Seite ablegen.',
+    'Un fichier de paquet peut être déposé n’importe où sur cette page.', 'Un file di pacchetto può essere trascinato ovunque in questa pagina.', 'Um arquivo de pacote pode ser solto em qualquer lugar desta página.', '安装包文件可以拖放到此页面的任意位置。',
+  ],
+  'apps.add.adding': ['Adding…', 'Añadiendo…', 'Wird hinzugefügt…', 'Ajout en cours…', 'Aggiunta in corso…', 'Adicionando…', '正在添加…'],
+  'apps.add.pasted.github': ['Get this app from GitHub', 'Obtener esta app de GitHub', 'Diese App von GitHub holen', 'Récupérer cette application sur GitHub', 'Prendi questa app da GitHub', 'Obter este app do GitHub', '从 GitHub 获取此应用'],
+  'apps.add.pasted.address': ['Add the app at this address', 'Añadir la app de esta dirección', 'App an dieser Adresse hinzufügen', 'Ajouter l’application à cette adresse', 'Aggiungi l’app a questo indirizzo', 'Adicionar o app deste endereço', '添加此地址上的应用'],
+  'apps.add.pasted.command': ['Add the app this command starts', 'Añadir la app que inicia este comando', 'App hinzufügen, die dieser Befehl startet', 'Ajouter l’application que lance cette commande', 'Aggiungi l’app avviata da questo comando', 'Adicionar o app que este comando inicia', '添加此命令启动的应用'],
+  'apps.add.pasted.config': ['Add everything in this text', 'Añadir todo lo que hay en este texto', 'Alles aus diesem Text hinzufügen', 'Ajouter tout ce que contient ce texte', 'Aggiungi tutto ciò che c’è in questo testo', 'Adicionar tudo o que há neste texto', '添加这段文本中的所有应用'],
+  'apps.add.notUnderstood': [
+    'FLUJO could not find an app in this.', 'FLUJO no encontró ninguna app aquí.', 'FLUJO hat darin keine App gefunden.', 'FLUJO n’y a trouvé aucune application.', 'FLUJO non ha trovato nessuna app qui.', 'O FLUJO não encontrou nenhum app aqui.', 'FLUJO 没有在其中找到应用。',
+  ],
+  'apps.add.failed': ['The app was not added.', 'La app no se añadió.', 'Die App wurde nicht hinzugefügt.', 'L’application n’a pas été ajoutée.', 'L’app non è stata aggiunta.', 'O app não foi adicionado.', '应用未添加。'],
+  'apps.add.renamed': [
+    'There already is an app called {wanted}, so this one is {name}.', 'Ya existe una app llamada {wanted}, así que esta es {name}.', 'Eine App namens {wanted} gibt es schon, deshalb heißt diese {name}.',
+    'Une application s’appelle déjà {wanted}, celle-ci est donc {name}.', 'Esiste già un’app chiamata {wanted}, quindi questa è {name}.', 'Já existe um app chamado {wanted}, então este é {name}.', '已有名为 {wanted} 的应用，因此此应用名为 {name}。',
+  ],
+  'apps.add.several.one': ['1 app added', '1 app añadida', '1 App hinzugefügt', '1 application ajoutée', '1 app aggiunta', '1 app adicionado', '已添加 1 个应用'],
+  'apps.add.several.other': ['{count} apps added', '{count} apps añadidas', '{count} Apps hinzugefügt', '{count} applications ajoutées', '{count} app aggiunte', '{count} apps adicionados', '已添加 {count} 个应用'],
+  'apps.add.someMissed': [
+    'Added: {added}. Not added: {missed}.', 'Añadidas: {added}. No añadidas: {missed}.', 'Hinzugefügt: {added}. Nicht hinzugefügt: {missed}.', 'Ajoutées : {added}. Non ajoutées : {missed}.', 'Aggiunte: {added}. Non aggiunte: {missed}.', 'Adicionados: {added}. Não adicionados: {missed}.', '已添加：{added}。未添加：{missed}。',
+  ],
+  'apps.add.ready': ['Ready-made', 'Listas para usar', 'Fertige Apps', 'Prêtes à l’emploi', 'Pronte all’uso', 'Prontos para usar', '现成的应用'],
+  'apps.add.market': ['Found in the open market', 'Encontradas en el mercado abierto', 'Im offenen Markt gefunden', 'Trouvées sur le marché ouvert', 'Trovate nel mercato aperto', 'Encontrados no mercado aberto', '在开放市场中找到'],
+  'apps.add.searching': ['Searching…', 'Buscando…', 'Wird gesucht…', 'Recherche en cours…', 'Ricerca in corso…', 'Procurando…', '正在搜索…'],
+  'apps.add.nothing': [
+    'Nothing found. Try other words, or let an AI look.', 'No se encontró nada. Prueba otras palabras o deja que busque una IA.', 'Nichts gefunden. Versuche andere Wörter oder lass eine KI suchen.',
+    'Rien trouvé. Essayez d’autres mots ou laissez une IA chercher.', 'Nessun risultato. Prova altre parole o fai cercare un’IA.', 'Nada encontrado. Tente outras palavras ou deixe uma IA procurar.', '没有找到。请换其他词，或让 AI 查找。',
+  ],
+  'apps.add.marketFailed': ['The market does not answer right now.', 'El mercado no responde ahora.', 'Der Markt antwortet gerade nicht.', 'Le marché ne répond pas pour le moment.', 'Il mercato non risponde in questo momento.', 'O mercado não responde agora.', '市场暂时没有回应。'],
+  'apps.add.more': ['Show more', 'Mostrar más', 'Mehr anzeigen', 'Afficher plus', 'Mostra altro', 'Mostrar mais', '显示更多'],
+  'apps.add.ai': ['Let an AI find and set it up', 'Deja que una IA la busque y la configure', 'Eine KI suchen und einrichten lassen', 'Laisser une IA la trouver et l’installer', 'Fai cercare e configurare a un’IA', 'Deixar uma IA encontrar e configurar', '让 AI 查找并设置'],
+  'apps.add.aiAbout': ['Say what you want to do.', 'Di qué quieres hacer.', 'Sag, was du tun möchtest.', 'Dites ce que vous voulez faire.', 'Di’ cosa vuoi fare.', 'Diga o que você quer fazer.', '说明你想做什么。'],
+  'apps.add.myself': ['Enter everything myself', 'Introducir todo yo mismo', 'Alles selbst eingeben', 'Tout saisir moi-même', 'Inserisco tutto io', 'Preencher tudo eu mesmo', '全部自己填写'],
+  'apps.add.myselfAbout': ['A command, a folder or an address, with its values.', 'Un comando, una carpeta o una dirección, con sus valores.', 'Ein Befehl, ein Ordner oder eine Adresse, mit ihren Werten.', 'Une commande, un dossier ou une adresse, avec leurs valeurs.', 'Un comando, una cartella o un indirizzo, con i loro valori.', 'Um comando, uma pasta ou um endereço, com seus valores.', '命令、文件夹或地址，以及相应的值。'],
+  'apps.drop': ['Drop the file to add the app', 'Suelta el archivo para añadir la app', 'Datei ablegen, um die App hinzuzufügen', 'Déposez le fichier pour ajouter l’application', 'Rilascia il file per aggiungere l’app', 'Solte o arquivo para adicionar o app', '放下文件即可添加应用'],
+  'apps.import.notUnderstood': ['FLUJO found no apps in {file}.', 'FLUJO no encontró apps en {file}.', 'FLUJO hat in {file} keine Apps gefunden.', 'FLUJO n’a trouvé aucune application dans {file}.', 'FLUJO non ha trovato app in {file}.', 'O FLUJO não encontrou apps em {file}.', 'FLUJO 没有在 {file} 中找到应用。'],
+  'apps.offer.add': ['Add', 'Añadir', 'Hinzufügen', 'Ajouter', 'Aggiungi', 'Adicionar', '添加'],
+  'apps.offer.open': ['Open it', 'Abrirla', 'Öffnen', 'L’ouvrir', 'Aprila', 'Abrir', '打开'],
+  'apps.offer.unverified': [
+    'Nobody has checked who makes this app. Add it only if you trust the maker.', 'Nadie ha comprobado quién hace esta app. Añádela solo si confías en quien la hace.', 'Niemand hat geprüft, wer diese App macht. Füge sie nur hinzu, wenn du dem Hersteller vertraust.',
+    'Personne n’a vérifié qui crée cette application. Ajoutez-la seulement si vous faites confiance à son auteur.', 'Nessuno ha verificato chi crea questa app. Aggiungila solo se ti fidi dell’autore.', 'Ninguém verificou quem faz este app. Adicione só se você confia no autor.', '没有人核实过此应用的制作者。仅在你信任制作者时添加。',
+  ],
+  'apps.offer.check': ['Check its code first', 'Revisar antes su código', 'Zuerst den Code prüfen', 'Vérifier d’abord son code', 'Controlla prima il codice', 'Verificar o código antes', '先检查代码'],
+  'apps.offer.runs': ['Starts on the computer of FLUJO:', 'Se inicia en el equipo de FLUJO:', 'Startet auf dem Rechner von FLUJO:', 'Se lance sur l’ordinateur de FLUJO :', 'Si avvia sul computer di FLUJO:', 'Inicia no computador do FLUJO:', '在 FLUJO 所在的计算机上启动：'],
+  'apps.offer.connects': ['Runs somewhere else, at this address:', 'Funciona en otro lugar, en esta dirección:', 'Läuft woanders, an dieser Adresse:', 'Fonctionne ailleurs, à cette adresse :', 'Funziona altrove, a questo indirizzo:', 'Funciona em outro lugar, neste endereço:', '在其他地方运行，地址为：'],
+  'apps.offer.needs': ['It needs', 'Necesita', 'Sie braucht', 'Elle a besoin de', 'Ha bisogno di', 'Precisa de', '它需要'],
+  'apps.offer.later': ['You can also enter this later.', 'También puedes introducirlo más tarde.', 'Das kannst du auch später eingeben.', 'Vous pouvez aussi le saisir plus tard.', 'Puoi inserirlo anche più tardi.', 'Você também pode preencher isto depois.', '也可以稍后再填写。'],
+  'apps.offer.way': ['Where should it run?', '¿Dónde debe funcionar?', 'Wo soll sie laufen?', 'Où doit-elle fonctionner ?', 'Dove deve funzionare?', 'Onde deve funcionar?', '在哪里运行？'],
+  'apps.offer.onlySource': [
+    'There is only its code. FLUJO can download it and make it ready.', 'Solo está su código. FLUJO puede descargarlo y prepararlo.', 'Es gibt nur den Code. FLUJO kann ihn herunterladen und startklar machen.',
+    'Il n’y a que son code. FLUJO peut le télécharger et le préparer.', 'C’è solo il codice. FLUJO può scaricarlo e prepararlo.', 'Só existe o código. O FLUJO pode baixá-lo e prepará-lo.', '只有源代码。FLUJO 可以下载并准备好它。',
+  ],
+  'apps.offer.download': ['Download and set up', 'Descargar y preparar', 'Herunterladen und einrichten', 'Télécharger et préparer', 'Scarica e prepara', 'Baixar e preparar', '下载并设置'],
+  'apps.offer.downloadInstead': ['Use its code from GitHub instead', 'Usar su código de GitHub', 'Stattdessen den Code von GitHub benutzen', 'Utiliser plutôt son code de GitHub', 'Usa invece il codice da GitHub', 'Usar o código do GitHub', '改用 GitHub 上的代码'],
+  'apps.offer.noWay': [
+    'Its maker names no way FLUJO could start it.', 'Quien la hace no indica ninguna forma en que FLUJO pueda iniciarla.', 'Der Hersteller nennt keinen Weg, wie FLUJO sie starten könnte.',
+    'Son auteur n’indique aucun moyen pour FLUJO de la lancer.', 'L’autore non indica un modo in cui FLUJO possa avviarla.', 'O autor não indica nenhuma forma de o FLUJO iniciá-lo.', '制作者没有说明 FLUJO 可以怎样启动它。',
+  ],
+  'apps.repository.about': [
+    'FLUJO downloads the code, finds out how the app starts and makes it ready.', 'FLUJO descarga el código, averigua cómo se inicia la app y la prepara.', 'FLUJO lädt den Code herunter, findet heraus, wie die App startet, und macht sie startklar.',
+    'FLUJO télécharge le code, trouve comment l’application se lance et la prépare.', 'FLUJO scarica il codice, scopre come si avvia l’app e la prepara.', 'O FLUJO baixa o código, descobre como o app inicia e o prepara.', 'FLUJO 会下载代码，弄清应用如何启动，并准备好它。',
+  ],
+  'apps.repository.failed': ['The code could not be downloaded.', 'No se pudo descargar el código.', 'Der Code konnte nicht heruntergeladen werden.', 'Le code n’a pas pu être téléchargé.', 'Non è stato possibile scaricare il codice.', 'Não foi possível baixar o código.', '无法下载代码。'],
+  'apps.repository.notReady': [
+    'The code is here, but FLUJO could not make the app ready by itself.', 'El código está aquí, pero FLUJO no pudo preparar la app por sí solo.', 'Der Code ist da, aber FLUJO konnte die App nicht allein startklar machen.',
+    'Le code est là, mais FLUJO n’a pas pu préparer l’application tout seul.', 'Il codice c’è, ma FLUJO non è riuscito a preparare l’app da solo.', 'O código está aqui, mas o FLUJO não conseguiu preparar o app sozinho.', '代码已下载，但 FLUJO 无法自行准备好应用。',
+  ],
+  'apps.repository.myself': ['Enter the rest myself', 'Introducir el resto yo mismo', 'Den Rest selbst eingeben', 'Saisir le reste moi-même', 'Inserisco io il resto', 'Preencher o resto eu mesmo', '其余自己填写'],
+  'apps.ai.wish': ['What should the app do?', '¿Qué debe hacer la app?', 'Was soll die App tun?', 'Que doit faire l’application ?', 'Cosa deve fare l’app?', 'O que o app deve fazer?', '应用应该做什么？'],
+  'apps.ai.search': ['Find it', 'Buscar', 'Suchen', 'Chercher', 'Cerca', 'Procurar', '查找'],
+  'apps.ai.failed': ['The search did not work.', 'La búsqueda no funcionó.', 'Die Suche hat nicht geklappt.', 'La recherche n’a pas fonctionné.', 'La ricerca non ha funzionato.', 'A busca não funcionou.', '查找未成功。'],
+  'apps.ai.found': ['What fits', 'Lo que encaja', 'Was passt', 'Ce qui convient', 'Cosa può andare', 'O que serve', '合适的应用'],
+  'apps.ai.none': [
+    'There is no AI yet that can search, so FLUJO looks through the apps it knows.', 'Aún no hay una IA que pueda buscar, así que FLUJO mira entre las apps que conoce.', 'Es gibt noch keine KI, die suchen kann. FLUJO schaut deshalb in den Apps nach, die es kennt.',
+    'Aucune IA ne peut encore chercher ; FLUJO regarde donc parmi les applications qu’il connaît.', 'Non c’è ancora un’IA che possa cercare, quindi FLUJO guarda tra le app che conosce.', 'Ainda não há uma IA que possa procurar, então o FLUJO olha entre os apps que conhece.', '还没有可以查找的 AI，因此 FLUJO 会在已知的应用中查找。',
+  ],
+  'apps.bundle.reading': ['Looking at {file}…', 'Mirando {file}…', '{file} wird angesehen…', 'Lecture de {file}…', 'Lettura di {file}…', 'Lendo {file}…', '正在查看 {file}…'],
+  'apps.bundle.notRead': ['FLUJO could not read this file.', 'FLUJO no pudo leer este archivo.', 'FLUJO konnte diese Datei nicht lesen.', 'FLUJO n’a pas pu lire ce fichier.', 'FLUJO non è riuscito a leggere questo file.', 'O FLUJO não conseguiu ler este arquivo.', 'FLUJO 无法读取此文件。'],
+  'apps.bundle.details': ['What is in it', 'Qué contiene', 'Was darin ist', 'Ce qu’il contient', 'Cosa contiene', 'O que há nele', '其中的内容'],
+  'apps.bundle.wrongValue': ['The app needs something else here.', 'La app necesita otra cosa aquí.', 'Hier braucht die App etwas anderes.', 'L’application attend autre chose ici.', 'Qui l’app ha bisogno di altro.', 'O app precisa de outra coisa aqui.', '应用在这里需要其他内容。'],
+  'apps.bundle.source': [
+    'It came from a bundle file, version {version}. To update it, drop the newer file on this page.', 'Vino de un archivo de paquete, versión {version}. Para actualizarla, suelta el archivo más nuevo en esta página.', 'Sie kam aus einer Paketdatei, Version {version}. Zum Aktualisieren legst du die neuere Datei auf dieser Seite ab.',
+    'Elle vient d’un fichier de paquet, version {version}. Pour la mettre à jour, déposez le fichier plus récent sur cette page.', 'Viene da un file di pacchetto, versione {version}. Per aggiornarla, trascina il file più recente su questa pagina.', 'Veio de um arquivo de pacote, versão {version}. Para atualizar, solte o arquivo mais novo nesta página.', '它来自安装包文件，版本 {version}。要更新，请把较新的文件拖放到此页面。',
+  ],
+} as const satisfies Record<string, MessageRow>;

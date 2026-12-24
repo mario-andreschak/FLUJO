@@ -1,0 +1,87 @@
+'use client';
+
+import { useId, useState, type ReactNode } from 'react';
+import { Box, Collapse, Stack, Typography } from '@mui/material';
+import { CutText, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+
+const AT_FIRST = 5;
+
+export interface AbilityItem {
+  id: string;
+  name: string;
+  about?: string;
+  /** Made when the person opens it. */
+  body?: () => ReactNode;
+}
+
+function AbilityRow({ item: { name, about, body }, action, isOpen, onToggle }: {
+  item: AbilityItem;
+  action: string;
+  isOpen: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useI18n();
+  const id = useId();
+  return (
+    <Box component="li" sx={{ py: 1, borderTop: 1, borderColor: 'divider', '&:first-of-type': { borderTop: 0 } }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Typography id={`${id}-name`} sx={{ overflowWrap: 'anywhere' }}>{name}</Typography>
+          {about && (isOpen
+            ? <Typography variant="body2" color="textSecondary" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{about}</Typography>
+            : <CutText variant="body2" color="textSecondary" lines={2}>{about}</CutText>)}
+        </Box>
+        {body && (
+          <QuietButton
+            size="small"
+            aria-expanded={isOpen}
+            aria-controls={`${id}-body`}
+            aria-label={`${isOpen ? t('ui.close') : action}: ${name}`}
+            onClick={onToggle}
+          >
+            {isOpen ? t('ui.close') : action}
+          </QuietButton>
+        )}
+      </Stack>
+      {body && (
+        <Collapse in={isOpen} id={`${id}-body`} timeout={150} unmountOnExit>
+          <Box sx={{ pt: 1.5, pb: 1 }}>{body()}</Box>
+        </Collapse>
+      )}
+    </Box>
+  );
+}
+
+/** One kind of thing an app can do or has. The first ones show, the rest on demand. */
+export default function AbilityList({ title, items, action, openId, onOpen }: {
+  title: string;
+  items: readonly AbilityItem[];
+  /** What the button of a row says, such as "Try". */
+  action: string;
+  openId?: string;
+  onOpen: (id: string | undefined) => void;
+}) {
+  const { t } = useI18n();
+  const [showsAll, setShowsAll] = useState(false);
+  const titleId = useId();
+  if (!items.length) return null;
+  const isAll = showsAll || items.length <= AT_FIRST || items.findIndex(({ id }) => id === openId) >= AT_FIRST;
+  return (
+    <section aria-labelledby={titleId}>
+      <Typography id={titleId} component="h4" variant="body2" color="textSecondary" sx={{ fontWeight: 570 }}>{title}</Typography>
+      <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0 }}>
+        {(isAll ? items : items.slice(0, AT_FIRST)).map(item => (
+          <AbilityRow
+            key={item.id}
+            item={item}
+            action={action}
+            isOpen={item.id === openId}
+            onToggle={() => onOpen(item.id === openId ? undefined : item.id)}
+          />
+        ))}
+      </Box>
+      {!isAll && <QuietButton size="small" onClick={() => setShowsAll(true)}>{t('apps.showAll', { count: items.length })}</QuietButton>}
+    </section>
+  );
+}

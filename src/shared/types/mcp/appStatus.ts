@@ -12,6 +12,8 @@ export interface AppStatus {
   toolCount?: number;
   /** FLUJO is asking the running app for its tools; the next look has the number. */
   countingTools?: true;
+  /** Grows whenever the app says that its files changed. */
+  resourceListVersion?: number;
 }
 
 export type AppStatuses = Record<string, AppStatus>;

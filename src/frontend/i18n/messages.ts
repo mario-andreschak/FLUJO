@@ -14,6 +14,9 @@ import { flowMessageRows } from './catalogs/flows';
 import { chatMessageRows } from './catalogs/chat';
 import { chatSetupMessageRows } from './catalogs/chatSetup';
 import { aiModelsMessageRows } from './catalogs/aiModels';
+import { appsAddMessageRows } from './catalogs/appsAdd';
+import { appsMessageRows } from './catalogs/apps';
+import { valuesMessageRows } from './catalogs/values';
 import { chatSlashMessageRows } from './catalogs/chatSlash';
 import { ultrateamMessageRows } from './catalogs/ultrateam';
 import { docsMessageRows } from './catalogs/docs';
@@ -258,6 +261,9 @@ const messageRows = {
   ...chatMessageRows,
   ...chatSetupMessageRows,
   ...aiModelsMessageRows,
+  ...appsMessageRows,
+  ...appsAddMessageRows,
+  ...valuesMessageRows,
   ...chatSlashMessageRows,
   ...ultrateamMessageRows,
   ...docsMessageRows,
