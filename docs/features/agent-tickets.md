@@ -17,7 +17,8 @@ the run. The ticket store has no fixed ticket-count ceiling.
 
 The home page shows the four newest open tickets. **See all** opens the full list with free-text search, an
 open/done/all status filter, a label filter, multi-select and bulk delete. Individual and bulk deletes move tickets
-to trash immediately and offer **Undo**. Each card can also be marked as done or reopened.
+to trash immediately and offer **Undo**. **More options → Recently deleted** on the section lists them for 30 days, to
+restore or to delete for good. Each card can also be marked as done or reopened.
 
 ## Security
 

@@ -189,9 +189,8 @@ export interface UrlWatchTriggerConfig {
  * completing or erroring — "run triage when X errors", "run B after A finishes"
  * — without any external glue. Delivery is in-process: a source run just
  * finished, so the process is up. Loop-safety is built in via an event-chain
- * depth cap (`maxChainDepth`) plus an optional cooldown (`minIntervalMs`); the
- * scheduler's existing overlap-skip guards a single execution against
- * self-retrigger storms.
+ * depth cap (`maxChainDepth`), which a start keeps while it waits in line, plus
+ * an optional cooldown (`minIntervalMs`).
  */
 export interface FlowEventTriggerConfig {
   type: 'flow-event';
@@ -255,11 +254,10 @@ export function withoutLegacyAiGate(trigger: TriggerConfig): TriggerConfig {
  * still in flight (issue #121). Overlap is tracked per execution, not per
  * trigger, so the policy lives on PlannedExecution (below) rather than on each
  * TriggerConfig member.
- *  - 'skip'     (default, historical behavior) — drop the new fire, recording
- *               a `skipped` run so the event stays auditable.
- *  - 'queue'    — defer the new fire (FIFO) and run it once the current run
- *               finishes. Bounded by a queue-depth cap; over the cap the fire
- *               is skipped.
+ *  - 'queue'    (default) — the new start waits in line, on disk, and runs in
+ *               order once the current run finishes. There is no limit.
+ *  - 'skip'     — drop the new fire, recording a `skipped` run so the event
+ *               stays auditable. App events and "Run now" wait instead.
  *  - 'parallel' — run concurrently; overlapping runs are allowed.
  *  - 'error'    — reject the new fire, recording an `error` run (and, for the
  *               webhook path, a 409 response).
@@ -453,6 +451,8 @@ export interface RunRecord {
   cappedReason?: RunCappedReason;
   /** Set when a step ended without handing off, even after a reminder (#1701). */
   stalled?: true;
+  /** FLUJO ended during the run. It was not started again by itself; "Run again" does that with the same data. */
+  interrupted?: true;
   /** Problems the run's steps reported with report_problem (#1701). */
   problemReports?: import('@/shared/types/execution/problemReport').ProblemReport[];
   /** A valid negative verdict consumes a watched change without running work. */
@@ -595,9 +595,7 @@ export interface PlannedExecutionStatus {
    * waiting for the run to finish — issue #50.
    */
   running: boolean;
-  /** True while a "Run now" start is running or waiting. */
-  manualRunning?: boolean;
-  /** Starts waiting behind an active run or an exclusive automation. */
+  /** Starts waiting in line: behind a run, or until the automation is on again. */
   waitingStarts?: number;
   /** ISO time the oldest waiting start joined the line. */
   oldestWaitingAt?: string;

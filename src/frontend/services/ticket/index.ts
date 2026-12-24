@@ -56,7 +56,6 @@ class TicketService {
   async updateTicket(id: string, patch: TicketPatch): Promise<Ticket> { return parse<Ticket>(await fetch('/api/tickets/' + encodeURIComponent(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })); }
   async deleteTicket(id: string): Promise<{ undoId?: string }> { const body = await parse<{ undoId?: unknown }>(await fetch('/api/tickets/' + encodeURIComponent(id), { method: 'DELETE' })); return { undoId: str(body?.undoId) }; }
   async deleteTickets(ids: string[]): Promise<{ deleted: number; errors: number; undoId?: string }> { const body = await parse<{ deleted?: unknown; errors?: unknown; undoId?: unknown }>(await fetch('/api/tickets', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids }) })); return { deleted: typeof body?.deleted === 'number' ? body.deleted : 0, errors: typeof body?.errors === 'number' ? body.errors : 0, undoId: str(body?.undoId) }; }
-  async restoreTickets(undoId: string): Promise<{ restored: number }> { const body = await parse<{ restored?: unknown }>(await fetch('/api/tickets/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ undoId }) })); return { restored: typeof body?.restored === 'number' ? body.restored : 0 }; }
 }
 
 export const ticketService = new TicketService();

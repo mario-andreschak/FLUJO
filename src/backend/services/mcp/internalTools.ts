@@ -533,7 +533,7 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'run_planned_execution',
       description:
-        'Fire a planned execution immediately (by id, see list_planned_executions) and return the run record with its output.',
+        'Fire a planned execution (by id, see list_planned_executions) and return the run record with its output. When it has to wait, for example because a run of it is going, the answer is status "queued" with the runId, and it runs by itself afterwards.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -579,7 +579,7 @@ export function internalToolDefinitions(): Tool[] {
     {
       name: 'delete_planned_execution',
       description:
-        'Permanently delete a planned execution (by id or name, see list_planned_executions), along with its run history. This cannot be undone.',
+        'Delete a planned execution (by id or name, see list_planned_executions). A run that is going finishes. It stays in "Recently deleted" for 30 days, where the person can restore it with its run history and waiting starts.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1466,7 +1466,14 @@ async function runPlannedExecution(args: Record<string, unknown>): Promise<CallT
     return textResult({ error: 'Persona planned executions require the trusted local control plane.' }, true);
   }
   await assertBundledFlujoWorkloadEffectCurrent();
-  const { record, error } = await getSchedulerService().runNow(id);
+  const { record, queued, error } = await getSchedulerService().runNow(id);
+  if (queued) {
+    return textResult({
+      ...queued,
+      status: 'queued',
+      note: 'The start waits in line and runs by itself as soon as it can. Its result will be in the run history of the planned execution.',
+    });
+  }
   if (error || !record) {
     return textResult({ error: error ?? 'Run failed.' }, true);
   }

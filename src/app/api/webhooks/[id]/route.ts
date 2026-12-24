@@ -7,7 +7,6 @@ import { createLogger } from '@/utils/logger';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { ensureBackendInitialized } from '@/backend/init';
 import { isLocalRequest } from '@/backend/services/mcp/proxyForward';
-import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 
 const log = createLogger('app/api/webhooks/[id]/route');
 
@@ -32,7 +31,7 @@ function tokenMatches(provided: string, expected: string): boolean {
  * token via the `X-Flujo-Token` header or `?token=`. Localhost-only unless
  * the trigger opts into external callers.
  *
- * Responds `202 { runId }` immediately and runs the flow in the background —
+ * Responds `202 { runId }` once the start is written down and runs the flow in the background —
  * callers that need the flow's answer synchronously should use the
  * OpenAI-compatible endpoint (/v1/chat/completions) instead.
  */
@@ -76,9 +75,6 @@ async function POST_handler(
 
     if (!execution.enabled) {
       return json({ error: 'This planned execution is turned off' }, 409);
-    }
-    if (await scheduler.isPaused()) {
-      return json({ error: 'Planned executions are paused' }, 409);
     }
 
     const raw = await request.text();
@@ -138,29 +134,28 @@ async function POST_handler(
         : {}),
     };
 
-    const queued = await retryTransientFileOperation(
-      () => scheduler.queueFire(execution, firePayload, runId),
-      { label: 'webhook-start-journal' },
-    );
+    // The answers below describe what this start will find, so look before it is on its way.
+    // 'error' (issue #121) rejects a start during a run with 409, and an exclusive automation
+    // whose nonExclusiveBehavior is 'error' (issue #171) rejects others with 423. Every other
+    // rule answers 202: the start runs or waits, also while automations are paused.
+    const paused = await scheduler.isPaused();
+    const overlapRejected = !paused && execution.overlapStrategy === 'error' && scheduler.isRunning(execution.id);
+    const lockRejected = !paused && scheduler.exclusiveGateFor(execution) === 'error';
+    let queued;
+    try {
+      queued = await scheduler.queueFire(execution, firePayload, runId);
+    } catch (error) {
+      log.error(`Could not save a webhook start for ${execution.id}:`, error);
+      return new Response(JSON.stringify({ error: 'The start could not be saved. Send it again.' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json', 'Retry-After': '5' },
+      });
+    }
     void queued.completion.catch((error) => {
       log.error(`Webhook continuation failed for ${execution.id}:`, error);
     });
 
-    // Overlap policy (issue #121): with overlapStrategy 'error', a fire that
-    // arrives while a previous run is still in flight is rejected. Surface that
-    // to the caller as 409 Conflict (best-effort: the in-flight check races the
-    // background fire, but fire() records the authoritative 'error' run either
-    // way). Every other strategy resolves inside fire() and returns 202.
-    const overlapRejected =
-      (execution.overlapStrategy ?? 'skip') === 'error' &&
-      scheduler.isRunning(execution.id);
-    // Exclusive mode (issue #171): if an exclusive execution holds the
-    // scheduler-global lock and its nonExclusiveBehavior is 'error', this
-    // non-exclusive webhook fire is rejected. Surface it as 423 Locked — the
-    // scheduler is locked by an exclusive execution — distinct from the 409 used
-    // for the same-execution overlap 'error' case above.
-    const exclusiveGate = scheduler.exclusiveGateFor(execution);
-    if (exclusiveGate === 'error') {
+    if (lockRejected) {
       return json({ error: 'The scheduler is locked by an exclusive execution', runId }, 423);
     }
     if (overlapRejected) {

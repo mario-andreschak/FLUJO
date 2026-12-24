@@ -1,5 +1,4 @@
 import { createHash } from 'crypto';
-import { v4 as uuidv4 } from 'uuid';
 import type {
   McpEventTriggerConfig,
   PlannedExecution,
@@ -18,10 +17,12 @@ import type { McpEventOccurrence } from '@/backend/services/mcp/serverEvents';
 
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_SEEN_IDS = 1000;
+const WRITE_RETRY_SECONDS = 5;
 
 export interface McpEventScheduler {
   get(id: string): Promise<PlannedExecution | null | undefined>;
-  queueFire(execution: PlannedExecution, payload: TriggerFirePayload, runId?: string): Promise<{
+  isPaused(): Promise<boolean>;
+  queueFire(execution: PlannedExecution, payload: TriggerFirePayload, runId?: string, steer?: EventSteeringRequest): Promise<{
     runId: string;
     queuedAt: string;
     completion: Promise<RunRecord>;
@@ -232,27 +233,29 @@ export async function admitMcpEvents<T>(
     return cursor ? withEventCursor(next, trigger, cursor) : next;
   });
 
-  if (trigger.steerConversationId && deps.steer) {
-    const outcome = await deps.steer({
-      conversationId: trigger.steerConversationId,
-      messageId: `mcp-event-${digest.slice(0, 40)}`,
-      content: composeTriggerPrompt(execution.prompt, { context }, {
-        executionName: execution.name,
-        trigger: 'mcp-event',
-        now: new Date(deps.now?.() ?? Date.now()).toISOString(),
-      }),
-      provenance: {
-        executionId: execution.id,
-        executionName: execution.name,
-        serverName: trigger.serverName,
-        source: mcpEventSource(trigger),
-      },
-    });
+  const steer: EventSteeringRequest | undefined = trigger.steerConversationId ? {
+    conversationId: trigger.steerConversationId,
+    messageId: `mcp-event-${digest.slice(0, 40)}`,
+    content: composeTriggerPrompt(execution.prompt, { context }, {
+      executionName: execution.name,
+      trigger: 'mcp-event',
+      now: new Date(deps.now?.() ?? Date.now()).toISOString(),
+    }),
+    provenance: {
+      executionId: execution.id,
+      executionName: execution.name,
+      serverName: trigger.serverName,
+      source: mcpEventSource(trigger),
+    },
+  } : undefined;
+  let chatHasEnded = false;
+  if (steer && deps.steer && !await scheduler.isPaused()) {
+    const outcome = await deps.steer(steer);
     if (outcome.kind === 'delivered') {
       await remember();
-      return { status: 200, body: { accepted: true, steered: true, conversationId: trigger.steerConversationId } };
+      return { status: 200, body: { accepted: true, steered: true, conversationId: steer.conversationId } };
     }
-    // A busy or ended conversation falls back to the durable start line.
+    chatHasEnded = outcome.kind === 'not-running';
   }
 
   const payload: TriggerFirePayload = {
@@ -262,10 +265,14 @@ export async function admitMcpEvents<T>(
     ...(execution.personaId ? { deliveryId: `mcp-event-${digest}` } : {}),
   };
 
-  const runId = execution.personaId
-    ? `delivery-${digest.slice(0, 48)}`
-    : uuidv4();
-  const queued = await scheduler.queueFire(execution, payload, runId);
+  // A chat that is in a long step keeps the event waiting for it: only a chat that has ended turns it into a run.
+  let queued;
+  try {
+    queued = await scheduler.queueFire(execution, payload, `delivery-${digest.slice(0, 48)}`, chatHasEnded ? undefined : steer);
+  } catch (error) {
+    deps.onBackgroundError?.('The event could not be saved', error);
+    return { status: 503, body: { error: 'The event could not be saved' }, retryAfterSeconds: WRITE_RETRY_SECONDS };
+  }
   void queued.completion.catch(error => deps.onBackgroundError?.('Event run failed', error));
   await remember();
   return { status: 202, body: { accepted: true, runId: queued.runId } };

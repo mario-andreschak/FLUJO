@@ -161,7 +161,7 @@ function supported(execution: PlannedExecution): boolean {
   const restrictions = normalizeStartRestrictions(execution);
   return execution.trigger.type === 'schedule' && !isPersonaControlledPlannedExecution(execution)
     && !restrictions.emergency && !restrictions.superExclusive && restrictions.startRestriction !== 'exclusive'
-    && (!execution.overlapStrategy || execution.overlapStrategy === 'skip');
+    && ['queue', 'skip'].includes(execution.overlapStrategy ?? 'queue');
 }
 
 async function mutate<T>(execution: PlannedExecution,

@@ -10,8 +10,10 @@ With `catchUp: true`, startup or explicit reconciliation admits one missed
 occurrence through the time of arming/reconciliation. Future occurrences that
 arrive during initialization belong to the live timer. Cursor work is serialized
 per execution to prevent catch-up and the live callback admitting the same tick.
-Flow lifetimes retain the configured overlap policy (`skip`, `queue`, `error` or
-`parallel`). With catch-up disabled, missed occurrences while disabled or closed
+Flow lifetimes retain the configured overlap policy (`queue`, the default, `skip`,
+`error` or `parallel`). The start of an occurrence is written to
+`db/scheduler-starts` before the cursor moves on, so a stop in between loses
+nothing. A worker moves the cursor first and claims the occurrence itself. With catch-up disabled, missed occurrences while disabled or closed
 are not replayed.
 
 The persisted `lastScheduledFireAt` identifies the intended occurrence, including

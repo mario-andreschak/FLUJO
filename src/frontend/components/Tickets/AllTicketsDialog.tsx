@@ -28,6 +28,7 @@ import { createLogger } from '@/utils/logger';
 import type { Ticket, TicketStatus } from '@/shared/types/ticket';
 
 import { TicketCard } from './TicketCard';
+import { TrashUndoToast, type DeletedNotice } from '@/frontend/components/trash/TrashActions';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 import { useLatest } from '@/frontend/hooks/useLatest';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
@@ -54,7 +55,7 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
   // A link can open the list already filtered, also when the dialog first mounts open (Home's first load).
   const [label, setLabel] = useState(initialLabel ?? '');
   const [error, setError] = useState<string | null>(null);
-  const [undoId, setUndoId] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState<DeletedNotice | null>(null);
 
   // Only the newest request may fill the list, and every request reads the
   // filters as they are now: fast typing starts one request per key press, an
@@ -100,7 +101,7 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
       return;
     }
     setSelected([]);
-    setUndoId(null);
+    setDeleted(null);
   });
 
   const labelOptions = useMemo(
@@ -115,25 +116,13 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
     if (!ids.length) return;
     try {
       const result = await ticketService.deleteTickets(ids);
-      setUndoId(result.undoId ?? null);
+      if (result.undoId) setDeleted({ trashId: result.undoId, message: t('trash.deleted') });
+      if (result.errors > 0) setError(t('tickets.toast.actionFailed'));
       setSelected((current) => current.filter((id) => !ids.includes(id)));
       await load();
       onChanged();
     } catch (deleteError) {
       log.warn('Failed to delete tickets', deleteError);
-      setError(t('tickets.toast.actionFailed'));
-    }
-  };
-
-  const undoDelete = async () => {
-    if (!undoId) return;
-    try {
-      await ticketService.restoreTickets(undoId);
-      setUndoId(null);
-      await load();
-      onChanged();
-    } catch (restoreError) {
-      log.warn('Failed to restore tickets', restoreError);
       setError(t('tickets.toast.actionFailed'));
     }
   };
@@ -162,14 +151,6 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
         <DialogContent>
           <Stack spacing={1.5} sx={{ pt: 1 }}>
             {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-            {undoId && (
-              <Alert
-                severity="success"
-                action={<Button color="inherit" size="small" onClick={() => void undoDelete()}>{t('tickets.action.undo')}</Button>}
-              >
-                {t('tickets.toast.movedToTrash')}
-              </Alert>
-            )}
             <Typography variant="caption" color="text.secondary">
               {t('tickets.untrustedHint')}
             </Typography>
@@ -268,8 +249,12 @@ export function AllTicketsDialog({ open, initialLabel, onClose, onChanged }: All
         <DialogActions>
           <Button onClick={onClose}>{t('common.close')}</Button>
         </DialogActions>
+        <TrashUndoToast
+          notice={deleted}
+          onClose={() => setDeleted(null)}
+          onRestored={async () => { await load(); onChanged(); }}
+        />
       </Dialog>
-
     </>
   );
 }

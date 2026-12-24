@@ -110,7 +110,8 @@ the list.
 | `413` | Over 256 KB | Skips the event |
 
 The endpoint only acknowledges a start after it is safely written down. A running or paused
-automation does not make the sender retry. The endpoint only accepts calls from this
+automation does not make the sender retry: a paused start waits until automations run again.
+The endpoint only accepts calls from this
 computer.
 
 Events are processed one at a time unless the automation allows parallel runs. The `skip`
@@ -159,8 +160,8 @@ the automation starts a run as usual.
   at its next safe point. Like those messages, it is kept word for word when a long chat is
   summarized, so its "untrusted" label is never lost in a summary.
 - The event counts as delivered only once it is part of the conversation. Until then it
-  waits (push and poll hold it; a webhook sender is told `503`). Each event has a fixed
-  message id, so a second try never adds it twice.
+  waits in the durable start line, and FLUJO keeps offering it to that conversation. Each
+  event has a fixed message id, so a second try never adds it twice.
 - If the conversation stops before the event landed, FLUJO takes the waiting copy back and
   starts a run instead.
 - Persona conversations take the event through the Persona's durable mailbox.

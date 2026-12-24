@@ -40,6 +40,7 @@ import {
   plannedExecutionsService,
   PlannedExecutionListEntry,
 } from '@/frontend/services/plannedExecutions';
+import { RecentlyDeletedMenu, TrashUndoToast, type DeletedNotice } from '@/frontend/components/trash/TrashActions';
 import { createLogger } from '@/utils/logger';
 import {
   CardGroup,
@@ -91,7 +92,7 @@ const PlannedExecutionsManager = () => {
   const [refreshing, setRefreshing] = useState(true);
   const [changingPause, setChangingPause] = useState(false);
   const [pauseRetry, setPauseRetry] = useState<boolean | null>(null);
-  const [deleteUndoId, setDeleteUndoId] = useState<string | null>(null);
+  const [deleted, setDeleted] = useState<DeletedNotice | null>(null);
   const requestId = useRef(0);
   const refreshingRef = useRef(false);
   const pausePendingRef = useRef(false);
@@ -234,24 +235,13 @@ const PlannedExecutionsManager = () => {
       const result = await plannedExecutionsService.delete(execution.id);
       if (!result.success) throw new Error(result.error || 'Delete failed');
       setEntries((current) => current.filter((entry) => entry.execution.id !== execution.id));
-      setDeleteUndoId(result.undoId ?? null);
+      if (result.undoId) setDeleted({ trashId: result.undoId, message: t('trash.deleted') });
     } catch (error) {
       log.warn('Failed to delete automation', error);
       setToggleError(t('automations.list.deleteFailed'));
     } finally {
       void refresh();
     }
-  };
-
-  const undoDelete = async () => {
-    if (!deleteUndoId) return;
-    const result = await plannedExecutionsService.restore(deleteUndoId);
-    if (!result.success) {
-      setToggleError(result.error || t('automations.list.restoreFailed'));
-      return;
-    }
-    setDeleteUndoId(null);
-    void refresh();
   };
 
   const folders = useMemo(
@@ -404,6 +394,7 @@ const PlannedExecutionsManager = () => {
           >
             {t('automations.list.add')}
           </Button>
+          <RecentlyDeletedMenu kind="automation" onRestored={refresh} />
           </Box>
         )}
       />
@@ -755,19 +746,7 @@ const PlannedExecutionsManager = () => {
         </Alert>
       </Snackbar>
 
-      <Snackbar
-        open={deleteUndoId !== null}
-        onClose={() => setDeleteUndoId(null)}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      >
-        <Alert
-          severity="success"
-          action={<Button color="inherit" size="small" onClick={() => void undoDelete()}>{t('automations.list.undo')}</Button>}
-          sx={{ width: '100%' }}
-        >
-          {t('automations.list.movedToTrash')}
-        </Alert>
-      </Snackbar>
+      <TrashUndoToast notice={deleted} onClose={() => setDeleted(null)} onRestored={refresh} />
       </Box>
     </Box>
   );

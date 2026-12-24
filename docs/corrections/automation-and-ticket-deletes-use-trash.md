@@ -1,13 +1,11 @@
-# Automation and ticket deletes use trash
+# Automation and ticket deletes use the trash
 
-Deleting an automation or ticket must not be refused because it is running, selected or part of a large list. FLUJO moves it to durable trash at once, lets running work settle safely, and offers Undo with the stored restore id. Ticket deletion must stream or page over the records the person chose instead of imposing a fixed count limit.
+Deleting an automation or ticket is never refused because it runs, is selected or is one of many. It works at once, a run that is going finishes, and "Undo" brings it back. Everything deleted this way goes through the one trash service of the workspace (`src/backend/services/trash`), stays reachable under "Recently deleted", and goes for good after 30 days together with what belongs to it. Do not write a second trash for another kind of thing: add the kind to `entityRestore.ts`.
 
 Enforced by:
-- `__tests__/scheduler/schedulerService.test.ts`
+- `__tests__/trash/trashService.test.ts`
+- `__tests__/scheduler/startLine.test.ts`
 - `__tests__/backend/services/tickets.test.ts`
-- `__tests__/api/tickets.route.test.ts`
+- `__tests__/frontend/components/TrashActions.test.tsx`
 - `__tests__/frontend/components/PlannedExecutionsRecovery.test.tsx`
-- `__tests__/frontend/components/AllTicketsDialog.test.tsx`
 - `__tests__/frontend/components/TicketsSection.test.tsx`
-- `src/backend/services/scheduler/automationTrash.ts`
-- `src/backend/services/ticket/index.ts`

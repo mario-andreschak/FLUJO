@@ -1,111 +1,73 @@
-import { createHash } from 'node:crypto';
-import { bindToCurrentWorkspace } from '@/utils/workspace';
-import { withPersonaRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
-import { loadItem, saveItem } from '@/utils/storage/backend';
+import {
+  deleteCollectionItem,
+  listCollectionItems,
+  loadCollectionItem,
+  saveCollectionItem,
+} from '@/utils/storage/backend';
+import { retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { StorageKey } from '@/shared/types/storage';
-import type { PlannedExecution, TriggerFirePayload } from '@/shared/types/plannedExecution';
+import type { TriggerFirePayload } from '@/shared/types/plannedExecution';
+import type { EventSteeringRequest } from './eventSteering';
 
-const KEY = 'scheduler_start_line' as StorageKey;
-const LOCK_ID = 'scheduler_start_line';
-let mutationTail: Promise<void> = Promise.resolve();
-
-function serializeMutation<T>(mutation: () => Promise<T>): Promise<T> {
-  const result = mutationTail.then(mutation, mutation);
-  mutationTail = result.then(() => undefined, () => undefined);
-  return result;
-}
-
-export interface DurableSchedulerStart {
+/**
+ * The line of starts: one small file per start in db/scheduler-starts, kept until the start has run. The settings of the
+ * automation are never copied here, so a start always runs with what is saved when its turn comes.
+ */
+export interface SchedulerStart {
   schemaVersion: 1;
-  id: string;
+  runId: string;
+  /** Grows with time, so the starts keep their order across restarts. */
   sequence: number;
-  execution: PlannedExecution;
+  executionId: string;
+  generationId: string;
   payload: TriggerFirePayload;
-  runId: string;
-  bypassOverlap: boolean;
+  /** Set for an event a running chat could not take yet; it goes to that chat first. */
+  steer?: EventSteeringRequest;
   queuedAt: string;
+  /** Written right before the agent starts. Such a start never runs again by itself. */
+  startedAt?: string;
+  conversationId?: string;
+  /** FLUJO ended during the run and the run history says so. The file stays for "Run again". */
+  interruptedAt?: string;
 }
 
-interface SchedulerStartLineFile {
-  version: 1;
-  nextSequence: number;
-  starts: DurableSchedulerStart[];
+const COLLECTION = StorageKey.SCHEDULER_STARTS;
+let lastSequence = 0;
+
+export function nextStartSequence(): number {
+  lastSequence = Math.max(lastSequence + 1, Date.now() * 1000);
+  return lastSequence;
 }
 
-const emptyFile = (): SchedulerStartLineFile => ({
-  version: 1,
-  nextSequence: 1,
-  starts: [],
-});
+const retry = <T>(task: () => Promise<T>) => retryTransientFileOperation(task, { label: 'scheduler-start' });
 
-async function loadFile(): Promise<SchedulerStartLineFile> {
-  const stored = await loadItem<SchedulerStartLineFile>(KEY, emptyFile());
-  if (stored?.version !== 1 || !Array.isArray(stored.starts)) return emptyFile();
-  const starts = stored.starts
-    .filter((start): start is DurableSchedulerStart => Boolean(
-      start
-      && start.schemaVersion === 1
-      && typeof start.id === 'string'
-      && Number.isSafeInteger(start.sequence)
-      && typeof start.runId === 'string'
-      && typeof start.queuedAt === 'string'
-      && start.execution
-      && start.payload,
-    ))
-    .sort((left, right) => left.sequence - right.sequence);
-  const nextSequence = Math.max(
-    Number.isSafeInteger(stored.nextSequence) ? stored.nextSequence : 1,
-    ...starts.map((start) => start.sequence + 1),
-  );
-  return { version: 1, nextSequence, starts };
-}
-
-function startId(execution: PlannedExecution, runId: string): string {
-  return `start-${createHash('sha256')
-    .update(`${execution.id}\0${execution.generationId ?? execution.createdAt}\0${runId}`)
-    .digest('hex')
-    .slice(0, 48)}`;
-}
-
-export async function enqueueSchedulerStart(input: {
-  execution: PlannedExecution;
-  payload: TriggerFirePayload;
-  runId: string;
-  bypassOverlap: boolean;
-}): Promise<DurableSchedulerStart> {
-  return serializeMutation(bindToCurrentWorkspace(() => withPersonaRuntimeLock(LOCK_ID, async (lock) => {
-    const file = await loadFile();
-    const id = startId(input.execution, input.runId);
-    const existing = file.starts.find((start) => start.id === id);
-    if (existing) return existing;
-    const start: DurableSchedulerStart = {
-      schemaVersion: 1,
-      id,
-      sequence: file.nextSequence,
-      execution: input.execution,
-      payload: input.payload,
-      runId: input.runId,
-      bypassOverlap: input.bypassOverlap,
-      queuedAt: new Date().toISOString(),
-    };
-    file.nextSequence += 1;
-    file.starts.push(start);
-    await lock.assertOwned();
-    await saveItem(KEY, file);
+/** Writes a start down, or answers the one already written under the same run id. */
+export function addSchedulerStart(start: SchedulerStart): Promise<SchedulerStart> {
+  return retry(async () => {
+    const written = await loadCollectionItem<SchedulerStart | null>(COLLECTION, start.runId, null);
+    if (written) return written;
+    await saveCollectionItem(COLLECTION, start.runId, start);
     return start;
-  })));
+  });
 }
 
-export async function listSchedulerStarts(): Promise<DurableSchedulerStart[]> {
-  return (await loadFile()).starts;
+export function updateSchedulerStart(start: SchedulerStart): Promise<void> {
+  return retry(() => saveCollectionItem(COLLECTION, start.runId, start));
 }
 
-export async function removeSchedulerStart(id: string): Promise<void> {
-  await serializeMutation(bindToCurrentWorkspace(() => withPersonaRuntimeLock(LOCK_ID, async (lock) => {
-    const file = await loadFile();
-    const starts = file.starts.filter((start) => start.id !== id);
-    if (starts.length === file.starts.length) return;
-    await lock.assertOwned();
-    await saveItem(KEY, { ...file, starts });
-  })));
+export function loadSchedulerStart(runId: string): Promise<SchedulerStart | null> {
+  return loadCollectionItem<SchedulerStart | null>(COLLECTION, runId, null);
+}
+
+/** All written starts in order. A damaged file costs only its own start; one from a newer FLUJO stays untouched. */
+export async function listSchedulerStarts(): Promise<SchedulerStart[]> {
+  const starts = (await listCollectionItems<SchedulerStart>(COLLECTION))
+    .filter(start => start?.schemaVersion === 1)
+    .sort((left, right) => left.sequence - right.sequence);
+  lastSequence = Math.max(lastSequence, starts.at(-1)?.sequence ?? 0);
+  return starts;
+}
+
+export function removeSchedulerStart(runId: string): Promise<void> {
+  return retry(() => deleteCollectionItem(COLLECTION, runId));
 }

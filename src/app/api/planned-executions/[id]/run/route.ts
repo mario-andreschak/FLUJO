@@ -5,15 +5,19 @@ import { createLogger } from '@/utils/logger';
 import { getSchedulerService } from '@/backend/services/scheduler';
 import { json } from '../../_helpers';
 import { assertLocalRequest } from '@/utils/http/localRequest';
+import { readJsonBodyOr } from '@/utils/http/jsonBody';
 import { isPersonaControlledPlannedExecution } from '@/shared/types/plannedExecution';
 
 const log = createLogger('app/api/planned-executions/[id]/run/route');
 
 /**
  * POST /api/planned-executions/{id}/run
- * "Run now": fire the execution immediately (works while disabled or paused).
- * Writes the start to the durable line and returns immediately. Repeated
- * requests keep their order and each one runs.
+ * "Run now", also while the automation is switched off or everything is paused. Repeated requests keep their order and
+ * each one runs.
+ *
+ * Answers 200 `{ record }` when the run has ended, or 202 `{ queued, runId, queuedAt }` when the start has to wait in
+ * line. Body `{ wait: false }` never waits for the run. `{ interruptedRunId }` runs an interrupted run once more with
+ * the data it was given.
  */
 async function POST_handler(
   request: NextRequest,
@@ -30,11 +34,15 @@ async function POST_handler(
       const notLocal = assertLocalRequest(request, { strictLoopback: true });
       if (notLocal) return notLocal;
     }
-    const result = await scheduler.queueRunNow(id);
-    if (result.error || !result.queued || !result.runId || !result.queuedAt) {
-      return json({ error: result.error ?? 'Failed to run' }, execution ? 400 : 404);
+    const body = await readJsonBodyOr(request, null);
+    if (body?.wait === false) {
+      const interrupted = typeof body.interruptedRunId === 'string' ? body.interruptedRunId : undefined;
+      const { error, runId, queuedAt } = await scheduler.queueRunNow(id, interrupted);
+      return error ? json({ error }, execution ? 400 : 404) : json({ queued: true, runId, queuedAt }, 202);
     }
-    return json({ queued: true, runId: result.runId, queuedAt: result.queuedAt }, 202);
+    const { record, queued, error } = await scheduler.runNow(id);
+    if (queued) return json({ queued: true, ...queued }, 202);
+    return record ? json({ record }, 200) : json({ error }, execution ? 400 : 404);
   } catch (error) {
     log.error('Error handling POST request', error);
     return json({ error: 'Internal server error' }, 500);

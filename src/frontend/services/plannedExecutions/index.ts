@@ -154,21 +154,6 @@ class PlannedExecutionsService {
     }
   }
 
-  async restore(undoId: string): Promise<{ success: boolean; execution?: PlannedExecution; error?: string }> {
-    try {
-      const response = await fetch('/api/planned-executions/restore', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ undoId }),
-      });
-      const body = await response.json().catch(() => null);
-      if (!response.ok) return { success: false, error: body?.error || `HTTP ${response.status}` };
-      return { success: true, execution: body.execution };
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : 'Request failed' };
-    }
-  }
-
   async setPaused(paused: boolean): Promise<{ success: boolean; error?: string }> {
     try {
       return await withRequestDeadline(async (signal) => {
@@ -189,7 +174,8 @@ class PlannedExecutionsService {
     }
   }
 
-  async runNow(id: string): Promise<{
+  /** "Run now". With `interruptedRunId` it runs an interrupted run once more, with the data that run was given. */
+  async runNow(id: string, interruptedRunId?: string): Promise<{
     success: boolean;
     runId?: string;
     queuedAt?: string;
@@ -198,7 +184,11 @@ class PlannedExecutionsService {
     lostContact?: boolean;
   }> {
     try {
-      const response = await fetch(`/api/planned-executions/${id}/run`, { method: 'POST' });
+      const response = await fetch(`/api/planned-executions/${id}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ wait: false, interruptedRunId }),
+      });
       const body = await response.json().catch(() => null);
       if (!response.ok) {
         return {

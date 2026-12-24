@@ -3,11 +3,12 @@ import { createLogger } from '@/utils/logger';
 import { StorageKey } from '@/shared/types/storage';
 import type { CreateTicketInput, Ticket, TicketPage, TicketPatch, TicketQuery } from '@/shared/types/ticket';
 import { normalizeTicketLabels } from '@/shared/types/ticket';
-import { assertSafeCollectionId, deleteCollectionItem, listCollectionItems, loadCollectionItem, loadItem, saveCollectionItem, saveItem } from '@/utils/storage/backend';
+import { assertSafeCollectionId, deleteCollectionItem, listCollectionItems, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import {
   type PersonaRuntimeLock,
   withPersonaRuntimeLock,
 } from '@/backend/services/enduringAgents/runtimeLock';
+import { putInTrash, readTrashItems, updateTrashItem } from '@/backend/services/trash';
 import {
   CreateTicketInputSchema,
   SAFE_TICKET_ID_RE,
@@ -19,16 +20,14 @@ import { getConversationStates } from '@/backend/execution/flow/conversationStat
 const log = createLogger('backend/services/ticket');
 const TICKETS_COLLECTION = StorageKey.TICKETS;
 const CONVERSATIONS_COLLECTION = 'conversations';
-const TICKET_TRASH_KEY = 'ticket-trash' as StorageKey;
 const TICKET_MUTATION_LOCK_ID = 'ticket-mutations';
 
-interface TicketTrashFile {
-  version: 1;
-  operations: Array<{
-    id: string;
-    deletedAt: number;
-    tickets: Ticket[];
-  }>;
+function withoutPersonaAttribution(ticket: Ticket): Ticket {
+  const anonymized = { ...ticket };
+  delete anonymized.personaId;
+  delete anonymized.activityId;
+  delete anonymized.behaviorRevisionId;
+  return anonymized;
 }
 
 function withTicketMutationLock<T>(
@@ -204,39 +203,33 @@ export class TicketService {
     }
   }
 
-  private async loadTrash(): Promise<TicketTrashFile> {
-    const file = await loadItem<TicketTrashFile>(TICKET_TRASH_KEY, { version: 1, operations: [] });
-    return {
-      version: 1,
-      operations: Array.isArray(file.operations) ? file.operations : [],
-    };
-  }
-
   private async trashTicketsUnderLock(
     lock: PersonaRuntimeLock,
     ids: string[],
   ): Promise<{ deleted: number; errors: number; undoId?: string }> {
-    const tickets: Ticket[] = [];
-    let errors = 0;
-    for (const id of ids) {
-      const ticket = SAFE_TICKET_ID_RE.test(id) ? await this.getTicket(id) : null;
-      if (!ticket) {
-        errors += 1;
-      } else {
-        tickets.push(ticket);
+    const tickets = (await Promise.all([...new Set(ids)].map((id) => this.getTicket(id))))
+      .filter((ticket): ticket is Ticket => ticket !== null);
+    if (tickets.length === 0) return { deleted: 0, errors: ids.length };
+    const [first] = tickets;
+    await lock.assertOwned();
+    const { id: undoId } = await putInTrash({
+      kind: 'ticket',
+      itemId: first.id,
+      label: first.title ?? first.message.trim().split('\n')[0].slice(0, 200),
+      counts: { more: tickets.length - 1 },
+      payload: tickets,
+    });
+    let deleted = 0;
+    for (const ticket of tickets) {
+      try {
+        await lock.assertOwned();
+        await deleteCollectionItem(TICKETS_COLLECTION, ticket.id);
+        deleted += 1;
+      } catch (error) {
+        log.error(`Failed to delete ticket ${ticket.id}`, error);
       }
     }
-    if (tickets.length === 0) return { deleted: 0, errors };
-    const undoId = uuidv4();
-    const trash = await this.loadTrash();
-    trash.operations.push({ id: undoId, deletedAt: Date.now(), tickets });
-    await lock.assertOwned();
-    await saveItem(TICKET_TRASH_KEY, trash);
-    for (const ticket of tickets) {
-      await lock.assertOwned();
-      await deleteCollectionItem(TICKETS_COLLECTION, ticket.id);
-    }
-    return { deleted: tickets.length, errors, undoId };
+    return { deleted, errors: ids.length - deleted, undoId };
   }
 
   async deleteTicket(id: string): Promise<{ success: boolean; error?: string; undoId?: string }> {
@@ -257,22 +250,13 @@ export class TicketService {
     return withTicketMutationLock((lock) => this.trashTicketsUnderLock(lock, ids));
   }
 
-  async restoreTickets(undoId: string): Promise<{ restored: number }> {
-    if (!SAFE_TICKET_ID_RE.test(undoId)) return { restored: 0 };
-    return withTicketMutationLock(async (lock) => {
-      const trash = await this.loadTrash();
-      const operation = trash.operations.find((candidate) => candidate.id === undoId);
-      if (!operation) return { restored: 0 };
-      for (const ticket of operation.tickets) {
+  /** Puts deleted tickets back, for the trash. */
+  async restoreTickets(tickets: Ticket[]): Promise<void> {
+    await withTicketMutationLock(async (lock) => {
+      for (const ticket of tickets) {
         await lock.assertOwned();
         await saveCollectionItem(TICKETS_COLLECTION, ticket.id, ticket);
       }
-      await lock.assertOwned();
-      await saveItem(TICKET_TRASH_KEY, {
-        ...trash,
-        operations: trash.operations.filter((candidate) => candidate.id !== undoId),
-      });
-      return { restored: operation.tickets.length };
     });
   }
 
@@ -289,14 +273,17 @@ export class TicketService {
       let cleared = 0;
       for (const ticket of tickets) {
         if (!ticket || ticket.personaId !== personaId || !SAFE_TICKET_ID_RE.test(ticket.id)) continue;
-        const anonymized = { ...ticket };
-        delete anonymized.personaId;
-        delete anonymized.activityId;
-        delete anonymized.behaviorRevisionId;
         assertSafeCollectionId(ticket.id);
         await lock.assertOwned();
-        await saveCollectionItem(TICKETS_COLLECTION, ticket.id, anonymized);
+        await saveCollectionItem(TICKETS_COLLECTION, ticket.id, withoutPersonaAttribution(ticket));
         cleared += 1;
+      }
+      for (const deleted of await readTrashItems<Ticket[]>({ kind: 'ticket' })) {
+        if (!deleted.payload.some((ticket) => ticket.personaId === personaId)) continue;
+        await updateTrashItem({
+          ...deleted,
+          payload: deleted.payload.map((ticket) => ticket.personaId === personaId ? withoutPersonaAttribution(ticket) : ticket),
+        });
       }
       return cleared;
     });
