@@ -36,12 +36,13 @@ shape of Claude Code's dynamic workflows, so AI models already know how to write
   place") and starts by itself. How many work at once grows with the computer (up to 16) and follows each AI: an agent
   program such as Claude Code or Codex, or a model on this computer, gets a smaller share. Settings → "Running many
   agents" shows and changes the numbers.
-- A helper that shows no progress is asked for a sign of life, helped, and continued after growing pauses. It is not
-  declared dead after a number of tries. Repeating the same calls with the same results is an actual circle and ends
-  with a clear message.
+- A helper that waits for an answer of its AI, for an app or for its own helpers is never cut off, however long that
+  takes; the AI that started it sees "no news since …" and can ask it or stop it. A helper that went quiet with nothing
+  under way is continued where it stopped, and may stay quiet for longer each time. It is not declared dead after a
+  number of tries. Repeating the same calls with the same results is an actual circle and ends with a clear message.
 - When an AI reaches its usage limit, the workflow pauses and goes on after the reset. When an AI has no credits left,
   it pauses until you continue it.
-- When an AI is busy and says when to come back, the helper waits exactly that long, however long it is. A busy or
+- When an AI is busy and says when to come back, the helper waits exactly that long, however long it is. If the AI then refuses again at once, the pauses grow. A busy or
   unreachable AI that names no time is tried again after growing pauses up to five minutes until the person stops it.
   The chat shows when the wait began and when the next try will happen. The waiting counts as progress, so the helper
   is not restarted meanwhile. A normal agent step waits the same way.

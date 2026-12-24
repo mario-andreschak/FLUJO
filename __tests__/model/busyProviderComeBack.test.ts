@@ -5,6 +5,7 @@
  */
 import type { SharedState } from '@/backend/execution/flow/types';
 import OpenAI from 'openai';
+import Anthropic from '@anthropic-ai/sdk';
 
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
   FlowExecutor: { conversationStates: new Map() },
@@ -131,14 +132,33 @@ it('follows a named wait exactly even when the provider also says the plan is us
   expect(waits).toEqual([30_000, 30_000, 30_000, 30_000]);
 });
 
-it('follows a provider that keeps saying "now" exactly and does not end by a retry count', async () => {
+it('asks at once when told "now", then ever less often while that keeps being untrue, and does not end by a count', async () => {
   for (let attempt = 0; attempt < 35; attempt++) {
     createCompletionMock.mockRejectedValueOnce(failure(429, { message: 'Too many requests' }, '0'));
   }
   createCompletionMock.mockResolvedValueOnce(answer);
   expect((await callModel('busy-now')).success).toBe(true);
   expect(createCompletionMock).toHaveBeenCalledTimes(36);
-  expect(waits).toEqual(Array.from({ length: 35 }, () => 0));
+  expect(waits.slice(0, 9)).toEqual([0, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
+  expect(waits.at(-1)).toBe(60_000);
+});
+
+it('waits for an AI whose address cannot be reached, with the error the real client throws', async () => {
+  const unreachable = Object.assign(new Error('getaddrinfo ENOTFOUND api.example.test'), { code: 'ENOTFOUND' });
+  createCompletionMock
+    .mockRejectedValueOnce(new OpenAI.APIConnectionError({ message: 'Connection error.', cause: new TypeError('fetch failed', { cause: unreachable }) }))
+    .mockRejectedValueOnce(new Anthropic.APIConnectionError({ message: 'Connection error.' }))
+    .mockResolvedValueOnce(answer);
+  expect((await callModel('unreachable')).success).toBe(true);
+  expect(waits).toHaveLength(2);
+  expect(retryEvents().map((event) => event.failure.category)).toEqual(['provider_failure', 'provider_failure']);
+});
+
+it('shows the real error at once when no wait can make the connection work', async () => {
+  const expired = Object.assign(new Error('certificate has expired'), { code: 'CERT_HAS_EXPIRED' });
+  createCompletionMock.mockRejectedValue(new OpenAI.APIConnectionError({ message: 'Connection error.', cause: new TypeError('fetch failed', { cause: expired }) }));
+  expect((await callModel('expired-certificate')).success).toBe(false);
+  expect(waits).toEqual([]);
 });
 
 it('Stop during a come-back wait ends the call at once and never asks the model again', async () => {

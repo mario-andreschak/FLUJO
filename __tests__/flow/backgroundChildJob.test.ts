@@ -1,7 +1,8 @@
 /**
- * One background child from place to terminal record (#1706): the stall check
- * replaces the 30-minute stop, continues a quiet child once, then ends it with
- * a clear message; the place is always given back.
+ * One background child from place to terminal record (#1706): a quiet child
+ * with nothing under way is continued after growing pauses, one with an open
+ * request is left alone, a real circle ends with a clear message; the place is
+ * always given back.
  */
 const tasks = new Map<string, Record<string, unknown>>();
 jest.mock('@/backend/services/subflowTasks', () => ({
@@ -26,6 +27,7 @@ import { setAgentCapacitySettings } from '@/backend/execution/flow/agentCapacity
 import { acquireBackgroundPlace, backgroundPlaceDiagnostics } from '@/backend/execution/flow/backgroundPlaces';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
+import { registerToolCall, releaseToolCall } from '@/backend/execution/flow/toolCancelRegistry';
 import { waitUntil } from '../helpers/waitFor';
 
 function task(id: string): SubflowTaskRecord {
@@ -143,8 +145,68 @@ it('leaves a child that cannot safely be repeated running until Stop', async () 
     });
     await jest.advanceTimersByTimeAsync(700);
     expect(run).toHaveBeenCalledTimes(1);
+    expect(tasks.get('t9')!.statusMessage).toMatch(/^no news since \d{4}-/);
+    expect(backgroundPlaceDiagnostics().running).toBe(0);
+    run.mock.calls[0][0].touch();
+    await jest.advanceTimersByTimeAsync(260);
+    expect(tasks.get('t9')!.statusMessage).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(700);
+    expect(tasks.get('t9')!.statusMessage).toMatch(/^no news since/);
     controller.abort();
     expect(await job).toMatchObject({ status: 'cancelled' });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it.each(['a slow answer of its AI', 'a child of its own'])('never cuts off a quiet child that waits for %s', async (kind) => {
+  jest.useFakeTimers();
+  try {
+    const open = 'child-t12';
+    const grandchild = new AbortController();
+    const release = kind === 'a child of its own'
+      ? () => grandchild.abort()
+      : () => releaseToolCall(open, 'model-1');
+    if (kind === 'a child of its own') {
+      void runBackgroundChildJob({
+        task: { ...task('t13'), originConversationId: open }, owner: 'parent', controller: grandchild, stallMs: 60 * 60_000, deliverToParent: false,
+        run: (attempt) => new Promise((resolve) => attempt.signal.addEventListener('abort', () => resolve({ status: 'cancelled' }))),
+      });
+    } else registerToolCall(open, 'model-1');
+    const run = jest.fn((attempt: BackgroundAttempt) => attempt.restart
+      ? Promise.resolve({ status: 'completed' as const, outputText: 'continued' })
+      : new Promise<{ status: 'cancelled' }>((resolve) => attempt.signal.addEventListener('abort', () => resolve({ status: 'cancelled' }))));
+    const job = runBackgroundChildJob({
+      task: task('t12'), owner: 'parent', controller: new AbortController(), stallMs: 300, deliverToParent: false, run,
+    });
+    await jest.advanceTimersByTimeAsync(25 * 60_000);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(tasks.get('t12')!.statusMessage).toMatch(/^no news since/);
+    release();
+    await jest.advanceTimersByTimeAsync(2_000);
+    expect(await job).toMatchObject({ status: 'completed', outputText: 'continued' });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('gives a continued child ever more time to stay quiet', async () => {
+  jest.useFakeTimers();
+  try {
+    const startedAt: number[] = [];
+    const quietFor: number[] = [];
+    const controller = new AbortController();
+    const job = runBackgroundChildJob({
+      task: task('t14'), owner: 'parent', controller, stallMs: 1_000, deliverToParent: false,
+      run: (attempt) => new Promise((resolve) => {
+        startedAt.push(Date.now());
+        attempt.signal.addEventListener('abort', () => { quietFor.push(Date.now() - startedAt.at(-1)!); resolve({ status: 'cancelled' }); });
+      }),
+    });
+    await jest.advanceTimersByTimeAsync(20_000);
+    controller.abort();
+    await job;
+    expect(quietFor.slice(0, 3)).toEqual([1_000, 2_000, 4_000]);
   } finally {
     jest.useRealTimers();
   }

@@ -62,6 +62,31 @@ it.each([429, 503])('uses the exact Retry-After from a %s response however long 
     .toMatchObject({ delayMs: 0, retryAt: 0, status });
 });
 
+it.each([
+  [400, 'The request timed out while the image was downloaded'],
+  [400, 'This model has no capacity for this many tokens'],
+  [401, 'Connection refused'],
+  [404, 'try again later'],
+])('shows a refused request (%s) at once whatever its text says', (status, message) => {
+  expect(planAutomaticRetry({ message, details: { status } })).toBeUndefined();
+  expect(planAutomaticRetry({ message, details: { status, retryAfter: '5' } })).toBeUndefined();
+});
+
+it('asks again less and less often when a provider refuses at the very time it named', () => {
+  const delays = [0, 1, 2, 3, 6, 7, 40].map(retriesUsed =>
+    planAutomaticRetry({ message: 'busy', details: { status: 429, retryAfter: '0' } }, { now: 0, retriesUsed })?.delayMs);
+  expect(delays).toEqual([0, 1_000, 2_000, 4_000, 32_000, 60_000, 60_000]);
+  expect(planAutomaticRetry({ message: 'busy', details: { status: 429, retryAfter: '600' } }, { now: 0, retriesUsed: 40 })?.delayMs).toBe(600_000);
+});
+
+it.each(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'UND_ERR_SOCKET', 'connection_error'])('waits for an address that does not answer (%s)', (code) => {
+  expect(planAutomaticRetry({ message: 'Connection error.', details: { code } })).toBeDefined();
+});
+
+it.each(['CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'ERR_INVALID_URL'])('does not wait for a connection no wait can repair (%s)', (code) => {
+  expect(planAutomaticRetry({ message: 'Connection error.', details: { code } })).toBeUndefined();
+});
+
 it('reads Retry-After as an HTTP date exactly', () => {
   const now = Date.UTC(2026, 11, 13, 12, 0, 0);
   const retryAfter = new Date(now + 120_000).toUTCString();

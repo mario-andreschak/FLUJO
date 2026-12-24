@@ -57,6 +57,12 @@ describe('ChatGoalBar', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Chat goal' })).toBeNull());
   });
 
+  it('calls only a failed turn a failure, not a short wait before the next turn', async () => {
+    getChatGoal.mockResolvedValue(goal({ quietRounds: 1, retryAt: Date.now() + 60_000 }));
+    render(<ChatGoalBar conversationId="conv-1" refreshKey="a" />);
+    expect(await screen.findByRole('status')).toHaveTextContent('The next round starts soon');
+  });
+
   it('explains an exact no-action circle in the selected language', async () => {
     getChatGoal.mockResolvedValue(goal({ state: 'paused', pause: { reason: 'no_progress', at: 2 } }));
     render(<ChatGoalBar conversationId="conv-1" refreshKey="a" />);

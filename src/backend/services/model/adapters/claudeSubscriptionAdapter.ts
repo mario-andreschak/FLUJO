@@ -914,7 +914,7 @@ export class ClaudeSubscriptionAdapter implements CompletionAdapter {
           }
           const toolStartedAt = Date.now();
           // Same timeout policy as the OpenAI-path tool loop: the MCP node's
-          // toolTimeout (seconds, -1 = none), defaulting to 5 minutes.
+          // toolTimeout (seconds, -1 = none, the default).
           const effectiveArgs = await applyPresetArguments(args ?? {}, presetArgs, context);
           abortController.signal.throwIfAborted();
           await beforeToolDispatch?.();

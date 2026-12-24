@@ -143,8 +143,16 @@ it('continues past five different invalid answers until one matches', async () =
   seedParent();
   for (let attempt = 0; attempt < 6; attempt++) runFlow.mockResolvedValueOnce(answer(`not json ${attempt}`));
   runFlow.mockResolvedValueOnce(answer('{"a":7}'));
-  const result = await startHelper({ parentConversationId: 'parent', prompt: 'judge', outputSchema: { type: 'object', properties: { a: { type: 'number' } }, required: ['a'] } });
-  expect(result).toMatchObject({ status: 'completed', json: { a: 7 } });
+  jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'] });
+  try {
+    const pending = startHelper({ parentConversationId: 'parent', prompt: 'judge', outputSchema: { type: 'object', properties: { a: { type: 'number' } }, required: ['a'] } });
+    await jest.advanceTimersByTimeAsync(2_900);
+    expect(runFlow).toHaveBeenCalledTimes(3);
+    await jest.advanceTimersByTimeAsync(31_000);
+    expect(await pending).toMatchObject({ status: 'completed', json: { a: 7 } });
+  } finally {
+    jest.useRealTimers();
+  }
   expect(runFlow).toHaveBeenCalledTimes(7);
 });
 

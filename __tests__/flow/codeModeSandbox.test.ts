@@ -169,6 +169,21 @@ describe('runToolScript', () => {
     expect(peak).toBeLessThanOrEqual(3);
   });
 
+  it('lets programs whose calls start another program finish, however many run at once', async () => {
+    const inner = () => runToolScript({ code: 'return 7;', bindings, invoke: fakeInvoke([]) });
+    const programs = Array.from({ length: scriptSlotCount() + 2 }, () => runToolScript({
+      code: 'const answer = await tools.github.list_issues({}); return answer + 1;',
+      bindings,
+      invoke: async () => ({ ok: true, value: (await inner()).result }),
+    }));
+    for (const outcome of await Promise.all(programs)) expect(outcome).toMatchObject({ ok: true, result: 8 });
+  });
+
+  it('ends a program that waits for something that can never happen', async () => {
+    await expect(runToolScript({ code: 'await new Promise(() => {}); return 1;', bindings, invoke: fakeInvoke([]) }))
+      .resolves.toMatchObject({ ok: false, error: expect.stringMatching(/nothing will ever settle/) });
+  });
+
   it('reports syntax errors and thrown errors as a failed program', async () => {
     await expect(runToolScript({ code: 'return (', bindings, invoke: fakeInvoke([]) }))
       .resolves.toMatchObject({ ok: false, error: expect.stringMatching(/SyntaxError/) });
@@ -216,7 +231,7 @@ describe('sandbox sizing', () => {
   it('scales program and tool-call concurrency with the processors', () => {
     expect(scriptSlotCount(1)).toBe(1);
     expect(scriptSlotCount(16)).toBe(8);
-    expect(defaultScriptParallelCalls(1)).toBe(1);
+    expect(defaultScriptParallelCalls(1)).toBe(8);
     expect(defaultScriptParallelCalls(16)).toBe(16);
   });
 });

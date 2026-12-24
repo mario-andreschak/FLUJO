@@ -2,10 +2,10 @@
  * #1701 plan PR 2: run limits land calmly.
  *
  * A hidden cap of 150 loop passes used to count every tool round and end long
- * tool work with an error. The run limit now counts only passes without tool
- * work, grows with the flow, and lands like the step limit: a closing summary
- * and status `capped`. A step has no round limit unless its author set one, so
- * long tool work runs until the model is done.
+ * tool work with an error. A run now lands only in a real circle: a whole round
+ * came back word for word with no tool work in it. It lands like the step
+ * limit: a closing summary and status `capped`. A step has no round limit
+ * unless its author set one, so long tool work runs until the model is done.
  *
  * FlowExecutor is stubbed: the start step hands off to the worker; the worker
  * either asks for a tool every turn (long work) or hands off to the reviewer,
@@ -13,6 +13,7 @@
  * turn either step writes plain text.
  */
 import type { SharedState } from '@/backend/execution/flow/types';
+import type { FlujoChatMessage } from '@/shared/types/chat';
 
 const SUMMARY = 'SUMMARY: done so far, still open, next steps.';
 
@@ -53,6 +54,12 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => {
           return { sharedState, action: 'ERROR' };
         }
         if ((globalThis as any).__runPassMode === 'pingpong') {
+          const handedOver = call++;
+          sharedState.messages.push(
+            { role: 'assistant', content: 'Please look again.', id: `h-${handedOver}`, timestamp: handedOver, processNodeId: nodeId,
+              tool_calls: [{ id: `handoff_${handedOver}`, type: 'function', function: { name: 'handoff_to_other', arguments: '{}' } }] },
+            { role: 'tool', tool_call_id: `handoff_${handedOver}`, content: '{"status":"Handoff processed"}', id: `r-${handedOver}`, timestamp: handedOver },
+          );
           return { sharedState, action: nodeId === 'worker' ? 'worker->reviewer' : 'reviewer->worker' };
         }
         if (g.__roundsUntilDone !== undefined && g.__roundsDone++ >= g.__roundsUntilDone) {
@@ -150,7 +157,7 @@ describe('run limits land calmly (#1701)', () => {
     const notice = result.sharedState.messages.find((message) => message.flujoNotice === 'run_limit');
     expect(notice).toMatchObject({ role: 'user', injected: true, content: RUN_LIMIT_SUMMARY_INSTRUCTION });
     const passes = (FlowExecutor.executeStep as jest.Mock).mock.calls.length;
-    expect(passes).toBeLessThanOrEqual(6);
+    expect(passes).toBeLessThanOrEqual(8);
   });
   it('a runtime that used every round lands with a summary and leaves no error behind', async () => {
     setMode('runtimeLimit');
@@ -164,52 +171,68 @@ describe('run limits land calmly (#1701)', () => {
 });
 
 describe('run pass guard', () => {
-  it('continues through any number of distinct pass states', () => {
-    const state = { currentNodeId: 'worker', messages: [], lastResponse: 'pass 0' } as unknown as SharedState;
+  let nextId = 0;
+  const reply = (content: string, call?: { name: string; arguments?: string }): FlujoChatMessage[] => {
+    const id = nextId++;
+    return [
+      { role: 'assistant', content, id: `m-${id}`, timestamp: id, ...(call ? {
+        tool_calls: [{ id: `c-${id}`, type: 'function', function: { name: call.name, arguments: call.arguments ?? '{}' } }],
+      } : {}) } as FlujoChatMessage,
+      ...(call ? [{ role: 'tool', tool_call_id: `c-${id}`, content: 'ok', id: `t-${id}`, timestamp: id } as FlujoChatMessage] : []),
+    ];
+  };
+  const toReviewer = { name: 'handoff_to_reviewer' };
+  const toWriter = { name: 'handoff_to_writer' };
+
+  /** Writer and reviewer take turns; returns how the guard decided at each turn. */
+  function takeTurns(rounds: number, turn: (state: SharedState, round: number, node: 'writer' | 'reviewer') => FlujoChatMessage[]) {
+    const state = { currentNodeId: 'writer', messages: [], lastResponse: '' } as unknown as SharedState;
     const guard = createRunPassGuard(() => state);
-    for (let pass = 0; pass < 400; pass++) {
-      state.lastResponse = `pass ${pass}`;
-      expect(guard.next()).toBe('continue');
+    const decisions: string[] = [];
+    for (let round = 0; round < rounds; round++) {
+      for (const node of ['writer', 'reviewer'] as const) {
+        state.currentNodeId = node;
+        guard.recordAction(`to-${node}`);
+        decisions.push(guard.next());
+        if (decisions.at(-1) !== 'continue') return { decisions, guard, state };
+        state.messages.push(...turn(state, round, node));
+      }
     }
+    return { decisions, guard, state };
+  }
+
+  it('goes on while the drafts change, also when the reviewer always says the same', () => {
+    const { decisions } = takeTurns(300, (_state, round, node) => node === 'writer'
+      ? reply(`draft ${round}`, toReviewer) : reply('Not good enough yet.', toWriter));
+    expect(decisions.every((decision) => decision === 'continue')).toBe(true);
   });
 
-  it('distinguishes a graph action from an unchanged starting state', () => {
-    const state = { currentNodeId: 'worker', messages: [], lastResponse: 'same' } as unknown as SharedState;
-    const guard = createRunPassGuard(() => state);
-    expect(guard.next()).toBe('continue');
-    guard.recordAction('start->worker');
-    expect(guard.next()).toBe('continue');
-    expect(guard.next()).toBe('land');
+  it('lands when a whole round comes back word for word under new ids', () => {
+    const { decisions } = takeTurns(300, (_state, _round, node) => node === 'writer'
+      ? reply('the same draft', toReviewer) : reply('Not good enough yet.', toWriter));
+    expect(decisions.at(-1)).toBe('land');
+    expect(decisions.length).toBeLessThanOrEqual(8);
   });
 
-  it('tool progress makes an otherwise identical pass new work', () => {
-    const state = { currentNodeId: 'worker', messages: [], lastResponse: 'working' } as unknown as SharedState;
-    const guard = createRunPassGuard(() => state);
-    for (let pass = 0; pass < 400; pass++) {
-      expect(guard.next()).toBe('continue');
-      guard.progressed();
-    }
+  it('counts any tool work as progress, also when a runtime ran the tool in its own loop', () => {
+    const { decisions, guard } = takeTurns(300, (_state, _round, node) => node === 'writer'
+      ? [...reply('', { name: 'check_status' }), ...reply('still waiting', toReviewer)] : reply('Check again.', toWriter));
+    expect(decisions.every((decision) => decision === 'continue')).toBe(true);
+    expect(guard.pauseMs()).toBe(0);
   });
 
-  it('lands on a repeated pass state, then stops only if the landing also repeats', () => {
-    const state = { currentNodeId: 'worker', messages: [], lastResponse: 'same' } as unknown as SharedState;
-    const guard = createRunPassGuard(() => state);
-    expect(guard.next()).toBe('continue');
-    expect(guard.next()).toBe('land');
-    state.messages.push({ role: 'user', content: 'summarize', id: 'notice', timestamp: 1 } as any);
-    expect(guard.next()).toBe('continue');
-    expect(guard.next()).toBe('stop');
+  it('slows a very long exchange without tool work instead of ending it', () => {
+    const turn = (_state: SharedState, round: number, node: string) => reply(`${node} says ${round}`, node === 'writer' ? toReviewer : toWriter);
+    expect(takeTurns(30, turn).guard.pauseMs()).toBe(0);
+    expect(takeTurns(31, turn).guard.pauseMs()).toBe(2_000);
+    expect(takeTurns(300, turn).guard.pauseMs()).toBe(60_000);
   });
 
-  it('stops a landing when the same answer repeats under a new message id', () => {
-    const state = { currentNodeId: 'worker', messages: [], lastResponse: 'same' } as unknown as SharedState;
-    const guard = createRunPassGuard(() => state);
-    expect(guard.next()).toBe('continue');
-    expect(guard.next()).toBe('land');
-    state.messages.push({ role: 'assistant', content: 'same summary', id: 'summary-1', timestamp: 1 } as any);
-    expect(guard.next()).toBe('continue');
-    state.messages.push({ role: 'assistant', content: 'same summary', id: 'summary-2', timestamp: 2 } as any);
-    expect(guard.next()).toBe('stop');
+  it('gives a landing a few passes for its summary, then stops', () => {
+    const { decisions, guard, state } = takeTurns(300, (_state, _round, node) => reply('same', node === 'writer' ? toReviewer : toWriter));
+    expect(decisions.at(-1)).toBe('land');
+    const landing = [1, 2, 3, 4].map((pass) => { state.messages.push(...reply(`other words ${pass}`, toWriter)); return guard.next(); });
+    expect(landing).toEqual(['continue', 'continue', 'continue', 'stop']);
   });
 
   it('knows when a runtime ran out of its own rounds', () => {

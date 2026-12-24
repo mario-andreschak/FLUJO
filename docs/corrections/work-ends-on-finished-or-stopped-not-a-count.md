@@ -4,7 +4,8 @@ Long chats, helpers, provider requests, tool calls and scripts can make useful
 progress for hours or days. A fixed retry count, turn count or wall clock made
 healthy work disappear even though the machine, provider and person still
 allowed it. Temporary failures now wait with growing pauses, active work keeps
-going, and only repeated identical behavior is treated as a circle.
+going, and only a whole round that comes back unchanged is a circle. An open
+request ends on its own only when the other side gives no sign of life.
 
 Enforced by:
 - `__tests__/flow/backgroundChildJob.test.ts`
@@ -12,4 +13,5 @@ Enforced by:
 - `__tests__/flow/retryAfterBusy.test.ts`
 - `__tests__/flow/codeModeSandbox.test.ts`
 - `__tests__/flow/workflowEngine.test.ts`
+- `__tests__/mcp/serverSignOfLife.test.ts`
 - `__tests__/model/antigravityAcpPool.test.ts`

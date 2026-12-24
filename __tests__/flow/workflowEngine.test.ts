@@ -46,6 +46,7 @@ jest.mock('@/backend/execution/flow/recoveryCheckpoint', () => ({ recoveryOwnerI
 jest.mock('@/backend/services/mcp', () => ({ mcpService: {} }));
 jest.mock('@/backend/execution/flow/subflowCommunication', () => ({ publishSubflowCompletion: jest.fn() }));
 
+import os from 'node:os';
 import { setAgentCapacitySettings } from '@/backend/execution/flow/agentCapacityNow';
 import { runBackgroundChildJob } from '@/backend/execution/flow/backgroundChildJob';
 import { backgroundPlaceDiagnostics } from '@/backend/execution/flow/backgroundPlaces';
@@ -291,11 +292,9 @@ describe('limits that heal', () => {
     for (let spin = 0; spin < 20 && (await getWorkflowRun(finished.runId))!.status === 'running'; spin++) {
       await new Promise(resolve => setImmediate(resolve));
     }
-    expect((await getWorkflowRun(finished.runId))!.status).not.toBe('waiting_for_go_ahead');
     await _waitForWorkflowRun(finished.runId);
     expect(promptsAsked()).toEqual(['one more 2']);
     expect((await getWorkflowRun(finished.runId))!.helperCount).toBe(1_001);
-    expect(events.some((event) => event.status === 'waiting_for_go_ahead')).toBe(false);
   });
 
   it('accepts workflow arguments beyond the old one-megabyte refusal', async () => {
@@ -319,30 +318,41 @@ return await answers;`, { names: [] });
   }
   const statusOf = async (runId: string) => (await getWorkflowRun(runId))!.status;
 
-  it('asks for the go-ahead at exactly 1,000 helpers, also when many go on together after a pause', async () => {
+  it('starts helpers past the old count of 1,000 all together after a pause, and counts each once', async () => {
     startHelper.mockImplementation(async (request: HelperRequest) => done(request.prompt));
     const runId = await continueWithSixHelpers(998, 'paused');
     expect(startHelper).not.toHaveBeenCalled();
     await continueWorkflowRun(runId);
-    await waitUntil(async () => await statusOf(runId) === 'waiting_for_go_ahead');
-    expect(promptsAsked()).toEqual(['a', 'b']);
-    await continueWorkflowRun(runId);
     await _waitForWorkflowRun(runId);
-    expect(await getWorkflowRun(runId)).toMatchObject({ result: ['a', 'b', 'c', 'd', 'e', 'f'], helperCount: 1_004 });
+    expect(await getWorkflowRun(runId)).toMatchObject({ status: 'completed', result: ['a', 'b', 'c', 'd', 'e', 'f'], helperCount: 1_004 });
   });
 
-  it('pauses at a usage limit while it waits for the go-ahead too', async () => {
-    const limited = deferred<HelperResult>();
-    startHelper.mockReturnValueOnce(limited.promise).mockImplementation(async (request: HelperRequest) => done(request.prompt));
-    const runId = await continueWithSixHelpers(999);
-    await waitUntil(async () => await statusOf(runId) === 'waiting_for_go_ahead');
-    limited.resolve({ status: 'failed', error: 'Usage limit reached. Try again in 1 second.', childConversationId: 'c1' });
-    await waitUntil(async () => await statusOf(runId) === 'paused');
-    expect(promptsAsked()).toEqual(['a']);
-    await waitUntil(async () => await statusOf(runId) === 'waiting_for_go_ahead');
-    await continueWorkflowRun(runId);
-    await _waitForWorkflowRun(runId);
-    expect((await getWorkflowRun(runId))!.result).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  it('goes on by itself with a run an earlier version left waiting for a go-ahead', async () => {
+    startHelper.mockImplementation(async (request: HelperRequest) => done(request.prompt));
+    const finished = await run(`export const meta = { name: 'Three' };
+return [await agent('first'), await agent('second'), await agent('third')];`);
+    const record = (await loadWorkflowRun(finished.runId))!;
+    Object.assign(record, { status: 'waiting_for_go_ahead', ownerId: 'owner-before-restart' });
+    record.calls[2].state = 'running';
+    await saveWorkflowRun(record);
+    startHelper.mockClear();
+    expect(await resumeInterruptedWorkflowRuns()).toEqual({ resumed: 1 });
+    await _waitForWorkflowRun(finished.runId);
+    expect(promptsAsked()).toEqual(['third']);
+    expect((await getWorkflowRun(finished.runId))!.status).toBe('completed');
+  });
+
+  it('has as many helpers under way as the script asks for, not as many as the computer has processors', async () => {
+    const finish = deferred<void>();
+    startHelper.mockImplementation(async (request: HelperRequest) => { await finish.promise; return done(request.prompt); });
+    const many = 4 * os.availableParallelism() + 16;
+    const started = await startWorkflowRun({ conversationId: 'chat', args: { many }, script: `export const meta = { name: 'Wide' };
+return (await parallel(Array.from({ length: args.many }, (_, index) => () => agent('job ' + index)))).length;` });
+    if (!started.ok) throw new Error(started.error);
+    await until(() => startHelper.mock.calls.length === many);
+    finish.resolve();
+    await _waitForWorkflowRun(started.run.runId);
+    expect((await getWorkflowRun(started.run.runId))!.result).toBe(many);
   });
 
   /** Helpers run as real background children; `finish` ends the ones that started. */

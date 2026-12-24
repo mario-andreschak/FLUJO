@@ -127,6 +127,7 @@ describe('working chat messages', () => {
   });
 
   it('names the day of a next try that is not today, and says when the AI refuses for now', () => {
+    const now = Date.now();
     const retryAt = now + 6 * 24 * 60 * 60 * 1000;
     render(
       <LiveRunIndicator

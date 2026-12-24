@@ -203,6 +203,14 @@ describe('the goal after a turn', () => {
     expect(settleChatGoal(goal(), review(), { ...failure, retryable: false }, NOW).state).toBe('paused');
   });
 
+  it('waits longer when the AI refuses again at the time it named', () => {
+    const failure = { kind: 'failed' as const, retryable: true, message: 'Too many requests', retryAfterAt: NOW + 5_000 };
+    const first = settleChatGoal(goal(), review(), failure, NOW);
+    expect(first.retryAt).toBe(NOW + 5_000);
+    expect(settleChatGoal(first, review(), failure, NOW).retryAt).toBe(NOW + 2 * GOAL_RETRY_BASE_MS);
+    expect(settleChatGoal(first, review(), { ...failure, retryAfterAt: NOW + 10 * GOAL_RETRY_MAX_MS }, NOW).retryAt).toBe(NOW + 10 * GOAL_RETRY_MAX_MS);
+  });
+
   it('counts a goal turn that never started as a failed turn', () => {
     expect(settleChatGoal(goal({ turn: { messageId: 'lost', round: 2, startedAt: 1 } }), review({ pendingTurnLanded: false }),
       { kind: 'done' }, NOW)).toMatchObject({ state: 'active', failedRounds: 1, turn: undefined });

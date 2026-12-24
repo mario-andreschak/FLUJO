@@ -121,6 +121,29 @@ describe('MCPNodePropertiesModal', () => {
     expect(screen.queryByText('read_record')).not.toBeInTheDocument();
   });
 
+  it('lets the seconds be cleared and typed anew, and keeps the last number when nothing is typed', async () => {
+    const onSave = jest.fn();
+    renderModal({ onSave });
+    const noLimit = screen.getByLabelText('No timeout (infinite)');
+    const seconds = screen.getByLabelText('Timeout (seconds)');
+    expect(noLimit).toBeChecked();
+    fireEvent.click(noLimit);
+    expect(seconds).toHaveValue(300);
+    expect(screen.getByText('A call without progress ends after this time.')).toBeInTheDocument();
+    fireEvent.change(seconds, { target: { value: '' } });
+    expect(seconds).toHaveValue(null);
+    expect(noLimit).not.toBeChecked();
+    fireEvent.change(seconds, { target: { value: '45' } });
+    fireEvent.change(seconds, { target: { value: '' } });
+    fireEvent.blur(seconds);
+    expect(seconds).toHaveValue(45);
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(
+      'mcp-one',
+      expect.objectContaining({ properties: expect.objectContaining({ toolTimeout: 45 }) }),
+    ));
+  });
+
   it('names the chosen app as the app list does', () => {
     mockUseServerStatus.mockReturnValue({
       servers: [{ name: 'records', shownName: 'records · Studio PC', status: 'connected', transport: 'stdio' }],

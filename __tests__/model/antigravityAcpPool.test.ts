@@ -286,7 +286,7 @@ describe('waiting is bounded by the turn', () => {
     }
   });
 
-  test('a live agy request stays open past the old 90-second limit until Stop', async () => {
+  test('a slow agy that answers a sign-of-life question keeps its time until Stop', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask', 'hrtime', 'performance'] });
     try {
       _setAntigravityMemoryForTests({ usable: () => 8 * GiB, available: () => 8 * GiB });
@@ -295,10 +295,38 @@ describe('waiting is bounded by the turn', () => {
       const opening = lease({ deadlineAt: Date.now() + 30 * 60_000, signal: controller.signal });
       opening.catch(() => {});
       while (!(await methods()).includes('session/new')) await new Promise(resolve => setImmediate(resolve));
-      await jest.advanceTimersByTimeAsync(90_001);
+      for (let asked = 1; asked <= 4; asked++) {
+        await jest.advanceTimersByTimeAsync(180_000);
+        while (await count('_flujo/ping') < asked) await new Promise(resolve => setImmediate(resolve));
+        await new Promise(resolve => jest.requireActual('node:timers').setTimeout(resolve, 100));
+      }
+      expect(mockSpawns).toBe(1);
       expect(antigravityPoolSnapshot().fronts).toHaveLength(1);
       controller.abort();
       await expect(opening).rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      jest.useRealTimers();
+    }
+  }, 30_000);
+
+  test('an agy that gives no sign of life is stopped and the turn goes on with a fresh one', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask', 'hrtime', 'performance'] });
+    try {
+      _setAntigravityMemoryForTests({ usable: () => 8 * GiB, available: () => 8 * GiB });
+      mockScenario = { silent: ['session/new', '_flujo/ping'] };
+      const opening = lease({ deadlineAt: Date.now() + 60_000 });
+      opening.catch(() => {});
+      while (!(await methods()).includes('session/new')) await new Promise(resolve => setImmediate(resolve));
+      mockScenario = {};
+      while (mockSpawns < 2) {
+        await jest.advanceTimersByTimeAsync(10_000);
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      jest.useRealTimers();
+      const opened = await opening;
+      expect(await count('_flujo/ping')).toBe(1);
+      expect(mockSpawns).toBe(2);
+      await opened.release(false);
     } finally {
       jest.useRealTimers();
     }
