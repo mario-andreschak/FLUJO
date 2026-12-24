@@ -15,7 +15,7 @@ import type { ModelContextUsage } from '@/shared/types/model/contextUsage';
 import type { ChatIngressPermit } from '@/utils/http/chatIngress';
 import { createLogger } from '@/utils/logger';
 import { processChatCompletion } from '../chat/completions/chatCompletionService';
-import { beginExternalChatTurn, type ExternalChatTurn } from '../chat/completions/externalChatContinuity';
+import { beginExternalChatTurn, resumeExternalChatTurn, type ExternalChatTurn } from '../chat/completions/externalChatContinuity';
 import type { ChatCompletionRequest } from '../chat/completions/requestParser';
 import { continuedTurn, type WaitingResponse } from './waitingResponses';
 
@@ -161,7 +161,8 @@ async function answerApprovals(input: FleetRequest): Promise<FleetAnswer | Respo
     return problem(409, 'fleet_run_ended', 'The run here no longer waits for this approval: it was answered on this machine, or it stopped.');
   }
   if (chat.status >= 400) return chat;
-  return { chat, mark: { conversationId }, ...(input.waiting?.turn ? { turn: input.waiting.turn } : {}), remembersTurn: false };
+  const turn = input.waiting?.turn;
+  return { chat, mark: { conversationId }, ...(turn ? { turn: resumeExternalChatTurn(turn) } : {}), remembersTurn: false };
 }
 
 /** Runs the asking machine's turn here and streams it as chat chunks. */
@@ -184,7 +185,7 @@ export async function runFleetAgent(input: FleetRequest): Promise<FleetAnswer | 
         callerTools: true, onAnswerEnd: input.onAnswerEnd,
         ...(waiting.resumeSeq !== undefined ? { fromSeq: waiting.resumeSeq } : {}),
       });
-    return { chat, mark: { conversationId: waitingIn }, ...(waiting.turn ? { turn: waiting.turn } : {}), remembersTurn: true };
+    return { chat, mark: { conversationId: waitingIn }, ...(waiting.turn ? { turn: resumeExternalChatTurn(waiting.turn) } : {}), remembersTurn: true };
   }
 
   const turn = await beginExternalChatTurn({ model: `fleet-agent:${request.model}`, user: `fleet:${input.peerId}`, messages: request.messages });

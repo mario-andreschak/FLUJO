@@ -99,6 +99,7 @@ function RunCard({ run, conversationId, onOpenConversation, onChanged }: {
           {t('chat.workflow.summary', { helpers: formatNumber(run.helperCount), tokens: formatNumber(tokens) })}
         </Typography>
       </Box>
+      {run.saveProblem && <Alert severity="warning" sx={{ mt: 1 }}>{t(`storage.notSaved.${run.saveProblem}`)}</Alert>}
       {run.pauseReason && run.status !== 'running' && (
         <Typography variant="body2" sx={{ mt: 0.5 }}>{run.pauseReason}</Typography>
       )}
@@ -236,7 +237,7 @@ export default function WorkflowDock({ conversationId, version, onOpenConversati
       onProgress?.();
       if (Date.now() > lingerUntil) setLingerUntil(0);
     }
-  }, runs.some((run) => ACTIVE.has(run.status)) || lingering ? ACTIVE_REFRESH_MS : null);
+  }, runs.some((run) => ACTIVE.has(run.status) || run.saveProblem) || lingering ? ACTIVE_REFRESH_MS : null);
 
   const changed = useCallback(() => {
     setTick((value) => value + 1);

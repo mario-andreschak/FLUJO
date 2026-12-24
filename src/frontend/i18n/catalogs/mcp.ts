@@ -5911,6 +5911,15 @@ export const mcpMessageRows = {
     "Dependências instaladas com sucesso. Agora você pode compilar o servidor.",
     "依赖项安装成功。现在可以构建服务器。",
   ],
+  "mcp.build.cancelled": [
+    "Cancelled. The command has been stopped.",
+    "Cancelado. El comando se ha detenido.",
+    "Abgebrochen. Der Befehl wurde beendet.",
+    "Annulé. La commande a été arrêtée.",
+    "Annullato. Il comando è stato fermato.",
+    "Cancelado. O comando foi interrompido.",
+    "已取消。命令已停止。",
+  ],
   "mcp.build.installContinue": [
     "Dependency installation failed. You can still try to build the server.",
     "La instalación de dependencias falló. Aun así, puedes intentar compilar el servidor.",
