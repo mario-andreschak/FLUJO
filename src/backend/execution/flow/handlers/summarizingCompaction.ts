@@ -4,6 +4,7 @@ import { createLogger } from '@/utils/logger';
 import { RUN_RESOURCE_SCHEME } from '@/shared/types/runResources';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { FlujoFunctionToolCall } from '@/shared/types/openai';
+import { COMPACTION_SUMMARY_MARKER } from '@/shared/summaryMarker';
 import { inspectJson } from '../compaction/jsonInspection';
 import { buildStructuredObservationBlock, STRUCTURED_OBSERVATIONS_HEADING } from '../compaction/structuredObservations';
 import {
@@ -26,8 +27,7 @@ const log = createLogger('backend/execution/flow/handlers/summarizingCompaction'
  * unit-testable without a real provider or the store.
  */
 
-/** Marker that opens every FLUJO summary turn. */
-export const COMPACTION_SUMMARY_MARKER = '[FLUJO conversation summary]';
+export { COMPACTION_SUMMARY_MARKER };
 
 // This is runtime-owned instruction, never generated narrative or observation
 // data. Keep it at system authority on both fresh and cached projections.

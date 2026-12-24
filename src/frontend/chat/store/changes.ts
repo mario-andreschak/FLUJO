@@ -10,6 +10,8 @@ export interface ChangeOrder<Answer extends ChangeAnswer> extends OwnChange {
   request: () => Promise<Answer>;
   about: ProblemAbout;
   id: string;
+  /** The chats that say what went wrong, for something that no longer stands there itself. */
+  saidIn?: readonly string[];
   /** The sentence for a no. */
   refused: string;
   /** Other sentences for a no with a certain number. */
@@ -59,9 +61,9 @@ export function createChanges({ asking, core, lanes, mark, onStale }: Options) {
     settleWhen,
     /** Returns the server's answer, or nothing when it said no. */
     async make<Answer extends ChangeAnswer>(order: ChangeOrder<Answer>): Promise<Answer | undefined> {
-      const { about, id } = order;
+      const { about, id, saidIn } = order;
       const say = (problem?: ChatProblem) => {
-        if (!order.byItself) core.setProblem(about, id, problem);
+        if (!order.byItself) core.setProblem(about, id, problem && { ...problem, ...(saidIn ? { chats: saidIn } : {}) });
       };
       say();
       core.addChange(order);
