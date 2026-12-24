@@ -7,9 +7,15 @@ import { settle } from '../chat/chatWindow';
 import { StandInDevice, StandInNetwork, StandInServer } from '../chat/standInServer';
 import { standInLocks } from '../../helpers/windowLocks';
 
-jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+let mockAddress = '/models';
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+  usePathname: () => mockAddress.split('?')[0],
+  useSearchParams: () => new URLSearchParams(mockAddress.split('?')[1]),
+}));
+let mockAlways = false;
 jest.mock('@/frontend/notifications/preferences', () => ({
-  useNotificationPreferences: () => ({ permission: 'granted', wanted: true, sound: true }),
+  useNotificationPreferences: () => ({ permission: 'granted', wanted: true, always: mockAlways, sound: true }),
 }));
 
 const said: string[] = [];
@@ -17,6 +23,8 @@ beforeEach(() => {
   jest.useFakeTimers();
   standInLocks();
   said.length = 0;
+  mockAddress = '/models';
+  mockAlways = false;
   Object.defineProperty(window, 'Notification', {
     configurable: true,
     value: class { constructor(title: string) { said.push(title); } },
@@ -71,4 +79,21 @@ it('tells about the chats of each workspace, whatever another workspace does', a
   await ask(homes, 'a');
   await ask(work, 'a');
   expect(said).toEqual(['Garden', 'Report']);
+});
+
+it('tells nothing while a window is in front, or on wish about every chat but the one on the screen', async () => {
+  const server = new StandInServer();
+  for (const id of ['a', 'b', 'c']) server.addChat({ id, title: `Chat ${id}` });
+  jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  jest.spyOn(document, 'hasFocus').mockReturnValue(true);
+  mockAddress = '/chat?conversation=a';
+  const { unmount } = await openWindow(server);
+  await ask(server, 'b');
+  expect(said).toEqual([]);
+  unmount();
+  mockAlways = true;
+  await openWindow(server);
+  await ask(server, 'a');
+  await ask(server, 'c');
+  expect(said).toEqual(['Chat c']);
 });

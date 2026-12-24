@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, type ReactNode } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { AppFrame } from '@/frontend/components/ui';
 import { WORLD } from '@/frontend/components/ui/columnWidth';
+import { useOpenedChatId } from '@/frontend/hooks/useOpenedChatId';
 import { interceptNavigation } from '@/frontend/utils/navigationGuard';
 import { chatAddress, isChatPage } from '@/frontend/utils/chatAddresses';
 import { ChatColumn, useChatsThatNeedYou, useListView } from './list';
@@ -25,8 +26,7 @@ const addressOf = (chatId?: string) => chatAddress(chatId);
 export function FrameWithChats({ above, below, children }: ChatFrameProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const conversation = useSearchParams().get('conversation') ?? undefined;
-  const openedChat = isChatPage(pathname) ? conversation : undefined;
+  const openedChat = useOpenedChatId();
   const view = useListView();
   const waiting = useChatsThatNeedYou();
   useWindowTitle({ pathname, openedChat, waiting });
