@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import ChatBubbleOutlineRounded from '@mui/icons-material/ChatBubbleOutlineRounded';
 import ExtensionOutlined from '@mui/icons-material/ExtensionOutlined';
@@ -33,61 +33,59 @@ interface Options {
 
 const placeOf = ({ sign, start }: Search) => `${sign}${start}`;
 
-/** The list for the command or the name that is being typed. Closed by hand, it stays closed until the cursor leaves. */
-export function useSuggestions(options: Options) {
-  const { search, folder, commands, skills, onCommand, onSkill, onMention, onChooseFolder } = options;
+/**
+ * The list for the command or the name that is being typed. It is open while it has something to offer, or looks for a
+ * single word. Closed by hand, it stays closed until the cursor leaves.
+ */
+export function useSuggestions({ search, folder, commands, skills, onCommand, onSkill, onMention, onChooseFolder }: Options) {
   const { t } = useI18n();
   const [closed, setClosed] = useState<string>();
   const place = search && placeOf(search);
   if (closed !== undefined && place !== closed) setClosed(undefined);
-  const isWanted = place !== undefined && place !== closed;
+  const wanted = place === closed ? undefined : search;
   const { loadCommands } = commands;
-  const wantsCommand = isWanted && search?.sign === '/';
+  const wantsCommand = wanted?.sign === '/';
   useEffect(() => {
     if (wantsCommand) loadCommands();
   }, [wantsCommand, loadCommands]);
-  const { items, isSearching } = useMentions(isWanted && search?.sign === '@' ? search.query : undefined, folder);
+  const { items, isSearching } = useMentions(wanted?.sign === '@' ? wanted : undefined, folder);
 
-  const found = useMemo((): Option[] => {
-    if (!search || !isWanted) return [];
-    if (search.sign === '/') {
-      return [
-        ...filterSlashCommands(commands.commands, search.query, command => describeSlashCommand(command, t)).map((command): Option => ({
-          id: `command:${command.name}`,
-          name: `/${command.name}${command.argsHint ? ` ${t(command.argsHint)}` : ''}`,
-          note: describeSlashCommand(command, t),
-          reason: commands.whyNot(command),
-          pick: () => onCommand(command, search),
-        })),
-        ...skills.filter(skill => isFound(search.query, skill.name)).map((skill): Option => ({
-          id: `skill:${skill.key}`,
-          name: skill.name,
-          note: skill.note,
-          icon: <AutoAwesomeOutlined fontSize="small" />,
-          group: t('chat.box.skills'),
-          pick: () => onSkill(skill, search),
-        })),
-      ];
-    }
+  const commandsFor = (given: Search): Option[] => [
+    ...filterSlashCommands(commands.commands, given.query, command => describeSlashCommand(command, t)).map((command): Option => ({
+      id: `command:${command.name}`,
+      name: `/${command.name}${command.argsHint ? ` ${t(command.argsHint)}` : ''}`,
+      note: describeSlashCommand(command, t),
+      reason: commands.whyNot(command),
+      pick: () => onCommand(command, given),
+    })),
+    ...skills.filter(skill => isFound(given.query, skill.name)).map((skill): Option => ({
+      id: `skill:${skill.key}`,
+      name: skill.name,
+      note: skill.note,
+      icon: <AutoAwesomeOutlined fontSize="small" />,
+      group: t('chat.box.skills'),
+      pick: () => onSkill(skill, given),
+    })),
+  ];
+  const namesFor = (given: Search): Option[] => {
     const named = items.map((item): Option => ({
       id: `${item.kind}:${item.id}`,
       name: item.name,
       note: item.note,
       icon: kinds[item.kind].icon,
       group: t(kinds[item.kind].group),
-      pick: () => onMention(item, search),
+      pick: () => onMention(item, given),
     }));
-    if (folder || search.query.includes(' ')) return named;
+    if (folder || (given.query && !named.length)) return named;
     return [...named, {
       id: 'folder', name: t('chat.box.folderForFiles'), icon: kinds.file.icon, group: t('chat.box.files'), pick: onChooseFolder,
     }];
-  }, [search, isWanted, commands, skills, items, folder, onCommand, onSkill, onMention, onChooseFolder, t]);
+  };
+  const options = !wanted ? [] : wanted.sign === '/' ? commandsFor(wanted) : namesFor(wanted);
 
-  const wasNoSearch = !found.length && !isSearching && /[\s/.,;:!?]/.test(search?.query ?? '');
   return {
-    options: found,
-    isSearching,
-    isOpen: isWanted && !wasNoSearch,
+    options,
+    isOpen: options.length > 0 || (isSearching && !/\s/.test(wanted?.query ?? '')),
     close: () => setClosed(place),
   };
 }

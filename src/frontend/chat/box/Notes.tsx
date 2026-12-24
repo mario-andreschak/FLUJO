@@ -34,19 +34,16 @@ function NoteView({ note: { title, lines = [], isBad, link }, onClose }: { note:
 
 interface NotesProps {
   box: string;
-  /** The messages of this chat a problem may be about. */
-  messageIds: readonly string[];
   note: Note | undefined;
   onCloseNote: () => void;
 }
 
 /** What the box has to say: the answer of a command, or what did not work. */
-export function Notes({ box, messageIds, note, onCloseNote }: NotesProps) {
+export function Notes({ box, note, onCloseNote }: NotesProps) {
   const { t } = useI18n();
   const store = useChatActions();
   const abouts: Array<[ProblemAbout, string | undefined]> = [
-    ['draft', box], ['device', undefined], ['setup', box], ['stop', box],
-    ...messageIds.map((id): [ProblemAbout, string] => ['message', id]),
+    ['draft', box], ['device', undefined], ['setup', box], ['stop', box], ['message', box],
   ];
   const problems = useChatStore(state => abouts.map(([about, id]) => state.problems.get(problemId(about, id))));
   return (

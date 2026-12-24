@@ -1,8 +1,17 @@
+/** When there is little room, this gives way first: one line of it stays, and the rest is scrolled to. */
+.above {
+  max-height: calc((100dvh - var(--keyboard-height, 0px)) * 0.4);
+  flex: 0 1000 auto;
+  overflow-y: auto;
+}
+
+.above:not(:empty) {
+  min-height: 28px;
+}
+
 .list {
-  max-height: 25dvh;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
   list-style: none;
 }
 
@@ -67,9 +76,7 @@
 
 .noteWords {
   min-width: 0;
-  max-height: 25dvh;
   flex: 1;
-  overflow-y: auto;
   overflow-wrap: anywhere;
 }
 

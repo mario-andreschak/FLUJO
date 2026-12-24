@@ -1,5 +1,6 @@
 .files {
   display: flex;
+  min-height: 50px;
   max-height: 176px;
   flex-wrap: wrap;
   gap: 8px;

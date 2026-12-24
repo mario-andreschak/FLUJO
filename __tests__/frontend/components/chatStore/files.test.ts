@@ -1,4 +1,4 @@
-import { NEW_CHAT, withUploads } from '@/frontend/chat/store';
+import { NEW_CHAT, uploadedShare } from '@/frontend/chat/store';
 import { aWhile, openWindow, settle } from '../../chat/chatWindow';
 import { StandInDevice, standInSetup, StandInServer } from '../../chat/standInServer';
 
@@ -127,7 +127,7 @@ describe('a message with files', () => {
     expect(page.state().drafts.has('a')).toBe(false);
     expect(page.own()).toEqual([['Look', 'sending'], ['And this', 'sending']]);
     const [message] = page.content()!.outbox;
-    expect(withUploads(message, page.state().uploads).uploaded).toBe(0.5);
+    expect(uploadedShare(message, page.state().uploads)).toBe(0.5);
     expect(page.network.count('sendMessage')).toBe(0);
     page.network.release();
     await settle();

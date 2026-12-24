@@ -64,26 +64,26 @@ function useMessageTime(timestamp: number): { time: string; when: string } {
 function SendingState({ own }: { own: OwnMessage }) {
   const { t, formatNumber } = useI18n();
   const { onAction } = useTalk();
-  if (own.state !== 'failed' && !own.problem) {
-    const isUploading = own.uploaded !== undefined;
-    const words = isUploading
-      ? t('chat.talk.uploading', { share: formatNumber(own.uploaded!, { style: 'percent', maximumFractionDigits: 0 }) })
-      : t('chat.talk.sending');
-    return (
-      <div className={styles.below}>
-        {own.state === 'sending' && <p className={`${styles.sending} ${isUploading ? '' : styles.late}`}>{words}</p>}
-      </div>
-    );
-  }
+  const { clientId, state, problem, uploaded } = own;
+  if (state === 'delivered') return <div className={styles.below} />;
+  const isFailed = state === 'failed';
+  const isOverSoon = !isFailed && !problem && uploaded === undefined;
+  const words = () => {
+    if (problem) return t(problem.key as TranslationKey);
+    if (isFailed) return t('chat.page.messageRefused');
+    if (uploaded === undefined) return t('chat.talk.sending');
+    return t('chat.talk.uploading', { share: formatNumber(uploaded, { style: 'percent', maximumFractionDigits: 0 }) });
+  };
   return (
-    <div className={own.state === 'failed' ? styles.failed : styles.sending} role="status">
-      <span>{t((own.problem?.key ?? 'chat.page.messageRefused') as TranslationKey)}</span>
-      {own.state === 'failed' && (
-        <>
-          <QuietButton onClick={() => onAction('try-again', own.clientId)}>{t('chat.talk.tryAgain')}</QuietButton>
-          <QuietButton onClick={() => onAction('edit', own.clientId)}>{t('chat.talk.edit')}</QuietButton>
-        </>
-      )}
+    <div
+      className={`${styles.onItsWay} ${isOverSoon ? styles.late : ''}`}
+      data-failed={isFailed || undefined}
+      role={problem || isFailed ? 'status' : undefined}
+    >
+      <span>{words()}</span>
+      {isFailed && <QuietButton onClick={() => onAction('try-again', clientId)}>{t('chat.talk.tryAgain')}</QuietButton>}
+      <QuietButton onClick={() => onAction('edit', clientId)}>{t('chat.talk.edit')}</QuietButton>
+      {!isFailed && <QuietButton onClick={() => onAction('take-back', clientId)}>{t('chat.box.takeBack')}</QuietButton>}
     </div>
   );
 }

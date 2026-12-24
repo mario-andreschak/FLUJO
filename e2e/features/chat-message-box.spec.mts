@@ -43,6 +43,16 @@ async function open(page: Page, query = '', language = 'en') {
   await expect(field(page)).toBeVisible();
 }
 
+/** Everything one needs to write and to send is in this part of the window, however much stands around it. */
+async function expectRoom(page: Page, { bottom, send = 'Send' }: { bottom?: number; send?: string } = {}) {
+  const end = bottom ?? page.viewportSize()!.height;
+  await expect.poll(async () => {
+    const places = await Promise.all([box(page), field(page), page.getByRole('button', { name: send, exact: true })].map(one => one.boundingBox()));
+    return places.flatMap((place, index) => place && place.y >= 0 && place.y + place.height <= end + 1 && place.height > 23
+      ? [] : [`${['box', 'text', 'button'][index]}: ${JSON.stringify(place)}`]);
+  }).toEqual([]);
+}
+
 /** Hands data to the page as the browser does after Ctrl+V or a drop. */
 const give = (page: Page, kind: 'paste' | 'drop', given: { text?: string; files?: Array<{ name: string; size: number; type?: string }> }) =>
   field(page).evaluate((target, { kind: event, text, files = [] }) => {
@@ -77,7 +87,7 @@ test('200 KB of pasted text become a file, and back in the box they do not make 
     return { times, end: (target as HTMLTextAreaElement).value.slice(-5) };
   });
   expect(pictures.end).toContain('x');
-  expect(Math.min(...pictures.times)).toBeLessThan(500);
+  expect(pictures.times.toSorted((left, right) => left - right)[2]).toBeLessThan(250);
   await page.keyboard.press('Control+Enter');
   await expect.poll(() => said().map(words => String(words).length > 200_000)).toEqual([true]);
 });
@@ -190,12 +200,16 @@ test('the keyboard of a phone does not cover the box', async ({ page }) => {
   });
   await openChat(page);
   await field(page).fill('One\nTwo\nThree\nFour\nFive\nSix\nSeven\nEight\nNine\nTen\nEleven');
+  await give(page, 'drop', { files: Array.from({ length: 6 }, (_, index) => ({ name: `picture-${index + 1}.bin`, size: 400 })) });
+  await expect(page.getByRole('list', { name: 'Files' }).getByRole('listitem')).toHaveCount(6);
   await page.evaluate(() => (window as unknown as { showKeyboard: (height: number) => void }).showKeyboard(300));
   const { height } = page.viewportSize()!;
-  await expect.poll(async () => {
-    const { y, height: own } = (await box(page).boundingBox())!;
-    return y > 0 && y + own <= height - 300;
-  }).toBe(true);
+  await expectRoom(page, { bottom: height - 300 });
+  await field(page).press('Control+End');
+  await page.keyboard.type(' @s');
+  await expect(page.getByRole('option').first()).toBeVisible();
+  expect((await page.getByRole('listbox').boundingBox())!.y).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press('Escape');
   await page.evaluate(() => (window as unknown as { showKeyboard: (height: number) => void }).showKeyboard(0));
   await expect.poll(async () => {
     const { y, height: own } = (await box(page).boundingBox())!;
@@ -252,12 +266,20 @@ test('the first message makes the chat, and it is still there after a reload', a
 });
 
 test('nothing is cut, wraps or jumps with long names and German words, at 200 % too', async ({ page }) => {
-  await page.setViewportSize({ width: Math.max(320, page.viewportSize()!.width / 2), height: 400 });
+  const { width } = page.viewportSize()!;
+  await page.setViewportSize({ width: Math.max(360, width / 2), height: 360 });
   await openChat(page, {
     working: true, language: 'de', level: 'matters',
     answerer: { kind: 'agent', id: 'flow-9', name: `The ${long}` }, folder: { path: `C:\\${long}`, name: long },
   });
   const tools = page.getByRole('button', { name: 'Hinzufügen', exact: true }).locator('xpath=..');
+  const hint = await field(page).evaluate((target: HTMLTextAreaElement) => {
+    const style = getComputedStyle(target);
+    const pen = document.createElement('canvas').getContext('2d')!;
+    pen.font = style.font;
+    return pen.measureText(target.placeholder).width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) - target.clientWidth;
+  });
+  expect(hint).toBeLessThanOrEqual(0);
   const before = await tools.boundingBox();
   await field(page).fill('x');
   const problems = await tools.evaluate(row => [
@@ -275,5 +297,40 @@ test('nothing is cut, wraps or jumps with long names and German words, at 200 % 
   ]);
   expect(problems).toEqual([]);
   expect(await tools.boundingBox()).toEqual(before);
-  await expect(page.getByRole('button', { name: 'Senden', exact: true })).toBeInViewport();
+  await field(page).fill('Zeile\n'.repeat(12));
+  await give(page, 'drop', { files: Array.from({ length: 8 }, (_, index) => ({ name: `bild-${index + 1}.bin`, size: 400 })) });
+  await expect(page.getByRole('list', { name: 'Dateien' }).getByRole('listitem')).toHaveCount(8);
+  await expectRoom(page, { send: 'Senden' });
+});
+
+test('a new chat has room for its text and its button too, whatever stands above them', async ({ page }) => {
+  await page.setViewportSize({ width: page.viewportSize()!.width, height: 360 });
+  await open(page);
+  await field(page).fill('Line\n'.repeat(12));
+  await give(page, 'drop', { files: Array.from({ length: 8 }, (_, index) => ({ name: `picture-${index + 1}.bin`, size: 400 })) });
+  await expect(page.getByRole('list', { name: 'Files' }).getByRole('listitem')).toHaveCount(8);
+  await page.getByRole('button', { name: 'Send', exact: true }).scrollIntoViewIfNeeded();
+  await expect(field(page)).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeInViewport();
+  await field(page).fill('');
+  await page.keyboard.type('@s');
+  await expect(page.getByRole('option').first()).toBeInViewport();
+});
+
+test('a message stays at its place from Enter until the agent has it', async ({ page }) => {
+  await openChat(page);
+  chats.server.isFull = true;
+  await field(page).fill('Hello');
+  await page.keyboard.press('Enter');
+  const message = page.locator('[data-message]').getByText('Hello');
+  await expect(message).toBeVisible();
+  await expect.poll(() => chats.server.talk('a').outbox.length).toBe(1);
+  await expect(page.getByRole('list', { name: 'Waiting messages' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Take back' })).toBeVisible();
+  const before = await message.boundingBox();
+  chats.server.isFull = false;
+  chats.server.takeMessages('a');
+  await expect.poll(() => said()).toEqual(['Hello']);
+  await expect(page.getByRole('button', { name: 'Take back' })).toHaveCount(0);
+  expect((await message.boundingBox())!.x).toBe(before!.x);
 });

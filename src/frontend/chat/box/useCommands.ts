@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { createChatSlashCommands, type ChatSlashContext } from '@/frontend/components/Chat/chatSlashCommands';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  createChatSlashCommands,
+  GOAL_CONTROL_WORDS,
+  type ChatSlashContext,
+} from '@/frontend/components/Chat/chatSlashCommands';
 import {
   literalSlashText,
   parseSlashCommand,
@@ -12,8 +16,8 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatService } from '@/frontend/services/chat';
 import { workflowService } from '@/frontend/services/workflows';
 import type { ChatSetup } from '@/shared/types/chatPage';
-import { waitingMessages, withWords, type ChatContent, type Mentions } from '../store';
-import { useChatActions, useChatStore } from '../store/react';
+import { waitingMessages, withWords, type ChatContent, type ChatDraft } from '../store';
+import { useChatActions } from '../store/react';
 
 export interface CommandNote extends SlashCommandNotice {
   /** The box it stands above. */
@@ -57,27 +61,27 @@ const countOf = (chat: ChatContent | undefined) =>
 export function useCommands({ box, chatId, setup, onSend, onNewChat, onChanged }: Options) {
   const { t, tp, formatNumber } = useI18n();
   const store = useChatActions();
-  const chat = useChatStore(state => chatId === undefined ? undefined : state.chats.get(chatId));
-  const title = useChatStore(state => chatId === undefined ? undefined : state.rows.get(chatId)?.title);
   const [workflowCommands, setWorkflowCommands] = useState<ChatSlashContext['workflowCommands']>();
   const [note, setNote] = useState<CommandNote>();
+  const answerer = setup?.answerer;
 
   const loadCommands = useCallback(() => {
     void workflowService.listCommands().then(setWorkflowCommands, () => undefined);
   }, []);
   useEffect(loadCommands, [loadCommands]);
 
-  const hostFor = useCallback((id: string | undefined, facts: Partial<ChatSlashContext> = {}) => {
-    const answerer = setup?.answerer;
+  const hostFor = (id: string | undefined, facts: Partial<ChatSlashContext> = {}, send: (text: string) => void = onSend) => {
+    const { chats, rows } = store.getState();
+    const chat = id === undefined ? undefined : chats.get(id);
     return createChatSlashCommands({
       conversationId: id ?? null,
-      title,
+      title: id === undefined ? undefined : rows.get(id)?.title,
       agentName: answerer?.name,
       ...(answerer?.kind === 'memory' ? { personaId: answerer.id, personaName: answerer.name } : {}),
       readOnly: false,
       messageCount: countOf(chat),
       runState: chat?.run ? 'running' : 'idle',
-      queuedCount: chat ? waitingMessages(chat).length : 0,
+      queuedCount: waitingMessages(chat).length,
       requireApproval: setup?.level !== 'never',
       workflowCommands,
       ...facts,
@@ -86,46 +90,45 @@ export function useCommands({ box, chatId, setup, onSend, onNewChat, onChanged }
       forkConversation: () => null,
       goalChanged: onChanged,
       workflowsChanged: onChanged,
-      sendMessage: onSend,
+      sendMessage: send,
     }, chatSlashServices, { t, tp, formatNumber });
-  }, [chat, title, setup, workflowCommands, onSend, onNewChat, onChanged, t, tp, formatNumber]);
-
-  const host = useMemo(() => hostFor(chatId), [hostFor, chatId]);
-  const commands = useMemo(
-    () => (host.commands ?? []).filter(({ id }) => id !== 'fork' && (id !== 'new' || onNewChat)),
-    [host, onNewChat],
-  );
-
-  /** A goal in a new chat is also its first message, so the chat has to be there first. */
-  const canStartChat = (command: SlashCommandSpec) => chatId === undefined && command.id === 'goal';
-
-  /** The answer of a command. Nothing at all means that it did not come to run. */
-  const run = async (command: SlashCommandSpec, args: string, mentions?: Mentions): Promise<SlashCommandNotice | null | undefined> => {
-    const words = command.id === 'goal' ? withWords(args, mentions) : args;
-    if (canStartChat(command) && args) {
-      const started = onSend(args);
-      if (started === undefined || !await store.isWithServer(started)) return undefined;
-      return await hostFor(started).run(command.id, words);
-    }
-    const facts = chatId !== undefined && needsFacts.has(command.id) ? await readFacts(chatId) : {};
-    return await hostFor(chatId, facts).run(command.id, words, command.name);
   };
+
+  const host = hostFor(chatId);
+  const commands = (host.commands ?? []).filter(({ id }) => id !== 'fork' && (id !== 'new' || onNewChat));
+
+  /** The goal of a new chat is also its first message. The goals of an agent with memory need no chat. */
+  const canBeginChat = ({ id }: SlashCommandSpec) => chatId === undefined && id === 'goal' && answerer?.kind !== 'memory';
+  const isGoal = (args: string) => args !== '' && !GOAL_CONTROL_WORDS.has(args.toLowerCase());
 
   return {
     commands,
     loadCommands,
     whyNot(command: SlashCommandSpec): string | undefined {
       const answer = host.availability(command.id);
-      return answer.available || canStartChat(command) ? undefined : answer.reason;
+      return answer.available || canBeginChat(command) ? undefined : answer.reason;
     },
     find: (text: string) => parseSlashCommand(text, commands),
     /** "//goal" is the way to say "/goal" to the AI. */
     asText: (text: string) => literalSlashText(text, commands) ?? text,
-    /** Returns whether it did something, so that a text that did nothing can be corrected. */
-    async run(command: SlashCommandSpec, args: string, mentions?: Mentions): Promise<boolean> {
-      const answer = await run(command, args, mentions);
-      setNote(answer ? { ...answer, box } : undefined);
-      return answer !== undefined && answer?.tone !== 'error' && answer?.tone !== 'warning';
+    /** Runs a command. The text of `written` stands in the box again when the command did nothing. */
+    async run(command: SlashCommandSpec, args: string, written?: ChatDraft): Promise<void> {
+      const beginsChat = canBeginChat(command) && isGoal(args);
+      const chat = beginsChat ? onSend(args) : chatId;
+      if (beginsChat && chat === undefined) return;
+      const place = chat ?? box;
+
+      const work = async () => {
+        if (beginsChat && !await store.isWithServer(place)) return false;
+        let isSent = true;
+        const facts = chat !== undefined && needsFacts.has(command.id) ? await readFacts(chat) : {};
+        const answer = await hostFor(chat, facts, text => { isSent = onSend(text) !== undefined; })
+          .run(command.id, command.id === 'goal' ? withWords(args, written?.mentions) : args, command.name);
+        setNote(answer ? { ...answer, box: place } : undefined);
+        return isSent && answer?.tone !== 'error' && answer?.tone !== 'warning';
+      };
+      if (written) await store.tryCommand(place, withWords(written.text, written.mentions), work);
+      else await work();
     },
     note: note?.box === box ? note : undefined,
     dismissNote: () => setNote(undefined),

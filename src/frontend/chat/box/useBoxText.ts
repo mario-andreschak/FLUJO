@@ -12,6 +12,7 @@ export function useBoxText(box: string) {
   const draft = useChatStore(state => state.drafts.get(box));
   const text = draft?.text ?? '';
   const field = useRef<HTMLTextAreaElement>(null);
+  /** Where the cursor goes as soon as the text just written stands in the field. */
   const goTo = useRef<number>(undefined);
   /** Undefined while the cursor is somewhere else. */
   const [cursor, setCursor] = useState<number>();
@@ -32,6 +33,7 @@ export function useBoxText(box: string) {
   }, [text, asked]);
 
   const readCursor = () => {
+    if (goTo.current !== undefined) return;
     const { selectionStart, selectionEnd } = field.current!;
     setCursor(document.activeElement === field.current && selectionStart === selectionEnd ? selectionStart : undefined);
   };
@@ -47,6 +49,8 @@ export function useBoxText(box: string) {
     draft,
     cursor,
     focus,
+    /** Back into the text after something else, unless that brings up a keyboard nobody asked for. */
+    comeBack: () => { if (!isTouchDevice()) focus(); },
     write,
     /** Puts words where the cursor is. */
     insert(words: string) {
@@ -76,3 +80,5 @@ export function useBoxText(box: string) {
     },
   };
 }
+
+export type BoxTextState = ReturnType<typeof useBoxText>;

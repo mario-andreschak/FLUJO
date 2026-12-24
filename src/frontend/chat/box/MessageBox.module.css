@@ -1,12 +1,18 @@
 .dock {
+  display: flex;
   width: 100%;
   max-width: 808px;
+  min-height: 0;
+  flex-direction: column;
   margin: 0 auto;
   padding: 0 24px 16px;
 }
 
 .box {
   position: relative;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
   padding: 0 10px 10px 8px;
   border: 1px solid var(--strong);
   border-radius: 18px;
@@ -20,15 +26,16 @@
 
 .text {
   display: grid;
+  min-height: 46px;
   max-height: calc((100dvh - var(--keyboard-height, 0px)) * 0.4);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .behind,
 .field {
   width: 100%;
   min-width: 0;
-  min-height: 46px;
-  max-height: inherit;
+  min-height: 0;
   margin: 0;
   padding: 12px 8px 8px;
   border: 0;
@@ -77,6 +84,7 @@
 .tools {
   display: flex;
   min-height: 36px;
+  flex: none;
   align-items: center;
   gap: 2px;
   margin-top: 6px;
@@ -181,10 +189,12 @@
 
 .skills {
   display: flex;
+  min-height: 24px;
   flex-wrap: wrap;
   gap: 6px;
   margin: 10px 8px 0;
   padding: 0;
+  overflow-y: auto;
   list-style: none;
 }
 
@@ -194,7 +204,7 @@
   right: -1px;
   bottom: calc(100% + 6px);
   left: -1px;
-  max-height: min(360px, 45dvh);
+  max-height: min(360px, 45dvh, var(--room, 100dvh) - 12px);
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -253,9 +263,10 @@
 @media (min-width: 600px) {
   .dock[data-new] {
     max-width: 768px;
+    margin-bottom: auto;
   }
 
-  .dock[data-new] .field {
+  .dock[data-new] .text {
     min-height: 72px;
   }
 }

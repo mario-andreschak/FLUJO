@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
+import uniqBy from 'lodash/uniqBy';
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
 import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import FolderPickerDialog from '@/frontend/components/shared/FolderPickerDialog';
@@ -9,7 +10,7 @@ import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import { folderName, useProjects } from '@/frontend/hooks/useProjects';
 import type { ChatSetup } from '@/shared/types/chatPage';
-import { useChatStore } from '../store/react';
+import { useChatActions } from '../store/react';
 import { Chooser, Choices, type ChooserProps } from './Chooser';
 import type { Option } from './options';
 import { useAnswerers, type Answerer } from './useAnswerers';
@@ -23,7 +24,8 @@ interface AnswererChooserProps extends PlaceProps {
 
 function Answerers({ answerer, onChoose }: Pick<AnswererChooserProps, 'answerer' | 'onChoose'>) {
   const { t } = useI18n();
-  const { isLoading, failed, retry, ais, agents, withMemory } = useAnswerers();
+  const { isLoading, aisFailed, agentsFailed, retry, ais, agents, withMemory } = useAnswerers();
+  const failed = aisFailed ? 'chat.box.aisNotLoaded' : agentsFailed ? 'chat.box.agentsNotLoaded' : undefined;
   const optionsOf = (group: TranslationKey, answerers: readonly Answerer[]) => answerers.map(({ note, ...known }): Option => ({
     id: `${known.kind}:${known.id}`,
     name: known.name,
@@ -42,7 +44,7 @@ function Answerers({ answerer, onChoose }: Pick<AnswererChooserProps, 'answerer'
       label={t('chat.box.whoAnswers')}
       options={options}
       remark={failed
-        ? <>{t('chat.box.aisNotLoaded')} <QuietButton size="small" onClick={retry}>{t('chat.talk.tryAgain')}</QuietButton></>
+        ? <>{t(failed)} <QuietButton size="small" onClick={retry}>{t('chat.talk.tryAgain')}</QuietButton></>
         : isLoading ? t('chat.box.loading') : !ais.length && t('chat.box.noAi')}
       footer={<QuietButton href="/models">{t('chat.box.connectAi')}</QuietButton>}
     />
@@ -76,25 +78,20 @@ function Folders({ folder, onChoose, onSearchElsewhere }: Pick<FolderChooserProp
 }) {
   const { t } = useI18n();
   const { state, loading } = useProjects();
-  const ofChats = useChatStore(({ rows }) => [...rows.values()].flatMap(row => row.folder ? [row.folder] : []));
-  const options = useMemo(() => {
-    const known = new Map<string, Folder>();
-    for (const project of state?.projects ?? []) {
-      known.set(project.path, { path: project.path, name: project.name, branch: project.git?.branch ?? undefined });
-    }
-    for (const used of [...ofChats, ...(folder ? [folder] : [])]) if (!known.has(used.path)) known.set(used.path, used);
-    return [
-      { id: '', name: t('chat.box.noFolder'), isChosen: !folder, pick: () => onChoose(undefined) },
-      ...[...known.values()].map((one): Option => ({
-        id: one.path,
-        name: one.name,
-        note: one.path,
-        icon: <FolderOpenRounded fontSize="small" />,
-        isChosen: one.path === folder?.path,
-        pick: () => onChoose({ path: one.path, name: one.name }),
-      })),
-    ];
-  }, [state, ofChats, folder, onChoose, t]);
+  const { getState } = useChatActions();
+  const [ofChats] = useState(() => uniqBy([...getState().rows.values()].flatMap(row => row.folder ? [row.folder] : []), 'path'));
+  const known = uniqBy([...state?.projects ?? [], ...ofChats, ...(folder ? [folder] : [])], 'path');
+  const options: Option[] = [
+    { id: '', name: t('chat.box.noFolder'), isChosen: !folder, pick: () => onChoose(undefined) },
+    ...known.map(({ path, name }) => ({
+      id: path,
+      name,
+      note: path,
+      icon: <FolderOpenRounded fontSize="small" />,
+      isChosen: path === folder?.path,
+      pick: () => onChoose({ path, name }),
+    })),
+  ];
   return (
     <Choices
       label={t('chat.box.folder')}

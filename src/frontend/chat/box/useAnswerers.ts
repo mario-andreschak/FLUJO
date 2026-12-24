@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useChatModels } from '@/frontend/components/Chat/hooks/useChatModels';
 import { flowService } from '@/frontend/services/flow';
 import { personasService } from '@/frontend/services/personas';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { Flow } from '@/shared/types/flow';
+import type { Model } from '@/shared/types/model';
 import type { ChatSetup } from '@/shared/types/chatPage';
 
 export type Answerer = ChatSetup['answerer'] & { note?: string };
@@ -14,26 +15,63 @@ const canAnswer = ({ provisioningState, lifecycleState }: Persona) =>
 const favoritesFirst = (left: Flow, right: Flow) =>
   Number(right.favorite ?? false) - Number(left.favorite ?? false) || left.name.localeCompare(right.name);
 
+const readAgents = async (): Promise<Answerer[]> => (await flowService.readFlows())
+  .toSorted(favoritesFirst)
+  .map(({ id, name, description }) => ({ kind: 'agent', id, name, note: description }));
+
+const readAgentsWithMemory = async (): Promise<Answerer[]> => (await personasService.list())
+  .filter(canAnswer)
+  .map(({ id, name }) => ({ kind: 'memory', id, name }));
+
+const aiOf = ({ id, displayName, name }: Model): Answerer => ({ kind: 'ai', id, name: displayName || name });
+
+/** Read again with every new `request`; undefined reads nothing. What was read last stays until there is an answer. */
+function useList(request: number | undefined, read: () => Promise<Answerer[]>) {
+  const [known, setKnown] = useState<{ answerers?: Answerer[]; failed: boolean }>({ failed: false });
+  useEffect(() => {
+    if (request === undefined) return undefined;
+    let isOver = false;
+    read().then(
+      answerers => { if (!isOver) setKnown({ answerers, failed: false }); },
+      () => { if (!isOver) setKnown(({ answerers }) => ({ answerers, failed: true })); },
+    );
+    return () => { isOver = true; };
+  }, [request, read]);
+  return known;
+}
+
 /** Everybody who can answer in a chat, read again every time somebody wants to choose. */
 export function useAnswerers() {
   const models = useChatModels('');
-  const [agents, setAgents] = useState<Flow[]>();
-  const [people, setPeople] = useState<Persona[]>();
-  useEffect(() => {
-    let isOver = false;
-    flowService.loadFlows({ refresh: true })
-      .then(flows => { if (!isOver) setAgents([...flows].sort(favoritesFirst)); }, () => { if (!isOver) setAgents([]); });
-    personasService.list()
-      .then(personas => { if (!isOver) setPeople(personas.filter(canAnswer)); }, () => { if (!isOver) setPeople([]); });
-    return () => { isOver = true; };
-  }, []);
+  const [attempt, setAttempt] = useState(0);
+  const agents = useList(attempt, readAgents);
+  const withMemory = useList(attempt, readAgentsWithMemory);
+  return {
+    isLoading: models.loading || [agents, withMemory].some(({ answerers, failed }) => !answerers && !failed),
+    aisFailed: models.failed,
+    agentsFailed: agents.failed || withMemory.failed,
+    retry() {
+      models.retry();
+      setAttempt(attempt + 1);
+    },
+    ais: models.selectable.map(aiOf),
+    agents: agents.answerers ?? [],
+    withMemory: withMemory.answerers ?? [],
+  };
+}
 
-  return useMemo(() => ({
-    isLoading: models.loading || !agents || !people,
-    failed: models.failed,
-    retry: models.retry,
-    ais: models.selectable.map((model): Answerer => ({ kind: 'ai', id: model.id, name: model.displayName || model.name })),
-    agents: (agents ?? []).map(({ id, name, description }): Answerer => ({ kind: 'agent', id, name, note: description })),
-    withMemory: (people ?? []).map(({ id, name }): Answerer => ({ kind: 'memory', id, name })),
-  }), [models, agents, people]);
+/**
+ * Who answers in a new chat: the first of `wished` who is still there, else the first AI. As long as nobody knows
+ * whether somebody is there, they are.
+ */
+export function useFirstAnswerer(isWanted: boolean, wished: ReadonlyArray<ChatSetup['answerer'] | undefined>) {
+  const asksFor = (kind: Answerer['kind']) => isWanted && wished.some(answerer => answerer?.kind === kind) ? 0 : undefined;
+  const { all, selectable: [first], loading, failed } = useChatModels(isWanted ? '' : null);
+  const known: Partial<Record<Answerer['kind'], ReadonlyArray<{ id: string }>>> = {
+    ai: loading || failed ? undefined : all,
+    agent: useList(asksFor('agent'), readAgents).answerers,
+    memory: useList(asksFor('memory'), readAgentsWithMemory).answerers,
+  };
+  const isThere = ({ kind, id }: ChatSetup['answerer']) => known[kind]?.some(one => one.id === id) ?? true;
+  return wished.find(answerer => answerer && isThere(answerer)) ?? (first && aiOf(first));
 }

@@ -1,9 +1,19 @@
-import React, { useState } from 'react';
+import React, { Profiler, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MessageBox, type MessageBoxProps } from '@/frontend/chat/box/MessageBox';
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
-import { StandInDevice, StandInNetwork, StandInServer } from '../../chat/standInServer';
+import type { ChatSetup } from '@/shared/types/chatPage';
+import { StandInDevice, StandInNetwork, StandInServer, standInSetup } from '../../chat/standInServer';
+
+/** What a browser has and jsdom does not. */
+export function completeWindow() {
+  window.matchMedia = jest.fn(query => ({ matches: false, media: query, addEventListener: jest.fn(), removeEventListener: jest.fn() }) as never);
+  Element.prototype.scrollIntoView = jest.fn();
+  URL.createObjectURL = jest.fn(() => 'blob:picture');
+  URL.revokeObjectURL = jest.fn();
+  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+}
 
 const answers: Record<string, unknown> = {
   '/api/model': [
@@ -15,19 +25,28 @@ const answers: Record<string, unknown> = {
   '/api/mcp/servers': [{ name: 'calendar' }],
   '/api/projects': { projects: [{ path: 'C:/work/shop', name: 'shop' }] },
   '/api/workflow-commands': { commands: [] },
-  '/api/reference-search/files': (query: URLSearchParams) => ({
-    items: [{ path: 'C:/work/shop/src/cart.ts', name: 'cart.ts', isDirectory: false }].filter(({ path }) => path.includes(query.get('q')!)),
-  }),
 };
+const files = ['src/cart.ts', 'docs/cart.md'].map(path => ({ path: `C:/work/shop/${path}`, name: path.split('/')[1], isDirectory: false }));
 
-/** Everything the box asks other parts of FLUJO for. `asked` gets what it changes there. */
+/** The file search answers line by line, and each line replaces the one before it. */
+function foundFiles(query: string) {
+  const items = files.filter(({ path }) => path.includes(query));
+  const lines = [{ items: items.slice(0, 1), more: items.length > 1, done: false }, { items, more: false, done: true }]
+    .map(line => new TextEncoder().encode(`${JSON.stringify(line)}\n`));
+  return { ok: true, status: 200, body: { getReader: () => ({
+    read: async () => ({ value: lines[0], done: !lines.shift() }), releaseLock: () => undefined,
+  }) } } as unknown as Response;
+}
+
+/** Everything the box asks other parts of FLUJO for. `asked` gets what it changes there. An Error is a server that is away. */
 export function answerRequests(asked: Array<{ path: string; body: unknown }> = [], own: Record<string, unknown> = {}) {
   const known = { ...answers, ...own };
   global.fetch = jest.fn(async (address: RequestInfo | URL, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(String(address), 'http://localhost');
     if (init?.method && init.method !== 'GET') asked.push({ path: pathname, body: JSON.parse(String(init.body ?? 'null')) });
-    const given = Object.entries(known).find(([path]) => pathname.endsWith(path))?.[1];
-    const answer = typeof given === 'function' ? given(searchParams) : given;
+    if (pathname === '/api/reference-search/files') return foundFiles(searchParams.get('q')!);
+    const answer = Object.entries(known).find(([path]) => pathname.endsWith(path))?.[1];
+    if (answer instanceof Error) throw answer;
     const body = answer ?? { error: 'Nothing here' };
     return {
       ok: answer !== undefined, status: answer === undefined ? 404 : 200, headers: new Map([['content-type', 'application/json']]), json: async () => body, text: async () => JSON.stringify(body),
@@ -35,6 +54,14 @@ export function answerRequests(asked: Array<{ path: string; body: unknown }> = [
   }) as typeof fetch;
 }
 
+export function openedChat(setup: Partial<ChatSetup> = {}, working = false) {
+  const server = new StandInServer();
+  server.addChat({ id: 'a', title: 'A chat', setup: { ...standInSetup, ...setup } });
+  if (working) server.startRun('a');
+  return server;
+}
+export const said = (server: StandInServer) => server.talk('a').messages.map(message => message.content);
+export const option = (name: RegExp) => screen.findByRole('option', { name });
 export const messageField = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
 
 /** What a person does, as far as a page without a layout can tell. */
@@ -57,34 +84,42 @@ export const user = {
   },
 };
 
-export async function openBox({ server = new StandInServer(), chat, device = new StandInDevice(), prepare, ...props }: {
+export async function openBox({ server = new StandInServer(), chat, device = new StandInDevice(), prepare, onRender = () => undefined, ...props }: {
   server?: StandInServer;
   chat?: string;
   device?: StandInDevice;
   prepare?: (parts: { network: StandInNetwork }) => void;
+  onRender?: () => void;
 } & Omit<MessageBoxProps, 'chatId'> = {}) {
   const network = new StandInNetwork(server);
   prepare?.({ network });
   const store: ChatStore = createChatStore(network.api(), device.storage());
   if (chat !== undefined) store.openChat(chat);
   const started: string[] = [];
+  let show: (chatId: string) => void;
   function Box() {
     const [chatId, setChatId] = useState(chat);
+    show = next => {
+      setChatId(next);
+      store.openChat(next);
+    };
     return (
       <MessageBox
         {...props}
         chatId={chatId}
         onStarted={next => {
           started.push(next);
-          setChatId(next);
-          store.openChat(next);
+          show(next);
         }}
       />
     );
   }
-  const view = render(<ChatStoreProvider create={() => store}><Box /></ChatStoreProvider>);
+  const view = render(
+    <ChatStoreProvider create={() => store}><Profiler id="box" onRender={onRender}><Box /></Profiler></ChatStoreProvider>,
+  );
   if (chat !== undefined && !network.held) await waitFor(() => expect(store.getState().chats.get(chat)?.setup).toBeDefined());
   else await act(async () => {});
   const talkOf = (id = chat ?? started[0]) => server.talk(id);
-  return { server, network, device, store, started, talkOf, ...view };
+  const switchTo = (next: string) => act(async () => show(next));
+  return { server, network, device, store, started, talkOf, switchTo, ...view };
 }

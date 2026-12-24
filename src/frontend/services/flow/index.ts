@@ -92,9 +92,26 @@ class FlowService {
     if (this.flowsCache) this.flowsCache = updateCache(this.flowsCache);
   }
 
-  /**
-   * Load all flows. A list asked for before a change was saved is asked for again.
-   */
+  /** All flows as the server has them now. A list asked for before a change was saved is asked for again. */
+  async readFlows(): Promise<Flow[]> {
+    let flows: Flow[];
+    let changesBefore: number;
+    do {
+      changesBefore = this.savedChanges;
+      const response = await fetch('/api/flow');
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to load flows');
+      }
+
+      flows = (await response.json()) as Flow[];
+    } while (changesBefore !== this.savedChanges);
+    this.flowsCache = flows;
+    return flows;
+  }
+
+  /** The flows read last when they cannot be read now, so nobody learns that reading failed: `readFlows` says so. */
   async loadFlows(options: { refresh?: boolean } = {}): Promise<Flow[]> {
     log.debug('loadFlows: Entering method');
     try {
@@ -104,21 +121,8 @@ class FlowService {
         return this.flowsCache;
       }
 
-      let flows: Flow[];
-      let changesBefore: number;
-      do {
-        changesBefore = this.savedChanges;
-        const response = await fetch('/api/flow');
-
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error || 'Failed to load flows');
-        }
-
-        flows = (await response.json()) as Flow[];
-      } while (changesBefore !== this.savedChanges);
+      const flows = await this.readFlows();
       log.debug('loadFlows: Loaded flows from API', { count: flows.length });
-      this.flowsCache = flows;
       return flows;
     } catch (error) {
       log.warn('loadFlows: Failed to load flows:', error);

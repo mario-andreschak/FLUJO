@@ -23,7 +23,7 @@ export interface OwnMessage extends Omit<OutboxEntry, 'state'> {
   state: 'sending' | OutboxEntry['state'];
   /** The run it was sent into, or null when the agent did nothing then. Missing when only the server knows it. */
   into?: string | null;
-  /** How much of its files is on the server, from 0 to 1. Missing when all are there. */
+  /** See `uploadedShare`. */
   uploaded?: number;
   problem?: ChatProblem;
 }
@@ -157,7 +157,7 @@ export function mattersOf(state: ChatPageState, chatId: string): Matter[] {
   return [...state.matters.values()].filter(matter => matter.chat === chatId || matter.helper === chatId);
 }
 
-type Outbox = Pick<ChatContent, 'outbox' | 'run'>;
+type Outbox = Pick<ChatContent, 'outbox' | 'run'> | undefined;
 
 /**
  * A message for an agent that works stands above the box until the agent takes it; any other one begins the work and
@@ -170,20 +170,19 @@ function standsInTalk({ state, when, into, acceptedAt }: OwnMessage, run: ChatRu
 }
 
 /** Own messages at the end of the talk, until the server has placed them. */
-export function messagesAtTheEnd({ outbox, run }: Outbox): OwnMessage[] {
-  return outbox.filter(message => standsInTalk(message, run));
+export function messagesAtTheEnd(chat: Outbox): OwnMessage[] {
+  return chat?.outbox.filter(message => standsInTalk(message, chat.run)) ?? [];
 }
 
 /** Own messages above the box: the agent takes them at the next good moment, or when it is finished. */
-export function waitingMessages({ outbox, run }: Outbox): OwnMessage[] {
-  return outbox.filter(message => !standsInTalk(message, run));
+export function waitingMessages(chat: Outbox): OwnMessage[] {
+  return chat?.outbox.filter(message => !standsInTalk(message, chat.run)) ?? [];
 }
 
-/** The same message, with how far its files are. */
-export function withUploads(message: OwnMessage, uploads: ChatPageState['uploads']): OwnMessage {
-  const files = message.files ?? [];
-  if (!files.some(file => uploads.has(file.id))) return message;
+/** How much of a message's files is on the server, from 0 to 1. Undefined when all are there. */
+export function uploadedShare({ files = [] }: OwnMessage, uploads: ChatPageState['uploads']): number | undefined {
+  if (!files.some(file => uploads.has(file.id))) return undefined;
   const all = files.reduce((sum, file) => sum + (file.size ?? 0), 0);
   const arrived = files.reduce((sum, file) => sum + (file.size ?? 0) * (uploads.get(file.id)?.share ?? 1), 0);
-  return { ...message, uploaded: all ? arrived / all : 0 };
+  return all ? arrived / all : 0;
 }

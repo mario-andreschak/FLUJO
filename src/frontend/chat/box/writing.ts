@@ -9,7 +9,7 @@ export interface Search {
 }
 
 const command = /^\/([\w-]*)$/;
-const name = /(?:^|[\s([{"'„“«])@([^\n@]*)$/u;
+const name = /(?:^|[\s([{"'„“«])@((?!\s)[^\n@]*)$/u;
 
 function isWritten(query: string, mentions: Mentions): boolean {
   return Object.keys(mentions).some(known => query.startsWith(known) && !/^[\p{L}\p{N}_]/u.test(query.slice(known.length)));
@@ -45,15 +45,6 @@ export function writeFound(text: string, search: Search, words: string): Written
   const after = text.slice(search.start + 1 + search.query.length);
   const space = /^\s/.test(after) ? '' : ' ';
   return { text: `${before}${words}${space}${after}`, cursor: before.length + words.length + 1 };
-}
-
-/** A name nothing else in this text has: two chats may be called the same. */
-export function freeName(wanted: string, words: string, mentions: Mentions): string {
-  const plain = wanted.replace(/[\s@]+/g, ' ').trim();
-  for (let count = 1; ; count += 1) {
-    const candidate = count === 1 ? plain : `${plain} (${count})`;
-    if (mentions[candidate] === undefined || mentions[candidate] === words) return candidate;
-  }
 }
 
 /** Whether a text is higher than `rows` lines that hold `columns` characters each. */

@@ -1,4 +1,5 @@
-import { freeName, isHigherThan, markedParts, searchAt, writeFound, writeInto } from '@/frontend/chat/box/writing';
+import { isHigherThan, markedParts, searchAt, writeFound, writeInto } from '@/frontend/chat/box/writing';
+import { freeName } from '@/frontend/chat/store/mentions';
 
 const at = (text: string) => ({ text: text.replace('|', ''), cursor: text.indexOf('|') });
 const search = (withCursor: string, mentions = {}) => {
@@ -20,6 +21,8 @@ describe('what somebody looks for while typing', () => {
     expect(search('(@sales rep|')).toEqual({ sign: '@', start: 1, query: 'sales rep' });
     expect(search('mail@example|')).toBeUndefined();
     expect(search('@one\nnext|')).toBeUndefined();
+    expect(search('see you @|')).toEqual({ sign: '@', start: 8, query: '' });
+    expect(search('see you @ 5|')).toBeUndefined();
   });
 
   it('ends when the name is written', () => {

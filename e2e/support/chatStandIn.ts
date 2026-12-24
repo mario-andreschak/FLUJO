@@ -34,6 +34,16 @@ const others: Record<string, unknown> = {
 };
 const files = ['src/cart.ts', 'src/checkout/payment.ts', 'docs/cart.md'];
 
+/** The file search says what it found so far, line by line, until it has looked everywhere. */
+function findFiles(query: string, response: ServerResponse) {
+  const items = files.filter(path => path.includes(query)).map(path => ({
+    path: `C:\\work\\shop\\${path.replaceAll('/', '\\')}`, name: path.split('/').at(-1), isDirectory: false,
+  }));
+  response.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+  response.write(`${JSON.stringify({ items: items.slice(0, 1), more: items.length > 1, done: false })}\n`);
+  response.end(`${JSON.stringify({ items, more: false, done: true })}\n`);
+}
+
 const routes = (api: Api, arrived: Map<string, number>): Array<[string, RegExp, (asked: Asked) => Promise<unknown>]> => {
   const chat = '/v1/chat/conversations/([^/]+)';
   const message = `${chat}/messages/([^/]+)`;
@@ -60,11 +70,6 @@ const routes = (api: Api, arrived: Map<string, number>): Array<[string, RegExp, 
       api.uploadFile({ id, name: query.name, type: query.type }, { size: arrived.get(id) ?? 0 } as Blob, {
         signal: new AbortController().signal, onProgress: () => undefined,
       })],
-    ['GET', exactly('/api/reference-search/files'), async ({ query }) => ({
-      items: files.filter(path => path.includes(query.q)).map(path => ({
-        path: `C:\\work\\shop\\${path.replaceAll('/', '\\')}`, name: path.split('/').at(-1), isDirectory: false,
-      })),
-    })],
     ...Object.entries(others).map(([path, answer]): [string, RegExp, () => Promise<unknown>] =>
       ['GET', exactly(path), async () => answer]),
   ];
@@ -97,6 +102,10 @@ export async function startChatStandIn() {
     const { workspace: _, ...query } = Object.fromEntries(searchParams);
     if (pathname === '/v1/chat/stream') {
       stream(numbers(query), response);
+      return;
+    }
+    if (pathname === '/api/reference-search/files') {
+      findFiles(query.q, response);
       return;
     }
     const say = (status: number, answer: unknown) => {
