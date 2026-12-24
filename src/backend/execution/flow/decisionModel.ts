@@ -7,7 +7,7 @@
  * model such as Jev or Kev would be one more provider, chosen by the bound model.
  */
 import { randomUUID } from 'node:crypto';
-import { admitCatalogModel, withModelCatalogLease, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
+import { admitCatalogModel, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import { createLogger } from '@/utils/logger';
 import { readConditionVariable, selectConditionText, recordVariableSource } from '@/utils/shared/edgeConditions';
 import { MODEL_NOT_ALLOWED_CODE, modelsOutsideBoundary } from '@/utils/shared/flowModelBoundary';
@@ -151,25 +151,23 @@ export async function runModelDecision(
   let failure: ModelDecisionFailure | null = null;
   let reason = '';
   try {
-    return await withModelCatalogLease(async () => {
-      const admission = await admitCatalogModel(entry.boundModel, {
-        startedAt: workStartedAt(sharedState), allowedModels: sharedState.allowedModels,
-      });
-      const outside = modelsOutsideBoundary(admission.model, sharedState.allowedModels);
-      if (outside.length > 0) {
-        const message = `This flow may not use model "${outside.join('", "')}". Only the models on its allowed list can be used.`;
-        throw Object.assign(new Error(message), { details: { code: MODEL_NOT_ALLOWED_CODE, status: 403, type: 'invalid_request_error' } });
-      }
-      if (!admission.model.fallbackPolicy) recordModelUsed(sharedState, admission.model.id);
-      const state = inputOf(entry, sharedState, visibleMessages);
-      if (state === null) throw new DecisionProviderError('no_input', 'There is no text to judge.');
-      const response = await chatDecisionProvider.decide({ state, questions: { [entry.captureVariable]: entry.question } }, { admission, sharedState });
-      const result = decisionResultFrom(entry.question, response.answers[entry.captureVariable], admission.model.id);
-      if (!result) throw new DecisionProviderError('invalid_answer', 'The answer does not fit the question.');
-      capture(entry, sharedState, nodeId, result);
-      log.info('Model decision', { nodeId, variable: entry.captureVariable, value: result.value, probability: result.probability });
-      return null;
-    }, { modelIds: [entry.boundModel] });
+    const admission = await admitCatalogModel(entry.boundModel, {
+      startedAt: workStartedAt(sharedState), allowedModels: sharedState.allowedModels,
+    });
+    const outside = modelsOutsideBoundary(admission.model, sharedState.allowedModels);
+    if (outside.length > 0) {
+      const message = `This flow may not use model "${outside.join('", "')}". Only the models on its allowed list can be used.`;
+      throw Object.assign(new Error(message), { details: { code: MODEL_NOT_ALLOWED_CODE, status: 403, type: 'invalid_request_error' } });
+    }
+    if (!admission.model.fallbackPolicy) recordModelUsed(sharedState, admission.model.id);
+    const state = inputOf(entry, sharedState, visibleMessages);
+    if (state === null) throw new DecisionProviderError('no_input', 'There is no text to judge.');
+    const response = await chatDecisionProvider.decide({ state, questions: { [entry.captureVariable]: entry.question } }, { admission, sharedState });
+    const result = decisionResultFrom(entry.question, response.answers[entry.captureVariable], admission.model.id);
+    if (!result) throw new DecisionProviderError('invalid_answer', 'The answer does not fit the question.');
+    capture(entry, sharedState, nodeId, result);
+    log.info('Model decision', { nodeId, variable: entry.captureVariable, value: result.value, probability: result.probability });
+    return null;
   } catch (error) {
     if ((error as { details?: { code?: string } }).details?.code === MODEL_NOT_ALLOWED_CODE) throw error;
     failure = error instanceof DecisionProviderError ? error.failure : 'model_unavailable';

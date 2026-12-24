@@ -25,6 +25,7 @@ import type { Model } from '@/shared/types/model';
 const store: Record<string, unknown> = {};
 const collections = new Map<string, unknown>();
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('@/utils/storage/backend'),
   ...jest.requireActual('../helpers/collectionStorage').collectionStorage(() => collections),
   saveItem: jest.fn(async (key: string, val: unknown) => { store[key] = val; }),
   loadItem: jest.fn(async (key: string, fallback: unknown) => (key in store ? store[key] : fallback)),
@@ -57,7 +58,7 @@ jest.mock('@/backend/services/model/testConnection', () => ({
 import { POST as testModel } from '@/app/api/model/test/route';
 import { GET as listModels, POST as createModel } from '@/app/api/model/route';
 import { GET as getModel, PUT as updateModel, DELETE as deleteModel } from '@/app/api/model/[id]/route';
-import { withModelCatalogLease } from '@/backend/services/model/catalogAdmission';
+import { admitCatalogModel } from '@/backend/services/model/catalogAdmission';
 import { MASKED_API_KEY } from '@/shared/types/constants';
 
 // The handlers only call request.json(); a minimal stub stands in for NextRequest.
@@ -220,13 +221,13 @@ describe('Model REST API', () => {
     await expect(res.json()).resolves.toMatchObject({ id: 'm2', name: 'gpt-test' });
   });
 
-  it('rejects a duplicate display name with 409 (case-insensitive)', async () => {
+  it('saves a second model with the same display name and says how other programs call it', async () => {
     await createModel(req(modelFixture()));
     const res = await createModel(
       req(modelFixture({ id: 'm2', name: 'different-technical', displayName: 'gpt test' })),
     );
-    expect(res.status).toBe(409);
-    await expect(res.json()).resolves.toHaveProperty('error');
+    expect(res.status).toBe(201);
+    await expect(res.json()).resolves.toMatchObject({ id: 'm2', displayName: 'gpt test', apiName: 'gpt test-2' });
   });
 
   it('GET /api/model/{id} reads a model, 404 when missing', async () => {
@@ -301,21 +302,13 @@ describe('Model REST API', () => {
     await expect(res.json()).resolves.toMatchObject({ id: 'm1' });
   });
 
-  it('still blocks conflicting saves while a catalog is busy, but deletion succeeds at once', async () => {
+  it('saves edits and deletes at once while a step is still working with the model', async () => {
     expect((await createModel(req(modelFixture()))).status).toBe(201);
-    await withModelCatalogLease(async () => {
-      expect((await createModel(req(modelFixture({ id: 'm3', name: 'gpt-new', displayName: 'New' })))).status).toBe(201);
-      const requests = [
-        createModel(req(modelFixture({ id: 'm2', displayName: 'gpt-test' }))),
-        updateModel(req(modelFixture({ displayName: 'Renamed' })), ctx('m1')),
-      ];
-      for (const response of await Promise.all(requests)) {
-        expect(response.status).toBe(409);
-        await expect(response.json()).resolves.toMatchObject({ code: 'MODEL_CATALOG_BUSY' });
-      }
-
-      expect((await deleteModel(req(), ctx('m1'))).status).toBe(204);
-    });
-    expect((await getModel(req(), ctx('m1'))).status).toBe(404);
+    const step = await admitCatalogModel('m1');
+    expect((await updateModel(req(modelFixture({ displayName: 'Renamed' })), ctx('m1'))).status).toBe(200);
+    expect((await admitCatalogModel('m1')).model.displayName).toBe('Renamed');
+    expect((await deleteModel(req(), ctx('m1'))).status).toBe(204);
+    expect(step.model.displayName).toBe('GPT Test');
+    await expect(admitCatalogModel('m1')).rejects.toMatchObject({ code: 'execution_model_not_found' });
   });
 });

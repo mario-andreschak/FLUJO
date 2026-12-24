@@ -216,21 +216,6 @@ class ModelService {
       // Return a user-friendly error message
       const errorMessage = error instanceof Error ? error.message : 'Failed to add model';
       
-      // Handle specific error cases
-      if (errorMessage.includes('display name already exists')) {
-        return {
-          success: false,
-          error: `The display name "${model.displayName}" is already in use. Please choose a different name.`
-        };
-      }
-      
-      if (errorMessage.includes('technical name already exists')) {
-        return {
-          success: false,
-          error: `A model with the name "${model.name}" already exists. Please choose a different name.`
-        };
-      }
-
       return {
         success: false,
         error: errorMessage,

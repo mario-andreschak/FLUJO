@@ -6,12 +6,7 @@
 import { StorageKey } from '@/shared/types/storage';
 import type { Model } from '@/shared/types/model';
 import type { Flow } from '@/shared/types/flow';
-import {
-  admitCatalogModel,
-  assertCatalogAdmissionCurrent,
-  withModelCatalogLease,
-  type ModelRun,
-} from '@/backend/services/model/catalogAdmission';
+import { admitCatalogModel, type ModelRun } from '@/backend/services/model/catalogAdmission';
 import { modelService } from '@/backend/services/model';
 import { flowService } from '@/backend/services/flow';
 import { ProcessNode } from '@/backend/execution/flow/nodes/ProcessNode';
@@ -50,7 +45,7 @@ const isolated = (task: () => Promise<void>) => () => runWithWorkspace(`model-de
   await task();
 });
 const stored = () => loadItem<Model[]>(StorageKey.MODELS, []);
-const answering = (id: string, run?: ModelRun) => withModelCatalogLease(async () => (await admitCatalogModel(id, run)).model.id);
+const answering = (id: string, run?: ModelRun) => admitCatalogModel(id, run).then(({ model: admitted }) => admitted.id);
 async function remove(id: string) {
   const result = await modelService.deleteModel(id);
   if (!result.success || !result.deleted) throw new Error(result.error);
@@ -100,17 +95,8 @@ it('prepares the step for the AI that answers instead, with the settings of that
 
 it('keeps the deleted AI for a run that began before, also for its later steps', isolated(async () => {
   const startedAt = Date.now() - 1;
-  const admission = await withModelCatalogLease(() => admitCatalogModel(leaving.id, { startedAt }));
   await remove(leaving.id);
-  await expect(withModelCatalogLease(() => assertCatalogAdmissionCurrent(admission))).resolves.toBeUndefined();
   expect(await answering(leaving.id, { startedAt })).toBe(leaving.id);
-}));
-
-it('does not stop a chat because another AI that shares its name was deleted', isolated(async () => {
-  await saveItem(StorageKey.MODELS, [standard, { ...leaving, name: standard.name }, { ...local, displayName: standard.name }]);
-  const admission = await withModelCatalogLease(() => admitCatalogModel(standard.id, {}));
-  await remove(local.id);
-  await expect(withModelCatalogLease(() => assertCatalogAdmissionCurrent(admission))).resolves.toBeUndefined();
 }));
 
 it('goes on with the rest of a stand-in list, and stands in for the list once all are gone', isolated(async () => {

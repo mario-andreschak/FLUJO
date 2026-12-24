@@ -1,3 +1,4 @@
+import { distinctTeamNames } from '@/utils/shared/distinctNames';
 import { randomBytes } from 'node:crypto';
 import {
   TEAM_ROLES,
@@ -123,6 +124,17 @@ export function publicTeam(accounts: AccountsFile, team: AccountTeam, viewer: Ac
   };
 }
 
+/** What each team is called where one is chosen by name alone: equal names also show who is in the team. */
+export function shownTeamNames(accounts: AccountsFile): Map<string, string> {
+  const displayNames = new Map(accounts.users.map(user => [user.id, user.displayName]));
+  return distinctTeamNames(accounts.teams.map(team => ({
+    id: team.id,
+    name: team.name,
+    people: team.members.filter(member => member.state !== 'removed')
+      .map(member => displayNames.get(member.userId)).filter(Boolean).join(', '),
+  })));
+}
+
 /** The teams a person sees: admins see every team; others the teams they are in or invited to. */
 export function teamsFor(accounts: AccountsFile, viewer: AccountUser): PublicTeam[] {
   return accounts.teams
@@ -163,9 +175,6 @@ export async function createTeam(input: CreateTeamInput, actor: AccountUser, now
   const accounts = await enabledAccounts();
   if (!mayManageAccounts(actor)) throw new AccountInputError('Only an admin can make a team.', 403);
   const name = cleanTeamName(input.name);
-  if (accounts.teams.some(team => team.name.toLowerCase() === name.toLowerCase())) {
-    throw new AccountInputError('A team with that name already exists.', 409);
-  }
   const ownerId = typeof input.ownerUserId === 'string' && input.ownerUserId ? input.ownerUserId : null;
   if (ownerId && !accounts.users.some(user => user.id === ownerId && !user.disabled)) {
     throw new AccountInputError('No such person.', 404);
@@ -174,12 +183,7 @@ export async function createTeam(input: CreateTeamInput, actor: AccountUser, now
     id: newTeamId(), name, generation: 1, createdAt: now,
     members: ownerId ? [{ userId: ownerId, role: 'owner', state: 'member' }] : [],
   };
-  const next = await write(current => {
-    if (current.teams.some(existing => existing.name.toLowerCase() === name.toLowerCase())) {
-      throw new AccountInputError('A team with that name already exists.', 409);
-    }
-    return { ...current, teams: [...current.teams, team] };
-  });
+  const next = await write(current => ({ ...current, teams: [...current.teams, team] }));
   await appendAudit({ action: 'team-created', actorUserId: actor.id, target: { type: 'team', id: team.id } });
   if (ownerId) {
     await appendAudit({ action: 'member-added', actorUserId: actor.id, target: { type: 'team', id: team.id },
@@ -193,12 +197,9 @@ export async function renameTeam(teamId: unknown, name: unknown, actor: AccountU
   const accounts = await enabledAccounts();
   const team = manageableTeam(accounts, actor, teamId);
   const clean = cleanTeamName(name);
-  const next = await write(current => {
-    if (current.teams.some(other => other.id !== team.id && other.name.toLowerCase() === clean.toLowerCase())) {
-      throw new AccountInputError('A team with that name already exists.', 409);
-    }
-    return { ...current, teams: current.teams.map(other => other.id === team.id ? { ...other, name: clean } : other) };
-  });
+  const next = await write(current => ({
+    ...current, teams: current.teams.map(other => other.id === team.id ? { ...other, name: clean } : other),
+  }));
   await appendAudit({ action: 'team-changed', actorUserId: actor.id, target: { type: 'team', id: team.id } });
   return publicTeam(next, next.teams.find(candidate => candidate.id === team.id)!, actor);
 }

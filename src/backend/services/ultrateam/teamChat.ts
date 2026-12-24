@@ -20,7 +20,11 @@ import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation
 import { persistConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { SharedState } from '@/backend/execution/flow/types';
+import { whichOne } from '@/shared/apiNames';
+import { modelsMeantBy } from '@/shared/types/model/apiName';
 import type { UltrateamModelChoice } from '@/shared/types/ultrateam';
+import { distinctModelNames } from '@/utils/shared/distinctNames';
+import { UltrateamActionError } from './teamErrors';
 
 /**
  * Chats and AIs for teams that start without a chat command (#1889): a team
@@ -61,6 +65,7 @@ function listedModel(model: Model): Promise<NormalizedModel | undefined> {
 /** The AIs a member can use here, each with the efforts it takes (narrowed to what Codex and Antigravity list). */
 export async function listTeamModelChoices(): Promise<UltrateamModelChoice[]> {
   const models = await storedModels();
+  const names = distinctModelNames(models);
   return Promise.all(models
     .filter((model) => model.supportsTools !== false)
     .map(async (model) => {
@@ -70,7 +75,7 @@ export async function listTeamModelChoices(): Promise<UltrateamModelChoice[]> {
         capabilities = withListedCapabilities(capabilities, adapter, await listedModel(model));
       }
       return {
-        id: model.id, name: model.displayName || model.name || model.id,
+        id: model.id, name: names.get(model.id) || model.id,
         ...(model.reasoningEffort ? { savedEffort: model.reasoningEffort } : {}),
         efforts: capabilities.effortLevels ?? [],
       };
@@ -84,11 +89,10 @@ export async function listTeamModelChoices(): Promise<UltrateamModelChoice[]> {
 export async function resolveTeamModel(ref: string | undefined): Promise<Model | null> {
   const linkedWork = linkedMachineCaller() !== undefined;
   const models = (await storedModels()).filter((model) => model.supportsTools !== false && !(linkedWork && runsElsewhere(model)));
-  const wanted = ref?.trim().toLowerCase();
-  if (!wanted) return models.find((model) => !runsElsewhere(model)) ?? models[0] ?? null;
-  return models.find((model) => model.id === ref)
-    ?? models.find((model) => model.displayName?.trim().toLowerCase() === wanted || model.name?.trim().toLowerCase() === wanted)
-    ?? null;
+  if (!ref?.trim()) return models.find((model) => !runsElsewhere(model)) ?? models[0] ?? null;
+  const meant = modelsMeantBy(ref, models);
+  if (meant.length > 1) throw new UltrateamActionError(whichOne(ref, meant), 409);
+  return meant[0] ?? null;
 }
 
 /**

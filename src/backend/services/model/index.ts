@@ -53,17 +53,8 @@ import { hasOwnerBoundFallbackMember, materializeFallbackPolicy, validateFallbac
 import { FallbackRoutingError } from './adapters/fallbackAdapter';
 import { MediaModelToolsError } from './adapters/openrouterMediaAdapter';
 import { ClientToolTurnReleasedError } from './clientTools/clientToolTurns';
-import {
-  affectedModelsForAddition,
-  affectedModelsForModelId,
-  affectedModelsForUpdate,
-  isReasoningEffortOnlyUpdate,
-  modelDisplayLabel,
-  withModelCatalogAdditionLease,
-  withModelCatalogWriteLease,
-  type DeletedModel,
-} from './catalogAdmission';
-import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
+import { withModelCatalogEdit, type DeletedModel } from './catalogAdmission';
+import { modelApiName, withModelApiName } from '@/shared/types/model/apiName';
 import { loadStoredModels } from './storedModels';
 import { v4 as uuidv4 } from 'uuid';
 import { noteItemSave, sameContent } from '@/backend/services/fleet/machineChanges';
@@ -102,7 +93,6 @@ function catalogWriteFailure(error: unknown): ModelServiceResponse {
   return {
     success: false,
     error: error instanceof Error ? error.message : 'Model catalog is unavailable',
-    ...(error instanceof ModelCatalogBusyError ? { code: error.code } : {}),
   };
 }
 
@@ -161,9 +151,8 @@ class ModelService {
 
   /**
    * Writes back the ids that loading gave to models saved without one (#1350).
-   * While a model call or catalog edit holds the catalog, the next load tries
-   * again (an edit saves the ids itself); a failed write waits a few seconds.
-   * Until then every reader still sees the same ids.
+   * A failed write waits a few seconds. Until then every reader still sees the
+   * same ids.
    */
   saveHealedModelIds(): Promise<void> {
     const workspace = getCurrentWorkspace();
@@ -172,17 +161,12 @@ class ModelService {
     if (state && Date.now() < state.retryAt) return Promise.resolve();
     const heal = async () => {
       try {
-        await withModelCatalogWriteLease(async () => {
+        await withModelCatalogEdit(async () => {
           const { models, healed } = await loadStoredModels();
           if (healed > 0) await saveItem(StorageKey.MODELS, models);
         });
         modelIdHeals.delete(workspace);
       } catch (error) {
-        if (error instanceof ModelCatalogBusyError) {
-          modelIdHeals.delete(workspace);
-          log.debug('Model ids are saved once the model catalog is free');
-          return;
-        }
         modelIdHeals.set(workspace, { retryAt: Date.now() + MODEL_ID_HEAL_RETRY_MS });
         log.warn('Could not save the ids of models stored without one; trying again on a later load', error);
       }
@@ -218,44 +202,16 @@ class ModelService {
     }
   }
 
-  /**
-   * Add a new model. A model whose id and names do not affect any running call
-   * is saved without waiting; any conflict only waits for running calls using
-   * the affected model(s).
-   */
+  /** Add a new model. */
   async addModel(model: Model): Promise<ModelOperationResponse> {
     try {
-      const newId = newRecordId(model.id);
-      if (!newId.ok) return { success: false, error: newId.error };
-      const requested: Model = { ...model, id: newId.id };
-      return await withModelCatalogWriteLease(
-        () => this.addModelWithinLease(requested),
-        {
-          resolveTarget: async () => {
-            let models: Model[];
-            try {
-              ({ models } = await loadStoredModels());
-            } catch {
-              // Let addModelWithinLease report the exact catalog load failure without waiting.
-              return { scope: [] };
-            }
-            const affected = affectedModelsForAddition(requested, models);
-            return {
-              scope: affected.map(item => item.id),
-              modelLabels: affected.map(modelDisplayLabel),
-            };
-          },
-        },
-      );
+      return await withModelCatalogEdit(() => this.addModelWithinLease(model));
     } catch (error) {
       return catalogWriteFailure(error);
     }
   }
 
-  private async addModelWithinLease(
-    requested: Model,
-    maySave: (model: Model, models: Model[]) => boolean = () => true,
-  ): Promise<ModelOperationResponse> {
+  private async addModelWithinLease(requested: Model): Promise<ModelOperationResponse> {
     log.debug('addModel: Entering method');
     try {
       const newId = newRecordId(requested.id);
@@ -274,30 +230,13 @@ class ModelService {
       // A catalog that cannot be read is never replaced by one holding only this model.
       const { models } = await loadStoredModels();
 
-      const policyError = validateFallbackPolicy(model, models);
+      const policyError = validateFallbackPolicy(withModelApiName(model, models), models);
       if (policyError) return { success: false, error: policyError };
       if (models.some(item => item.id === model.id)) {
         return { success: false, error: `A model with the id "${model.id}" already exists` };
       }
 
-      // Duplicate detection is by DISPLAY name only (case-insensitive). The technical
-      // `name` is the provider's model id and is intentionally allowed to repeat — e.g.
-      // two entries both pointing at "openrouter/auto" but distinguished by display name
-      // (and possibly different keys, temperature, or prompt template). The display name
-      // is what the UI shows and what a flow's process node surfaces, so that is the field
-      // that must be unique. Mirrors updateModel's check.
-      if (model.displayName && model.displayName.trim()) {
-        const normalizedDisplayName = model.displayName.trim();
-        const duplicate = models.find(
-          m => m.displayName?.toLowerCase() === normalizedDisplayName.toLowerCase()
-        );
-        if (duplicate) {
-          return { success: false, error: `A model with the display name "${normalizedDisplayName}" already exists` };
-        }
-        model.displayName = normalizedDisplayName;
-      }
-
-      if (!maySave(model, models)) return { success: false, error: 'The model catalog is busy' };
+      if (model.displayName?.trim()) model.displayName = model.displayName.trim();
 
       // Encrypt the API key before persisting. A brand-new model's first save arrives here
       // with the plaintext key the user typed (or a "${global:VAR}" binding), so this is the
@@ -326,10 +265,10 @@ class ModelService {
       if (!modelToSave.reasoningEffortOptions?.length) delete modelToSave.reasoningEffortOptions;
       if (!modelToSave.reasoningEffortWire) delete modelToSave.reasoningEffortWire;
 
-      await saveItem(StorageKey.MODELS, [...models, modelToSave]);
-      await noteModelSave(null, modelToSave);
-
-      return { success: true, model: modelToSave, ...(keyNeeded ? { keyNeeded } : {}) };
+      const saved = withModelApiName(modelToSave, models);
+      await saveItem(StorageKey.MODELS, [...models, saved]);
+      await noteModelSave(null, saved);
+      return { success: true, model: saved, ...(keyNeeded ? { keyNeeded } : {}) };
     } catch (error) {
       log.warn('addModel: Failed to add model:', error);
       return { 
@@ -383,52 +322,21 @@ class ModelService {
     return await encryptApiKey(incoming);
   }
 
-  /**
-   * Update an existing model. An edit that changes only reasoning effort
-   * settings on a non-owner-bound model (#1796) saves at once and takes effect
-   * on the next turn. Any other edit waits only for active calls using this
-   * model, any fallback policy referencing it, or a model whose name it would
-   * shadow.
-   */
+  /** Change a saved model at once. Steps that already work with it go on with their copy. */
   async updateModel(model: Model): Promise<ModelOperationResponse> {
     try {
-      let mustWait = false;
-      const updated = await withModelCatalogAdditionLease(() => this.updateModelWithinLease(model, (existing, next) => {
-        mustWait = !isReasoningEffortOnlyUpdate(existing, next);
-        return !mustWait;
-      }));
-      if (!mustWait) return updated;
-      return await withModelCatalogWriteLease(
-        () => this.updateModelWithinLease(model),
-        {
-          resolveTarget: async () => {
-            if (!model.id) return { scope: [] };
-            let models: Model[];
-            try {
-              ({ models } = await loadStoredModels());
-            } catch {
-              return { scope: '*' };
-            }
-            const affected = affectedModelsForUpdate(model, models);
-            return {
-              scope: affected.map(item => item.id),
-              modelLabels: affected.map(modelDisplayLabel),
-            };
-          },
-        },
-      );
+      return await withModelCatalogEdit(() => this.updateModelWithinLease(model));
     } catch (error) {
       return catalogWriteFailure(error);
     }
   }
 
   /** Compose the private owner journal with a catalog edit in catalog→journal
-   * order. The updater cannot escape this exclusive lease or upgrade a reader. */
+   * order. The updater cannot escape this edit. */
   async withOwnerCatalogUpdate<T>(
     task: (update: (model: Model) => Promise<ModelOperationResponse>) => Promise<T>,
-    modelId?: string,
   ): Promise<T> {
-    return withModelCatalogWriteLease(async () => {
+    return withModelCatalogEdit(async () => {
       let active = true;
       try {
         return await task(async model => {
@@ -436,26 +344,10 @@ class ModelService {
           return this.updateModelWithinLease(model);
         });
       } finally { active = false; }
-    }, modelId ? {
-      resolveTarget: async () => {
-        let models: Model[];
-        try {
-          ({ models } = await loadStoredModels());
-        } catch {
-          return { scope: '*' };
-        }
-        const affected = affectedModelsForModelId(modelId, models);
-        return affected.length > 0
-          ? { scope: affected.map(item => item.id), modelLabels: affected.map(modelDisplayLabel) }
-          : { scope: [modelId] };
-      },
-    } : undefined);
+    });
   }
 
-  private async updateModelWithinLease(
-    requested: Model,
-    maySave: (existing: Model, next: Model) => boolean = () => true,
-  ): Promise<ModelOperationResponse> {
+  private async updateModelWithinLease(requested: Model): Promise<ModelOperationResponse> {
     const { keyChosenHere, ...model } = requested as ModelToSave;
     log.debug('updateModel: Entering method');
     try {
@@ -494,7 +386,7 @@ class ModelService {
         return { success: false, error: configurationError };
       }
 
-      const policyError = validateFallbackPolicy(model, models, {
+      const policyError = validateFallbackPolicy(withModelApiName(model, models), models, {
         withDeletedMembers: String(model.fallbackPolicy?.modelIds) === String(existingModel.fallbackPolicy?.modelIds),
       });
       if (policyError) return { success: false, error: policyError };
@@ -502,32 +394,8 @@ class ModelService {
         return { success: false, error: 'A referenced model cannot become a fallback policy' };
       }
 
-      // Check for duplicate display name (excluding the current model)
-      if (model.displayName && model.displayName.trim()) {
-        const normalizedDisplayName = model.displayName.trim();
-        const duplicate = models.find(m => 
-          m.displayName?.toLowerCase() === normalizedDisplayName.toLowerCase() && 
-          m.id !== model.id
-        );
-        
-        if (duplicate) {
-          const errorMessage = `A model with the display name "${normalizedDisplayName}" already exists (ID: ${duplicate.id})`;
-          log.warn('updateModel: Duplicate display name', { 
-            modelId: model.id,
-            displayName: normalizedDisplayName,
-            duplicateId: duplicate.id,
-            duplicateDisplayName: duplicate.displayName
-          });
-          return { 
-            success: false, 
-            error: errorMessage
-          };
-        }
+      if (model.displayName?.trim()) model.displayName = model.displayName.trim();
 
-        // Update display name with normalized version
-        model.displayName = normalizedDisplayName;
-      }
-      
       // Prepare update data
       const normalizedEffortOptions = normalizeReasoningEffortOptions(
         'reasoningEffortOptions' in model ? model.reasoningEffortOptions : existingModel.reasoningEffortOptions,
@@ -557,12 +425,10 @@ class ModelService {
       if (isOwnerCredentialBoundModel(updatedModel) && resolveCompletionAdapterRoute(updatedModel) !== 'openai') {
         return { success: false, error: 'Owner-bound models require the OpenAI-compatible completion route' };
       }
-      if (!maySave(existingModel, updatedModel)) return { success: false };
 
       // Update all the models
-      const updatedModels = models.map(m => 
-        m.id === model.id ? updatedModel : m
-      );
+      const saved = withModelApiName(updatedModel, models);
+      const updatedModels = models.map(m => m.id === model.id ? saved : m);
       
       // Log the update details
       log.verbose('updateModel: Updating models', JSON.stringify(updatedModel));
@@ -577,7 +443,7 @@ class ModelService {
         displayName: updatedModel.displayName
       });
       
-      return { success: true, model: updatedModel, ...(keyNeeded ? { keyNeeded } : {}) };
+      return { success: true, model: saved, ...(keyNeeded ? { keyNeeded } : {}) };
     } catch (error) {
       // Log detailed error
       log.error('updateModel: Failed to update model', { 
@@ -598,7 +464,7 @@ class ModelService {
   /** Moves a model to the trash at once. Work that uses it goes on; see `admitCatalogModel`. */
   async deleteModel(id: string, trashParentId?: string): Promise<ModelServiceResponse & { deleted?: DeletedSummary }> {
     try {
-      return await withModelCatalogAdditionLease(async () => {
+      return await withModelCatalogEdit(async () => {
         const { models } = await loadStoredModels();
         const position = models.findIndex(model => model.id === id);
         if (position < 0) return { success: false, error: 'Model not found' };
@@ -606,7 +472,7 @@ class ModelService {
         const remaining = models.filter(other => other !== model);
         const { deleted, standIn } = await this.agentsLeftBy(id, remaining);
         const trash = await putInTrash<DeletedModel>({
-          kind: 'model', itemId: id, label: modelDisplayLabel(model), payload: { model, position }, parentId: trashParentId,
+          kind: 'model', itemId: id, label: model.displayName || model.name, payload: { model, position }, parentId: trashParentId,
         });
         try {
           await saveItem(StorageKey.MODELS, remaining);
@@ -633,17 +499,18 @@ class ModelService {
     const agents = flows.filter(flow => standard && standInModel(remaining, flow.allowedModels) === standard).length;
     return {
       deleted: deletedSummary(uses, flows.filter(flow => !standInModel(remaining, flow.allowedModels)).map(flow => flow.name)),
-      standIn: standard && agents > 0 ? { name: modelDisplayLabel(standard), agents } : undefined,
+      standIn: standard && agents > 0 ? { name: standard.displayName || standard.name, agents } : undefined,
     };
   }
 
   /** Brings a deleted model back to its place. A new one under the same id keeps it; the old one then gets its own. */
   async restoreModel({ model, position }: DeletedModel): Promise<string> {
-    return withModelCatalogAdditionLease(async () => {
+    return withModelCatalogEdit(async () => {
       const { models } = await loadStoredModels();
       const restored = models.some(other => other.id === model.id) ? { ...model, id: uuidv4() } : model;
-      await saveItem(StorageKey.MODELS, [...models.slice(0, position), restored, ...models.slice(position)]);
-      await noteModelSave(null, restored);
+      const named = withModelApiName(restored, models);
+      await saveItem(StorageKey.MODELS, [...models.slice(0, position), named, ...models.slice(position)]);
+      await noteModelSave(null, named);
       return restored.id;
     });
   }
@@ -1004,7 +871,10 @@ class ModelService {
 
       let candidates = modelIdentifier.startsWith('policy/')
         ? models.filter(m => m.fallbackPolicy && m.name.toLowerCase() === needle)
-        : models.filter(m => (m.displayName?.trim().toLowerCase() || '') === needle);
+        : models.filter(m => !m.fallbackPolicy && modelApiName(m).toLowerCase() === needle);
+      if (candidates.length === 0 && !modelIdentifier.startsWith('policy/')) {
+        candidates = models.filter(m => (m.displayName?.trim().toLowerCase() || '') === needle);
+      }
       if (candidates.length === 0 && !modelIdentifier.startsWith('policy/')) {
         candidates = models.filter(m => (m.name || '').trim().toLowerCase() === needle);
       }
@@ -1027,7 +897,7 @@ class ModelService {
           error: {
             message:
               `The identifier "${modelIdentifier}" matches more than one configured model. ` +
-              'Address the model by its unique display name instead.',
+              'Address the model by its own name from /v1/models instead.',
             type: 'invalid_request_error',
             code: 'model_ambiguous',
             param: 'model',

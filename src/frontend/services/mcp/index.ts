@@ -532,7 +532,7 @@ class MCPService {
         if (updates.enableMcpSkills !== undefined) this.skillsCache.delete(serverName);
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('flujo:mcp-server-config-changed', {
-            detail: { serverName, config: { ...data, ...updates } },
+            detail: { serverName, config: { ...data, ...updates, name: data.name } },
           }));
         }
         return { success: true, data };
@@ -564,12 +564,12 @@ class MCPService {
   }
 
   /**
-   * Save a NEW server. Never touches an existing one: a name already in use
-   * answers `nameTaken` (409), where saving through `updateServerConfig`
-   * would merge into that server.
+   * Save a NEW server. Never touches an existing one, where saving through
+   * `updateServerConfig` would merge into the server that has the name. The
+   * answer holds the name it is saved under, which differs when that was in use.
    */
   async createServerConfig(config: MCPServerConfig): Promise<
-    { success: true; data: MCPServerConfig } | { success: false; nameTaken?: boolean; hostAccessRequired?: boolean; error?: string }
+    { success: true; data: MCPServerConfig } | { success: false; hostAccessRequired?: boolean; error?: string }
   > {
     try {
       const response = await fetch('/api/mcp/servers', {
@@ -578,14 +578,13 @@ class MCPService {
         body: JSON.stringify(config),
       });
       const data = await response.json().catch(() => ({}));
-      if (response.status === 409) return { success: false, nameTaken: true, error: data.error };
       if (!response.ok) {
         log.warn(`Failed to create server config for ${config.name}:`, data.error);
         return { success: false, hostAccessRequired: data.code === 'HOST_ACCESS_REQUIRED', error: data.error };
       }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('flujo:mcp-server-config-changed', {
-          detail: { serverName: config.name, config: { ...data, ...config } },
+          detail: { serverName: data.name, config: { ...data, ...config, name: data.name } },
         }));
       }
       return { success: true, data };

@@ -332,16 +332,7 @@ export default function ModelClient() {
           continue;
         }
 
-        // Display names are globally unique in FLUJO. Preserve a user's
-        // unrelated connection and give the guided model a readable suffix.
-        const baseDisplayName = candidate.displayName || candidate.name;
-        let displayName = baseDisplayName;
-        let suffix = 2;
-        while (known.some((model) => model.displayName?.trim().toLowerCase() === displayName.trim().toLowerCase())) {
-          displayName = `${baseDisplayName} (${suffix})`;
-          suffix += 1;
-        }
-
+        const displayName = candidate.displayName || candidate.name;
         const result = await service.addModel({ ...candidate, displayName });
         if (!result.success || !result.model) {
           const updated = await service.loadModels();
