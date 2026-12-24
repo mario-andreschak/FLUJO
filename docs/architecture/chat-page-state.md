@@ -19,6 +19,7 @@ server agree on what is shown.
 | `list.ts`, `matters.ts`, `chats.ts` | The three kinds of copies: the list, what needs the person, one chat |
 | `chatWords.ts`, `messagePages.ts` | What a word does to a chat; pages of messages and their gaps |
 | `changes.ts`, `actions.ts` | The person's own changes and what can be done with chats |
+| `talkActions.ts` | Going back, branches, a changed message, messages left out for the AI |
 | `sending.ts`, `drafts.ts`, `deviceStorage.ts` | Messages on their way, message boxes, and how both survive a reload |
 | `connection.ts`, `asking.ts`, `lanes.ts` | The stream; asking again after trouble; one after the other |
 | `core.ts`, `state.ts` | Putting copies and own changes together, and the state that parts read |
@@ -97,6 +98,42 @@ A chat holds pages of messages in the server's order. A page names the message
 from which older (`before`) or newer (`after`) ones are missing; without a name
 the next page follows directly. New messages go behind the last page only when
 the end is loaded. After a gap the page around the reading place is loaded.
+
+## What waits for the person
+
+A question, a form, an approval, a step of an agent or a decision is one matter
+with one id, whatever shows it: the list, a card in the talk, a notification.
+`MatterOptions` says what each kind shows, `actions` what can be answered. A
+card offers only the actions the server names, so a new one such as `always`
+appears with the server that knows it. A `reason` goes with a no.
+
+The first answer counts. The server closes the matter with the next word, and
+every place that showed it is empty. An answer that comes too late gets the one
+that counted, and the page says that it was answered elsewhere
+(`ChatProblem.chats` names the talks that say so). When the server says no, the
+card stays with everything the person typed.
+
+A matter that was asked in the chat of a helper names it in `helper` and shows
+in the chat of the person too.
+
+What was answered is read from the messages. A line that says what is different
+from here on is a message with the role `system` and `setupChange`. It never goes
+to a model.
+
+## Places in a talk
+
+`GET …/search?q=` answers with places in the whole chat, newest first, and
+without words with the messages of the person. `indexed` below 1 means that the
+server still reads older messages: the page asks again until it is done. While
+the server cannot answer, the page looks through the messages it has and says
+so.
+
+Going back takes out a message and everything behind it. The person's own
+message returns into the box, in front of what stands there. Undo puts the
+messages back and takes only those words out of the box again.
+
+A changed message never replaces the old one: it is sent in a branch that ends
+before it. A changed first message is sent in a new chat with the same setup.
 
 ## Drafts
 
