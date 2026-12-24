@@ -15,6 +15,7 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { persistConversationSummaryStrict } from '@/backend/execution/flow/conversationSummaryStore';
+import { emptyConversationTrash } from '@/backend/execution/flow/conversationTrash';
 import { deleteModelTurnArchive } from '@/backend/execution/flow/modelTurnArchive';
 import { deleteCollectionItem } from '@/utils/storage/backend';
 import {
@@ -185,6 +186,8 @@ async function anonymizePersonaConversations(personaId: string): Promise<void> {
       if (live) anonymizePersonaConversationState(live);
     });
   }
+
+  await emptyConversationTrash(summary => summary.personaId === personaId);
 
   // Quiescence should have persisted every Persona conversation, but scrub any
   // live-only residue defensively. Do not invent a durable snapshot here.

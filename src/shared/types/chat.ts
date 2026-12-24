@@ -386,4 +386,6 @@ export interface ConversationMessageSegment {
   idMarks: string;
   /** One of the messages says how full the memory of the AI was. */
   tellsContextUsage?: true;
+  /** One of the messages says on which machine it was made. */
+  tellsMachine?: true;
 }

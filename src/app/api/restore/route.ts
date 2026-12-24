@@ -8,7 +8,9 @@ import {
   loadItem,
   saveItem,
 } from '@/utils/storage/backend';
+import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { loadConversationFileMetadata, restoreConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { refreshConversationInIndex } from '@/backend/execution/flow/conversationIndex';
 import { flowService } from '@/backend/services/flow';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
@@ -22,7 +24,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { restoreFolderFromZipLinkSafe } from '@/backend/services/workspace/backupRestoreFs';
 import { mergeRestoredVariables } from '@/backend/services/workspace/backupExport';
 import { withModelCatalogWriteLease } from '@/backend/services/model/catalogAdmission';
-import { withServerConfigTurn } from '@/backend/services/mcp/serverConfigTurn';
+import { restoreServerConfigs } from '@/backend/services/mcp/serverConfigRestore';
+import { mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
 import { ModelCatalogBusyError } from '@/backend/services/enduringAgents/runtimeLock';
 
 const log = createLogger('app/api/restore/route');
@@ -280,6 +283,7 @@ async function POST_handler(request: NextRequest) {
     // Persona safety preflight is complete; ordinary tolerant restore semantics
     // begin only after this point.
     let modelCatalogBusy = false;
+    let hostAccessNeeded = false;
     for (const { selection, storageKey, archivePath, data } of storageRestorePlan) {
       try {
         if (storageKey === StorageKey.FLOWS) {
@@ -311,8 +315,10 @@ async function POST_handler(request: NextRequest) {
           await withModelCatalogWriteLease(() => saveItem(storageKey, data));
           selectionResults[selection].restored++;
         } else if (storageKey === StorageKey.MCP_SERVERS) {
-          await withServerConfigTurn(() => saveItem(storageKey, data));
+          const { keptAsIs } = await restoreServerConfigs(data);
           selectionResults[selection].restored++;
+          selectionResults[selection].failed += keptAsIs.length;
+          hostAccessNeeded ||= keptAsIs.length > 0;
         } else if (storageKey === StorageKey.GLOBAL_ENV_VARS) {
           await saveItem(storageKey, mergeRestoredVariables(await loadItem(storageKey, {}), data));
           selectionResults[selection].restored++;
@@ -333,6 +339,8 @@ async function POST_handler(request: NextRequest) {
     for (const { conversationId, conversation } of conversationRestorePlan) {
       try {
         await restoreConversationFile(conversationId, conversation);
+        unmarkConversationDeleted(conversationId);
+        await refreshConversationInIndex(conversationId);
         selectionResults.chatHistory.restored++;
         log.debug(`Restored conversation [${requestId}]:`, conversationId);
       } catch (error) {
@@ -344,7 +352,10 @@ async function POST_handler(request: NextRequest) {
     // Restore MCP servers folder if selected
     if (selections.includes('mcpServersFolder')) {
       const hasFolder = Object.keys(zip.files).some(entryPath => entryPath.startsWith('mcp-servers/'));
-      if (hasFolder) {
+      if (hasFolder && !(await mayStartHostProgram())) {
+        selectionResults.mcpServersFolder.failed++;
+        hostAccessNeeded = true;
+      } else if (hasFolder) {
         try {
           log.debug(`Restoring MCP servers folder [${requestId}]`);
           await restoreFolderFromZipLinkSafe(
@@ -377,8 +388,11 @@ async function POST_handler(request: NextRequest) {
         partial: true,
       }, { status: 409 });
     }
-    return NextResponse.json({ success: status === 'complete', status, selectionResults }, {
-      status: status === 'failed' ? 500 : status === 'empty' ? 400 : 200,
+    return NextResponse.json({
+      success: status === 'complete', status, selectionResults,
+      ...(hostAccessNeeded ? { code: 'HOST_ACCESS_REQUIRED' } : {}),
+    }, {
+      status: status === 'failed' ? (hostAccessNeeded ? 403 : 500) : status === 'empty' ? 400 : 200,
     });
   } catch (error) {
     log.error(`Error restoring from backup [${requestId}]:`, error);

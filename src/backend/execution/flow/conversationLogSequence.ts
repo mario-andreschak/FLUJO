@@ -4,17 +4,15 @@ import { performance } from 'node:perf_hooks';
 
 export type ConversationSequenceSafetyCode = 'CONVERSATION_SEQUENCE_SCAN_LIMIT'
   | 'CONVERSATION_SEQUENCE_SCAN_BUSY'
-  | 'CONVERSATION_SEQUENCE_IO' | 'CONVERSATION_SEQUENCE_CHANGED' | 'CONVERSATION_SEQUENCE_EXHAUSTED'
-  | 'CONVERSATION_SEQUENCE_REGISTRY_FULL';
+  | 'CONVERSATION_SEQUENCE_IO' | 'CONVERSATION_SEQUENCE_CHANGED' | 'CONVERSATION_SEQUENCE_EXHAUSTED';
 
 /** A sequence cannot be guessed when the authoritative source is unavailable. */
 export class ConversationSequenceSafetyError extends Error {
-  readonly status: 429 | 503;
+  readonly status = 503 as const;
   readonly details: { code: ConversationSequenceSafetyCode; status: number; type: string };
   constructor(readonly code: ConversationSequenceSafetyCode, reason: string, options?: ErrorOptions) {
     super(`Conversation sequence initialization refused: ${reason}. The existing history and sequence high-water mark were preserved.`, options);
     this.name = 'ConversationSequenceSafetyError';
-    this.status = code === 'CONVERSATION_SEQUENCE_REGISTRY_FULL' ? 429 : 503;
     this.details = { code, status: this.status, type: 'conversation_sequence_safety_error' };
   }
 }

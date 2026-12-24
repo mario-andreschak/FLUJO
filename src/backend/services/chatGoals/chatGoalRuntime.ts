@@ -37,7 +37,13 @@ const log = createLogger('backend/services/chatGoals/chatGoalRuntime');
 /** A short pause after a reply, so a message the person sends right then goes first. */
 export const CHAT_GOAL_CHECK_DELAY_MS = 1_000;
 
-type CheckEntry = { running: boolean; again: boolean };
+type CheckEntry = {
+  running: boolean;
+  again: boolean;
+  dueAt: number;
+  timer?: ReturnType<typeof setTimeout>;
+};
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 const runtime = globalThis as typeof globalThis & {
   __flujoChatGoalChecks?: Map<string, CheckEntry>;
   __flujoChatGoalListeners?: Set<string>;
@@ -73,27 +79,44 @@ export async function readChatGoalTarget(conversationId: string): Promise<
  */
 export function scheduleChatGoalCheck(conversationId: string, delayMs = CHAT_GOAL_CHECK_DELAY_MS): void {
   const key = workspaceCacheKey('chat-goal-check', conversationId);
+  const waitMs = Math.max(0, delayMs);
+  const dueAt = Date.now() + waitMs;
   const existing = checks().get(key);
   if (existing) {
-    if (existing.running) existing.again = true;
-    return;
+    if (existing.running) {
+      existing.again = true;
+      return;
+    }
+    if (existing.dueAt <= dueAt) return;
+    if (existing.timer) clearTimeout(existing.timer);
+    checks().delete(key);
   }
-  const entry: CheckEntry = { running: false, again: false };
+  const entry: CheckEntry = { running: false, again: false, dueAt };
   checks().set(key, entry);
   const fire = bindToCurrentWorkspace(async () => {
     entry.running = true;
+    entry.timer = undefined;
+    let nextDelayMs = CHAT_GOAL_CHECK_DELAY_MS;
     try {
-      // A finished goal turn is looked at next, even if its end was not announced.
-      if (await checkChatGoal(conversationId) === 'started') entry.again = true;
+      const status = await checkChatGoal(conversationId);
+      if (status === 'started') entry.again = true;
+      if (status === 'later') {
+        const goal = await loadChatGoal(conversationId);
+        if (goal?.retryAt !== undefined) {
+          entry.again = true;
+          nextDelayMs = Math.max(0, goal.retryAt - Date.now());
+        }
+      }
     } catch (error) {
+      entry.again = true;
       log.warn('Could not check the chat goal; the next sweep looks again', { conversationId, error });
     } finally {
       checks().delete(key);
-      if (entry.again) scheduleChatGoalCheck(conversationId);
+      if (entry.again) scheduleChatGoalCheck(conversationId, nextDelayMs);
     }
   });
-  const timer = setTimeout(() => { void fire(); }, delayMs);
-  timer.unref?.();
+  entry.timer = setTimeout(() => { void fire(); }, Math.min(waitMs, MAX_TIMER_DELAY_MS));
+  entry.timer.unref?.();
 }
 
 /** Start listening for finished chat runs in this workspace (once per process). */

@@ -8,10 +8,11 @@ jest.mock('@/frontend/components/Chat', () => ({}));
 import { GET as LIST } from '@/app/v1/chat/conversations/route';
 import { GET as CHAINS } from '@/app/v1/chat/conversation-chains/route';
 import { POST as BACKUP } from '@/app/api/backup/route';
-import { deleteConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
+import { listConversationSummaries, refreshConversationInIndex, removeConversationFromIndex } from '@/backend/execution/flow/conversationIndex';
 
 const id = 'three-files', steps = 450;
 const messages = Array.from({ length: steps }, (_, index) => says(`m-${index}`, index === 3 ? 'where the pelican sleeps' : `text ${index}`, index % 2 ? 'assistant' : 'user'));
+messages[7] = { ...messages[7], fleetRun: { machineId: 'workshop', machineName: 'Workshop' } };
 
 beforeAll(async () => {
   keepLogsNextToChats();
@@ -37,9 +38,14 @@ describe('what reads the chats of others finds the messages of a chat that lies 
   });
 
   it('titles a finished automation by its last answer', async () => {
-    await deleteConversationSummary(id);
     const response = await LIST(makeLocalRequest({ url: 'http://localhost:4200/v1/chat/conversations' }));
     expect(await response.json()).toEqual([expect.objectContaining({ id, title: `text ${steps - 1}` })]);
+  });
+
+  it('is in the chat list with the title and the machine that its messages tell', async () => {
+    removeConversationFromIndex(id);
+    await refreshConversationInIndex(id);
+    expect(await listConversationSummaries()).toEqual([expect.objectContaining({ id, title: `text ${steps - 1}`, machine: 'Workshop' })]);
   });
 
   it('shows its last message and its length in the chain', async () => {

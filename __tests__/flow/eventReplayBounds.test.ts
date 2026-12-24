@@ -12,7 +12,7 @@ jest.mock('@/backend/execution/flow/conversationLog', () => {
   return { appendFromBus: jest.fn(), allocateSeq: (id: string) => {
     const key = jest.requireMock('@/utils/workspace').workspaceCacheKey(id);
     const seq = sequences.get(key) ?? 0; sequences.set(key, seq + 1); return seq;
-  }, resetSequences: () => sequences.clear() };
+  }, resetSequences: () => sequences.clear(), releaseConversationSequence: jest.fn() };
 });
 const delta = (text: string): RawExecutionEvent => ({ type: 'model:delta', delta: text, messageId: 'draft' });
 const setWorkspace = (value: string) => jest.requireMock('@/utils/workspace').setWorkspace(value);

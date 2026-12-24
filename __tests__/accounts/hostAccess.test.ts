@@ -3,10 +3,17 @@
  * access for the person behind the request, or for the workspace owner when
  * FLUJO starts it by itself.
  */
-import { runWithAccountPrincipal } from '@/backend/services/accounts/context';
-import { HostAccessRequiredError, assertHostAccess, mayStartHostProgram } from '@/backend/services/accounts/hostAccess';
+import { runForAutomationStarter, runWithAccountPrincipal } from '@/backend/services/accounts/context';
+import { HostAccessRequiredError, assertHostAccess, mayStartHostProgram, mayUseComputerSignIn } from '@/backend/services/accounts/hostAccess';
 import { mutateAccounts } from '@/backend/services/accounts/store';
+import { MCPService } from '@/backend/services/mcp';
+import { encryptSecretForSave } from '@/backend/services/mcp/serverConfigSave';
+import { restoreServerConfigs } from '@/backend/services/mcp/serverConfigRestore';
+import { loadItem, saveItem } from '@/utils/storage/backend';
+import { StorageKey } from '@/shared/types/storage';
+import { MASKED_API_KEY } from '@/shared/types/constants';
 import { attachHostAccessCheck } from '@/backend/services/mcp/connection';
+import type { MCPServerConfig } from '@/shared/types/mcp';
 import { runWithWorkspace } from '@/utils/workspace';
 import type { AccountsFile, AccountUser } from '@/shared/types/accounts';
 import { passwordHash } from './fixtures';
@@ -61,6 +68,29 @@ describe('starting programs on the server', () => {
     await expect(runWithWorkspace('loose-ws', () => mayStartHostProgram())).resolves.toBe(false);
   });
 
+  it('asks the person who set up an automation, whoever owns the workspace', async () => {
+    await mutateAccounts(() => accounts({ teams: [{ id: 't_sales0000000000000', name: 'Sales', generation: 1, createdAt: now, members: [
+      { userId: ids.admin, role: 'owner', state: 'member' },
+      { userId: ids.anna, role: 'member', state: 'member' },
+      { userId: ids.ben, role: 'viewer', state: 'member' },
+    ] }], workspaces: { 'team-ws': { ownerType: 'team', ownerId: 't_sales0000000000000', assignedAt: now } } }));
+    const automation = (startedBy?: string) => runWithWorkspace('team-ws', () => runForAutomationStarter(startedBy, () => mayStartHostProgram()));
+    await expect(automation(ids.anna)).resolves.toBe(false);
+    await expect(automation(ids.admin)).resolves.toBe(true);
+    await expect(automation()).resolves.toBe(true);
+    // Ben has host access, but may only read this workspace.
+    await expect(automation(ids.ben)).resolves.toBe(false);
+    await expect(automation('u_gone0000000000000')).resolves.toBe(false);
+  });
+
+  it('keeps the computer sign-in for automations its holder set up', async () => {
+    await mutateAccounts(() => accounts({ workspaces: { 'admin-ws': { ownerType: 'user', ownerId: ids.admin, assignedAt: now } } }));
+    const automation = (startedBy?: string) => runWithWorkspace('admin-ws', () => runForAutomationStarter(startedBy, () => mayUseComputerSignIn()));
+    await expect(automation()).resolves.toBe(true);
+    await expect(automation(ids.admin)).resolves.toBe(true);
+    await expect(automation(ids.anna)).resolves.toBe(false);
+  });
+
   it('stops a local MCP server before it spawns and tells the person what to do instead', async () => {
     await mutateAccounts(() => accounts());
     const spawn = jest.fn(async () => undefined);
@@ -71,5 +101,115 @@ describe('starting programs on the server', () => {
     expect(spawn).not.toHaveBeenCalled();
     await runWithAccountPrincipal(session(ids.admin), () => transport.start());
     expect(spawn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('saving what a local app starts (#1970)', () => {
+  let restore: () => Promise<void>;
+  let service: MCPService;
+  const session = (userId: string) => ({ kind: 'session' as const, userId, sessionId: `s_${userId}`, generation: 1 });
+  const local = {
+    name: 'files', transport: 'stdio', command: 'node', args: ['server.js'], env: { MODE: 'safe' }, cwd: 'tools', disabled: true, rootPath: '',
+  } as unknown as MCPServerConfig;
+  const as = (userId: string, name: string, updates: Partial<MCPServerConfig>) =>
+    runWithAccountPrincipal(session(userId), () => service.updateServerConfig(name, updates));
+  const saved = async (name = 'files') => {
+    const servers = await service.loadServerConfigs();
+    return Array.isArray(servers) ? servers.find(server => server.name === name) : undefined;
+  };
+  const refusal = { success: false, statusCode: 403, errorCode: 'HOST_ACCESS_REQUIRED', error: expect.stringMatching(/change what it starts/) };
+
+  beforeEach(async () => {
+    ({ restore } = await useTemporaryDataDir());
+    service = new MCPService();
+    await service.updateServerConfig('files', local);
+    await mutateAccounts(() => accounts());
+  });
+  afterEach(async () => restore());
+
+  it.each([
+    ['command', { command: 'sh' }],
+    ['arguments', { args: ['other.js'] }],
+    ['environment', { env: { MODE: 'safe', NODE_OPTIONS: '--require ./x.js' } }],
+    ['folder', { cwd: 'elsewhere' }],
+  ] as [string, Partial<MCPServerConfig>][])('a member without host access cannot change its %s', async (_what, updates) => {
+    await expect(as(ids.anna, 'files', updates)).resolves.toEqual(refusal);
+    // A rename or a switch in the same save does not carry the change through.
+    await expect(as(ids.anna, 'files', { ...updates, name: 'renamed', disabled: false } as Partial<MCPServerConfig>)).resolves.toEqual(refusal);
+    expect(await saved()).toMatchObject({ command: 'node', args: ['server.js'], env: { MODE: 'safe' }, cwd: 'tools', disabled: true });
+    const changed = await as(ids.ben, 'files', updates);
+    expect(changed).not.toHaveProperty('error');
+  });
+
+  it('cannot add one, or turn a remote or contained app into one', async () => {
+    await expect(as(ids.anna, 'new', { ...local, name: 'new' } as MCPServerConfig)).resolves.toEqual(refusal);
+    expect(await saved('new')).toBeUndefined();
+
+    const remote = { name: 'notes', transport: 'streamable', serverUrl: 'https://notes.example/mcp', env: {}, disabled: true } as unknown as MCPServerConfig;
+    expect(await as(ids.anna, 'notes', remote)).not.toHaveProperty('error');
+    await expect(as(ids.anna, 'notes', { transport: 'stdio', command: 'sh', args: [] } as Partial<MCPServerConfig>)).resolves.toEqual(refusal);
+
+    const isolation = { mode: 'container', image: 'registry.example/tool@sha256:abc' };
+    await as(ids.admin, 'boxed', { ...local, name: 'boxed', isolation } as unknown as MCPServerConfig);
+    await expect(as(ids.anna, 'boxed', { isolation: undefined } as Partial<MCPServerConfig>)).resolves.toEqual(refusal);
+  });
+
+  it('can still switch it off and on, rename it, move it and delete it', async () => {
+    const editor = { ...(await saved()), folder: 'Work', disabled: false, alwaysOn: false } as MCPServerConfig;
+    for (const updates of [{ disabled: true }, { folder: 'Reports' }, { favorite: true }, { ...editor, disabled: true }] as Partial<MCPServerConfig>[]) {
+      expect(await as(ids.anna, 'files', updates)).not.toHaveProperty('error');
+    }
+    expect(await as(ids.anna, 'files', { name: 'renamed' })).toMatchObject({ name: 'renamed', command: 'node' });
+    await expect(runWithAccountPrincipal(session(ids.anna), () => service.deleteServerConfig('renamed'))).resolves.toMatchObject({ success: true });
+    expect(await saved('renamed')).toBeUndefined();
+  });
+
+  const secret = (value: string) => ({ value, metadata: { isSecret: true } });
+  it.each([
+    ['a plain secret from older data', async () => 'abc'],
+    ['a plain value marked as secret', async () => secret('abc')],
+    ['an encrypted secret', async () => secret(await encryptSecretForSave('abc'))],
+  ])('can still rename it and switch it through the form when its environment holds %s', async (_what, stored) => {
+    const { name: _name, ...app } = { ...local, env: { API_KEY: await stored(), KEYBOARD: 'us' }, disabled: false, alwaysOn: false };
+    await saveItem(StorageKey.MCP_SERVERS, { files: app });
+    const typed = async (value: string) => ({ ...(await saved()), env: { API_KEY: secret(value), KEYBOARD: 'us' } }) as MCPServerConfig;
+
+    await expect(as(ids.anna, 'files', await typed('other'))).resolves.toEqual(refusal);
+    await expect(as(ids.anna, 'files', await typed('${global:OTHER}'))).resolves.toEqual(refusal);
+    expect(await as(ids.anna, 'files', { ...(await saved()), disabled: true } as MCPServerConfig)).not.toHaveProperty('error');
+    expect(await as(ids.anna, 'files', { ...(await typed(MASKED_API_KEY)), name: 'renamed' })).not.toHaveProperty('error');
+    expect(await saved('renamed')).toMatchObject({ disabled: true, env: { API_KEY: { value: expect.stringMatching(/^encrypted:/) } } });
+  });
+
+  it('a rename keeps a running app running, also when the person renaming it may not start it', async () => {
+    await mutateAccounts(current => ({ ...current!, workspaces: {
+      'default-workspace': { ownerType: 'user', ownerId: ids.ben, assignedAt: now },
+    } }));
+    const mayStart: boolean[] = [];
+    const internals = service as unknown as { clients: Map<string, unknown>; handleConnectionStateChange: () => Promise<void> };
+    jest.spyOn(internals, 'handleConnectionStateChange').mockImplementation(async () => { mayStart.push(await mayStartHostProgram()); });
+    jest.spyOn(service, 'disconnectServer').mockResolvedValue({ success: true });
+
+    await as(ids.anna, 'files', { name: 'stopped' });
+    internals.clients.set('stopped', {});
+    await as(ids.anna, 'stopped', { name: 'running' });
+    expect(mayStart).toEqual([false, true]);
+  });
+
+  it('a backup brings back everything but what a person without host access may not start', async () => {
+    const remote = { transport: 'streamable', serverUrl: 'https://notes.example/mcp', disabled: true };
+    const before = await loadItem<Record<string, unknown>>(StorageKey.MCP_SERVERS, {});
+    const backup = { files: { ...before.files as object, command: 'sh' }, extra: { command: 'sh', args: [] }, notes: remote };
+    const restoreAs = (userId: string) => runWithAccountPrincipal(session(userId), () => restoreServerConfigs(backup));
+
+    await expect(restoreAs(ids.anna)).resolves.toEqual({ keptAsIs: ['files', 'extra'] });
+    expect(await loadItem(StorageKey.MCP_SERVERS, {})).toEqual({ files: before.files, notes: remote });
+    await expect(restoreAs(ids.ben)).resolves.toEqual({ keptAsIs: [] });
+    expect(await loadItem(StorageKey.MCP_SERVERS, {})).toEqual(backup);
+  });
+
+  it('changes nothing while multi-user mode is off', async () => {
+    await mutateAccounts(current => ({ ...current!, enabled: false }));
+    expect(await service.updateServerConfig('files', { command: 'python' } as Partial<MCPServerConfig>)).toMatchObject({ command: 'python' });
   });
 });

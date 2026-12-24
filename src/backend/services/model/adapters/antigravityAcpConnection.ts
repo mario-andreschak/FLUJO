@@ -22,7 +22,8 @@ const log = createLogger('backend/services/model/adapters/antigravityAcpConnecti
 
 /** FLUJO's release version; `scripts/sync-version.mjs` keeps it equal to package.json. */
 export const FLUJO_CLIENT_VERSION = '3.51.4';
-export const AGY_REQUEST_TIMEOUT_MS = 90_000;
+/** agy says nothing for this long while a request is open: ask it for a sign of life, and give it as long again to answer. */
+const SILENCE_BEFORE_CHECK_MS = 90_000;
 /**
  * A stored Google sign-in answers `authenticate` within seconds. Without one, agy on a computer with a
  * screen opens Google's sign-in page in a browser there and waits for it, and it has no setting against that.
@@ -373,6 +374,7 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
   let sawSignInLink = false;
   let signInLinkSeen: () => void = () => {};
   let authenticated = false;
+  let lastOutputAt = Date.now();
   const attached = new Map<string, AgySessionHandlers>();
   const early = new Map<string, AgySessionUpdate[]>();
   const activeEarly = new Set<string>();
@@ -392,6 +394,7 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
     void stopChild(child, exited);
   };
   readLines(child.stdout, MAX_ACP_LINE_BYTES, line => {
+    lastOutputAt = Date.now();
     if (failure) return;
     let text: string;
     try { text = decoder.decode(line).trim(); } catch { fail(antigravityProblem('protocol')); return; }
@@ -445,12 +448,37 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
   void exited.then(() => connection.close());
 
   const stopped = (): AntigravityProblem => failure ?? antigravityProblem('agy_stopped');
-  const request = async <T>(method: string, params: Record<string, unknown>, timeoutMs = AGY_REQUEST_TIMEOUT_MS,
+  /**
+   * A slow agy keeps its time. One that is silent and also leaves a question
+   * unanswered (even "I do not know this method" is an answer) is stopped, so
+   * its open requests end and the next turn starts a fresh one.
+   */
+  const stopWhenDead = (): (() => void) => {
+    const openedAt = Date.now();
+    let askedAt: number | undefined;
+    const timer = setInterval(() => {
+      if (askedAt !== undefined && lastOutputAt < askedAt) {
+        clearInterval(timer);
+        log.warn('The Antigravity CLI gave no sign of life; FLUJO stops it', { profile: profile.id });
+        failure ??= requestTimedOut();
+        void stopChild(child, exited);
+        return;
+      }
+      askedAt = undefined;
+      if (Date.now() - Math.max(lastOutputAt, openedAt) < SILENCE_BEFORE_CHECK_MS) return;
+      askedAt = Date.now();
+      void connection.agent.request('_flujo/ping', {}).catch(() => {});
+    }, SILENCE_BEFORE_CHECK_MS);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  };
+  const request = async <T>(method: string, params: Record<string, unknown>, timeoutMs = Number.POSITIVE_INFINITY,
     late?: (reply: T) => void): Promise<T> => {
     if (!alive) throw stopped();
     const sent = connection.agent.request<T, Record<string, unknown>>(method, params);
     const ended = exited.then(() => { throw stopped(); });
     ended.catch(() => {});
+    const stopWatching = timeoutMs === Infinity && method !== 'session/prompt' ? stopWhenDead() : undefined;
     try {
       return await withTimeout(Promise.race([sent, ended]), timeoutMs, late);
     } catch (error) {
@@ -461,6 +489,8 @@ export async function openAgyConnection(profile: AntigravityProfile, purpose: Ag
       // The library ends open requests as soon as agy's output closes, just before agy's exit is seen.
       await waitBounded(exited, LOST_CONNECTION_EXIT_WAIT_MS);
       throw stopped();
+    } finally {
+      stopWatching?.();
     }
   };
   const stop = async () => {

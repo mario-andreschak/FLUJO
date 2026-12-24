@@ -60,12 +60,8 @@ interface LiveRunIndicatorProps {
    * It moved to the composer's single Debugger toggle, which owns BOTH arming
    * the next run and attaching to a run already in flight — two controls for
    * one concept was the confusing part. */
-  /** Issue #400: the server hit a bounded provider session/rate limit and is
-   *  WAITING before it replays the same call. Non-terminal — the run is still
-   *  alive, Stop still works, and no error banner is shown. The countdown is
-   *  derived from the absolute `retryAt` deadline, so it stays correct across
-   *  re-renders and tab throttling. */
-  retryWait?: { attempt: number; maxAttempts?: number; retryAt: number } | null;
+  /** A temporary provider failure is being waited out. */
+  retryWait?: { attempt: number; waitingSince: number; retryAt: number; busy: boolean } | null;
   /** Docked, single-row treatment used above the phone composer. */
   compact?: boolean;
 }
@@ -158,8 +154,8 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
 
   const elapsed = liveStats ? Math.max(0, Math.round((nowTick - liveStats.startedAt) / 1000)) : 0;
   const sinceLast = liveStats ? Math.round((nowTick - liveStats.lastEventAt) / 1000) : 0;
-  // A deliberate session-limit wait is not a stall: suppress the "may be stuck"
-  // warning while the server is counting down to its own retry (issue #400).
+  // A deliberate wait for the AI is not a stall: suppress the "may be stuck"
+  // warning until the server's own next try (issue #400).
   const stuck = !awaitingApproval && !retryWait && !!liveStats && sinceLast >= 60;
   const messageStartedAt = liveStats?.startedAt ?? mountedAt;
   const messageSequence = Math.floor(
@@ -169,17 +165,18 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
     ? getWorkingMessage(messageSequence, messageStartedAt)
     : t(`chat.live.working.${messageSequence % 6}` as TranslationKey);
 
-  // Issue #400: countdown to the server-owned retry deadline. This is display
-  // only — the frontend never re-issues the request when it reaches zero.
-  const retrySeconds = retryWait ? Math.max(0, Math.ceil((retryWait.retryAt - nowTick) / 1000)) : 0;
+  const today = new Date(nowTick).toDateString();
+  const retryTime = (value: number) => new Date(value).toLocaleString(locale, {
+    ...(new Date(value).toDateString() === today ? {} : { weekday: 'short', day: 'numeric', month: 'short' }),
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
   const retryMessage = retryWait
-    ? (retryWait.maxAttempts
-        ? t('chat.live.retryWaitAttempt', {
-            seconds: formatNumber(retrySeconds),
-            attempt: formatNumber(retryWait.attempt),
-            total: formatNumber(retryWait.maxAttempts),
-          })
-        : t('chat.live.retryWait', { seconds: formatNumber(retrySeconds) }))
+    ? t(retryWait.busy ? 'chat.live.retryBusy' : 'chat.live.retryWait', {
+        since: retryTime(retryWait.waitingSince),
+        next: retryTime(retryWait.retryAt),
+      })
     : null;
 
   // A server that sends no token counts would otherwise read as "0 tokens".
@@ -240,11 +237,11 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
           {/* THE live region of this component (see the normal-mode twin
             * below). It carries the only text a screen-reader user needs while
             * a run is in flight: the active node, the approval wait, or the
-            * #400 session-limit countdown. aria-atomic keeps the sentence
-            * intact instead of announcing the changed seconds in isolation. */}
+            * #400 wait for the AI. aria-atomic keeps the sentence intact
+            * instead of announcing a changed time in isolation. */}
           <Typography
             variant="body2"
-            noWrap
+            noWrap={!retryMessage}
             role="status"
             aria-live="polite"
             aria-atomic="true"
@@ -343,11 +340,12 @@ const LiveRunIndicator: React.FC<LiveRunIndicatorProps> = ({ liveStats, onStop, 
           * the #400 retry countdown. Queries for the announced text should
           * target role="status" (or data-testid run-status / retry-wait), never
           * "the first [aria-live] node". One line: a long tool status must not
-          * cover the conversation (#1321); the full text is in the tooltip. */}
+          * cover the conversation (#1321); the full text is in the tooltip. The
+          * sentence about a wait is short and shows whole. */}
         <Tooltip title={statusText} placement="top">
           <Typography
             variant="body2"
-            noWrap
+            noWrap={!retryMessage}
             color={retryMessage ? 'warning.main' : 'textSecondary'}
             data-testid={retryMessage ? 'retry-wait' : 'run-status'}
             role="status"

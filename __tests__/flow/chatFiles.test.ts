@@ -5,7 +5,6 @@ import {
   conversationMessageFiles,
   conversationStateFile,
   conversationStateFiles,
-  deleteConversationFile,
   listConversationFileEntries,
   loadConversationFile,
   loadConversationFileMetadata,
@@ -142,13 +141,6 @@ describe('the files a chat is saved in', () => {
     expect(ids(healed.messages)).toEqual(range(0, 600));
     await saveChat(healed);
     expect(await messageFiles('gap')).toHaveLength(3);
-  });
-
-  it('removes everything of a deleted chat', async () => {
-    await addAndSave(newChat('deleted'), [says('one')]);
-    await deleteConversationFile('deleted');
-    await expect(fs.stat(conversationMessageFiles('deleted'))).rejects.toMatchObject({ code: 'ENOENT' });
-    await expect(fs.stat(conversationStateFile('deleted'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('keeps the text that is still being written out of the file', async () => {

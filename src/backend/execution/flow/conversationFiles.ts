@@ -9,13 +9,13 @@ import {
   mergeShownMessages,
   setChatHistory,
   tellsContextUsage,
+  tellsMachine,
   type ChatHistory,
   type LogPosition,
 } from './shownMessages';
 import type { ConversationMessageSegment, FlujoChatMessage } from '@/shared/types/chat';
 import {
   assertSafeCollectionId,
-  deleteCollectionItem,
   getCollectionItemStats,
   listCollectionItemEntriesStrict,
   loadItem,
@@ -218,7 +218,8 @@ async function saveGroup(conversationId: string, home: string, position: number,
   await saveItem(segmentStorageKey(conversationId, file), messages);
   group.saved = { home, segment: { file, count: messages.length, bytes, idMarks: idMarks(messages),
     firstId: first.id, lastId: last.id, firstAt: first.timestamp, lastAt: last.timestamp,
-    ...(messages.some(message => isInModelContext(message) && tellsContextUsage(message)) ? { tellsContextUsage: true } : {}) } };
+    ...(messages.some(message => isInModelContext(message) && tellsContextUsage(message)) ? { tellsContextUsage: true } : {}),
+    ...(messages.some(message => isInModelContext(message) && tellsMachine(message)) ? { tellsMachine: true } : {}) } };
 }
 
 /** Settles only when no task is running any more, also after a failure. */
@@ -472,14 +473,6 @@ export async function findLastSavedMessage(
     if (found) return found;
   }
   return undefined;
-}
-
-export function deleteConversationFile(conversationId: string): Promise<void> {
-  return publishConversation(publicationKey(conversationId), null, () => withWorkspaceMutation(async () => {
-    await deleteCollectionItem(COLLECTION, conversationId);
-    await retryTransientFileOperation(() => fs.rm(conversationMessageFiles(conversationId), { recursive: true, force: true }),
-      { label: 'chat-messages-delete' });
-  }));
 }
 
 export function conversationFileStats(conversationId: string) {

@@ -41,10 +41,14 @@ type WithServerState<T extends MCPServerConfig> = T extends MCPServerConfig ? Om
 
 export type ServerState = WithServerState<MCPServerConfig>;
 
-/** How adding a server ended; `nameTaken` when another server already has that name. */
-export type AddServerResult =
+/**
+ * How saving a server ended. `nameTaken`: another server already has that name.
+ * `hostAccessRequired`: this person may not choose what starts on the server
+ * computer (multi-user mode); nothing was saved.
+ */
+export type SaveServerResult =
   | { readonly ok: true }
-  | { readonly ok: false; readonly nameTaken: boolean; readonly error?: string };
+  | { readonly ok: false; readonly nameTaken: boolean; readonly hostAccessRequired?: boolean; readonly error?: string };
 
 /**
  * Custom hook for managing server status
@@ -201,12 +205,12 @@ export function useServerStatus() {
    * refused save (a name already in use, a broken config) never leaves a card
    * behind or touches the server that already has that name.
    */
-  const addServer = useCallback(async (config: MCPServerConfig): Promise<AddServerResult> => {
+  const addServer = useCallback(async (config: MCPServerConfig): Promise<SaveServerResult> => {
     log.debug('Adding server:', config);
     const created = await mcpService.createServerConfig(config);
     if (!created.success) {
       log.warn(`Could not add server ${config.name}:`, created.error);
-      return { ok: false, nameTaken: created.nameTaken === true, error: created.error };
+      return { ok: false, nameTaken: created.nameTaken === true, hostAccessRequired: created.hostAccessRequired, error: created.error };
     }
     log.info(`Successfully added server ${config.name}`);
     setServers((prev) => [...prev, {
@@ -252,13 +256,14 @@ export function useServerStatus() {
   /**
    * Update a server configuration
    */
-  const updateServer = useCallback(async (config: MCPServerConfig, originalName?: string) => {
+  const updateServer = useCallback(async (config: MCPServerConfig, originalName?: string): Promise<SaveServerResult> => {
     // `originalName` is the name the server is CURRENTLY stored under. On a rename it
     // differs from config.name and is what the backend must be addressed by (PUT /{old}) —
     // otherwise the backend can't find the server and creates a duplicate under the new
     // name. It's also the key for the existing UI row, so the card updates in place.
     const targetName = originalName ?? config.name;
     const isRename = targetName !== config.name;
+    const before = servers.find((server) => server.name === targetName);
     log.debug('Updating server:', config);
     try {
       // First, update the UI with the new configuration immediately
@@ -281,12 +286,22 @@ export function useServerStatus() {
       const updateResult = await mcpService.updateServerConfig(targetName, config);
       if (updateResult.error) {
         log.warn('Failed to update server config:', updateResult.error);
+        const failed: SaveServerResult = {
+          ok: false,
+          nameTaken: false,
+          hostAccessRequired: 'hostAccessRequired' in updateResult && updateResult.hostAccessRequired === true,
+          error: updateResult.error,
+        };
+        if (failed.hostAccessRequired && before) {
+          setServers((prev) => prev.map((server) => (server.name === config.name ? before : server)));
+          return failed;
+        }
         // A failed RENAME leaves the optimistic row carrying the new name while storage
         // still holds the old one (e.g. the new name collides) — reload to resync the
         // list to backend truth rather than leave a phantom row.
         if (isRename) {
           await loadServers();
-          return false;
+          return failed;
         }
         // Update the UI to show the error
         setServers((prev) =>
@@ -296,7 +311,7 @@ export function useServerStatus() {
               : server
           )
         );
-        return false;
+        return failed;
       }
       
       // Config update was successful, regardless of connection status
@@ -329,15 +344,14 @@ export function useServerStatus() {
         log.warn(`Failed to get status for server ${config.name} after config update:`, statusError);
       }
       
-      // Return true because the config update succeeded
-      return true;
+      return { ok: true };
     } catch (error) {
       log.warn('Failed to update server:', error);
       // See the rename note above — resync from backend on a failed rename so the UI
       // never shows a phantom row under the new name.
       if (isRename) {
         await loadServers();
-        return false;
+        return { ok: false, nameTaken: false };
       }
       // Update the UI to show the error
       const errorMessage = error instanceof Error ? error.message : 'Unknown error during update';
@@ -348,9 +362,9 @@ export function useServerStatus() {
             : server
         )
       );
-      return false;
+      return { ok: false, nameTaken: false, error: errorMessage };
     }
-  }, [loadServers]);
+  }, [loadServers, servers]);
 
   /**
    * Assign (or clear) a server's organizing folder (#71). This is a cosmetic,
@@ -406,19 +420,24 @@ export function useServerStatus() {
   const saveEnv = useCallback(async (
     serverName: string, 
     env: Record<string, { value: string, metadata: { isSecret: boolean } } | string>
-  ) => {
+  ): Promise<SaveServerResult> => {
     log.debug(`Saving environment variables for server: ${serverName}`, { variableNames: Object.keys(env) });
     try {
       const server = servers.find((s) => s.name === serverName);
       if (!server) {
         log.warn(`Server not found: ${serverName}`);
-        return false;
+        return { ok: false, nameTaken: false };
       }
       
       const updateResult = await mcpService.updateServerConfig(serverName, { env });
       if(updateResult.error){
         log.warn('Failed to update server config:', updateResult.error);
-        return false;
+        return {
+          ok: false,
+          nameTaken: false,
+          hostAccessRequired: 'hostAccessRequired' in updateResult && updateResult.hostAccessRequired === true,
+          error: updateResult.error,
+        };
       }
       
       log.debug(`Updating environment variables in UI for server: ${serverName}`);
@@ -427,10 +446,10 @@ export function useServerStatus() {
       );
       
       log.info(`Successfully saved environment variables for server: ${serverName}`);
-      return true;
+      return { ok: true };
     } catch (error) {
       log.warn('Failed to save environment variables:', error);
-      return false;
+      return { ok: false, nameTaken: false };
     }
   }, [servers]);
 

@@ -97,32 +97,50 @@ describe('working chat messages', () => {
     expect(screen.getByTestId('working-message')).toHaveAttribute('aria-hidden', 'true');
   });
 
-  it('counts the #400 session-limit retry down inside the live region', () => {
+  it('shows when provider waiting began and when the next try is', () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-07-31T12:00:00.000Z'));
     const now = Date.now();
+    const waitingSince = now - 60_000;
+    const retryAt = now + 30_000;
+    const time = (value: number) => new Date(value).toLocaleTimeString('en', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
     const { unmount } = render(
       <LiveRunIndicator
         liveStats={{ totalTokens: 0, activeNode: 'Reply', startedAt: now, lastEventAt: now }}
         onStop={() => undefined}
-        retryWait={{ attempt: 1, maxAttempts: 3, retryAt: now + 30_000 }}
+        retryWait={{ attempt: 1, waitingSince, retryAt, busy: false }}
       />,
     );
 
-    const status = () => screen.getByTestId('retry-wait');
-    expect(status()).toBe(screen.getByRole('status'));
-    expect(status()).toHaveTextContent(/30s/);
-    expect(status()).toHaveTextContent(/1 of 3/);
-
-    act(() => { jest.advanceTimersByTime(5_000); });
-    expect(status()).toHaveTextContent(/25s/);
-
-    // The countdown never runs past its deadline, and never turns terminal.
-    act(() => { jest.advanceTimersByTime(60_000); });
-    expect(status()).toHaveTextContent(/0s/);
+    const status = screen.getByTestId('retry-wait');
+    expect(status).toBe(screen.getByRole('status'));
+    expect(status).toHaveTextContent(time(waitingSince));
+    expect(status).toHaveTextContent(time(retryAt));
+    expect(status).not.toHaveTextContent(/of \d/);
 
     unmount();
     jest.useRealTimers();
+  });
+
+  it('names the day of a next try that is not today, and says when the AI refuses for now', () => {
+    const now = Date.now();
+    const retryAt = now + 6 * 24 * 60 * 60 * 1000;
+    render(
+      <LiveRunIndicator
+        liveStats={{ totalTokens: 0, activeNode: 'Reply', startedAt: now, lastEventAt: now }}
+        onStop={() => undefined}
+        retryWait={{ attempt: 1, waitingSince: now, retryAt, busy: true }}
+        compact
+      />,
+    );
+    const status = screen.getByTestId('retry-wait');
+    expect(status).toHaveTextContent(/The AI has taken no more requests since/);
+    expect(status).not.toHaveClass('MuiTypography-noWrap');
+    expect(status).toHaveTextContent(new Date(retryAt).toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short' }));
   });
 
   it('keeps a spinner on each running Subflow child and shows queued children', () => {

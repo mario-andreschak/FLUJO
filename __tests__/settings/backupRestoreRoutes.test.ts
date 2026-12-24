@@ -76,6 +76,11 @@ jest.mock('@/backend/execution/flow/FlowExecutor', () => ({
 
 import { POST as backupPost } from '@/app/api/backup/route';
 import { POST as restorePost } from '@/app/api/restore/route';
+const mayStartHostProgramMock = jest.fn();
+jest.mock('@/backend/services/accounts/hostAccess', () => ({
+  ...jest.requireActual('@/backend/services/accounts/hostAccess'),
+  mayStartHostProgram: () => mayStartHostProgramMock(),
+}));
 const restoreFolderMock = jest.fn();
 jest.mock('@/backend/services/workspace/backupRestoreFs', () => ({
   ...jest.requireActual('@/backend/services/workspace/backupRestoreFs'),
@@ -121,6 +126,7 @@ const callRestore = (zipBuffer: ArrayBuffer, selections: string[]) => {
 
 beforeEach(() => {
   restoreFolderMock.mockReset();
+  mayStartHostProgramMock.mockReset().mockResolvedValue(true);
   saveItemMock.mockReset().mockResolvedValue(undefined);
   saveCollectionItemMock.mockReset().mockImplementation(async (collection: string, id: string, val: unknown) => {
     (collection === 'conversations' ? conversationFiles : flowFiles).set(id, val);
@@ -535,6 +541,26 @@ describe('backup → restore round-trip', () => {
       success: false, status: restored ? 'partial' : 'failed',
       selectionResults: { mcpServersFolder: { restored, failed: 1 } },
     });
+  });
+
+  it('leaves program files alone and says why when this person may not start programs on the server', async () => {
+    mayStartHostProgramMock.mockResolvedValue(false);
+    loadItemMock.mockResolvedValue({});
+    const zip = new JSZip();
+    zip.file('backup-info.json', '{}');
+    zip.file('mcp-servers/tool/index.js', 'x');
+    zip.file(`storage/${StorageKey.MCP_SERVERS}.json`, JSON.stringify({ notes: { transport: 'streamable', serverUrl: 'https://notes.example/mcp' } }));
+    const archive = await zip.generateAsync({ type: 'arraybuffer' });
+
+    const folderOnly = await callRestore(archive, ['mcpServersFolder']);
+    expect(folderOnly.status).toBe(403);
+    expect(await folderOnly.json()).toMatchObject({ status: 'failed', code: 'HOST_ACCESS_REQUIRED' });
+    const both = await callRestore(archive, ['mcpServers', 'mcpServersFolder']);
+    expect(both.status).toBe(200);
+    expect(await both.json()).toMatchObject({ status: 'partial', code: 'HOST_ACCESS_REQUIRED', selectionResults: {
+      mcpServers: { restored: 1, failed: 0 }, mcpServersFolder: { restored: 0, failed: 1 },
+    } });
+    expect(restoreFolderMock).not.toHaveBeenCalled();
   });
 
   it('restores the produced zip through saveItem with the original data', async () => {
