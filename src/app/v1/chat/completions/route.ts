@@ -1,6 +1,5 @@
 import { acquireChatIngressWhenAvailable, isChatIngressError, type ChatIngressPermit } from '@/utils/http/chatIngress';
 import { checkChatRateLimit } from '@/utils/http/chatRateLimit';
-import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
 import { NextRequest, NextResponse } from 'next/server';
@@ -234,7 +233,6 @@ async function handleRequest(request: NextRequest, ingress: ChatIngressPermit) {
     return responseWithCors;
   } catch (error) {
     await externalTurn?.release();
-    if (error instanceof ConversationLogReadPressureError) throw error;
     const duration = Date.now() - startTime;
     const ingressError = isChatIngressError(error);
     const unsupportedTool = error instanceof UnsupportedOpenAIToolTypeError;

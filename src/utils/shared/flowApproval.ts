@@ -9,9 +9,6 @@ type FlowShape = {
   nodes?: ReadonlyArray<{ type?: string; data?: { properties?: Record<string, unknown> | object | null } | null }> | null;
 } | null | undefined;
 
-/** How deep `flowMayWaitForPerson` follows sub-flows; deeper calls are refused at run time anyway. */
-const MAX_SUBFLOW_LOOKUP_DEPTH = 8;
-
 /**
  * Whether a run of this flow may stop for a person: one of its steps does, or a sub-flow
  * it names does (#1095). Such a run must be saved, so its wait can come back.
@@ -19,11 +16,9 @@ const MAX_SUBFLOW_LOOKUP_DEPTH = 8;
 export async function flowMayWaitForPerson(
   flow: FlowShape,
   loadFlow: (id: string) => Promise<FlowShape>,
-  depth = 0,
   seen: Set<string> = new Set(),
 ): Promise<boolean> {
   if (flowRequiresStepApproval(flow)) return true;
-  if (depth >= MAX_SUBFLOW_LOOKUP_DEPTH) return false;
   for (const node of flow?.nodes ?? []) {
     if (node.type !== 'subflow') continue;
     const properties = (node.data?.properties ?? {}) as { subflowId?: unknown; parallelSubflowIds?: unknown };
@@ -31,7 +26,7 @@ export async function flowMayWaitForPerson(
     for (const id of ids) {
       if (typeof id !== 'string' || !id || seen.has(id)) continue;
       seen.add(id);
-      if (await flowMayWaitForPerson(await loadFlow(id).catch(() => undefined), loadFlow, depth + 1, seen)) return true;
+      if (await flowMayWaitForPerson(await loadFlow(id).catch(() => undefined), loadFlow, seen)) return true;
     }
   }
   return false;

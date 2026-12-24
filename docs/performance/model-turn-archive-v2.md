@@ -48,18 +48,10 @@ approval and recovery ownership.
 
 ## Ordinary dispatch write contention
 
-Ordinary model dispatches may wait for an archive writer instead of failing a
-burst immediately. The process-wide limits remain four active writers and
-512 MiB of reserved archive payloads. At most 512 writes wait, for at most
-30 seconds; their retained payload estimates count against the same byte limit
-before any archive cloning. Queued writes receive permits in FIFO order.
-
-Cancellation removes a waiting write and prevents its preparation callback and
-provider dispatch. Payload estimates and cancellation are checked again after
-waiting and immediately before materialization. Overflow, timeout or byte
-pressure returns the existing `MODEL_TURN_ARCHIVE_MEMORY_BUSY` refusal.
-An uncertain descriptor close keeps its writer and byte reservation quarantined.
-Already admitted local-media I/O keeps the reservation until its handle closes,
+Archive writes take turns and are never refused; see
+[Writing archived model turns](model-turn-write-admission.md). Cancellation
+removes a waiting write and prevents its preparation callback and provider
+dispatch. Already admitted local-media I/O keeps its share until its handle closes,
 even if its outer callback settles early. A settled scope cannot start further
 media reads or allocate another read buffer.
 

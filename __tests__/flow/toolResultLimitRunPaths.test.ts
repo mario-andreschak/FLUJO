@@ -283,6 +283,14 @@ describe('where a run keeps moved results', () => {
     expect(at({ conversationId: 'y', ephemeral: true, parentRunId: 'chat' })).toBe('chat');
   });
 
+  it('finds it through any number of runs that save nothing', () => {
+    const deep = new Map(states as Map<string, SharedState>);
+    for (let index = 0; index < 40; index++) {
+      deep.set(`deep-${index}`, { conversationId: `deep-${index}`, ephemeral: true, parentRunId: index ? `deep-${index - 1}` : 'chat' } as SharedState);
+    }
+    expect(toolResultStoreFor({ conversationId: 'x', ephemeral: true, parentRunId: 'deep-39' } as SharedState, deep)).toBe('chat');
+  });
+
   it('a run with nothing saved above it, or a broken chain, gets a store of its own', () => {
     expect(at({ conversationId: 'z', ephemeral: true })).toBe(`${UNSAVED_RUN_STORE_PREFIX}z`);
     expect(at({ conversationId: 'z', ephemeral: true, parentConversationId: 'missing' })).toBe(`${UNSAVED_RUN_STORE_PREFIX}z`);

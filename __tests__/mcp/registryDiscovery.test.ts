@@ -4,6 +4,7 @@ jest.mock('@/backend/utils/registryClient', () => ({
   registryGetJson: (...args: unknown[]) => registryGetJsonMock(...args),
 }));
 import { discoverRegistryServers } from '@/backend/services/mcp/registryDiscovery';
+import { waitUntil } from '../helpers/waitFor';
 
 const entry = (name: string, description = '') => ({ server: { name, description, version: '2.0.0' } });
 const search = (url: URL) => url.searchParams.get('search')!;
@@ -100,18 +101,21 @@ describe('bounded Registry capability acquisition', () => {
     expect(registryGetJsonMock.mock.calls.length).toBeGreaterThan(count);
   });
 
-  it('bounds active searches and releases capacity after actual settlement', async () => {
+  it('makes later searches wait for their turn and refuses none', async () => {
     const releases: Array<() => void> = [];
     registryGetJsonMock.mockImplementation(async (url: URL) => new Promise(resolve => {
       releases.push(() => resolve({ servers: [entry(`io.example/${search(url)}`)] }));
     }));
-    const running = Array.from({ length: 8 }, (_, index) => discoverRegistryServers(`activebudget${index}`));
-    await expect(discoverRegistryServers('activebudgetoverflow')).rejects.toThrow('busy');
-    expect(registryGetJsonMock).toHaveBeenCalledTimes(8);
-    releases.forEach(release => release());
-    await Promise.all(running);
-    registryGetJsonMock.mockResolvedValue({ servers: [] });
-    await expect(discoverRegistryServers('activebudgetafter')).resolves.toMatchObject({ servers: [] });
+    const searches = Array.from({ length: 200 }, (_, index) => discoverRegistryServers(`activebudget${index}`));
+    const waiting = new AbortController();
+    const given = expect(discoverRegistryServers('activebudgetgivenup', waiting.signal)).rejects.toThrow('left the page');
+    expect(registryGetJsonMock.mock.calls.length).toBeLessThan(200);
+    waiting.abort(new Error('left the page'));
+    await given;
+    let done = false;
+    const all = Promise.all(searches).then(found => { done = true; return found; });
+    await waitUntil(() => { releases.splice(0).forEach(release => release()); return done; }, { waitingFor: 'all searches' });
+    expect((await all).every(found => found.servers.length === 1)).toBe(true);
   });
 
   it('cancels only its own research without disrupting another browsing consumer', async () => {
@@ -123,6 +127,7 @@ describe('bounded Registry capability acquisition', () => {
     const browsing = discoverRegistryServers('cancelisolated');
     const controller = new AbortController();
     const research = discoverRegistryServers('cancelisolated', controller.signal);
+    await waitUntil(() => registryGetJsonMock.mock.calls.length === 2, { waitingFor: 'both searches to start' });
     controller.abort(new DOMException('Research cancelled', 'AbortError'));
     await expect(research).rejects.toThrow('Research cancelled');
     releaseBrowse!();
