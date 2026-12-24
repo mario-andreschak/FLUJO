@@ -3,6 +3,7 @@ import { constants, promises as fs, type BigIntStats } from 'fs';
 import path from 'path';
 import { randomUUID, createHash } from 'node:crypto';
 import { withConversationLogReadAdmission } from '@/backend/execution/flow/conversationLogReadAdmission';
+import { readAhead } from '@/utils/readAhead';
 import { readPlainFile } from '@/utils/readPlainFile';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
 import { readPersonaRecordText, type PersonaRecordText } from './readPersonaRecord';
@@ -1089,25 +1090,20 @@ export async function* readCollectionItems<T>(
   collection: string,
   ids?: readonly string[],
 ): AsyncGenerator<{ id: string; item?: T; error?: unknown }> {
-  for (const id of ids ?? await listCollectionItemIds(collection)) {
-    const filePath = path.join(getCollectionDir(collection), `${id}.json`);
+  const dirPath = getCollectionDir(collection);
+  yield* readAhead(ids ?? await listCollectionItemIds(collection), async (id) => {
+    const filePath = path.join(dirPath, `${id}.json`);
     try {
       const content = await readStoredText(filePath);
-      if (content.trim().length === 0) {
-        log.warn(`Collection item file ${filePath} is empty; skipping.`);
-        yield { id };
-      } else {
-        yield { id, item: JSON.parse(content) as T };
-      }
+      if (content.trim().length > 0) return { id, item: JSON.parse(content) as T };
+      log.warn(`Collection item file ${filePath} is empty; skipping.`);
+      return { id };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        yield { id };
-        continue;
-      }
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { id };
       log.error(`Failed to read collection item ${filePath}; skipping.`, error);
-      yield { id, error };
+      return { id, error };
     }
-  }
+  });
 }
 
 export async function listCollectionItems<T>(collection: string): Promise<T[]> {
@@ -1129,39 +1125,23 @@ export async function listCollectionItemEntriesStrict<T>(
   concerns: (id: string) => boolean = () => true,
 ): Promise<Array<{ id: string; item: T }>> {
   const dirPath = getCollectionDir(collection);
-  let entries: string[];
-  try {
-    entries = await fs.readdir(dirPath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-
+  const ids = await listCollectionItemIds(collection);
+  ids.forEach(assertSafeCollectionId);
   const items: Array<{ id: string; item: T }> = [];
-  for (const entry of entries.sort()) {
-    if (!entry.endsWith('.json')) continue;
-    if (entry.includes('.tmp.') || entry.includes('.corrupted.') || entry.endsWith('.bak')) {
-      continue;
-    }
-    const id = entry.slice(0, -'.json'.length);
-    assertSafeCollectionId(id);
-    if (!concerns(id)) continue;
-    const filePath = path.join(dirPath, entry);
-    const content = await readStoredText(filePath);
+  for await (const read of readAhead(ids.filter(concerns), async (id) => {
+    const content = await readStoredText(path.join(dirPath, `${id}.json`));
     if (content.trim().length === 0) {
       throw new Error(`Authoritative collection item ${JSON.stringify(`${collection}/${id}`)} is empty.`);
     }
-    let item: T;
     try {
-      item = JSON.parse(content) as T;
+      return { id, item: JSON.parse(content) as T };
     } catch (error) {
       throw new Error(
         `Authoritative collection item ${JSON.stringify(`${collection}/${id}`)} is invalid JSON: `
         + `${(error as Error).message}`,
       );
     }
-    items.push({ id, item });
-  }
+  })) items.push(read);
   return items;
 }
 
@@ -1175,40 +1155,20 @@ export async function listCollectionItemsWithStats<T>(
   collection: string,
 ): Promise<Array<{ id: string; item: T; mtimeMs: number; sizeBytes: number }>> {
   const dirPath = getCollectionDir(collection);
-  let entries: string[];
-  try {
-    entries = await fs.readdir(dirPath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return [];
-    }
-    throw error;
-  }
-
   const results: Array<{ id: string; item: T; mtimeMs: number; sizeBytes: number }> = [];
-  for (const entry of entries) {
-    if (!entry.endsWith('.json')) continue;
-    if (entry.includes('.tmp.') || entry.includes('.corrupted.') || entry.endsWith('.bak')) continue;
-    const filePath = path.join(dirPath, entry);
+  for await (const read of readAhead(await listCollectionItemIds(collection), async (id) => {
+    const filePath = path.join(dirPath, `${id}.json`);
     try {
-      const [content, stats] = await Promise.all([
-        readStoredText(filePath),
-        fs.stat(filePath),
-      ]);
-      if (content.trim().length === 0) {
-        log.warn(`Collection item file ${filePath} is empty; skipping.`);
-        continue;
+      const [content, stats] = await Promise.all([readStoredText(filePath), fs.stat(filePath)]);
+      if (content.trim().length > 0) {
+        return { id, item: JSON.parse(content) as T, mtimeMs: stats.mtimeMs, sizeBytes: stats.size };
       }
-      results.push({
-        id: entry.slice(0, -'.json'.length),
-        item: JSON.parse(content) as T,
-        mtimeMs: stats.mtimeMs,
-        sizeBytes: stats.size,
-      });
+      log.warn(`Collection item file ${filePath} is empty; skipping.`);
     } catch (error) {
       log.error(`Failed to read collection item ${filePath}; skipping.`, error);
     }
-  }
+    return undefined;
+  })) if (read) results.push(read);
   return results;
 }
 

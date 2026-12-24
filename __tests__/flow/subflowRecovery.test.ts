@@ -3,9 +3,11 @@ const persistConversationStateMock = jest.fn(async (..._args: unknown[]) => unde
 const listCollectionItemsMock = jest.fn(async (..._args: unknown[]) => []);
 const loadCollectionItemMock = jest.fn(async (..._args: unknown[]) => undefined);
 const listConversationSummariesMock = jest.fn(async (..._args: unknown[]): Promise<any[]> => []);
+const lookAtEveryChatMock = jest.fn((...args: unknown[]) => listConversationSummariesMock(...args));
 
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({
-  listConversationSummaries: (...args: unknown[]) => listConversationSummariesMock(...args),
+  knownConversationSummaries: (...args: unknown[]) => listConversationSummariesMock(...args),
+  listConversationSummaries: (...args: unknown[]) => lookAtEveryChatMock(...args),
 }));
 
 jest.mock('@/backend/execution/flow/persistConversationState', () => ({
@@ -89,6 +91,7 @@ describe('subflow recovery coordinator', () => {
     });
     expect(listCollectionItemsMock).not.toHaveBeenCalled();
     expect(loadCollectionItemMock).not.toHaveBeenCalled();
+    expect(lookAtEveryChatMock).not.toHaveBeenCalled();
   });
 
   it('stops an obsolete recovery read before hydrating conversation state', async () => {

@@ -6,7 +6,7 @@ On the Automations page a user makes an agent run by itself, without opening Cha
 
 ## Sub-features
 
-- `automations-list`: cards for every trigger, each showing whether it is armed (for example "Next run: …" or "Paused (global)"), how many starts are waiting and how long the oldest has waited, and its last run.
+- `automations-list`: cards for every trigger, each showing whether it is armed (for example "Next run: …" or "Paused (global)"), how many starts are waiting and how long the oldest has waited, and its last run. The list is there at once after FLUJO starts, also with hundreds of automations and agents with much memory.
 - `automations-create`: "New automation" (in the header, and again on the empty page) opens the "New automation" dialog with the tabs "1 · When should it run?" and "2 · What should it run?"; "3 · Start restrictions" joins them after "Show advanced options" (next to the tabs), or right away when the automation already uses a restriction.
 - `automations-trigger-types`: seven kinds to pick from: "On a schedule", "When called (webhook)", "When files change", "Watch a tool", "A connected app reports an event", "When a website changes", "When another agent finishes".
 - `automations-event-source`: on "A connected app reports an event", "What the server sends" picks "Events (delivery guaranteed)" or "Claude channel messages (no delivery guarantee)". The channel choice hides the event list and shows a yellow note that messages can be lost before FLUJO receives them. Once FLUJO receives one, its start is kept.

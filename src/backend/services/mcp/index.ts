@@ -444,13 +444,13 @@ export class MCPService {
   }
 
   /**
-   * Load MCP server configurations from storage
+   * Load MCP server configurations from storage: all of them, or the one called `only`.
    */
-  async loadServerConfigs(): Promise<MCPServerConfig[] | MCPServiceResponse> {
+  async loadServerConfigs(only?: string): Promise<MCPServerConfig[] | MCPServiceResponse> {
     log.debug("loadServerConfigs: Entering method");
 
     try {
-      const serverConfigs = await loadServerConfigs();
+      const serverConfigs = await loadServerConfigs(only);
 
       if (!Array.isArray(serverConfigs)) {
         log.warn(
@@ -484,7 +484,7 @@ export class MCPService {
     if (protectedConfig) return protectedConfig;
     log.debug(`getServerConfig: Looking up config for server ${serverName}`);
 
-    const configs = await this.loadServerConfigs();
+    const configs = await this.loadServerConfigs(serverName);
 
     if (!Array.isArray(configs)) {
       log.warn(

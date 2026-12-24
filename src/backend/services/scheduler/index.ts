@@ -328,6 +328,8 @@ export class SchedulerService {
   /** Config captured by each callback; unchanged timers survive reconciliation. */
   private armedConfigurations = new Map<string, string>();
   private scheduleStateChains = new Map<string, Promise<unknown>>();
+  private runningRead: Promise<void> = Promise.resolve();
+  private nextRead?: Promise<PlannedExecutionsFile>;
   /**
    * In-flight runs per execution id, mapped runId → ISO start time. A nested
    * map (rather than a single start time) lets the 'parallel' overlap strategy
@@ -571,7 +573,7 @@ export class SchedulerService {
   }
 
   private async isCurrentSchedule(execution: PlannedExecution): Promise<boolean> {
-    const file = await this.loadFile();
+    const file = await this.fileAfterNow();
     const current = file.executions.find(candidate => candidate.id === execution.id);
     const recovery = current ? await inspectWorkerRecovery(current, file.paused, this.workerLocalClaims) : undefined;
     return (!isWorkerMode() || recovery?.eligible === true)
@@ -1076,6 +1078,19 @@ export class SchedulerService {
           }))
         : [],
     };
+  }
+
+  /**
+   * The file as it is after this call, for callers that only look at it. Hundreds of automations
+   * ask at the same time when FLUJO starts: those who ask while it is being read share the read after it.
+   */
+  private fileAfterNow(): Promise<PlannedExecutionsFile> {
+    return this.nextRead ??= this.runningRead.then(() => {
+      this.nextRead = undefined;
+      const read = this.loadFile();
+      this.runningRead = read.then(() => undefined, () => undefined);
+      return read;
+    });
   }
 
   private async saveFile(file: PlannedExecutionsFile): Promise<void> {

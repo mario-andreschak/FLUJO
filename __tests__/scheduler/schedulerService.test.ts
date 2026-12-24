@@ -21,6 +21,7 @@ import { restoreTrashItem } from '@/backend/services/trash';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
 import { waitingSaves } from '@/utils/durableSave';
 import { waitUntil } from '../helpers/waitFor';
+import { loadItem } from '@/utils/storage/backend';
 import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 import type {
   PlannedExecutionsFile,
@@ -114,6 +115,15 @@ describe('SchedulerService', () => {
 
     await restarted.setPaused(true);
     expect((await new SchedulerService().list())[0].status.notArmedReason).toBe('paused');
+  });
+
+  it('starts many automations with a few looks at their file, not one for each', async () => {
+    for (let number = 0; number < 40; number++) await scheduler.create(scheduleInput({ name: `Automation ${number}` }));
+    jest.mocked(loadItem).mockClear();
+    const restarted = new SchedulerService();
+    await restarted.start();
+    expect((await restarted.list()).filter(({ status }) => status.armed)).toHaveLength(40);
+    expect(jest.mocked(loadItem).mock.calls.filter(([key]) => key === 'planned_executions').length).toBeLessThan(15);
   });
 
   it('creates an execution, persists the envelope, and arms the schedule', async () => {

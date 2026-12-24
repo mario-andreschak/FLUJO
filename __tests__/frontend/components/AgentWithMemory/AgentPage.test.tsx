@@ -5,6 +5,7 @@ import { parseMeetingLaunchIntent } from '@/frontend/components/Meetings/meeting
 import { PersonasApiError, personasService } from '@/frontend/services/personas';
 import { trashService } from '@/frontend/services/trash';
 import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
+import { installChangeStream } from '../../../helpers/changeStream';
 import { agentDetail, goal, note, openAgent, serve, task, trashEntry } from './agentPageHarness';
 
 jest.mock('next/navigation', () => jest.requireActual('./addressBar').navigation);
@@ -107,6 +108,26 @@ it('waits with a change while the agent works instead of refusing it', async () 
     await act(async () => { await jest.advanceTimersByTimeAsync(2_100); });
     expect(update).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Saved')).toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('shows work that began somewhere else, and asks for nothing while nothing happens', async () => {
+  const stream = installChangeStream();
+  const server = serve();
+  jest.useFakeTimers({ advanceTimers: true });
+  const passTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  try {
+    await openAgent();
+    await stream.quiet(120_000, passTime);
+    expect(personasService.get).toHaveBeenCalledTimes(1);
+
+    server.detail = agentDetail({ persona: { lifecycleState: 'busy' } });
+    stream.changed('personas');
+    await passTime(3_000);
+    expect(screen.getByText('Working')).toBeInTheDocument();
+    expect(personasService.get).toHaveBeenCalledTimes(2);
   } finally {
     jest.useRealTimers();
   }

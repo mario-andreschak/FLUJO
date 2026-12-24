@@ -63,11 +63,13 @@ interface PersonaProgress {
 
 type UpkeepState = Record<string, PersonaProgress>;
 
-/** For each workspace, until when the upkeep has nothing to do unless a note or a memory setting changes. */
+const DECIDES_UPKEEP = new Set<string>([ENDURING_AGENT_COLLECTIONS.memoryItems, ENDURING_AGENT_COLLECTIONS.personas, StorageKey.MEMORY_SETTINGS]);
+
+/** For each workspace, until when the upkeep has nothing to do unless a note, a Persona or a memory setting changes. */
 function restsUntilChange(): Map<string, number> {
   const rests = new Map<string, number>();
   onStoredChange(({ workspace, collection }) => {
-    if (collection === ENDURING_AGENT_COLLECTIONS.memoryItems || collection === StorageKey.MEMORY_SETTINGS) rests.delete(workspace);
+    if (DECIDES_UPKEEP.has(collection)) rests.delete(workspace);
   });
   return rests;
 }
@@ -273,8 +275,8 @@ async function sweepPersona(
  * time. A Persona whose notes did not change and are not due costs nothing. A
  * working Persona is left alone until the next pass, and the progress is stored
  * after each one, so a restart goes on with those still open. Once nothing is
- * open the workspace rests until a note or setting changes or a note is due, an
- * hour at most.
+ * open the workspace rests until a note, a Persona or a setting changes or a note is
+ * due, an hour at most.
  */
 export async function sweepMemoryCandidates(now = Date.now()): Promise<SweepStatistics> {
   const stats: SweepStatistics = { promoted: 0, expired: 0, repaired: 0, merged: 0 };
