@@ -1,0 +1,190 @@
+'use client';
+
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react';
+import { useMediaQuery } from '@mui/material';
+import ViewSidebarOutlined from '@mui/icons-material/ViewSidebarOutlined';
+import { QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { lazyOptional } from '@/frontend/lazy';
+import { DetailsHead, PANE_ID, tabId } from './DetailsHead';
+import { useDetails, type DetailsItem, type DetailsPart } from './place';
+import { Resizer } from './Resizer';
+import type { ItemProps, PartProps, TalkForDetails } from './types';
+import styles from './Details.module.css';
+
+const PANEL_ID = 'chat-details';
+const PHONE = '(max-width: 599.95px)';
+
+function Loading() {
+  const { t } = useI18n();
+  return <p className={styles.quiet}>{t('chat.details.loading')}</p>;
+}
+
+const options = (name: string) => ({ name, fallback: () => <Loading /> });
+
+const parts: Record<Exclude<DetailsPart, 'apps'>, ComponentType<PartProps>> = {
+  progress: lazyOptional(() => import('./progress/Progress'), options('DetailsProgress')),
+  files: lazyOptional(() => import('./files/Files'), options('DetailsFiles')),
+  steps: lazyOptional(() => import('./steps/Steps'), options('DetailsSteps')),
+  ai: lazyOptional(() => import('./requests/Requests'), options('DetailsRequests')),
+  test: lazyOptional(() => import('./test/Test'), options('DetailsTest')),
+};
+
+const Apps = lazyOptional(() => import('./Apps'), options('DetailsApps'));
+
+const items: Record<Exclude<DetailsItem['kind'], 'chat'>, ComponentType<ItemProps>> = {
+  team: lazyOptional(() => import('./progress/TeamDetails'), options('DetailsTeam')),
+  workflow: lazyOptional(() => import('./progress/WorkflowDetails'), options('DetailsWorkflow')),
+  map: lazyOptional(() => import('./progress/ChatMap'), options('DetailsMap')),
+  file: lazyOptional(() => import('./files/FileChanges'), options('DetailsFile')),
+  request: lazyOptional(() => import('./requests/RequestDetails'), options('DetailsRequest')),
+};
+
+function OpenedItem({ item, chatId, talk }: PartProps & { item: DetailsItem }) {
+  if (item.kind === 'chat') return talk.renderChat(item.id);
+  const Item = items[item.kind];
+  return <Item chatId={chatId} id={item.id} />;
+}
+
+/** Items that fill the panel to its edges and scroll by themselves. */
+const fills: ReadonlySet<DetailsItem['kind']> = new Set(['chat', 'map']);
+
+/** The keyboard follows what is shown: into the panel, to what was opened, and back to where the person came from. */
+function useFocus(panel: { current: HTMLElement | null }, coversTalk: boolean) {
+  const { isOpen, path, part, call } = useDetails();
+  const opener = useRef<Element | null>(null);
+  const lastInPart = useRef<HTMLElement | null>(null);
+  const before = useRef({ isOpen: false, depth: 0, part });
+
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = { isOpen, depth: path.length, part };
+    const { activeElement } = document;
+    const isInside = panel.current?.contains(activeElement) ?? false;
+    const focus = (element: Element | null | undefined) => {
+      if (element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true });
+    };
+    if (isOpen && !was.isOpen) opener.current = activeElement;
+    if (!isOpen) {
+      if (was.isOpen && (isInside || activeElement === document.body)) focus(opener.current);
+    } else if (was.isOpen && was.part === part && path.length === 0 && was.depth > 0) {
+      focus(lastInPart.current?.isConnected ? lastInPart.current : panel.current);
+    } else if (was.isOpen && path.length !== was.depth && was.part === part) {
+      focus(panel.current?.querySelector('[data-way-back]'));
+    }
+  }, [panel, isOpen, path.length, part]);
+
+  useLayoutEffect(() => {
+    if (isOpen && (call || coversTalk) && !panel.current?.contains(document.activeElement)) {
+      panel.current?.focus({ preventScroll: true });
+    }
+  }, [panel, isOpen, call, coversTalk]);
+
+  return useCallback((element: HTMLElement) => { lastInPart.current = element; }, []);
+}
+
+function Panel({ chatId, talk, coversTalk, page }: PartProps & {
+  coversTalk: boolean;
+  page: { current: HTMLDivElement | null };
+}) {
+  const { t } = useI18n();
+  const { isOpen, part, path, apps, back, close } = useDetails();
+  const panel = useRef<HTMLElement>(null);
+  const rememberFocus = useFocus(panel, coversTalk);
+  const item = path.at(-1);
+  const Part = part === 'apps' ? undefined : parts[part];
+  /** App views stay alive from the first time somebody looks at them. */
+  const showsApps = isOpen && part === 'apps';
+  const [keepsApps, setKeepsApps] = useState(showsApps);
+  if (showsApps && !keepsApps) setKeepsApps(true);
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+    event.preventDefault();
+    if (item) back();
+    else close();
+  };
+
+  return (
+    <aside
+      ref={panel}
+      id={PANEL_ID}
+      aria-label={t('chat.details.title')}
+      hidden={!isOpen}
+      tabIndex={-1}
+      className={styles.panel}
+      onKeyDown={onKeyDown}
+    >
+      <Resizer page={page} />
+      <DetailsHead />
+      {isOpen && item && (
+        <div className={fills.has(item.kind) ? `${styles.pane} ${styles.filled}` : styles.pane}>
+          <OpenedItem key={`${item.kind} ${item.id}`} item={item} chatId={chatId} talk={talk} />
+        </div>
+      )}
+      {isOpen && Part && (
+        <div
+          key={part}
+          id={PANE_ID}
+          role="tabpanel"
+          aria-labelledby={tabId(part)}
+          tabIndex={0}
+          hidden={item !== undefined}
+          className={styles.pane}
+          onFocus={event => rememberFocus(event.target)}
+        >
+          <Part chatId={chatId} talk={talk} />
+        </div>
+      )}
+      {keepsApps && apps.length > 0 && (
+        <div
+          id={part === 'apps' ? PANE_ID : undefined}
+          role="tabpanel"
+          aria-labelledby={tabId('apps')}
+          hidden={!showsApps}
+          className={`${styles.pane} ${styles.filled}`}
+        >
+          <Apps chatId={chatId} talk={talk} />
+        </div>
+      )}
+    </aside>
+  );
+}
+
+/**
+ * The talk with the panel of its details: beside it where there is room, over it on smaller windows, and as a page of
+ * its own on a phone. Only the styles know the difference, so nothing in either of the two starts anew.
+ */
+export function WithDetails({ chatId, talk, children }: {
+  chatId: string;
+  talk: TalkForDetails;
+  children: ReactNode;
+}) {
+  const { isOpen, width } = useDetails();
+  const page = useRef<HTMLDivElement>(null);
+  const coversTalk = useMediaQuery(PHONE);
+  useLayoutEffect(() => page.current?.style.setProperty('--details-width', `${width}px`), [width]);
+  return (
+    <div ref={page} className={styles.page}>
+      <div className={styles.talk} inert={isOpen && coversTalk}>{children}</div>
+      <Panel key={chatId} chatId={chatId} talk={talk} coversTalk={coversTalk} page={page} />
+    </div>
+  );
+}
+
+/** Opens and closes the panel. It stands in the head of the chat. */
+export function DetailsButton() {
+  const { t } = useI18n();
+  const { isOpen, open, close } = useDetails();
+  return (
+    <QuietButton
+      startIcon={<ViewSidebarOutlined />}
+      aria-expanded={isOpen}
+      aria-controls={PANEL_ID}
+      sx={isOpen ? { '&, &:hover': { bgcolor: 'var(--selected)', color: 'var(--text)' } } : undefined}
+      onClick={() => isOpen ? close() : open()}
+    >
+      {t('chat.details.title')}
+    </QuietButton>
+  );
+}

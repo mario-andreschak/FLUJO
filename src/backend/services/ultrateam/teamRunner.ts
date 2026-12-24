@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import path from 'path';
 import { FactoryTeam, type BoardAction, type FactoryTeamMember, type TeamBatch, type TeamEvent, type WaitResult } from 'flujo-factory/team';
+import { classifyAttachment, looksLikeText } from '@/shared/chatAttachments/formats';
+import { writeRunResource } from '@/backend/services/runResources';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
 import { startHelper, type HelperResult } from '@/backend/execution/flow/helperAgents/startHelper';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { registerToolSet } from '@/backend/execution/flow/toolSets';
 import type { ToolDefinition } from '@/backend/execution/flow/types';
 import { factoryAgentsFor, type UltrateamProposal, type UltrateamRole } from './teamSpec';
@@ -57,7 +60,8 @@ export const UNREACHABLE_NOTE_MS = 30 * 60_000;
 const LOOP_END_WAIT_MS = 30_000;
 /** Events kept per team for its card; older ones are still on the board (teamEvents.ts pages through all of them). */
 const RECENT_EVENTS = 300;
-const RESULT_CHARACTERS = 60_000;
+/** How much of the team's files its answer shows in the chat; a file beyond it comes along as a file. */
+const SHOWN_CHARACTERS = 60_000;
 const CLOSED_TASKS = new Set(['accepted', 'delivered', 'cancelled']);
 
 interface RunningTurn {
@@ -67,6 +71,7 @@ interface RunningTurn {
 
 interface LiveTeam {
   teamId: string;
+  conversationId: string;
   team: FactoryTeam;
   loops: Map<string, AbortController>;
   /** Each member loop's end, so a finished team lets running turns end before it lets go of the board. */
@@ -452,21 +457,55 @@ export function releaseMember(teamId: string, name: string): void {
   if (live) releaseMemberToolSet(live, name);
 }
 
-async function readResult(team: FactoryTeam): Promise<string> {
+type BoardReader = ReturnType<FactoryTeam['supervisor']>;
+
+async function readBoardFile(root: BoardReader, candidateId: string, filePath: string): Promise<Buffer> {
+  const pieces: Buffer[] = [];
+  for (let offset = 0; ;) {
+    const read = await root.call('factory_candidate_files', { candidateId, path: filePath, offset });
+    pieces.push(Buffer.from(read.base64, 'base64'));
+    if (read.done) return Buffer.concat(pieces);
+    offset = read.nextOffset;
+  }
+}
+
+async function boardFiles(root: BoardReader, candidateId: string): Promise<string[]> {
+  const paths: string[] = [];
+  for (let after: number | null = 0; after !== null;) {
+    const page: { files?: Array<{ path: string }>; next?: number | null } = await root.call('factory_candidate_files', { candidateId, after });
+    paths.push(...(page.files ?? []).map((file) => file.path));
+    after = page.next ?? null;
+  }
+  return paths;
+}
+
+async function readResult(team: FactoryTeam, teamId: string): Promise<string> {
   const root = team.supervisor();
+  const conversationId = (await loadUltrateam(teamId))?.conversationId;
   const task = await root.call('factory_workflow', { action: 'get', taskId: ULTRATEAM_GOAL_TASK });
   const candidate = task?.candidate;
   if (!candidate) return '';
   const parts = [String(candidate.summary ?? '').trim()];
-  let used = parts[0].length;
-  const listing = await root.call('factory_candidate_files', { candidateId: candidate.id }).catch(() => ({ files: [] }));
-  for (const file of (listing.files ?? []) as Array<{ path: string; size: number }>) {
-    if (used >= RESULT_CHARACTERS) { parts.push(`(${file.path} and more files are on the team's board.)`); break; }
-    const read = await root.call('factory_candidate_files', { candidateId: candidate.id, path: file.path, length: Math.min(65_536, RESULT_CHARACTERS - used) }).catch(() => null);
-    const text = typeof read?.text === 'string' ? read.text : '';
-    const whole = typeof read?.done === 'boolean' ? read.done : Buffer.byteLength(text) >= file.size;
-    parts.push(`--- ${file.path} ---\n${text}${whole ? '' : '\n(cut short; the whole file is on the team\'s board)'}`);
-    used += text.length;
+  let shown = parts[0].length;
+  const files = await boardFiles(root, candidate.id).catch((error) => { log.warn('The files of a team could not be listed', { teamId, error }); return null; });
+  if (!files) parts.push('(The files of this result could not be listed; they are on the team\'s board.)');
+  for (const filePath of files ?? []) {
+    const bytes = await readBoardFile(root, candidate.id, filePath).catch(() => null);
+    if (!bytes) { parts.push(`(${filePath} could not be read; it is on the team's board.)`); continue; }
+    const isText = looksLikeText(bytes);
+    const fitsHere = isText && shown + bytes.length <= SHOWN_CHARACTERS;
+    if (!fitsHere && conversationId) {
+      const saved = await writeRunResource({
+        conversationId, name: path.posix.basename(filePath), kind: isText ? 'text' : 'blob', mimeType: classifyAttachment(filePath).mimeType,
+        idempotencyKey: `ultrateam-result:${teamId}:${candidate.id}:${filePath}`,
+        data: { base64: bytes.toString('base64') }, producedBy: { source: 'capture' },
+      }).catch((error) => { log.warn('A file of a team could not be saved for its chat', { teamId, error }); return null; });
+      if (saved && !('skipped' in saved)) { parts.push(`--- ${filePath} ---\n${saved.uri}`); continue; }
+    }
+    if (!isText) { parts.push(`(${filePath} could not be saved here; it is on the team's board.)`); continue; }
+    const text = bytes.toString('utf8');
+    parts.push(`--- ${filePath} ---\n${text}`);
+    shown += text.length;
   }
   return parts.filter(Boolean).join('\n\n');
 }
@@ -504,7 +543,7 @@ async function keepFleetSummary(record: UltrateamRecord | null): Promise<void> {
 
 async function finish(live: LiveTeam): Promise<void> {
   live.finishing ??= (async () => {
-    const result = await readResult(live.team).catch((error) => { log.warn('Could not read the team\'s accepted work', { teamId: live.teamId, error }); return ''; });
+    const result = await readResult(live.team, live.teamId).catch((error) => { log.warn('Could not read the team\'s accepted work', { teamId: live.teamId, error }); return ''; });
     // The answer is saved as undelivered together with the team's end, so a restart in between still delivers it.
     const record = await mutateUltrateam(live.teamId, (current) => current.status === 'finished' ? undefined
       : { ...current, status: 'finished', finishedAt: Date.now(), result, outbox: [...(current.outbox ?? []), completionOf(current, result)] });
@@ -519,6 +558,7 @@ async function finish(live: LiveTeam): Promise<void> {
 function onBatch(live: LiveTeam, batch: TeamBatch): void {
   live.recent.push(...batch.events);
   if (live.recent.length > RECENT_EVENTS) live.recent.splice(0, live.recent.length - RECENT_EVENTS);
+  void executionEventBus.announce(live.conversationId, { type: 'team:update', teamId: live.teamId });
   for (const event of batch.events) {
     if (event.topic === 'review' && event.type === 'review_recorded') live.gates.look();
     if (event.topic === 'team' && event.type === 'resumed') live.gates.lookAgain();
@@ -575,7 +615,7 @@ export async function ensureUltrateamRunning(record: UltrateamRecord): Promise<v
   if (!live) {
     const team = new FactoryTeam(ultrateamBoardPath(record.teamId), { cwd: path.join(ultrateamDirectory(record.teamId), 'work') });
     live = {
-      teamId: record.teamId, team, loops: new Map(), ended: new Map(), busy: new Map(), toldAboutRetired: new Set(), toolSets: new Map(), release: [], recent: [], resume: openGate(),
+      teamId: record.teamId, conversationId: record.conversationId, team, loops: new Map(), ended: new Map(), busy: new Map(), toldAboutRetired: new Set(), toolSets: new Map(), release: [], recent: [], resume: openGate(),
       gates: new TeamGates(record.teamId, team, () => pauseUltrateam(record.teamId, 'chat-stopped')),
       startedByMachine: record.startedByMachine,
     };

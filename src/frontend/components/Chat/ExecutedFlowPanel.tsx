@@ -51,8 +51,8 @@ interface ExecutedFlowPanelProps {
   selectedNodeId?: string | null;
   /** Select an executed node without enabling graph editing. */
   onSelectNode?: (nodeId: string) => void;
-  /** Hide the panel. */
-  onClose: () => void;
+  /** Hides the panel. Without it the path stands in a panel that has its own title and way back. */
+  onClose?: () => void;
 }
 
 const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
@@ -158,8 +158,8 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
   }, [nodes, executedSet, selectedNodeId, liveActivity, now, theme, t]);
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', borderLeft: 1, borderColor: 'divider', minWidth: 0 }}>
-      <Box
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', borderLeft: onClose ? 1 : 0, borderColor: 'divider', minWidth: 0 }}>
+      {onClose && <Box
         sx={{
           display: 'flex',
           alignItems: 'center',
@@ -180,7 +180,7 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
             <CloseIcon fontSize="small" />
           </IconButton>
         </Tooltip>
-      </Box>
+      </Box>}
       <Box sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
         {!flowDefinition ? (
           agent.problem ? (

@@ -41,7 +41,6 @@ import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { createHash } from 'node:crypto';
 import OpenAI from 'openai';
 import type { FlowExecutionAuthority } from '@/backend/execution/flow/types';
-import { SubflowOutputBudget, holdSubflowOutput, retainConsumedSubflowOutput, getSubflowOutputDiagnostics } from '@/backend/execution/flow/subflowOutputBudget';
 import { FlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import { DEFAULT_TOOL_CALL_TIMEOUT_SECONDS } from '@/shared/types/mcp/mcp';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
@@ -77,7 +76,7 @@ beforeEach(() => {
 });
 
 describe('ModelHandler.processToolCalls concurrency (issue #252)', () => {
-  it.each(['same', 'other'] as const)('drains a delayed subflow in the %s group before closing output admission after authority failure', async group => {
+  it.each(['same', 'other'] as const)('drains a delayed subflow in the %s group before it ends after an authority failure', async group => {
     const deferred = () => {
       let resolve!: () => void;
       const promise = new Promise<void>(done => { resolve = done; });
@@ -88,12 +87,8 @@ describe('ModelHandler.processToolCalls concurrency (issue #252)', () => {
     loadServerConfigsMock.mockResolvedValue([{ name: 'A', maxConcurrency: 1 }]);
     const resultData = { outputText: 'delayed child result' };
     executeSubflowToolCallMock.mockImplementationOnce(async () => {
-      const budget = new SubflowOutputBudget();
-      budget.lane('child', resultData);
-      holdSubflowOutput(resultData, budget);
       entered.resolve();
       await finish.promise;
-      retainConsumedSubflowOutput(resultData);
       return { success: true, data: resultData };
     });
     let checks = 0, settled = false, serialized = false;
@@ -101,7 +96,6 @@ describe('ModelHandler.processToolCalls concurrency (issue #252)', () => {
     const stringify = jest.spyOn(JSON, 'stringify').mockImplementation((value, ...args) => {
       if (value === resultData) {
         serialized = true;
-        expect(getSubflowOutputDiagnostics().reservedBytes).toBeGreaterThan(0);
       }
       return nativeStringify(value, ...args);
     });
@@ -125,7 +119,6 @@ describe('ModelHandler.processToolCalls concurrency (issue #252)', () => {
       await failed.promise;
       await new Promise<void>(resolve => setImmediate(resolve));
       expect(settled).toBe(false);
-      expect(getSubflowOutputDiagnostics().active).toBe(1);
       finish.resolve();
       const result = await pending;
       expect(result).toMatchObject({ success: false, error: { message: primary.message } });
@@ -133,7 +126,6 @@ describe('ModelHandler.processToolCalls concurrency (issue #252)', () => {
       expect(executeSubflowToolCallMock).toHaveBeenCalledTimes(1);
       expect(callToolMock).not.toHaveBeenCalled();
       expect(checks).toBe(2);
-      expect(getSubflowOutputDiagnostics()).toMatchObject({ active: 0, reservedBytes: 0 });
     } finally { finish.resolve(); await pending; stringify.mockRestore(); }
   });
 

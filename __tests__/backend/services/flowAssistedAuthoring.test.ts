@@ -254,6 +254,13 @@ describe('assisted flow authoring service', () => {
     expect(userPayload.workflowTree.map((entry: { id: string }) => entry.id)).toEqual(['root', 'child']);
   });
 
+  it('gives back improved instructions of any length whole', async () => {
+    const prompt = 'Check every detail. '.repeat(5_000).trim();
+    completionMock.mockResolvedValue({ completion: { choices: [{ message: { content: JSON.stringify({ prompt }) } }] } });
+    const result = await improvePromptForFlowStep({ flow: processFlow('root', 'Check it.'), relatedFlows: [], nodeId: 'root-work', modelId: 'model-1' });
+    expect(result.prompt).toBe(prompt);
+  });
+
   it('appends validated handoff conditions at the end of an improved prompt', async () => {
     const root = processFlow('root', 'Check whether there are GitHub issues to plan.');
     root.nodes.push(

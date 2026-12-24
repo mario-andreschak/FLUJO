@@ -1,7 +1,7 @@
 'use client';
 
 import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
-import { helpersByPhase } from '@/frontend/components/Chat/WorkflowDock';
+import { helpersByPhase } from '@/frontend/components/Chat/WorkflowRun';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { WorkflowHelperState, WorkflowRunView } from '@/shared/types/workflow';
 import { useChatActions, useChatWork } from '../../store/react';

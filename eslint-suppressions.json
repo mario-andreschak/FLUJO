@@ -184,9 +184,6 @@
   "src/frontend/components/Chat/ModelTurnJsonPreview.tsx": {
     "flujo/no-raw-colour-in-ui": {
       "count": 1
-    },
-    "flujo/ui-text-from-catalogs": {
-      "count": 3
     }
   },
   "src/frontend/components/Chat/ModelTurnTimeline.tsx": {
@@ -236,11 +233,6 @@
   },
   "src/frontend/components/Chat/UltrateamCard.tsx": {
     "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    }
-  },
-  "src/frontend/components/Chat/WorkflowDock.tsx": {
-    "flujo/no-raw-colour-in-ui": {
       "count": 1
     }
   },
@@ -716,11 +708,6 @@
       "count": 12
     }
   },
-  "src/frontend/components/Statistics/index.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Tickets/AllTicketsDialog.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1
@@ -1038,9 +1025,6 @@
     }
   },
   "src/frontend/components/shared/AllowanceBar.tsx": {
-    "flujo/no-cut-text-without-full-text": {
-      "count": 1
-    },
     "flujo/no-raw-colour-in-ui": {
       "count": 1
     }

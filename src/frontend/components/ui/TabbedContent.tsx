@@ -9,7 +9,7 @@ export interface TabbedContentProps<Key extends string> {
   tabs: readonly { key: Key; label: React.ReactNode }[];
   selected: Key;
   onSelect: (key: Key) => void;
-  /** Belongs to the chosen part and stands at the end of the row. */
+  /** Quiet, at the end of the row. */
   action?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -19,14 +19,12 @@ export default function TabbedContent<Key extends string>({ label, tabs, selecte
   const id = useId();
   return (
     <>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 1, borderBottom: 1, borderColor: 'divider', pb: 1 }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 1, pb: 1, borderBottom: 1, borderColor: 'divider' }}>
         <Tabs
           value={selected}
           onChange={(_event, key: Key) => onSelect(key)}
           aria-label={label}
           sx={{
-            flex: '1 1 auto',
-            minWidth: 0,
             minHeight: 0,
             '& .MuiTabs-list': { flexWrap: 'wrap', gap: 0.5 },
             '& .MuiTabs-indicator': { display: 'none' },

@@ -109,16 +109,9 @@ const navItems: NavItem[] = [
         tour: 'nav-meetings',
         icon: GroupsRounded,
       },
+      { type: 'link', label: 'usage.title', path: '/statistics', tour: 'nav-statistics', icon: InsightsRounded },
       { type: 'link', label: 'nav.help', path: '/docs', tour: 'nav-docs', icon: MenuBookRounded },
       { type: 'link', label: 'nav.settings', path: '/settings', tour: 'nav-settings', icon: SettingsRounded },
-      {
-        type: 'link',
-        label: 'nav.activity',
-        path: '/statistics',
-        tour: 'nav-statistics',
-        icon: InsightsRounded,
-        experimental: true,        
-      },
       {
         type: 'link',
         label: 'nav.chainChat',
@@ -644,6 +637,7 @@ export default function Navigation() {
             minHeight: 'var(--subnav-height)',
             borderTop: 1,
             borderColor: 'divider',
+            mt: '-1px',
             backgroundColor: 'background.paper',
           }}
         >

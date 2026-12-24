@@ -27,6 +27,8 @@ jest.mock('@/backend/services/ultrateam/teamStore', () => ({
     return records.get(id)!;
   },
 }));
+const writeRunResource = jest.fn();
+jest.mock('@/backend/services/runResources', () => ({ writeRunResource: (...args: unknown[]) => writeRunResource(...args) }));
 jest.mock('node:fs/promises', () => ({ mkdir: jest.fn(async () => undefined) }));
 const runs = { runner: undefined as number | undefined, ended: jest.fn(), recorded: jest.fn() };
 jest.mock('@/backend/services/ultrateam/testPrograms', () => ({
@@ -65,6 +67,8 @@ import { viewUltrateam } from '@/backend/services/ultrateam/teamView';
 import { isToolSetRegistered } from '@/backend/execution/flow/toolSets';
 import { clearPendingApprovals, listLiveApprovals, listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
+import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
+import type { ExecutionEvent } from '@/shared/types/execution/events';
 
 function record(teamId: string, change: (members: UltrateamRecord['members']) => UltrateamRecord['members'] = (members) => members): UltrateamRecord {
   return {
@@ -111,6 +115,20 @@ describe('the Ultrateam runner (#1706)', () => {
     expect(member('team-a', 'ana')).toMatchObject({ turns: 2, occupantTurns: 2, usage: { inputTokens: 20, outputTokens: 10 }, conversationModel: '', conversationMachineId: '' });
     await stopUltrateam('team-a');
     expect(isToolSetRegistered(ultrateamToolSetName('team-a', 'ana'))).toBe(false);
+  });
+
+  it('tells the chat whenever something happens on the board, so nobody has to ask again and again', async () => {
+    records.set('team-tells', record('team-tells'));
+    for (const name of ['ana', 'boss', 'rita']) board.waits.set(name, [{ reason: 'done', actions: [] }]);
+    await ensureUltrateamRunning(records.get('team-tells')!);
+    const heard: ExecutionEvent[] = [];
+    const forget = executionEventBus.subscribe('chat-1', event => heard.push(event));
+    const announce = jest.spyOn(executionEventBus, 'announce');
+    board.listeners.at(-1)!({ events: [{ topic: 'task', type: 'claimed', taskId: 'part-1' }] });
+    await Promise.all(announce.mock.results.map(({ value }) => value));
+    forget();
+    expect(heard).toEqual([expect.objectContaining({ type: 'team:update', teamId: 'team-tells', conversationId: 'chat-1' })]);
+    await stopUltrateam('team-tells');
   });
 
   it('gives the member\'s effort to its conversation on every turn, and clears it for a member without one (#1889)', async () => {
@@ -549,19 +567,37 @@ describe('the Ultrateam runner (#1706)', () => {
     expect(records.get('team-c')!.outbox).toEqual([expect.objectContaining({ id: 'ultrateam-result-team-c', kind: 'completion' })]);
   });
 
-  it('calls a file of the answer cut short only when part of it was read, not when it holds accents (#1893)', async () => {
+  it('brings every file of the answer whole, however large or many: short ones as text, the rest as files of the chat', async () => {
+    const log = 'é'.repeat(200_000);
+    const picture = Buffer.from([0x89, 0x50, 0, 0, 1, 2, 3]);
     board.candidateFiles = [
       { path: 'slugify.test.js', text: "assert.equal(slugify('  Héllo, Wörld!  '), 'hello-world');\n" },
-      { path: 'run.log', text: 'the first part', size: 200_000, done: false },
+      { path: 'run.log', text: log }, { path: 'logo.png', text: picture },
+      ...Array.from({ length: 150 }, (_, index) => ({ path: `part-${index}.md`, text: `Part ${index}` })),
     ];
+    writeRunResource.mockImplementation(async (input: { name: string }) => ({ uri: `flujo://run/chat-1/${input.name}` }));
     records.set('team-accents', record('team-accents'));
     await ensureUltrateamRunning(records.get('team-accents')!);
     for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
     await until(() => records.get('team-accents')!.status === 'finished');
     const result = records.get('team-accents')!.result!;
-    expect(result).toContain("--- slugify.test.js ---\nassert.equal(slugify('  Héllo, Wörld!  '), 'hello-world');\n\n\n--- run.log ---");
-    expect(result).toMatch(/--- run\.log ---\nthe first part\n\(cut short; the whole file is on the team's board\)$/);
-    expect(result.match(/cut short/g)).toHaveLength(1);
+    expect(result).toContain("--- slugify.test.js ---\nassert.equal(slugify('  Héllo, Wörld!  '), 'hello-world');\n");
+    expect(result).toContain('--- run.log ---\nflujo://run/chat-1/run.log\n');
+    expect(result).toContain('--- logo.png ---\nflujo://run/chat-1/logo.png\n');
+    expect(result).toContain('--- part-149.md ---\nPart 149');
+    const saved = new Map(writeRunResource.mock.calls.map(([input]) => [input.name, Buffer.from(input.data.base64, 'base64')]));
+    expect(saved.get('run.log')!.toString('utf8')).toBe(log);
+    expect(saved.get('logo.png')).toEqual(picture);
+    expect(writeRunResource.mock.calls.map(([input]) => input.idempotencyKey)).toContain('ultrateam-result:team-accents:goal-v1:run.log');
+  });
+
+  it('says so when the files of the answer cannot be listed', async () => {
+    board.candidateFiles = { map: () => { throw new Error('The board is busy.'); } } as never;
+    records.set('team-unlisted', record('team-unlisted'));
+    await ensureUltrateamRunning(records.get('team-unlisted')!);
+    for (const listener of board.listeners) listener({ events: [{ topic: 'review', type: 'candidate_accepted', taskId: 'goal', agentId: 'boss', details: {}, at: '' }] });
+    await until(() => records.get('team-unlisted')!.status === 'finished');
+    expect(records.get('team-unlisted')!.result).toMatch(/The guide\.[\s\S]*could not be listed/);
   });
 
   describe('the tests the lead declared for a task (#1965)', () => {

@@ -9,11 +9,11 @@ describe('Claude subscription allowance', () => {
         seven_day_opus: { utilization: 90, resets_at: null } },
     }, 'opaque-account', '2026-10-09T00:00:00Z');
     expect(result.windows).toEqual([
-      { key: 'five_hour', label: 'Five hours', remainingPercent: 75, resetAt: '2026-10-10T00:00:00.000Z', model: null },
-      { key: 'seven_day_opus', label: 'Weekly Opus', remainingPercent: 10, resetAt: null, model: 'opus' },
+      { key: 'five_hour', label: '300 minutes', remainingPercent: 75, resetAt: '2026-10-10T00:00:00.000Z', model: null },
+      { key: 'seven_day_opus', label: 'Opus · 10080 minutes', remainingPercent: 10, resetAt: null, model: 'opus' },
     ]);
     const snapshot = claudeAllowanceSnapshot(result);
-    expect(snapshot.windows[1]).toEqual({ id: 'seven_day_opus', label: 'Weekly Opus', remainingPercent: 10, resetAt: null, modelFamily: 'opus' });
+    expect(snapshot.windows[1]).toEqual({ id: 'seven_day_opus', label: 'Opus · 10080 minutes', remainingPercent: 10, resetAt: null, modelFamily: 'opus' });
     expect(snapshot).not.toHaveProperty('accountKey');
   });
 

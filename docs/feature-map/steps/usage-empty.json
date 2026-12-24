@@ -1,0 +1,20 @@
+[
+  { "do": "goto", "route": "/statistics" },
+  { "do": "wait-for", "role": "heading", "name": "No numbers yet" },
+  { "do": "shot", "out": "usage/empty.png" },
+  { "do": "click", "role": "button", "name": "Days: Last 7 days" },
+  { "do": "click", "role": "menuitemradio", "name": "Last 30 days" },
+  { "do": "click", "role": "button", "name": "Days: Last 30 days" },
+  { "do": "click", "role": "menuitemradio", "name": "Other days…" },
+  { "do": "fill", "label": "First day", "value": "2026-07-31" },
+  { "do": "fill", "label": "Last day", "value": "2026-07-01" },
+  { "do": "click", "role": "button", "name": "Show", "exact": true },
+  { "do": "wait-for", "role": "heading", "name": "No numbers yet" },
+  { "do": "goto", "route": "/statistics/all" },
+  { "do": "wait-for", "role": "heading", "name": "All numbers" },
+  { "do": "wait-for", "role": "heading", "name": "No numbers yet" },
+  { "do": "wait-for", "role": "link", "name": "Start a chat" },
+  { "do": "click", "role": "link", "name": "Usage", "exact": true },
+  { "do": "wait-for", "role": "heading", "name": "No numbers yet" },
+  { "do": "aria", "out": "usage/empty.yml" }
+]

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import DebuggerCanvas from '@/frontend/components/Chat/DebuggerCanvas';
 import { chatService } from '@/frontend/services/chat';
 import { flowService } from '@/frontend/services/flow';
@@ -76,4 +76,16 @@ it('says in plain words that a deleted agent is gone, without its id', async () 
   render(canvas('agent-1'));
   expect(await screen.findByText('The agent of this chat no longer exists, so its steps cannot be shown.')).toBeInTheDocument();
   expect(document.body).not.toHaveTextContent('agent-1');
+});
+
+it('leaves title, frame and switches to a panel that has its own, and shows everything below each other', async () => {
+  const names = () => screen.getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent);
+  const { rerender } = render(canvas('a'));
+  await act(async () => undefined);
+  expect(screen.getByRole('heading', { name: 'Agent debugger' })).toBeInTheDocument();
+  const framed = names();
+  rerender(<DebuggerCanvas {...canvas('a').props} isHosted />);
+  expect(screen.queryByRole('heading', { name: 'Agent debugger' })).toBeNull();
+  expect(names().length).toBeLessThan(framed.length);
+  expect(screen.getByRole('button', { name: /Next Step|Step/ })).toBeInTheDocument();
 });

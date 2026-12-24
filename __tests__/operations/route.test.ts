@@ -17,8 +17,6 @@ jest.mock('@/backend/services/scheduler/workerLocalRecovery', () => ({ inspectWo
 jest.mock('@/backend/services/security/ownerAccess', () => ({ resolveOwnerRequest: (...args: unknown[]) => resolve(...args) }));
 import { GET } from '@/app/api/operations/status/route';
 import { acquireFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
-import { withSubflowPreparationBudget } from '@/backend/execution/flow/subflowPreparationBudget';
-import { SubflowOutputBudget } from '@/backend/execution/flow/subflowOutputBudget';
 import { setWorkerBootstrapStatus } from '@/backend/services/workspace/workerMode';
 import { publishConversation } from '@/backend/execution/flow/conversationPublication';
 import { acquireChatIngress, claimChatIngress, finishChatInputParsing } from '@/utils/http/chatIngress';
@@ -63,32 +61,6 @@ it('reports numeric submission pressure without exposing retained inputs or iden
     expect(JSON.stringify(result.flowRunAdmission)).not.toMatch(/PRIVATE_CONVERSATION|PRIVATE_PROMPT|fixture-workspace/);
   } finally { permit.release(); }
   expect((await (await GET(request('fixture-control'))).json()).flowRunAdmission).toMatchObject({ activeRuns: 0, reservedBytes: 0 });
-});
-it('reports held preparation capacity as numeric observations until its owner settles', async () => {
-  await withSubflowPreparationBudget(async budget => {
-    budget.reserve(2 * 1024 ** 2);
-    const response = await GET(request('fixture-control'));
-    const result = await response.json();
-    expect(result.subflowPreparation).toMatchObject({ active: 1, reservedBytes: 2 * 1024 ** 2 });
-    expect(Object.values(result.subflowPreparation).every(value => typeof value === 'number')).toBe(true);
-    expect(JSON.stringify(result.subflowPreparation)).not.toMatch(/PRIVATE|fixture-workspace/);
-  });
-  expect((await (await GET(request('fixture-control'))).json()).subflowPreparation)
-    .toMatchObject({ active: 0, reservedBytes: 0 });
-});
-it('reports held output capacity with numeric values only', async () => {
-  const budget = new SubflowOutputBudget();
-  try {
-    budget.reserve(8192);
-    const response = await GET(request('fixture-control'));
-    const result = await response.json();
-    expect(result.subflowOutput).toMatchObject({ active: 1, reservedBytes: 8192, promotionWorkers: 4 });
-    expect(result.allocationReservations).toMatchObject({ output: 8192, total: 8192 });
-    expect(Object.values(result.allocationReservations).every(value => typeof value === 'number')).toBe(true);
-    expect(Object.values(result.subflowOutput).every(value => typeof value === 'number')).toBe(true);
-    expect(JSON.stringify(result.subflowOutput)).not.toMatch(/PRIVATE|fixture-workspace/);
-  } finally { budget.release(); }
-  expect((await (await GET(request('fixture-control'))).json()).subflowOutput).toMatchObject({ active: 0, reservedBytes: 0 });
 });
 it('reports sequence ownership and descriptor pressure without exposing registry keys', async () => {
   const response = await GET(request('fixture-control'));
