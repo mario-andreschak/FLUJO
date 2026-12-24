@@ -1,4 +1,4 @@
-import { assertRequiredCheckWorkflow } from './required-check-workflow.mjs';
+import { assertClosedPullRequestsEndTheirChecks, assertRequiredCheckWorkflow } from './required-check-workflow.mjs';
 import { FULL_JOB_IDS as REQUIRED_JOB_IDS, FULL_CHECK_NAMES as REQUIRED_CHECK_NAMES, GATED_JOB_IDS, REQUIRED_CHECK_NAMES as MAIN_CHECK_NAMES, TEST_STAGES_IN_PARTS } from './verification-contract.mjs';
 import { CI_NODE_PROFILES } from './verify-ci-node.mjs';
 import { assertScannerWorkflowContract } from './scanner-workflow-contract.mjs';
@@ -23,6 +23,7 @@ const QUALIFICATION_RUNTIMES = Object.freeze({
 export const PRODUCTION_QUALIFICATION_JOB_IDS = Object.freeze(Object.keys(QUALIFICATION_RUNTIMES));
 export const PRODUCTION_BUILD_ARTIFACT = 'production-build-${{ matrix.os }}-${{ github.sha }}-${{ github.run_id }}';
 const PRODUCTION_BUILD_PATHS = Object.freeze(['.next/', '!.next/cache/', 'mcp-servers/*/dist/']);
+const CLOSED_CHECKS_WORKFLOW = 'end-closed-pull-request-checks.yml';
 const QUALIFICATION_IF = '${{ !cancelled() }}';
 const isQualificationJob = (file, id, job) => file === 'verify.yml' && PRODUCTION_QUALIFICATION_JOB_IDS.includes(id) && job?.if === QUALIFICATION_IF;
 const SMOKE_COMMAND = 'set -euo pipefail\nnpm run smoke:mcp-artifacts\n';
@@ -1007,7 +1008,7 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
     assertProductionQualificationJobs(workflow);
   }
   const gate = workflow.jobs.verification;
-  if (gate?.name !== 'verification' || gate.if !== 'always()'
+  if (gate?.name !== 'verification' || gate.if !== (mainIntegration ? QUALIFICATION_IF : 'always()')
       || JSON.stringify(gate.needs) !== JSON.stringify(mainIntegration ? [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS] : [...REQUIRED_JOB_IDS, ...GATED_JOB_IDS, ...BROAD_ONLY_JOB_IDS])
       || gate['continue-on-error'] || !gate.steps.some((step) => step.run?.includes('assertFullDependencyResults') && step.if === undefined && !step['continue-on-error'])) {
     throw new Error('The required verification check must evaluate every prerequisite even after failures.');
@@ -1016,8 +1017,9 @@ export function assertFullWorkflowContract(workflows, { mainIntegration = false 
 
 export function assertWorkflowContract(workflows) {
   assertRequiredCheckWorkflow(workflows['verify.yml']);
+  assertClosedPullRequestsEndTheirChecks(workflows[CLOSED_CHECKS_WORKFLOW], workflows['verify.yml']);
   for (const [name, workflow] of Object.entries(workflows)) {
-    if (name !== 'verify.yml' && (Object.hasOwn(workflow.on ?? {}, 'pull_request') || Object.hasOwn(workflow.on ?? {}, 'pull_request_target'))) throw new Error('Only main integration verification may run on pull requests: ' + name);
+    if (!['verify.yml', CLOSED_CHECKS_WORKFLOW].includes(name) && (Object.hasOwn(workflow.on ?? {}, 'pull_request') || Object.hasOwn(workflow.on ?? {}, 'pull_request_target'))) throw new Error('Only main integration verification may run on pull requests: ' + name);
   }
   const { 'verify-full.yml': full, ...other } = workflows;
   if (!full) throw new Error('Manual broad qualification is missing.');

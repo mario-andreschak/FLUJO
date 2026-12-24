@@ -118,7 +118,7 @@ const nodeProject = {
 // React component/render tests. Real DOM via jsdom + Testing Library.
 const jsdomProject = {
   displayName: "jsdom",
-  testEnvironment: "jsdom",
+  testEnvironment: "<rootDir>/jest.environment.jsdom.cjs",
   roots,
   setupFilesAfterEnv: [
     "<rootDir>/jest.setup.ts",

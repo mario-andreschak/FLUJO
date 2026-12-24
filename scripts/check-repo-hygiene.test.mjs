@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { findMissingScriptFiles, findProblems } from './check-repo-hygiene.mjs';
+import { findKeptTestFolders, findMissingScriptFiles, findProblems } from './check-repo-hygiene.mjs';
 
 const files = (...paths) => paths.map((file, index) => ({ path: file, blob: `blob${index}` }));
 const everywhere = () => true;
@@ -52,4 +52,14 @@ test('package.json scripts may only run files the repository has', () => {
   }, (file) => tracked.has(file));
   assert.deepEqual(found.map(({ problem }) => problem.match(/runs (\S+),/)[1]), ['scripts/check-gone.mjs', 'scripts/also-gone.cjs']);
   assert.match(found[0].problem, /"gone" script/);
+});
+
+test('a script test that keeps its temp folder is flagged', () => {
+  const make = "const folder = mkdtempSync(path.join(os.tmpdir(), 'flujo-x-'));";
+  const found = findKeptTestFolders([
+    { path: 'scripts/kept.test.mjs', text: make },
+    { path: 'scripts/removed.test.mjs', text: `${make}\nafter(() => rmSync(folder, { recursive: true }));` },
+    { path: 'scripts/tool.mjs', text: make },
+  ]);
+  assert.deepEqual(found.map(({ file }) => file), ['scripts/kept.test.mjs']);
 });

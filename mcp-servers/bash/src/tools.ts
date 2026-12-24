@@ -3067,7 +3067,20 @@ function listTerminalsTool(ownerScope: string): CallToolResult {
   });
 }
 
+/** Every answer says whether a command or terminal of the caller goes on, for FLUJO's notes about changed files. */
 export async function bashCallTool(
+  toolName: string,
+  args: Record<string, unknown>,
+  callerNodeId?: string,
+  ownerScope?: string,
+  context?: BashExecutionContext,
+): Promise<CallToolResult> {
+  const result = await answerCall(toolName, args, callerNodeId, ownerScope, context);
+  const running = ownerLiveSessionCount(effectiveOwnerScope(ownerScope, callerNodeId)) > 0;
+  return running ? { ...result, _meta: { ...result._meta, flujo: { running } } } : result;
+}
+
+async function answerCall(
   toolName: string,
   args: Record<string, unknown>,
   callerNodeId?: string,
