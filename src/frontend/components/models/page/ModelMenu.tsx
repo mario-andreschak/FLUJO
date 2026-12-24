@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type MouseEvent } from 'react';
+import { useId, useState, type MouseEvent } from 'react';
 import { Divider, IconButton, Menu, MenuItem, Stack } from '@mui/material';
 import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
 import CopyToTeamButton from '@/frontend/components/shared/CopyToTeamButton';
@@ -29,6 +29,7 @@ export interface ModelActions {
 /** Everything a person can do with one AI. */
 export default function ModelMenu({ model, folders, actions }: { model: Model; folders: string[]; actions: ModelActions }) {
   const { t } = useI18n();
+  const menuId = useId();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [folderAnchor, setFolderAnchor] = useState<HTMLElement | null>(null);
   const [copied, setCopied] = useState<boolean>();
@@ -42,11 +43,13 @@ export default function ModelMenu({ model, folders, actions }: { model: Model; f
       <IconButton
         aria-label={t('aiModels.do.more', { name })}
         aria-haspopup="menu"
+        aria-expanded={anchor !== null}
+        aria-controls={anchor ? menuId : undefined}
         onClick={(event: MouseEvent<HTMLElement>) => { setCopied(undefined); setAnchor(event.currentTarget); }}
       >
         <MoreHorizRounded fontSize="small" />
       </IconButton>
-      <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
+      <Menu id={menuId} anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
         {item(t('aiModels.do.newChats'), actions.useForNewChats)}
         {item(t('aiModels.do.up'), actions.moveUp)}
         {item(t('aiModels.do.down'), actions.moveDown)}

@@ -99,11 +99,12 @@ export function changesOf(draft: ConnectionDraft, saved: Model): ModelChanges {
   const key = keyOf(draft, saved);
   const fields = (['provider', 'adapter', 'baseUrl', 'azureApiVersion', 'name'] as const).filter(field => draft[field] !== before[field]);
   const facts = Object.fromEntries(Object.entries(draft.facts ?? {}).map(([field, value]) => [field, value ?? null]));
-  const needsNone = key.isNotUsed && !key.value.trim();
+  const hasNewKey = draft.key !== undefined || key.belongsTo !== undefined;
+  const needsNone = key.isNotUsed && !key.value.trim() && (hasNewKey || fields.length > 0);
   return {
     ...facts,
     ...Object.fromEntries(fields.map(field => [field, draft[field]])),
-    ...(draft.key !== undefined || key.belongsTo || needsNone ? {
+    ...(hasNewKey || needsNone ? {
       ApiKey: needsNone ? 'ollama' : key.value,
       ...(draft.keyFor && !key.belongsTo ? { keyChosenHere: true } : {}),
     } : {}),

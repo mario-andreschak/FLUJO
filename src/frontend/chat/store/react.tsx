@@ -5,7 +5,7 @@ import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { createChatStore, type ChatStore } from '.';
 import { createAsking } from './asking';
-import { uploadedShare, type ChatPageState, type OwnMessage } from './state';
+import { uploadedShare, type ChatPageState, type ChatWork, type OwnMessage } from './state';
 
 const ChatStoreContext = createContext<ChatStore | undefined>(undefined);
 
@@ -33,6 +33,13 @@ export const useAsk = () => useContext(ChatStoreContext)?.ask ?? askingElsewhere
 /** What a part shows. It is painted again only when this changes; a list or object of values is compared by its values. */
 export function useChatStore<Value>(select: (state: ChatPageState) => Value): Value {
   return useStore(useChatActions(), useShallow(select));
+}
+
+/** What works beside the talk of this chat. Several parts that show it cost one reading. */
+export function useChatWork<Topic extends keyof ChatWork>(chatId: string, topic: Topic): ChatWork[Topic] {
+  const { followWork } = useChatActions();
+  useEffect(() => followWork(chatId, topic), [followWork, chatId, topic]);
+  return useChatStore(state => state.work.get(chatId)?.[topic]);
 }
 
 /** These messages, with how far their files are. */

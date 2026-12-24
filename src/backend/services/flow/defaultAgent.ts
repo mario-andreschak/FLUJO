@@ -13,10 +13,11 @@ import type { Flow } from '@/shared/types/flow';
 import type { Model } from '@/shared/types/model';
 import { compileFlowSpec } from '@/utils/shared/flowSpecCompiler';
 import { DEFAULT_FLUJO_AGENT_ID } from '@/shared/flujoAgent';
+import { newChatAiOfAgent } from '@/shared/types/model/newChats';
 import { flowService } from './index';
 
 export { DEFAULT_FLUJO_AGENT_ID };
-export const DEFAULT_FLUJO_AGENT_VERSION = 4;
+export const DEFAULT_FLUJO_AGENT_VERSION = 5;
 export const DEFAULT_FLUJO_AGENT_SERVERS = [
   'bash',
   'browser',
@@ -78,6 +79,8 @@ export const DEFAULT_FLUJO_AGENT_TOOLS = {
     'fleet_ask',
     'fleet_start_team',
     'fleet_team',
+    'fleet_copy',
+    'fleet_remove',
     'fleet_power',
   ],
 } as const satisfies Record<
@@ -213,20 +216,19 @@ function upgradeToollessDefaultAgent(flow: Flow): Flow | null {
 /**
  * The shipped Agent has no AI until the user connects one, so "Start talking"
  * would fail. When the first AI is connected, the Agent adopts it, unless the
- * user already chose one or the AI cannot use tools. When another AI moves to the
- * top of the list, an Agent that used the one that stood there (`topBefore`)
- * follows. Returns whether it changed.
+ * user already chose one or the AI cannot use tools. `mayReplace` says which
+ * chosen one gives way. Returns whether it changed.
  */
 export async function adoptFirstModelForDefaultAgent(
   model: Pick<Model, 'id' | 'supportsTools'>,
-  topBefore?: string,
+  mayReplace: (current: string) => boolean = () => false,
 ): Promise<boolean> {
   if (!model.id || model.supportsTools === false) return false;
   const flow = await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID);
   const processNodes = flow?.nodes.filter((node) => node.type === 'process') ?? [];
   if (!flow || processNodes.length !== 1) return false;
-  const current = processNodes[0].data.properties?.boundModel;
-  if (current && current !== topBefore) return false;
+  const current = newChatAiOfAgent(flow);
+  if (current && (current === model.id || !mayReplace(current))) return false;
   const saved = await flowService.saveFlow({
     ...flow,
     nodes: flow.nodes.map((node) => node.id === processNodes[0].id
@@ -253,13 +255,11 @@ function isExactly(enabled: unknown, shipped: readonly string[]): enabled is str
 /** The bash tools version 2 shipped. `run` tells the model to call `shell_info`, which it lacked (#1701). */
 const VERSION_2_BASH_TOOLS = DEFAULT_FLUJO_AGENT_TOOLS.bash.filter((tool) => tool !== 'shell_info');
 
-/** The fleet tools version 4 added (#1890, #1894): work with the person's other FLUJO machines. */
-export const DEFAULT_FLUJO_AGENT_FLEET_TOOLS = ['fleet_machines', 'fleet_ask', 'fleet_start_team', 'fleet_team', 'fleet_power'] as const;
+/** The FLUJO tools version 4 shipped: without copying to and deleting on another machine (#1917). */
+const VERSION_4_FLUJO_TOOLS = DEFAULT_FLUJO_AGENT_TOOLS.flujo.filter((tool) => tool !== 'fleet_copy' && tool !== 'fleet_remove');
 
-/** The FLUJO tools versions 2 and 3 shipped. */
-const VERSION_3_FLUJO_TOOLS = DEFAULT_FLUJO_AGENT_TOOLS.flujo.filter(
-  (tool) => !(DEFAULT_FLUJO_AGENT_FLEET_TOOLS as readonly string[]).includes(tool),
-);
+/** The FLUJO tools versions 2 and 3 shipped: without the person's other FLUJO machines (#1890, #1894). */
+const VERSION_3_FLUJO_TOOLS = DEFAULT_FLUJO_AGENT_TOOLS.flujo.filter((tool) => !tool.startsWith('fleet_'));
 
 /**
  * Give version 2 the `shell_info` tool its `run` description names. Only an
@@ -278,18 +278,18 @@ function addShellInfo(flow: Flow): Flow | null {
 }
 
 /**
- * Give versions 2 and 3 the fleet tools. Only an Agent whose FLUJO tools are
+ * Give versions 2 to 4 the fleet tools they lack. Only an Agent whose FLUJO tools are
  * still exactly the shipped list changes; an edited selection stays the user's.
  */
 function addFleetTools(flow: Flow): Flow | null {
   const process = flow.nodes.find((node) => node.type === 'process');
   const version = Number(process?.data.properties?.defaultAgentVersion ?? 0);
-  if (version !== 2 && version !== 3) return null;
+  if (version < 2 || version > 4) return null;
   const flujo = flow.nodes.find((node) => node.type === 'mcp' && node.data.properties?.boundServer === 'flujo');
   const enabled = flujo?.data.properties?.enabledTools;
-  if (!process || !flujo || !isExactly(enabled, VERSION_3_FLUJO_TOOLS)) return null;
-  return withProcessVersion(flow, process.id, 4, (node) => node.id === flujo.id
-    ? { ...node, data: { ...node.data, properties: { ...(node.data.properties ?? {}), enabledTools: [...enabled, ...DEFAULT_FLUJO_AGENT_FLEET_TOOLS] } } }
+  if (!process || !flujo || !isExactly(enabled, version === 4 ? VERSION_4_FLUJO_TOOLS : VERSION_3_FLUJO_TOOLS)) return null;
+  return withProcessVersion(flow, process.id, 5, (node) => node.id === flujo.id
+    ? { ...node, data: { ...node.data, properties: { ...(node.data.properties ?? {}), enabledTools: [...DEFAULT_FLUJO_AGENT_TOOLS.flujo] } } }
     : node);
 }
 

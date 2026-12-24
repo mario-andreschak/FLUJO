@@ -1,11 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { IconButton, InputAdornment, Menu, MenuItem, Stack, TextField, Typography } from '@mui/material';
-import MoreHorizRounded from '@mui/icons-material/MoreHorizRounded';
+import { InputAdornment, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import SearchRounded from '@mui/icons-material/SearchRounded';
 import FolderAssignMenu from '@/frontend/components/shared/FolderAssignMenu';
-import { QuietButton } from '@/frontend/components/ui';
+import { MoreMenu, QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { MODEL_VIEWS, type ModelView } from './modelOrder';
 
@@ -19,7 +18,6 @@ export function ListTools({ search, onSearch, view, onView, onChooseSeveral, onR
   onRecentlyDeleted: () => void;
 }) {
   const { t } = useI18n();
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   return (
     <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center', mb: 1.5 }}>
       <TextField
@@ -44,21 +42,25 @@ export function ListTools({ search, onSearch, view, onView, onChooseSeveral, onR
       >
         {MODEL_VIEWS.map(item => <MenuItem key={item} value={item}>{t(`aiModels.view.${item}`)}</MenuItem>)}
       </TextField>
-      <IconButton aria-label={t('aiModels.listMenu')} aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>
-        <MoreHorizRounded fontSize="small" />
-      </IconButton>
-      <Menu anchorEl={anchor} open={anchor !== null} onClose={() => setAnchor(null)}>
-        <MenuItem onClick={() => { setAnchor(null); onChooseSeveral(); }}>{t('aiModels.chooseSeveral')}</MenuItem>
-        <MenuItem onClick={() => { setAnchor(null); onRecentlyDeleted(); }}>{t('trash.recentlyDeleted')}</MenuItem>
-      </Menu>
+      <MoreMenu
+        label={t('aiModels.listMenu')}
+        items={[
+          { key: 'several', label: t('aiModels.chooseSeveral'), onSelect: onChooseSeveral },
+          { key: 'deleted', label: t('trash.recentlyDeleted'), onSelect: onRecentlyDeleted },
+        ]}
+      />
     </Stack>
   );
 }
 
 /** What can be done with all chosen ones. */
-export function ChosenBar({ count, folders, onStar, onFolder, onDelete, onDone }: {
+export function ChosenBar({ count, folders, areStarred, onAll, onStar, onFolder, onDelete, onDone }: {
   count: number;
   folders: string[];
+  /** All chosen ones have a star, so it can be taken away. */
+  areStarred: boolean;
+  /** Missing when all are chosen. */
+  onAll?: () => void;
   onStar: () => void;
   onFolder: (folder: string | undefined) => void;
   onDelete: () => void;
@@ -76,9 +78,10 @@ export function ChosenBar({ count, folders, onStar, onFolder, onDelete, onDone }
       sx={{ position: 'sticky', bottom: 0, zIndex: 1, flexWrap: 'wrap', alignItems: 'center', py: 1, px: 2, bgcolor: 'background.default', borderTop: 1, borderColor: 'divider' }}
     >
       <Typography role="status" sx={{ mr: 'auto' }}>{count ? tp('aiModels.chosen', count, { count }) : t('aiModels.chooseSome')}</Typography>
+      {onAll && <QuietButton onClick={onAll}>{t('aiModels.chooseAll')}</QuietButton>}
       {count > 0 && (
         <>
-          <QuietButton onClick={onStar}>{t('aiModels.do.star')}</QuietButton>
+          <QuietButton onClick={onStar}>{t(areStarred ? 'aiModels.do.unstar' : 'aiModels.do.star')}</QuietButton>
           <QuietButton aria-haspopup="menu" onClick={event => setAnchor(event.currentTarget)}>{t('aiModels.do.folder')}</QuietButton>
           <QuietButton onClick={onDelete}>{t('aiModels.do.delete')}</QuietButton>
         </>

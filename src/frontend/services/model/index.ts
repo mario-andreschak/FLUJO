@@ -25,6 +25,8 @@ export interface ModelResult {
   conflict?: EditConflict;
   /** FLUJO answered that this cannot be saved as it is. Otherwise trying again can help. */
   refused?: boolean;
+  /** It is not there any more. */
+  isGone?: boolean;
 }
 
 /** A failed request, with the answer the server gave. */
@@ -309,8 +311,8 @@ export class ModelService {
       this.notifyCatalogChanged();
       return { success: true, model };
     } catch (error) {
-      const refused = error instanceof ModelRequestError && [400, 404].includes(error.status);
-      return { success: false, error: error instanceof Error ? error.message : undefined, refused };
+      const status = error instanceof ModelRequestError ? error.status : undefined;
+      return { success: false, error: error instanceof Error ? error.message : undefined, refused: status === 400, isGone: status === 404 };
     }
   }
 

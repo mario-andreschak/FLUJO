@@ -67,8 +67,30 @@ it('moves an AI, and the FLUJO agent goes on with the one at the top', isolated(
 
   agent.nodes.find(node => node.type === 'process')!.data.properties!.boundModel = 'b';
   await flowService.saveFlow(agent);
-  await patch('c', { before: 'a' });
+  await patch('c', { before: 'b' });
   expect(await usedBy()).toBe('b');
+
+  await patch('c', { before: 'a' });
+  expect(await usedBy()).toBe('c');
+  agent.nodes.find(node => node.type === 'process')!.data.properties!.boundModel = 'b';
+  await flowService.saveFlow(agent);
+  await patch('c', { before: 'c' });
+  expect(await usedBy()).toBe('c');
+}));
+
+it('never gives new chats to an AI that cannot use apps', isolated(async () => {
+  await saveItem(StorageKey.MODELS, [model('a'), model('b'), { ...model('pictures'), supportsTools: false }]);
+  await flowService.saveFlow(buildDefaultFlujoAgent());
+  await patch('pictures', { before: 'a' });
+  expect((await flowService.getFlow(DEFAULT_FLUJO_AGENT_ID))!.nodes.find(node => node.type === 'process')!.data.properties!.boundModel).toBe('a');
+}));
+
+it('orders the AIs of a policy also while one of them is in the trash', isolated(async () => {
+  const policy = (modelIds: string[]): Model => ({ id: 'policy', name: 'policy/first', ApiKey: '', fallbackPolicy: { modelIds } });
+  await saveItem(StorageKey.MODELS, [model('a'), model('b'), policy(['deleted', 'a'])]);
+  expect((await patch('policy', { fallbackPolicy: { modelIds: ['a', 'deleted', 'b'] } })).status).toBe(200);
+  expect((await stored())[2].fallbackPolicy?.modelIds).toEqual(['a', 'deleted', 'b']);
+  expect((await patch('policy', { fallbackPolicy: { modelIds: ['a', 'never-there'] } })).status).toBe(400);
 }));
 
 it('says what is wrong', isolated(async () => {

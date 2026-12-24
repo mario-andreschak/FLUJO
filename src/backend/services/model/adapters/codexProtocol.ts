@@ -1,5 +1,6 @@
 import type { CodexUsageLike } from './codexUsage';
 import type { ModelContextUsage } from '@/shared/types/model/contextUsage';
+import { isRecord, propertyOf } from '@/shared/utils/records';
 
 /** Released app-server wire contract admitted by FLUJO, independent of SDK exec. */
 export const CODEX_APP_SERVER_CONTRACT = 'flujo-codex-app-server-v1';
@@ -82,15 +83,34 @@ const ERROR_LEADS: Record<string, string> = {
   misalignmentPolicyViolation: 'Codex declined this request under its usage policy.',
   policyCapacityUnavailable: 'Codex cannot take this request right now. Try again later.',
 };
+const ERROR_STATUSES: Record<string, number> = {
+  usageLimitExceeded: 429, rateLimitExceeded: 429, unauthorized: 401, modelNotFound: 404, badRequest: 400,
+  serverOverloaded: 503, policyCapacityUnavailable: 503, internalServerError: 500,
+};
+const LOST_CONNECTION = /connection|disconnected|failedattempts/i;
+
+/** What Codex calls the error, such as `usageLimitExceeded` or `{ responseStreamDisconnected: { httpStatusCode } }`. */
+function codexErrorKind(value: unknown): { kind?: string; status?: number } {
+  const info = propertyOf(value, 'codexErrorInfo');
+  const kind = typeof info === 'string' ? info : isRecord(info) ? Object.keys(info)[0] : undefined;
+  if (!kind) return {};
+  const answered = propertyOf(propertyOf(info, kind), 'httpStatusCode');
+  return { kind, status: typeof answered === 'number' ? answered : ERROR_STATUSES[kind] ?? (LOST_CONNECTION.test(kind) ? 502 : undefined) };
+}
+
+/** A failed turn with the facts that decide whether another AI may answer or a wait helps. */
+export function codexTurnFailure(value: unknown): { message: string; code?: string; status?: number } {
+  const { kind, status } = codexErrorKind(value);
+  return { message: describeCodexTurnError(value), ...(kind ? { code: kind } : {}), ...(status ? { status } : {}) };
+}
+
 /** Plain, bounded text for a Codex `error` notification or failed turn. The
  * provider's own message (for example the time a limit resets) is kept. */
 export function describeCodexTurnError(value: unknown): string {
   const error = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-  const info = error.codexErrorInfo;
-  const kind = typeof info === 'string' ? info
-    : info && typeof info === 'object' && !Array.isArray(info) ? Object.keys(info)[0] : undefined;
+  const { kind } = codexErrorKind(error);
   const lead = (kind && ERROR_LEADS[kind])
-    ?? (kind && /connection|disconnected|failedattempts/i.test(kind) ? 'Codex lost its connection to the model service. Try again.' : undefined)
+    ?? (kind && LOST_CONNECTION.test(kind) ? 'Codex lost its connection to the model service. Try again.' : undefined)
     ?? 'Codex reported an error.';
   const detail = typeof error.message === 'string' ? error.message.replace(/\s+/g, ' ').trim().slice(0, 600) : '';
   return `${lead}${detail && detail !== lead ? ` Codex says: "${detail}"` : ''} FLUJO did not send the input again.`;

@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 356.
+Route files: 358.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -73,6 +73,7 @@ Route files: 356.
 | `/api/fleet/machines/{machineId}/in-step` | GET, PATCH | [source](../../src/app/api/fleet/machines/[machineId]/in-step/route.ts) |
 | `/api/fleet/machines/{machineId}/mcp/{server}` | DELETE, GET, POST | [source](../../src/app/api/fleet/machines/[machineId]/mcp/[server]/route.ts) |
 | `/api/fleet/machines/{machineId}/open` | POST | [source](../../src/app/api/fleet/machines/[machineId]/open/route.ts) |
+| `/api/fleet/machines/{machineId}/remove` | POST | [source](../../src/app/api/fleet/machines/[machineId]/remove/route.ts) |
 | `/api/fleet/machines/{machineId}/resources` | GET | [source](../../src/app/api/fleet/machines/[machineId]/resources/route.ts) |
 | `/api/fleet/machines/{machineId}/teams` | POST | [source](../../src/app/api/fleet/machines/[machineId]/teams/route.ts) |
 | `/api/fleet/machines/{machineId}/teams/{teamId}` | GET, PATCH | [source](../../src/app/api/fleet/machines/[machineId]/teams/[teamId]/route.ts) |
@@ -93,6 +94,7 @@ Route files: 356.
 | `/api/fleet/reach/card` | GET, POST | [source](../../src/app/api/fleet/reach/card/route.ts) |
 | `/api/fleet/receive` | POST | [source](../../src/app/api/fleet/receive/route.ts) |
 | `/api/fleet/receive/in-step` | POST | [source](../../src/app/api/fleet/receive/in-step/route.ts) |
+| `/api/fleet/remove` | POST | [source](../../src/app/api/fleet/remove/route.ts) |
 | `/api/fleet/swarms/{swarmId}/action` | POST | [source](../../src/app/api/fleet/swarms/[swarmId]/action/route.ts) |
 | `/api/fleet/this` | GET, PATCH | [source](../../src/app/api/fleet/this/route.ts) |
 | `/api/flow` | GET, POST | [source](../../src/app/api/flow/route.ts) |

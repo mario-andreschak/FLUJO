@@ -1,4 +1,4 @@
-import { placedNextTo, sectionsOf } from '@/frontend/components/models/page/modelOrder';
+import { neighbourOf, placedNextTo, sectionsOf } from '@/frontend/components/models/page/modelOrder';
 import type { Model } from '@/shared/types/model';
 import { changedModel, movedBefore } from '@/shared/types/model/changes';
 
@@ -9,12 +9,12 @@ const shown = (models: Model[], view: Parameters<typeof sectionsOf>[1] = 'order'
 
 const mixed = [model('a'), model('b'), model('c', { folder: 'Work' }), model('d', { favorite: true }), model('e', { folder: 'Work', favorite: true }), model('f', { folder: 'Home' })];
 
-it('puts the one that answers new chats on top, then the starred ones, then the folders', () => {
+it('puts the first one on top, then the starred ones, then the folders', () => {
   expect(shown(mixed)).toEqual([[undefined, 'adb'], ['Home', 'f'], ['Work', 'ec']]);
   expect(shown([])).toEqual([]);
 });
 
-it('keeps the first one on top of its folder heading, because it answers new chats', () => {
+it('keeps the first one on top of its folder heading', () => {
   expect(shown([model('a', { folder: 'Work' }), model('b')])).toEqual([[undefined, 'ab']]);
 });
 
@@ -39,4 +39,10 @@ it.each([
   ['a', 'f', 'above', [[undefined, 'bd'], ['Home', 'af'], ['Work', 'ec']]],
 ] as const)('shows %s where it was dropped: next to %s, %s it', (moved, target, side, expected) => {
   expect(shown(after(mixed, moved, target, side))).toEqual(expected);
+});
+
+it('steps up and down only among the ones that stand together', () => {
+  const sections = sectionsOf(mixed, 'order', describe_);
+  const next = (id: string, direction: -1 | 1) => neighbourOf(sections, mixed.find(model => model.id === id)!, direction)?.id;
+  expect([next('a', 1), next('d', 1), next('b', 1), next('f', -1), next('e', 1)]).toEqual(['d', 'b', undefined, undefined, 'c']);
 });

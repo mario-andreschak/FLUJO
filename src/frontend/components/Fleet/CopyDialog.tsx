@@ -12,6 +12,7 @@ import type { FleetCopyItem, FleetCopyResult, FleetCopyResultItem, FleetMachineV
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { Translator } from '@/frontend/i18n/core';
 import { FLEET_API } from './api';
+import { secretWords } from './secretWords';
 import CopyPicker, { itemLabel, sameItem, useLocalItems, type LocalItems } from './CopyPicker';
 import FleetProblemAlert from './FleetProblemAlert';
 import { problemWords } from './problemWords';
@@ -32,7 +33,7 @@ const COPY_TIMEOUT_MS = 5 * 60_000;
 const MODELS_PATH = '/models';
 
 function localItemOf(item: FleetCopyItem, items: LocalItems | null) {
-  const all = items ? [...items.models, ...items.agents, ...items.tools, ...items.logins, ...items.settings] : [];
+  const all = items ? [...items.models, ...items.agents, ...items.personas, ...items.tools, ...items.logins, ...items.settings] : [];
   return all.find((entry) => sameItem(entry.item, item)) ?? null;
 }
 
@@ -49,13 +50,14 @@ export function noticeText(entry: FleetCopyResultItem, items: LocalItems | null,
   return entry.notice;
 }
 
-/** Copy models, agents, tool servers, logins and settings to another machine; each item answers on its own. */
+/** Copy models, agents, agents with memory, tool servers, logins and settings to another machine; each item answers on its own. */
 export default function CopyDialog({ machine, actions, onClose, onCopied, openWindow = defaultOpenWindow }: CopyDialogProps) {
   const { t, tp, locale } = useI18n();
   const phone = useMediaQuery(useTheme().breakpoints.down('sm'));
   const { items, loading } = useLocalItems(Boolean(machine));
   const [chosen, setChosen] = useState<FleetCopyItem[]>([]);
   const [withSecrets, setWithSecrets] = useState(false);
+  const [withMemories, setWithMemories] = useState(true);
   const [asking, setAsking] = useState(false);
   const [result, setResult] = useState<(FleetCopyResult & { loginsStayed: boolean }) | null>(null);
   const [problem, setProblem] = useState<FleetProblem | null>(null);
@@ -68,6 +70,7 @@ export default function CopyDialog({ machine, actions, onClose, onCopied, openWi
     setProblem(null);
     setAsking(false);
     setWithSecrets(false);
+    setWithMemories(true);
     onClose();
   };
 
@@ -77,7 +80,7 @@ export default function CopyDialog({ machine, actions, onClose, onCopied, openWi
     setProblem(null);
     const sending = secrets ? chosen : withoutSecrets(chosen);
     const answer = await actions.run<FleetCopyResult>('copy', FLEET_API.machineCopy(machine.machineId), {
-      method: 'POST', body: { items: sending, withSecrets: secrets }, timeoutMs: COPY_TIMEOUT_MS,
+      method: 'POST', body: { items: sending, withSecrets: secrets, ...(withMemories ? {} : { withMemories: false }) }, timeoutMs: COPY_TIMEOUT_MS,
     });
     if (!answer.ok) {
       setProblem(answer.problem);
@@ -116,6 +119,8 @@ export default function CopyDialog({ machine, actions, onClose, onCopied, openWi
               onChange={setChosen}
               withSecrets={withSecrets}
               onWithSecretsChange={setWithSecrets}
+              withMemories={withMemories}
+              onWithMemoriesChange={setWithMemories}
               signInThere={machine ? { name: machine.name, open: () => { void signInThere(); }, busy: actions.isPending(`copy-open:${machine.machineId}`) } : undefined}
             />
             {problem && <FleetProblemAlert problem={problem} onRetry={start} retrying={busy} />}
@@ -144,8 +149,9 @@ export default function CopyDialog({ machine, actions, onClose, onCopied, openWi
                           {entry.ok && <Box component="span" sx={{ display: 'block' }}>{t('fleet.copy.itemDone')}</Box>}
                           {entry.neededBy && <Box component="span" sx={{ display: 'block' }}>{t('fleet.copy.neededBy', { name: neededBy ? itemLabel(neededBy, t) : entry.neededBy.id })}</Box>}
                           {notice && <Box component="span" sx={{ display: 'block' }}>{notice}</Box>}
-                          {entry.leftOut && entry.leftOut.length > 0 && (
-                            <Box component="span" sx={{ display: 'block' }}>{t('fleet.copy.leftOut', { list: entry.leftOut.join(', ') })}</Box>
+                          {entry.ok && entry.item.kind === 'persona' && <Box component="span" sx={{ display: 'block' }}>{t('fleet.copy.personaStays')}</Box>}
+                          {entry.item.kind !== 'persona' && entry.leftOut && entry.leftOut.length > 0 && (
+                            <Box component="span" sx={{ display: 'block' }}>{t('fleet.copy.leftOut', { list: entry.leftOut.map((secret) => secretWords(secret, t)).join(', ') })}</Box>
                           )}
                         </>
                       )}

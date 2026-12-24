@@ -4,13 +4,8 @@ import type { MessageRow } from '../schema';
 export const aiModelsMessageRows = {
   'aiModels.title': ['AI models', 'Modelos de IA', 'KI-Modelle', 'Modèles d’IA', 'Modelli di IA', 'Modelos de IA', 'AI 模型'],
   'aiModels.lead': [
-    'Chats and agents use these. The one at the top answers new chats.',
-    'Los usan los chats y los agentes. El de arriba responde los chats nuevos.',
-    'Chats und Agenten benutzen sie. Das oberste antwortet in neuen Chats.',
-    'Les discussions et les agents les utilisent. Celui du haut répond aux nouvelles discussions.',
-    'Li usano le chat e gli agenti. Il primo in alto risponde nelle nuove chat.',
-    'Os chats e os agentes usam estes. O primeiro da lista responde nos chats novos.',
-    '聊天和智能体会使用这些模型。最上面的一个回答新聊天。',
+    'Your chats and agents use these.', 'Los usan tus chats y agentes.', 'Deine Chats und Agenten benutzen sie.',
+    'Vos discussions et agents les utilisent.', 'Li usano le tue chat e i tuoi agenti.', 'Seus chats e agentes usam estes.', '你的聊天和智能体会使用这些模型。',
   ],
   'aiModels.empty': [
     'No AI is connected yet.', 'Aún no hay ninguna IA conectada.', 'Noch ist keine KI verbunden.', 'Aucune IA n’est encore connectée.',
@@ -63,6 +58,7 @@ export const aiModelsMessageRows = {
     'Mais opções para esta lista', '此列表的更多选项',
   ],
   'aiModels.chooseSeveral': ['Choose several', 'Elegir varios', 'Mehrere auswählen', 'En choisir plusieurs', 'Scegline più di uno', 'Escolher vários', '选择多个'],
+  'aiModels.chooseAll': ['Choose all', 'Elegir todos', 'Alle auswählen', 'Tout choisir', 'Scegli tutti', 'Escolher todos', '全选'],
   'aiModels.chooseSome': [
     'Click the ones you want.', 'Haz clic en los que quieras.', 'Klicke die gewünschten an.', 'Cliquez sur ceux que vous voulez.',
     'Fai clic su quelli che vuoi.', 'Clique nos que você quer.', '点击你想选的项目。',
@@ -99,6 +95,13 @@ export const aiModelsMessageRows = {
   'aiModels.line.orderEmpty': [
     'None of its AIs is left', 'No queda ninguna de sus IA', 'Keine ihrer KIs ist übrig', 'Aucune de ses IA ne reste', 'Nessuna delle sue IA è rimasta',
     'Nenhuma das suas IAs restou', '其中的 AI 都已不在',
+  ],
+  'aiModels.answersNewChats': ['Answers new chats', 'Responde los chats nuevos', 'Antwortet in neuen Chats', 'Répond aux nouvelles discussions', 'Risponde nelle nuove chat', 'Responde nos chats novos', '回答新聊天'],
+  'aiModels.goneElsewhere': [
+    '“{name}” was deleted somewhere else, so your change was not saved. You can bring it back.', '«{name}» se eliminó en otro lugar, así que tu cambio no se guardó. Puedes recuperarla.',
+    '„{name}“ wurde woanders gelöscht, darum ist deine Änderung nicht gespeichert. Du kannst sie zurückholen.', '« {name} » a été supprimée ailleurs, votre modification n’a donc pas été enregistrée. Vous pouvez la récupérer.',
+    '«{name}» è stata eliminata altrove, quindi la modifica non è stata salvata. Puoi recuperarla.', '“{name}” foi excluída em outro lugar, então sua alteração não foi salva. Você pode recuperá-la.',
+    '“{name}”已在别处删除，因此你的更改没有保存。你可以恢复它。',
   ],
   'aiModels.starred': ['Starred', 'Con estrella', 'Mit Stern', 'Avec une étoile', 'Con stella', 'Com estrela', '已加星标'],
 
@@ -209,6 +212,10 @@ export const aiModelsMessageRows = {
   'aiModels.abilities': ['What it can do and what it costs', 'Qué puede hacer y qué cuesta', 'Was sie kann und was sie kostet', 'Ce qu’elle sait faire et ce qu’elle coûte', 'Che cosa sa fare e quanto costa', 'O que ela sabe fazer e quanto custa', '它能做什么、花费多少'],
   'aiModels.ability.apps': ['Uses apps', 'Usa apps', 'Benutzt Apps', 'Utilise des applis', 'Usa app', 'Usa apps', '可使用应用'],
   'aiModels.ability.noApps': ['Cannot use apps', 'No puede usar apps', 'Kann keine Apps benutzen', 'Ne peut pas utiliser d’applis', 'Non può usare app', 'Não pode usar apps', '不能使用应用'],
+  'aiModels.notForNewChats': [
+    'That is why it does not answer new chats.', 'Por eso no responde los chats nuevos.', 'Darum antwortet sie nicht in neuen Chats.', 'C’est pourquoi elle ne répond pas aux nouvelles discussions.',
+    'Per questo non risponde nelle nuove chat.', 'Por isso não responde nos chats novos.', '因此它不回答新聊天。',
+  ],
   'aiModels.ability.pictures': ['sees pictures', 've imágenes', 'sieht Bilder', 'voit les images', 'vede le immagini', 'vê imagens', '能看图片'],
   'aiModels.ability.memory': ['keeps {count} tokens in mind', 'recuerda {count} tokens', 'merkt sich {count} Token', 'garde {count} tokens en tête', 'tiene a mente {count} token', 'lembra {count} tokens', '可记住 {count} 个 token'],
   'aiModels.cost.plan': ['Paid with your plan.', 'Se paga con tu plan.', 'Mit deinem Tarif bezahlt.', 'Payée par votre abonnement.', 'Pagata con il tuo piano.', 'Paga com o seu plano.', '由你的套餐支付。'],

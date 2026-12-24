@@ -95,10 +95,11 @@ export default function MoreSettings({ model, capabilities, onChange }: {
           name="thinkingBudget"
           label={t('models.modal.thinkingBudget')}
           help={t('models.modal.thinkingBudgetHelp')}
+          isWhole
           wrong={wholeNumber}
           min={-1}
           value={model.thinkingBudget}
-          onNumber={value => onChange({ thinkingBudget: value === null ? null : Math.floor(value) })}
+          onNumber={value => onChange({ thinkingBudget: value })}
         />
       )}
       {capabilities.priority && (
@@ -121,30 +122,33 @@ export default function MoreSettings({ model, capabilities, onChange }: {
         name="contextWindow"
         label={t('aiModels.memory.label')}
         help={t('models.modal.contextWindowHelp')}
+        isWhole
         wrong={wholeNumber}
         placeholder={formatNumber(200_000)}
         min={1}
         value={model.contextWindow}
-        onNumber={value => onChange({ contextWindow: value === null ? null : Math.floor(value) })}
+        onNumber={value => onChange({ contextWindow: value })}
       />
       <NumberField
         name="maxTurns"
         label={t('models.modal.maxTurns')}
         help={t('models.modal.maxTurnsHelp')}
+        isWhole
         wrong={wholeNumber}
         min={1}
         value={model.maxTurns}
-        onNumber={value => onChange({ maxTurns: value === null ? null : Math.floor(value) })}
+        onNumber={value => onChange({ maxTurns: value })}
       />
       {capabilities.maxOutputTokens && (
         <NumberField
           name="maxTokens"
           label={t('models.modal.maxOutputTokens')}
           help={t('models.modal.maxOutputTokensHelp')}
+          isWhole
           wrong={wholeNumber}
           min={1}
           value={model.maxTokens}
-          onNumber={value => onChange({ maxTokens: value === null ? null : Math.floor(value) })}
+          onNumber={value => onChange({ maxTokens: value })}
         />
       )}
       <div>

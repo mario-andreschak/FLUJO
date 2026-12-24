@@ -19,7 +19,7 @@ custom base URL refuses the new version, FLUJO retries with the older
 `2023-06-01` and keeps using it for that server. See Anthropic's
 [migration guide](https://platform.claude.com/docs/en/api/migration-2026-10-21).
 
-Claude counts its thinking inside **Max output tokens**. When you leave the
+Claude counts its thinking inside **Longest answer**. When you leave the
 limit empty, FLUJO sends one that fits the thinking level (up to 64,000 for
 xhigh and max). If a reply still ends at the limit before any answer, FLUJO
 retries with a larger limit, up to that maximum. When you set the limit
