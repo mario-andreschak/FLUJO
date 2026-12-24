@@ -12,6 +12,8 @@ export const QUIET_ATTEMPTS = 3;
 export const WAKE_JOB = 'Wake the release supervisor';
 /** The first job of a release run: a second run for the same version cancels itself there, before any work (#1823). */
 export const CLAIM_JOB = 'Step aside for a release already going';
+/** The job of a release run that refuses a commit no full check proved, before anything is built (release-readiness.mjs). */
+export const PROOF_JOB = 'Refuse a commit no full check proved';
 /** Jobs that run even in a run that did nothing: the wake-up job, and the claim of a run that stepped aside. */
 export const BOOKKEEPING_JOBS = Object.freeze([WAKE_JOB, CLAIM_JOB]);
 /** Whether a job of a run did work. */
@@ -50,7 +52,8 @@ export class MainMovedError extends Error {
   }
 }
 
-export async function dispatchRelease({ run, sha, version, wait = setTimeout }) {
+/** `unproven` is a person's decision to release without a full check; the run shows it (release-preflight.mjs). */
+export async function dispatchRelease({ run, sha, version, unproven = false, wait = setTimeout }) {
   if (!SHA.test(sha) || !VERSION.test(version)) throw new Error('Invalid release version or revision.');
   const workflow = readReleaseWorkflow(run);
   const list = (filter) => JSON.parse(run('gh', ['api', `repos/${RELEASE_REPOSITORY}/actions/workflows/${workflow.id}/runs?${filter}event=workflow_dispatch&branch=main&per_page=30`])).workflow_runs;
@@ -60,7 +63,7 @@ export async function dispatchRelease({ run, sha, version, wait = setTimeout }) 
   // Listed by title, not by commit: a merge landing now starts the run at main's newer head (#1616).
   const seen = new Set(list('').map((item) => item.id));
   run('gh', ['workflow', 'run', RELEASE_WORKFLOW, '--repo', RELEASE_REPOSITORY, '--ref', 'main',
-    '-f', `expected_sha=${sha}`, '-f', `version=${version}`]);
+    '-f', `expected_sha=${sha}`, '-f', `version=${version}`, ...(unproven ? ['-f', 'unproven=true'] : [])]);
   for (let attempt = 0; attempt < 36; attempt++) {
     const candidate = list('').filter((item) => item.display_title === title && !seen.has(item.id)).sort((a, b) => b.id - a.id)[0];
     if (candidate && candidate.head_sha !== sha && SHA.test(candidate.head_sha ?? '')) {
@@ -302,7 +305,7 @@ export function followMoves({ version, budget, timeoutMs = WATCH_TIMEOUT_MS }) {
  * (#1616). Each such move calls spendMove. A run that appeared after an attempt seemed to fail is taken over instead
  * of starting a second one. With retryFailures off, only a move is followed and any other failure is thrown as is.
  */
-export async function startReleaseRun({ run, identity, sha = identity.sha, spendMove, retryFailures = true, readMainFirst = false, onNpm = packagesOnNpm, wait = setTimeout,
+export async function startReleaseRun({ run, identity, sha = identity.sha, unproven = false, spendMove, retryFailures = true, readMainFirst = false, onNpm = packagesOnNpm, wait = setTimeout,
   now = () => Date.now(), deadline = now() + WATCH_TIMEOUT_MS, pollMs = WATCH_POLL_MS, log = console.log }) {
   const gaveUp = (target, error) => new Error(`No run could be started for ${target.slice(0, 8)} (${error.message}).`, { cause: error });
   const stopped = (reason) => new Error(`Release ${identity.version} stopped: ${reason}`);
@@ -334,7 +337,7 @@ export async function startReleaseRun({ run, identity, sha = identity.sha, spend
   let told = false;
   for (;;) {
     try {
-      return await dispatchRelease({ run, sha: target, version: identity.version, wait });
+      return await dispatchRelease({ run, sha: target, version: identity.version, unproven, wait });
     } catch (error) {
       if (error instanceof MainMovedError) {
         left.add(target);

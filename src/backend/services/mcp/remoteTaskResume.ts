@@ -124,10 +124,11 @@ async function pollResumedRecord(
   client: Client,
 ): Promise<void> {
   const settings = await getMcpRemoteTaskSettings();
-  const slot = await acquirePollSlot(record.serverName);
-  if (!slot) {
-    await patchRemoteTaskRecord(record.recordId, { diagnostic: 'poll-limit' });
-    return;
+  let slot = await acquirePollSlot(record.serverName);
+  while (!slot) {
+    if (record.expiresAt !== undefined && Date.now() >= record.expiresAt) return;
+    await sleep(settings.defaultPollIntervalMs);
+    slot = await acquirePollSlot(record.serverName);
   }
 
   const startedAt = Date.now();

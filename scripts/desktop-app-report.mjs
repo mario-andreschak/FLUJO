@@ -2,6 +2,7 @@
 import { pathToFileURL } from 'node:url';
 import { attemptFailures, failedBefore, failedBeforeText, failedJobsText, onlyLackedMachine, readGitHub, writeGitHub } from './github-run-watch.mjs';
 import { runReleaseCommand } from './npm-release.mjs';
+import { releaseIsPublished } from './wait-for-github-release.mjs';
 
 const RED_LABEL = 'type: bug';
 const MARKER = /<!-- desktop-app-red:(.*?) -->/;
@@ -9,9 +10,14 @@ const MARKER = /<!-- desktop-app-red:(.*?) -->/;
 /**
  * Keeps one issue per release about desktop apps that are missing. The release supervisor may run the build many times
  * while GitHub has no machine free, so the issue's text is brought up to date each time, and a comment is sent only when
- * other jobs are red than before. Only an app that really failed is called a bug.
+ * other jobs are red than before. Only an app that really failed is called a bug. While the installer run has not made
+ * the release, there is nothing to miss an app from, and the release's own issue says what is red.
  */
 export async function reportMissingApps({ run, repository, runId, attempt, tag, wait }) {
+  if (!await releaseIsPublished({ run, repository, tag, wait })) {
+    console.log(`The release ${tag} is not there yet. Once its installer run has passed, the release supervisor runs this again, and what is still missing then is reported.`);
+    return;
+  }
   const title = `The desktop app is missing from release ${tag}`;
   const repo = ['--repo', repository];
   const found = await attemptFailures({ run, repository, runId, attempt, wait });
