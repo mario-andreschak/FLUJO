@@ -32,6 +32,7 @@ import {
   type RoleDefinition,
   type RoleVersion,
 } from '@/shared/types/enduringAgent';
+import { readTrashItems } from '@/backend/services/trash';
 import { createLogger } from '@/utils/logger';
 import { getCurrentWorkspace } from '@/utils/workspace';
 import {
@@ -58,7 +59,7 @@ import {
   snapshotBehaviorFlow,
   withoutPerVisitScopesInClosure,
 } from './behaviorRevisions';
-import { ENDURING_AGENT_COLLECTIONS } from './collections';
+import { DELETED_ROLES_COLLECTION, ENDURING_AGENT_COLLECTIONS } from './collections';
 import {
   type BasePersonaIndexEntry,
   deleteIndexedCollectionItem,
@@ -71,6 +72,7 @@ import {
   saveIndexedCollectionItems,
   syncIndexEntry,
 } from './indexing';
+import { leaseEnd } from './leaseEnd';
 import { loadPersonaRecords } from './personaRecordCache';
 import { personaAppGrantId, personaDeletionTombstoneId } from './ids';
 import {
@@ -410,12 +412,17 @@ export function getRoleDefinition(id: string): Promise<RoleDefinition | null> {
   });
 }
 
-export function listRoleDefinitions(): Promise<RoleDefinition[]> {
-  return listRecords({
-    collection: ENDURING_AGENT_COLLECTIONS.roleDefinitions,
-    recordKind: 'RoleDefinition',
-    schema: RoleDefinitionSchema,
-  });
+/** The Roles that can be used; a deleted one is not among them. */
+export async function listRoleDefinitions(): Promise<RoleDefinition[]> {
+  const [definitions, deleted] = await Promise.all([
+    listRecords({
+      collection: ENDURING_AGENT_COLLECTIONS.roleDefinitions,
+      recordKind: 'RoleDefinition',
+      schema: RoleDefinitionSchema,
+    }),
+    listDeletedRoleIds(),
+  ]);
+  return definitions.filter(({ id }) => !deleted.has(id));
 }
 
 export function listRoleDefinitionsStrict(): Promise<RoleDefinition[]> {
@@ -434,6 +441,22 @@ export function saveRoleDefinition(record: RoleDefinition): Promise<RoleDefiniti
     schema: RoleDefinitionSchema,
     value: record,
   });
+}
+
+export async function listDeletedRoleIds(): Promise<Set<string>> {
+  return new Set((await listCollectionItems<{ id: string }>(DELETED_ROLES_COLLECTION)).map(({ id }) => id));
+}
+
+export async function isRoleDeleted(id: string): Promise<boolean> {
+  return await loadCollectionItem<{ id: string } | null>(DELETED_ROLES_COLLECTION, id, null) !== null;
+}
+
+export function markRoleDeleted(id: string): Promise<void> {
+  return saveCollectionItem(DELETED_ROLES_COLLECTION, id, { id });
+}
+
+export function unmarkRoleDeleted(id: string): Promise<void> {
+  return deleteCollectionItem(DELETED_ROLES_COLLECTION, id);
 }
 
 export function getRoleVersion(id: string): Promise<RoleVersion | null> {
@@ -512,8 +535,8 @@ export function createRoleVersion(value: RoleVersion): Promise<RoleVersion> {
 
 /** Current settings and immutable history both retain Role versions. Fail closed on corrupt records. */
 export async function listRoleVersionReferences(versionIds: ReadonlySet<string>): Promise<{ personaIds: string[]; pinnedRoleVersionIds: string[] }> {
-  const [personas, revisions, activities, proposals] = await Promise.all([
-    listPersonasStrict(), listBehaviorRevisions(), listActivitiesStrictForLeasePruning(),
+  const [personas, inTrash, revisions, activities, proposals] = await Promise.all([
+    listPersonasStrict(), readTrashItems<Persona>({ kind: 'persona' }), listBehaviorRevisions(), listActivitiesStrictForLeasePruning(),
     listRecords({ collection: ENDURING_AGENT_COLLECTIONS.behaviorProposals,
       recordKind: 'BehaviorProposal', schema: BehaviorProposalSchema, strict: true }),
   ]);
@@ -524,6 +547,9 @@ export async function listRoleVersionReferences(versionIds: ReadonlySet<string>)
     personaIds.add(personaId); pinned.add(versionId);
   };
   for (const persona of personas) add(persona.id, persona.roleVersionId);
+  for (const { payload } of inTrash) {
+    if (!await getPersonaDeletionTombstone(payload.id)) add(payload.id, payload.roleVersionId);
+  }
   for (const revision of revisions) if (revision.source.kind === 'role_template') add(revision.personaId, revision.source.roleVersionId);
   for (const activity of activities) add(activity.personaId, activity.instructionContext?.roleVersionId);
   for (const proposal of proposals) {
@@ -868,7 +894,7 @@ export function updatePersona(value: Persona): Promise<Persona> {
       listPersonaLeaseRecords(record.id),
     ]);
     const liveAcquisition = [lease, ...leaseHistory].find(
-      (candidate) => candidate?.status === 'active' && candidate.expiresAt > Date.now(),
+      (candidate) => candidate?.status === 'active' && leaseEnd(candidate) > Date.now(),
     );
     if (liveAcquisition) {
       throw new Error(
@@ -1657,12 +1683,13 @@ export function activateBehaviorBindingRevision(options: {
   personaId: string;
   behaviorId: string;
   revisionId: string;
-  expectedActiveRevisionId: string;
+  /** Without it the newest choice counts. */
+  expectedActiveRevisionId?: string;
 }): Promise<BehaviorBinding> {
   assertSafeCollectionId(options.personaId);
   assertSafeCollectionId(options.behaviorId);
   assertSafeCollectionId(options.revisionId);
-  assertSafeCollectionId(options.expectedActiveRevisionId);
+  if (options.expectedActiveRevisionId) assertSafeCollectionId(options.expectedActiveRevisionId);
 
   return compositeMutation([
     `enduring-agent:${ENDURING_AGENT_COLLECTIONS.behaviorBindings}/id/${options.behaviorId}`,
@@ -1675,7 +1702,7 @@ export function activateBehaviorBindingRevision(options: {
     if (!binding || binding.personaId !== options.personaId) {
       throw new BehaviorBindingActivationNotFoundError('BehaviorBinding', options.behaviorId);
     }
-    if (binding.activeRevisionId !== options.expectedActiveRevisionId) {
+    if (options.expectedActiveRevisionId && binding.activeRevisionId !== options.expectedActiveRevisionId) {
       throw new BehaviorBindingActivationConflictError(
         `BehaviorBinding ${JSON.stringify(binding.id)} changed since it was inspected.`,
       );

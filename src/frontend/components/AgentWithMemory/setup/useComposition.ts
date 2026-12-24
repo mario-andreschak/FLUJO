@@ -96,12 +96,10 @@ export function useComposition() {
         } : undefined);
       },
       useVersion: (binding: BehaviorBinding, revisionId: string) => {
-        const activate = (next: string, expected: string) => (
-          personasService.activateBehavior(id, binding.id, { revisionId: next, expectedActiveRevisionId: expected })
-        );
-        return act(() => activate(revisionId, binding.activeRevisionId), {
+        const activate = (next: string) => personasService.activateBehavior(id, binding.id, { revisionId: next });
+        return act(() => activate(revisionId), {
           message: t('agentPage.setup.changedNote'),
-          run: () => activate(binding.activeRevisionId, revisionId),
+          run: () => activate(binding.activeRevisionId),
         });
       },
     };

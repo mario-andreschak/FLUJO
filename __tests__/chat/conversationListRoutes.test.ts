@@ -472,15 +472,18 @@ describe('the stream of a window', () => {
     expect(lists(window).at(-1)).toMatchObject({ rows: [], removed: ['chat-a'], total: 0 });
   });
 
-  it('tells the row of the chat for its helper, and the helper itself when it is open', async () => {
-    await saveChat(server, 'chat-a');
+  it('tells the row of the chat for its helper, and the helper itself to whoever has a chat of the same family open', async () => {
+    for (const root of ['chat-a', 'chat-b']) await saveChat(server, root);
     await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a' });
-    const [other, helper] = [open(), open('?chat=chat-helper')];
-    await Promise.all([said(other), said(helper)]);
+    await saveChat(server, 'chat-helper-of-helper', { parentConversationId: 'chat-helper' });
+    const none = open();
+    const other = open('?chat=chat-b');
+    const family = ['chat-a', 'chat-helper', 'chat-helper-of-helper'].map(chat => open(`?chat=${chat}`));
+    await Promise.all([none, other, ...family].map(window => said(window)));
     await saveChat(server, 'chat-helper', { parentConversationId: 'chat-a', updatedAt: 9_000 });
-    await Promise.all([said(other, 2), said(helper, 2)]);
-    expect(lists(other)[0].rows.map(row => row.id)).toEqual(['chat-a']);
-    expect(lists(helper)[0].rows.map(row => row.id)).toEqual(['chat-a', 'chat-helper']);
+    await Promise.all([none, other, ...family].map(window => said(window, 2)));
+    for (const window of [none, other]) expect(lists(window)[0].rows.map(row => row.id)).toEqual(['chat-a']);
+    for (const window of family) expect(lists(window)[0].rows.map(row => row.id)).toEqual(['chat-a', 'chat-helper']);
   });
 
   it('says nothing about chats that this window may not see', async () => {

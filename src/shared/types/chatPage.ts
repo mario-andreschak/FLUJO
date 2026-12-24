@@ -491,7 +491,10 @@ export type ChatPageWord =
       data: {
         from: number;
         version: number;
-        /** Changed chats of the list, and the chat of this stream when it is a helper. A deleted chat has `deletedAt`. */
+        /**
+         * Changed chats of the list, and changed helpers of the family the chat of this stream belongs to. They carry
+         * `parentConversationId`. A deleted chat has `deletedAt`.
+         */
         rows: ConversationListItem[];
         /** Chats that are gone for good. */
         removed: string[];

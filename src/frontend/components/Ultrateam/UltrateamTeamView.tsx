@@ -20,6 +20,8 @@ export interface UltrateamTeamViewProps {
   workspace?: string;
   /** The linked machine that hosts the team; none for a team on this machine. */
   machineId?: string;
+  /** Its name stands above it already. */
+  isUntitled?: boolean;
   /** Who works there, below its name. */
   about?: ReactNode;
   more?: MoreMenuItem[];
@@ -31,17 +33,18 @@ export interface UltrateamTeamViewProps {
 }
 
 /** One AI team in full (#1870): its board, and below it the members, the messages and who talked to whom. */
-export function UltrateamTeamView({ teamId, workspace, machineId, about, more = [], onStop, onChanged, onClose }: UltrateamTeamViewProps) {
+export function UltrateamTeamView({ teamId, workspace, machineId, isUntitled = false, about, more = [], onStop, onChanged, onClose }: UltrateamTeamViewProps) {
   const { t, formatNumber } = useI18n();
   const id = useId();
   const now = useTeam({ teamId, workspace, machineId, onChanged });
   const { team, messages, machines, act, isBusy } = now;
+  const name = team ? team.title ?? team.goal : t('ultrateam.card.label');
   const isLive = Boolean(team && isTeamLive(team));
   const stop = () => { if (onStop) onStop(() => act({ action: 'pause' })); else void act({ action: 'stop' }); };
   const members = team && t('machines.has.count', { kind: t('ultrateam.members'), count: formatNumber(team.members.length) });
   return (
-    <Stack component="section" aria-labelledby={id} data-ultrateam-view={teamId} spacing={2.5}>
-      <DetailsHead id={id} name={team ? team.title ?? team.goal : t('ultrateam.card.label')} about={about ?? (machineId && t('ultrateam.view.onMachine', { machine: machines.teamMachineName }))}>
+    <Stack component="section" {...(isUntitled ? { 'aria-label': name } : { 'aria-labelledby': id })} data-ultrateam-view={teamId} spacing={2.5}>
+      <DetailsHead id={id} name={!isUntitled && name} about={about ?? (machineId && t('ultrateam.view.onMachine', { machine: machines.teamMachineName }))}>
         {team?.status === 'working' && <Button variant="outlined" color="inherit" disabled={isBusy} onClick={() => { void act({ action: 'pause' }); }}>{t('ultrateam.action.pause')}</Button>}
         {team?.status === 'paused' && <Button variant="outlined" color="inherit" disabled={isBusy} onClick={() => { void act({ action: 'resume' }); }}>{t('ultrateam.action.resume')}</Button>}
         <MoreMenu label={t('ui.moreOptions')} items={[...(isLive ? [{ key: 'stop', label: t('ultrateam.action.stop'), onSelect: stop }] : []), ...more]} />

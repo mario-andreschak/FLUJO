@@ -391,13 +391,6 @@ async function PATCH_handler(
       if (!persona) {
         return NextResponse.json({ error: 'Persona not found.' }, { status: 404 });
       }
-      if (
-        persona.provisioningState === 'pending'
-        || persona.lifecycleState === 'disabled'
-        || persona.lifecycleState === 'error'
-      ) {
-        return NextResponse.json({ error: 'Persona is not available for chat.' }, { status: 409 });
-      }
       // Empty string is the SharedState representation of no Flow authority.
       // The dispatcher replaces it with the resolved immutable Behavior Flow.
       allowedUpdates.flowId = '';

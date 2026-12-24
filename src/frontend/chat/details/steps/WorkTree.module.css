@@ -1,0 +1,21 @@
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line,
+.asked {
+  flex: 1;
+  min-width: 0;
+}
+
+.asked {
+  color: var(--text);
+}
+
+.count {
+  flex: none;
+  font-size: var(--font-small);
+  white-space: nowrap;
+}

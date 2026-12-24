@@ -23,6 +23,7 @@ const LOOK_AGAIN_MS = 3_000;
 
 const movedBy: Partial<Record<ExecutionEvent['type'], readonly WorkTopic[]>> = {
   'workflow:update': ['workflows'],
+  'team:update': ['teams'],
   'run:start': ['workflows', 'teams', 'opinions'],
   'run:done': ['workflows', 'teams', 'opinions'],
 };
