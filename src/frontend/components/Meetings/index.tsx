@@ -325,8 +325,8 @@ function MeetingsPage() {
   return (
     <Box sx={{ minHeight: 'calc(100vh - var(--app-bar-height))' }}>
       <PageHeader
+        maxWidth={1440}
         icon={GroupsRounded}
-        eyebrowKey="meetings.eyebrow"
         title={selectedMeeting?.title ?? t('meetings.title')}
         description={selectedMeeting ? t('meetings.detailDescription') : t('meetings.description')}
         badge={<Chip size="small" color="warning" variant="outlined" label={t('meetings.experimental')} />}

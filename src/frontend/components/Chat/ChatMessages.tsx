@@ -1489,19 +1489,13 @@ const MessageBubble = React.memo<MessageBubbleProps>(function MessageBubble({
           maxWidth: isHumanMessage ? '88%' : '100%',
           borderRadius: 1.25,
           border: '1px solid',
-          // Markdown links read the `--flujo-link-color` var. Accent-filled
-          // bubbles (user / system) can't carry a brand tint - a violet link on
-          // the violet user bubble was ~1.05:1 contrast in the light modern
-          // theme - so there links inherit the bubble's contrast text color and
-          // stay recognizable via the underline. Neutral paper bubbles keep a
-          // brand-tinted link that actually contrasts with the surface.
-          ...markdownLinkVars(theme, !hasNeutralBubble && !isHumanMessage),
+          ...markdownLinkVars(theme),
           bgcolor: isHumanMessage
             ? alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.14 : 0.06)
             : hasNeutralBubble
               ? 'background.paper'
               : 'info.light',
-          color: isHumanMessage || hasNeutralBubble ? 'text.primary' : 'info.contrastText',
+          color: 'text.primary',
           position: 'relative',
           borderLeftWidth: message.role === 'tool' ? 3 : 1,
           borderColor: isHumanMessage

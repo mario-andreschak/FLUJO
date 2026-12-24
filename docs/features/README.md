@@ -54,7 +54,7 @@ conversation carries its own ephemeral flow snapshot; existing conversations
 retain their original snapshots. Execution continues through the existing MCP
 and flow runtime and the chat's tool-approval setting.
 
-The agent picker in Talk has a "Models" tab: choosing a model there starts a
+The agent picker in Chats has a "Models" tab: choosing a model there starts a
 Quick Chat with it, or switches the model of the Quick Chat on screen. The
 message box of a Quick Chat shows its model and the settings that model has
 (effort or thinking level, speed, creativity, longest answer). A change applies

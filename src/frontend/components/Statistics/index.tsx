@@ -774,7 +774,7 @@ export default function Statistics() {
   return (
     <Box component="section" sx={{ overflow: 'auto' }}>
       <PageHeader
-        eyebrow={t('statistics.header.eyebrow')}
+        maxWidth={1440}
         title={t('statistics.header.title')}
         description={t('statistics.header.description')}
         icon={InsightsRoundedIcon}

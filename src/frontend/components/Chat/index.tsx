@@ -5442,7 +5442,7 @@ const Chat: React.FC = () => {
         bgcolor: 'transparent',
       }}
     >
-      <Typography component="h1" className="sr-only">{t('chat.title')}</Typography>
+      <Typography component="h1" className="sr-only">{t('nav.talk')}</Typography>
 
       {/* Collapsed state: a slim always-visible affordance to bring the sidebar
           back (so the conversation list is never permanently lost). */}

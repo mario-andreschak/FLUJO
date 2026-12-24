@@ -6,6 +6,7 @@ import {
   TableContainer, TableHead, TableRow, Typography,
 } from '@mui/material';
 import { describeDifferences, type EditConflict } from '@/frontend/services/sharedItems';
+import { useI18n } from '@/frontend/contexts/I18nContext';
 
 export interface EditConflictDialogProps {
   /** The refused save; `null` keeps the dialog closed. */
@@ -36,12 +37,13 @@ function when(at: number): string {
  * change history.
  */
 export default function EditConflictDialog({ conflict, mine, busy = false, onLoadTheirs, onSaveMine, onClose }: EditConflictDialogProps) {
+  const { t } = useI18n();
   const [comparing, setComparing] = useState(false);
   const differences = useMemo(
     () => (conflict && comparing ? describeDifferences(mine, conflict.current) : []),
     [comparing, conflict, mine],
   );
-  const who = conflict?.changedBy?.name ?? 'Someone else';
+  const who = conflict?.changedBy?.name ?? t('editConflict.someone');
   const at = conflict?.changedBy ? when(conflict.changedBy.at) : '';
 
   const close = () => {
@@ -52,26 +54,26 @@ export default function EditConflictDialog({ conflict, mine, busy = false, onLoa
   return (
     <Dialog open={conflict !== null} onClose={busy ? undefined : close} maxWidth="md" fullWidth
       aria-labelledby="edit-conflict-title">
-      <DialogTitle id="edit-conflict-title">Someone else saved first</DialogTitle>
+      <DialogTitle id="edit-conflict-title">{t('editConflict.title')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
           <Typography>
-            {who} saved this{at ? ` at ${at}` : ''} while you were editing it. Your changes are not saved yet.
+            {t(at ? 'editConflict.savedAt' : 'editConflict.saved', { who, at })}
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Choose what to keep. If you save yours, their version is not lost: it stays in the change history.
+            {t('editConflict.explanation')}
           </Typography>
           {comparing && (
             differences.length === 0
-              ? <Alert severity="info">Your version and theirs look the same.</Alert>
+              ? <Alert severity="info">{t('editConflict.same')}</Alert>
               : (
                 <TableContainer>
-                  <Table size="small" aria-label="Differences between your version and theirs">
+                  <Table size="small" aria-label={t('editConflict.differences')}>
                     <TableHead>
                       <TableRow>
-                        <TableCell>Setting</TableCell>
-                        <TableCell>Yours</TableCell>
-                        <TableCell>Theirs</TableCell>
+                        <TableCell>{t('editConflict.setting')}</TableCell>
+                        <TableCell>{t('editConflict.yours')}</TableCell>
+                        <TableCell>{t('editConflict.theirs')}</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -91,16 +93,16 @@ export default function EditConflictDialog({ conflict, mine, busy = false, onLoa
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
         <Box sx={{ flexGrow: 1 }}>
-          <Button disabled={busy} onClick={close}>Keep editing</Button>
+          <Button disabled={busy} onClick={close}>{t('editConflict.keepEditing')}</Button>
         </Box>
         <Button disabled={busy} onClick={() => setComparing(value => !value)}>
-          {comparing ? 'Hide comparison' : 'Compare'}
+          {t(comparing ? 'editConflict.hideComparison' : 'editConflict.compare')}
         </Button>
         <Button disabled={busy} variant="outlined" onClick={() => { setComparing(false); onLoadTheirs(); }}>
-          Load their version
+          {t('editConflict.loadTheirs')}
         </Button>
         <Button disabled={busy} variant="contained" color="warning" onClick={() => { setComparing(false); onSaveMine(); }}>
-          Save mine anyway
+          {t('editConflict.saveMine')}
         </Button>
       </DialogActions>
     </Dialog>

@@ -8,12 +8,13 @@ import { AnswerLost, EARLY_HEADER, EarlyRefusal, openEarlyAnswer } from './early
 import { FleetError, fleetProblem } from './errors';
 import { recordFleetEvent } from './events';
 import {
-  hasOpenInbox, idleWindowMs, inboxLastHeardAt, inboxPeers, linkAddresses, neverDelivered, powerOf, sendThroughInbox, wasNeverDelivered,
+  hasOpenInbox, idleWindowMs, inboxLastHeardAt, inboxPeers, linkAddresses, neverDelivered, peerKeyAt, powerOf, sendThroughInbox, wasNeverDelivered,
 } from './inbox';
 import { linkName } from './links';
 import { mutateLinks, readAllLinks } from './linkStore';
+import { answeredWithOtherKey } from './machineCertificate';
 import { ensureAwake, noteActivity } from './machines';
-import { LONGEST_CALL_MS, patientFetch } from './patientFetch';
+import { LONGEST_CALL_MS, patientFetch, type FleetFetch, type FleetRequestInit } from './patientFetch';
 import { pullingFetch } from './pull';
 import { reportLinkProblem, reportLinkReached } from './reachReports';
 import { forgetRelayPauses, pauseRelay, relayPaused, startRelayCall } from './relayPauses';
@@ -77,9 +78,9 @@ interface ClientState {
   throttle: Map<string, number>;
 }
 
-interface TransportGlobals { fetcher?: typeof fetch }
+interface TransportGlobals { fetcher?: FleetFetch }
 const globals = globalThis as typeof globalThis & { __flujoFleetClient?: TransportGlobals };
-const transport = (): typeof fetch => pullingFetch(globals.__flujoFleetClient?.fetcher ?? patientFetch);
+const transport = (): FleetFetch => pullingFetch(globals.__flujoFleetClient?.fetcher ?? patientFetch);
 const shared = (): ClientState => installState<ClientState>('client', () => ({ reach: new Map(), throttle: new Map() }));
 
 /** Lets tests carry fleet calls without a network. */
@@ -223,8 +224,7 @@ async function activeLink(machineId: string): Promise<FleetLinkRecord> {
 
 const CONNECT_CODES = new Set([
   'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'EADDRNOTAVAIL', 'UND_ERR_CONNECT_TIMEOUT',
-  'CERT_HAS_EXPIRED', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
-  'ERR_TLS_CERT_ALTNAME_INVALID',
+  'CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID', 'ERR_SSL_WRONG_VERSION_NUMBER',
 ]);
 
 /** Answers that surely never reached a fleet route: there is none at that address, or it belongs to another host. */
@@ -237,7 +237,7 @@ function causeOf(error: unknown): { code?: string; message: string } {
   return { code: cause?.code ?? (error as { code?: string })?.code, message: cause?.message ?? (error instanceof Error ? error.message : String(error)) };
 }
 
-async function firstByte(url: string, init: RequestInit, timeoutMs: number, outer?: AbortSignal): Promise<Response> {
+async function firstByte(url: string, init: FleetRequestInit, timeoutMs: number, outer?: AbortSignal): Promise<Response> {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), timeoutMs);
   timer.unref?.();
@@ -250,7 +250,7 @@ async function firstByte(url: string, init: RequestInit, timeoutMs: number, oute
       throw FleetError.of('PEER_TIMEOUT', 'The other machine did not answer in time.', { detail: `No answer from ${new URL(url).origin} within ${Math.round(timeoutMs / 1000)} seconds.` });
     }
     const { code, message } = causeOf(error);
-    throw Object.assign(new NotDelivered(`${new URL(url).origin}: ${message}`), { connect: code ? CONNECT_CODES.has(code) : false });
+    throw Object.assign(new NotDelivered(`${new URL(url).origin}: ${message}`), { connect: answeredWithOtherKey(error) || (code ? CONNECT_CODES.has(code) : false) });
   } finally {
     clearTimeout(timer);
   }
@@ -299,8 +299,8 @@ async function openAnswer(address: string, response: Response, waitMs: number, s
   }
 }
 
-/** POSTs a signed rpc to `address` and returns the other FLUJO's answer, or throws its fleet problem. */
-async function postRpc(address: string, envelope: FleetRpcEnvelope, timeoutMs: number, signal: AbortSignal | undefined, idempotent: boolean): Promise<Response> {
+/** POSTs a signed rpc to `address` of `at` and returns the other FLUJO's answer, or throws its fleet problem. */
+async function postRpc(at: FleetLinkRecord, address: string, envelope: FleetRpcEnvelope, timeoutMs: number, signal: AbortSignal | undefined, idempotent: boolean): Promise<Response> {
   const started = Date.now();
   let response: Response;
   try {
@@ -308,6 +308,7 @@ async function postRpc(address: string, envelope: FleetRpcEnvelope, timeoutMs: n
       method: 'POST',
       headers: { ...envelope.headers, 'content-type': 'application/json', 'accept-encoding': 'identity', [EARLY_HEADER]: '1' },
       body: envelope.body,
+      peerKey: peerKeyAt(at, address),
     }, timeoutMs, signal);
   } catch (error) {
     if (error instanceof NotDelivered && !idempotent && !(error as NotDelivered & { connect?: boolean }).connect) throw brokenChange(error.message);
@@ -446,7 +447,7 @@ async function throughAddressRelays(attempt: Attempt, relayed: string, stage: Ro
     state.tried.set(relay.machineId, tried);
     for (const address of await usableAddresses(relay, attempt.call, transport(), notes, { stage, tried })) {
       try {
-        const response = await postRpc(address, await signedFor(link.machineId, relayed), attempt.timeoutMs, attempt.signal, attempt.idempotent);
+        const response = await postRpc(relay, address, await signedFor(link.machineId, relayed), attempt.timeoutMs, attempt.signal, attempt.idempotent);
         return { response, route: 'relay', relayVia: relay.machineId };
       } catch (error) {
         if (error instanceof NotDelivered) {
@@ -490,7 +491,7 @@ async function sendOnce(link: FleetLinkRecord, base: Omit<FleetRpcRequest, 'id'>
   const relays: RelayState = { tried: new Map(), refused: new Set() };
   const direct = async (stage: RouteStage): Promise<Delivered | null> => {
     const delivered = await sendDirect(link, attempt.call, {
-      post: async address => postRpc(address, await signedFor(link.machineId, body), timeoutMs, signal, idempotent),
+      post: async (address, target) => postRpc(target, address, await signedFor(link.machineId, body), timeoutMs, signal, idempotent),
       notDelivered: (error): error is NotDelivered => error instanceof NotDelivered,
       fetcher: transport(),
       notes,
@@ -552,7 +553,7 @@ export async function passOn(targetId: string, envelope: FleetRpcEnvelope, rpc: 
   if (target && linkAddresses(target).length > 0) {
     const notes = newRouteNotes();
     const delivered = await sendDirect(target, call, {
-      post: address => postRpc(address, envelope, timeoutMs, signal, false),
+      post: address => postRpc(target, address, envelope, timeoutMs, signal, false),
       notDelivered: (error): error is NotDelivered => error instanceof NotDelivered,
       fetcher: transport(),
       notes,
@@ -639,7 +640,8 @@ export async function fleetFetch(machineId: string, path: string, init: FleetFet
   }
 }
 
-const ENCRYPTED_ROUTE_ACTION = 'When both machines are on the same home network, turn on Tailscale on both of them (in the same tailnet), '
+const ENCRYPTED_ROUTE_ACTION = 'When both machines are on the same home network, update the one that runs an older FLUJO: from then on their calls there are encrypted. '
+  + 'Or turn on Tailscale on both of them (in the same tailnet), '
   + 'or a Cloudflare tunnel in Fleet on either one, then try again. Otherwise check that the machine is switched on and FLUJO is running there.';
 
 function unreachable(link: FleetLinkRecord, notes: RouteNotes): FleetError {
