@@ -3,7 +3,7 @@ import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { readRuntimeModelTurnArchive } from './persona-goal-acceptance/model-turn-archive.mjs';
+import { readRuntimeModelTurns } from './persona-goal-acceptance/model-turn-archive.mjs';
 import {
   enduranceAttestationKeySha256,
   writeEnduranceEvidenceAttestation,
@@ -310,21 +310,22 @@ async function writeRuntimeModelTurnEvidence() {
       String(sequence).padStart(4, '0') + '.json',
     ), 'utf8').then(JSON.parse)));
   const epochs = checkpoints.map(checkpoint => checkpoint.processEpoch);
-  const files = (await listFilesRecursively(runtimeData))
-    .filter(filename => filename.endsWith('.json.gz')
-      && filename.split(path.sep).includes('model-turns'));
+  const chats = new Set((await listFilesRecursively(runtimeData))
+    .filter(filename => /^turns\.(?:log|pack)$/.test(path.basename(filename))
+      && path.basename(path.dirname(path.dirname(filename))) === 'model-turns')
+    .map(filename => path.dirname(filename)));
   const records = [];
-  for (const filename of files.sort()) {
-    const turn = await readRuntimeModelTurnArchive(filename);
-    if (!turn?.id || !Number.isFinite(turn.timestamp)) continue;
-    const epoch = epochs.find(candidate => turn.timestamp >= Date.parse(candidate.startedAt)
-      && turn.timestamp <= Date.parse(candidate.endedAt));
-    records.push({
-      ...turn,
-      source: 'runtime-model-turn-archive',
-      processEpochId: epoch?.epochId,
-      processPid: epoch?.pid,
-    });
+  for (const chat of chats) {
+    for (const { turn } of await readRuntimeModelTurns(chat)) {
+      const epoch = epochs.find(candidate => turn.timestamp >= Date.parse(candidate.startedAt)
+        && turn.timestamp <= Date.parse(candidate.endedAt));
+      records.push({
+        ...turn,
+        source: 'runtime-model-turn-archive',
+        processEpochId: epoch?.epochId,
+        processPid: epoch?.pid,
+      });
+    }
   }
   records.sort((left, right) =>
     left.timestamp - right.timestamp || left.id.localeCompare(right.id));

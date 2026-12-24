@@ -1,11 +1,18 @@
 // Deleting a workspace: stop its Persona goals and tool servers, then remove its files.
+import { pauseConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { removeWorkspace } from '@/utils/workspace';
 import { stopAndDrainPersonaGoalRuntime } from '@/backend/services/enduringAgents/goalRuntime';
 import { mcpService } from '@/backend/services/mcp';
 
 /** Permanently delete a non-default workspace and all of its owned data. */
 export async function deleteWorkspace(workspace: string): Promise<void> {
-  await removeWorkspace(workspace, stopWorkspaceRuntime);
+  let letSearchAgain: (() => void) | undefined;
+  try {
+    await removeWorkspace(workspace, async () => {
+      await stopWorkspaceRuntime();
+      letSearchAgain = await pauseConversationSearch();
+    });
+  } finally { letSearchAgain?.(); }
 }
 
 /** Runs inside the workspace being deleted; refuses while a tool server may still hold its files. */

@@ -1,6 +1,5 @@
 // How provider and SDK errors become one readable error result for every completion attempt.
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
-import { ModelTurnArchiveMemoryError } from '../modelTurnArchiveWriteBudget';
 import {
   ModelCallResult,
 } from '../types/modelHandler';
@@ -179,10 +178,6 @@ export function shapeCompletionError(
   if (isConversationDurabilityError(error)) {
     return { success: false, error: createModelError(error.code, error.message, modelId,
       undefined, { status: error.status }) };
-  }
-  if (error instanceof ModelTurnArchiveMemoryError) {
-    return { success: false, error: createModelError(error.code, error.message, modelId,
-      undefined, { status: error.status, providerError: error.diagnostic }) };
   }
   if (error instanceof CodexInputLimitError) {
     return { success: false, error: createModelError(error.code, error.message, modelId,

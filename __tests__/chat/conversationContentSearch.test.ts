@@ -2,7 +2,7 @@
  * Tests for the conversation-list content search + chain projection (issue #182).
  *
  * GET /v1/chat/conversations gained:
- *  - `?dimension=content&search=<term>`: a server-side scan of message BODIES
+ *  - `?dimension=content&search=<term>`: a server-side search in message BODIES
  *    (which aren't all resident on the client), returning only the id/metadata
  *    of matching conversations — never the matched text itself.
  *  - `parentConversationId` / `rootConversationId` on each list item, so the
@@ -32,6 +32,7 @@ let ownerFixture: Awaited<ReturnType<typeof installOwnerFixture>> | undefined;
 let convDir: string;
 let GET: Route['GET'];
 let DELETE: Route['DELETE'];
+let closeConversationSearch: typeof import('@/backend/execution/flow/conversationSearchWorker').closeConversationSearch;
 let withConversationExecutionLock:
   typeof import('@/backend/execution/flow/conversationExecutionLock').withConversationExecutionLock;
 const originalExposureMode = process.env.FLUJO_EXPOSURE_MODE;
@@ -58,10 +59,12 @@ beforeEach(async () => {
   delete (global as any).__flujo_flowsCache;
   jest.resetModules();
   ({ DELETE, GET } = await import('@/app/v1/chat/conversations/route'));
+  ({ closeConversationSearch } = await import('@/backend/execution/flow/conversationSearchWorker'));
   ({ withConversationExecutionLock } = await import('@/backend/execution/flow/conversationExecutionLock'));
 });
 
 afterEach(async () => {
+  await closeConversationSearch();
   await ownerFixture?.restore();
   ownerFixture = undefined;
   await (await import('@/backend/execution/flow/conversationIndex')).saveConversationIndexNow();
@@ -318,10 +321,25 @@ describe('GET /v1/chat/conversations content search (issue #182)', () => {
     await expect(getJson(`?paged=1&sessionKey=${key}`)).resolves.toMatchObject({ status: 400 });
   });
 
-  it('rejects an over-long search term with 400', async () => {
-    const term = 'x'.repeat(300);
-    const { status } = await getJson(`?search=${term}&dimension=content`);
-    expect(status).toBe(400);
+  it('finds a pasted passage of any length', async () => {
+    const passage = 'a long passage somebody copied out of a chat '.repeat(10).trim();
+    await writeConv('hit', { title: 'Alpha', messages: [{ role: 'user', content: `First ${passage} last` }] });
+    await writeConv('miss', { title: 'Beta', messages: [{ role: 'user', content: passage.slice(0, 200) }] });
+    const { status, body } = await getJson(`?search=${encodeURIComponent(passage)}&dimension=content`);
+    expect(status).toBe(200);
+    expect(body.map((c: any) => c.id)).toEqual(['hit']);
+  });
+
+  it('looks for exactly the given text, also when it is short', async () => {
+    await writeConv('short', { title: 'Alpha', updatedAt: 3, messages: [{ role: 'user', content: 'ok' }] });
+    await writeConv('together', { title: 'Beta', updatedAt: 2, messages: [{ role: 'user', content: 'Hello world, v2 is here' }] });
+    await writeConv('apart', { title: 'Gamma', updatedAt: 1, messages: [{ role: 'user', content: 'hello my big world' }] });
+    const found = async (text: string) => (await getJson(`?search=${encodeURIComponent(text)}&dimension=content`)).body.map((c: any) => c.id);
+    expect(await found('ok')).toEqual(['short']);
+    expect(await found('V2')).toEqual(['together']);
+    expect(await found('hello world')).toEqual(['together']);
+    expect(await found('hello')).toEqual(['together', 'apart']);
+    expect(await found('"hello"')).toEqual([]);
   });
 
   it('projects chain and invocation-origin metadata for sidebar rendering', async () => {
@@ -370,6 +388,7 @@ describe('GET /v1/chat/conversations content search (issue #182)', () => {
       .toEqual(['legacy']);
     expect(await remote('?presence=1')).toEqual({ count: 1 });
     expect(await remote('?search=needle&dimension=content')).toEqual([]);
+    expect((await remote('?paged=1&search=needle&dimension=content')).items).toEqual([]);
   });
 
   it('bulk deletion leaves Persona-owned conversations intact', async () => {

@@ -7,14 +7,13 @@ import {
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n/messages';
 import type { UltrateamAction, UltrateamModelChoice, UltrateamView, UltrateamViewMember } from '@/shared/types/ultrateam';
+import type { Act } from './LeadMessage';
 import { chatPath, openOnMachine, readModelChoices, type ModelSource, type TeamMachine, type TeamPlace } from './api';
 
 /**
  * The Members tab (#1870, #1880, #1889): each member's AI, effort and machine, its last error, Replace and Retire.
  * Machines are named as the team's own machine sees them: no machine id is the machine that hosts the team (#1894).
  */
-
-type Act = (action: UltrateamAction) => Promise<boolean>;
 
 const TEAM_MACHINE = '';
 

@@ -10,6 +10,9 @@ import { cancelToolCall } from '../toolCancelRegistry';
  * Those two tools are offered from the first hand-back in a conversation on,
  * so tool lists that never needed them stay unchanged. A handed-back call ends
  * with its run, and Stop cancels it like any running call.
+ *
+ * A call that waits for the person's yes is not handed back: the question would
+ * vanish with the turn before the person could answer it.
  */
 
 export const HAND_BACK_AFTER_MS = 150_000;
@@ -108,6 +111,8 @@ export async function runOrHandBack(options: {
   name: string;
   run: () => Promise<void>;
   contentOf: () => string;
+  /** Whether the person is being asked something this call waits for. */
+  waitsForPerson?: () => boolean;
   afterMs?: number;
 }): Promise<{ handedBack: boolean }> {
   const { conversationId, toolCallId, name } = options;
@@ -132,7 +137,13 @@ export async function runOrHandBack(options: {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const after = options.afterMs ?? handBackAfter;
   const handBack = typeof after === 'number'
-    ? new Promise<'handedBack'>((resolve) => { timer = setTimeout(() => resolve('handedBack'), after); })
+    ? new Promise<'handedBack'>((resolve) => {
+        const check = () => {
+          if (options.waitsForPerson?.()) timer = setTimeout(check, after);
+          else resolve('handedBack');
+        };
+        timer = setTimeout(check, after);
+      })
     : after().then(() => 'handedBack' as const);
   const settled = running.then(() => 'done' as const, () => 'done' as const);
   const first = await Promise.race([settled, handBack]).finally(() => clearTimeout(timer));
