@@ -219,6 +219,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/api/planned-executions/preview-schedule': 'workspace',
   '/api/planned-executions/reconcile': 'workspace',
   '/api/projects': 'host', // git checkouts and worktrees in server folders
+  '/api/reference-search/apps': 'workspace',
   '/api/reference-search/files': 'host', // searches server folders
   '/api/registry/auth': 'workspace',
   '/api/registry/auth/resend': 'workspace',

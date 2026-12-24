@@ -1,13 +1,17 @@
-import React, { Profiler, useState } from 'react';
+import React, { Profiler, useState, type ComponentProps } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MessageBox, type MessageBoxProps } from '@/frontend/chat/box/MessageBox';
 import { ChoicesOfBox } from '@/frontend/chat/ChoicesOfBox';
 import { useSetupOfChat, useSetupOfNewChat, type SetupInHand } from '@/frontend/chat/setup/useSetup';
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
+import StorageContext from '@/frontend/contexts/StorageContext';
 import type { ChatSetup } from '@/shared/types/chatPage';
+import type { AppPart } from '@/shared/types/referenceSearch';
 import { StandInDevice, StandInNetwork, StandInServer, standInSetup } from '../../chat/standInServer';
 import { letTheBrowserMeasure } from '../../../helpers/browserParts';
+
+type Installation = ComponentProps<typeof StorageContext.Provider>['value'];
 
 /** What a browser has and jsdom does not. */
 export function completeWindow() {
@@ -28,13 +32,20 @@ const answers: Record<string, unknown> = {
   '/api/projects': { projects: [{ path: 'C:/work/shop', name: 'shop' }] },
   '/api/workflow-commands': { commands: [] },
 };
+const appParts: AppPart[] = [
+  { kind: 'tool', id: 'add_event', name: 'add_event', about: 'Writes a meeting into the calendar' },
+  { kind: 'resource', id: 'cal://team', name: 'Team holidays' },
+];
 const files = ['src/cart.ts', 'docs/cart.md'].map(path => ({ path: `C:/work/shop/${path}`, name: path.split('/')[1], isDirectory: false }));
 
 /** The file search answers line by line, and each line replaces the one before it. The last one comes after `rest`. */
 function foundFiles(query: string, rest: unknown) {
   const items = files.filter(({ path }) => path.includes(query));
-  const lines = [{ items: items.slice(0, 1), more: items.length > 1, done: false }, { items, more: false, done: true }]
-    .map(line => new TextEncoder().encode(`${JSON.stringify(line)}\n`));
+  return linesOf([{ items: items.slice(0, 1), more: items.length > 1, done: false }, { items, more: false, done: true }], rest);
+}
+
+function linesOf(told: object[], rest?: unknown) {
+  const lines = told.map(line => new TextEncoder().encode(`${JSON.stringify(line)}\n`));
   return { ok: true, status: 200, body: { getReader: () => ({
     read: async () => {
       if (lines.length === 1) await rest;
@@ -53,6 +64,7 @@ export function answerRequests(asked: Array<{ path: string; body: unknown }> = [
   global.fetch = jest.fn(async (address: RequestInfo | URL, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(String(address), 'http://localhost');
     if (init?.method && init.method !== 'GET') asked.push({ path: pathname, body: JSON.parse(String(init.body ?? 'null')) });
+    if (pathname === '/api/reference-search/apps') return linesOf([{ app: 'calendar', parts: appParts }]);
     if (pathname === '/api/reference-search/files') return foundFiles(searchParams.get('q')!, known[pathname]);
     const answer = Object.entries(known).find(([path]) => pathname.endsWith(path))?.[1];
     if (answer instanceof Error) throw answer;
@@ -102,11 +114,12 @@ const boxOf = (inHand: SetupInHand | undefined) => ({
   )) satisfies MessageBoxProps['renderChoices'],
 });
 
-export async function openBox({ server = new StandInServer(), chat, device = new StandInDevice(), prepare, onRender = () => undefined, ...props }: {
+export async function openBox({ server = new StandInServer(), chat, device = new StandInDevice(), prepare, variables = {}, onRender = () => undefined, ...props }: {
   server?: StandInServer;
   chat?: string;
   device?: StandInDevice;
   prepare?: (parts: { network: StandInNetwork }) => void;
+  variables?: Installation['globalEnvVars'];
   onRender?: () => void;
 } & Partial<Omit<MessageBoxProps, 'chatId'>> = {}) {
   const network = new StandInNetwork(server);
@@ -142,7 +155,9 @@ export async function openBox({ server = new StandInServer(), chat, device = new
     return chatId === undefined ? <BoxOfNewChat /> : <BoxOfChat chatId={chatId} />;
   }
   const view = render(
-    <ChatStoreProvider create={() => store}><Profiler id="box" onRender={onRender}><Box /></Profiler></ChatStoreProvider>,
+    <StorageContext.Provider value={{ globalEnvVars: variables } as Installation}>
+      <ChatStoreProvider create={() => store}><Profiler id="box" onRender={onRender}><Box /></Profiler></ChatStoreProvider>
+    </StorageContext.Provider>,
   );
   if (chat !== undefined && !network.held) await waitFor(() => expect(store.getState().chats.get(chat)?.setup).toBeDefined());
   else await act(async () => {});

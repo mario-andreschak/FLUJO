@@ -4,7 +4,7 @@ import { useId, useImperativeHandle, type KeyboardEvent, type ReactNode, type Re
 import FolderOpenRounded from '@mui/icons-material/FolderOpenRounded';
 import ShieldOutlined from '@mui/icons-material/ShieldOutlined';
 import { visuallyHidden } from '@mui/utils';
-import { useKeyedState } from '@/frontend/components/Chat/hooks/useKeyedState';
+import { useKeyedState } from '@/frontend/hooks/useKeyedState';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { TranslationKey } from '@/frontend/i18n';
 import type { ChatSetup, SendMessage } from '@/shared/types/chatPage';

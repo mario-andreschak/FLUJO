@@ -33,8 +33,32 @@ describe('names and commands', () => {
     const server = openedChat();
     await openBox({ server, chat: 'a' });
     await user.type('@cal');
-    await user.click(await option(/calendar/));
+    await user.click(await option(/^calendar$/));
     await waitFor(() => expect(server.talk('a').setup.apps).toEqual([{ server: 'calendar' }]));
+  });
+
+  it('one tool and one piece of content of an app can be named, and the AI gets both', async () => {
+    const server = openedChat({ apps: [{ server: 'calendar', tools: ['list_events'] }] });
+    await openBox({ server, chat: 'a' });
+    await user.type('Use @event');
+    await user.click(await option(/^add_event ?calendar · Writes a meeting/));
+    await waitFor(() => expect(server.talk('a').setup.apps).toEqual([{ server: 'calendar', tools: ['list_events', 'add_event'] }]));
+    await user.type('with @holi');
+    await user.click(await option(/^Team holidays/));
+    await user.press('Enter');
+    await waitFor(() => expect(said(server)).toEqual([
+      'Use [@add\\_event](/mcp?server=calendar&tool=add_event&workspace=default-workspace) with '
+      + '[@Team holidays](/mcp?server=calendar&resource=cal%3A%2F%2Fteam&workspace=default-workspace)',
+    ]));
+  });
+
+  it('a saved variable is named without its value', async () => {
+    const server = openedChat();
+    await openBox({ server, chat: 'a', variables: { SHOP_KEY: { value: '', metadata: { isSecret: true } } } });
+    await user.type('Sign in with @shop');
+    await user.click(await option(/^SHOP_KEY ?The AI sees only the name/));
+    await user.press('Enter');
+    await waitFor(() => expect(said(server)).toEqual(['Sign in with `${global:SHOP_KEY}`']));
   });
 
   it('shows the files found so far, and then all of them', async () => {
@@ -110,7 +134,7 @@ describe('names and commands', () => {
     answerRequests([], { '/api/flow': new Error('away'), '/v1/personas': new Error('away') });
     await openBox({ server: openedChat(), chat: 'a' });
     await user.type('@cal');
-    await option(/calendar/);
+    await option(/^calendar$/);
   });
 
   it('takes the "/" away again when nothing was chosen from the list of commands', async () => {

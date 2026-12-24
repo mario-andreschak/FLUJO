@@ -1,6 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import ChatBubbleOutlineRounded from '@mui/icons-material/ChatBubbleOutlineRounded';
+import BuildOutlined from '@mui/icons-material/BuildOutlined';
+import DataObjectRounded from '@mui/icons-material/DataObjectRounded';
+import DescriptionOutlined from '@mui/icons-material/DescriptionOutlined';
 import ExtensionOutlined from '@mui/icons-material/ExtensionOutlined';
 import InsertDriveFileOutlined from '@mui/icons-material/InsertDriveFileOutlined';
 import PersonOutlineRounded from '@mui/icons-material/PersonOutlineRounded';
@@ -16,6 +19,9 @@ import type { Skill } from './useSkills';
 const kinds: Record<Mentionable['kind'], { group: TranslationKey; icon: ReactNode }> = {
   agent: { group: 'chat.box.agents', icon: <PersonOutlineRounded fontSize="small" /> },
   app: { group: 'chat.box.apps', icon: <ExtensionOutlined fontSize="small" /> },
+  tool: { group: 'chat.box.tools', icon: <BuildOutlined fontSize="small" /> },
+  resource: { group: 'chat.box.resources', icon: <DescriptionOutlined fontSize="small" /> },
+  variable: { group: 'chat.box.variables', icon: <DataObjectRounded fontSize="small" /> },
   file: { group: 'chat.box.files', icon: <InsertDriveFileOutlined fontSize="small" /> },
   chat: { group: 'chat.box.chats', icon: <ChatBubbleOutlineRounded fontSize="small" /> },
 };
@@ -73,7 +79,7 @@ export function useSuggestions({ search, folder, commands, skills, onCommand, on
     const named = items.map((item): Option => ({
       id: `${item.kind}:${item.id}`,
       name: item.name,
-      note: item.note,
+      note: item.kind === 'variable' ? t('chat.box.variableHelp') : item.note,
       icon: kinds[item.kind].icon,
       group: t(kinds[item.kind].group),
       isGuess: isSentence && !item.name.toLocaleLowerCase().startsWith(typed),
