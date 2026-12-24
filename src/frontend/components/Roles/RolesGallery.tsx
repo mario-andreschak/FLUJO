@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AddRounded } from '@mui/icons-material';
 import { Alert, Box, Button, Checkbox, FormControlLabel, Stack, Typography } from '@mui/material';
 import CardPickerGrid from '@/frontend/components/shared/CardPickerGrid';
+import { RecentlyDeletedMenu } from '@/frontend/components/trash/TrashActions';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { RolesApiError, rolesService } from '@/frontend/services/roles';
 import type { PublicRole } from '@/shared/types/enduringAgent';
@@ -58,6 +59,7 @@ export default function RolesGallery() {
           <Button component={Link} href="/roles/new" variant="contained" startIcon={<AddRounded />}>
             {t('roles.new')}
           </Button>
+          <RecentlyDeletedMenu kind="persona-role" onRestored={load} />
         </Stack>
       </Stack>
       <FormControlLabel

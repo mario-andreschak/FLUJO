@@ -4,7 +4,6 @@ import { sharedMessageRows } from './catalogs/shared';
 import { settingsMessageRows } from './catalogs/settings';
 import { systemKeyMessageRows } from './catalogs/systemKey';
 import { wavesMessageRows } from './catalogs/waves';
-import { statisticsMessageRows } from './catalogs/statistics';
 import { modelsMessageRows } from './catalogs/models';
 import { automationsMessageRows } from './catalogs/automations';
 import { packagesMessageRows } from './catalogs/packages';
@@ -14,8 +13,10 @@ import { flowMessageRows } from './catalogs/flows';
 import { chatMessageRows } from './catalogs/chat';
 import { chatBoxMessageRows } from './catalogs/chatBox';
 import { chatCardMessageRows } from './catalogs/chatCards';
+import { chatDetailsMessageRows } from './catalogs/chatDetails';
 import { chatListMessageRows } from './catalogs/chatList';
 import { chatSetupMessageRows } from './catalogs/chatSetup';
+import { aiModelsMessageRows } from './catalogs/aiModels';
 import { chatSlashMessageRows } from './catalogs/chatSlash';
 import { ultrateamMessageRows } from './catalogs/ultrateam';
 import { docsMessageRows } from './catalogs/docs';
@@ -39,6 +40,7 @@ import { fleetIntroductionMessageRows } from './catalogs/fleetIntroductions';
 import { fleetInStepMessageRows } from './catalogs/fleetInStep';
 import { machineChangeMessageRows } from './catalogs/machineChanges';
 import { fleetReachMessageRows } from './catalogs/fleetReach';
+import { usageMessageRows } from './catalogs/usage';
 import type { MessageRow } from './schema';
 
 /**
@@ -75,14 +77,13 @@ const messageRows = {
   'shell.workspaceNotFound.named': ['The workspace “{name}” in this link was not found. It may have been renamed or deleted.', 'No se encontró el espacio de trabajo «{name}» de este enlace. Puede que se haya renombrado o eliminado.', 'Der Arbeitsbereich „{name}“ aus diesem Link wurde nicht gefunden. Vielleicht wurde er umbenannt oder gelöscht.', 'L’espace de travail « {name} » de ce lien est introuvable. Il a peut-être été renommé ou supprimé.', 'Lo spazio di lavoro “{name}” di questo link non è stato trovato. Potrebbe essere stato rinominato o eliminato.', 'O espaço de trabalho “{name}” deste link não foi encontrado. Ele pode ter sido renomeado ou excluído.', '未找到此链接中的工作区“{name}”。它可能已被重命名或删除。'],
   'shell.workspaceNotFound.unnamed': ['The workspace in this link was not found.', 'No se encontró el espacio de trabajo de este enlace.', 'Der Arbeitsbereich aus diesem Link wurde nicht gefunden.', 'L’espace de travail de ce lien est introuvable.', 'Lo spazio di lavoro di questo link non è stato trovato.', 'O espaço de trabalho deste link não foi encontrado.', '未找到此链接中的工作区。'],
   'shell.workspaceNotFound.open': ['Open “{name}”', 'Abrir «{name}»', '„{name}“ öffnen', 'Ouvrir « {name} »', 'Apri “{name}”', 'Abrir “{name}”', '打开“{name}”'],
-  'nav.aiSetup': ['AI Setup', 'Configuración de IA', 'KI-Einrichtung', 'Configuration IA', 'Configurazione IA', 'Configuração de IA', 'AI 设置'],
+  'nav.aiSetup': ['AI models', 'Modelos de IA', 'KI-Modelle', 'Modèles d’IA', 'Modelli di IA', 'Modelos de IA', 'AI 模型'],
   'nav.connectedApps': ['Connected Apps', 'Aplicaciones conectadas', 'Verbundene Apps', 'Applications connectées', 'App collegate', 'Aplicativos conectados', '已连接应用'],
   'nav.agents': ['Agents', 'Agentes', 'Agenten', 'Agents', 'Agenti', 'Agentes', '智能体'],
   'nav.talk': ['Chats', 'Chats', 'Chats', 'Discussions', 'Chat', 'Chats', '对话'],
   'nav.more': ['More', 'Más', 'Mehr', 'Plus', 'Altro', 'Mais', '更多'],
   'nav.automations': ['Automations', 'Automatizaciones', 'Automatisierungen', 'Automatisations', 'Automazioni', 'Automações', '自动化'],
   'nav.packages': ['Packages', 'Paquetes', 'Pakete', 'Paquets', 'Pacchetti', 'Pacotes', '软件包'],
-  'nav.activity': ['Activity', 'Actividad', 'Aktivität', 'Activité', 'Attività', 'Atividade', '活动'],
   'nav.chainChat': ['Chain Chat', 'Chat en cadena', 'Ketten-Chat', 'Chat en chaîne', 'Chat a catena', 'Chat em cadeia', '对话链'],
   'nav.help': ['Help', 'Ayuda', 'Hilfe', 'Aide', 'Aiuto', 'Ajuda', '帮助'],
   'whereUsed.modelUsedBy': ['Used by {count}', 'Usado por {count}', 'Verwendet von {count}', 'Utilisé par {count}', 'Usato da {count}', 'Usado por {count}', '被 {count} 处使用'],
@@ -216,9 +217,9 @@ const messageRows = {
   'home.afterAgent': ['After your first agent', 'Después de tu primer agente', 'Nach deinem ersten Agenten', 'Après votre premier agent', 'Dopo il tuo primo agente', 'Após seu primeiro agente', '创建第一个智能体后'],
   'home.connectAi.title': ['Connect your AI', 'Conecta tu IA', 'Verbinde deine KI', 'Connectez votre IA', 'Collega la tua IA', 'Conecte sua IA', '连接你的 AI'],
   'home.connectAi.description': ['Choose the AI provider and model FLUJO will use. Everything else starts here.', 'Elige el proveedor y el modelo de IA que usará FLUJO. Todo lo demás empieza aquí.', 'Wähle KI-Anbieter und Modell für FLUJO. Alles Weitere beginnt hier.', 'Choisissez le fournisseur et le modèle IA utilisés par FLUJO. Tout commence ici.', 'Scegli il provider e il modello IA che userà FLUJO. Tutto il resto parte da qui.', 'Escolha o provedor e o modelo de IA que o FLUJO usará. Todo o resto começa aqui.', '选择 FLUJO 使用的 AI 提供商和模型。一切从这里开始。'],
-  'home.connectAi.savedDescription': ['Saving does not test your AI. Choose Test model before using it.', 'Guardar no prueba tu IA. Elige Probar modelo antes de usarla.', 'Speichern testet deine KI nicht. Wähle vor der Nutzung Modell testen.', 'L’enregistrement ne teste pas votre IA. Choisissez Tester le modèle avant de l’utiliser.', 'Il salvataggio non testa la tua IA. Scegli Testa modello prima di usarla.', 'Salvar não testa sua IA. Escolha Testar modelo antes de usá-la.', '保存设置不会测试你的 AI。使用前请选择测试模型。'],
+  'home.connectAi.savedDescription': ['It is saved, but not tried yet. Test it before you use it.', 'Está guardada, pero aún no se ha probado. Pruébala antes de usarla.', 'Sie ist gespeichert, aber noch nicht ausprobiert. Teste sie, bevor du sie benutzt.', 'Elle est enregistrée, mais pas encore essayée. Testez-la avant de l’utiliser.', 'È salvata, ma non ancora provata. Provala prima di usarla.', 'Ela está salva, mas ainda não foi testada. Teste antes de usar.', '已保存，但尚未测试。使用前请先测试。'],
   'home.connectAi.test': ['Test model', 'Probar modelo', 'Modell testen', 'Tester le modèle', 'Testa modello', 'Testar modelo', '测试模型'],
-  'home.connectAi.open': ['Open AI setup', 'Abrir configuración de IA', 'KI-Einrichtung öffnen', 'Ouvrir la configuration IA', 'Apri configurazione IA', 'Abrir configuração de IA', '打开 AI 设置'],
+  'home.connectAi.open': ['Open AI models', 'Abrir modelos de IA', 'KI-Modelle öffnen', 'Ouvrir les modèles d’IA', 'Apri i modelli di IA', 'Abrir modelos de IA', '打开 AI 模型'],
   'home.connectAi.action': ['Connect AI', 'Conectar IA', 'KI verbinden', 'Connecter l’IA', 'Collega IA', 'Conectar IA', '连接 AI'],
   'home.agent.title': ['Create an agent', 'Crea un agente', 'Erstelle einen Agenten', 'Créez un agent', 'Crea un agente', 'Crie um agente', '创建智能体'],
   'home.agent.description': ['Name it and add its job one plain-language step at a time in the simple builder.', 'Ponle un nombre y añade su trabajo paso a paso con lenguaje sencillo en el editor sencillo.', 'Gib ihm einen Namen und beschreibe seine Aufgabe Schritt für Schritt im einfachen Editor.', 'Donnez-lui un nom et décrivez son travail étape par étape dans l’éditeur simple.', 'Dagli un nome e aggiungi il suo compito, un passaggio alla volta, nell’editor semplice.', 'Dê um nome e adicione sua tarefa passo a passo no editor simples.', '为它命名，然后在简单编辑器中用自然语言逐步添加任务。'],
@@ -256,7 +257,7 @@ const messageRows = {
   ...settingsMessageRows,
   ...systemKeyMessageRows,
   ...wavesMessageRows,
-  ...statisticsMessageRows,
+  ...usageMessageRows,
   ...modelsMessageRows,
   ...automationsMessageRows,
   ...packagesMessageRows,
@@ -266,8 +267,10 @@ const messageRows = {
   ...chatMessageRows,
   ...chatBoxMessageRows,
   ...chatCardMessageRows,
+  ...chatDetailsMessageRows,
   ...chatListMessageRows,
   ...chatSetupMessageRows,
+  ...aiModelsMessageRows,
   ...chatSlashMessageRows,
   ...ultrateamMessageRows,
   ...docsMessageRows,

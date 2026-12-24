@@ -60,8 +60,7 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
   const invalid = invalidRoleId(roleId); if (invalid) return invalid;
   const body = await readJsonBodyOr(request, null);
   try {
-    const role = await applyRoleLifecycle(roleId, body);
-    return role ? NextResponse.json(role) : new NextResponse(null, { status: 204 });
+    return NextResponse.json(await applyRoleLifecycle(roleId, body));
   } catch (error) {
     const response = roleAdminErrorResponse(
       error,

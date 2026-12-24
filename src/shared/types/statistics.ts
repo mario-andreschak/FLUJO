@@ -1,6 +1,6 @@
 import type { PersonaAttribution } from './enduringAgent/enduringAgent';
 import { isFlujoNoticeKind, type FlujoNoticeKind } from './flujoNotice';
-import type { AllowanceWindow, ModelAllowance } from './model/allowance';
+import type { ModelAllowance } from './model/allowance';
 
 export const STATISTICS_SCHEMA_VERSION = 1 as const;
 
@@ -11,16 +11,10 @@ export const STATISTICS_SCHEMA_VERSION = 1 as const;
  */
 export const STATISTICS_MAX_METRIC_VALUE = 1e15;
 
-export type StatisticsRunSource =
-  | 'chat'
-  | 'api'
-  | 'schedule'
-  | 'trigger'
-  | 'subflow'
-  | 'mcp'
-  | 'internal'
-  | 'meeting'
-  | 'internal-tool';
+export const STATISTICS_RUN_SOURCES = [
+  'chat', 'schedule', 'trigger', 'subflow', 'meeting', 'api', 'mcp', 'internal', 'internal-tool',
+] as const;
+export type StatisticsRunSource = typeof STATISTICS_RUN_SOURCES[number];
 
 export type StatisticsRunOutcome = 'completed' | 'error' | 'capped' | 'cancelled';
 export type StatisticsOperationOutcome = 'completed' | 'error' | 'cancelled';
@@ -317,9 +311,7 @@ export type StatisticsEvent =
   | SchedulerFireStatisticsEvent
   | SchedulerSkipStatisticsEvent;
 
-const RUN_SOURCES = new Set<StatisticsRunSource>([
-  'chat', 'api', 'schedule', 'trigger', 'subflow', 'mcp', 'internal', 'meeting', 'internal-tool',
-]);
+const RUN_SOURCES = new Set<StatisticsRunSource>(STATISTICS_RUN_SOURCES);
 const RUN_OUTCOMES = new Set<StatisticsRunOutcome>(['completed', 'error', 'capped', 'cancelled']);
 const OPERATION_OUTCOMES = new Set<StatisticsOperationOutcome>(['completed', 'error', 'cancelled']);
 const SUBFLOW_OUTCOMES = new Set<StatisticsSubflowOutcome>([
@@ -675,7 +667,8 @@ export interface StatisticsDateRange {
   to: string;
 }
 
-export type StatisticsStatusFilter = StatisticsRunOutcome | 'paused' | 'skipped';
+export const STATISTICS_STATUSES = ['completed', 'error', 'capped', 'cancelled', 'paused', 'skipped'] as const;
+export type StatisticsStatusFilter = typeof STATISTICS_STATUSES[number];
 
 /** All filter values are exact metadata identifiers; no display names are accepted. */
 export interface StatisticsFilters {
@@ -715,24 +708,11 @@ export const STATISTICS_THIS_MACHINE = 'this';
 /** The person id of runs nobody signed in for, as on a FLUJO with one person. */
 export const STATISTICS_WORKSPACE_OWNER = 'workspace-owner';
 
-export type StatisticsSortField =
-  | 'activity'
-  | 'id'
-  | 'runs'
-  | 'errors'
-  | 'failureRate'
-  | 'providerAttempts'
-  | 'providerErrors'
-  | 'nodeVisits'
-  | 'toolCalls'
-  | 'toolFailures'
-  | 'subflowCalls'
-  | 'tokens'
-  | 'cost'
-  | 'duration'
-  | 'cacheHitRate'
-  | 'requestBytes'
-  | 'responseBytes';
+export const STATISTICS_SORT_FIELDS = [
+  'activity', 'runs', 'errors', 'failureRate', 'tokens', 'cost', 'duration', 'providerAttempts', 'providerErrors', 'nodeVisits', 'toolCalls',
+  'toolFailures', 'subflowCalls', 'cacheHitRate', 'requestBytes', 'responseBytes', 'id',
+] as const;
+export type StatisticsSortField = typeof STATISTICS_SORT_FIELDS[number];
 
 export type StatisticsSortDirection = 'asc' | 'desc';
 
@@ -867,6 +847,8 @@ export interface StatisticsDailyBucket {
 export interface StatisticsRankingRow extends StatisticsNumbers {
   id: string;
   name?: string;
+  /** How an AI model is paid, when rows are AI models that still exist. */
+  billing?: ModelAllowance['billing'];
 }
 
 /** The first rows for everything but chats, which can be many thousands. */
@@ -877,6 +859,8 @@ export interface StatisticsAggregateResponse {
   timeZone?: string;
   filters: StatisticsFilters;
   sort?: StatisticsSort;
+  /** The first day there are numbers for. */
+  firstDay: string | null;
   summary: StatisticsSummary;
   /** One entry per day, from the first day there are records of. */
   daily: StatisticsDailyBucket[];
@@ -1042,47 +1026,20 @@ export interface StatisticsComparisonResponse {
   warnings: StatisticsComparisonWarning[];
 }
 
-export interface StatisticsUsageRequest extends StatisticsRankingRequest {
-  /** 1 is Monday, 7 is Sunday. */
-  weekStartsOn?: number;
-}
-
-/** One account and what is left of its plan; several AI models can share it. */
-export interface StatisticsPlan {
-  provider: string;
-  modelIds: string[];
-  modelNames: string[];
-  status: ModelAllowance['status'];
-  reason?: ModelAllowance['reason'];
-  observedAt: string | null;
-  /** The lowest of all windows, or null while it is not known. */
-  remainingPercent: number | null;
-  windows: AllowanceWindow[];
-}
-
-export interface StatisticsUsageRow extends StatisticsRankingRow {
-  /** How an AI model is paid, when rows are AI models that still exist. */
-  billing?: ModelAllowance['billing'];
-}
-
-/** Everything the Usage page shows, in one answer. */
+/** What the Usage page shows of the chosen days, in one answer. */
 export interface StatisticsUsageResponse {
   range: StatisticsDateRange;
   timeZone: string;
   filters: StatisticsFilters;
   /** The first day there are numbers for. */
   firstDay: string | null;
-  /** Null when the AI models could not be read. */
-  plans: StatisticsPlan[] | null;
-  today: StatisticsNumbers;
-  week: StatisticsNumbers;
-  month: StatisticsNumbers;
   total: StatisticsSummary;
+  /** The days on which something happened. */
   daily: StatisticsDailyBucket[];
   /** AI services that reported prices in this range. */
   costs: Array<{ id: string; name?: string } & StatisticsCost>;
   by: StatisticsDimension;
-  rows: StatisticsUsageRow[];
+  rows: StatisticsRankingRow[];
   /** `view=ranking` with this cursor goes on. */
   nextCursor?: string;
 }

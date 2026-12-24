@@ -32,7 +32,7 @@ function expect(condition, message) {
 
 export const STUB_MODEL = Object.freeze({ id: 'feature-steps-model', displayName: 'Local stand-in AI' });
 
-/** Connects the local stand-in model, as "AI Setup" would; the built-in FLUJO agent adopts the first one. */
+/** Connects the local stand-in model, as "AI models" would; the built-in FLUJO agent adopts the first one. */
 export async function connectStubModel({ baseUrl, stub }) {
   const models = await api(baseUrl, '/api/model');
   if ((Array.isArray(models) ? models : models?.models ?? []).some((model) => model.id === STUB_MODEL.id)) return;
@@ -278,6 +278,14 @@ export const SETUPS = {
   'personas-task-bring-back.json': {
     provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
     before: withMia,
+  },
+  'personas-version-bring-back.json': {
+    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    before: withMia,
+    async after({ baseUrl, prepared }) {
+      const { persona } = await api(baseUrl, `/v1/personas/${prepared.personaId}`);
+      expect(persona.mission === 'Read every new book.', `Mia should be for "Read every new book." again, but is for "${persona.mission}"`);
+    },
   },
   'personas-delete-bring-back.json': {
     provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',

@@ -174,7 +174,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/api/model/provider` | POST | [source](../../src/app/api/model/provider/route.ts) |
 | `/api/model/subscriptions` | GET, POST | [source](../../src/app/api/model/subscriptions/route.ts) |
 | `/api/model/test` | POST | [source](../../src/app/api/model/test/route.ts) |
-| `/api/model/{id}` | DELETE, GET, PUT | [source](../../src/app/api/model/[id]/route.ts) |
+| `/api/model/{id}` | DELETE, GET, PATCH, PUT | [source](../../src/app/api/model/[id]/route.ts) |
 | `/api/needs-you` | GET | [source](../../src/app/api/needs-you/route.ts) |
 | `/api/needs-you/{id}` | POST | [source](../../src/app/api/needs-you/[id]/route.ts) |
 | `/api/network-exposure` | GET | [source](../../src/app/api/network-exposure/route.ts) |
@@ -353,6 +353,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/v1/personas/{personaId}/memories/{memoryId}/restore` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/restore/route.ts) |
 | `/v1/personas/{personaId}/runtime-recovery` | POST | [source](../../src/app/v1/personas/[personaId]/runtime-recovery/route.ts) |
 | `/v1/personas/{personaId}/storage-stats` | GET | [source](../../src/app/v1/personas/[personaId]/storage-stats/route.ts) |
+| `/v1/personas/{personaId}/versions` | GET, POST | [source](../../src/app/v1/personas/[personaId]/versions/route.ts) |
 | `/v1/personas/{personaId}/work-items` | GET, POST | [source](../../src/app/v1/personas/[personaId]/work-items/route.ts) |
 | `/v1/personas/{personaId}/work-items/promote-todo` | POST | [source](../../src/app/v1/personas/[personaId]/work-items/promote-todo/route.ts) |
 | `/v1/personas/{personaId}/work-items/{workItemId}` | DELETE, GET, PATCH | [source](../../src/app/v1/personas/[personaId]/work-items/[workItemId]/route.ts) |

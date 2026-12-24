@@ -1,6 +1,6 @@
 // The scripted pilot's stand-in for an AI model. It answers like a careful model on the tester
 // guide's practice task: find the folders the app may read, read the practice note there, and quote
-// its receipt phrase. Everything else (AI Setup's test, other questions) goes to the first-use
+// its receipt phrase. Everything else (AI models's test, other questions) goes to the first-use
 // journey's stub. FLUJO still runs its real adapter, tools, approvals and stores.
 import { planCompletion } from '../first-journey/stub-model.mjs';
 import { randomUUID } from 'node:crypto';

@@ -493,6 +493,13 @@ function makeHarness(
     mailboxItems.set(rejected.id, rejected);
     return rejected;
   });
+  const cancelPersonaMailboxItemWithinRuntimeLock = jest.fn(async (value: { mailboxItemId: string }) => {
+    const activity = routedClaims.find(({ mailboxItem }) => mailboxItem.id === value.mailboxItemId)?.activity;
+    const taken = !claims.some(({ mailboxItem }) => mailboxItem.id === value.mailboxItemId);
+    if (activity?.status === 'running' && taken) return null;
+    if (activity?.status === 'waiting') Object.assign(activity, { status: 'cancelled', completedAt: Date.now() });
+    return cancelPersonaMailboxItem(value);
+  });
   const reprioritizePersonaMailboxItemWithinRuntimeLock = jest.fn(async (value: unknown) => {
     const input = value as Record<string, unknown>;
     const item = mailboxItems.get(String(input.mailboxItemId));
@@ -581,6 +588,7 @@ function makeHarness(
     acknowledgePersonaActivityDelivery,
     rejectPersonaActivityDelivery,
     cancelPersonaMailboxItem,
+    cancelPersonaMailboxItemWithinRuntimeLock,
     reprioritizePersonaMailboxItemWithinRuntimeLock,
     movePersonaMailboxItemWithinRuntimeLock,
     yieldPersonaActivityForInterruption,
@@ -1197,11 +1205,8 @@ describe('Persona Flow dispatcher', () => {
       cancellationReason: 'Task stopped before it started.',
     });
     expect(harness.dependencies.runFlow).not.toHaveBeenCalled();
-    expect(harness.dependencies.completePersonaActivityWithinRuntimeLock)
-      .toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'cancelled' }),
-        expect.anything(),
-      );
+    expect(harness.dependencies.claimNextPersonaActivity).not.toHaveBeenCalled();
+    expect(harness.dependencies.cancelPersonaMailboxItemWithinRuntimeLock).toHaveBeenCalledTimes(1);
   });
 
   it('updates both durable dispatch and mailbox priority while Task work is queued', async () => {

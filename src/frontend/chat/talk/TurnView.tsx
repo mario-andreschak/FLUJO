@@ -3,12 +3,13 @@
 import { memo, useMemo, useState, type ReactNode } from 'react';
 import partition from 'lodash/partition';
 import { useI18n } from '@/frontend/contexts/I18nContext';
+import { useDuration } from '@/frontend/hooks/useDuration';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { ChatRun } from '@/shared/types/chatPage';
 import type { OwnMessage } from '../store';
 import { MessageView } from './MessageView';
 import { saysSomething } from './messageContent';
-import { FoldLine, LastSteps, Steps, useDuration, useUnfold } from './Steps';
+import { FoldLine, LastSteps, Steps, useUnfold } from './Steps';
 import { useTalk } from './talkContext';
 import { answersOf, canFold, idsToOpen, stepsOf } from './turns';
 import type { TalkPart, TalkSlot, TalkTurn } from './types';

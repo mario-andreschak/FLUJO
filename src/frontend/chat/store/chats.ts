@@ -31,16 +31,34 @@ interface Options {
   deviceIsRead: () => Promise<void>;
 }
 
-/** The opened chat and the ones opened before it. Only the opened one follows the server. */
+/** Hears every word of a chat once the page has it. Called without one when the chat has to be read again. */
+export type ChatListener = (word?: ChatWord) => void;
+
+/**
+ * The opened chat, those shown beside it and the ones opened before. The words of the server are about the opened one.
+ * Of another chat it says only that something happened in it, and whoever shows that chat reads it again.
+ */
 export function createChats({ api, asking, core, list, matters, onMoved, onFollow, firstMessage, deviceIsRead }: Options) {
   const { server } = core;
   const copies = new Map<string, NumberedCopy<ChatWord>>();
   const places = new Map<string, ReadingPlace>();
   const lastSeen = new Map<string, SeenMessage>();
   const pageRequests = new Map<string, Promise<void>>();
+  const listeners = new Map<string, Set<ChatListener>>();
   const forget = (chatId: string) => {
     copies.delete(chatId);
     server.setContent(chatId, undefined);
+  };
+  const forgetOldest = () => {
+    for (const id of [...copies.keys()].slice(0, -chatsInMemory())) {
+      if (id !== core.openedChat() && !listeners.has(id)) forget(id);
+    }
+  };
+  const tell = (chatId: string, word?: ChatWord) => {
+    for (const hear of [...listeners.get(chatId) ?? []]) hear(word);
+  };
+  const tellOthers = (chatIds: Iterable<string>) => {
+    for (const id of chatIds) if (id !== core.openedChat()) tell(id);
   };
 
   const isNotThere = (chatId: string, error: unknown) => {
@@ -80,10 +98,14 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
           list.offerRow(snapshot.row, snapshot.at.list);
           matters.offer(chatId, snapshot.matters, snapshot.at.matters);
           core.setProblem('chat', chatId, undefined);
+          if (chatId === core.openedChat()) tell(chatId);
         }
         return snapshot.at.chat;
       },
-      apply: word => server.setContent(chatId, withWord(server.content(chatId)!, word)),
+      apply(word) {
+        server.setContent(chatId, withWord(server.content(chatId)!, word));
+        tell(chatId, word);
+      },
       onMoved,
       onFailed: error => isNotThere(chatId, error),
       onTrouble: error => core.setProblem('chat', chatId, error
@@ -142,6 +164,17 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     return request;
   };
 
+  const listen = (chatId: string, hear: ChatListener): (() => void) => {
+    listeners.set(chatId, new Set(listeners.get(chatId)).add(hear));
+    return () => {
+      const others = new Set(listeners.get(chatId));
+      others.delete(hear);
+      if (others.size) listeners.set(chatId, others);
+      else listeners.delete(chatId);
+      forgetOldest();
+    };
+  };
+
   return {
     copy: (chatId: string) => copies.get(chatId),
     open(chatId: string | undefined) {
@@ -159,9 +192,19 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
         copies.set(chatId, known);
       }
       void follow(chatId);
-      for (const id of [...copies.keys()].slice(0, -chatsInMemory())) forget(id);
+      forgetOldest();
       core.publish();
     },
+    listen,
+    /** Keeps the chat of a helper right while it is shown beside the opened one, until the returned function is called. */
+    showBeside(chatId: string): () => void {
+      void copyOf(chatId).load();
+      return listen(chatId, () => {
+        if (chatId !== core.openedChat()) void copyOf(chatId).refresh();
+      });
+    },
+    /** Something happened in these chats. */
+    changed: tellOthers,
     /** The server has this chat now. */
     isThere(chatId: string) {
       const copy = copies.get(chatId);
@@ -183,16 +226,17 @@ export function createChats({ api, asking, core, list, matters, onMoved, onFollo
     /** The server started anew: chats in the background are read when they are opened again. */
     resetAll() {
       for (const [chatId, copy] of [...copies]) {
-        if (chatId === core.openedChat()) copy.reset();
+        if (chatId === core.openedChat() || listeners.has(chatId)) copy.reset();
         else forget(chatId);
       }
     },
     listReadAgain(known: ReadonlySet<string>) {
       for (const [chatId, copy] of [...copies]) {
         if (known.has(chatId)) continue;
-        if (chatId !== core.openedChat()) forget(chatId);
-        else void copy.settled().then(() => list.isRowOld(chatId) ? copy.load() : undefined);
+        if (chatId === core.openedChat()) void copy.settled().then(() => list.isRowOld(chatId) ? copy.load() : undefined);
+        else if (!listeners.has(chatId)) forget(chatId);
       }
+      tellOthers(listeners.keys());
     },
     readBefore: (chatId: string, messageId: string) => readPage(chatId, { before: messageId }),
     readAfter: (chatId: string, messageId: string) => readPage(chatId, { after: messageId }),
