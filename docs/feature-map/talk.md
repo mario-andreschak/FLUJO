@@ -1,11 +1,12 @@
 # Talk
 
-Routes: `/chat`
+Routes: `/chat`. The unlinked `/chat/new?demo=<name>` page is the browser-test surface for the next chat page and is not part of production navigation.
 
 Here a user chats. They can talk to one of their saved agents, or start a Quick Chat straight with an AI model, which finds connected apps and saved agents on its own. A "Conversations" sidebar lists past chats; they can be searched, filtered, pinned, renamed, stopped or deleted. While a chat runs, the user can watch the steps the agent carried out, approve tool use, attach files of almost any kind, and open a debugger.
 
 ## Sub-features
 
+- `talk-reading-column`: the next chat page's reading column groups each request, work and answer into a turn; keeps a paged window around the reading place; keeps the first visible message still while older pages, work details or pictures appear; follows a live answer until the reader moves up; and then offers "↓ N new". Work in progress shows its latest three steps, finished work folds under one "Worked …" line, helper work stays nested, new visits are marked, and message actions appear on hover, focus or touch. Question, approval, file, workflow and app cards have typed slots for their later page steps. The unlinked browser-test surface has generated `short`, `pages`, `picture`, `stream` and `huge` demos; `huge` represents 100,000 messages without putting them all in the page.
 - `talk-history`: the "Conversations" sidebar with search and filters, or "No conversations yet" / "Start a new conversation" when empty.
 - `talk-new-conversation`: the "New" button starts a chat with the last picked, favorite or first agent.
 - `talk-choose-agent`: the "Select an agent, Persona or model" button opens a picker with "Agents", "Personas" and "Models" tabs (see `talk-choose-model`). With no agents it says "No agents available. Create an agent first."
@@ -45,6 +46,7 @@ Here a user chats. They can talk to one of their saved agents, or start a Quick 
 Preconditions: a throwaway instance from the verify-flujo skill. A fresh instance has no AI model and only the built-in "FLUJO" agent. You can open the page, the Quick Chat dialog and the agent picker without them. Getting a reply needs a connected model (a provider key or a local model server), plus a saved agent for agent chats. If neither can be set up, report the send-and-reply steps as unmet. Do not count the empty state as a pass for chatting.
 
 - **Open**: `node scripts/flujo-drive.mjs open /chat` → the sidebar "Conversations" and "Create a new conversation to start chatting."
+- **Next reading column browser surface**: `node scripts/flujo-drive.mjs open '/chat/new?demo=short'` opens the unlinked generated conversation used by `e2e/features/talk-reading-column.spec.mjs`. Use `pages`, `picture`, `stream` or `huge&autostart=0` for paging, late picture sizing, following and the 100,000-message performance case.
 - **Quick Chat without a model**: `node scripts/flujo-drive.mjs click /chat --role button --name "Quick Chat: your AI" --then-shot talk-quick.png` → the "Quick Chat" dialog. It says "Connect an AI to start" and offers a "Connect AI" link to `/models?add=1`.
 - **Agent picker**: `node scripts/flujo-drive.mjs click /chat --role button --name "Select an agent, Persona or model" --then-aria talk-picker.aria` → the "Agents", "Personas" and "Models" tabs.
 - **Models tab without a model**: `node scripts/flujo-drive.mjs steps /chat --file docs/feature-map/steps/talk-models-tab.json` opens the picker's "Models" tab and expects the "Connect AI" link (`talk/models-tab.png`, `talk/models-tab.yml`).

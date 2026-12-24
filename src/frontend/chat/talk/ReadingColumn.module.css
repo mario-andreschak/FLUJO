@@ -1,0 +1,399 @@
+.columnShell {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--foreground);
+  background: var(--paper-background);
+}
+
+.scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.column {
+  width: 100%;
+  max-width: 760px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 8px 24px 40px;
+  overflow-anchor: none;
+}
+
+.dayMark {
+  margin: 12px 0 20px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.newSince {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.newSince::before,
+.newSince::after {
+  height: 1px;
+  flex: 1;
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+  content: "";
+}
+
+.turn {
+  display: flow-root;
+}
+
+.myMessageRow,
+.answerRow {
+  position: relative;
+  margin-bottom: 18px;
+  outline: none;
+  overflow-anchor: none;
+}
+
+.myMessageRow {
+  width: fit-content;
+  max-width: 82%;
+  margin-left: auto;
+}
+
+.answerRow {
+  width: 100%;
+}
+
+.myMessageRow:focus-visible,
+.answerRow:focus-visible {
+  border-radius: 14px;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.myMessage {
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--background);
+  font-size: 15px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.answer {
+  width: 100%;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.answer :global(.MuiTypography-root),
+.myMessage :global(.MuiTypography-root) {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.plainStreamingBlock {
+  margin: 0 0 0.5em;
+  white-space: pre-wrap;
+}
+
+.plainStreamingBlock:last-child {
+  margin-bottom: 0;
+}
+
+.answer :global(pre),
+.answer :global(table),
+.myMessage :global(pre),
+.myMessage :global(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.answer :global(pre),
+.myMessage :global(pre) {
+  white-space: pre;
+  word-break: normal;
+}
+
+.messageImage {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 8px 0;
+  border-radius: 10px;
+}
+
+.messageTime {
+  display: block;
+  min-height: 18px;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  opacity: 0;
+  text-align: end;
+  transition: opacity 120ms ease;
+}
+
+.myMessageRow:hover .messageTime,
+.myMessageRow:focus-within .messageTime,
+.myMessageRow[data-touch-open] .messageTime,
+.answerRow:hover .messageTime,
+.answerRow:focus-within .messageTime,
+.answerRow[data-touch-open] .messageTime {
+  opacity: 1;
+}
+
+.messageActions {
+  display: flex;
+  min-height: 30px;
+  margin: -4px 0 0 -7px;
+  color: var(--text-secondary);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease;
+}
+
+.myMessageRow .messageActions {
+  justify-content: flex-end;
+  margin-right: -7px;
+}
+
+.myMessageRow:hover .messageActions,
+.myMessageRow:focus-within .messageActions,
+.myMessageRow[data-touch-open] .messageActions,
+.answerRow:hover .messageActions,
+.answerRow:focus-within .messageActions,
+.answerRow[data-touch-open] .messageActions {
+  opacity: 1;
+  visibility: visible;
+}
+
+.messageActions :global(.MuiIconButton-root) {
+  width: 30px;
+  height: 30px;
+  color: inherit;
+}
+
+.work {
+  margin: -6px 0 16px;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+}
+
+.workSummary {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 6px 2px 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.workSummary:hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+
+.workSummary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.workSummary :global(svg) {
+  width: 16px;
+  height: 16px;
+  transition: transform 120ms ease;
+}
+
+.openChevron {
+  transform: rotate(180deg);
+}
+
+.stepList,
+.finishedSteps,
+.helperSteps {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.finishedSteps {
+  margin-top: 4px;
+}
+
+.earlierWork {
+  margin-bottom: 2px;
+}
+
+.earlierWork summary {
+  min-height: 28px;
+  width: fit-content;
+  padding: 4px 4px 4px 0;
+  cursor: pointer;
+}
+
+.earlierWork summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.step,
+.nestedStep {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  padding: 3px 0;
+}
+
+.nestedStep {
+  margin-left: 20px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+
+.stepMark {
+  display: inline-grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  align-self: center;
+}
+
+.stepMark :global(svg) {
+  width: 14px;
+  height: 14px;
+}
+
+.runningMark {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--accent-soft);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: running 700ms linear infinite;
+}
+
+.stepWords {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.stepTime {
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.stepError {
+  display: block;
+  color: var(--mui-palette-error-main, #b3213d);
+}
+
+.helperSteps {
+  grid-column: 1 / -1;
+}
+
+.typedSlot:empty {
+  display: none;
+}
+
+.newButton {
+  position: fixed;
+  right: max(16px, calc((100% - 760px) / 2));
+  bottom: 16px;
+  z-index: 1500;
+  min-height: 36px;
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  padding: 6px 14px;
+  color: var(--foreground);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-soft);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.newButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.liveAnnouncement {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+@keyframes running {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 600px) {
+  .column {
+    padding: 4px 16px 32px;
+  }
+
+  .messageActions :global(.MuiIconButton-root) {
+    width: 44px;
+    height: 44px;
+  }
+
+  .messageActions {
+    min-height: 44px;
+  }
+
+  .newButton {
+    right: 12px;
+    bottom: 72px;
+    min-height: 44px;
+    border-radius: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .runningMark {
+    animation: none !important;
+  }
+
+  .messageActions,
+  .messageTime,
+  .workSummary :global(svg) {
+    transition: none;
+  }
+}
