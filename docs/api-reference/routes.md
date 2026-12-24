@@ -4,7 +4,7 @@ Generated from the App Router source by `node scripts/generate-api-inventory.mjs
 
 This inventory lists explicit handler exports, not a public stability guarantee or complete request schema. Next.js may supply implicit HEAD/OPTIONS behavior. Internal administration routes can execute code or disclose secrets; obey their workspace, unlock, exposure, and worker-auth requirements. See the [integration guide](README.md) and the curated in-app `/docs` reference.
 
-Route files: 351.
+Route files: 352.
 
 | Path | Explicit methods | Handler |
 | --- | --- | --- |
@@ -342,6 +342,7 @@ Route files: 351.
 | `/v1/personas/{personaId}/memories/{memoryId}/restore` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/restore/route.ts) |
 | `/v1/personas/{personaId}/runtime-recovery` | POST | [source](../../src/app/v1/personas/[personaId]/runtime-recovery/route.ts) |
 | `/v1/personas/{personaId}/storage-stats` | GET | [source](../../src/app/v1/personas/[personaId]/storage-stats/route.ts) |
+| `/v1/personas/{personaId}/versions` | GET, POST | [source](../../src/app/v1/personas/[personaId]/versions/route.ts) |
 | `/v1/personas/{personaId}/work-items` | GET, POST | [source](../../src/app/v1/personas/[personaId]/work-items/route.ts) |
 | `/v1/personas/{personaId}/work-items/promote-todo` | POST | [source](../../src/app/v1/personas/[personaId]/work-items/promote-todo/route.ts) |
 | `/v1/personas/{personaId}/work-items/{workItemId}` | DELETE, GET, PATCH | [source](../../src/app/v1/personas/[personaId]/work-items/[workItemId]/route.ts) |

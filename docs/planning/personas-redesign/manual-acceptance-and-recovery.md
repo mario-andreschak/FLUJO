@@ -82,10 +82,10 @@ Do not use real secrets or production data. Treat every workspace backup as sens
 Complete this section before any migration or acceptance mutation.
 
 1. Open the active workspace and navigate to **Settings → Storage and backup**.
-2. Under **Persona recovery**, choose **Prepare Persona backup**. Review the source workspace, record counts, any historical-log notice and the private-data warning. Active execution, unfinished provisioning/deletion or unsupported records must stop capture instead of producing a partial backup.
+2. Under **Persona recovery**, choose **Prepare Persona backup**. Review the source workspace, record counts, any historical-log notice and the private-data warning. It works while agents work: what is being written is waited for, and unfinished work is saved as interrupted. Records FLUJO cannot read must stop capture instead of producing a partial backup.
 3. Choose **Download recovery backup** and save `flujo-persona-recovery-<capture-id>.zip` outside the workspace. Record its path, size, creation time and SHA-256. The ZIP is unencrypted; model/App connections, login state and external files are excluded. Ordinary configuration backup is separate and cannot replace this Persona recovery point.
-4. Choose **Choose Persona recovery file**, select that exact ZIP and enter a distinct **New workspace name**. Existing workspaces must never be overwritten.
-5. Choose **Preview recovery**. Review source/destination, counts, required model/App reconnections and frozen-work semantics. Confirm with **Restore into new workspace**, then choose **Open restored workspace**.
+4. Choose **Choose Persona recovery file**, select that exact ZIP and answer **Into which workspace?**. For this exercise use a new name. In a workspace that exists, only what is missing is added; nothing there is overwritten.
+5. Choose **Preview recovery**. Review source/destination, counts, required model/App reconnections and frozen-work semantics. Confirm with **Bring back**, then choose **Open restored workspace**.
 6. Verify original IDs, immutable revision hashes, Memory correction history, Tasks/goals, conversations and owned/shared Flow relationships. Verify that restored Personas are disabled, nonterminal goals are paused, old conversations are read-only, and no model calls, App effects or queued work start automatically, including after a restart.
 7. Verify that nothing from workspace B appeared and that both source workspaces are unchanged.
 8. Deliberately reconnect the fixture model/App, repair the restored Flow bindings as needed, and enable the Persona. Run one fresh controlled Activity, verify restored Memory/configuration and its App receipt, and confirm that historical Activity evidence remains unchanged.
