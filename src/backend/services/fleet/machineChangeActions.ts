@@ -79,7 +79,23 @@ function differences(before: Map<string, Leaf>, after: Map<string, Leaf>, step?:
     }));
 }
 
-const stepName = (node: Flow['nodes'][number]) => node.data?.label || node.type || node.id;
+type Step = Flow['nodes'][number];
+
+const stepName = (node: Step) => node.data?.label || node.type || node.id;
+
+/** Each step beside itself before the change. An agent written anew has new ids, so its steps are found by kind and name. */
+function stepPairs(before: readonly Step[], after: readonly Step[]): Array<[Step | undefined, Step | undefined]> {
+  const left = new Set(before);
+  const take = (same: (node: Step) => boolean) => {
+    const found = [...left].find(same);
+    if (found) left.delete(found);
+    return found;
+  };
+  const byId = new Map(after.map(now => [now, take(old => old.id === now.id)]));
+  const pairs = after.map((now): [Step | undefined, Step] =>
+    [byId.get(now) ?? take(old => old.type === now.type && stepName(old) === stepName(now)), now]);
+  return [...pairs, ...[...left].map((old): [Step, undefined] => [old, undefined])];
+}
 
 function connections(flow: Flow | null): string {
   const names = new Map(flow?.nodes.map(node => [node.id, stepName(node)]));
@@ -93,9 +109,8 @@ function agentValues(before: Flow | null, after: Flow | null, names: ReadonlyMap
     return leaves(others, maskSecretsDeep(others), names);
   };
   const values = differences(rest(before), rest(after));
-  const steps = new Map([...before?.nodes ?? [], ...after?.nodes ?? []].map(node => [node.id, stepName(node)]));
-  for (const [id, step] of steps) {
-    const [old, now] = [before, after].map(flow => flow?.nodes.find(node => node.id === id));
+  for (const [old, now] of stepPairs(before?.nodes ?? [], after?.nodes ?? [])) {
+    const step = stepName((now ?? old)!);
     if (!old || !now) values.push({ step, field: 'step', before: old ? step : null, after: now ? step : null });
     else values.push(...differences(...[old, now].map(node => leaves(node.data, maskSecretsDeep(node.data), names)) as [Map<string, Leaf>, Map<string, Leaf>], step));
   }

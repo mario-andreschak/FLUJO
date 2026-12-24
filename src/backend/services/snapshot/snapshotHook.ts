@@ -17,6 +17,7 @@ import { ResolvedNode } from '@/backend/execution/flow/engine/FlowEngine';
 import { SharedState } from '@/backend/execution/flow/types';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import { writeRunResource } from '@/backend/services/runResources';
+import { linkedMachineAtWork } from '@/backend/services/fleet/fleetCaller';
 import { noteFileChanges } from '@/backend/services/fleet/machineChanges';
 import { shadowRepoService } from './ShadowRepoService';
 import {
@@ -116,8 +117,10 @@ function nodeRef(node: ResolvedNode): NodeRef {
 
 /**
  * Take the START snapshot for an armed Process node. Returns null when there is
- * nothing to snapshot (not a process node, ephemeral run, no snapshot-capable
- * host-path binding, or no git-repo root). Never throws.
+ * nothing to snapshot (not a process node, ephemeral run of this machine's own,
+ * no snapshot-capable host-path binding, or no git-repo root). A linked
+ * machine's runs are ephemeral, and their changes can be taken back (#1926).
+ * Never throws.
  */
 export async function captureBefore(
   node: ResolvedNode,
@@ -126,7 +129,7 @@ export async function captureBefore(
 ): Promise<SnapshotContext | null> {
   try {
     if (node.type !== 'process') return null;
-    if (sharedState.ephemeral) return null;
+    if (sharedState.ephemeral && !linkedMachineAtWork()) return null;
     const { roots, rootServers } = await resolveArmedRoots(node);
     if (roots.length === 0) return null;
 
@@ -174,7 +177,7 @@ export async function captureAfterAndEmit(
         if (changedFiles.length > 0) {
           await noteFileChanges(root, startSha, changedFiles.map(file => file.path));
           let patchResourceUri: string | undefined;
-          const conversationId = sharedState.conversationId;
+          const conversationId = sharedState.ephemeral ? undefined : sharedState.conversationId;
           if (conversationId) {
             try {
               const patch = await shadowRepoService.diff(root, startSha, endSha);

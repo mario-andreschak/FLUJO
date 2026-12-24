@@ -13,6 +13,9 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { simpleGit } from 'simple-git';
+import type { ResolvedNode } from '@/backend/execution/flow/engine/FlowEngine';
+import type { SharedState } from '@/backend/execution/flow/types';
+import { captureAfterAndEmit, captureBefore } from '@/backend/services/snapshot/snapshotHook';
 import type { Flow } from '@/shared/types/flow';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Model } from '@/shared/types/model';
@@ -78,6 +81,19 @@ describe('an agent', () => {
     await undoMachineChange(changes[0].id);
     expect(await promptOf('a1')).toBe('mine');
     expect(await listMachineChanges()).toEqual([]);
+  }));
+
+  it('finds a step again when their work wrote the whole agent anew', inWorkspace(async () => {
+    await save(agent('a1', 'mine'));
+    const anew = agent('a1', 'theirs');
+    anew.nodes.forEach(node => { node.id = `new-${node.id}`; });
+    anew.edges = [{ id: 'e2', source: 'new-s', target: 'new-p' }] as Flow['edges'];
+    anew.nodes.push({ id: 'new-f', type: 'finish', position: { x: 0, y: 0 }, data: { label: 'End', type: 'finish', properties: {} } } as Flow['nodes'][number]);
+    await asStudio(() => save(anew));
+    expect((await describeMachineChange((await listMachineChanges())[0].id)).values).toEqual([
+      { step: 'Write', field: 'properties.promptTemplate', before: 'mine', after: 'theirs' },
+      { step: 'End', field: 'step', before: null, after: 'End' },
+    ]);
   }));
 
   it('is settled by the person\'s own save, by keeping it, and by a change that ends where it began', inWorkspace(async () => {
@@ -256,6 +272,36 @@ describe('files in a project folder', () => {
     expect([await read('moved.txt'), await read('added.txt')]).toEqual([null, null]);
     expect(await read('person.txt')).toBe('two\n');
     expect(await listMachineChanges()).toEqual([]);
+  }), 60_000);
+
+  it('are noted for a step of a run that keeps no chat, as another machine\'s questions are; the person\'s own such run saves nothing', inWorkspace(async () => {
+    const rootsBefore = process.env.FLUJO_FS_ROOTS;
+    process.env.FLUJO_FS_ROOTS = folder;
+    try {
+      await mcpService.updateServerConfig('files', {
+        name: 'files', transport: 'stdio', command: 'node', args: [], env: {}, disabled: true, rootPath: '',
+        hostPathAccess: { environmentRootVariables: ['FLUJO_FS_ROOTS'], snapshots: true },
+      } as unknown as Partial<MCPServerConfig>);
+      const node = {
+        id: 'p', type: 'process', name: 'Write', handle: { node_params: { properties: { mcpNodes: [{ id: 'm', properties: { boundServer: 'files' } }] } } },
+      } as unknown as ResolvedNode;
+      const state = { ephemeral: true, conversationId: 'asked' } as unknown as SharedState;
+      const run = async (text: string) => {
+        const before = await captureBefore(node, state);
+        await write('page.txt', text);
+        await captureAfterAndEmit(node, before, state);
+        return before;
+      };
+      expect(await run('mine\n')).toBeNull();
+      await runForLinkedMachine(actingAsPerson(STUDIO), () => run('theirs\n'));
+      const [change] = await listMachineChanges();
+      expect(change).toMatchObject({ kind: 'files', itemId: folder });
+      await undoMachineChange(change.id);
+      expect(await read('page.txt')).toBe('mine\n');
+    } finally {
+      if (rootsBefore === undefined) delete process.env.FLUJO_FS_ROOTS;
+      else process.env.FLUJO_FS_ROOTS = rootsBefore;
+    }
   }), 60_000);
 
   it('say so when their earlier state is no longer stored, and can still be kept', inWorkspace(async () => {

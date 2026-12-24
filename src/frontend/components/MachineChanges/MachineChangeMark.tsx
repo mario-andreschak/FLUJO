@@ -24,10 +24,9 @@ export default function MachineChangeMark({ kind, itemId }: { kind: MachineChang
         variant="outlined"
         icon={<DevicesRounded />}
         label={line}
-        title={line}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
-        sx={{ maxWidth: '100%', height: 24, fontSize: '0.72rem' }}
+        sx={{ maxWidth: '100%', height: 'auto', minHeight: 24, fontSize: '0.72rem', '& .MuiChip-label': { whiteSpace: 'normal', py: 0.25 } }}
       />
       {open && <MachineChangeDialog change={change} onClose={() => setOpen(false)} />}
     </Box>
