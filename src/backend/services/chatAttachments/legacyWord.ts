@@ -1,6 +1,5 @@
 import { CompoundFile, LegacyOfficeError } from './compoundFile';
-import type { ExtractedText, ExtractLimits } from './officeText';
-import { TextBudget, yieldToEventLoop } from './textBudget';
+import { yieldToEventLoop, type TextBudget } from './textBudget';
 
 /**
  * Text of a Word 97-2003 document (.doc, MS-DOC): the piece table in the
@@ -96,15 +95,15 @@ export function wordPlainText(raw: string): string {
   return out.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-export async function legacyWordText(file: CompoundFile, limits: ExtractLimits): Promise<ExtractedText> {
-  const word = file.stream('WordDocument', limits.maxPartBytes);
+export async function legacyWordText(file: CompoundFile, out: TextBudget): Promise<void> {
+  const word = file.stream('WordDocument');
   if (!word || word.length < 0x22) throw new LegacyOfficeError('damaged', 'The WordDocument stream is missing');
   const view = new DataView(word.buffer, word.byteOffset, word.byteLength);
   if (view.getUint16(0, true) !== 0xa5ec) throw new LegacyOfficeError('damaged', 'Not a Word document');
   if (view.getUint16(2, true) < 101) throw new LegacyOfficeError('unsupported', 'Word 6 and Word 95 files are not read');
   const flags = view.getUint16(0x0a, true);
   if (flags & 0x0100) throw new LegacyOfficeError('password', 'The Word document is protected with a password');
-  const table = file.stream(flags & 0x0200 ? '1Table' : '0Table', limits.maxPartBytes);
+  const table = file.stream(flags & 0x0200 ? '1Table' : '0Table');
   if (!table) throw new LegacyOfficeError('damaged', 'The Word table stream is missing');
 
   let offset = 32;
@@ -129,17 +128,18 @@ export async function legacyWordText(file: CompoundFile, limits: ExtractLimits):
     { title: 'Endnotes', length: endnotes },
     { title: 'Text boxes', length: textBoxes },
   ];
-  const budget = new TextBudget(limits.maxTextCharacters);
-  // Control characters and field codes shrink when cleaned, so read a little more than the budget.
-  const readLimit = limits.maxTextCharacters * 2 + 1024;
+  // Control characters and field codes shrink when cleaned, so read a little more than there is room for.
+  const readLimit = out.room * 2 + 1024;
   let cp = 0;
   for (const section of sections) {
     const from = cp;
     cp += section.length;
     if (!section.title && section !== sections[0]) continue;
-    const text = wordPlainText(await characters(word, pieces, from, cp, readLimit));
+    const raw = await characters(word, pieces, from, cp, readLimit);
+    out.cut ||= raw.length >= readLimit;
+    const text = wordPlainText(raw);
     if (!text) continue;
-    if (!budget.push(section.title ? `\n\n## ${section.title}\n${text}` : text)) break;
+    if (!out.push(section.title ? `\n\n## ${section.title}\n${text}` : text)) return;
+    await out.settled();
   }
-  return { text: budget.toString(), shortened: budget.full ? { unit: 'character', kept: budget.used } : undefined };
 }
