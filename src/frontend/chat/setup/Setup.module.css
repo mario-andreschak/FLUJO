@@ -22,7 +22,7 @@
   margin: -4px 0 12px -8px;
 }
 
-.label {
+.label.label {
   display: block;
   font-weight: 570;
 }
@@ -45,7 +45,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 2px;
+  padding: 10px 0;
   border: 0;
   border-top: 1px solid var(--line);
   background: none;
@@ -261,7 +261,7 @@
 
 .ways li > span:first-child {
   min-width: 0;
-  flex: 1 1 200px;
+  flex: 1 1 240px;
 }
 
 .ways strong {
