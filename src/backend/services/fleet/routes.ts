@@ -31,7 +31,7 @@ const log = createLogger('backend/services/fleet/routes');
  * relays go before it). Then the machine's other links are asked where it is now.
  */
 
-const CHECK_TIMEOUT_MS = 8_000;
+export const CHECK_TIMEOUT_MS = 8_000;
 const VERIFIED_FOR_MS = 30 * 60_000;
 const MISMATCH_SKIP_MS = 10 * 60_000;
 const FAILED_SKIP_MS = [15_000, 60_000, 5 * 60_000];

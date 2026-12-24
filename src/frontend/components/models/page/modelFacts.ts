@@ -3,7 +3,8 @@ import { isA2AModel } from '@/shared/a2aModels';
 import { isFleetModel } from '@/shared/fleetModels';
 import { keyDestinationName } from '@/shared/types/model/keyDestination';
 import type { Model } from '@/shared/types/model';
-import { resolveModelAdapter, type ModelProvider } from '@/shared/types/model/provider';
+import { resolveModelAdapter } from '@/shared/types/model/provider';
+import { serviceNameOf } from '@/shared/types/model/serviceNames';
 import { isOwnerCredentialBoundModel } from '@/shared/types/model/model';
 import { nameOfModel } from './modelOrder';
 
@@ -18,11 +19,6 @@ export type Connection =
   | { kind: 'ownServer'; name: string }
   | { kind: 'plan'; plan: 'claude' | 'chatgpt' | 'google' }
   | { kind: 'key'; service: string; isMissing: boolean };
-
-const SERVICES: Partial<Record<ModelProvider, string>> = {
-  anthropic: 'Anthropic', azure: 'Azure', gemini: 'Google', litellm: 'LiteLLM', martllm: 'MartLLM',
-  openrouter: 'OpenRouter', requesty: 'Requesty', xai: 'X.ai',
-};
 
 const THIS_COMPUTER = /^(?:localhost|127(?:\.\d+){3}|\[::1\]|0\.0\.0\.0|host\.docker\.internal)$/i;
 const HOME_NETWORK = /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)|^[^.:]+$|\.(?:local|lan|home|internal)$/i;
@@ -52,7 +48,7 @@ export function connectionOf(model: Model, models: readonly Model[] = []): Conne
     if (host && HOME_NETWORK.test(host)) return { kind: 'ownServer', name: host };
     if (model.provider === 'ollama') return { kind: 'ownServer', name: host || 'Ollama' };
   }
-  const named = model.provider && SERVICES[model.provider];
+  const named = model.provider && model.provider !== 'openai' ? serviceNameOf(model.provider) : undefined;
   const place = keyDestinationName(model);
   return {
     kind: 'key',

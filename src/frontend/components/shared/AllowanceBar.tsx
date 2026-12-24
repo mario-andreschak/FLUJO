@@ -5,7 +5,7 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded';
 import { useAllowance } from '@/frontend/contexts/AllowanceContext';
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { ALLOWANCE_MAX_AGE_MS, allowanceLevel, isSubscriptionAllowance, modelAllowancePercent, type ModelAllowance } from '@/shared/types/model/allowance';
+import { allowanceLevel, currentAllowanceWindows, isAllowanceOutdated, isSubscriptionAllowance, tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 import { useAllowanceWords } from '@/frontend/components/shared/allowanceWords';
 
@@ -16,15 +16,9 @@ export function groupAllowances(rows: ModelAllowance[], now = Date.now()): Model
   const groups = new Map<string, ModelAllowance>();
   for (const row of rows) {
     const key = `${row.provider}:${row.accountGroup ?? row.modelId}`;
-    const age = row.observedAt === null ? NaN : now - Date.parse(row.observedAt);
-    const expired = row.status === 'available' && (!Number.isFinite(age) || age < 0 || age >= ALLOWANCE_MAX_AGE_MS);
-    const windows = row.windows.map(window => {
-      const reset = window.resetAt === null ? null : Date.parse(window.resetAt);
-      const value = window.remainingPercent;
-      const valid = typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
-      return { ...window, remainingPercent: expired || !valid || (reset !== null && (!Number.isFinite(reset) || reset <= now)) ? null : value };
-    });
-    const fresh = { ...row, status: expired ? 'stale' as const : row.status, windows };
+    const outdated = row.status === 'available' && isAllowanceOutdated(row.observedAt, now);
+    const windows = currentAllowanceWindows(row.windows, now);
+    const fresh = { ...row, status: outdated ? 'stale' as const : row.status, windows };
     const existing = groups.get(key);
     if (!existing) groups.set(key, fresh);
     else {
@@ -44,14 +38,12 @@ export function expandAllowanceIds(ids: string[], rows: ModelAllowance[], visite
   });
 }
 
-export default function AllowanceBar({ modelIds, provider, entity, startsOpen = false }: {
+export default function AllowanceBar({ modelIds, provider, entity }: {
   modelIds?: string[]; provider?: string; entity?: { kind: 'flows' | 'personas'; id: string };
-  /** Shows every limit of the first account from the start. */
-  startsOpen?: boolean;
 }) {
   const { snapshot, loading, failed, now, refresh, observe, ensureFresh } = useAllowance();
   const { t, formatNumber, formatDate } = useI18n();
-  const [chosenAccount, setOpenAccount] = useState<string | null>();
+  const [openAccount, setOpenAccount] = useState<string | null>(null);
   const detailsId = useId();
   const catalogue = snapshot?.models ?? [];
   const selectedIds = (entity ? snapshot?.entities?.[entity.kind]?.[entity.id] : undefined) ?? modelIds ?? (entity ? [] : undefined);
@@ -59,8 +51,7 @@ export default function AllowanceBar({ modelIds, provider, entity, startsOpen = 
   const rows: ModelAllowance[] = (ids ? ids.map(id => catalogue.find(row => row.modelId === id) ?? { modelId: id, provider: '', status: 'unknown' as const, observedAt: null, source: null, windows: [] }) : catalogue.filter(row => !row.policyModelIds)).filter(row => !provider || row.provider === provider);
   const accounts = groupAllowances(rows.filter(isSubscriptionAllowance), now);
   const hasAccounts = accounts.length > 0;
-  const { accountKey, accountName, relativeTime, windowName, percentOf, stateOf } = useAllowanceWords(accounts, now);
-  const openAccount = chosenAccount === undefined && startsOpen && hasAccounts ? accountKey(accounts[0]) : chosenAccount ?? null;
+  const { accountKey, accountName, relativeTime, windowName, outdatedSince, stateOf } = useAllowanceWords(accounts, now);
   const rateLimited = (row: ModelAllowance) => row.reason === 'rate-limited' && !!row.retryAt && Date.parse(row.retryAt) > now;
   const paused = hasAccounts && accounts.every(row => rateLimited(row) || row.reason === 'unsupported');
   useEffect(() => observe(), [observe]);
@@ -75,11 +66,11 @@ export default function AllowanceBar({ modelIds, provider, entity, startsOpen = 
     onClick={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}>
     <Box sx={{ display: 'flex', flexWrap: 'wrap' }} aria-label={t('models.allowance.accounts')}>
       {accounts.map(row => {
-        const percent = percentOf(row);
-        const limiting = percent === null ? undefined : row.windows.find(window => window.remainingPercent === percent);
+        const limiting = tightestLimit(row);
+        const percent = limiting?.remainingPercent ?? null;
         const level = percent === null ? undefined : LEVEL_COLOURS[allowanceLevel(percent)];
         const state = stateOf(row);
-        const outdated = percent === null && !loading && row.status === 'stale' && row.observedAt;
+        const since = outdatedSince(row);
         return <Box key={accountKey(row)} sx={{ minWidth: 0, flex: '1 1 240px' }}>
           <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
             <Button onClick={toggle(accountKey(row))} aria-expanded={openAccount === accountKey(row)} aria-controls={detailsId} aria-label={accountName(row) + ' · ' + t('models.allowance.title')}
@@ -97,7 +88,7 @@ export default function AllowanceBar({ modelIds, provider, entity, startsOpen = 
           {percent !== null && level && <LinearProgress variant="determinate" value={percent} color={level}
             aria-label={accountName(row) + ': ' + t('models.allowance.remaining', { percent: formatNumber(percent) })}
             sx={{ height: 6, borderRadius: 4, my: 0.75, bgcolor: 'action.hover', '& .MuiLinearProgress-bar': { backgroundImage: 'none', bgcolor: level + '.main' } }} />}
-          {outdated && <Typography variant="caption" component="div" color="text.secondary" title={formatDate(outdated, { dateStyle: 'medium', timeStyle: 'short' })}>{t('models.allowance.lastChecked', { time: relativeTime(outdated) })}</Typography>}
+          {since && <Typography variant="caption" component="div" color="text.secondary" title={formatDate(row.observedAt!, { dateStyle: 'medium', timeStyle: 'short' })}>{since}</Typography>}
           {limiting && level !== 'success' && <Typography variant="caption" component="div" color="text.secondary">{windowName(limiting.label)}{limiting.resetAt ? ' · ' + t('models.allowance.resetIn', { time: relativeTime(limiting.resetAt) }) : ''}</Typography>}
           {rateLimited(row) && <Typography variant="caption" component="div" color="text.secondary">{t('models.allowance.retryIn', { time: relativeTime(row.retryAt!) })}</Typography>}
           {row.provider === 'claude' && (row.reason === 'usage-permission' || row.reason === 'rate-limited') && <Button component="a" href="https://claude.ai/settings/usage" target="_blank" rel="noopener noreferrer" size="small" endIcon={<OpenInNewRoundedIcon fontSize="small" />} sx={{ p: 0, mt: 0.5, textTransform: 'none' }}>{t('models.allowance.providerUsage')}</Button>}
@@ -115,11 +106,11 @@ export default function AllowanceBar({ modelIds, provider, entity, startsOpen = 
           {row.reason === 'usage-permission' && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t('models.allowance.setupTokenHelp')}</Typography>}
           {row.reason === 'rate-limited' && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t('models.allowance.rateLimitHelp')}</Typography>}
           {row.reason === 'unsupported' && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t('models.allowance.notReadableHelp')}</Typography>}
-          {row.source === 'claude-rate-limit-event' && row.status === 'available' && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t('models.allowance.rateLimitSource')}</Typography>}
+          {row.source === 'claude-rate-limit-event' && percentOf(row) !== null && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{t('models.allowance.rateLimitSource')}</Typography>}
           {row.refreshFailed && row.reason !== 'usage-permission' && row.reason !== 'rate-limited' && <Typography role="status" variant="body2" color="error" sx={{ mt: 0.5 }}>{t('models.allowance.failed')}</Typography>}
           {row.windows.map(window => <Stack key={window.id + ':' + (window.modelFamily ?? '')} direction="row" sx={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 1, flexWrap: 'wrap', mt: 0.75 }}>
             <Typography variant="body2">{windowName(window.label)}{window.modelFamily ? ' (' + window.modelFamily + ')' : ''}</Typography>
-            <Box sx={{ textAlign: 'right' }}><Typography variant="body2" sx={{ fontWeight: 600 }}>{row.status !== 'available' || window.remainingPercent === null ? t(row.status === 'stale' ? 'models.allowance.stale' : 'models.allowance.unknown') : t('models.allowance.remaining', { percent: formatNumber(window.remainingPercent) })}</Typography>
+            <Box sx={{ textAlign: 'right' }}><Typography variant="body2" sx={{ fontWeight: 600 }}>{window.remainingPercent === null ? t(row.status === 'stale' ? 'models.allowance.stale' : 'models.allowance.unknown') : t('models.allowance.remaining', { percent: formatNumber(window.remainingPercent) })}</Typography>
               {window.resetAt && <Typography variant="caption" color="text.secondary" title={formatDate(window.resetAt, { dateStyle: 'medium', timeStyle: 'short' })}>{t('models.allowance.resetIn', { time: relativeTime(window.resetAt) })}</Typography>}</Box>
           </Stack>)}
         </Box>)}

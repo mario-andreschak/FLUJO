@@ -45,7 +45,7 @@ export function projectSubscriptionAllowance(input, now = Date.now()) {
         const percent = window.remainingPercent;
         if (percent !== null && !(typeof percent === 'number' && Number.isFinite(percent) && percent >= 0 && percent <= 100)) invalid();
         return { id: text(window.id), label: text(window.label), resetAt,
-          remainingPercent: status === 'available' && !expired && (resetAt === null || Date.parse(resetAt) > now) ? percent : null,
+          remainingPercent: ['available', 'stale'].includes(status) && (resetAt === null || Date.parse(resetAt) > now) ? percent : null,
           ...(window.modelFamily === undefined ? {} : { modelFamily: text(window.modelFamily, 128) }) };
       }),
     };

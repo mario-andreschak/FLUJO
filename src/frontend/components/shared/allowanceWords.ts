@@ -1,5 +1,5 @@
 import { useI18n } from '@/frontend/contexts/I18nContext';
-import { modelAllowancePercent, type ModelAllowance } from '@/shared/types/model/allowance';
+import { tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
 
 const PROVIDER_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
 
@@ -33,13 +33,28 @@ export function useAllowanceWords(accounts: readonly ModelAllowance[], now: numb
     const days = duration % 1440 === 0;
     return prefix + formatNumber(days ? duration / 1440 : duration / 60) + ' ' + t(days ? 'models.allowance.days' : 'models.allowance.hours');
   };
-  const percentOf = (row: ModelAllowance) => row.windows.some(window => window.remainingPercent === null) ? null : modelAllowancePercent(row);
-  /** Why there is no number, or no complete one. */
+  /** How old the number is, once it counts as old. */
+  const outdatedSince = (row: ModelAllowance) => row.status === 'stale' && row.observedAt
+    ? t('models.allowance.lastChecked', { time: relativeTime(row.observedAt) }) : null;
+  /** Why there is no number. */
   const stateOf = (row: ModelAllowance) => row.reason === 'unsupported' ? t('models.allowance.notReadable')
     : row.reason === 'rate-limited' ? t('models.allowance.rateLimited')
     : row.reason === 'usage-permission' ? t('models.allowance.usagePermission')
-    : row.refreshFailed && percentOf(row) === null ? t('models.allowance.checkFailed')
-    : row.windows.some(window => window.remainingPercent === null) && row.status === 'available' ? t('models.allowance.partialSummary')
+    : row.refreshFailed && !tightestLimit(row) ? t('models.allowance.checkFailed')
     : t(row.status === 'stale' ? 'models.allowance.stale' : 'models.allowance.unknown');
-  return { accountKey, accountNumber, accountName, relativeTime, windowName, percentOf, stateOf };
+  return { accountKey, accountNumber, accountName, relativeTime, windowName, outdatedSince, stateOf };
+}
+
+const DAY_MS = 86_400_000;
+
+/** When a limit is full again, as near as a person thinks of it: a time today, a weekday within the week, or a date. */
+export function useNearTime() {
+  const { formatDate } = useI18n();
+  return (at: string, now: number, withTime = false): { unit: 'Time' | 'Day'; text: string } => {
+    const away = Date.parse(at) - now;
+    if (away < DAY_MS) return { unit: 'Time', text: formatDate(at, { timeStyle: 'short' }) };
+    return { unit: 'Day', text: formatDate(at, {
+      ...(away < 6 * DAY_MS ? { weekday: 'long' } : { day: 'numeric', month: 'long' }), ...(withTime ? { hour: 'numeric', minute: '2-digit' } : {}),
+    }) };
+  };
 }

@@ -51,21 +51,31 @@ export function allowanceLevel(percent: number): AllowanceLevel {
   return percent <= 10 ? 'critical' : percent <= 25 ? 'low' : 'ok';
 }
 
-/** Expired observations never imply that a reset has restored 100% allowance. */
-export function currentAllowanceWindows(snapshot: AllowanceSnapshot, now = Date.now()): AllowanceWindow[] {
-  const observedAt = Date.parse(snapshot.observedAt);
-  const stale = !Number.isFinite(observedAt) || observedAt > now || now - observedAt >= ALLOWANCE_MAX_AGE_MS;
-  return snapshot.windows.map(window => {
+export function isAllowanceOutdated(observedAt: string | null, now = Date.now()): boolean {
+  const age = observedAt === null ? NaN : now - Date.parse(observedAt);
+  return !(age >= 0 && age < ALLOWANCE_MAX_AGE_MS);
+}
+
+/** A window keeps its last number until it resets. A reset never implies that 100% is back. */
+export function currentAllowanceWindows(windows: readonly AllowanceWindow[], now = Date.now()): AllowanceWindow[] {
+  return windows.map(window => {
     const reset = window.resetAt === null ? null : Date.parse(window.resetAt);
     const percent = window.remainingPercent;
     const valid = typeof percent === 'number' && Number.isFinite(percent) && percent >= 0 && percent <= 100;
-    return { ...window, remainingPercent: !stale && valid && (reset === null || (Number.isFinite(reset) && reset > now)) ? percent : null };
+    return { ...window, remainingPercent: valid && (reset === null || (Number.isFinite(reset) && reset > now)) ? percent : null };
   });
 }
 
-export function modelAllowancePercent(allowance: ModelAllowance): number | null {
-  if (allowance.status !== 'available') return null;
-  const known = allowance.windows.map(window => window.remainingPercent).filter((value): value is number =>
-    typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100);
-  return known.length ? Math.min(...known) : null;
+type KnownWindow = AllowanceWindow & { remainingPercent: number };
+const isKnown = (window: AllowanceWindow): window is KnownWindow => {
+  const percent = window.remainingPercent;
+  return typeof percent === 'number' && percent >= 0 && percent <= 100;
+};
+
+/** Of the limits with a known number the one with the least left: it says what is left of the plan. */
+export function tightestLimit({ status, windows }: ModelAllowance): KnownWindow | undefined {
+  if (status !== 'available' && status !== 'stale') return undefined;
+  return windows.filter(isKnown).sort((left, right) => left.remainingPercent - right.remainingPercent)[0];
 }
+
+export const modelAllowancePercent = (allowance: ModelAllowance): number | null => tightestLimit(allowance)?.remainingPercent ?? null;
