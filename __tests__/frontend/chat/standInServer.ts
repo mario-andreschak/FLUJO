@@ -967,7 +967,7 @@ export class StandInNetwork {
         server.askedForOpinion.push([messageId, asked]);
         server.setWork(id, {
           opinions: [{
-            id: `opinion-${id}`, participantNames: [asked.answerer?.name ?? 'Gemini'], state: 'asking', at: Date.now(),
+            id: `opinion-${id}`, participantNames: asked.answerers?.length ? asked.answerers.map(({ name }) => name) : ['Gemini'], state: 'asking', at: Date.now(),
           }],
         });
       }),

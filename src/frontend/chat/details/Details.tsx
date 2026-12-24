@@ -179,13 +179,15 @@ export function DetailsButton() {
   const { isOpen, open, close } = useDetails();
   return (
     <QuietButton
+      className={styles.opens}
       startIcon={<ViewSidebarOutlined />}
+      aria-label={t('chat.details.title')}
       aria-expanded={isOpen}
       aria-controls={PANEL_ID}
       sx={isOpen ? { '&, &:hover': { bgcolor: 'var(--selected)', color: 'var(--text)' } } : undefined}
       onClick={() => isOpen ? close() : open()}
     >
-      {t('chat.details.title')}
+      <span>{t('chat.details.title')}</span>
     </QuietButton>
   );
 }

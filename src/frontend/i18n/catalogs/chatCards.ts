@@ -10,6 +10,8 @@ export const chatCardMessageRows = {
   'chat.ask.help': ['Another AI reads this chat up to here and says what it thinks. Its answer comes into the chat.', 'Otra IA lee este chat hasta aquí y dice lo que piensa. Su respuesta llega al chat.', 'Eine andere KI liest diesen Chat bis hierher und sagt, was sie denkt. Ihre Antwort kommt in den Chat.', 'Une autre IA lit ce chat jusqu’ici et dit ce qu’elle en pense. Sa réponse arrive dans le chat.', 'Un’altra IA legge questa chat fino a qui e dice cosa ne pensa. La sua risposta arriva nella chat.', 'Outra IA lê este chat até aqui e diz o que acha. A resposta chega ao chat.', '另一个 AI 会读到这里为止的聊天内容并说出看法。它的回答会出现在聊天中。'],
   'chat.ask.who': ['Who to ask', 'A quién preguntar', 'Wer gefragt wird', 'À qui demander', 'A chi chiedere', 'A quem perguntar', '询问谁'],
   'chat.ask.anybody': ['FLUJO picks the best other AI', 'FLUJO elige la mejor otra IA', 'FLUJO wählt die beste andere KI', 'FLUJO choisit la meilleure autre IA', 'FLUJO sceglie la migliore altra IA', 'O FLUJO escolhe a melhor outra IA', 'FLUJO 选择最合适的另一个 AI'],
+  'chat.ask.alsoAsk': ['Also ask (optional)', 'Preguntar también a (opcional)', 'Auch fragen (optional)', 'Demander aussi à (facultatif)', 'Chiedi anche a (facoltativo)', 'Perguntar também a (opcional)', '同时询问（可选）'],
+  'chat.ask.nobodyElse': ['Nobody else', 'A nadie más', 'Niemanden sonst', 'Personne d’autre', 'Nessun altro', 'Mais ninguém', '不再询问其他人'],
   'chat.ask.question': ['Your question (optional)', 'Tu pregunta (opcional)', 'Deine Frage (optional)', 'Votre question (facultative)', 'La tua domanda (facoltativa)', 'Sua pergunta (opcional)', '你的问题（可选）'],
   'chat.ask.ask': ['Ask', 'Preguntar', 'Fragen', 'Demander', 'Chiedi', 'Perguntar', '询问'],
 

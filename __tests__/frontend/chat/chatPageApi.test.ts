@@ -86,10 +86,10 @@ describe('the requests of the chat page', () => {
     ['branchChat', () => api.branchChat('a/b', 'm', 'New', 'id'), 'POST', `${chat}/fork`, { messageId: 'm', half: 'head', title: 'New', id: 'id' }],
     ['leaveOut', () => api.leaveOut('a/b', 'm', true), 'PATCH', `${chat}/disabled-messages`, { messageIds: ['m'], disabled: true }],
     ['askAnotherAi', () => api.askAnotherAi('a/b', 'm', {}), 'POST', '/v1/meetings/consult', { conversationId: 'a/b', upToMessageId: 'm' }],
-    ['askAnotherAi with a choice', () => api.askAnotherAi('a/b', 'm', {
-      answerer: { kind: 'memory', id: 'p', name: 'Pia' }, question: 'Why?',
+    ['askAnotherAi with choices', () => api.askAnotherAi('a/b', 'm', {
+      answerers: [{ kind: 'memory', id: 'p', name: 'Pia' }, { kind: 'ai', id: 'g', name: 'Gemini' }], question: 'Why?',
     }), 'POST', '/v1/meetings/consult', {
-      conversationId: 'a/b', upToMessageId: 'm', ask: 'Why?', participants: [{ name: 'Pia', personaId: 'p' }],
+      conversationId: 'a/b', upToMessageId: 'm', ask: 'Why?', participants: [{ name: 'Pia', personaId: 'p' }, { name: 'Gemini', modelId: 'g' }],
     }],
     ['actOnSecondOpinion', () => api.actOnSecondOpinion('o/1', 'stop'), 'POST', '/v1/meetings/o%2F1/cancel', undefined],
   ] as const)('%s goes to its route', async (_name, ask, method, url, body) => {

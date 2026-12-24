@@ -26,8 +26,8 @@ export interface SecondOpinion extends Pick<MeetingSummary, 'id' | 'participantN
 }
 
 export interface AskedForOpinion {
-  /** Missing: FLUJO picks the best AI beside the one that answers here. */
-  answerer?: ChatSetup['answerer'];
+  /** Nobody: FLUJO picks the best AI beside the one that answers here. */
+  answerers?: ReadonlyArray<ChatSetup['answerer']>;
   question?: string;
 }
 
@@ -105,11 +105,11 @@ export function createTalkApi(ask: Ask, chat: (chatId: string) => string): TalkA
       ...await ask<Partial<ChangeAnswer>>(`${chat(chatId)}/disabled-messages`, 'PATCH', { messageIds: [messageId], disabled }),
     }),
     stopStep: async (chatId, stepId) => { await chatService.cancelToolCall(chatId, stepId); },
-    askAnotherAi: (conversationId, upToMessageId, { answerer, question }) => ask(`${meetings}/consult`, 'POST', {
+    askAnotherAi: (conversationId, upToMessageId, { answerers, question }) => ask(`${meetings}/consult`, 'POST', {
       conversationId,
       upToMessageId,
       ...(question ? { ask: question } : {}),
-      ...(answerer ? { participants: [{ name: answerer.name, [participantId[answerer.kind]]: answerer.id }] } : {}),
+      ...(answerers?.length ? { participants: answerers.map(({ kind, id, name }) => ({ name, [participantId[kind]]: id })) } : {}),
     }, OWNER_ACTION_HEADERS),
     secondOpinions: async chatId => (await meetingsService.listForConversation(chatId))
       .filter(({ origin, mode, status }) =>

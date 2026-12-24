@@ -376,8 +376,8 @@ to focus it and how to send. So "Use and send" is the box sending, with the
 words that stand in it then. The box keeps its place: what comes and goes on this
 page stands below it.
 
-`SetupServices` is all the setup asks the installation for. Tests and the test
-pages `/chat/new?demo=start|first|setup|agent` put a made-up one in its place.
+`SetupServices` is all the setup asks the installation for. Tests put a made-up
+one in its place.
 
 ## Why zustand
 

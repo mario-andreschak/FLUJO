@@ -1,22 +1,28 @@
 'use client';
 
 import { useState } from 'react';
+import uniqBy from 'lodash/uniqBy';
 import { Field, MainButton, QuietButton, Sheet } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useChatActions } from '../../store/react';
-import { AnswererField, type Answerer } from '../cards/AnswererField';
+import { AnswererField, useAnswerers, type Answerer } from '../cards/AnswererField';
 import { Trouble } from '../Trouble';
 import { useDoing } from '../useDoing';
 import styles from './Places.module.css';
 
-/** Another AI reads the chat up to a message and says what it thinks. Its answer comes into the talk. */
+/** Other AIs read the chat up to a message and say what they think. Their answers come into the talk. */
 export function AskSheet({ chatId, messageId, onClose }: { chatId: string; messageId: string; onClose: () => void }) {
   const { t } = useI18n();
   const { askAnotherAi } = useChatActions();
-  const [answerer, setAnswerer] = useState<Answerer>();
+  const offered = useAnswerers();
+  const [answerers, setAnswerers] = useState<readonly Answerer[]>([]);
   const [question, setQuestion] = useState('');
   const { isBusy, problem, run } = useDoing();
-  const ask = () => void run(() => askAnotherAi(chatId, messageId, { answerer, question: question.trim() }), onClose);
+  const ask = () => void run(() => askAnotherAi(chatId, messageId, { answerers, question: question.trim() }), onClose);
+  const choose = (place: number, next: Answerer | undefined) => setAnswerers(uniqBy(
+    [...answerers.slice(0, place), ...next ? [next] : [], ...answerers.slice(place + 1)],
+    ({ kind, id }) => `${kind}:${id}`,
+  ));
   return (
     <Sheet open title={t('chat.talk.compare')} onClose={onClose}>
       <form
@@ -27,7 +33,16 @@ export function AskSheet({ chatId, messageId, onClose }: { chatId: string; messa
         }}
       >
         <p>{t('chat.ask.help')}</p>
-        <AnswererField label={t('chat.ask.who')} nobody={t('chat.ask.anybody')} chosen={answerer} onChoose={setAnswerer} />
+        {[...answerers, undefined].map((chosen, place) => (
+          <AnswererField
+            key={place}
+            offered={offered}
+            label={t(place ? 'chat.ask.alsoAsk' : 'chat.ask.who')}
+            nobody={t(place ? 'chat.ask.nobodyElse' : 'chat.ask.anybody')}
+            chosen={chosen}
+            onChoose={next => choose(place, next)}
+          />
+        ))}
         <Field
           multiline
           label={t('chat.ask.question')}

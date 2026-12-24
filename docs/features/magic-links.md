@@ -42,11 +42,10 @@ Rules:
 - `src/frontend/components/shared/CopyLinkButton.tsx` — a small "copy a
   shareable link to this entity" `IconButton`, with a `document.execCommand`
   fallback for non-secure origins where the Clipboard API is unavailable (also
-  exports the underlying `copyText()` helper for call sites, like the
-  per-message "Copy link" menu item, that need a `MenuItem`/non-`IconButton`
-  affordance instead). Present on flows, MCP servers, conversations
-  (`ChatHistory.tsx`), models (`ModelCard.tsx`), and messages (the per-message
-  menu in `ChatMessages.tsx`).
+  exports the underlying `copyText()` helper for menus with a "Copy link"
+  entry). Present on agents, apps and AI models. A chat and a message have
+  "Copy link" in their own menus; their addresses are made and read by
+  `src/frontend/utils/chatAddresses.ts`.
 
 ## Back means Back in the FlowBuilder
 

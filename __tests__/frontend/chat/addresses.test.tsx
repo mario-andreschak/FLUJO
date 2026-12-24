@@ -72,6 +72,15 @@ test('a link to an agent begins a chat with it, and shows its steps when it asks
   expect(await screen.findByRole('tab', { name: 'Steps', selected: true })).toBeInTheDocument();
 });
 
+test('a link to an AI begins a chat with it', async () => {
+  const { server: stand } = await openAt('/?ai=claude');
+  expect(await screen.findByRole('button', { name: 'Who answers: Claude Sonnet' })).toBeInTheDocument();
+  expect(here()).toBe('/');
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Begin' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(stand.gotText('Begin')).toBe(true));
+});
+
 test('the tutorial asks its question on the start page and sees how the chat goes on', async () => {
   const { server: stand } = await openAt('/');
   const began = jest.fn();

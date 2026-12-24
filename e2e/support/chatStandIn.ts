@@ -57,7 +57,7 @@ function routes(api: ChatPageApi, arrived: Map<string, number>, others: Installa
     on('PATCH', chat, async ({ ids: [id], body }) => api.renameChat(id, (await body<{ title: string }>()).title)),
     on('GET', `${chat}/open`, ({ ids: [id], query }) => api.openChat(id, { around: query.around })),
     on('GET', `${chat}/helpers`, async ({ ids: [id] }) => ({ id, children: await api.helpers(id) })),
-    on('GET', `${chat}/messages`, ({ ids: [id], query }) => api.messages(id, query)),
+    on('GET', `${chat}/messages`, ({ ids: [id], query }) => api.messages(id, { ...query, limit: Number(query.limit) })),
     on('POST', `${chat}/messages`, async ({ ids: [id], body }) => api.sendMessage(id, await body<SendMessage>())),
     on('PATCH', message, async ({ ids: [id, sent], body }) => api.patchMessage(id, sent, await body())),
     on('DELETE', message, ({ ids: [id, sent] }) => api.deleteMessage(id, sent)),
@@ -92,11 +92,11 @@ function routes(api: ChatPageApi, arrived: Map<string, number>, others: Installa
         ...asked, status: statusOf[state], mode: 'consult', updatedAt: at, origin: { conversationId: query.originConversationId },
       }))),
     on('POST', '/v1/meetings/consult', async ({ body }) => {
-      const { conversationId, upToMessageId, ask: question, participants: [someone] = [] } = await body<{
-        conversationId: string; upToMessageId: string; ask?: string; participants?: [{ name: string; modelId: string }];
+      const { conversationId, upToMessageId, ask: question, participants } = await body<{
+        conversationId: string; upToMessageId: string; ask?: string; participants?: Array<{ name: string; modelId: string }>;
       }>();
       await api.askAnotherAi(conversationId, upToMessageId, {
-        question, ...(someone ? { answerer: { kind: 'ai', id: someone.modelId, name: someone.name } } : {}),
+        question, answerers: participants?.map(({ modelId: id, name }) => ({ kind: 'ai', id, name })),
       });
       return { meeting: {} };
     }),

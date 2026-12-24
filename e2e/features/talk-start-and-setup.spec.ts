@@ -4,7 +4,7 @@ import { serveChatPage } from '../support/chatStandIn';
 import { createDemoServer, type DemoStart } from '../support/start/demoServer';
 import { startDemos } from '../support/start/demos';
 import { createInstallation } from '../support/start/installation';
-import { cutOff } from './page-checks.mjs';
+import { cutOff } from './page-checks';
 
 const flujo = flujoFor(test);
 
@@ -92,7 +92,7 @@ for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }
         const field = page.locator('textarea').first();
         await field.fill('Hallo');
         await expect.poll(() => cutOff(page)).toEqual([]);
-        await page.locator('main button[aria-haspopup=dialog]').first().click();
+        await page.locator('main button[aria-haspopup=dialog]:not([data-menu-button])').first().click();
         const choices = demo === 'first' ? page.locator('#who-should-answer ~ ul') : page.getByRole('dialog');
         await expect(choices).toBeVisible();
         await expect.poll(() => cutOff(page)).toEqual([]);

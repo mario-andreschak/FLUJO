@@ -4,10 +4,10 @@ An agent is a saved flow. **Start simple** opens the editor's **Simple** view, w
 
 1. Open **Agents** and edit the agent. In **Simple** view, select an AI step and use **Choose an AI** in its settings panel to inspect or replace the model. Check its connected apps as well.
 2. For graph validation, turn on **Expert** view and choose **Check agent**; resolve blocking errors. In Simple view, **Check setup with AI** is an optional separate check available when AI help is on, and may use provider quota.
-3. Save, then return to **Simple** view and choose **Try it** or **Try my agent**. These actions also save pending changes before opening chat. Alternatively, open **Talk → New** and select the saved agent.
-4. Send a small request and observe the assistant answer and execution status.
+3. Save, then return to **Simple** view and choose **Try it** or **Try my agent**. These actions also save pending changes before opening chat. Alternatively, open **New chat** and choose the agent below the text of the message box.
+4. Send a small request and watch the answer and the work above it.
 
-Enable tool approvals to review actions before they run. The debugger can pause execution and show the current node and conversation state. If a run fails, inspect the reported node, input, provider error, and tool output. Fix the underlying connection or graph before retrying; repeated retries may consume provider quota or repeat external actions.
+Choose **Ask first** below the message box to see every action before it runs. **Test** in the details of the chat holds the work before each step and shows what the step has. If a run fails, inspect the reported node, input, provider error, and tool output. Fix the underlying connection or graph before retrying; repeated retries may consume provider quota or repeat external actions.
 
 For advanced composition, review [node types](README.md), [static nodes](static-node.md), [subflow sessions](../subflow-session-scope.md), and [tool approvals](../tool-approval.md).
 

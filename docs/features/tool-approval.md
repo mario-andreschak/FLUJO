@@ -2,31 +2,34 @@
 
 ## Overview
 
-The **Require tool approvals** checkbox in the chat ("Run options") is the one
-approval switch for a conversation. When it is on, every tool call waits for
-an Approve or Reject click before it runs. When it is off (the default, and
-what older conversations without the setting get), tool calls run right away.
+**How much it may do on its own**, below the text of the message box, is the one
+approval setting of a chat. With **Ask first**, every tool call waits for a yes
+or a no before it runs. With **Don't ask** (the default, and what older chats
+without the setting get), tool calls run right away.
 
 ## What the person sees
 
-- **On:** each tool call shows a card with the tool name and its arguments, and
-  two buttons: **Approve** runs it, **Reject** does not run it. The AI then gets
-  the fixed answer `tool denied`, never a reason.
+- **Ask first:** each tool call shows a card in the chat that asks in plain
+  words, for example "Run this command?", and shows the whole call. **Allow**
+  runs it, **Don't allow** does not. The AI then gets the fixed answer
+  `tool denied`, never a reason.
 - **Several calls at once:** each call is decided on its own. The AI continues
   only after every call of that batch has an answer.
-- **Off:** no card, no pause.
-- **Turning the box off while cards are open** does not run them. They still
+- **Don't ask:** no card, no pause.
+- **Choosing "Don't ask" while cards are open** does not run them. They still
   need a click, or the run can be stopped.
-- **Changing the box while the agent works** is saved at once and applies from
-  the agent's next tool call. Calls already on the card keep waiting.
+- **Changing it while the agent works** is saved at once and applies from the
+  agent's next tool call. Calls already on a card keep waiting.
 - **Reloading the page or restarting FLUJO** brings the card back, also while an
   agent that runs its own tools (Claude, Codex, Antigravity, a sub-flow) waits.
-- **Saving the setting failed:** the box goes back to the saved setting and the
-  chat shows "Could not save "Require tool approvals"…". Nothing else appears
-  on success.
-- **Keyboard and screen readers:** the card is a region named "Tool approval
-  required" whose help line is read out when it appears. Each "Approve" and
-  "Reject" button names its tool, and both work with Tab and Enter.
+- **Saving the setting failed:** the box shows the saved setting again and the
+  chat says "The new settings of this chat were not saved. The old ones are
+  back." Nothing else appears on success.
+- **Everywhere:** the chat stands under "Needs you" in the list, the question
+  shows on Start and can be answered there, and the title of the browser tab
+  counts it.
+- **Keyboard and screen readers:** the question is read out when it appears, and
+  every button works with Tab and Enter.
 
 Approval is never remembered for a tool, server, folder or later call.
 
@@ -34,8 +37,8 @@ Approval is never remembered for a tool, server, folder or later call.
 
 The saved setting of the conversation is the only source:
 
-- The chat saves the box when it changes, and sends "on" with a message while
-  it is ticked.
+- The chat saves it when it changes, and it goes with the first message of a new
+  chat.
 - `/v1/chat/completions` takes `metadata.requireApproval` as `"true"` or
   `"false"` (the JSON booleans work too). A value saves that choice for this run
   and the ones after it. **Left out, the conversation's saved setting applies**;

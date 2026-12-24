@@ -256,7 +256,7 @@ describe('on a phone', () => {
     await show();
     await click(button());
     expect(panel()!.contains(document.activeElement)).toBe(true);
-    expect(screen.getByText('Details', { selector: 'button' }).closest('[inert]')).not.toBeNull();
+    expect(document.querySelector<HTMLElement>('button[aria-controls]')!.closest('[inert]')).not.toBeNull();
   });
 });
 

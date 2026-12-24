@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { CHATS, MINUTE, openWithManyChats } from './manyChats.mjs';
-import { workWithoutBreak } from './workWithoutBreak.mjs';
+import { workWithoutBreak } from './workWithoutBreak.ts';
 
 let environment;
 

@@ -167,7 +167,7 @@ describe('a place in the talk', () => {
     const { server } = await openTalk();
     await chooseAction('2', 'Ask another AI about this');
     await click('Ask');
-    expect(server.askedForOpinion).toEqual([['2', { question: '' }]]);
+    expect(server.askedForOpinion).toEqual([['2', { answerers: [], question: '' }]]);
     expect(screen.getByText('Asking Gemini')).toBeTruthy();
     server.setWork('chat', { opinions: [] });
     server.addMessage('chat', { id: '9', role: 'user', content: 'I agree.', agentMessage: { senderName: 'Gemini', senderConversationId: 'g', recipientConversationId: 'chat', kind: 'message' } });
@@ -202,6 +202,8 @@ describe('a place in the talk', () => {
     await openTalk([asks('1'), answers('2', '**All** is [well](https://example.com).')]);
     const message = await actionsOf('2');
     await click('Copy', message);
+    fireEvent.mouseOver(message.getByRole('button', { name: 'More' }));
+    expect((await screen.findByRole('tooltip')).classList.contains('MuiTooltip-popperInteractive')).toBe(false);
     expect(writeText).toHaveBeenCalledWith('**All** is [well](https://example.com).');
     expect(message.getByRole('status').textContent).toBe('Copied');
     await click('More', message);
@@ -449,12 +451,13 @@ describe('a place in the talk', () => {
     for (const name of ['Edit', 'Go back to here', 'Branch from here']) expect(actions.queryByRole('button', { name })).toBeNull();
   });
 
-  it('is read by the AI the person chooses, with a question of their own', async () => {
+  it('is read by the AIs the person chooses, with a question of their own', async () => {
     const { server, network } = await openTalk(undefined, on => {
-      on.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini Flash' }];
+      on.answerers = [{ kind: 'ai', id: 'model-2', name: 'Gemini Flash' }, { kind: 'agent', id: 'reader', name: 'Reader' }];
     });
     await chooseAction('2', 'Ask another AI about this');
     choose(/^Who to ask/, 'Gemini Flash');
+    choose(/^Also ask/, 'Reader');
     write('Your question (optional)', ' Is this right? ');
     network.refuseNext('askAnotherAi', 403, 'Forbidden');
     await click('Ask');
@@ -462,8 +465,11 @@ describe('a place in the talk', () => {
     await click('Ask');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(server.askedForOpinion).toEqual([
-      ['2', { answerer: { kind: 'ai', id: 'model-2', name: 'Gemini Flash' }, question: 'Is this right?' }],
+      ['2', {
+        answerers: [{ kind: 'ai', id: 'model-2', name: 'Gemini Flash' }, { kind: 'agent', id: 'reader', name: 'Reader' }],
+        question: 'Is this right?',
+      }],
     ]);
-    expect(screen.getByText('Asking Gemini Flash')).toBeTruthy();
+    expect(screen.getByText('Asking Gemini Flash and Reader')).toBeTruthy();
   });
 });

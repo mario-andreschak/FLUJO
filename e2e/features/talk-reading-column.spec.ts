@@ -4,7 +4,7 @@ import { placeOf } from '../support/placeOf';
 import type { DemoName } from '../support/talks/demoChats';
 import { openTalk } from '../support/talks/openTalk';
 import { placesOfFirstVisible } from './pictures.mjs';
-import { workWithoutBreak } from './workWithoutBreak.mjs';
+import { workWithoutBreak } from './workWithoutBreak';
 
 const flujo = flujoFor(test);
 

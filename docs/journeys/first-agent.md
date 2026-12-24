@@ -104,7 +104,7 @@ If the agent skips the tool, return to its AI step and check the binding. If the
 
 ## Keep the useful part
 
-Your model, connected app and agent remain saved. Return through **Talk → New** and choose **Coffee workshop helper**, or reuse the same connections in another agent. You can inspect the run, enable tool approvals, and use the Expert graph later.
+Your model, connected app and agent remain saved. Open **New chat** and choose **Coffee workshop helper** below the text of the message box, or reuse the same connections in another agent. You can look at every step of a run, let the agent ask first, and use the Expert graph later.
 
 Next, [work with Maya on the workshop plan](persona.md). That guide uses an experimental Persona across three compressed demonstration sessions.
 

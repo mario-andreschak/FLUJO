@@ -1,14 +1,14 @@
-# A Fleet model follows the chat's "Require tool approvals" setting, and asks in that chat
+# An AI of another machine follows how much the chat lets it do on its own, and asks in that chat
 
-The chat showed "Require tool approvals" under a Fleet model, but the run on
-the other machine started with approvals off and its file and shell tools ran
+The chat asked before every tool call, but with an AI of another machine the run
+there started with approvals off and its file and shell tools ran
 without asking (review of #1954). The Fleet model now sends the chat's
 setting with every turn, and the other machine waits for each tool approval
 while it is on.
 
 The real check then found that the other machine still ran the tools: a run
 for another app or machine (`flujo: false`) held only the tools a step names,
-never all of them when "Require tool approvals" is on. It now holds every tool
+never all of them when the chat asks first. It now holds every tool
 call it runs itself while that setting is on, like a chat in FLUJO does.
 
 The person first had to open the other machine to answer. The waiting step now

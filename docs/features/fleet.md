@@ -1946,7 +1946,7 @@ default one.
     there).
   - The tokens the run there used come back in the Response `usage` and are
     recorded here like any answer's; `flujo_fleet_agent.contextUsage` gives the
-    chat header the context the run there filled.
+    details of the chat the context the run there filled.
   - On the machine that has the model, `metadata.fleetAgent` counts only for a
     call through a fleet link whose link allows `models` or `impersonate`
     (`src/app/v1/responses/fleetAgent.ts`), the rights `fleet_ask` needs to ask
@@ -1972,7 +1972,7 @@ default one.
     after an approval goes on for the machine that asked, never with that
     FLUJO's own rights. An app that continues a response without sending its
     tools again still continues the run that waits for them.
-  - Tool approvals follow this chat's "Require tool approvals" setting: the
+  - Tool approvals follow how much this chat may do on its own: the
     Fleet model sends it as `metadata.requireApproval` with every turn. A tool
     step there that waits for an approval arrives as an
     `mcp_approval_request` item and asks a person in this chat, named

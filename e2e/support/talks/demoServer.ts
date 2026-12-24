@@ -137,11 +137,12 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
       });
       return { at: at(), answer };
     },
-    async openChat(_, query) {
+    async openChat(openedChat, query) {
+      const said = chat.helpers?.[openedChat];
       return {
         ...around(query.around, query.limit ?? 60),
         at: at(),
-        row,
+        row: { ...row, id: openedChat },
         setup: {
           answerer: { kind: 'ai', id: 'demo', name: 'Demo' }, apps: [], level: 'ask',
           ...(chat.folder ? { folder: { path: chat.folder, name: chat.folder } } : {}),
@@ -154,6 +155,7 @@ export function createDemoServer(chatId: string, chat: DemoChat): DemoServer {
           },
         }),
         ...(chat.seen === undefined ? {} : { seen: { messageId: idOf(chat.seen), at: messageAt(chat.seen).timestamp } }),
+        ...(said ? { messages: said, before: undefined, run: undefined, seen: undefined } : {}),
       };
     },
     async messages(_, { before, after, around: middle, limit = 60 }) {

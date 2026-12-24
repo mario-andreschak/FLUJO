@@ -3,7 +3,7 @@ import type { ChatSetup } from '@/shared/types/chatPage';
 import { standInSetup } from '../../__tests__/frontend/chat/standInServer';
 import { startChatStandIn } from '../support/chatStandIn';
 import { flujoFor } from '../support/flujo';
-import { workWithoutBreak } from './workWithoutBreak.mjs';
+import { workWithoutBreak } from './workWithoutBreak';
 
 const flujo = flujoFor(test);
 let chats: Awaited<ReturnType<typeof startChatStandIn>>;

@@ -99,8 +99,8 @@ fails when an entry has no bullet the sweep can run.
 `npm run journey:first-use` walks the path a new user takes, in one browser
 session on a throwaway instance: Home → connect an AI by hand → test it (with
 its tool round-trip) → inspect the built-in `filesystem` app and test one tool →
-build an agent in the simple builder and try it → run it with tool approval on
-and approve the call → open the executed steps → call the agent through `/v1`
+build an agent in the simple builder and try it → run it with "Ask first" and
+allow the call → open the steps it took → call the agent through `/v1`
 → expose the app and call it through the MCP proxy from an outside MCP client.
 It starts a free local stub model (`scripts/first-journey/stub-model.mjs`), so
 no account or key is needed; a pass proves the wiring, not the quality of a
@@ -122,11 +122,12 @@ mid-run and the loading stage fails with `ERR_CONNECTION_REFUSED`.
 
 ## Tool approval journey
 
-`npm run journey:tool-approval` checks "Require tool approvals" (#1284) the way a
-person uses it, with a local stand-in model and a local stand-in for Anthropic's
-service: off and on, mixed decisions on one card, each chat's own box, unticking
-while a call waits, reload and double click, Stop, a failed save, a sub-flow's
-wait in the parent chat and in the approval inbox, keyboard use, a Claude
+`npm run journey:tool-approval` checks "Ask first" and "Don't ask" (#1284) the way
+a person uses them, with a local stand-in model and a local stand-in for
+Anthropic's service: both of them, mixed decisions on several calls, each chat's
+own choice, "Don't ask" while a call waits, reload and double click, Stop, a
+failed save, a sub-flow's wait in the parent chat and in the approval inbox,
+keyboard use, a Claude
 subscription model and a paused automation. It always starts its own FLUJO from
 the production build and removes it afterwards. Evidence lands in
 `tool-approval-journey/`. The steps are listed in [Chats](talk.md)
@@ -204,18 +205,18 @@ same computer.
 
 The order below doubles as the sweep order for a broad "did we break the app" pass.
 
-- [Home](home.md): the three first steps (connect an AI, create an agent, talk to it).
+- [Start](home.md): "What should we do?", the message box, what waits for you and what works, and the first steps of a new FLUJO.
 - [AI models](ai-setup.md): connect and manage the AI models every agent uses.
 - [Connected Apps](connected-apps.md): connect apps (MCP tool servers) that give agents extra abilities.
 - [Agents](agents.md): the agent (flow) list and the visual builder.
-- [Chats](talk.md): chat with a saved agent, or Quick Chat straight with a model.
+- [Chats](talk.md): chat with an AI or a saved agent: the list, the talk, the message box, the setup and the details.
 - [Fleet](fleet.md): every FLUJO you can reach on one map: link machines, start cloud FLUJOs, watch swarms.
 - [Automations](automations.md): agents that work by themselves, as a list, over a day and as a map (also at `/executions` and `/waves`).
 - [Meetings](meetings.md): several agents discussing a question in rounds.
 - [Personas](personas.md): long-lived AI teammates built from a Role.
 - [Roles](roles.md): reusable job descriptions that Personas start from.
 - [Packages](packages.md): build, install and share bundles of agents, models and servers.
-- [Chain Chat](chain-chat.md): a read-only map of a conversation and the chats its sub-agents started.
+- [Connected chats](chain-chat.md): the map of a chat and all chats of its helpers.
 - [Usage](statistics.md): what is left of each plan, what was spent, and what each AI, agent and app did.
 - [World](world.md): a full-screen, playful front door with an animated companion.
 - [Improve agents](improve-agents.md): test better instructions on examples, use them, go back.

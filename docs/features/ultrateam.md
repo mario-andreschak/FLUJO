@@ -15,8 +15,8 @@ for teams of agents; you need nothing extra for it.
 
 ## Start a team
 
-1. Open a chat with an agent (or a Quick Chat).
-2. Type `/ultrateam` and the job, for example:
+1. Open a chat, with an agent or with an AI.
+2. Choose **AI team** under **+**, or type `/ultrateam`, and write the job, for example:
    `/ultrateam Write a short guide for new bakers in three parts.`
 3. The agent proposes the team: a name, a role and instructions for each member.
    It may give a member another AI or fewer apps. A member never gets apps the
@@ -27,7 +27,8 @@ that a job needs a team.
 
 ## Watch it work
 
-A **team card** shows above the message box:
+A line above the message box says that the team works. It opens the **Progress** of
+the chat, with a **team card**:
 
 - each member with its role and what it is doing: *working*, *waiting* (it uses
   no AI while it waits), *done* or *stopped*, with how many turns it took;
@@ -38,7 +39,7 @@ A **team card** shows above the message box:
 
 Buttons on the card pause or resume the whole team, stop it, or stop one member.
 
-Each member is a real conversation of its own. You find them in **Chain Chat**,
+Each member is a real chat of its own. You find them below your chat in the list,
 named after the member and its role (for example "ana · Ultrateam builder").
 
 The tab **Teams at work** of the page **Automations** lists every chat team of the workspace,
@@ -97,7 +98,7 @@ FLUJO says so.
 Tests are commands an AI chose, and they run with FLUJO's rights on your computer.
 So FLUJO asks you in the team's chat first (*Tests need your OK in the chat*) when
 
-- the chat's **Require tool approvals** is on, or
+- the chat is set to **Ask first**, or
 - the chat's agent cannot run commands itself, or its step asks before it runs one, or
 - the lead marked the test as one for publishing, a release or a live system.
 

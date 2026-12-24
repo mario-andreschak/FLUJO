@@ -155,7 +155,7 @@ test('leads from the connected chats to the chat of a helper, and from the card 
   const pictures = panel(page).getByRole('button', { name: /Pictures/ });
   await pictures.click();
   await expect(panel(page).getByText(/Everything is smaller now/)).toBeVisible();
-  await panel(page).getByRole('button', { name: 'Back' }).click();
+  await panel(page).getByRole('button', { name: 'Back', exact: true }).click();
   await panel(page).getByRole('button', { name: /Main chat · This chat/ }).click();
   await expect(panel(page)).toBeHidden();
   await expect(button(page)).toBeFocused();

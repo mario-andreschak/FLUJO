@@ -42,7 +42,7 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
     stopStep: async () => undefined,
     stateOfAgent: async () => 'idle',
     wakeAgent: async () => undefined,
-    async askAnotherAi(_chat, _message, { answerer }) { asked = [answerer?.name ?? 'Gemini']; },
+    async askAnotherAi(_chat, _message, { answerers }) { asked = answerers?.length ? answerers.map(({ name }) => name) : ['Gemini']; },
     secondOpinions: async () => asked.length
       ? [{ id: 'opinion', participantNames: [...asked], state: 'asking', at: Date.now() }]
       : [],

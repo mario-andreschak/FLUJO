@@ -51,6 +51,7 @@ export default function CutText({ children, lines = 1, component = 'span', sx, .
       onOpen={() => setOpen(true)}
       onClose={() => setOpen(false)}
       placement="bottom-start"
+      disableInteractive={insideControl}
       leaveTouchDelay={TOUCH_READING_MS}
       slotProps={{ popper: { onClick: (event) => event.stopPropagation() } }}
     >

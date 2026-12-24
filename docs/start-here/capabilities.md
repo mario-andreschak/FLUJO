@@ -12,7 +12,7 @@ Connect your models and tools once, build an agent around a job, and see how it 
 
 ## Keep the work visible
 
-**Talk, inspect and adjust.** Watch steps and tool results in chat, inspect model usage, and use optional approvals or the visual debugger. Edit a message or branch a conversation to try another direction. Supported attachments bring files and audio into the work. [Running and debugging](../features/flows/running-flows.md).
+**Talk, look and adjust.** Watch steps and tool results in the chat, look at usage, let the agent ask first or hold it before each step. Edit a message or branch a chat to try another direction. Supported attachments bring files and audio into the work. [Running and debugging](../features/flows/running-flows.md).
 
 **Use interactive results.** Servers that implement MCP Apps can return an interface inside chat. Enable Apps for that connection; ordinary text results remain the fallback. The Apps dashboard discovers interfaces published by enabled connections. [Apps support](../features/mcp/apps.md).
 

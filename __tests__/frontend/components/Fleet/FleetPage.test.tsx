@@ -49,6 +49,12 @@ describe('the list beside the map', () => {
   });
 });
 
+it('zooms the map with the wheel and never scrolls the page with it', async () => {
+  const { container } = showPage();
+  await waitFor(() => expect(container.querySelector('canvas')).toBeInTheDocument());
+  expect(fireEvent.wheel(container.querySelector('canvas')!, { deltaY: 120 })).toBe(false);
+});
+
 describe('the machine panel', () => {
   async function openMachinePanel(name: string, options: FleetMockOptions = {}) {
     showPage(options);

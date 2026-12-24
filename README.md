@@ -25,7 +25,7 @@ Your workspace is stored on your computer. Cloud models and connected services r
 
 > FLUJO feels complicated, you're missing a feature, or you're stuck? [Join Discord](https://discord.gg/KPyrjTSSat) or [open a GitHub issue](https://github.com/mario-andreschak/FLUJO/issues). **We can only improve if we know what's wrong.**
 
-[AI models](#ai-models) · [Connected Apps](#connected-apps-mcp) · [Agent Builder](#agent-builder) · [Talk & debugging](#talk-and-debugging) · [Automations](#automations) · [Meetings](#meetings--experimental) · [Personas](#personas-and-roles--experimental) · [Integrations](#external-tool-integration) · [Project vision](#project-vision--soontm)
+[AI models](#ai-models) · [Connected Apps](#connected-apps-mcp) · [Agent Builder](#agent-builder) · [Chats](#chats) · [Automations](#automations) · [Meetings](#meetings--experimental) · [Personas](#personas-and-roles--experimental) · [Integrations](#external-tool-integration) · [Project vision](#project-vision--soontm)
 
 <a id="-quick-install-recommended"></a>
 
@@ -146,17 +146,17 @@ Drop in a **Subflow** node to call another flow. Choose what context it receives
 
 [Node reference](docs/features/flows/README.md) · [Context and output modes](docs/features/README.md#process-node-vs-subflow-node-inputoutput-modes)
 
-### Talk and debugging
+### Chats
 
-- **One place for every agent:** select a saved agent in **Chats**, then start or resume a conversation.
-- **Live execution view:** follow steps and tool results, with model usage and a context-window meter.
-- **Visual debugger:** set breakpoints, step through nodes, and inspect state before and after execution.
-- **Optional tool approvals:** review tool calls before they run. Approvals control actions; they do not sandbox local programs.
-- **Files, audio and revisions:** attach supported files or audio, edit a message, or branch the conversation to try a different direction.
+- **One place for every AI and agent:** write a message, choose who answers, and change it in the middle of a chat. All chats stand in the left column of every page, those that need you first.
+- **See the work:** a chat shows what it did in one line, and every step and tool result when you open it. **Details** has its goal, helpers, changed files, apps, steps and requests to the AI.
+- **You decide how much it may do on its own:** ask first, or don't ask. Questions stand in the chat and on Start and wait as long as you need. This controls actions; it does not sandbox local programs.
+- **Step by step:** hold the work before each step, look at everything, and let it go on one step at a time.
+- **Files, pictures, speech and second thoughts:** add files or speak, edit a message, go back with Undo, branch the chat to try a different direction, or ask another AI about an answer.
 
-![Talk with agent handoffs](docs/images/readme/chat-handoff.png)
+![A chat with the work it did, its answer and the details beside it](docs/images/readme/chat-handoff.png)
 
-![Visual debugger with step-by-step execution](githubpages/img/chat-debugger.png)
+![A chat whose work is held before each step](githubpages/img/chat-debugger.png)
 
 [Run and debug agents](docs/features/flows/running-flows.md) · [Chat commands and dynamic references](docs/features/dynamic-references.md)
 

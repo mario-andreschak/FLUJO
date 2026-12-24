@@ -12,19 +12,18 @@ shape of Claude Code's dynamic workflows, so AI models already know how to write
   them off again. `/status` says which.
 - **For an agent:** open the agent's AI step and pick "Ultracode": "Off" (the default for saved agents), "When asked"
   (only when the person asks for a workflow or parallel helpers, or typed "ultracode") or "Always (the AI decides)".
-  Quick Chat uses "When asked". In a FlowSpec this is the step field `ultracode`.
+  A chat with an AI uses "When asked". In a FlowSpec this is the step field `ultracode`.
 
 ## What happens
 
-1. When "Require tool approvals" is ticked, a card shows the workflow's name, its planned phases and three buttons
-   before it runs: "Run it", "Show script" and "No". With approvals off, as in automations and `/v1`, it runs without
-   asking.
-2. The workflow runs in the background, so you can keep chatting. A card above the message box shows its phases and
-   every helper with its state, time and tokens. From there you can pause and continue the run, stop or restart one
-   helper, or stop everything. During a pause no new helper starts, not even one that already waits for a free place;
+1. With "Ask first", a card in the chat asks "Start this workflow with several helpers?" and shows the workflow's name,
+   its planned phases and its script. With "Don't ask", as in automations and `/v1`, it runs without asking.
+2. The workflow runs in the background, so you can keep chatting. A line above the message box says how many helpers
+   work. It opens the details of the chat, with the phases and every helper with its state, time and tokens. There you
+   can pause and continue the run, stop or restart one helper, or stop everything. During a pause no new helper starts, not even one that already waits for a free place;
    helpers that already work finish. Above 25 helpers or about 1.5 million tokens the card notes that the workflow is large.
-3. Each helper is its own conversation: Chain Chat shows them, and their approval cards appear in your chat and in the
-   approval inbox. When you stop the chat, its helpers stop too.
+3. Each helper is its own chat: it stands below yours in the list and in the details, and its questions appear in your
+   chat and in the approval inbox. When you stop the chat, its helpers stop too.
 4. When the workflow ends, its result arrives in the chat as "Result from Workflow: …" and the AI answers with it, even
    if it had already finished its turn.
 

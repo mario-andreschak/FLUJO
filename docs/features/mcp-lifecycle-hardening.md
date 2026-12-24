@@ -187,7 +187,7 @@ always-on to keep them.
 A server that is not running because it was closed this way, or has not
 started yet, is no failure: its status is `disconnected` with "Not running. It
 starts when it is next used." (`serverStatus.ts`), its Connected Apps card says
-"Starts when used", and Quick Chat and the step editor still offer it
+"Starts when used", and the setup of a chat and the step editor still offer it
 (`serverIsUsable` in `src/shared/config/mcpIdleClose.ts`); listing its tools
 starts it. A server that stopped by itself keeps its runtime warm and one that
 failed to start is in `error`, so both still show their error.

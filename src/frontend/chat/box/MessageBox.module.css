@@ -255,7 +255,7 @@
   }
 }
 
-@container (max-width: 519.95px) {
+@container (max-width: 599.95px) {
   .onlyWide.onlyWide {
     display: none;
   }
