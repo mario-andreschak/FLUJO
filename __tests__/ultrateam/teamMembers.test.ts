@@ -254,7 +254,7 @@ describe('changing an Ultrateam while it works (#1870, #1880, #1889)', () => {
 
     it('places members only on the team\'s machine or on the caller itself, never on this machine\'s other links', async () => {
       await refused(asCaller(() => addUltrateamMember(TEAM, { name: 'far', role: 'builder', machineId: THIRD })),
-        new RegExp(`The linked machine ${CALLER} asked for this change, and it can place members only on the team's machine or on itself, not on ${THIRD}`), 403);
+        new RegExp(`The connected machine ${CALLER} asked for this change, and it can place members only on the team's machine or on itself, not on ${THIRD}`), 403);
       await refused(asCaller(() => setUltrateamMember(TEAM, { name: 'ana', machineId: THIRD })), /not on m_zyx/, 403);
       await refused(asCaller(() => replaceUltrateamMember(TEAM, { name: 'ana', machineId: THIRD })), /not on m_zyx/, 403);
       await refused(asCaller(() => startUltrateamTeam({

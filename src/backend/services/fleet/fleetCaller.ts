@@ -127,15 +127,15 @@ export function fleetToolRefusal(toolName: string, config: MCPServerConfig | nul
   const peer = linkedMachineCaller();
   if (!peer || !isBuiltInFlujoServer(config)) return null;
   if ((FLEET_TOOL_NAMES as readonly string[]).includes(toolName)) {
-    return `${toolName} is off here: the linked machine ${peer} started this work, and only the person on this machine `
+    return `${toolName} is off here: the connected machine ${peer} started this work, and only the person on this machine `
       + 'can reach its other machines. Ask the person to do it on the page Machines there.';
   }
   if ((A2A_TOOL_NAMES as readonly string[]).includes(toolName)) {
-    return `${toolName} is off here: the linked machine ${peer} started this work, and only the person on this machine `
+    return `${toolName} is off here: the connected machine ${peer} started this work, and only the person on this machine `
       + 'can reach its outside A2A agents. Ask the person to do it on this machine.';
   }
   if ((PLANNING_TOOL_NAMES as readonly string[]).includes(toolName)) {
-    return `${toolName} is off here: the linked machine ${peer} started this work, and a planned run starts later as `
+    return `${toolName} is off here: the connected machine ${peer} started this work, and a planned run starts later as `
       + 'this machine\'s own work. Ask the person on this machine to plan it on the Automations page.';
   }
   return null;
@@ -145,7 +145,7 @@ export function fleetToolRefusal(toolName: string, config: MCPServerConfig | nul
 export function linkedWorkRouteRefusal(): string | null {
   const peer = linkedMachineCaller();
   return peer
-    ? `The linked machine ${peer} started this work, and only the person on this machine can use its other machines. `
+    ? `The connected machine ${peer} started this work, and only the person on this machine can use its other machines. `
       + 'Ask the person to do it on the page Machines there.'
     : null;
 }

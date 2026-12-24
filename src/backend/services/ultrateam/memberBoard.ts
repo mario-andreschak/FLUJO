@@ -34,7 +34,7 @@ export async function answerMemberBoard(principal: FleetPrincipal | null, teamId
   const call = (input && typeof input === 'object' ? input : {}) as { id?: JsonRpcId; method?: unknown; params?: { name?: unknown; arguments?: unknown } };
   const id = typeof call.id === 'string' || typeof call.id === 'number' ? call.id : null;
   if (!principal) {
-    return refuse(id, 403, fleetProblem('SCOPE_DENIED', 'Only the linked machine this member runs on may use its board tools.'));
+    return refuse(id, 403, fleetProblem('SCOPE_DENIED', 'Only the connected machine this member runs on may use its board tools.'));
   }
   const record = await loadUltrateam(teamId);
   const member = record?.members.find((candidate) => candidate.name === name);
