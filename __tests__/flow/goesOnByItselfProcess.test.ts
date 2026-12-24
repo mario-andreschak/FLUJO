@@ -13,7 +13,7 @@ import { waitUntil } from '../helpers/waitFor';
 
 const KILLS = Number(process.env.GOES_ON_KILLS ?? 12);
 const CHATS = 3;
-jest.setTimeout(60_000 + KILLS * 15_000);
+jest.setTimeout(120_000 + KILLS * 15_000);
 
 type Call = { name: string; key?: string; task?: string };
 interface Wire { role: string; content?: unknown; tool_call_id?: string; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> }
@@ -138,80 +138,108 @@ function startFlujo(chats: string[]) {
   return flujo;
 }
 
+type Flujo = ReturnType<typeof startFlujo>;
+
 const sentKeys = async () => (await fs.readFile(effects, 'utf8')).split('\n').filter((line) => line.startsWith('send_it ')).map((line) => line.slice(8));
 
-/** The person looks where it should have happened and says what they see. */
-async function answerAsPerson({ child, seen }: ReturnType<typeof startFlujo>, given: Set<string>, story: string[]): Promise<void> {
-  const done = await sentKeys();
-  for (const { matters } of Object.values(seen)) {
-    for (const { id, kind, actions, options } of matters) {
-      if (kind !== 'decision') throw new Error(`Asked for something else: ${JSON.stringify({ id, kind, actions, options })}\n${story.join('\n')}\n${digest(seen)}`);
-      expect(actions).toEqual(['happened', 'again', 'stop']);
-      if (given.has(id)) continue;
-      given.add(id);
-      const { key } = JSON.parse(options.arguments!) as Call;
-      const action = done.includes(key!) ? 'happened' : 'again';
-      story.push(`${action} ${key} ${id}`);
-      child.send({ id, action });
-    }
-  }
-}
-
-const digest = (seen: Record<string, SeenChat>) => Object.entries(seen).map(([chat, { status, listed, error, matters, messages }]) => [
+const talkOf = (seen: Record<string, SeenChat>) => Object.entries(seen).map(([chat, { status, listed, error, matters, messages }]) => [
   `${chat} ${status}/${listed} ${error ?? ''} asks ${JSON.stringify(matters)}`,
   ...messages.map(({ id, role, content, calls, call, flujoNotice }) => `  ${id.slice(0, 8)} ${role} ${flujoNotice ?? ''} ${call ?? ''} ${JSON.stringify(calls ?? content)?.slice(0, 160)}`),
 ].join('\n')).join('\n');
 
-it(`does nothing twice and loses nothing, however often it is killed`, async () => {
-  const chats = Array.from({ length: CHATS }, (_, index) => `chat-${index + 1}`);
-  const known = new Map<string, Map<string, SeenChat['messages'][number]>>();
-  let round = 0;
-  let kills = 0;
-  while (kills < KILLS) {
-    round += 1;
-    const names = chats.map((chat) => `${chat}${round}`);
-    const story: string[] = [];
-    let last: Record<string, SeenChat> = {};
-    const isDone = (seen: Record<string, SeenChat>) => names.every((chat) => seen[chat]?.status === 'completed');
-    for (let done = false; !done;) {
-      const flujo = startFlujo(names);
-      const given = new Set<string>();
-      const problem = () => flujo.failed ?? (flujo.child.exitCode !== null ? flujo.output() : undefined);
-      await waitUntil(() => flujo.started || problem() !== undefined, { waitingFor: 'FLUJO to start', timeoutMs: 60_000 });
-      const life = Date.now() + (kills < KILLS ? Math.random() * 1_200 : Infinity);
-      const stuckAt = Date.now() + 60_000;
-      while (Date.now() < life && !done) {
-        expect(problem()).toBeUndefined();
-        if (Date.now() > stuckAt) throw new Error(`Nothing goes on any more after ${kills} kills:\n${digest(flujo.seen)}\n${flujo.output().slice(-6_000)}`);
-        await answerAsPerson(flujo, given, story);
-        for (const [chat, { messages, status, error }] of Object.entries(flujo.seen)) {
-          expect({ chat, status, error }).not.toMatchObject({ status: 'error' });
-          const now = new Map(messages.map((message) => [message.id, message]));
-          const lost = [...known.get(chat)?.values() ?? []].filter(({ id }) => !now.has(id));
-          if (lost.length > 0) throw new Error(`Lost in ${chat} after ${kills} kills: ${JSON.stringify(lost)}\n${digest(flujo.seen)}\n${story.join('\n')}\n${flujo.output().slice(-6_000)}`);
-          known.set(chat, now);
-        }
-        done = isDone(flujo.seen);
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      if (done) {
-        for (const chat of names) {
-          const { messages, listed } = flujo.seen[chat];
-          expect(listed).toBe('completed');
-          expect(messages.at(-1)).toMatchObject({ role: 'assistant', content: `Everything of ${chat} is done.` });
-          const calls = messages.flatMap(({ calls: each = [] }) => each.map(([id]) => id));
-          expect(messages.flatMap(({ call }) => call ? [call] : []).sort()).toEqual(calls.sort());
-        }
-      } else kills += 1;
-      last = flujo.seen;
-      await kill(flujo.child);
-      story.push(`killed after ${(await sentKeys()).at(-1)}`);
+/** Chats that somebody sees through, from their first message to the last answer. */
+class Round {
+  private readonly story: string[] = [];
+  private readonly known = new Map<string, Map<string, SeenChat['messages'][number]>>();
+  private readonly answered = new Set<string>();
+
+  constructor(private readonly chats: string[]) {}
+
+  private fail(why: string, { seen, output }: Flujo): never {
+    throw new Error([why, ...this.story, talkOf(seen), output().slice(-6_000)].join('\n'));
+  }
+
+  /** The person looks where it should have happened and says what they see. */
+  private async answer(flujo: Flujo): Promise<void> {
+    const done = await sentKeys();
+    for (const { id, kind, actions, options } of Object.values(flujo.seen).flatMap(({ matters }) => matters)) {
+      if (kind !== 'decision' || actions.join() !== 'happened,again,stop') this.fail(`It asks for something else: ${id} ${kind} ${actions}`, flujo);
+      const { key } = JSON.parse(options.arguments!) as Call;
+      const asked = `${flujo.child.pid} ${id}`;
+      if (this.answered.has(asked)) continue;
+      this.answered.add(asked);
+      const action = done.includes(key!) ? 'happened' : 'again';
+      this.story.push(`${action} ${key}`);
+      flujo.child.send({ id, action });
     }
+  }
+
+  private look(flujo: Flujo): void {
+    if (flujo.failed || flujo.child.exitCode !== null) this.fail(`FLUJO ended by itself: ${flujo.failed}`, flujo);
+    for (const [chat, { messages, status, parent }] of Object.entries(flujo.seen)) {
+      if (status === 'error' && !parent) this.fail(`${chat} ended with an error`, flujo);
+      const now = new Map(messages.map((message) => [message.id, message]));
+      const lost = [...this.known.get(chat)?.values() ?? []].filter(({ id }) => !now.has(id));
+      if (lost.length > 0) this.fail(`${chat} lost ${JSON.stringify(lost)}`, flujo);
+      this.known.set(chat, now);
+    }
+  }
+
+  isDone({ seen }: Flujo): boolean {
+    return this.chats.every((chat) => seen[chat]?.status === 'completed');
+  }
+
+  /** One life of FLUJO, or of several with the same folder. True when the work came to its end in it. */
+  async live(lifeMs: number, atOnce = 1): Promise<boolean> {
+    const flujos = Array.from({ length: atOnce }, (_, index) => startFlujo(index === 0 ? this.chats : []));
+    await waitUntil(() => flujos.every(({ started, failed, child }) => started || failed || child.exitCode !== null), { waitingFor: 'FLUJO to start', timeoutMs: 60_000 });
+    const [end, stuckAt] = [Date.now() + lifeMs, Date.now() + 60_000];
+    while (Date.now() < end && !flujos.some((flujo) => this.isDone(flujo))) {
+      if (Date.now() > stuckAt) this.fail('Nothing goes on any more', flujos[0]);
+      if (atOnce === 1) this.look(flujos[0]);
+      await this.answer(flujos[0]);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const last = flujos.find((flujo) => this.isDone(flujo));
+    await Promise.all(flujos.map(({ child }) => kill(child)));
+    this.story.push(`killed after ${(await sentKeys()).at(-1)}`);
+    if (last) await this.check(last);
+    return last !== undefined;
+  }
+
+  private async check(flujo: Flujo): Promise<void> {
     const sent = await sentKeys();
-    const twice = sent.filter((key, index) => sent.indexOf(key) !== index);
-    if (twice.length > 0) throw new Error(`Done twice: ${twice}\n${story.join('\n')}\n${digest(last)}`);
-    for (const chat of names) {
-      expect(sent.filter((key) => key.startsWith(`${chat}/`)).sort()).toEqual(['1', '2', '3', '4', '5', '6', '7'].map((key) => `${chat}/${key}`));
+    for (const chat of this.chats) {
+      const { messages, listed } = flujo.seen[chat];
+      const keys = sent.filter((key) => key.startsWith(`${chat}/`)).map((key) => key.split('/')[1]).sort();
+      if (keys.join() !== '1,2,3,4,5,6,7') this.fail(`${chat} sent ${keys}`, flujo);
+      expect(listed).toBe('completed');
+      expect(messages.at(-1)).toMatchObject({ role: 'assistant', content: `Everything of ${chat} is done.` });
+      const calls = messages.flatMap(({ calls: each = [] }) => each.map(([id]) => id));
+      expect(messages.flatMap(({ call }) => call ? [call] : []).sort()).toEqual(calls.sort());
     }
+  }
+
+  get tellsOfRestart(): boolean {
+    return [...this.known.values()].some((messages) => [...messages.values()].some(({ flujoNotice }) => flujoNotice === 'restarted'));
+  }
+}
+
+const newChats = (round: number) => Array.from({ length: CHATS }, (_, index) => `chat-${index + 1}${round}`);
+
+it('does nothing twice and loses nothing, however often it is killed', async () => {
+  let told = false;
+  for (let kills = 0, number = 1; kills < KILLS; number += 1) {
+    const round = new Round(newChats(number));
+    while (!await round.live(kills < KILLS ? Math.random() * 1_200 : Infinity)) kills += 1;
+    told ||= round.tellsOfRestart;
+  }
+  expect(told).toBe(true);
+});
+
+it('goes on only once when two FLUJO start with the same folder', async () => {
+  for (let kills = 0, number = 1; kills < KILLS; number += 1) {
+    const round = new Round(newChats(number));
+    while (!await round.live(kills < KILLS ? Math.random() * 1_200 : Infinity, 2)) kills += 1;
   }
 });

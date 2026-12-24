@@ -130,6 +130,17 @@ export function askingChatOf(state: SharedState | undefined): string | undefined
   return state && ![state, ...ancestorsOf(state)].at(-1)!.ephemeral ? state.conversationId : undefined;
 }
 
+/**
+ * Every chat that waits for this one asks only what is still open here. A crash can come between the saves of an answer.
+ * Returns the chats this changed.
+ */
+export function dropAnsweredInputs(state: SharedState): SharedState[] {
+  const isOpen = ({ id, helper }: PendingInput) => helper?.askedIn !== state.conversationId || state.pendingInputs?.some((open) => open.id === id);
+  const stale = ancestorsOf(state).filter((chat) => chat.pendingInputs?.some((input) => !isOpen(input)));
+  for (const chat of stale) chat.pendingInputs = chat.pendingInputs!.filter(isOpen);
+  return stale;
+}
+
 async function save(state: SharedState): Promise<void> {
   state.updatedAt = Date.now();
   await persistConversationState(`conversations/${state.conversationId}` as StorageKey, state);
@@ -338,9 +349,11 @@ export function dropPendingInputs(state: SharedState, toolResult: string): Array
  * up. The chat keeps what it asked and goes on in a new turn once a person answered.
  */
 export function parkWaitingChat(state: SharedState): void {
+  const held = state.status === 'awaiting_tool_approval' ? state.pendingToolCalls ?? [] : [];
   state.status = 'awaiting_tool_approval';
   const approvals = (state.pendingInputs ?? []).flatMap((input) => input.kind === 'approval' && !input.helper ? [input.toolCall] : []);
-  state.pendingToolCalls = approvals.length > 0 ? approvals : undefined;
+  const calls = [...held, ...approvals.filter(({ id }) => !held.some((call) => call.id === id))];
+  state.pendingToolCalls = calls.length > 0 ? calls : undefined;
   const helpers = new Set((state.pendingInputs ?? []).flatMap(({ helper }) => helper ? [helper.conversationId] : []));
   for (const invocation of Object.values(state.subflowInvocations ?? {})) {
     for (const lane of invocation.lanes) {

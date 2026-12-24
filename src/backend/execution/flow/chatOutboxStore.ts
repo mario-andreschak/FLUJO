@@ -5,6 +5,8 @@ import type { OutboxEntry } from '@/shared/types/chatPage';
 import { deleteCollectionItem, loadCollectionItem, saveCollectionItem } from '@/utils/storage/backend';
 import { fileErrorCode } from '@/utils/transientFileRetry';
 import { getWorkspaceDbDir, workspaceCacheKey } from '@/utils/workspace';
+import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
+import { isOwnerAlive, ownMark, type OwnerMark } from './runOwner';
 
 /** A message that is safe with the server and not in the talk yet. */
 export interface WaitingMessage extends OutboxEntry {
@@ -18,6 +20,8 @@ export interface WaitingMessage extends OutboxEntry {
 }
 
 /** What `db/chat-outbox/<chat>.json` holds. A chat without anything of it has no file. */
+interface OutboxFile extends SavedOutbox, OwnerMark {}
+
 export interface SavedOutbox {
   /** In the order in which the server took them. */
   messages: WaitingMessage[];
@@ -47,15 +51,26 @@ export function inOutboxLane<Value>(chat: string, work: () => Promise<Value>): P
   return turn;
 }
 
-export async function readOutbox(chat: string): Promise<SavedOutbox> {
-  const saved = await loadCollectionItem<Partial<SavedOutbox>>(COLLECTION, chat, {});
-  return { messages: saved.messages ?? [], takenBack: saved.takenBack ?? [], ...(saved.held ? { held: true } : {}) };
+const readFile = (chat: string) => loadCollectionItem<Partial<OutboxFile>>(COLLECTION, chat, {});
+const isOurs = ({ ownerId }: OwnerMark) => ownerId === undefined || ownerId === ownMark().ownerId;
+const contentOf = ({ messages = [], takenBack = [], held }: Partial<OutboxFile>): SavedOutbox => ({ messages, takenBack, ...(held ? { held } : {}) });
+
+/** Takes over what a FLUJO that is gone had not delivered. Undefined while the one that has it still runs. */
+export async function readOutbox(chat: string): Promise<SavedOutbox | undefined> {
+  const file = await readFile(chat);
+  if (isOurs(file)) return contentOf(file);
+  return withWorkspaceRuntimeLock(`run-${chat}`, async () => {
+    const now = await readFile(chat);
+    if (!isOurs(now) && await isOwnerAlive(now)) return undefined;
+    await saveOutbox(chat, contentOf(now));
+    return contentOf(now);
+  });
 }
 
 /** Saves all of it or, when that does not work, nothing. */
 export async function saveOutbox(chat: string, { messages, takenBack, held }: SavedOutbox): Promise<void> {
   if (messages.length || takenBack.length) {
-    await saveCollectionItem<SavedOutbox>(COLLECTION, chat, { messages, takenBack, ...(held ? { held } : {}) });
+    await saveCollectionItem<OutboxFile>(COLLECTION, chat, { messages, takenBack, ...(held ? { held } : {}), ...ownMark() });
   } else {
     await deleteCollectionItem(COLLECTION, chat);
   }

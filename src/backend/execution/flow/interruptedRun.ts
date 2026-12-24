@@ -10,7 +10,8 @@ import { StorageKey, type Settings } from '@/shared/types/storage';
 import { createLogger } from '@/utils/logger';
 import { loadItem } from '@/utils/storage/backend';
 import { loadConversationFile, loadConversationFileMetadata } from './conversationFiles';
-import { appendRawForState, recoverMessagesFromLog, repairDanglingToolCalls } from './conversationLog';
+import { recoverMessagesFromLog, repairDanglingToolCalls } from './conversationLog';
+import { loadConversationState } from './loadConversationState';
 import { pushStepNotice } from './flujoControlMessage';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
 import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat } from './pendingInputs';
@@ -24,19 +25,30 @@ const log = createLogger('backend/execution/flow/interruptedRun');
 const LOST_CALL_RESULT = 'FLUJO was closed before this call ended, so it has no result. Make the same call again if you still need it.';
 const GO_ON_TEXT = 'FLUJO was closed while you worked and is open again. Go on where you stopped. Do not begin again with what is already done above.';
 
-/** The saved run is one that another FLUJO process worked on, or still does. */
+/** The saved run is one that another FLUJO process worked on, or still does. While a chat waits for a person, a call can run that was allowed. */
 export function isInterruptedRun(
   state: Pick<SharedState, 'status' | 'recovery' | 'pendingInputs' | 'pendingToolCalls'>,
 ): boolean {
-  return (state.status === 'running' || hasAllAnswers(state))
-    && !!state.recovery?.ownerId && state.recovery.ownerId !== recoveryOwnerId();
+  const isAtWork = state.status === 'running' || hasAllAnswers(state)
+    || (state.status === 'awaiting_tool_approval' && Boolean(state.recovery?.startedTools?.length));
+  return isAtWork && !!state.recovery?.ownerId && state.recovery.ownerId !== recoveryOwnerId();
 }
 
 /**
- * Settles a run that another FLUJO left behind, and returns the chat as it is then. Only one process
- * does that. While another one still works on the run there is nothing to settle: undefined.
+ * Settles a run that another FLUJO left behind, and returns the chat as it is then. Only one process does that, and it
+ * takes a chat together with the helpers that chat waits for. While another one still works on it there is nothing to
+ * settle: undefined.
  */
 export async function takeOverInterruptedRun(storageKey: StorageKey, state: SharedState): Promise<SharedState | undefined> {
+  if (!isInterruptedRun(state)) return state;
+  if (state.parentRunId && await isExpected(state)) {
+    const parent = await loadConversationState(state.parentRunId);
+    if (parent && isInterruptedRun(parent)) return undefined;
+  }
+  return takeOver(storageKey, state);
+}
+
+async function takeOver(storageKey: StorageKey, state: SharedState): Promise<SharedState | undefined> {
   const id = state.conversationId;
   if (!id || !isInterruptedRun(state)) return state;
   return withWorkspaceRuntimeLock(`run-${id}`, async () => {
@@ -80,8 +92,8 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
     await persistConversationState(storageKey, state);
     return;
   }
-  const waited = isWaitingForPerson(state) || hasAllAnswers(state);
-  if (!await mayGoOn(state) && !isWaitingForPerson(state)) {
+  const waited = state.status === 'awaiting_tool_approval' || isWaitingForPerson(state);
+  if (!await mayGoOn(state) && !isWaitingForPerson(state) && !state.pendingToolCalls?.length) {
     await holdForPerson(storageKey, state);
     return;
   }
@@ -89,7 +101,6 @@ async function settle(storageKey: StorageKey, state: SharedState): Promise<void>
   await bringHelpersAlong(state);
   parkWaitingChat(state);
   const lost = repairDanglingToolCalls(state, state.recovery!.owner && LOST_CALL_RESULT);
-  await appendRawForState(state, lost.map((message) => ({ type: 'message', message })));
   if (!state.debugPendingAction && (!waited || lost.length > 0)) state.wasClosed = true;
   markOwnRun(state.recovery!);
   await commitRecoveryTransition(storageKey, state, isWaitingForPerson(state) ? 'paused' : 'running');
@@ -141,7 +152,7 @@ async function bringHelpersAlong(state: SharedState): Promise<void> {
   ];
   for (const { id, toolCallId, lane } of helpers) {
     const saved = await loadConversationFile<SharedState | undefined>(id, undefined);
-    const helper = saved && await takeOverInterruptedRun(`conversations/${id}` as StorageKey, saved);
+    const helper = saved && await takeOver(`conversations/${id}` as StorageKey, saved);
     if (!helper) continue;
     if (lane) lane.status = 'waiting';
     for (const input of helper.pendingInputs ?? []) addHelperInput(state, input, id, toolCallId);

@@ -14,7 +14,7 @@ import type {
 } from '@/shared/types/execution/events';
 import { PASSING_PROBLEMS } from '@/backend/services/fleet/errors';
 import type { SharedState } from './types';
-import { appendRawForState, flushConversationLog } from './conversationLog';
+import { appendRawForState, flushConversationLog, messagesNotLogged } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { mayDeferConversationSave } from './lowLatencySaves';
 import { mayRunOwnToolAgain } from './ownToolEffects';
@@ -186,7 +186,7 @@ async function persistRecoveryEvent(
         await flushConversationLog(state.conversationId);
       }
     } else {
-      await publication(() => appendRawForState(state, [raw]));
+      await publication(() => appendRawForState(state, [...messagesNotLogged(state), raw]));
       if (untilNextSave) return;
     }
     await publication(() => persistConversationState(storageKey, state));

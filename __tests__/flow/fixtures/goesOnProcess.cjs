@@ -34,7 +34,6 @@ async function firstStart() {
   source('backend/services/workspace/layoutReadiness').setWorkspaceLayoutPreparation(Promise.resolve());
   await firstStart();
   const { sendMessage } = source('backend/execution/flow/chatMessages');
-  const { startChatDelivery } = source('backend/execution/flow/chatDelivery');
   const { loadConversationState } = source('backend/execution/flow/loadConversationState');
   const { flushConversationLog } = source('backend/execution/flow/conversationLog');
   const { shownStatus } = source('backend/execution/flow/pendingInputs');
@@ -54,7 +53,6 @@ async function firstStart() {
   const setup = { answerer: { kind: 'agent', id: 'worker', name: 'worker' }, apps: [], level: 'never' };
   await goOnAfterRestart();
   for (const chat of chats) await sendMessage(chat, { clientId: `first-${chat}`, text: `Work on ${chat}.`, when: 'now', setup });
-  await startChatDelivery();
   process.send({ started: true });
 
   for (;;) {

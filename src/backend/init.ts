@@ -9,7 +9,6 @@ import { sweepUnsavedRunStores } from '@/backend/execution/flow/stepToolResults'
 import { packStatistics } from '@/backend/services/statistics';
 import { sweepAbandonedUploads } from '@/backend/services/uploads';
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
-import { startChatDelivery } from '@/backend/execution/flow/chatDelivery';
 import { learnRunOwner } from '@/backend/execution/flow/runOwner';
 import { closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
@@ -654,8 +653,6 @@ function startSecretDependentServices(): Promise<void> {
       } catch (error) {
         log.error('Failed to start Persona Flow dispatcher:', error);
       }
-
-      void startChatDelivery().catch(error => log.warn('Messages that waited go out when their chat is opened:', error));
 
       try {
         (await import('@/backend/services/harness/worker')).startHarnessWorker();

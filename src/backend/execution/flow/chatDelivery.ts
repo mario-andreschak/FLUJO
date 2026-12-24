@@ -314,7 +314,7 @@ readChatNews('delivery', (event: FollowedEvent) => {
   if (outboxOf(event.conversationId)?.messages.length) deliverSoon(event.conversationId);
 });
 
-/** After a start of the server the messages that waited go out, unless their chat was stopped or failed. */
+/** Messages that wait and that no other FLUJO has go out, unless their chat was stopped or failed. */
 export async function startChatDelivery(): Promise<void> {
   for (const chat of await chatsWithOutbox()) {
     try {

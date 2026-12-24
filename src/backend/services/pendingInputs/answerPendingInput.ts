@@ -2,13 +2,14 @@
 // needs-you list or the approval inbox (docs/architecture/human-input-waiting.md).
 import type { ElicitResult } from '@modelcontextprotocol/sdk/types.js';
 import type OpenAI from 'openai';
-import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { appendRawForState, messagesNotLogged } from '@/backend/execution/flow/conversationLog';
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
+import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
-  ancestorsOf, answerOpenCall, approvalResult, cutOffResult, hasAllAnswers, isWaitingForPerson, parkWaitingChat, saveChats, settlePendingInput,
+  ancestorsOf, answerOpenCall, approvalResult, cutOffResult, dropAnsweredInputs, hasAllAnswers, isWaitingForPerson, parkWaitingChat, saveChats, settlePendingInput,
   type PendingInput, type PendingInputAnswer, type PendingInputResolution,
 } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
@@ -19,6 +20,7 @@ import { emitErrorOnce } from '@/backend/execution/flow/normalizeError';
 import { applyApprovalDecision } from '@/backend/execution/flow/resumeAfterApproval';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '@/backend/execution/flow/runAdmission';
 import { runFlow } from '@/backend/execution/flow/runFlow';
+import { markOwnRun } from '@/backend/execution/flow/runOwner';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
 import { listPendingToolCalls, resolvePendingApproval } from '@/backend/execution/flow/toolApprovalRegistry';
 import type { SharedState } from '@/backend/execution/flow/types';
@@ -58,6 +60,7 @@ export async function loadWaitingParents(state: SharedState): Promise<SharedStat
     seen.add(child.parentRunId);
     child = await loadConversationState(child.parentRunId);
   }
+  await saveChats(dropAnsweredInputs(state));
   return ancestorsOf(state);
 }
 
@@ -128,7 +131,6 @@ async function answerParkedChat(
   if (state.status === 'running') parkWaitingChat(state);
   const { answer: receipt, changed, takeBack } = settlePendingInput(state, input.id, resolution)!;
   const held = state.pendingToolCalls ?? [];
-  const known = state.messages.length;
   const approved = answer.kind === 'approval' && answer.approved;
   const ownCall = input.kind === 'approval' && !input.helper && input.toolCall.id === input.toolCallId ? input.toolCall : undefined;
   const isCutOff = input.kind === 'approval' && input.cutOff !== undefined;
@@ -153,8 +155,9 @@ async function answerParkedChat(
     // Without its helper's chat the call of this chat runs again, with a new helper.
     if (!input.helper) answerOpenCall(state, input.toolCallId);
   }
+  for (const { recovery } of changed) if (recovery) markOwnRun(recovery);
   await saveChats(changed);
-  await appendRawForState(state, state.messages.slice(known).map((message) => ({ type: 'message', message })))
+  await appendRawForState(state, messagesNotLogged(state))
     .catch((error) => log.warn('Could not write an answer into the chat log yet', { conversationId: state.conversationId, error }));
   return receipt;
 }
@@ -247,10 +250,10 @@ async function continueThroughPersona(root: SharedState, give?: (install: (state
   });
 }
 
-/** Lets a chat go on that has all its answers. */
+/** Lets a chat go on that has all its answers, unless another FLUJO works on it. */
 export async function goOn(root: SharedState): Promise<void> {
   const conversationId = root.conversationId!;
-  if (!hasAllAnswers(root)) return;
+  if (!hasAllAnswers(root) || isInterruptedRun(root)) return;
   if (isPersonaOwnedConversationState(root)) return withConversationExecutionLock(conversationId, () => continueThroughPersona(root));
   void outsideConversationExecutionLock(bindToCurrentWorkspace(() => continueChat(conversationId)));
 }

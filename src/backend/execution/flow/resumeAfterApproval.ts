@@ -2,7 +2,7 @@ import { createLogger } from '@/utils/logger';
 import { SharedState } from '@/backend/execution/flow/types';
 import { ModelHandler } from '@/backend/execution/flow/handlers/ModelHandler';
 import { FlujoChatMessage } from '@/shared/types/chat';
-import { decodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
+import { decodeToolName, toolsAfterAWait } from '@/backend/execution/flow/handlers/toolNamespace';
 import OpenAI from 'openai';
 import { v4 as uuidv4 } from 'uuid';
 import { applyToolRepeatGuard, TOOL_REPEAT_TEMPERATURE } from './toolRepeatGuard';
@@ -217,7 +217,7 @@ export async function applyApprovalDecision(
     try {
       toolProcessingResult = await ModelHandler.processToolCalls({
         toolCalls: [toolCallToProcess],
-        toolNameMap: sharedState.toolNameMap,
+        toolNameMap: toolsAfterAWait(sharedState.toolNameMap),
         offeredToolNames: sharedState.offeredToolNames,
         mcpNodes: sharedState.currentMCPNodes, // Issue #239: native resource tools
         executionAuthority: sharedState.executionAuthority,

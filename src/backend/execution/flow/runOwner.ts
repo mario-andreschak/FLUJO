@@ -20,12 +20,16 @@ export async function learnRunOwner(): Promise<void> {
   globalThis.__flujoRunOwner ??= await getRuntimeProcessIdentity();
 }
 
-export function markOwnRun(recovery: RecoveryRecord): void {
-  recovery.ownerId = OWNER_ID;
-  recovery.owner = globalThis.__flujoRunOwner;
-  recovery.ownerHeartbeatAt = Date.now();
+export type OwnerMark = Pick<RecoveryRecord, 'ownerId' | 'owner'>;
+
+export function ownMark(): OwnerMark {
+  return { ownerId: OWNER_ID, owner: globalThis.__flujoRunOwner };
 }
 
-export async function isOwnerAlive({ ownerId, owner }: RecoveryRecord): Promise<boolean> {
+export function markOwnRun(recovery: RecoveryRecord): void {
+  Object.assign(recovery, ownMark(), { ownerHeartbeatAt: Date.now() });
+}
+
+export async function isOwnerAlive({ ownerId, owner }: OwnerMark): Promise<boolean> {
   return ownerId === OWNER_ID || (owner !== undefined && await isRuntimeProcessIdentityAlive(owner));
 }

@@ -154,7 +154,6 @@ export function withOwnToolCallIds(messages: FlujoChatMessage[]): FlujoChatMessa
 export function answersOpenToolCallsItself(state: SharedState): boolean {
   return (state.status === 'paused_debug'
       && (!!state.debugPendingAction || !!state.debugPendingToolCalls?.length))
-    || (state.status === 'awaiting_tool_approval' && !!state.pendingToolCalls?.length)
     // A mixed tool batch keeps its handoff unanswered until all ordinary calls
     // finish. runFlow resumes this persisted staged operation deterministically.
     || !!state.handoffRequested
@@ -174,8 +173,10 @@ export function answersOpenToolCallsItself(state: SharedState): boolean {
 export function parkedToolCallIds(state: SharedState): Set<string> {
   if (state.status !== 'running' && state.status !== 'awaiting_tool_approval') return new Set();
   const waitsForPerson = (state.pendingInputs ?? []).flatMap(({ toolCallId }) => toolCallId ? [toolCallId] : []);
-  const goesOn = state.status === 'running' ? (state.debugPendingToolCalls ?? []).map((call) => call.id) : Object.keys(state.helperCalls ?? {});
-  return new Set([...waitsForPerson, ...goesOn]);
+  const goesOn = state.status === 'running' ? state.debugPendingToolCalls : state.pendingToolCalls;
+  return new Set([
+    ...waitsForPerson, ...(goesOn ?? []).map((call) => call.id), ...(state.status === 'running' ? [] : Object.keys(state.helperCalls ?? {})),
+  ]);
 }
 
 /**

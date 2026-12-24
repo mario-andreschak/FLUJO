@@ -118,6 +118,8 @@ export interface ChatHistory {
   holdsChat?: boolean;
   /** Message files that could not be read. Only the log can still hold their messages. */
   missing?: readonly ConversationMessageSegment[];
+  /** What somebody wrote while the chat was at rest, when only the log holds it: the run that took it ended before it was saved. */
+  notStarted?: Set<string>;
 }
 
 /** A symbol travels with copies of the state (`{ ...state }`) but never into JSON, a trace or an answer. */
@@ -133,8 +135,11 @@ export function setChatHistory(state: object, messages: readonly FlujoChatMessag
 }
 
 export function noteChatEvents(state: object, events: Iterable<ChatEvent>): void {
-  const { logged } = chatHistory(state);
-  for (const event of events) logged.accept(event);
+  const { logged, notStarted } = chatHistory(state);
+  for (const event of events) {
+    logged.accept(event);
+    if (event.type === 'message') notStarted?.delete(event.message.id);
+  }
 }
 
 /** One message of the talk by its id. */

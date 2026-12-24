@@ -226,6 +226,11 @@ export interface ToolIdentityService {
 
 export type ToolIdentityResult = { ok: true } | { ok: false; reason: string };
 
+/** The tools of a call that waited for a person. Their server may have connected again since, so only a changed schema counts. */
+export function toolsAfterAWait<Tool extends { clientGeneration?: number }>(tools: Record<string, Tool> | undefined): Record<string, Tool> | undefined {
+  return tools && Object.fromEntries(Object.entries(tools).map(([name, tool]) => [name, { ...tool, clientGeneration: undefined }]));
+}
+
 /**
  * Guard (issue #255): decide whether a decoded tool call is still safe to
  * dispatch, or whether the tool set changed underneath it after the model
@@ -248,7 +253,7 @@ export function assertToolIdentityFresh(
   }
 
   // The server slot is gone entirely (renamed / removed) — the model must re-check.
-  if (!svc.getClient(decoded.server)) {
+  if (decoded.clientGeneration !== undefined && !svc.getClient(decoded.server)) {
     return {
       ok: false,
       reason: `Unknown tool: "${name}" (server "${decoded.server}") is no longer available. The tool set has changed — re-check your available tools before calling again.`,

@@ -11,6 +11,7 @@ import { recoverMessagesFromLog } from '@/backend/execution/flow/conversationLog
 import { SharedState } from '@/backend/execution/flow/types';
 import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { StorageKey } from '@/shared/types/storage';
+import { ChatWorksElsewhereError } from './chatRequestError';
 import { takeOverInterruptedRun } from './interruptedRun';
 import type { FlowRunInput } from './runFlowContract';
 import { normalizeRecoveredBehaviorRules } from './personaActivityState';
@@ -28,13 +29,6 @@ const log = createLogger('backend/execution/flow/runStateLoading');
 
 /** Where a run's state came from: live memory, saved storage, or a new conversation. */
 export type RunStateSource = 'storage' | 'memory' | 'new';
-
-class ChatWorksElsewhereError extends Error {
-  constructor() {
-    super('Another FLUJO that uses the same data works on this chat right now. Write to it there, or close it and try again here.');
-    this.name = 'ChatWorksElsewhereError';
-  }
-}
 
 /**
  * Loads the conversation a run continues: the live in-memory state first,
