@@ -378,7 +378,8 @@ async function keepsInStep(a, b, cardA, cardB) {
   await patch({ kinds: ['model'] });
   const arrived = await waitFor('the AI model', modelOnB, Boolean, 120_000);
   check('B gets the AI model without its key', Boolean(arrived) && !arrived.ApiKey, json(arrived));
-  await putModel(b, { ApiKey: 'sk-from-b' });
+  const entered = await putModel(b, { ApiKey: 'sk-from-b' });
+  check('the person enters a key on B', entered.status === 200 && Boolean(entered.json?.ApiKey), `${entered.status} ${entered.text.slice(0, 200)}`);
   await patch({ withKeys: true });
   const kept = await waitFor('the key entered on B', () => call(a.port, inStep), (answer) => answer.json?.leftAlone?.some((entry) => entry.item.id === modelId), 120_000);
   check('a key entered on B stays when keys are switched on', kept?.json?.leftAlone?.[0]?.why === 'changed', kept?.text?.slice(0, 200));
