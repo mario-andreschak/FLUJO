@@ -34,6 +34,11 @@ export function getConversationStates(): Map<string, SharedState> {
   return states;
 }
 
+/** The workspaces that have conversations in memory. */
+export function workspacesWithConversations(): string[] {
+  return [...(global.__flujo_conversation_states ? [DEFAULT_WORKSPACE] : []), ...(global.__flujo_conversation_states_by_workspace?.keys() ?? [])];
+}
+
 /** How many live conversations, in every workspace, are in one of `statuses` (Fleet's "is this machine working"). */
 export function countLiveConversations(statuses: ReadonlySet<string>): number {
   const maps = [global.__flujo_conversation_states, ...(global.__flujo_conversation_states_by_workspace?.values() ?? [])];

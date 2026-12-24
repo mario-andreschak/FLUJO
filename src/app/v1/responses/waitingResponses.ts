@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
-import { LIVE_APPROVAL_WAIT_MS } from '@/backend/execution/flow/toolApprovalGate';
+import { callerToolWaitMs } from '@/backend/services/model/clientTools/clientToolTurns';
 import type { OpenFleetStep } from '@/shared/openaiResponses/fleetSteps';
 import { isToolCallItem, type ResponseObject } from '@/shared/openaiResponses/wire';
 import { createNdjsonParser, encodeNdjsonLine } from '@/shared/utils/ndjson';
@@ -22,8 +22,8 @@ const log = createLogger('app/v1/responses/waitingResponses');
  * waiting for the caller, because the model called a tool the caller offered, or because a Fleet run here waits for a
  * person's approval. Nothing else is kept. Each is one packed file, so it outlives a restart and takes no memory; its
  * name says when it ends, which response it is and which chat it belongs to, so no file is opened to tidy up. A kept
- * response is forgotten once the caller's continuation got its answer started, or when the caller cancels it, after
- * the wait a run gives its caller, or with its chat. A continuation that fails before its answer starts leaves the
+ * response is forgotten once the caller's continuation got its answer started, or when the caller cancels it, or with
+ * its chat; one that waits for the caller's tools also after the wait a run gives its caller. A continuation that fails before its answer starts leaves the
  * response kept, so the caller can send it again. A caller whose response is gone sends the whole conversation again,
  * which every waiting run can continue from.
  */
@@ -140,10 +140,12 @@ async function forget(matches: (name: string) => boolean): Promise<void> {
 }
 
 /** Writes in the background: the answer never waits for the storage, and is kept in memory until the file is there. */
-function keep(entry: WaitingResponse): void {
-  const file = path.join(directory(), nameOf(Date.now() + LIVE_APPROVAL_WAIT_MS, entry.id, entry.fleet?.conversationId ?? entry.conversationId));
+function keep(entry: WaitingResponse, asksApproval: boolean): void {
+  const conversationId = entry.fleet?.conversationId ?? entry.conversationId;
+  const waitMs = asksApproval && conversationId ? Infinity : callerToolWaitMs();
+  const file = path.join(directory(), nameOf(Date.now() + waitMs, entry.id, conversationId));
   const stop = new AbortController();
-  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(LIVE_APPROVAL_WAIT_MS)]);
+  const signal = waitMs === Infinity ? stop.signal : AbortSignal.any([stop.signal, AbortSignal.timeout(waitMs)]);
   const saved = saveUntilStored(() => writeResponse(file, entry), { kind: 'answer', id: entry.id, signal })
     .catch(error => log.warn('A response that waits for its caller was not stored', { error }))
     .finally(() => { unsaved.delete(file); });
@@ -185,7 +187,7 @@ export function rememberWaitingResponse(input: {
     ...(input.turn ? { turn: input.turn.request } : {}),
     answered: (input.answeredBefore ?? '') + answeredText(response),
     ...(input.resumeSeq !== undefined ? { resumeSeq: input.resumeSeq } : {}),
-  });
+  }, asksApproval);
   return true;
 }
 

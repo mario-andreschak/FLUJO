@@ -11,17 +11,20 @@ import { withConversationExecutionLock } from '@/backend/execution/flow/conversa
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { appendRawForState, repairDanglingToolCalls } from '@/backend/execution/flow/conversationLog';
-import { delegatedHumanTasks, type DelegatedHumanTask } from '@/backend/execution/flow/humanTask';
+import { delegatedHumanTasks } from '@/backend/execution/flow/humanTask';
+import { dropPendingInputs } from '@/backend/execution/flow/pendingInputs';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from './humanTaskIndex';
 
 const log = createLogger('backend/services/humanTasks/dropHumanTask');
 
+type WaitingChild = { conversationId: string };
+
 /** Sub-flows nest at most this deep. */
 const MAX_CHAIN = 16;
 
 async function dropChild(conversationId: string, message: string, depth: number): Promise<void> {
-  const nested = await withConversationExecutionLock(conversationId, async (): Promise<DelegatedHumanTask[]> => {
+  const nested = await withConversationExecutionLock(conversationId, async (): Promise<WaitingChild[]> => {
     const state = await loadConversationState(conversationId);
     if (!state || state.status !== 'awaiting_tool_approval') return [];
     const own = state.humanTask;
@@ -34,6 +37,7 @@ async function dropChild(conversationId: string, message: string, depth: number)
     // A Persona's conversation only changes with its dispatcher's authority. Its step is
     // off the list now, and an answer to it finds no Activity to continue.
     if (isPersonaOwnedConversationState(state)) return children;
+    const asking = dropPendingInputs(state, message);
     state.humanTask = undefined;
     state.pendingToolCalls = undefined;
     state.status = 'error';
@@ -43,7 +47,7 @@ async function dropChild(conversationId: string, message: string, depth: number)
     getConversationStates().set(conversationId, state);
     await persistConversationState(`conversations/${conversationId}` as StorageKey, state);
     if (repaired.length) await appendRawForState(state, repaired.map((entry) => ({ type: 'message', message: entry })));
-    return children;
+    return [...children, ...asking];
   });
   if (depth >= MAX_CHAIN) return;
   for (const id of new Set(nested.map((task) => task.conversationId))) await dropChild(id, message, depth + 1);
@@ -58,7 +62,7 @@ export async function endWaitingRun(conversationId: string, message: string): Pr
  * End every child step in `waits`. Runs in the background, after the caller's own
  * lock is released, so a parent never waits on a child's lock while holding its own.
  */
-export function dropWaitingChildSteps(waits: ReadonlyArray<Pick<DelegatedHumanTask, 'conversationId'>>, message: string): void {
+export function dropWaitingChildSteps(waits: readonly WaitingChild[], message: string): void {
   const ids = [...new Set(waits.map((task) => task.conversationId))];
   if (ids.length === 0) return;
   const run = bindToCurrentWorkspace(async () => {

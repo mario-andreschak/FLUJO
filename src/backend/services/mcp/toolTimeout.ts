@@ -1,3 +1,6 @@
+/** Node's longest timer, about 24 days. The MCP SDK and Node take no longer one, and progress starts it again. */
+export const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
 /**
  * What a model reads when a tool call ran out of time (#1701). FLUJO asked the server
  * to stop, but the tool may already have done its work, so neither outcome is known:
