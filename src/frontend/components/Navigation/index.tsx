@@ -659,7 +659,9 @@ export default function Navigation() {
             justifyContent: 'safe center',
             minWidth: 0,
             minHeight: 'var(--subnav-height)',
-            boxShadow: 'inset 0 1px var(--border)',
+            borderTop: 1,
+            borderColor: 'divider',
+            mt: '-1px',
             backgroundColor: 'background.paper',
           }}
         >
