@@ -77,6 +77,8 @@ export interface ConversationMessagePageQuery {
   before?: string;
   after?: string;
   around?: string;
+  /** The place of the first message, counted from 0. Without it and an anchor, the page is the last one. */
+  from?: number;
 }
 
 export interface ConversationMessagePage extends Pick<MessagePage, 'begin' | 'end'> {
@@ -432,6 +434,7 @@ function pageRange(totalCount: number, query: ConversationMessagePageQuery, anch
     start = Math.max(0, Math.min(start, totalCount - count));
     return [start, start + count];
   }
+  if (query.from !== undefined) return [query.from, Math.min(totalCount, query.from + query.limit)];
   return [Math.max(0, totalCount - query.limit), totalCount];
 }
 

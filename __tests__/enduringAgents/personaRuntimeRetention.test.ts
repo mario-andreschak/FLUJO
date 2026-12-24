@@ -51,6 +51,7 @@ function policy(save: (record: Probe) => Promise<unknown> = async () => undefine
     maxWritesPerSweep: 3,
     compact: (record, compactedAt) => ({ ...record, payload: undefined, compactedAt }),
     isValidCompaction: (record, compacted) => record.owner === compacted.owner,
+    putAway: async () => undefined,
     save,
   };
 }

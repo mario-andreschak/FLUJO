@@ -361,6 +361,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/personas/[personaId]/export': 'workspace',
   '/v1/personas/[personaId]/export-preview': 'workspace',
   '/v1/personas/[personaId]/goal-admissions/[admissionKey]': 'workspace',
+  '/v1/personas/[personaId]/history/[key]': 'workspace',
   '/v1/personas/[personaId]/improvements': 'workspace',
   '/v1/personas/[personaId]/improvements/[proposalId]/apply': 'workspace',
   '/v1/personas/[personaId]/improvements/[proposalId]/promote': 'workspace',

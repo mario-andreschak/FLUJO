@@ -1,5 +1,4 @@
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { appendRawForState } from '@/backend/execution/flow/conversationLog';
 import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
 import type { FlowExecutionAuthority, SharedState } from '@/backend/execution/flow/types';
 import {
@@ -42,6 +41,7 @@ import {
   listMemoryItems,
 } from '@/backend/services/enduringAgents/store';
 import type { PersonaActivity } from '@/shared/types/enduringAgent';
+import { saveCollectionItem } from '@/utils/storage/backend';
 import { runWithWorkspace } from '@/utils/workspace';
 
 let workspaceSequence = 0;
@@ -441,28 +441,27 @@ describe('issue #415 phase 4 MemoryKernel', () => {
     });
   });
 
-  it('reuses compaction summaries as bounded maintenance evidence and creates at most three candidates', async () => {
+  it('takes compaction summaries as evidence and keeps every note that is proposed', async () => {
     await inFreshWorkspace(async () => {
       const { persona } = await createPersonaFromRole({ name: 'Jim', idempotencyKey: 'maint-jim' });
       const conversationId = 'phase4_compaction_evidence';
-      const state = { conversationId } as SharedState;
-      await appendRawForState(state, [{
-        type: 'message',
-        message: {
+      await saveCollectionItem('conversations', conversationId, {
+        conversationId,
+        messages: [{
           id: 'compaction-summary-1',
           role: 'assistant',
           content: `${COMPACTION_SUMMARY_MARKER}\n\n## Objective\nShip phase 4 safely.`,
           timestamp: Date.now(),
-        },
-      }]);
-      const plan = await buildMemoryMaintenancePlan({
+        }],
+      });
+      const plan = (await buildMemoryMaintenancePlan({
         sourceDispatchId: 'dispatch_phase4_source',
         sourceActivityId: 'activity_phase4_source',
         sourceKind: 'chat',
         conversationId,
         candidateLimit: 3,
         completedAt: Date.now() + 1_000,
-      });
+      }))!;
       expect(plan.evidence).toEqual([
         expect.objectContaining({
           trust: 'model_inference',
@@ -479,7 +478,7 @@ describe('issue #415 phase 4 MemoryKernel', () => {
       const claim = await claimAssignment(persona.id, 'maintenance-output-activity');
       const fence = fenceForClaim(claim);
       const output = JSON.stringify({
-        memories: [0, 1, 2].map((index) => ({
+        memories: [0, 1, 2, 3, 4].map((index) => ({
           content: `Candidate ${index + 1}`,
           kind: 'semantic',
           scope: 'persona',
@@ -496,8 +495,8 @@ describe('issue #415 phase 4 MemoryKernel', () => {
       });
       expect(result).toMatchObject({
         status: 'saved',
-        proposedCount: 3,
-        createdCount: 3,
+        proposedCount: 5,
+        createdCount: 5,
         rejectedCount: 0,
         created: expect.arrayContaining([
           expect.objectContaining({ status: 'candidate', trust: 'model_inference' }),
@@ -517,15 +516,15 @@ describe('issue #415 phase 4 MemoryKernel', () => {
       });
       expect(again).toMatchObject({
         status: 'saved',
-        proposedCount: 3,
+        proposedCount: 5,
         createdCount: 0,
         rejectedCount: 0,
         created: [],
         known: result.created,
       });
       expect(renderMemoryMaintenanceConversationMessage(aggregateMemoryMaintenanceResults([again])))
-        .toBe('Nothing new: all 3 proposed notes were already known.');
-      expect(await listMemoryItems(persona.id)).toHaveLength(3);
+        .toBe('Nothing new: all 5 proposed notes were already known.');
+      expect(await listMemoryItems(persona.id)).toHaveLength(5);
       await completePersonaActivity({ ...fence, status: 'completed' });
     });
   });

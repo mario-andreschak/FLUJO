@@ -11,13 +11,14 @@ import { GET as searchMemory, POST as rememberMemory } from '@/app/v1/personas/[
 import { GET as listWorkItems, POST as createWorkItem } from '@/app/v1/personas/[personaId]/work-items/route';
 import { POST as createPersona } from '@/app/v1/personas/route';
 import { GET as listRoles } from '@/app/v1/roles/route';
-import { saveMemoryItem } from '@/backend/services/enduringAgents/store';
+import { pinMemoryToCore } from '@/backend/services/enduringAgents';
+import { getPersona as getStoredPersona, saveMemoryItem, saveMemoryItems, updatePersona } from '@/backend/services/enduringAgents/store';
 import { mutateOriginalOwnerBook, originalOwnerFilename, originalOwnerTaskFilename } from '@/backend/services/originalOwner/store';
 import type { MemoryItem } from '@/shared/types/enduringAgent';
 import { StorageKey } from '@/shared/types/storage';
 import { saveItem } from '@/utils/storage/backend';
 import { ensureWorkspaceDirs, runWithWorkspace } from '@/utils/workspace';
-import { ensureTestRole, TEST_ROLE_VERSION_ID } from './fixtures/personaFactory';
+import { createPersonaFromRole, ensureTestRole, TEST_ROLE_VERSION_ID } from './fixtures/personaFactory';
 
 const workspaceA = `enduring-route-a-${process.pid}`;
 const workspaceB = `enduring-route-b-${process.pid}`;
@@ -187,6 +188,40 @@ describe('enduring-agent production routes', () => {
 
     expect(await review(20)).toEqual(['Invoices belong into the shared folder.', 'The customer prefers short summaries.']);
     expect(await review(1)).toHaveLength(1);
+  });
+
+  it('gives a search over more than 200 notes page by page, and keeps every one of them always in mind when asked', async () => {
+    const { id: personaId } = await runWithWorkspace(workspaceA, async () => (
+      await createPersonaFromRole({ name: 'Many notes', idempotencyKey: 'many-notes' })).persona);
+    const params = Promise.resolve({ personaId });
+    const now = Date.now();
+    const ids = Array.from({ length: 250 }, (_, index) => `memory_${String(index).padStart(3, '0')}`);
+    await runWithWorkspace(workspaceA, async () => {
+      await saveMemoryItems(personaId, ids.map((id, index) => ({
+        schemaVersion: 1, id, personaId, kind: 'semantic', scope: 'persona', status: 'active', trust: 'explicit_user',
+        content: `Invoice rule ${index}`, confidence: 1, importance: 1, sourceRefs: [{ kind: 'user_statement', id: `said-${index}` }],
+        createdAt: now, updatedAt: now + index,
+      })));
+      await updatePersona({ ...(await getStoredPersona(personaId))!, coreMemoryItemIds: ids.slice(0, 40) });
+      expect(await pinMemoryToCore(personaId, ids[40])).toHaveLength(41);
+      expect((await getStoredPersona(personaId))!.coreMemoryItemIds).toEqual(ids.slice(0, 41));
+    });
+    const pages = async (query: string) => {
+      const seen: string[] = [];
+      for (let offset: string | null = '0'; offset !== null;) {
+        const response = await searchMemory(request(
+          `/v1/personas/${personaId}/memories?status=active&limit=100&offset=${offset}${query}`, workspaceA) as never, { params });
+        expect(response.status).toBe(200);
+        seen.push(...(await response.json()).map((result: { item: { id: string } }) => result.item.id));
+        offset = response.headers.get('X-Next-Offset');
+      }
+      return seen.sort();
+    };
+    expect(await pages('')).toEqual(ids);
+    expect(await pages('&q=invoice')).toEqual(ids);
+    const all = await searchMemory(request(`/v1/personas/${personaId}/memories?limit=1000`, workspaceA) as never, { params });
+    expect(await all.json()).toHaveLength(250);
+    expect(all.headers.get('X-Next-Offset')).toBeNull();
   });
 
   it('lists the explicitly created workspace Role through the real store', async () => {
