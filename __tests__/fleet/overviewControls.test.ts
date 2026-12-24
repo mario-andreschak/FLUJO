@@ -161,3 +161,16 @@ it('says that a machine still reads part of what it shows, without calling it a 
   expect(view).toMatchObject({ state: 'online', stillReading: true });
   expect(view.problem).toBeUndefined();
 });
+
+it('says when calls to a machine on the home network are not encrypted, until its card offers an encrypted address', async () => {
+  const link = runpodLink('machine-disk', ['read']);
+  const atHome = (card: Partial<FleetLinkRecord['card']>): FleetLinkRecord => ({ ...link, managed: undefined, card: { ...link.card, ...card } });
+  const plain = 'http://192.168.1.20:4210';
+  const encrypted = 'https://192.168.1.20:4210';
+  const older = await machine.run(() => machineView(atHome({ addresses: [plain] }), 'my-key'));
+  expect(older.homeNetworkNotEncrypted).toBe(true);
+  expect(older.routes?.map(route => route.address)).toEqual([plain]);
+  const updated = await machine.run(() => machineView(atHome({ addresses: [plain], encryptedAddresses: [encrypted] }), 'my-key'));
+  expect(updated.homeNetworkNotEncrypted).toBeUndefined();
+  expect(updated.routes?.map(route => route.address)).toEqual([encrypted]);
+});

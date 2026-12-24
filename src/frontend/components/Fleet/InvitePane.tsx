@@ -48,7 +48,7 @@ export function networkOnWithoutAddress(reach: Pick<FleetReachView, 'settings' |
   return reach.settings.network && !reach.listener.problem && !reach.addresses.some((entry) => entry.source === 'network');
 }
 
-/** Calls to a plain `http://` address go through this computer's firewall unencrypted: the home network. */
+/** Only the home network has a plain `http://` address in an invite, and calls there go through this computer's firewall. */
 function homeNetworkAddress(address: string | null): boolean {
   return Boolean(address?.toLowerCase().startsWith('http://'));
 }

@@ -1,7 +1,11 @@
+import { generateKeyPairSync } from 'node:crypto';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import https from 'node:https';
+import net, { type AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { answerHeaders, forwardedRequestHeaders, headRecord, networkAddresses, startProtocolListener, type ProtocolListener } from '@/backend/services/fleet/listener';
+import { answeredWithOtherKey, machineCertificate } from '@/backend/services/fleet/machineCertificate';
+import { patientFetch } from '@/backend/services/fleet/patientFetch';
 import { PULL_HEADER, PullSessions, pullingFetch } from '@/backend/services/fleet/pull';
 import { FRAMED_MARK, PROBLEM_MARK, PROTOCOL_ANSWER_HEADERS, RPC_MARK, UNDELIVERED_MARK } from '@/backend/services/fleet/wire';
 import { waitUntil } from '../helpers/waitFor';
@@ -23,6 +27,14 @@ const NOT_FOR_CALLERS: Array<[string, string]> = [
   ['x-flujo-owner-gate', '1'], ['x-powered-by', 'Next.js'], ['x-flujo-fleet-pull-id', 'not-from-the-listener'],
   ['constructor', 'planted'],
 ];
+
+function machineKey() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const peerKey = String(publicKey.export({ format: 'jwk' }).x);
+  return { peerKey, certificate: machineCertificate(peerKey, privateKey) };
+}
+const own = machineKey();
+const certificate = async () => own.certificate;
 
 /** A stand-in for this FLUJO's own server: what the listener forwards to. */
 let origin: http.Server;
@@ -78,7 +90,7 @@ beforeAll(async () => {
   });
   await new Promise<void>(resolve => origin.listen(0, '127.0.0.1', resolve));
   originUrl = `http://127.0.0.1:${(origin.address() as AddressInfo).port}`;
-  listener = await startProtocolListener({ host: '127.0.0.1', ports: [], origin: () => originUrl });
+  listener = await startProtocolListener({ host: '127.0.0.1', ports: [], certificate, origin: () => originUrl });
   listenerUrl = `http://127.0.0.1:${listener.port}`;
 });
 
@@ -211,7 +223,7 @@ describe('protocol-only listener', () => {
   });
 
   it('answers 502 without the fleet marks when this FLUJO does not answer, so the caller tries another route', async () => {
-    const dead = await startProtocolListener({ host: '127.0.0.1', ports: [], origin: () => 'http://127.0.0.1:9' });
+    const dead = await startProtocolListener({ host: '127.0.0.1', ports: [], certificate, origin: () => 'http://127.0.0.1:9' });
     try {
       const response = await fetch(`http://127.0.0.1:${dead.port}/api/fleet/protocol/card`);
       expect(response.status).toBe(502);
@@ -226,7 +238,7 @@ describe('protocol-only listener', () => {
 
   it('tells the caller only that FLUJO did not answer and hands the real reason to this computer', async () => {
     const failures: Error[] = [];
-    const dead = await startProtocolListener({ host: '127.0.0.1', ports: [], origin: () => 'http://127.0.0.1:9', onCallFailed: error => failures.push(error) });
+    const dead = await startProtocolListener({ host: '127.0.0.1', ports: [], certificate, origin: () => 'http://127.0.0.1:9', onCallFailed: error => failures.push(error) });
     try {
       const response = await fetch(`http://127.0.0.1:${dead.port}/api/fleet/protocol/card`);
       const text = await response.text();
@@ -242,7 +254,7 @@ describe('protocol-only listener', () => {
   it('hands the reason to this computer when reading the origin fails, and never to the caller', async () => {
     const failures: Error[] = [];
     const broken = await startProtocolListener({
-      host: '127.0.0.1', ports: [], origin: () => { throw new Error('origin file unreadable at C:/secret/path'); }, onCallFailed: error => failures.push(error),
+      host: '127.0.0.1', ports: [], certificate, origin: () => { throw new Error('origin file unreadable at C:/secret/path'); }, onCallFailed: error => failures.push(error),
     });
     try {
       const response = await fetch(`http://127.0.0.1:${broken.port}/api/fleet/protocol/card`);
@@ -265,7 +277,7 @@ describe('protocol-only listener', () => {
     });
     await new Promise<void>(resolve => silent.listen(0, '127.0.0.1', resolve));
     const quiet = await startProtocolListener({
-      host: '127.0.0.1', ports: [], origin: () => `http://127.0.0.1:${(silent.address() as AddressInfo).port}`, onCallFailed: error => failures.push(error),
+      host: '127.0.0.1', ports: [], certificate, origin: () => `http://127.0.0.1:${(silent.address() as AddressInfo).port}`, onCallFailed: error => failures.push(error),
     });
     try {
       const leaving = new AbortController();
@@ -283,12 +295,134 @@ describe('protocol-only listener', () => {
   });
 
   it('keeps the port it was given when it is free and moves on when another program has it', async () => {
-    const taken = await startProtocolListener({ host: '127.0.0.1', ports: [listener.port], origin: () => originUrl });
+    const taken = await startProtocolListener({ host: '127.0.0.1', ports: [listener.port], certificate, origin: () => originUrl });
     try {
       expect(taken.port).not.toBe(listener.port);
     } finally {
       await taken.close();
     }
+  });
+});
+
+describe('encrypted calls on the same port', () => {
+  const RPC = '/api/fleet/protocol/rpc';
+  const REPLY = '/api/fleet/protocol/reply';
+
+  /** Somebody between the two machines who notes every byte that passes. */
+  async function tapped(port: number): Promise<{ port: number; bytes(): string; close(): Promise<void> }> {
+    const passed: Buffer[] = [];
+    const sockets = new Set<net.Socket>();
+    const server = net.createServer(caller => {
+      const onward = net.connect(port, '127.0.0.1');
+      for (const [from, to] of [[caller, onward], [onward, caller]] as const) {
+        sockets.add(from);
+        from.on('data', chunk => { passed.push(chunk); });
+        from.on('error', () => to.destroy());
+        from.pipe(to);
+      }
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    return {
+      port: (server.address() as AddressInfo).port,
+      bytes: () => Buffer.concat(passed).toString('latin1'),
+      close: () => new Promise(resolve => {
+        for (const socket of sockets) socket.destroy();
+        server.close(() => resolve());
+      }),
+    };
+  }
+
+  it('reach FLUJO without anybody on the way being able to read them, where plain ones can be read', async () => {
+    const wire = await tapped(listener.port);
+    const send = (scheme: string, body: string) => patientFetch(`${scheme}://127.0.0.1:${wire.port}${REPLY}`, { method: 'POST', body, peerKey: own.peerKey });
+    try {
+      expect((await send('https', 'codex-login-token')).status).toBe(200);
+      expect((await send('http', 'chat-of-an-older-flujo')).status).toBe(200);
+      expect(seen.map(call => call.body)).toEqual(['codex-login-token', 'chat-of-an-older-flujo']);
+      expect(wire.bytes()).toContain('chat-of-an-older-flujo');
+      expect(wire.bytes()).not.toContain('codex-login-token');
+    } finally {
+      await wire.close();
+    }
+  });
+
+  it.each(['http', 'https'])('carry long requests whole and stream answers as they are produced (%s)', async scheme => {
+    const long = 'a chat with pictures '.repeat(400_000);
+    const response = await patientFetch(`${scheme}://127.0.0.1:${listener.port}${RPC}`, { method: 'POST', body: long, peerKey: own.peerKey });
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const first = `data: first ${long}\n\n`;
+    let text = '';
+    while (text.length < first.length) text += (await reader.read()).value ?? '';
+    expect(text === first).toBe(true);
+    expect(seen[0].body === long).toBe(true);
+    release();
+    expect((await reader.read()).value).toBe('data: second\n\n');
+  });
+
+  it('send nothing to a machine that does not hold the expected key, also when it was reached with another one before', async () => {
+    const stranger = machineKey();
+    const heard: string[] = [];
+    const server = https.createServer({ ...stranger.certificate }, (request, response) => {
+      heard.push(request.url ?? '');
+      response.end('{}');
+    });
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+    const address = `https://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      expect((await patientFetch(`${address}/as-itself`, { peerKey: stranger.peerKey })).status).toBe(200);
+      const refused = await patientFetch(`${address}/for-another`, { method: 'POST', body: 'codex-login-token', peerKey: own.peerKey }).catch((error: unknown) => error);
+      expect(answeredWithOtherKey(refused)).toBe(true);
+      const unasked = await patientFetch(`${address}/without-a-key`).catch((error: unknown) => error);
+      expect(answeredWithOtherKey(unasked)).toBe(true);
+      expect(heard).toEqual(['/as-itself']);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
+    }
+  });
+
+  it('send nothing to an older FLUJO, which only takes plain http', async () => {
+    const refused = await patientFetch(`https${originUrl.slice('http'.length)}${REPLY}`, { method: 'POST', body: 'codex-login-token', peerKey: own.peerKey }).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(Error);
+    expect(answeredWithOtherKey(refused)).toBe(false);
+    expect(seen).toEqual([]);
+  });
+
+  it('work as soon as this machine can read its key, while plain calls went on', async () => {
+    const failures: Error[] = [];
+    let locked = true;
+    const waiting = await startProtocolListener({
+      host: '127.0.0.1', ports: [], origin: () => originUrl, onCallFailed: error => failures.push(error),
+      certificate: async () => {
+        if (locked) throw new Error('the key store is locked');
+        return own.certificate;
+      },
+    });
+    const card = (scheme: string) => patientFetch(`${scheme}://127.0.0.1:${waiting.port}/api/fleet/protocol/card`, { peerKey: own.peerKey });
+    try {
+      await expect(card('https')).rejects.toThrow();
+      expect(failures.map(error => error.message)).toEqual(['the key store is locked']);
+      expect((await card('http')).status).toBe(200);
+      locked = false;
+      expect((await card('https')).status).toBe(200);
+    } finally {
+      await waiting.close();
+    }
+  });
+
+  it('never keep the listener from closing, also when a caller said nothing yet or stopped halfway', async () => {
+    const closing = await startProtocolListener({ host: '127.0.0.1', ports: [], certificate, origin: () => originUrl });
+    const callers = [undefined, Buffer.from([22]), Buffer.from('POST /api')].map(said => {
+      const socket = net.connect(closing.port, '127.0.0.1');
+      socket.on('error', () => undefined);
+      if (said) socket.write(said);
+      return { socket, gone: new Promise<void>(resolve => { socket.on('close', () => resolve()); }) };
+    });
+    await Promise.all(callers.map(({ socket }) => new Promise<void>(resolve => { socket.on('connect', () => resolve()); })));
+    expect((await patientFetch(`https://127.0.0.1:${closing.port}/api/fleet/protocol/card`, { peerKey: own.peerKey })).status).toBe(200);
+    await closing.close();
+    await Promise.all(callers.map(caller => caller.gone));
+    expect(closing.listening).toBe(false);
   });
 });
 

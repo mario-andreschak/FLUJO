@@ -165,7 +165,7 @@ export function fleetFixture(now = Date.now()): FleetFixture {
   };
   const homeServer: FleetMachineView = {
     machineId: IDS.home, name: 'Home server', kind: 'server', isThis: false, state: 'online', route: 'reverse',
-    flujoVersion: '3.50.3', platform: 'Ubuntu 26.04', lastSeenAt: ago(2), scopesGranted: ['read', 'chat', 'models', 'tools', 'operate'], scopesHeld: ALL_SCOPES,
+    flujoVersion: '3.50.3', homeNetworkNotEncrypted: true, platform: 'Ubuntu 26.04', lastSeenAt: ago(2), scopesGranted: ['read', 'chat', 'models', 'tools', 'operate'], scopesHeld: ALL_SCOPES,
     resources: { models: 3, agents: 4, tools: 5, chats: 12, runningChats: 0, personas: 0, swarms: 1 }, swarms: [],
     controls: controls({ resize: notManaged, 'set-power': notManaged, delete: { available: false, why: 'FLUJO can only delete machines it started. Unlink it instead.' } }),
     fingerprint: 'harbor pepper willow comet',

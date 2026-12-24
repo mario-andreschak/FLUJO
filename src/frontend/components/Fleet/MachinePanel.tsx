@@ -343,7 +343,14 @@ export default function MachinePanel({
 
           {!machine.isThis && <ScopeEditor key={machine.scopesGranted.join(',')} machine={machine} actions={actions} onSaved={(text) => { onNotice(text); onChanged(); }} />}
 
-          {!machine.isThis && machine.routes && machine.routes.length > 0 && <MachineAddresses routes={machine.routes} />}
+          {!machine.isThis && (machine.homeNetworkNotEncrypted || (machine.routes && machine.routes.length > 0)) && (
+            <MachineAddresses
+              routes={machine.routes ?? []}
+              notEncrypted={machine.homeNetworkNotEncrypted
+                ? t(isOlderVersion(machine.flujoVersion, thisVersion) ? 'fleet.address.olderVersion' : 'fleet.address.noEncryptedAddress', { name: machine.name })
+                : undefined}
+            />
+          )}
 
           {!machine.isThis && (
             <Box>

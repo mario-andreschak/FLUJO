@@ -74,3 +74,21 @@ it.each([
   expect(init).toMatchObject({ method: 'POST', body: { action } });
   expect(init.timeoutMs).toBeGreaterThan(fleetActionLimitMs(action));
 });
+
+it.each([
+  ['its FLUJO is older', '3.51.0', 'fleet.address.olderVersion'],
+  ['it offers no encrypted address', NEWER_VERSION, 'fleet.address.noEncryptedAddress'],
+] as const)('says that the home network is not encrypted and why: %s', async (_why, flujoVersion, key) => {
+  const route = { address: 'http://192.168.1.20:4210', kind: 'network', state: 'verified' } as const;
+  const machine = showDockerMachine(jest.fn(), { flujoVersion, homeNetworkNotEncrypted: true, routes: [route] });
+  expect(screen.getByText(t(key, { name: machine.name }))).toBeInTheDocument();
+  expect(screen.getByText(/Home network · not encrypted/i)).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByText(t('fleet.resources.empty'))).toBeInTheDocument());
+});
+
+it('names an encrypted home-network address as encrypted, without a notice', async () => {
+  showDockerMachine(jest.fn(), { routes: [{ address: 'https://192.168.1.20:4210', kind: 'network', state: 'verified' }] });
+  expect(screen.getByText(/Home network · encrypted/i)).toBeInTheDocument();
+  expect(screen.queryByText(/not encrypted/i)).toBeNull();
+  await waitFor(() => expect(screen.getByText(t('fleet.resources.empty'))).toBeInTheDocument());
+});
