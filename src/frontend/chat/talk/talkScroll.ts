@@ -30,12 +30,14 @@ export function messageElement(content: Element, messageId: string): HTMLElement
  * the position it left the view at last time, so nothing has to know why something changed.
  */
 export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, options: TalkScrollOptions) {
+  const end = () => Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+
   let following = true;
   let position = scroller.scrollTop;
+  let lastEnd = end();
   let held: Held[] = [];
   let wish: ReadingPlace | undefined;
 
-  const end = () => Math.max(0, scroller.scrollHeight - scroller.clientHeight);
   const where = () => Math.min(Math.max(scroller.scrollTop, 0), end());
   const topOf = (element: Element) => element.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
   const isSelecting = () => {
@@ -70,7 +72,9 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     const wished = wish && messageElement(content, wish.messageId);
     const selecting = isSelecting();
     const hasEnd = options.hasEnd();
-    let follow = following && moved >= 0;
+    // Text may have come since the person scrolled down to the end they saw.
+    const reachedEnd = hasEnd && moved > 0 && where() >= lastEnd - 1;
+    let follow = reachedEnd || (following && moved >= 0);
     const staysAtEnd = follow && hasEnd && !selecting;
 
     let shift = 0;
@@ -87,6 +91,7 @@ export function createTalkScroll(scroller: HTMLElement, content: HTMLElement, op
     } else if (isAtEnd) follow ||= moved >= 0;
     else if (selecting) follow = false;
     position = where();
+    lastEnd = end();
     const standsStill = moved === 0 && !wished && kept === held.at(-1) && kept !== undefined
       && Math.abs(topOf(kept.element) - kept.top) < 1;
     if (staysAtEnd) held = [];
