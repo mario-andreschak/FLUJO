@@ -713,13 +713,11 @@ export default function MeetingWizard({
                     searchPlaceholder={t('meetings.participants.searchPersonas')}
                     items={personas.map((persona) => {
                       const selected = participants.some((person) => person.personaId === persona.id);
-                      const unavailable = persona.provisioningState !== 'ready'
-                        || persona.lifecycleState === 'disabled';
+                      const turnedOff = persona.lifecycleState === 'disabled';
                       return {
                         key: persona.id,
                         label: persona.name,
                         selected,
-                        disabled: unavailable && !selected,
                         searchText: `${persona.name} ${persona.mission ?? ''}`,
                         onSelect: () => togglePersona(persona),
                         content: (
@@ -740,8 +738,8 @@ export default function MeetingWizard({
                                 <Stack direction="row" spacing={0.75} sx={{ alignItems: "center", flexWrap: "wrap" }} useFlexGap>
                                   <Typography sx={{ fontWeight: 750 }}>{persona.name}</Typography>
                                   <Chip size="small" label={t('meetings.participants.persona')} />
-                                  {unavailable && (
-                                    <Chip size="small" color="warning" label={t('meetings.participants.personaUnavailable')} />
+                                  {turnedOff && (
+                                    <Chip size="small" label={t('agentPage.state.off')} />
                                   )}
                                 </Stack>
                                 {persona.mission && (

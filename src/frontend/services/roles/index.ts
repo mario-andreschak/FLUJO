@@ -5,11 +5,11 @@ import type {
   DuplicatePublicRoleInput,
   PublicRole,
   PublicRoleVersion,
-  RestorePublicRoleInput,
   RoleImpactPreview,
   RollbackPublicRoleInput,
   UpdatePublicRoleInput,
 } from '@/shared/types/enduringAgent';
+import type { TrashEntry } from '@/shared/types/trash';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 
 const BASE = '/v1/roles';
@@ -71,22 +71,17 @@ class RolesService {
     return request(`${BASE}/${encodeURIComponent(roleId)}/duplicate`, 'POST', input);
   }
 
-  archive(roleId: string, expectedCurrentVersionId: string): Promise<PublicRole> {
-    return request(`${BASE}/${encodeURIComponent(roleId)}`, 'DELETE', {
-      expectedCurrentVersionId,
-      action: 'archive',
-    });
+  archive(roleId: string): Promise<PublicRole> {
+    return request(`${BASE}/${encodeURIComponent(roleId)}`, 'DELETE', { action: 'archive' });
   }
 
-  restore(roleId: string, input: RestorePublicRoleInput): Promise<PublicRole> {
-    return request(`${BASE}/${encodeURIComponent(roleId)}/restore`, 'POST', input);
+  restore(roleId: string): Promise<PublicRole> {
+    return request(`${BASE}/${encodeURIComponent(roleId)}/restore`, 'POST', {});
   }
 
-  remove(roleId: string, expectedCurrentVersionId: string): Promise<void> {
-    return request(`${BASE}/${encodeURIComponent(roleId)}`, 'DELETE', {
-      expectedCurrentVersionId,
-      action: 'delete',
-    });
+  /** Undo with the trash entry it returns. */
+  remove(roleId: string): Promise<TrashEntry> {
+    return request(`${BASE}/${encodeURIComponent(roleId)}`, 'DELETE', { action: 'delete' });
   }
 
   versions(roleId: string): Promise<{ versions: PublicRoleVersion[] }> {

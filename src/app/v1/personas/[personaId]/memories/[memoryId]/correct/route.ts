@@ -21,7 +21,7 @@ async function POST_handler(request: NextRequest, { params }: RouteContext) {
   }
   const body = await readJsonBodyOr(request, null);
   try {
-    return NextResponse.json(await correctMemory(personaId, memoryId, body, { whileWorking: true }));
+    return NextResponse.json(await correctMemory(personaId, memoryId, body));
   } catch (error) {
     const response = personaDomainErrorResponse(error); if (response) return response;
     log.error('Failed to correct Persona memory', error);

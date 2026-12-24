@@ -23,5 +23,11 @@
   { "do": "wait-for", "role": "heading", "name": "Day AI" },
   { "do": "click", "role": "button", "name": "Undo" },
   { "do": "wait-for", "role": "link", "name": "Late AI" },
-  { "do": "shot", "out": "ai-setup/undone.png" }
+  { "do": "shot", "out": "ai-setup/undone.png" },
+  { "do": "click", "role": "button", "name": "More for Late AI" },
+  { "do": "click", "role": "menuitem", "name": "Delete" },
+  { "do": "wait-for", "role": "heading", "name": "Day AI" },
+  { "do": "click", "role": "button", "name": "More for Day AI" },
+  { "do": "click", "role": "menuitem", "name": "Delete" },
+  { "do": "expect-no-text", "text": "Day AI" }
 ]

@@ -350,6 +350,7 @@ This inventory lists explicit handler exports, not a public stability guarantee 
 | `/v1/personas/{personaId}/memories/{memoryId}/restore` | POST | [source](../../src/app/v1/personas/[personaId]/memories/[memoryId]/restore/route.ts) |
 | `/v1/personas/{personaId}/runtime-recovery` | POST | [source](../../src/app/v1/personas/[personaId]/runtime-recovery/route.ts) |
 | `/v1/personas/{personaId}/storage-stats` | GET | [source](../../src/app/v1/personas/[personaId]/storage-stats/route.ts) |
+| `/v1/personas/{personaId}/versions` | GET, POST | [source](../../src/app/v1/personas/[personaId]/versions/route.ts) |
 | `/v1/personas/{personaId}/work-items` | GET, POST | [source](../../src/app/v1/personas/[personaId]/work-items/route.ts) |
 | `/v1/personas/{personaId}/work-items/promote-todo` | POST | [source](../../src/app/v1/personas/[personaId]/work-items/promote-todo/route.ts) |
 | `/v1/personas/{personaId}/work-items/{workItemId}` | DELETE, GET, PATCH | [source](../../src/app/v1/personas/[personaId]/work-items/[workItemId]/route.ts) |

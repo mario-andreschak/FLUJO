@@ -5,8 +5,7 @@ const unlockMock = jest.fn();
 jest.mock('@/app/api/_workspace', () => ({ withWorkspaceRoute: (handler: unknown) => handler }));
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: (...args: unknown[]) => unlockMock(...args) }));
 jest.mock('@/backend/services/enduringAgents/personaCorePreparation', () => ({
-  PersonaCorePreparationConflictError: class extends Error {},
-  reconcileDisabledPersonaCore: (...args: unknown[]) => prepareMock(...args),
+  reconcilePersonaCore: (...args: unknown[]) => prepareMock(...args),
 }));
 
 import { POST } from '@/app/v1/personas/[personaId]/core/reconcile/route';
@@ -20,7 +19,7 @@ function request(origin = 'http://localhost:4200', input: unknown = body) {
   });
 }
 
-describe('disabled Persona Core reconciliation route', () => {
+describe('Persona Core reconciliation route', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     unlockMock.mockResolvedValue(undefined);
@@ -33,7 +32,7 @@ describe('disabled Persona Core reconciliation route', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ personaId: 'calma_supervisor', revisionId: 'revision_2',
       contentHash: 'abc', dependencyCount: 54 });
-    expect(prepareMock).toHaveBeenCalledWith({ personaId: 'calma_supervisor', ...body });
+    expect(prepareMock).toHaveBeenCalledWith({ personaId: 'calma_supervisor', enableGoalAbilities: undefined });
   });
 
   it('accepts only versioned opt-in Goal ability binding input', async () => {
@@ -41,7 +40,7 @@ describe('disabled Persona Core reconciliation route', () => {
       expectedFlowUpdatedAt: 42, processNodeId: 'core_process',
     } };
     expect((await POST(request(undefined, input), context)).status).toBe(200);
-    expect(prepareMock).toHaveBeenCalledWith({ personaId: 'calma_supervisor', ...input });
+    expect(prepareMock).toHaveBeenCalledWith({ personaId: 'calma_supervisor', enableGoalAbilities: input.enableGoalAbilities });
     expect((await POST(request(undefined, { ...input, arbitraryFlow: {} }), context)).status).toBe(400);
     expect((await POST(request(undefined, { ...input, enableGoalAbilities: {
       ...input.enableGoalAbilities, expectedFlowUpdatedAt: -1,

@@ -941,11 +941,6 @@
       "count": 4
     }
   },
-  "src/frontend/components/Roles/RoleActionMenu.tsx": {
-    "flujo/dialog-through-shell": {
-      "count": 1
-    }
-  },
   "src/frontend/components/Roles/RoleVersionHistory.tsx": {
     "flujo/dialog-through-shell": {
       "count": 1

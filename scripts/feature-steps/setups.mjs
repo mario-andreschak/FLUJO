@@ -180,7 +180,18 @@ const WITH_AI = {
   },
 };
 
+const WITHOUT_AI = {
+  provides: 'an empty list of AI models, whatever earlier checks connected',
+  async before({ baseUrl }) {
+    const models = await api(baseUrl, '/api/model');
+    for (const { id } of Array.isArray(models) ? models : models?.models ?? []) await api(baseUrl, `/api/model/${id}`, undefined, 'DELETE');
+    return {};
+  },
+};
+
 export const SETUPS = {
+  'ai-setup-key-stays-home.json': WITHOUT_AI,
+  'ai-setup-list.json': WITHOUT_AI,
   'improve-agents-journey.json': {
     provides: 'an AI stand-in that can improve instructions, a local app "greeter" and an agent "Shop helper" with three answered chats that used it',
     async before({ baseUrl, root }) {
@@ -282,6 +293,14 @@ export const SETUPS = {
   'personas-task-bring-back.json': {
     provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
     before: withMia,
+  },
+  'personas-version-bring-back.json': {
+    provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',
+    before: withMia,
+    async after({ baseUrl, prepared }) {
+      const { persona } = await api(baseUrl, `/v1/personas/${prepared.personaId}`);
+      expect(persona.mission === 'Read every new book.', `Mia should be for "Read every new book." again, but is for "${persona.mission}"`);
+    },
   },
   'personas-delete-bring-back.json': {
     provides: 'the stand-in model and a Persona "Mia" made from a Role "Reader"',

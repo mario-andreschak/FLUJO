@@ -379,6 +379,7 @@ describe('/v1/personas/[personaId]/runtime-recovery', () => {
       { params: Promise.resolve({ personaId: 'jim' }) } as never,
     );
     expect(response.status).toBe(200);
+    expect(pumpPersonaFlowDispatchesMock.mock.calls).toEqual([['jim']]);
     expect(recoverPersonaRuntimeMock).toHaveBeenLastCalledWith({
       personaId: 'jim',
       confirmation: 'RECOVER',

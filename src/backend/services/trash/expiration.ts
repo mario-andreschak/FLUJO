@@ -1,3 +1,4 @@
+import type { DeletedPersonaTasks } from '@/backend/services/enduringAgents';
 import type { Persona } from '@/shared/types/enduringAgent';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { PlannedExecution } from '@/shared/types/plannedExecution';
@@ -16,8 +17,17 @@ export async function discardExpiredTrashPayload(item: StoredTrashItem): Promise
     await getSchedulerService().forgetDeleted(item.payload as PlannedExecution);
   }
   if (item.kind === 'persona') {
-    const { erasePersonaFromTrash } = await import('@/backend/services/enduringAgents');
+    const { erasePersonaFromTrash, forgetUnusedDeletedRoles } = await import('@/backend/services/enduringAgents');
     await erasePersonaFromTrash(item.payload as Persona);
+    await forgetUnusedDeletedRoles();
+  }
+  if (item.kind === 'persona-task') {
+    const { forgetDeletedTasks } = await import('@/backend/services/enduringAgents');
+    await forgetDeletedTasks(item.payload as DeletedPersonaTasks);
+  }
+  if (item.kind === 'persona-role') {
+    const { forgetDeletedRole } = await import('@/backend/services/enduringAgents');
+    await forgetDeletedRole(item.itemId);
   }
   if (item.kind === 'flow') {
     const { flowService } = await import('@/backend/services/flow');
