@@ -182,7 +182,7 @@ read-only does not wait, because the hint comes from the server.
   [single-gate proposal](../architecture/tool-approval-single-gate-proposal.md)
 - `__tests__/approvals`: what asks at which level, hostile commands and paths,
   "Always allow here", what this computer demands.
-- `__tests__/flow/toolApprovalGate.test.ts`: live waits, the 30-minute end, no
+- `__tests__/flow/toolApprovalGate.test.ts`: live waits without an end, no
   approver means no run.
 - `__tests__/chat/respondApprovalGate.test.ts`: missing setting means off on
   resume, restart during a wait, no second run after a crash.

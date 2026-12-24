@@ -376,7 +376,7 @@ export const STAGES = [
       await ask(page, 'TWO-CALLS matters-one.txt');
       await seeText(page, CARD_TITLE);
       if (await card(page).getByText('get_allowed_directories').count()) throw new Error('A tool that only reads asked.');
-      await card(page).getByText(/can change or delete something for good/).first().waitFor({ timeout: WAIT });
+      await card(page).getByText(/^This changes .*matters-one\.txt/).first().waitFor({ timeout: WAIT });
       await card(page).getByRole('button', { name: 'Always allow here' }).click();
       await seeText(page, 'Finished TWO-CALLS matters-one.txt');
       await ask(page, 'WRITE-FILE matters-two.txt');
@@ -385,7 +385,7 @@ export const STAGES = [
         if (!existsSync(path.join(folder, name))) throw new Error(`${name} was not written.`);
       }
       await open(page, baseUrl, 'settings?section=approvals', log);
-      await visible(page.getByRole('button', { name: /^Take back: write_file/ })).click();
+      await visible(page.getByRole('button', { name: `Take back: ${folder}` })).click();
       await seeText(page, 'Taken back. The next time, you are asked again.');
       await open(page, baseUrl, `chat?conversation=${encodeURIComponent(notes.conversationA)}`, log);
       if ((await shownLevel(page)) !== 'matters') throw new Error('The conversation did not keep "Ask when it matters".');

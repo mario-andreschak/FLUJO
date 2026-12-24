@@ -1432,7 +1432,7 @@ const ChatInput: React.FC<ChatInputProps> = ({
               </>
             )}
             {onApprovalLevelChange && (
-              <ApprovalLevelChoice level={approvalLevel} onChange={onApprovalLevelChange} disabled={approvalSettingDisabled ?? disabled} />
+              <ApprovalLevelChoice isInline level={approvalLevel} onChange={onApprovalLevelChange} disabled={approvalSettingDisabled ?? disabled} />
             )}
             {/* THE Debugger button (replaces the old checkbox + the live-run
                 "attach debugger" floater). Never disabled by `disabled`: the
