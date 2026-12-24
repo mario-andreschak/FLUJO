@@ -14,7 +14,7 @@ const log = createLogger('frontend/components/models/list/useModelTest');
  * Test one saved model: `openTest()` opens the test window and sends a short
  * question; render `dialog` once. The stored key never leaves the backend.
  */
-export function useModelTest(model: Pick<Model, 'id' | 'name' | 'displayName'> | null) {
+export function useModelTest(model: Pick<Model, 'id' | 'name' | 'displayName'> | null, onTested?: (id: string, works: boolean) => void) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -27,7 +27,9 @@ export function useModelTest(model: Pick<Model, 'id' | 'name' | 'displayName'> |
     setError(null);
     setResult(null);
     try {
-      setResult(await getModelService().testModel({ modelId: model.id }));
+      const answer = await getModelService().testModel({ modelId: model.id });
+      setResult(answer);
+      onTested?.(model.id, answer.success);
     } catch (testError) {
       log.error('Model test failed', { modelId: model.id, error: testError });
       setError(testError instanceof Error ? testError.message : t('models.test.failed'));

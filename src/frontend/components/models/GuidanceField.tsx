@@ -1,6 +1,7 @@
 'use client';
 
-import { Alert, Box, Button, FormControl, InputLabel, MenuItem, Select, Typography } from '@mui/material';
+import { Alert, Box, Button, MenuItem, Typography } from '@mui/material';
+import { Field } from '@/frontend/components/ui';
 import type { Model } from '@/shared/types/model';
 import { GUIDANCE_CHOICES, resolveModelGuidance, type GuidanceChoice, type GuidanceReason } from '@/shared/types/model/guidance';
 import { useI18n } from '@/frontend/contexts/I18nContext';
@@ -31,41 +32,37 @@ export function guidanceReasonText(t: Translate, reason: GuidanceReason, models:
  * `draft` is the model as the form holds it; `models` lets a fallback policy
  * name its most careful member.
  */
-export function GuidanceField({ draft, models = [], value, onChange, disabled }: {
+export function GuidanceField({ draft, models = [], value, onChange }: {
   draft: Model;
   models?: readonly Model[];
   value: GuidanceChoice | undefined;
   onChange: (value: GuidanceChoice) => void;
-  disabled?: boolean;
 }) {
   const { t } = useI18n();
   const automatic = resolveModelGuidance({ ...draft, guidance: undefined }, models);
   return (
-    <FormControl fullWidth margin="dense">
-      <InputLabel id="model-guidance-label">{t('models.modal.guidance.label')}</InputLabel>
-      <Select
-        name="guidance"
-        labelId="model-guidance-label"
-        label={t('models.modal.guidance.label')}
-        value={value ?? 'automatic'}
-        disabled={disabled}
-        onChange={(event) => onChange(event.target.value as GuidanceChoice)}
-      >
-        {GUIDANCE_CHOICES.map((choice) => (
-          <MenuItem key={choice} value={choice}>{t(`models.modal.guidance.${choice}`)}</MenuItem>
-        ))}
-      </Select>
-      <Typography variant="caption" sx={{ mt: 0.5, ml: 1.75 }}>
-        {t('models.modal.guidance.current', {
-          choice: t('models.modal.guidance.automatic'),
-          level: t(`models.modal.guidance.${automatic.level}`),
-          reason: guidanceReasonText(t, automatic.reason, models),
-        })}
-      </Typography>
-      <Typography variant="caption" color="text.secondary" sx={{ ml: 1.75 }}>
-        {t('models.modal.guidance.help')}
-      </Typography>
-    </FormControl>
+    <Field
+      select
+      name="guidance"
+      label={t('models.modal.guidance.label')}
+      value={value ?? 'automatic'}
+      onChange={(event) => onChange(event.target.value as GuidanceChoice)}
+      help={(
+        <>
+          {t('models.modal.guidance.current', {
+            choice: t('models.modal.guidance.automatic'),
+            level: t(`models.modal.guidance.${automatic.level}`),
+            reason: guidanceReasonText(t, automatic.reason, models),
+          })}
+          {'. '}
+          {t('models.modal.guidance.help')}
+        </>
+      )}
+    >
+      {GUIDANCE_CHOICES.map((choice) => (
+        <MenuItem key={choice} value={choice}>{t(`models.modal.guidance.${choice}`)}</MenuItem>
+      ))}
+    </Field>
   );
 }
 
@@ -73,10 +70,9 @@ export function GuidanceField({ draft, models = [], value, onChange, disabled }:
  * A reasoning pattern saved on the model by an older FLUJO. No screen set it
  * any more, so it can only be read and removed here (#1701).
  */
-export function ReasoningPatternNotice({ pattern, onRemove, disabled }: {
+export function ReasoningPatternNotice({ pattern, onRemove }: {
   pattern: string | undefined;
   onRemove: () => void;
-  disabled?: boolean;
 }) {
   const { t } = useI18n();
   if (!pattern?.trim()) return null;
@@ -90,7 +86,7 @@ export function ReasoningPatternNotice({ pattern, onRemove, disabled }: {
         {t('models.modal.reasoningPattern.help')}
       </Typography>
       <Alert severity="warning" sx={{ mt: 1 }}
-        action={<Button color="inherit" size="small" disabled={disabled} onClick={onRemove}>{t('models.modal.reasoningPattern.remove')}</Button>}>
+        action={<Button color="inherit" size="small" onClick={onRemove}>{t('models.modal.reasoningPattern.remove')}</Button>}>
         {t('models.modal.reasoningPattern.warning')}
       </Alert>
     </Box>

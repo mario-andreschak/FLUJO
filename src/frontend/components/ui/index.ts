@@ -24,3 +24,7 @@ export { default as Sheet } from './Sheet';
 export type { SheetProps } from './Sheet';
 export { default as Question } from './Question';
 export type { QuestionProps } from './Question';
+export { default as Fold } from './Fold';
+export type { FoldProps } from './Fold';
+export { default as GrowingList } from './GrowingList';
+export type { GrowingListProps } from './GrowingList';

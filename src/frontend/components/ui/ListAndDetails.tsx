@@ -12,12 +12,14 @@ export interface ListAndDetailsProps {
   list: React.ReactNode;
   details: React.ReactNode;
   detailsOpen: boolean;
+  /** The details show an item nobody chose, such as the first one: only beside the list, never instead of it. */
+  suggested?: boolean;
   onBack: () => void;
 }
 
 const isHidden = (element: HTMLElement) => getComputedStyle(element).display === 'none';
 
-export default function ListAndDetails({ list, details, detailsOpen, onBack }: ListAndDetailsProps) {
+export default function ListAndDetails({ list, details, detailsOpen, suggested = false, onBack }: ListAndDetailsProps) {
   const { t } = useI18n();
   const listPane = useRef<HTMLDivElement>(null);
   const detailsPane = useRef<HTMLDivElement>(null);
@@ -42,7 +44,7 @@ export default function ListAndDetails({ list, details, detailsOpen, onBack }: L
         sx={{
           display: 'grid',
           minWidth: 0,
-          [SIDE_BY_SIDE]: detailsOpen ? { gridTemplateColumns: 'minmax(240px, 1fr) minmax(0, 420px)' } : {},
+          [SIDE_BY_SIDE]: detailsOpen || suggested ? { gridTemplateColumns: 'minmax(240px, 1fr) minmax(0, 420px)' } : {},
         }}
       >
         <Box
@@ -61,13 +63,21 @@ export default function ListAndDetails({ list, details, detailsOpen, onBack }: L
           sx={{
             minWidth: 0,
             display: detailsOpen ? 'block' : 'none',
-            [SIDE_BY_SIDE]: { ml: 2, pl: 3, borderLeft: 1, borderColor: 'divider' },
+            [SIDE_BY_SIDE]: {
+              display: detailsOpen || suggested ? 'block' : 'none',
+              ml: 2,
+              pl: 3,
+              borderLeft: 1,
+              borderColor: 'divider',
+            },
           }}
         >
           <Box sx={{ mb: 1, [SIDE_BY_SIDE]: { display: 'none' } }}>
             <QuietButton startIcon={<ArrowBackRounded />} onClick={onBack}>{t('ui.back')}</QuietButton>
           </Box>
-          {details}
+          <Box sx={{ [SIDE_BY_SIDE]: { position: 'sticky', top: 0, maxHeight: '100dvh', overflowY: 'auto', pr: 0.5 } }}>
+            {details}
+          </Box>
         </Box>
       </Box>
     </Box>

@@ -1,0 +1,112 @@
+import { MASKED_API_KEY } from '@/shared/types/constants';
+import type { Model } from '@/shared/types/model';
+import type { ModelChanges } from '@/shared/types/model/changes';
+import { sameKeyDestination, type KeyDestination } from '@/shared/types/model/keyDestination';
+import { PROVIDER_PROFILES, getProviderProfile, resolveModelAdapter, supportsLocalModelAuth } from '@/shared/types/model/provider';
+import { connectionOf } from './modelFacts';
+
+type ConnectionFields = Pick<Model, 'provider' | 'adapter' | 'baseUrl' | 'azureApiVersion' | 'name'>;
+
+/** The parts of a connection that only work together, so they are saved together. */
+export interface ConnectionDraft extends ConnectionFields {
+  /** Missing while the saved key stays. */
+  key?: string;
+  /** A shared key goes only to the place it was chosen for. */
+  keyFor?: KeyDestination;
+  /** What the provider says about the chosen model. */
+  facts?: Partial<Model>;
+}
+
+export const draftOf = ({ provider, adapter, baseUrl, azureApiVersion, name }: Model): ConnectionDraft => ({
+  provider, adapter: resolveModelAdapter(provider, adapter), baseUrl: baseUrl ?? '', azureApiVersion: azureApiVersion ?? '', name,
+});
+
+/** Goes over to another service with the address that belongs to it. */
+export function withService(draft: ConnectionDraft, saved: Model, profileId: string): ConnectionDraft {
+  const profile = PROVIDER_PROFILES.find(({ id }) => id === profileId);
+  if (!profile) return draft;
+  const toAntigravity = profile.adapter === 'antigravity-cli';
+  const fromAntigravity = draft.adapter === 'antigravity-cli' && !toAntigravity;
+  const known = { ...saved, ...draft.facts };
+  return {
+    ...draft,
+    provider: profile.provider,
+    adapter: profile.adapter,
+    baseUrl: profile.baseUrl,
+    azureApiVersion: profile.defaultApiVersion ?? '',
+    facts: {
+      ...draft.facts,
+      ...(toAntigravity ? { inputModalities: ['text'], visionInputCapability: 'unsupported', supportsTools: true } : {}),
+      ...(fromAntigravity ? {
+        inputModalities: known.inputModalities?.join() === 'text' ? undefined : known.inputModalities,
+        visionInputCapability: known.visionInputCapability === 'unsupported' ? undefined : known.visionInputCapability,
+      } : {}),
+    },
+  };
+}
+
+export interface DraftKey {
+  /** What the field shows and what is sent: the saved key as dots, a shared one by name, a typed one. */
+  value: string;
+  /** The saved or chosen key belongs to this other place. */
+  belongsTo?: KeyDestination;
+  isOptional: boolean;
+  /** This service takes no key at all. */
+  isNotUsed: boolean;
+}
+
+export function keyOf(draft: ConnectionDraft, saved: Model): DraftKey {
+  const savedKey = saved.ApiKey?.trim() ? (saved.ApiKey.includes('${global:') ? saved.ApiKey : MASKED_API_KEY) : '';
+  const value = draft.key ?? savedKey;
+  const goesTo = draft.key === undefined ? (savedKey ? saved : undefined) : draft.keyFor;
+  const belongsTo = goesTo && !sameKeyDestination(goesTo, draft) ? goesTo : undefined;
+  const place = connectionOf({ ...saved, ...draft, ApiKey: '' });
+  const isNotUsed = place.kind === 'here' || place.kind === 'ownServer';
+  return {
+    value: belongsTo ? '' : value,
+    belongsTo,
+    isOptional: isNotUsed || supportsLocalModelAuth(resolveModelAdapter(draft.provider, draft.adapter)),
+    isNotUsed,
+  };
+}
+
+/** Clearing the field after the address changed brings the saved key back for its own place. */
+export const withTypedKey = (draft: ConnectionDraft, saved: Model, key: string): ConnectionDraft => ({
+  ...draft, keyFor: undefined, key: !key && !sameKeyDestination(saved, draft) ? undefined : key,
+});
+
+export const withSharedKey = (draft: ConnectionDraft, key: string): ConnectionDraft => ({
+  ...draft, key, keyFor: { provider: draft.provider, adapter: draft.adapter, baseUrl: draft.baseUrl },
+});
+
+export type ConnectionProblem = 'name' | 'azureAddress' | 'azureHttps' | 'azureVersion' | 'key';
+
+export function problemsOf(draft: ConnectionDraft, saved: Model, isNew: boolean): ConnectionProblem[] {
+  const isAzure = draft.adapter === 'azure';
+  const address = draft.baseUrl?.trim() ?? '';
+  const key = keyOf(draft, saved);
+  return [
+    ...(!draft.name.trim() ? ['name' as const] : []),
+    ...(isAzure && !URL.canParse(address) ? ['azureAddress' as const] : []),
+    ...(isAzure && URL.canParse(address) && new URL(address).protocol !== 'https:' ? ['azureHttps' as const] : []),
+    ...(isAzure && !draft.azureApiVersion?.trim() ? ['azureVersion' as const] : []),
+    ...(isNew && !key.isOptional && !key.value.trim() ? ['key' as const] : []),
+  ];
+}
+
+export function changesOf(draft: ConnectionDraft, saved: Model): ModelChanges {
+  const before = draftOf(saved);
+  const key = keyOf(draft, saved);
+  const fields = (['provider', 'adapter', 'baseUrl', 'azureApiVersion', 'name'] as const).filter(field => draft[field] !== before[field]);
+  const facts = Object.fromEntries(Object.entries(draft.facts ?? {}).map(([field, value]) => [field, value ?? null]));
+  return {
+    ...facts,
+    ...Object.fromEntries(fields.map(field => [field, draft[field]])),
+    ...(draft.key !== undefined || key.belongsTo ? {
+      ApiKey: key.isNotUsed && !key.value.trim() ? 'ollama' : key.value,
+      ...(draft.keyFor && !key.belongsTo ? { keyChosenHere: true } : {}),
+    } : {}),
+  };
+}
+
+export const profileOf = (draft: ConnectionDraft) => getProviderProfile(draft.provider, draft.adapter);
