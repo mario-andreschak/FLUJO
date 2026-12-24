@@ -4,7 +4,6 @@ import { sharedMessageRows } from './catalogs/shared';
 import { settingsMessageRows } from './catalogs/settings';
 import { systemKeyMessageRows } from './catalogs/systemKey';
 import { wavesMessageRows } from './catalogs/waves';
-import { statisticsMessageRows } from './catalogs/statistics';
 import { modelsMessageRows } from './catalogs/models';
 import { automationsMessageRows } from './catalogs/automations';
 import { packagesMessageRows } from './catalogs/packages';
@@ -34,6 +33,7 @@ import { fleetProblemMessageRows } from './catalogs/fleetProblems';
 import { fleetIntroductionMessageRows } from './catalogs/fleetIntroductions';
 import { machineChangeMessageRows } from './catalogs/machineChanges';
 import { fleetReachMessageRows } from './catalogs/fleetReach';
+import { usageMessageRows } from './catalogs/usage';
 import type { MessageRow } from './schema';
 
 /**
@@ -77,7 +77,6 @@ const messageRows = {
   'nav.more': ['More', 'Más', 'Mehr', 'Plus', 'Altro', 'Mais', '更多'],
   'nav.automations': ['Automations', 'Automatizaciones', 'Automatisierungen', 'Automatisations', 'Automazioni', 'Automações', '自动化'],
   'nav.packages': ['Packages', 'Paquetes', 'Pakete', 'Paquets', 'Pacchetti', 'Pacotes', '软件包'],
-  'nav.activity': ['Activity', 'Actividad', 'Aktivität', 'Activité', 'Attività', 'Atividade', '活动'],
   'nav.chainChat': ['Chain Chat', 'Chat en cadena', 'Ketten-Chat', 'Chat en chaîne', 'Chat a catena', 'Chat em cadeia', '对话链'],
   'nav.help': ['Help', 'Ayuda', 'Hilfe', 'Aide', 'Aiuto', 'Ajuda', '帮助'],
   'whereUsed.modelUsedBy': ['Used by {count}', 'Usado por {count}', 'Verwendet von {count}', 'Utilisé par {count}', 'Usato da {count}', 'Usado por {count}', '被 {count} 处使用'],
@@ -249,7 +248,7 @@ const messageRows = {
   ...settingsMessageRows,
   ...systemKeyMessageRows,
   ...wavesMessageRows,
-  ...statisticsMessageRows,
+  ...usageMessageRows,
   ...modelsMessageRows,
   ...automationsMessageRows,
   ...packagesMessageRows,

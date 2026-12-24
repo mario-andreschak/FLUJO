@@ -1,0 +1,108 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import AllNumbersPage from '@/frontend/components/usage/all/AllNumbersPage';
+import { aggregate, answers, renderAt, row, summary } from './usageFixtures';
+
+jest.mock('next/navigation', () => jest.requireActual('../../navigationOfTheWindow').navigationOfTheWindow());
+
+const realFetch = global.fetch;
+afterEach(() => {
+  global.fetch = realFetch;
+});
+
+const open = (address = '/statistics/all') => renderAt(address, <AllNumbersPage />);
+const view = (address: URL) => address.searchParams.get('view');
+
+it('shows the overview: why something failed, and when FLUJO helped along', async () => {
+  answers(() => aggregate({ summary: summary({ runs: 3, successes: 2, errors: 1, errorClasses: { rate_limit: 1 }, steering: { empty_reply_retry: 2 } }) }));
+  open();
+  expect(within(await screen.findByRole('list', { name: 'The most important numbers' })).getByText('67%')).toBeInTheDocument();
+  expect(within(screen.getByRole('table', { name: 'Why something failed' })).getByRole('row')).toHaveTextContent('Limit of the plan or key reached1');
+  expect(within(screen.getByRole('table', { name: 'Times FLUJO helped along' })).getByRole('row')).toHaveTextContent('Asked again after an empty answer2');
+});
+
+it('shows only what a chosen name did, and everything again without it', async () => {
+  const asked = answers(() => aggregate({ rankings: { flows: [row('flow-1', { name: 'Newsletter' })] } }));
+  open('/statistics/all?show=flows&flowId=flow-1&period=30');
+  expect(await screen.findByText('Agent: Newsletter')).toBeInTheDocument();
+  expect(asked[0].searchParams.get('flowId')).toBe('flow-1');
+  expect(screen.getByRole('link', { name: 'Usage' })).toHaveAttribute('href', '/statistics?period=30');
+  fireEvent.click(screen.getByRole('button', { name: 'Remove all filters' }));
+  expect(window.location.search).toBe('?show=flows&period=30');
+  expect(screen.queryByText('Agent: Newsletter')).not.toBeInTheDocument();
+});
+
+it('sorts by a column and keeps that in the address', async () => {
+  const asked = answers(() => aggregate({ rankings: { models: [row('claude')] } }));
+  open('/statistics/all?show=models');
+  fireEvent.click(await screen.findByRole('button', { name: 'Tokens' }));
+  expect(window.location.search).toBe('?show=models&sort=tokens&direction=desc');
+  await waitFor(() => expect(screen.getByRole('columnheader', { name: 'Tokens' })).toHaveAttribute('aria-sort', 'descending'));
+  fireEvent.click(screen.getByRole('button', { name: 'Tokens' }));
+  expect(window.location.search).toBe('?show=models&sort=tokens&direction=asc');
+  await waitFor(() => expect(asked.at(-1)!.searchParams.get('direction')).toBe('asc'));
+});
+
+it('ignores words in an address that name nothing', async () => {
+  const asked = answers(() => aggregate());
+  open('/statistics/all?sort=beauty&status=wonderful&status=error&show=nowhere');
+  expect(await screen.findByRole('tab', { name: 'Overview', selected: true })).toBeInTheDocument();
+  expect(asked[0].searchParams.get('sort')).toBeNull();
+  expect(asked[0].searchParams.getAll('status')).toEqual(['error']);
+});
+
+it('filters in a sheet; each choice counts at once', async () => {
+  const asked = answers(() => aggregate());
+  open();
+  await screen.findByRole('tab', { name: 'Overview' });
+  fireEvent.click(screen.getByRole('button', { name: 'Filter and sort' }));
+  const sheet = within(screen.getByRole('dialog', { name: 'Filter and sort' }));
+  fireEvent.mouseDown(sheet.getByRole('combobox', { name: 'Started by' }));
+  fireEvent.click(screen.getByRole('option', { name: 'A time plan' }));
+  expect(window.location.search).toBe('?source=schedule');
+  fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+  const chat = await sheet.findByRole('textbox', { name: 'Chat' });
+  fireEvent.change(chat, { target: { value: 'chat-1, chat-2,, chat-1' } });
+  fireEvent.blur(chat);
+  expect(window.location.search).toBe('?source=schedule&conversationId=chat-1&conversationId=chat-2');
+  await waitFor(() => expect(asked.at(-1)!.searchParams.getAll('conversationId')).toEqual(['chat-1', 'chat-2']));
+});
+
+it('lists single tool uses page by page and says from which day on there are any', async () => {
+  const use = { kind: 'tool', runId: 'run-1', toolId: 'files', outcome: 'timeout', timestamp: '2026-07-28T10:00:00Z', requestBytes: 1_500, durationMs: 90_000 };
+  const asked = answers(address => (view(address) === 'detail'
+    ? { kind: 'tools', limit: 1, total: 2, recordsFrom: '2026-07-28', filters: {}, range: { from: '', to: '' },
+      ...(address.searchParams.has('cursor') ? { rows: [{ ...use, toolId: 'mail', outcome: 'completed' }] } : { rows: [use], nextCursor: 'next' }) }
+    : aggregate()));
+  open('/statistics/all?flowId=flow-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Single tool uses' }));
+  expect(await screen.findByText('files · Took too long')).toBeInTheDocument();
+  expect(screen.getByText(/1.5 min · Sent: 1.5 kB/)).toBeInTheDocument();
+  expect(screen.getByText(/^Single uses can be shown from Jul 28, 2026 on/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+  expect(await screen.findByText('mail · Done')).toBeInTheDocument();
+  expect(screen.getByText('files · Took too long')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+  expect(asked.at(-1)!.searchParams.get('flowId')).toBe('flow-1');
+});
+
+it('compares two versions as soon as both are chosen', async () => {
+  const versions = [row('v1', { name: 'Newsletter 1', runs: 12 }), row('v2', { name: 'Newsletter 2', runs: 1 })];
+  const cohort = { samples: 12, revisionIds: [], range: { from: '', to: '' }, summary: summary() };
+  answers(address => (view(address) === 'compare'
+    ? { filters: {}, baseline: cohort, candidate: { ...cohort, samples: 1 }, warnings: ['insufficient_candidate_samples'],
+      deltas: [{ metric: 'failureRate', baseline: 0.5, candidate: 0.25, absoluteDelta: -0.25, percentDelta: -0.5 }] }
+    : aggregate({ rankings: { revisions: versions } })));
+  open('/statistics/all?show=compare');
+  for (const [label, name] of [['First version', /^Newsletter 1/], ['Second version', /^Newsletter 2/]] as const) {
+    fireEvent.mouseDown(await screen.findByRole('combobox', { name: label }));
+    fireEvent.click(screen.getByRole('option', { name }));
+  }
+  expect(await screen.findByText('The second version has too few runs for a safe answer.')).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: /Share of failed runs/ })).toHaveTextContent('50%25%-25%-50%');
+});
+
+it('offers everything when nothing fits the filters', async () => {
+  answers(() => aggregate({ summary: summary() }));
+  open('/statistics/all?status=error&period=today');
+  expect(await screen.findByRole('link', { name: 'Show everything since the first day' })).toHaveAttribute('href', '/statistics/all?period=all');
+});

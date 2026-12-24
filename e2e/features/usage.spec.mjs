@@ -1,0 +1,99 @@
+import { test, expect } from '@playwright/test';
+import { createFeatureBrowserEnvironment } from '../../scripts/feature-surface-acceptance/browser-environment.mjs';
+import { closeNotice, cutOff } from './page-checks.mjs';
+import { writeUsage } from './usage-records.mjs';
+
+let environment;
+
+test.beforeAll(async () => {
+  environment = await createFeatureBrowserEnvironment({ applicationRoot: process.env.FEATURE_BROWSER_APP_DIR });
+  await writeUsage(environment.dataDir, { days: 40, ais: 2_000 });
+});
+
+test.afterAll(async () => {
+  if (!environment) return;
+  try {
+    await environment.verifyServerSelection();
+  } finally {
+    await environment.close();
+  }
+});
+
+const open = async (page, address = '/statistics') => {
+  await page.goto(`${environment.baseURL}${address}`);
+  await expect(page.locator('h1')).toBeAttached();
+};
+
+test('a person goes from the week to a day, to an agent and back with the keyboard alone', async ({ page }) => {
+  await closeNotice(page);
+  await open(page);
+  const bars = page.getByRole('list', { name: 'Read and written per day' }).getByRole('link');
+  await expect(bars).toHaveCount(7);
+  await bars.last().focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(bars.nth(5)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/from=[\d-]+&to=[\d-]+$/);
+  await expect(bars).toHaveCount(0);
+  await page.goBack();
+  await expect(bars).toHaveCount(7);
+
+  await page.getByRole('tab', { name: 'By AI' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  const agent = page.getByRole('link', { name: 'Invoice check' });
+  await agent.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/statistics\/all\?flowId=invoices$/);
+  await expect(page.getByText('Agent: Invoice check')).toBeVisible();
+  await page.getByRole('main').getByRole('link', { name: 'Usage', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'By agent' })).toBeVisible();
+});
+
+test('2,000 AI models can be read to the last one, and other days are one choice away', async ({ page }) => {
+  await closeNotice(page);
+  await open(page, '/statistics?period=90');
+  const rows = page.getByRole('table', { name: 'By AI' }).getByRole('rowheader');
+  await expect(rows).toHaveCount(100);
+  await page.getByRole('button', { name: 'Show more' }).click();
+  await expect(rows).toHaveCount(200);
+  await page.getByRole('button', { name: /^Days:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Last 7 days' }).click();
+  await expect(page).toHaveURL(/\/statistics$/);
+  await expect(page.getByRole('list', { name: 'Read and written per day' })).toBeVisible();
+});
+
+test('all numbers can be limited, listed one by one and compared', async ({ page }) => {
+  await closeNotice(page);
+  await open(page, '/statistics/all');
+  await page.getByRole('button', { name: 'Single tool uses' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Single tool uses' });
+  await expect(sheet.getByRole('listitem')).toHaveCount(50);
+  await sheet.getByRole('button', { name: 'Show more' }).click();
+  await expect(sheet.getByRole('listitem')).toHaveCount(100);
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Compare versions' }).click();
+  for (const [label, name] of [['First version', /invoices-version-1/], ['Second version', /invoices-version-2/]]) {
+    await page.getByRole('combobox', { name: label }).click();
+    await page.getByRole('option', { name }).click();
+  }
+  await expect(page.getByRole('table', { name: 'The difference' })).toBeVisible();
+});
+
+for (const { locale, colorScheme } of [{ locale: 'de-DE', colorScheme: 'light' }, { locale: 'fr-FR', colorScheme: 'dark' }]) {
+  test(`no text is cut at any width and at 200 % (${locale}, ${colorScheme})`, async ({ browser }, { project }) => {
+    const { width, height } = project.use.viewport;
+    for (const viewport of [{ width, height }, { width: Math.max(width / 2, 320), height: height / 2 }]) {
+      const context = await browser.newContext({ viewport, locale, colorScheme, reducedMotion: 'reduce' });
+      const page = await context.newPage();
+      await closeNotice(page);
+      const views = ['models', 'flows', 'automations', 'apps', 'services', 'machines', 'steps', 'helpers', 'compare'];
+      for (const address of ['/statistics', '/statistics?by=apps&period=year', '/statistics?by=flows&period=today', '/statistics/all?modelId=qwen', ...views.map(view => `/statistics/all?show=${view}`)]) {
+        await open(page, address);
+        await expect(page.getByRole('tab').first()).toBeVisible();
+        await expect.poll(() => cutOff(page), { message: `${address} at ${viewport.width}` }).toEqual([]);
+      }
+      await context.close();
+    }
+  });
+}

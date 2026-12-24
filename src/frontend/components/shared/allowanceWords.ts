@@ -1,0 +1,45 @@
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { modelAllowancePercent, type ModelAllowance } from '@/shared/types/model/allowance';
+
+const PROVIDER_NAMES: Record<string, string> = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
+
+/** How the accounts behind the plans are called and what is known about them, in the person's language. */
+export function useAllowanceWords(accounts: readonly ModelAllowance[], now: number) {
+  const { t, formatNumber, locale } = useI18n();
+  const accountKey = (row: ModelAllowance) => `${row.provider}:${row.accountGroup ?? row.modelId}`;
+  /** Several accounts with one provider are told apart by a number. */
+  const accountNumber = (row: ModelAllowance) => {
+    const sameProvider = accounts.filter(account => account.provider === row.provider);
+    return sameProvider.length > 1
+      ? t('models.allowance.accountNumber', { number: sameProvider.findIndex(account => accountKey(account) === accountKey(row)) + 1 })
+      : undefined;
+  };
+  const accountName = (row: ModelAllowance) => {
+    const number = accountNumber(row);
+    return (PROVIDER_NAMES[row.provider] ?? row.provider) + (number ? ` · ${number}` : '');
+  };
+  const relativeTime = (value: string) => {
+    const minutes = Math.round((Date.parse(value) - now) / 60_000);
+    if (!Number.isFinite(minutes)) return t('models.allowance.unknown');
+    const unit = Math.abs(minutes) >= 1440 ? 'day' : Math.abs(minutes) >= 60 ? 'hour' : 'minute';
+    const count = unit === 'day' ? Math.round(minutes / 1440) : unit === 'hour' ? Math.round(minutes / 60) : minutes;
+    return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(count, unit);
+  };
+  const windowName = (label: string) => {
+    const minutes = /(?:^|·\s*)(\d+) minutes$/.exec(label)?.[1];
+    if (!minutes) return label;
+    const duration = Number(minutes);
+    const prefix = label.includes('·') ? label.slice(0, label.lastIndexOf('·')).trim() + ' · ' : '';
+    const days = duration % 1440 === 0;
+    return prefix + formatNumber(days ? duration / 1440 : duration / 60) + ' ' + t(days ? 'models.allowance.days' : 'models.allowance.hours');
+  };
+  const percentOf = (row: ModelAllowance) => row.windows.some(window => window.remainingPercent === null) ? null : modelAllowancePercent(row);
+  /** Why there is no number, or no complete one. */
+  const stateOf = (row: ModelAllowance) => row.reason === 'unsupported' ? t('models.allowance.notReadable')
+    : row.reason === 'rate-limited' ? t('models.allowance.rateLimited')
+    : row.reason === 'usage-permission' ? t('models.allowance.usagePermission')
+    : row.refreshFailed && percentOf(row) === null ? t('models.allowance.checkFailed')
+    : row.windows.some(window => window.remainingPercent === null) && row.status === 'available' ? t('models.allowance.partialSummary')
+    : t(row.status === 'stale' ? 'models.allowance.stale' : 'models.allowance.unknown');
+  return { accountKey, accountNumber, accountName, relativeTime, windowName, percentOf, stateOf };
+}

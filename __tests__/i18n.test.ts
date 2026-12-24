@@ -56,9 +56,9 @@ describe('i18n core', () => {
   });
 
   it('uses grammatical plural forms instead of translating isolated words', () => {
-    expect(translatePlural('de', 'statistics.duration.days', 1, { value: 1 })).toBe('1 Tag');
-    expect(translatePlural('de', 'statistics.duration.days', 2, { value: 2 })).toBe('2 Tage');
-    expect(translatePlural('es', 'statistics.duration.days', 1, { value: 1 })).toBe('1 día');
+    expect(translatePlural('de', 'usage.runs', 1)).toBe('1 Lauf');
+    expect(translatePlural('de', 'usage.runs', 2)).toBe('2 Läufe');
+    expect(translatePlural('es', 'usage.runs', 1)).toBe('1 ejecución');
   });
 
   it('makes one formatter for a language and a format, and a new one when the time zone changed', () => {

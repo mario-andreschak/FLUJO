@@ -1,0 +1,133 @@
+'use client';
+
+import { Alert, Stack } from '@mui/material';
+import { EmptyState, MainButton, PageHead, QuietButton, Section, TabbedContent } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { ownTimeZone, statisticsService, todayIn } from '@/frontend/services/statistics';
+import type { StatisticsSort } from '@/shared/types/statistics';
+import NumberCard, { NumberCards } from './NumberCard';
+import NumbersTable from './NumbersTable';
+import { addressOfPeriod, barsOf, periodNamed, type Period, type UsageBar } from './period';
+import PeriodChoice from './PeriodChoice';
+import PlanCards, { usePlans } from './PlanCards';
+import UsageChart from './UsageChart';
+import { ALL_NUMBERS_PAGE, USAGE_PAGE, useUsageAddress } from './useUsageAddress';
+import type { NumbersColumnName } from './useNumbersColumns';
+import { useNumbers } from './useNumbers';
+import { isNotReported, useUsageWords } from './useUsageWords';
+import { ReadingBar, ReadingFailed, TimeZoneNote } from './Reading';
+
+interface Table {
+  filter: string;
+  sort: StatisticsSort;
+  columns: NumbersColumnName[];
+}
+
+const TABLES = {
+  models: { filter: 'modelId', sort: { field: 'tokens', direction: 'desc' }, columns: ['runs', 'worked', 'tokens', 'cost'] },
+  flows: { filter: 'flowId', sort: { field: 'tokens', direction: 'desc' }, columns: ['runs', 'worked', 'tokens', 'runTime'] },
+  apps: { filter: 'appId', sort: { field: 'toolCalls', direction: 'desc' }, columns: ['uses', 'usesWorked', 'useTime'] },
+} satisfies Record<string, Table>;
+type By = keyof typeof TABLES;
+const BY = Object.keys(TABLES) as By[];
+
+interface Question {
+  period: Period;
+  by: By;
+}
+
+const read = ({ period, by }: Question, signal: AbortSignal) =>
+  statisticsService.getUsage({ from: period.from, to: period.to }, by, TABLES[by].sort, signal);
+
+/** What is left of the plans, what was spent, and what was used on the chosen days. */
+export default function UsagePage() {
+  const { t, tp } = useI18n();
+  const words = useUsageWords();
+  const { params, period, hrefWith, hrefOfPeriod, change, choosePeriod } = useUsageAddress(USAGE_PAGE);
+  const by = BY.find(name => name === params.get('by')) ?? 'models';
+  const { shown, isWaiting, hasFailed, again } = useNumbers({ period, by }, read);
+  const { isKnown, ...plans } = usePlans();
+  const today = todayIn(ownTimeZone());
+
+  const tokensOf = (bar: UsageBar) => bar.days.reduce((sum, { summary }) => sum + summary.usage.totalTokens, 0);
+  const describe = (bar: UsageBar) => t('usage.chart.tokens', { count: words.long(tokensOf(bar)) });
+
+  const content = () => {
+    if (!shown || !isKnown) return hasFailed ? <ReadingFailed onRetry={again} /> : <ReadingBar isReading />;
+    const { answer, question } = shown;
+    const { usage, runs, providerAttempts, toolCalls } = answer.total;
+    const table = TABLES[question.by];
+    const { step, bars } = barsOf(answer.daily, question.period);
+    const isNothing = runs + providerAttempts + toolCalls === 0;
+    const allNumbers = (changes = {}) => hrefWith({ ...addressOfPeriod(question.period), by: null, ...changes }, ALL_NUMBERS_PAGE);
+    return (
+      <Stack spacing={3} aria-busy={isWaiting}>
+        <ReadingBar isReading={isWaiting} />
+        {hasFailed && <ReadingFailed onRetry={again} />}
+        <TimeZoneNote used={answer.timeZone} />
+        {(plans.plans.length > 0 || answer.costs.length > 0) && (
+          <NumberCards label={t('usage.cards')}>
+            <PlanCards {...plans} />
+            {answer.costs.map(cost => (
+              <NumberCard
+                key={cost.id}
+                title={cost.name ?? cost.id}
+                value={words.money(cost.usd)}
+                note={`${t('usage.spent')} · ${words.period(question.period)}`}
+              />
+            ))}
+          </NumberCards>
+        )}
+        {isNothing && (answer.firstDay ? (
+          <EmptyState
+            title={t('usage.nothing.title')}
+            action={<QuietButton href={hrefOfPeriod(periodNamed('all', today))}>{t('usage.nothing.action')}</QuietButton>}
+          />
+        ) : (
+          <EmptyState title={t('usage.empty.title')} description={t('usage.empty.text')} action={<MainButton href="/chat">{t('usage.empty.action')}</MainButton>} />
+        ))}
+        {!isNothing && (
+          <>
+            <Section
+              title={bars.length > 1 ? t(`usage.chart.${step}`) : words.period(question.period)}
+              description={isNotReported(usage) ? undefined : t('usage.chart.total', { count: words.long(usage.totalTokens) })}
+            >
+              {bars.length > 1 && (
+                <UsageChart label={t(`usage.chart.${step}`)} bars={bars} step={step} today={today} valueOf={tokensOf} describe={describe}
+                  hrefOf={bar => hrefOfPeriod({ name: 'days', from: bar.from, to: bar.to })} />
+              )}
+              {usage.unreportedCalls ? <Alert severity="info" sx={{ mt: 2 }}>{tp('usage.unreported', usage.unreportedCalls)}</Alert> : null}
+            </Section>
+            <div>
+              <TabbedContent
+                label={t('usage.by')}
+                tabs={BY.map(key => ({ key, label: t(`usage.by.${key}`) }))}
+                selected={by}
+                onSelect={key => change({ by: key === 'models' ? null : key })}
+                action={<QuietButton href={allNumbers()}>{t('usage.all')}</QuietButton>}
+              >
+                <NumbersTable
+                  key={JSON.stringify(question)}
+                  label={t(`usage.by.${question.by}`)}
+                  nameLabel={t(`usage.kind.${question.by}`)}
+                  columns={table.columns}
+                  hrefOf={row => allNumbers({ [table.filter]: row.id })}
+                  rows={answer.rows}
+                  nextCursor={answer.nextCursor}
+                  readMore={cursor => statisticsService.getRanking({ range: question.period, sort: table.sort }, { dimension: question.by, cursor })}
+                />
+              </TabbedContent>
+            </div>
+          </>
+        )}
+      </Stack>
+    );
+  };
+
+  return (
+    <Stack spacing={2.5} sx={{ width: '100%', maxWidth: 960, mx: 'auto' }}>
+      <PageHead title={t('usage.title')} action={<PeriodChoice period={period} today={today} onChoose={choosePeriod} />} />
+      {content()}
+    </Stack>
+  );
+}
