@@ -744,9 +744,6 @@ export function compileFlowSpec(
   const bundle: Flow[] = [];
   const takenNames = [...(context.flows ?? []).map((f) => f.name)];
   const bundleRefs: Array<{ id: string; name: string }> = [];
-  // Counts every flow whose id has been reserved this bundle (root included, and counted
-  // even if a level turns out to have no usable node) so the total-flow cap is honoured
-  // exactly regardless of the children-before-parent push order.
 
   const rootFlow = compileLevel(spec, 0, []);
   return finalize(rootFlow, bundle, issues);
