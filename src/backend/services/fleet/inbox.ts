@@ -2,8 +2,9 @@ import type { FleetCardPower, FleetLinkRecord, FleetMachineCard, FleetRpcReplyCh
 import { createLogger } from '@/utils/logger';
 import { FleetError, problemFrom } from './errors';
 import { lastCallWith } from './activity';
-import { isEncryptedRoute, peerReachesUs } from './addressKinds';
+import { encryptedHomeAddress, fleetAddressKind, isEncryptedRoute, isPlainHomeAddress, peerReachesUs } from './addressKinds';
 import { fleetAddress } from './identity';
+import type { FleetFetch } from './patientFetch';
 import { signFleetRequest } from './signing';
 import { installState } from './store';
 import { urlOn } from './targetUrl';
@@ -400,12 +401,40 @@ export function acceptReplyChunks(from: string, chunks: FleetRpcReplyChunk[]): {
 // ---------- Keeping side: inboxes this machine keeps open on reachable peers ----------
 
 /**
- * Addresses this machine can try for a peer: the provider's, the invite's, the card's, then the ones other linked
- * machines told about. Each is checked as that machine before a signed call goes there (routes.ts).
+ * Every address known for a peer: the provider's, the invite's, the card's, then the ones other linked machines told
+ * about. Every FLUJO can use them, so these are the ones told to others.
  */
-export function linkAddresses(link: FleetLinkRecord): string[] {
+export function knownAddresses(link: FleetLinkRecord): string[] {
   const candidates = [link.managed?.url, link.address, ...link.card.addresses, ...(link.learnedAddresses ?? [])];
   return [...new Set(candidates.map(value => (value ? fleetAddress(value) : null)).filter((value): value is string => Boolean(value)))];
+}
+
+/**
+ * The home-network addresses where the peer is called encrypted, with its own key. The first are on its card. Once
+ * there are any, the plain ones its card does not know (the invite's, learned ones: a router, a container or a virtual
+ * machine may pass its port on) are called encrypted too, since the peer answers both ways on one port.
+ */
+function encryptedHomeAddresses(link: FleetLinkRecord): string[] {
+  const offered = (link.card.encryptedAddresses ?? [])
+    .filter(address => fleetAddress(address) === address && fleetAddressKind(address) === 'network' && isEncryptedRoute(address));
+  if (offered.length === 0) return [];
+  const passedOn = knownAddresses(link).filter(address => isPlainHomeAddress(address) && !link.card.addresses.includes(address));
+  return [...new Set([...offered, ...passedOn.map(encryptedHomeAddress)])];
+}
+
+/**
+ * Addresses this machine can try for a peer. Each is checked as that machine before a signed call goes there
+ * (routes.ts). Once the peer's signed card offers encrypted home-network addresses, only a plain one that the card
+ * itself offers without an encrypted counterpart is still called plain.
+ */
+export function linkAddresses(link: FleetLinkRecord): string[] {
+  const encrypted = encryptedHomeAddresses(link);
+  return [...encrypted, ...knownAddresses(link).filter(address => !encrypted.includes(encryptedHomeAddress(address)))];
+}
+
+/** The key whoever answers at `address` has to prove, when the peer is called encrypted there without a public certificate. */
+export function peerKeyAt(link: FleetLinkRecord, address: string): string | undefined {
+  return encryptedHomeAddresses(link).includes(address) ? link.card.publicKey : undefined;
 }
 
 export { peerReachesUs };
@@ -439,9 +468,9 @@ export function inboxWanted(link: FleetLinkRecord, me: FleetMachineCard, now = D
 }
 
 export interface InboxKeeperDeps {
-  fetcher: typeof fetch;
+  fetcher: FleetFetch;
   /** Runs one call that arrived through the inbox and posts its answer to the holder. */
-  handleCall(envelope: FleetRpcEnvelope, holder: { machineId: string; address: string }): Promise<void>;
+  handleCall(envelope: FleetRpcEnvelope, holder: ReplyTarget): Promise<void>;
   /** Re-reads whether the inbox is still wanted (the link may be gone or the machine idle). */
   stillWanted(machineId: string): Promise<{ wanted: boolean; link?: FleetLinkRecord }>;
   onConnected?(machineId: string): void;
@@ -501,12 +530,13 @@ export async function readInboxOnce(link: FleetLinkRecord, address: string, deps
   signal.addEventListener('abort', stop, { once: true });
   const guard = setTimeout(stop, INBOX_CLIENT_GUARD_MS);
   guard.unref?.();
+  const peerKey = peerKeyAt(link, address);
   try {
     const path = inboxPathFor(address);
     const headers = await signFleetRequest({ method: 'GET', path, to: link.machineId });
     let response: Response;
     try {
-      response = await deps.fetcher(urlOn(address, path).href, { headers: { ...headers, accept: 'text/event-stream' }, signal: controller.signal, cache: 'no-store' });
+      response = await deps.fetcher(urlOn(address, path).href, { headers: { ...headers, accept: 'text/event-stream' }, signal: controller.signal, cache: 'no-store', peerKey });
     } catch (error) {
       throw FleetError.of('PEER_UNREACHABLE', 'The other machine cannot be reached.', { detail: `${address}: ${error instanceof Error ? error.message : String(error)}` });
     }
@@ -540,7 +570,7 @@ export async function readInboxOnce(link: FleetLinkRecord, address: string, deps
           continue;
         }
         countAnswer(link.machineId, 1);
-        void deps.handleCall(envelope, { machineId: link.machineId, address }).catch(error => {
+        void deps.handleCall(envelope, { machineId: link.machineId, address, peerKey }).catch(error => {
           log.warn(`A call through the inbox on ${link.machineId} failed`, error);
         }).finally(() => countAnswer(link.machineId, -1));
       }
@@ -620,10 +650,12 @@ export function runningInboxKeepers(): string[] {
 export interface ReplyTarget {
   machineId: string;
   address: string;
+  /** `peerKeyAt` this address. */
+  peerKey?: string;
 }
 
 /** Posts answer pieces to the holder; false when nobody waits for this answer any more. Retries short network failures. */
-export async function postReplyChunks(target: ReplyTarget, chunks: FleetRpcReplyChunk[], fetcher: typeof fetch): Promise<boolean> {
+export async function postReplyChunks(target: ReplyTarget, chunks: FleetRpcReplyChunk[], fetcher: FleetFetch): Promise<boolean> {
   const body = JSON.stringify({ chunks });
   let lastError: unknown;
   for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -631,7 +663,7 @@ export async function postReplyChunks(target: ReplyTarget, chunks: FleetRpcReply
     try {
       const headers = await signFleetRequest({ method: 'POST', path: REPLY_PATH, to: target.machineId, body });
       const response = await fetcher(urlOn(target.address, REPLY_PATH).href, {
-        method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body, cache: 'no-store',
+        method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body, cache: 'no-store', peerKey: target.peerKey,
       });
       if (response.status === 404 || response.status === 410) return false;
       if (response.ok) {
@@ -651,7 +683,7 @@ export async function postReplyChunks(target: ReplyTarget, chunks: FleetRpcReply
 }
 
 /** Streams `response` back to the holder in pieces, reading ahead at most 8 MB; stops when the caller went away. */
-export async function streamReply(id: string, response: Response, target: ReplyTarget, fetcher: typeof fetch, abort: AbortController): Promise<void> {
+export async function streamReply(id: string, response: Response, target: ReplyTarget, fetcher: FleetFetch, abort: AbortController): Promise<void> {
   let seq = 0;
   const first: FleetRpcReplyChunk = { id, seq: seq++, status: response.status, headers: headersToRecord(response.headers) };
   if (!response.body) {
