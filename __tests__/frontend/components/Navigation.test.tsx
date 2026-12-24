@@ -149,7 +149,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
 
     const moreSections = screen.getByRole('tablist', { name: 'More sections' });
     const tabs = within(moreSections).getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Automations', 'Meetings', 'Experimental', 'Help', 'Settings']);
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Automations', 'Meetings', 'Packages', 'Experimental', 'Help', 'Settings']);
     expect(within(moreSections).getByRole('tab', { name: 'Settings' })).toHaveAttribute('href', '/settings');
   });
 
@@ -198,7 +198,7 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     const moreSections = screen.getByRole('tablist', { name: 'More sections' });
     const tabs = within(moreSections).getAllByRole('tab');
     // Newer sections share one menu (#1278).
-    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Automations', 'Meetings', 'Experimental', 'Help', 'Settings']);
+    expect(tabs.map((tab) => tab.textContent?.trim())).toEqual(['Automations', 'Meetings', 'Packages', 'Experimental', 'Help', 'Settings']);
     expect(within(moreSections).getByRole('tab', { name: 'Automations' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -207,9 +207,9 @@ describe('setup-first navigation (#184, #325, #1449)', () => {
     fireEvent.click(within(moreSections).getByRole('tab', { name: 'Experimental' }));
     const menu = screen.getByRole('menu', { name: 'Experimental' });
     const items = within(menu).getAllByRole('menuitem');
-    expect(items.map((item) => item.textContent?.trim())).toEqual(['Harness Lab', 'Personas', 'Roles', 'Packages', 'Activity', 'Chain Chat', 'Waves']);
+    expect(items.map((item) => item.textContent?.trim())).toEqual(['Harness Lab', 'Personas', 'Roles', 'Activity', 'Chain Chat', 'Waves']);
     expect(items.map((item) => item.getAttribute('href'))).toEqual([
-      '/harness', '/personas', '/roles', '/packages', '/statistics', '/chain-chat', '/automation/waves',
+      '/harness', '/personas', '/roles', '/statistics', '/chain-chat', '/automation/waves',
     ]);
   });
 

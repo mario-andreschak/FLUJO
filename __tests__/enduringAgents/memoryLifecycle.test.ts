@@ -17,6 +17,7 @@ import { saveIndexedCollectionItem } from '@/backend/services/enduringAgents/ind
 import {
   activateMemory,
   getPersonaMemory,
+  resolveMemoryConflict,
   searchPersonaMemory,
   storeMemoryCandidate,
 } from '@/backend/services/enduringAgents/memoryKernel';
@@ -581,6 +582,29 @@ describe('memory candidate lifecycle', () => {
         await seeInFourConversations(personaId);
         await updatePersona({ ...(await getPersona(personaId))!, autonomyLevel: 'locked', updatedAt: Date.now() + 1 });
         expect((await sweepMemoryCandidates(Date.now() + 2 * DAY_MS)).promoted).toBe(0);
+      });
+    });
+
+    it('shows the contradiction when a waiting note is repeated after its opposite was confirmed', async () => {
+      await inFreshWorkspace(async (personaId) => {
+        await setMemorySettings({ autoPromoteEnabled: true });
+        const backup = (state: string) => `The nightly backup of the customer database is ${state}.`;
+        const waiting = await storeMemoryCandidate(userCandidate(personaId, { ...seenIn('zero'), content: backup('enabled') }));
+        const opposite = await storeMemoryCandidate(userCandidate(personaId, { content: backup('disabled') }));
+        await activateMemory(personaId, opposite.id);
+
+        const repeated = await seeInFourConversations(personaId, { content: backup('enabled') });
+
+        expect(repeated).toMatchObject({ id: waiting.id, status: 'candidate', conflictsWith: [opposite.id] });
+        expect((await getPersonaMemory(personaId, opposite.id)).conflictsWith).toEqual([waiting.id]);
+        expect(await listMemoryItems(personaId)).toHaveLength(2);
+        expect((await sweepMemoryCandidates(Date.now() + 2 * DAY_MS)).promoted).toBe(0);
+
+        await resolveMemoryConflict(personaId, waiting.id, {
+          counterpartId: opposite.id, action: 'keep_both', reason: 'Two different databases.',
+        });
+        expect((await seeInFourConversations(personaId, { content: backup('enabled') })).conflictsWith).toBeUndefined();
+        expect((await getPersonaMemory(personaId, opposite.id)).conflictsWith).toBeUndefined();
       });
     });
 

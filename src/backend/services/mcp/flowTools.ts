@@ -191,7 +191,7 @@ export async function runFlowTool(
 
     if (result.flowNotFound) {
       return done({
-        content: [{ type: 'text', text: `Error: flow not found: ${result.flowNotFound.name}` }],
+        content: [{ type: 'text', text: `Error: ${result.error?.message ?? `flow not found: ${result.flowNotFound.name}`}` }],
         isError: true,
       });
     }
