@@ -7,7 +7,9 @@ link of an app (MCP elicitation), and the **approval** of a tool call. A
 
 None of them ends by itself. A question, form or approval is saved with its
 chat before the person sees it, and ends only when somebody answers, says "don't
-answer", stops or deletes the chat, or writes a new message instead.
+answer", stops or deletes the chat, takes this part out of the chat, or writes a
+new message instead. A new message ends what the chat waits for, also while its
+run still waits: the run goes on without the answer and reads the message next.
 
 ## Who waits, and how
 
@@ -25,6 +27,8 @@ history.
 | An agent in a meeting, or one that gives a second opinion | The meeting waits for that turn | The round ends without this participant, and a meeting is paused. The answer goes to the participant's own chat; the next round starts when somebody continues the meeting. |
 | An automation, or a flow an outside app started | Nobody watches it, so its run ends at once when it only waits. Its next start and the app do not wait for the person. A form still waits inside its tool. | Parked already |
 | A Human step | The run pauses at once; nothing keeps running | Still there |
+| Work beside a chat (a workflow, a team), and an AI program that asks for a permission of its own | Waits, and is listed like the others | Not saved: the work starts again or is gone, and asks again |
+| An app that wants to give an AI new skills | Like the approval of a tool. In a run nobody watches it is refused at once. | Asked again |
 
 Waiting needs a saved chat. FLUJO therefore saves the run of a flow that has a
 Human step, a step that may ask questions or a step that needs approvals, also
@@ -45,14 +49,24 @@ reports its question to the owner.
   `/api/needs-you`, an outside app) goes through `answerPendingInput`
   (`src/backend/services/pendingInputs/answerPendingInput.ts`). While the program
   that asked lives, it gets the answer directly. Otherwise the answer is written
-  into the history and the run goes on.
+  into the history and the run goes on. The person gets the reply as soon as the
+  answer is taken; an approved tool of such a chat works on after it.
+- **When the answer cannot be saved.** On a full disk an approved tool does not
+  start before its start is saved: the approval stays open and can be given
+  again. Every other answer counts, and the next save of the chat makes up for
+  it. A run that cannot start again with its answers ends with the reason, and
+  the same answer given again starts it once more.
 - **Only once.** The first answer counts. A second one gets the first one back.
   FLUJO runs an approved call of a parked chat once and gives its result to the
   AI. A call that was asked for from inside another tool (a code-mode program,
   for example) is gone with that tool. The AI is told so, and the same call
   passes once without asking again.
+- **When the tool had gone on.** After a restart the AI reads that the tool did
+  not finish, and what the person answered to it. It never reads the answer as
+  the result of a tool whose end nobody knows.
 - **Time limits.** The time limit of a tool stands still while its app waits for
-  a person.
+  a person, and starts again each time the tool reports progress. A link an app
+  needs before its tool can run belongs to that call, so it is saved with it.
 - **Memory.** When FLUJO has no room for another run, it parks the chat that has
   waited longest (`runParking.ts`). A chat gives way only when nothing else goes
   on in it: no other tool, no helper that works. A chat with an open form can
@@ -68,7 +82,10 @@ all chats, helpers, Personas, meetings and automations. An entry keeps its `id`
 until it ends. `POST /api/needs-you/{id}` answers it with one of its `actions` and
 replies with the answer that counts. The shapes are `Matter`, `MattersAnswer` and
 `AnsweredMatter` in `src/shared/types/chatPage.ts`. The list and the reply carry
-the version of the chat index. What a person wrote into a form is not kept with
+the number of the last change of this list, and a window hears every change after it
+(`chat-sending.md`). When FLUJO is open to other devices, both work
+there like the chats do; what a Persona asks stays at the computer that runs
+FLUJO. The list reads no messages, only the state of the chats that wait. What a person wrote into a form is not kept with
 the chat, so a second answer to a form only gets the first one's `action`.
 
 ## Limits that are left
@@ -78,4 +95,6 @@ the chat, so a second answer to a form only gets the first one's `action`.
 - When several tools of one answer ran side by side and FLUJO was restarted, the
   results of the others are gone with it; the AI reads that they were cut off.
 - An app that runs its work as an MCP task decides how long the task lives. The
-  form ends with the task.
+  form ends with the task. In a run nobody watches, such a task gets no answer.
+- An approval that an API model's chat holds and that is answered on the card in
+  the chat leaves no record of its answer: a second answer finds nothing waiting.

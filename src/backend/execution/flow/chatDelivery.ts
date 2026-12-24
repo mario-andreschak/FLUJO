@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import { runForAutomationStarter } from '@/backend/services/accounts/context';
 import { submitPersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
+import { endWaitsForNewMessage } from '@/backend/services/pendingInputs/openMatters';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { createLogger } from '@/utils/logger';
@@ -137,9 +138,12 @@ const reasonOf = (error: unknown): string => error instanceof Error ? error.mess
 const takesMessages = (chat: string, state: SharedState): boolean =>
   state.status === 'running' && !state.isCancelled && chatRunOf(chat) !== undefined;
 
-/** Gives messages that are not to wait to the agent that works. It takes them at its next step. */
-function giveToWorkingAgent(chat: string): Promise<void> {
-  return inOutboxLane(chat, async () => {
+/**
+ * Gives messages that are not to wait to the agent that works. It takes them at its next step. When it waits for an
+ * answer, a message the person wrote instead ends that.
+ */
+async function giveToWorkingAgent(chat: string): Promise<void> {
+  await inOutboxLane(chat, async () => {
     const outbox = outboxOf(chat);
     const state = getConversationStates().get(chat);
     if (!outbox?.messages.length || !state) return;
@@ -162,6 +166,8 @@ function giveToWorkingAgent(chat: string): Promise<void> {
       enqueueSteeringMessage(chat, message);
     }
   });
+  const written = outboxOf(chat)?.messages.findLast(message => message.when === 'now' && message.state === 'waiting' && !message.from);
+  if (written && isAtWork(chat)) await endWaitsForNewMessage(chat, written.acceptedAt);
 }
 
 /** Makes a message wait again that lies in the inbox of the agent. False when the agent has taken it. */

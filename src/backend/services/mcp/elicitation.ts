@@ -120,7 +120,10 @@ function promptOf(params: ElicitParams): ElicitationPrompt {
  * chat keeps only that there was one. After a restart that tool is gone and its call tells the AI.
  */
 export function formResult(result: ElicitResult, toolIsGone = false): PendingInputResolution {
-  if (!toolIsGone) return { action: result.action, toolResult: 'The person answered the form of this tool.' };
+  if (!toolIsGone) {
+    return { action: result.action, toolGoesOn: true, toolResult: result.action === 'accept'
+      ? 'The person answered the form of this tool before that.' : 'The person did not want to answer the form of this tool.' };
+  }
   const said = result.action === 'accept'
     ? `The person answered${result.content ? `: ${JSON.stringify(result.content)}` : ' and finished the link'}.`
     : 'The person did not want to answer.';

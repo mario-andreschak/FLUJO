@@ -78,6 +78,7 @@ export async function waitForLiveToolDecision(
   options: LiveDecisionOptions & Pick<ToolApprovalCall, 'forToolCallId' | 'programSignal' | 'background'> = {},
 ): Promise<boolean> {
   const { programSignal } = options;
+  const toolCallId = options.forToolCallId ?? toolCall.id;
   const signal = options.background ? options.background.signal : options.signal;
   const asking = options.background ? undefined : liveRunState(options.askedBy ?? { conversationId });
   if (signal?.aborted) throw signal.reason ?? new Error('The run stopped before approval.');
@@ -108,14 +109,14 @@ export async function waitForLiveToolDecision(
     programSignal?.addEventListener('abort', onLetGo, { once: true });
   });
   const saved = savePendingInput(asking, {
-    kind: 'approval', id: toolCall.id, toolCallId: options.forToolCallId ?? toolCall.id, text: toolCall.function.name, toolCall,
+    kind: 'approval', id: toolCall.id, toolCallId, text: toolCall.function.name, toolCall,
   });
   const show = () => {
     announce(conversationId);
     parkUnwatchedRun(asking?.conversationId);
   };
   const [approved] = await Promise.all([decided, saved.then(show)]);
-  await savePendingInputAnswer(asking, toolCall.id, approvalResult(approved));
+  await savePendingInputAnswer(asking, toolCall.id, approvalResult(approved, { toolCall, toolCallId }));
   return approved;
 }
 

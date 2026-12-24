@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 
 jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => null }));
-jest.mock('@/utils/http/localRequest', () => ({ ...jest.requireActual('@/utils/http/localRequest'), assertLocalRequest: () => null }));
 const mockAnswerInput = jest.fn();
 jest.mock('@/backend/services/pendingInputs/answerPendingInput', () => ({ answerPendingInput: (...args: unknown[]) => mockAnswerInput(...args) }));
 const mockAnswerTask = jest.fn();
@@ -13,18 +12,23 @@ jest.mock('@/backend/services/humanTasks/answerHumanTask', () => ({
 
 import { GET } from '@/app/api/needs-you/route';
 import { POST } from '@/app/api/needs-you/[id]/route';
+import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
+import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import type { PendingInput } from '@/backend/execution/flow/pendingInputs';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import type { StorageKey } from '@/shared/types/storage';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { MattersAnswer } from '@/shared/types/chatPage';
+import { installOwnerFixture } from '../utils/ownerFixture';
 
 let dataDir: string;
 let previousDataDir: string | undefined;
+let headers: Record<string, string>;
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  headers = { host: 'localhost' };
   previousDataDir = process.env.FLUJO_DATA_DIR;
   dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'flujo-needs-you-'));
   process.env.FLUJO_DATA_DIR = dataDir;
@@ -42,7 +46,7 @@ const save = (conversationId: string, state: Record<string, unknown>) => persist
   conversationId, flowId: 'flow', title: 'Plan launch', messages: [], trackingInfo: { executionId: 'x', startTime: 0, nodeExecutionTracker: [] }, ...state,
 } as unknown as SharedState);
 const read = async () => {
-  const response = await GET(new Request('http://localhost/api/needs-you') as never);
+  const response = await GET(new Request('http://localhost/api/needs-you', { headers }) as never);
   expect(response.status).toBe(200);
   return await response.json() as MattersAnswer;
 };
@@ -50,7 +54,7 @@ const matters = async () => (await read()).matters;
 const reply = (answer: Record<string, unknown>) => ({ status: 200, body: { at: { list: expect.any(Number), matters: expect.any(Number) }, answer } });
 const post = async (id: string, body: unknown) => {
   const response = await POST(new Request(`http://localhost/api/needs-you/${encodeURIComponent(id)}`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body),
   }) as never, { params: Promise.resolve({ id }) });
   return { status: response.status, body: await response.json() };
 };
@@ -90,6 +94,54 @@ describe('GET /api/needs-you', () => {
     expect(listed[3]).toMatchObject({ title: 'Plan launch', text: 'Which day?', options: question.questions, actions: ['answer', 'decline'] });
     expect(await matters()).toEqual(listed);
   });
+});
+
+describe('from a phone in the same network', () => {
+  const mode = process.env.FLUJO_EXPOSURE_MODE;
+  let owner: Awaited<ReturnType<typeof installOwnerFixture>>;
+  beforeEach(async () => {
+    process.env.FLUJO_EXPOSURE_MODE = 'network';
+    owner = await installOwnerFixture();
+    headers = { host: '192.168.1.20:4200', ...owner.headers };
+    await save('chat-1', { status: 'awaiting_tool_approval', pendingInputs: [question] });
+    await save('persona-1', {
+      status: 'awaiting_tool_approval', pendingInputs: [{ ...question, id: 'question-2' }],
+      personaAttribution: { personaId: 'persona', activityId: 'activity', behaviorRevisionId: 'revision' },
+      executionAuthority: { assertCurrent: async () => undefined, commitWhileCurrent: (commit: () => Promise<unknown>) => commit() },
+    });
+  });
+  afterEach(async () => {
+    await owner.restore();
+    if (mode === undefined) delete process.env.FLUJO_EXPOSURE_MODE;
+    else process.env.FLUJO_EXPOSURE_MODE = mode;
+  });
+
+  it('shows and answers what the chats ask; what a Persona asks stays at the computer', async () => {
+    expect((await matters()).map(({ id }) => id)).toEqual(['chat-1~question-1']);
+    mockAnswerInput.mockResolvedValue({ outcome: 'answered', conversationId: 'chat-1', answer: { action: 'decline', answeredAt: 7 } });
+    expect(await post('chat-1~question-1', { action: 'decline' })).toEqual(reply({ action: 'decline' }));
+    expect((await post('persona-1~question-2', { action: 'decline' })).status).toBe(403);
+    expect(mockAnswerInput).toHaveBeenCalledTimes(1);
+
+    process.env.FLUJO_EXPOSURE_MODE = 'localhost';
+    headers = { ...headers, host: 'localhost' };
+    expect((await matters()).map(({ id }) => id)).toEqual(['chat-1~question-1', 'persona-1~question-2']);
+  });
+
+  it('refuses when FLUJO is not open to the network', async () => {
+    process.env.FLUJO_EXPOSURE_MODE = 'localhost';
+    expect((await GET(new Request('http://localhost/api/needs-you', { headers }) as never)).status).toBe(403);
+    expect((await post('chat-1~question-1', { action: 'decline' })).status).toBe(403);
+  });
+});
+
+it('lists the other chats when one cannot be read', async () => {
+  await save('chat-1', { status: 'awaiting_tool_approval', pendingInputs: [question] });
+  await save('damaged', { status: 'awaiting_tool_approval', pendingInputs: [form] });
+  await matters();
+  getConversationStates().delete('damaged');
+  await fs.writeFile(conversationStateFile('damaged'), '{"id":');
+  expect((await matters()).map(({ id }) => id)).toEqual(['chat-1~question-1']);
 });
 
 describe('POST /api/needs-you/{id}', () => {

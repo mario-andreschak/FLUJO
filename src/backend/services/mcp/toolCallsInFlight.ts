@@ -3,7 +3,7 @@ import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignal
 import type { NodeRef } from '@/shared/types/execution/events';
 import type { MCPServiceResponse } from '@/shared/types/mcp';
 import { workspaceCacheKey } from '@/utils/workspace';
-import { toolTimeoutMessage } from './toolTimeout';
+import { MAX_TIMEOUT_MS, toolTimeoutMessage } from './toolTimeout';
 
 /** The model's tool call an MCP call belongs to. */
 export interface ToolCallOfRun {
@@ -17,6 +17,8 @@ interface ToolCallInFlight extends ToolCallOfRun {
   signal?: AbortSignal;
   /** The tool's time limit stands still until the returned function is called. */
   pauseLimit(): () => void;
+  /** The tool showed that it still works, or runs once more: its time limit begins again. */
+  restartLimit(): void;
 }
 
 const globalForCalls = globalThis as typeof globalThis & { __flujoToolCallsInFlight?: Map<string, Set<ToolCallInFlight>> };
@@ -29,29 +31,43 @@ export function withToolCallOfRun<T>(call: ToolCallOfRun, work: () => Promise<T>
   return callOfRun.run(call, work);
 }
 
+/** The call the current work belongs to. */
+export function ownToolCallInFlight(): ToolCallInFlight | undefined {
+  return ownCall.getStore();
+}
+
 /**
  * The call this server asks a person for. Most servers do not say it: with several
  * calls open, one over HTTP is known by its own request, else it is the newest.
  */
 export function toolCallInFlight(serverName: string): ToolCallInFlight | undefined {
   const calls = [...inFlight.get(workspaceCacheKey(serverName)) ?? []];
-  return calls.find((call) => call === ownCall.getStore()) ?? calls.at(-1);
+  return calls.find((call) => call === ownToolCallInFlight()) ?? calls.at(-1);
 }
 
-/** A time limit in ms that counts only while nobody pauses it. */
-function pausableLimit(limitMs: number, onEnd: () => void): { pause: () => () => void; stop: () => void } {
+interface PausableLimit { pause: () => () => void; restart: () => void; stop: () => void }
+
+/** A time limit that counts only while nobody pauses it. */
+function pausableLimit(seconds: number, onEnd: () => void): PausableLimit {
+  const limitMs = Math.min(seconds * 1000, MAX_TIMEOUT_MS);
   let left = limitMs;
   let waits = 0;
   let since = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => clearTimeout(timer);
   const run = () => {
+    stop();
+    if (waits > 0) return;
     since = Date.now();
     timer = setTimeout(onEnd, left);
   };
-  const stop = () => clearTimeout(timer);
   run();
   return {
     stop,
+    restart: () => {
+      left = limitMs;
+      run();
+    },
     pause: () => {
       if (waits++ === 0) {
         stop();
@@ -61,7 +77,8 @@ function pausableLimit(limitMs: number, onEnd: () => void): { pause: () => () =>
       return () => {
         if (over) return;
         over = true;
-        if (--waits === 0) run();
+        waits -= 1;
+        run();
       };
     },
   };
@@ -77,8 +94,10 @@ export async function withToolCallInFlight(
   const call = callOfRun.getStore();
   if (!call) return dispatch(timeout, signal);
   const ended = new AbortController();
-  const limit = timeout !== undefined && timeout > 0 ? pausableLimit(timeout * 1000, () => ended.abort()) : undefined;
-  const entry: ToolCallInFlight = { ...call, signal, pauseLimit: limit?.pause ?? (() => () => undefined) };
+  const limit = timeout !== undefined && timeout > 0 ? pausableLimit(timeout, () => ended.abort()) : undefined;
+  const entry: ToolCallInFlight = {
+    ...call, signal, pauseLimit: limit?.pause ?? (() => () => undefined), restartLimit: limit?.restart ?? (() => undefined),
+  };
   const key = workspaceCacheKey(serverName);
   const calls = inFlight.get(key) ?? new Set();
   inFlight.set(key, calls.add(entry));

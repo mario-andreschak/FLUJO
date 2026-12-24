@@ -10,7 +10,7 @@ import {
 } from '@/backend/services/questionRegistry';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { addProblemReport, liveRunState, maskSecrets, MAX_DETAIL_CHARS, offersReportProblem } from './reportProblemTool';
-import { askingChatOf, savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '../pendingInputs';
+import { askingChatOf, NEW_MESSAGE_RESULT, savePendingInput, savePendingInputAnswer, type PendingInputResolution } from '../pendingInputs';
 import { parkRun, parkUnwatchedRun } from '../runParking';
 
 /**
@@ -216,7 +216,7 @@ const DECLINED_REPLY = 'The user declined to answer your question. Do not ask ag
 export function questionResult(questions: QuestionSpec[], resolution: QuestionResolution): PendingInputResolution {
   return resolution.action === 'answer'
     ? { action: 'answer', value: resolution.answers, toolResult: formatAnswers(questions, resolution.answers) }
-    : { action: 'decline', toolResult: DECLINED_REPLY };
+    : { action: resolution.action, toolResult: resolution.action === 'cancel' ? NEW_MESSAGE_RESULT : DECLINED_REPLY };
 }
 
 /** Format the user's answers as prose the model can act on directly. */

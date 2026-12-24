@@ -23,7 +23,7 @@ async function POST_handler(request: NextRequest) {
   if (restored.length === 0) {
     return NextResponse.json({ error: 'These chats are not in the trash.' }, { status: 404 });
   }
-  return NextResponse.json({ restored, at: await positionsAfter(restored, personas) });
+  return NextResponse.json({ restored, at: await positionsAfter(restored) });
 }
 
 export const POST = withWorkspaceRoute(POST_handler);

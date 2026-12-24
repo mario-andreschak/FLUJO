@@ -138,15 +138,16 @@ async function claimApprovedCall(
   sharedState: SharedState,
   toolCall: OpenAI.ChatCompletionMessageFunctionToolCall,
 ): Promise<void> {
-  const before = { pendingToolCalls: sharedState.pendingToolCalls, status: sharedState.status };
+  const before = {
+    pendingToolCalls: sharedState.pendingToolCalls, status: sharedState.status, recovery: sharedState.recovery && { ...sharedState.recovery },
+  };
   const waiting = (sharedState.pendingToolCalls ?? []).filter((call) => call.id !== toolCall.id);
   sharedState.pendingToolCalls = waiting.length > 0 ? waiting : undefined;
   if (waiting.length === 0 && !sharedState.pendingInputs) sharedState.status = 'running';
   try {
     await commitToolCheckpoint(storageKey, sharedState, [toolCall], 'before');
   } catch (error) {
-    sharedState.pendingToolCalls = before.pendingToolCalls;
-    sharedState.status = before.status;
+    Object.assign(sharedState, before);
     throw error;
   }
 }
@@ -168,6 +169,7 @@ export async function applyApprovalDecision(
   toolCallId: string,
   action: 'approve' | 'reject',
   human?: HumanDecisionContext,
+  onToolStart?: () => void,
 ): Promise<ApprovalDecisionOutcome> {
   const pending = sharedState.pendingToolCalls ?? [];
   const toolCallToProcess = pending.find(tc => tc.id === toolCallId);
@@ -208,6 +210,7 @@ export async function applyApprovalDecision(
     // FLUJO version reads the same way, also one rolled back to: the call no
     // longer waits, and an unanswered call is settled as interrupted on resume.
     if (storageKey) await claimApprovedCall(storageKey, sharedState, toolCallToProcess);
+    onToolStart?.();
     // Process *only* the approved tool call.
     let toolProcessingResult: Awaited<ReturnType<typeof ModelHandler.processToolCalls>>;
     try {
@@ -242,6 +245,7 @@ export async function applyApprovalDecision(
       sharedState.pendingToolCalls = (sharedState.pendingToolCalls ?? []).filter(tc => tc.id !== toolCallId);
       if (sharedState.pendingToolCalls.length === 0 && !isWaitingForPerson(sharedState)) {
         sharedState.pendingToolCalls = undefined;
+        sharedState.pendingInputs = undefined;
         sharedState.status = 'error';
         sharedState.lastResponse = { success: false, error: INTERRUPTED_APPROVED_TOOL_RESULT };
       }

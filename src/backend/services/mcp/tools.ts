@@ -41,13 +41,13 @@ import { McpIsolationError } from '../security/isolatedMcp';
 import { TrustedHostMcpError } from '../security/trustedHostMcp';
 import { getManagedTrustedHost } from './trustedHost';
 import type { ToolCallFolders } from './roots';
-import { serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
+import { MAX_TIMEOUT_MS, serverGoneMessage, toolTimeoutMessage } from './toolTimeout';
 import { watchServerLife } from './serverSignOfLife';
 import { combineAbortSignals } from '@/backend/execution/flow/combineAbortSignals';
 import { linkedMachineMark } from '@/backend/services/fleet/fleetCaller';
 import { watchToolCallFiles, type WatchedToolCall } from '@/backend/services/snapshot/toolCallFiles';
 import { workerToolPlaces } from './workerToolPlaces';
-import { toolCallInFlight } from './toolCallsInFlight';
+import { ownToolCallInFlight } from './toolCallsInFlight';
 import {
   assertExecutionToolDispatch,
   assertExecutionExtensionCurrent,
@@ -68,10 +68,6 @@ export interface ToolCallProgress {
   total?: number;
   message?: string;
 }
-
-// The MCP SDK requires a timer. This is Node's largest representable delay,
-// and progress rearms it, so active work has no total time limit.
-const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 /**
  * List tools available from an MCP server
@@ -133,7 +129,9 @@ export async function listServerTools(
  * McpError -32001, so a local Promise.race could only ever *shorten* that window,
  * never extend it — which is exactly the bug this replaces. "No timeout" is passed
  * as the setTimeout ceiling because the SDK has no off switch for its timer. Instead,
- * `watchServerLife` ends a call whose server is gone or stopped answering.
+ * `watchServerLife` ends a call whose server is gone or stopped answering. A call of a
+ * run comes here without a timeout: `withToolCallInFlight` keeps its limit, because
+ * that one can stand still while the server waits for a person.
  *
  * Progress: passing `onprogress` makes the SDK attach its own `_meta.progressToken`
  * (the JSON-RPC request id) and register a handler for it — which is also what makes
@@ -179,6 +177,7 @@ export async function callTool(
   const serverGone = new AbortController();
   let life: ReturnType<typeof watchServerLife> | undefined;
   let watched: WatchedToolCall | undefined;
+  const ownCall = ownToolCallInFlight();
 
   try {
     const privateExecution = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
@@ -247,6 +246,7 @@ export async function callTool(
       signal: combineAbortSignals(signal, serverGone.signal),
       onprogress: (progress: ToolCallProgress) => {
         life?.alive();
+        ownCall?.restartLimit();
         if (!privateExecution) {
           if (!isolated && !trustedHost) log.debug(
             `Progress for tool ${toolName}: ${progress.progress}${progress.total !== undefined ? `/${progress.total}` : ""}${progress.message ? ` — ${progress.message}` : ""}`,
@@ -272,7 +272,7 @@ export async function callTool(
     modernTaskCall = taskDecision.request && taskDecision.negotiation.generation === '2026-07-28';
 
     if (privateExecution) {
-      const goOn = toolCallInFlight(serverName)?.pauseLimit();
+      const goOn = ownCall?.pauseLimit();
       giveBackPlace = await workerToolPlaces().take(combineAbortSignals(signal, executionExtensionSignal(executionExtensionContext!)));
       goOn?.();
     }

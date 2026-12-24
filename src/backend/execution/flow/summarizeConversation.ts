@@ -9,6 +9,7 @@ import { knownBranch } from '@/backend/services/projects/projectBranches';
 import type { ChatProjectBinding } from '@/backend/services/projects/chatProjectBindings';
 import { findLastSavedMessage } from './conversationFiles';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
+import { hasAllAnswers, shownStatus } from './pendingInputs';
 import { isPersonaOwnedConversationState } from './personaConversationOwnership';
 import { tellsMachine } from './shownMessages';
 import type { SharedState } from './types';
@@ -26,7 +27,7 @@ export function savedWaitOf(state: SharedState): Pick<ConversationSummary, 'wait
     const text = lineOf(asked.text);
     return { waitingFor: asked.kind, waitingSince: asked.askedAt, ...(text ? { waitingText: text } : {}) };
   }
-  if (state.status !== 'awaiting_tool_approval') return {};
+  if (state.status !== 'awaiting_tool_approval' || hasAllAnswers(state)) return {};
   const text = lineOf(state.humanTask?.prompt || state.humanTask?.title || state.pendingToolCalls?.[0]?.function?.name);
   return {
     waitingFor: state.humanTask ? 'question' : 'approval',
@@ -96,7 +97,7 @@ export function summarizeConversation(state: SharedState, fallbackId: string): C
     id: state.conversationId || fallbackId,
     title: conversationSidebarTitle(state),
     flowId: state.flowId || null,
-    ...(state.status ? { status: state.status } : {}),
+    ...(state.status ? { status: shownStatus(state) } : {}),
     createdAt: state.createdAt || 0,
     updatedAt: state.updatedAt || 0,
     ...(state.lastUserMessageAt !== undefined ? { lastUserMessageAt: state.lastUserMessageAt } : {}),

@@ -39,7 +39,7 @@ async function POST_handler(request: NextRequest) {
       if (query.view === 'deleted') {
         const gone = new Set([...chosen, ...helpersBelow(chats, chosen)]);
         await emptyConversationTrash(summary => gone.has(summary.id));
-        return NextResponse.json({ deleted: [...gone], kept: [], at: await positionsAfter([...gone], personas) });
+        return NextResponse.json({ deleted: [...gone], kept: [], at: await positionsAfter([...gone]) });
       }
     } catch (error) {
       if (error instanceof ChatListQueryError) return NextResponse.json({ error: error.message }, { status: 400 });
@@ -58,7 +58,7 @@ async function POST_handler(request: NextRequest) {
   if (result.deleted.size === 0 && kept.length > 0) {
     return NextResponse.json({ error: kept[0].reason, kept }, { status: 409 });
   }
-  return NextResponse.json({ deleted: [...result.deleted], kept, at: await positionsAfter([...result.deleted], personas) });
+  return NextResponse.json({ deleted: [...result.deleted], kept, at: await positionsAfter([...result.deleted]) });
 }
 
 export const POST = withWorkspaceRoute(POST_handler);

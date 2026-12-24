@@ -52,7 +52,8 @@ both, and opening the file drops it there.
   out one after the other. One that is written just when the agent has ended goes
   behind those that wait.
 - While the agent asks the person something, only a message for `now` that was
-  written after the question goes on without the answer.
+  written after the question goes on without the answer. It ends the question,
+  also while the run still waits for it.
 - After Stop, and after an error, everything that waits stays until the person
   says something: `now` on that message, or a new one.
 - After a restart the messages that waited go out by themselves, unless the chat
@@ -101,6 +102,9 @@ Every change of a chat has a number, from the same counter as the lines of its
 log: what is said, what waits, how the chat is set up. Changes beside the talk
 leave no line in the log, so their numbers can be given again after a restart;
 `hello` names the server's life for that reason (`chat-page-state.md`).
+
+Every device hears what waits for the person, but what a Persona asks is told
+only at the computer that runs FLUJO.
 
 `executionEventBus.follow` hears all of them, in order. A rewrite of the talk
 with very many lines is one word, `chat-reset`.

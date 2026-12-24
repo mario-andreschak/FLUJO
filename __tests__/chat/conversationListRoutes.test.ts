@@ -5,6 +5,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { NextRequest } from 'next/server';
+import type { SharedState } from '@/backend/execution/flow/types';
 import { createChatPageApi } from '@/frontend/chat/api';
 import type { ChangeAnswer, ChatPageWord, ConversationListItem } from '@/shared/types/chatPage';
 import { chatState, inDb, newChatFolder, putChatFile, removeChatFolder, saveChat, startServer, type ChatServer } from '../helpers/chatServer';
@@ -329,6 +330,23 @@ describe('the stream of a window', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('tells another machine what waits for a person, without what a Persona asks', async () => {
+    const asks = (id: string): Partial<SharedState> => ({
+      status: 'awaiting_tool_approval',
+      pendingInputs: [{ kind: 'question', id: `question-${id}`, askedAt: 5, askedBy: { kind: 'model' }, text: 'Which colour?', questions: [{ prompt: 'Which colour?', options: ['Blue'] }] }],
+    });
+    await saveChat(server, 'chat-first', asks('first'));
+    await fromAnotherMachine();
+    const window = open('?matters=0');
+    await said(window);
+    await saveChat(server, 'chat-persona', { ...asks('persona'), personaTargetId: 'p1' });
+    await saveChat(server, 'chat-second', asks('second'));
+    const matters = () => window.words.flatMap(word => (word.type === 'matters' ? [...word.data.opened.map(({ id }) => id), ...word.data.closed] : []));
+    await waitUntil(() => matters().includes('chat-second~question-second'), { waitingFor: 'the second question' });
+    expect(matters()).toEqual(['chat-second~question-second']);
+    expect((await call('conversations/chat-first/open', 'GET')).json.matters).toMatchObject([{ id: 'chat-first~question-first' }]);
   });
 
   it('begins anew for the copy of another server', async () => {

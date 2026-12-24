@@ -135,6 +135,26 @@ describe('a message for now', () => {
     await finish('later');
   });
 
+  it('takes the place of an answer the agent waits for, and not of one it is asked for later', async () => {
+    const { registerPendingQuestion, listPendingQuestions } =
+      flujo.part<typeof import('@/backend/services/questionRegistry')>('backend/services/questionRegistry');
+    const ask = (id: string) => registerPendingQuestion(chat, id, [{ prompt: 'Which colour?', options: ['Blue', 'Red'] }]);
+    flujo.ai.thinks = true;
+    await send('first');
+    await isWorkingOn('first');
+    const answer = ask('colour');
+    const { entry } = await send('now', { when: 'now' });
+    expect(await answer).toEqual({ action: 'cancel' });
+    await waitUntil(() => Date.now() > entry.acceptedAt);
+    const later = ask('size');
+    await send('last');
+    await finish('first');
+    await isWorkingOn('now');
+    expect(listPendingQuestions(chat).map(({ questionId }) => questionId)).toEqual(['size']);
+    await flujo.api().stopChat(chat, { messages: ['now'] });
+    expect(await later).toEqual({ action: 'decline' });
+  });
+
   it('can be taken back as long as the agent did not take it', async () => {
     flujo.ai.thinks = true;
     await send('first');

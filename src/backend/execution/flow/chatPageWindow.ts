@@ -51,8 +51,8 @@ function partOf<News>(session: ExecutionStreamSession, { position, missed, watch
   };
 }
 
-async function followOpenMatters(asked: number | undefined, session: ExecutionStreamSession): Promise<WindowPart> {
-  const matters = await followMatters();
+async function followOpenMatters(personas: boolean, asked: number | undefined, session: ExecutionStreamSession): Promise<WindowPart> {
+  const matters = await followMatters(personas);
   const missed = asked === undefined ? undefined : matters.since(asked);
   return partOf(session, {
     position: missed ? missed.from : matters.version,
@@ -99,7 +99,7 @@ export async function followChatPage(
 ): Promise<void> {
   const parts: Partial<Record<keyof Positions, WindowPart>> = {
     list: await followChatList({ personas, list, chat }, session),
-    ...(personas ? { matters: await followOpenMatters(matters, session) } : {}),
+    matters: await followOpenMatters(personas, matters, session),
     ...(chat === undefined ? {} : { chat: await followChat(chat, from, session) }),
   };
   const positions = (): Positions => Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, part.position]));

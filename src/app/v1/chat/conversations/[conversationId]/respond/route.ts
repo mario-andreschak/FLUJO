@@ -196,11 +196,12 @@ async function POST_handler(
     const state = await loadConversationState(conversationId);
     const remaining = approvalsOf(conversationId, state);
     const waitsForMore = remaining.length > 0 || (state?.status === 'awaiting_tool_approval' && !hasAllAnswers(state));
-    // A team asks in its chat also when the chat's own run is over: then nothing goes on in the chat itself (#1965).
-    const chatStatus = responseState?.status ?? 'completed';
-    const chatIsDone = given.answer.kind === 'approval' && ['completed', 'error', 'capped'].includes(chatStatus);
+    // Nothing goes on in a chat whose run is over: the answer came late, or a team asked in it (#1965).
+    const chatStatus = state?.status ?? (given.answer.kind === 'approval' ? 'completed' : 'running');
+    const chatIsDone = ['completed', 'error', 'capped'].includes(chatStatus);
     return NextResponse.json({
       status: waitsForMore ? 'awaiting_tool_approval' : 'running', conversation_id: conversationId, answer: answered.answer,
+      ...(answered.repeat ? { repeat: true } : {}),
       ...(remaining.length > 0 ? { pendingToolCalls: remaining } : chatIsDone ? { chat_status: chatStatus } : {}),
     });
   }

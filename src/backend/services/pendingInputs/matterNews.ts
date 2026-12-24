@@ -1,9 +1,8 @@
-import { openConversationIndex, watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
-import { listLiveApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
-import type { ChatPageWord, Matter } from '@/shared/types/chatPage';
+import { watchConversationIndex } from '@/backend/execution/flow/conversationIndex';
+import type { ChatPageWord, Matter, MattersAnswer } from '@/shared/types/chatPage';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace } from '@/utils/workspace';
-import { chatOfMatter, listOpenMatters, openMattersOf } from './openMatters';
+import { chatOfMatter, chatsThatAsk, openMattersOf } from './openMatters';
 
 const log = createLogger('backend/services/pendingInputs/matterNews');
 
@@ -14,6 +13,8 @@ interface MatterNews {
   version: number;
   firstVersion: number;
   matters: Map<string, Matter>;
+  /** Of all of them, also of those that ended: the ones only the person at this computer sees. */
+  onlyHere: Set<string>;
   changedAt: Map<string, number>;
   listeners: Set<(word: MatterWord) => void>;
   /** One reading after the other, so that an older one never replaces a newer one. */
@@ -35,7 +36,7 @@ function currentNews(): MatterNews {
   if (!news) {
     const version = Date.now();
     news = {
-      version, firstVersion: version, matters: new Map(), changedAt: new Map(), listeners: new Set(),
+      version, firstVersion: version, matters: new Map(), onlyHere: new Set(), changedAt: new Map(), listeners: new Set(),
       turn: Promise.resolve(), loaded: false, changed: new Set(),
     };
     everyWorkspace.set(workspace, news);
@@ -49,35 +50,34 @@ function inTurn<Value>(news: MatterNews, work: () => Promise<Value>): Promise<Va
   return turn;
 }
 
-/** Takes over what was read, of all chats or of one. */
-function take(news: MatterNews, read: Matter[], chat?: string): void {
+/** Takes over what was read of a chat. */
+function take(news: MatterNews, chat: string, { matters: read, onlyHere }: Awaited<ReturnType<typeof openMattersOf>>): void {
   const now = new Map(read.map(matter => [matter.id, matter]));
   const opened = read.filter(matter => JSON.stringify(news.matters.get(matter.id)) !== JSON.stringify(matter));
-  const closed = [...news.matters.keys()].filter(id => (chat === undefined || chatOfMatter(id) === chat) && !now.has(id));
+  const closed = [...news.matters.keys()].filter(id => chatOfMatter(id) === chat && !now.has(id));
   if (!opened.length && !closed.length) return;
   const from = news.version;
   news.version += 1;
-  for (const matter of opened) news.matters.set(matter.id, matter);
+  for (const matter of opened) {
+    news.matters.set(matter.id, matter);
+    if (onlyHere) news.onlyHere.add(matter.id);
+  }
   for (const id of closed) news.matters.delete(id);
   for (const id of [...opened.map(matter => matter.id), ...closed]) news.changedAt.set(id, news.version);
   if (news.loaded) for (const listener of [...news.listeners]) listener({ from, version: news.version, opened, closed });
 }
 
 async function readAll(news: MatterNews): Promise<void> {
-  take(news, await listOpenMatters());
+  for (const chat of [...await chatsThatAsk(), ...[...news.matters.keys()].map(chatOfMatter)]) news.changed.add(chat);
+  await lookAtChanged(news);
   news.loaded = true;
 }
 
 async function lookAtChanged(news: MatterNews): Promise<void> {
-  if (!news.changed.size) return;
-  const chats = await openConversationIndex();
-  const asking = new Set(listLiveApprovals().map(wait => wait.conversationId));
-  const known = new Set([...news.matters.keys()].map(chatOfMatter));
   for (const chat of [...news.changed]) {
     news.changed.delete(chat);
-    if (!chats.get(chat)?.waitingFor && !asking.has(chat) && !known.has(chat)) continue;
     try {
-      take(news, await openMattersOf(chat), chat);
+      take(news, chat, await openMattersOf(chat));
     } catch (error) {
       news.changed.add(chat);
       throw error;
@@ -104,11 +104,17 @@ async function openNews(): Promise<MatterNews> {
   return news;
 }
 
+const seenFrom = (news: MatterNews, fromThisComputer: boolean) => (id: string) => fromThisComputer || !news.onlyHere.has(id);
+
 /** Everything that waits for a person now, read anew from every chat, and the number it was read at. */
-export async function readMatters(): Promise<{ version: number; matters: Matter[] }> {
+export async function listOpenMatters(fromThisComputer: boolean): Promise<MattersAnswer> {
   const news = await openNews();
   await inTurn(news, () => readAll(news));
-  return { version: news.version, matters: [...news.matters.values()].sort((a, b) => a.askedAt - b.askedAt || a.id.localeCompare(b.id)) };
+  const isSeen = seenFrom(news, fromThisComputer);
+  return {
+    version: news.version,
+    matters: [...news.matters.values()].filter(matter => isSeen(matter.id)).sort((a, b) => a.askedAt - b.askedAt || a.id.localeCompare(b.id)),
+  };
 }
 
 /** The number at which the last changes of these chats are in. */
@@ -131,24 +137,28 @@ export interface MatterView {
 }
 
 /** The open matters as they are told. Read what belongs together in one go. */
-export async function followMatters(): Promise<MatterView> {
+export async function followMatters(fromThisComputer: boolean): Promise<MatterView> {
   const news = await openNews();
+  const isSeen = seenFrom(news, fromThisComputer);
+  const seenOf = (word: MatterWord): MatterWord =>
+    ({ ...word, opened: word.opened.filter(matter => isSeen(matter.id)), closed: word.closed.filter(isSeen) });
   return {
     get version() { return news.version; },
-    of: chat => [...news.matters.values()].filter(matter => matter.chat === chat || matter.helper === chat)
+    of: chat => [...news.matters.values()].filter(matter => isSeen(matter.id) && (matter.chat === chat || matter.helper === chat))
       .sort((a, b) => a.askedAt - b.askedAt),
     since(from) {
       if (from < news.firstVersion || from > news.version) return undefined;
       const changed = [...news.changedAt].flatMap(([id, at]) => at > from ? [id] : []);
-      return {
+      return seenOf({
         from, version: news.version,
         opened: changed.flatMap(id => news.matters.get(id) ?? []),
         closed: changed.filter(id => !news.matters.has(id)),
-      };
+      });
     },
     watch(listener) {
-      news.listeners.add(listener);
-      return () => { news.listeners.delete(listener); };
+      const tell = (word: MatterWord) => listener(seenOf(word));
+      news.listeners.add(tell);
+      return () => { news.listeners.delete(tell); };
     },
   };
 }

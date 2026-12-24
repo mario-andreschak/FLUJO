@@ -10,7 +10,7 @@ import * as serverConfigUpdate from './serverConfigUpdate';
 import { ensureManagedServerRootDir } from './serverConfigSave';
 import { subscribeModernResource, retireModernSubscriptions } from './modernSubscriptions';
 import { completeRequiredUrlElicitations, requiredUrlElicitationsOf } from './elicitation';
-import { withToolCallInFlight } from './toolCallsInFlight';
+import { ownToolCallInFlight, withToolCallInFlight } from './toolCallsInFlight';
 import { mcpAppsEnabled } from '@/shared/utils/mcpClientFeatures';
 import { getHarnessExecution, harnessResourceSnapshot } from '@/backend/services/harness/executionScope';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
@@ -1902,31 +1902,21 @@ export class MCPService {
           errorType: 'mcp-isolation', statusCode: error instanceof McpIsolationError && error.code !== 'ISOLATION_UNAVAILABLE' ? 403 : 503 };
       }
       await assertBundledFlujoWorkloadEffectCurrent();
-      const dispatch = () => withToolCallInFlight(serverName, { timeout, signal, toolName }, (limit, callSignal) => callToolFunction(
-        client, serverName,
-        toolName,
-        effectiveArgs,
-        limit,
-        onProgress,
-        callSignal,
-        source,
-        callerNodeId,
-        ownerScope,
-        executionExtensionContext,
-        protectedDispatch ? verifyProtectedRecipient : undefined,
-        trustedContext?.conversationId,
-        folders,
-      ));
-      let result = await dispatch();
-      // URLElicitationRequiredError (-32042): the server needs the person to
-      // open a link first. Ask in the calling run, then try the call again.
-      for (let round = 0; round < MAX_URL_ELICITATION_ROUNDS && !protectedDispatch; round += 1) {
-        const links = requiredUrlElicitationsOf(result.protocolError);
-        const config = links ? await this.getServerConfig(serverName) : undefined;
-        if (!links || !config || !await completeRequiredUrlElicitations(config, links, signal)) break;
-        await assertBundledFlujoWorkloadEffectCurrent();
-        result = await dispatch();
-      }
+      const result = await withToolCallInFlight(serverName, { timeout, signal, toolName }, async (limit, callSignal) => {
+        for (let round = 0; ; round += 1) {
+          const outcome = await callToolFunction(
+            client, serverName, toolName, effectiveArgs, limit, onProgress, callSignal, source, callerNodeId, ownerScope,
+            executionExtensionContext, protectedDispatch ? verifyProtectedRecipient : undefined, trustedContext?.conversationId, folders,
+          );
+          // URLElicitationRequiredError (-32042): the server needs the person to
+          // open a link first. Ask in the calling run, then try the call again.
+          const links = round < MAX_URL_ELICITATION_ROUNDS && !protectedDispatch ? requiredUrlElicitationsOf(outcome.protocolError) : undefined;
+          const config = links ? await this.getServerConfig(serverName) : undefined;
+          if (!links || !config || !await completeRequiredUrlElicitations(config, links, signal)) return outcome;
+          await assertBundledFlujoWorkloadEffectCurrent();
+          ownToolCallInFlight()?.restartLimit();
+        }
+      });
       if (result.success && trustedTicketConversationId) {
         const ticketId = createdTicketIdFromMcpResult(result.data);
         if (ticketId) {
