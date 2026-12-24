@@ -91,10 +91,22 @@ describe('meeting snapshot store', () => {
     }))).toThrow(/duplicate participant id/i);
     expect(() => createMeetingRecord(input({
       participants: [{ name: 'Only', flowId: 'flow-a' }],
-    }))).toThrow(/requires between 2 and 16/i);
+    }))).toThrow(/requires at least 2/i);
     expect(() => createMeetingRecord(input({
       policy: { maxRounds: 0 },
     }))).toThrow(/maxRounds/i);
+  });
+
+  it('takes as many participants, rounds and words as the person wants', () => {
+    const record = createMeetingRecord(input({
+      title: 'Everything about the release '.repeat(20),
+      openingPrompt: 'Read this first. '.repeat(20_000),
+      participants: Array.from({ length: 60 }, (_, index) => ({ id: `p${index}`, name: `Agent ${index} ${'with a long name '.repeat(10)}`, flowId: 'flow-a' })),
+      policy: { maxRounds: 500, concurrencyLimit: 60 },
+    }));
+    expect(record.participants).toHaveLength(60);
+    expect(record.policy).toMatchObject({ maxRounds: 500, concurrencyLimit: 60 });
+    expect(record.openingPrompt.length).toBeGreaterThan(300_000);
   });
 
   it('accepts mixed Flow and Persona participants with exactly one target each', () => {

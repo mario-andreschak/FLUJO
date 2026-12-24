@@ -5,8 +5,7 @@ import type { SharedState } from './types';
 
 /**
  * Takes the end of a chat out of it: `removed`, everything after `remaining`. The next turn goes
- * on from what remains, so nothing a run left behind is kept. The answer goes into the log, the
- * newest message first: a crash in the middle leaves a shorter chat, never one with a hole.
+ * on from what remains, so nothing a run left behind is kept. The answer goes into the log.
  */
 export function removeFromChat(
   state: SharedState,
@@ -37,5 +36,5 @@ export function removeFromChat(
   state.currentNodeId = remaining.findLast(message => message.processNodeId)?.processNodeId;
   state.lastUserMessageAt = state.messages.findLast(message => message.role === 'user')?.timestamp;
 
-  return [...removedIds].reverse().map(messageId => ({ type: 'message:removed', messageId, fromChat: true }));
+  return Array.from(removedIds, messageId => ({ type: 'message:removed', messageId, fromChat: true }));
 }

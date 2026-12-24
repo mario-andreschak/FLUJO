@@ -1,4 +1,7 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
 import JSZip from 'jszip';
+import { conversationLogFile, conversationMessageFiles } from '@/backend/execution/flow/conversationFiles';
 import { makeLocalRequest } from '../utils/localRequest';
 import { addAndSave, messageFiles, newChat, restartFlujo, savedFile, says, keepLogsNextToChats } from '../helpers/chatOnDisk';
 
@@ -48,18 +51,48 @@ describe('what reads the chats of others finds the messages of a chat that lies 
     expect(await listConversationSummaries()).toEqual([expect.objectContaining({ id, title: `text ${steps - 1}`, machine: 'Workshop' })]);
   });
 
+  const chainCard = async (root: string) => {
+    const response = await CHAINS(makeLocalRequest({ url: `http://localhost:4200/v1/chat/conversation-chains?root=${root}` }));
+    return (await response.json() as { chains: Array<{ nodes: Array<Record<string, unknown>> }> }).chains[0].nodes[0];
+  };
+
   it('shows its last message and its length in the chain', async () => {
-    const response = await CHAINS(makeLocalRequest({ url: `http://localhost:4200/v1/chat/conversation-chains?root=${id}` }));
-    const [chat] = (await response.json() as { chains: Array<{ nodes: Array<Record<string, unknown>> }> }).chains[0].nodes;
-    expect(chat).toMatchObject({ id, messageCount: steps, lastMessage: { text: `text ${steps - 1}` } });
+    expect(await chainCard(id)).toMatchObject({ id, messageCount: steps, lastMessage: { text: `text ${steps - 1}` } });
   });
 
-  it('puts all of its messages into a backup', async () => {
+  it('shows the last message of a chat that is too large to count', async () => {
+    await addAndSave(newChat('huge'), [...Array.from({ length: 12 }, (_, index) => says(`big-${index}`, 'x'.repeat(1_000_000))), says('newest')]);
+    await restartFlujo('huge');
+    const card = await chainCard('huge');
+    expect(card).toMatchObject({ id: 'huge', lastMessage: { text: 'text of newest' } });
+    expect(card).not.toHaveProperty('messageCount');
+    expect(card).not.toHaveProperty('previewUnavailable');
+  });
+
+  const backUp = async () => {
     const response = await BACKUP(makeLocalRequest({ body: { selections: ['chatHistory'], password: '' } }));
     const zip = await JSZip.loadAsync(await response.arrayBuffer());
     const name = Object.keys(zip.files).find(file => file.endsWith(`${id}.json`))!;
-    const chat = JSON.parse(await zip.file(name)!.async('string'));
+    return { status: response.headers.get('X-Flujo-Backup-Status'), chat: JSON.parse(await zip.file(name)!.async('string')) };
+  };
+
+  it('puts all of its messages into a backup', async () => {
+    const { status, chat } = await backUp();
+    expect(status).toBe('complete');
     expect(chat.messages).toEqual(messages);
     expect(chat).not.toHaveProperty('messageSegments');
+  });
+
+  it('puts the messages of a lost file into a backup from the log, and says so when they are not there either', async () => {
+    const { messageSegments } = await savedFile(id);
+    await fs.unlink(path.join(conversationMessageFiles(id), messageSegments![1].file));
+    const healed = await backUp();
+    expect(healed.status).toBe('complete');
+    expect(healed.chat.messages).toEqual(messages);
+
+    await fs.unlink(conversationLogFile(id));
+    const rest = await backUp();
+    expect(rest.status).toBe('partial');
+    expect(rest.chat.messages).toEqual([...messages.slice(0, 200), ...messages.slice(400)]);
   });
 });

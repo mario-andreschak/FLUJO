@@ -1,12 +1,14 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { conversationLogFile, conversationMessageFiles, conversationStateFile } from '@/backend/execution/flow/conversationFiles';
-import { appendRawForState, readConversationLog, projectMessages, replaceConversationTranscript }
+import { conversationLogFile, conversationMessageFiles, conversationStateFile, listConversationFileMetadata }
+  from '@/backend/execution/flow/conversationFiles';
+import { copyConversation } from '@/backend/execution/flow/copyConversation';
+import { appendAsOne, appendRawForState, readConversationLog, projectMessages, replaceConversationTranscript }
   from '@/backend/execution/flow/conversationLog';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { readConversationPage } from '@/backend/execution/flow/conversationPage';
 import { removeFromChat } from '@/backend/execution/flow/removeFromChat';
-import { eventsOfShownMessages, isInModelContext, shownMessages } from '@/backend/execution/flow/shownMessages';
+import { eventsOfShownMessages, shownMessages } from '@/backend/execution/flow/shownMessages';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { RawExecutionEvent } from '@/shared/types/execution/events';
@@ -86,8 +88,8 @@ const changes: Changes = {
   },
   goBack(state, pick) {
     const shown = shownMessages(state), at = 1 + pick(shown.length - 1);
-    const events: RawExecutionEvent[] = shown.slice(at).reverse().map(({ id }) => ({ type: 'message:removed', messageId: id, fromChat: true }));
-    return { events, run: async () => { await appendRawForState(state, removeFromChat(state, shown.slice(0, at), shown.slice(at))); await saveChat(state); } };
+    const events: RawExecutionEvent[] = shown.slice(at).map(({ id }) => ({ type: 'message:removed', messageId: id, fromChat: true }));
+    return { events, atOnce: true, run: async () => { await appendAsOne(state, removeFromChat(state, shown.slice(0, at), shown.slice(at))); await saveChat(state); } };
   },
   leaveOut(state, pick) {
     const kept = state.messages.filter((_, index) => index === 0 || pick(4) > 0), ids = new Set(kept.map(message => message.id));
@@ -230,18 +232,20 @@ describe('a chat and a power cut', () => {
     const part = shownMessages(source);
     const expected = new SimpleChat().after(eventsOfShownMessages(part));
 
+    const savedChats = async () => new Set((await listConversationFileMetadata()).map(({ id }) => id));
+
     for (let step = 1, finished = false; !finished; step++) {
-      const id = `fork-${step}`, copy = newChat(id, part.filter(isInModelContext));
+      const before = await savedChats();
       const power = powerCutAt(step);
       try {
-        await appendRawForState(copy, eventsOfShownMessages(part));
-        await saveChat(copy);
+        await copyConversation(source, part);
         finished = power.changes() < step;
       } catch { /* the process is gone */ }
-      await restartFlujo(id);
+      await restartFlujo();
       power.restore();
-      const opened = await loadConversationState(id);
-      expect(opened ? holds(opened, expected) : !finished).toBe(true);
+      const copies = [...(await savedChats()).difference(before)];
+      if (finished) expect(copies).toHaveLength(1);
+      for (const id of copies) expect(holds(await open(id), expected)).toBe(true);
     }
     expect(holds(await open('fork-source'), expected)).toBe(true);
   }, 120_000);

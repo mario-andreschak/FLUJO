@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { withConversationLogReadAdmission, type ConversationReadReservation } from './conversationLogReadAdmission';
+import { setImmediate as nextTurn } from 'node:timers/promises';
+import { withConversationLogReadAdmission } from './conversationLogReadAdmission';
 import { freezeFinishedMessage, freezeFinishedMessages } from './conversationMessages';
 import {
   chatHistory,
@@ -19,6 +20,7 @@ import {
   getCollectionItemStats,
   listCollectionItemEntriesStrict,
   loadItem,
+  loadItemForBackup,
   saveItem,
   withConversationSnapshot,
 } from '@/utils/storage/backend';
@@ -126,7 +128,7 @@ export function conversationLogFile(conversationId: string): string {
   return path.join(conversationLogFiles(), `${conversationId}.jsonl`);
 }
 
-export function conversationSummaryFile(conversationId: string): string {
+function conversationSummaryFile(conversationId: string): string {
   assertSafeCollectionId(conversationId);
   return path.join(conversationSummaryFiles(), `${conversationId}.json`);
 }
@@ -177,8 +179,11 @@ function mayHoldMessage(segment: ConversationMessageSegment, id: string): boolea
   return false;
 }
 
-/** Keeps every group that is saved unchanged. New messages can no longer change in place, and join the group before them while it has room. */
-function groupMessages(home: string, messages: readonly FlujoChatMessage[], present: ReadonlySet<string>): MessageGroup[] {
+/**
+ * Keeps every group that is saved unchanged. New messages can no longer change in place, and join
+ * the group before them while it has room. Other work runs after each new group.
+ */
+async function groupMessages(home: string, messages: readonly FlujoChatMessage[], present: ReadonlySet<string>): Promise<MessageGroup[]> {
   const groups: MessageGroup[] = [];
   let open: { messages: FlujoChatMessage[]; bytes: number } | undefined;
   for (let at = 0; at < messages.length;) {
@@ -197,6 +202,7 @@ function groupMessages(home: string, messages: readonly FlujoChatMessage[], pres
       open.messages.push(message);
       open.bytes += bytes;
     } else {
+      if (open) await nextTurn();
       groups.push(open = { messages: [message], bytes });
     }
   }
@@ -236,7 +242,7 @@ async function eachAtOnce<T>(items: readonly T[], task: (item: T, index: number)
   if (failed) throw failed.reason;
 }
 
-export interface CapturedChat {
+interface CapturedChat {
   messages: readonly FlujoChatMessage[];
   logged: readonly FlujoChatMessage[];
   history: ChatHistory;
@@ -259,26 +265,31 @@ function holdsEvery(logged: readonly FlujoChatMessage[], messages: readonly Fluj
  * and older, which know only the log and the one piece, can always open what they find.
  */
 export async function writeConversationFile(conversationId: string, metadata: object, chat: CapturedChat): Promise<void> {
-  const home = conversationMessageFiles(conversationId);
+  const home = conversationMessageFiles(conversationId), state = withoutSavedForm(metadata as SavedChat);
   await withWorkspaceMutation(() => withConversationPublicationIntent(conversationId, async () => {
     const present = await filesOf(home);
     const { covered } = chat.history;
     chat.history.holdsChat ||= holdsEvery(chat.logged, chat.messages);
     const groups: MessageGroup[] = [];
-    let saved: SavedChat = { ...metadata, messages: chat.messages as FlujoChatMessage[] };
-    if (covered && covered.offset > 0 && chat.history.holdsChat) {
-      groups.push(...groupMessages(home, mergeShownMessages(chat.logged, chat.messages), new Set(present)));
-      await eachAtOnce(groups, (group, index) => saveGroup(conversationId, home, index, group));
-      const systemMessages = chat.messages.flatMap((message, index) => message.role === 'system' ? [{ index, message }] : []);
-      saved = {
-        ...metadata,
-        messages: [],
-        messageSegments: groups.map(group => group.saved!.segment),
-        ...(systemMessages.length > 0 ? { systemMessages } : {}),
-        coveredLogPosition: covered,
-      };
+    let saved: SavedChat = { ...state, messages: chat.messages as FlujoChatMessage[] };
+    try {
+      if (covered && covered.offset > 0 && chat.history.holdsChat) {
+        groups.push(...await groupMessages(home, mergeShownMessages(chat.logged, chat.messages), new Set(present)));
+        await eachAtOnce(groups, (group, index) => saveGroup(conversationId, home, index, group));
+        const systemMessages = chat.messages.flatMap((message, index) => message.role === 'system' ? [{ index, message }] : []);
+        saved = {
+          ...state,
+          messages: [],
+          messageSegments: groups.map(group => group.saved!.segment),
+          ...(systemMessages.length > 0 ? { systemMessages } : {}),
+          coveredLogPosition: covered,
+        };
+      }
+      await saveItem(conversationStorageKey(conversationId), saved);
+    } catch (error) {
+      await removeUnnamedFiles(conversationId, home);
+      throw error;
     }
-    await saveItem(conversationStorageKey(conversationId), saved);
     for (const group of groups) savedGroups.set(group.messages[0], group);
     const named = new Set(groups.map(group => group.saved!.segment.file));
     await removeFiles(home, present.filter(file => !named.has(file)));
@@ -295,6 +306,18 @@ async function removeFiles(home: string, files: readonly string[]): Promise<void
   });
 }
 
+/**
+ * A save that failed leaves nothing behind, so a full disk does not get fuller with every attempt.
+ * The chat on the disk decides what stays: it may have been replaced before the failure.
+ */
+async function removeUnnamedFiles(conversationId: string, home: string): Promise<void> {
+  try {
+    const saved = await loadItemForBackup<SavedChat | undefined>(conversationStorageKey(conversationId), undefined);
+    const named = new Set(saved?.messageSegments?.map(segment => segment.file));
+    await removeFiles(home, (await filesOf(home)).filter(file => !named.has(file)));
+  } catch (error) { log.warn('Message files of a failed save stay until the next save', { conversationId, error }); }
+}
+
 export function saveConversationFile<T>(conversationId: string, value: T): Promise<void> {
   if (value === null || typeof value !== 'object') return saveItem(conversationStorageKey(conversationId), value);
   const chat = captureChat(value);
@@ -309,7 +332,7 @@ function segmentsOf(saved: SavedChat): ConversationMessageSegment[] | undefined 
 
 async function readSegment(home: string, conversationId: string, segment: ConversationMessageSegment): Promise<FlujoChatMessage[] | undefined> {
   let messages: FlujoChatMessage[] | undefined;
-  try { messages = await loadItem<FlujoChatMessage[] | undefined>(segmentStorageKey(conversationId, segment.file), undefined); }
+  try { messages = await loadItemForBackup<FlujoChatMessage[] | undefined>(segmentStorageKey(conversationId, segment.file), undefined); }
   catch (error) { log.warn('A chat message file could not be read', { conversationId, file: segment.file, error }); }
   if (!Array.isArray(messages) || messages.length === 0 || messages.length !== segment.count) return undefined;
   freezeFinishedMessages(messages);
@@ -321,7 +344,13 @@ async function readSegments(conversationId: string, segments: readonly Conversat
   const home = conversationMessageFiles(conversationId);
   const groups: Array<FlujoChatMessage[] | undefined> = [];
   await eachAtOnce(segments, async (segment, index) => { groups[index] = await readSegment(home, conversationId, segment); });
-  return { messages: groups.flatMap(group => group ?? []), complete: groups.every(Boolean) };
+  return { messages: groups.flatMap(group => group ?? []), missing: segments.filter((_, index) => !groups[index]) };
+}
+
+/** Whether every message of these files is in the chat. */
+export function holdsMessagesOf(segments: readonly ConversationMessageSegment[], shown: readonly FlujoChatMessage[]): boolean {
+  const places = new Map(shown.map((message, index) => [message.id, index]));
+  return segments.every(({ firstId, lastId, count }) => (places.get(lastId) ?? -1) - (places.get(firstId) ?? Infinity) + 1 >= count);
 }
 
 function withMessages(saved: SavedChat, shown: FlujoChatMessage[]): SavedChat {
@@ -341,22 +370,22 @@ function withoutSavedForm(saved: SavedChat): SavedChat {
  * read still looked for: then the newer chat is read. When files are really gone, the rest is
  * kept and nothing counts as covered, so the log fills the gap.
  */
-async function readMessages<T>(conversationId: string, value: T): Promise<T> {
+export async function withSavedMessages<T>(conversationId: string, value: T): Promise<T> {
   if (value === null || typeof value !== 'object') return value;
   let saved = value as SavedChat;
   for (;;) {
     const segments = segmentsOf(saved);
     if (!segments) return (saved.messageSegments ? withoutSavedForm(saved) : saved) as T;
-    const { messages, complete } = await readSegments(conversationId, segments);
-    if (!complete) {
+    const { messages, missing } = await readSegments(conversationId, segments);
+    if (missing.length > 0) {
       const newer = await loadItem<SavedChat | undefined>(conversationStorageKey(conversationId), undefined);
       const names = (chat: SavedChat) => chat.messageSegments?.map(segment => segment.file).join();
       if (newer && names(newer) !== names(saved)) { saved = newer; continue; }
       log.error('Message files of a chat are missing; its log fills the gap', { conversationId });
     }
     const state = withMessages(saved, messages);
-    setChatHistory(state, messages, complete ? saved.coveredLogPosition : undefined);
-    chatHistory(state).holdsChat = complete;
+    setChatHistory(state, messages, missing.length > 0 ? undefined : saved.coveredLogPosition);
+    Object.assign(chatHistory(state), { holdsChat: missing.length === 0, missing });
     return state as T;
   }
 }
@@ -443,7 +472,7 @@ export function loadConversationFileMetadata<T>(conversationId: string): Promise
 }
 
 export async function loadConversationFile<T>(conversationId: string, defaultValue: T): Promise<T> {
-  return readMessages(conversationId, await loadItem(conversationStorageKey(conversationId), defaultValue));
+  return withSavedMessages(conversationId, await loadItem(conversationStorageKey(conversationId), defaultValue));
 }
 
 /** The messages of a chat whose `<id>.json` was read already, some at a time, the newest first or last. */
@@ -483,13 +512,6 @@ export function listConversationFileMetadata<T>(): Promise<Array<{ id: string; i
   return listCollectionItemEntriesStrict<ConversationMetadata<T>>(COLLECTION);
 }
 
-export async function listConversationFileEntries<T>(): Promise<Array<{ id: string; item: T }>> {
-  const entries = await listCollectionItemEntriesStrict<T>(COLLECTION);
-  const read = [];
-  for (const { id, item } of entries) read.push({ id, item: await readMessages(id, item) });
-  return read;
-}
-
 /** A saved chat in one piece, as every FLUJO can read it together with its log, which also holds what a lost message file held. */
 export async function portableConversation(
   conversationId: string,
@@ -513,12 +535,11 @@ export function restoreConversationFile(conversationId: string, conversation: Re
 
 export function withConversationFile<T, R>(
   conversationId: string,
-  consume: (state: T | undefined, reservation: ConversationReadReservation) => Promise<R>,
-  options: { signal?: AbortSignal } = {},
+  consume: (state: T | undefined) => Promise<R>,
 ): Promise<R> {
-  return withConversationSnapshot<T, R>(conversationId, (saved, reservation) => {
+  return withConversationSnapshot<T, R>(conversationId, saved => {
     const segments = segmentsOf((saved ?? {}) as SavedChat) ?? [];
     return withConversationLogReadAdmission(segments.reduce((bytes, segment) => bytes + segment.bytes, 0),
-      async () => consume(await readMessages(conversationId, saved), reservation), reservation);
-  }, options);
+      async () => consume(await withSavedMessages(conversationId, saved)));
+  });
 }

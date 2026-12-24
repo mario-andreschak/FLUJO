@@ -15,6 +15,7 @@ jest.mock('@/utils/storage/backend', () => ({
   assertSafeCollectionId: jest.fn(),
   listCollectionItems: (...args: unknown[]) => listCollectionItemsMock(...args),
   loadCollectionItem: (...args: unknown[]) => loadCollectionItemMock(...args),
+  loadItem: (key: string) => loadCollectionItemMock('conversations', key.replace('conversations/', ''), undefined),
   withConversationSnapshot: async (id: string, consume: (state: unknown) => Promise<unknown>) => consume(await loadCollectionItemMock('conversations', id, undefined)),
 }));
 

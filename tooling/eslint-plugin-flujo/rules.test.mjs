@@ -183,6 +183,11 @@ tester.run('conversation-files-through-module', rules['conversation-files-throug
       errors: [{ messageId: 'throughModule' }],
     },
     {
+      code: "import { withConversationSnapshot } from '@/utils/storage/backend';",
+      filename: '/repo/src/backend/execution/flow/subflowRecovery.ts',
+      errors: [{ messageId: 'throughModule' }],
+    },
+    {
       code: "import { loadItem as loadItemBackend } from '@/utils/storage/backend'; await loadItemBackend(storageKey, undefined);",
       filename: '/repo/src/backend/execution/flow/runStateLoading.ts',
       errors: [{ messageId: 'throughModule' }],

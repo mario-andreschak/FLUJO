@@ -425,6 +425,24 @@ describe('portable workspace capture', () => {
     await expect(captureWorkspaceSnapshot('research', 1, { signal: controller.signal })).rejects.toThrow('test cancellation');
   });
 
+  it('takes the files people added to chats as far as they fit and names the others', async () => {
+    process.env.FLUJO_SNAPSHOT_MAX_FILE_BYTES = '2000';
+    const entry = (id: string, source: string) => ({ id, conversationId: 'chat', name: `${id}.bin`, producedBy: { source } });
+    await put('db/run-resources/chat/index.json', JSON.stringify([entry('small', 'user-input'), entry('film', 'user-input'), entry('result', 'tool-result')]));
+    await put('db/run-resources/chat/small.dat', Buffer.concat([Buffer.from('SQLite format 3\0'), Buffer.alloc(50)]));
+    await put('db/run-resources/chat/film.dat', 'x'.repeat(5000));
+    await fs.link(path.join(workspace, 'db/run-resources/chat/film.dat'), path.join(workspace, 'db/run-resources/chat/film.mp4'));
+    await put('db/run-resources/chat/result.dat', 'from a tool');
+    const captured = await captureWorkspaceSnapshot('research', 1);
+    const paths = captured.manifest.files.map(file => file.path);
+    expect(paths).toEqual(expect.arrayContaining(['db/run-resources/chat/index.json', 'db/run-resources/chat/small.dat', 'db/run-resources/chat/result.dat']));
+    expect(paths.filter(file => file.includes('film'))).toEqual([]);
+    expect(captured.manifest.leftOutChatFiles).toEqual([{ path: 'db/run-resources/chat/film.dat', name: 'film.bin', size: 5000 }]);
+
+    await put('db/run-resources/chat/result.dat', 'x'.repeat(5000));
+    await expect(captureWorkspaceSnapshot('research', 1)).rejects.toMatchObject({ code: 'SIZE_LIMIT' });
+  });
+
   it('counts directories against the receiver member bound before staging or compression', async () => {
     const captured = await captureWorkspaceSnapshot('research', 1);
     captured.zip.files = Object.fromEntries(Array.from({ length: 65_535 }, (_, index) => [`directory-${index}/`, {}])) as JSZip['files'];
