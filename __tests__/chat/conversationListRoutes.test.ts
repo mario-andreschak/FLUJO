@@ -261,6 +261,18 @@ describe('the stream of a window', () => {
   const lists = (window: ReturnType<typeof open>) =>
     window.words.flatMap(word => (word.type === 'list' ? [word.data] : []));
   const said = (window: ReturnType<typeof open>, count = 1) => waitUntil(() => window.words.length >= count);
+  /** All of it falls into the short pause in which the server collects changes, however long the machine takes for it. */
+  const inOnePause = async (changes: () => Promise<void>) => {
+    jest.useFakeTimers({ doNotFake: [
+      'Date', 'hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval',
+    ] });
+    try {
+      await changes();
+      jest.runOnlyPendingTimers();
+    } finally {
+      jest.useRealTimers();
+    }
+  };
 
   it('begins with who the server is, and tells only the changed chats, together', async () => {
     for (let at = 0; at < 5; at += 1) await saveChat(server, `chat-${at}`);
@@ -269,9 +281,11 @@ describe('the stream of a window', () => {
     expect(window.words[0]).toEqual({
       type: 'hello', data: { life: server.index.serverLife, pingEvery: 15_000, from: { list: server.index.touchConversationsInIndex([]) } },
     });
-    await saveChat(server, 'chat-1', { title: 'Again', updatedAt: 9_000 });
-    await saveChat(server, 'chat-1', { title: 'And again', updatedAt: 9_001 });
-    await saveChat(server, 'chat-new');
+    await inOnePause(async () => {
+      await saveChat(server, 'chat-1', { title: 'Again', updatedAt: 9_000 });
+      await saveChat(server, 'chat-1', { title: 'And again', updatedAt: 9_001 });
+      await saveChat(server, 'chat-new');
+    });
     await said(window, 2);
     const [change] = lists(window);
     expect(change.rows.map(row => row.id).sort()).toEqual(['chat-1', 'chat-new']);
@@ -305,10 +319,16 @@ describe('the stream of a window', () => {
       await saveChat(server, 'chat-a', { updatedAt: 9_000 });
       jest.advanceTimersByTime(15_000);
       await said(window, 3);
-      expect(window.words[1]).toEqual({ type: 'ping', data: { from: { list: begun } } });
       jest.advanceTimersByTime(15_000);
       await said(window, 4);
-      expect(window.words[3]).toEqual({ type: 'ping', data: { from: { list: lists(window)[0].version } } });
+      // A slow machine tells the change before the first ping, a quick one after it.
+      let told = begun;
+      for (const word of window.words) {
+        if (word.type === 'list') told = word.data.version;
+        else expect(word.data).toMatchObject({ from: { list: told } });
+      }
+      expect(window.words.map(word => word.type).sort()).toEqual(['hello', 'list', 'ping', 'ping']);
+      expect(window.words.at(-1)).toEqual({ type: 'ping', data: { from: { list: lists(window)[0].version } } });
       expect(lists(window)[0].version).toBeGreaterThan(begun);
     } finally {
       jest.useRealTimers();
