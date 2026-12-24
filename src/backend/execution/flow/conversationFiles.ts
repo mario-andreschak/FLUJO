@@ -33,7 +33,7 @@ const MESSAGE_FOLDER = CONVERSATION_FILE_FOLDERS.messages;
 const SUMMARY_FOLDER = CONVERSATION_FILE_FOLDERS.summaries;
 const MAX_SEGMENT_MESSAGES = 200;
 const MAX_SEGMENT_BYTES = 1024 * 1024;
-const OMIT_MESSAGES = new Set(['messages']);
+const OMIT_TRANSIENT_FIELDS = new Set(['messages', 'openMessage']);
 const SEGMENT_FILE = /^\d+-[a-z0-9][a-z0-9-]*\.json$/i;
 
 type ConversationRecord = Record<string, unknown> & {
@@ -48,6 +48,29 @@ type PlannedSegment = {
   descriptor: ConversationMessageSegment;
   messages?: readonly FlujoChatMessage[];
 };
+
+export interface ConversationMessagePageQuery {
+  limit: number;
+  before?: string;
+  after?: string;
+  around?: string;
+}
+
+export interface ConversationMessagePage {
+  messages: FlujoChatMessage[];
+  totalCount: number;
+  startIndex: number;
+  endIndex: number;
+  hasMoreBefore: boolean;
+  hasMoreAfter: boolean;
+}
+
+export class ConversationMessageNotFoundError extends Error {
+  constructor(readonly messageId: string) {
+    super(`Conversation message not found: ${messageId}`);
+    this.name = 'ConversationMessageNotFoundError';
+  }
+}
 
 const host = globalThis as typeof globalThis & {
   __flujoConversationSegmentLayoutsV1?: Map<string, SegmentLayout>;
@@ -140,6 +163,28 @@ function segmentBytes(messages: readonly FlujoChatMessage[]): number {
   return bytes;
 }
 
+function messageIdHash(id: string): readonly [number, number] {
+  let first = 0x811c9dc5;
+  let second = 0x9e3779b9;
+  for (let index = 0; index < id.length; index++) {
+    const code = id.charCodeAt(index);
+    first = Math.imul(first ^ code, 0x01000193);
+    second = Math.imul(second ^ code, 0x85ebca6b);
+    second = ((second << 13) | (second >>> 19)) ^ first;
+  }
+  return [first >>> 0, second >>> 0];
+}
+
+function segmentIdHashes(messages: readonly FlujoChatMessage[]): string {
+  const hashes = Buffer.allocUnsafe(messages.length * 8);
+  messages.forEach((message, index) => {
+    const [first, second] = messageIdHash(message.id);
+    hashes.writeUInt32LE(first, index * 8);
+    hashes.writeUInt32LE(second, index * 8 + 4);
+  });
+  return hashes.toString('base64');
+}
+
 function segmentDescriptor(file: string, messages: readonly FlujoChatMessage[], bytes: number): ConversationMessageSegment {
   const first = messages[0];
   const last = messages[messages.length - 1];
@@ -151,6 +196,7 @@ function segmentDescriptor(file: string, messages: readonly FlujoChatMessage[], 
     firstAt: first.timestamp,
     lastAt: last.timestamp,
     bytes,
+    idHashes: segmentIdHashes(messages),
   };
 }
 
@@ -296,18 +342,20 @@ export function saveConversationFile<T>(conversationId: string, value: T): Promi
     workspaceCacheKey('conversation-publication', conversationId),
     frozen,
     metadata => saveSegmentedConversation(conversationId, metadata, capturedMessages),
-    OMIT_MESSAGES,
+    OMIT_TRANSIENT_FIELDS,
   );
 }
 
 async function hydrateConversationMessages<T>(conversationId: string, value: T): Promise<T> {
   if (value === null || typeof value !== 'object') return value;
-  const record = value as ConversationRecord;
-  if (!Array.isArray(record.messageSegments)) return freezeConversationMessages(value);
+  const stored = value as ConversationRecord;
+  if (!Array.isArray(stored.messageSegments)) return freezeConversationMessages(value);
+  const record = Object.isFrozen(stored) ? { ...stored } : stored;
+  const hydrated = record === stored ? value : record as T;
   if (Array.isArray(record.messages) && record.messages.length > 0) {
     delete record.messageSegments;
     segmentLayouts.delete(segmentLayoutKey(conversationId));
-    return freezeConversationMessages(value);
+    return freezeConversationMessages(hydrated);
   }
   const groups: FlujoChatMessage[][] = [];
   for (const descriptor of record.messageSegments) {
@@ -323,7 +371,122 @@ async function hydrateConversationMessages<T>(conversationId: string, value: T):
     groups,
   });
   await cleanupUnusedSegments(conversationId, record.messageSegments);
-  return value;
+  return hydrated;
+}
+
+function pageRange(totalCount: number, query: ConversationMessagePageQuery, anchorIndex?: number): readonly [number, number] {
+  if (!Number.isSafeInteger(query.limit) || query.limit <= 0) throw new TypeError('Conversation message page limit must be a positive safe integer');
+  const anchors = [query.before, query.after, query.around].filter(value => value !== undefined);
+  if (anchors.length > 1) throw new TypeError('Conversation message page accepts one anchor');
+  if (anchors.length === 1 && anchorIndex === undefined) throw new ConversationMessageNotFoundError(anchors[0]!);
+  if (query.before !== undefined) {
+    const end = anchorIndex!;
+    return [Math.max(0, end - query.limit), end];
+  }
+  if (query.after !== undefined) {
+    const start = anchorIndex! + 1;
+    return [start, Math.min(totalCount, start + query.limit)];
+  }
+  if (query.around !== undefined) {
+    const count = Math.min(query.limit, totalCount);
+    let start = anchorIndex! - Math.floor((count - 1) / 2);
+    start = Math.max(0, Math.min(start, totalCount - count));
+    return [start, start + count];
+  }
+  return [Math.max(0, totalCount - query.limit), totalCount];
+}
+
+export function pageConversationMessages(messages: readonly FlujoChatMessage[], query: ConversationMessagePageQuery): ConversationMessagePage {
+  const anchor = query.before ?? query.after ?? query.around;
+  const anchorIndex = anchor === undefined ? undefined : messages.findIndex(message => message.id === anchor);
+  const [startIndex, endIndex] = pageRange(messages.length, query, anchorIndex === -1 ? undefined : anchorIndex);
+  return {
+    messages: messages.slice(startIndex, endIndex),
+    totalCount: messages.length,
+    startIndex,
+    endIndex,
+    hasMoreBefore: startIndex > 0,
+    hasMoreAfter: endIndex < messages.length,
+  };
+}
+
+function segmentMayContainId(descriptor: ConversationMessageSegment, hash: readonly [number, number]): boolean {
+  if (!descriptor.idHashes) return true;
+  const hashes = Buffer.from(descriptor.idHashes, 'base64');
+  if (hashes.length !== descriptor.count * 8) return true;
+  for (let offset = 0; offset < hashes.length; offset += 8) {
+    if (hashes.readUInt32LE(offset) === hash[0] && hashes.readUInt32LE(offset + 4) === hash[1]) return true;
+  }
+  return false;
+}
+
+export async function readConversationMessagePage(
+  conversationId: string,
+  query: ConversationMessagePageQuery,
+): Promise<ConversationMessagePage> {
+  const record = await loadItem<ConversationRecord | undefined>(conversationStorageKey(conversationId), undefined);
+  if (!record) throw new Error(`Conversation not found: ${conversationId}`);
+  if (!Array.isArray(record.messageSegments) || (Array.isArray(record.messages) && record.messages.length > 0)) {
+    return pageConversationMessages(Array.isArray(record.messages) ? record.messages : [], query);
+  }
+
+  const descriptors = record.messageSegments;
+  const totalCount = descriptors.reduce((count, descriptor) => count + descriptor.count, 0);
+  const groups = new Map<number, FlujoChatMessage[]>();
+  const loadGroup = async (index: number): Promise<FlujoChatMessage[]> => {
+    const cached = groups.get(index);
+    if (cached) return cached;
+    const descriptor = descriptors[index];
+    const group = await loadItem<FlujoChatMessage[] | undefined>(segmentStorageKey(conversationId, descriptor.file), undefined);
+    if (!Array.isArray(group) || group.length !== descriptor.count) {
+      throw new Error('Conversation message segment count does not match its state');
+    }
+    freezeFinishedMessages(group);
+    groups.set(index, group);
+    return group;
+  };
+
+  const anchor = query.before ?? query.after ?? query.around;
+  let anchorIndex: number | undefined;
+  if (anchor !== undefined) {
+    const hash = messageIdHash(anchor);
+    let segmentStart = 0;
+    for (let index = 0; index < descriptors.length; index++) {
+      const descriptor = descriptors[index];
+      if (descriptor.firstId === anchor || descriptor.lastId === anchor || segmentMayContainId(descriptor, hash)) {
+        const localIndex = (await loadGroup(index)).findIndex(message => message.id === anchor);
+        if (localIndex >= 0) {
+          anchorIndex = segmentStart + localIndex;
+          break;
+        }
+      }
+      segmentStart += descriptor.count;
+    }
+  }
+
+  const [startIndex, endIndex] = pageRange(totalCount, query, anchorIndex);
+  const messages: FlujoChatMessage[] = [];
+  let segmentStart = 0;
+  for (let index = 0; index < descriptors.length && segmentStart < endIndex; index++) {
+    const segmentEnd = segmentStart + descriptors[index].count;
+    if (segmentEnd > startIndex && segmentStart < endIndex) {
+      const group = await loadGroup(index);
+      messages.push(...group.slice(Math.max(0, startIndex - segmentStart), Math.min(group.length, endIndex - segmentStart)));
+    }
+    segmentStart = segmentEnd;
+  }
+  return {
+    messages,
+    totalCount,
+    startIndex,
+    endIndex,
+    hasMoreBefore: startIndex > 0,
+    hasMoreAfter: endIndex < totalCount,
+  };
+}
+
+export async function loadConversationFileMetadata<T>(conversationId: string, defaultValue: T): Promise<T> {
+  return loadItem(conversationStorageKey(conversationId), defaultValue);
 }
 
 export async function loadConversationFile<T>(conversationId: string, defaultValue: T): Promise<T> {

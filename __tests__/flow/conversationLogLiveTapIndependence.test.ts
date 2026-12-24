@@ -73,6 +73,26 @@ describe('conversation log live tap without a resolvable FlowExecutor module', (
     expect(state.messages).toEqual([{ id: 'stream-1', role: 'assistant', content: 'working on it', timestamp: 1 }]);
   });
 
+  it('keeps the answer written so far until the live projection finishes', async () => {
+    const { getConversationStates } = await import('@/backend/execution/flow/conversationStateRegistry');
+    const { createLiveModelProjection } = await import('@/backend/execution/flow/handlers/liveModelProjection');
+    const state = { conversationId: CONVERSATION, messages: [], flowId: 'f', openMessage: undefined as unknown };
+    getConversationStates().set(CONVERSATION, state as never);
+    const live = createLiveModelProjection({
+      conversationId: CONVERSATION,
+      nodeId: 'node-1',
+      emit: jest.fn(),
+      durableContext: {} as never,
+    });
+
+    live.onModelDelta?.({ messageId: 'answer-1', contentDelta: 'Hel' });
+    live.onModelDelta?.({ messageId: 'answer-1', contentDelta: 'lo' });
+    expect(state.openMessage).toMatchObject({ id: 'answer-1', role: 'assistant', content: 'Hello', processNodeId: 'node-1' });
+
+    await live.finish();
+    expect(state.openMessage).toBeUndefined();
+  });
+
   it('sees live cancellation from the model handler', async () => {
     const { getConversationStates } = await import('@/backend/execution/flow/conversationStateRegistry');
     const { ModelHandler } = await import('@/backend/execution/flow/handlers/ModelHandler');

@@ -35,7 +35,11 @@ import { markConversationDeleted, unmarkConversationDeleted } from '@/backend/ex
 import {
   deleteConversationFile,
   loadConversationFile,
+  loadConversationFileMetadata,
+  pageConversationMessages,
+  readConversationMessagePage,
   saveConversationFile,
+  type ConversationMessagePage,
 } from '@/backend/execution/flow/conversationFiles';
 import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
@@ -117,10 +121,12 @@ async function GET_handler(
   const conversationId = awaitedParams.conversationId; // Access conversationId from awaited params
   const requestId = `conv-get-${Date.now()}`;
   const rawMessageLimit = request.nextUrl.searchParams.get('messageLimit');
-  const parsedMessageLimit = rawMessageLimit === null ? undefined : Number.parseInt(rawMessageLimit, 10);
-  const messageLimit = parsedMessageLimit !== undefined && Number.isFinite(parsedMessageLimit)
-    ? Math.max(1, Math.min(500, parsedMessageLimit))
-    : undefined;
+  const messageLimit = rawMessageLimit === null
+    ? undefined
+    : /^\d+$/.test(rawMessageLimit) ? Number(rawMessageLimit) : NaN;
+  if (messageLimit !== undefined && (!Number.isSafeInteger(messageLimit) || messageLimit <= 0)) {
+    return NextResponse.json({ error: 'Invalid messageLimit' }, { status: 400 });
+  }
   log.info('Handling GET request for conversation state', { requestId, conversationId });
 
   if (!conversationId) { // Check using the variable
@@ -130,6 +136,7 @@ async function GET_handler(
 
   try {
     let sharedState: SharedState | undefined = undefined;
+    let storedMessagePage: ConversationMessagePage | undefined;
     let stateSource: 'memory' | 'storage' | 'not_found' = 'not_found';
 
     // 1. Check in-memory state first (most up-to-date during execution)
@@ -144,10 +151,14 @@ async function GET_handler(
       // Use variable
       const storageKey = `conversations/${conversationId}` as StorageKey;
       try {
-        sharedState = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
+        sharedState = messageLimit === undefined
+          ? await loadConversationFile<SharedState | undefined>(conversationId, undefined)
+          : await loadConversationFileMetadata<SharedState | undefined>(conversationId, undefined);
         if (sharedState) {
           stateSource = 'storage';
-          if (!isPersonaOwnedConversationState(sharedState)) {
+          if (messageLimit !== undefined) {
+            storedMessagePage = await readConversationMessagePage(conversationId, { limit: messageLimit });
+          } else if (!isPersonaOwnedConversationState(sharedState)) {
             await reconcileInterruptedRecovery(storageKey, sharedState);
           }
           log.debug(`Found conversation state in storage`, { requestId, conversationId });
@@ -176,25 +187,29 @@ async function GET_handler(
       // from before the log existed (or whose log is missing) fall back to the
       // legacy SharedState messages. System-role messages are model plumbing
       // and are excluded from the displayed transcript on BOTH paths.
-      // Always resolve the durable Chat projection, including for the bounded
-      // initial hydration request. SharedState is intentionally only the active
-      // model-context view; using it here caused context tombstones to hide
-      // recoverable JSONL history after a crash or pruned on-wire dispatch.
-      const recoveredTranscript = await recoverConversationTranscript(sharedState);
-      const canonicalMessages = recoveredTranscript.messages;
-      const displayedMessages: SharedState['messages'] = messageLimit === undefined
-        ? canonicalMessages
-        : canonicalMessages.slice(-messageLimit);
-      const transcriptWindow: {
-        truncated: boolean;
-        loadedCount: number;
-        totalCount: number;
-        source: 'snapshot' | 'durable-log';
-      } = {
-        truncated: canonicalMessages.length > displayedMessages.length,
+      // Full exports retain the durable-log projection. Bounded reads use the
+      // message segments directly so opening the newest page does not scan history.
+      let displayedMessages: SharedState['messages'];
+      let transcriptSource: 'snapshot' | 'durable-log';
+      let totalCount: number;
+      if (messageLimit !== undefined) {
+        const page = stateSource === 'memory'
+          ? pageConversationMessages(sharedState.messages.filter(message => message.role !== 'system'), { limit: messageLimit })
+          : storedMessagePage!;
+        displayedMessages = page.messages;
+        transcriptSource = 'snapshot';
+        totalCount = page.totalCount;
+      } else {
+        const recoveredTranscript = await recoverConversationTranscript(sharedState);
+        displayedMessages = recoveredTranscript.messages;
+        transcriptSource = recoveredTranscript.source;
+        totalCount = displayedMessages.length;
+      }
+      const transcriptWindow = {
+        truncated: totalCount > displayedMessages.length,
         loadedCount: displayedMessages.length,
-        totalCount: canonicalMessages.length,
-        source: recoveredTranscript.source,
+        totalCount,
+        source: transcriptSource,
       };
       const messagesWithIds = request.nextUrl.searchParams.get('compactToolPayloads') === '1'
         ? await projectLazyToolPayloads(displayedMessages, conversationId)
@@ -209,9 +224,10 @@ async function GET_handler(
         id: sharedState.conversationId || conversationId, // Prefer state ID, fallback to param
         title: sharedState.title || 'Untitled Conversation',
         messages: messagesWithIds, // Use messages with guaranteed IDs
+        ...(stateSource === 'memory' && sharedState.openMessage ? { openMessage: sharedState.openMessage } : {}),
         transcriptWindow,
         // Only the durable event projection supplies authoritative origins.
-        ...(recoveredTranscript.source === 'durable-log' ? { messageProvenanceVersion: 1 } : {}),
+        ...(transcriptSource === 'durable-log' ? { messageProvenanceVersion: 1 } : {}),
         flowId: sharedState.flowId || null, // Ensure flowId is included
         ...(isQuickChatFlowId(sharedState.flowId) && getQuickChatModelId(sharedState.flowSnapshot)
           ? { quickChatModelId: getQuickChatModelId(sharedState.flowSnapshot) }

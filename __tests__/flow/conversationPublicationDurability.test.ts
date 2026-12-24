@@ -17,7 +17,7 @@ import { persistSubflowParent } from '@/backend/execution/flow/subflowRecovery';
 import { persistConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { runWithWorkspace } from '@/utils/workspace';
-import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { loadConversationFile, readConversationMessagePage } from '@/backend/execution/flow/conversationFiles';
 
 jest.mock('@/backend/execution/flow/FlowExecutor', () => ({ FlowExecutor: { conversationStates: jest.requireActual('@/backend/execution/flow/conversationStateRegistry').getConversationStates() } }));
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({ persistConversationSummary: jest.fn(async () => {}) }));
@@ -108,13 +108,16 @@ it('deep-freezes finished messages after their durable snapshot and permits repl
 it('stores messages in bounded segments and rewrites only the changed tail segment', async () => {
   const value = state();
   value.messages = Array.from({ length: 201 }, (_, index) => message(`message-${index}`));
+  value.openMessage = { id: 'open', role: 'assistant', content: 'not finished', timestamp: 1 };
   await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
 
   const firstState = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as {
     messages: FlujoChatMessage[];
+    openMessage?: FlujoChatMessage;
     messageSegments: Array<{ file: string; count: number; bytes: number }>;
   };
   expect(firstState.messages).toEqual([]);
+  expect(firstState.openMessage).toBeUndefined();
   expect(firstState.messageSegments.map(segment => segment.count)).toEqual([200, 1]);
   const messageDirectory = path.join(directory, 'db', 'conversation-messages', value.conversationId!);
   for (const segment of firstState.messageSegments) {
@@ -330,16 +333,36 @@ it('persists and counts 100,000 messages without a transcript-size limit', async
 
   const snapshot = JSON.parse(await fs.readFile(snapshotPath(value), 'utf8')) as {
     messages: FlujoChatMessage[];
-    messageSegments: Array<{ count: number }>;
+    messageSegments: Array<{ count: number; file: string }>;
   };
   expect(snapshot.messages).toEqual([]);
   expect(snapshot.messageSegments).toHaveLength(500);
   expect(snapshot.messageSegments.reduce((count, segment) => count + segment.count, 0)).toBe(100_000);
-  const stored = await snapshotMessages(value);
-  expect(stored).toHaveLength(100_000);
-  expect([stored[0].id, stored.at(-1)!.id]).toEqual(['message-000000', 'message-099999']);
+  const messageDirectory = path.join(directory, 'db', 'conversation-messages', value.conversationId!);
+  await Promise.all(snapshot.messageSegments.slice(0, -1).map(segment => fs.unlink(path.join(messageDirectory, segment.file))));
+  const page = await readConversationMessagePage(value.conversationId!, { limit: 200 });
+  expect(page).toMatchObject({ totalCount: 100_000, hasMoreBefore: true, hasMoreAfter: false });
+  expect(page.messages).toHaveLength(200);
+  expect([page.messages[0].id, page.messages.at(-1)!.id]).toEqual(['message-099800', 'message-099999']);
 }, 120_000);
 
+it('reads pages before, after, and around a message without loading unrelated segments', async () => {
+  const value = state();
+  value.messages = Array.from({ length: 601 }, (_, index) => message(`page-${String(index).padStart(3, '0')}`));
+  await persistConversationState(`conversations/${value.conversationId}` as StorageKey, value);
+
+  const before = await readConversationMessagePage(value.conversationId!, { before: 'page-300', limit: 5 });
+  expect(before.messages.map(item => item.id)).toEqual(['page-295', 'page-296', 'page-297', 'page-298', 'page-299']);
+  expect(before).toMatchObject({ hasMoreBefore: true, hasMoreAfter: true, totalCount: 601 });
+
+  const after = await readConversationMessagePage(value.conversationId!, { after: 'page-300', limit: 5 });
+  expect(after.messages.map(item => item.id)).toEqual(['page-301', 'page-302', 'page-303', 'page-304', 'page-305']);
+  expect(after).toMatchObject({ hasMoreBefore: true, hasMoreAfter: true, totalCount: 601 });
+
+  const around = await readConversationMessagePage(value.conversationId!, { around: 'page-300', limit: 5 });
+  expect(around.messages.map(item => item.id)).toEqual(['page-298', 'page-299', 'page-300', 'page-301', 'page-302']);
+  expect(around).toMatchObject({ hasMoreBefore: true, hasMoreAfter: true, totalCount: 601 });
+}, 30_000);
 
 it('preserves exact authority errors raised inside the rewrite intent and atomic snapshot writer', async () => {
   const value = state(); await appendRawForState(value, [{ type: 'message', message: value.messages[0] }]);

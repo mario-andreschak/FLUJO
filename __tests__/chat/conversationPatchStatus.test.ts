@@ -90,7 +90,9 @@ import {
   GET,
   PATCH,
 } from '@/app/v1/chat/conversations/[conversationId]/route';
+import { GET as GET_MESSAGES } from '@/app/v1/chat/conversations/[conversationId]/messages/route';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
+import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { registerPendingQuestion, clearPendingQuestions } from '@/backend/services/questionRegistry';
 import { registerPendingElicitation, clearPendingElicitations } from '@/backend/services/mcp/elicitationRegistry';
 import { waitForLiveToolDecision } from '@/backend/execution/flow/toolApprovalGate';
@@ -224,6 +226,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
 
   beforeEach(async () => {
     for (const key of Object.keys(stored)) delete stored[key];
+    FlowExecutor.conversationStates.clear();
     mockPersonaDeleted = false;
     mockGetPersona.mockClear();
     mockGetPersonaDeletionTombstone.mockClear();
@@ -305,7 +308,7 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
     }
   });
 
-  it('hydrates a bounded suffix from the automatically recovered durable transcript', async () => {
+  it('hydrates a bounded suffix from only the last message segments', async () => {
     seedConversation('conv-fast', 'completed');
     stored['conversations/conv-fast'].messages = [
       { id: 'system-1', role: 'system', content: 'model plumbing' },
@@ -313,16 +316,6 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
       { id: 'message-2', role: 'assistant', content: 'second' },
       { id: 'message-3', role: 'user', content: 'third' },
     ] as SharedState['messages'];
-    mockRecoverConversationTranscript.mockResolvedValueOnce({
-      messages: [
-        { id: 'message-from-log', role: 'assistant', content: 'recovered' },
-        { id: 'message-1', role: 'user', content: 'first' },
-        { id: 'message-2', role: 'assistant', content: 'second' },
-        { id: 'message-3', role: 'user', content: 'third' },
-      ] as SharedState['messages'],
-      source: 'durable-log',
-    });
-
     const response = await GET(new NextRequest(
       'http://localhost/v1/chat/conversations/conv-fast?compactToolPayloads=1&messageLimit=2',
       { headers: { host: 'localhost', origin: 'http://localhost' } },
@@ -337,10 +330,46 @@ describe('PATCH /v1/chat/conversations/:id status pass-through', () => {
       truncated: true,
       loadedCount: 2,
       totalCount: 4,
-      source: 'durable-log',
+      source: 'snapshot',
     });
-    expect(mockRecoverConversationTranscript).toHaveBeenCalledWith(stored['conversations/conv-fast']);
-    expect(body.messageProvenanceVersion).toBe(1);
+    expect(mockRecoverConversationTranscript).not.toHaveBeenCalled();
+    expect(body.messageProvenanceVersion).toBeUndefined();
+  });
+
+  it('returns a message page around an exact message id', async () => {
+    seedConversation('conv-pages', 'completed');
+    stored['conversations/conv-pages'].messages = Array.from({ length: 7 }, (_, index) => ({
+      id: `message-${index}`,
+      role: index % 2 === 0 ? 'user' : 'assistant',
+      content: `text-${index}`,
+      timestamp: index,
+    })) as SharedState['messages'];
+
+    const response = await GET_MESSAGES(new NextRequest(
+      'http://localhost/v1/chat/conversations/conv-pages/messages?around=message-3&limit=3',
+      { headers: { host: 'localhost', origin: 'http://localhost' } },
+    ), { params: Promise.resolve({ conversationId: 'conv-pages' }) });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.messages.map((message: { id: string }) => message.id)).toEqual(['message-2', 'message-3', 'message-4']);
+    expect(body).toMatchObject({ totalCount: 7, hasMoreBefore: true, hasMoreAfter: true });
+  });
+
+  it('returns the answer written so far while a chat is running', async () => {
+    seedConversation('conv-open', 'running');
+    const live = stored['conversations/conv-open'];
+    live.messages = [{ id: 'message-1', role: 'user', content: 'question', timestamp: 1 }] as SharedState['messages'];
+    live.openMessage = { id: 'answer-1', role: 'assistant', content: 'Still writing', timestamp: 2 };
+    FlowExecutor.conversationStates.set('conv-open', live);
+
+    const response = await GET(new NextRequest(
+      'http://localhost/v1/chat/conversations/conv-open?messageLimit=2',
+      { headers: { host: 'localhost', origin: 'http://localhost' } },
+    ), { params: Promise.resolve({ conversationId: 'conv-open' }) });
+    expect(await response.json()).toMatchObject({
+      openMessage: { id: 'answer-1', content: 'Still writing' },
+    });
   });
 
   it('reports terminal output tied to the completed run and leaves legacy snapshots without provenance', async () => {

@@ -267,6 +267,7 @@ export const ROUTE_CAPABILITIES = Object.freeze({
   '/v1/chat/conversations/[conversationId]/workflows': 'workspace', // the chat's workflow runs; runs a saved workflow command (#1706)
   '/v1/chat/conversations/[conversationId]/workflows/[runId]': 'workspace', // a run's card: pause, continue, stop, helpers, save (#1706)
   '/v1/chat/conversations/[conversationId]/inject': 'workspace',
+  '/v1/chat/conversations/[conversationId]/messages': 'workspace',
   '/v1/chat/conversations/[conversationId]/model-turns': 'workspace',
   '/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]': 'workspace',
   '/v1/chat/conversations/[conversationId]/model-turns/[dispatchId]/media/[mediaId]': 'workspace',

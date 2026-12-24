@@ -378,4 +378,5 @@ export interface ConversationMessageSegment {
   firstAt: number;
   lastAt: number;
   bytes: number;
+  idHashes?: string;
 }
