@@ -163,7 +163,7 @@ describe('provider wire history', () => {
 
   it('shortens old messages only when the user opts in, and then only in whole blocks of the kept window', async () => {
     loadItemMock.mockImplementation(async (key: unknown, fallback: unknown) =>
-      key === StorageKey.SPEECH_SETTINGS ? { experimental: { historyKeepRecentMessages: 6 } } : fallback);
+      key === StorageKey.SPEECH_SETTINGS ? { context: { historyKeepRecentMessages: 6 } } : fallback);
 
     await runRounds('append-only-opt-in');
 

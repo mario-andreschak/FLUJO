@@ -62,6 +62,20 @@ describe('pending question and form controls', () => {
     expect(decline).toHaveBeenCalledWith('question-1');
   });
 
+  it.each(SUPPORTED_LOCALES.map(({ code }) => code))('asks about a skill in %s and sends the answer the run waits for', locale => {
+    localStorage.setItem('flujo.locale', locale);
+    const answer = jest.fn();
+    const skill = { name: 'billing:refunds', description: 'Refund rules' };
+    const pending: PendingQuestion = { questionId: 'skill-1', questions: [{ prompt: 'English for programs', options: ['Allow', 'Do not allow'], skill }] };
+    render(<I18nProvider><ChatMessages {...requiredProps} pendingQuestion={pending} onAnswerQuestion={answer} /></I18nProvider>);
+
+    const choice = screen.getByRole('radiogroup', { name: translate(locale, 'chat.question.skillDescribed', skill) });
+    expect(screen.queryByText('English for programs')).not.toBeInTheDocument();
+    fireEvent.click(within(choice).getByRole('radio', { name: translate(locale, 'chat.question.skillAllow') }));
+    fireEvent.click(screen.getByRole('button', { name: translate(locale, 'chat.question.answer') }));
+    expect(answer).toHaveBeenCalledWith('skill-1', [['Allow']]);
+  });
+
   it('keeps independent custom answers under their question names', () => {
     const questions = { questionId: 'many-custom', questions: ['First prompt', 'Second prompt'].map(prompt => ({ prompt, options: ['Type your own answer'], custom: true })) };
     render(<ChatMessages {...requiredProps} pendingQuestion={questions} onAnswerQuestion={jest.fn()} />);

@@ -4,8 +4,8 @@
  * machine's own links, so a machine with only "models" or "chat" could otherwise reach this machine's other machines.
  */
 
-jest.mock('@/backend/services/mcp/betaClient', () => ({
-  ...jest.requireActual('@/backend/services/mcp/betaClient'),
+jest.mock('@/backend/services/mcp/negotiatingClient', () => ({
+  ...jest.requireActual('@/backend/services/mcp/negotiatingClient'),
   usesNegotiatingClient: jest.fn(() => false),
 }));
 jest.mock('@/backend/utils/resolveGlobalVars', () => ({ resolveGlobalVars: jest.fn(async (value: unknown) => value) }));

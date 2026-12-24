@@ -27,6 +27,7 @@ import { flowService } from '@/backend/services/flow';
 import { compileFlowSpec, FlowSpec } from '@/utils/shared/flowSpecCompiler';
 import { compileSimpleFlowSpec, type SimpleFlowSpec } from '@/utils/shared/simpleFlowSpec';
 import { validateFlow, FlowValidationResult } from '@/utils/shared/flowValidation';
+import { NEW_SUBFLOW_PROPERTIES, isSubflowSessionScope, withSessionScopes } from '@/shared/utils/subflowSessions';
 import { gatherGenerationContext, mergeIssues } from './generationContext';
 
 const log = createLogger('backend/services/flow/compileFlow');
@@ -53,6 +54,20 @@ export interface CompileSpecFailure {
 
 export type CompileSpecResult = CompileSpecSuccess | CompileSpecFailure;
 
+/**
+ * A step whose spec names no session scope keeps the one it has in the agent
+ * being replaced (the step calling the same agent); a step new to it gets the
+ * one every new step gets.
+ */
+function keepSessionScopes(flow: Flow, replaced: Flow): void {
+  flow.nodes = withSessionScopes(flow, (step) => {
+    const sameChild = replaced.nodes.filter((node) => node.type === 'subflow'
+      && node.data.properties?.subflowId === step.data.properties?.subflowId);
+    const saved = (sameChild.find((node) => node.data.label === step.data.label) ?? sameChild[0])?.data.properties?.sessionScope;
+    return isSubflowSessionScope(saved) ? saved : NEW_SUBFLOW_PROPERTIES.sessionScope;
+  }).nodes;
+}
+
 export async function compileSpec(
   spec: unknown,
   options: {
@@ -69,9 +84,10 @@ export async function compileSpec(
 
   const context = await gatherGenerationContext();
   let compileContext = context.compile;
+  const replaced = options.updateFlowId ? await flowService.getFlow(options.updateFlowId) : null;
   if (options.updateFlowId) {
     const flows = compileContext.flows ?? [];
-    if (!flows.some((f) => f.id === options.updateFlowId)) {
+    if (!replaced) {
       return { success: false, error: `No flow with id "${options.updateFlowId}" to update`, statusCode: 404 };
     }
     // Compile as if the target flow did not exist: its own name must not trip
@@ -86,9 +102,6 @@ export async function compileSpec(
       })
     : compileFlowSpec(spec as FlowSpec, compileContext, {
         keepPills: options.keepPills,
-        // updateFlowId replaces an existing definition, so omitted legacy
-        // properties must retain their old runtime meaning. All other DSL
-        // operations author a new flow and receive the current defaults.
         newSubflowDefaults: !options.updateFlowId,
       });
 
@@ -104,8 +117,9 @@ export async function compileSpec(
   // Take over the target's id BEFORE validate/save so the result (and the
   // saveFlow upsert) consistently carry the surviving id. Only the ROOT flow
   // adopts the target id; inline-subflow descendants are always fresh creates.
-  if (options.updateFlowId) {
-    compiled.flow.id = options.updateFlowId;
+  if (replaced) {
+    compiled.flow.id = replaced.id;
+    for (const flow of compiled.flows) keepSessionScopes(flow, replaced);
   }
 
   // Validate every flow in the bundle and merge all issues into one result so the

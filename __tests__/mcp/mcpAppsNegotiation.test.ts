@@ -6,7 +6,7 @@ import {
   createNewClient,
   shouldRecreateClient,
 } from '@/backend/services/mcp/connection';
-import { createNewBetaClient } from '@/backend/services/mcp/betaClient';
+import { createNegotiatingClient } from '@/backend/services/mcp/negotiatingClient';
 import {
   MCP_APPS_EXTENSION_ID,
   MCP_APP_RESOURCE_MIME_TYPE,
@@ -57,7 +57,7 @@ const remoteConfig = (): MCPServerConfig => ({
 describe('MCP Apps client capability negotiation', () => {
   it.each([
     ['stable v1', createNewClient],
-    ['v2 beta', createNewBetaClient],
+    ['v2', createNegotiatingClient],
   ])('advertises mcp-stdio-oauth only to local stdio servers on %s clients', (_label, factory) => {
     expect(
       declaredCapabilities(factory(config())).extensions?.[STDIO_OAUTH_EXTENSION_ID],
@@ -69,7 +69,7 @@ describe('MCP Apps client capability negotiation', () => {
 
   it.each([
     ['stable v1', createNewClient],
-    ['v2 beta', createNewBetaClient],
+    ['v2', createNegotiatingClient],
   ])('advertises the stable UI extension unless Apps were turned off, on %s clients', (_label, factory) => {
     const capabilities = declaredCapabilities(factory(config()));
 
@@ -85,7 +85,7 @@ describe('MCP Apps client capability negotiation', () => {
 
   it.each([
     ['stable v1', createNewClient],
-    ['v2 beta', createNewBetaClient],
+    ['v2', createNegotiatingClient],
   ])('does not advertise MCP Apps when turned off, or unset on a host-trusted server, on %s clients', (_label, factory) => {
     expect(
       declaredCapabilities(factory(config(false))).extensions?.[MCP_APPS_EXTENSION_ID],

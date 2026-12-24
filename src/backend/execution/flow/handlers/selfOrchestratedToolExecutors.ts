@@ -200,6 +200,7 @@ export function buildSelfOrchestratedToolExecutors(context: SelfOrchestratedTool
           [LOAD_MCP_SKILL_TOOL_NAME]: async (args: Record<string, unknown>): Promise<unknown> => {
             const outcome = await executeMcpSkillTool(args, {
               conversationId, mcpNodes: mcpNodes ?? [], unattended: input.unattended, emit, node: runResourceNode,
+              signal: input.signal ?? input.executionAuthority?.signal,
             });
             if (!outcome.success) throw new Error(outcome.error ?? 'load_mcp_skill failed');
             return outcome.data;

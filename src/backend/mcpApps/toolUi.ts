@@ -118,7 +118,7 @@ export async function resolveAdvertisedToolUiLink(
  *
  * Result metadata remains non-authoritative. A downstream result cannot create
  * or redirect an App link; the URI must still come from tools/list and the
- * downstream server's `enableMcpApps` opt-in is still checked by
+ * downstream server's `enableMcpApps` switch is still checked by
  * `resolveAdvertisedToolUiLink`.
  */
 export async function resolveInvokedToolUiLink(

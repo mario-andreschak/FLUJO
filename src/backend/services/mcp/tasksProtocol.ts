@@ -224,7 +224,7 @@ export function buildTaskAugmentation(ttlMs?: number, generation: McpTaskGenerat
 
 /**
  * Send a Tasks request. Kept on the generic `request()` seam so it works
- * identically for the v1 SDK client and the v2-beta client (betaClient.ts),
+ * identically for the v1 SDK client and the v2 client (negotiatingClient.ts),
  * neither of which shares a typed Tasks helper surface.
  */
 async function taskRequest(
