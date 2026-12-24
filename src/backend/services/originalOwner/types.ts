@@ -68,24 +68,33 @@ export const OriginalOwnerRunSchema = z.object({
   modelId: ownerId, modelDigest: digest, flowId: z.string().min(1).max(512), planDigest: digest,
   createdAt: time,
 }).strict();
-export const BookSchema = z.object({
-  version: z.literal(1), accounts: z.array(AccountSchema).max(128),
-  enrollments: z.array(EnrollmentSchema).max(1024), steps: z.array(StepSchema).max(20000),
-  runs: z.array(OriginalOwnerRunSchema).max(20000).optional(),
-}).strict().superRefine((book, context) => {
-  for (const name of ['accounts', 'enrollments', 'steps'] as const) {
-    if (new Set(book[name].map(item => item.id)).size !== book[name].length) {
-      context.addIssue({ code: 'custom', message: 'Duplicate owner record identity', path: [name] });
-    }
-  }
-  if (book.runs && new Set(book.runs.map(item => item.id)).size !== book.runs.length) {
-    context.addIssue({ code: 'custom', message: 'Duplicate Original run identity', path: ['runs'] });
-  }
-});
+/** What the entries that have left the record still count for: the budget they used, and the call-sites
+ * of the current run that must not be sent a second time, as [node, first ordinal, last ordinal]. */
+export const ClosedStepsSchema = z.object({
+  modelSteps: time, outputTokens: time.nullable(),
+  run: z.object({ id: ownerId, admitted: z.boolean(), spent: z.array(z.tuple([z.string().min(1).max(512), time, time])) }).strict().optional(),
+}).strict();
+const uniqueIds = <T extends { id: string }>(schema: z.ZodType<T>) => z.array(schema)
+  .refine(items => new Set(items.map(item => item.id)).size === items.length, 'Duplicate owner record identity');
+/** Everything one task needs: its grants, the entries that are still open, and what the closed ones used. */
+export const TaskBookSchema = z.object({
+  version: z.literal(1), enrollments: uniqueIds(EnrollmentSchema), steps: uniqueIds(StepSchema),
+  closed: z.record(ownerId, ClosedStepsSchema).optional(),
+}).strict();
+export const AccountBookSchema = z.object({ version: z.literal(2), accounts: uniqueIds(AccountSchema) }).strict();
+export const RunBookSchema = z.object({ version: z.literal(1), runs: uniqueIds(OriginalOwnerRunSchema) }).strict();
+/** The single file of FLUJO up to 3.51: accounts, grants, every step and every run ever made. */
+export const SingleBookSchema = z.object({
+  version: z.literal(1), accounts: uniqueIds(AccountSchema), enrollments: uniqueIds(EnrollmentSchema),
+  steps: uniqueIds(StepSchema), runs: uniqueIds(OriginalOwnerRunSchema).optional(),
+}).strict();
 export type OriginalOwnerAccount = z.infer<typeof AccountSchema>;
 export type OriginalOwnerEnrollment = z.infer<typeof EnrollmentSchema>;
 export type OriginalOwnerStep = z.infer<typeof StepSchema>;
-export type OriginalOwnerBook = z.infer<typeof BookSchema>;
+export type ClosedOriginalOwnerSteps = z.infer<typeof ClosedStepsSchema>;
+export type OriginalOwnerTask = Pick<OriginalOwnerEnrollment, 'personaId' | 'taskId'>;
+/** The accounts together with the records of one task. */
+export type OriginalOwnerBook = Pick<z.infer<typeof AccountBookSchema>, 'accounts'> & Omit<z.infer<typeof TaskBookSchema>, 'version'>;
 export type OriginalOwnerRun = z.infer<typeof OriginalOwnerRunSchema>;
 export function ownerDigest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
