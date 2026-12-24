@@ -103,8 +103,11 @@ the end is loaded. After a gap the page around the reading place is loaded.
 
 The list is read in pages. Only the first one is read when the page opens, the
 next ones as the person scrolls near the end, and as many again as were shown
-after a gap. "All chats" (choose all, delete all, grouped by folder) reads to the
-end first (`showAll`).
+after a gap. The whole list and the search or filter that is shown are then read
+together and replaced in one step, so nothing is empty in between. "All chats"
+(choose all, delete all, grouped by folder) reads to the end first (`showAll`).
+A search asks the server when the typing pauses; until then it shows what is
+known.
 
 The first page of the last visit is kept on the device and stands there in the
 first picture, before the server answers. The server's answer replaces it whole.
@@ -116,9 +119,15 @@ of the catalogs with its values (`ChatActivity`), so every window says it in its
 own language.
 
 The parts in `src/frontend/chat/list` place the rows by known heights without
-asking the browser and draw only those near the view. While the pointer is over
+asking the browser and draw only those near the view. While the pointer rests over
 the list `heldEntries` keeps every chat at its place; what changed shows inside
-the rows, and the order follows when the pointer leaves.
+the rows. The order follows when the pointer leaves, when the person writes
+somewhere or goes to another window, and when an action was done with a chat.
+
+A chat that is being stopped or duplicated says so in its row (`state.doing`,
+taken from the own changes on top of the server's copy). What can be done with
+chats is decided in one place, `actionsFor`: the menu, the bar for several chats
+and the keys ask it.
 
 ## Drafts
 

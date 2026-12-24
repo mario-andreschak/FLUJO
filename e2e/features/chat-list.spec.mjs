@@ -211,6 +211,43 @@ test('the search finds a chat far below, and the arrows open it', async ({ page 
   await expect(page).toHaveURL(/conversation=chat-9876/);
 });
 
+test('a search begins with its first chat, and afterwards the list stands where it stood', async ({ page }) => {
+  await open(page);
+  const place = () => scroller(page).evaluate(node => node.scrollTop);
+  await scroller(page).evaluate(node => { node.scrollTop = 1_500; });
+  await expect(rowOf(page, 'chat-0')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Search chats' }).click();
+  await page.keyboard.type('chat 98');
+  await expect(rowOf(page, 'chat-98')).toBeInViewport();
+  expect(await place()).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(rowOf(page, 'chat-0')).toHaveCount(0);
+  await expect.poll(place).toBe(1_500);
+});
+
+test('what did not work is seen wherever the list stands, and no chat moves for it', async ({ page }) => {
+  await open(page);
+  await page.route('**/v1/chat/conversations/marks', route => route.fulfill({ status: 403, json: { error: 'No' } }));
+  await scroller(page).evaluate(node => { node.scrollTop = 1_000; });
+  const row = rows(page).nth(20);
+  const before = await row.boundingBox();
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Pin' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'This change was not saved' })).toBeInViewport({ ratio: 1 });
+  expect(await row.boundingBox()).toEqual(before);
+});
+
+test('a day is typed into the filter with the keys', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'More for the chat list' }).click();
+  await page.getByRole('menuitem', { name: 'Filter and group…' }).click();
+  const field = page.getByLabel('From');
+  await field.pressSequentially('12202025');
+  await expect(field).toHaveValue('2025-12-20');
+  await page.keyboard.press('Escape');
+  await expect(page.getByText(/^In the list · /)).toBeVisible();
+});
+
 test('the column is as wide as it was made, also after a reload', async ({ page }) => {
   test.skip(!isWide(page), 'There the column lies over the page.');
   await open(page);

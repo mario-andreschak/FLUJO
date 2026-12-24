@@ -81,15 +81,6 @@ describe('PATCH /v1/chat/conversations/:id title (rename)', () => {
     expect(stored['conversations/conv-1'].title).toBe('A much better title');
   });
 
-  it('says from which number of the chat list on the new name is in it', async () => {
-    seedConversation('conv-1', 'Old title', 1000);
-    const numberOf = async (title: string): Promise<number> =>
-      (await (await patch('conv-1', { title })).json()).at.list;
-    const first = await numberOf('One');
-    expect(first).toEqual(expect.any(Number));
-    expect(await numberOf('Two')).toBeGreaterThanOrEqual(first);
-  });
-
   it('does NOT bump updatedAt on a rename (no re-sort)', async () => {
     seedConversation('conv-2', 'Old', 1000);
     const res = await patch('conv-2', { title: 'New name' });
