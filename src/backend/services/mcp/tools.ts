@@ -268,15 +268,16 @@ export async function callTool(
     }
     modernTaskCall = taskDecision.request && taskDecision.negotiation.generation === '2026-07-28';
 
+    if (privateExecution) {
+      giveBackPlace = await workerToolPlaces().take(combineAbortSignals(signal, executionExtensionSignal(executionExtensionContext!)));
+    }
+
     // The ONE v1/v2 signature difference FLUJO hits (see betaClient.ts): v1 is
     // callTool(params, resultSchema?, options?), the v2-beta SDK dropped the
     // schema parameter — passing options in the v1 slot would silently discard
     // the timeout and progress forwarding.
     // This hook sees finalized business arguments. Authority never enters tool maps
     // or transcript payloads, and every actual dispatch receives fresh metadata.
-    if (privateExecution) {
-      giveBackPlace = await workerToolPlaces().take(combineAbortSignals(signal, executionExtensionSignal(executionExtensionContext!)));
-    }
     const privateMeta = privateExecution
       ? await executionToolRequestMeta(executionExtensionContext!, serverName, toolName, normalizedArgs) : undefined;
     const dispatchIdentity = taskDecision.request ? await resolveServerIdentity(serverName) : undefined;
