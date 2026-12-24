@@ -12,6 +12,7 @@ import { sweepSnapshotFolders } from '@/backend/services/workspace/snapshotInput
 import { saveConversationIndexNow, startConversationIndex } from '@/backend/execution/flow/conversationIndex';
 import { closeConversationSearch, startConversationSearch } from '@/backend/execution/flow/conversationSearchWorker';
 import { startConversationTrash } from '@/backend/execution/flow/conversationTrash';
+import { packModelTurns } from '@/backend/execution/flow/modelTurnPacking';
 import { clearExpiredTrash } from '@/backend/services/trash';
 import { snapshotStore } from '@/backend/services/snapshot/SnapshotStore';
 import { packFinishedTasks, reconcileOrphanedTasks } from '@/backend/services/subflowTasks';
@@ -78,6 +79,7 @@ declare global {
   var __flujo_ultrateam_cron: Cron | undefined;
   var __flujo_meeting_cron: Cron | undefined;
   var __flujo_subflow_task_retention_cron: Cron | undefined;
+  var __flujo_model_turn_packing_cron: Cron | undefined;
   // Hourly retention/expiry sweep for durable REMOTE MCP task records (#404).
   var __flujo_mcp_remote_task_retention_cron: Cron | undefined;
   // Hourly snapshot storage cleanup cron (issue #414). Global-guarded so
@@ -342,6 +344,10 @@ function armRetentionSweep(): void {
     global.__flujo_subflow_task_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
       void sweepEveryWorkspace('detached subflow task', () => packFinishedTasks());
     });
+  }
+  if (!global.__flujo_model_turn_packing_cron) {
+    global.__flujo_model_turn_packing_cron = new Cron('23 * * * *', { unref: true, protect: true },
+      () => sweepEveryWorkspace('archived request', () => packModelTurns()));
   }
   // Remote MCP task records (#404) are workspace-owned too. One the server no longer keeps is marked as expired.
   if (!global.__flujo_mcp_remote_task_retention_cron) {

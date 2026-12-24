@@ -10,7 +10,7 @@ import {
 import { readNativeSessionPayload, saveNativeSessionPayload } from './nativeSessionPayload';
 import { assertNativeArchiveFormat, readSavedNativeOrigin, saveNativeSessionOrigin } from './nativeSavedOrigin';
 import type { SdkRequestSnapshot } from '@/backend/services/model/adapters/types';
-import { archiveModelDispatch, readNativeModelTurnSnapshot } from '@/backend/execution/flow/modelTurnArchive';
+import { archiveModelDispatch, readModelTurnSnapshot } from '@/backend/execution/flow/modelTurnArchive';
 
 /** One native Original dispatch whose SDK request was just archived and submitted. */
 export type NativeOriginalPublication = {
@@ -34,8 +34,8 @@ export type NativeOriginalPublication = {
  */
 export async function publishNativeOriginalSession(publication: NativeOriginalPublication): Promise<void> {
   const { receipt, entry, snapshot, hook, authority, inventory, abortController, cancelToolPort, onSessionCreated } = publication;
-  const archived = await readNativeModelTurnSnapshot(receipt.owner.conversationId,
-    entry.id, hook.root.workspace, abortController.signal);
+  const archived = await readModelTurnSnapshot(receipt.owner.conversationId,
+    entry.id, abortController.signal, hook.root.workspace);
   if (archived) assertNativeArchiveFormat(archived, entry.archiveVersion);
   if (!archived || archived.entry.outcome !== 'running' || archived.entry.id !== receipt.invocationId
     || archived.entry.conversationId !== receipt.owner.conversationId

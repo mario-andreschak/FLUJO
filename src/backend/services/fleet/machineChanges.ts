@@ -1,4 +1,6 @@
 import { identityDigest } from '@/backend/utils/identityDigest';
+import type { PersonaApps } from '@/backend/services/enduringAgents/personaCopy';
+import type { MemoryItem } from '@/shared/types/enduringAgent';
 import type { MachineChangeKind, MachineChangeView } from '@/shared/types/fleet';
 import { MCP_SIGN_IN_FIELDS } from '@/backend/services/sharedItems/secrets';
 import { shadowRepoService, type FileVersions } from '@/backend/services/snapshot/ShadowRepoService';
@@ -19,6 +21,16 @@ export const ENGLISH_KIND: Record<MachineChangeKind, string> = {
   agent: 'the agent', model: 'the AI model', app: 'the app', persona: 'the agent with memory', files: 'files in', setting: 'the setting',
 };
 
+/**
+ * What an agent with memory has beside its settings, as it was before the first change: the apps it may use, and each
+ * changed memory (null for a new one) with the status the change gave it. A memory with another status by now was
+ * corrected or forgotten since, and stays that way.
+ */
+export interface PersonaParts {
+  apps?: PersonaApps;
+  memories: Record<string, { was: MemoryItem | null; now: MemoryItem['status'] }>;
+}
+
 export interface MachineChange {
   id: string;
   kind: MachineChangeKind;
@@ -30,6 +42,7 @@ export interface MachineChange {
    */
   before: unknown;
   deleted?: true;
+  parts?: PersonaParts;
   files?: FileVersions[];
   by: MachineChangeView['by'];
 }
@@ -111,9 +124,9 @@ export async function noteItemSave(kind: Exclude<MachineChangeKind, 'files'>, sa
       if (machineId) {
         const earlier = await readChange(ids.at(-1)!);
         const before = earlier ? earlier.before : save.before;
-        if (!sameContent(before, save.after)) {
+        if (!sameContent(before, save.after) || earlier?.parts) {
           await saveChange({
-            kind, itemId: save.itemId, name: save.name, before, ...(save.after ? {} : { deleted: true as const }),
+            kind, itemId: save.itemId, name: save.name, before, ...(save.after ? {} : { deleted: true as const }), ...(earlier?.parts ? { parts: earlier.parts } : {}),
           }, earlier?.by ?? [], machineId);
           ids.shift();
         }
@@ -122,6 +135,29 @@ export async function noteItemSave(kind: Exclude<MachineChangeKind, 'files'>, sa
     });
   } catch (error) {
     log.warn(`Could not note who changed the ${kind} "${save.name}"; the change itself is saved`, error);
+  }
+}
+
+/** Called after a copy replaced apps or memories of the agent with memory `itemId`, which its settings do not hold. */
+export async function notePersonaParts({ itemId, name, settings }: { itemId: string; name: string; settings: object }, parts: PersonaParts): Promise<void> {
+  const machineId = linkedMachineAtWork();
+  if (!machineId || (!parts.apps && Object.keys(parts.memories).length === 0)) return;
+  try {
+    await inChangeQueue(async () => {
+      const earlier = await readChange(recordId('persona', itemId));
+      if (earlier?.before === null) return;
+      const memories = { ...earlier?.parts?.memories };
+      for (const [id, change] of Object.entries(parts.memories)) {
+        const first = memories[id];
+        memories[id] = first && first.now === change.was?.status ? { ...change, was: first.was } : change;
+      }
+      const apps = earlier?.parts?.apps ?? parts.apps;
+      await saveChange({
+        kind: 'persona', itemId, name, before: earlier ? earlier.before : settings, parts: { memories, ...(apps ? { apps } : {}) },
+      }, earlier?.by ?? [], machineId);
+    });
+  } catch (error) {
+    log.warn(`Could not note who changed what "${name}" remembers; the change itself is saved`, error);
   }
 }
 

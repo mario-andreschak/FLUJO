@@ -114,7 +114,7 @@ function wasSeenOften(note: MemoryItem, settings: Required<MemorySettings>): boo
     && mayBecomeActive(note);
 }
 
-function linksBetween(live: ReadonlyMap<string, MemoryItem>): Map<string, Set<string>> {
+export function linksBetween(live: ReadonlyMap<string, MemoryItem>): Map<string, Set<string>> {
   const links = new Map<string, Set<string>>();
   const link = (from: string, to: string) => {
     links.set(from, (links.get(from) ?? new Set()).add(to));

@@ -74,7 +74,7 @@ export const WHEN_CHANGED = [
   },
   {
     command: 'npm run check:routes',
-    applies: (paths) => paths.some((file) => file.startsWith('src/app/api/') || file === 'docs/api-reference/routes.md'),
+    applies: (paths) => paths.some((file) => /^src\/app\/(?:api\/|(?:.+\/)?route\.ts$)/.test(file) || file === 'docs/api-reference/routes.md'),
     fix: 'Run `node scripts/generate-api-inventory.mjs` to rewrite docs/api-reference/routes.md, and give a new route its unlock gate, user kind and record ids.',
   },
 ];
