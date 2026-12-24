@@ -5,7 +5,7 @@ thousands of finished chats, teams and workflows and with several open windows. 
 
 ## Pages are told what changed
 
-Each window that can be seen has one stream, `GET /v1/chat/stream`. `changes=only` says which parts of the workspace
+`GET /v1/chat/stream` is the stream on which pages hear what is new. `changes=only` says which parts of the workspace
 changed, for example `personas` or `automations`; `changes=too` says it next to the words of the chat list. The words
 never carry the content: a page then reads its part again. A sign of life every 15 seconds is all that is sent at rest.
 
@@ -13,6 +13,9 @@ never carry the content: a page then reads its part again. A sign of life every 
   which part, so an ordinary save needs no extra call. What is not saved, such as the state of a run, says `tellChange`.
 - A page uses `useUpToDate(['personas'], refresh)`. A hidden window has no stream. When it is seen again, the first word
   says for how long each part has been the same, and only parts that changed meanwhile are read.
+- All windows of a browser share one such connection, because a browser allows only six to one address. The window that
+  holds a lock has it and passes the words on (`src/frontend/services/changeConnection.ts`); when it closes, the next one
+  takes over. Without HTTPS a browser has no locks away from `localhost`; then each window has its own.
 - When the stream breaks or is silent for two signs of life, the window tries again with longer and longer pauses and
   lets its pages read with every try, so they stay right without it.
 

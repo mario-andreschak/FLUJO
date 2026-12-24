@@ -1,14 +1,14 @@
 "use client";
 
-import { onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import { CHANGE_TOPICS, type ChangeTopic, type ChangeWord } from '@/shared/types/changes';
-import type { ChatPageWord } from '@/shared/types/chatPage';
+import { onWorkspaceChanged } from '@/frontend/utils/workspaceSelection';
+import { CHANGE_TOPICS, type ChangeTopic } from '@/shared/types/changes';
+import { hearChanges, type HeardWord } from './changeConnection';
 
 /**
- * One connection of this window on which FLUJO says what changed (`GET /v1/chat/stream`), shared by
- * everything on the page. It is open while something watches and the window can be seen. When it
- * breaks or falls silent it is opened again with longer and longer pauses; until FLUJO answers
- * again, each try also lets the page read for itself, so it stays right without the connection.
+ * What FLUJO says changed, for everything on the page. The window listens while something watches and
+ * it can be seen. When the connection breaks or falls silent it listens again after longer and longer
+ * pauses; until FLUJO answers again, each try also lets the page read for itself, so it stays right
+ * without the connection.
  */
 interface Watcher {
   topics: () => readonly ChangeTopic[];
@@ -24,7 +24,7 @@ const PATIENCE_MS = 30_000;
 const ON_ITS_WAY_MS = 2_000;
 
 const watchers = new Set<Watcher>();
-let source: EventSource | undefined;
+let stopHearing: (() => void) | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let upToDateAt = 0;
 let patience = PATIENCE_MS;
@@ -48,9 +48,7 @@ function heard(): void {
   waitForAWord();
 }
 
-type Word = ChangeWord | Extract<ChatPageWord, { type: 'hello' | 'ping' }>;
-
-function hear(word: Word): void {
+function hear(word: HeardWord): void {
   switch (word.type) {
     case 'hello':
       patience = word.data.pingEvery * 2;
@@ -73,19 +71,15 @@ function hear(word: Word): void {
 }
 
 function open(): void {
-  source = new EventSource(withWorkspaceUrl('/v1/chat/stream?changes=only'));
+  stopHearing = hearChanges(hear, broke);
   waitForAWord();
-  for (const type of ['hello', 'unchanged', 'changed', 'ping'] satisfies Array<Word['type']>) {
-    source.addEventListener(type, (event) => hear({ type, data: JSON.parse((event as MessageEvent<string>).data) } as Word));
-  }
-  source.onerror = broke;
 }
 
 function close(): void {
   clearTimeout(timer);
   timer = undefined;
-  source?.close();
-  source = undefined;
+  stopHearing?.();
+  stopHearing = undefined;
 }
 
 function broke(): void {
@@ -99,7 +93,7 @@ function broke(): void {
 
 function look(): void {
   if (watchers.size === 0 || isHidden()) close();
-  else if (!source && timer === undefined) open();
+  else if (!stopHearing && timer === undefined) open();
 }
 
 function watchWindow(): () => void {

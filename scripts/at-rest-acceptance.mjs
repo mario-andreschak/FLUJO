@@ -18,7 +18,8 @@ const FILES_AT_ONCE = 64;
 export const USAGE = `Usage: node scripts/at-rest-acceptance.mjs [options]
 
   --minutes N      How long FLUJO is watched (default 10).
-  --settle N       Minutes it gets to finish starting before that (default 4).
+  --settle N       Minutes it gets to finish starting before that (default 11, because the first look at the notes of
+                   all personas comes within ten).
   --size N         Part of the full amount of saved work: 1 (default) is 10,000 chats, 200 personas with 1,000 records
                    each, 500 finished teams, workflows and goals, and 50 meetings.
   --out FILE       Save the whole count as JSON.
@@ -150,7 +151,7 @@ async function seedFinishedWork(dataDir, size = 1) {
     const runId = `rest-run-${String(index).padStart(4, '0')}`;
     save('conversation-workflows', runId, {
       version: 1, runId, conversationId: chatId(index % 20), script: 'return 1', meta: { name: `Workflow ${index}` }, args: null, budgetTotal: null, status: 'completed',
-      calls: Array.from({ length: 20 }, (_, position) => ({ position, key: `${position}#1`, kind: 'agent', state: 'done', value: 'x'.repeat(2_000), startedAt: at, endedAt: at + 1, attempts: 1 })),
+      calls: Array.from({ length: 20 }, (_, position) => ({ position, key: `${position}#1`, kind: 'agent', state: 'completed', value: 'x'.repeat(2_000), startedAt: at, endedAt: at + 1, attempts: 1 })),
       enteredPhases: [], logs: [], helpersStarted: 20, goAheadAt: 1000, usage: { inputTokens: 1, outputTokens: 1 }, ownerId: 'an-earlier-start', executions: 1, result: 1,
       createdAt: at, updatedAt: at + 1, finishedAt: at + 1, deliveredExecution: 1,
     });
@@ -237,7 +238,7 @@ export function askedAtRest(requestsByWindow) {
   }, 0);
 }
 
-async function measure({ minutes = 10, settleMinutes = 4, size = 1 } = {}, log = console.log) {
+async function measure({ minutes = 10, settleMinutes = 11, size = 1 } = {}, log = console.log) {
   const work = mkdtempSync(path.join(os.tmpdir(), 'flujo-at-rest-'));
   const dataDir = path.join(work, 'data');
   const counts = path.join(work, 'counts');
@@ -309,7 +310,7 @@ async function main(argv) {
     return 0;
   }
   const result = await measure({
-    minutes: Number(options.minutes ?? 10), settleMinutes: Number(options.settle ?? 4), size: Number(options.size ?? 1),
+    minutes: Number(options.minutes ?? 10), settleMinutes: Number(options.settle ?? 11), size: Number(options.size ?? 1),
   });
   if (options.out) writeFileSync(path.resolve(options.out), JSON.stringify(result, null, 2));
   console.log(`In ${result.minutes} minutes: ${result.fileReads} file reads, ${result.fileWrites} file writes, ${result.requests} requests.`);

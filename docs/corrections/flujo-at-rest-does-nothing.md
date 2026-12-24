@@ -11,6 +11,7 @@ Enforced by:
 - `__tests__/backend/services/idleSweeps.test.ts`
 - `__tests__/chat/chatStreamChanges.test.ts`
 - `__tests__/frontend/components/changes.test.tsx`
+- `__tests__/frontend/components/changesBetweenWindows.test.tsx`
 - `__tests__/fleet/fleetRegularLook.test.ts`
 - `__tests__/fleet/fleetWatching.test.ts`
 - `__tests__/harness/worker.test.ts`
