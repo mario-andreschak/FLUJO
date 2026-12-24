@@ -16,7 +16,7 @@ Renaming, switching off, moving to a folder and deleting stay open to everybody
 who may edit the workspace: never guard the whole save or the delete.
 
 Enforced by:
-- `launchChangeRefused` in `src/backend/services/mcp/serverConfigUpdate.ts`
+- `launchChangeRefused` in `src/backend/services/mcp/launchChange.ts`
 - `receivedEnvironment` in `src/backend/services/mcp/serverConfigSave.ts`
 - `restoreServerConfigs` in `src/backend/services/mcp/serverConfigRestore.ts`
 - `stdioConfigKey` in `src/backend/services/mcp/connection.ts`

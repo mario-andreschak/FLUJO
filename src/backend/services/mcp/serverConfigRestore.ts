@@ -3,7 +3,7 @@ import { loadItem, saveItem } from '@/utils/storage/backend';
 import { StorageKey } from '@/shared/types/storage';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import { mayStartHostProgram } from '../accounts/hostAccess';
-import { launchChangeRefused } from './serverConfigUpdate';
+import { launchChangeRefused } from './launchChange';
 import { withServerConfigTurn } from './serverConfigTurn';
 
 type StoredApps = Record<string, unknown>;

@@ -1,12 +1,12 @@
 // Saving, renaming and deleting an MCP server config, and bringing its live connection in line with the change.
-import { receivedEnvironment, resolveEnvForSave, resolveHeadersForSave, resolveOAuthSecretForSave } from './serverConfigSave';
+import { resolveEnvForSave, resolveHeadersForSave, resolveOAuthSecretForSave } from './serverConfigSave';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
-import { HostAccessRequiredError, mayStartHostProgram } from '../accounts/hostAccess';
+import { mayStartHostProgram } from '../accounts/hostAccess';
 import { runWithoutAccountPrincipal } from '../accounts/context';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
-import { MCPServerConfig, MCPStdioConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
+import { MCPServerConfig, MCPStreamableConfig, MCPSSEConfig, MCPServiceResponse } from "@/shared/types/mcp";
 import { saveConfig } from "./config";
 import { withServerConfigTurn, type ServerConfigTurn } from "./serverConfigTurn";
 import { pinServer, unpinServer } from "./mcpLeasePool";
@@ -18,7 +18,8 @@ import {
   MCP_HEADER_DESTINATION_CHANGED,
   usesMcpHttpHeaders,
 } from "@/utils/mcp/headerDestination";
-import { McpRuntimeAuthorityRetirementError, stdioConfigKey } from "./connection";
+import { McpRuntimeAuthorityRetirementError } from "./connection";
+import { launchChangeRefused } from './launchChange';
 
 const log = createLogger('backend/services/mcp/serverConfigUpdate');
 
@@ -146,20 +147,6 @@ export async function updateServerConfig(
     `updateServerConfig: Successfully updated config for ${serverName}${isRename ? ` (renamed to ${updatedConfig.name})` : ""}`,
   );
   return updatedConfig;
-}
-
-const launchKey = async (config: MCPStdioConfig) => stdioConfigKey({ ...config, env: await receivedEnvironment(config.env) });
-
-/**
- * What a local app starts is a choice for people who may start programs on the
- * server: FLUJO later starts the saved app for others too, also by itself.
- * Every other change to it stays open to everybody who may edit the workspace.
- */
-export async function launchChangeRefused(before: MCPServerConfig | undefined, after: MCPServerConfig): Promise<MCPServiceResponse | null> {
-  if (after.transport !== 'stdio' || after.isolation !== undefined || await mayStartHostProgram()) return null;
-  if (before?.transport === 'stdio' && await launchKey(before) === await launchKey(after)) return null;
-  const refusal = new HostAccessRequiredError('local-mcp-server-launch');
-  return { success: false, error: refusal.message, errorCode: refusal.code, statusCode: refusal.status };
 }
 
 type SavedUpdate = { config: MCPServerConfig; updatedConfig: MCPServerConfig; isRename: boolean; effectiveRootsChanged: boolean };
