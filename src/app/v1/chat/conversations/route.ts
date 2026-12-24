@@ -587,7 +587,7 @@ async function POST_handler(req: NextRequest) {
     : undefined;
   if (quickChatCopy === null) {
     return NextResponse.json(
-      { error: 'The Quick Chat this chat was split from no longer exists. Start a new Quick Chat instead.' },
+      { error: 'The chat this one was split from is gone. Start a new chat instead.' },
       { status: 404 },
     );
   }

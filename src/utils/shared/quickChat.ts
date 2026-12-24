@@ -165,7 +165,7 @@ export function synthesizeQuickChatFlow(
     return { flow: null, error: 'A flow id and name are required.' };
   }
   if (!selection.modelId || typeof selection.modelId !== 'string') {
-    return { flow: null, error: 'A model is required for a quick chat.' };
+    return { flow: null, error: 'Choose an AI for this chat.' };
   }
   if (selection.runArtifactName !== undefined && (typeof selection.runArtifactName !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(selection.runArtifactName))) {
     return { flow: null, error: 'Use a bounded run artifact name.' };

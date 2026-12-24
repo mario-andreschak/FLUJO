@@ -60,7 +60,7 @@ export interface CanvasAppEntry {
   consent?: CanvasConsentScope;
 }
 
-/** Conversation-level canvas state (held as React state in `Chat/index.tsx`). */
+/** What the large area for the views of apps shows in one chat. */
 export interface CanvasState {
   /** Entries keyed by `serverName::uri`. */
   entries: Record<string, CanvasAppEntry>;
