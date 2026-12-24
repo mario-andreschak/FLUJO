@@ -69,7 +69,7 @@ export function createControllerNativeClient(parent: NativeSourceParent): Native
   const client: NativeClient = {
     bindingId, toolConfig,
     async admit(authorization, claim) {
-      if (closed || active.size >= 100 || typeof authorization !== 'string' || !authorization
+      if (closed || typeof authorization !== 'string' || !authorization
         || Buffer.byteLength(authorization) > 4096 || /[\r\n\0]/.test(authorization)) throw refused();
       if (!claim || Object.keys(claim).sort().join() !== 'goalId,rootConversationId,runId,workspace'
         || Object.values(claim).some(value => typeof value !== 'string' || !value || value.length > 160 || /[\r\n\0]/.test(value))) throw refused();
@@ -87,7 +87,7 @@ export function createControllerNativeClient(parent: NativeSourceParent): Native
         throw error;
       }
       const value: Active = { remote, watch, abort: new AbortController() };
-      if (closed || active.size >= 100 || watch.signal.aborted) { await retire(value); throw refused(); }
+      if (closed || watch.signal.aborted) { await retire(value); throw refused(); }
       const context = Object.freeze({}); contexts.set(context,value); active.add(value);
       try { await current(context); return context; }
       catch (error) {

@@ -11,7 +11,7 @@ jest.mock('@/utils/paths', () => ({
   getDataDir: () => jest.requireActual('./fleetMachines').currentDataDir(),
 }));
 jest.mock('@/backend/services/fleet/machines', () => ({ describeManaged: async () => undefined }));
-jest.mock('@/backend/services/fleet/swarms', () => ({ listFleetSwarms: async () => [] }));
+jest.mock('@/backend/services/fleet/swarms', () => ({ listFleetSwarms: async () => [], isAnyUltrateamWorking: async () => false }));
 jest.mock('@/backend/services/model/storedModels', () => ({ loadStoredModels: async () => ({ models: [] }) }));
 jest.mock('@/backend/services/flow', () => ({ flowService: { loadFlows: async () => [] } }));
 jest.mock('@/backend/services/mcp', () => ({ mcpService: { loadServerConfigs: async () => [] } }));

@@ -420,6 +420,10 @@ export interface FleetMachineView {
   flujoVersion?: string;
   platform?: string;
   lastSeenAt?: string;
+  /** The machine answers, but its description took too long: what is shown here is from this time. */
+  slowDescriptionAt?: string;
+  /** Part of what is shown is an older value, because the machine still reads the newer one. */
+  stillReading?: boolean;
   scopesGranted: FleetScope[];
   scopesHeld: FleetScope[];
   managed?: Omit<FleetProviderMachineRef, 'resources'>;
@@ -921,6 +925,8 @@ export interface FleetLocalDescription extends SignedFleetMachineCard, FleetLoca
   lastFleetCallAt?: string;
   /** Parts that could not be read; everything else is still filled in. */
   problems?: FleetProblem[];
+  /** Parts that take long to read: they show their last known value until the read ends. */
+  stillReading?: string[];
 }
 
 export interface FleetAccountRequest {

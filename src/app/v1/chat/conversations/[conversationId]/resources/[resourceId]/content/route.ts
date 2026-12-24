@@ -10,7 +10,7 @@ import {
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { assertLocalRequest } from '@/utils/http/localRequest';
-import { contentDisposition } from '@/shared/contentDisposition';
+import { storedFileHeaders } from '@/shared/contentDisposition';
 
 /**
  * Browser-facing payload endpoint for persisted model/tool media.
@@ -68,12 +68,11 @@ async function GET_handler(
       return new NextResponse(Uint8Array.from(ranged.data), {
         status: 206,
         headers: {
-          'Content-Type': ranged.entry.mimeType ?? 'application/octet-stream',
+          ...storedFileHeaders(ranged.entry.mimeType, ranged.entry.name ?? ranged.entry.id),
           'Content-Length': String(ranged.data.byteLength),
           'Content-Range': `bytes ${ranged.start}-${ranged.end}/${ranged.total}`,
           'Accept-Ranges': 'bytes',
           'Cache-Control': 'private, max-age=31536000, immutable',
-          'Content-Disposition': contentDisposition('inline', ranged.entry.name ?? ranged.entry.id),
         },
       });
     }
@@ -95,11 +94,10 @@ async function GET_handler(
       : Buffer.from(('text' in content && content.text) || '', 'utf8');
     return new NextResponse(body, {
       headers: {
-        'Content-Type': content.mimeType ?? read.entry.mimeType ?? 'application/octet-stream',
+        ...storedFileHeaders(content.mimeType ?? read.entry.mimeType, read.entry.name ?? read.entry.id),
         'Content-Length': String(body.byteLength),
         'Accept-Ranges': 'bytes',
         'Cache-Control': 'private, max-age=31536000, immutable',
-        'Content-Disposition': contentDisposition('inline', read.entry.name ?? read.entry.id),
       },
     });
   } catch (error) {

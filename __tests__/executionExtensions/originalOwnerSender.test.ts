@@ -423,4 +423,18 @@ describe('original owner sender contract regressions (authority/store fixtures)'
     await rejected;
     expect(cancelled).toHaveBeenCalledTimes(1); expect(book.steps[0].state).toBe('unknown'); expect(jest.getTimerCount()).toBe(0);
   });
+  it('keeps a running answer when the owner records are blocked for a moment', async () => {
+    const step = await issue(authority().value);
+    let answer!: ReadableStreamDefaultController<Uint8Array>;
+    respond(new Response(new ReadableStream<Uint8Array>({ start(control) { answer = control; } })));
+    const response = await dispatchOriginalOwnerModelRequest(step, request({ stream: true }));
+    const reader = response.body!.getReader(), read = reader.read();
+    await jest.advanceTimersByTimeAsync(0);
+    mockedRead.mockRejectedValueOnce(Object.assign(new Error('held by a virus scanner'), { code: 'EPERM' }));
+    await jest.advanceTimersByTimeAsync(250);
+    answer.enqueue(bytes(data({ choices: [{ delta: { content: 'still here' }, index: 0 }] })));
+    await expect(read).resolves.toMatchObject({ done: false });
+    expect(book.steps[0].state).toBe('sending');
+    await reader.cancel();
+  });
 });

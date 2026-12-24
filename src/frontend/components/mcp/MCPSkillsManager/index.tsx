@@ -33,6 +33,7 @@ import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 interface Props {
   serverName: string;
+  shownName?: string;
   conversationId?: string;
 }
 
@@ -61,7 +62,7 @@ async function listAllServerSkills(serverName: string): Promise<{ result: McpSer
  * Explicit, session-memory-only Skills loader. Nothing is inserted into trusted
  * Persona instructions and discovery alone never activates remote content.
  */
-const MCPSkillsManager: React.FC<Props> = ({ serverName, conversationId }) => {
+const MCPSkillsManager: React.FC<Props> = ({ serverName, shownName, conversationId }) => {
   const { t } = useI18n();
   const [activeConversationId, setActiveConversationId] = useState<string | null>(
     () => getActiveMcpSkillConversation(),
@@ -192,7 +193,7 @@ const MCPSkillsManager: React.FC<Props> = ({ serverName, conversationId }) => {
       )}
       <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2 }}>
         <Typography variant="body2" color="text.secondary">
-          {t('mcp.skills.server', { server: serverName })}
+          {t('mcp.skills.server', { server: shownName || serverName })}
         </Typography>
         <Button
           size="small"

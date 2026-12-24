@@ -2,6 +2,7 @@
 import { FlujoChatMessage } from '@/shared/types/chat';
 import type { CompletionInput, ModelStreamDelta, ModelToolProgress } from '@/backend/services/model/adapters/types';
 import { commitFlowDurableMutation, type FlowDurableMutationContext } from '@/backend/execution/flow/executionAuthority';
+import { createReplyToolCallIds } from '../toolCallIds';
 import { persistStreamedMessage } from './streamedAssistantMessages';
 import type { EmitFn } from '@/shared/types/execution/events';
 import type { FlowExecutionAuthority } from '../types';
@@ -133,4 +134,35 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
     onToolProgress,
     modelStatusSink,
   };
+}
+
+/**
+ * The live pieces of one attempt at a model call, with the tool-call ids the
+ * finished reply gets too. Blank leading pieces are not an answer: they are
+ * withheld until visible content arrives, so an empty or length response can be
+ * tried again without leaving a blank assistant draft. That buffer is bounded;
+ * the final message still retains the provider's complete content.
+ */
+export function createAttemptDeltas(
+  history: readonly FlujoChatMessage[],
+  output: { started: () => boolean; start: () => void },
+  send: ((delta: ModelStreamDelta) => void) | undefined,
+) {
+  const toolCallIds = createReplyToolCallIds(history);
+  let pendingWhitespace: ModelStreamDelta | undefined;
+  const onModelDelta = send
+    ? (received: ModelStreamDelta) => {
+        const delta = toolCallIds.delta(received);
+        if (!output.started() && !delta.mediaPart && !delta.toolCallDelta && !delta.contentDelta?.trim()) {
+          const prefix = pendingWhitespace?.messageId === delta.messageId ? pendingWhitespace.contentDelta ?? '' : '';
+          pendingWhitespace = { messageId: delta.messageId, contentDelta: (prefix + (delta.contentDelta ?? '')).slice(0, 8192) };
+          return;
+        }
+        output.start();
+        if (pendingWhitespace?.messageId === delta.messageId && pendingWhitespace.contentDelta) send(pendingWhitespace);
+        pendingWhitespace = undefined;
+        send(delta);
+      }
+    : undefined;
+  return { onModelDelta, finishedToolCalls: toolCallIds.finished };
 }

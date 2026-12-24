@@ -158,7 +158,7 @@ it('resumes after a restart without counting the earlier turn, then explains a u
   const { events: limited } = await thread.runStreamed('FLUJO_FIXTURE_USAGE_LIMIT', {});
   const seen: string[] = [];
   await expect((async () => { for await (const event of limited) seen.push(event.type); })())
-    .rejects.toThrow(/used up its Codex allowance for now\. Codex says: ".*try again at .*2029.*" FLUJO did not send the input again\./);
+    .rejects.toThrow(/used up its Codex allowance for now\. Codex says: ".*try again at .*2030.*" FLUJO did not send the input again\./);
   expect(seen).toEqual(['thread.started', 'turn.started']);
   expect(onRateLimits.mock.calls.at(-1)![0]).toMatchObject({ primary: { usedPercent: 100 }, secondary: { usedPercent: 12 } });
   expect(sent.filter(message => message.method === 'turn/start')).toHaveLength(2);

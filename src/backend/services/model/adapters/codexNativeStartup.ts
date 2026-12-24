@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { RESTRICTED_CODEX_CONFIG } from './codexRestrictedProfile';
+import { neutralProjectOverrides, RESTRICTED_CODEX_CONFIG } from './codexRestrictedProfile';
 
 export const NATIVE_CODEX_STARTUP_POLICY_VERSION = 'restricted-startup-policy-v1';
 export type NativeCodexAuthentication = 'chatgpt' | 'api-key' | 'offline-inventory';
@@ -39,7 +39,7 @@ export function nativeCodexStartupArguments(input: {
   personaTools?: boolean;
 }): string[] {
   if (!path.isAbsolute(input.cwd)) return refused();
-  const neutral = ['project_root_markers=[]', `projects.${JSON.stringify(input.cwd)}.trust_level="untrusted"`];
+  const neutral = neutralProjectOverrides(input.cwd);
   if (input.neutralTrustOverrides && JSON.stringify(input.neutralTrustOverrides) !== JSON.stringify(neutral)) return refused();
   const { forced_login_method } = RESTRICTED_CODEX_CONFIG;
   const projected: Config = { ...nativeCapabilities(input.personaTools === true && input.authentication !== 'offline-inventory'),

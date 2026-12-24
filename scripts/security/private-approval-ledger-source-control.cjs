@@ -48,7 +48,7 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
    const stage=await createOwnedPrivateApprovalStage(filename,{...current,approvals:current.approvals.filter(item=>item.serverName!=='serialized-second-server')},signal);try{await stage.publish(filename);}finally{await stage.dispose();}
   });
   await new Promise(resolve=>setTimeout(resolve,100));assert.equal(secondEntered,false);release();await Promise.all([first,second]);
-  assert.deepEqual(JSON.parse(fs.readFileSync(filename,'utf8')),previous);assert.equal(fs.existsSync(`${filename}.writer-lock`),false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(filename,'utf8')),previous);assert.deepEqual(fs.readdirSync(path.dirname(filename)).filter(name=>name.includes('.lock')),[]);
   const {issueOwnerCredential}=require(path.join(sourceRoot,'src/backend/services/security/ownerCredentials.ts'));
   const credential=issueOwnerCredential(['control:admin','mcp:access','secrets:read'],Date.now()+600000);
   fs.writeFileSync(process.env.FLUJO_OWNER_AUTH_FILE,JSON.stringify({schemaVersion:1,ownerId:previous.ownerId,credentials:[credential.record]}),{mode:0o600});

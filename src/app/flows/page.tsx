@@ -34,6 +34,7 @@ import PageHeader from '@/frontend/components/shared/PageHeader';
 import { setNavigationGuard, clearNavigationGuard, NavigationGuard } from '@/frontend/utils/navigationGuard';
 import { useEntityDeepLink } from '@/frontend/hooks/useEntityDeepLink';
 import { useHistoryGuard } from '@/frontend/hooks/useHistoryGuard';
+import { useLatest } from '@/frontend/hooks/useLatest';
 import { magicLinkPath } from '@/frontend/utils/magicLink';
 import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import { navigateWorkspaceRoute } from '@/frontend/utils/workspaceNavigation';
@@ -120,6 +121,7 @@ const FlowsPage = () => {
   // persisted just before the root on first save, so every subflowId resolves. Discarding
   // the draft discards these too.
   const [draftDescendants, setDraftDescendants] = useState<Flow[]>([]);
+  const latestDraft = useLatest({ flow: draftFlow, descendants: draftDescendants });
   // A delete that needs the person's choices for the places still using the flow (#1389).
   const [pendingDelete, setPendingDelete] = useState<{
     usage: FlowUsage;
@@ -262,21 +264,23 @@ const FlowsPage = () => {
     onResolve: handleResolveFlowDeepLink,
   });
   
+  /** Every way out of the editor goes through here: the builder asks about unsaved changes first. */
+  const leaveEditor: NavigationGuard = useCallback((navigate) => {
+    if (flowBuilderRef.current) {
+      flowBuilderRef.current.requestNavigation(navigate);
+    } else {
+      navigate();
+    }
+  }, []);
+
   // While the editor is open, app-wide navigation (the top menu) must run
   // through the builder's guard too — otherwise switching to Models/MCP/Chat
   // unmounts the editor and silently discards unsaved changes.
   useEffect(() => {
     if (!(isEditing && selectedFlow)) return;
-    const guard: NavigationGuard = (navigate) => {
-      if (flowBuilderRef.current) {
-        flowBuilderRef.current.requestNavigation(navigate);
-      } else {
-        navigate();
-      }
-    };
-    setNavigationGuard(guard);
-    return () => clearNavigationGuard(guard);
-  }, [isEditing, selectedFlow]);
+    setNavigationGuard(leaveEditor);
+    return () => clearNavigationGuard(leaveEditor);
+  }, [isEditing, selectedFlow, leaveEditor]);
 
   // Browser Back must respect the same guard as top-nav clicks (#374) —
   // otherwise pressing Back while the editor has unsaved changes silently
@@ -290,13 +294,14 @@ const FlowsPage = () => {
   // guard so unsaved changes get a Save/Discard dialog first.
   const handleBackToDashboard = useCallback(() => {
     log.debug('Returning to dashboard');
-    const leave = () => {
+    leaveEditor(() => {
       setBuilderEntryMode(undefined);
       // Leaving a generated draft without saving discards it — the root AND any
       // auto-generated subflow descendants (the dashboard only shows saved flows, so a
-      // lingering draft would be unreachable anyway).
-      if (draftFlow && draftFlow.id === selectedFlow) {
-        const hadDescendants = draftDescendants.length > 0;
+      // lingering draft would be unreachable anyway). "Save changes" may have saved it since Back was pressed.
+      const draft = latestDraft.current;
+      if (draft.flow && draft.flow.id === selectedFlow) {
+        const hadDescendants = draft.descendants.length > 0;
         setDraftFlow(null);
         setDraftDescendants([]);
         setSelectedFlow(null);
@@ -316,13 +321,8 @@ const FlowsPage = () => {
       } else {
         router.replace('/flows');
       }
-    };
-    if (flowBuilderRef.current) {
-      flowBuilderRef.current.requestNavigation(leave);
-    } else {
-      leave();
-    }
-  }, [draftFlow, draftDescendants, selectedFlow, showSnackbar, t, historyGuard, router]);
+    });
+  }, [latestDraft, selectedFlow, showSnackbar, t, historyGuard, router, leaveEditor]);
   
   // Handle banner close
   const handleSnackbarClose = useCallback(() => {
@@ -866,7 +866,7 @@ const FlowsPage = () => {
                 <Button
                   size="small"
                   startIcon={<ArrowBackIcon />}
-                  onClick={() => router.push(returnTo)}
+                  onClick={() => leaveEditor(() => router.push(returnTo))}
                 >
                   {t('personas.behaviors.backToSetup')}
                 </Button>

@@ -49,6 +49,7 @@ import {
 import {
   handleMcpAppRuntimeHttpRequest,
   handleMcpAppRuntimeUpgrade,
+  type RuntimeRequestScope,
 } from '@/backend/mcpApps/runtimeBroker';
 
 const log = createLogger('backend/mcpApps/sandboxServer');
@@ -695,6 +696,13 @@ function normalizeCspOrigin(
   return isValidCspOrigin(source, allowedSchemes, false) ? source : undefined;
 }
 
+/** An App may always declare the address it is served from, also a plain-HTTP one on the home network. */
+function isOwnCspOrigin(source: unknown, allowedSchemes: readonly CspScheme[], ownOrigin?: string): source is string {
+  return ownOrigin !== undefined
+    && (source === ownOrigin
+      || (allowedSchemes.includes('wss') && source === ownOrigin.replace(/^http/, 'ws')));
+}
+
 /**
  * Drop invalid entries rather than attempting to repair them. De-duplicating
  * also keeps the response header bounded and deterministic. Separately declared
@@ -704,6 +712,7 @@ function sanitizeCspDomains(
   domains: unknown,
   allowedSchemes: readonly CspScheme[],
   allowLoopback = false,
+  ownOrigin?: string,
 ): string[] {
   if (!Array.isArray(domains)) return [];
   // Escape hatch: FLUJO's own bundled servers declare a literal '*' when the
@@ -715,7 +724,9 @@ function sanitizeCspDomains(
   const seen = new Set<string>();
   const clean: string[] = [];
   for (const source of domains) {
-    const normalized = normalizeCspOrigin(source, allowedSchemes, allowLoopback);
+    const normalized = isOwnCspOrigin(source, allowedSchemes, ownOrigin)
+      ? source
+      : normalizeCspOrigin(source, allowedSchemes, allowLoopback);
     if (normalized === undefined) continue;
     const key = normalized.toLowerCase();
     if (seen.has(key)) continue;
@@ -759,17 +770,25 @@ function sanitizeFrameAncestors(origins?: string | readonly string[]): string {
   return clean.length > 0 ? clean.join(' ') : "'none'";
 }
 
+/** The sources granted per directive, ready to be written into a policy. */
+function grantedCspSources(csp: ResourceCsp | undefined, ownOrigin: string | undefined) {
+  const granted = (domains: unknown, schemes: readonly CspScheme[]) =>
+    sanitizeCspDomains(domains, schemes, allowLoopbackCspOrigins(), ownOrigin).join(' ');
+  return {
+    resourceDomains: granted(csp?.resourceDomains, ['https']),
+    connectDomains: granted(csp?.connectDomains, ['https', 'wss']),
+    frameDomains: granted(csp?.frameDomains, ['https']),
+    baseUriDomains: granted(csp?.baseUriDomains, ['https']),
+  };
+}
+
 /**
  * Build the CSP enforced inside the sandboxed app View from the resource's
  * declared `_meta.ui.csp`. Default-deny: scripts/styles may be inline, images
  * may use data URLs, and everything else is denied unless explicitly declared.
  */
-export function buildSandboxCsp(csp?: ResourceCsp): string {
-  const allowLoopback = allowLoopbackCspOrigins();
-  const resourceDomains = sanitizeCspDomains(csp?.resourceDomains, ['https'], allowLoopback).join(' ');
-  const connectDomains = sanitizeCspDomains(csp?.connectDomains, ['https', 'wss'], allowLoopback).join(' ');
-  const frameDomains = sanitizeCspDomains(csp?.frameDomains, ['https'], allowLoopback).join(' ');
-  const baseUriDomains = sanitizeCspDomains(csp?.baseUriDomains, ['https'], allowLoopback).join(' ');
+export function buildSandboxCsp(csp?: ResourceCsp, ownOrigin?: string): string {
+  const { resourceDomains, connectDomains, frameDomains, baseUriDomains } = grantedCspSources(csp, ownOrigin);
 
   const directives = [
     "default-src 'none'",
@@ -795,12 +814,9 @@ export function buildSandboxCsp(csp?: ResourceCsp): string {
 export function buildSandboxProxyCsp(
   frameAncestors: string | readonly string[] = [],
   csp?: ResourceCsp,
+  ownOrigin?: string,
 ): string {
-  const allowLoopback = allowLoopbackCspOrigins();
-  const resourceDomains = sanitizeCspDomains(csp?.resourceDomains, ['https'], allowLoopback).join(' ');
-  const connectDomains = sanitizeCspDomains(csp?.connectDomains, ['https', 'wss'], allowLoopback).join(' ');
-  const frameDomains = sanitizeCspDomains(csp?.frameDomains, ['https'], allowLoopback).join(' ');
-  const baseUriDomains = sanitizeCspDomains(csp?.baseUriDomains, ['https'], allowLoopback).join(' ');
+  const { resourceDomains, connectDomains, frameDomains, baseUriDomains } = grantedCspSources(csp, ownOrigin);
 
   const frameAncestorsSanitized = sanitizeFrameAncestors(frameAncestors);
 
@@ -835,9 +851,9 @@ function escapeHtmlAttribute(value: string): string {
     .replace(/>/g, '&gt;');
 }
 
-function buildInnerCspMeta(csp?: ResourceCsp): string {
+function buildInnerCspMeta(csp?: ResourceCsp, ownOrigin?: string): string {
   return `<meta http-equiv="Content-Security-Policy" content="${escapeHtmlAttribute(
-    buildSandboxCsp(csp)
+    buildSandboxCsp(csp, ownOrigin)
   )}">`;
 }
 
@@ -862,8 +878,9 @@ export function buildSandboxProxyHtml(
   hostAllowlistConfigured = configuredHostOriginsReplaceDefaults(),
   csp?: ResourceCsp,
   allowAll = false,
+  ownOrigin?: string,
 ): string {
-  const innerCspMeta = buildInnerCspMeta(csp);
+  const innerCspMeta = buildInnerCspMeta(csp, ownOrigin);
 
   return `<!doctype html>
 <html>
@@ -1343,6 +1360,27 @@ export function deriveOriginKeyFromHost(hostHeader: string | undefined): string 
 }
 
 /**
+ * The App a browser request is for. Its key is normally in the hostname. The
+ * address all Apps share (home network, one hosted address) carries it in the
+ * URL. Localhost mode keeps one browser origin per App, so there only an
+ * operator-configured shared address behind a front door may do that. With an
+ * `{app}` address template every App has its own address, so none is looked up
+ * by path alone.
+ */
+function requestScope(req: http.IncomingMessage, url: URL): RuntimeRequestScope {
+  const hostOriginKey = deriveOriginKeyFromHost(req.headers.host);
+  if (hostOriginKey) return { originKey: hostOriginKey };
+  if (getExposureMode() === 'localhost' && getSharedSandboxPublicUrl() === undefined) return {};
+  const queryOriginKey = url.searchParams.get('originKey');
+  if (queryOriginKey === null) return { sharedOrigin: !hasValidSandboxAppUrlTemplate() };
+  return isValidSandboxOriginKey(queryOriginKey) ? { originKey: queryOriginKey } : {};
+}
+
+function requestOrigin(req: http.IncomingMessage): string | undefined {
+  return parseHostHeaderHostname(req.headers.host) ? parseHttpOrigin(`http://${req.headers.host}`) : undefined;
+}
+
+/**
  * Request handler for sandbox proxy documents. Validates the authentication token
  * scoped to the originKey, and serves the sandbox proxy HTML with CSP headers.
  *
@@ -1357,21 +1395,11 @@ function handleSandboxRequest(
 ): void {
   // Never let an untrusted/malformed Host header participate in URL parsing.
   const url = new URL(req.url || '/', 'http://localhost');
-
-  const hostOriginKey = deriveOriginKeyFromHost(req.headers.host);
-  const queryOriginKey = url.searchParams.get('originKey');
-  // Localhost mode keeps one browser origin per App (`<app>.localhost`); only an
-  // operator-configured shared address behind a front door carries the key in
-  // the URL instead.
-  const queryKeyAllowed = getExposureMode() !== 'localhost'
-    || getSharedSandboxPublicUrl() !== undefined;
-  const effectiveOriginKey = hostOriginKey || (
-    queryKeyAllowed && isValidSandboxOriginKey(queryOriginKey)
-      ? queryOriginKey
-      : undefined
-  );
+  const scope = requestScope(req, url);
   if (handleMcpAppRuntimeHttpRequest(req, res, {
-    originKey: effectiveOriginKey,
+    ...scope,
+    // The App's server learns one lasting address, whoever looks at the App. Each
+    // browser swaps it for the address it reaches the sandbox at (McpAppFrame).
     publicUrlForOriginKey: originKey => deriveSandboxPublicUrl(
       'http://localhost',
       getOrInitRuntimeState().basePort,
@@ -1390,7 +1418,7 @@ function handleSandboxRequest(
 
   // Validate token scoped to this originKey.
   const token = url.searchParams.get(SANDBOX_AUTH_QUERY_PARAM);
-  if (!effectiveOriginKey || !isSandboxTokenValidForOriginKey(token, effectiveOriginKey)) {
+  if (!scope.originKey || !isSandboxTokenValidForOriginKey(token, scope.originKey)) {
     res.statusCode = 403;
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -1405,11 +1433,12 @@ function handleSandboxRequest(
   }
 
   const state = getOrInitRuntimeState();
+  const ownOrigin = requestOrigin(req);
   res.statusCode = 200;
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader(
     'Content-Security-Policy',
-    buildSandboxProxyCsp(getAllowedFrameAncestors(req), csp),
+    buildSandboxProxyCsp(getAllowedFrameAncestors(req), csp, ownOrigin),
   );
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.setHeader('Pragma', 'no-cache');
@@ -1428,6 +1457,7 @@ function handleSandboxRequest(
     configuredHostOriginsReplaceDefaults(),
     csp,
     sandboxAllowAllContent(),
+    ownOrigin,
   ));
 }
 
@@ -1440,8 +1470,8 @@ function handleSandboxUpgrade(
   socket: import('node:stream').Duplex,
   head: Buffer,
 ): void {
-  const originKey = deriveOriginKeyFromHost(req.headers.host);
-  if (!handleMcpAppRuntimeUpgrade(req, socket, head, originKey)) socket.destroy();
+  const scope = requestScope(req, new URL(req.url || '/', 'http://localhost'));
+  if (!handleMcpAppRuntimeUpgrade(req, socket, head, scope)) socket.destroy();
 }
 
 /**
