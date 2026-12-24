@@ -453,7 +453,8 @@ export const handleInstall = async (
   setIsConsoleVisible: (isVisible: boolean) => void,
   setConsoleOutput: (output: string | ((prev: string) => string)) => void,
   setInstallCompleted: (completed: boolean) => void,
-  t: Translator = englishTranslator
+  t: Translator = englishTranslator,
+  signal?: AbortSignal,
 ): Promise<boolean> => {
   if (!localConfig.name) {
     setBuildMessage({
@@ -481,13 +482,11 @@ export const handleInstall = async (
   const result = await installDependencies(serverPath, installCommand, (chunk) => {
     streamedAny = true;
     setConsoleOutput((prev: string) => prev + chunk);
-  }, t);
+  }, t, signal);
 
-  // If nothing streamed (e.g. the non-streaming fallback ran), append the final blob so
-  // the console is never left with only the "Executing:" header.
-  if (!streamedAny) {
-    setConsoleOutput((prev: string) => prev +
-      (result.output || t('mcp.local.console.noCommandOutput')));
+  // A command that printed nothing, or that was cancelled, still says how it ended.
+  if (!streamedAny || result.cancelled) {
+    setConsoleOutput((prev: string) => prev + result.output);
   }
   
   // Set a brief message with instructions to check the console
@@ -498,7 +497,7 @@ export const handleInstall = async (
       text: t('mcp.local.messages.installSuccess')
     });
   } else {
-    setBuildMessage({
+    setBuildMessage(result.cancelled ? result.message : {
       type: 'error',
       text: t('mcp.local.messages.installFailed')
     });
@@ -517,7 +516,8 @@ export const handleBuild = async (
   setIsConsoleVisible: (isVisible: boolean) => void,
   setConsoleOutput: (output: string | ((prev: string) => string)) => void,
   setBuildCompleted: (completed: boolean) => void,
-  t: Translator = englishTranslator
+  t: Translator = englishTranslator,
+  signal?: AbortSignal,
 ): Promise<boolean> => {
   if (!localConfig.name) {
     setBuildMessage({
@@ -546,13 +546,11 @@ export const handleBuild = async (
   const result = await buildServer(serverPath, buildCommand, (chunk) => {
     streamedAny = true;
     setConsoleOutput((prev: string) => prev + chunk);
-  }, t);
+  }, t, signal);
 
-  // If nothing streamed (e.g. the non-streaming fallback ran), append the final blob so
-  // the console is never left with only the "Executing:" header.
-  if (!streamedAny) {
-    setConsoleOutput((prev: string) => prev +
-      (result.output || t('mcp.local.console.noCommandOutput')));
+  // A command that printed nothing, or that was cancelled, still says how it ended.
+  if (!streamedAny || result.cancelled) {
+    setConsoleOutput((prev: string) => prev + result.output);
   }
   
   // Set a brief message with instructions to check the console
@@ -563,7 +561,7 @@ export const handleBuild = async (
       text: t('mcp.local.messages.buildSuccess')
     });
   } else {
-    setBuildMessage({
+    setBuildMessage(result.cancelled ? result.message : {
       type: 'error',
       text: t('mcp.local.messages.buildFailed')
     });

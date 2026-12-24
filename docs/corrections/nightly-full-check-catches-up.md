@@ -16,7 +16,9 @@ rerun of jobs GitHub found no machine for. A cancelled run does not count, and a
 version commit leaves the start to the next push, because its release tag gets
 a full check of the same commit. A full check on a release tag that started
 since 02:23 UTC counts as the night's too: it checked what main held when the
-release was cut, so main is not checked a second time that day. On a day
+release was cut, so main is not checked a second time that day. It counts for at
+most a week, because only a check on main looks at the open security alerts
+([rule](security-alerts-fixed-or-reasoned.md)). On a day
 without a push to main nothing new needs checking.
 
 GitHub starts no `workflow_run` follow-up for a run started with the built-in
