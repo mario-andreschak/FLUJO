@@ -1,0 +1,120 @@
+'use client';
+
+import { useMemo, useState, type ReactNode } from 'react';
+import { InputAdornment, TextField, Typography } from '@mui/material';
+import CheckRounded from '@mui/icons-material/CheckRounded';
+import SearchRounded from '@mui/icons-material/SearchRounded';
+import { modelProviderLabel } from '@/frontend/components/models/providerLabel';
+import { ItemRow, QuietButton } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import type { Model } from '@/shared/types/model';
+import { answererOfAi, isFirstThisThenThat, nameOfAi, type Answerer } from './answerers';
+import { useSetupServices } from './services';
+import { Loaded, useLoaded } from './useLoaded';
+import styles from './Setup.module.css';
+
+interface Row {
+  answerer: Answerer;
+  about?: string;
+}
+
+function Group({ title, rows, chosen, onChoose, more }: {
+  title: string;
+  rows: readonly Row[];
+  chosen: Answerer;
+  onChoose: (answerer: Answerer) => void;
+  more?: ReactNode;
+}) {
+  if (!rows.length && !more) return null;
+  return (
+    <section aria-label={title} className={styles.group}>
+      <Typography component="h3" variant="body2" color="textSecondary" className={styles.groupTitle}>{title}</Typography>
+      {rows.map(({ answerer, about }) => {
+        const isChosen = answerer.id === chosen.id;
+        return (
+          <ItemRow
+            key={answerer.id}
+            primary={answerer.name}
+            secondary={about}
+            selected={isChosen}
+            trailing={isChosen ? <CheckRounded color="primary" fontSize="small" /> : undefined}
+            onSelect={() => onChoose(answerer)}
+          />
+        );
+      })}
+      {more}
+    </section>
+  );
+}
+
+export function AnswererChooser({ chosen, onChoose, onConnect, onInOrder }: {
+  chosen: Answerer;
+  onChoose: (answerer: Answerer) => void;
+  onConnect: () => void;
+  onInOrder: () => void;
+}) {
+  const { t } = useI18n();
+  const services = useSetupServices();
+  const ais = useLoaded(services.ais, 'ais');
+  const agents = useLoaded(services.agents, 'agents');
+  const agentsWithMemory = useLoaded(services.agentsWithMemory, 'agents with memory');
+  const [search, setSearch] = useState('');
+
+  const wanted = search.trim().toLocaleLowerCase();
+  const found = (rows: Row[]) => wanted
+    ? rows.filter(({ answerer, about }) => `${answerer.name} ${about ?? ''}`.toLocaleLowerCase().includes(wanted))
+    : rows;
+  const nameById = useMemo(
+    () => new Map((ais.value ?? []).map(model => [model.id, nameOfAi(model)])),
+    [ais.value],
+  );
+  const rowOfAi = (model: Model): Row => ({ answerer: answererOfAi(model), about: modelProviderLabel(model, t) });
+  const rowOfOrder = (model: Model): Row => ({
+    answerer: answererOfAi(model),
+    about: (model.fallbackPolicy?.modelIds ?? []).map(id => nameById.get(id) ?? id).join(' → '),
+  });
+  const rows = (kind: Answerer['kind'], choices: ReadonlyArray<{ id: string; name: string; description?: string }>) =>
+    found(choices.map(({ id, name, description }) => ({ answerer: { kind, id, name }, about: description })));
+  const shared = { chosen, onChoose };
+
+  return (
+    <div className={styles.chooser}>
+      <TextField
+        fullWidth
+        size="small"
+        type="search"
+        value={search}
+        onChange={event => setSearch(event.target.value)}
+        placeholder={t('common.search')}
+        slotProps={{
+          htmlInput: { 'aria-label': t('chat.setup.searchAnswerer') },
+          input: { startAdornment: <InputAdornment position="start"><SearchRounded fontSize="small" /></InputAdornment> },
+        }}
+      />
+      <Loaded from={ais} failed={t('chat.setup.aisNotLoaded')}>
+        {models => (
+          <Group
+            title={t('chat.setup.ais')}
+            rows={found(models.filter(model => !isFirstThisThenThat(model)).map(rowOfAi))}
+            more={<QuietButton onClick={onConnect}>{t('chat.setup.connectAnother')}</QuietButton>}
+            {...shared}
+          />
+        )}
+      </Loaded>
+      <Loaded from={agents} failed={t('chat.setup.agentsNotLoaded')}>
+        {choices => <Group title={t('chat.setup.agents')} rows={rows('agent', choices)} {...shared} />}
+      </Loaded>
+      <Loaded from={agentsWithMemory} failed={t('chat.setup.memoryNotLoaded')}>
+        {choices => <Group title={t('chat.setup.agentsWithMemory')} rows={rows('memory', choices)} {...shared} />}
+      </Loaded>
+      {ais.value && ais.value.filter(model => !isFirstThisThenThat(model)).length > 1 && (
+        <Group
+          title={t('chat.setup.inOrder')}
+          rows={found(ais.value.filter(isFirstThisThenThat).map(rowOfOrder))}
+          more={<QuietButton onClick={onInOrder}>{t('chat.setup.newOrder')}</QuietButton>}
+          {...shared}
+        />
+      )}
+    </div>
+  );
+}

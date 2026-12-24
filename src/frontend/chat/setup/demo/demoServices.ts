@@ -1,0 +1,101 @@
+import type { ProjectInfo } from '@/frontend/hooks/useProjects';
+import type { Model } from '@/shared/types/model';
+import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
+import { NotSignedInError } from '../connecting';
+import type { SetupServices } from '../services';
+
+const model = (id: string, displayName: string, more: Partial<Model> = {}): Model =>
+  ({ id, name: id, displayName, ApiKey: '', ...more });
+
+const claude = model('claude', 'Claude Sonnet', { provider: 'claude-subscription', favorite: true });
+const chatgpt = model('chatgpt', 'ChatGPT', { provider: 'codex' });
+const local = model('local', 'A model with a rather long name that runs on this computer', { provider: 'ollama' });
+
+const bySubscription: Record<SubscriptionProvider, Model> = {
+  'claude-subscription': claude,
+  codex: chatgpt,
+  'antigravity-cli': model('antigravity', 'Gemini', { provider: 'antigravity-cli' }),
+};
+
+const found: DetectedSubscription[] = [
+  { provider: 'codex', found: true, ready: false, next: 'check-sign-in' },
+  { provider: 'claude-subscription', found: true, ready: true },
+  { provider: 'antigravity-cli', found: true, ready: false, next: 'check-sign-in' },
+];
+
+const website = '/home/person/projects/website';
+
+const project: ProjectInfo = {
+  path: website,
+  name: 'website',
+  git: {
+    repoRoot: website,
+    branch: 'main',
+    head: '3f1c2ab',
+    changes: 0,
+    upstream: null,
+    ahead: 0,
+    behind: 0,
+    branches: ['main', 'new-look'],
+    remoteBranches: [],
+    worktrees: [{ path: website, branch: 'main', head: '3f1c2ab', main: true, managed: false }],
+  },
+};
+
+const tools = ['search_files', 'read_file', 'write_file', 'send_message'];
+
+/** An installation that is made up. `isNew` has no AI yet, only sign-ins on the computer. */
+export function createDemoServices({ isNew }: { isNew: boolean }): SetupServices {
+  const ais: Model[] = isNew ? [] : [claude, chatgpt, local];
+  const connected = (ai: Model) => {
+    if (!ais.includes(ai)) ais.push(ai);
+    return ai;
+  };
+  return {
+    ais: async () => [...ais],
+    agents: async () => [
+      { id: 'agent-mail', name: 'Mail helper', description: 'Sorts the mail and drafts answers' },
+      { id: 'agent-shop', name: 'Shop', description: 'Looks after the orders' },
+    ],
+    agentsWithMemory: async () => [{ id: 'memory-ida', name: 'Ida', description: 'Knows the company and its customers' }],
+    startsOf: async ({ kind }) => kind === 'memory'
+      ? [{ id: 'letters', name: 'Write letters' }]
+      : [{ id: 'step-1', name: 'Read the mail' }, { id: 'step-2', name: 'Draft the answers' }],
+    optionsOf: async () => ({
+      maxOutputTokens: true,
+      effortLevels: ['low', 'medium', 'high'],
+    }),
+    apps: async () => [
+      { server: 'files', name: 'Files', needsAttention: false },
+      { server: 'mail', name: 'Mail', needsAttention: true },
+    ],
+    toolsOf: async () => tools.map(name => ({ name, description: `What ${name.replace('_', ' ')} does` })),
+    projects: async () => [project],
+    changeProjects: async () => [project],
+    folder: async path => ({
+      path: path || '/home/person',
+      parent: '/home',
+      home: '/home/person',
+      drives: [],
+      folders: ['documents', 'pictures', 'projects'].map(name => ({ name, path: `/home/person/${name}` })),
+    }),
+    saveAsAgent: async name => ({ id: 'agent-new', name }),
+    isOpenToOthers: async () => false,
+    updateIsReady: async () => false,
+    update: async () => false,
+    subscriptions: async () => found,
+    async connectSubscription(provider) {
+      if (provider === 'codex') throw new NotSignedInError();
+      return connected(bySubscription[provider]);
+    },
+    connectWithKey: async kind => connected(model(kind, kind)),
+    computer: async () => ({ canInstall: true }),
+    installClaude: async () => undefined,
+    checkGoogleSignIn: async () => undefined,
+    localAis: async () => ({ isRunning: true, names: [] }),
+    connectLocal: async name => connected(model(name, name)),
+    connectInOrder: async models => connected(model('order', models.map(({ displayName }) => displayName).join(' → '), {
+      fallbackPolicy: { modelIds: models.map(({ id }) => id), triggers: [] },
+    } as Partial<Model>)),
+  };
+}

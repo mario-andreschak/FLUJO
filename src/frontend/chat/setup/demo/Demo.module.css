@@ -1,0 +1,42 @@
+.page {
+  display: flex;
+  height: calc(100dvh - var(--app-bar-height) - var(--active-subnav-height, 0px));
+  flex-direction: column;
+}
+
+.box {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 12px 10px 8px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 18px;
+  background: var(--raised);
+  box-shadow: var(--shadow);
+}
+
+.box textarea {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-chat);
+  outline: none;
+  resize: none;
+}
+
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-left: -8px;
+}
+
+.dock {
+  flex: none;
+  padding: 0 24px 16px;
+}

@@ -7,7 +7,7 @@ import { createChats } from './chats';
 import { createConnection } from './connection';
 import { createCore } from './core';
 import { createDeviceStorage, type DeviceStorage } from './deviceStorage';
-import { createDrafts } from './drafts';
+import { createDrafts, type DraftChange } from './drafts';
 import { createLanes } from './lanes';
 import { createChatList } from './list';
 import { createMatters } from './matters';
@@ -201,7 +201,11 @@ export function createChatStore(
     changeMessage: sending.change,
     removeMessage: sending.takeOut,
 
-    changeDraft: drafts.change,
+    /** Shows at once, not with the next frame: a text field must have what was typed. */
+    changeDraft(chat: string, next: DraftChange) {
+      drafts.change(chat, next);
+      core.publish();
+    },
     addDraftFiles: drafts.addFiles,
     changeDraftFile: drafts.changeFile,
     readDraftFile: drafts.readFile,

@@ -1,0 +1,61 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import { Typography } from '@mui/material';
+import { ItemRow, StatusLabel } from '@/frontend/components/ui';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { chatStateOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
+import type { ChatPageState } from '../store';
+import { useChatStore } from '../store/react';
+import styles from './Setup.module.css';
+
+/** More would turn the first page into a list, and the list stands beside it. */
+const AT_MOST = 3;
+
+const longestWaitingFirst = ({ matters }: ChatPageState): Matter[] =>
+  [...matters.values()].sort((left, right) => left.askedAt - right.askedAt).slice(0, AT_MOST);
+
+const workingChats = ({ rows, list }: ChatPageState): ConversationListItem[] => list.order
+  .slice(0, list.needsYou + list.working)
+  .flatMap(id => rows.get(id) ?? [])
+  .filter(row => chatStateOf(row) === 'working')
+  .slice(0, AT_MOST);
+
+/** At most three things that wait for the person or go on without them. */
+export function WhatGoesOn({ renderMatter, onOpenChat }: {
+  renderMatter?: (matter: Matter) => ReactNode;
+  onOpenChat: (chatId: string) => void;
+}) {
+  const { t, tp } = useI18n();
+  const waiting = useChatStore(longestWaitingFirst);
+  const working = useChatStore(workingChats).slice(0, AT_MOST - waiting.length);
+  const total = useChatStore(({ matters, list }) => matters.size + list.working);
+  const more = total - waiting.length - working.length;
+  if (!waiting.length && !working.length) return null;
+
+  return (
+    <section aria-label={t('chat.start.goesOn')} className={styles.goesOn}>
+      {waiting.map(matter => renderMatter ? <div key={matter.id}>{renderMatter(matter)}</div> : (
+        <ItemRow
+          key={matter.id}
+          primary={matter.title}
+          secondary={matter.text}
+          leading={<StatusLabel state="needs-you" label={t('chat.start.needsYou')} />}
+          onSelect={() => onOpenChat(matter.chat)}
+        />
+      ))}
+      {working.map(row => (
+        <ItemRow
+          key={row.id}
+          primary={row.title}
+          secondary={row.activity}
+          leading={<StatusLabel state="working" label={t('chat.start.working')} />}
+          onSelect={() => onOpenChat(row.id)}
+        />
+      ))}
+      {more > 0 && (
+        <Typography variant="body2" color="textSecondary" className={styles.note}>{tp('chat.start.more', more)}</Typography>
+      )}
+    </section>
+  );
+}
