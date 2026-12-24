@@ -367,6 +367,12 @@ function withoutSavedForm(saved: SavedChat): SavedChat {
   return state;
 }
 
+/** An older FLUJO saved some messages without an id. Their place names them, so every read gives them the same one. */
+function withMessageIds(chat: SavedChat): SavedChat {
+  if (!Array.isArray(chat.messages) || chat.messages.every(message => message.id)) return chat;
+  return { ...chat, messages: chat.messages.map((message, index) => message.id ? message : { ...message, id: `message-${index + 1}` }) };
+}
+
 /**
  * Reads the messages a saved chat names. A save that finished meanwhile has removed files this
  * read still looked for: then the newer chat is read. When files are really gone, the rest is
@@ -377,7 +383,7 @@ export async function withSavedMessages<T>(conversationId: string, value: T): Pr
   let saved = value as SavedChat;
   for (;;) {
     const segments = segmentsOf(saved);
-    if (!segments) return (saved.messageSegments ? withoutSavedForm(saved) : saved) as T;
+    if (!segments) return withMessageIds(saved.messageSegments ? withoutSavedForm(saved) : saved) as T;
     const { messages, missing } = await readSegments(conversationId, segments);
     if (missing.length > 0) {
       const newer = await loadItem<SavedChat | undefined>(conversationStorageKey(conversationId), undefined);

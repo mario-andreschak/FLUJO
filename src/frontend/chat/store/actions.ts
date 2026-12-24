@@ -83,8 +83,9 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         refused: 'chat.page.nameNotSaved',
       });
     },
-    async changeSetup(chatId: string, setup: ChatSetup) {
-      await changes.make({
+    /** Whether the server took it. When it did not, the old setup is back. */
+    async changeSetup(chatId: string, setup: ChatSetup): Promise<boolean> {
+      const answer = await changes.make({
         chats: new Set([chatId]),
         content: content => content && { ...content, setup },
         lanes: [workLane(chatId)],
@@ -93,6 +94,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
         id: chatId,
         refused: 'chat.page.setupNotSaved',
       });
+      return answer !== undefined;
     },
     async deleteChats(chatIds: readonly string[]) {
       const deletedAt = Date.now();

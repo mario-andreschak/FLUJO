@@ -496,6 +496,48 @@ describe('what comes back', () => {
 });
 
 describe('a run that did not simply finish there', () => {
+  /** Sends what the machine wrote so far, and then the line breaks. */
+  function brokenLine(...events: Array<Record<string, unknown>>): Response {
+    const pieces = events.map(event => new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+    return new Response(new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const piece = pieces.shift();
+        if (piece) controller.enqueue(piece);
+        else controller.error(new TypeError('terminated'));
+      },
+    }), { headers: { 'content-type': 'text/event-stream' } });
+  }
+  const begun = (id: string) => ({ type: 'response.created', response: { id, status: 'in_progress', output: [], flujo_fleet_agent: { conversationId: 'b-7' } } });
+
+  it('keeps what came when the line breaks in the middle, and says that the connection ended', async () => {
+    machineAnswers(brokenLine(begun('resp_1'), { type: 'response.output_text.delta', delta: 'First we' }));
+    const { result } = await run(fleetModel());
+    expect(result.transcript!.at(-1)).toMatchObject({ content: 'First we', fleetRun: { notice: 'cut-off', conversationId: 'b-7' } });
+  });
+
+  it('says so too when the line breaks before the first word, also after a step taken here', async () => {
+    machineAnswers(brokenLine());
+    expect((await run(fleetModel())).result.transcript!.at(-1)).toMatchObject({ content: '', fleetRun: { notice: 'cut-off' } });
+
+    const agent = fleetModel({ fleet: { machineId: ONE, offered: 'Builder', callAs: 'flow-Builder', kind: 'agent' } });
+    machineAnswers(
+      { chunks: [...callsBack({ id: 'call_1', name: 'local_tool', arguments: '{}' }), '[DONE]'], mark: { conversationId: 'b-7' } },
+      brokenLine(),
+    );
+    const { result } = await run(agent, { tools: [localTool], localToolExecutors: { local_tool: async () => ({ content: [] }) } });
+    expect(result.transcript!.at(-1)).toMatchObject({ content: '', fleetRun: { notice: 'cut-off', conversationId: 'b-7' } });
+  });
+
+  it('ends as stopped, not as a broken line, when the person stops it', async () => {
+    const stop = new AbortController();
+    machineAnswers(new Response(new ReadableStream<Uint8Array>({
+      start(controller) { stop.signal.addEventListener('abort', () => controller.error(stop.signal.reason)); },
+    }), { headers: { 'content-type': 'text/event-stream' } }));
+    const running = run(fleetModel(), { signal: stop.signal });
+    stop.abort(new DOMException('stopped', 'AbortError'));
+    await expect(running).rejects.toThrow('stopped');
+  });
+
   it('keeps what the other machine wrote and says it stopped the run there', async () => {
     machineAnswers({ chunks: [delta('Half an answer'), { choices: [{ delta: { content: '' }, finish_reason: 'error' }], flujo_status: 'stopped' }, '[DONE]'], mark: { conversationId: 'b-4' } });
     const { result } = await run(fleetModel());

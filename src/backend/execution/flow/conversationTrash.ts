@@ -75,6 +75,7 @@ function partsBeside(id: string): Part[] {
     { files: [path.join(CONVERSATION_FILE_FOLDERS.messages, id), path.join(CONVERSATION_FILE_FOLDERS.logs, `${id}.jsonl`)],
       queue: task => inPublicationQueue(id, task) },
     { files: [path.join('chat-projects', `${id}.json`)], queue: task => runInWriteChain(`chat-projects/${id}`, task) },
+    { files: [path.join('a2a_chats', `${id}.json`)], queue: task => runInWriteChain(`a2a_chats/${id}`, task) },
     { files: [path.join('model-turns', id)], queue: withWorkspaceMutation },
     { files: [path.join('run-resources', id)], queue: task => withRunResourcesOf(id, task) },
     { files: [outboxFile(id)], queue: task => inOutboxLane(id, async () => { forgetOutbox(id); await task(); }) },

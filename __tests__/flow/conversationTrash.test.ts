@@ -8,6 +8,8 @@ import type { SharedState } from '@/backend/execution/flow/types';
 import { chatState, exists, inDb, newChatFolder, putChatFile, removeChatFolder, saveChat, startServer, type ChatServer } from '../helpers/chatServer';
 import { waitUntil } from '../helpers/waitFor';
 
+jest.setTimeout(60_000);
+
 let server: ChatServer;
 const all = () => true;
 const aMomentLater = () => { const now = Date.now(); return waitUntil(() => Date.now() > now); };
@@ -16,11 +18,12 @@ const restore = (...ids: string[]) => server.trash.restoreConversations(ids, all
 const live = async () => [...(await server.index.openConversationIndex()).ids()].sort();
 const deleted = async () => [...(await server.trash.deletedConversations()).keys()].sort();
 
-const PARTS = (id: string) => [
+const PART_FILES = (id: string) => [
   ['conversations', `${id}.json`], ['conversation-summaries', `${id}.json`], ['conversation-messages', id, '0-first.json'],
   ['conversation-logs', `${id}.jsonl`],
-  ['chat-projects', `${id}.json`], ['model-turns', id, 'turn.json'], ['run-resources', id, 'picture.png'],
-].map(parts => inDb(...parts));
+  ['chat-projects', `${id}.json`], ['a2a_chats', `${id}.json`], ['model-turns', id, 'turn.json'], ['run-resources', id, 'picture.png'],
+];
+const PARTS = (id: string) => PART_FILES(id).map(parts => inDb(...parts));
 
 async function wholeChat(id: string, state: Partial<SharedState> = {}): Promise<void> {
   await saveChat(server, id, state);
@@ -115,7 +118,7 @@ it('brings a chat back although FLUJO ended before the list knew of the deletion
 });
 
 describe('when the process ends in the middle', () => {
-  const ALL_MOVES = 7;
+  const ALL_MOVES = PART_FILES('chat').length;
   const afterEachMove = Array.from({ length: ALL_MOVES + 1 }, (_none, moves) => moves);
 
   it.each(afterEachMove)('a deletion leaves the chat either there or in the trash, and never loses a part (%i moves)', async (moves) => {

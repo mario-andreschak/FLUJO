@@ -136,6 +136,7 @@ jest.mock('@/frontend/components/Chat/LiveRunIndicator', () => ({
   __esModule: true,
   default: ({ awaitingApproval }: { awaitingApproval?: boolean }) => <output aria-label="Run">{awaitingApproval ? 'waits for you' : 'works'}</output>,
 }));
+jest.mock('@/frontend/components/Chat/ChatConsultCard', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/TodoDock', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/ConversationStats', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/frontend/components/Chat/QuickChatDialog', () => ({ __esModule: true, default: () => null }));

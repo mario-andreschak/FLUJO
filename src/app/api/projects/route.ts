@@ -38,13 +38,19 @@ const log = createLogger('app/api/projects/route');
  *      chats start in, and — for a conversation — the folder that chat works in.
  * POST { action, … }     → add/remove/activate a project, bind a chat to a
  *      project folder, switch/create a branch, or add/remove a worktree. Every
- *      action answers with the refreshed GET payload.
+ *      action answers with the refreshed GET payload, and `addWorktree` also
+ *      with the folder it made.
  */
 
-interface ProjectEntry {
+interface ProjectGitState {
+  git: ProjectGitStatus | null;
+  /** There is a repository, but Git could not be read this time. */
+  gitFailed?: true;
+}
+
+interface ProjectEntry extends ProjectGitState {
   path: string;
   name: string;
-  git: ProjectGitStatus | null;
 }
 
 interface ChatProjectEntry extends ChatFolderUse {
@@ -55,12 +61,12 @@ interface ChatProjectEntry extends ChatFolderUse {
   git: ProjectGitStatus | null;
 }
 
-async function gitOrNull(dir: string): Promise<ProjectGitStatus | null> {
+async function gitStateOf(dir: string): Promise<ProjectGitState> {
   try {
-    return await readProjectGit(dir);
+    return { git: await readProjectGit(dir) };
   } catch (error) {
     log.debug(`Could not read Git state of ${dir}`, error);
-    return null;
+    return { git: null, gitFailed: true };
   }
 }
 
@@ -69,7 +75,7 @@ async function payload(conversationId?: string) {
   const entries: ProjectEntry[] = await Promise.all(projects.map(async project => ({
     path: project,
     name: path.basename(project) || project,
-    git: await gitOrNull(project),
+    ...await gitStateOf(project),
   })));
 
   let chat: ChatProjectEntry | null = null;
@@ -85,7 +91,7 @@ async function payload(conversationId?: string) {
     const [git, use] = await Promise.all([
       sameAsProject
         ? entries.find(entry => entry.path === chatProject)?.git ?? null
-        : gitOrNull(chatPath),
+        : gitStateOf(chatPath).then(({ git }) => git),
       chatFolderUse(chatPath),
     ]);
     chat = { project: chatProject, path: chatPath, pinned: Boolean(binding), git, ...use };
@@ -163,6 +169,7 @@ async function POST_handler(request: NextRequest) {
   const conversationId = isValidConversationId(body.conversationId) ? body.conversationId : undefined;
   const folder = stringField(body, 'path');
   let rootsChanged = false;
+  let worktree: string | undefined;
   try {
     switch (body.action) {
       case 'add':
@@ -195,24 +202,23 @@ async function POST_handler(request: NextRequest) {
         break;
       case 'addWorktree': {
         const project = await projectOwning(folder);
-        const created = await addProjectWorktree(folder!, body.branch, body.createBranch === true);
+        worktree = await addProjectWorktree(folder!, body.branch, body.createBranch === true);
         if (conversationId) {
-          await bindChatProject(conversationId, project, created);
+          await bindChatProject(conversationId, project, worktree);
           await tellSetup(conversationId);
         }
         rootsChanged = true;
         break;
       }
       case 'removeWorktree': {
-        const worktree = stringField(body, 'worktree');
-        await removeProjectWorktree(await projectOwning(folder), worktree ?? '');
+        await removeProjectWorktree(await projectOwning(folder), stringField(body, 'worktree') ?? '');
         break;
       }
       default:
         return NextResponse.json({ error: 'Unknown project action.' }, { status: 400 });
     }
     if (rootsChanged) mcpService.notifyAllRootsChanged();
-    return NextResponse.json(await payload(conversationId));
+    return NextResponse.json({ ...await payload(conversationId), worktree });
   } catch (error) {
     return errorResponse(error);
   }

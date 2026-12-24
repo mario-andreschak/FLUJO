@@ -14,6 +14,7 @@ type IdSource =
   | { reason: string };
 
 const CREATE_ROUTES: Record<string, IdSource> = {
+  'api/a2a/peers': { newRecordId: 'src/backend/services/a2a/peers.ts', test: '__tests__/a2a/a2aRoutes.test.ts' },
   'api/model': { newRecordId: 'src/backend/services/model/index.ts', test: '__tests__/api/modelCreateId.test.ts' },
   'api/flow': { newRecordId: 'src/app/api/flow/route.ts', test: '__tests__/flow/flowRestApi.test.ts' },
   'api/planned-executions': { newRecordId: 'src/backend/services/scheduler/index.ts', test: '__tests__/scheduler/schedulerService.test.ts' },
