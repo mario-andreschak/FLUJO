@@ -51,6 +51,16 @@ export function isBufferedRoute(address: string): boolean {
   return Boolean(host && host.endsWith(QUICK_TUNNEL_SUFFIX));
 }
 
+/** An http address of a home or office network: calls to it are not encrypted. */
+export function isPlainHomeAddress(address: string): boolean {
+  return fleetAddressKind(address) === 'network' && !isEncryptedRoute(address);
+}
+
+/** The same home-network address for encrypted calls: the listener answers both ways on one port (listener.ts). */
+export function encryptedHomeAddress(address: string): string {
+  return address.replace(/^http:/i, 'https:');
+}
+
 /** Whether calls through `address` are encrypted on the way (https, or this computer itself). */
 export function isEncryptedRoute(address: string): boolean {
   const kind = fleetAddressKind(address);

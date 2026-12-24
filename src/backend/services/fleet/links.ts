@@ -1,8 +1,10 @@
 import {
   FLEET_SCOPES, OWN_DEVICE_SCOPES, type FleetIntroducer, type FleetInvite, type FleetLinkPreview, type FleetLinkRecord, type FleetLinkRequest,
+  type FleetMachineCard,
   type FleetPairRequest, type FleetPairResponse, type FleetProblem, type FleetScope,
 } from '@/shared/types/fleet';
 import { createLogger } from '@/utils/logger';
+import { encryptedHomeAddress, isPlainHomeAddress } from './addressKinds';
 import { FleetError, problemFrom } from './errors';
 import { canonicalJson, sameText, sha256Hex } from './encoding';
 import { recordFleetEvent } from './events';
@@ -10,6 +12,7 @@ import { fingerprint, getThisMachine, isMachineId, isValidCard } from './identit
 import { clearLinkRemoved, markLinkRemoved, takeIntroductionInvite } from './introductionStore';
 import { acceptInviteProof, createInvite as createInviteCode, pairProof, parseInviteLink, registerJoinInvite } from './invites';
 import { mutateLinks, readAllLinks } from './linkStore';
+import { patientFetch, type FleetFetch } from './patientFetch';
 import { forgetRelayTokens } from './relayTokens';
 import { CARD_PATH, PAIR_PATH, problemInBody, UNLINK_PATH } from './wire';
 
@@ -21,9 +24,10 @@ const PREVIEW_TIMEOUT_MS = 15_000;
 const UNLINK_NOTICE_TIMEOUT_MS = 8_000;
 const REVOKED_KEEP_MS = 30 * 24 * 60 * 60_000;
 
-interface LinksGlobals { fetcher?: typeof fetch }
+interface LinksGlobals { fetcher?: FleetFetch }
 const globals = globalThis as typeof globalThis & { __flujoFleetLinks?: LinksGlobals };
 const shared = (): LinksGlobals => (globals.__flujoFleetLinks ??= {});
+const transport = (): FleetFetch => shared().fetcher ?? patientFetch;
 
 /** Lets tests pair two in-process machines without a network. */
 export function setPairingTransportForTests(fetcher: typeof fetch | undefined): void {
@@ -115,24 +119,14 @@ function errorWords(error: unknown): string {
   return error instanceof Error ? (error.cause instanceof Error ? error.cause.message : error.message) : String(error);
 }
 
-/**
- * What a pasted invite leads to, before linking (`POST /api/fleet/links/preview`): the inviting machine's signed card
- * is read from the invite's address and must be that machine's, so the person can compare the four words first.
- * Only the card is read: the invite is not used up and nothing is linked.
- */
-export async function previewInvite(text: string): Promise<FleetLinkPreview> {
-  const invite = parseInviteLink(text);
-  const me = await getThisMachine();
-  if (invite.machineId === me.card.machineId) {
-    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'Paste it into Fleet on the other machine instead.' });
-  }
-  if (!invite.address) throw noAddressProblem();
+/** Reads the signed card at `address`, which must be the one of the machine that created the invite. */
+async function readInvitingCard(machineId: string, address: string): Promise<FleetMachineCard> {
   let response: Response;
   try {
-    response = await (shared().fetcher ?? fetch)(`${invite.address}${CARD_PATH}`, { signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS), cache: 'no-store' });
+    response = await transport()(`${address}${CARD_PATH}`, { signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS), cache: 'no-store' });
   } catch (error) {
     throw FleetError.of('PEER_UNREACHABLE', 'The other machine cannot be reached at the address in the invite.', {
-      detail: `${invite.address}: ${errorWords(error)}`,
+      detail: `${address}: ${errorWords(error)}`,
       action: 'Check that FLUJO is running there and the address is right.',
     });
   }
@@ -145,13 +139,28 @@ export async function previewInvite(text: string): Promise<FleetLinkPreview> {
   }
   let signed: { card?: unknown; signature?: unknown } | null = null;
   try { signed = JSON.parse(textBody) as { card?: unknown; signature?: unknown }; } catch { signed = null; }
-  if (!signed || !isValidCard(signed.card, signed.signature) || signed.card.machineId !== invite.machineId) {
+  if (!signed || !isValidCard(signed.card, signed.signature) || signed.card.machineId !== machineId) {
     throw FleetError.of('SIGNATURE_REJECTED', 'The machine at that address is not the one that created the invite.', {
-      detail: `Expected ${invite.machineId} at ${invite.address}.`,
+      detail: `Expected ${machineId} at ${address}.`,
       action: 'Make sure the invite was copied from the right machine and its address is right.',
     });
   }
-  const card = signed.card;
+  return signed.card;
+}
+
+/**
+ * What a pasted invite leads to, before linking (`POST /api/fleet/links/preview`): the inviting machine's signed card
+ * is read from the invite's address and must be that machine's, so the person can compare the four words first.
+ * Only the card is read: the invite is not used up and nothing is linked.
+ */
+export async function previewInvite(text: string): Promise<FleetLinkPreview> {
+  const invite = parseInviteLink(text);
+  const me = await getThisMachine();
+  if (invite.machineId === me.card.machineId) {
+    throw FleetError.of('SELF_LINK', 'This invite was created on this FLUJO.', { action: 'Paste it into Fleet on the other machine instead.' });
+  }
+  if (!invite.address) throw noAddressProblem();
+  const card = await readInvitingCard(invite.machineId, invite.address);
   return {
     machineId: card.machineId, address: invite.address, fingerprint: fingerprint(card.publicKey),
     name: card.name, kind: card.kind, flujoVersion: card.flujoVersion,
@@ -164,6 +173,17 @@ export async function previewInvite(text: string): Promise<FleetLinkPreview> {
  */
 export function servedByNobody(status: number, body: string): boolean {
   return status === 404 && body.trim() === '';
+}
+
+/**
+ * Where to send the pairing request. An invite names the plain home-network address, which every FLUJO can use; the
+ * card there, signed by the machine the invite names, says whether it also answers encrypted.
+ */
+async function pairingRoute(machineId: string, address: string): Promise<{ address: string; peerKey?: string }> {
+  if (!isPlainHomeAddress(address)) return { address };
+  const card = await readInvitingCard(machineId, address);
+  const encrypted = encryptedHomeAddress(address);
+  return card.encryptedAddresses?.includes(encrypted) ? { address: encrypted, peerKey: card.publicKey } : { address };
 }
 
 /** How a linked machine is named in an event: with the FLUJO that introduced it, when one did. */
@@ -193,14 +213,16 @@ export async function linkWithInvite(request: FleetLinkRequest & { managed?: Fle
     proof: pairProof(invite.code, cardJson, invite.machineId),
     targetMachineId: invite.machineId,
   };
+  const route = await pairingRoute(invite.machineId, address);
   let response: Response;
   try {
-    response = await (shared().fetcher ?? fetch)(`${address}${PAIR_PATH}`, {
+    response = await transport()(`${route.address}${PAIR_PATH}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(pair),
       signal: AbortSignal.timeout(PAIR_TIMEOUT_MS),
       cache: 'no-store',
+      peerKey: route.peerKey,
     });
   } catch (error) {
     throw FleetError.of('PEER_UNREACHABLE', 'The other machine cannot be reached at the address in the invite.', {
