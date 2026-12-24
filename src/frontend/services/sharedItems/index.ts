@@ -252,7 +252,7 @@ export async function loadHistoryEntry(kind: SharedItemKind, id: string, entryId
 }
 
 export type RestoreAnswer =
-  | { readonly ok: true; readonly item: unknown }
+  | { readonly ok: true; readonly item: unknown; readonly keyNeeded?: string }
   | { readonly ok: false; readonly error: string; readonly conflict: EditConflict | null };
 
 /** Bring back an older version as a new save. */
@@ -267,7 +267,9 @@ export async function restoreHistoryEntry(kind: SharedItemKind, id: string, entr
       body: JSON.stringify({ kind, id, entryId, ...(baseRevision ? { baseRevision } : {}) }),
     });
     const body = await readJson(response);
-    if (response.ok) return { ok: true, item: body.item ?? null };
+    if (response.ok) {
+      return { ok: true, item: body.item ?? null, ...(typeof body.keyNeeded === 'string' ? { keyNeeded: body.keyNeeded } : {}) };
+    }
     return {
       ok: false,
       error: errorOf(body, 'Could not restore that version. Try again.'),

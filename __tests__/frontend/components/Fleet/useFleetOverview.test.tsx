@@ -136,3 +136,28 @@ it('keeps reading every few seconds after one read of the overview fails while a
     jest.useRealTimers();
   }
 });
+
+it('keeps what happened on the page however many calls between machines arrive after it', async () => {
+  const receivers: Array<(message: MessageEvent) => void> = [];
+  const realEventSource = global.EventSource;
+  global.EventSource = class {
+    addEventListener(_name: string, receive: (message: MessageEvent) => void) { receivers.push(receive); }
+    close() {}
+  } as unknown as typeof EventSource;
+  try {
+    const { result } = renderHook(() => useFleetOverview(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const pulses = jest.fn();
+    result.current.subscribe(pulses);
+    const at = (second: number) => new Date(Date.UTC(2030, 0, 1, 0, 0, second)).toISOString();
+    const send = (event: object) => receivers.at(-1)!(new MessageEvent('fleet', { data: JSON.stringify(event) }));
+    act(() => {
+      send({ id: 'named', at: at(0), kind: 'machine.named', text: 'A machine was named.' });
+      for (let index = 1; index <= 300; index += 1) send({ id: `call-${index}`, at: at(index), kind: 'rpc', text: 'A call.' });
+    });
+    expect(pulses).toHaveBeenCalledTimes(301);
+    expect(result.current.events.at(-1)?.id).toBe('named');
+  } finally {
+    global.EventSource = realEventSource;
+  }
+});

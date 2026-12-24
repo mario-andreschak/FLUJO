@@ -41,8 +41,15 @@ describe('provider model discovery route', () => {
   it('admits Codex subscription discovery without a provider URL', async () => {
     const response = await invoke({ baseUrl: '', profileId: 'codex' });
     expect(response.status).toBe(200);
-    expect(mockFetchProviderModels).toHaveBeenCalledWith('', undefined, undefined, undefined, 'codex');
+    expect(mockFetchProviderModels).toHaveBeenCalledWith('', undefined, undefined, undefined, 'codex', false);
   });
+
+  it('passes on that the person chose the workspace variable for this address', async () => {
+    const response = await invoke({ baseUrl: 'https://other.example/v1', apiKey: '${global:OPENAI}', keyChosenHere: true });
+    expect(response.status).toBe(200);
+    expect(mockFetchProviderModels).toHaveBeenCalledWith('https://other.example/v1', undefined, undefined, '${global:OPENAI}', undefined, true);
+  });
+
   beforeEach(() => {
     mockAssertUnlocked.mockReset().mockResolvedValue(null);
     mockFetchProviderModels.mockReset().mockResolvedValue([]);
@@ -63,6 +70,7 @@ describe('provider model discovery route', () => {
       undefined,
       'secret',
       'gemini-native',
+      false,
     );
   });
 
