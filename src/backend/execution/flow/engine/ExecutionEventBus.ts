@@ -1,7 +1,7 @@
 import { EventEmitter } from 'events';
 import { randomUUID } from 'node:crypto';
 import { ExecutionEvent, RawExecutionEvent, EmitFn } from '@/shared/types/execution/events';
-import { appendFromBus, allocateSeq } from '@/backend/execution/flow/conversationLog';
+import { appendFromBus, allocateSeq, releaseConversationSequence } from '@/backend/execution/flow/conversationLog';
 import { isConversationDurabilityError } from '@/backend/execution/flow/conversationPublicationError';
 import { createLogger } from '@/utils/logger';
 import { bindToCurrentWorkspace, getCurrentWorkspace, workspaceCacheKey } from '@/utils/workspace';
@@ -46,6 +46,7 @@ interface ConversationChannel {
   utf8Bytes: number;
   /** The terminal event still owns this high-water mark; any later emit revokes it. */
   terminalSeq?: number;
+  releaseSequence: () => void;
 }
 
 /**
@@ -185,7 +186,8 @@ export class ExecutionEventBus {
       // seq:0 is a placeholder; the first emit overwrites it with the durable
       // high-water mark (allocateSeq()+1), so a recreated channel never resets
       // the sequence a subscriber sees.
-      channel = { emitter, seq: 0, buffer: [], utf8Bytes: 0 };
+      channel = { emitter, seq: 0, buffer: [], utf8Bytes: 0,
+        releaseSequence: bindToCurrentWorkspace(() => releaseConversationSequence(conversationId)) };
       this.channels.set(key, channel);
     }
     return channel;
@@ -205,6 +207,7 @@ export class ExecutionEventBus {
     this.cancelCleanup(key);
     while (channel.buffer.length) this.evictConversationReplayPrefix(channel);
     this.channels.delete(key);
+    channel.releaseSequence();
   }
 
   private retainConversationReplay(channel: ConversationChannel, event: ExecutionEvent): void {

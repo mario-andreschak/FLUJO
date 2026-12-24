@@ -47,7 +47,11 @@ it.each([false, true])('dispatches modern tasks through the owned extension sess
   } } });
   expect((wire as { params: object }).params).not.toHaveProperty('task');
   expect(schema).toBe(modernToolResultSchema);
-  expect(options).toMatchObject({ signal: controller.signal, context: { requestTimeoutMs: 120000, resetTimeoutOnProgress: true } });
+  const { signal, context } = options as unknown as { signal: AbortSignal; context: unknown };
+  expect(context).toMatchObject({ requestTimeoutMs: 120000, resetTimeoutOnProgress: true });
+  expect(signal.aborted).toBe(false);
+  controller.abort();
+  expect(signal.aborted).toBe(true);
   expect(progress).toHaveBeenCalledWith({ progress: 2, total: 3, message: 'progress' });
   expect(runRemoteTaskLifecycle).toHaveBeenCalledWith(expect.objectContaining({
     generation: '2026-07-28', task: expect.objectContaining({ generation: '2026-07-28', taskId: task.taskId }),

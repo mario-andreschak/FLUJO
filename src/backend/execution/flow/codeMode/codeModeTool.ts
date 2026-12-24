@@ -61,8 +61,6 @@ export function scriptPathOf(binding: ScriptBinding): string {
 const LISTED_FUNCTIONS = 40;
 
 export interface RunToolScriptOptions {
-  /** Seconds a program may run, shown to the model. */
-  timeoutSeconds: number;
   /** The step defers descriptions, so `search_tools` explains each tool's inputs. */
   deferring: boolean;
 }
@@ -81,8 +79,8 @@ export function buildRunToolScriptTool(bindings: readonly ScriptBinding[], optio
       'program: only the value you `return` and what you `console.log` come back to you.\n\n' +
       'Call a tool with `await tools.<server>.<tool>(args)` or `await callTool("<tool name>", args)`. A tool ' +
       'returns its structured result, or its text (parsed when the text is JSON). A failed call throws an Error. ' +
-      'Every call is checked and approved like a direct call. The program has no network, file or timer access ' +
-      `and stops after ${options.timeoutSeconds} seconds. ${inputsHint}\n\n` +
+      'Every call is checked and approved like a direct call. The program has no network, file or timer access. ' +
+      `It runs until it finishes, Stop is pressed, or busy computing proves an endless loop. ${inputsHint}\n\n` +
       `Functions:\n${listed.join('\n')}${more > 0 ? `\n- … and ${more} more` : ''}`,
     inputSchema: {
       type: 'object',

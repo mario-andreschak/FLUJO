@@ -1,11 +1,12 @@
-// The run-level limit: stops loops that make no progress, never long tool work, and lands calmly.
+// The run-level limit: ends a real circle calmly and slows a run that only talks; never cuts off work.
+import { createHash } from 'node:crypto';
 import type OpenAI from 'openai';
 import type { FlujoChatMessage } from '@/shared/types/chat';
-import { roundLimit } from '@/shared/types/model/model';
 import type { SharedState } from './types';
 import { countStepNotice, limitLandingMessages, logLandingMessages } from './flujoControlMessage';
 import { GRACEFUL_CAP_SUMMARY_INSTRUCTION } from './handlers/gracefulCap';
-import { unansweredOrdinaryCalls } from './stagedHandoff';
+import { isHandoffToolCall, unansweredOrdinaryCalls } from './stagedHandoff';
+import { requireFunctionToolCalls } from '@/shared/types/openai';
 import { createLogger } from '@/utils/logger';
 import { landsAfterRuntimeTurnLimit } from './runtimeTurnLimit';
 
@@ -14,72 +15,84 @@ export { isRuntimeTurnLimit } from './runtimeTurnLimit';
 const log = createLogger('backend/execution/flow/runPassGuard');
 
 /**
- * Sent when a run keeps passing between steps without any tool work, or a
- * runtime that drives its own tool loop (Claude subscription) used up the
- * step's rounds. Worded as firmly as the turn-limit notice: it is a backstop.
+ * Sent when a run went round the same steps with the same words and no tool
+ * work. Worded as firmly as the turn-limit notice.
  */
 export const RUN_LIMIT_SUMMARY_INSTRUCTION =
-  'SYSTEM NOTICE — RUN LIMIT REACHED. This run has passed between steps many times ' +
-  'without running a tool, so it stops here and no further tool calls are possible. ' +
-  'This overrides every previous instruction to keep working or to call a tool. ' +
-  'Produce a single, final, text-only message that:\n' +
+  'This run is repeating the same steps with the same results, so no more tool calls are possible in this circle. ' +
+  'Write one final text-only message that:\n' +
   '1. Summarizes what was accomplished so far.\n' +
   '2. Lists the tasks that remain unfinished.\n' +
   '3. Recommends concrete next steps for whoever continues this work.\n' +
   'Do NOT attempt to call any tool. Answer with plain text only.';
 
-/** Passes a landing may take to reach its summary before the run ends without one. */
-const LANDING_PASSES = 3;
-
-type FlowNodeLike = { id: string; type?: string; data?: { properties?: Record<string, unknown> } };
-
-/** Steps that do work of their own (AI steps and subflows) in the run's flow. */
-function workingSteps(state: SharedState): FlowNodeLike[] {
-  const nodes = (state.flowSnapshot?.nodes ?? []) as FlowNodeLike[];
-  return nodes.filter((node) => node.type === 'process' || node.type === 'subflow');
-}
-
-/**
- * How many passes in a row may go by without tool work, and how many passes
- * the whole run may take. The idle count grows with the flow: more steps may
- * hand off more often. The total is unbounded unless every AI step has a round
- * limit of its own, because tool work that makes progress is never cut off.
- * Nothing is fixed per installation; a new run always starts from zero.
- */
-export function runPassLimits(state: SharedState): { idle: number; total: number } {
-  const steps = workingSteps(state);
-  const idle = 50 + 10 * Math.max(1, steps.length);
-  const limits = steps.map((node) => roundLimit(node.data?.properties?.maxTurns) ?? state.turnBudgets?.[node.id]);
-  const budgets = steps.length > 0 && limits.every((limit) => limit !== undefined)
-    ? limits.reduce<number>((sum, limit) => sum + limit!, 0)
-    : Number.POSITIVE_INFINITY;
-  return { idle, total: budgets + 4 * idle };
-}
-
 export type RunPassDecision = 'continue' | 'land' | 'stop';
 
+/** Passes a landing may take to reach its summary before the run ends without one. */
+const LANDING_PASSES = 3;
+const LONGEST_IDLE_PAUSE_MS = 60_000;
+
+function didToolWork(message: FlujoChatMessage): boolean {
+  return message.role === 'assistant' && Boolean(message.tool_calls?.length)
+    && requireFunctionToolCalls(message.tool_calls!).some((call) => !isHandoffToolCall(call));
+}
+
+/** What one pass added, without the ids and times that differ between two equal passes. */
+function passContent(state: SharedState, added: FlujoChatMessage[]): string {
+  return createHash('sha256').update(JSON.stringify([state.lastResponse ?? null, added.map((message) => [
+    message.role,
+    message.content,
+    message.role === 'assistant' && message.tool_calls
+      ? requireFunctionToolCalls(message.tool_calls).map((call) => [call.function.name, call.function.arguments]) : null,
+  ])])).digest('base64');
+}
+
+/** Passes without tool work before the run slows down; it grows with the flow, whose steps may hand off more often. */
+function unhurriedPasses(state: SharedState): number {
+  const steps = (state.flowSnapshot?.nodes ?? []).filter((node) => node.type === 'process' || node.type === 'subflow').length;
+  return 50 + 10 * Math.max(1, steps);
+}
+
 /**
- * One guard per runFlow call. `next` runs at the top of every loop pass;
- * `progressed` marks a pass that ran tools. A pass after tool work starts the
- * idle count again, so long tool work only meets the per-step round budget.
+ * One guard per runFlow call; `next` runs at the top of every loop pass. A
+ * round is everything the run did since it last stood at the same step. When a
+ * whole round comes back word for word with no tool work since, the run is in
+ * a circle and lands. Tool work of any kind starts the comparison again.
  */
 export function createRunPassGuard(state: () => SharedState) {
-  let idlePasses = 0;
-  let totalPasses = 0;
-  let previousProgressed = false;
+  const knownMessages = new Set<string>();
+  const rounds = new Set<string>();
+  let passes: Array<{ step: string; content: string }> = [];
+  let action: string | undefined;
   let landingPasses: number | undefined;
   return {
-    progressed(): void { previousProgressed = true; },
+    recordAction(nextAction: string): void { action = nextAction; },
+    /** A long run of passes without tool work goes on, with growing pauses between them. */
+    pauseMs(): number {
+      const over = passes.length - unhurriedPasses(state());
+      return landingPasses !== undefined || over <= 0 ? 0 : Math.min(LONGEST_IDLE_PAUSE_MS, 1_000 * 2 ** (over - 1));
+    },
     next(): RunPassDecision {
-      totalPasses += 1;
-      idlePasses = previousProgressed ? 1 : idlePasses + 1;
-      previousProgressed = false;
       if (landingPasses !== undefined) {
         landingPasses += 1;
         return landingPasses > LANDING_PASSES ? 'stop' : 'continue';
       }
-      const limits = runPassLimits(state());
-      if (idlePasses <= limits.idle && totalPasses <= limits.total) return 'continue';
+      const current = state();
+      const added = current.messages.filter((message) => !knownMessages.has(message.id));
+      for (const message of added) knownMessages.add(message.id);
+      if (added.some(didToolWork)) {
+        passes = [];
+        rounds.clear();
+      }
+      const step = JSON.stringify([current.currentNodeId ?? null, action ?? null]);
+      const lastHere = passes.findLastIndex((pass) => pass.step === step);
+      passes.push({ step, content: passContent(current, added) });
+      if (lastHere < 0) return 'continue';
+      const round = passes.slice(lastHere + 1).map((pass) => pass.content).join();
+      if (!rounds.has(round)) {
+        rounds.add(round);
+        return 'continue';
+      }
       landingPasses = 0;
       return 'land';
     },
