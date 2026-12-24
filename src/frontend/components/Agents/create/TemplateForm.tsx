@@ -52,7 +52,7 @@ export default function TemplateForm({ template, apps, onSaved, onCancel }: {
       )}
       <Failed reason={doing.failed}>{t('agents.templates.notChanged')}</Failed>
       <Stack direction="row" spacing={1}>
-        <MainButton type="submit" loading={doing.isBusy} disabled={!name.trim() || !prompt.trim()}>{t('common.save')}</MainButton>
+        <MainButton type="submit" loading={doing.isBusy} disabled={!name.trim() || !prompt.trim()}>{t('agents.templates.save')}</MainButton>
         <QuietButton onClick={onCancel}>{t('common.cancel')}</QuietButton>
       </Stack>
     </Stack>

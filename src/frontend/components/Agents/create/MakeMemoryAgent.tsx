@@ -36,7 +36,7 @@ export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, ap
     const roleVersionId = payload.roleVersionId || choices[0]?.currentVersionId;
     const template = choices.find(({ currentVersionId }) => currentVersionId === roleVersionId);
     const memories = payload.memories.map(content => content.trim()).filter(Boolean);
-    const { detail } = await personasService.create({
+    const { persona } = await personasService.create({
       name: name.trim(),
       roleVersionId,
       appRefs: payload.appsEdited ? payload.appRefs : suggestedApps(template),
@@ -47,7 +47,7 @@ export default function MakeMemoryAgent({ payload, isSaved, templates, hasAi, ap
       ...(payload.avatarUrl.trim() ? { presentation: { avatarUrl: payload.avatarUrl.trim() } } : {}),
       ...(memories.length ? { initialMemories: memories.map(content => ({ content })) } : {}),
     });
-    return detail.persona.id;
+    return persona.id;
   }, onMade);
 
   return (
