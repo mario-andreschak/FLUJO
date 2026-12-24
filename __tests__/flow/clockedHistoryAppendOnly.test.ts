@@ -45,6 +45,7 @@ jest.mock('@/backend/execution/flow/validateFlowForRun', () => ({
 
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { clockLine } from '@/backend/execution/flow/messageClock';
+import { tellWorkingFolder } from '@/backend/execution/flow/workingFolder';
 import { ToolHandler } from '@/backend/execution/flow/handlers/ToolHandler';
 import { encodeToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { offerCallerTools } from '@/backend/execution/flow/callerToolOffers';
@@ -194,6 +195,8 @@ describe('the conversation sent to the model only grows at its end', () => {
       expect(folderOf((await say('fresh-chat', 'Hi')).at(-1))).toBe(first);
 
       await removeProject(second);
+      const [correction] = await tellWorkingFolder([{ id: 'late', role: 'user', content: 'Wait', timestamp: 1 }], 'foldered-chat');
+      expect(correction.workingFolder).toBe('');
       expect(folderOf((await say('foldered-chat', 'Three')).at(-1))).toBe('none');
     });
 

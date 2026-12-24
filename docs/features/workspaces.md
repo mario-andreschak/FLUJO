@@ -37,10 +37,15 @@ network share or in WSL (`\\wsl.localhost\Ubuntu\`), for every server, so
 names no working folder starts in the chat's project folder, else in FLUJO's
 data folder when it is allowed, else in the first allowed folder (#1494).
 
-The AI is told the chat's folder with the first message, and again with the next
-message after the folder changed: FLUJO adds the line `[FLUJO] Working folder: …`
-to what it sends. A chat without a project folder gets no such line, and once a
-chat lost its folder the line says `none`. This is the same for every AI. Codex
+The AI is told the chat's folder with every message: FLUJO adds the line
+`[FLUJO] Working folder: …` (about 23 tokens) to what it sends, so a changed
+folder is known from the next message on. A chat without a project folder gets
+no such line, and once a chat lost its folder the line says `none`. This is the
+same for every AI that works on this computer's files. An outside agent and a
+model of a linked machine work on another computer, where this folder does not
+exist: their messages have no such line. When the chat's own tools travel along
+to a linked machine, each tool says where it runs and which folder the chat has
+there. Codex
 no longer names the internal folder FLUJO runs it in; Claude Code always does, so
 FLUJO tells the model that this one is not yours. An app that calls FLUJO with
 tools of its own hears a folder only when the chat was put in one.

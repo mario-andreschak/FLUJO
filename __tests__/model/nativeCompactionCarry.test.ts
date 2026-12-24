@@ -51,3 +51,18 @@ it('keeps the folder the chat works in now, and no earlier one', () => {
   expect(carry.text).toContain('1. Never delete files.');
   expect(carry.text).not.toContain('/work/old');
 });
+
+it('keeps the folder a correction named during the same answer', () => {
+  const carry = nativeCompactionCarry([
+    user('Start.\n\n[FLUJO] Working folder: /work/old'),
+    user('Use the other one.', { workingFolder: '/work/new' }),
+  ])!;
+  expect(carry.text).toContain('[FLUJO] Working folder: /work/new');
+  expect(carry.text).not.toContain('/work/old');
+});
+
+it('takes no word of a folder name for a rule', () => {
+  const carry = nativeCompactionCarry([user('Hello there\n\n[FLUJO] Working folder: /work/fix-never-full')])!;
+  expect(carry.text).toContain('/work/fix-never-full');
+  expect(carry.text).not.toContain('Hello there');
+});

@@ -84,6 +84,11 @@ export function stampWorkingFolder(
   return messages;
 }
 
+/** For a model that works on another computer, where this computer's folder does not exist. */
+export function withoutWorkingFolder(messages: readonly FlujoChatMessage[]): FlujoChatMessage[] {
+  return messages.map((message) => ({ ...message, workingFolder: undefined }));
+}
+
 export const isFolderLine = (line: string): boolean => line.startsWith(FOLDER_LINE);
 
 /** Sent before the time line of the message that follows a cut-off reply. */
