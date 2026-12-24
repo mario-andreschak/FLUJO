@@ -71,6 +71,24 @@ describe('search_text inside a stored tool result', () => {
     expect(rows.length).toBeGreaterThan(20);
   });
 
+  it('finds passages anywhere in a text of any size, also where two pieces of the file meet', async () => {
+    const lines = Array.from({ length: 900_000 }, (_, line) => `entry ${line}: größer`);
+    const text = lines.join('\n');
+    const written = await writeRunResource({
+      conversationId: 'stored-search', mimeType: 'text/plain', kind: 'text', data: { text }, producedBy: { source: 'user-input' },
+    });
+    if ('skipped' in written) throw new Error('Fixture could not be stored');
+    expect(written.size).toBeGreaterThan(16 * 1024 * 1024);
+    for (const line of [0, 48_769, 390_000, 899_999]) {
+      const outcome = await executeRunResourceTool('read_resource',
+        { uri: written.uri, search_text: `entry ${line}: ` }, { conversationId: 'stored-search' });
+      const data = outcome.data as { matches: Array<{ line: number; start_char: number; end_char: number; text: string }>; totalChars: number };
+      expect(data.matches.map(match => match.line)).toEqual([line + 1]);
+      expect(text.slice(data.matches[0].start_char, data.matches[0].end_char)).toBe(data.matches[0].text);
+      expect(data.totalChars).toBe(text.length);
+    }
+  });
+
   it('returns no match for text that is not there', async () => {
     const entry = await storeResult('nothing to see');
     const outcome = await executeRunResourceTool('read_resource',
