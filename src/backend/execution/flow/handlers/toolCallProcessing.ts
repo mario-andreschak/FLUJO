@@ -1201,8 +1201,8 @@ export async function processToolCallsAdmitted(input: ToolCallProcessingInput): 
         // entry), so [0] is authoritative; ordering is by callIndex, never by
         // completion time.
         const processedCall = processedToolCalls[0];
-        const message = toolCallMessages[0];
-        if (message && toolFailed) message.toolFailed = true;
+        const answer = toolCallMessages[0];
+        const message = answer && toolFailed ? { ...answer, toolFailed } : answer;
         results[callIndex] = message ?? null;
         const content = typeof message?.content === 'string' ? message.content : '';
         processed[callIndex] = processedCall
