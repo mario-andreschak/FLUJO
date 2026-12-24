@@ -202,8 +202,8 @@ let forceKillTimer;
 let openerTimer;
 
 function endServerAfterGrace() {
-  forceKillTimer ??= setTimeout(() => {
-    endProcessTree(child.pid);
+  forceKillTimer ??= setTimeout(async () => {
+    await endProcessTree(child.pid);
     child.kill('SIGKILL');
   }, STOP_GRACE_MS);
   forceKillTimer.unref();

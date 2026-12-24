@@ -1421,11 +1421,9 @@ export class MCPService {
   /**
    * Tear down EVERY live MCP connection, awaiting each child's exit (issue #413).
    *
-   * FLUJO had no process-wide MCP shutdown at all: the only teardown was
-   * per-server and user-initiated, so on SIGTERM/SIGINT (or a container stop) the
-   * whole fleet of stdio servers — and everything they had spawned — was left to
-   * the OS, which reparents rather than kills. Repeated start/stop cycles
-   * therefore accumulated server trees until the machine was rebooted.
+   * The operating system does not end the servers when FLUJO ends, so without this
+   * every start and stop would leave another set of them running. All are closed at
+   * once: FLUJO's own end has a time limit, and each one may use all of it.
    *
    * Idempotent: each per-server teardown folds onto its coordinator promise, so
    * calling this from several signal handlers at once is safe. Never rejects — a
@@ -1444,7 +1442,7 @@ export class MCPService {
     const serverNames = Array.from(new Set(Array.from(this.clients.keys())));
     log.info(`disconnectAll: tearing down ${serverNames.length} MCP server(s) (${reason})`);
 
-    for (const serverName of serverNames) {
+    const outcomes = await Promise.allSettled(serverNames.map(async (serverName) => {
       // Retry timers must die first, or a pending retry fires mid-shutdown and
       // re-forks the very server we just closed.
       this.clearRetryTimer(serverName);
@@ -1455,13 +1453,14 @@ export class MCPService {
         if (result.success) closed.push(serverName);
         else failed.push(serverName);
       } catch (error) {
-      if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
+        if (error instanceof BundledFlujoWorkloadError || error instanceof McpRuntimeAuthorityRetirementError) throw error;
         log.warn(
           `disconnectAll: teardown of ${serverName} threw: ${error instanceof Error ? error.message : String(error)}`,
         );
         failed.push(serverName);
       }
-    }
+    }));
+    for (const outcome of outcomes) if (outcome.status === 'rejected') throw outcome.reason;
 
     // Any record still holding a retry timer (a server that was cold but
     // scheduled to retry) must be silenced too, or the process cannot exit.
