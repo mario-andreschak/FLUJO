@@ -1,4 +1,6 @@
+import tls from 'node:tls';
 import { Agent, fetch as undiciFetch } from 'undici';
+import { machineIssuer } from './machineCertificate';
 
 /**
  * The fetch every fleet call goes through. Node's own fetch gives up when an answer's headers, or its next piece,
@@ -14,17 +16,44 @@ export const PATIENT_TIMEOUTS = { headersTimeout: 0, bodyTimeout: 0 } as const;
 type UndiciInput = Parameters<typeof undiciFetch>[0];
 type UndiciInit = NonNullable<Parameters<typeof undiciFetch>[1]>;
 
-interface PatientGlobals { __flujoFleetPatientAgent?: Agent }
+export interface FleetRequestInit extends RequestInit {
+  /**
+   * The public key of the machine this call is for, when it is called encrypted on the home network: nothing is sent
+   * unless whoever answers there proves it holds that key.
+   */
+  peerKey?: string;
+}
+
+export type FleetFetch = (input: string | URL | Request, init?: FleetRequestInit) => Promise<Response>;
+
+interface PatientGlobals { __flujoFleetPatientAgent?: Agent; __flujoFleetPeerAgents?: Map<string, Agent> }
 const root = globalThis as typeof globalThis & PatientGlobals;
 const agent = (): Agent => (root.__flujoFleetPatientAgent ??= new Agent(PATIENT_TIMEOUTS));
+
+/**
+ * The connections to one machine by its key. Each machine has its own, so a connection proved for one machine never
+ * carries a call for another, and every new connection asks for the proof again.
+ */
+function peerAgent(peerKey: string): Agent {
+  const agents = (root.__flujoFleetPeerAgents ??= new Map());
+  const known = agents.get(peerKey);
+  if (known) return known;
+  const secureContext = tls.createSecureContext({ ca: machineIssuer(peerKey), minVersion: 'TLSv1.3' });
+  const made = new Agent({
+    ...PATIENT_TIMEOUTS,
+    connect: { secureContext, rejectUnauthorized: true, checkServerIdentity: () => undefined, maxCachedSessions: 0 },
+  });
+  agents.set(peerKey, made);
+  return made;
+}
 
 /** undici's own Response class: the same fetch Response, typed by undici's copy of the web types. */
 function isResponse(value: unknown): value is Response {
   return typeof value === 'object' && value !== null && 'status' in value && 'headers' in value && 'body' in value;
 }
 
-export const patientFetch: typeof fetch = async (input, init) => {
-  const answer: unknown = await undiciFetch(input as UndiciInput, { ...(init as UndiciInit), dispatcher: agent() });
+export const patientFetch: FleetFetch = async (input, { peerKey, ...init } = {}) => {
+  const answer: unknown = await undiciFetch(input as UndiciInput, { ...(init as UndiciInit), dispatcher: peerKey ? peerAgent(peerKey) : agent() });
   if (!isResponse(answer)) throw new TypeError('The fleet transport answered without a response.');
   return answer;
 };

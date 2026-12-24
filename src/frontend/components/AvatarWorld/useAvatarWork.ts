@@ -10,6 +10,7 @@ import { parseAskFlujoResponse, extractAskFlujoToolActions } from '@/frontend/ut
 import { workspaceLocalStorageKey } from '@/frontend/utils/workspaceSelection';
 import { isStoppedConversation } from '@/utils/shared/conversationStatus';
 import type { EyePhase } from './Eyes';
+import { fleetErrorWords } from '@/frontend/components/Chat/fleetTexts';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useLatest } from '@/frontend/hooks/useLatest';
 
@@ -58,7 +59,9 @@ function projectMessages(messages: Conversation['messages']): WorldMessage[] {
 }
 
 export function useAvatarWork({ modelId, context }: { modelId: string | null; context: () => Promise<AskFlujoPageContext> }) {
-  const tRef = useLatest(useI18n().t);
+  const { t, locale } = useI18n();
+  const tRef = useLatest(t);
+  const localeRef = useLatest(locale);
   const [target, setTarget] = useState<AvatarWorkTarget>({ kind: 'guide' });
   const targetRef = useRef<AvatarWorkTarget>({ kind: 'guide' });
   const [conversation, setConversation] = useState<Conversation | null>(null);
@@ -100,7 +103,10 @@ export function useAvatarWork({ modelId, context }: { modelId: string | null; co
     setBusy(pending);
     if (!pending) { setActivity(null); awaitingControl.current = false; }
     setPhase(canonical.status === 'running' ? awaitingControl.current ? 'waiting' : 'thinking' : canonical.status === 'awaiting_tool_approval' || canonical.status === 'paused_debug' ? 'waiting' : canonical.status === 'error' && !isStoppedConversation(canonical) ? 'error' : 'idle');
-    if (canonical.lastError && !isStoppedConversation(canonical)) setError(canonical.lastError.message);
+    if (canonical.lastError && !isStoppedConversation(canonical)) {
+      const words = fleetErrorWords(canonical.lastError.fleet, tRef.current, localeRef.current);
+      setError(words ? [words.message, words.said].filter(Boolean).join(' ') : canonical.lastError.message);
+    }
     return canonical;
   }, []);
   const attach = useCallback((id: string, fromSeq = 0) => {
