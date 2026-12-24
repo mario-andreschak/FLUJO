@@ -1883,6 +1883,7 @@ export interface ProcessNodePrepResult extends BasePrepResult {
     markToolsLoaded?: (names: readonly string[]) => void;
     /** Non-enumerable: records MCP tools dynamically learned via `register_tools`. */
     registerLearnedTools?: (server: string, tools: readonly string[]) => void;
+    record?: RunRecord;
     /** #1226: the step's own tool result size limit and where moved results are kept. */
     toolResults?: import('@/shared/toolResultLimit').StepToolResults;
     /** Runtime-only run cancellation forwarded to the in-flight model call. */

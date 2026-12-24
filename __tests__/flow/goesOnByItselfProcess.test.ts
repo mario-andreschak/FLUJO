@@ -20,7 +20,7 @@ interface Wire { role: string; content?: unknown; tool_call_id?: string; tool_ca
 interface SeenChat {
   status: string; listed: string; parent?: string; error?: string;
   matters: Array<{ id: string; kind: string; actions: string[]; options: { arguments?: string } }>;
-  messages: Array<{ id: string; role: string; content: unknown; calls?: Array<[string, string, string]>; call?: string; flujoNotice?: string }>;
+  messages: Array<{ id: string; role: string; content: unknown; calls?: Array<[string, string, string]>; call?: string; flujoNotice?: string; outOfContext?: true }>;
 }
 type Report = { seen?: Record<string, SeenChat>; started?: true; failed?: string; answered?: string; outcome?: string };
 
@@ -144,7 +144,7 @@ const sentKeys = async () => (await fs.readFile(effects, 'utf8')).split('\n').fi
 
 const talkOf = (seen: Record<string, SeenChat>) => Object.entries(seen).map(([chat, { status, listed, error, matters, messages }]) => [
   `${chat} ${status}/${listed} ${error ?? ''} asks ${JSON.stringify(matters)}`,
-  ...messages.map(({ id, role, content, calls, call, flujoNotice }) => `  ${id.slice(0, 8)} ${role} ${flujoNotice ?? ''} ${call ?? ''} ${JSON.stringify(calls ?? content)?.slice(0, 160)}`),
+  ...messages.map(({ id, role, content, calls, call, flujoNotice, outOfContext }) => `  ${id.slice(0, 8)} ${role} ${outOfContext ? 'only shown' : ''} ${flujoNotice ?? ''} ${call ?? ''} ${JSON.stringify(calls ?? content)?.slice(0, 160)}`),
 ].join('\n')).join('\n');
 
 /** Chats that somebody sees through, from their first message to the last answer. */
@@ -217,7 +217,8 @@ class Round {
       expect(messages.at(-1)).toMatchObject({ role: 'assistant', content: `Everything of ${chat} is done.` });
       expect(messages.flatMap(({ content }) => /note\.$/.test(String(content)) ? [content] : [])).toEqual(['First note.', 'Second note.']);
       const calls = messages.flatMap(({ calls: each = [] }) => each.map(([id]) => id));
-      expect(messages.flatMap(({ call }) => call ? [call] : []).sort()).toEqual(calls.sort());
+      const results = messages.flatMap(({ call }) => call ? [call] : []);
+      if (results.sort().join() !== calls.sort().join()) this.fail(`${chat} has calls ${calls} with results ${results}`, flujo);
     }
   }
 

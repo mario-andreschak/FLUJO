@@ -44,6 +44,7 @@ async function firstStart() {
   const { loadConversationState } = source('backend/execution/flow/loadConversationState');
   const { flushConversationLog } = source('backend/execution/flow/conversationLog');
   const { shownStatus } = source('backend/execution/flow/pendingInputs');
+  const { isNestedStep, shownMessages } = source('backend/execution/flow/shownMessages');
   const { answerMatter, openMattersOf } = source('backend/services/pendingInputs/openMatters');
   const { goOnAfterRestart } = source('backend/services/pendingInputs/goOnAfterRestart');
   const { conversationNow, openChats } = source('backend/execution/flow/conversationList');
@@ -57,7 +58,7 @@ async function firstStart() {
     }
   });
 
-  await goOnAfterRestart();
+  await goOnAfterRestart({ full: true });
   for (const chat of chats) {
     const setup = { answerer: { kind: 'agent', id: `worker-${chat}`, name: chat }, apps: [], level: 'never' };
     await sendMessage(chat, { clientId: `first-${chat}`, text: `Work on ${chat}.`, when: 'now', setup });
@@ -65,7 +66,7 @@ async function firstStart() {
   process.send({ started: true });
 
   for (;;) {
-    await goOnAfterRestart();
+    await goOnAfterRestart({ full: false });
     const list = await openChats();
     const seen = {};
     for (const id of list.ids()) {
@@ -74,8 +75,8 @@ async function firstStart() {
       seen[id] = {
         status: shownStatus(state), listed: conversationNow(list.get(id)).status, parent: state.parentRunId, error: state.lastError?.message,
         matters: (await openMattersOf(id)).matters.map(({ id: matter, kind, actions, options }) => ({ id: matter, kind, actions, options })),
-        messages: state.messages.map(({ id: message, role, content, tool_calls: calls, tool_call_id: call, flujoNotice }) => ({
-          id: message, role, content, calls: calls?.map((each) => [each.id, each.function.name, each.function.arguments]), call, flujoNotice,
+        messages: shownMessages(state).filter((message) => !isNestedStep(message)).map(({ id: message, role, content, tool_calls: calls, tool_call_id: call, flujoNotice, outOfContext }) => ({
+          id: message, role, content, calls: calls?.map((each) => [each.id, each.function.name, each.function.arguments]), call, flujoNotice, outOfContext,
         })),
       };
     }

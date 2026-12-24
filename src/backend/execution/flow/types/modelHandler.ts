@@ -125,6 +125,7 @@ export interface ModelCallInput {
   /** The caller prepares the step again for the stand-in instead of waiting for this AI. */
   leaveToStandIn?: boolean;
   beforeToolDispatch?: () => Promise<void>;
+  record?: import('../types').RunRecord;
 }
 
 // Result of model call

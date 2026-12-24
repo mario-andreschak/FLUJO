@@ -141,8 +141,8 @@ export class FallbackAdapter implements CompletionAdapter {
           onModelDelta: delta => { markObservable(); input.onModelDelta?.(delta); },
           onTranscriptMessage: message => { markObservable(); input.onTranscriptMessage?.(message); },
           onToolProgress: progress => { markObservable(); input.onToolProgress?.(progress); },
-          beforeToolDispatch: async () => {
-            await input.beforeToolDispatch?.();
+          beforeToolDispatch: async toolCallId => {
+            await input.beforeToolDispatch?.(toolCallId);
             markObservable();
           },
           requestToolApproval: input.requestToolApproval

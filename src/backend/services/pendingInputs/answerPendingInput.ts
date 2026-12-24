@@ -6,6 +6,7 @@ import { appendRawForState, messagesNotLogged } from '@/backend/execution/flow/c
 import { isConversationExecutionLocked, outsideConversationExecutionLock, withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { questionResult } from '@/backend/execution/flow/handlers/runQuestionTool';
+import { offeredToolName } from '@/backend/execution/flow/handlers/toolNamespace';
 import { isInterruptedRun } from '@/backend/execution/flow/interruptedRun';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import {
@@ -107,16 +108,11 @@ function answerLive(chats: string[], inputId: string, answer: PersonAnswer): boo
     ? resolvePendingQuestion(chat, inputId, resolution.answers) : declinePendingQuestion(chat, inputId, resolution.action));
 }
 
-/**
- * The approved call as FLUJO runs it itself. The AI programs call an MCP tool by a name of their own;
- * a tool only they have cannot run without them. A Static step takes the answer to its own wait.
- */
+/** The approved call as FLUJO runs it itself. A tool only an AI program has cannot run without it. A Static step takes the answer to its own wait. */
 function runnableCall(state: SharedState, call: OpenAI.ChatCompletionMessageFunctionToolCall): OpenAI.ChatCompletionMessageFunctionToolCall | undefined {
-  const tools = state.toolNameMap ?? {};
-  if (tools[call.function.name] || state.staticHold?.toolCallId === call.id) return call;
-  const clean = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const names = Object.keys(tools).filter((name) => `${clean(tools[name].server)}__${clean(tools[name].tool)}` === call.function.name);
-  return names.length === 1 ? { ...call, function: { ...call.function, name: names[0] } } : undefined;
+  if (state.staticHold?.toolCallId === call.id) return call;
+  const name = offeredToolName(state.toolNameMap, call.function.name);
+  return name ? { ...call, function: { ...call.function, name } } : undefined;
 }
 
 /**

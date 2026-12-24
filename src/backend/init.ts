@@ -282,12 +282,12 @@ function armRetentionSweep(): void {
   // Chats that FLUJO worked on when it ended go on by themselves. Once now, then every
   // minute, because another FLUJO that uses the same data can end at any time.
   if (!global.__flujo_go_on_cron) {
-    const sweepChats = () => sweepEveryWorkspace('chat that was cut off', async () => {
+    const sweepChats = (full: boolean) => sweepEveryWorkspace('chat that was cut off', async () => {
       const { goOnAfterRestart } = await import('@/backend/services/pendingInputs/goOnAfterRestart');
-      return goOnAfterRestart();
+      return goOnAfterRestart({ full });
     });
-    global.__flujo_go_on_cron = new Cron('* * * * *', { unref: true, protect: true }, sweepChats);
-    void sweepChats();
+    global.__flujo_go_on_cron = new Cron('* * * * *', { unref: true, protect: true }, () => sweepChats(false));
+    void sweepChats(true);
     log.info('Armed sweep of chats that were cut off (every minute)');
   }
   // Ultracode workflows (#1706): a run FLUJO was running when it stopped goes on by

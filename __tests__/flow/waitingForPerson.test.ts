@@ -15,6 +15,7 @@ import type { AddressInfo } from 'node:net';
 import type { Flow, FlowNode } from '@/shared/types/flow';
 import type { SharedState } from '@/backend/execution/flow/types';
 import type { MatterAnswer } from '@/shared/types/chatPage';
+import type { RunOwner } from '@/shared/types/execution/events';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { StorageKey } from '@/shared/types/storage';
 import type { OpenAntigravitySessionOptions } from '@/backend/services/model/adapters/antigravityAcpPool';
@@ -148,6 +149,7 @@ function loadFlujo() {
     ...require('@/backend/services/mcp/elicitation') as typeof import('@/backend/services/mcp/elicitation'),
     ...require('@/backend/services/mcp/toolCallsInFlight') as typeof import('@/backend/services/mcp/toolCallsInFlight'),
     ...require('@/backend/services/pendingInputs/answerPendingInput') as typeof import('@/backend/services/pendingInputs/answerPendingInput'),
+    ...require('@/backend/services/pendingInputs/goOnAfterRestart') as typeof import('@/backend/services/pendingInputs/goOnAfterRestart'),
     ...require('@/backend/services/pendingInputs/matterNews') as typeof import('@/backend/services/pendingInputs/matterNews'),
     ...require('@/backend/services/pendingInputs/openMatters') as typeof import('@/backend/services/pendingInputs/openMatters'),
     ...require('@/backend/services/workspace/layoutReadiness') as typeof import('@/backend/services/workspace/layoutReadiness'),
@@ -185,6 +187,9 @@ function startFlujo(): void {
   flujo = loadFlujo();
   flujo.setWorkspaceLayoutPreparation(Promise.resolve());
 }
+
+/** A FLUJO that is not there any more. */
+const goneProcess = (life: number): RunOwner => ({ pid: 2 ** 30 + life, processInstanceId: `life-${life}` });
 
 /** What FLUJO knows of its chats is on disk, and nothing writes any more. */
 async function allSaved(): Promise<void> {
@@ -842,6 +847,38 @@ describe.each(Object.keys(mockPrograms))('%s, which runs its own tool loop', (pr
     expect(told).toEqual([expect.anything(), expect.stringContaining('Which colour?')]);
     expect(told[1]).toContain('Red');
     expect(done.messages.filter((message) => message.role === 'assistant' && message.content).map((message) => message.content)).toEqual(['All done.']);
+  });
+
+  it.each(['happened', 'again'])('is asked for the word of the person about a call that was cut off, and nothing else happens twice: %s', async (action) => {
+    told = [];
+    mockProgram = async (turn) => {
+      told.push(turn.told);
+      if (told.length > 1) return 'All done.';
+      await turn.callTool('read_it', { file: 'letter' });
+      await turn.callTool('send_it', { to: 'Ada' });
+      return 'Never said.';
+    };
+    let isKilled = false;
+    mockCallTool.mockImplementation(async (_server: string, tool: string) => tool === 'send_it' && !isKilled
+      ? new Promise(() => undefined) : { success: true, data: { content: [{ type: 'text', text: `${tool} worked` }] } });
+    const id = `${program}-cut-off-${action}`;
+    globals.__flujoRunOwner = goneProcess(1);
+    void start(id, flowOf(id));
+    await waitUntil(() => toolCalls('send_it').length === 1, { waitingFor: 'the call to begin' });
+    isKilled = true;
+    startFlujo();
+    globals.__flujoRunOwner = goneProcess(2);
+    await flujo.goOnAfterRestart({ full: true });
+
+    const [open] = await matters();
+    expect(open).toMatchObject({ kind: 'decision', actions: ['happened', 'again', 'stop'], options: { arguments: expect.stringContaining('Ada') } });
+    await answer(open.id, { action });
+    await finished(id);
+    expect(toolCalls('read_it')).toHaveLength(1);
+    expect(toolCalls('send_it')).toHaveLength(action === 'again' ? 2 : 1);
+    expect(told).toHaveLength(2);
+    expect(told[1]).toContain('read_it worked');
+    expect(told[1]).toContain(action === 'again' ? 'send_it worked' : 'The person says that it happened');
   });
 
   it('runs an approved tool exactly once after a restart, and then gets its result', async () => {

@@ -311,7 +311,7 @@ export class ModelHandler {
     });
 
     const live = createLiveModelProjection({
-      emit, conversationId, nodeId, durableContext, executionAuthority: input.executionAuthority, signal: input.signal,
+      ...input, emit, durableContext,
     });
     const { liveMessageIds, onTranscriptMessage, onModelDelta, onToolProgress } = live;
     const finishLiveProjection = live.finish;
@@ -408,7 +408,7 @@ export class ModelHandler {
       modelInputForArchive: effectiveModelInput,
       wireMessageIds: effectiveMessages.map(message => message.id),
       nodeName,
-      beforeToolDispatch: input.beforeToolDispatch,
+      beforeToolDispatch: live.beforeToolDispatch,
       executionExtensionContext: input.executionExtensionContext,
       authorizePersonaCoreMcp: input.executionAuthority?.authorizePersonaCoreMcp,
       onModelRouted: input.onModelRouted,
@@ -802,7 +802,7 @@ export class ModelHandler {
               Object.entries(recoveryExecutors).map(([toolName, executor]) => [
                 toolName,
                 async (args: Record<string, unknown>, call: LocalToolCall): Promise<unknown> => {
-                  await opts?.beforeToolDispatch?.();
+                  await opts?.beforeToolDispatch?.(call?.toolCallId);
                   attemptProducedOutput = true;
                   const result = await executor(args, call);
                   await assertFlowExecutionCurrent(opts?.durableContext ?? {});

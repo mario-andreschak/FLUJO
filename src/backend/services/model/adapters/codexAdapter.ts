@@ -527,7 +527,7 @@ export class CodexAdapter implements CompletionAdapter {
                 await streamToolCall({ id: callId, name: fnName, argsJson }, requestSignal);
                 const denied = await gate(callId, fnName, args ?? {}, undefined, requestSignal);
                 if (denied) return denied;
-                await beforeToolDispatch?.();
+                await beforeToolDispatch?.(callId);
                 requestSignal?.throwIfAborted();
                 log.debug('Codex local tool call', { tool: fnName });
                 const toolStartedAt = Date.now();
@@ -627,7 +627,7 @@ export class CodexAdapter implements CompletionAdapter {
               callSignal,
             );
             if (denied) return denied;
-            await beforeToolDispatch?.();
+            await beforeToolDispatch?.(callId);
             await authorizePersonaCoreMcp?.(server, callerNodeId);
             // Approval may outlive the MCP client that advertised this schema.
             // Check after every asynchronous gate at the final dispatch

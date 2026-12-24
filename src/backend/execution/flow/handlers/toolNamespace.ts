@@ -224,6 +224,15 @@ export interface ToolIdentityService {
   getToolSchemaHash(serverName: string, toolName: string): string | undefined;
 }
 
+const cleanName = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+/** The name FLUJO offers a tool under. The AI programs call a tool of an app by a name of their own. */
+export function offeredToolName(tools: Record<string, { server: string; tool: string }> = {}, name: string): string | undefined {
+  if (tools[name]) return name;
+  const names = Object.keys(tools).filter((offered) => `${cleanName(tools[offered].server)}__${cleanName(tools[offered].tool)}` === name);
+  return names.length === 1 ? names[0] : undefined;
+}
+
 export type ToolIdentityResult = { ok: true } | { ok: false; reason: string };
 
 /** The tools of a call that waited for a person. Their server may have connected again since, so only a changed schema counts. */

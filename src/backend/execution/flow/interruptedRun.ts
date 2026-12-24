@@ -12,12 +12,13 @@ import { loadItem } from '@/utils/storage/backend';
 import { loadConversationFile, loadConversationFileMetadata } from './conversationFiles';
 import { recoverMessagesFromLog, repairDanglingToolCalls } from './conversationLog';
 import { loadConversationState } from './loadConversationState';
-import { pushStepNotice } from './flujoControlMessage';
+import { pushStepNotice, tellPerson } from './flujoControlMessage';
 import { deriveLastErrorFromLastResponse } from './normalizeError';
 import { addHelperInput, askWhetherItHappened, hasAllAnswers, isWaitingForPerson, parkWaitingChat } from './pendingInputs';
 import { persistConversationState } from './persistConversationState';
 import { commitRecoveryTransition } from './recoveryCheckpoint';
 import { isOwnerAlive, markOwnRun, recoveryOwnerId } from './runOwner';
+import { shownMessages } from './shownMessages';
 import { FINAL_RESPONSE_ACTION, type SharedState, type SubflowInvocationLane } from './types';
 
 const log = createLogger('backend/execution/flow/interruptedRun');
@@ -190,11 +191,18 @@ async function holdForPerson(storageKey: StorageKey, state: SharedState): Promis
   });
 }
 
-/** One line in the talk, and the word to the AI that it goes on after a break. Call it where a message may stand. */
+/**
+ * One line in the talk says that it goes on after a break. The AI hears of it only where it had spoken last and has
+ * nothing to answer. True when the talk has a new message. Call it where a message may stand.
+ */
 export function tellAboutRestart(state: SharedState): boolean {
   if (!state.wasClosed) return false;
   state.wasClosed = undefined;
-  if (state.messages.at(-1)?.flujoNotice === 'restarted') return false;
+  if (shownMessages(state).at(-1)?.flujoNotice === 'restarted') return false;
+  if (state.messages.at(-1)?.role !== 'assistant') {
+    tellPerson(state, 'restarted', GO_ON_TEXT);
+    return false;
+  }
   pushStepNotice(state, 'restarted', GO_ON_TEXT);
   return true;
 }

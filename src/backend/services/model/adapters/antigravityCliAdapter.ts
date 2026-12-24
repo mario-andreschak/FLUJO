@@ -393,7 +393,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               await streamToolCall({ id: callId, name: fnName, argsJson });
               const denied = await gate(callId, fnName, args ?? {}, undefined, requestSignal);
               if (denied) return denied;
-              await checkToolFence();
+              await checkToolFence(callId);
               log.debug('Antigravity CLI local tool call', { tool: fnName });
               const toolStartedAt = Date.now();
               let resultContent: string;
@@ -475,7 +475,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
               requestSignal,
             );
             if (denied) return denied;
-            await checkToolFence();
+            await checkToolFence(callId);
             if (authorizePersonaCoreMcp) await awaitTool(() => authorizePersonaCoreMcp(server, callerNodeId));
             log.debug('Antigravity CLI tool call', { server, tool: originalTool, exposedAs: readableName });
             const toolStartedAt = Date.now();
@@ -595,10 +595,10 @@ export class AntigravityCliAdapter implements CompletionAdapter {
       });
 
 
-    const checkToolFence = async (): Promise<void> => {
+    const checkToolFence = async (toolCallId?: string): Promise<void> => {
       if (toolSignal.aborted) throw antigravityAbortError();
       if (shouldEndAgenticTurn?.()) throw new Error('This agentic turn has ended.');
-      if (beforeToolDispatch) await awaitTool(beforeToolDispatch);
+      if (beforeToolDispatch) await awaitTool(() => beforeToolDispatch(toolCallId));
       if (toolSignal.aborted) throw antigravityAbortError();
       if (shouldEndAgenticTurn?.()) throw new Error('This agentic turn has ended.');
     };

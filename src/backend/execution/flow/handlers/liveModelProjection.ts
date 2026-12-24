@@ -6,7 +6,8 @@ import { appendOpenMessageDelta, clearOpenMessage, persistStreamedMessage } from
 import { isParkAbortSignal } from '../cancellation';
 import { createReplyToolCallIds } from '../toolCallIds';
 import type { EmitFn } from '@/shared/types/execution/events';
-import type { FlowExecutionAuthority } from '../types';
+import { requireFunctionToolCalls, type FlujoFunctionToolCall } from '@/shared/types/openai';
+import type { FlowExecutionAuthority, RunRecord } from '../types';
 
 /** What the live projection needs from the model call. */
 export type LiveModelProjectionContext = {
@@ -16,6 +17,8 @@ export type LiveModelProjectionContext = {
   durableContext: FlowDurableMutationContext;
   executionAuthority?: FlowExecutionAuthority;
   signal?: AbortSignal;
+  record?: RunRecord;
+  beforeToolDispatch?: () => Promise<void>;
 };
 
 /**
@@ -26,7 +29,7 @@ export type LiveModelProjectionContext = {
  * callback cannot add to a newer run.
  */
 export function createLiveModelProjection(context: LiveModelProjectionContext) {
-  const { emit, conversationId, nodeId, durableContext, executionAuthority, signal } = context;
+  const { emit, conversationId, nodeId, durableContext, executionAuthority, signal, record } = context;
   // Live sink for self-orchestrating adapters (Claude subscription): surface
   // each assistant/tool message on the conversation's event stream AS it is
   // produced inside the adapter's agentic loop, rather than only when the whole
@@ -62,20 +65,44 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
     await liveProjectionChain;
     if (liveProjectionFailure) throw liveProjectionFailure;
   };
+  // The calls of a program that runs its own tool loop: which it has made and which of them began.
+  const calls = new Map<string, { call: FlujoFunctionToolCall; began: boolean }>();
+  let toolsAreSaved = false;
+  const noteCalls = async (message: FlujoChatMessage): Promise<void> => {
+    for (const call of requireFunctionToolCalls(message.tool_calls)) if (!calls.has(call.id)) calls.set(call.id, { call, began: false });
+    const ended = message.role === 'tool' ? calls.get(message.tool_call_id) : undefined;
+    if (!ended) return;
+    calls.delete(ended.call.id);
+    if (ended.began) await record?.toolCalls([ended.call], 'completed', { durability: 'logged' });
+  };
+  /** The talk and the word that a call begins are on disk before the call can change anything. The first one saves the chat with the tools of this step. */
+  const beforeToolDispatch = async (toolCallId?: string): Promise<void> => {
+    await context.beforeToolDispatch?.();
+    if (!toolCallId) return;
+    await flushLiveProjection();
+    const beginning = calls.get(toolCallId);
+    if (!beginning || beginning.began) return;
+    beginning.began = true;
+    await record?.toolCalls([beginning.call], 'before', toolsAreSaved ? { durability: 'logged' } : {});
+    toolsAreSaved = true;
+  };
   const onTranscriptMessage = emit
     ? (message: FlujoChatMessage) => {
         if (!acceptLiveProjection || executionAuthority?.signal.aborted || isParkAbortSignal(signal)) return;
         const withNode: FlujoChatMessage = nodeId ? { ...message, processNodeId: nodeId } : message;
         clearOpenMessage(conversationId, message.id);
-        enqueueLiveProjection(() => commitFlowDurableMutation(durableContext, async () => {
-          // A native partial draft with this id is now durable and must survive
-          // a later failure in the same self-orchestrating run.
-          liveMessageIds.delete(message.id);
-          emit({ type: 'message', message: withNode, node: nodeId ? { nodeId } : undefined });
-          // Fold under the SAME authority as the event.  The bus append is
-          // independently fenced by conversationLog when it reaches disk.
-          if (conversationId) persistStreamedMessage(conversationId, withNode);
-        }));
+        enqueueLiveProjection(async () => {
+          await commitFlowDurableMutation(durableContext, async () => {
+            // A native partial draft with this id is now durable and must survive
+            // a later failure in the same self-orchestrating run.
+            liveMessageIds.delete(message.id);
+            emit({ type: 'message', message: withNode, node: nodeId ? { nodeId } : undefined });
+            // Fold under the SAME authority as the event.  The bus append is
+            // independently fenced by conversationLog when it reaches disk.
+            if (conversationId) persistStreamedMessage(conversationId, withNode);
+          });
+          await noteCalls(withNode);
+        });
       }
     : undefined;
 
@@ -139,6 +166,7 @@ export function createLiveModelProjection(context: LiveModelProjectionContext) {
     onTranscriptMessage,
     onModelDelta,
     onToolProgress,
+    beforeToolDispatch,
     modelStatusSink,
   };
 }

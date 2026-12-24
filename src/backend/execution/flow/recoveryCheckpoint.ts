@@ -17,6 +17,7 @@ import type { SharedState, ToolAnnotations } from './types';
 import { appendRawForState, flushConversationLog, messagesNotLogged } from './conversationLog';
 import { persistConversationState } from './persistConversationState';
 import { mayDeferConversationSave } from './lowLatencySaves';
+import { offeredToolName } from './handlers/toolNamespace';
 import { mayRunOwnToolAgain } from './ownToolEffects';
 import { keepHelperChat } from './pendingInputs';
 import { markOwnRun } from './runOwner';
@@ -272,8 +273,8 @@ export function describeToolEffects(
   toolCalls: OpenAI.ChatCompletionMessageFunctionToolCall[],
 ): RecoveryToolEffect[] {
   return toolCalls.map((call) => {
-    const mapped = state.toolNameMap?.[call.function.name];
-    return toolEffect(call, mapped?.annotations, !mapped);
+    const offered = offeredToolName(state.toolNameMap, call.function.name);
+    return toolEffect(call, offered ? state.toolNameMap![offered].annotations : undefined, !offered);
   });
 }
 

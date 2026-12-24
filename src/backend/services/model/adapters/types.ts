@@ -297,8 +297,8 @@ export interface CompletionInput {
    * onto the AbortController that owns its whole agentic loop.
    */
   signal?: AbortSignal;
-  /** Runtime-only lease/fence assertion immediately before a tool side effect. */
-  beforeToolDispatch?: () => Promise<void>;
+  /** Runtime-only lease/fence assertion before a tool side effect. The very next thing is the call with this id. */
+  beforeToolDispatch?: (toolCallId?: string) => Promise<void>;
   executionExtensionContext?: import('@/backend/execution/extensions').ExecutionExtensionContext;
   /** Call-time authorization for Persona Core-injected MCP handles. */
   authorizePersonaCoreMcp?: (serverName: string, nodeId?: string) => Promise<void>;
