@@ -46,7 +46,7 @@ const { deliveries, starts, onItsOwn } = globalThis.__flujoChatDelivery ??= {
 const keyOf = (chat: string) => workspaceCacheKey('chat-delivery', chat);
 
 /** The agent works in this chat, or is about to. */
-export function isAtWork(chat: string): boolean {
+function isAtWork(chat: string): boolean {
   const start = starts.get(keyOf(chat));
   return chatRunOf(chat) !== undefined || (start !== undefined && !start.stop.signal.aborted);
 }

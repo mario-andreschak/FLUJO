@@ -42,7 +42,7 @@ export async function readTalkPage(chat: string, query: ConversationMessagePageQ
 }
 
 /** The chat for this caller, or why there is none. */
-export async function visibleChats(chat: string, personas: boolean): Promise<Chats> {
+async function visibleChats(chat: string, personas: boolean): Promise<Chats> {
   let chats = await openChats(personas);
   if (!chats.get(chat) && !chats.isHidden(chat)) {
     await refreshConversationInIndex(chat);

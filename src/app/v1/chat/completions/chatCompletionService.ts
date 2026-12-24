@@ -3,13 +3,11 @@ import type { CapacityWaitOptions } from '@/utils/capacityWaitQueue';
 import { NextResponse } from 'next/server';
 import { createLogger } from '@/utils/logger';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
-import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { ChatCompletionRequest } from './requestParser';
 import { streamDirectModelCompletion, type DirectModelStreamHooks } from './directModelStream';
 import OpenAI from 'openai';
 import { TOOL_CALL_ACTION, FINAL_RESPONSE_ACTION, STAY_ON_NODE_ACTION } from '@/backend/execution/flow/types';
 import { FlujoChatMessage } from '@/shared/types/chat'; // Import FlujoChatMessage from shared types
-import { StorageKey } from '@/shared/types/storage'; // Import StorageKey
 import { runFlow } from '@/backend/execution/flow/runFlow';
 import { acquireFlowRunAdmissionWhenAvailable, withFlowRunAdmission, isFlowRunPressureError,
   type FlowRunAdmissionPermit, type FlowRunPressureError } from '@/backend/execution/flow/runAdmission';
@@ -127,9 +125,6 @@ export function countTokens(text: string): number {
 
 // Using OpenAI's type for token usage - Keep as is
 export type TokenUsage = OpenAI.CompletionUsage;
-
-// Persist conversation state WITHOUT the in-memory-only debug execution trace
-// (keeps the on-disk conversation lean). See persistConversationState.
 
 // Internal function: now a thin OpenAI adapter on top of the flow-as-callable
 // keystone (runFlow). It maps the OpenAI request → FlowRunInput, runs the flow,

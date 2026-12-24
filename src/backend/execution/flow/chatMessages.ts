@@ -5,7 +5,7 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { parseMcpAppModelContexts } from '@/backend/mcpApps/modelContext';
 import { currentAccountPrincipal, currentAutomationStarter } from '@/backend/services/accounts/context';
 import { isConversationDeleted } from './cancellation';
-import { deliverSoon, isAtRest, isAtWork, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
+import { deliverSoon, isAtRest, isStartingWith, isWaitingChat, takeFromAgent } from './chatDelivery';
 import { keepFiles } from './chatFiles';
 import { changeOutbox, entryOf, openOutbox } from './chatOutbox';
 import { inOutboxLane, type WaitingMessage } from './chatOutboxStore';
@@ -57,7 +57,7 @@ export function sentMessageOf(value: unknown): SendMessage {
   };
 }
 
-export function positionsOf(chat: string): Positions {
+function positionsOf(chat: string): Positions {
   return { list: touchConversationsInIndex([]), chat: currentSequence(chat) };
 }
 

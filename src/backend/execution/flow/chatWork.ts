@@ -41,7 +41,3 @@ export function chatRunOf(chat: string): ChatRun | undefined {
 export function isWorkingOn(chat: string, messageId: string): boolean {
   return works.get(keyOf(chat))?.messages.has(messageId) ?? false;
 }
-
-export function forgetChatWork(chat: string): void {
-  works.delete(keyOf(chat));
-}
