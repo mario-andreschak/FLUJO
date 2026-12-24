@@ -17,7 +17,7 @@ jest.mock('@/utils/encryption/lockGate', () => ({ assertUnlocked: async () => un
 const user = (id: string, content: string, extra = {}) => ({ id, role: 'user', content, timestamp: 1, ...extra });
 const answer = (id: string, content = 'We open at nine.') => ({ id, role: 'assistant', content, timestamp: 2 });
 const page = async (query: string): Promise<HarnessExamplePage> => {
-  const response = await GET(new Request(`http://localhost/api/harness/examples?${query}&workspace=default-workspace`), undefined as never);
+  const response = await GET(new Request(`http://localhost/api/harness/examples?${query}&workspace=default-workspace`));
   expect(response.status).toBe(200);
   return response.json();
 };
