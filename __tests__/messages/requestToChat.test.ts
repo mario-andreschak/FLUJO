@@ -76,6 +76,7 @@ describe('translateMessagesRequest', () => {
     ]);
     expect(translated.ignoredTools).toEqual(['web_search_20250305']);
     expect(translated.chat.messages).toEqual([
+      { role: 'system', content: expect.stringContaining('web_search_20250305') },
       { role: 'user', content: 'Read a.txt' },
       { role: 'assistant', content: 'Reading.', tool_calls: [{ id: 'toolu_1', type: 'function', function: { name: 'Read', arguments: '{"path":"a.txt"}' } }] },
       { role: 'tool', tool_call_id: 'toolu_1', content: 'file body' },
@@ -147,6 +148,120 @@ describe('translateMessagesRequest', () => {
       try { translateMessagesRequest(body); } catch (error) { caught = error; }
       expect(caught).toBeInstanceOf(MessagesRequestError);
       expect((caught as MessagesRequestError).param).toBe(param);
+    }
+  });
+});
+
+describe('tools Anthropic defines and the app runs (#1980)', () => {
+  const PNG = 'iVBORw0KGgo=';
+  const translate = (tools: unknown[], messages: unknown[] = [{ role: 'user', content: 'Hi' }], extra = {}) =>
+    translateMessagesRequest({ model: 'model-Test', messages, tools, ...extra });
+  const offered = (...tools: unknown[]) => translate(tools).chat.tools?.map(tool => tool.function) ?? [];
+  const properties = (parameters: Record<string, unknown> | undefined) => Object.keys(parameters?.properties as object);
+  const commands = (parameters: Record<string, unknown> | undefined) => (parameters?.properties as { command: { enum: string[] } }).command.enum;
+
+  it('offers bash, the text editor and memory with the shapes Anthropic documents, whatever their date', () => {
+    const [bash, oldEditor, editor, memory] = offered(
+      { type: 'bash_20990101', name: 'bash' },
+      { type: 'text_editor_20250124', name: 'str_replace_editor' },
+      { type: 'text_editor_20250728', name: 'str_replace_based_edit_tool', max_characters: 9000 },
+      { type: 'memory_20250818', name: 'memory' },
+    );
+    expect([bash.name, properties(bash.parameters)]).toEqual(['bash', ['command', 'restart']]);
+    expect([oldEditor.name, commands(oldEditor.parameters)]).toEqual(['str_replace_editor', ['view', 'create', 'str_replace', 'insert', 'undo_edit']]);
+    expect([editor.name, commands(editor.parameters)]).toEqual(['str_replace_based_edit_tool', ['view', 'create', 'str_replace', 'insert']]);
+    expect(properties(editor.parameters)).toEqual(['command', 'path', 'view_range', 'file_text', 'old_str', 'new_str', 'insert_line', 'insert_text']);
+    expect(editor.description).toContain('9000');
+    expect(commands(memory.parameters)).toEqual(['view', 'create', 'str_replace', 'insert', 'delete', 'rename']);
+    expect(properties(memory.parameters)).toEqual(expect.arrayContaining(['path', 'old_path', 'new_path']));
+    expect(memory.description).toContain('/memories');
+    expect(translate([{ type: 'bash_20250124', name: 'bash' }]).chat.messages).toEqual([{ role: 'user', content: 'Hi' }]);
+  });
+
+  it('offers the older computer tool as one tool with the actions of its version', () => {
+    const screen = { name: 'computer', display_width_px: 1024, display_height_px: 768 };
+    const actions = (tool: Record<string, unknown>) => (offered({ ...screen, ...tool })[0].parameters?.properties as { action: { enum: string[] } }).action.enum;
+    expect(actions({ type: 'computer_20241022' })).not.toContain('scroll');
+    expect(actions({ type: 'computer_20250124' })).toEqual(expect.arrayContaining(['scroll', 'hold_key', 'wait', 'triple_click']));
+    expect(actions({ type: 'computer_20251124' })).not.toContain('zoom');
+    expect(actions({ type: 'computer_20251124', enable_zoom: true })).toContain('zoom');
+    expect(offered({ ...screen, type: 'computer_20250124' })[0].description).toContain('1024 x 768');
+  });
+
+  it('offers every enabled tool of a toolset, next to a tool of the app with the same name', () => {
+    const { chat, bindings } = translate([
+      { name: 'screenshot', input_schema: { type: 'object' } },
+      { type: 'computer_toolset_20260801', configs: { zoom: { enabled: false }, wait: {} } },
+      { type: 'browser_toolset_20260801', configs: { javascript_exec: { enabled: true } } },
+    ]);
+    const names = chat.tools?.map(tool => tool.function.name) ?? [];
+    expect(names.filter(name => name.startsWith('computer__'))).toHaveLength(16);
+    expect(names.filter(name => name.startsWith('browser__'))).toHaveLength(28);
+    expect(names).toEqual(expect.arrayContaining(['screenshot', 'computer__screenshot', 'computer__wait', 'browser__screenshot', 'browser__javascript_exec']));
+    expect(names).not.toEqual(expect.arrayContaining(['computer__zoom']));
+    expect(names).not.toEqual(expect.arrayContaining(['browser__file_upload']));
+    expect(new Set(names).size).toBe(names.length);
+    expect(bindings.resolve('browser__left_click')).toEqual({ kind: 'function', name: 'left_click', namespace: 'browser' });
+  });
+
+  it('offers the known tools of a newer toolset and names the ones it does not know, unless they are switched off', () => {
+    const newer = (configs: unknown, extra = {}) => translate([{ type: 'browser_toolset_20270101', configs }], undefined, extra);
+    const { chat, ignoredTools } = newer({ teleport: { enabled: true }, levitate: {}, vanish: { enabled: false }, sleep: null, zoom: { enabled: false } });
+    expect(ignoredTools).toEqual(['browser_toolset_20270101 (teleport)', 'browser_toolset_20270101 (levitate)']);
+    expect(chat.messages[0].content).toContain('browser_toolset_20270101 (teleport)');
+    expect(chat.tools).toHaveLength(26);
+    const withoutUnknown = newer({ teleport: { enabled: false }, sleep: null });
+    expect(withoutUnknown.ignoredTools).toEqual([]);
+    expect(withoutUnknown.chat.messages).toEqual([{ role: 'user', content: 'Hi' }]);
+    expect(() => newer({ teleport: {} }, { tool_choice: { type: 'tool', name: 'teleport' } })).toThrow(/teleport/);
+  });
+
+  it('reads the calls and results of a toolset, with the tabs and downloads the app reports', () => {
+    const { chat } = translate([{ type: 'browser_toolset_20260801' }], [
+      { role: 'user', content: 'Open the prices' },
+      { role: 'assistant', content: [
+        { type: 'tool_use', id: 't1', name: 'left_click', toolset_name: 'browser', input: { target: { type: 'ref', ref: 'ref_5' } } },
+        { type: 'tool_use', id: 't2', name: 'screenshot', toolset_name: 'browser', input: {} },
+      ] },
+      { role: 'user', content: [
+        { type: 'tool_result', tool_use_id: 't1', toolset_name: 'browser', content: [
+          { type: 'text', text: 'Clicked.' },
+          { type: 'browser_state', tabs: [{ tab_id: 'tab-1', title: 'Docs "new"', url: 'https://example.com/docs' }, { tab_id: 'tab-2', title: 'Prices', url: 'https://example.com/p', active: true }],
+            state_changes: [{ type: 'tab_opened', tab_id: 'tab-2' }, { type: 'download_completed', download_id: 'dl-1', url: 'https://example.com/p.csv', path: '/tmp/p.csv' }] },
+        ] },
+        { type: 'tool_result', tool_use_id: 't2', toolset_name: 'browser', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] },
+      ] },
+    ]);
+    expect(chat.messages[1]).toMatchObject({ tool_calls: [{ id: 't1', function: { name: 'browser__left_click' } }, { id: 't2', function: { name: 'browser__screenshot' } }] });
+    const text = chat.messages[2].content as string;
+    expect(text).toContain('Clicked.');
+    expect(text).toContain('- tab_id "tab-1": "Docs \\"new\\"" "https://example.com/docs"\n');
+    expect(text).toContain('- tab_id "tab-2": "Prices" "https://example.com/p" (active)');
+    expect(text).toContain('New tab: {"tab_id":"tab-2"}');
+    expect(text).toContain('Download completed: {"download_id":"dl-1","url":"https://example.com/p.csv","path":"/tmp/p.csv"}');
+    expect(chat.messages.slice(3)).toEqual([
+      { role: 'tool', tool_call_id: 't2', content: '(image)' },
+      { role: 'user', content: [{ type: 'text', text: 'Content returned by tool call t2:' }, { type: 'image_url', image_url: { url: `data:image/png;base64,${PNG}` } }] },
+    ]);
+  });
+
+  it('names the tools it leaves out to the app and to the model', () => {
+    const { chat, ignoredTools } = translate([
+      { type: 'bash_20250124', name: 'bash' }, { type: 'web_search_20250305', name: 'web_search' }, { type: 'mcp_toolset', mcp_server_name: 'git hub' },
+      { type: 'wait_20261101', name: 'wait' }, { type: 'teleport_\u{1F680}\n', name: 'teleport' },
+    ], undefined, { system: 'Be kind' });
+    expect(ignoredTools).toEqual(['web_search_20250305', 'mcp_toolset (git_hub)', 'wait_20261101', 'teleport____']);
+    expect(chat.tools).toHaveLength(1);
+    expect(chat.messages[0].content).toMatch(/^Be kind\n\n.*web_search_20250305, mcp_toolset \(git_hub\)/);
+  });
+
+  it('refuses a request that demands a tool it leaves out, because an answer without it would only pretend', () => {
+    const search = { type: 'web_search_20250305', name: 'web_search' };
+    const bash = { type: 'bash_20250124', name: 'bash' };
+    expect(() => translate([bash, search], undefined, { tool_choice: { type: 'tool', name: 'web_search' } })).toThrow(/^tool_choice: .*web_search_20250305/);
+    expect(() => translate([search], undefined, { tool_choice: { type: 'any' } })).toThrow(MessagesRequestError);
+    for (const tool_choice of [{ type: 'auto' }, { type: 'any' }, { type: 'tool', name: 'bash' }]) {
+      expect(translate([bash, search], undefined, { tool_choice }).chat.tools).toHaveLength(1);
     }
   });
 });
