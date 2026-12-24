@@ -61,14 +61,8 @@ function ScopeSwitches({ machine, page }: { machine: FleetMachineView; page: Pag
   );
 }
 
-function Summary({ children, onChange }: { children: string; onChange: () => void }) {
-  const { t } = useI18n();
-  return (
-    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
-      <Typography variant="body2" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>{children}</Typography>
-      <QuietButton size="small" sx={{ mr: -1, flexShrink: 0 }} onClick={onChange}>{t('machines.change')}</QuietButton>
-    </Stack>
-  );
+function Summary({ children }: { children: string }) {
+  return <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{children}</Typography>;
 }
 
 export function WhatItMayDo({ machine, page }: { machine: FleetMachineView; page: PageParts }) {
@@ -76,8 +70,8 @@ export function WhatItMayDo({ machine, page }: { machine: FleetMachineView; page
   const { t } = words;
   const [isOpen, setIsOpen] = useState(false);
   return (
-    <Section title={t('machines.mayDo.title')}>
-      <Summary onChange={() => setIsOpen(true)}>{scopeText(machine.scopesGranted, words)}</Summary>
+    <Section title={t('machines.mayDo.title')} action={<QuietButton onClick={() => setIsOpen(true)}>{t('machines.change')}</QuietButton>}>
+      <Summary>{scopeText(machine.scopesGranted, words)}</Summary>
       <Sheet open={isOpen} title={t('fleet.scopes.title', { name: machine.name })} onClose={() => setIsOpen(false)}>
         <ScopeSwitches machine={machine} page={page} />
       </Sheet>
@@ -102,8 +96,8 @@ export function OthersMayUse({ page }: { page: PageParts }) {
   ];
   if (linked.length === 0) return null;
   return (
-    <Section title={t('machines.offers.title')}>
-      <Summary onChange={() => setIsOpen(true)}>{offers.length > 0 ? formatList(offers) : t('fleet.scope.none')}</Summary>
+    <Section title={t('machines.offers.title')} action={<QuietButton onClick={() => setIsOpen(true)}>{t('machines.change')}</QuietButton>}>
+      <Summary>{offers.length > 0 ? formatList(offers) : t('fleet.scope.none')}</Summary>
       <Sheet open={isOpen} title={t('machines.offers.title')} onClose={() => setIsOpen(false)}>
         <Stack spacing={1}>
           {linked.map((machine) => (

@@ -824,7 +824,9 @@ $0.10). The key is read from the file and never printed.
   there at that moment.
 - Each description part has one running read per workspace. After six seconds
   the description answers with that part's last completed value and names it in
-  `stillReading`; the details say so quietly. The read keeps going in the
+  `stillReading`. While that is the chats or the teams, the page says "Asking how
+  it is…" instead of "Ready"; a list of things that is still being counted
+  does not change how the machine is. The read keeps going in the
   background and its result is reused; one that has not ended after a minute is
   replaced by a fresh one. Parts that take more than three seconds are named
   with their duration in the log.

@@ -4,8 +4,8 @@ import { loadItem, saveItem } from '@/utils/storage/backend';
 import { decryptApiKey, encryptApiKey } from '@/utils/encryption';
 
 /**
- * Where the Waves FACTORY view finds the swarm fleets (#1817): FACTORY's fleet view server (`factory operator present`)
- * and its two tokens. A FLUJO setting (Waves → FACTORY → the fleets' connection), tokens encrypted like model keys;
+ * Where the page Machines finds the swarm fleets (#1817): FACTORY's fleet view server (`factory operator present`)
+ * and its two tokens. A FLUJO setting (Machines → FACTORY connection), tokens encrypted like model keys;
  * without one, the environment as before:
  *
  *   FACTORY_FLEETS_URL=http://127.0.0.1:4344/v1/fleets

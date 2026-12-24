@@ -168,6 +168,7 @@ export default function MachinesPage() {
               list={list}
               details={shownEntry && (
                 <OpenedDetails
+                  key={openKey}
                   entry={shownEntry}
                   page={page}
                   address={address}

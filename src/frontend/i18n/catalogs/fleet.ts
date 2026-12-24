@@ -947,7 +947,6 @@ export const fleetMessageRows = {
   'fleet.team.oneReviewer': ['The team needs exactly one reviewer.', 'El equipo necesita exactamente un revisor.', 'Das Team braucht genau eine prüfende Person.', 'L’équipe a besoin d’exactement un relecteur.', 'Il team ha bisogno di esattamente un revisore.', 'A equipe precisa de exatamente um revisor.', '团队需要恰好一名审查者。'],
   'fleet.team.start': ['Start the team', 'Iniciar el equipo', 'Team starten', 'Lancer l’équipe', 'Avvia il team', 'Iniciar a equipe', '启动团队'],
   'fleet.team.starting': ['Starting…', 'Iniciando…', 'Startet …', 'Lancement…', 'Avvio…', 'Iniciando…', '正在启动…'],
-  'fleet.outside.title': ['Outside agents', 'Agentes externos', 'Externe Agenten', 'Agents externes', 'Agenti esterni', 'Agentes externos', '外部智能体'],
   'fleet.outside.empty': ['Agents of other programs can answer in your chats too.', 'Los agentes de otros programas también pueden responder en tus chats.', 'Auch Agenten anderer Programme können in deinen Chats antworten.', 'Les agents d’autres programmes peuvent aussi répondre dans vos discussions.', 'Anche gli agenti di altri programmi possono rispondere nelle tue chat.', 'Agentes de outros programas também podem responder nos seus chats.', '其他程序的智能体也可以在你的对话中回答。'],
   'fleet.outside.connect': [
     "Connect an agent of another program",

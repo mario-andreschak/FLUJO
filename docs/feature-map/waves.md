@@ -10,7 +10,7 @@ Waves is a read-only picture of the user's automations. The "Day" view shows wha
 - `waves-day-jump`: choosing an item in the day view switches to the Playground with that wave selected.
 - `waves-playground`: the "Playground" map with "Simple" and "Expert" detail, counts of flows and connections, and a warning chip for unlinked event triggers.
 - `waves-package-filter`: the "All packages" chip ("Filter packages" tooltip) narrows the map to chosen packages.
-- `waves-teams-moved`: a browser that had the old view "FACTORY" open last sees "The AI teams are on the page Machines now." with a link to it (see `fleet-swarm-panel` and `fleet-from-factory`).
+- `waves-teams-moved`: a browser that had the old view "FACTORY" open last sees "The teams at work are on the page Machines now." with a link to it (see `fleet-swarm-panel` and `fleet-from-factory`).
 - `waves-paused-badge`: a "Scheduler paused" badge when all triggers are paused on the Automations page.
 
 ## How to get to it (user POV)
