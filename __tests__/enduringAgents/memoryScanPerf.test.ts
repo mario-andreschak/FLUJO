@@ -1,6 +1,8 @@
 import { performance } from 'perf_hooks';
 
 import { ENDURING_AGENT_COLLECTIONS } from '@/backend/services/enduringAgents/collections';
+import { sweepMemoryCandidates } from '@/backend/services/enduringAgents/memoryLifecycle';
+import { _clearPersonaRecordCache } from '@/backend/services/enduringAgents/personaRecordCache';
 import {
   getMailboxIndex,
   getMemoryIndex,
@@ -8,14 +10,18 @@ import {
 import {
   listMemoryItems,
   listPersonaMailboxItems,
+  saveMemoryItems,
 } from '@/backend/services/enduringAgents/store';
 import {
   ENDURING_AGENT_SCHEMA_VERSION,
+  type MemoryItem,
   MemoryItemSchema,
   PersonaMailboxItemSchema,
 } from '@/shared/types/enduringAgent';
 import { saveCollectionItem } from '@/utils/storage/backend';
 import { runWithWorkspace } from '@/utils/workspace';
+
+import { createPersonaFromRole } from './fixtures/personaFactory';
 
 const describePerf = process.env.FLUJO_PERF_TESTS === '1' ? describe : describe.skip;
 const SAMPLE_COUNT = 30;
@@ -41,6 +47,47 @@ async function seedInBatches(
 
 describePerf('Persona record index performance (opt-in)', () => {
   jest.setTimeout(600_000);
+
+  it('looks after 20k notes of 200 Personas in short steps and costs almost nothing when nothing changed', async () => {
+    await runWithWorkspace(`memory-upkeep-perf-${process.pid}`, async () => {
+      const { persona } = await createPersonaFromRole({ name: 'Mnemo', idempotencyKey: 'memory-upkeep-perf' });
+      const personaIds = Array.from({ length: 200 }, (_, index) => `persona_${String(index).padStart(3, '0')}`);
+      for (const id of personaIds) await saveCollectionItem(ENDURING_AGENT_COLLECTIONS.personas, id, { ...persona, id });
+      const now = Date.now();
+      for (const personaId of personaIds) {
+        await saveMemoryItems(personaId, Array.from({ length: 100 }, (_, index): MemoryItem => ({
+          schemaVersion: ENDURING_AGENT_SCHEMA_VERSION,
+          id: `${personaId}_memory_${index}`,
+          personaId,
+          kind: 'semantic',
+          scope: 'persona',
+          status: index % 2 === 0 ? 'candidate' : 'active',
+          content: `Memory ${index} of ${personaId}`,
+          confidence: 1,
+          importance: 0.5,
+          sourceRefs: [{ kind: 'user_statement', id: `source-${index}` }],
+          trust: 'explicit_user',
+          ...(index % 2 === 0 ? { expiresAt: now + 1_000_000 } : {}),
+          createdAt: 1,
+          updatedAt: index + 1,
+        })));
+      }
+      const timed = async (at: number) => {
+        const startedAt = performance.now();
+        const stats = await sweepMemoryCandidates(at);
+        return { ms: Math.round(performance.now() - startedAt), expired: stats.expired };
+      };
+      const first = await timed(now);
+      const quiet = await timed(now);
+      _clearPersonaRecordCache();
+      const quietAfterRestart = await timed(now);
+      const everythingDue = await timed(now + 2_000_000);
+      process.stdout.write(`memory upkeep: ${JSON.stringify({ first, quiet, quietAfterRestart, everythingDue })}\n`);
+      expect(everythingDue.expired).toBe(10_000);
+      expect(quiet.ms).toBeLessThan(250);
+      expect(quietAfterRestart.ms).toBeLessThan(250);
+    });
+  });
 
   it('keeps 50k-memory warm Persona reads below the reference p95', async () => {
     await runWithWorkspace(`memory-index-perf-${process.pid}`, async () => {

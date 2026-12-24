@@ -20,41 +20,28 @@ import { useTheme } from '@mui/material/styles';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { ReactFlow, useNodesState, useEdgesState, Node, Edge, ReactFlowProvider } from '@xyflow/react';
 import { Flow } from '@/shared/types/flow';
-import { flowService } from '@/frontend/services/flow';
 import { createLogger } from '@/utils/logger';
-import { StartNode, ProcessNode, FinishNode, MCPNode, SubflowNode, ResourceNode, SignalNode } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomNodes';
-import { CustomEdge, MCPEdge, ResourceEdge } from '@/frontend/components/Flow/FlowManager/FlowBuilder/CustomEdges';
+import { nodeTypes, edgeTypes } from '@/frontend/components/Flow/FlowManager/FlowBuilder/Canvas/Canvas';
 import { LiveActivity, LIVE_HIGHLIGHT_TTL_MS } from '@/utils/shared/liveActivity';
-import { useInterval } from '@/frontend/hooks/timing';
+import { useInterval, useTimeout } from '@/frontend/hooks/timing';
+import { loadChatAgent } from './chatAgent';
 import { useKeyedState } from './hooks/useKeyedState';
 import { ActionIcon } from '@/frontend/components/shared/actionIcons';
 
 const log = createLogger('frontend/components/Chat/ExecutedFlowPanel');
 
-// Every builder node type must be registered — an unregistered type falls back
-// to React Flow's default node, which lacks the named handles the edges
-// reference, silently dropping those edges (same rationale as DebuggerCanvas).
-const nodeTypes = {
-  start: StartNode,
-  process: ProcessNode,
-  finish: FinishNode,
-  mcp: MCPNode,
-  subflow: SubflowNode,
-  resource: ResourceNode,
-  signal: SignalNode,
-};
+const LOAD_RETRY_MS = 5_000;
 
-const edgeTypes = {
-  custom: CustomEdge,
-  mcpEdge: MCPEdge,
-  resourceEdge: ResourceEdge,
-};
+interface ChatAgent {
+  flow?: Flow;
+  problem?: 'chat.executed.notFound' | 'chat.executed.noAgent' | 'chat.executed.loadFailed';
+}
 
 interface ExecutedFlowPanelProps {
-  /** Flow id of the current conversation (used when there is no snapshot). */
+  conversationId: string;
   flowId: string | null;
-  /** Self-contained flow snapshot (quick chats have no saved flow to fetch). */
-  flowSnapshot?: Flow | null;
+  /** The agent is read again when this changes: a run started or ended, or the server confirmed another agent. */
+  agentRevision?: string;
   /** Node ids that were actually executed in this conversation. */
   executedNodeIds: string[];
   /** Optional live activity from the SSE stream: briefly pulses the currently
@@ -69,8 +56,9 @@ interface ExecutedFlowPanelProps {
 }
 
 const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
+  conversationId,
   flowId,
-  flowSnapshot,
+  agentRevision,
   executedNodeIds,
   liveActivity,
   selectedNodeId,
@@ -79,44 +67,26 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
 }) => {
   const { t } = useI18n();
   const theme = useTheme();
-  const [flowDefinition, setFlowDefinition] = useState<Flow | null>(null);
-  const [flowLoading, setFlowLoading] = useState<boolean>(true);
-  const [flowError, setFlowError] = useState<string | null>(null);
+  const [agent, setAgent] = useKeyedState<ChatAgent>(conversationId, {});
+  const flowDefinition = agent.flow;
+  const [retries, setRetries] = useState(0);
+  useTimeout(() => setRetries(count => count + 1), agent.problem === 'chat.executed.loadFailed' ? LOAD_RETRY_MS : null, retries);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
-  // Load the flow definition. Prefer the conversation's snapshot when present
-  // (quick chats have no persisted flow to fetch), else fetch by id.
   useEffect(() => {
     let cancelled = false;
-    const load = async () => {
-      setFlowLoading(true);
-      setFlowError(null);
-      try {
-        if (flowSnapshot && Array.isArray(flowSnapshot.nodes)) {
-          if (!cancelled) setFlowDefinition(flowSnapshot);
-          return;
-        }
-        if (!flowId) {
-          throw new Error(t('chat.executed.noAgent'));
-        }
-        log.debug(`Loading flow definition for ID: ${flowId}`);
-        const flow = await flowService.getFlow(flowId);
-        if (!flow) throw new Error(t('chat.executed.notFound', { id: flowId }));
-        if (!cancelled) setFlowDefinition(flow);
-      } catch (err) {
-        log.error('Error loading flow definition:', err);
-        if (!cancelled) {
-          setFlowError(err instanceof Error ? err.message : t('chat.executed.loadFailed'));
-          setFlowDefinition(null);
-        }
-      } finally {
-        if (!cancelled) setFlowLoading(false);
-      }
-    };
-    load();
+    loadChatAgent(conversationId, flowId).then(
+      flow => {
+        if (!cancelled) setAgent(flow ? { flow } : { problem: flowId ? 'chat.executed.notFound' : 'chat.executed.noAgent' });
+      },
+      error => {
+        log.warn('Could not load the agent of the chat', error);
+        if (!cancelled) setAgent(shown => ({ ...shown, problem: 'chat.executed.loadFailed' }));
+      },
+    );
     return () => { cancelled = true; };
-  }, [flowId, flowSnapshot, t]);
+  }, [conversationId, flowId, agentRevision, retries, setAgent]);
 
   // Feed the flow into React Flow with all interactivity disabled (read-only).
   useEffect(() => {
@@ -212,12 +182,14 @@ const ExecutedFlowPanel: React.FC<ExecutedFlowPanelProps> = ({
         </Tooltip>
       </Box>
       <Box sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
-        {flowLoading ? (
-          <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
-            <CircularProgress />
-          </Box>
-        ) : flowError ? (
-          <Alert severity="info" sx={{ m: 2 }}>{flowError}</Alert>
+        {!flowDefinition ? (
+          agent.problem ? (
+            <Alert severity="info" sx={{ m: 2 }}>{t(agent.problem)}</Alert>
+          ) : (
+            <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
+              <CircularProgress />
+            </Box>
+          )
         ) : (
           <ReactFlowProvider>
             <ReactFlow

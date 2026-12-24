@@ -333,6 +333,14 @@ describe('PersonaMemoryArea correction history', () => {
     expect(screen.getByLabelText('Select memory: Candidate two')).toBeChecked();
   });
 
+  it.each(['forgotten', 'superseded'] as const)('shows no contradiction on either side once one note is %s', (status) => {
+    const kept: MemoryItem = { ...corrected, supersedes: undefined, conflictsWith: ['memory_gone'] };
+    const gone: MemoryItem = { ...original, id: 'memory_gone', status, conflictsWith: [kept.id] };
+    render(<PersonaMemoryArea detail={{ ...detail, memoryItems: [kept, gone] }} busy={false} refresh={jest.fn()} />);
+    expect(screen.getByText(kept.content)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Resolve conflict' })).not.toBeInTheDocument();
+  });
+
   it('shows expiry and resolves a safe same-Persona conflict through the backend', async () => {
     const counterpart: MemoryItem = {
       ...corrected,
