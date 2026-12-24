@@ -22,6 +22,7 @@ import {
   installNpmPackages, isImageReference, npmCliCandidates, portOpen, readCandidateTarballs, unusedPort, versionBefore, waitFor,
 } from './packaged-acceptance/targets.mjs';
 import { syntheticState } from './maintainer-synthetic-state.mjs';
+import { UNCOUNTED_CONTAINER } from './uncounted-instance.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = path.join(root, 'scripts', 'fixtures', 'packaged-acceptance-app.mjs');
@@ -363,7 +364,7 @@ test('containers restart in place on the small volume, reach the stand-ins and r
   await target.dispose();
   assert.deepEqual(calls, [
     'pull ghcr.io/x/flujo:latest', 'pull ghcr.io/x/flujo:latest', 'image inspect --format {{.Id}} ghcr.io/x/flujo:latest',
-    `run --detach --name box --label io.flujo.packaged-acceptance=previous release --publish 127.0.0.1:1:4200 --mount ${mount} --add-host flujo-acceptance-host:host-gateway sha256:feed`,
+    `run --detach --name box --label io.flujo.packaged-acceptance=previous release --publish 127.0.0.1:1:4200 --mount ${mount} --add-host flujo-acceptance-host:host-gateway ${UNCOUNTED_CONTAINER.join(' ')} sha256:feed`,
     'inspect --format {{.State.Running}} box',
     'stop --time 30 box', 'inspect --format {{.State.ExitCode}} box',
     'start box',

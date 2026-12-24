@@ -18,6 +18,7 @@ import { SharedState } from '@/backend/execution/flow/types';
 import { EmitFn, NodeRef } from '@/shared/types/execution/events';
 import { writeRunResource } from '@/backend/services/runResources';
 import { shadowRepoService } from './ShadowRepoService';
+import { foldersWithSavedStates } from './toolCallFiles';
 import {
   assertFlowExecutionCurrent,
   commitFlowDurableMutation,
@@ -80,24 +81,8 @@ async function resolveArmedRoots(
   const rootServers = new Map<string, string[]>();
   if (bindings.length === 0) return { roots: [], rootServers };
   try {
-    const [{ loadEffectiveRoots }, { loadServerConfigs }] = await Promise.all([
-      import('@/backend/services/mcp/internal/confinement'),
-      import('@/backend/services/mcp/config'),
-    ]);
-    const loaded = await loadServerConfigs();
-    if (!Array.isArray(loaded)) return { roots: [], rootServers };
-    const configs = new Map(loaded.map((config) => [config.name, config]));
-
     for (const binding of bindings) {
-      const config = configs.get(binding.serverName);
-      const capability = config?.hostPathAccess;
-      if (!config || capability?.snapshots !== true) continue;
-      const roots = await loadEffectiveRoots(
-        binding.serverName,
-        capability.environmentRootVariables,
-        binding.nodeId,
-      );
-      for (const root of roots) {
+      for (const root of await foldersWithSavedStates(binding.serverName, binding.nodeId)) {
         const contributors = rootServers.get(root) ?? [];
         if (!contributors.includes(binding.serverName)) contributors.push(binding.serverName);
         rootServers.set(root, contributors);
