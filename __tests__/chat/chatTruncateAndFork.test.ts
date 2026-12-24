@@ -25,6 +25,19 @@ async function savedChat(conversationId: string) {
   return state;
 }
 
+/** A run that goes on until `finish`, and then does its last `work`. */
+async function goingOn(conversationId: string, work = async () => {}) {
+  let finish!: () => void;
+  await new Promise<void>(started => {
+    void withConversationExecutionLock(conversationId, async () => {
+      started();
+      await new Promise<void>(resolve => { finish = resolve; });
+      await work();
+    });
+  });
+  return { finish };
+}
+
 beforeAll(keepLogsNextToChats);
 
 describe('going back in a chat', () => {
@@ -41,20 +54,12 @@ describe('going back in a chat', () => {
 
   it('waits for the run that is going on, and works on what it left', async () => {
     const state = await savedChat('back-while-running');
-    let finish!: () => void;
-    const started = new Promise<void>(entered => {
-      void withConversationExecutionLock('back-while-running', async () => {
-        entered();
-        await new Promise<void>(resolve => { finish = resolve; });
-        await addAndSave(state, [says('late', 'late', 'assistant')]);
-      });
-    });
-    await started;
+    const run = await goingOn('back-while-running', () => addAndSave(state, [says('late', 'late', 'assistant')]));
     let answered = false;
     const going = call(TRUNCATE, 'back-while-running', { messageId: 'late' }).then(response => { answered = true; return response; });
     await new Promise(resolve => setImmediate(resolve));
     expect(answered).toBe(false);
-    finish();
+    run.finish();
     expect((await going).status).toBe(200);
     expect(await shown('back-while-running')).toEqual(['question-1', 'step', 'answer-1', 'question-2', 'answer-2']);
   });
@@ -85,7 +90,9 @@ describe('forking a chat', () => {
     await appendRawForState(state, [{ type: 'message', message: state.messages.at(-1)! }]);
     const given = [...state.messages];
 
-    const response = await withConversationExecutionLock('fork-while-running', () => call(FORK, 'fork-while-running', { messageId: 'writing' }));
+    const run = await goingOn('fork-while-running');
+    const response = await call(FORK, 'fork-while-running', { messageId: 'writing' });
+    run.finish();
     expect(response.status).toBe(201);
     expect(state.messages).toEqual(given);
     const { conversationId } = await response.json() as { conversationId: string };
