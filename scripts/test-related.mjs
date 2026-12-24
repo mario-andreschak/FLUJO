@@ -288,7 +288,7 @@ export const OPT_IN_JEST_SUITES = [
   {
     file: '__tests__/model/antigravityCliIntegration.test.ts',
     enabled: (env) => agyTestMode(env) !== 'skip',
-    requires: 'FLUJO_TEST_AGY (or a GitHub-hosted runner)',
+    requires: 'FLUJO_TEST_AGY=checked (or a GitHub-hosted runner)',
   },
   {
     file: '__tests__/model/codexAppServerProcess.live.test.ts',
