@@ -2,6 +2,7 @@ import type { Flow } from '@/shared/types/flow';
 import type { MCPNodeReference } from '@/backend/execution/flow/types';
 import { mcpService } from '@/backend/services/mcp';
 import { loadServerConfigs } from '@/backend/services/mcp/config';
+import { serverConfigInUse } from '@/backend/services/mcp/retiringServers';
 import type { MCPServerConfig } from '@/shared/types/mcp';
 import type { Persona } from '@/shared/types/enduringAgent';
 
@@ -44,7 +45,7 @@ export function requireEnabledPersonaMcpConfig(
   configs: readonly MCPServerConfig[],
   mcpServerName: string,
 ): MCPServerConfig {
-  const config = configs.find((candidate) => candidate.name === mcpServerName);
+  const config = serverConfigInUse(configs, mcpServerName);
   if (!config) throw new PersonaDomainNotFoundError('MCPServerConfig', mcpServerName);
   if (config.disabled === true) {
     throw new PersonaDomainConflictError(
@@ -166,8 +167,10 @@ export async function projectPersonaCoreAppsIntoFlow(
   const grantsByServer = new Map(
     (await listPersonaAppGrants(personaId)).map((grant) => [grant.mcpServerName, grant]),
   );
+  const configs = await loadConfigs();
   const projectedNodes: MCPNodeReference[] = [];
   for (const mcpServerName of unique(frozenAppRefs)) {
+    if (!serverConfigInUse(configs, mcpServerName)) continue;
     await authorizePersonaCoreAppAccess(personaId, frozenAppRefs, mcpServerName);
 
     const connected = await mcpService.connectServer(mcpServerName);

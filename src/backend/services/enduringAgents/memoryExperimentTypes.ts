@@ -24,9 +24,6 @@ export interface MemoryRankingWeights {
 
 export interface MemoryDedupSettings {
   readonly enabled: boolean;
-  readonly shingleSize: number;
-  readonly nearDuplicateThreshold: number;
-  readonly comparisonWindow: number;
   readonly confidenceReinforcementStep: number;
   readonly importanceReinforcementStep: number;
   readonly maxSourceRefsPerItem: number;
@@ -91,6 +88,30 @@ export interface MemoryExperimentDuplicateCase {
   readonly expectedDuplicate: boolean;
   readonly expectedSurvivorId?: string;
   readonly candidateIds?: readonly string[];
+  /** Says the same in other words: joining it would be right, keeping it for review is fine too. */
+  readonly mayWait?: boolean;
+}
+
+export const NOTE_PAIR_RELATIONS = [
+  'same',
+  'reworded',
+  'differentWho',
+  'differentNumber',
+  'opposite',
+  'morePrecise',
+  'outdated',
+] as const;
+
+export type NotePairRelation = (typeof NOTE_PAIR_RELATIONS)[number];
+
+/** Labelled pairs of [confirmed note, new note], by language and by how the two relate. */
+export interface MemoryNotePairs {
+  readonly version: string;
+  readonly description?: string;
+  readonly languages: Readonly<Record<
+    string,
+    Readonly<Record<NotePairRelation, readonly (readonly [string, string])[]>>
+  >>;
 }
 
 export interface MemoryExperimentDataset {
@@ -131,8 +152,8 @@ export interface MemoryExperimentDuplicateOutcome {
   readonly expectedSurvivorId: string | null;
   readonly predictedDuplicate: boolean;
   readonly actualSurvivorId: string | null;
-  readonly similarity: number | null;
   readonly correct: boolean;
+  readonly mayWait: boolean;
 }
 
 export interface MemoryExperimentResult {

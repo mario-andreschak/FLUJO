@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import type { AgentCapability } from '@/shared/agentPermissions';
 import { FlujoChatMessage } from '@/shared/types/chat';
 import type { NormalizedChatError } from '@/shared/types/execution/errors';
 import type { ModelDispatchOutcome, ModelTurnIndexEntry } from '@/shared/types/modelTurn';
@@ -265,6 +266,8 @@ export interface QuestionPrompt {
   multiple?: boolean;
   /** Whether a free-text "Type your own answer" option is offered. */
   custom?: boolean;
+  /** FLUJO asks whether the agent may do this on the computer; the options are `PERMISSION_ANSWERS`. */
+  permission?: AgentCapability;
   /**
    * FLUJO itself asks whether the agent may use this skill. The chat words the
    * question in the person's language; `options` stay "yes", then "no".

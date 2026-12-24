@@ -11,6 +11,7 @@ import { GOAL_ENDURANCE_FIXTURE_TOKEN_ENV, resolveGoalEnduranceFixtureToken } fr
 import { activatePendingWorkload, activeWorkloadExpiresAt, getPendingWorkloadEnvironment, revokePendingWorkload, type PendingBundledFlujoWorkload } from '../security/bundledFlujoWorkload';
 import { resolveRuntimeHomeIsolation } from './runtimeHomeIsolation';
 import { stdioLaunchForm } from './launchForm';
+import { serverConfigInUse } from './retiringServers';
 
 const BROKER_NAMES = ['FLUJO_MCP_APP_RUNTIME_REGISTER_URL', 'FLUJO_MCP_APP_RUNTIME_REGISTER_TOKEN'];
 const RESERVED_RUNTIME_NAMES = [...BROKER_NAMES, GOAL_ENDURANCE_FIXTURE_TOKEN_ENV, 'FLUJO_SNAPSHOT_CONTROL_TOKEN', 'FLUJO_WORKER_MODE', 'FLUJO_MCP_WORKLOAD_TOKEN', 'FLUJO_MCP_WORKLOAD_AUDIENCE'];
@@ -152,7 +153,7 @@ export function getManagedTrustedHost(transport: unknown): ManagedTrustedHost | 
 
 async function currentConfig(serverName: string): Promise<MCPStdioConfig> {
   const configs = await (await import('./config')).loadServerConfigs();
-  const config = Array.isArray(configs) ? configs.find(item => item.name === serverName) : undefined;
+  const config = Array.isArray(configs) ? serverConfigInUse(configs, serverName) : undefined;
   if (!config || config.disabled || config.transport !== 'stdio') throw new TrustedHostMcpError('HOST_CONSENT_REQUIRED');
   return stdioLaunchForm(config);
 }

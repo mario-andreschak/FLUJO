@@ -65,6 +65,7 @@ import {
   unpinServer,
   type AcquireResult,
 } from "./mcpLeasePool";
+import { serverConfigInUse } from "./retiringServers";
 import { disconnectAllServers, type DisconnectAllResult } from "./disconnectAll";
 import { currentServerName } from "./renamedServers";
 import { observeHostRequests } from "./runtimeActivity";
@@ -488,14 +489,9 @@ export class MCPService {
       return null;
     }
 
-    const config = configs.find((c) => c.name === serverName);
-
-    if (!config) {
-      log.warn(`getServerConfig: Server ${serverName} not found in configs`);
-      return null;
-    }
-
-    return config;
+    const config = serverConfigInUse(configs, serverName);
+    if (!config) log.warn(`getServerConfig: Server ${serverName} not found in configs`);
+    return config ?? null;
   }
 
   /**
@@ -1747,7 +1743,7 @@ export class MCPService {
   ): Promise<MCPServiceResponse> {
     serverName = await currentServerName(serverName, async name => Boolean(await this.getServerConfig(name)));
     const protectedDispatch = Boolean(executionExtensionContext) || isProtectedExecutionServer(serverName);
-    const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName));
+    const answered = await answerWithoutServer(serverName, toolName, args, () => this.getServerConfig(serverName), source, trustedContext?.conversationId, signal);
     if (answered) return answered;
     // The calling chat's project folder and folder limits (shipped bash/filesystem
     // only). Resolved up front because it reads — and on a chat's first call
@@ -2325,6 +2321,10 @@ export class MCPService {
 
   async deleteServerConfig(serverName: string): Promise<MCPServiceResponse> {
     return serverConfigUpdate.removeServerConfig(this.configUpdateHost(), serverName);
+  }
+
+  restoreServerConfig(deleted: MCPServerConfig): Promise<string> {
+    return serverConfigUpdate.restoreServerConfig(this.configUpdateHost(), deleted);
   }
 
   /**

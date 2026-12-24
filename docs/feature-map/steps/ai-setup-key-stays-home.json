@@ -22,6 +22,11 @@
   { "do": "expect-text", "text": "127.0.0.1:19" },
   { "do": "shot", "out": "ai-setup/saved-without-key.png" },
   { "do": "click", "role": "button", "name": "Delete model" },
-  { "do": "click", "role": "button", "name": "Delete model", "within": { "role": "dialog", "name": "Delete “Key check”?" } },
-  { "do": "expect-text", "text": "Your AI is not connected yet" }
+  { "do": "expect-text", "text": "Deleted." },
+  { "do": "expect-no-text", "text": "127.0.0.1:19" },
+  { "do": "shot", "out": "ai-setup/deleted.png" },
+  { "do": "click", "role": "button", "name": "Undo" },
+  { "do": "expect-text", "text": "127.0.0.1:19" },
+  { "do": "click", "role": "button", "name": "Delete model" },
+  { "do": "expect-no-text", "text": "127.0.0.1:19" }
 ]

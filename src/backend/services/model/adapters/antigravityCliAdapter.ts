@@ -562,7 +562,7 @@ export class AntigravityCliAdapter implements CompletionAdapter {
             const uiLink = await resolveInvokedToolUiLink(
               server,
               originalTool,
-              uiResourceUri,
+              result.errorType === 'not-allowed' ? undefined : uiResourceUri,
               result.data,
               args ?? {},
             );
