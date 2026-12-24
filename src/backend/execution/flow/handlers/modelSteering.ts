@@ -35,12 +35,10 @@ export function createModelSteering(context: ModelSteeringContext): ModelSteerin
       take: () => runWithWorkspace(steeringWorkspace, async () => {
         await assertFlowExecutionCurrent(durableContext);
         await executionAuthority?.pollRelatedInputs?.();
-        const pending = takeSteeringMessages(conversationId);
-        if (!pending.length) return undefined;
-        await tellWorkingFolder(pending, conversationId);
-        for (const message of pending) {
-          if (!message.processNodeId && nodeId) message.processNodeId = nodeId;
-        }
+        const waiting = takeSteeringMessages(conversationId);
+        if (!waiting.length) return undefined;
+        const pending = await tellWorkingFolder(waiting.map(message =>
+          !message.processNodeId && nodeId ? { ...message, processNodeId: nodeId } : message), conversationId);
         let accepted = false;
         let returned = false;
         return {

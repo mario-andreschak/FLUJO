@@ -1,6 +1,7 @@
 import { createReadStream, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { createGunzip } from 'node:zlib';
+import { conversationStateFile } from '@/backend/execution/flow/conversationFiles';
 import { getConversationStates } from '@/backend/execution/flow/conversationStateRegistry';
 import { listWorkflowRuns } from '@/backend/execution/flow/ultracode/workflowRunLog';
 import { listRemoteTaskRecords } from '@/backend/services/mcp/remoteTaskStore';
@@ -106,9 +107,8 @@ export async function findLeftovers(now = Date.now()): Promise<Leftover[]> {
 
 export async function isChat(conversationId: string): Promise<boolean> {
   if (getConversationStates().has(conversationId)) return true;
-  const file = path.join(getWorkspaceDataDir(), 'db', 'conversations', `${conversationId}.json`);
   try {
-    await retryTransientFileOperation(() => fs.access(file), { label: 'storage-care-look' });
+    await retryTransientFileOperation(() => fs.access(conversationStateFile(conversationId)), { label: 'storage-care-look' });
     return true;
   } catch (error) {
     if (isNotThere(error)) return false;

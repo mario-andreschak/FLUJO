@@ -36,20 +36,27 @@ export function stampTurnClock(
   incoming: FlujoChatMessage[],
   previous: readonly FlujoChatMessage[],
   now: Date = new Date(Date.now()),
-): void {
+): FlujoChatMessage[] {
   const saved = new Map(previous.filter((message) => message.id && isClockLine(message.clock)).map((message) => [message.id, message.clock]));
   const known = new Set(previous.map((message) => message.id));
-  let newest: FlujoChatMessage | undefined;
-  for (const message of incoming) {
-    if (!isClockLine(message.clock)) delete message.clock;
+  let newest = -1;
+  for (let index = 0; index < incoming.length; index++) {
+    const message = incoming[index];
+    const { clock: suppliedClock, ...fields } = message;
     const kept = message.id ? saved.get(message.id) : undefined;
-    if (kept) message.clock = kept;
-    if (message.role === 'user' && !known.has(message.id)) newest = message;
+    const next = kept ? { ...fields, clock: kept } : isClockLine(suppliedClock) ? message : fields as FlujoChatMessage;
+    incoming[index] = next;
+    if (next.role === 'user' && !known.has(next.id)) newest = index;
   }
-  if (newest && !newest.clock) {
-    newest.clock = clockLine(now);
-    if (previous.findLast((message) => message.role === 'assistant')?.cutOff === 'length') newest.afterCutOff = true;
+  if (newest >= 0 && !incoming[newest].clock) {
+    incoming[newest] = {
+      ...incoming[newest],
+      clock: clockLine(now),
+      ...(previous.findLast((message) => message.role === 'assistant')?.cutOff === 'length'
+        ? { afterCutOff: true as const } : {}),
+    };
   }
+  return incoming;
 }
 
 const FOLDER_LINE = '[FLUJO] Working folder: ';
@@ -59,20 +66,22 @@ const FOLDER_LINE = '[FLUJO] Working folder: ';
  * yet. The others keep the folder `previous` has for them, like their time.
  */
 export function stampWorkingFolder(
-  messages: readonly FlujoChatMessage[],
+  messages: FlujoChatMessage[],
   previous: readonly FlujoChatMessage[],
   folder: string | undefined,
-): void {
+): FlujoChatMessage[] {
   const told = new Map(previous.map((message) => [message.id, message.workingFolder]));
-  for (const message of messages) {
+  const last = messages.length - 1;
+  const lost = folder === undefined && previous.some((message) => message.workingFolder) ? '' : undefined;
+  for (let index = 0; index <= last; index++) {
+    const { workingFolder, ...message } = messages[index];
     const saved = told.get(message.id);
-    if (saved === undefined) delete message.workingFolder;
-    else message.workingFolder = saved;
+    const now = index === last && message.role === 'user' ? folder ?? lost ?? saved : saved;
+    if (now !== workingFolder) {
+      messages[index] = { ...message, ...(now === undefined ? {} : { workingFolder: now }) } as FlujoChatMessage;
+    }
   }
-  const sentNow = messages.at(-1);
-  if (sentNow?.role !== 'user') return;
-  if (folder) sentNow.workingFolder = folder;
-  else if (messages.some((message) => message.workingFolder)) sentNow.workingFolder = '';
+  return messages;
 }
 
 export const isFolderLine = (line: string): boolean => line.startsWith(FOLDER_LINE);
@@ -83,8 +92,9 @@ export const AFTER_CUT_OFF_LINE = '[FLUJO] Your previous reply reached its outpu
 
 /** A message that arrives while a run is working (a correction, an event) gets its line when it arrives. */
 export function stampArrival(message: FlujoChatMessage, now: Date = new Date(Date.now())): FlujoChatMessage {
-  if (message.role === 'user' && !isClockLine(message.clock)) message.clock = clockLine(now);
-  return message;
+  return message.role === 'user' && !isClockLine(message.clock)
+    ? { ...message, clock: clockLine(now) }
+    : message;
 }
 
 /** A user message's content as the model gets it: its own text, then FLUJO's lines. */

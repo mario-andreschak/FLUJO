@@ -12,10 +12,10 @@ const log = createLogger('backend/execution/flow/workingFolder');
  * chat was put in one. A folder that cannot be looked up is told with the next message.
  */
 export async function tellWorkingFolder(
-  messages: readonly FlujoChatMessage[],
+  messages: FlujoChatMessage[],
   conversationId: string,
   { previous = messages, rootConversationId }: { previous?: readonly FlujoChatMessage[]; rootConversationId?: string } = {},
-): Promise<void> {
+): Promise<FlujoChatMessage[]> {
   let folder: string | undefined;
   try {
     const chat = await readChatFolder(conversationId, rootConversationId);
@@ -24,5 +24,5 @@ export async function tellWorkingFolder(
     log.warn(`Could not look up the working folder of chat ${conversationId}; the next message tells it`, error);
     folder = previous.findLast(message => message.workingFolder !== undefined)?.workingFolder;
   }
-  stampWorkingFolder(messages, previous, folder);
+  return stampWorkingFolder(messages, previous, folder);
 }

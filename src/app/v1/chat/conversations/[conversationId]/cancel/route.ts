@@ -6,9 +6,8 @@ import { createLogger } from '@/utils/logger';
 import { stopConversationRun } from '@/backend/execution/flow/stopConversationRun';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { SharedState } from '@/backend/execution/flow/types';
-import { loadItem as loadItemBackend } from '@/utils/storage/backend';
+import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
-import { StorageKey } from '@/shared/types/storage';
 import { listPendingToolCalls, clearPendingApprovals } from '@/backend/execution/flow/toolApprovalRegistry';
 import { cancelAllToolCalls } from '@/backend/execution/flow/toolCancelRegistry';
 import { clearPendingQuestions } from '@/backend/services/questionRegistry';
@@ -48,7 +47,6 @@ async function POST_handler(
 
   try {
     let sharedState: SharedState | undefined = undefined;
-    const storageKey = `conversations/${conversationId}` as StorageKey;
 
     // 1. Load state (prefer memory, fallback to storage)
     if (FlowExecutor.conversationStates.has(conversationId)) {
@@ -56,7 +54,7 @@ async function POST_handler(
       log.debug(`Loaded state from memory`, { requestId, conversationId });
     } else {
       try {
-        sharedState = await loadItemBackend<SharedState | undefined>(storageKey, undefined);
+        sharedState = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
         if (sharedState) {
           log.debug(`Loaded state from storage`, { requestId, conversationId });
           // Add to memory map if loaded from storage, so the flag is checked
