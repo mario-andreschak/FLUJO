@@ -62,7 +62,7 @@ export interface HumanStepProperties {
   fields?: HumanField[];
   /** Run variable that receives the result as JSON. Defaults to `review`. */
   outputVariable?: string;
-  /** How long the step waits before it times out. Defaults to 7 days. */
+  /** How long the step waits before it times out. Without it the step waits until somebody answers. */
   timeoutMinutes?: number;
   /** What a no does. `stop` (default) ends the run, `continue` lets the flow route on it. */
   onReject?: HumanNoChoice;
@@ -77,7 +77,8 @@ export interface HumanStepProperties {
 export type HumanOutcome = 'approved' | 'rejected' | 'submitted' | 'declined' | 'timed_out';
 
 export const DEFAULT_HUMAN_OUTPUT_VARIABLE = 'review';
-export const DEFAULT_HUMAN_TIMEOUT_MINUTES = 7 * 24 * 60;
+/** For a step that says what a time-out does, but not when. */
+const UNNAMED_HUMAN_TIMEOUT_MINUTES = 7 * 24 * 60;
 export const MIN_HUMAN_TIMEOUT_MINUTES = 1;
 export const MAX_HUMAN_TIMEOUT_MINUTES = 365 * 24 * 60;
 export const MAX_HUMAN_FIELDS = 20;
@@ -102,7 +103,16 @@ export interface HumanTaskView {
 /** The payload of the pending `human_step` call: the view, its digest and its deadline. */
 export interface HumanTaskCallArguments extends HumanTaskView {
   digest: string;
-  expiresAt: string;
+  expiresAt?: string;
+}
+
+/** The step's time limit. `undefined`: it waits until somebody answers. */
+export function humanTimeoutMinutes(props: HumanStepProperties): number | undefined {
+  return props.timeoutMinutes ?? (props.onTimeout === 'continue' || props.timedOutText ? UNNAMED_HUMAN_TIMEOUT_MINUTES : undefined);
+}
+
+export function isPastDeadline(step: { expiresAt?: string }, now: Date): boolean {
+  return step.expiresAt !== undefined && now.getTime() >= Date.parse(step.expiresAt);
 }
 
 /** What an answer carries besides approve or reject. */

@@ -31,10 +31,10 @@ import DialogHeaderActions from '@/frontend/components/shared/DialogHeaderAction
 import type { FlowAuthoringMode } from '@/utils/shared/flowAuthoringProfile';
 import {
   DEFAULT_HUMAN_OUTPUT_VARIABLE,
-  DEFAULT_HUMAN_TIMEOUT_MINUTES,
   HUMAN_FIELD_TYPES,
   MAX_HUMAN_FIELDS,
   humanStepIssues,
+  humanTimeoutMinutes,
   type HumanField,
   type HumanFieldType,
   type HumanNoChoice,
@@ -100,15 +100,15 @@ function issueText(issue: HumanStepIssue, t: Translator): string {
 }
 
 function splitWait(minutes: number | undefined): { amount: string; unit: WaitUnit } {
-  const total = typeof minutes === 'number' && Number.isFinite(minutes) ? minutes : DEFAULT_HUMAN_TIMEOUT_MINUTES;
-  if (total % UNIT_MINUTES.days === 0) return { amount: String(total / UNIT_MINUTES.days), unit: 'days' };
-  if (total % UNIT_MINUTES.hours === 0) return { amount: String(total / UNIT_MINUTES.hours), unit: 'hours' };
-  return { amount: String(total), unit: 'minutes' };
+  if (minutes === undefined) return { amount: '', unit: 'days' };
+  if (minutes % UNIT_MINUTES.days === 0) return { amount: String(minutes / UNIT_MINUTES.days), unit: 'days' };
+  if (minutes % UNIT_MINUTES.hours === 0) return { amount: String(minutes / UNIT_MINUTES.hours), unit: 'hours' };
+  return { amount: String(minutes), unit: 'minutes' };
 }
 
 function waitMinutes(amount: string, unit: WaitUnit): number {
-  const value = Number(amount.trim());
-  return amount.trim() !== '' && Number.isInteger(value) ? value * UNIT_MINUTES[unit] : Number.NaN;
+  const value = Number(amount);
+  return Number.isInteger(value) ? value * UNIT_MINUTES[unit] : Number.NaN;
 }
 
 function optionalNumber(text: string): number | undefined {
@@ -172,7 +172,7 @@ function NoChoice({ label, value, onChange }: {
 function HumanStepEditor({ node, onClose, onSave, authoringMode }: Omit<HumanNodePropertiesModalProps, 'open' | 'node'> & { node: FlowNode }) {
   const { t } = useI18n();
   const initial = (node.data.properties ?? {}) as HumanStepProperties & Record<string, unknown>;
-  const initialWait = splitWait(initial.timeoutMinutes);
+  const initialWait = splitWait(humanTimeoutMinutes(initial));
   const [title, setTitle] = useState(() => (initial.title ?? node.data.label ?? '').trim());
   const [mode, setMode] = useState<HumanStepMode>(() => initial.mode ?? 'approval');
   const [prompt, setPrompt] = useState(() => initial.prompt ?? '');
@@ -184,6 +184,7 @@ function HumanStepEditor({ node, onClose, onSave, authoringMode }: Omit<HumanNod
   const [outputVariable, setOutputVariable] = useState(() => initial.outputVariable ?? DEFAULT_HUMAN_OUTPUT_VARIABLE);
   const [waitAmount, setWaitAmount] = useState(initialWait.amount);
   const [waitUnit, setWaitUnit] = useState<WaitUnit>(initialWait.unit);
+  const hasLimit = waitAmount.trim() !== '';
   const [onReject, setOnReject] = useState<HumanNoChoice>(() => initial.onReject ?? 'stop');
   const [onTimeout, setOnTimeout] = useState<HumanNoChoice>(() => initial.onTimeout ?? 'stop');
   const [rejectedText, setRejectedText] = useState(() => initial.rejectedText ?? '');
@@ -201,17 +202,20 @@ function HumanStepEditor({ node, onClose, onSave, authoringMode }: Omit<HumanNod
     }
     if (mode === 'input') built.fields = rows.map(toField);
     if (outputVariable.trim() !== DEFAULT_HUMAN_OUTPUT_VARIABLE) built.outputVariable = outputVariable.trim();
-    built.timeoutMinutes = waitMinutes(waitAmount, waitUnit);
     if (onReject === 'continue') built.onReject = 'continue';
     else if (rejectedText.trim()) built.rejectedText = rejectedText.trim();
-    if (onTimeout === 'continue') built.onTimeout = 'continue';
-    else if (timedOutText.trim()) built.timedOutText = timedOutText.trim();
+    if (hasLimit) {
+      built.timeoutMinutes = waitMinutes(waitAmount, waitUnit);
+      if (onTimeout === 'continue') built.onTimeout = 'continue';
+      else if (timedOutText.trim()) built.timedOutText = timedOutText.trim();
+    }
     return built;
-  }, [mode, prompt, title, reviewSource, reviewVariable, reviewFormat, rows, outputVariable, waitAmount, waitUnit, onReject, onTimeout, rejectedText, timedOutText]);
+  }, [mode, prompt, title, reviewSource, reviewVariable, reviewFormat, rows, outputVariable, hasLimit, waitAmount, waitUnit, onReject, onTimeout, rejectedText, timedOutText]);
 
   const issues = humanStepIssues(properties);
   const duplicateNames = new Set(rows.map((row) => row.name.trim()).filter((name, index, names) => names.indexOf(name) !== index));
-  const showRouting = authoringMode !== 'guided' || onReject === 'continue' || onTimeout === 'continue';
+  const timeoutContinues = hasLimit && onTimeout === 'continue';
+  const showRouting = authoringMode !== 'guided' || onReject === 'continue' || timeoutContinues;
   const resultName = outputVariable.trim() || DEFAULT_HUMAN_OUTPUT_VARIABLE;
 
   const updateRow = (key: number, patch: Partial<FieldRow>) => setRows((current) => current.map((row) => row.key === key ? { ...row, ...patch } : row));
@@ -467,6 +471,7 @@ function HumanStepEditor({ node, onClose, onSave, authoringMode }: Omit<HumanNod
                 value={waitAmount}
                 onChange={(event) => setWaitAmount(event.target.value)}
                 error={issues.some((issue) => issue.code === 'human-invalid-timeout')}
+                helperText={t('flows.human.waitForHelp')}
                 slotProps={{ htmlInput: { inputMode: 'numeric' } }}
                 size="small"
                 fullWidth
@@ -489,10 +494,10 @@ function HumanStepEditor({ node, onClose, onSave, authoringMode }: Omit<HumanNod
           {showRouting && (
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
               <NoChoice label={t('flows.human.onReject')} value={onReject} onChange={setOnReject} />
-              <NoChoice label={t('flows.human.onTimeout')} value={onTimeout} onChange={setOnTimeout} />
+              {hasLimit && <NoChoice label={t('flows.human.onTimeout')} value={onTimeout} onChange={setOnTimeout} />}
             </Stack>
           )}
-          {(onReject === 'continue' || onTimeout === 'continue') && (
+          {(onReject === 'continue' || timeoutContinues) && (
             <Alert severity="info">{t('flows.human.continueHelp', { name: resultName })}</Alert>
           )}
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
@@ -506,7 +511,7 @@ function HumanStepEditor({ node, onClose, onSave, authoringMode }: Omit<HumanNod
                 size="small"
               />
             )}
-            {onTimeout === 'stop' && (
+            {hasLimit && onTimeout === 'stop' && (
               <TextField
                 label={t('flows.human.timedOutText')}
                 value={timedOutText}

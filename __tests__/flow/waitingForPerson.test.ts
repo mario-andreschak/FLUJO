@@ -296,7 +296,7 @@ async function matters(count = 1) {
   return open;
 }
 const pick = (option: string) => ({ action: 'answer', answers: [[option]], human: {} });
-const answer = (id: string, given: { action: string; answers?: string[][]; content?: Record<string, string> }) =>
+const answer = (id: string, given: { action: string; answers?: string[][]; content?: Record<string, string>; human?: { digest?: string } }) =>
   flujo.answerMatter(id, { human: {}, ...given }, true);
 async function finished(conversationId: string, status = 'completed'): Promise<SharedState> {
   await waitUntil(async () => (await savedChat(conversationId))?.status === status, { waitingFor: `${conversationId} to be ${status}` });
@@ -453,6 +453,36 @@ describe('a helper that asks', () => {
     if (kind === 'restarted') await restart();
     await answer(open.id, pick('Red'));
     expect((await finished(id)).messages.map((message) => String(message.content)).join('\n')).toContain('The helper took red.');
+    expect(requests.map(({ step }) => step)).toEqual(['Ask helper.', 'Ask helper.']);
+  });
+
+  it.each(['question', 'task'])('in a parallel step next to a Human step: the chat goes on with both answers, the %s first', async (first) => {
+    helperFlow();
+    mockFlows.set('review', {
+      id: 'review', name: 'review',
+      nodes: [node('start', 'start'), node('ask', 'human', { mode: 'approval', prompt: 'Send it?' }), node('done', 'static', { outputTemplate: 'The review is over.' }), node('end', 'finish')],
+      edges: [edge('start', 'ask'), edge('ask', 'done'), edge('done', 'end')],
+    });
+    const id = `parallel-${first}`;
+    const flow = {
+      id, name: id,
+      nodes: [node('start', 'start'), node('delegate', 'subflow', { parallelSubflowIds: ['helper', 'review'] }), node('end', 'finish')],
+      edges: [edge('start', 'delegate'), edge('delegate', 'end')],
+    } as unknown as Flow;
+    mockFlows.set(id, flow);
+    void start(id, flow);
+    const open = await matters(2);
+    await restart();
+    const answerOf = (kind: string) => {
+      const matter = open.find((candidate) => candidate.kind === kind)!;
+      return answer(matter.id, kind === 'question' ? pick('Red') : { action: 'approve', human: { digest: (matter.options as { digest: string }).digest } });
+    };
+    await answerOf(first);
+    await matters(1);
+    await answerOf(first === 'question' ? 'task' : 'question');
+    const said = (await finished(id)).messages.map((message) => String(message.content)).join('\n');
+    expect(said).toContain('The helper took red.');
+    expect(said).toContain('The review is over.');
     expect(requests.map(({ step }) => step)).toEqual(['Ask helper.', 'Ask helper.']);
   });
 });

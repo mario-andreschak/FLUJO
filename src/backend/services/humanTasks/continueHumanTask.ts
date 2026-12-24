@@ -18,8 +18,9 @@ import type { HumanTaskDecision, SharedState } from '@/backend/execution/flow/ty
 import { getPendingApproval, putPendingApproval, removePendingApproval } from '@/backend/services/scheduler/pendingApprovals';
 import { updateRunRecord } from '@/backend/services/scheduler/runHistory';
 import { resumePersonaFlowDispatch } from '@/backend/services/enduringAgents/personaDispatcher';
+import { isWaitingForPerson } from '@/backend/execution/flow/pendingInputs';
 import { requireApprovalOf } from '@/backend/execution/flow/toolApprovalGate';
-import type { HumanAnswer } from '@/utils/shared/humanStep';
+import { isPastDeadline, type HumanAnswer } from '@/utils/shared/humanStep';
 import { syncHumanTaskEntry, updateHumanTaskEntry } from './humanTaskIndex';
 
 const log = createLogger('backend/services/humanTasks/continueHumanTask');
@@ -191,7 +192,7 @@ export async function continueWaitingParent(
 ): Promise<HumanTaskContinuation> {
   const result = await withConversationExecutionLock(rootId, async (): Promise<HumanTaskContinuation> => {
     const parent = await loadConversationState(rootId);
-    if (!parent || parent.status !== 'awaiting_tool_approval') return { status: 'idle' };
+    if (!parent || parent.status !== 'awaiting_tool_approval' || isWaitingForPerson(parent)) return { status: 'idle' };
     const waits = delegatedHumanTasks(parent);
     if (waits.length === 0) return { status: 'idle' };
     if (parent.personaArchived) return { status: 'blocked', reason: 'An anonymized Persona archive is read-only.' };
@@ -297,7 +298,7 @@ export async function continueHumanTask(
       if (!persona) recordAnswer(state, task.requestId, options.answer);
     }
 
-    const overdue = !task.decision && options.expire === true && now.getTime() >= Date.parse(task.expiresAt);
+    const overdue = !task.decision && options.expire === true && isPastDeadline(task, now);
     if (!task.decision && !overdue && !(persona && options.answer)) return { status: 'idle' };
     const waiting = state.status === 'awaiting_tool_approval'
       && !!state.pendingToolCalls?.some((call) => call.id === task.toolCallId);

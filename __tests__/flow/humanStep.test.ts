@@ -144,7 +144,6 @@ describe('a Human step', () => {
       const view = parseHumanTaskCall(result.pendingToolCalls![0])!;
       expect(view).toMatchObject({ mode: 'approval', prompt: 'Send this email?', candidate: DRAFT });
       expect(view.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
-      expect(Date.parse(view.expiresAt) - Date.now()).toBeGreaterThan(6.9 * 24 * 60 * 60 * 1000);
       expect(await getHumanTaskEntry(view.requestId)).toMatchObject({
         conversationId: 'approve-wait', status: 'waiting', mode: 'approval', nodeId: 'review',
       });
@@ -385,11 +384,32 @@ describe('a Human step', () => {
       expect(drafts()).toBe(1);
     });
 
+    it('without a time limit it still takes the answer after a year', async () => {
+      const conversationId = 'no-deadline';
+      await start(conversationId, draftReviewSend(conversationId, { mode: 'approval', prompt: 'Send?' }, 'Sent.'));
+      const { view } = waitingCall(conversationId);
+      expect(view.expiresAt).toBeUndefined();
+      const nextYear = new Date(Date.now() + 365 * 24 * 60 * 60_000);
+
+      expect((await sweepHumanTasks(nextYear)).continued).toBe(0);
+      expect((await sweepHumanTasks(nextYear, { full: true })).continued).toBe(0);
+      expect(decideHumanTask(stateOf(conversationId), {
+        requestId: view.requestId, accept: true, answer: { digest: view.digest }, channel: 'api', now: nextYear,
+      })).toMatchObject({ kind: 'recorded' });
+    });
+
+    it('keeps a week for a step that says what a time-out does, but not when', async () => {
+      const conversationId = 'unnamed-deadline';
+      await start(conversationId, draftReviewSend(conversationId, { mode: 'approval', prompt: 'Send?', onTimeout: 'continue' }, 'Sent.'));
+      const week = 7 * 24 * 60 * 60_000;
+      expect(Math.abs(Date.parse(waitingCall(conversationId).view.expiresAt!) - Date.now() - week)).toBeLessThan(60_000);
+    });
+
     it('times out after its deadline, never approves, and refuses a late answer', async () => {
       const conversationId = 'deadline';
       await start(conversationId, draftReviewSend(conversationId, { mode: 'approval', prompt: 'Send?', timeoutMinutes: 5 }, 'Sent.'));
       const { view } = waitingCall(conversationId);
-      const late = new Date(Date.parse(view.expiresAt) + 1000);
+      const late = new Date(Date.parse(view.expiresAt!) + 1000);
 
       expect(decideHumanTask(stateOf(conversationId), {
         requestId: view.requestId, accept: true, answer: { digest: view.digest }, channel: 'api', now: late,

@@ -86,7 +86,7 @@ function detailsOf(input: PendingInput): Pick<OpenMatter, 'actions' | 'options' 
 }
 
 function mattersOf(conversationId: string, state: Readonly<SharedState>): OpenMatter[] {
-  const chat = state.rootConversationId ?? state.parentConversationId ?? conversationId;
+  const chat = (state.source === 'subflow' && (state.rootConversationId ?? state.parentConversationId)) || conversationId;
   const common = {
     source: sourceOf(state), chat, title: state.title ?? '', ...(chat !== conversationId ? { helper: conversationId } : {}),
   };

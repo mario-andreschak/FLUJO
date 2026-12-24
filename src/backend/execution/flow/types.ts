@@ -784,7 +784,8 @@ export interface HumanTaskState {
     timedOutText?: string;
     digest: string;
     createdAt: string;
-    expiresAt: string;
+    /** Absent when the step waits until somebody answers. */
+    expiresAt?: string;
     decision?: HumanTaskDecision;
 }
 

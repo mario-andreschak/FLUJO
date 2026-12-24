@@ -96,16 +96,17 @@ and advertising it would claim partial support.
 FLUJO waits for input **only inside an attended run** (an active elicitation
 context for that server that is not marked unattended). Otherwise — unattended
 run, no active context, no UI able to answer — the task is cancelled and the
-call fails with `task-input-required-unattended` instead of polling forever. A
-task that stays in `input_required` longer than `inputRequiredTimeoutMs`
-(default 5 min) is abandoned the same way.
+call fails with `task-input-required-unattended` instead of polling forever. The
+wait for the person has no limit of its own, and the time limit of the tool call
+stands still meanwhile. It ends with the task: with the lifetime (`ttl`) the
+server gave it, or with `fallbackTtlMs` when the server names none.
 
 Modern keyed requests use the same registered per-client elicitation, sampling and roots
 handlers and policy checks as ordinary requests. The attended conversation must
 match the task owner. At most 32 distinct input keys are handled per lifecycle;
 answers are sent through `tasks/update` and are never written to task records.
-Unknown or unregistered handlers are denied. Input waits are bounded by the
-input window, caller deadline, TTL and abort signal. A modern cancellation
+Unknown or unregistered handlers are denied. Input waits end
+with the caller's deadline, the TTL or the abort signal. A modern cancellation
 acknowledgement does not prove that the server has reached a terminal state.
 
 Each follow-up request rechecks live client, caller authority and server identity.
@@ -166,7 +167,6 @@ Stored under `StorageKey.MCP_REMOTE_TASK_SETTINGS` (no secrets), defaults in
 | `maxConcurrentPolls` | 16 | global poll-concurrency cap |
 | `maxConcurrentPollsPerServer` | 4 | per-server poll-concurrency cap |
 | `maxTransientPollFailures` | 5 | bounded backoff before failing closed |
-| `inputRequiredTimeoutMs` | 5 min | `input_required` wait window |
 | `retentionAgeDays` | 7 | terminal-record retention |
 | `maxResumePerStartup` | 25 | resume sweep budget |
 
