@@ -189,6 +189,9 @@ describe('owner credentials at real proxy and handler admission', () => {
     expect((await proxy(request('/api/webhooks/id', null, {}, 'POST'))).status).toBe(200);
     expect((await proxy(request('/api/webhooks/id', null))).status).toBe(401);
     expect((await proxy(request('/api/webhooks/id/extra', null, {}, 'POST'))).status).toBe(401);
+    expect((await proxy(request('/api/webhooks/mcp/id', null, {}, 'POST'))).status).toBe(200);
+    expect((await proxy(request('/api/webhooks/mcp/id', null))).status).toBe(401);
+    expect((await proxy(request('/api/webhooks/mcp/id/extra', null, {}, 'POST'))).status).toBe(401);
   });
   it('keeps snapshot bearer routes independent from the owner token', async () => {
     process.env.FLUJO_SNAPSHOT_CONTROL_TOKEN = 'synthetic-worker-bearer';

@@ -28,7 +28,7 @@ function request(method: string, key: string): NextRequest {
   });
 }
 
-describe('generic storage reserved state-machine keys', () => {
+describe('generic storage reserved keys', () => {
   beforeEach(() => {
     loadItemMock.mockReset();
     saveItemMock.mockReset();
@@ -44,6 +44,13 @@ describe('generic storage reserved state-machine keys', () => {
   });
 
   it.each([
+    'encryption_key',
+    'global_env_vars',
+    'models',
+    'mcp_servers',
+    'mcp_internal_overrides',
+    'flows',
+    'registry_account',
     'planned_executions',
     'pending_approvals',
     'human_tasks',

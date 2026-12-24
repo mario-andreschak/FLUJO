@@ -104,6 +104,12 @@ describe('readResource', () => {
     expect(readMock).toHaveBeenCalledWith({ uri: 'file://RESOLVED/path' });
   });
 
+  it.each(['app', 'relay'] as const)('leaves global variables as written when the call comes from outside (%s)', async source => {
+    const readMock = jest.fn(async () => ({ contents: [] }));
+    await readResource(makeClient({ readResource: readMock }), 'srv', 'file://${var}/path', source);
+    expect(readMock).toHaveBeenCalledWith({ uri: 'file://${var}/path' });
+  });
+
   it('returns success:false with a 404 when there is no client', async () => {
     const result = await readResource(undefined, 'srv', 'file://a');
     expect(result.success).toBe(false);

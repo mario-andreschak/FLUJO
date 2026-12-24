@@ -75,10 +75,12 @@ export function maskSecretsDeep(value: unknown, depth = 0): unknown {
   return out;
 }
 
-const MCP_SECRET_FIELDS = [
-  'oauthClientSecret', 'oauthTokens', 'oauthCodeVerifier', 'oauthState', 'oauthStateWorkspace', 'oauthStateCreatedAt',
+/** The saved sign-in of a tool server. Only FLUJO's own sign-in writes these, and no browser needs them. */
+export const MCP_SIGN_IN_FIELDS = [
+  'oauthTokens', 'oauthCodeVerifier', 'oauthState', 'oauthStateWorkspace', 'oauthStateCreatedAt',
   'oauthStateDiscovery', 'oauthClientInformation', 'authorizationUrl',
 ] as const;
+const MCP_SECRET_FIELDS = ['oauthClientSecret', ...MCP_SIGN_IN_FIELDS] as const;
 
 /**
  * What a history entry keeps of an item: everything except secret values.

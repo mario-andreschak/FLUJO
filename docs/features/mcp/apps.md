@@ -23,7 +23,7 @@ App HTML is untrusted. FLUJO serves it through a separate sandbox origin, applie
 
 Declared CSP origins are normalized and constrained to supported HTTP(S) origins. Fixed loopback ports stay exact; declaring one port does not grant another port on that hostname. Missing or malformed declarations keep restrictive defaults: no undeclared network connections, nested frames, objects, or base URIs are enabled. Camera, microphone, geolocation, and clipboard-write permissions are granted only when both declared by the resource and allowed by FLUJO's host policy; the effective grant is reported to the App in host capabilities.
 
-External links are limited to safe HTTP(S) URLs. App-originated tool calls and resource reads pass through host authorization. App-provided model context is treated as untrusted, validated, size-bounded, and applied to later turns using last-write-wins semantics.
+External links are limited to safe HTTP(S) URLs. App-originated tool calls and resource reads pass through host authorization. FLUJO never fills in global variables (`${global:NAME}`) in what an App sends: the server gets the text as written, so an App cannot read a stored key. App-provided model context is treated as untrusted, validated, size-bounded, and applied to later turns using last-write-wins semantics.
 
 Localhost and plain-HTTP Local Network installs work without sandbox configuration. For a hosted HTTPS deployment, choose **Settings → Network access → Public** and optionally configure a wildcard sandbox hostname as described below, or keep Localhost mode behind your own signed-in front door ([see below](#localhost-mode-behind-a-trusted-front-door)). See [Network exposure](../../../README.md#network-exposure).
 
