@@ -53,8 +53,7 @@ export async function assertOriginalApproval(approval: OriginalOwnerAccount['app
 /** Transfer one actual configured model credential into the private owner account. */
 export async function createOriginalOwnerAccount(request: Request, input: unknown) {
   const auth = await administration(request), parsed = AccountInput.parse(input);
-  // Catalog writers take the catalog lock before the owner journal. Model
-  // dispatch already holds its read lease before claiming the owner step.
+  // Catalog edits take the catalog lock before the owner journal.
   return modelService.withOwnerCatalogUpdate(updateModel => mutateOriginalOwnerBook(async book => {
     await assertAdministrator(auth);
     const model = await modelService.getModel(parsed.modelId);
@@ -130,7 +129,7 @@ export async function createOriginalOwnerAccount(request: Request, input: unknow
       || current.ApiKey !== '') refuse('original_owner_model_binding_changed');
     account.state = 'active'; account.updatedAt = Date.now();
     return { id, modelId: model.id, kind: account.kind, state: account.state };
-  }), parsed.modelId);
+  }));
 }
 export async function enrollOriginalOwnerTask(request: Request, input: unknown) {
   const auth = await administration(request), parsed = EnrollmentInput.parse(input);

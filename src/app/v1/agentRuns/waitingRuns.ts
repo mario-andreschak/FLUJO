@@ -1,3 +1,4 @@
+import { flowApiName } from '@/shared/types/flow/apiName';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { withConversationExecutionLock, isConversationExecutionLocked } from '@/backend/execution/flow/conversationExecutionLock';
 import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
@@ -94,7 +95,7 @@ export async function decideRunApprovals(
     resumedFrom.set(conversationId, fromSeq);
     const forFlujo = resumed.state.modelCaller !== 'outside-app';
     void processChatCompletion(
-      { model: `flow-${resumed.flow.name}`, messages: resumed.state.messages },
+      { model: `flow-${flowApiName(resumed.flow)}`, messages: resumed.state.messages },
       forFlujo,
       requireApprovalOf(resumed.state.requireApproval),
       false,

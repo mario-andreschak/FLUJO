@@ -316,10 +316,10 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
     if (prepared.model && modelHasStructuredOutput(prepared.model)) {
       // The AI's own structured output: ask it to put its answer into the schema.
       try {
-        const [{ ModelHandler }, { admitCatalogModel, withModelCatalogLease }] = await Promise.all([
+        const [{ ModelHandler }, { admitCatalogModel }] = await Promise.all([
           import('../handlers/ModelHandler'), import('@/backend/services/model/catalogAdmission'),
         ]);
-        const reply = await withModelCatalogLease(async () => ModelHandler.askOnce(
+        const reply = await ModelHandler.askOnce(
           await admitCatalogModel(prepared.model!.id),
           {
             system: 'Put the answer below into JSON that matches the given schema. Keep every fact; invent nothing.',
@@ -327,7 +327,7 @@ export async function startHelper(request: HelperRequest, hooks: HelperHooks = {
             outputSchema: schema,
             shouldAbort: () => signal.aborted,
           },
-        ), { modelIds: [prepared.model.id] });
+        );
         if (reply.success && reply.value.content) {
           const structured = checkAgainstSchema(reply.value.content, schema);
           if (structured.ok) { json = structured.json; return { ok: true, text: reply.value.content }; }

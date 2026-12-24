@@ -1,5 +1,6 @@
 "use client";
 
+import { distinctModelNames } from '@/utils/shared/distinctNames';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
@@ -267,11 +268,7 @@ export default function BugReportButton({ variant = 'icon' }: BugReportButtonPro
                     sx={{ minWidth: 220 }}
                     size="small"
                   >
-                    {models.map((m) => (
-                      <MenuItem key={m.id} value={m.id}>
-                        {m.displayName || m.name}
-                      </MenuItem>
-                    ))}
+                    {[...distinctModelNames(models)].map(([id, name]) => <MenuItem key={id} value={id}>{name}</MenuItem>)}
                   </TextField>
                   <Button
                     variant="outlined"

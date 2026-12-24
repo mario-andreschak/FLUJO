@@ -1,3 +1,5 @@
+import { apiNameToStore, withApiNames } from '@/shared/apiNames';
+import { flowApiName } from '@/shared/types/flow/apiName';
 import { BundledFlujoWorkloadError } from '@/backend/services/security/bundledFlujoWorkload';
 import { v4 as uuidv4 } from 'uuid';
 import { Flow, FlowNode, HistoryEntry } from '@/shared/types/flow';
@@ -214,9 +216,9 @@ export class FlowService { // Add export keyword here
           updatedAt: canonical.updatedAt ?? ts,
         };
       });
-      this.flowsCache = flows;
+      this.flowsCache = withApiNames(flows, flow => flow.name);
       log.info('Loaded flows from storage', { count: flows.length });
-      return this.refreshOwnedFlows(flows);
+      return this.refreshOwnedFlows(this.flowsCache);
     } catch (error) {
       if (error instanceof BundledFlujoWorkloadError) throw error;
       log.error('Failed to load flows', error);
@@ -245,10 +247,10 @@ export class FlowService { // Add export keyword here
     return visible;
   }
 
-  /** Find a flow by its authored display name. */
+  /** Find a flow by its name for programs: the authored name, or the one FLUJO gave it when that was taken. */
   async getFlowByName(name: string): Promise<Flow | null> {
     const flows = await this.loadFlows();
-    return flows.find((flow) => flow.name === name) ?? null;
+    return flows.find((flow) => flowApiName(flow) === name) ?? null;
   }
 
   /**
@@ -477,6 +479,9 @@ export class FlowService { // Add export keyword here
           throw new Error('The Flow owner is missing or being deleted.');
         }
       }
+      flow.apiName = apiNameToStore(flow, await this.loadFlows(), item => item.name);
+      if (!flow.apiName) delete flow.apiName;
+
       // Compare content ONLY (excluding the server-managed timestamps), so a
       // save that merely refreshes updatedAt is not treated as a real edit and
       // does not archive a spurious version.

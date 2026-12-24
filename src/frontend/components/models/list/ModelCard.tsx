@@ -176,6 +176,11 @@ export const ModelCard = ({
               {model.name}
             </Typography>
           )}
+          {model.apiName && (
+            <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }}>
+              {t('common.programName', { name: model.apiName })}
+            </Typography>
+          )}
           <Chip
             label={model.fallbackPolicy ? `${t('models.policy.badge')} · ${model.fallbackPolicy.modelIds.length}` : providerLabel}
             size="small"

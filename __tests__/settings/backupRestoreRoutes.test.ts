@@ -11,7 +11,6 @@
 import type { NextRequest } from 'next/server';
 import JSZip from 'jszip';
 import { StorageKey } from '@/shared/types/storage';
-import { withModelCatalogLease } from '@/backend/services/model/catalogAdmission';
 
 // These fixtures test archive content and Persona preflight after unlocking.
 // Real private-profile lock enforcement has its own API/lock suites.
@@ -47,6 +46,7 @@ const flowFiles = new Map<string, unknown>();
 const conversationFiles = new Map<string, unknown>();
 
 jest.mock('@/utils/storage/backend', () => ({
+  ...jest.requireActual('@/utils/storage/backend'),
   loadItem: (...args: unknown[]) => loadItemMock(...args),
   loadItemForBackup: (...args: unknown[]) => loadItemMock(...args),
   saveItem: (...args: unknown[]) => saveItemMock(...args),
@@ -621,21 +621,6 @@ describe('backup → restore round-trip', () => {
     expect(Object.getOwnPropertyDescriptor(saved, '__proto__')?.value).toEqual({ value: 'x' });
   });
 
-  it('reports a partial 409 when an active model call prevents restoring models', async () => {
-    const zip = new JSZip();
-    const theme = { mode: 'dark' };
-    zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['settings', 'models'] }));
-    zip.file(`storage/${StorageKey.THEME}.json`, JSON.stringify(theme));
-    zip.file(`storage/${StorageKey.MODELS}.json`, JSON.stringify(modelsData));
-    const zipBuffer = await zip.generateAsync({ type: 'arraybuffer' });
-
-    const response = await withModelCatalogLease(() => callRestore(zipBuffer, ['settings', 'models']));
-    expect(response.status).toBe(409);
-    await expect(response.json()).resolves.toMatchObject({ code: 'MODEL_CATALOG_BUSY', partial: true });
-    expect(saveItemMock).toHaveBeenCalledWith(StorageKey.THEME, theme);
-    expect(saveItemMock).not.toHaveBeenCalledWith(StorageKey.MODELS, modelsData);
-  });
-
   it('restores modern and legacy conversations independently and skips unsafe entries', async () => {
     const zip = new JSZip();
     zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['chatHistory'] }));
@@ -720,7 +705,7 @@ describe('backup → restore round-trip', () => {
     },
   );
 
-  it('refuses to overwrite an existing Persona conversation regardless of local access', async () => {
+  it('restores a chat beside a Persona conversation that has the same id', async () => {
     conversationFiles.set('protected-persona', {
       conversationId: 'protected-persona',
       messages: [{ role: 'assistant', content: 'authoritative' }],
@@ -732,25 +717,27 @@ describe('backup → restore round-trip', () => {
     });
     const zip = new JSZip();
     zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['models', 'chatHistory'] }));
-    zip.file('storage/models.json', JSON.stringify([{ id: 'must-not-write' }]));
+    zip.file('storage/models.json', JSON.stringify([{ id: 'restored-model' }]));
     zip.file('storage/conversations/protected-persona.json', JSON.stringify({
       conversationId: 'protected-persona',
       messages: [{ role: 'user', content: 'overwrite attempt' }],
     }));
 
+    const before = new Set(conversationFiles.keys());
     const response = await callRestore(
       await zip.generateAsync({ type: 'arraybuffer' }),
       ['models', 'chatHistory'],
     );
-    expect(response.status).toBe(409);
-    expect(saveItemMock).not.toHaveBeenCalled();
-    expect(saveCollectionItemMock).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
     expect(conversationFiles.get('protected-persona')).toMatchObject({
       personaAttribution: { personaId: 'persona_existing' },
     });
+    const restored = [...conversationFiles.entries()].filter(([id]) => !before.has(id));
+    expect(restored).toHaveLength(1);
+    expect(restored[0][1]).toMatchObject({ conversationId: restored[0][0], messages: [{ content: 'overwrite attempt' }] });
   });
 
-  it('rejects legacy history entries that collide with a modern Persona conversation', async () => {
+  it('restores legacy history entries beside a modern Persona conversation that has the same id', async () => {
     conversationFiles.set('protected-persona', {
       conversationId: 'protected-persona',
       messages: [{ role: 'assistant', content: 'authoritative' }],
@@ -762,7 +749,7 @@ describe('backup → restore round-trip', () => {
     });
     const zip = new JSZip();
     zip.file('backup-info.json', JSON.stringify({ version: '1.0', selections: ['models', 'chatHistory'] }));
-    zip.file('storage/models.json', JSON.stringify([{ id: 'must-not-write' }]));
+    zip.file('storage/models.json', JSON.stringify([{ id: 'restored-model' }]));
     zip.file('storage/history.json', JSON.stringify([{
       id: 'protected-persona',
       messages: [{ role: 'user', content: 'legacy overwrite attempt' }],
@@ -773,8 +760,10 @@ describe('backup → restore round-trip', () => {
       ['models', 'chatHistory'],
     );
 
-    expect(response.status).toBe(409);
-    expect(saveItemMock).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    const [, history] = saveItemMock.mock.calls.find(([key]) => key === StorageKey.CHAT_HISTORY)!;
+    expect(history).toEqual([{ id: expect.any(String), messages: [{ role: 'user', content: 'legacy overwrite attempt' }] }]);
+    expect(history[0].id).not.toBe('protected-persona');
     expect(saveCollectionItemMock).not.toHaveBeenCalled();
   });
 });

@@ -74,6 +74,7 @@ export async function admitTurnMessages(admission: TurnAdmission): Promise<FlowR
       }
       resolvedFlowId = reactFlow.id;
       resolvedFlow = reactFlow;
+      sharedState.statisticsFlowName = reactFlow.name;
     }
     if (!resolvedFlowId) {
       log.error('No flow specified for run (neither flowId nor model provided).');

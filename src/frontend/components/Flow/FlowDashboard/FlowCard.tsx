@@ -424,6 +424,11 @@ const FlowCard = ({
         <Typography variant="h6" component="div" noWrap title={flow.name}>
           {flow.name}
         </Typography>
+        {flow.apiName && (
+          <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }}>
+            {t('common.programName', { name: flow.apiName })}
+          </Typography>
+        )}
       </CardActionArea>
 
       {!compact && <CardActionArea

@@ -1,3 +1,4 @@
+import { flowApiName } from '@/shared/types/flow/apiName';
 import { ConversationLogReadPressureError } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { assertUnlocked } from '@/utils/encryption/lockGate';
@@ -132,7 +133,7 @@ async function POST_handler(
         log.error(`Flow definition not found for flowId ${sharedState.flowId}`, { requestId, conversationId });
         return NextResponse.json({ error: `Flow definition not found for ID ${sharedState.flowId}` }, { status: 500 });
     }
-    const modelName = `flow-${flow.name}`; // Reconstruct model name
+    const modelName = `flow-${flowApiName(flow)}`; // Reconstruct model name
 
     const simulatedRequestData: ChatCompletionRequest = {
         model: modelName,

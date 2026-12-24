@@ -66,40 +66,20 @@ authorization. A protected connection failure cannot fall through to ordinary
 OAuth capability discovery or authentication-configuration mutation. Recipient
 classification comes from the trusted adapter, independently of caller headers.
 
-Process preparation now acquires a cross-worker shared catalog reader before
-looking up its model and holds that reader through prompt, resource, and MCP
-preparation. A missing model fails before those effects. The admitted model is
-detached from the saved catalog and is used for prompt composition, model
-metadata, compaction, and provider dispatch. Catalog add, update, delete, and
-legacy restore writers close reader admission and refuse an edit while active
-readers remain; the generic storage route cannot replace or clear the models
-file. A saved catalog generation check under a fresh reader refuses a late
-edit before local credential resolution or any provider attempt. Independent readers can
-run concurrently. These are cooperating application paths; arbitrary direct
-filesystem edits or unregistered older workers are outside the protocol.
-
-A model call retains its shared reader across compaction, provider response,
-native adapter tool loops, and tool approval. Each reader registration publishes
-the exact model IDs (and fallback policy member IDs) its active calls use, and a
-helper started inside a running chat registers its model before use (#1768).
-This keeps a live edit from interleaving with a physical attempt on a model in
-use, while letting edits or deletions of unused models and independent additions
-(#1766) proceed at once without waiting for unrelated chats. An edit targeting a
-model with an active call waits up to a bounded timeout (15 seconds by default)
-for those calls to finish and, if they outlast the wait, returns HTTP 409 with
-`MODEL_CATALOG_BUSY` naming what it waited for so a client may retry after the
-call finishes. Unscoped readers (or older processes without per-model
-registrations) conservatively block targeted edits as before. A tool that edits
-a model used by its own native model call receives this conflict immediately
-instead of waiting for that call to finish. A call's next turn accepts unrelated
-edits, deletions, and independent additions, and refuses any change to its
-admitted model, its fallback policy members, or a name shadow affecting it.
-Acquiring the admission gate and retiring stale reader locks can still take
-time; the conflict has no fixed response-time guarantee. A legacy backup restore
-that skips models for this reason returns HTTP 409 with `partial: true`, since
-other selected items may already have been restored. The edit does not cancel
-the active call or commit during it. Do not describe this as a liveness-safe
-final transport fence; the owner transport and budget broker remain separate
+Process preparation looks its model up before prompt, resource, and MCP
+preparation. A missing model fails before those effects. The admitted model,
+with the members of a fallback policy, is a detached copy of the saved catalog
+and is used for the whole step: prompt composition, model metadata, compaction,
+provider dispatch, native adapter tool loops, and tool approval. Changing,
+deleting, or restoring models never waits for running steps and is never
+refused because of them; writers of all workers only take turns with each other
+for the moment of the save. The running step keeps its copy, and the next step
+gets the saved version. The generic storage route cannot replace or clear the
+models file. An owner-bound step also checks its model against the saved
+catalog before it sends, so an edit of that model holds the step. These are
+cooperating application paths; arbitrary direct filesystem edits are outside
+the protocol. Do not describe this as a liveness-safe final
+transport fence; the owner transport and budget broker remain separate
 adoption gates.
 
 The generic `configuredExecutionAdapter` is **undefined** for ordinary Source.

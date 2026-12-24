@@ -8,7 +8,7 @@ import type { StorageKey } from '@/shared/types/storage/storage';
 import { createLogger } from '@/utils/logger';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { listRunResources, writeRunResource } from '@/backend/services/runResources';
-import { admissionModelIds, isModelCatalogEditWaiting, type ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
+import type { ModelCatalogAdmission } from '@/backend/services/model/catalogAdmission';
 import {
   assertFlowExecutionCurrent,
   commitFlowDurableMutation,
@@ -230,8 +230,7 @@ export function prepareNextFold(deps: WireContextDeps, step: WireContextStep, so
   const write = async (): Promise<PreparedFold | undefined> => {
     const settings = await foldSettings(step, source);
     if (!settings) return undefined;
-    const modelIds = modelCatalogAdmission ? admissionModelIds(modelCatalogAdmission) : [model.id];
-    const cancelled = () => (preparation.abandoned?.() ?? isModelCatalogEditWaiting(modelIds))
+    const cancelled = () => preparation.abandoned?.()
       || deps.isConversationCancelled(conversationId) || isConversationDeleted(conversationId)
       || Boolean(state.ephemeral && getConversationStates().get(conversationId) !== state);
     const endsAt = Date.now() + SUMMARY_DEADLINE_MS;

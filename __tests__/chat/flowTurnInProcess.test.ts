@@ -222,7 +222,7 @@ afterAll(async () => {
   await stopBackgroundWorkers();
   const { runWithWorkspace } = await import('@/utils/workspace');
   const { mcpService } = await import('@/backend/services/mcp');
-  const { retireIdleModelCatalogReader, retireIdleWorkspaceWriterRegistration } = await import('@/backend/services/enduringAgents/runtimeLock');
+  const { retireIdleWorkspaceWriterRegistration } = await import('@/backend/services/enduringAgents/runtimeLock');
   const { flushStatisticsEvents } = await import('@/backend/services/statistics');
   await runWithWorkspace('default-workspace', () => mcpService.disconnectAll('test finished'));
   for (const transport of mcpSessions.values()) await transport.close().catch(() => undefined);
@@ -232,7 +232,6 @@ afterAll(async () => {
   }
   await flushStatisticsEvents();
   await runWithWorkspace('default-workspace', async () => {
-    await retireIdleModelCatalogReader();
     await retireIdleWorkspaceWriterRegistration();
   });
   ENV.forEach((name, index) => {

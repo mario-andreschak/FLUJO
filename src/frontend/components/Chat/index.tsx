@@ -1,4 +1,5 @@
 "use client";
+import { flowApiName } from '@/shared/types/flow/apiName';
 import { cancelPendingElicitation, clearPendingQuestion, shouldHydratePendingInputs } from './elicitationState';
 import { isRepeatClick } from '@/frontend/utils/repeatClick';
 
@@ -3739,7 +3740,7 @@ const Chat: React.FC = () => {
         if (!flow) {
           throw new Error(`Flow with ID ${conversation.flowId} not found`);
         }
-        modelName = `flow-${flow.name}`;
+        modelName = `flow-${flowApiName(flow)}`;
         log.debug('Sending to chat completions', { flowId: conversation.flowId, flowName: flow.name, conversationId: conversation.id });
       }
 
