@@ -1,0 +1,128 @@
+# Chat page state contract
+
+The new chat page is built beside the current page in `src/frontend/chat`. It is
+not mounted at `/chat` yet. This page says how the new page, its parts and the
+server agree on what is shown.
+
+## Owners
+
+- `src/shared/types/chatPage.ts`: requests, answers and stream words, and the
+  one order of the chat list (`compareChats`, `isInChatList`), used by the
+  server to cut pages and by the page to place a changed chat.
+- `src/frontend/chat/api`: typed requests and the one stream of a window.
+- `src/frontend/chat/store`: what the page knows. Plain TypeScript, no React.
+  `store/react.tsx` connects it with React parts.
+
+| File in `store/` | Owns |
+| --- | --- |
+| `numberedCopy.ts` | How the server's word gets into a copy. The only place that compares numbers. |
+| `list.ts`, `matters.ts`, `chats.ts` | The three kinds of copies: the list, what needs the person, one chat |
+| `chatWords.ts`, `messagePages.ts` | What a word does to a chat; pages of messages and their gaps |
+| `changes.ts`, `actions.ts` | The person's own changes and what can be done with chats |
+| `sending.ts`, `drafts.ts`, `deviceStorage.ts` | Messages on their way, message boxes, and how both survive a reload |
+| `connection.ts`, `asking.ts`, `lanes.ts` | The stream; asking again after trouble; one after the other |
+| `core.ts`, `state.ts` | Putting copies and own changes together, and the state that parts read |
+
+A part of the page reads with `useChatStore(state => …)` and acts with
+`useChatActions()`. State is read-only: it changes by the named actions and by
+the server's word.
+
+## The server's word
+
+The list, the open matters and every chat are numbered: each change on the
+server gives the next number. An answer that contains a copy says at which
+number it was read, and a stream word says from which number to which it goes.
+A copy ignores what it has, applies what follows, and is read again when
+something is missing in between. Words that arrive meanwhile are kept and
+applied behind the answer. There is no other way a copy changes.
+
+The first word of a stream, `hello`, says from which numbers the stream goes on.
+These are the numbers the page asked for, or the present ones when the page had
+none or the server cannot say the missed words again. Every `ping` says up to
+which numbers everything was said. A copy that is behind them is read again, so
+a word that got lost anywhere is made good with the next ping.
+
+`hello` also names the server's life. Numbers that the server had given but not
+saved before a restart can be given again for something else, so with another
+life every copy is read again and the answer counts, also with a lower number.
+`chat-reset` does the same for one chat that became another one, for example
+because the person went back to an earlier message. So does `message:removed`
+with `fromChat`. Without it the message only left what the AI is sent, and it
+stays in the talk.
+
+A window has one stream for the list, the matters and the opened chat. Chats
+that were opened before stay in memory (ten, more on machines with much memory),
+are shown at once when the person comes back, and catch up from their number.
+
+Every error of the stream, and silence for two pings, ends it. It is opened
+again with growing pauses, at once when the network or the person is back.
+
+## The person's own changes
+
+A change is never written into a copy. It is an entry in an ordered list that is
+applied on top of the copies when the page is shown. It leaves the list
+
+- when the copies have reached the numbers in the server's answer, or
+- when the server says no. Then the copy shows through again, whatever it says
+  by then, with a sentence for this action.
+
+Without an answer (lost, or the server says "not now": 401, 408, 423, 425, 429,
+502, 503, 504) the same request is made again with growing pauses. Therefore the
+server must give the same answer again to a request it has already carried out.
+
+Changes of one kind on one chat go out one after the other. As long as the first
+message of a new chat is on its way, a name, marks and deleting wait behind it.
+
+Stop never waits. It names the work the person saw (`StopChat`), because it may
+be asked again much later: the server ends that work or does nothing, and never
+ends work that began meanwhile.
+
+Messages work the same way with two additions. They are kept on this device from
+before the first request until the server has them, so a reload does not lose
+them, also when the chat itself is new. And a refused message is not taken back:
+it stays in the talk as failed, and the person tries again, edits it, or takes
+it out. Its text never replaces what stands in the box.
+
+Deleting a chat holds back the messages that are on their way to it, also when
+the server has never heard of the chat. Restoring brings them back as not sent:
+nothing goes out by itself. When one of them had arrived after all, the server's
+copy of it counts.
+
+A message stands either in the pages or in `outbox`, never in both.
+`messagesAtTheEnd` and `waitingMessages` say where an own message is shown.
+
+## Messages
+
+A chat holds pages of messages in the server's order. A page names the message
+from which older (`before`) or newer (`after`) ones are missing; without a name
+the next page follows directly. New messages go behind the last page only when
+the end is loaded. After a gap the page around the reading place is loaded.
+
+## Drafts
+
+Every change of a box is written to IndexedDB at once, one write at a time, and
+compared by time inside the transaction, so of two windows the newest wins. The
+bytes of a file are stored once and leave with the file. Drafts, unsent messages
+and reading places belong to one workspace and, with sign-in for several people,
+to one person. A slow device does not hold up the page: after a second the chat
+opens at its end.
+
+## Why zustand
+
+The first version had its own store and hook and declined zustand because it
+would not replace the merging and paging. That is true, but it replaces the part
+that was wrong: the own hook kept showing the old value when a part was given
+another chat or message. zustand is small, was already installed through the
+flow editor, and its hook is tested with every React version.
+
+## Checks
+
+`__tests__/frontend/chat/standInServer.ts` keeps the agreement and is not kinder
+than a real server: it cuts pages, lets messages wait, loses unsaved numbers in a
+restart, and its network holds, repeats, reorders and loses what travels. Later
+parts of the page use it too. The property test plays random orders of server
+events, own actions in two windows and network trouble, and compares everything
+the page shows with the server. Costs are counted from outside: painted parts,
+compared chats, looked-up messages.
+
+`flujo/chat-folder-imports` keeps the feature folders independent of each other.

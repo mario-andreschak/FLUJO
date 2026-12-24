@@ -1,0 +1,835 @@
+/**
+ * A server that keeps the agreement of src/shared/types/chatPage.ts, for tests of the chat page. It is not kinder than
+ * a real one: long lists and talks come in pages, waiting messages wait, a restart loses what was not saved yet, and
+ * between it and a window lies a network that can hold, repeat and lose what travels.
+ */
+import type { ChatPageApi, ChatPageStreamHandlers, MessagePageQuery } from '@/frontend/chat/api';
+import type { DeviceNews, DeviceStorage, SavedPlace, UnsentMessage } from '@/frontend/chat/store/deviceStorage';
+import type { ChatDraft } from '@/frontend/chat/store/state';
+import type { FlujoChatMessage } from '@/shared/types/chat';
+import {
+  chatGroupOf,
+  compareChats,
+  isInChatList,
+  type ChatHelper,
+  type ChatPageWord,
+  type ChatRun,
+  type ChatSetup,
+  type ChatSnapshot,
+  type ConversationListItem,
+  type Matter,
+  type MatterAnswer,
+  type MessagePage,
+  type OutboxEntry,
+  type Positions,
+  type SendMessage,
+  type StopChat,
+} from '@/shared/types/chatPage';
+import type { ExecutionEvent } from '@/shared/types/execution/events';
+
+export class StandInApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+export const standInSetup: ChatSetup = {
+  answerer: { kind: 'ai', id: 'model-1', name: 'Claude' },
+  apps: [],
+  level: 'ask',
+};
+
+type Word = Exclude<ChatPageWord, { type: 'hello' | 'ping' }>;
+type ChatWord = Extract<ChatPageWord, { type: 'chat' | 'outbox' | 'setup' | 'chat-reset' }>;
+type Kept<Item extends Word> = { to: number; word: Item };
+/** What the stand-in fills into an event by itself. */
+export type EventFacts = { type: ExecutionEvent['type']; depth?: number } & Record<string, unknown>;
+
+interface ServerChat {
+  setup: ChatSetup;
+  messages: FlujoChatMessage[];
+  open?: FlujoChatMessage;
+  run?: ChatRun;
+  /** The messages of the person the run works on. */
+  worksOn: Set<string>;
+  outbox: OutboxEntry[];
+  taken: Map<string, OutboxEntry>;
+  takenOut: Set<string>;
+  seq: number;
+  savedSeq: number;
+  words: Array<Kept<ChatWord>>;
+}
+
+interface Listener {
+  chat?: string;
+  deliver: (word: ChatPageWord) => void;
+  end: () => void;
+}
+
+const copy = <Value>(value: Value): Value => JSON.parse(JSON.stringify(value)) as Value;
+
+export class StandInServer {
+  pingEvery = 15_000;
+  /** Streams stay open but nothing comes any more, as behind a sleeping network card. */
+  silent = false;
+  readonly undeletable = new Set<string>();
+  /** Chats that were deleted before the message that would have made them arrived. */
+  private readonly deletedBefore = new Set<string>();
+  private readonly gotTexts = new Set<string>();
+  /** While set, the agent works on for a while after the server was told to stop it. */
+  stopsSlowly = false;
+  private lives = 1;
+  private clock = 1_000;
+  private rows = new Map<string, ConversationListItem>();
+  private listVersion = 0;
+  private listWords: Array<Kept<Extract<Word, { type: 'list' }>>> = [];
+  private chats = new Map<string, ServerChat>();
+  private matters = new Map<string, Matter>();
+  private answers = new Map<string, MatterAnswer>();
+  private mattersVersion = 0;
+  private mattersWords: Array<Kept<Extract<Word, { type: 'matters' }>>> = [];
+  private listeners = new Set<Listener>();
+
+  now(): number {
+    this.clock += 1;
+    return this.clock;
+  }
+
+  // What happens on the server, and in other windows.
+
+  addChat({ messages = [], setup = standInSetup, ...row }: Partial<ConversationListItem> & {
+    id: string;
+    messages?: FlujoChatMessage[];
+    setup?: ChatSetup;
+  }): void {
+    const at = this.now();
+    this.chats.set(row.id, {
+      setup,
+      messages: [...messages],
+      worksOn: new Set(),
+      outbox: [],
+      taken: new Map(),
+      takenOut: new Set(),
+      seq: 0,
+      savedSeq: 0,
+      words: [],
+    });
+    this.changeRow(row.id, { title: row.id, flowId: null, createdAt: at, updatedAt: at, status: 'completed', ...row });
+  }
+
+  addChats(count: number): void {
+    for (let index = 0; index < count; index += 1) this.addChat({ id: `chat-${index}` });
+  }
+
+  changeRow(id: string, patch: Partial<ConversationListItem>): void {
+    const next = { ...this.rows.get(id), ...patch, id } as ConversationListItem;
+    this.rows.set(id, copy(next));
+    this.sayList([next], []);
+  }
+
+  row(id: string): ConversationListItem {
+    return copy(this.rows.get(id)!);
+  }
+
+  /** The chat is gone and cannot be restored. */
+  purge(id: string): void {
+    this.rows.delete(id);
+    this.chats.delete(id);
+    this.sayList([], [id]);
+  }
+
+  event(chatId: string, facts: EventFacts, saved = true): void {
+    const chat = this.chat(chatId);
+    const from = chat.seq;
+    chat.seq += 1;
+    if (saved) chat.savedSeq = chat.seq;
+    const event = { conversationId: chatId, seq: chat.seq, timestamp: this.now(), ...facts } as ExecutionEvent;
+    this.sayChat(chatId, chat.seq, { type: 'chat', data: { from, event } });
+  }
+
+  /** The AI writes. The text is kept only when the message is finished. */
+  write(chatId: string, messageId: string, text: string): void {
+    const chat = this.chat(chatId);
+    if (chat.open?.id !== messageId) {
+      chat.open = { id: messageId, role: 'assistant', content: '', timestamp: this.clock } as FlujoChatMessage;
+    }
+    chat.open = { ...chat.open, content: `${String(chat.open.content)}${text}` } as FlujoChatMessage;
+    this.event(chatId, {
+      type: 'model:delta',
+      node: { nodeId: 'node-1', nodeName: 'Agent' },
+      messageId,
+      kind: 'text',
+      delta: text,
+    }, false);
+  }
+
+  addMessage(chatId: string, message: Partial<FlujoChatMessage> & { id: string }): void {
+    const chat = this.chat(chatId);
+    if (chat.messages.some(known => known.id === message.id)) return;
+    const full = { role: 'assistant', content: message.id, timestamp: this.now(), ...message } as FlujoChatMessage;
+    if (chat.open?.id === full.id) chat.open = undefined;
+    chat.messages.push(full);
+    this.event(chatId, { type: 'message', message: copy(full) });
+  }
+
+  finishWriting(chatId: string): void {
+    const { open } = this.chat(chatId);
+    if (open) this.addMessage(chatId, { ...open, timestamp: this.now() });
+  }
+
+  /** The person goes back to an earlier message in another window: what came behind it is gone. */
+  goBack(chatId: string, count: number): void {
+    const chat = this.chat(chatId);
+    const from = chat.seq;
+    chat.messages.splice(Math.max(0, chat.messages.length - count));
+    chat.seq += 1;
+    chat.savedSeq = chat.seq;
+    this.sayChat(chatId, chat.seq, { type: 'chat-reset', data: { chat: chatId, from, seq: chat.seq } });
+  }
+
+  /** A message is no longer sent to the AI: its memory was shortened, or an answer broke off. It stays in the talk. */
+  leaveMemory(chatId: string, count: number): void {
+    const message = this.chat(chatId).messages.at(-1 - count);
+    if (message) this.event(chatId, { type: 'message:removed', messageId: message.id });
+  }
+
+  /** The same as going back, as it stands in the saved log. */
+  takeOutOfChat(chatId: string, count: number): void {
+    const { messages } = this.chat(chatId);
+    for (const { id } of messages.splice(Math.max(0, messages.length - count)).reverse()) {
+      this.event(chatId, { type: 'message:removed', messageId: id, fromChat: true });
+    }
+  }
+
+  startRun(chatId: string): void {
+    const chat = this.chat(chatId);
+    if (chat.run) return;
+    chat.run = { id: `run-${chat.seq + 1}`, startedAt: this.clock + 1, steps: [] };
+    this.event(chatId, { type: 'run:start', flowId: 'flow-1' });
+    this.changeRow(chatId, { status: 'running', run: chat.run.id });
+  }
+
+  callTool(chatId: string, id: string, name = 'Read'): void {
+    const chat = this.chat(chatId);
+    this.startRun(chatId);
+    chat.run!.steps.push({ id, toolName: name, arguments: '{}', startedAt: this.clock + 1, state: 'working' });
+    this.event(chatId, { type: 'tool:call', toolCallId: id, name, args: '{}' });
+  }
+
+  finishTool(chatId: string, id: string): void {
+    const step = this.chat(chatId).run?.steps.find(item => item.id === id);
+    if (!step) return;
+    Object.assign(step, { state: 'done', endedAt: this.clock + 1 });
+    this.event(chatId, { type: 'tool:result', toolCallId: id, name: step.toolName, result: 'ok', isError: false });
+  }
+
+  /** The agent is finished: the next message that waits is its next work. */
+  finishRun(chatId: string): void {
+    if (!this.endRun(chatId)) return;
+    const next = this.chat(chatId).outbox.find(entry => entry.state === 'waiting');
+    if (next) this.deliver(chatId, next.clientId);
+  }
+
+  ask(chatId: string, id: string, facts: Partial<Matter> = {}): void {
+    const matter: Matter = {
+      id,
+      kind: 'question',
+      source: 'chat',
+      chat: chatId,
+      title: this.rows.get(chatId)?.title ?? '',
+      text: 'Which one?',
+      actions: ['answer', 'decline'],
+      askedAt: this.now(),
+      ...facts,
+    };
+    this.matters.set(id, matter);
+    this.sayMatters([matter], []);
+    this.changeRow(chatId, { waitingFor: 'question', waitingSince: matter.askedAt, waitingText: matter.text });
+  }
+
+  /** What was not saved is lost and all numbers begin anew. The work that ran is over. */
+  restart(): void {
+    this.lives += 1;
+    this.listVersion = 0;
+    this.listWords = [];
+    this.mattersVersion = 0;
+    this.mattersWords = [];
+    for (const [id, chat] of this.chats) {
+      chat.seq = chat.savedSeq;
+      chat.words = [];
+      chat.open = undefined;
+      if (chat.run) {
+        chat.run = undefined;
+        chat.worksOn.clear();
+        this.rows.set(id, copy({ ...this.rows.get(id)!, status: 'completed', run: undefined }));
+      }
+    }
+    this.breakStreams();
+  }
+
+  /** Too much happened: the words so far cannot be said again. */
+  forgetWords(): void {
+    this.listWords = [];
+    this.mattersWords = [];
+    for (const chat of this.chats.values()) chat.words = [];
+  }
+
+  breakStreams(): void {
+    for (const listener of [...this.listeners]) listener.end();
+  }
+
+  // What the server knows, to compare a window with.
+
+  wholeList(query = {}): string[] {
+    return [...this.rows.values()].filter(row => isInChatList(row, query)).sort(compareChats).map(row => row.id);
+  }
+
+  has(chatId: string): boolean {
+    return this.chats.has(chatId);
+  }
+
+  openMatters(): string[] {
+    return [...this.matters.keys()].sort();
+  }
+
+  gotText(text: string): boolean {
+    return this.gotTexts.has(text);
+  }
+
+  talk(chatId: string) {
+    const { messages, open, run, outbox, setup } = this.chat(chatId);
+    return copy({ messages, open, run, outbox, setup });
+  }
+
+  // The routes.
+
+  list({ cursor, limit = 60, ...query }: Parameters<ChatPageApi['list']>[0]) {
+    const all = [...this.rows.values()].filter(row => isInChatList(row, query)).sort(compareChats);
+    const last = cursor === undefined ? undefined : JSON.parse(cursor) as ConversationListItem;
+    const needsYou = last ? [] : all.filter(row => chatGroupOf(row) === 'needs-you');
+    const working = last ? [] : all.filter(row => chatGroupOf(row) === 'working');
+    const others = all
+      .filter(row => chatGroupOf(row) !== 'needs-you' && chatGroupOf(row) !== 'working')
+      .filter(row => !last || compareChats(row, last) > 0);
+    const rows = others.slice(0, limit);
+    return {
+      groups: { needsYou, working },
+      rows,
+      ...(rows.length < others.length ? { nextCursor: JSON.stringify(rows.at(-1)) } : {}),
+      total: all.length,
+      version: this.listVersion,
+    };
+  }
+
+  helpers(chatId: string): ChatHelper[] {
+    return [...this.rows.values()]
+      .filter(row => row.parentConversationId === chatId)
+      .map(row => ({ ...row, children: this.helpers(row.id) }));
+  }
+
+  openChat(chatId: string, query: MessagePageQuery): ChatSnapshot {
+    const chat = this.chat(chatId);
+    return {
+      ...this.page(chat, query),
+      at: { list: this.listVersion, matters: this.mattersVersion, chat: chat.seq },
+      row: this.rows.get(chatId)!,
+      setup: chat.setup,
+      ...(chat.open ? { open: { message: chat.open } } : {}),
+      ...(chat.run ? { run: chat.run } : {}),
+      outbox: chat.outbox,
+      matters: [...this.matters.values()].filter(matter => matter.chat === chatId || matter.helper === chatId),
+    };
+  }
+
+  messages(chatId: string, query: MessagePageQuery) {
+    const chat = this.chat(chatId);
+    return { ...this.page(chat, query), seq: chat.seq };
+  }
+
+  send(chatId: string, message: SendMessage) {
+    if (this.deletedBefore.has(chatId)) throw new StandInApiError('This chat was deleted.', 410);
+    if (!this.chats.has(chatId) && message.setup) {
+      this.addChat({ id: chatId, title: message.text, setup: message.setup, source: 'chat' });
+    }
+    const chat = this.living(chatId);
+    const known = chat.taken.get(message.clientId);
+    if (known) return { at: this.at(chatId), entry: known };
+    this.gotTexts.add(message.text);
+    const waits = message.when === 'after' && chat.run !== undefined;
+    const entry: OutboxEntry = {
+      clientId: message.clientId,
+      text: message.text,
+      ...(message.files ? { files: message.files } : {}),
+      when: message.when,
+      state: 'waiting',
+      acceptedAt: this.now(),
+    };
+    chat.taken.set(entry.clientId, entry);
+    chat.outbox = [...chat.outbox, entry];
+    if (waits) this.sayOutbox(chatId);
+    else this.deliver(chatId, entry.clientId);
+    return { at: this.at(chatId), entry: chat.taken.get(entry.clientId)! };
+  }
+
+  patchMessage(chatId: string, clientId: string, patch: { text?: string; when?: 'now' | 'after' }) {
+    const chat = this.living(chatId);
+    const known = chat.taken.get(clientId);
+    if (!known) throw new StandInApiError('There is no such message.', 404);
+    if (known.state === 'delivered' && patch.text !== undefined && patch.text !== known.text) {
+      throw new StandInApiError('The agent has this message.', 409);
+    }
+    if (known.state !== 'delivered') {
+      const next: OutboxEntry = { ...known, ...patch, state: 'waiting', reason: undefined };
+      chat.taken.set(clientId, next);
+      chat.outbox = chat.outbox.map(entry => entry.clientId === clientId ? next : entry);
+      if (patch.when === 'now') this.deliver(chatId, clientId);
+      else this.sayOutbox(chatId);
+    }
+    return { at: this.at(chatId) };
+  }
+
+  deleteMessage(chatId: string, clientId: string) {
+    const chat = this.living(chatId);
+    if (!chat.takenOut.has(clientId)) {
+      const known = chat.taken.get(clientId);
+      if (!known) throw new StandInApiError('There is no such message.', 404);
+      if (known.state === 'delivered') throw new StandInApiError('The agent has this message.', 409);
+      chat.takenOut.add(clientId);
+      chat.outbox = chat.outbox.filter(entry => entry.clientId !== clientId);
+      this.sayOutbox(chatId);
+    }
+    return { at: this.at(chatId) };
+  }
+
+  /** A waiting message that could not be given to the agent. */
+  failWaiting(chatId: string, reason: string): void {
+    const chat = this.chat(chatId);
+    const entry = chat.outbox.find(item => item.state === 'waiting');
+    if (!entry) return;
+    const failed: OutboxEntry = { ...entry, state: 'failed', reason };
+    chat.taken.set(entry.clientId, failed);
+    chat.outbox = chat.outbox.map(item => item.clientId === entry.clientId ? failed : item);
+    this.sayOutbox(chatId);
+  }
+
+  stop(chatId: string, { run, messages }: StopChat) {
+    const chat = this.living(chatId);
+    const isMeant = chat.run?.id === run || messages.some(id => chat.worksOn.has(id));
+    if (isMeant && !this.stopsSlowly) this.endRun(chatId);
+    return { at: this.at(chatId) };
+  }
+
+  changeSetup(chatId: string, setup: ChatSetup) {
+    const chat = this.living(chatId);
+    const from = chat.seq;
+    chat.setup = copy(setup);
+    chat.seq += 1;
+    chat.savedSeq = chat.seq;
+    this.sayChat(chatId, chat.seq, { type: 'setup', data: { chat: chatId, from, seq: chat.seq, setup: chat.setup } });
+    return { at: this.at(chatId) };
+  }
+
+  changeRows(ids: readonly string[], change: (row: ConversationListItem) => ConversationListItem) {
+    const rows = ids.flatMap(id => {
+      const row = this.rows.get(id);
+      return row ? [change(row)] : [];
+    });
+    if (!rows.length && ids.length) throw new StandInApiError('There is no such chat.', 404);
+    for (const row of rows) this.rows.set(row.id, copy(row));
+    this.sayList(rows, []);
+    return { at: { list: this.listVersion, matters: this.mattersVersion } };
+  }
+
+  delete(asked: readonly string[]) {
+    const kept = asked.filter(id => this.undeletable.has(id)).map(id => ({ id, reason: 'It is still at work.' }));
+    if (kept.length === asked.length) throw new StandInApiError(kept[0].reason, 409);
+    const ids = asked.filter(id => !this.undeletable.has(id));
+    for (const id of ids) if (!this.chats.has(id)) this.deletedBefore.add(id);
+    const closed = [...this.matters.values()].filter(matter => ids.includes(matter.chat)).map(matter => matter.id);
+    for (const id of closed) this.matters.delete(id);
+    if (closed.length) this.sayMatters([], closed);
+    this.changeRows(ids.filter(id => this.rows.has(id)), row => ({ ...row, deletedAt: row.deletedAt ?? this.now() }));
+    return { deleted: ids, kept, at: { list: this.listVersion, matters: this.mattersVersion } };
+  }
+
+  restore(ids: readonly string[]) {
+    for (const id of ids) this.deletedBefore.delete(id);
+    if (!ids.some(id => this.rows.has(id))) throw new StandInApiError('These chats are not in the trash.', 404);
+    return this.changeRows(ids, row => ({ ...row, deletedAt: undefined }));
+  }
+
+  needsYou() {
+    return { version: this.mattersVersion, matters: [...this.matters.values()] };
+  }
+
+  answer(matterId: string, given: MatterAnswer) {
+    const matter = this.matters.get(matterId);
+    if (matter) {
+      this.answers.set(matterId, copy(given));
+      this.matters.delete(matterId);
+      this.sayMatters([], [matterId]);
+      const open = [...this.matters.values()].some(other => other.chat === matter.chat);
+      if (!open) {
+        this.changeRow(matter.chat, { waitingFor: undefined, waitingSince: undefined, waitingText: undefined });
+      }
+    }
+    const answer = this.answers.get(matterId);
+    if (!answer) throw new StandInApiError('This item is no longer waiting.', 404);
+    return { at: { matters: this.mattersVersion, list: this.listVersion }, answer };
+  }
+
+  listen(request: Parameters<ChatPageApi['stream']>[0], say: Listener['deliver'], end: () => void): () => void {
+    let dead = this.silent;
+    const deliver = (word: ChatPageWord) => {
+      dead ||= this.silent;
+      if (!dead) say(word);
+    };
+    const pings = setInterval(() => {
+      const said = request.chat === undefined ? undefined : this.chats.get(request.chat)?.seq;
+      deliver({ type: 'ping', data: { from: { list: this.listVersion, matters: this.mattersVersion, chat: said } } });
+    }, this.pingEvery);
+    const goOn = <Item extends Word>(position: number | undefined, now: number, words: Array<Kept<Item>>) => {
+      const missed = position === undefined ? [] : words.filter(({ to }) => to > position);
+      const canGoOn = position !== undefined && missed.length > 0 && missed[0].word.data.from <= position;
+      return { from: canGoOn ? position : now, words: canGoOn ? missed.map(({ word }) => copy(word)) : [] };
+    };
+    const chat = request.chat === undefined ? undefined : this.chats.get(request.chat);
+    const list = goOn(request.list, this.listVersion, this.listWords);
+    const matters = goOn(request.matters, this.mattersVersion, this.mattersWords);
+    const talk = chat && goOn(request.from, chat.seq, chat.words);
+    deliver({
+      type: 'hello',
+      data: {
+        life: `life-${this.lives}`,
+        pingEvery: this.pingEvery,
+        from: { list: list.from, matters: matters.from, ...(talk ? { chat: talk.from } : {}) },
+      },
+    });
+    for (const word of [...list.words, ...matters.words, ...talk?.words ?? []]) deliver(word);
+    const listener: Listener = {
+      chat: request.chat,
+      deliver,
+      end: () => {
+        stop();
+        end();
+      },
+    };
+    const stop = () => {
+      clearInterval(pings);
+      this.listeners.delete(listener);
+    };
+    this.listeners.add(listener);
+    return stop;
+  }
+
+  get streams(): number {
+    return this.listeners.size;
+  }
+
+  private endRun(chatId: string): boolean {
+    const chat = this.chat(chatId);
+    if (!chat.run) return false;
+    chat.run = undefined;
+    chat.worksOn.clear();
+    chat.open = undefined;
+    this.event(chatId, { type: 'run:done', status: 'completed' });
+    this.changeRow(chatId, { status: 'completed', run: undefined, finishedAt: this.now() });
+    return true;
+  }
+
+  private chat(chatId: string): ServerChat {
+    const chat = this.chats.get(chatId);
+    if (!chat) throw new StandInApiError('There is no such chat.', 404);
+    return chat;
+  }
+
+  private living(chatId: string): ServerChat {
+    const chat = this.chat(chatId);
+    if (this.rows.get(chatId)?.deletedAt) throw new StandInApiError('This chat was deleted.', 410);
+    return chat;
+  }
+
+  private at(chatId: string): Positions {
+    return { list: this.listVersion, chat: this.chat(chatId).seq };
+  }
+
+  private page({ messages }: ServerChat, { before, after, around, limit = 60 }: MessagePageQuery): MessagePage {
+    const place = (id: string | undefined) => messages.findIndex(message => message.id === id);
+    let start = Math.max(0, messages.length - limit);
+    let end = messages.length;
+    if (place(before) >= 0) {
+      end = place(before);
+      start = Math.max(0, end - limit);
+    } else if (place(after) >= 0) {
+      start = place(after) + 1;
+      end = Math.min(messages.length, start + limit);
+    } else if (place(around) >= 0) {
+      start = Math.max(0, place(around) - Math.floor(limit / 2));
+      end = Math.min(messages.length, start + limit);
+    }
+    const page = messages.slice(start, end);
+    return {
+      messages: page,
+      ...(start > 0 && page.length ? { before: page[0].id } : {}),
+      ...(end < messages.length && page.length ? { after: page.at(-1)!.id } : {}),
+    };
+  }
+
+  /** Gives a message of the person to the agent, which works on it. */
+  private deliver(chatId: string, clientId: string): void {
+    const chat = this.chat(chatId);
+    const entry = chat.taken.get(clientId)!;
+    chat.taken.set(clientId, { ...entry, state: 'delivered' });
+    chat.outbox = chat.outbox.filter(item => item.clientId !== clientId);
+    this.addMessage(chatId, { id: clientId, role: 'user', content: entry.text });
+    this.sayOutbox(chatId);
+    this.changeRow(chatId, { lastUserMessageAt: this.now() });
+    this.startRun(chatId);
+    chat.worksOn.add(clientId);
+  }
+
+  private sayOutbox(chatId: string): void {
+    const chat = this.chat(chatId);
+    const from = chat.seq;
+    chat.seq += 1;
+    chat.savedSeq = chat.seq;
+    this.sayChat(chatId, chat.seq, {
+      type: 'outbox',
+      data: { chat: chatId, from, seq: chat.seq, entries: chat.outbox },
+    });
+  }
+
+  private sayChat(chatId: string, to: number, word: ChatWord): void {
+    this.chat(chatId).words.push({ to, word: copy(word) });
+    for (const listener of this.listeners) if (listener.chat === chatId) listener.deliver(copy(word));
+  }
+
+  private sayList(rows: ConversationListItem[], removed: string[]): void {
+    const from = this.listVersion;
+    this.listVersion += 1;
+    const word: Extract<Word, { type: 'list' }> = {
+      type: 'list',
+      data: copy({ from, version: this.listVersion, rows, removed, total: this.wholeList().length }),
+    };
+    this.listWords.push({ to: this.listVersion, word });
+    for (const listener of this.listeners) listener.deliver(copy(word));
+  }
+
+  private sayMatters(opened: Matter[], closed: string[]): void {
+    const from = this.mattersVersion;
+    this.mattersVersion += 1;
+    const word: Extract<Word, { type: 'matters' }> = {
+      type: 'matters',
+      data: copy({ from, version: this.mattersVersion, opened, closed }),
+    };
+    this.mattersWords.push({ to: this.mattersVersion, word });
+    for (const listener of this.listeners) listener.deliver(copy(word));
+  }
+}
+
+type Route = Exclude<keyof ChatPageApi, 'stream'>;
+
+/** The way between one window and the server. */
+export class StandInNetwork {
+  offline = false;
+  readonly calls = {} as Record<Route | 'stream', number>;
+  /** Set to an empty list, the network keeps what travels until a test lets it go on. */
+  held: Array<() => void> | undefined;
+  /** Set to an empty list, words of the stream stay there until `deliver`. */
+  heldWords: ChatPageWord[] | undefined;
+  readonly lastRequests: Array<Parameters<ChatPageApi['stream']>[0]> = [];
+  private refusals = new Map<Route, Error[]>();
+  private lostAnswers = new Map<Route, number>();
+  private handlers: ChatPageStreamHandlers | undefined;
+
+  constructor(readonly server: StandInServer) {}
+
+  /** The next request of this kind gets a no, or finds a server that cannot answer now. */
+  refuseNext(route: Route, status: number, message = 'No'): void {
+    this.refusals.set(route, [...this.refusals.get(route) ?? [], new StandInApiError(message, status)]);
+  }
+
+  /** The server does what it is asked, but the window never hears of it. */
+  loseNextAnswer(route: Route): void {
+    this.lostAnswers.set(route, (this.lostAnswers.get(route) ?? 0) + 1);
+  }
+
+  count(route: Route | 'stream'): number {
+    return this.calls[route] ?? 0;
+  }
+
+  /** Lets everything go on that is on its way, in the given order, and stops holding. */
+  release(order: (held: Array<() => void>) => Array<() => void> = held => held): void {
+    const held = this.held ?? [];
+    this.held = undefined;
+    for (const goOn of order(held)) goOn();
+  }
+
+  /** Hands the held words to the page: all, or what `change` makes of them. */
+  deliver(change: (words: ChatPageWord[]) => ChatPageWord[] = words => words): void {
+    const words = this.heldWords ?? [];
+    this.heldWords = undefined;
+    for (const word of change(words)) this.say(word);
+  }
+
+  say(word: ChatPageWord): void {
+    this.handlers?.onWord(word);
+  }
+
+  api(): ChatPageApi {
+    const { server } = this;
+    const ask = <Value>(route: Route, work: () => Value) => this.travel(route, work);
+    return {
+      list: query => ask('list', () => server.list(query)),
+      helpers: id => ask('helpers', () => server.helpers(id)),
+      openChat: (id, query) => ask('openChat', () => server.openChat(id, query)),
+      messages: (id, query) => ask('messages', () => server.messages(id, query)),
+      sendMessage: (id, message) => ask('sendMessage', () => server.send(id, message)),
+      patchMessage: (id, clientId, patch) => ask('patchMessage', () => server.patchMessage(id, clientId, patch)),
+      deleteMessage: (id, clientId) => ask('deleteMessage', () => server.deleteMessage(id, clientId)),
+      stopChat: (id, work) => ask('stopChat', () => server.stop(id, work)),
+      changeSetup: (id, setup) => ask('changeSetup', () => server.changeSetup(id, setup)),
+      renameChat: (id, title) => ask('renameChat', () => server.changeRows([id], row => ({ ...row, title }))),
+      markChats: (ids, marks) => ask('markChats', () => {
+        const given = Object.fromEntries(Object.entries(marks).map(([mark, value]) => [mark, value ?? undefined]));
+        return server.changeRows(ids, row => ({ ...row, ...given }));
+      }),
+      deleteChats: ids => ask('deleteChats', () => server.delete(ids)),
+      restoreChats: ids => ask('restoreChats', () => server.restore(ids)),
+      needsYou: () => ask('needsYou', () => server.needsYou()),
+      answerMatter: (id, answer) => ask('answerMatter', () => server.answer(id, answer)),
+      stream: (request, handlers) => this.stream(request, handlers),
+    };
+  }
+
+  private async travel<Value>(route: Route, work: () => Value): Promise<Value> {
+    this.calls[route] = this.count(route) + 1;
+    await this.leg();
+    if (this.offline) throw new TypeError('Failed to fetch');
+    const refusal = this.refusals.get(route)?.shift();
+    if (refusal) throw refusal;
+    const answer = copy(work());
+    await this.leg();
+    const lost = this.lostAnswers.get(route) ?? 0;
+    if (lost) this.lostAnswers.set(route, lost - 1);
+    if (this.offline || lost) throw new TypeError('Failed to fetch');
+    return answer;
+  }
+
+  private leg(): Promise<void> {
+    return new Promise(resolve => {
+      if (this.held) this.held.push(resolve);
+      else resolve();
+    });
+  }
+
+  private stream(request: Parameters<ChatPageApi['stream']>[0], handlers: ChatPageStreamHandlers): () => void {
+    this.calls.stream = this.count('stream') + 1;
+    this.lastRequests.push(request);
+    let open = true;
+    let stop = () => undefined as void;
+    const later = (work: () => void) => void Promise.resolve().then(() => { if (open) work(); });
+    const lose = () => {
+      open = false;
+      stop();
+      handlers.onLost();
+    };
+    if (this.offline) later(lose);
+    else {
+      this.handlers = handlers;
+      if (this.heldWords) this.heldWords = [];
+      stop = this.server.listen(request, word => {
+        if (this.heldWords && word.type !== 'hello') this.heldWords.push(word);
+        else later(() => handlers.onWord(word));
+      }, () => later(lose));
+    }
+    return () => {
+      open = false;
+      stop();
+    };
+  }
+}
+
+/** The storage of one device, shared by its windows. */
+export class StandInDevice {
+  readonly drafts = new Map<string, ChatDraft>();
+  readonly files = new Map<string, Blob>();
+  readonly unsent = new Map<string, UnsentMessage>();
+  readonly places = new Map<string, SavedPlace>();
+  readonly writtenFiles: string[] = [];
+  /** While set, the device can neither read nor write. */
+  broken = false;
+  private windows = new Set<(news: DeviceNews) => void>();
+
+  storage(): DeviceStorage {
+    const listeners = new Set<(news: DeviceNews) => void>();
+    const later = async <Value>(work: () => Value): Promise<Value> => {
+      await Promise.resolve();
+      if (this.broken) throw new Error('The disk is full.');
+      return work();
+    };
+    const tell = (news: DeviceNews) => {
+      for (const listener of this.windows) if (!listeners.has(listener)) listener(copy(news));
+    };
+    const dropDraft = (chat: string, upTo = Infinity) => {
+      const saved = this.drafts.get(chat);
+      if (!saved || saved.updatedAt > upTo) return;
+      for (const file of saved.files) this.files.delete(file.id);
+      this.drafts.delete(chat);
+    };
+    return {
+      readAll: () => later(() => copy({
+        drafts: [...this.drafts.values()],
+        unsent: [...this.unsent.values()],
+        places: [...this.places.values()],
+      })),
+      putDraft: (draft, files) => later(() => {
+        const saved = this.drafts.get(draft.chat);
+        if ((saved?.updatedAt ?? 0) > draft.updatedAt) return;
+        for (const { id } of saved?.files ?? []) {
+          if (!draft.files.some(file => file.id === id)) this.files.delete(id);
+        }
+        for (const { id } of draft.files) {
+          if (this.files.has(id) || !files.has(id)) continue;
+          this.files.set(id, files.get(id)!);
+          this.writtenFiles.push(id);
+        }
+        if (draft.text || draft.files.length || draft.setup) this.drafts.set(draft.chat, copy(draft));
+        else dropDraft(draft.chat);
+        tell({ draft });
+      }),
+      readFile: id => later(() => this.files.get(id)),
+      putUnsent: (message, draftOf) => later(() => {
+        this.unsent.set(message.clientId, copy(message));
+        if (draftOf === undefined) return;
+        dropDraft(draftOf, message.createdAt);
+        tell({ draft: { chat: draftOf, text: '', files: [], updatedAt: message.createdAt } });
+      }),
+      dropUnsent: clientId => later(() => {
+        this.unsent.delete(clientId);
+        tell({ sent: clientId });
+      }),
+      putPlace: (chat, place) => later(() => {
+        if (place) this.places.set(chat, { chat, ...place });
+        else this.places.delete(chat);
+      }),
+      forgetChats: (ids, deletedAt) => later(() => {
+        for (const id of ids) {
+          dropDraft(id, deletedAt);
+          this.places.delete(id);
+          for (const message of [...this.unsent.values()]) {
+            if (message.chat === id && message.createdAt <= deletedAt) this.unsent.delete(message.clientId);
+          }
+        }
+      }),
+      listen: onNews => {
+        listeners.add(onNews);
+        this.windows.add(onNews);
+        return () => {
+          listeners.delete(onNews);
+          this.windows.delete(onNews);
+        };
+      },
+    };
+  }
+}
