@@ -77,7 +77,7 @@ childProcess.spawnSync = (command, args) => {
       return { status: 0, stdout: JSON.stringify({ jobs: outcome === 'running' ? [] : [{ id: 620, name: 'verification', conclusion: outcome, runner_name: 'r', steps: [{ name: 'Check', conclusion: outcome }] }] }) };
     }
     if (args[1].endsWith('/check-runs/620/annotations?per_page=100')) return { status: 0, stdout: '[]' };
-    if (args[1].endsWith('/actions/jobs/620/logs')) return { status: 0, stdout: '2026-12-23T11:00:00.0000000Z not ok 1 - a test' };
+    if (args[1].endsWith('/620/logs')) return { status: 0, stdout: '2026-12-23T11:00:00.0000000Z not ok 1 - a test' };
     if (/^repos\/mario-andreschak\/FLUJO\/actions\/runs\/\d+$/.test(args[1])) {
       const sha = process.env.RELEASE_TEST_RUN_SHA ?? 'a'.repeat(40);
       const version = process.env.RELEASE_TEST_RUN_VERSION ?? '0.0.1';

@@ -71,6 +71,8 @@ export const MIN_CALLS_LEFT = 200;
 export const FULL_CHECKS = Object.freeze(['verify-full.yml', 'scorecard-source.yml']);
 /** Builds the desktop apps on the tag. A release never waits for it, and its own last job reports what failed in it. */
 export const DESKTOP_WORKFLOW = 'desktop-app.yml';
+/** Its job that waits for the GitHub release. */
+export const ATTACHES_APPS = 'Keep the download links working';
 export const RELEASE_ASSETS = Object.freeze(['source-lock.sbom.cdx.json', 'release-evidence.json', 'SHA256SUMS']);
 const ACTIVE = ['queued', 'in_progress', 'waiting', 'pending', 'requested'];
 /** A run waiting behind another in its concurrency group; the next run to join the group cancels it. */
@@ -257,7 +259,19 @@ function planReleased(actions, problems, notes, v, owner, now) {
   }
   const sweep = [...(v.sweeps ?? [])].filter((run) => run.ran).sort((a, b) => b.createdAt - a.createdAt)[0];
   if (waitsForMachine(sweep, now)) actions.push(askForMachine(sweep, { version: v.version, name: 'the release sweep', now }));
-  if (waitsForMachine(v.desktopApp, now)) actions.push(askForMachine(v.desktopApp, { version: v.version, name: 'the desktop app build', now }));
+  planDesktopApp(actions, v, since, now);
+}
+
+/** The apps are started with the tag and attached once the installer run created the release; both can go wrong without the release knowing. */
+function planDesktopApp(actions, v, since, now) {
+  const app = v.desktopApp;
+  if (app === null && since >= FOLLOW_UP_GRACE_MS && since < COMPLETE_WITHIN_MS) {
+    actions.push({ kind: 'dispatch', workflow: DESKTOP_WORKFLOW, ref: `v${v.version}`, version: v.version, why: `no desktop app build was started for ${v.version}` });
+  } else if (waitsForMachine(app, now)) {
+    actions.push(askForMachine(app, { version: v.version, name: 'the desktop app build', now }));
+  } else if (failed(app) && !app.stoppedByPerson && canRerun(app, now) && app.failedNow?.includes(ATTACHES_APPS) && green(v.children?.installer) && app.completedAt < v.children.installer.completedAt) {
+    actions.push({ kind: 'rerun', runId: app.id, attempt: app.attempt, version: v.version, why: `the desktop apps of ${v.version} were ready before its installer run had passed, so they could not be attached; now they can` });
+  }
 }
 const waitsForMachine = (run, now) => failed(run) && lacksMachine(run) && !run.stoppedByPerson && canRerun(run, now);
 
@@ -541,7 +555,7 @@ export async function act({ run, facts, actions, dryRun = false, log = console.l
         log(`::warning::${reasonOf(error)}`);
       }
     }
-    else if (action.kind === 'dispatch') await gh(['workflow', 'run', action.workflow, ...repo, '--ref', 'main', '-f', `version=${action.version}`], `starting ${action.workflow}`);
+    else if (action.kind === 'dispatch') await gh(['workflow', 'run', action.workflow, ...repo, ...(action.ref ? ['--ref', action.ref] : ['--ref', 'main', '-f', `version=${action.version}`])], `starting ${action.workflow}`);
     else if (action.kind === 'dispatch-release') {
       await gh(['workflow', 'run', RELEASE_WORKFLOW, ...repo, '--ref', 'main', '-f', `expected_sha=${action.sha}`, '-f', `version=${action.version}`], 'starting the release run');
     } else if (action.kind === 'close-issue') {

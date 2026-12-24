@@ -112,7 +112,8 @@ given up after three attempts of its full check although only the first had a fa
   ends in GitHub's words for a missing machine, so the supervisor starts it again later. The check of main before
   publishing does not count such an attempt as its rerun either.
 - **Desktop apps are only built again when a machine was missing**, and only while their version is looked after (see
-  above). The build keeps one issue of its own (`scripts/desktop-app-report.mjs`): its text is kept up to date, a comment
+  above). Two more things happen for them once the release run has passed: apps that were ready before the installer run
+  had made the release are attached by a rerun, and apps that were never started are started on the tag. The build keeps one issue of its own (`scripts/desktop-app-report.mjs`): its text is kept up to date, a comment
   comes only when other jobs are red than before, and it closes by itself once every app is attached.
 - A person who cancels a release run, a full check, Scorecard or the desktop apps stops the waiting too, also when a job
   had already failed in that attempt. So does a `release-hold` issue. A cancelled evidence run or sweep is started anew;

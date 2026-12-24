@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import YAML from 'yaml';
 import { machineRetryAt, triesUsedUp } from './github-run-watch.mjs';
-import { act, attemptFailures, SUPERVISOR_LOGIN, checkSupervisorAwake, COMPLETE_WITHIN_MS, flakyNoteText, FAR_STEP_MS, FULL_CHECK_ATTEMPTS, MAX_RUN_ATTEMPTS, nextWake, planRelease, planVersion, readReleaseFacts, RELEASE_RERUNS, RERUN_WINDOW_MS, WAKE_MS } from './release-supervisor.mjs';
+import { act, ATTACHES_APPS, attemptFailures, SUPERVISOR_LOGIN, checkSupervisorAwake, COMPLETE_WITHIN_MS, flakyNoteText, FAR_STEP_MS, FULL_CHECK_ATTEMPTS, MAX_RUN_ATTEMPTS, nextWake, planRelease, planVersion, readReleaseFacts, RELEASE_RERUNS, RERUN_WINDOW_MS, WAKE_MS } from './release-supervisor.mjs';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2026-12-10T12:00:00Z');
@@ -1107,6 +1107,30 @@ test('desktop apps GitHub had no Mac for are built again by themselves; a build 
   }
   const broken = await desktop([mac, ranJob(9303, 'Desktop app (windows)', 'failure')], 'failure');
   assert.equal(broken.rerun, undefined);
+});
+
+test('apps that were ready before the release existed are attached once the installer run passed, and only then', async () => {
+  const passedCheck = { started: at('18:04:23'), ended: at('18:35:09'), jobs: [] };
+  const plan = (name, ended) => planAfter([passedCheck], { conclusion: 'success', issue: null, moreAttempts: { '603/1': [ranJob(9304, name, 'failure')] },
+    runs: { 'desktop-app.yml': [{ id: 603, status: 'completed', conclusion: 'failure', run_attempt: 1, head_branch: 'v3.51.3', event: 'workflow_dispatch', created_at: at('15:35:00'), updated_at: ended }] } });
+  const early = await plan(ATTACHES_APPS, at('16:30:00'));
+  assert.deepEqual([early.rerun?.runId, early.rerun?.attempt], [603, 1]);
+  assert.match(early.rerun.why, /ready before its installer run had passed/);
+  assert.equal((await plan(ATTACHES_APPS, at('17:20:00'))).rerun, undefined, 'the release was there, so this is a real failure with a report of its own');
+  assert.equal((await plan('Desktop app (windows)', at('16:30:00'))).rerun, undefined, 'an app that cannot be built is not rerun');
+  assert.equal(workflowFile('desktop-app').jobs['keep-links'].name, ATTACHES_APPS);
+});
+
+test('a release whose desktop apps were never started gets them from the supervisor, on its tag', async () => {
+  const passedCheck = { started: at('17:03:24'), ended: at('17:35:09'), jobs: [] };
+  const { actions } = await planAfter([passedCheck], { conclusion: 'success', issue: null, runs: { 'desktop-app.yml': [] } });
+  const start = actions.find(({ workflow }) => workflow === 'desktop-app.yml');
+  assert.deepEqual([start?.kind, start?.ref], ['dispatch', 'v3.51.3']);
+  const github = recorder();
+  await act({ run: github.run, facts: { versions: [] }, actions: [start], log: () => {} });
+  assert.ok(github.calls.some((call) => /workflow run desktop-app\.yml .*--ref v3\.51\.3$/.test([call].flat().join(' '))), JSON.stringify(github.calls));
+  const late = await planAfter([passedCheck], { conclusion: 'success', issue: null, minutes: 24 * 60, runs: { 'desktop-app.yml': [] } });
+  assert.equal(late.actions.some(({ workflow }) => workflow === 'desktop-app.yml'), false);
 });
 
 test('a job that really failed stays named while it waits for a machine, and the issue never says that nothing failed', async () => {
