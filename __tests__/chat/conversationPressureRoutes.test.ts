@@ -35,6 +35,7 @@ import { cancelPersonaFlowDispatch, submitPersonaFlowDispatch } from '@/backend/
 import { enqueueSteeringMessage } from '@/backend/execution/flow/steeringInbox';
 import { moveConversationToTrash } from '@/backend/execution/flow/conversationTrash';
 import { isConversationDeleted, unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { CONVERSATION_LOG_READ_CONCURRENCY } from '@/backend/execution/flow/conversationLogReadAdmission';
 
 const ids = Array.from({ length: 11 }, (_, i) => `pressure-delete-${i}`);
 beforeEach(() => {
@@ -66,22 +67,22 @@ it.each([
     submitPersonaFlowDispatch, enqueueSteeringMessage, moveConversationToTrash]) expect(effect).not.toHaveBeenCalled();
 });
 
-it('bulk deletion works on many chats, at most four at the same time', async () => {
+it('bulk deletion works on many chats, only as many at the same time as the machine reads chats at once', async () => {
   let active = 0, maximum = 0, started = 0;
   (moveConversationToTrash as jest.Mock).mockImplementation(async () => {
     maximum = Math.max(maximum, ++active);
     started++;
-    // Each deletion stays busy until four run at once (or no more are left to start),
-    // so a fifth at the same time would show in `maximum`. Fewer than four at once
+    // Each deletion stays busy until as many as allowed run at once (or no more are left to start),
+    // so one more at the same time would show in `maximum`. Fewer at once
     // never get there: they give up and the count below shows it.
-    await waitUntil(() => active >= 4 || started === ids.length, { timeoutMs: 1_000, waitingFor: 'four deletions at once' })
+    await waitUntil(() => active >= CONVERSATION_LOG_READ_CONCURRENCY || started === ids.length, { timeoutMs: 1_000, waitingFor: 'enough deletions at once' })
       .catch(() => undefined);
     active--;
   });
   const response = await bulkDelete(makeLocalRequest({ body: { ids } }));
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ deleted: ids.length, errors: 0 });
-  expect(maximum).toBe(4);
+  expect(maximum).toBe(Math.min(ids.length, CONVERSATION_LOG_READ_CONCURRENCY));
   expect(active).toBe(0);
   for (const id of ids) {
     expect(moveConversationToTrash).toHaveBeenCalledWith(id, expect.any(Number));

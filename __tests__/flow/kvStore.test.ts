@@ -80,8 +80,14 @@ describe('saves whatever an agent gives it', () => {
   });
 
   it('keeps any number of values', async () => {
-    for (let index = 0; index < 600; index++) await kvSet('many', `k${index}`, String(index));
-    expect(await listKv('many')).toHaveLength(600);
+    await kvSet('many', 'k0', '0');
+    const file = path.join(tmpDir, 'many', 'index.json');
+    const [saved] = JSON.parse(await fs.readFile(file, 'utf8'));
+    await fs.writeFile(file, JSON.stringify(Array.from({ length: 5000 }, (_, index) => ({ ...saved, name: `k${index}` }))));
+    _setKvStoreDirForTests(tmpDir);
+
+    await kvSet('many', 'one more', 'v');
+    expect(await listKv('many')).toHaveLength(5001);
   });
 });
 

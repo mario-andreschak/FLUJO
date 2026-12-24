@@ -51,7 +51,7 @@ import { emitErrorOnce, emitNormalizedErrorOnce, deriveLastErrorFromLastResponse
 import { flowService } from '@/backend/services/flow/index';
 import { releaseUnsavedRunStore, resolveStepToolResults } from './stepToolResults';
 import { StorageKey } from '@/shared/types/storage';
-import { callsGoInACircle, CIRCLE_MESSAGE } from '@/backend/execution/flow/flowCallChain';
+import { CIRCLE_MESSAGE, startsInACircle } from '@/backend/execution/flow/flowCallChain';
 import { createRunAbortGuard, isConversationDeleted } from '@/backend/execution/flow/cancellation';
 import { buildConversationTitle, isDefaultConversationTitle } from '@/utils/shared/conversationTitle';
 import { setElicitationContext, clearElicitationContext } from '@/backend/services/mcp/elicitationContext';
@@ -239,9 +239,8 @@ async function runFlowUnlocked(input: FlowRunInput): Promise<FlowRunResult> {
     state: () => sharedState, input, logicalRunId, effectiveConvId, startTime, runFlow,
   });
 
-  const callChain = [...sharedState.callerFlowIds ?? [], input.flowId ?? input.flowDefinition?.id ?? sharedState.flowId];
-  if (callsGoInACircle(callChain, (sharedState.runDepth ?? 0) + 1)) {
-    log.error('runFlow stopped flows that start each other in a circle', { callChain, runDepth: sharedState.runDepth });
+  if (startsInACircle(sharedState, input.flowId ?? input.flowDefinition?.id)) {
+    log.error('runFlow stopped flows that start each other in a circle', { callers: sharedState.callerFlowIds, runDepth: sharedState.runDepth });
     sharedState.status = 'error';
     return finalizeRun({
       status: 'error',
