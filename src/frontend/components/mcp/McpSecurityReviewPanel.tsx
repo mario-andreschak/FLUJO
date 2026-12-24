@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLatest } from '@/frontend/hooks/useLatest';
-import { Alert, Box, Button, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, LinearProgress, Stack, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { getSelectedWorkspace, onWorkspaceChanged, withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
-import type { McpSecurityReview } from '@/shared/mcpSecurityReview';
+import type { McpSecurityReview, SourceScannerState } from '@/shared/mcpSecurityReview';
+import { useInterval } from '@/frontend/hooks/timing';
 import { useResetOnChange } from '@/frontend/hooks/useResetOnChange';
 
 function repositoryTarget(value: string): string | null {
@@ -38,6 +39,49 @@ function isReview(value: unknown, target: string): value is McpSecurityReview {
   return true;
 }
 
+const SCANNER_TEXT = {
+  'no-docker': 'mcp.securityReview.noDocker',
+  'docker-stopped': 'mcp.securityReview.dockerStopped',
+  'no-buildx': 'mcp.securityReview.noBuildx',
+  'administrator-image-missing': 'mcp.securityReview.administratorImage',
+  'not-prepared': 'mcp.securityReview.notPrepared',
+  preparing: 'mcp.securityReview.preparing',
+} as const;
+
+/** What is missing before a source can be checked here, and the one click that brings it. */
+function SourceScannerSetup({ scanner, onAsk }: {
+  scanner: Exclude<SourceScannerState, { state: 'ready' }>;
+  onAsk: (method?: 'GET' | 'POST') => Promise<void>;
+}) {
+  const { t } = useI18n();
+  const preparing = scanner.state === 'preparing';
+  return (
+    <Stack spacing={1} role="status" aria-live="polite">
+      <Typography variant="body2">{t(SCANNER_TEXT[scanner.state])}</Typography>
+      {preparing && <>
+        <LinearProgress aria-label={t('mcp.securityReview.preparing')} />
+        {scanner.steps > 0 && <Typography variant="caption">{t('mcp.securityReview.steps', { done: scanner.done, steps: scanner.steps })}</Typography>}
+      </>}
+      {scanner.state === 'not-prepared' && scanner.failure && (
+        <Alert severity="warning">
+          {t('mcp.securityReview.prepareFailed')}
+          <Box component="details" sx={{ mt: 1, overflowWrap: 'anywhere' }}>
+            <summary>{t('mcp.securityReview.details')}</summary>
+            {scanner.failure}
+          </Box>
+        </Alert>
+      )}
+      {!preparing && (
+        <Button size="small" variant="outlined" sx={{ alignSelf: 'flex-start' }}
+          onClick={() => void onAsk(scanner.state === 'not-prepared' ? 'POST' : 'GET')}>
+          {t(scanner.state === 'not-prepared' ? 'mcp.securityReview.prepare' : 'mcp.securityReview.checkAgain')}
+        </Button>
+      )}
+      <Typography variant="body2">{t('mcp.securityReview.withoutCheck')}</Typography>
+    </Stack>
+  );
+}
+
 /** Assistive evidence only: no install, consent, model, or tool callbacks. */
 export default function McpSecurityReviewPanel({ repositoryUrl, active = true }: { repositoryUrl: string; active?: boolean }) {
   const { t } = useI18n();
@@ -49,6 +93,14 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
   const [state, setState] = useState<{
     url: string; workspace: string; pending?: boolean; review?: McpSecurityReview;
   } | null>(null);
+
+  const [scanner, setScanner] = useState<SourceScannerState | null>(null);
+  const askScanner = useCallback((method: 'GET' | 'POST' = 'GET') =>
+    fetch('/api/mcp/security-review/scanner', { method, cache: 'no-store' })
+      .then(async response => { if (response.ok) setScanner(await response.json() as SourceScannerState); })
+      .catch(() => undefined), []);
+  useEffect(() => { if (active) void askScanner(); }, [active, askScanner]);
+  useInterval(() => void askScanner(), scanner?.state === 'preparing' ? 2000 : null);
 
   useResetOnChange(repositoryUrl, () => setState(null));
   useEffect(() => {
@@ -124,18 +176,19 @@ export default function McpSecurityReviewPanel({ repositoryUrl, active = true }:
         <Typography id={headingId} variant="subtitle2">{t('mcp.securityReview.title')}</Typography>
         <Typography variant="body2" color="text.secondary">{t('mcp.securityReview.description')}</Typography>
         {!target && <Typography variant="body2">{t('mcp.securityReview.unsupported')}</Typography>}
-        <Box sx={{ display: 'flex', gap: 1 }}>
-          <Button size="small" variant="outlined" disabled={!active || !target || pending} onClick={startReview}>
-            {t(pending ? 'mcp.securityReview.reviewing' : 'mcp.securityReview.button')}
-          </Button>
-          {pending && <Button size="small" onClick={cancelReview}>{t('mcp.securityReview.cancel')}</Button>}
-        </Box>
+        {scanner && scanner.state !== 'ready' && SCANNER_TEXT[scanner.state] ? <SourceScannerSetup scanner={scanner} onAsk={askScanner} /> : (
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            <Button size="small" variant="outlined" disabled={!active || !target || pending} onClick={startReview}>
+              {t(pending ? 'mcp.securityReview.reviewing' : 'mcp.securityReview.button')}
+            </Button>
+            {pending && <Button size="small" onClick={cancelReview}>{t('mcp.securityReview.cancel')}</Button>}
+          </Box>
+        )}
         <Box role="status" aria-live="polite" aria-busy={pending}>
           {review && <Alert severity={review.status === 'partial' || review.status === 'unavailable' ? 'warning' : 'info'}>
             {t(statusKeys[review.status])}
           </Alert>}
         </Box>
-        {review?.status === 'unavailable' && <Button component="a" href="/docs" size="small" sx={{ alignSelf: 'flex-start' }}>{t('mcp.securityReview.help')}</Button>}
         {review?.source && <Box sx={{ overflowWrap: 'anywhere' }}>
           <Typography variant="body2">{t('mcp.securityReview.revision', { revision: review.source.revision })}</Typography>
           <Typography variant="body2">{t('mcp.securityReview.coverage', { files: review.source.fileCount, bytes: review.source.bytes })}</Typography>
