@@ -1,0 +1,69 @@
+import { useMemo } from 'react';
+import { useI18n } from '@/frontend/contexts/I18nContext';
+import { groupAllowances } from '@/frontend/components/shared/AllowanceBar';
+import { useNearTime } from '@/frontend/components/shared/allowanceWords';
+import { usePlanReadings } from '@/frontend/components/shared/planReadings';
+import { tightestLimit, type ModelAllowance } from '@/shared/types/model/allowance';
+import type { Model } from '@/shared/types/model';
+import type { DetectedSubscription, SubscriptionProvider } from '@/shared/types/model/subscriptions';
+import { connectionOf } from './modelFacts';
+
+/** What FLUJO knows about one AI right now. Nothing is said about one FLUJO knows nothing about. */
+export type ModelState =
+  | { kind: 'left'; percent: number; until: string | null }
+  | { kind: 'usedUp'; until: string | null }
+  | { kind: 'signedOut'; provider: SubscriptionProvider }
+  | { kind: 'noKey' }
+  | { kind: 'works' }
+  | { kind: 'fails' };
+
+const PLAN_PROVIDERS = { claude: 'claude-subscription', chatgpt: 'codex', google: 'antigravity-cli' } as const;
+
+export function stateOf(model: Model, { allowance, now, signIns, tested }: {
+  allowance: ModelAllowance | undefined;
+  now: number;
+  signIns: readonly DetectedSubscription[];
+  /** What the last test in this window said. */
+  tested: boolean | undefined;
+}): ModelState | undefined {
+  if (tested === false) return { kind: 'fails' };
+  const connection = connectionOf(model);
+  if (connection.kind === 'key' && connection.isMissing) return { kind: 'noKey' };
+  if (connection.kind === 'plan') {
+    const [row] = allowance ? groupAllowances([allowance], now) : [];
+    const limit = row && tightestLimit(row);
+    if (limit) {
+      const { remainingPercent: percent, resetAt: until } = limit;
+      return percent > 0 ? { kind: 'left', percent, until } : { kind: 'usedUp', until };
+    }
+    const provider = PLAN_PROVIDERS[connection.plan];
+    const usesSignInHere = !model.ApiKey?.trim();
+    const signIn = signIns.find(item => item.provider === provider);
+    if (usesSignInHere && signIn && !signIn.ready && (signIn.next === 'sign-in' || signIn.next === 'paste-token')) {
+      return { kind: 'signedOut', provider };
+    }
+  }
+  return tested ? { kind: 'works' } : undefined;
+}
+
+/** What is left of the plans, read again while the page is open. */
+export function useModelStates(signIns: readonly DetectedSubscription[], tested: Readonly<Record<string, boolean>>) {
+  const { rows, now } = usePlanReadings();
+  return useMemo(() => {
+    const plans = new Map(rows.map(row => [row.modelId, row]));
+    return (model: Model) => stateOf(model, { allowance: plans.get(model.id), now, signIns, tested: tested[model.id] });
+  }, [rows, now, signIns, tested]);
+}
+
+/** "until Friday", "until 14:00": as near as a person thinks of it. */
+export function useStateText(): (state: ModelState, now?: number) => string {
+  const { t, formatNumber } = useI18n();
+  const nearTime = useNearTime();
+  return (state, now = Date.now()) => {
+    if (state.kind !== 'left' && state.kind !== 'usedUp') return t(`aiModels.state.${state.kind}`);
+    const percent = state.kind === 'left' ? formatNumber(state.percent / 100, { style: 'percent', maximumFractionDigits: 0 }) : '';
+    if (!state.until) return t(`aiModels.state.${state.kind}`, { percent });
+    const { unit, text } = nearTime(state.until, now);
+    return t(`aiModels.state.${state.kind}Until${unit}`, { percent, time: text, day: text });
+  };
+}

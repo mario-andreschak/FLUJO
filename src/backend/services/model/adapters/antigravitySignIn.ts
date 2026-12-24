@@ -157,7 +157,7 @@ export function antigravitySuspension(diagnostic: string, account: boolean): Ant
     + `or give them a Gemini API key. To appeal, use ${notice.appeal} while signed in to that Google account. `
     + 'Google\'s appeal form says each account can appeal once and a second violation is permanent, so before you '
     + 'use the sign-in again, check what led to the suspension: other apps, other people, or many runs at once. '
-    + 'Once Google has restored access, choose "Test model" on the model to use the sign-in again.';
+    + 'Once Google has restored access, choose "Test it" on the AI to use the sign-in again.';
   const key = antigravitySignInKey();
   if (!state.suspensions.has(key)) {
     log.warn('Google suspended Antigravity for this computer\'s sign-in. FLUJO starts no more runs with it until a Test model works or FLUJO restarts.');

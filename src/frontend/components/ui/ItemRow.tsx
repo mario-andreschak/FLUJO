@@ -8,25 +8,33 @@ interface ItemRowContent {
   primary: React.ReactNode;
   secondary?: React.ReactNode;
   leading?: React.ReactNode;
+  /** A row of a page has more air than one in a side list or a sheet. */
+  roomy?: boolean;
+  /** A state at the end of the clickable part. It goes below the name when there is no room beside it. */
+  state?: React.ReactNode;
   /** Stands beside the clickable part, so it may hold buttons, a menu or a switch of its own. */
   trailing?: React.ReactNode;
   selected?: boolean;
 }
 
-/** With neither, nothing opens: the row is text, with its buttons in `trailing`. */
-export type ItemRowProps = ItemRowContent & (
-  | { href?: string; onSelect?: never }
-  | { href?: never; onSelect?: () => void }
-);
+/**
+ * With both, a plain click selects and the address is for a new tab.
+ * With neither, nothing opens: the row is text, with its buttons in `trailing`.
+ */
+export type ItemRowProps = ItemRowContent & { href?: string; onSelect?: () => void };
 
-export default function ItemRow({ primary, secondary, leading, trailing, selected = false, onSelect, href }: ItemRowProps) {
+export default function ItemRow({ primary, secondary, leading, state, trailing, roomy = false, selected = false, onSelect, href }: ItemRowProps) {
   const opens = Boolean(href || onSelect);
+  const gap = roomy ? 1.5 : 1;
   const text = (
     <>
       {leading ? <Box sx={{ display: 'flex', flexShrink: 0 }}>{leading}</Box> : null}
-      <Box sx={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
-        <Typography component="div">{primary}</Typography>
-        {secondary ? <Typography component="div" variant="body2" color="textSecondary">{secondary}</Typography> : null}
+      <Box sx={{ minWidth: 0, flex: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 2, rowGap: 0.5 }}>
+        <Box sx={{ minWidth: 0, flex: '1 1 180px', overflowWrap: 'anywhere' }}>
+          <Typography component="div">{primary}</Typography>
+          {secondary ? <Typography component="div" variant="body2" color="textSecondary">{secondary}</Typography> : null}
+        </Box>
+        {state}
       </Box>
     </>
   );
@@ -43,16 +51,20 @@ export default function ItemRow({ primary, secondary, leading, trailing, selecte
     >
       {opens ? (
         <ListItemButton
-          {...(href ? { component: Link, href } : { component: 'button', type: 'button', onClick: onSelect })}
+          {...(href ? { component: Link, href, onClick: onSelect && ((event: React.MouseEvent) => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+            event.preventDefault();
+            onSelect();
+          }) } : { component: 'button', type: 'button', onClick: onSelect })}
           aria-current={selected ? 'true' : undefined}
-          sx={{ minWidth: 0, gap: 1, textAlign: 'left', '&, &:hover': { bgcolor: 'transparent' } }}
+          sx={{ minWidth: 0, gap, ...(roomy ? { p: 1.5 } : {}), textAlign: 'left', '&, &:hover': { bgcolor: 'transparent' } }}
         >
           {text}
         </ListItemButton>
       ) : (
-        <Box sx={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 0, gap: 1, minHeight: 32, py: 0.5, px: 1 }}>{text}</Box>
+        <Box sx={{ display: 'flex', alignItems: 'center', flex: 1, minWidth: 0, gap, minHeight: 32, py: roomy ? 1.5 : 0.5, px: gap }}>{text}</Box>
       )}
-      {trailing ? <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, pr: 1 }}>{trailing}</Box> : null}
+      {trailing ? <Box sx={{ display: 'flex', alignItems: 'center', flexShrink: 0, pr: gap }}>{trailing}</Box> : null}
     </Stack>
   );
 }

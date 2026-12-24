@@ -6,6 +6,10 @@ import { Model } from '@/shared/types';
 import { checkBaseRevision, currentSharedEditor, recordChange } from '@/backend/services/sharedItems/guard';
 import { loadSharedItem } from '@/backend/services/sharedItems/load';
 import * as modelAdapter from '../frontend-model-adapter';
+import { adoptFirstModelForDefaultAgent } from '@/backend/services/flow/defaultAgent';
+import type { ModelChanges } from '@/shared/types/model/changes';
+import { answersNewChats } from '@/shared/types/model/newChats';
+import { isRecord } from '@/shared/utils/records';
 import { readJsonBody } from '@/utils/http/jsonBody';
 import { deletedHeaders } from '@/shared/types/trash';
 
@@ -102,6 +106,56 @@ async function PUT_handler(request: NextRequest, { params }: RouteContext) {
 }
 
 /**
+ * The FLUJO agent goes on with the AI at the top of the list: always with one the person has just put there,
+ * otherwise when it used the one that stood there. This never fails the save.
+ */
+async function followTop(moved: string, before: Model | undefined) {
+  try {
+    const answers = answersNewChats((await modelAdapter.loadModels()).models ?? []);
+    if (answers) await adoptFirstModelForDefaultAgent(answers, current => answers.id === moved || current === before?.id);
+  } catch (error) {
+    log.warn('The FLUJO agent could not follow the AI at the top; the user can choose it in the agent', error);
+  }
+}
+
+/**
+ * PATCH /api/model/{id}
+ * Change some fields of a model on the version saved now, so edits made elsewhere stay.
+ * `null` removes a field. `before` (a model id, or `null` for the end) moves it in the
+ * list, where the first one answers new chats. Returns the saved model.
+ */
+async function PATCH_handler(request: NextRequest, { params }: RouteContext) {
+  const _lock = await assertUnlocked();
+  if (_lock) return _lock;
+
+  try {
+    const { id } = await params;
+    const jsonBody = await readJsonBody(request);
+    if (!jsonBody.ok) return jsonBody.response;
+    const changes = jsonBody.value as ModelChanges;
+    if (!isRecord(changes) || Object.keys(changes).length === 0) {
+      return Response.json({ error: 'Send the fields to change' }, { status: 400 });
+    }
+
+    const editor = await currentSharedEditor();
+    const before = editor ? await loadSharedItem('model', id) : null;
+    const moves = changes.before !== undefined;
+    const answeredBefore = moves ? answersNewChats((await modelAdapter.loadModels()).models ?? []) : undefined;
+    const result = await modelAdapter.changeModel(id, changes);
+    if (!result.success) {
+      const status = result.error === 'Model not found' ? 404 : 400;
+      return Response.json({ error: result.error }, { status });
+    }
+    if (moves) await followTop(id, answeredBefore);
+    await recordChange(editor, { kind: 'model', itemId: id, action: 'saved', before, after: editor ? await loadSharedItem('model', id) : null });
+    return Response.json({ ...result.model, ...(result.keyNeeded ? { keyNeeded: result.keyNeeded } : {}) });
+  } catch (error) {
+    log.error('Error handling PATCH request', error);
+    return Response.json({ error: 'Internal server error' }, { status: 500 });
+  }
+}
+
+/**
  * DELETE /api/model/{id}
  * Move a model to the trash. What it did is in the `X-FLUJO-Deleted` header:
  * a URI-encoded JSON `DeletedSummary` with the `trashId` to restore.
@@ -137,4 +191,5 @@ async function DELETE_handler(request: NextRequest, { params }: RouteContext) {
 
 export const GET = withWorkspaceRoute(GET_handler);
 export const PUT = withWorkspaceRoute(PUT_handler);
+export const PATCH = withWorkspaceRoute(PATCH_handler);
 export const DELETE = withWorkspaceRoute(DELETE_handler);

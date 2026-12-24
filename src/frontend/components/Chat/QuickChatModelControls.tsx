@@ -348,7 +348,7 @@ export const QuickChatModelControls: React.FC<QuickChatModelControlsProps> = ({
   };
   const toModelCell = (model: Model): CardPickerItem => ({
     key: model.id,
-    content: <ModelCard model={model} selectable selected={model.id === modelId} onSelect={pickModel} />,
+    content: <ModelCard model={model} selected={model.id === modelId} onSelect={pickModel} />,
   });
   const modelGroups: CardGroup<CardPickerItem>[] | null = modelPicker.groups
     ? modelPicker.groups.map((group) => ({ ...group, items: group.items.map(toModelCell) }))
