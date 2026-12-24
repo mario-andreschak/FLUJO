@@ -230,7 +230,9 @@ export default function BackupSettings() {
         const failedItems = backupOptions
           .filter(option => (result.selectionResults?.[option.key]?.failed ?? 0) > 0)
           .map(option => t(option.labelKey));
-        const text = result.status === 'partial'
+        const text = result.code === 'HOST_ACCESS_REQUIRED'
+          ? t('settings.backup.restoreHostAccess')
+          : result.status === 'partial'
           ? t('settings.backup.restorePartial')
           : result.status === 'empty'
             ? t('settings.backup.restoreEmpty')

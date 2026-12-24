@@ -3,10 +3,10 @@ import type { FlujoChatMessage } from '@/shared/types/chat';
 import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { chatAdmissionWaitMs } from '@/utils/http/chatIngress';
 import { isWorkerMode } from '@/backend/services/workspace/workerMode';
-import { resultForAgent } from '@/backend/services/runResources/boundToolResult';
 import { getConversationStates } from '../conversationStateRegistry';
 import { withConversationExecutionLock } from '../conversationExecutionLock';
 import { loadConversationState } from '../loadConversationState';
+import { resultForChat } from '../stepToolResults';
 import { enqueueSteeringMessage, peekSteeringMessages, withdrawSteeringMessage } from '../steeringInbox';
 import { acquireFlowRunAdmissionWhenAvailable, isFlowRunPressureError, withFlowRunAdmission } from '../runAdmission';
 import { requireApprovalOf } from '../toolApprovalGate';
@@ -79,7 +79,7 @@ export async function deliverWorkflowResult(record: WorkflowRunRecord): Promise<
   const conversationId = record.conversationId;
   const message = workflowResultMessage(
     record,
-    await resultForAgent(conversationId, `workflow-result-${record.runId}`, summarizeWorkflowResult(record)),
+    await resultForChat(await loadConversationState(conversationId), conversationId, `workflow-result-${record.runId}`, summarizeWorkflowResult(record)),
   );
   const lookAgain = () => { setTimeout(check, FOLD_CHECK_MS).unref?.(); };
   // A turn that ends without folding the message in leaves it queued: look

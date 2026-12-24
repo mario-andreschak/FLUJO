@@ -1,20 +1,21 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { AccountPrincipal } from '@/shared/types/accounts';
+import type { AccountPrincipal, BackgroundActor } from '@/shared/types/accounts';
 
 /**
  * The signed-in person for the current request, kept next to the selected
  * workspace (#574). `withWorkspaceRoute` sets it once per request from the
  * session cookie or API token; it is never built from a query, header or body
- * claim. Work that has no person (schedules, triggers, personas, startup)
- * runs without it and acts for the workspace owner.
+ * claim. An automation runs with the person who set it up instead
+ * ({@link runForAutomationStarter}). Work that knows no person (personas,
+ * startup) runs without either and acts for the workspace owner.
  */
 
 declare global {
-  var __flujo_account_principal_als: AsyncLocalStorage<AccountPrincipal> | undefined;
+  var __flujo_account_principal_als: AsyncLocalStorage<AccountPrincipal | BackgroundActor> | undefined;
 }
 
-function store(): AsyncLocalStorage<AccountPrincipal> {
-  global.__flujo_account_principal_als ??= new AsyncLocalStorage<AccountPrincipal>();
+function store(): AsyncLocalStorage<AccountPrincipal | BackgroundActor> {
+  global.__flujo_account_principal_als ??= new AsyncLocalStorage<AccountPrincipal | BackgroundActor>();
   return global.__flujo_account_principal_als;
 }
 
@@ -24,7 +25,23 @@ export function runWithAccountPrincipal<T>(principal: AccountPrincipal, task: ()
 
 /** The signed-in person for this request, or `undefined` outside a signed-in request. */
 export function currentAccountPrincipal(): AccountPrincipal | undefined {
-  return store().getStore();
+  const actor = store().getStore();
+  return actor?.kind === 'background' ? undefined : actor;
+}
+
+/**
+ * Run a schedule or trigger for the person who set it up, whoever's request or
+ * timer happens to start it. Without a recorded person it acts for the
+ * workspace owner.
+ */
+export function runForAutomationStarter<T>(startedBy: string | undefined, task: () => T): T {
+  return store().run({ kind: 'background', ...(startedBy ? { startedBy } : {}) }, task);
+}
+
+/** The person who set up the automation that is running, or `undefined` outside one. */
+export function currentAutomationStarter(): string | undefined {
+  const actor = store().getStore();
+  return actor?.kind === 'background' ? actor.startedBy : undefined;
 }
 
 /** Run work that must not act for the person who triggered it (it acts for the workspace owner instead). */

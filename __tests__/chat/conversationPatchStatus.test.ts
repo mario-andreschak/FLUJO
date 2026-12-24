@@ -55,19 +55,12 @@ const mockRecoverConversationTranscript = jest.fn<Promise<RecoveredTranscriptMoc
   source: 'snapshot' as const,
 }));
 jest.mock('@/backend/execution/flow/conversationLog', () => ({
-  deleteConversationLog: jest.fn(),
   recoverConversationTranscript: (...args: [SharedState]) => mockRecoverConversationTranscript(...args),
 }));
-jest.mock('@/backend/services/storageCare/chatRecords', () => ({ deleteChatRecords: jest.fn() }));
 jest.mock('@/backend/services/runResources', () => ({
-  deleteRunResources: jest.fn(),
   listRunResources: jest.fn(async () => []),
 }));
-jest.mock('@/backend/execution/flow/modelTurnArchive', () => ({
-  deleteModelTurnArchive: jest.fn(),
-}));
 jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({
-  deleteConversationSummary: jest.fn(),
   persistConversationSummary: jest.fn(),
   persistConversationSummaryStrict: jest.fn(),
 }));
@@ -81,9 +74,13 @@ jest.mock('@/utils/storage/backend', () => ({
   saveItem: jest.fn(async (key: string, value: SharedState) => {
     stored[key] = value;
   }),
-  deleteCollectionItem: jest.fn(async (collection: string, id: string) => {
-    delete stored[`${collection}/${id}`];
-  }),
+  loadCollectionItem: jest.fn(async (collection: string, id: string) => stored[`${collection}/${id}`]),
+}));
+jest.mock('@/backend/execution/flow/conversationIndex', () => ({
+  openConversationIndex: async () => ({ get: () => undefined, helpersOf: () => [], ids: () => [] }),
+}));
+jest.mock('@/backend/execution/flow/conversationTrash', () => ({
+  moveConversationToTrash: jest.fn(async (id: string) => { delete stored[`conversations/${id}`]; }),
 }));
 
 import {

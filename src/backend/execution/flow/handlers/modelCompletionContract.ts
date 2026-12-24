@@ -90,15 +90,11 @@ export type GenerateCompletionOptions = {
   /** Message identities aligned with `messages` before provider shaping. */
   wireMessageIds?: Array<string | undefined>;
   nodeName?: string;
-  /** Issue #400: called when a bounded session/rate limit is about to be
-   *  waited out and retried. callModel projects this onto the existing
-   *  `recovery:retry` execution event so the chat can show a countdown
-   *  while the run stays alive and cancellable. */
+  /** Called while a temporary provider failure is being waited out. */
   onRecoveryRetry?: (info: {
     attempt: number;
+    waitingSince: number;
     retryAt: number;
-    /** Left out when the retries end at a total waiting time rather than a number of tries. */
-    maxAttempts?: number;
     failure: RecoveryFailureDetails;
   }) => void;
   /** Runtime-only Persona/activity fence assertion before tool side effects. */

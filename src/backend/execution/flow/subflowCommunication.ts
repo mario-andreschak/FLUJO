@@ -1,4 +1,3 @@
-import { resultForAgent } from '@/backend/services/runResources/boundToolResult';
 import { createHash, randomUUID } from 'crypto';
 import type { FlujoChatMessage } from '@/shared/types/chat';
 import type { SubflowTaskRecord } from '@/shared/types/subflowTasks';
@@ -9,6 +8,7 @@ import { bindToCurrentWorkspace } from '@/utils/workspace';
 import { FlowExecutor } from './FlowExecutor';
 import { isCancelledByAncestry } from './cancellation';
 import { commitFlowDurableMutation, assertFlowExecutionCurrent, rethrowFlowExecutionAuthorityError } from './executionAuthority';
+import { resultForChat } from './stepToolResults';
 import { enqueueSteeringMessage, peekSteeringMessages } from './steeringInbox';
 import { agentMessageReceipts, trackAgentMessage } from './agentMessageReceipts';
 import { settleHandedDownTodo, unfinishedItemsText } from './handedDownTodos';
@@ -170,7 +170,7 @@ export async function publishSubflowCompletion(task: SubflowTaskRecord): Promise
   const messageId = `subflow-result-${task.taskId}`;
   const isDelivered = () => parent.messages.some(message => message.id === messageId);
   if (isDelivered()) return;
-  const result = await resultForAgent(task.originConversationId, messageId, task.error ?? task.outputText ?? '');
+  const result = await resultForChat(parent, task.originConversationId, messageId, task.error ?? task.outputText ?? '');
   await commitFlowDurableMutation(parent, async () => {
     if (isDelivered()) return;
     const child = FlowExecutor.conversationStates.get(task.childConversationId);

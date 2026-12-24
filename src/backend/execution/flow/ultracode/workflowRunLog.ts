@@ -65,10 +65,8 @@ export interface WorkflowRunRecord {
   calls: WorkflowCallEntry[];
   enteredPhases: string[];
   logs: Array<{ at: number; message: string }>;
-  /** Helpers started (not replayed) over the whole run, for the go-ahead every 1,000. */
+  /** Helpers started (not replayed) over the whole run. */
   helpersStarted: number;
-  /** The helper count at which the run next waits for a go-ahead. */
-  goAheadAt: number;
   usage: WorkflowUsage;
   /** The background task record that carries the result to the chat. */
   taskId?: string;
@@ -101,12 +99,18 @@ export function canonical(value: unknown): unknown {
   return value;
 }
 
+/** Runs of earlier versions could wait for a go-ahead after 1,000 helpers; they simply go on. */
+function withoutGoAhead(run: WorkflowRunRecord): WorkflowRunRecord {
+  return (run.status as string) === 'waiting_for_go_ahead' ? { ...run, status: 'running', pauseReason: undefined } : run;
+}
+
 const runLogs = new HeldCollection<WorkflowRunRecord>('conversation-workflows', 'workflow', (run) => run.runId);
 
 export async function loadWorkflowRun(runId: string): Promise<WorkflowRunRecord | null> {
   try {
     assertSafeCollectionId(runId);
-    return await runLogs.load(runId);
+    const run = await runLogs.load(runId);
+    return run && withoutGoAhead(run);
   } catch (error) {
     log.warn('Could not read a workflow run log', { runId, error });
     return null;
@@ -138,6 +142,7 @@ export async function listWorkflowRuns(options: { conversationId?: string } = {}
     const all = await runLogs.list();
     return all
       .filter((run) => run && run.version === 1 && (!options.conversationId || run.conversationId === options.conversationId))
+      .map(withoutGoAhead)
       .sort((a, b) => b.createdAt - a.createdAt);
   } catch (error) {
     log.warn('Could not list workflow runs', error);

@@ -7,7 +7,6 @@ import path from 'path';
 import { promises as fs } from 'fs';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { createLogger } from '@/utils/logger';
-import { isSpawningInCircles } from './runawaySpawning';
 import { rethrowFlowExecutionAuthorityError } from '@/backend/execution/flow/executionAuthority';
 import { resolvePendingApproval, listPendingToolCalls } from '@/backend/execution/flow/toolApprovalRegistry';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
@@ -1273,11 +1272,9 @@ export class CodexAdapter implements CompletionAdapter {
               capturedThreadId = event.thread_id;
               continue;
             }
-            // Handoff end conditions (issue #156), mirroring the Claude adapter: a
-            // PLAIN handoff ends the run at the next streamed event; SPAWN handoffs
-            // end when the model produces a message without another call — or
-            // repeats the same call over and over.
-            if (handoffCalls.length > 0 && (endSpawning || isSpawningInCircles(handoffCalls))) {
+            // A plain handoff ends at the next event. Spawn handoffs continue
+            // until the model produces a message without another spawn call.
+            if (handoffCalls.length > 0 && endSpawning) {
               // Native handoff stops this owned turn, not the enclosing run.
               // Its independent exit/pipe-close confirmation below decides
               // completion; real cancellation and tool failures still abort

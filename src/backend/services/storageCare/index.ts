@@ -20,7 +20,7 @@ async function removeLeftovers(enough: () => Promise<boolean>): Promise<TidyResu
     if (await enough()) break;
     if (await isChat(leftover.conversationId)) continue;
     try {
-      await deleteChatRecords([leftover.conversationId]);
+      await deleteChatRecords(new Set([leftover.conversationId]));
       result.removed += 1;
       result.freedBytes += leftover.bytes;
     } catch (error) {

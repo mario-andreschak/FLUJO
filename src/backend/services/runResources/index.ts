@@ -801,23 +801,26 @@ export async function listRunResourceStoreIds(prefix: string): Promise<string[]>
   }
 }
 
-/**
- * Remove a conversation's resources. They live exactly as long as their chat:
- * nothing removes them because of their age or number.
- */
-export async function deleteRunResources(conversationId: string): Promise<void> {
+/** Runs a change of the whole folder of a conversation behind every write of its resources. */
+export function withRunResourcesOf(conversationId: string, task: () => Promise<void>): Promise<void> {
   assertSafeId(conversationId, 'conversationId');
   invalidateRunResourceIndex(cacheKey(conversationId));
-  await runInWriteChain(chainKey(conversationId), async () => {
+  return runInWriteChain(chainKey(conversationId), async () => {
+    try { await task(); }
+    // A writer ahead of this change may have published after the first
+    // invalidation; a cold read meanwhile must not retain that snapshot.
+    finally { invalidateRunResourceIndex(cacheKey(conversationId)); }
+  });
+}
+
+/** Remove a conversation's resources, with the chat. Nothing removes them because of their age or number. */
+export async function deleteRunResources(conversationId: string): Promise<void> {
+  await withRunResourcesOf(conversationId, async () => {
     try {
       await fs.rm(conversationDir(conversationId), { recursive: true, force: true });
       log.debug(`Deleted run resources for conversation ${conversationId}`);
     } catch (error) {
       log.warn(`Failed to delete run resources for ${conversationId}`, error);
-    } finally {
-      // A writer ahead of this deletion may have published after the initial
-      // invalidation; a cold read during removal must not retain that snapshot.
-      invalidateRunResourceIndex(cacheKey(conversationId));
     }
   });
 }

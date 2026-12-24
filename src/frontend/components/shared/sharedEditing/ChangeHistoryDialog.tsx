@@ -122,7 +122,7 @@ export default function ChangeHistoryDialog({ open, kind, itemId, onClose, onRes
     if (!mounted.current) return;
     setBusy(false);
     if (!result.ok) {
-      setNotice({ severity: 'error', text: result.error });
+      setNotice({ severity: 'error', text: result.hostAccessRequired ? t('mcp.server.hostAccessNeeded', { name: itemId }) : result.error });
       return;
     }
     setViewing(null);

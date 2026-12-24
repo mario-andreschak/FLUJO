@@ -11,7 +11,6 @@ import { Flow } from '@/shared/types/flow';
 import {
   saveCollectionItem,
   assertSafeCollectionId,
-  deleteCollectionItem,
   loadCollectionItem,
 } from '@/utils/storage/backend';
 import { getWorkspaceDataDir, workspaceCacheKey } from '@/utils/workspace';
@@ -20,28 +19,24 @@ import { withWorkspaceRoute } from '@/app/api/_workspace';
 import { ConversationLogReadPressureError, CONVERSATION_LOG_READ_CONCURRENCY } from '@/backend/execution/flow/conversationLogReadAdmission';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { withConversationExecutionLock } from '@/backend/execution/flow/conversationExecutionLock';
-import { markConversationDeleted, unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { unmarkConversationDeleted } from '@/backend/execution/flow/cancellation';
+import { conversationNow, openChats } from '@/backend/execution/flow/conversationList';
+import { deleteConversations } from '@/backend/execution/flow/deleteConversations';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
-import { deleteChatRecords } from '@/backend/services/storageCare/chatRecords';
 import { getQuickChatModelId, isQuickChatFlowId, quickChatFlowId } from '@/utils/shared/quickChat';
 import { copyQuickChatSetup } from '@/backend/services/flow/quickChatCopy';
 import { isQuickChatEnabled, QUICK_CHAT_DISABLED_CODE, QUICK_CHAT_DISABLED_MESSAGE } from '@/backend/services/workspace/modelAccess';
 import { DEFAULT_CONVERSATION_TITLE } from '@/utils/shared/conversationTitle';
 import { collectPinnedConversationIds } from '@/utils/shared/conversationPins';
-import { deleteConversationLog } from '@/backend/execution/flow/conversationLog';
-import { forgetWaitingResponsesOf } from '@/app/v1/responses/waitingResponses';
 import { reconcileInterruptedRecovery } from '@/backend/execution/flow/recoveryCheckpoint';
 import type { StorageKey } from '@/shared/types/storage';
 import {
   conversationSidebarTitle,
-  deleteConversationSummary,
-  listConversationSummaries,
   persistConversationSummary,
   persistConversationSummaryStrict,
 } from '@/backend/execution/flow/conversationSummaryStore';
 import { flowService } from '@/backend/services/flow';
-import { deleteChatProject } from '@/backend/services/projects/chatProjectBindings';
 import {
   getPersona,
   getPersonaDeletionTombstone,
@@ -270,75 +265,21 @@ async function GET_handler(request: NextRequest) {
   log.debug('Conversations directory path', { requestId, path: conversationsDir });
 
   try {
-    const files = await fs.readdir(conversationsDir);
-    log.debug(`Found ${files.length} items in directory`, { requestId });
-
-    const jsonFiles: string[] = [];
-    for (const file of files.filter(file => file.endsWith('.json'))) {
-      if (await exposeExecutionConversationInList(file.slice(0, -5))) jsonFiles.push(file);
-    }
-    log.debug(`Found ${jsonFiles.length} JSON files`, { requestId });
-
-    // The dashboard only needs to know whether saved chats exist. Avoid reading
-    // and projecting every conversation file for that lightweight status check.
+    // Everything but the search in message bodies is answered by the list index.
     if (presenceOnly) {
-      const summaries = await listConversationSummaries();
-      if (personaControlAllowed) {
-        const protectedIds = new Set(summaries.filter(summary => summary.executionExtensionOwned).map(summary => summary.id));
-        return NextResponse.json({ count: jsonFiles.filter(file => !protectedIds.has(file.slice(0, -5))).length });
-      }
-      const count = summaries.filter((summary) => (
-        !summary.executionExtensionOwned && jsonFiles.includes(summary.id + '.json')
-        && !summary.personaOwned && !isPersonaOwnedConversationState(FlowExecutor.conversationStates.get(summary.id))
-      )).length;
-      return NextResponse.json({ count });
+      return NextResponse.json({ count: [...(await openChats(personaControlAllowed)).ids()].length });
     }
 
-    // The paged sidebar reads tiny durable summary sidecars instead of parsing
-    // the full message-bearing snapshots. Content search is the one exception:
-    // it intentionally scans message bodies and therefore follows the legacy
-    // snapshot path below before applying the same keyset pagination.
     if (paged && !contentSearch) {
-      const summaries = await listConversationSummaries();
+      const chats = await openChats(personaControlAllowed);
       const query = rawSearch.toLocaleLowerCase();
       const flowNames = query
         ? new Map((await flowService.loadFlows()).map((flow) => [flow.id, flow.name]))
         : new Map<string, string>();
-      let visible = summaries
-        .filter((summary) => !summary.executionExtensionOwned && jsonFiles.includes(summary.id + '.json'))
-        .filter((summary) => personaControlAllowed || (
-          !summary.personaOwned
-          && !isPersonaOwnedConversationState(FlowExecutor.conversationStates.get(summary.id))
-        ))
-        .map((summary): ConversationListItem => {
-          const live = FlowExecutor.conversationStates.get(summary.id);
-          let status = live?.status ?? summary.status;
-          const recovery = live?.recovery ?? summary.recovery;
-          if (status === 'running' && executionEventBus.currentSeq(summary.id) === 0) {
-            status = 'error';
-          }
-          const { personaOwned: _personaOwned, lastError: summaryLastError, ...safeSummary } = summary;
-          const stopped = isStoppedConversation({ status, isCancelled: live?.isCancelled, recovery });
-          return {
-            ...safeSummary,
-            title: live ? conversationSidebarTitle(live, summary.title) : summary.title,
-            flowId: live?.flowId ?? summary.flowId,
-            status,
-            updatedAt: live?.updatedAt ?? summary.updatedAt,
-            lastUserMessageAt: live?.lastUserMessageAt ?? summary.lastUserMessageAt ?? null,
-            source: live?.source ?? summary.source ?? null,
-            plannedExecutionId: live?.plannedExecutionId ?? summary.plannedExecutionId ?? null,
-            parentConversationId: live?.parentConversationId ?? summary.parentConversationId ?? null,
-            rootConversationId: live?.rootConversationId ?? summary.rootConversationId ?? null,
-            sessionKey: live?.subflowLane?.sessionKey ?? summary.sessionKey,
-            sessionIdentity: live?.subflowLane?.sessionIdentity ?? summary.sessionIdentity,
-            recovery,
-            ...(!stopped && summaryLastError ? { lastError: summaryLastError } : {}),
-            ...(live?.personaArchived || summary.personaArchived
-              ? { personaArchived: true as const }
-              : {}),
-          };
-        });
+      let visible = [...chats.ids()].map((id): ConversationListItem => {
+        const { personaOwned: _personaOwned, ...item } = conversationNow(chats.get(id)!);
+        return item;
+      });
       const personaNames = new Map<string, string>();
       if (query && personaControlAllowed) {
         // Point-read only Personas referenced by locally visible conversations.
@@ -376,6 +317,13 @@ async function GET_handler(request: NextRequest) {
         throw error;
       }
     }
+
+    const files = await fs.readdir(conversationsDir);
+    const jsonFiles: string[] = [];
+    for (const file of files.filter(file => file.endsWith('.json'))) {
+      if (await exposeExecutionConversationInList(file.slice(0, -5))) jsonFiles.push(file);
+    }
+    log.debug(`Found ${jsonFiles.length} JSON files`, { requestId });
 
     const readConversation = async (file: string): Promise<ConversationListItem | null> => {
       const filePath = path.join(conversationsDir, file);
@@ -934,69 +882,13 @@ async function DELETE_handler(req: NextRequest) {
     return NextResponse.json({ error: 'Body must be { ids: string[] } with at least one id' }, { status: 400 });
   }
 
-  const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
-  const deletedIds: string[] = [];
-  let errors = 0;
-  const retryableIds: string[] = [];
-  const removeOne = async (rawId: unknown) => {
-    if (typeof rawId !== 'string' || !SAFE_ID.test(rawId)) { errors++; return; }
-    const id = rawId;
-    // Preserve tombstone-first cancellation for an already-running legacy
-    // execution, which owns this same lease until it observes cancellation.
-    const preLockLiveState = FlowExecutor.conversationStates.get(id);
-    let tombstonedBeforeLock = false;
-    if (
-      preLockLiveState?.status === 'running'
-      && !isPersonaOwnedConversationState(preLockLiveState)
-    ) {
-      markConversationDeleted(id);
-      tombstonedBeforeLock = true;
-      preLockLiveState.isCancelled = true;
-    }
-    try {
-      await withConversationExecutionLock(id, async () => {
-        const existingState = FlowExecutor.conversationStates.get(id)
-          ?? await loadCollectionItem<SharedState | undefined>('conversations', id, undefined);
-        if (isPersonaOwnedConversationState(existingState)) {
-          if (tombstonedBeforeLock) unmarkConversationDeleted(id);
-          // Every Persona marker, including a pending target or anonymized
-          // archive, is lifecycle-owned. Exposure authorization does not grant
-          // generic deletion rights.
-          errors++;
-          return;
-        }
-        if (!tombstonedBeforeLock) markConversationDeleted(id);
-        const mem = FlowExecutor.conversationStates.get(id);
-        if (mem) {
-          mem.isCancelled = true;
-          // A 'running' entry must stay in the map for descendant cancellation;
-          // runFlow's final cleanup drops it (tombstoned ids never re-register).
-          if (mem.status !== 'running') FlowExecutor.conversationStates.delete(id);
-        }
-        await deleteCollectionItem('conversations', id);
-        await deleteConversationLog(id);
-        await forgetWaitingResponsesOf(id);
-        await deleteConversationSummary(id);
-        await deleteChatProject(id);
-        FlowExecutor.clearFlowCache(quickChatFlowId(id));
-        deletedIds.push(id);
-      });
-    } catch (err) {
-      // Delete failed — clear the tombstone so the surviving conversation is
-      // still persistable/loggable.
-      unmarkConversationDeleted(id);
-      if (err instanceof ConversationLogReadPressureError) retryableIds.push(id);
-      log.error('Failed to delete conversation in bulk', { requestId, id, err });
-      errors++;
-    }
-  };
-  const ids = body.ids as unknown[];
-  let nextIndex = 0;
-  await Promise.all(Array.from({ length: Math.min(ids.length, CONVERSATION_LOG_READ_CONCURRENCY) }, async () => {
-    while (nextIndex < ids.length) await removeOne(ids[nextIndex++]);
-  }));
-  const deleted = deletedIds.length;
-  await deleteChatRecords(deletedIds).catch((err) => log.warn('What deleted chats left is removed by the next tidy-up', { requestId, err }));
+  const valid = body.ids.filter((id): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id));
+  // Every Persona marker, including a pending target or anonymized archive, is
+  // lifecycle-owned. Exposure authorization does not grant generic deletion rights.
+  const result = await deleteConversations(valid, 'never', 'only-these');
+  const deleted = valid.filter(id => result.deleted.has(id)).length;
+  const errors = body.ids.length - valid.length + result.kept.size;
+  const retryableIds = [...result.kept].flatMap(([id, { error }]) => error instanceof ConversationLogReadPressureError ? [id] : []);
 
   log.info('Bulk DELETE complete', { requestId, deleted, errors });
   return NextResponse.json({ deleted, errors, ...(retryableIds.length ? { retryableIds, retryAfterSeconds: 5 } : {}) }, {

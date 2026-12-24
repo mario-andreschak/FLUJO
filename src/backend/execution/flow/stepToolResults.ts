@@ -2,7 +2,8 @@
 import type { Flow } from '@/shared/types/flow/flow';
 import { flowService } from '@/backend/services/flow';
 import { modelService } from '@/backend/services/model';
-import { deleteRunResources, listRunResourceStoreIds } from '@/backend/services/runResources';
+import { deleteRunResources, getRunResourceSettings, listRunResourceStoreIds } from '@/backend/services/runResources';
+import { boundToolResult } from '@/backend/services/runResources/boundToolResult';
 import { normalizeStepToolResultLimit, type StepToolResultLimit, type StepToolResults } from '@/shared/toolResultLimit';
 import { workspaceCacheKey } from '@/utils/workspace';
 import { createLogger } from '@/utils/logger';
@@ -105,6 +106,32 @@ export async function resolveStepToolResults(
     ...(contextWindow ? { modelContextWindow: contextWindow } : {}),
     toolResults: { ...(limit ? { limit } : {}), ...(store ? { store } : {}) },
   };
+}
+
+/**
+ * What the AI of a chat gets of a helper's or workflow's result: the whole text,
+ * or when it is over the tool result size limit a part of it with the address of
+ * the whole. Without an address nothing is left out.
+ */
+export async function resultForChat(
+  state: Parameters<typeof resolveStepToolResults>[0] | undefined,
+  conversationId: string,
+  resultId: string,
+  text: string,
+): Promise<string> {
+  const { modelContextWindow, toolResults } = state
+    ? await resolveStepToolResults(state)
+    : { modelContextWindow: undefined, toolResults: {} as StepToolResults };
+  const bounded = await boundToolResult({
+    conversationId: toolResults.store ?? conversationId,
+    toolCallId: resultId,
+    content: text,
+    verbatim: true,
+    settings: await getRunResourceSettings(),
+    contextWindow: modelContextWindow,
+    limit: toolResults.limit,
+  });
+  return bounded.spilled && !bounded.uri ? text : bounded.content;
 }
 
 /** Remove the store a finished run that saved nothing kept for itself. Never throws. */

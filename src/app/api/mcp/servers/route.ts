@@ -78,7 +78,8 @@ async function POST_handler(request: NextRequest) {
     const result = await mcpService.updateServerConfig(config.name, withoutSignIn(config), { createOnly: true });
     if ('error' in result) {
       log.warn(`Error creating config for ${config.name}:`, result.error);
-      return json({ error: result.error }, result.statusCode === 409 || result.statusCode === 500 ? result.statusCode : 400);
+      const status = result.statusCode && [403, 409, 500].includes(result.statusCode) ? result.statusCode : 400;
+      return json({ error: result.error, ...(result.errorCode ? { code: result.errorCode } : {}) }, status);
     }
 
     // Multi-user mode (#575): the change history starts with who made it.

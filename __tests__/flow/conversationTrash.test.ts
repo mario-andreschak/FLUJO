@@ -1,0 +1,343 @@
+/**
+ * @jest-environment node
+ */
+import { createHash } from 'node:crypto';
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import type { SharedState } from '@/backend/execution/flow/types';
+import { chatState, exists, inDb, newChatFolder, putChatFile, removeChatFolder, saveChat, startServer, type ChatServer } from '../helpers/chatServer';
+import { waitUntil } from '../helpers/waitFor';
+
+let server: ChatServer;
+const all = () => true;
+const aMomentLater = () => { const now = Date.now(); return waitUntil(() => Date.now() > now); };
+const remove = (...ids: string[]) => server.deletion.deleteConversations(ids, 'with-owner-rules', 'helpers-too');
+const restore = (...ids: string[]) => server.trash.restoreConversations(ids, all);
+const live = async () => [...(await server.index.openConversationIndex()).ids()].sort();
+const deleted = async () => [...(await server.trash.deletedConversations()).keys()].sort();
+
+const PARTS = (id: string) => [
+  ['conversations', `${id}.json`], ['conversation-summaries', `${id}.json`], ['conversation-logs', `${id}.jsonl`],
+  ['chat-projects', `${id}.json`], ['model-turns', id, 'turn.json'], ['run-resources', id, 'picture.png'],
+].map(parts => inDb(...parts));
+
+async function wholeChat(id: string, state: Partial<SharedState> = {}): Promise<void> {
+  await saveChat(server, id, state);
+  for (const file of PARTS(id).slice(2)) {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, file.includes('chat-projects') ? '{}' : `${id} ${path.basename(file)}`);
+  }
+}
+const contents = async (id: string) =>
+  Promise.all(PARTS(id).filter(file => !file.includes('summaries')).map(file => fs.readFile(file, 'utf8').catch(() => 'missing')));
+
+/** Everything that changes files stops working after `moves` renames, as when the process is killed there. */
+function killAfter(moves: number): () => boolean {
+  let left = moves;
+  let dead = false;
+  const rename = fs.rename.bind(fs);
+  const killed = () => Object.assign(new Error('killed'), { code: 'KILLED' });
+  jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (dead) throw killed();
+    if (!String(from).includes('.tmp') && left-- === 0) { dead = true; throw killed(); }
+    await rename(from, to);
+  });
+  for (const name of ['rm', 'mkdir', 'writeFile', 'unlink'] as const) {
+    const real = (fs[name] as (...args: unknown[]) => Promise<unknown>).bind(fs);
+    jest.spyOn(fs, name).mockImplementation((async (...args: unknown[]) => {
+      if (dead) throw killed();
+      return real(...args);
+    }) as never);
+  }
+  return () => dead;
+}
+
+beforeEach(async () => {
+  await newChatFolder();
+  server = startServer();
+});
+afterEach(async () => {
+  jest.restoreAllMocks();
+  await removeChatFolder();
+});
+
+it('takes a chat with everything that belongs to it and brings it back as it was', async () => {
+  await wholeChat('chat', { title: 'Garden plan', updatedAt: 5_000 });
+  await saveChat(server, 'chat', { title: 'Garden plan', updatedAt: 9_000 });
+  const before = await contents('chat');
+  await remove('chat');
+  expect(await Promise.all(PARTS('chat').map(exists))).toEqual(PARTS('chat').map(() => false));
+  expect([await live(), await deleted()]).toEqual([[], ['chat']]);
+
+  server = startServer();
+  expect((await server.trash.deletedConversations()).get('chat')!.summary.title).toBe('Garden plan');
+  expect(await restore('chat')).toEqual(['chat']);
+  expect(await contents('chat')).toEqual(before);
+  expect([await live(), await deleted()]).toEqual([['chat'], []]);
+  expect((await server.index.openConversationIndex()).get('chat')!.finishedAt).toBe(5_000);
+  await expect(fs.readdir(inDb('conversation-trash'))).resolves.toEqual([]);
+});
+
+it('forgets the responses that wait for a caller in the chat', async () => {
+  const digest = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 32);
+  const waiting = (chat: string) => inDb('..', 'waiting-responses', `${Date.now() + 60_000}-${digest('r')}-${digest(chat)}.jsonl.gz`);
+  const [mine, other] = [waiting('chat'), waiting('other')];
+  await fs.mkdir(path.dirname(mine), { recursive: true });
+  for (const file of [mine, other]) await fs.writeFile(file, '');
+  await saveChat(server, 'chat');
+  await remove('chat');
+  expect([await exists(mine), await exists(other)]).toEqual([false, true]);
+});
+
+it('answers the same request the same way again', async () => {
+  await saveChat(server, 'chat');
+  expect([...(await remove('chat')).deleted]).toEqual(['chat']);
+  expect([...(await remove('chat')).deleted]).toEqual(['chat']);
+  expect(await deleted()).toEqual(['chat']);
+  expect(await restore('chat')).toEqual(['chat']);
+  expect(await restore('chat')).toEqual(['chat']);
+  expect(await restore('nobody')).toEqual([]);
+});
+
+describe('when the process ends in the middle', () => {
+  it('a deletion leaves the chat either there or in the trash, and never loses a part', async () => {
+    for (let moves = 0; ; moves += 1) {
+      const id = `chat-${moves}`;
+      await wholeChat(id);
+      const before = await contents(id);
+      const killed = killAfter(moves);
+      await remove(id);
+      const stopped = killed();
+      jest.restoreAllMocks();
+      server = startServer();
+      await server.index.listConversationSummaries();
+      const there = (await live()).includes(id);
+      expect((await deleted()).includes(id)).toBe(!there);
+      if (!there) expect(await restore(id)).toEqual([id]);
+      expect(await contents(id)).toEqual(before);
+      if (!stopped) break;
+      expect(moves).toBeLessThan(20);
+    }
+  });
+
+  it('bringing back goes on where it stopped', async () => {
+    for (let moves = 0; ; moves += 1) {
+      const id = `chat-${moves}`;
+      await wholeChat(id);
+      const before = await contents(id);
+      await remove(id);
+      const killed = killAfter(moves);
+      await restore(id).catch(() => undefined);
+      const stopped = killed();
+      jest.restoreAllMocks();
+      server = startServer();
+      await server.index.listConversationSummaries();
+      expect(await restore(id)).toEqual([id]);
+      expect(await contents(id)).toEqual(before);
+      expect(await live()).toContain(id);
+      if (!stopped) break;
+      expect(moves).toBeLessThan(20);
+    }
+  });
+});
+
+it('never writes over what came to the place of a deleted chat', async () => {
+  await wholeChat('chat');
+  await remove('chat');
+  await fs.mkdir(inDb('run-resources', 'chat'), { recursive: true });
+  await fs.writeFile(inDb('run-resources', 'chat', 'late.png'), 'written after the deletion');
+  await restore('chat');
+  expect(await fs.readFile(inDb('run-resources', 'chat', 'picture.png'), 'utf8')).toBe('chat picture.png');
+  const kept = await fs.readdir(inDb('conversation-trash'), { recursive: true });
+  expect(kept.some(file => file.endsWith('late.png'))).toBe(true);
+  expect(await deleted()).toEqual([]);
+});
+
+it('brings back only the helpers that were deleted together with the chat', async () => {
+  await saveChat(server, 'chat');
+  await saveChat(server, 'early', { parentConversationId: 'chat' });
+  await saveChat(server, 'late', { parentConversationId: 'chat' });
+  await saveChat(server, 'later', { parentConversationId: 'late' });
+  await remove('early');
+  await aMomentLater();
+  expect([...(await remove('chat')).deleted].sort()).toEqual(['chat', 'late', 'later']);
+  await restore('chat');
+  expect(await live()).toEqual(['chat', 'late', 'later']);
+  expect(await deleted()).toEqual(['early']);
+});
+
+describe('a chat that works', () => {
+  it('is stopped first and does not work when it comes back', async () => {
+    const state = chatState('chat', { status: 'running' });
+    await saveChat(server, 'chat', { status: 'running' });
+    server.states.getConversationStates().set('chat', state);
+    server.bus.emit('chat', { type: 'run:start', flowId: 'agent' });
+    const { withConversationExecutionLock } =
+      jest.requireActual<typeof import('@/backend/execution/flow/conversationExecutionLock')>('@/backend/execution/flow/conversationExecutionLock');
+    const run = withConversationExecutionLock('chat', async () => { await waitUntil(() => state.isCancelled === true); });
+    await remove('chat');
+    await run;
+    expect(await deleted()).toEqual(['chat']);
+    await restore('chat');
+    const { rows } = await server.list.readChatList({}, { limit: 10 }, true);
+    expect(rows).toMatchObject([{ id: 'chat', status: 'completed' }]);
+  });
+
+  it('is deleted although its last log lines could not be written', async () => {
+    await wholeChat('chat');
+    const log = jest.requireActual<typeof import('@/backend/execution/flow/conversationLog')>('@/backend/execution/flow/conversationLog');
+    const appending = jest.spyOn(fs, 'open').mockRejectedValue(Object.assign(new Error('broken disk'), { code: 'EIO' }));
+    server.states.getConversationStates().set('chat', chatState('chat'));
+    server.bus.emit('chat', { type: 'message', message: { id: 'm', role: 'user', content: 'x' }, messageOrigin: 'internal' } as never);
+    await log.flushConversationLogForRead('chat');
+    appending.mockRestore();
+    expect((await remove('chat')).kept.size).toBe(0);
+    expect(await deleted()).toEqual(['chat']);
+  });
+});
+
+describe('Personas', () => {
+  const persona = (id: string, state = {}) => putChatFile(id, { personaTargetId: 'p1', ...state })
+    .then(() => server.index.refreshConversationInIndex(id));
+
+  it('keep a helper of a chat that is deleted, and it stands on its own', async () => {
+    await saveChat(server, 'chat');
+    await persona('helper', { parentConversationId: 'chat' });
+    const result = await remove('chat');
+    expect([[...result.deleted], [...result.kept.keys()]]).toEqual([['chat'], []]);
+    expect(await live()).toEqual(['helper']);
+  });
+
+  it('take their deleted chats with them for good', async () => {
+    await persona('hers');
+    await saveChat(server, 'mine');
+    await remove('hers', 'mine');
+    expect(await deleted()).toEqual(['hers', 'mine']);
+    await server.trash.emptyConversationTrash(summary => summary.personaId === 'p1');
+    expect(await deleted()).toEqual(['mine']);
+  });
+});
+
+it('unmarks only the chats that are really still there', async () => {
+  await saveChat(server, 'stuck');
+  await saveChat(server, 'fine');
+  const rename = fs.rename.bind(fs);
+  const failing = jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
+    if (String(from).endsWith('stuck.json')) throw Object.assign(new Error('no'), { code: 'EIO' });
+    await rename(from, to);
+  });
+  const result = await remove('stuck', 'fine');
+  failing.mockRestore();
+  const { isConversationDeleted } =
+    jest.requireActual<typeof import('@/backend/execution/flow/cancellation')>('@/backend/execution/flow/cancellation');
+  expect([[...result.deleted], [...result.kept.keys()]]).toEqual([['fine'], ['stuck']]);
+  expect([isConversationDeleted('stuck'), isConversationDeleted('fine')]).toEqual([false, true]);
+  expect([await live(), await deleted()]).toEqual([['stuck'], ['fine']]);
+});
+
+describe('a full disk', () => {
+  const full = (while_: () => boolean | Promise<boolean>) => {
+    const mkdir = fs.mkdir.bind(fs);
+    jest.spyOn(fs, 'mkdir').mockImplementation((async (...args: Parameters<typeof fs.mkdir>) => {
+      if (String(args[0]).includes('trash') && await while_()) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      return mkdir(...args);
+    }) as typeof fs.mkdir);
+  };
+
+  it('lets the oldest trash go first', async () => {
+    for (const id of ['oldest', 'older', 'now']) await saveChat(server, id);
+    await remove('oldest');
+    await aMomentLater();
+    await remove('older');
+    full(async () => (await fs.readdir(inDb('conversation-trash'))).some(name => name.endsWith('-oldest')));
+    expect((await remove('now')).kept.size).toBe(0);
+    expect(await deleted()).toEqual(['now', 'older']);
+  });
+
+  it('never keeps a chat from being deleted', async () => {
+    await wholeChat('chat');
+    full(() => true);
+    expect((await remove('chat')).kept.size).toBe(0);
+    expect([await live(), await deleted()]).toEqual([[], []]);
+    expect(await Promise.all(PARTS('chat').map(exists))).toEqual(PARTS('chat').map(() => false));
+  });
+});
+
+it('keeps the helper tasks of a chat while it can come back, and removes them with it for good', async () => {
+  await wholeChat('chat');
+  await wholeChat('other');
+  const [task, foreign] = [inDb('subflow-tasks', 'task.json'), inDb('subflow-tasks', 'foreign.json')];
+  await fs.mkdir(path.dirname(task), { recursive: true });
+  await fs.writeFile(task, JSON.stringify({ taskId: 'task', originConversationId: 'chat', status: 'completed', updatedAt: 1 }));
+  await fs.writeFile(foreign, JSON.stringify({ taskId: 'foreign', originConversationId: 'other', status: 'completed', updatedAt: 1 }));
+  await remove('chat');
+  expect(await exists(task)).toBe(true);
+  await server.trash.emptyConversationTrash(all);
+  expect([await exists(task), await exists(foreign)]).toEqual([false, true]);
+});
+
+it('reads no chat of the trash again while many chats are deleted', async () => {
+  const ids = Array.from({ length: 60 }, (_none, at) => `chat-${at}`);
+  for (const id of ids) await saveChat(server, id);
+  await deleted();
+  const readdir = jest.spyOn(fs, 'readdir');
+  const readFile = jest.spyOn(fs, 'readFile');
+  await remove(...ids);
+  expect(await deleted()).toHaveLength(60);
+  expect(readdir.mock.calls.filter(([folder]) => String(folder).includes('trash'))).toEqual([]);
+  expect(readFile.mock.calls.filter(([file]) => String(file).includes('trash'))).toEqual([]);
+});
+
+describe('the thirty days', () => {
+  const DAY = 24 * 60 * 60 * 1_000;
+  const oldChat = async (id: string, days: number) => {
+    const folder = inDb('conversation-trash', `${Date.now() - days * DAY}-${id}`, 'conversations');
+    await fs.mkdir(folder, { recursive: true });
+    await fs.writeFile(path.join(folder, `${id}.json`), JSON.stringify(chatState(id)));
+  };
+  const inTrash = async () => (await fs.readdir(inDb('conversation-trash'))).map(name => name.replace(/^\d+-/, '')).sort();
+
+  it('are over at the start of the server for old chats and for folders without a chat, and their marks go too', async () => {
+    await oldChat('old', 31);
+    await oldChat('young', 29);
+    await fs.mkdir(inDb('conversation-trash', `${Date.now() - 31 * DAY}-rest`));
+    await server.marks.changeConversationMarks([{ id: 'old', marks: { pinned: true } }, { id: 'young', marks: { pinned: true } }]);
+    server.trash.startConversationTrash();
+    await waitUntil(async () => (await inTrash()).length === 1);
+    expect(await inTrash()).toEqual(['young']);
+    await waitUntil(async () => Object.keys((await server.marks.loadConversationMarks()).marks).length === 1);
+  });
+
+  it('are counted right although a timer cannot wait that long', async () => {
+    await saveChat(server, 'chat');
+    const [timeout, now] = [setTimeout, Date.now];
+    const waits: Array<{ over: () => void; ms: number }> = [];
+    let passed = 0;
+    jest.spyOn(Date, 'now').mockImplementation(() => now() + passed);
+    jest.spyOn(global, 'setTimeout').mockImplementation(((over: () => void, ms = 0) => {
+      if (ms < DAY) return timeout(over, ms);
+      waits.push({ over, ms });
+      return { unref: () => {} };
+    }) as never);
+    const waitOver = () => { const wait = waits.pop()!; passed += wait.ms; wait.over(); return wait.ms; };
+    await remove('chat');
+    expect(waitOver()).toBeLessThan(2 ** 31);
+    await waitUntil(() => waits.length === 1);
+    expect(await inTrash()).toEqual(['chat']);
+    waitOver();
+    expect(Math.round(passed / DAY)).toBe(30);
+    await waitUntil(async () => (await inTrash()).length === 0);
+  });
+
+  it('do not hold up the start, and one folder that cannot be removed does not keep the others', async () => {
+    await oldChat('stuck', 40);
+    await oldChat('fine', 35);
+    const rm = fs.rm.bind(fs);
+    jest.spyOn(fs, 'rm').mockImplementation(async (...args) => {
+      if (String(args[0]).endsWith('-stuck')) throw Object.assign(new Error('no'), { code: 'EIO' });
+      await rm(...args);
+    });
+    expect(server.trash.startConversationTrash()).toBeUndefined();
+    await waitUntil(async () => (await inTrash()).join() === 'stuck');
+  });
+});

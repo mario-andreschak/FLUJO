@@ -62,6 +62,11 @@ jest.mock('@/utils/logger', () => ({
   }),
 }));
 
+const needSomeoneMock = jest.fn(async () => false);
+jest.mock('@/backend/services/accounts/automationStarter', () => ({
+  unattributedAutomationsNeedSomeone: () => needSomeoneMock(),
+}));
+
 import { NextRequest } from 'next/server';
 import {
   GET as listExecutions,
@@ -235,6 +240,19 @@ describe('planned execution Persona trust boundary', () => {
 
     expect(response.status).toBe(403);
     expect(deleteMock).not.toHaveBeenCalled();
+  });
+
+  it('marks automations of a team that nobody is recorded for, so the page can ask for somebody', async () => {
+    const entries = [
+      { execution: { id: 'old', flowId: 'flow_1' }, status: {}, lastRun: null },
+      { execution: { id: 'new', flowId: 'flow_1', startedBy: 'u_anna000000000000000' }, status: {}, lastRun: null },
+      { execution: { id: 'read-only', flowId: 'flow_1', personaArchived: true }, status: {}, lastRun: null },
+    ];
+    listMock.mockResolvedValue(entries);
+    const listed = async () => (await (await listExecutions(request('/api/planned-executions'))).json()).executions;
+    expect(await listed()).toEqual(entries);
+    needSomeoneMock.mockResolvedValueOnce(true);
+    expect(await listed()).toEqual([{ ...entries[0], needsStarter: true }, entries[1], entries[2]]);
   });
 
   it('restores or deletes the trashed automation of a Persona only from this computer', async () => {

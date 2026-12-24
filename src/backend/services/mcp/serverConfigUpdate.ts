@@ -1,6 +1,8 @@
 // Saving, renaming and deleting an MCP server config, and bringing its live connection in line with the change.
 import { resolveEnvForSave, resolveHeadersForSave, resolveOAuthSecretForSave } from './serverConfigSave';
 import { assertBundledFlujoWorkloadEffectCurrent, BundledFlujoWorkloadError } from '../security/bundledFlujoWorkload';
+import { mayStartHostProgram } from '../accounts/hostAccess';
+import { runWithoutAccountPrincipal } from '../accounts/context';
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { createLogger } from "@/utils/logger";
 import { isMcpTransport, MCP_TRANSPORT_INVALID } from './transportAdmission';
@@ -17,6 +19,7 @@ import {
   usesMcpHttpHeaders,
 } from "@/utils/mcp/headerDestination";
 import { McpRuntimeAuthorityRetirementError } from "./connection";
+import { launchChangeRefused } from './launchChange';
 
 const log = createLogger('backend/services/mcp/serverConfigUpdate');
 
@@ -104,7 +107,8 @@ export async function updateServerConfig(
     // stderr and the last connection error — so the rename doesn't leak a dangling
     // process or surface stale status under the old name. Then drive the connection
     // under the NEW name.
-    if (host.clients().has(serverName)) {
+    const wasRunning = host.clients().has(serverName);
+    if (wasRunning) {
       const disconnected = await host.disconnectServer(serverName);
       if (!disconnected.success && disconnected.errorType === 'mcp-authority-retirement') {
         throw new McpRuntimeAuthorityRetirementError([], 'MCP authority retirement remains uncertain.');
@@ -117,7 +121,11 @@ export async function updateServerConfig(
     host.lastConnectionError().delete(serverName);
     host.approvalFailures().delete(serverName);
 
-    await host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
+    const reconnect = () => host.handleConnectionStateChange(updatedConfig.name, updatedConfig);
+    // A rename changes nothing about what a running local app starts, so FLUJO itself starts it again
+    // when the person renaming it may not.
+    const startedByFlujo = wasRunning && updatedConfig.transport === 'stdio' && !(await mayStartHostProgram());
+    await (startedByFlujo ? runWithoutAccountPrincipal(reconnect) : reconnect());
   } else {
     await host.handleConnectionStateChange(serverName, updatedConfig);
   }
@@ -263,6 +271,8 @@ async function saveUpdate(
     ...config,
     ...updates,
   } as MCPServerConfig;
+  const refused = await launchChangeRefused(config, updatedConfig);
+  if (refused) return refused;
 
   // Did this update change the server's effective roots (configured roots list or the
   // rootPath default that roots/list falls back to)? Roots never trigger a client
