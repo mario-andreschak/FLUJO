@@ -23,7 +23,6 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { v4 as uuidv4 } from "uuid";
 import { createLogger } from "@/utils/logger";
-import { tellChange } from "@/utils/workspaceChanges";
 import { bindToCurrentWorkspace, DEFAULT_WORKSPACE, getCurrentWorkspace } from "@/utils/workspace";
 import { isProtectedExecutionServer } from '@/backend/execution/extensions';
 import { assertExecutionExtensionCurrent, assertExecutionServerConfig, assertExecutionToolDispatch, executionExtensionProtectedServer, executionProtectedServerConfig, type ExecutionExtensionContext } from '@/backend/execution/extensions';
@@ -300,7 +299,6 @@ export class MCPService {
     invalidateMcpLists(this.clients.get(serverName), 'resources');
     const prev = this.resourceListVersion.get(serverName) ?? 0;
     this.resourceListVersion.set(serverName, prev + 1);
-    tellChange('servers');
     log.debug(`onResourceListChanged: server=${serverName} version=${prev + 1}`);
   }
 
