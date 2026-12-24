@@ -5,7 +5,7 @@ import { ConversationPublicationError } from '@/backend/execution/flow/conversat
 
 describe('observeSdkRequest', () => {
   it('refuses physical dispatch and successful completion when required publication fails', async () => {
-    const failure = new ConversationPublicationError('CONVERSATION_PUBLICATION_MEMORY', 'fixture');
+    const failure = new ConversationPublicationError('CONVERSATION_PUBLICATION_IO', 'fixture');
     const task = jest.fn(async () => 'physical result');
     const request = { adapter: 'test', operation: 'create', request: {} };
     await expect(observeSdkRequest({ onSdkRequest: async () => { throw failure; } }, request, task)).rejects.toBe(failure);

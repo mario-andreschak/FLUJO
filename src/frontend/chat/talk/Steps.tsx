@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { visuallyHidden } from '@mui/utils';
 import CheckRounded from '@mui/icons-material/CheckRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
@@ -10,11 +10,12 @@ import { CutText } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { useInterval } from '@/frontend/hooks/timing';
 import { stepLineOf } from '@/shared/utils/stepLineOf';
+import { GapMark } from './GapMark';
 import { useTalk } from './talkContext';
 import { turnsOf } from './turns';
 import { TalkText } from './TalkText';
 import { textOf } from './messageContent';
-import type { TalkHelper, TalkStep } from './types';
+import type { StepGap, TalkHelper, TalkStep } from './types';
 import styles from './ReadingColumn.module.css';
 
 const LAST_STEPS = 3;
@@ -72,14 +73,19 @@ const StepRow = memo(function StepRow({ step }: { step: TalkStep }) {
   );
   const className = step.state === 'working' ? `${styles.step} ${styles.now}` : styles.step;
   return (
-    <li data-message={[step.messageId, step.result?.id].filter(Boolean).join(' ') || undefined}>
+    <li data-message={step.messageId && [step.messageId, step.result?.id].filter(Boolean).join(' ')}>
       {canOpen
         ? <button type="button" className={className} aria-expanded={isOpen} onClick={() => onUnfold(id, !isOpen)}>{line}</button>
         : <div className={className}>{line}</div>}
       {isOpen && (
         <div className={styles.inside}>
           {step.helpers.map(helper => (
-            <HelperWork key={helper.chat} helper={helper} isNamed={step.helpers.length > 1} />
+            <HelperWork
+              key={helper.chat}
+              helper={helper}
+              isNamed={step.helpers.length > 1}
+              isWorking={step.state === 'working'}
+            />
           ))}
           {renderStep?.(step)}
         </div>
@@ -88,14 +94,20 @@ const StepRow = memo(function StepRow({ step }: { step: TalkStep }) {
   );
 });
 
-function HelperWork({ helper: { chat, name }, isNamed }: { helper: TalkHelper; isNamed: boolean }) {
+function HelperWork({ helper: { chat, name }, isNamed, isWorking }: {
+  helper: TalkHelper;
+  isNamed: boolean;
+  isWorking: boolean;
+}) {
   const { t } = useI18n();
   const { helpers, onReadHelper } = useTalk();
   const messages = helpers?.get(chat);
   const isMissing = messages === undefined;
   const parts = useMemo(
-    () => messages && turnsOf([{ messages: [...messages] }], undefined, []).flatMap(turn => turn.parts),
-    [messages],
+    () => messages && turnsOf([{ messages: [...messages] }], isWorking ? { id: chat, startedAt: 0, steps: [] } : undefined, [])
+      .flatMap(turn => turn.parts)
+      .map(part => part.kind === 'steps' ? { ...part, steps: part.steps.map(standsInHelper) } : part),
+    [messages, chat, isWorking],
   );
   useEffect(() => {
     if (isMissing) onReadHelper?.(chat);
@@ -105,7 +117,7 @@ function HelperWork({ helper: { chat, name }, isNamed }: { helper: TalkHelper; i
       {isNamed && name && <p className={styles.helperName}>{name}</p>}
       {parts
         ? parts.map(part => {
-            if (part.kind === 'steps') return <Steps key={part.id} steps={part.steps} />;
+            if (part.kind === 'steps') return <Steps key={part.id} {...part} />;
             return part.kind === 'text'
               ? <div key={part.id} className={styles.helperWords}><TalkText text={textOf(part.message)} /></div>
               : null;
@@ -115,8 +127,25 @@ function HelperWork({ helper: { chat, name }, isNamed }: { helper: TalkHelper; i
   );
 }
 
-export function Steps({ steps }: { steps: readonly TalkStep[] }) {
-  return <ul className={styles.steps}>{steps.map(step => <StepRow key={step.id} step={step} />)}</ul>;
+/** Its message stands in the chat of the helper, not in this talk. */
+function standsInHelper({ messageId: _, ...step }: TalkStep): TalkStep {
+  return step;
+}
+
+interface StepsProps {
+  steps: readonly TalkStep[];
+  gaps?: readonly StepGap[];
+}
+
+export function Steps({ steps, gaps = [] }: StepsProps) {
+  const gapsAt = (index: number) => gaps.filter(({ at }) => at === index)
+    .map(gap => <GapMark key={gap.fromAbove?.messageId} gap={gap} as="li" />);
+  return (
+    <ul className={styles.steps}>
+      {steps.map((step, index) => <Fragment key={step.id}>{gapsAt(index)}<StepRow step={step} /></Fragment>)}
+      {gapsAt(steps.length)}
+    </ul>
+  );
 }
 
 export function FoldLine({ isOpen, onToggle, children }: { isOpen: boolean; onToggle: () => void; children: ReactNode }) {
@@ -139,16 +168,16 @@ export function useUnfold(ids: readonly string[]): [isOpen: boolean, toggle: () 
 }
 
 /** Steps of work that goes on: the last ones, with the older ones folded into a line above. */
-export function LastSteps({ steps, isLast, isThinking }: {
-  steps: readonly TalkStep[];
+export function LastSteps({ steps, gaps = [], idsToOpen, isLast, isThinking }: StepsProps & {
+  idsToOpen: readonly string[];
   isLast: boolean;
   /** Another line stands below and says so. Together they are always as high. */
   isThinking: boolean;
 }) {
   const { tp } = useI18n();
-  const [isOpen, toggle] = useUnfold(steps.map(step => step.id));
-  const shown = isLast ? steps.slice(isThinking ? 1 - LAST_STEPS : -LAST_STEPS) : [];
-  const folded = steps.length - shown.length;
+  const [isOpen, toggle] = useUnfold(idsToOpen);
+  const shown = isLast ? steps.slice(gaps.at(-1)?.at ?? 0).slice(isThinking ? 1 - LAST_STEPS : -LAST_STEPS) : [];
+  const folded = steps.length - shown.length + gaps.reduce((missing, gap) => missing + gap.steps, 0);
   return (
     <>
       {folded > 0 && (
@@ -156,7 +185,7 @@ export function LastSteps({ steps, isLast, isThinking }: {
           {tp(isLast ? 'chat.talk.earlierSteps' : 'chat.talk.stepCount', folded)}
         </FoldLine>
       )}
-      {(isOpen || shown.length > 0) && <Steps steps={isOpen ? steps : shown} />}
+      {isOpen || !folded ? <Steps steps={steps} gaps={gaps} /> : shown.length > 0 && <Steps steps={shown} />}
     </>
   );
 }

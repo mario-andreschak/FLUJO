@@ -76,7 +76,8 @@ import { runFlow, type FlowRunInput } from '@/backend/execution/flow/runFlow';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import * as conversationLog from '@/backend/execution/flow/conversationLog';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
-import { loadItem, saveItem } from '@/utils/storage/backend';
+import { loadConversationFile } from '@/backend/execution/flow/conversationFiles';
+import { saveItem } from '@/utils/storage/backend';
 import { mcpService } from '@/backend/services/mcp';
 import { replaceServerConfigs } from '@/backend/services/mcp/config';
 import { installTrustedHostProfile } from '../mcp/fixtures/trustedHostProfile';
@@ -318,7 +319,7 @@ describe('execution ordering with real graph and loopback SDK dispatch', () => {
     ]);
     expect(operations(conversationId)).not.toContain('durable-checkpoint:node:before');
     expect(operations(conversationId).filter(operation => operation === 'http:process')).toHaveLength(1);
-    const snapshot = await loadItem<SharedState | undefined>(`conversations/${conversationId}` as StorageKey, undefined);
+    const snapshot = await loadConversationFile<SharedState | undefined>(conversationId, undefined);
     expect(snapshot?.status).toBe('completed');
     expect(snapshot?.recovery?.classification).toBe('completed');
     expect(snapshot?.executionAuthority).toBeUndefined();
@@ -508,7 +509,7 @@ describe('execution ordering with real graph and loopback SDK dispatch', () => {
     const childRequests = observations.filter(entry => entry.operation === 'http:process' && entry.conversationId !== conversationId);
     expect(childRequests).toHaveLength(1);
     const childId = childRequests[0].conversationId;
-    const childSnapshot = await loadItem<SharedState | undefined>(`conversations/${childId}` as StorageKey, undefined);
+    const childSnapshot = await loadConversationFile<SharedState | undefined>(childId, undefined);
     expect(childSnapshot?.parentRunId).toBe(conversationId);
     expect(childSnapshot?.recovery?.classification).toBe('completed');
     // Subflow's custom emitter translates run events onto the parent channel;

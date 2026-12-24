@@ -32,6 +32,7 @@ it('keeps only active sequence owners and reloads a completed chat from its own 
     expect(getConversationSequenceDiagnostics().keys).toBeLessThan(formerLimit);
     states.set(durableId, durable);
     expect(executionEventBus.emit(durableId, { type: 'run:start', flowId: 'flow' }).seq).toBe(2);
+    await flushConversationLog(durableId);
   } finally {
     states.clear();
     _setConversationLogDirForTests(previous);

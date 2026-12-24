@@ -9,14 +9,15 @@ import { ANNOUNCE_EVERY, createAnnouncements } from './announcements';
 import { textOf } from './messageContent';
 
 interface AnnouncerProps {
-  /** What the AI wrote in the turn that goes on, or went on last. */
-  written: readonly FlujoChatMessage[];
+  /** What the AI wrote in the turn that goes on, or went on last. Missing while the end of the talk is not loaded. */
+  written?: readonly FlujoChatMessage[];
   open?: FlujoChatMessage;
+  endedAt: number;
   state: 'working' | 'waiting' | 'stopping' | 'retry' | 'done';
 }
 
 /** Says for screen readers what a person sees happen: a new state at once, text in finished sentences now and then. */
-export const Announcer = memo(function Announcer({ written, open, state }: AnnouncerProps) {
+export const Announcer = memo(function Announcer({ written, open, endedAt, state }: AnnouncerProps) {
   const { t } = useI18n();
   const [announcements] = useState(createAnnouncements);
   const [firstState] = useState(state);
@@ -25,11 +26,11 @@ export const Announcer = memo(function Announcer({ written, open, state }: Annou
   if (state !== firstState && !hasChanged) setChanged(true);
 
   useEffect(() => {
-    announcements.take([
-      ...written.map(message => ({ id: message.id, text: textOf(message), isFinished: true })),
-      ...(open ? [{ id: open.id, text: textOf(open), isFinished: false }] : []),
-    ]);
-  }, [announcements, written, open]);
+    announcements.take(written && [
+      ...written.map(message => ({ id: message.id, text: textOf(message), at: message.timestamp, isFinished: true })),
+      ...(open ? [{ id: open.id, text: textOf(open), at: open.timestamp, isFinished: false }] : []),
+    ], endedAt);
+  }, [announcements, written, open, endedAt]);
 
   useInterval(() => {
     if (announcements.hasNews()) setWords(announcements.next());
