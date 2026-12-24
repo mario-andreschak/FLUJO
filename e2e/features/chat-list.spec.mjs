@@ -217,19 +217,22 @@ test('a search begins with its first chat, and afterwards the list stands where 
   await scroller(page).evaluate(node => { node.scrollTop = 1_500; });
   await expect(rowOf(page, 'chat-0')).toHaveCount(0);
   await page.getByRole('button', { name: 'Search chats' }).click();
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  const before = await place();
+  expect(before).toBeGreaterThan(1_000);
   await page.keyboard.type('chat 98');
   await expect(rowOf(page, 'chat-98')).toBeInViewport();
   expect(await place()).toBe(0);
   await page.keyboard.press('Escape');
   await expect(rowOf(page, 'chat-0')).toHaveCount(0);
-  await expect.poll(place).toBe(1_500);
+  await expect.poll(place).toBe(before);
 });
 
 test('what did not work is seen wherever the list stands, and no chat moves for it', async ({ page }) => {
   await open(page);
-  await page.route('**/v1/chat/conversations/marks', route => route.fulfill({ status: 403, json: { error: 'No' } }));
+  await page.route('**/v1/chat/conversations/marks*', route => route.fulfill({ status: 403, json: { error: 'No' } }));
   await scroller(page).evaluate(node => { node.scrollTop = 1_000; });
-  const row = rows(page).nth(20);
+  const row = rowOf(page, await rows(page).nth(20).getAttribute('data-chat'));
   const before = await row.boundingBox();
   await row.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Pin' }).click();
@@ -242,10 +245,12 @@ test('a day is typed into the filter with the keys', async ({ page }) => {
   await page.getByRole('button', { name: 'More for the chat list' }).click();
   await page.getByRole('menuitem', { name: 'Filter and group…' }).click();
   const field = page.getByLabel('From');
-  await field.pressSequentially('12202025');
-  await expect(field).toHaveValue('2025-12-20');
+  const day = new Date(Date.now() - 10 * 24 * 60 * MINUTE).toISOString().slice(0, 10);
+  const [year, month, date] = day.split('-');
+  await field.pressSequentially(`${month}${date}${year}`);
+  await expect(field).toHaveValue(day);
   await page.keyboard.press('Escape');
-  await expect(page.getByText(/^In the list · /)).toBeVisible();
+  await expect(list(page).getByRole('status')).toHaveText(/^(4[89]|5[0-3])\d chats/);
 });
 
 test('the column is as wide as it was made, also after a reload', async ({ page }) => {
