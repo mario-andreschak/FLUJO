@@ -1,8 +1,7 @@
 /** @jest-environment node */
 /**
- * A message the person disabled in the chat reaches nobody through a second opinion: no guest in any round, no team and
- * no meeting made from it. Only the page knows which ones are disabled, so it names them with the request. When it is
- * not sure that a named message stays out, nobody is asked.
+ * "Disabled" is saved with the chat, so it holds everywhere: for the chat's own AI, for the guests of a second opinion
+ * in every round, for a team and for a meeting made from it, whichever page or program asks.
  */
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -15,7 +14,6 @@ import type { StorageKey } from '@/shared/types/storage';
 
 const LINKED = '550e8400-e29b-41d4-a716-446655440000';
 const runFlow = jest.fn<Promise<FlowRunResult>, [FlowRunInput]>();
-const invokeA2APeer = jest.fn<Promise<unknown>, [string, { message: string }]>();
 const teamTurn = jest.fn();
 
 jest.mock('flujo-factory/team', () => jest.requireActual('../ultrateam/fakeFactoryTeam'), { virtual: true });
@@ -25,10 +23,6 @@ jest.mock('@/backend/execution/flow/helperAgents/startHelper', () => ({
     teamTurn(turn);
     turn.signal?.addEventListener('abort', () => resolve({ status: 'cancelled' }));
   }),
-}));
-jest.mock('@/backend/services/a2a', () => ({
-  getA2APeer: async (id: string) => ({ id, name: 'Safety agent' }),
-  invokeA2APeer: (peerId: string, call: { message: string }) => invokeA2APeer(peerId, call),
 }));
 jest.mock('@/backend/services/fleet/links', () => ({
   getLink: async (machineId: string) => ({ machineId, card: { name: 'Box' }, scopesHeld: ['read', 'models'], scopesGranted: [], pairedAt: '' }),
@@ -44,14 +38,18 @@ import { NextRequest } from 'next/server';
 import { board } from '../ultrateam/fakeFactoryTeam';
 import { waitUntil } from '../helpers/waitFor';
 import { GET as chatRoute } from '@/app/v1/chat/conversations/[conversationId]/route';
+import { PATCH as disableRoute } from '@/app/v1/chat/conversations/[conversationId]/disabled-messages/route';
 import { POST as consultRoute } from '@/app/v1/meetings/consult/route';
 import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { appendRawForState } from '@/backend/execution/flow/conversationLog';
+import { withoutDisabledMessages } from '@/backend/execution/flow/disabledMessages';
+import { loadConversationState } from '@/backend/execution/flow/loadConversationState';
 import { COMPACTION_SUMMARY_MARKER } from '@/backend/execution/flow/handlers/summarizingCompaction';
 import { persistConversationState } from '@/backend/execution/flow/persistConversationState';
 import { meetingEngine } from '@/backend/execution/meeting';
 import { flowService } from '@/backend/services/flow';
-import { getMeeting, listMeetings } from '@/backend/services/meetings/store';
+import { registerA2APeer } from '@/backend/services/a2a/peers';
+import { getMeeting } from '@/backend/services/meetings/store';
 import { modelService } from '@/backend/services/model';
 import { stopUltrateam } from '@/backend/services/ultrateam';
 import { buildConversationTitle } from '@/utils/shared/conversationTitle';
@@ -66,7 +64,7 @@ const TEAM = {
   goal: 'Write the runbook',
   members: [{ name: 'planner', role: 'lead' }, { name: 'builder', role: 'builder' }, { name: 'reviewer', role: 'reviewer' }],
 };
-/** In every message that is left out, and in nothing else. */
+/** In every message that is disabled, and in nothing else. */
 const WORD = /zanzibar/i;
 const SECRET = 'Zanzibar is our secret launch place';
 const MESSAGES = [
@@ -77,7 +75,7 @@ const MESSAGES = [
   { id: 't-2', role: 'tool', tool_call_id: 'call-1', content: 'Zanzibar has 1.9 million people' },
   { id: 'u-3', role: 'user', content: 'Kept last word' },
 ];
-const LEFT_OUT = ['u-1', 'a-2'];
+const DISABLED = ['u-1', 'a-2'];
 const TITLE = buildConversationTitle(SECRET);
 
 let dataDir: string;
@@ -103,6 +101,20 @@ async function saveChat(messages: object[] = MESSAGES, more: Partial<SharedState
 }
 const saveLog = (messages: object[]) => appendRawForState(chat(messages), timed(messages).map((message) => ({ type: 'message' as const, message })));
 const withoutId = ({ id: _id, ...message }: { id: string }) => message;
+
+async function disable(messageIds: unknown, disabled: unknown = true) {
+  const response = await disableRoute(new NextRequest(`http://localhost:4200/v1/chat/conversations/${chatId}/disabled-messages`, {
+    method: 'PATCH', headers: { host: 'localhost:4200', 'content-type': 'application/json' }, body: JSON.stringify({ messageIds, disabled }),
+  }), { params: Promise.resolve({ conversationId: chatId }) });
+  return { status: response.status, body: await response.json() };
+}
+
+/** A chat with the messages that have the word disabled, read from its files afterwards. */
+async function saveChatWithDisabled(): Promise<void> {
+  await saveChat();
+  expect(await disable(DISABLED)).toEqual({ status: 200, body: { success: true } });
+  FlowExecutor.conversationStates.delete(chatId);
+}
 
 async function ask(more: Record<string, unknown> = {}) {
   const response = await consultRoute(new NextRequest('http://localhost:4200/v1/meetings/consult', {
@@ -139,12 +151,6 @@ async function filesWithTheWord(): Promise<string[]> {
   return found.flat();
 }
 
-async function nobodyWasAsked(answer: Awaited<ReturnType<typeof ask>>, words: RegExp) {
-  expect(answer).toEqual({ status: 409, body: { error: expect.stringMatching(/^FLUJO could not make sure that a message you disabled stays out, so nobody was asked\. /) } });
-  expect(answer.body.error).toMatch(words);
-  expect(await listMeetings()).toEqual([]);
-}
-
 async function turnOf(name: string, text: string): Promise<string> {
   asked.push({ name, text });
   if (failing.has(name)) throw new Error('The provider is down.');
@@ -166,7 +172,9 @@ beforeEach(async () => {
     const messages = [...(input.messages ?? []), { id: `answer-${input.meetingTurn!.turnId}`, role: 'assistant', content: outputText, timestamp: 2 }] as FlujoChatMessage[];
     return { status: 'completed', conversationId: input.conversationId!, runId: 'run', outputText, messages, sharedState: { messages } as unknown as SharedState } as FlowRunResult;
   });
-  invokeA2APeer.mockReset().mockImplementation(async (_peerId, call) => ({ answer: await turnOf('Program', JSON.stringify(call)), contextId: 'ctx-1', state: 'completed' }));
+  await registerA2APeer({ id: 'peer_1', url: 'http://127.0.0.1:1' }, {
+    fetcher: async () => Response.json({ name: 'Safety agent', url: 'http://127.0.0.1:1/a2a', skills: [] }),
+  });
   await flowService.saveFlow({
     id: 'flow-one', name: 'flow-one', edges: [],
     nodes: [{ id: 'start', type: 'start', position: { x: 0, y: 0 }, data: { type: 'start', label: 'Start', properties: {} } }],
@@ -182,13 +190,13 @@ afterEach(async () => {
   await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
 });
 
-describe('a message that is left out', () => {
+describe('a disabled message', () => {
   it.each([['without a question', {}], ['with one', { ask: 'What did we miss?' }]])('reaches no guest of any kind in any round, no team and no meeting made from it: asked %s', async (_title, question) => {
-    await saveChat();
+    await saveChatWithDisabled();
     board.waits.set('planner', [{ reason: 'work', actions: [{ action: 'claim', taskId: 'goal' }] }]);
     for (const name of EVERYONE) if (name !== 'Flow') failing.add(name);
-    const answer = await ask({ ...question, leftOutMessageIds: LEFT_OUT, participants: GUESTS, ultrateam: TEAM });
-    expect(answer).toMatchObject({ status: 201, body: { meeting: { title: 'ask' in question ? 'Second opinion: What did we miss?' : 'Second opinion' } } });
+    const answer = await ask({ ...question, participants: GUESTS, ultrateam: TEAM });
+    expect(answer).toMatchObject({ status: 201, body: { meeting: { title: 'ask' in question ? 'What did we miss?' : 'Second opinion' } } });
     const { id } = answer.body.meeting;
     teamIds = (await getMeeting(id))!.teamIds!;
     expect(teamIds).toHaveLength(1);
@@ -205,7 +213,7 @@ describe('a message that is left out', () => {
     const meeting = await round(id);
 
     // Whoever is asked for the first time, or again after a failed turn, gets the rest of the chat.
-    const briefed = [...first, ...second.filter((turn) => turn.name !== 'Flow'), third.find((turn) => turn.name === 'Late')!, meeting.find((turn) => turn.name === 'Talk Host')!];
+    const briefed = [...first, ...second.filter((turn) => turn.name !== 'Flow'), third.find((turn) => turn.name === 'Late')!, meeting.find((turn) => turn.name === 'flow-one')!];
     expect(briefed.map((turn) => hasTheRest(turn.text))).toEqual(briefed.map(() => true));
     expect(names(asked.filter((turn) => WORD.test(turn.text)))).toEqual([]);
     expect(JSON.stringify(teamTurn.mock.calls)).not.toMatch(WORD);
@@ -213,8 +221,8 @@ describe('a message that is left out', () => {
   }, 60_000); // Five rounds and a team: 5 to 7 s alone, more on a busy computer.
 
   it('stays out when the round was stopped and goes on', async () => {
-    await saveChat();
-    const { id } = (await ask({ leftOutMessageIds: LEFT_OUT })).body.meeting;
+    await saveChatWithDisabled();
+    const { id } = (await ask()).body.meeting;
     holding.add('Flow');
     const stopped = meetingEngine.runToCompletion(id);
     await waitUntil(() => held.length === 1);
@@ -229,8 +237,8 @@ describe('a message that is left out', () => {
   });
 
   it('that ends the part of the chat the guests read stays out too', async () => {
-    await saveChat();
-    const { openingPrompt } = (await ask({ upToMessageId: 'a-2', leftOutMessageIds: LEFT_OUT })).body.meeting;
+    await saveChatWithDisabled();
+    const { openingPrompt } = (await ask({ upToMessageId: 'a-2' })).body.meeting;
     expect(openingPrompt).toContain('Kept question');
     expect(openingPrompt).not.toMatch(WORD);
     expect(openingPrompt).not.toContain('Kept last word');
@@ -247,7 +255,7 @@ describe('a message that is left out', () => {
     expect(names(asked.filter((turn) => WORD.test(turn.text)))).toEqual([]);
   });
 
-  it('goes out when it is not left out, so that these checks can fail, but the name of the chat never does', async () => {
+  it('goes out when it is not disabled, so that these checks can fail, but the name of the chat never does', async () => {
     await saveChat(MESSAGES, { title: 'Holiday plans' });
     const { id } = (await ask({ participants: GUESTS })).body.meeting;
     const turns = await round(id);
@@ -255,85 +263,70 @@ describe('a message that is left out', () => {
     expect(JSON.stringify([turns, await getMeeting(id)])).not.toContain('Holiday');
   });
 
-  it.each(['assistant', 'user'])('takes a saved summary of the chat with it, which may retell it; with nothing left out the guests get the summary (%s)', async (role) => {
+  it.each(['assistant', 'user'])('takes a saved summary of the chat with it, which may retell it; with nothing disabled the guests get the summary (%s)', async (role) => {
     const summary = { id: 's-1', role, content: `${COMPACTION_SUMMARY_MARKER}\n\nThey want to launch in Zanzibar.` };
     await saveLog(MESSAGES.slice(0, 1));
     await saveChat([summary, ...MESSAGES.slice(1, 3)], { title: 'Launch' });
-    const { openingPrompt } = (await ask({ leftOutMessageIds: ['u-1'] })).body.meeting;
+    expect((await ask()).body.meeting.openingPrompt).toContain('launch in Zanzibar');
+    await disable(['a-1']);
+    const { openingPrompt } = (await ask()).body.meeting;
     expect(openingPrompt).toContain('Kept question');
     expect(openingPrompt).not.toMatch(WORD);
-    expect((await ask()).body.meeting.openingPrompt).toContain('launch in Zanzibar');
-    await saveChat([summary, { ...MESSAGES[1], disabled: true }, MESSAGES[2]], { title: 'Launch' });
+  });
+});
+
+describe('switching a message off and on', () => {
+  const forTheAi = async () => withoutDisabledMessages((await loadConversationState(chatId))!.messages).map((message) => message.id);
+  const marksInThePage = async () => (await shownInThePage()).filter((message) => message.disabled).map((message) => message.id);
+
+  it('is still so after a restart, for the page and for the chat\'s own AI, which never gets a tool result without its call', async () => {
+    await saveLog(MESSAGES);
+    await saveChatWithDisabled();
+    expect(await marksInThePage()).toEqual(DISABLED);
+    expect(await forTheAi()).toEqual(['a-1', 'u-2', 'u-3']);
+
+    await disable(['a-2'], false);
+    FlowExecutor.conversationStates.delete(chatId);
+    expect(await marksInThePage()).toEqual(['u-1']);
+    expect(await forTheAi()).toEqual(['a-1', 'u-2', 'a-2', 't-2', 'u-3']);
+  });
+
+  it('works for a message that was saved without an id, under the id the page shows', async () => {
+    await saveChat([withoutId(MESSAGES[0]), ...MESSAGES.slice(1, 3)]);
+    const { id } = (await shownInThePage()).find((message) => message.content === SECRET)!;
+    expect((await disable([id])).status).toBe(200);
+    FlowExecutor.conversationStates.delete(chatId);
+    expect(await marksInThePage()).toEqual([id]);
     expect((await ask()).body.meeting.openingPrompt).not.toMatch(WORD);
   });
-});
 
-describe('an id that is not among the saved messages', () => {
-  it('asks nobody when nothing here knows it: the page has the message under an id of its own', async () => {
-    await saveChat();
-    await nobodyWasAsked(await ask({ leftOutMessageIds: ['a-2', 'only-in-the-page'], ultrateam: TEAM }), /Wait until the chat's answer is finished, reload the chat, disable the message again and ask once more\.$/);
-  });
-
-  it('asks nobody when the message was saved without an id, so the page got a made-up one', async () => {
-    await saveChat([withoutId(MESSAGES[0]), ...MESSAGES.slice(1)]);
-    const shown = (await shownInThePage()).find((message) => message.content === SECRET)!;
-    expect(shown.id).toBeTruthy();
-    await nobodyWasAsked(await ask({ leftOutMessageIds: [shown.id] }), /Send a message in this chat, wait for its answer, reload the chat, /);
-  });
-
-  it.each([
-    ['under another id', { ...MESSAGES[0], id: 'saved-as' }, /finished, reload the chat, disable every message with that text again/],
-    ['without an id', withoutId(MESSAGES[0]), /Send a message in this chat, wait for its answer, reload the chat, disable every message with that text again/],
-  ])('asks nobody when the log knows it, but the same text is saved %s', async (_title, saved, words) => {
-    await saveLog(MESSAGES.slice(0, 1));
-    await saveChat([saved, ...MESSAGES.slice(1, 3)]);
-    expect((await shownInThePage()).map((message) => message.id)).toContain('u-1');
-    await nobodyWasAsked(await ask({ leftOutMessageIds: ['u-1'] }), words);
-  });
-
-  it('asks nobody when the message is a step of an agent inside, and the chat has its text in the result that agent returned', async () => {
-    await saveLog([{ id: 'inside', role: 'assistant', content: 'Go to Zanzibar.\n\nSoon.', depth: 1 }]);
-    await saveChat([{ id: 'result', role: 'assistant', content: '[Returned result from sub-agent "Scout"]\n\nGo to Zanzibar.\n\nSoon.' }, ...MESSAGES.slice(1, 3)]);
-    await nobodyWasAsked(await ask({ leftOutMessageIds: ['inside'] }), /disable every message with that text/);
-    expect((await ask({ leftOutMessageIds: ['inside', 'result'] })).status).toBe(201);
-  });
-
-  it('asks nobody when the log knows a tool call that is saved under another id, but a call of another tool may share its id', async () => {
-    const call = (id: string, name: string) => ({ id, role: 'assistant', content: null, tool_calls: [{ id: 'call-1', type: 'function', function: { name, arguments: '{}' } }] });
-    await saveLog([call('a-9', 'zanzibar_lookup')]);
-    await saveChat([call('saved-as', 'zanzibar_lookup'), ...MESSAGES.slice(1, 3)]);
-    await nobodyWasAsked(await ask({ leftOutMessageIds: ['a-9'] }), /disable every message with that text/);
-    await saveChat([call('another', 'read_file'), ...MESSAGES.slice(1, 3)]);
-    expect((await ask({ leftOutMessageIds: ['a-9'] })).status).toBe(201);
-  });
-
-  it('that has the same text twice is let through once both are disabled', async () => {
-    await saveLog(MESSAGES.slice(0, 1));
-    await saveChat([{ ...MESSAGES[0], id: 'saved-as' }, ...MESSAGES.slice(1, 3)]);
-    const ids = (await shownInThePage()).filter((message) => message.content === SECRET).map((message) => message.id);
-    expect(ids).toEqual(['u-1', 'saved-as']);
-    const answer = await ask({ leftOutMessageIds: ids });
-    expect(answer.status).toBe(201);
-    expect(JSON.stringify(answer.body.meeting)).not.toMatch(WORD);
-  });
-
-  it('does not stand in the way when the guests never read that message: an earlier one, or a step of an agent inside', async () => {
+  it('works for a message only the page still shows, and does not bring it back to the AI', async () => {
     await saveLog([MESSAGES[0], { id: 'inside', role: 'assistant', content: 'Zanzibar inside', depth: 1 }]);
     await saveChat(MESSAGES.slice(1, 3));
-    expect((await shownInThePage()).map((message) => message.id)).toEqual(expect.arrayContaining(['u-1', 'inside']));
-    const answer = await ask({ leftOutMessageIds: ['u-1', 'inside'] });
-    expect(answer.status).toBe(201);
-    expect(JSON.stringify(answer.body.meeting)).not.toMatch(WORD);
+    expect((await disable(['u-1', 'inside'])).status).toBe(200);
+    expect(await marksInThePage()).toEqual(expect.arrayContaining(['u-1', 'inside']));
+    await disable(['u-1', 'inside'], false);
+    expect(await marksInThePage()).toEqual([]);
+    expect(await forTheAi()).toEqual(['a-1', 'u-2']);
+    expect((await ask()).body.meeting.openingPrompt).not.toMatch(WORD);
   });
-});
 
-it.each([
-  ['a text', 'u-1'], ['null', null], ['a number inside', ['u-1', 7]], ['an empty id', ['']],
-  ['an id of 257 characters', ['x'.repeat(257)]], ['1,001 ids', Array.from({ length: 1001 }, (_, index) => `m-${index}`)],
-])('a list that is %s is refused with the reason, and nobody is asked', async (_title, leftOutMessageIds) => {
-  await saveChat();
-  expect(await ask({ leftOutMessageIds })).toEqual({
-    status: 400, body: { error: 'leftOutMessageIds is a list of at most 1000 message ids, each a text of 1 to 256 characters.' },
+  it('counts at once in a chat whose AI is working', async () => {
+    await saveChat(MESSAGES, { status: 'running' });
+    const running = chat(MESSAGES, { status: 'running' });
+    FlowExecutor.conversationStates.set(chatId, running);
+    expect((await disable(DISABLED)).status).toBe(200);
+    expect(withoutDisabledMessages(running.messages).map((message) => message.id)).toEqual(['a-1', 'u-2', 'u-3']);
   });
-  expect(await listMeetings()).toEqual([]);
+
+  it('says what is wrong with a request it cannot follow', async () => {
+    await saveChat();
+    expect((await disable('u-1')).status).toBe(400);
+    expect((await disable(['u-1'], 'yes')).status).toBe(400);
+    expect((await disable(['only-in-another-chat'])).status).toBe(404);
+    await saveChat(MESSAGES, { personaTargetId: 'persona_jim' });
+    expect(await disable(['u-1'])).toMatchObject({ status: 409, body: { code: 'agent_keeps_its_memory' } });
+    chatId = 'gone';
+    expect((await disable(['u-1'])).status).toBe(404);
+  });
 });

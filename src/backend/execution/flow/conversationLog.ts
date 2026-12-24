@@ -977,6 +977,11 @@ export async function repairTruncatedConversationLog(
   });
 }
 
+/** The id of a saved message. One that was saved without an id is known by its place, so every read gives it the same. */
+export function savedMessageId(message: Pick<FlujoChatMessage, 'id'>, index: number): string {
+  return message.id || `message-${index + 1}`;
+}
+
 export interface RecoveredConversationTranscript {
   messages: FlujoChatMessage[];
   source: 'snapshot' | 'durable-log';
@@ -993,9 +998,9 @@ export async function recoverConversationTranscript(
   state: SharedState,
 ): Promise<RecoveredConversationTranscript> {
   const snapshot = (state.messages ?? [])
+    .map((message, index) => ({ ...message, id: savedMessageId(message, index) }))
     .filter((message) => message.role !== 'system')
-    .map((message) => {
-      const projected = { ...message, id: message.id || crypto.randomUUID() };
+    .map((projected) => {
       // Snapshots may contain round-tripped input. Only log events can attest
       // origin, including when snapshot-only messages fill a damaged log gap.
       delete projected.executionOrigin;

@@ -11,6 +11,7 @@ import {
   deleteConversationLog,
   recoverConversationTranscript,
 } from '@/backend/execution/flow/conversationLog';
+import { forgetA2AChat } from '@/backend/services/a2a/chatMemory';
 import { SharedState } from '@/backend/execution/flow/types';
 import { loadItem as loadItemBackend, saveItem } from '@/utils/storage/backend'; // Import saveItem
 import { StorageKey } from '@/shared/types/storage';
@@ -735,6 +736,7 @@ async function DELETE_handler(
 
     // Remove the append-only conversation log alongside the state (idempotent).
     await deleteConversationLog(conversationId);
+    await forgetA2AChat(conversationId);
 
     // Remove exact historical SDK-request sidecars and their archived media.
     await deleteModelTurnArchive(conversationId);
