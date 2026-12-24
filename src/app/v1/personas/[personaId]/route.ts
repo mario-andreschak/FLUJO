@@ -9,6 +9,7 @@ import {
   deletePersona,
   listPersonaFlowDispatches,
   listPersonaRuntimeRecordsStrict,
+  nothingNewSummary,
   pumpPersonaFlowDispatches,
   projectPersonaPresentation,
   readPersonaRuntimeSnapshot,
@@ -39,7 +40,7 @@ function boundedResultSummary(value: string | undefined): string | undefined {
 function maintenanceResultSummary(result: MemoryMaintenanceResult): string {
   switch (result.status) {
     case 'saved':
-      return `Saved ${result.createdCount} of ${result.proposedCount} proposed memory candidate${result.proposedCount === 1 ? '' : 's'}.${
+      return nothingNewSummary(result) ?? `Saved ${result.createdCount} of ${result.proposedCount} proposed memory candidate${result.proposedCount === 1 ? '' : 's'}.${
         result.known.length > 0 ? ` ${result.known.length} already known.` : ''
       }`;
     case 'no_proposals':

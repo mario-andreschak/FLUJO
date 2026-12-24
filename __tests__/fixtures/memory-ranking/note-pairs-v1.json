@@ -159,7 +159,7 @@
       "same": [
         ["Le client Lefèvre veut toutes les factures en PDF par courriel.", "le client Lefe\u0300vre veut toutes les factures en PDF par courriel"],
         ["L'équipe se réunit à 9 h dans la grande salle.", "L’équipe se réunit à 9\u202fh dans la grande salle."],
-        ["Le projet s'appelle «Étoile» et commence en mai.", "Le projet s'appelle “Étoile” et commence en mai."],
+        ["Le projet s'appelle «\u00a0Étoile\u00a0» et commence en mai.", "Le projet s'appelle “Étoile” et commence en mai."],
         ["La remise pour ce client est de 10 % : elle vaut pour tout.", "La remise pour ce client est de 10%: elle vaut pour tout."],
         ["Le bureau est ouvert de 9-17 h en semaine.", "Le bureau est ouvert de 9–17 h en semaine."],
         ["Anne préfère les réponses courtes.", "Anne préfère les réponses  courtes"]

@@ -2787,6 +2787,7 @@ export class PersonaFlowDispatcher {
                 plan: record.maintenancePlan!,
                 proposal,
                 executionAuthority: authority,
+                createdIds: maintenanceCreatedIds,
               }));
             } catch (error) {
               persisted = MemoryMaintenanceResultSchema.parse({
@@ -2805,7 +2806,6 @@ export class PersonaFlowDispatcher {
             maintenanceProposalResults.push(persisted);
             const [created] = persisted.created;
             const candidate = created ?? persisted.known[0];
-            if (created) maintenanceCreatedIds.add(created.id);
             if (persisted.status !== 'saved' || !candidate) {
               return {
                 success: false,

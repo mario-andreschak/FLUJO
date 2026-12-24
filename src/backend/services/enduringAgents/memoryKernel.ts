@@ -217,6 +217,37 @@ export function assertActivationPolicy(
   }
 }
 
+function sameConflictPair(audit: ConflictResolutionAudit, leftId: string, rightId: string): boolean {
+  return audit.memoryIds.includes(leftId) && audit.memoryIds.includes(rightId);
+}
+
+async function addConflictLinks(note: MemoryItem, ids: readonly string[]): Promise<MemoryItem> {
+  if (ids.every(id => note.conflictsWith?.includes(id))) return note;
+  return saveMemoryItem({
+    ...note,
+    conflictsWith: [...new Set([...(note.conflictsWith ?? []), ...ids])].sort(),
+    updatedAt: Math.max(Date.now(), note.updatedAt + 1),
+  });
+}
+
+/**
+ * Stores on both sides that a note contradicts others, except where the user already
+ * settled it. The store has no durable multi-record transaction: the targets are written
+ * first, every step is idempotent, and the lifecycle sweep repairs a crash in between.
+ */
+async function linkContradictions(
+  note: MemoryItem,
+  contradicting: readonly MemoryItem[],
+): Promise<MemoryItem> {
+  const targets = contradicting.filter(target => (
+    target.id !== note.id
+    && ![...(note.conflictResolutions ?? []), ...(target.conflictResolutions ?? [])]
+      .some(audit => sameConflictPair(audit, note.id, target.id))
+  ));
+  for (const target of targets) await addConflictLinks(target, [note.id]);
+  return addConflictLinks(note, targets.map(target => target.id));
+}
+
 async function createMemoryWithinMutation(
   input: CreateMemoryItemInput,
   options: MemoryMutationOptions,
@@ -292,37 +323,29 @@ async function createMemoryWithinMutation(
       settings.conflictSimilarityThreshold,
     ).relation === 'contradict'
   ));
-  const targetsById = new Map(
+  const contradicting = [...new Map(
     [...explicitTargets, ...detectedTargets].map(target => [target.id, target]),
-  );
-  const conflictIds = [...targetsById.keys()].sort();
-  const desiredRecord = conflictIds.length > 0
-    ? { ...record, conflictsWith: conflictIds }
-    : (() => {
-      const { conflictsWith: _empty, ...withoutConflicts } = record;
-      return withoutConflicts as MemoryItem;
-    })();
+  ).values()];
 
   const existing = await getMemoryItem(record.personaId, record.id);
-  if (existing) {
-    const sameSemanticValue = existing.personaId === record.personaId
-      && existing.kind === record.kind
-      && existing.scope === record.scope
-      && existing.status === record.status
-      && existing.content === record.content
-      && existing.confidence === record.confidence
-      && existing.importance === record.importance
-      && existing.trust === record.trust
-      && stableSourceRefValue(existing) === stableSourceRefValue(record)
-      && JSON.stringify(existing.supersedes ?? []) === JSON.stringify(record.supersedes ?? []);
-    if (!sameSemanticValue) {
-      throw new PersonaDomainConflictError(`MemoryItem ${JSON.stringify(record.id)} already exists.`);
-    }
-    if (conflictIds.length === 0) return existing;
+  if (
+    existing
+    && existing.personaId === record.personaId
+    && existing.kind === record.kind
+    && existing.scope === record.scope
+    && existing.status === record.status
+    && existing.content === record.content
+    && existing.confidence === record.confidence
+    && existing.importance === record.importance
+    && existing.trust === record.trust
+    && stableSourceRefValue(existing) === stableSourceRefValue(record)
+    && JSON.stringify(existing.supersedes ?? []) === JSON.stringify(record.supersedes ?? [])
+  ) {
+    return linkContradictions(existing, contradicting);
   }
 
   if (
-    !existing
+    (!existing || memoryStatementKey(existing) === memoryStatementKey(record))
     && explicitIds.length === 0
     && MEMORY_DEDUP_SETTINGS.enabled
     && !options.skipNearDuplicateMerge
@@ -356,36 +379,15 @@ async function createMemoryWithinMutation(
         kind: record.kind,
         scope: record.scope,
       });
-      return reinforced;
+      return linkContradictions(reinforced, contradicting);
     }
   }
 
-  // The store has no durable multi-record transaction. Create the new record
-  // without edges, then update targets, then complete its reverse edges. Every
-  // step is idempotent and the lifecycle sweep repairs a crash after target writes.
-  let saved = existing ?? await saveMemoryItem((() => {
-    const { conflictsWith: _deferred, ...withoutConflicts } = desiredRecord;
-    return withoutConflicts as MemoryItem;
-  })());
-  for (const target of targetsById.values()) {
-    const links = [...new Set([...(target.conflictsWith ?? []), record.id])].sort();
-    if (JSON.stringify(links) !== JSON.stringify(target.conflictsWith ?? [])) {
-      await saveMemoryItem({
-        ...target,
-        conflictsWith: links,
-        updatedAt: Math.max(Date.now(), target.updatedAt + 1),
-      });
-    }
+  if (existing) {
+    throw new PersonaDomainConflictError(`MemoryItem ${JSON.stringify(record.id)} already exists.`);
   }
-  if (conflictIds.length > 0) {
-    const links = [...new Set([...(saved.conflictsWith ?? []), ...conflictIds])].sort();
-    saved = await saveMemoryItem({
-      ...saved,
-      conflictsWith: links,
-      updatedAt: Math.max(Date.now(), saved.updatedAt + 1),
-    });
-  }
-  return saved;
+  const { conflictsWith: _linkedBelow, ...unlinked } = record;
+  return linkContradictions(await saveMemoryItem(unlinked), contradicting);
 }
 
 /**
@@ -419,10 +421,6 @@ export async function getPersonaMemory(personaId: string, memoryId: string): Pro
   EnduringAgentIdSchema.parse(personaId);
   EnduringAgentIdSchema.parse(memoryId);
   return requireOwnedMemory(await getMemoryItem(personaId, memoryId), personaId, memoryId);
-}
-
-function sameConflictPair(audit: ConflictResolutionAudit, leftId: string, rightId: string): boolean {
-  return audit.memoryIds.includes(leftId) && audit.memoryIds.includes(rightId);
 }
 
 export async function resolveMemoryConflict(

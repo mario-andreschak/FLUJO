@@ -289,7 +289,10 @@ export async function persistMemoryMaintenanceOutput(input: {
   plan: MemoryMaintenancePlan;
   outputText: string;
   executionAuthority: FlowExecutionAuthority;
+  /** Notes this run already reported as new. Those stored now are added. */
+  createdIds?: Set<string>;
 }): Promise<MemoryMaintenanceResult> {
+  const createdIds = input.createdIds ?? new Set<string>();
   const parsed = parseMaintenanceOutput(input.outputText);
   if (input.plan.candidateLimit === 0) {
     return MemoryMaintenanceResultSchema.parse({
@@ -357,7 +360,9 @@ export async function persistMemoryMaintenanceOutput(input: {
       sourceRefs,
       trust: 'model_inference',
     }, { executionAuthority: input.executionAuthority });
-    (memory.id === id ? created : known).push({ id: memory.id, status: memory.status, trust: memory.trust });
+    const isNew = memory.id === id && !createdIds.has(id);
+    if (isNew) createdIds.add(id);
+    (isNew ? created : known).push({ id: memory.id, status: memory.status, trust: memory.trust });
   }
   const rejectedCount = proposals.length - created.length - known.length;
   return MemoryMaintenanceResultSchema.parse({
@@ -384,12 +389,14 @@ export async function persistMemoryMaintenanceProposal(input: {
   plan: MemoryMaintenancePlan;
   proposal: Record<string, unknown>;
   executionAuthority: FlowExecutionAuthority;
+  createdIds: Set<string>;
 }): Promise<MemoryMaintenanceResult> {
   return persistMemoryMaintenanceOutput({
     personaId: input.personaId,
     plan: input.plan,
     outputText: JSON.stringify({ memories: [input.proposal] }),
     executionAuthority: input.executionAuthority,
+    createdIds: input.createdIds,
   });
 }
 
@@ -428,6 +435,15 @@ export function aggregateMemoryMaintenanceResults(
   });
 }
 
+/** The start of a report in which every note was known, or nothing if some were new or rejected. */
+export function nothingNewSummary(result: MemoryMaintenanceResult): string | undefined {
+  const known = result.known.length;
+  if (known === 0 || known !== result.proposedCount) return undefined;
+  return known === 1
+    ? 'Nothing new: the proposed note was already known.'
+    : `Nothing new: all ${known} proposed notes were already known.`;
+}
+
 function renderedIssue(issue: MemoryMaintenanceValidationIssue): string {
   return `${issue.path ? `${issue.path}: ` : ''}${issue.message}`;
 }
@@ -436,6 +452,8 @@ function renderedIssue(issue: MemoryMaintenanceValidationIssue): string {
 export function renderMemoryMaintenanceConversationMessage(
   result: MemoryMaintenanceResult,
 ): string {
+  const nothingNew = nothingNewSummary(result);
+  if (nothingNew) return nothingNew;
   if (result.status === 'saved') {
     const known = result.known.length > 0
       ? ` ${result.known.length} proposal${result.known.length === 1 ? ' was' : 's were'} already known.`

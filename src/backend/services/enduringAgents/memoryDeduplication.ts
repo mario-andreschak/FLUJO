@@ -109,8 +109,9 @@ function oneSpelling(content: string): string {
   return content
     .normalize('NFC')
     .replace(/[\uFF01-\uFF5E]/g, (wide) => wide.normalize('NFKC'))
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”„«»]/g, '"')
+    .replace(/«([^«»]*)»|»([^«»]*)«/g, (_, inner, turned) => `"${(inner ?? turned).trim()}"`)
+    .replace(/[‘’‚‹›『』]/g, "'")
+    .replace(/[“”„«»「」]/g, '"')
     .replace(/[‐‑–—−]/g, '-')
     .trim()
     .replace(/\s+/g, ' ')
@@ -157,8 +158,8 @@ export function describeProposedMemory(
     proposed: false,
     outcome: note.status === 'active' ? 'already_confirmed' : 'already_waiting',
     message: note.status === 'active'
-      ? 'No new note was saved: a confirmed note already says exactly this. It now counts as seen again.'
-      : 'No new note was saved: a note that says exactly this already waits for review. It now counts as seen again.',
+      ? 'No new note was saved: a confirmed note already says exactly this.'
+      : 'No new note was saved: a note that says exactly this already waits for review.',
   };
 }
 

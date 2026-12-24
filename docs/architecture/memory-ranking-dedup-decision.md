@@ -19,7 +19,7 @@ The defaults live in `src/backend/services/enduringAgents/memoryRanking.ts`. Exp
 
 ## What counts as the same words
 
-These differences are typing and do not matter: spaces and line breaks (also around Chinese characters and before `%`, `:`, `;`, `!`, `?`), the kind of quotation mark, apostrophe or dash, full-width letters and digits, the two ways to store an accented letter, one full stop at the end, and a capital letter at the very beginning.
+These differences are typing and do not matter: spaces and line breaks (also around Chinese characters and before `%`, `:`, `;`, `!`, `?`), the kind of quotation mark (also `« … »` with the French spaces inside, and `「…」`), apostrophe or dash, full-width letters and digits, the two ways to store an accented letter, one full stop at the end, and a capital letter at the very beginning.
 
 Everything else matters, because in some language it changes what is said: `Müller` and `Muller`, `Maßen` and `Massen`, German `Sie` and `sie`, `us` and `US`, `10²` and `102`, `-5` and `5`, `C++` and `C#`, and the comma in "No, quiere facturas" and "No quiere facturas".
 
@@ -59,7 +59,7 @@ The memory upkeep merges stored active memories by the same rule. These notes we
 
 The agent that proposed the note is told what happened to it: saved as a new note that waits for review, or not saved because a confirmed or waiting note already says exactly this (`describeProposedMemory`). The result of a memory upkeep run counts the already known notes apart from the new ones.
 
-Explicit `supersedes` and `conflictsWith` relationships represent corrections or known disagreement, not repetition. Those writes, and internal writes using `skipNearDuplicateMerge`, bypass the rule so the intentional relationship remains visible. A contradiction that FLUJO finds by itself does not: a repeated note is added to the one that says the same, which keeps its contradiction.
+Explicit `supersedes` and `conflictsWith` relationships represent corrections or known disagreement, not repetition. Those writes, and internal writes using `skipNearDuplicateMerge`, bypass the rule so the intentional relationship remains visible. A contradiction that FLUJO finds by itself does not: a repeated note is added to the one that says the same, and the contradiction is stored on both sides of that one, unless the user already settled it.
 
 Notes that the old rule swallowed were never stored. They cannot be brought back.
 
