@@ -9,6 +9,7 @@ import { withWorkspaceUrl } from '@/frontend/utils/workspaceSelection';
 import type { PersonaHistoryEntry } from '@/shared/types/enduringAgent';
 import { useAgentPage } from './AgentContext';
 import { OUTCOME_STATUS } from './agentStatus';
+import HistoryDetails from './HistoryDetails';
 import RecordLinks from './RecordLinks';
 import { useShownSection } from './useShownSection';
 
@@ -59,33 +60,42 @@ function useResult(): (entry: PersonaHistoryEntry) => string | undefined {
 }
 
 function Entry({ entry }: { entry: PersonaHistoryEntry }) {
-  const { t, formatDate } = useI18n();
+  const { t, formatDate, formatNumber } = useI18n();
   const { state, key } = OUTCOME_STATUS[entry.outcome];
   const result = useResult()(entry);
+  const read = entry.memoryUpkeep?.read;
   const unsure = entry.outcome === 'needs_attention' && entry.advanced.status === 'completed';
   return (
-    <ItemRow
-      primary={entry.summaryKind ? t(`agentPage.kind.${entry.summaryKind}`) : entry.summary}
-      secondary={(
-        <>
-          <StatusLabel
-            state={state}
-            label={t(key)}
-            detail={formatDate(entry.occurredAt, { dateStyle: 'medium', timeStyle: 'short' })}
-          />
-          {result ? <Box sx={{ color: 'text.primary' }}>{result}</Box> : null}
-          {unsure ? <div>{t('agentPage.history.unsure')}</div> : null}
-          {entry.outcome === 'progress' ? <div>{t('agentPage.history.progress')}</div> : null}
-          <Fold title={t('ui.details')}>
-            {t('agentPage.history.detail', {
-              kind: t(`agentPage.kind.${entry.advanced.activityKind}`),
-              origin: t(`agentPage.origin.${entry.origin}`),
-            })}
-          </Fold>
-        </>
-      )}
-      trailing={<RecordLinks links={entry.recordLinks} />}
-    />
+    <Box>
+      <ItemRow
+        primary={entry.summaryKind ? t(`agentPage.kind.${entry.summaryKind}`) : entry.summary}
+        secondary={(
+          <>
+            <StatusLabel
+              state={state}
+              label={t(key)}
+              detail={formatDate(entry.occurredAt, { dateStyle: 'medium', timeStyle: 'short' })}
+            />
+            {result ? <Box sx={{ color: 'text.primary' }}>{result}</Box> : null}
+            {entry.memoryUpkeep?.passedOver ? (
+              <div>{t('agentPage.wroteDown.passedOver', { message: formatNumber(entry.memoryUpkeep.passedOver) })}</div>
+            ) : null}
+            {read ? (
+              <div>{t(read.percent === undefined ? 'agentPage.wroteDown.goesOn' : 'agentPage.wroteDown.goesOnInMessage', {
+                done: formatNumber(read.done), of: formatNumber(read.of), percent: formatNumber((read.percent ?? 0) / 100, { style: 'percent' }),
+              })}</div>
+            ) : null}
+            {entry.kind === 'maintenance' && entry.advanced.status === 'error' ? <div>{t('agentPage.wroteDown.triesAgain')}</div> : null}
+            {unsure ? <div>{t('agentPage.history.unsure')}</div> : null}
+            {entry.outcome === 'progress' ? <div>{t('agentPage.history.progress')}</div> : null}
+          </>
+        )}
+        trailing={<RecordLinks links={entry.recordLinks} />}
+      />
+      <Typography component="div" variant="body2" color="textSecondary" sx={{ px: 1 }}>
+        <Fold title={t('ui.details')}><HistoryDetails entry={entry} /></Fold>
+      </Typography>
+    </Box>
   );
 }
 

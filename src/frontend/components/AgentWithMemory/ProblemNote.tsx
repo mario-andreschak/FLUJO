@@ -14,7 +14,6 @@ export default function ProblemNote({ problem: { cause, action, undo }, onClose 
   const { t } = useI18n();
   const { id, detail, act } = useAgentPage();
   const code = cause instanceof PersonasApiError ? cause.code : undefined;
-  const full = code === 'core_memory_capacity';
   const off = code === 'PERSONA_RUNTIME_UNAVAILABLE' && isTurnedOff(detail);
   const turnOnAndTry = async () => {
     await personasService.update(id, { lifecycleState: 'idle' });
@@ -25,19 +24,15 @@ export default function ProblemNote({ problem: { cause, action, undo }, onClose 
       severity={off ? 'warning' : 'error'}
       action={(
         <>
-          {full ? null : (
-            <QuietButton onClick={() => void act(off ? turnOnAndTry : action, undo)}>
-              {t(off ? 'agentPage.turnOnAndTry' : 'ui.tryAgain')}
-            </QuietButton>
-          )}
+          <QuietButton onClick={() => void act(off ? turnOnAndTry : action, undo)}>
+            {t(off ? 'agentPage.turnOnAndTry' : 'ui.tryAgain')}
+          </QuietButton>
           <IconButton aria-label={t('ui.close')} onClick={onClose}><CloseRounded fontSize="small" /></IconButton>
         </>
       )}
     >
-      {full
-        ? t('agentPage.memory.importantFull', { max: String((cause as PersonasApiError).details?.maxCoreItems ?? '') })
-        : t(off ? 'agentPage.isOff' : 'agentPage.failed')}
-      {cause instanceof Error && !full && !off ? (
+      {t(off ? 'agentPage.isOff' : 'agentPage.failed')}
+      {cause instanceof Error && !off ? (
         <Fold title={t('ui.details')}>
           <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{cause.message}</Typography>
         </Fold>
