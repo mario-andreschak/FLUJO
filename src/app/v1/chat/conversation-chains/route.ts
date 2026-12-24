@@ -33,7 +33,7 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import { isPersonaOwnedConversationState } from '@/backend/execution/flow/personaConversationOwnership';
 import { executionEventBus } from '@/backend/execution/flow/engine/ExecutionEventBus';
 import { hasRunHere } from '@/backend/execution/flow/runsHere';
-import { listConversationSummaries } from '@/backend/execution/flow/conversationSummaryStore';
+import { knownConversationSummaries } from '@/backend/execution/flow/conversationIndex';
 import type { ConversationSummary } from '@/backend/execution/flow/conversationSummaryStore';
 import type { SharedState } from '@/backend/execution/flow/types';
 import {
@@ -316,7 +316,7 @@ async function GET_handler(request: NextRequest) {
   }
 
   try {
-    const summaries = (await listConversationSummaries()).filter((summary) => (
+    const summaries = (await knownConversationSummaries()).filter((summary) => (
       personaControlAllowed
       || (
         !summary.personaOwned

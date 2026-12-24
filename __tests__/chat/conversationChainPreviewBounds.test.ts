@@ -37,8 +37,8 @@ jest.mock('@/backend/execution/flow/personaConversationOwnership', () => ({
 jest.mock('@/backend/execution/flow/engine/ExecutionEventBus', () => ({
   executionEventBus: { currentSeq: () => 0 },
 }));
-jest.mock('@/backend/execution/flow/conversationSummaryStore', () => ({
-  listConversationSummaries: mockSummaries,
+jest.mock('@/backend/execution/flow/conversationIndex', () => ({
+  knownConversationSummaries: mockSummaries,
 }));
 
 let GET: typeof import('@/app/v1/chat/conversation-chains/route').GET;

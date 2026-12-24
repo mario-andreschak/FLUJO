@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { getWorkspaceDataDir } from '@/utils/workspace';
+import { tellChange } from '@/utils/workspaceChanges';
 import { ALLOWANCE_MAX_AGE_MS } from '@/shared/types/model/allowance';
 import type { AllowanceProvider, AllowanceSnapshot, AllowanceFailureReason } from '@/shared/types/model/allowance';
 
@@ -38,6 +39,7 @@ export function recordAllowanceSnapshot(accountKey: string, snapshot: AllowanceS
   if (previous && Date.parse(previous.observedAt) > Date.parse(snapshot.observedAt)) return;
   observations.delete(accountKey);
   observations.set(accountKey, structuredClone(snapshot));
+  tellChange('allowance');
   failures.delete(accountKey);
   // A complete read made after a rate-limit signal already includes it.
   const signal = signals.get(accountKey);
@@ -53,7 +55,11 @@ export function recordAllowanceSnapshot(accountKey: string, snapshot: AllowanceS
  */
 export function recordAllowanceSignal(accountKey: string, signal: AllowanceSnapshot | 'clear' | undefined, now = Date.now()): void {
   if (!signal) return;
-  if (signal === 'clear') { signals.delete(accountKey); return; }
+  if (signal === 'clear') {
+    if (signals.delete(accountKey)) tellChange('allowance');
+    return;
+  }
+  tellChange('allowance');
   const previous = signals.get(accountKey);
   const fresh = previous && now - Date.parse(previous.observedAt) < ALLOWANCE_MAX_AGE_MS
     && Date.parse(previous.observedAt) <= Date.parse(signal.observedAt);
@@ -74,6 +80,7 @@ export function recordAllowanceFailure(accountKey: string, reason: AllowanceFail
   failures.delete(accountKey);
   const recheckAt = retryAt ?? (reason === 'usage-permission' ? new Date(Date.now() + USAGE_PERMISSION_RECHECK_MS).toISOString() : undefined);
   failures.set(accountKey, { at: Date.now(), reason, retryAt: recheckAt });
+  tellChange('allowance');
   trim(failures);
 }
 

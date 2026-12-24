@@ -66,7 +66,7 @@ export class ModelsStore {
     this.listeners.forEach(listener => listener());
   }
 
-  load = async (): Promise<void> => {
+  load = async (): Promise<boolean> => {
     let loaded: Model[] | null;
     let savesBefore: number;
     do {
@@ -75,6 +75,7 @@ export class ModelsStore {
     } while (savesBefore !== this.saves);
     if (loaded) this.saved = loaded;
     this.show(loaded ? { isLoaded: true, loadFailed: false } : { loadFailed: true });
+    return loaded !== null;
   };
 
   /** Shows the changes now. `flush` saves them. */

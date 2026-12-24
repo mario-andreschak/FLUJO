@@ -35,4 +35,4 @@ Preconditions: a throwaway instance from the verify-flujo skill. With no model i
 - "Connect and verify" saves a model and runs a real test against the provider. A Claude choice asks for a token; never paste a real one in a test run.
 - Sending text before any AI is connected opens the connect dialog instead of sending (or starts voice, when voice is available).
 - Choosing "Headwater Springs" on the map opens the connect dialog, not a list.
-- The page refreshes its data about every 15 seconds, and a red notice "Some parts of the world are unavailable. Try again." can appear when some data fails to load.
+- The page reads its data again when something changes, and a red notice "Some parts of the world are unavailable. Try again." can appear when some data fails to load.

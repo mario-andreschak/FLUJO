@@ -1,4 +1,5 @@
 import { chatService } from '@/frontend/services/chat';
+import { keepUpToDate } from '@/frontend/services/changes';
 import { magicLinkUrl } from '@/frontend/utils/magicLink';
 import {
   DEFAULT_WORKSPACE,
@@ -64,9 +65,11 @@ describe('browser workspace propagation', () => {
       0,
       { activityOnly: true },
     );
+    keepUpToDate(() => ['chats'], () => undefined, 1_000)();
     expect(FakeEventSource.urls).toEqual([
       '/v1/chat/conversations/conversation-1/events?fromSeq=7&workspace=team-a',
       '/v1/chat/conversations/conversation-2/events?fromSeq=0&replay=activity&workspace=team-a',
+      '/v1/chat/stream?changes=only&workspace=team-a',
     ]);
   });
 

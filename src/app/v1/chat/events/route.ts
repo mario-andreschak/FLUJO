@@ -11,18 +11,6 @@ import {
 
 const log = createLogger('app/v1/chat/events/route');
 
-// The chat sidebar only needs events that can add a conversation or change its
-// list-level status. Filtering at the server keeps high-volume model deltas,
-// tool progress, and debugger activity off this lightweight subscription.
-const SIDEBAR_EVENT_TYPES = new Set([
-  'run:start',
-  'run:paused',
-  'run:awaiting_approval',
-  'run:done',
-  'recovery:transition',
-  'recovery:retry',
-]);
-
 // SSE must never be statically optimized or cached.
 export const dynamic = 'force-dynamic';
 
@@ -56,7 +44,6 @@ async function GET_handler(request: NextRequest) {
 
   const release = executionStreamAdmission.reserve();
   if (!release) return executionStreamCapacityResponse();
-  const sidebarOnly = request.nextUrl.searchParams.get('scope') === 'sidebar';
   const versioned = request.nextUrl.searchParams.get('cursorVersion') === '1';
   const lastEventId = request.headers.get('last-event-id');
   const cursor = lastEventId ?? request.nextUrl.searchParams.get('fromSeq');
@@ -82,7 +69,6 @@ async function GET_handler(request: NextRequest) {
       if (fromSeq !== null && fromSeq < window.firstSeq) { session.reset('replay-gap'); return; }
       let maxSentSeq = -1;
       const send = ({ globalSeq, event }: GlobalEvent) => {
-        if (sidebarOnly && !SIDEBAR_EVENT_TYPES.has(event.type)) return;
         if (globalSeq <= maxSentSeq || session.closed) return;
         if (session.send(event, versioned ? window.epoch + ':' + globalSeq : globalSeq)) maxSentSeq = globalSeq;
         // The firehose spans conversations and remains open across run:done.
@@ -95,7 +81,7 @@ async function GET_handler(request: NextRequest) {
       }
       if (!session.closed) session.onCleanup(executionEventBus.subscribeGlobal(send));
     });
-  log.info('Opening global SSE firehose', { sidebarOnly, versioned });
+  log.info('Opening global SSE firehose', { versioned });
   return new Response(stream, { headers: EXECUTION_SSE_HEADERS });
 }
 

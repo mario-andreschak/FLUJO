@@ -5,12 +5,12 @@
  * machines), teamTools (the chat's team tools) and teamView (what the screens
  * show).
  */
-import { listUltrateams } from './teamStore';
+import { ultrateamIndex } from './teamStore';
 import { sweepUltrateams } from './teamRunner';
 import { loadUltrateamChats, registerUltrateamTools } from './teamTools';
 
 export { checkUltrateamProposal } from './teamSpec';
-export { hasUltrateamEnded, listChatUltrateams, listMeetingUltrateams, listUltrateams, loadUltrateam } from './teamStore';
+export { hasUltrateamEnded, listChatUltrateams, listMeetingUltrateams, listUltrateams, loadUltrateam, ultrateamIndex } from './teamStore';
 export {
   holdUltrateam, pauseUltrateam, resumeTeamOfContinuedMeeting, resumeUltrateam, stopUltrateam, stopUltrateamMember, startUltrateam, ultrateamFleetSummary,
 } from './teamRunner';
@@ -34,6 +34,6 @@ export { viewUltrateam } from './teamView';
  */
 export async function sweepUltrateamRuntime(): Promise<void> {
   registerUltrateamTools();
-  loadUltrateamChats(await listUltrateams());
+  loadUltrateamChats((await ultrateamIndex()).values());
   await sweepUltrateams();
 }

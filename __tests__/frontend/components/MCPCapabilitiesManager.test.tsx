@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { translate } from '@/frontend/i18n';
 import type { TranslationKey, TranslationValues } from '@/frontend/i18n';
 
@@ -23,6 +23,7 @@ const mockGerman = {
 };
 
 import MCPCapabilitiesManager from '@/frontend/components/mcp/MCPCapabilitiesManager';
+import { installChangeStream } from '../../helpers/changeStream';
 
 const refused = (errorCode?: string) => ({ success: false, error: 'English words', ...(errorCode ? { errorCode } : {}) });
 
@@ -47,4 +48,25 @@ it.each([
   await screen.findByText('greet');
   fireEvent.click(screen.getAllByRole('button').at(-1)!);
   expect(await screen.findByText(text)).toBeInTheDocument();
+});
+
+it('reads the resources again when the app says that they changed, and asks nothing while they stay the same', async () => {
+  jest.useFakeTimers();
+  try {
+    const stream = installChangeStream();
+    const passTime = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+    render(<MCPCapabilitiesManager serverName="shop" show="resources" />);
+    await passTime(0);
+    mockService.getServerStatus.mockClear();
+    await stream.quiet(5 * 60_000, passTime);
+    expect(mockService.getServerStatus).not.toHaveBeenCalled();
+
+    mockService.checkResourceListVersion.mockReturnValueOnce(true);
+    mockService.listServerResources.mockResolvedValue({ resources: [{ uri: 'file:///b', name: 'new notes' }], resourceTemplates: [] });
+    await act(async () => { stream.changed('servers'); });
+    await passTime(0);
+    expect(screen.getByText('new notes')).toBeInTheDocument();
+  } finally {
+    jest.useRealTimers();
+  }
 });

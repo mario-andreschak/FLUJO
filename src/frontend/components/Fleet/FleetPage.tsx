@@ -25,7 +25,7 @@ import FleetTree from './FleetTree';
 import MachinePanel from './MachinePanel';
 import OutsideAgents from './OutsideAgents';
 import SwarmPanel from './SwarmPanel';
-import { buildingMachine, buildingPollNeeded, isBuilding, liveCreations, withBuilding } from './creations';
+import { buildingMachine, isBuilding, liveCreations, withBuilding } from './creations';
 import { relativeTime } from './fleetText';
 import { NO_INSETS, machinesInOrder, selectionNodeId, selectionOf, swarmsOf, type FleetSelection, type Insets, type MapNode } from './layout';
 import { useFleetAction } from './useFleetAction';
@@ -33,8 +33,6 @@ import { useFleetOverview } from './useFleetOverview';
 import { useMachinesInfo } from './useMachinesInfo';
 
 const PANEL_WIDTH = 408;
-/** How often the page asks how cloud machines being built are getting on, in case the live stream misses a step. */
-const BUILDING_POLL_MS = 8_000;
 const PANEL_GAP = 12;
 
 const slideIn = keyframes`
@@ -60,8 +58,7 @@ export default function FleetPage() {
   const { overview: reported, refresh } = fleet;
 
   const knownIds = useMemo(() => new Set(reported?.machines.map((machine) => machine.machineId) ?? []), [reported]);
-  const stepsSeen = useMemo(() => new Set(fleet.events.flatMap((event) => (event.kind === 'machine.step' && event.creationId ? [event.creationId] : []))), [fleet.events]);
-  const machinesInfo = useMachinesInfo(Boolean(reported), (info) => (buildingPollNeeded(info, fleet.events, knownIds, stepsSeen) ? BUILDING_POLL_MS : null));
+  const machinesInfo = useMachinesInfo(Boolean(reported));
   const reportedCreations = machinesInfo.info?.creations;
   const creations = useMemo(
     () => liveCreations(reportedCreations ?? [], fleet.events, knownIds).filter((creation) => !removedBuilds.has(creation.creationId)),

@@ -559,7 +559,6 @@ class ChatService {
     };
     return es;
   }
-
 }
 
 export const chatService = new ChatService();

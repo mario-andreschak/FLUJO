@@ -1,19 +1,21 @@
 import { createHash } from 'crypto';
 
 import type {
+  Persona,
   PersonaActivity,
   PersonaMailboxItem,
 } from '@/shared/types/enduringAgent';
 import { createLogger } from '@/utils/logger';
 
 import { listPersonaRuntimeBundle } from './activityRuntime';
+import { getActivityIndex, getLeaseHistoryIndex, getMailboxIndex } from './indexing';
 import {
   appendPersonaRuntimeEvent,
   readPersonaRuntimeEvents,
   type PersonaRuntimeEvent,
   type PersonaRuntimeStuckIndicator,
 } from './runtimeEvents';
-import { listPersonaBundle, type PersonaBundle } from './store';
+import { getPersonaLease, listPersonaBundle, listPersonas, type PersonaBundle } from './store';
 
 const log = createLogger('backend/services/enduringAgents/runtimeObservability');
 
@@ -317,6 +319,26 @@ export async function readPersonaRuntimeSnapshot(
       recentEvents: recentEvents.map(sanitizeEvent),
     },
   };
+}
+
+/**
+ * The Personas whose last work may not have ended cleanly. The indexes tell it, so no finished work is opened, however
+ * much of it a Persona has.
+ */
+export async function listPersonasToReconcile(): Promise<Persona[]> {
+  const [personas, activities, mailbox, leases] = await Promise.all([
+    listPersonas(), getActivityIndex(), getMailboxIndex(), getLeaseHistoryIndex(),
+  ]);
+  const unfinished = new Set([
+    ...activities.entries.filter(({ status }) => !['completed', 'cancelled', 'error'].includes(status!)),
+    ...mailbox.entries.filter(({ status }) => !['completed', 'rejected'].includes(status!)),
+    ...leases.entries.filter(({ status }) => status === 'active'),
+  ].map(({ personaId }) => personaId));
+  const ended = await Promise.all(personas.map(async ({ id, lifecycleState }) => (
+    !unfinished.has(id) && !['busy', 'waiting', 'error'].includes(lifecycleState)
+    && await getPersonaLease(id).then((lease) => lease?.status !== 'active', () => false)
+  )));
+  return personas.filter((_persona, index) => !ended[index]);
 }
 
 /**

@@ -19,6 +19,7 @@ import {
 import { describeStatisticsRun, forgetStatisticsRun } from '@/backend/services/statistics/runContext';
 import { StorageKey } from '@/shared/types/storage';
 import { saveItem } from '@/utils/storage/backend';
+import { followWorkspaceChanges } from '@/utils/workspaceChanges';
 
 describe('metadata-only statistics store', () => {
   let tempDir: string;
@@ -45,7 +46,9 @@ describe('metadata-only statistics store', () => {
       conversationId: 'conversation-1',
     });
 
-  it('writes on every record of a run which agent, chat and person it was for', async () => {
+  it('writes on every record of a run which agent, chat and person it was for, and tells the open pages', async () => {
+    const counted = jest.fn();
+    const stop = followWorkspaceChanges(counted);
     const attempt = () => createStatisticsEvent({
       type: 'model.attempt', runId: 'run-1', timestamp: '2026-07-30T12:00:00.000Z', model: { id: 'ai-1' },
       provider: { id: 'service-1' }, attempt: 1, outcome: 'completed', durationMs: 1,
@@ -55,6 +58,8 @@ describe('metadata-only statistics store', () => {
     await appendStatisticsEvent(attempt());
     forgetStatisticsRun('run-1');
     await appendStatisticsEvent(attempt());
+    expect(counted.mock.calls).toEqual([['usage'], ['usage']]);
+    stop();
     const [known, forgotten] = await readStatisticsEvents('2026-07-30');
     expect(known).toMatchObject({ run: context, personaAttribution: { personaId: 'persona-1' } });
     expect(forgotten).not.toHaveProperty('run');

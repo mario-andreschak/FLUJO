@@ -13,15 +13,26 @@ if (out) {
   const writeStats = fs.writeFileSync; // captured before wrapping: the probe's own writes are not counted
   const stats = Object.create(null);
   const sites = Object.create(null);
-  const callSite = () => String(new Error().stack).split('\n').slice(3)
-    .filter(line => !line.includes('node:internal') && !line.includes('flow-turn-benchmark-fs-probe'))
-    .slice(0, 3).map(line => line.trim().replace(/^at /, '').replace(/\(.*[\\/](\.next|node_modules)[\\/]/, '($1/')).join(' < ');
+  const stackLines = () => {
+    const usual = Error.stackTraceLimit;
+    Error.stackTraceLimit = 40;
+    const { stack } = new Error();
+    Error.stackTraceLimit = usual;
+    return String(stack).split('\n').slice(4)
+      .filter(line => !line.includes('node:internal') && !line.includes('flow-turn-benchmark-fs-probe'));
+  };
+  /** The three nearest callers, and the three from which it all started. */
+  const callSite = () => stackLines().filter((_line, at, lines) => at < 3 || at >= lines.length - 3).map(line => line.trim().replace(/^at /, '').replace(/\(.*[\\/](\.next|node_modules)[\\/]/, '($1/')).join(' < ');
   const record = (name, started, site) => {
     const elapsed = performance.now() - started;
     const entry = stats[name] ??= { count: 0, ms: 0 };
     entry.count++; entry.ms += elapsed;
     const bucket = sites[`${name} @ ${site}`] ??= { count: 0, ms: 0 };
     bucket.count++; bucket.ms += elapsed;
+  };
+  // Callers also use what hangs on a function, such as realpathSync.native.
+  const replace = (target, key, probed) => {
+    target[key] = Object.defineProperties(probed, Object.getOwnPropertyDescriptors(target[key]));
   };
   let handleWrapped = false;
   const wrapHandle = handle => {
@@ -35,7 +46,7 @@ if (out) {
   function wrapAsync(target, key, name) {
     const original = target[key];
     if (typeof original !== 'function') return;
-    target[key] = function probed(...args) {
+    replace(target, key, function probed(...args) {
       const started = performance.now();
       const site = callSite();
       const result = original.apply(this, args);
@@ -48,20 +59,20 @@ if (out) {
       }
       record(name, started, site);
       return result;
-    };
+    });
   }
   const wrapSync = (target, key, name) => {
     const original = target[key];
     if (typeof original !== 'function') return;
-    target[key] = function probed(...args) {
+    replace(target, key, function probed(...args) {
       const started = performance.now();
       try { return original.apply(this, args); } finally { record(name, started, callSite()); }
-    };
+    });
   };
   const wrapCallback = (target, key, name) => {
     const original = target[key];
     if (typeof original !== 'function') return;
-    target[key] = function probed(...args) {
+    replace(target, key, function probed(...args) {
       const started = performance.now();
       const site = callSite();
       const callback = args.at(-1);
@@ -69,7 +80,7 @@ if (out) {
         args[args.length - 1] = function done(...results) { record(name, started, site); return callback.apply(this, results); };
       }
       return original.apply(this, args);
-    };
+    });
   };
   for (const key of ['open', 'writeFile', 'readFile', 'rename', 'mkdir', 'stat', 'lstat', 'readdir', 'unlink', 'appendFile',
     'realpath', 'rm', 'copyFile', 'access', 'opendir', 'link', 'utimes', 'chmod']) wrapAsync(fs.promises, key, `promises.${key}`);

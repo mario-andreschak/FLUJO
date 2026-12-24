@@ -8,7 +8,7 @@ import type { WorkspaceAllowance } from '@/shared/types/model/allowance';
 import type { Model } from '@/shared/types/model/model';
 import { claudeAllowanceFixtures, recordClaudeFixture, FIXTURE_SONNET } from '../../model/fixtures/claudeAllowanceFixtures';
 
-jest.mock('@/utils/workspace', () => ({ getWorkspaceDataDir: () => 'allowance-fixture-workspace' }));
+jest.mock('@/utils/workspace', () => ({ ...jest.requireActual('@/utils/workspace'), getWorkspaceDataDir: () => 'allowance-fixture-workspace' }));
 jest.mock('@/frontend/contexts/I18nContext', () => ({ useI18n: () => ({
   t: (key: never, values?: Record<string, string | number>) => translate('en', key, values),
   formatNumber: (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat('en', options).format(value),

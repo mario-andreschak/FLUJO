@@ -4,6 +4,7 @@ import { SetupServicesContext, type SetupServices } from '@/frontend/chat/setup/
 import { createChatStore, type ChatStore } from '@/frontend/chat/store';
 import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import { I18nProvider } from '@/frontend/contexts/I18nContext';
+import { installChangeStream } from '../../../helpers/changeStream';
 import { StandInDevice, StandInNetwork, StandInServer } from '../standInServer';
 import { standInServices } from './standInServices';
 
@@ -13,6 +14,7 @@ export async function showPart(part: ReactNode, { server = new StandInServer(), 
   isNew?: boolean;
   services?: Partial<SetupServices>;
 } = {}) {
+  installChangeStream();
   const installation = { ...standInServices({ isNew }), ...services };
   const network = new StandInNetwork(server);
   let store!: ChatStore;
