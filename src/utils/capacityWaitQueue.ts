@@ -7,8 +7,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * or polling with growing sleeps. Whoever frees capacity calls `wake()`, and
  * every waiter that now fits is admitted immediately, oldest first. A slow
  * timer retries too: memory pressure eases without any release announcing it,
- * and a missed wake can never strand a waiter. Each wait ends at its deadline
- * or when its caller aborts, with the last refusal it met.
+ * and a missed wake can never strand a waiter. A wait ends when its caller aborts
+ * or at its deadline, if it has one, with the last refusal it met.
  *
  * A refusal that holds for a whole group (one workspace is full) ends that
  * group's turn in the current pass: its later waiters would only be refused
@@ -16,9 +16,11 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * of 300 chats spent more time building refusals than running (#757).
  */
 export interface CapacityWaitOptions {
-  /** `Date.now()` value after which the caller gets the last refusal. */
-  deadline: number;
+  /** `Date.now()` value after which the caller gets the last refusal; without it the wait has no end. */
+  deadline?: number;
   signal?: AbortSignal;
+  /** Told once, when the caller has to wait: how many wait before it. */
+  onWait?: (before: number) => void;
 }
 
 export interface CapacityRules {
@@ -59,7 +61,7 @@ export class CapacityWaitQueue {
       try {
         return Promise.resolve(tryAcquire());
       } catch (refusal) {
-        if (!rules.waitable(refusal) || Date.now() >= options.deadline || options.signal?.aborted) {
+        if (!rules.waitable(refusal) || Date.now() >= (options.deadline ?? Infinity) || options.signal?.aborted) {
           return Promise.reject(refusal);
         }
         firstRefusal = refusal;
@@ -102,7 +104,8 @@ export class CapacityWaitQueue {
         group,
         refusal: firstRefusal,
       };
-      const deadlineTimer = setTimeout(giveUp, Math.max(0, options.deadline - Date.now()));
+      const deadlineTimer = options.deadline === undefined
+        ? undefined : setTimeout(giveUp, Math.max(0, options.deadline - Date.now()));
       options.signal?.addEventListener('abort', giveUp, { once: true });
       this.waiters.add(waiter);
       if (!this.retryTimer) {
@@ -111,6 +114,7 @@ export class CapacityWaitQueue {
       }
       if (firstRefusal === undefined) this.wake();
       if (options.signal?.aborted) giveUp();
+      if (this.waiters.has(waiter)) options.onWait?.(this.waiters.size - 1);
     });
   }
 
