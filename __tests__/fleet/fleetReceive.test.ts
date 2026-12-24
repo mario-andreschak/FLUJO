@@ -128,6 +128,13 @@ describe('receiveItems', () => {
     expect(modelService.updateModel).toHaveBeenCalledWith(expect.objectContaining({ name: 'claude-haiku-2', ApiKey: MASKED_API_KEY }));
   });
 
+  it('says that the key stored here is needed again when the copy has another address', async () => {
+    store.models = [{ id: 'gpt', name: 'gpt', displayName: 'GPT', ApiKey: 'encrypted:mine' }];
+    jest.mocked(modelService.updateModel).mockResolvedValueOnce({ success: true, keyNeeded: 'api.openai.com' });
+    const result = await receiveItems(principal('manage'), { items: [transfer('model', 'gpt', { id: 'gpt', name: 'gpt', displayName: 'GPT', baseUrl: 'https://other.example/v1', ApiKey: '' })] });
+    expect(result.results[0]).toMatchObject({ ok: true, notice: 'The saved key belongs to api.openai.com. Enter the key to use here.' });
+  });
+
   it('renames a model whose display name another model here already has', async () => {
     store.models = [{ id: 'other', name: 'x', displayName: 'Haiku' }];
     const result = await receiveItems(principal('manage'), { items: [transfer('model', 'haiku', { id: 'haiku', name: 'h', displayName: 'Haiku', ApiKey: '' })] });

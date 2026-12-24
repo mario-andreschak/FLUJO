@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { getDataDir } from '@/utils/paths';
 import { createLogger } from '@/utils/logger';
 import { replaceFileWithRetry, retryTransientFileOperation } from '@/utils/transientFileRetry';
-import { FleetError } from './errors';
+import { FleetError, fleetProblem } from './errors';
 
 const log = createLogger('backend/services/fleet/store');
 
@@ -93,6 +93,16 @@ async function readText(file: string): Promise<string | null> {
   }
 }
 
+export class DamagedFleetFileError extends FleetError {
+  constructor(name: string, file: string) {
+    super(fleetProblem('INTERNAL', `The fleet file ${name} is damaged.`, {
+      detail: `${file} and ${file}.bak cannot be read as fleet data.`,
+      action: `Restore ${name} from a backup, or move it away to start that part of Fleet fresh.`,
+    }));
+    this.name = 'DamagedFleetFileError';
+  }
+}
+
 function parseWith<T>(text: string, parse: (value: unknown) => T | null): T | null {
   try {
     return parse(JSON.parse(text));
@@ -117,10 +127,7 @@ export async function readFleetFile<T>(name: string, parse: (value: unknown) => 
     return fromBackup;
   }
   if (main === null && backup === null) return null;
-  throw FleetError.of('INTERNAL', `The fleet file ${name} is damaged.`, {
-    detail: `${file} and ${file}.bak cannot be read as fleet data.`,
-    action: `Restore ${name} from a backup, or move it away to start that part of Fleet fresh.`,
-  });
+  throw new DamagedFleetFileError(name, file);
 }
 
 export async function writeFleetFile(name: string, value: unknown): Promise<void> {
