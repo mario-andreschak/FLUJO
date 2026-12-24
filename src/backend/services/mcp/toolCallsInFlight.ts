@@ -16,7 +16,7 @@ export interface ToolCallOfRun {
 interface ToolCallInFlight extends ToolCallOfRun {
   signal?: AbortSignal;
   /** The tool's time limit stands still until the returned function is called. */
-  waitForPerson(): () => void;
+  pauseLimit(): () => void;
 }
 
 const globalForCalls = globalThis as typeof globalThis & { __flujoToolCallsInFlight?: Map<string, Set<ToolCallInFlight>> };
@@ -38,7 +38,7 @@ export function toolCallInFlight(serverName: string): ToolCallInFlight | undefin
   return calls.find((call) => call === ownCall.getStore()) ?? calls.at(-1);
 }
 
-/** A time limit in ms that counts only while nobody waits for a person. */
+/** A time limit in ms that counts only while nobody pauses it. */
 function pausableLimit(limitMs: number, onEnd: () => void): { pause: () => () => void; stop: () => void } {
   let left = limitMs;
   let waits = 0;
@@ -67,7 +67,7 @@ function pausableLimit(limitMs: number, onEnd: () => void): { pause: () => () =>
   };
 }
 
-/** Runs one MCP call of a run. `timeout` is in seconds; the time a person takes to answer the server never counts. */
+/** Runs one MCP call of a run. `timeout` is in seconds; the time a person takes to answer the server, or the call waits for its turn, never counts. */
 export async function withToolCallInFlight(
   serverName: string,
   limits: { timeout?: number; signal?: AbortSignal; toolName: string },
@@ -78,7 +78,7 @@ export async function withToolCallInFlight(
   if (!call) return dispatch(timeout, signal);
   const ended = new AbortController();
   const limit = timeout !== undefined && timeout > 0 ? pausableLimit(timeout * 1000, () => ended.abort()) : undefined;
-  const entry: ToolCallInFlight = { ...call, signal, waitForPerson: limit?.pause ?? (() => () => undefined) };
+  const entry: ToolCallInFlight = { ...call, signal, pauseLimit: limit?.pause ?? (() => () => undefined) };
   const key = workspaceCacheKey(serverName);
   const calls = inFlight.get(key) ?? new Set();
   inFlight.set(key, calls.add(entry));

@@ -167,7 +167,7 @@ async function askPerson(
   });
   const parked = () => isParkAbortSignal(call?.signal);
   const endWithCall = () => (parked() ? withdrawConversationElicitation(conversationId, elicitationId) : cancel());
-  const goOn = call?.waitForPerson();
+  const goOn = call?.pauseLimit();
   const answered = registerPendingElicitation(elicitationId, metadata);
   const saved = savePendingInput(state, {
     kind: 'form', id: elicitationId, toolCallId: call?.toolCallId, ...(call?.node ? { node: call.node } : {}), serverName, text: prompt.message,

@@ -128,6 +128,8 @@ import { FlowExecutor } from '@/backend/execution/flow/FlowExecutor';
 import type { SharedState } from '@/backend/execution/flow/types';
 import { nextTurn, waitUntil } from '../helpers/waitFor';
 import type { MCPService } from '@/backend/services/mcp';
+import { withToolCallOfRun } from '@/backend/services/mcp/toolCallsInFlight';
+import { workerToolPlaces } from '@/backend/services/mcp/workerToolPlaces';
 
 function genuineRoot(capturedInput = input()): FlowExecutionAuthority {
   const root = Object.freeze({ signal: controller.signal,
@@ -643,6 +645,18 @@ describe('production Native Parent using captured dispatcher authority', () => {
       });
     } finally { processors.mockRestore(); }
   }, 120_000);
+  it('starts the time limit of a waiting tool call with its turn', async () => {
+    const places = workerToolPlaces();
+    const taken = await Promise.all(Array.from({ length: Math.max(4, os.availableParallelism()) }, () => places.take()));
+    await withWorkerService(async (service, extensionContext) => {
+      const call = withToolCallOfRun({ toolCallId: 'call', conversationId: 'conversation' }, () => service.callTool(
+        'seagulled-worker', 'worker_command', { command: book.enrollments[0].commands[0] }, 3, undefined, undefined, undefined, 'model',
+        undefined, undefined, extensionContext));
+      await new Promise((resolve) => setTimeout(resolve, 3_300));
+      for (const giveBack of taken) giveBack();
+      expect(await call).toMatchObject({ success: true });
+    });
+  }, 60_000);
   it('ends every waiting tool call with the run, and their places are free for another run at once', async () => {
     const command = (service: MCPService, extensionContext: ExecutionExtensionContext, text: string) => service.callTool(
       'seagulled-worker', 'worker_command', { command: text }, 300, undefined, undefined, undefined, 'model', undefined,
