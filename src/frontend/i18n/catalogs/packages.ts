@@ -1,7 +1,6 @@
 import type { MessageRow } from '../schema';
 
 export const packagesMessageRows = {
-  'packages.page.eyebrow': ['Share', 'Compartir', 'Teilen', 'Partager', 'Condividi', 'Compartilhar', '分享'],
   'packages.page.title': ['Packages', 'Paquetes', 'Pakete', 'Paquets', 'Pacchetti', 'Pacotes', '软件包'],
   'packages.page.description': ['Save a whole FLUJO setup (agents, apps and AI connections) as one file you can share. Passwords and keys are never included.', 'Guarda una configuración completa de FLUJO (agentes, apps y conexiones de IA) en un archivo que puedes compartir. Nunca incluye contraseñas ni claves.', 'Speichere ein ganzes FLUJO-Setup (Agenten, Apps und KI-Verbindungen) als eine Datei zum Teilen. Passwörter und Schlüssel sind nie enthalten.', 'Enregistrez une configuration FLUJO complète (agents, applis et connexions IA) dans un fichier à partager. Les mots de passe et les clés ne sont jamais inclus.', 'Salva un’intera configurazione FLUJO (agenti, app e connessioni IA) in un file da condividere. Password e chiavi non sono mai incluse.', 'Salve uma configuração completa do FLUJO (agentes, apps e conexões de IA) em um arquivo para compartilhar. Senhas e chaves nunca são incluídas.', '把完整的 FLUJO 设置（智能体、应用和 AI 连接）保存为一个可分享的文件。绝不包含密码和密钥。'],
   'packages.page.experimental': ['Experimental', 'Experimental', 'Experimentell', 'Expérimental', 'Sperimentale', 'Experimental', '实验性'],

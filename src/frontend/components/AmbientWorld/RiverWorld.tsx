@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 
 import { useTheme } from '@/frontend/contexts/ThemeContext';
@@ -13,19 +13,10 @@ import {
   type RiverPointer,
 } from './riverRenderer';
 import { RIVER_SCENES, resolveRiverScene, type RiverScene } from './sceneMap';
-import { useI18n } from '@/frontend/contexts/I18nContext';
-import type { TranslationKey } from '@/frontend/i18n/messages';
-import { frameLoop, useLater } from '@/frontend/hooks/timing';
+import { frameLoop } from '@/frontend/hooks/timing';
 
-interface CameraFlight {
-  from: RiverCamera;
-  to: RiverCamera;
-  startedAt: number;
-  duration: number;
-}
 const WORLD_SCENES = Object.values(RIVER_SCENES) as RiverScene[];
 const STILL_POINTER: RiverPointer = { x: 0, y: 0 };
-const FLIGHT_FRAME_INTERVAL_MS = 16;
 const AMBIENT_FRAME_INTERVAL_MS = 100;
 
 const clamp = (value: number, minimum: number, maximum: number) => (
@@ -34,58 +25,18 @@ const clamp = (value: number, minimum: number, maximum: number) => (
 
 const mix = (from: number, to: number, amount: number) => from + (to - from) * amount;
 
-const easeInOutQuint = (value: number) => (
-  value < 0.5
-    ? 16 * value * value * value * value * value
-    : 1 - Math.pow(-2 * value + 2, 5) / 2
-);
-
-function prefersReducedMotion() {
-  return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
 export default function RiverWorld() {
-  const { t } = useI18n();
   const pathname = usePathname();
-  const { isDarkMode, livingWorldEnabled, themeHydrated, visualStyle } = useTheme();
+  const { isDarkMode } = useTheme();
   const scene = useMemo(() => resolveRiverScene(pathname), [pathname]);
-  const sceneLabel = t(`ambient.scene.${scene.id}` as TranslationKey);
-  const sceneEyebrow = scene.id === 'home'
-    ? t('ambient.eyebrow.home')
-    : scene.id === 'models'
-      ? t('nav.aiSetup')
-      : scene.id === 'mcp'
-        ? t('nav.connectedApps')
-        : scene.id === 'flows'
-          ? t('ambient.eyebrow.flows')
-          : scene.id === 'chat'
-            ? t('nav.talk')
-            : scene.id === 'automations'
-              ? t('nav.automations')
-              : scene.id === 'waves'
-                ? t('ambient.eyebrow.waves')
-                : scene.id === 'packages'
-                  ? t('nav.packages')
-                  : scene.id === 'statistics'
-                    ? t('nav.activity')
-                    : scene.id === 'docs'
-                      ? t('ambient.eyebrow.docs')
-                      : t('ambient.eyebrow.settings');
-  const enabled = (
-    themeHydrated
-    && livingWorldEnabled
-    && visualStyle === 'modern'
-  );
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneRef = useRef(scene);
   const darkRef = useRef(isDarkMode);
   const cameraRef = useRef<RiverCamera>(cameraForScene(scene));
-  const flightRef = useRef<CameraFlight | null>(null);
   const pointerRef = useRef<RiverPointer>({ ...STILL_POINTER });
   const pointerTargetRef = useRef<RiverPointer>({ ...STILL_POINTER });
   const requestDrawRef = useRef<(() => void) | null>(null);
-  const travelLater = useLater();
-  const [travelling, setTravelling] = useState(false);
 
   useEffect(() => {
     darkRef.current = isDarkMode;
@@ -94,51 +45,21 @@ export default function RiverWorld() {
 
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle('living-world-active', enabled);
-
-    if (enabled) {
-      root.dataset.livingScene = scene.id;
-      root.style.setProperty('--river-scene-accent', scene.accent);
-    } else {
-      delete root.dataset.livingScene;
-      root.style.removeProperty('--river-scene-accent');
-    }
-
+    root.classList.add('living-world-active');
+    root.dataset.livingScene = scene.id;
     return () => {
       root.classList.remove('living-world-active');
       delete root.dataset.livingScene;
-      root.style.removeProperty('--river-scene-accent');
     };
-  }, [enabled, scene.accent, scene.id]);
+  }, [scene.id]);
 
   useEffect(() => {
-    const previousScene = sceneRef.current;
     sceneRef.current = scene;
-    const destination = cameraForScene(scene);
-
-    if (!enabled || previousScene.id === scene.id || prefersReducedMotion()) {
-      cameraRef.current = destination;
-      flightRef.current = null;
-      setTravelling(false);
-      requestDrawRef.current?.();
-      return;
-    }
-
-    const distance = Math.abs(destination.x - cameraRef.current.x);
-    const duration = clamp(720 + distance * 0.05, 780, 1320);
-    flightRef.current = {
-      from: { ...cameraRef.current },
-      to: destination,
-      startedAt: performance.now(),
-      duration,
-    };
-    setTravelling(true);
-    travelLater(() => setTravelling(false), duration + 80);
+    cameraRef.current = cameraForScene(scene);
     requestDrawRef.current?.();
-  }, [enabled, scene]);
+  }, [scene]);
 
   useEffect(() => {
-    if (!enabled) return;
     const canvas = canvasRef.current;
     if (!canvas || /jsdom/i.test(window.navigator.userAgent)) return;
 
@@ -171,25 +92,8 @@ export default function RiverWorld() {
 
     const paint = (now: number) => {
       if (!context) return;
-      const flight = flightRef.current;
-      if (flight) {
-        const progress = clamp((now - flight.startedAt) / flight.duration, 0, 1);
-        const eased = easeInOutQuint(progress);
-        const pullBack = Math.sin(progress * Math.PI) * 0.085;
-        cameraRef.current = {
-          x: mix(flight.from.x, flight.to.x, eased),
-          y: mix(flight.from.y, flight.to.y, eased),
-          zoom: Math.max(0.84, mix(flight.from.zoom, flight.to.zoom, eased) - pullBack),
-        };
-        if (progress >= 1) {
-          cameraRef.current = { ...flight.to };
-          flightRef.current = null;
-        }
-      }
-
-      const pointerEase = flightRef.current ? 0.035 : 0.055;
-      pointerRef.current.x = mix(pointerRef.current.x, pointerTargetRef.current.x, pointerEase);
-      pointerRef.current.y = mix(pointerRef.current.y, pointerTargetRef.current.y, pointerEase);
+      pointerRef.current.x = mix(pointerRef.current.x, pointerTargetRef.current.x, 0.055);
+      pointerRef.current.y = mix(pointerRef.current.y, pointerTargetRef.current.y, 0.055);
 
       context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       renderRiverWorld(context, {
@@ -207,21 +111,15 @@ export default function RiverWorld() {
 
     const loop = frameLoop((now) => {
       if (document.hidden || reducedMotion) return false;
-      // Camera travel stays fluid, while the decorative idle scene is capped
-      // at 10 fps. Painting a full-window canvas at display refresh speed while
-      // the user reads a chat wastes an entire renderer core for imperceptible
-      // background motion.
-      const minimumFrameTime = flightRef.current
-        ? FLIGHT_FRAME_INTERVAL_MS
-        : AMBIENT_FRAME_INTERVAL_MS;
-      if (now - lastPaint >= minimumFrameTime) paint(now);
+      // The idle scene is capped at 10 fps. Painting a full-window canvas at
+      // display refresh speed while the user reads a chat wastes an entire
+      // renderer core for imperceptible background motion.
+      if (now - lastPaint >= AMBIENT_FRAME_INTERVAL_MS) paint(now);
       return true;
     });
 
     const requestDraw = () => {
       if (reducedMotion) {
-        cameraRef.current = cameraForScene(sceneRef.current);
-        flightRef.current = null;
         paint(performance.now());
         return;
       }
@@ -254,11 +152,6 @@ export default function RiverWorld() {
     const handleMotionChange = (event: MediaQueryListEvent) => {
       reducedMotion = event.matches;
       loop.stop();
-      if (reducedMotion) {
-        cameraRef.current = cameraForScene(sceneRef.current);
-        flightRef.current = null;
-        setTravelling(false);
-      }
       requestDraw();
     };
 
@@ -280,30 +173,11 @@ export default function RiverWorld() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       motionQuery.removeEventListener('change', handleMotionChange);
     };
-  }, [enabled]);
-
-  if (!enabled) return null;
+  }, []);
 
   return (
-    <>
-      <div className="living-watershed" aria-hidden="true" data-living-world>
-        <canvas ref={canvasRef} className="living-watershed__canvas" />
-        <div className="living-watershed__atmosphere" />
-        <div className="living-watershed__caustics" />
-      </div>
-      <aside
-        className={`living-watershed__location${travelling ? ' is-travelling' : ''}`}
-        aria-hidden="true"
-      >
-        <span className="living-watershed__location-orbit" aria-hidden="true">
-          <span />
-        </span>
-        <span className="living-watershed__location-copy" key={scene.id}>
-          <span>{sceneEyebrow}</span>
-          <strong>{travelling ? t('ambient.following') : sceneLabel}</strong>
-        </span>
-        <span className="living-watershed__label">{t('ambient.landscape')}</span>
-      </aside>
-    </>
+    <div className="living-watershed" aria-hidden="true" data-living-world>
+      <canvas ref={canvasRef} className="living-watershed__canvas" />
+    </div>
   );
 }

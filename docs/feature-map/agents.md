@@ -8,7 +8,7 @@ Here a user builds and manages AI agents (called "flows" inside the app). The li
 
 - `agents-list`: the "My agents" list with agent cards, or "No agents yet" with "Create my first agent" when there are none.
 - `agents-search-sort`: the "Search agents…" box, plus "Group agents", "Sort agents", "Show agent cards" and "Show compact agent list".
-- `agents-card-actions`: on each card, "Use" (opens it in Talk), "Edit", "Duplicate agent", "Move to folder", "Delete agent" and the favorites star. With sign-in for several people on, also "Copy to a team workspace: <name>".
+- `agents-card-actions`: on each card, "Use" (opens it in Chats), "Edit", "Duplicate agent", "Move to folder", "Delete agent" and the favorites star. With sign-in for several people on, also "Copy to a team workspace: <name>".
 - `agents-delete-in-use`: "Delete agent" removes the agent at once, without a question, also when it is used. A message says what that did ("Deleted. 1 running chat keeps its copy. Jim needs a replacement.") and offers "Undo" for 15 seconds; "More options" → "Recently deleted" restores it for 30 days with its folder, star and previous versions. What used it is left as it is and works again after a restore: another agent goes on without the step that called it, an automation card says its agent was deleted and offers "Choose", and a Persona says in its setup that its agent is missing.
 - `agents-change-models`: "Change models" selects several agents and swaps their AI model in one go (dialog "Quick-change models").
 - `agents-create-ai`: "Create with AI" opens the "Create an agent" dialog, where the user describes the agent and picks "AI used to build it".
