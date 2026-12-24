@@ -19,7 +19,6 @@ import {
   Tooltip,
   Paper,
   IconButton,
-  Fade,
   Zoom,
   useTheme
 } from '@mui/material';
@@ -859,71 +858,67 @@ const FlowsPage = () => {
       }
       
       return (
-        <Fade in={true} timeout={300}>
-          <Box sx={{ height: { xs: 'auto', md: '100%' } }}>
-            {returnTo && (
-              <Box sx={{ px: 2, pt: 1 }}>
-                <Button
-                  size="small"
-                  startIcon={<ArrowBackIcon />}
-                  onClick={() => leaveEditor(() => router.push(returnTo))}
-                >
-                  {t('personas.behaviors.backToSetup')}
-                </Button>
-              </Box>
-            )}
-            <FlowBuilder
-              key={`${selectedFlow}:${builderReloadKey}`}
-              ref={flowBuilderRef}
-              initialFlow={selectedFlowData}
-              initialAuthoringMode={builderEntryMode ?? requestedAuthoringMode}
-              onSave={handleSaveFlow}
-              onDelete={requestDeleteFlow}
-              onConversionCommitted={handleConversionCommitted}
-              allFlows={[
-                ...flows.filter(flow => !draftDescendants.some(draft => draft.id === flow.id)),
-                ...draftDescendants,
-              ]}
-              relatedDraftFlows={draftDescendants}
-              onRelatedDraftFlowsChange={setDraftDescendants}
-              isDraft={draftFlow?.id === selectedFlowData.id}
-              onTry={handleOpenSelectedFlowInChat}
-              onNavigateToFlow={handleSelectFlow}
-              onExternalSave={(stored) => {
-                showStoredFlow(stored);
-                showSnackbar(t('flows.page.olderVersionRestored'), 'success');
-              }}
-            />
-            <EditConflictDialog
-              conflict={flowConflict?.conflict ?? null}
-              mine={flowConflict?.flow ?? null}
-              onLoadTheirs={loadTheirFlow}
-              onSaveMine={() => void saveMyFlowAnyway()}
-              onClose={() => answerFlowConflict(false)}
-            />
-          </Box>
-        </Fade>
+        <Box sx={{ height: { xs: 'auto', md: '100%' } }}>
+          {returnTo && (
+            <Box sx={{ px: 2, pt: 1 }}>
+              <Button
+                size="small"
+                startIcon={<ArrowBackIcon />}
+                onClick={() => leaveEditor(() => router.push(returnTo))}
+              >
+                {t('personas.behaviors.backToSetup')}
+              </Button>
+            </Box>
+          )}
+          <FlowBuilder
+            key={`${selectedFlow}:${builderReloadKey}`}
+            ref={flowBuilderRef}
+            initialFlow={selectedFlowData}
+            initialAuthoringMode={builderEntryMode ?? requestedAuthoringMode}
+            onSave={handleSaveFlow}
+            onDelete={requestDeleteFlow}
+            onConversionCommitted={handleConversionCommitted}
+            allFlows={[
+              ...flows.filter(flow => !draftDescendants.some(draft => draft.id === flow.id)),
+              ...draftDescendants,
+            ]}
+            relatedDraftFlows={draftDescendants}
+            onRelatedDraftFlowsChange={setDraftDescendants}
+            isDraft={draftFlow?.id === selectedFlowData.id}
+            onTry={handleOpenSelectedFlowInChat}
+            onNavigateToFlow={handleSelectFlow}
+            onExternalSave={(stored) => {
+              showStoredFlow(stored);
+              showSnackbar(t('flows.page.olderVersionRestored'), 'success');
+            }}
+          />
+          <EditConflictDialog
+            conflict={flowConflict?.conflict ?? null}
+            mine={flowConflict?.flow ?? null}
+            onLoadTheirs={loadTheirFlow}
+            onSaveMine={() => void saveMyFlowAnyway()}
+            onClose={() => answerFlowConflict(false)}
+          />
+        </Box>
       );
     }
     
     return (
-      <Fade in={true} timeout={300}>
-        <Box sx={{ height: { xs: 'auto', md: '100%' } }}>
-          <FlowDashboard
-            flows={flows}
-            selectedFlow={selectedFlow}
-            onSelectFlow={handleSelectFlow}
-            onDeleteFlow={requestDeleteFlow}
-            onCopyFlow={handleCopyFlow}
-            onCreateFlow={() => createNewFlow('guided')}
-            onSetFolder={handleSetFlowFolder}
-            onToggleFavorite={handleToggleFavorite}
-            onReplaceModels={handleReplaceFlowModels}
-            onOpenInChat={handleOpenInChat}
-            isLoading={isLoading}
-          />
-        </Box>
-      </Fade>
+      <Box sx={{ height: { xs: 'auto', md: '100%' } }}>
+        <FlowDashboard
+          flows={flows}
+          selectedFlow={selectedFlow}
+          onSelectFlow={handleSelectFlow}
+          onDeleteFlow={requestDeleteFlow}
+          onCopyFlow={handleCopyFlow}
+          onCreateFlow={() => createNewFlow('guided')}
+          onSetFolder={handleSetFlowFolder}
+          onToggleFavorite={handleToggleFavorite}
+          onReplaceModels={handleReplaceFlowModels}
+          onOpenInChat={handleOpenInChat}
+          isLoading={isLoading}
+        />
+      </Box>
     );
   };
 
@@ -938,7 +933,6 @@ const FlowsPage = () => {
       }}
     >
       <PageHeader
-        eyebrow={isEditing ? t('flows.page.eyebrowMine') : t('flows.page.eyebrowCreate')}
         icon={AccountTreeRoundedIcon}
         compact={isEditing}
         title={

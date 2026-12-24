@@ -18,8 +18,6 @@ jest.mock('@/frontend/components/PlannedExecutions/ExecutionModal', () => ({
   __esModule: true, default: () => null,
 }));
 jest.mock('@/frontend/hooks/useAutoFocusSearch', () => ({ useAutoFocusSearch: () => null }));
-jest.mock('@/frontend/hooks/useListScrollNav', () => ({ useListScrollNav: () => ({ ref: null, clusterProps: {} }) }));
-jest.mock('@/frontend/components/shared/ScrollNavCluster', () => ({ __esModule: true, default: () => null }));
 
 import PlannedExecutionsManager from '@/frontend/components/PlannedExecutions';
 

@@ -43,7 +43,6 @@ export default function PackagesManager() {
   return (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       <PageHeader
-        eyebrowKey="packages.page.eyebrow"
         titleKey="packages.page.title"
         descriptionKey="packages.page.description"
         icon={Inventory2OutlinedIcon}
