@@ -194,13 +194,19 @@ const registered = instance.register(child.pid).catch(() => {
 });
 process.once('exit', instance.cleanup);
 
+/** Longer than the 20 seconds the server gives its tool servers to close (src/backend/init.ts). */
+const STOP_GRACE_MS = 25_000;
+
 let requestedSignal;
 let forceKillTimer;
 let openerTimer;
 
-function endServer() {
-  endProcessTree(child.pid);
-  child.kill('SIGKILL');
+function endServerAfterGrace() {
+  forceKillTimer ??= setTimeout(() => {
+    endProcessTree(child.pid);
+    child.kill('SIGKILL');
+  }, STOP_GRACE_MS);
+  forceKillTimer.unref();
 }
 
 function forwardShutdown(signal) {
@@ -213,26 +219,18 @@ function forwardShutdown(signal) {
   } catch {
     child.kill();
   }
-  // A packaged launcher must never leave `next start` or its tool servers
-  // orphaned. Give Next a conservative grace period for its own MCP cleanup,
-  // then force termination.
-  forceKillTimer ??= setTimeout(endServer, 10_000);
-  forceKillTimer.unref();
+  endServerAfterGrace();
 }
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.once(signal, () => forwardShutdown(signal));
 }
 
-/** Longer than the 20 seconds the server gives its tool servers to close (src/backend/init.ts). */
-const DESKTOP_STOP_GRACE_MS = 25_000;
-
 function stopForDesktop() {
   instance.cleanup();
   if (child.exitCode !== null || child.signalCode !== null || forceKillTimer) return;
   if (child.connected) child.send({ type: 'flujo:stop' }, () => {});
-  forceKillTimer = setTimeout(endServer, DESKTOP_STOP_GRACE_MS);
-  forceKillTimer.unref();
+  endServerAfterGrace();
 }
 
 if (desktop) {

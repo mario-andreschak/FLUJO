@@ -248,9 +248,40 @@ test('FLUJO stops cleanly when the desktop app is gone', async (t) => {
   assert.match(output(), /SERVER_TOLD flujo:stop/);
 });
 
+const signalsReachTheLauncher = { skip: process.platform === 'win32' && 'Windows ends the launcher itself at once.' };
+
+test('a tool that needs longer than ten seconds to close still saves its work', signalsReachTheLauncher, async (t) => {
+  const f = fixture(t);
+  const saved = path.join(f.root, 'saved');
+  writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
+    const slow = "process.on('SIGTERM', () => {}); process.stdin.resume().once('end', () => setTimeout(() => {"
+      + "require('node:fs').writeFileSync(process.env.SAVED, ''); process.exit(); }, 11_000)); console.log('READY');";
+    const tool = require('node:child_process').spawn(process.execPath, ['-e', slow], {
+      stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, SAVED: ${JSON.stringify(saved)} } });
+    process.on('SIGTERM', () => tool.stdin.end());
+    tool.once('exit', () => process.exit());
+    tool.stdout.once('data', () => console.log('STARTED'));
+  `);
+  const launcher = spawn(process.execPath, ['bin/flujo.mjs', '--no-open', '--port', '43553'], {
+    cwd: f.app, env: f.env, stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  let output = '';
+  launcher.stdout.on('data', (data) => { output += data; });
+  while (!output.includes('STARTED')) await once(launcher.stdout, 'data');
+  const ended = once(launcher, 'exit');
+  launcher.kill('SIGTERM');
+  await ended;
+  assert.ok(existsSync(saved));
+});
+
 test('a server that does not react to the end of FLUJO is ended with the tools it started',
-  { skip: process.platform === 'win32' && 'Windows ends the launcher itself at once.' }, async (t) => {
+  signalsReachTheLauncher, async (t) => {
     const f = fixture(t);
+    const entry = path.join(f.app, 'bin/flujo.mjs');
+    const source = readFileSync(entry, 'utf8');
+    const impatient = source.replace(/(STOP_GRACE_MS = )[\d_]+/, '$1500');
+    assert.notEqual(impatient, source);
+    writeFileSync(entry, impatient);
     writeFileSync(path.join(f.app, 'node_modules/next/dist/bin/next.js'), `
       const deaf = "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);";
       const tool = require('node:child_process').spawn(process.execPath, ['-e', deaf], { detached: true, stdio: 'ignore' });

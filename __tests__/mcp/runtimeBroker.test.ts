@@ -355,13 +355,14 @@ describe('MCP App sidecar runtime broker', () => {
     let sandbox: typeof import('@/backend/mcpApps/sandboxServer');
     let port: number;
 
-    async function startSandbox(mode: 'network' | 'localhost') {
+    async function startSandbox(mode: 'network' | 'localhost', publicUrl?: string) {
       const probe = http.createServer();
       port = await listen(probe);
       await close(probe);
       for (const name of LAN_ENV) delete process.env[name];
       Object.assign(process.env, {
         FLUJO_EXPOSURE_MODE: mode, FLUJO_MCP_APP_SANDBOX_HOST: '127.0.0.1', FLUJO_MCP_APP_SANDBOX_PORT: String(port),
+        ...(publicUrl && { FLUJO_MCP_APP_SANDBOX_PUBLIC_URL: publicUrl }),
       });
       delete (globalThis as Record<symbol, unknown>)[SANDBOX_STATE];
       jest.isolateModules(() => { sandbox = require('@/backend/mcpApps/sandboxServer'); });
@@ -434,6 +435,13 @@ describe('MCP App sidecar runtime broker', () => {
       await registerSidecar('second', '/live');
       expect((await page('192.168.1.20', '/live')).status).toBe(404);
       expect(await page('192.168.1.20', `/live?originKey=${first.originKey}`)).toMatchObject({ body: 'first' });
+    });
+
+    it('finds no App by its path alone when every App has an address of its own', async () => {
+      await startSandbox('network', 'https://{app}.sandbox.example.test');
+      const { originKey } = await registerSidecar('editor', '/live');
+      expect((await page('192.168.1.20', '/live')).status).toBe(404);
+      expect(await page(`${originKey}.sandbox.example.test`, '/live')).toMatchObject({ body: 'editor' });
     });
 
     it('keeps one address per App in Localhost mode', async () => {

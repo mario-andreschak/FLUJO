@@ -531,7 +531,13 @@ function findRegistration(
   }
   if (!scope.sharedOrigin) return undefined;
   const candidates = [...state().registrations.values()].filter(serves);
-  return candidates.length === 1 ? candidates[0] : undefined;
+  if (candidates.length > 1) {
+    log.warn(`Refused ${pathname} on the address all Apps share: it belongs to more than one running App server (${
+      candidates.map(({ workspace, serverName }) => `${serverName} in workspace ${workspace}`).join(', ')}). `
+      + 'Each needs a path of its own.');
+    return undefined;
+  }
+  return candidates[0];
 }
 
 const HOP_BY_HOP_HEADERS = new Set([

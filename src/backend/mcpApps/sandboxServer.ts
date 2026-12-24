@@ -1363,14 +1363,16 @@ export function deriveOriginKeyFromHost(hostHeader: string | undefined): string 
  * The App a browser request is for. Its key is normally in the hostname. The
  * address all Apps share (home network, one hosted address) carries it in the
  * URL. Localhost mode keeps one browser origin per App, so there only an
- * operator-configured shared address behind a front door may do that.
+ * operator-configured shared address behind a front door may do that. With an
+ * `{app}` address template every App has its own address, so none is looked up
+ * by path alone.
  */
 function requestScope(req: http.IncomingMessage, url: URL): RuntimeRequestScope {
   const hostOriginKey = deriveOriginKeyFromHost(req.headers.host);
   if (hostOriginKey) return { originKey: hostOriginKey };
   if (getExposureMode() === 'localhost' && getSharedSandboxPublicUrl() === undefined) return {};
   const queryOriginKey = url.searchParams.get('originKey');
-  if (queryOriginKey === null) return { sharedOrigin: true };
+  if (queryOriginKey === null) return { sharedOrigin: !hasValidSandboxAppUrlTemplate() };
   return isValidSandboxOriginKey(queryOriginKey) ? { originKey: queryOriginKey } : {};
 }
 

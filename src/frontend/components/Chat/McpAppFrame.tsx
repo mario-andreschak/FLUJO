@@ -327,15 +327,18 @@ const webSocketOrigin = (origin: string) => origin.replace(/^http/, 'ws');
  * An App's own server knows one lasting address, `<app>.localhost`, which only
  * the computer FLUJO runs on can open. A phone or a hosted dashboard reaches the
  * same server through its own sandbox address, so everything the App gets here
- * names that one instead.
+ * names that one instead. App pages of one server can share the address one of
+ * them registered, so the address of another App is swapped the same way.
  */
 export function withBrowserAppOrigin<T>(value: T, appOrigin: string, browserOrigin: string): T {
   if (appOrigin === browserOrigin) return value;
+  const [ownKey, host] = appOrigin.slice('http://'.length).split('.');
   const text = JSON.stringify(value);
-  if (!text?.includes(appOrigin.slice('http:'.length))) return value;
-  return JSON.parse(text
-    .replaceAll(appOrigin, browserOrigin)
-    .replaceAll(webSocketOrigin(appOrigin), webSocketOrigin(browserOrigin))) as T;
+  if (!text?.includes(`.${host}`)) return value;
+  const appAddress = new RegExp(`(http|ws)://(app[0-9a-f]{60})[.]${host}(?![0-9])`, 'g');
+  return JSON.parse(text.replace(appAddress, (_address, scheme: string, key: string) => (
+    (scheme === 'ws' ? webSocketOrigin(browserOrigin) : browserOrigin).replace(ownKey, key)
+  ))) as T;
 }
 
 function createStablePostMessageTransport(

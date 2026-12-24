@@ -8,7 +8,7 @@
  */
 
 import { EventEmitter } from 'events';
-import { spawn, type ChildProcess } from 'child_process';
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import { promises as fs } from 'fs';
 import { waitUntil } from '../helpers/waitFor';
 import {
@@ -91,7 +91,7 @@ describe('killProcessTreeAndWait', () => {
       finalWaitMs: 5,
     });
 
-    expect(kill.mock.calls).toEqual([
+    expect(kill.mock.calls.filter(([, signal]) => signal !== 0)).toEqual([
       [-pid, 'SIGTERM'],
       [-pid, 'SIGKILL'],
     ]);
@@ -103,6 +103,7 @@ describe('killProcessTreeAndWait', () => {
     const child = runningChild();
     const pid = child.pid!;
     const kill = jest.spyOn(process, 'kill').mockImplementation(((_pid: number, signal?: NodeJS.Signals | number) => {
+      if (signal === 0 && child.exitCode !== null) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
       if (signal === 'SIGTERM') {
         setTimeout(() => {
           Object.assign(child, { exitCode: 0 });
@@ -113,12 +114,29 @@ describe('killProcessTreeAndWait', () => {
     }) as never);
 
     const result = await killProcessTreeAndWait(child, {
-      graceMs: 20,
+      graceMs: 1000,
       finalWaitMs: 5,
     });
 
-    expect(kill.mock.calls).toEqual([[-pid, 'SIGTERM']]);
+    expect(kill.mock.calls.filter(([, signal]) => signal !== 0)).toEqual([[-pid, 'SIGTERM']]);
     expect(result).toMatchObject({ exited: true, forced: true, pid });
+  });
+
+  const left = `trap '' TERM; sleep 60 >/dev/null 2>&1 & echo $!; trap - TERM`;
+  (process.platform === 'win32' ? it.skip : it).each([
+    ['ends together with it', `${left}; sleep 60`],
+    ['is already gone', left],
+  ])('ends a real program that ignores the stop signal when its shell %s', async (_shell, command) => {
+    const shell = spawn('bash', ['-c', command], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    let printed = '';
+    shell.stdout!.on('data', (chunk) => { printed += chunk; });
+    await waitUntil(() => printed.includes('\n'), { waitingFor: 'the id of the program' });
+    if (command === left) await waitUntil(() => shell.exitCode !== null, { waitingFor: 'the shell to end' });
+
+    await expect(killProcessTreeAndWait(shell, { graceMs: 300 })).resolves.toMatchObject({ exited: true, forced: true });
+
+    const state = spawnSync('ps', ['-o', 'stat=', '-p', printed.trim()], { encoding: 'utf8' }).stdout.trim();
+    expect(state).toMatch(/^(Z.*)?$/);
   });
 });
 

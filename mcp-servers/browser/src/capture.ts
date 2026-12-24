@@ -489,7 +489,8 @@ export async function writeOutputFile(
     await assertParentInside();
     await replaceFile(temporary, filePath);
   } finally {
-    await fs.rm(temporary, { force: true });
+    // A virus scanner can hold the leftover for a moment. That must not turn a finished file into a failure.
+    await fs.rm(temporary, { force: true, recursive: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined);
   }
   return filePath;
 }

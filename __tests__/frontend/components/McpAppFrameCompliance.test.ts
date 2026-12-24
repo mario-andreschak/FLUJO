@@ -177,10 +177,11 @@ describe('loopback CSP grant mirror', () => {
 });
 
 describe('the address an App is given', () => {
-  const app = 'http://appkey.localhost:4201';
+  const key = `app${'a1'.repeat(30)}`;
+  const app = `http://${key}.localhost:4201`;
   const message = {
     html: `<script src="${app}/ide/x.js"></script>`,
-    result: { url: `${app}/ide/`, socket: 'ws://appkey.localhost:4201/stream', other: 'http://127.0.0.1:4201/', at: 7 },
+    result: { url: `${app}/ide/`, socket: `ws://${key}.localhost:4201/stream`, other: 'http://127.0.0.1:4201/', at: 7 },
   };
 
   it('is the one the viewing browser can open', () => {
@@ -194,6 +195,14 @@ describe('the address an App is given', () => {
     expect(withBrowserAppOrigin(message, app, 'https://apps.example.test').result).toMatchObject({
       url: 'https://apps.example.test/ide/', socket: 'wss://apps.example.test/stream',
     });
+  });
+
+  it('is swapped too when another page of the same server registered it', () => {
+    const otherKey = `app${'b2'.repeat(30)}`;
+    const shared = `http://${otherKey}.localhost:4201/ide/`;
+    expect(withBrowserAppOrigin(shared, app, 'http://192.168.1.20:4201')).toBe('http://192.168.1.20:4201/ide/');
+    expect(withBrowserAppOrigin(shared, app, `https://${key}.apps.example.test`)).toBe(`https://${otherKey}.apps.example.test/ide/`);
+    expect(withBrowserAppOrigin(`${app}0/`, app, 'http://192.168.1.20:4201')).toBe(`${app}0/`);
   });
 
   it('stays the same on the computer FLUJO runs on', () => {

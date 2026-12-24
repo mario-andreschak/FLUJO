@@ -173,7 +173,12 @@ computer itself keeps `<app>.localhost`. So build every address from
 On an address shared by all Apps (home network, or one hosted address without
 `{app}`) the links inside a sidecar's own pages do not name the App. FLUJO then
 finds the runtime by its path, and refuses the request when two running sidecars
-registered the same one. Use an unguessable path prefix, as in the example.
+registered the same one; the log then names both servers. Use an unguessable path
+prefix, as in the example. With an `{app}` address every App has its own hostname
+and is never found by path alone.
+
+The swap goes one way: an address the App sends back to its server is the one its
+browser uses. Compare such an address by its path.
 
 Registration succeeds only for an explicit loopback HTTP origin that passes the
 nonce proof. Paths must be absolute, normalized, non-reserved, and individually

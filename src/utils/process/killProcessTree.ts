@@ -34,7 +34,6 @@ function isProcessGroupAlive(pgid: number): boolean {
 export function killProcessTree(
   child: ChildProcess,
   graceMs = 2000,
-  scheduleEscalation = true,
 ): () => void {
   const pid = child.pid;
   if (pid === undefined) {
@@ -59,10 +58,6 @@ export function killProcessTree(
     process.kill(-pid, 'SIGTERM');
   } catch {
     /* ESRCH: the group is already gone */
-  }
-
-  if (!scheduleEscalation) {
-    return () => { /* the awaited caller owns SIGKILL escalation */ };
   }
 
   const escalation = setTimeout(() => {
@@ -165,7 +160,7 @@ function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
 
 /** Outcome of an awaited descendant-aware termination (issue #413). */
 export interface KillTreeResult {
-  /** The child (and, as far as the OS reports, its group/tree) has exited. */
+  /** The child has exited, and on POSIX nothing in its process group runs any more. */
   exited: boolean;
   /** True when termination required a signal/taskkill rather than a voluntary exit. */
   forced: boolean;
@@ -185,10 +180,9 @@ export interface KillTreeResult {
  * still-running predecessor and what let "shutdown" return while grandchildren
  * were still alive.
  *
- * Sequence: tree-kill (taskkill /T /F on Windows, negative-pid SIGTERM on POSIX)
- * -> wait `graceMs` -> negative-pid SIGKILL on POSIX (Windows /F is already
- * final) -> wait `finalWaitMs`. Never throws: ESRCH ("already gone") and a
- * failed `taskkill` spawn are both success-by-another-name.
+ * POSIX: `endProcessGroup` ends the whole group, also when the shell that led it
+ * is already gone and a program it started ignores the polite stop. Windows:
+ * taskkill /T /F, then wait for the exit. Never throws.
  */
 export async function killProcessTreeAndWait(
   child: ChildProcess,
@@ -199,36 +193,21 @@ export async function killProcessTreeAndWait(
   const finalWaitMs = options?.finalWaitMs ?? 2000;
   const pid = child.pid;
 
-  if (child.exitCode !== null || child.signalCode !== null) {
-    return { exited: true, forced: false, durationMs: Date.now() - startedAt, pid };
-  }
   if (pid === undefined) {
     // spawn failed or never produced a pid — there is no tree to terminate.
     return { exited: true, forced: false, durationMs: Date.now() - startedAt };
   }
 
-  // First escalation: signal the whole tree/group, not just the shell wrapper.
-  // The awaitable path owns the escalation timing below. Avoid scheduling the
-  // fire-and-forget helper's SIGKILL timer as well, which could otherwise race
-  // this explicit escalation and signal a recycled process group twice.
-  const cancelEscalation = killProcessTree(child, graceMs, false);
-  let exited = await waitForExit(child, graceMs);
-  if (exited) {
-    // The tree died within the grace window; drop the pending SIGKILL so it can
-    // neither hit a recycled pid nor keep a timer referenced.
-    cancelEscalation();
-    return { exited: true, forced: true, durationMs: Date.now() - startedAt, pid };
-  }
-
-  if (process.platform !== 'win32') {
-    try {
-      process.kill(-pid, 'SIGKILL');
-    } catch {
-      /* ESRCH: the group is already gone */
+  let exited: boolean;
+  if (process.platform === 'win32') {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      return { exited: true, forced: false, durationMs: Date.now() - startedAt, pid };
     }
+    killProcessTree(child, graceMs);
+    exited = await waitForExit(child, graceMs + finalWaitMs);
+  } else {
+    exited = await endProcessGroup(pid, { graceMs, finalWaitMs }) && await waitForExit(child, finalWaitMs);
   }
-  cancelEscalation();
-  exited = await waitForExit(child, finalWaitMs);
   if (!exited) {
     log.warn(`Process tree for pid ${pid} did not exit after forced escalation`);
   }
