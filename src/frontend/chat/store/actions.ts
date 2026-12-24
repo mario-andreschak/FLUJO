@@ -1,3 +1,4 @@
+import { v4 as uuid } from 'uuid';
 import difference from 'lodash/difference';
 import isEqual from 'lodash/isEqual';
 import isNull from 'lodash/isNull';
@@ -165,10 +166,7 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       });
       if (answer) list.copy.reset();
     },
-    /**
-     * Makes a chat with the same talk and returns its id. The server is asked once: a second request makes a second
-     * copy.
-     */
+    /** Makes a chat with the same talk and returns its id. */
     async copyChat(chatId: string, title: string): Promise<string | undefined> {
       const say = (key?: TranslationKey, error?: unknown) =>
         core.setProblem('copy', chatId, key ? { key, detail: detailOf(error) } : undefined);
@@ -177,12 +175,13 @@ export function createActions({ api, asking, core, changes, chats, lanes, device
       core.addChange(copying);
       core.publish();
       try {
-        const { messages } = await asking.until(() => api.messages(chatId, { limit: 1 }), {
+        const waiting = {
           isFinal: isRefusal,
-          onTrouble: error => say(error ? 'chat.page.messagesNotLoadedYet' : undefined, error),
-        });
-        const last = messages.at(-1);
-        if (last) return (await api.copyChat(chatId, last.id, title)).conversationId;
+          onTrouble: (error?: unknown) => say(error ? 'chat.page.messagesNotLoadedYet' : undefined, error),
+        };
+        const last = (await asking.until(() => api.messages(chatId, { limit: 1 }), waiting)).messages.at(-1);
+        const id = uuid();
+        if (last) return await asking.until(() => api.branchChat(chatId, last.id, title, id), waiting);
         say('chat.page.nothingToCopy');
       } catch (error) {
         say('chat.page.notCopied', error);

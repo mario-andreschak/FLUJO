@@ -76,6 +76,7 @@ function Page({ place: { chatId, messageId, details: wish }, onOpen, onBecome }:
   const inHandOfChat = useSetupOfChat(chatId);
   const inHand = isStart ? start.inHand : inHandOfChat;
   const isLoaded = inHandOfChat !== undefined;
+  const writeOn = useCallback(() => box.current?.focus(), []);
   useSeen(chatId);
 
   useEffect(() => { if (isStart) box.current?.focus(); }, [isStart]);
@@ -99,7 +100,9 @@ function Page({ place: { chatId, messageId, details: wish }, onOpen, onBecome }:
       )}
       {!isStart && <Problem chatId={chatId} own={notExported} />}
       {isStart ? start.above : (
-        <div className={styles.talk}><TalkHere ref={talk} chatId={chatId} onOpen={onOpen} onMoved={onBecome} /></div>
+        <div className={styles.talk}>
+          <TalkHere ref={talk} chatId={chatId} onOpen={onOpen} onMoved={onBecome} onWriteOn={writeOn} />
+        </div>
       )}
       <MessageBox
         ref={box}

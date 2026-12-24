@@ -12,12 +12,13 @@ import type { TalkTarget } from './talk/types';
 const nameOfFile = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 
 /** The talk of a chat, on the page or in the panel. What it shows in full opens in the panel. */
-export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onMoved }: {
+export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onMoved, onWriteOn }: {
   ref?: Ref<ChatTalkHandle>;
   chatId: string;
   isInPanel?: boolean;
   onOpen: (chatId: string) => void;
   onMoved?: (chatId?: string) => void;
+  onWriteOn?: () => void;
 }) {
   const { t } = useI18n();
   const { getState } = useChatActions();
@@ -58,5 +59,5 @@ export function TalkHere({ ref, chatId, isInPanel = false, onOpen, onMoved }: {
     }
   }, [t, getState, open, openItem, chatId, isInPanel]);
 
-  return <ChatTalk ref={ref} chatId={chatId} onOpenChat={onOpen} onMoved={onMoved} onShow={onShow} />;
+  return <ChatTalk ref={ref} chatId={chatId} onOpenChat={onOpen} onMoved={onMoved} onWriteOn={onWriteOn} onShow={onShow} />;
 }

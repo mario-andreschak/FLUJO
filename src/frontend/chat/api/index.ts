@@ -81,7 +81,6 @@ export interface ChatPageApi extends TalkApi {
   /** Deletes the deleted chats that fit for good. */
   emptyTrash(query: ChatListQuery): Promise<ChangeAnswer>;
   /** Makes a chat with everything up to this message. */
-  copyChat(chatId: string, messageId: string, title: string): Promise<{ conversationId: string }>;
   needsYou(): Promise<MattersAnswer>;
   answerMatter(matterId: string, answer: MatterAnswer): Promise<AnsweredMatter>;
   /** Opens the stream and returns what closes it. The handlers are called later, never before it returns. */
@@ -201,7 +200,6 @@ export function createChatPageApi(): ChatPageApi {
     deleteChats: ids => ask(`${chats}/delete`, 'POST', { ids }),
     restoreChats: ids => ask(`${chats}/restore`, 'POST', { ids }),
     emptyTrash: query => ask(`${chats}/delete`, 'POST', { filter: { ...query, view: 'deleted' } }),
-    copyChat: (chatId, messageId, title) => ask(`${chat(chatId)}/fork`, 'POST', { messageId, half: 'head', title }),
     needsYou: () => ask('/api/needs-you'),
     answerMatter: (matterId, answer) => ask(`/api/needs-you/${encodeURIComponent(matterId)}`, 'POST', answer),
     stream(request, handlers) {

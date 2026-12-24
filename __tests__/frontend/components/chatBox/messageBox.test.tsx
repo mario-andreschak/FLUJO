@@ -64,20 +64,20 @@ describe('sending', () => {
     rememberSetup({ answerer: { kind: 'ai', id: 'old', name: 'Old AI' }, level: 'never' });
     await openBox();
     expect(await screen.findByRole('button', { name: 'Who answers: Claude' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'When it asks you: Don’t ask' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'How much it may do on its own: Don’t ask' })).toBeInTheDocument();
   });
 
-  it('asks who answers when no AI is there, and sends nothing by itself', async () => {
+  it('says that nobody is there who can answer, and keeps the words', async () => {
     answerRequests([], { '/api/model': [] });
-    const { started } = await openBox();
+    const onNoAnswerer = jest.fn();
+    const { started } = await openBox({ onNoAnswerer });
     await user.type('Hello');
     await user.press('Enter');
-    await user.click(await option(/Sales agent/));
+    expect(onNoAnswerer.mock.calls).toEqual([['before sending']]);
+    await user.click(await screen.findByRole('button', { name: 'Who answers: Choose an AI' }));
+    expect(onNoAnswerer).toHaveBeenLastCalledWith('before writing');
     expect(started).toEqual([]);
     expect(messageField()).toHaveValue('Hello');
-    await waitFor(() => expect(messageField()).toHaveFocus());
-    await user.press('Enter');
-    await waitFor(() => expect(started).toHaveLength(1));
   });
 });
 

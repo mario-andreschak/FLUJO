@@ -77,7 +77,7 @@ describe('the column beside the page', () => {
     fireEvent.click(linkOf('One'));
     fireEvent.click(screen.getByRole('link', { name: 'Settings' }));
     expect(guard).toHaveBeenCalledTimes(2);
-    expect(window.location.href).toMatch(/\/chat\/new$/);
+    expect(window.location.href).toBe('http://localhost/');
     clearNavigationGuard(guard);
   });
 });

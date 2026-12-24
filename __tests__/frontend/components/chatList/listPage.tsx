@@ -7,6 +7,7 @@ import { ChatStoreProvider } from '@/frontend/chat/store/react';
 import { MenuButton } from '@/frontend/components/ui';
 import { createAppTheme } from '@/frontend/utils/muiTheme';
 import { settle } from '../../chat/chatWindow';
+import { letTheBrowserMeasure } from '../../chat/setup/setupPage';
 import { StandInDevice, StandInNetwork, StandInServer } from '../../chat/standInServer';
 import { stubMatchMedia } from '../../../helpers/scrollStub';
 
@@ -38,6 +39,7 @@ export function openBrowser({ wide = true, touch = false } = {}) {
   jest.useFakeTimers({ now: today });
   window.localStorage.clear();
   window.history.replaceState(null, '', '/');
+  letTheBrowserMeasure();
   restoreMedia = stubMatchMedia(query =>
     (query.includes('min-width: 1000px') && wide) || (query.includes('coarse') && touch));
 }

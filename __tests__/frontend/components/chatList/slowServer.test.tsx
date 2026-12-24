@@ -22,7 +22,9 @@ import {
 } from './listPage';
 
 jest.mock('next/navigation', () => jest.requireActual('./navigation'));
-jest.mock('@/frontend/chat/talk/TalkOfChat', () => ({ TalkOfChat: () => null }));
+// These ship ESM, which Jest cannot load.
+jest.mock('react-markdown', () => ({ __esModule: true, default: () => null }));
+jest.mock('remark-gfm', () => ({ __esModule: true, default: () => undefined }));
 jest.mock('@/frontend/chat/list/rowFacts', () => {
   const real = jest.requireActual('@/frontend/chat/list/rowFacts');
   return { ...real, signOf: jest.fn(real.signOf) };

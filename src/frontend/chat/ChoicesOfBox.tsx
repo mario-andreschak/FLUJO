@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef } from 'react';
 import { QuietButton } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import type { BoxChoice } from './box/MessageBox';
@@ -22,6 +23,8 @@ export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpen
     onDone();
     onOpenSetup(place);
   };
+  /** With the arrow keys a person goes over levels they do not want. */
+  const isByKeys = useRef(false);
   const take = (next: Parameters<typeof change>[0]) => {
     void change(next);
     onDone();
@@ -46,7 +49,17 @@ export function ChoicesOfBox({ choice, inHand: { setup, change }, onDone, onOpen
           }}
         />
       )}
-      {choice === 'level' && <LevelChooser level={setup.level} onChange={level => take({ level })} />}
+      {choice === 'level' && (
+        <div
+          onPointerDown={() => { isByKeys.current = false; }}
+          onKeyDown={event => {
+            isByKeys.current = true;
+            if (event.key === 'Enter') onDone();
+          }}
+        >
+          <LevelChooser level={setup.level} onChange={level => isByKeys.current ? void change({ level }) : take({ level })} />
+        </div>
+      )}
       <QuietButton onClick={() => open('setup')}>{t('chat.box.wholeSetup')}</QuietButton>
     </>
   );

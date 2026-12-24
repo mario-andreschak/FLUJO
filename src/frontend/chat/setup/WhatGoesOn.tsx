@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { Typography } from '@mui/material';
-import { ItemRow, StatusLabel } from '@/frontend/components/ui';
+import { ItemRow, QuietButton, StatusLabel } from '@/frontend/components/ui';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { chatStateOf, type ConversationListItem, type Matter } from '@/shared/types/chatPage';
 import { sayStep } from '@/shared/utils/stepLineOf';
@@ -24,25 +24,25 @@ const workingChats = ({ rows, list }: ChatPageState): ConversationListItem[] => 
 
 /** At most three things that wait for the person or go on without them. */
 export function WhatGoesOn({ renderMatter, onOpenChat }: {
-  renderMatter?: (matter: Matter) => ReactNode;
+  renderMatter: (matter: Matter) => ReactNode;
   onOpenChat: (chatId: string) => void;
 }) {
   const { t, tp } = useI18n();
   const waiting = useChatStore(longestWaitingFirst);
   const working = useChatStore(workingChats).slice(0, AT_MOST - waiting.length);
+  const rows = useChatStore(state => state.rows);
+  const titleOf = ({ chat, title }: Matter) => rows.get(chat)?.title || title;
   const total = useChatStore(({ matters, list }) => matters.size + list.working);
   const more = total - waiting.length - working.length;
   if (!waiting.length && !working.length) return null;
 
   return (
     <section aria-label={t('chat.start.goesOn')} className={styles.goesOn}>
-      {waiting.map(matter => renderMatter ? <div key={matter.id}>{renderMatter(matter)}</div> : (
-        <ItemRow
-          key={matter.id}
-          primary={matter.title}
-          secondary={<StatusLabel state="needs-you" label={t('chat.start.needsYou')} detail={matter.text} />}
-          onSelect={() => onOpenChat(matter.chat)}
-        />
+      {waiting.map(matter => (
+        <div key={matter.id} role="group" aria-label={titleOf(matter)}>
+          <QuietButton size="small" onClick={() => onOpenChat(matter.chat)}>{titleOf(matter)}</QuietButton>
+          {renderMatter(matter)}
+        </div>
       ))}
       {working.map(row => (
         <ItemRow

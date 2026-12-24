@@ -42,6 +42,7 @@ export function createDemoTalk(chat: DemoChat, { total, messageAt, setHidden, se
     async askAnotherAi() { asked = ['Gemini']; },
     secondOpinions: async () => asked.length ? [{ id: 'opinion', participantNames: [...asked] }] : [],
     async stopSecondOpinion() { asked = []; },
+    goal: async () => null,
     workflows: async () => chat.workflows ?? [],
     actOnWorkflow: async () => undefined,
     teams: async () => chat.teams ?? [],

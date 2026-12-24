@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import isEqual from 'lodash/isEqual';
 import maxBy from 'lodash/maxBy';
+import omit from 'lodash/omit';
 import { useKeyChange } from '@/frontend/components/Chat/hooks/useKeyedState';
 import { chatTimeOf, type ChatSetup, type ConversationListItem } from '@/shared/types/chatPage';
 import { NEW_CHAT, problemId, type ChatProblem } from '../store';
@@ -121,7 +122,8 @@ export function useSetupOfNewChat(isWanted = true): SetupInHand & {
   const setup = useMemo(() => asItIsNow(chosen), [asItIsNow, chosen]);
   const change = useCallback(async (next: SetupChange) => {
     const newest = completed(getState().drafts.get(NEW_CHAT)?.setup, first);
-    changeDraft(NEW_CHAT, { setup: withChange(asItIsNow(newest), next) });
+    const changed = withChange(asItIsNow(newest), next);
+    changeDraft(NEW_CHAT, { setup: isSomebody(changed.answerer) ? changed : omit(changed, 'answerer') });
     return true;
   }, [changeDraft, getState, first, asItIsNow]);
 

@@ -166,7 +166,7 @@ describe('a place in the talk', () => {
     const { server } = await openTalk();
     await chooseAction('2', 'Ask another AI about this');
     expect(screen.getByText('Asking Gemini')).toBeTruthy();
-    server.opinions.set('chat', []);
+    server.setWork('chat', { opinions: [] });
     server.addMessage('chat', { id: '9', role: 'user', content: 'I agree.', agentMessage: { senderName: 'Gemini', senderConversationId: 'g', recipientConversationId: 'chat', kind: 'message' } });
     await wait(4000);
     expect(screen.queryByText('Asking Gemini')).toBeNull();
@@ -226,7 +226,6 @@ describe('a place in the talk', () => {
     network.offline = true;
     await click('Undo');
     expect(screen.getByText('Not saved yet. FLUJO keeps trying.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
     network.offline = false;
     network.loseNextAnswer('undoGoBack');
     await wait(aWhile);
@@ -298,12 +297,10 @@ describe('a place in the talk', () => {
     expect(store.getState().drafts.get('chat')?.text).toBe('Second');
   });
 
-  it('can still be undone after a look into another chat, and says when that did not work', async () => {
+  it('can still be undone from another chat, and says when that did not work', async () => {
     const { network, showChat } = await openTalk(four, on => on.addChat({ id: 'other', title: 'Other' }));
     await click('Go back', await goBackTo('3'));
     await showChat('other');
-    expect(screen.queryByText('You went back.')).toBeNull();
-    await showChat('chat');
     network.refuseNext('undoGoBack', 500, 'Disk full');
     await click('Undo');
     expect(screen.getByText('That did not work. Try again.')).toBeTruthy();

@@ -365,7 +365,7 @@ describe('what is finished', () => {
   });
   const started = [asks('1'), calls('2', 'w', 'run_workflow'), results('3', 'w', '{"runId":"wf"}'), answers('4')];
 
-  it('follows a workflow while it works, and stops asking when it is over', async () => {
+  it('follows a workflow while it works, and asks for it only when the server says that it moved', async () => {
     const { server, network, onShow } = await openTalk(started, on => on.workflows.set('chat', [run({})]));
     await click(/^Workflow: Check Working · 1 of 2 helpers finished/);
     expect(screen.getByText('Helper 2')).toBeTruthy();
@@ -376,53 +376,55 @@ describe('what is finished', () => {
     expect(server.workflows.get('chat')![0].status).toBe('running');
     await click('Show everything');
     expect(onShow).toHaveBeenCalledWith({ kind: 'workflow', runId: 'wf' });
-    server.workflows.set('chat', [run({ status: 'completed' })]);
-    await wait(4000);
+    server.setWork('chat', { workflows: [run({ status: 'completed' })] });
+    await wait();
     expect(screen.getByRole('button', { name: /Finished · 1 of 2/ })).toBeTruthy();
     const asked = network.count('workflows');
     await wait(60_000);
     expect(network.count('workflows')).toBe(asked);
   });
 
-  it('asks once for all workflows of a chat, never twice at the same time, and rests while none of them works', async () => {
+  it('asks once for all workflows of a chat, never twice at the same time, and rests while none of them moves', async () => {
     const many = Array.from({ length: 12 }, (_, index) => [
       calls(`${2 * index + 2}`, `w${index}`, 'run_workflow'), results(`${2 * index + 3}`, `w${index}`, `{"runId":"wf-${index}"}`),
     ]).flat();
     const { server, network } = await openTalk([asks('1'), ...many], on =>
       on.workflows.set('chat', many.map((_, index) => run({ runId: `wf-${index}`, name: `Check ${index}`, status: index ? 'completed' : 'running' }))));
     expect(screen.getAllByText(/^Workflow: Check/)).toHaveLength(12);
-    network.calls.workflows = 0;
+    const first = network.count('workflows');
+    expect(first).toBeLessThanOrEqual(2);
     await wait(60_000);
-    expect(network.count('workflows')).toBeLessThanOrEqual(20);
+    expect(network.count('workflows')).toBe(first);
     network.held = [];
-    await wait(60_000);
-    expect(network.held).toHaveLength(1);
+    for (let step = 0; step < 5; step += 1) {
+      server.setWork('chat', { workflows: server.workflows.get('chat') });
+      await wait(100);
+    }
+    expect(network.count('workflows')).toBe(first + 1);
     act(() => network.release());
-    server.workflows.get('chat')![0].status = 'paused';
-    await wait(4000);
-    network.calls.workflows = 0;
-    await wait(60_000);
-    expect(network.count('workflows')).toBe(0);
+    await wait(1000);
+    expect(network.count('workflows')).toBe(first + 2);
   });
 
   it('does not ask again after a real no', async () => {
-    const { network } = await openTalk(started, on => { on.opinions.set('chat', [{ id: 'o', participantNames: ['Gemini'] }]); });
+    const { server, network } = await openTalk(started, on => { on.opinions.set('chat', [{ id: 'o', participantNames: ['Gemini'] }]); });
     expect(screen.getByText('Asking Gemini')).toBeTruthy();
     network.refuseNext('secondOpinions', 403);
-    await wait(4000);
+    server.setWork('chat', { opinions: [] });
+    await wait(1000);
     network.calls.secondOpinions = 0;
     await wait(60_000);
     expect(network.count('secondOpinions')).toBe(0);
   });
 
   it('shows the last known state of a workflow while the server does not answer', async () => {
-    const { network } = await openTalk(started, on => on.workflows.set('chat', [run({})]));
+    const { server, network } = await openTalk(started, on => on.workflows.set('chat', [run({})]));
     network.refuseNext('workflows', 503);
-    await wait(4000);
-    expect(screen.getByText('Workflow: Check')).toBeTruthy();
-    const asked = network.count('workflows');
-    await wait(4000);
-    expect(network.count('workflows')).toBeGreaterThan(asked);
+    server.setWork('chat', { workflows: [run({ status: 'completed' })] });
+    await wait(100);
+    expect(screen.getByRole('button', { name: /^Workflow: Check Working/ })).toBeTruthy();
+    await wait(aWhile);
+    expect(screen.getByRole('button', { name: /^Workflow: Check Finished/ })).toBeTruthy();
   });
 });
 

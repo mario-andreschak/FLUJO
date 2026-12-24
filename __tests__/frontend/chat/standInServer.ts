@@ -98,6 +98,7 @@ export class StandInServer {
   answerers: Array<ChatSetup['answerer']> = [standInSetup.answerer];
   /** The files that change when somebody goes back. */
   changedFiles: RevertPreview['files'] = [];
+  /** Work beside the talk. `setWork` changes it and says so, as the real server does. */
   opinions = new Map<string, SecondOpinion[]>();
   workflows = new Map<string, WorkflowRunView[]>();
   goals = new Map<string, ChatGoal>();
@@ -180,6 +181,16 @@ export class StandInServer {
     if (event.type === 'todo:update' && !event.depth) chat.todos = event.todos;
     this.sayChat(chatId, chat.seq, { type: 'chat', data: { from, event } });
     if (changesRow.has(event.type)) this.sayList([this.rows.get(chatId)!], []);
+  }
+
+  setWork(chatId: string, work: { goal?: ChatGoal; opinions?: SecondOpinion[]; workflows?: WorkflowRunView[]; teams?: UltrateamView[] }): void {
+    if (work.goal) this.goals.set(chatId, work.goal);
+    if (work.opinions) this.opinions.set(chatId, work.opinions);
+    if (work.workflows) this.workflows.set(chatId, work.workflows);
+    if (work.teams) this.teams.set(chatId, work.teams);
+    for (const [name, value] of Object.entries(work)) {
+      if (value) this.event(chatId, { type: `${name.replace(/s$/, '')}:update` } as EventFacts);
+    }
   }
 
   /** The AI writes. The text is kept only when the message is finished. */
@@ -286,7 +297,7 @@ export class StandInServer {
   branchChat(chatId: string, messageId: string, title: string, id: string): string {
     if (this.chats.has(id)) return id;
     const { messages, setup } = this.chat(chatId);
-    this.addChat({ id, title, setup, messages: copy(messages.slice(0, messages.findIndex(({ id }) => id === messageId) + 1)) });
+    this.addChat({ id, title, setup, source: 'chat', messages: copy(messages.slice(0, messages.findIndex(({ id }) => id === messageId) + 1)) });
     return id;
   }
 
@@ -594,14 +605,6 @@ export class StandInServer {
     return { at: { list: this.listVersion } };
   }
 
-  copyChat(chatId: string, messageId: string, title: string) {
-    const { messages, setup } = this.chat(chatId);
-    const conversationId = `${chatId}-copy`;
-    const end = messages.findIndex(message => message.id === messageId) + 1;
-    this.addChat({ id: conversationId, title, setup, messages: messages.slice(0, end), source: 'chat' });
-    return { conversationId };
-  }
-
   needsYou() {
     return { version: this.mattersVersion, matters: [...this.matters.values()] };
   }
@@ -892,7 +895,6 @@ export class StandInNetwork {
       deleteChats: ids => ask('deleteChats', () => server.delete(ids)),
       restoreChats: ids => ask('restoreChats', () => server.restore(ids)),
       emptyTrash: query => ask('emptyTrash', () => server.emptyTrash(query)),
-      copyChat: (id, messageId, title) => ask('copyChat', () => server.copyChat(id, messageId, title)),
       needsYou: () => ask('needsYou', () => server.needsYou()),
       answerMatter: (id, answer) => ask('answerMatter', () => server.answer(id, answer)),
       findInChat: (id, words, signal) => {
@@ -906,23 +908,28 @@ export class StandInNetwork {
       branchChat: (id, messageId, title, branch) => ask('branchChat', () => server.branchChat(id, messageId, title, branch)),
       leaveOut: (id, messageId, disabled) => ask('leaveOut', () => server.leaveOut(id, messageId, disabled)),
       askAnotherAi: id => ask('askAnotherAi', () => {
-        server.opinions.set(id, [{ id: `opinion-${id}`, participantNames: ['Gemini'] }]);
+        server.setWork(id, { opinions: [{ id: `opinion-${id}`, participantNames: ['Gemini'] }] });
       }),
       secondOpinions: id => ask('secondOpinions', () => server.opinions.get(id) ?? []),
       stopSecondOpinion: id => ask('stopSecondOpinion', () => {
-        for (const [chat, asked] of server.opinions) server.opinions.set(chat, asked.filter(one => one.id !== id));
+        for (const [chat, asked] of server.opinions) server.setWork(chat, { opinions: asked.filter(one => one.id !== id) });
       }),
       workflows: id => ask('workflows', () => server.workflows.get(id) ?? []),
       actOnWorkflow: (id, runId, action) => ask('actOnWorkflow', () => {
         const run = server.workflows.get(id)?.find(one => one.runId === runId);
         if (!run) throw new StandInApiError('This workflow is gone.', 404);
         run.status = action === 'pause' ? 'paused' : action === 'stop' ? 'stopped' : 'running';
+        server.setWork(id, { workflows: server.workflows.get(id) });
       }),
       goal: id => ask('goal', () => server.goals.get(id) ?? null),
       teams: id => ask('teams', () => server.teams.get(id) ?? []),
       actOnTeam: (teamId, { action }) => ask('actOnTeam', () => {
-        const team = [...server.teams.values()].flat().find(one => one.teamId === teamId);
-        if (team) team.status = action === 'pause' ? 'paused' : action === 'stop' ? 'stopped' : 'working';
+        for (const [chat, teams] of server.teams) {
+          const team = teams.find(one => one.teamId === teamId);
+          if (!team) continue;
+          team.status = action === 'pause' ? 'paused' : action === 'stop' ? 'stopped' : 'working';
+          server.setWork(chat, { teams });
+        }
       }),
       answerers: () => ask('answerers', () => server.answerers),
       stream: (request, handlers) => this.stream(request, handlers),

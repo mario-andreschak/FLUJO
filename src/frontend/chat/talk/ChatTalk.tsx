@@ -37,6 +37,8 @@ interface ChatTalkProps {
   onOpenChat: (chatId: string) => void;
   /** The message that would have made this chat left it, or came back: its words are in the box of this chat now. */
   onMoved?: (chatId: string | undefined) => void;
+  /** The message the person used a button of is gone, so they write on. */
+  onWriteOn?: () => void;
   /** Shows something of the talk in full beside it. */
   onShow: (target: TalkTarget) => void | Promise<void>;
 }
@@ -62,7 +64,7 @@ export function ChatTalk(props: ChatTalkProps) {
 
 const renderStep: ReadingColumnProps['renderStep'] = step => <StepResult step={step} />;
 
-function Talk({ ref, chatId, onOpenChat, onMoved, onShow }: ChatTalkProps) {
+function Talk({ ref, chatId, onOpenChat, onMoved, onWriteOn, onShow }: ChatTalkProps) {
   const store = useChatActions();
   const talk = useRef<TalkHandle>(null);
   const element = useRef<HTMLDivElement>(null);
@@ -120,6 +122,8 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onShow }: ChatTalkProps) {
       const onMove = (box: string) => onMoved?.(box === NEW_CHAT ? undefined : box);
       if (action === 'edit') void store.editMessage(chatId, messageId, onMove);
       if (action === 'take-back') void store.removeMessage(chatId, messageId, onMove);
+      if (action === 'try-again') void store.tryAgain(chatId, messageId);
+      onWriteOn?.();
       return;
     }
     const copy = async (text: string) => {
@@ -145,7 +149,7 @@ function Talk({ ref, chatId, onOpenChat, onMoved, onShow }: ChatTalkProps) {
           .catch(error => setProblem(problemOf(error)))
           .finally(() => setAsking(false));
     }
-  }, [store, chatId, onMoved, onShow, read, stop]);
+  }, [store, chatId, onMoved, onWriteOn, onShow, read, stop]);
 
   const renderSlot = useCallback((slot: TalkSlot) => (
     <SlotCard slot={slot} chatId={chatId} openedAt={openedAt} onShow={onShow} />

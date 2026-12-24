@@ -201,12 +201,12 @@ describe('names and commands', () => {
 
   it('a goal nobody can work on yet stays in the box', async () => {
     answerRequests([], { '/api/model': [] });
-    const { started } = await openBox();
+    const onNoAnswerer = jest.fn();
+    const { started } = await openBox({ onNoAnswerer });
     await user.type('/goal Ship it');
     await user.press('Enter');
-    await option(/Sales agent/);
-    await user.press('Escape');
-    await waitFor(() => expect(messageField()).toHaveValue('/goal Ship it'));
+    await waitFor(() => expect(onNoAnswerer).toHaveBeenCalledWith('before sending'));
+    expect(messageField()).toHaveValue('/goal Ship it');
     expect(started).toEqual([]);
   });
 

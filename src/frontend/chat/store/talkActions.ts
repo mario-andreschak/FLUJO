@@ -77,10 +77,8 @@ export function createTalkActions({ api, asking, core, changes, chats, lanes, dr
   const notUndone = (wentBack: WentBack, error: unknown) => {
     const { chat, operationId } = wentBack;
     const wentOn = statusOf(error) === 410;
-    if (!wentOn) undos.offer(undoOf(wentBack));
-    goBackSays(operationId, chat, wentOn
-      ? { key: 'chat.goBack.cannotUndo', detail: detailOf(error) }
-      : problemOf(error));
+    goBackSays(operationId, chat, wentOn ? { key: 'chat.goBack.cannotUndo', detail: detailOf(error) } : undefined);
+    if (!wentOn) undos.offer({ ...undoOf(wentBack), says: ({ t }) => t(problemOf(error).key) });
   };
 
   const undoOf = (wentBack: WentBack): UndoOffer => ({
