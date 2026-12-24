@@ -165,7 +165,7 @@ export function useFleetOverview(): FleetOverviewState {
       const event = parseFleetEvent(message.data);
       if (!event) return;
       lastEventId.current = event.id;
-      setLiveEvents((current) => mergeEvents(current, [event]));
+      if (event.kind !== 'rpc') setLiveEvents((current) => mergeEvents(current, [event]));
       for (const listener of listeners.current) listener(event);
       if (FRESH_KINDS.has(event.kind)) freshWanted.current = true;
       if (REFRESH_KINDS.has(event.kind)) refreshSoon();

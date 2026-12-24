@@ -37,6 +37,7 @@ import { useAutoFocusSearch } from '@/frontend/hooks/useAutoFocusSearch';
 import { createLogger } from '@/utils/logger';
 import { Model } from '@/shared/types';
 import { resolveModelAdapter } from '@/shared/types/model/provider';
+import { keyDestinationName, sameKeyDestination } from '@/shared/types/model/keyDestination';
 import { getModelService, ModelResult } from '@/frontend/services/model';
 import Spinner from '@/frontend/components/shared/Spinner';
 import { collectFolders } from '@/utils/shared/cardGrouping';
@@ -204,6 +205,9 @@ export default function ModelClient() {
         // Refresh models list
         const updatedModels = await service.loadModels();
         setModels(updatedModels);
+        if (model.ApiKey && !result.model?.ApiKey) {
+          setError(t('models.modal.apiKeyNeededAgain', { place: keyDestinationName(models.find(item => item.id === model.id) ?? model) }));
+        }
 
         // Save and cancel consume the same modal history entry.
         await handleCloseModal();
@@ -296,6 +300,7 @@ export default function ModelClient() {
           model.provider === candidate.provider &&
           resolveModelAdapter(model.provider, model.adapter) === resolveModelAdapter(candidate.provider, candidate.adapter) &&
           model.name.trim().toLowerCase() === candidate.name.trim().toLowerCase() &&
+          (!candidate.ApiKey?.trim() || candidate.provider === 'ollama' || sameKeyDestination(model, candidate)) &&
           (candidate.provider !== 'azure' || (
             (model.baseUrl || '').replace(/\/+$/, '').toLowerCase() ===
               (candidate.baseUrl || '').replace(/\/+$/, '').toLowerCase() &&

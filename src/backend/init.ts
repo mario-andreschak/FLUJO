@@ -14,7 +14,6 @@ import { describeWorkerEncryptionLock, getEncryptionStatus, hasUnlockStep, isEnc
 import { createLogger } from '@/utils/logger';
 import { ensureDefaultFlujoAgent } from '@/backend/services/flow/defaultAgent';
 import {
-  backfillStoredMemoryDuplicates,
   inspectAndReconcilePersonaRuntime,
   listPersonas,
   pruneWorkspacePersonaLeaseHistories,
@@ -33,7 +32,6 @@ import {
   toolServersWaitForFirstUse,
 } from '@/backend/services/mcp/workspaceToolServerStart';
 import { migrateEnduringAgentDirectoryShards } from '@/backend/services/enduringAgents/directoryShardingMigration';
-import { withWorkspaceRuntimeLock } from '@/backend/services/enduringAgents/runtimeLock';
 import { sweepOldMcpRemoteTasks } from '@/backend/services/mcp/remoteTaskStore';
 import { resumeRemoteMcpTasks } from '@/backend/services/mcp/remoteTaskResume';
 import { migrateWorkspaceLayout } from '@/backend/services/workspace/migration';
@@ -77,7 +75,7 @@ declare global {
   // Next.js hot-reload / duplicate module instantiation can't arm it twice.
   // The cleanup respects the retention policy and automatically compacts git history.
   var __flujo_snapshot_cleanup_cron: Cron | undefined;
-  // Hourly memory candidate lifecycle sweep (issue #452): expiry, auto-promotion, and conflict repair.
+  // Memory upkeep of every Persona (issues #452 and #465).
   var __flujo_memory_lifecycle_cron: Cron | undefined;
   // Default-off, irreversible Persona lease-history pruning sweep (issue #478).
   var __flujo_persona_lease_history_pruning_cron: Cron | undefined;
@@ -85,9 +83,6 @@ declare global {
   var __flujo_persona_runtime_retention_cron: Cron | undefined;
   // Closed Persona runtime-event segment retention (issue #482).
   var __flujo_persona_runtime_event_retention_cron: Cron | undefined;
-  // Hourly stored-memory duplicate backfill (issue #465).
-  var __flujo_memory_backfill_cron: Cron | undefined;
-  var __flujo_memory_backfill_in_flight: Promise<void> | undefined;
   // Workspaces (#406): per-workspace copies of the two memos above, for every
   // workspace OTHER than the default. The default workspace keeps using the
   // original globals, so existing callers and tests are untouched.
@@ -119,6 +114,9 @@ export function shutdownBackendServices(reason: string): Promise<void> {
   if (global.__flujo_shutdown_promise) return global.__flujo_shutdown_promise;
   const promise = (async () => {
     log.info(`Shutting down backend services (${reason})`);
+    const activitySaved = import('@/backend/services/fleet/events')
+      .then(fleet => fleet.flushFleetEvents())
+      .catch(error => log.warn('Could not save the Fleet activity:', error));
     if (isWorkerMode()) {
       await import('@/backend/services/workspace/workerMcpServers')
         .then(worker => worker.stopWorkerMcpRecheck())
@@ -141,6 +139,7 @@ export function shutdownBackendServices(reason: string): Promise<void> {
     // A server that stopped by itself started its cleanup without anyone
     // waiting. Finish it here, while the process may still run async work.
     await settleMcpRuntimeRetirements();
+    await activitySaved;
   })().catch(error => {
     log.warn('Backend shutdown encountered an error:', error);
   });
@@ -155,7 +154,9 @@ export function shutdownBackendServices(reason: string): Promise<void> {
  * suppresses Node's default terminate behaviour, so failing to exit would turn
  * Ctrl+C into "nothing happens". The timeout race guarantees a wedged server can
  * delay exit but never prevent it - shutdown that hangs forever is worse than
- * shutdown that force-exits with one orphan.
+ * shutdown that force-exits with one orphan. They stay armed: Ctrl+C arrives
+ * twice, from the terminal and from the launcher, and a second signal without a
+ * listener would end the process in the middle of the teardown.
  */
 function registerProcessShutdownHooks(): void {
   if (global.__flujo_shutdown_hooks_registered) return;
@@ -181,7 +182,7 @@ function registerProcessShutdownHooks(): void {
 
   for (const signal of signals) {
     try {
-      process.once(signal, () => stop(signal));
+      process.on(signal, () => stop(signal));
     } catch (error) {
       log.debug(`Could not arm ${signal} shutdown hook:`, error);
     }
@@ -290,7 +291,13 @@ function armRetentionSweep(): void {
     void import('@/backend/services/model/adapters/antigravityAcpProfile')
       .then(({ removePrintModeAntigravityTrees }) => removePrintModeAntigravityTrees())
       .catch(error => log.warn('Old Antigravity run folders are removed the next time Antigravity is used:', error));
+    // A Persona recovery that was killed leaves its unfinished copy behind.
+    const sweepRecoveries = () => import('@/backend/services/enduringAgents/personaRecoveryRestore')
+      .then(({ removeAbandonedPersonaRecoveries }) => removeAbandonedPersonaRecoveries())
+      .catch(error => log.warn('Unfinished Persona recoveries are removed on the next hourly sweep:', error));
+    void sweepRecoveries();
     global.__flujo_retention_cron = new Cron('0 * * * *', { unref: true }, () => {
+      void sweepRecoveries();
       void sweepEveryWorkspace('run-resource', () => sweepOldRunResources());
       void sweepEveryWorkspace('unsaved-run tool result', () => sweepUnsavedRunStores());
     });
@@ -317,12 +324,15 @@ function armRetentionSweep(): void {
     });
     log.info('Armed snapshot storage cleanup sweep (hourly)');
   }
-  // Memory candidate lifecycle sweep (issue #452): hourly expiry, auto-promotion, and conflict repair.
+  // Memory upkeep (#452, #465): expiry, auto-promotion, conflict repair and merging duplicates.
+  // A working Persona is left alone and gets its turn with one of the next passes.
   if (!global.__flujo_memory_lifecycle_cron) {
-    global.__flujo_memory_lifecycle_cron = new Cron('0 * * * *', { unref: true }, () => {
-      void sweepEveryWorkspace('memory candidate lifecycle', () => sweepMemoryCandidates());
-    });
-    log.info('Armed memory candidate lifecycle sweep (hourly)');
+    global.__flujo_memory_lifecycle_cron = new Cron(
+      '*/10 * * * *',
+      { unref: true, protect: true },
+      () => sweepEveryWorkspace('memory upkeep', () => sweepMemoryCandidates()),
+    );
+    log.info('Armed memory upkeep (every 10 minutes)');
   }
   // Lease-history pruning (issue #478) deletes only while the workspace's
   // measured Persona cleanup (#481) is active, rechecked before every delete.
@@ -369,28 +379,6 @@ function armRetentionSweep(): void {
       },
     );
     log.info('Armed Persona runtime event segment retention sweep (hourly)');
-  }
-  // Historical memory deduplication (issue #465). The process-local promise
-  // prevents hot-reload callbacks from overlapping, while the workspace lock
-  // serializes separate local processes sharing the same workspace storage.
-  if (!global.__flujo_memory_backfill_cron) {
-    global.__flujo_memory_backfill_cron = new Cron('17 * * * *', { unref: true }, () => {
-      if (global.__flujo_memory_backfill_in_flight) return;
-      const sweep = sweepEveryWorkspace(
-        'stored memory duplicate backfill',
-        () => withWorkspaceRuntimeLock(
-          'memory-backfill-v1',
-          () => backfillStoredMemoryDuplicates(),
-        ),
-      ).finally(() => {
-        if (global.__flujo_memory_backfill_in_flight === sweep) {
-          global.__flujo_memory_backfill_in_flight = undefined;
-        }
-      });
-      global.__flujo_memory_backfill_in_flight = sweep;
-      void sweep;
-    });
-    log.info('Armed stored memory duplicate backfill (hourly)');
   }
 }
 
