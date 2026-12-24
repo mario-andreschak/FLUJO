@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Box, ButtonBase, Typography } from '@mui/material';
 import { useI18n } from '@/frontend/contexts/I18nContext';
 import { changeLine } from './changeWords';
-import MachineChangeDialog from './MachineChangeDialog';
+import MachineChangeSheet from './MachineChangeSheet';
 import { useMachineChanges } from './machineChanges';
 
 /** Everything other machines' work changed here and the person has not settled, also deleted items and project folders. */
@@ -33,7 +33,7 @@ export default function MachineChangesList({ onNotice }: { onNotice: (text: stri
           </li>
         ))}
       </Box>
-      {open && <MachineChangeDialog key={open.id} change={open} onClose={() => setOpenId(null)} onNotice={onNotice} />}
+      {open && <MachineChangeSheet key={open.id} change={open} onClose={() => setOpenId(null)} onNotice={onNotice} />}
     </Box>
   );
 }
