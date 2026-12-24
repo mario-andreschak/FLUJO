@@ -31,6 +31,7 @@ jest.mock('@/frontend/components/mcp/MCPServerManager/ServerList', () => ({
   )),
 }));
 jest.mock('@/frontend/components/mcp/MCPServerManager/Modals/ServerModal', () => () => null);
+jest.mock('@/frontend/components/mcp/MCPToolManager/ToolTester', () => () => null);
 jest.mock('@/frontend/components/AskFlujo/AskFlujoButton', () => () => null);
 jest.mock('@/frontend/components/BugReport/BugReportButton', () => () => null);
 jest.mock('@/frontend/components/mcp/MCPServerManager/McpAgentJourney', () => () => null);
