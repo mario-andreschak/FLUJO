@@ -81,6 +81,8 @@ function stretchesOf(pages: readonly MessagePage[]): Stretch[] {
 type StepBlock = { kind: 'steps'; id: string; steps: TalkStep[]; gaps?: StepGap[] };
 type WorkPart = Exclude<TalkPart, { kind: 'steps' }> | StepBlock;
 
+const workflowOf = ({ id }: TalkStep) => `workflow:${id}`;
+
 /** Collects what happened in one turn, in the order it happened. `done` steps stand before the first message. */
 function createWork(isLive: boolean, done: number) {
   const parts: WorkPart[] = [];
@@ -122,13 +124,15 @@ function createWork(isLive: boolean, done: number) {
     if (isHelperCall(added) || added.helpers.length) withHelpers.push(added);
     blockAtEnd(added.id).steps.push(added);
     if (added.toolName.endsWith('run_workflow')) {
-      addSlot({ kind: 'workflow', id: `workflow:${added.id}`, step: added });
+      addSlot({ kind: 'workflow', id: workflowOf(added), step: added });
     }
     return added;
   };
 
   /** What the person decided is one line, not a step and a card. */
   const replaceWithCard = (step: TalkStep, slot: TalkSlot) => {
+    const workflow = parts.findIndex(({ id }) => id === workflowOf(step));
+    if (workflow >= 0) parts.splice(workflow, 1);
     const block = parts.find((part): part is StepBlock => part.kind === 'steps' && part.steps.includes(step))!;
     const at = block.steps.indexOf(step);
     block.steps.splice(at, 1);

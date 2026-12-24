@@ -106,6 +106,11 @@ describe('turnsOf', () => {
     expect(slots[2].kind === 'files' && slots[2].files).toHaveLength(2);
   });
 
+  it('leaves nothing of a workflow the person did not allow but their no', () => {
+    const [turn] = turnsIn([asks('1'), calls('2', 'w', 'run_workflow'), results('3', 'w', 'tool denied'), answers('4')]);
+    expect(turn.parts.map(part => part.kind === 'slot' ? part.slot.kind : part.kind)).toEqual(['answered', 'text']);
+  });
+
   it('turns a no of the person, a team, a to-do list, a summary and a new setup into cards', () => {
     const [before, turn] = turnsIn([
       answers('1', `${COMPACTION_SUMMARY_MARKER} The shop`),

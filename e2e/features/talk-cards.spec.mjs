@@ -117,9 +117,11 @@ test('going back names the files, and one press brings everything back', async (
 test('a workflow that was not allowed is one line and leaves no gap', async ({ page }) => {
   await open(page, 'cards');
   await expect(talk(page).getByRole('button', { name: /^You did not allow:/ })).toHaveCount(2);
-  const empty = talk(page).locator('[role=listitem]:empty');
-  await expect(empty).toHaveCount(1);
-  await expect(empty).toBeHidden();
+  await expect(talk(page).locator('[role=listitem]:empty')).toHaveCount(0);
+  const line = text => talk(page).getByRole('listitem').filter({ hasText: text });
+  const above = await line('Workflow: Check all prices').boundingBox();
+  const below = await line('You did not allow: rm -rf old-prices').boundingBox();
+  expect(below.y - above.y - above.height).toBe(0);
 });
 
 test.describe('in German', () => {
