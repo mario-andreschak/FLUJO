@@ -14,7 +14,7 @@ import {
 } from './chatSlashCommands';
 import type { SlashCommandHost } from './slashCommands';
 
-const services: ChatSlashServices = {
+export const chatSlashServices: ChatSlashServices = {
   createGoal: (personaId, input) => personasService.createWorkItem(personaId, input),
   getGoal: (personaId, workItemId) => personasService.getWorkItem(personaId, workItemId),
   listGoals: (personaId) => personasService.listWorkItems(personaId),
@@ -33,7 +33,7 @@ const services: ChatSlashServices = {
 export function useChatSlashCommands(context: ChatSlashContext, actions: ChatSlashActions): SlashCommandHost {
   const { t, tp, formatNumber } = useI18n();
   return useMemo(
-    () => createChatSlashCommands(context, actions, services, { t, tp, formatNumber }),
+    () => createChatSlashCommands(context, actions, chatSlashServices, { t, tp, formatNumber }),
     [context, actions, t, tp, formatNumber],
   );
 }

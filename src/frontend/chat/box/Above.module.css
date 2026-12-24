@@ -1,0 +1,134 @@
+/** When there is little room, this gives way first: one line of it stays, and the rest is scrolled to. */
+.above {
+  max-height: calc((100dvh - var(--keyboard-height, 0px)) * 0.4);
+  flex: 0 1000 auto;
+  overflow-y: auto;
+}
+
+.above:not(:empty) {
+  min-height: var(--least-height, 28px);
+}
+
+.above:has(.waiting, .note) {
+  min-height: var(--least-height, 44px);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.waiting,
+.note {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 7px 8px 7px 12px;
+  border-radius: 10px;
+  background: var(--sunken);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 20px;
+}
+
+.words {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.quiet {
+  color: var(--text-2);
+  font-size: var(--font-small);
+  line-height: 18px;
+}
+
+.remark {
+  color: var(--bad);
+  font-size: var(--font-small);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.act.act {
+  min-width: 0;
+  min-height: 28px;
+  flex: none;
+  padding: 0 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.icon.icon {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  color: var(--text-2);
+}
+
+.icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.note {
+  align-items: flex-start;
+}
+
+.noteWords {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.noteWords p {
+  margin: 0;
+}
+
+.noteTitle {
+  font-weight: 500;
+}
+
+.note[data-bad] .noteTitle {
+  color: var(--bad);
+}
+
+.alongside {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 8px;
+  padding: 0 4px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.part.part {
+  min-width: 0;
+  flex: 0 1 auto;
+  padding: 0 8px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.part.part + .part.part {
+  max-width: 50%;
+  flex-shrink: 0;
+}
+
+@media (pointer: coarse) {
+  .icon.icon,
+  .act.act {
+    min-height: 44px;
+  }
+
+  .icon.icon {
+    width: 44px;
+    height: 44px;
+  }
+}
