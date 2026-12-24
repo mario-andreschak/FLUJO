@@ -1263,6 +1263,7 @@ export const PersonaWorkItemSchema = z.object({
   deferredUntil: TimestampSchema.optional(),
   revokedGoalDispatchId: EnduringAgentIdSchema.optional(),
   goalControlState: z.enum(['paused', 'stopped']).optional(),
+  afterInterruption: z.enum(['retry', 'restart']).optional(),
   createdByActivityId: EnduringAgentIdSchema.optional(),
   behaviorRevisionId: EnduringAgentIdSchema.optional(),
   sourceRefs: z.array(MemorySourceRefSchema).max(100).optional(),
